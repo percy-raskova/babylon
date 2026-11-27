@@ -2981,14 +2981,15 @@ fn the_fixture_keeps_its_places() {
 fn the_map_does_not_follow_the_food_recipe() {
     let text = std::str::from_utf8(FIXTURE).expect("the fixture is text");
     // The food recipe's batch (5,000 units in 126 hours) and the food need (28 a person) as the text has
-    // them, each replaced by another. The new batch stays above its cost at the nation's wage (O5, Task 14b).
+    // them, each replaced by another. The new batch is made far more productive (13 hours for 5,000 units, about
+    // ten times the units an hour), because a less productive one is now UnderCost at the nation's wage (O5, Task 14b).
     let recipe = "labor_hours_per_batch = 126\nmargin_bps = 2468\noutput = \"food\"\noutput_units_per_batch = 5000\n";
     let need = "[[household_needs]]\nbasis = \"persons\"\ngood = \"food\"\nunits_per_basis = 28\n";
     let changed = replace_once(
         &replace_once(
             text,
             recipe,
-            "labor_hours_per_batch = 160\nmargin_bps = 2468\noutput = \"food\"\noutput_units_per_batch = 6500\n",
+            "labor_hours_per_batch = 13\nmargin_bps = 2468\noutput = \"food\"\noutput_units_per_batch = 5000\n",
         ),
         need,
         "[[household_needs]]\nbasis = \"persons\"\ngood = \"food\"\nunits_per_basis = 1\n",

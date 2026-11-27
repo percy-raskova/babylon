@@ -1307,7 +1307,12 @@ fn value_output_stock(
     good: &GameCommodity,
     opening: Currency,
 ) -> Result<()> {
-    if builder.policy.recipes[&actor.function].margin_bps.is_none() {
+    let recipe = builder
+        .policy
+        .recipes
+        .get(&actor.function)
+        .ok_or(NationalOpeningError::Policy)?;
+    if recipe.margin_bps.is_none() {
         return Ok(());
     }
     let site = builder.site_mut(actor.site_id)?;

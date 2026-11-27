@@ -97,6 +97,14 @@ fn the_census_scenario_makes_three_edits() {
         .expect("handling");
     // The rebuilt text has its own handling row on consumer goods, which the census scenario keeps.
     assert_eq!((handling.hours, handling.units), (5, 52));
+    // A text with neither handling line gets both, one hour and one unit.
+    let bare = replace_once(SCENARIO, CONSUMER_GOODS_HANDLING, "grams_per_unit = 40\n");
+    let bare_policy = NationalGamePolicy::parse(&opening_census::census_scenario(&bare))
+        .expect("the census scenario admits");
+    let added = bare_policy.commodities["consumer_goods"]
+        .handling
+        .expect("handling");
+    assert_eq!((added.hours, added.units), (1, 1));
     // The text has one `country_services` line and three want rows, and nothing else of it moved.
     assert_eq!(text.matches("country_services").count(), 1);
     assert_eq!(text.matches("[[household_wants]]").count(), 3);

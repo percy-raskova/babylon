@@ -1308,8 +1308,10 @@ mod foreign_share_controls {
     /// The rebuilt scenario with its crossing service taken out: the line, and its share in every
     /// table of shares.
     fn uncrossed_text() -> String {
+        let crossing = "crossing_services = [\"business_services\"]\n";
+        assert_eq!(FIXTURE.matches(crossing).count(), 1, "the crossing line");
         FIXTURE
-            .replacen("crossing_services = [\"business_services\"]\n", "", 1)
+            .replacen(crossing, "", 1)
             .lines()
             .map(|line| {
                 if line.starts_with("import_bps = {") || line.starts_with("export_bps = {") {

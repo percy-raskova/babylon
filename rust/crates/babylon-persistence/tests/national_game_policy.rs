@@ -571,8 +571,8 @@ fn without_luxury_scales(text: &str) -> String {
 }
 
 #[test]
-fn the_twelve_trade_fixture_parses() {
-    let policy = NationalGamePolicy::parse(TWELVE).expect("the schema 8 fixture");
+fn the_rebuilt_scenario_parses() {
+    let policy = NationalGamePolicy::parse(TWELVE).expect("the rebuilt scenario parses");
     assert_eq!(policy.trades, TradeSet::Twelve);
     assert_eq!(policy.commodities.len(), 12);
     assert_eq!(policy.recipes.len(), 11);
@@ -772,20 +772,66 @@ fn schema_8_weights_split_consumer_goods_from_capital_and_leisure_from_services(
             "{counterpart:?}"
         );
     }
+    // Every counterpart's weights, as the text has them.
+    let pinned: [(ForeignCounterpart, [u16; 12]); 12] = [
+        (
+            ForeignCounterpart::Canada,
+            [1537, 374, 663, 285, 1930, 71, 53, 232, 3711, 11, 448, 685],
+        ),
+        (
+            ForeignCounterpart::Mexico,
+            [1632, 338, 659, 243, 1930, 70, 50, 230, 3728, 10, 425, 685],
+        ),
+        (
+            ForeignCounterpart::China,
+            [1642, 312, 658, 224, 1930, 70, 49, 227, 3786, 9, 408, 685],
+        ),
+        (
+            ForeignCounterpart::Russia,
+            [1627, 335, 659, 242, 1930, 70, 50, 229, 3741, 10, 422, 685],
+        ),
+        (
+            ForeignCounterpart::India,
+            [1643, 313, 658, 224, 1930, 70, 49, 227, 3784, 9, 408, 685],
+        ),
+        (
+            ForeignCounterpart::Japan,
+            [1604, 330, 659, 245, 1930, 70, 49, 228, 3770, 10, 420, 685],
+        ),
+        (
+            ForeignCounterpart::EuropeanUnion,
+            [1633, 315, 658, 228, 1930, 70, 49, 227, 3786, 10, 409, 685],
+        ),
+        (
+            ForeignCounterpart::RemainingEurope,
+            [1623, 333, 659, 240, 1930, 70, 49, 228, 3753, 10, 420, 685],
+        ),
+        (
+            ForeignCounterpart::LatinAmericaCaribbean,
+            [1641, 316, 658, 227, 1930, 70, 50, 227, 3777, 9, 410, 685],
+        ),
+        (
+            ForeignCounterpart::WestAsiaNorthAfrica,
+            [1641, 316, 658, 226, 1930, 70, 49, 227, 3779, 9, 410, 685],
+        ),
+        (
+            ForeignCounterpart::SubSaharanAfrica,
+            [1643, 313, 658, 225, 1930, 70, 49, 227, 3782, 9, 409, 685],
+        ),
+        (
+            ForeignCounterpart::RemainingAsiaPacific,
+            [1642, 312, 658, 224, 1930, 70, 49, 227, 3785, 10, 408, 685],
+        ),
+    ];
+    for (counterpart, weights) in pinned {
+        assert_eq!(
+            policy.counterparts[&counterpart].function_weights_bps, weights,
+            "{counterpart:?}"
+        );
+    }
     assert_eq!(
-        policy.counterparts[&ForeignCounterpart::Canada].function_weights_bps,
-        [1537, 374, 663, 285, 1930, 71, 53, 232, 3711, 11, 448, 685]
-    );
-    assert_eq!(policy.dependency.profile.function_weights_bps.len(), 12);
-    assert_eq!(
-        policy
-            .dependency
-            .profile
-            .function_weights_bps
-            .iter()
-            .map(|w| u64::from(*w))
-            .sum::<u64>(),
-        10_000
+        policy.dependency.profile.function_weights_bps,
+        [1644, 310, 658, 222, 1930, 527, 49, 226, 2816, 527, 406, 685]
     );
 }
 
@@ -961,14 +1007,26 @@ fn the_rebuilt_scenario_takes_the_machines_and_the_handling() {
         assert_eq!(commodity.handling, expected, "{key}");
     }
     // Every recipe carries the margin the builder observed, but public provision, which has none.
-    assert!(policy
-        .recipes
-        .values()
-        .all(|r| r.margin_bps.is_some() || r.output == "public_provision"));
-    assert_eq!(
-        policy.recipes[&EconomicFunction::Food].margin_bps,
-        Some(2_468)
-    );
+    let margins = [
+        (EconomicFunction::Food, 2_468),
+        (EconomicFunction::Extraction, 877),
+        (EconomicFunction::EnergyUtilities, 3_725),
+        (EconomicFunction::Manufacturing, 2_059),
+        (EconomicFunction::CapitalGoods, 1_778),
+        (EconomicFunction::ConstructionHousing, 5_586),
+        (EconomicFunction::HouseholdServices, 354),
+        (EconomicFunction::BusinessServices, 2_955),
+        (EconomicFunction::ConsumerGoods, 2_056),
+        (EconomicFunction::LeisureHospitality, 494),
+    ];
+    for (function, margin) in margins {
+        assert_eq!(
+            policy.recipes[&function].margin_bps,
+            Some(margin),
+            "{function:?}"
+        );
+    }
+    assert_eq!(policy.recipes.len(), margins.len() + 1);
     assert_eq!(
         policy.recipes[&EconomicFunction::PublicProvisioning].margin_bps,
         None
@@ -1127,6 +1185,14 @@ fn bad_builder_values_are_refused() {
         (TWELVE.replace("half_periods = 13", "half_periods = 0"), profile("program")),
         (TWELVE.replace("half_periods = 13", "half_periods = 27"), profile("program")),
         (no_earner_with("share_bps = 10000", "share_bps = 0"), profile("program")),
+        (
+            replace_once(
+                TWELVE,
+                no_earner,
+                "[[programs]]\nkey = \"no_earner\"\nkind = \"per_person\"\nrank = 0\namount_per_person_micros = 0\nrecipients = \"no_earner_at_opening\"\n",
+            ),
+            profile("program"),
+        ),
         (
             replace_once(
                 TWELVE,
@@ -1343,7 +1409,7 @@ fn a_crossing_service_has_its_shares() {
         .map(|line| {
             if line.starts_with("export_bps = {") {
                 let at = line.find("business_services = ").expect("its export share");
-                let end = at + line[at..].find(", ").map_or(0, |i| i + 2);
+                let end = at + line[at..].find(", ").expect("a next share") + 2;
                 let mut changed = line.to_owned();
                 changed.replace_range(at..end, "");
                 changed

@@ -584,6 +584,37 @@ pub(super) fn wear_per_period(builder: &Builder<'_>, actor: &ActorContext) -> Re
     wear(machines, equipment_price(builder, actor)?, *life_periods)
 }
 
+/// What one batch of a trade wears of its machines, under schema 8: the equipment's national opening price over
+/// the batches of service a machine of the trade gives, rounded up (O5's refusal reads it).
+///
+/// # Errors
+/// `Policy` for a trade with no machine definition; `Arithmetic` on overflow.
+pub(super) fn wear_per_batch(
+    builder: &Builder<'_>,
+    function: EconomicFunction,
+) -> Result<Currency> {
+    let definition = definitions(builder)?
+        .remove(&function)
+        .ok_or(NationalOpeningError::Policy)?;
+    let price = builder
+        .commodity("equipment")?
+        .price
+        .as_ref()
+        .ok_or(NationalOpeningError::Policy)?
+        .opening
+        .micro_units();
+    let batches = i128::from(definition.service_batches_per_unit);
+    if batches == 0 || price < 0 {
+        return Err(NationalOpeningError::Arithmetic);
+    }
+    Ok(Currency::from_micro_units(
+        price
+            .checked_add(batches - 1)
+            .ok_or(NationalOpeningError::Arithmetic)?
+            / batches,
+    ))
+}
+
 /// Its arithmetic: ceil(machines x price / `life_periods`).
 fn wear(machines: u64, price: Currency, life_periods: u64) -> Result<Currency> {
     let value = super::amount(machines, price)?.micro_units();

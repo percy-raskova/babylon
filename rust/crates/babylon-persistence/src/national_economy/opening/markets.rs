@@ -4,14 +4,19 @@ use super::routes::Network;
 use super::{actors, templates, ActorContext, Builder, NationalOpeningError, Result};
 use crate::national_economy::grain::FinancialDomainId;
 
-use crate::economic_catalog::{EconomicHouseholdSeed, MerchantSeed, ResidentStaffingPoolSeed};
+use crate::economic_catalog::{
+    CommodityAmount, EconomicHouseholdSeed, MerchantSeed, OpeningCommodityStock,
+    ResidentStaffingPoolSeed,
+};
 use crate::national_transport::CargoClass;
 
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
 use babylon_kernel::economic_location::EconomicLocation;
 
-use crate::national_economy::{GameCommodity, GameHandling, GameProcurement, NationalGamePolicy};
+use crate::national_economy::{
+    GameCommodity, GameHandling, GamePrice, GameProcurement, GameRecipe, NationalGamePolicy,
+};
 use babylon_kernel::content_digest;
 use babylon_material_circuit::HouseholdKind;
 use babylon_material_circuit::{
@@ -107,6 +112,7 @@ impl ProviderLocations {
 
 pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     builder.luxury_scales = templates::luxury_scales(builder)?;
+    open_prices(builder)?;
     let retailers = local_retailers(builder)?;
     let mut sites_by_good = BTreeMap::<_, BTreeMap<_, Vec<_>>>::new();
     let actors: Vec<_> = builder.actors.values().cloned().collect();
@@ -120,12 +126,8 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
             .get(&actor.function)
             .ok_or(NationalOpeningError::Policy)?;
         let good = builder.commodity(&recipe.output)?.clone();
-        let price = good
-            .price
-            .as_ref()
-            .ok_or(NationalOpeningError::Policy)?
-            .scaled(actor.price_scale_bps)
-            .map_err(|_| NationalOpeningError::Arithmetic)?;
+        let price = site_price(builder, &actor)?;
+        value_output_stock(builder, &actor, &good, price.opening)?;
         builder.set_offer(SellerOffer {
             site_id: actor.site_id,
             good_id: good.good_id,
@@ -165,7 +167,7 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     let mut preferences = Preferences::default();
     let dealt = dealing::deal_services(builder, &providers, &mut network)?;
     let shops = dealing::deal_shops(builder)?;
-    households(
+    let retail = households(
         builder,
         &retailers,
         &providers,
@@ -179,6 +181,7 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     producers(builder, &providers, &mut network, &mut preferences, &dealt)?;
     super::equipment::wire(builder, &providers, &mut network, &mut preferences)?;
     dealing::deal_goods(builder, &providers, &mut network, &mut preferences)?;
+    shop_offers(builder, &retail)?;
     let policies = &mut builder.opening.policies;
     policies
         .offers
@@ -502,7 +505,7 @@ fn households(
     network: &mut Network<'_>,
     preferences: &mut Preferences,
     dealings: &Dealings<'_>,
-) -> Result<()> {
+) -> Result<BTreeMap<(SiteId, String), u64>> {
     let Dealings {
         services: dealt,
         shops,
@@ -582,9 +585,30 @@ fn households(
         }
     }
     check_bounds(builder.opening.policies.household_purchases.len())?;
-    // Supply and fractional sourcing are calculated once from the location total.
-    for ((retailer, key), required) in retail_requirements {
-        retail_stock(builder, retailer, &key, required)?;
+    restock(
+        builder,
+        providers,
+        network,
+        preferences,
+        retail_requirements,
+    )
+}
+
+/// The shops' restocking, from the location totals: each (shop, good) is sourced once. Before schema 8 the
+/// shop's offer is set here; under schema 8 it waits for its rows and is handed back (`shop_offers`).
+fn restock(
+    builder: &mut Builder<'_>,
+    providers: &Providers,
+    network: &mut Network<'_>,
+    preferences: &mut Preferences,
+    requirements: BTreeMap<(SiteId, String), u64>,
+) -> Result<BTreeMap<(SiteId, String), u64>> {
+    let schema_8 = builder.policy.trades == TradeSet::Twelve;
+    for ((retailer, key), required) in &requirements {
+        let (retailer, key, required) = (*retailer, key.as_str(), *required);
+        if !schema_8 {
+            retail_stock(builder, retailer, key, required, None)?;
+        }
         procure(
             builder,
             providers,
@@ -592,29 +616,38 @@ fn households(
             preferences,
             ProcurementNeed {
                 buyer: retailer,
-                key: &key,
+                key,
                 required,
                 buffer_periods: builder.policy.retailer_buffer_periods,
             },
         )?;
     }
-    Ok(())
+    Ok(if schema_8 {
+        requirements
+    } else {
+        BTreeMap::new()
+    })
 }
 
+/// A shop's offer, stock and working cash of one good. `paid` is what the shop pays a unit under schema 8
+/// (D6): the scenario's price moved to it, and its stock and cash valued at it; `None` before, the scenario's
+/// price at the shop's scale.
 fn retail_stock(
     builder: &mut Builder<'_>,
     retailer: SiteId,
     key: &str,
     required: u64,
+    paid: Option<Currency>,
 ) -> Result<()> {
     let good = builder.commodity(key)?.clone();
     let actor = builder.actors[&retailer].clone();
-    let price = good
-        .price
-        .as_ref()
-        .ok_or(NationalOpeningError::Policy)?
-        .scaled(actor.price_scale_bps)
-        .map_err(|_| NationalOpeningError::Arithmetic)?;
+    let national = good.price.as_ref().ok_or(NationalOpeningError::Policy)?;
+    let price = match paid {
+        Some(paid) => moved(national, paid)?,
+        None => national
+            .scaled(actor.price_scale_bps)
+            .map_err(|_| NationalOpeningError::Arithmetic)?,
+    };
     let handling_charge = handling_charge(handling(builder.policy, key)?, actor.wage)?;
     let unit_price = super::sum_amount(price.opening, handling_charge)?;
     let minimum = super::sum_amount(price.minimum, handling_charge)?;
@@ -633,7 +666,14 @@ fn retail_stock(
         },
     };
     builder.set_offer(offer);
-    let opening_stock = actors::stock(builder, key, stock, actor.price_scale_bps)?;
+    let opening_stock = OpeningCommodityStock {
+        amount: CommodityAmount {
+            good_id: good.good_id,
+            unit_id: good.unit_id,
+            quantity: stock,
+        },
+        total_cost: super::amount(stock, price.opening)?,
+    };
     let working_cash = super::amount(
         builder.policy.working_capital_periods,
         super::amount(required, price.opening)?,
@@ -734,16 +774,63 @@ fn producers(
                     let rows = dealing::service_rows(
                         builder, providers, &exported, &actor, key, home, required,
                     )?;
-                    for (provider, cap) in rows {
+                    for &(provider, cap) in &rows {
                         if provider == actor.site_id {
                             return Err(NationalOpeningError::Policy);
                         }
                         push_service_input(builder, &actor, &good, provider, cap)?;
                     }
+                    service_cash(builder, &actor, key, &rows)?;
                 }
             }
         }
     }
+    Ok(())
+}
+
+/// Schema 8: the part of a workplace's opening cash that is one of its service inputs counts the input at its
+/// providers' own opening prices, by the shares of its rows, in place of the national one: the same units, at
+/// planned batches, times the periods of working capital. It can go up or down. A goods input stays at the
+/// national price. Run once the providers' offers are set and the service rows written.
+fn service_cash(
+    builder: &mut Builder<'_>,
+    actor: &ActorContext,
+    key: &str,
+    rows: &[(SiteId, u64)],
+) -> Result<()> {
+    if builder.policy.trades != TradeSet::Twelve || rows.is_empty() {
+        return Ok(());
+    }
+    let coefficient = *builder
+        .policy
+        .recipes
+        .get(&actor.function)
+        .and_then(|recipe| recipe.inputs.get(key))
+        .ok_or(NationalOpeningError::Policy)?;
+    let good = builder.commodity(key)?;
+    let national = good
+        .price
+        .as_ref()
+        .ok_or(NationalOpeningError::Policy)?
+        .scaled(actor.price_scale_bps)
+        .map_err(|_| NationalOpeningError::Arithmetic)?
+        .opening;
+    let mut priced = Vec::with_capacity(rows.len());
+    for &(provider, cap) in rows {
+        let price = builder
+            .posted_price(provider, good.good_id, good.unit_id)
+            .ok_or(NationalOpeningError::Policy)?;
+        priced.push((cap, price));
+    }
+    let units = super::quantity(actor.planned_batches, coefficient)?;
+    let own = super::amount(units, average_price(&priced, national)?)?.micro_units();
+    let nationally = super::amount(units, national)?.micro_units();
+    let change = own
+        .checked_sub(nationally)
+        .and_then(|gap| gap.checked_mul(i128::from(builder.policy.working_capital_periods)))
+        .ok_or(NationalOpeningError::Arithmetic)?;
+    let site = builder.site_mut(actor.site_id)?;
+    site.opening_cash = super::sum_amount(site.opening_cash, Currency::from_micro_units(change))?;
     Ok(())
 }
 
@@ -1030,6 +1117,310 @@ pub(super) fn procure(
     }
     Ok(())
 }
+/// A workplace's opening price (O5, schema 8): the national price plus its labor part at its own wage,
+/// `p + floor((w_site - w_nation) x L x (10_000 + margin_bps) / (10_000 x n))`, `L` and `n` the recipe's batch.
+/// The floor is toward negative infinity (`div_euclid`) where the site's wage is below the nation's.
+///
+/// # Errors
+/// `Price(trade)` for a result not above 0; `Policy` for a recipe with no margin or no output;
+/// `Arithmetic` on overflow.
+pub(super) fn own_price(
+    trade: EconomicFunction,
+    national: Currency,
+    site_wage: Currency,
+    national_wage: Currency,
+    recipe: &GameRecipe,
+) -> Result<Currency> {
+    let margin = recipe.margin_bps.ok_or(NationalOpeningError::Policy)?;
+    let units = i128::from(recipe.output_units_per_batch);
+    if units == 0 {
+        return Err(NationalOpeningError::Policy);
+    }
+    let labor = site_wage
+        .micro_units()
+        .checked_sub(national_wage.micro_units())
+        .and_then(|gap| gap.checked_mul(i128::from(recipe.labor_hours_per_batch)))
+        .and_then(|part| part.checked_mul(10_000 + i128::from(margin)))
+        .ok_or(NationalOpeningError::Arithmetic)?;
+    let price = national
+        .micro_units()
+        .checked_add(labor.div_euclid(10_000 * units))
+        .ok_or(NationalOpeningError::Arithmetic)?;
+    if price <= 0 {
+        return Err(NationalOpeningError::Price(trade));
+    }
+    Ok(Currency::from_micro_units(price))
+}
+
+/// A price moved to a new opening by the ratio of the new opening to the old: the minimum, the maximum and the
+/// step each rounded down, and at least one micro.
+fn moved(price: &GamePrice, opening: Currency) -> Result<GamePrice> {
+    let (from, to) = (price.opening.micro_units(), opening.micro_units());
+    if from <= 0 || to <= 0 {
+        return Err(NationalOpeningError::Arithmetic);
+    }
+    let by = |figure: Currency| -> Result<Currency> {
+        let scaled = figure
+            .micro_units()
+            .checked_mul(to)
+            .ok_or(NationalOpeningError::Arithmetic)?;
+        Ok(Currency::from_micro_units((scaled / from).max(1)))
+    };
+    Ok(GamePrice {
+        opening,
+        minimum: by(price.minimum)?,
+        maximum: by(price.maximum)?,
+        step: by(price.step)?,
+    })
+}
+
+/// The opening's national wage of a trade: `floor(payroll / (employee persons x hours))` over its domestic
+/// sites, the figure the builder solves with (the census's `payroll_micros_per_period`).
+///
+/// # Errors
+/// `Policy` for a trade with no employee at home; `Arithmetic` on overflow.
+pub(super) fn opening_national_wage(
+    builder: &Builder<'_>,
+    trade: EconomicFunction,
+) -> Result<Currency> {
+    let mut payroll = 0_i128;
+    let mut hours = 0_i128;
+    for actor in builder
+        .actors
+        .values()
+        .filter(|a| a.function == trade && matches!(a.location, EconomicLocation::County(_)))
+    {
+        let site_hours =
+            super::quantity(actor.employee_persons, builder.policy.work_hours_per_person)?;
+        payroll = payroll
+            .checked_add(super::amount(site_hours, actor.wage)?.micro_units())
+            .ok_or(NationalOpeningError::Arithmetic)?;
+        hours += i128::from(site_hours);
+    }
+    if hours == 0 {
+        return Err(NationalOpeningError::Policy);
+    }
+    Ok(Currency::from_micro_units(payroll.div_euclid(hours)))
+}
+
+/// What a trade's batch costs at the nation's wage and the national prices: labor, inputs and the wear of its
+/// machines (O5's refusal compares the price of a batch with it).
+fn batch_cost(
+    builder: &Builder<'_>,
+    function: EconomicFunction,
+    recipe: &GameRecipe,
+) -> Result<i128> {
+    let wage = builder
+        .national_wages
+        .get(&function)
+        .ok_or(NationalOpeningError::Policy)?;
+    let mut cost = super::amount(recipe.labor_hours_per_batch, *wage)?.micro_units();
+    for (key, coefficient) in &recipe.inputs {
+        if let Some(price) = &builder.commodity(key)?.price {
+            cost = cost
+                .checked_add(super::amount(*coefficient, price.opening)?.micro_units())
+                .ok_or(NationalOpeningError::Arithmetic)?;
+        }
+    }
+    cost.checked_add(super::equipment::wear_per_batch(builder, function)?.micro_units())
+        .ok_or(NationalOpeningError::Arithmetic)
+}
+
+/// O5's refusal: every private trade with a recipe prices a batch at or above its cost at the nation's wage,
+/// `national price x n >= L x national wage + sum(inputs x national prices) + wear per batch`. Public
+/// provision is left out (its fee is not its cost) and distribution has no recipe.
+///
+/// # Errors
+/// `UnderCost(trade)` for the first trade under its cost.
+pub(super) fn refuse_under_cost(builder: &Builder<'_>) -> Result<()> {
+    for (function, recipe) in &builder.policy.recipes {
+        if recipe.margin_bps.is_none() {
+            continue;
+        }
+        let price = builder
+            .commodity(&recipe.output)?
+            .price
+            .as_ref()
+            .ok_or(NationalOpeningError::Policy)?
+            .opening;
+        let revenue = super::amount(recipe.output_units_per_batch, price)?.micro_units();
+        if revenue < batch_cost(builder, *function, recipe)? {
+            return Err(NationalOpeningError::UnderCost(*function));
+        }
+    }
+    Ok(())
+}
+
+/// Under schema 8, the national wage of each private trade and O5's refusal, before any price is read.
+fn open_prices(builder: &mut Builder<'_>) -> Result<()> {
+    if builder.policy.trades != TradeSet::Twelve {
+        return Ok(());
+    }
+    let trades: Vec<_> = builder
+        .policy
+        .recipes
+        .iter()
+        .filter(|(_, recipe)| recipe.margin_bps.is_some())
+        .map(|(function, _)| *function)
+        .collect();
+    for function in trades {
+        let wage = opening_national_wage(builder, function)?;
+        builder.national_wages.insert(function, wage);
+    }
+    refuse_under_cost(builder)
+}
+
+/// The price a workplace posts for what it makes: under schema 8 a private trade's own price (O5) with its
+/// minimum, maximum and step moved by the same ratio; public provision's fee and every price before schema 8 are
+/// the scenario's at the site's scale.
+pub(super) fn site_price(builder: &Builder<'_>, actor: &ActorContext) -> Result<GamePrice> {
+    let recipe = builder
+        .policy
+        .recipes
+        .get(&actor.function)
+        .ok_or(NationalOpeningError::Policy)?;
+    let national = builder
+        .commodity(&recipe.output)?
+        .price
+        .as_ref()
+        .ok_or(NationalOpeningError::Policy)?;
+    if recipe.margin_bps.is_none() {
+        return national
+            .scaled(actor.price_scale_bps)
+            .map_err(|_| NationalOpeningError::Arithmetic);
+    }
+    let wage = builder
+        .national_wages
+        .get(&actor.function)
+        .ok_or(NationalOpeningError::Policy)?;
+    moved(
+        national,
+        own_price(actor.function, national.opening, actor.wage, *wage, recipe)?,
+    )
+}
+
+/// A private trade's stock of its own product is worth its own price (schema 8); the compiler first valued it
+/// at the national price, before the national wage was known.
+fn value_output_stock(
+    builder: &mut Builder<'_>,
+    actor: &ActorContext,
+    good: &GameCommodity,
+    opening: Currency,
+) -> Result<()> {
+    if builder.policy.recipes[&actor.function].margin_bps.is_none() {
+        return Ok(());
+    }
+    let site = builder.site_mut(actor.site_id)?;
+    if let Some(stock) = site
+        .opening_stock
+        .iter_mut()
+        .find(|s| s.amount.good_id == good.good_id && s.amount.unit_id == good.unit_id)
+    {
+        stock.total_cost = super::amount(stock.amount.quantity, opening)?;
+    }
+    Ok(())
+}
+
+/// The average of what a shop pays: `ceil(sum(cap x price) / sum(cap))` over its rows, `(cap, price)`; the
+/// national price for no row.
+fn average_price(rows: &[(u64, Currency)], national: Currency) -> Result<Currency> {
+    let mut caps = 0_i128;
+    let mut paid = 0_i128;
+    for (cap, price) in rows {
+        caps += i128::from(*cap);
+        paid = paid
+            .checked_add(
+                price
+                    .micro_units()
+                    .checked_mul(i128::from(*cap))
+                    .ok_or(NationalOpeningError::Arithmetic)?,
+            )
+            .ok_or(NationalOpeningError::Arithmetic)?;
+    }
+    if caps == 0 {
+        return Ok(national);
+    }
+    Ok(Currency::from_micro_units(
+        paid.checked_add(caps - 1)
+            .ok_or(NationalOpeningError::Arithmetic)?
+            / caps,
+    ))
+}
+
+/// What a shop pays a unit of a good (D6): over its restocking rows of the good, home and abroad, the sum of
+/// each row's cap times its supplier's own opening price, over the sum of the caps, rounded up. Where the good
+/// has no maker anywhere (`procure` finds no provider of it and writes no row), the good's national price. The
+/// rows and the offers are read as `Builder::settle_rows` leaves them.
+///
+/// # Errors
+/// `Policy` for a shop that holds no restocking row of a good of which a maker exists, or whose supplier
+/// posts no offer of it; `Arithmetic` on overflow.
+pub(super) fn paid_price(builder: &Builder<'_>, shop: SiteId, key: &str) -> Result<Currency> {
+    let good = builder.commodity(key)?;
+    let national = good
+        .price
+        .as_ref()
+        .ok_or(NationalOpeningError::Policy)?
+        .opening;
+    let rows = &builder.opening.policies.replenishment;
+    let start = rows.partition_point(|row| row.buyer_site_id < shop);
+    let mut paid = Vec::new();
+    for row in rows[start..]
+        .iter()
+        .take_while(|row| row.buyer_site_id == shop)
+        .filter(|row| {
+            row.good_id == good.good_id && row.unit_id == good.unit_id && row.maximum_purchase > 0
+        })
+    {
+        let offer = builder
+            .offer(row.supplier_site_id, row.good_id, row.unit_id)
+            .ok_or(NationalOpeningError::Policy)?;
+        paid.push((row.maximum_purchase, offer.unit_price));
+    }
+    if paid.is_empty() && has_maker(builder, key) {
+        return Err(NationalOpeningError::Policy);
+    }
+    average_price(&paid, national)
+}
+
+/// Whether a workplace with people at work makes the good.
+fn has_maker(builder: &Builder<'_>, key: &str) -> bool {
+    builder.actors.values().any(|actor| {
+        actor.process_id.is_some()
+            && actor.employed > 0
+            && builder
+                .policy
+                .recipes
+                .get(&actor.function)
+                .is_some_and(|recipe| recipe.output == key)
+    })
+}
+
+/// Schema 8: the shops' offers, stock and working cash, once every maker's offer is final and every restocking
+/// row is written. Each shop posts a good at what it pays plus its charge (D6).
+fn shop_offers(
+    builder: &mut Builder<'_>,
+    requirements: &BTreeMap<(SiteId, String), u64>,
+) -> Result<()> {
+    if requirements.is_empty() {
+        return Ok(());
+    }
+    builder.settle_rows();
+    let mut priced = Vec::with_capacity(requirements.len());
+    for ((shop, key), required) in requirements {
+        priced.push((
+            *shop,
+            key.as_str(),
+            *required,
+            paid_price(builder, *shop, key)?,
+        ));
+    }
+    for (shop, key, required, paid) in priced {
+        retail_stock(builder, shop, key, required, Some(paid))?;
+    }
+    Ok(())
+}
+
 pub(super) fn payroll(builder: &Builder<'_>, site: SiteId) -> Result<Currency> {
     let actor = builder
         .actors
@@ -1353,5 +1744,201 @@ mod foreign_share_controls {
         );
         assert_eq!(foreign_share_bps(&shipped, wayne(), "food"), Ok(2_500));
         assert_eq!(foreign_share_bps(&shipped, canada, "food"), Ok(2_500));
+    }
+}
+
+#[cfg(test)]
+mod own_price_controls {
+    use super::*;
+
+    fn micros(value: i128) -> Currency {
+        Currency::from_micro_units(value)
+    }
+
+    /// 16 hours for 100 units at a margin of 1,400 basis points.
+    fn recipe() -> GameRecipe {
+        GameRecipe {
+            output: "food".to_owned(),
+            output_units_per_batch: 100,
+            labor_hours_per_batch: 16,
+            inputs: BTreeMap::new(),
+            margin_bps: Some(1_400),
+        }
+    }
+
+    #[test]
+    fn own_price_follows_the_wage() {
+        // $5.00 + floor($10.00 x 16 x 11,400 / 1,000,000) = $6.824.
+        assert_eq!(
+            own_price(
+                EconomicFunction::Food,
+                micros(5_000_000),
+                micros(40_000_000),
+                micros(30_000_000),
+                &recipe()
+            ),
+            Ok(micros(6_824_000))
+        );
+        // The nation's own wage keeps the national price; a lower wage lowers it, rounded down.
+        assert_eq!(
+            own_price(
+                EconomicFunction::Food,
+                micros(5_000_000),
+                micros(30_000_000),
+                micros(30_000_000),
+                &recipe()
+            ),
+            Ok(micros(5_000_000))
+        );
+        assert_eq!(
+            own_price(
+                EconomicFunction::Food,
+                micros(5_000_000),
+                micros(29_990_000),
+                micros(30_000_000),
+                &recipe()
+            ),
+            Ok(micros(5_000_000 - 1_824))
+        );
+        // A gap of one micro is a fraction of a micro, rounded toward negative infinity.
+        assert_eq!(
+            own_price(
+                EconomicFunction::Food,
+                micros(5_000_000),
+                micros(29_999_999),
+                micros(30_000_000),
+                &recipe()
+            ),
+            Ok(micros(4_999_999))
+        );
+    }
+
+    #[test]
+    fn a_price_not_above_zero_is_refused() {
+        // $5.00 - $7.296 is below zero.
+        assert_eq!(
+            own_price(
+                EconomicFunction::Food,
+                micros(5_000_000),
+                micros(0),
+                micros(40_000_000),
+                &recipe()
+            ),
+            Err(NationalOpeningError::Price(EconomicFunction::Food))
+        );
+        let public = GameRecipe {
+            margin_bps: None,
+            ..recipe()
+        };
+        assert_eq!(
+            own_price(
+                EconomicFunction::PublicProvisioning,
+                micros(5_000_000),
+                micros(40_000_000),
+                micros(30_000_000),
+                &public
+            ),
+            Err(NationalOpeningError::Policy)
+        );
+    }
+
+    #[test]
+    fn a_shop_pays_the_average_of_its_rows() {
+        let national = micros(9_999_999);
+        // Caps 70 and 30 at $10.00 and $4.00.
+        assert_eq!(
+            average_price(
+                &[(70, micros(10_000_000)), (30, micros(4_000_000))],
+                national
+            ),
+            Ok(micros(8_200_000))
+        );
+        // Rounded up: ceil(31 / 3).
+        assert_eq!(
+            average_price(&[(2, micros(10)), (1, micros(11))], national),
+            Ok(micros(11))
+        );
+        // No row, no cap: the national price.
+        assert_eq!(average_price(&[], national), Ok(national));
+    }
+
+    #[test]
+    fn a_price_moves_by_the_ratio_of_its_opening() {
+        let price = GamePrice {
+            opening: micros(1_000),
+            minimum: micros(250),
+            maximum: micros(4_000),
+            step: micros(10),
+        };
+        assert_eq!(
+            moved(&price, micros(1_500)),
+            Ok(GamePrice {
+                opening: micros(1_500),
+                minimum: micros(375),
+                maximum: micros(6_000),
+                step: micros(15)
+            })
+        );
+        // Each rounded down and at least one micro.
+        assert_eq!(
+            moved(&price, micros(3)),
+            Ok(GamePrice {
+                opening: micros(3),
+                minimum: micros(1),
+                maximum: micros(12),
+                step: micros(1)
+            })
+        );
+    }
+
+    #[test]
+    fn a_shop_with_no_row_of_a_good_that_is_made_is_refused() {
+        use crate::national_transport;
+        use babylon_kernel::geography::CountyGeoid;
+        use babylon_material_circuit::ProcessId;
+        let policy = NationalGamePolicy::parse(include_str!(
+            "../../../../../../content/scenarios/national-rebuilt/defines.toml"
+        ))
+        .expect("the text admits");
+        let transport = national_transport::national_transport_reference().expect("transport");
+        let mut builder = Builder::new(&policy, None, transport, None).expect("builder");
+        let location =
+            EconomicLocation::domestic_county(CountyGeoid::try_from("26163").expect("county"))
+                .expect("a domestic location");
+        let actor = |id: u8, function, process_id| ActorContext {
+            site_id: SiteId::from_bytes([id; 32]),
+            function,
+            source_ownership: None,
+            location,
+            employed: 10,
+            employee_persons: 10,
+            force: 10,
+            wage: micros(30_000_000),
+            price_scale_bps: 10_000,
+            planned_batches: 1,
+            process_id,
+        };
+        let shop = actor(1, EconomicFunction::DistributionTransport, None);
+        let maker = actor(
+            2,
+            EconomicFunction::Food,
+            Some(ProcessId::from_bytes([9; 32])),
+        );
+        let shop_id = shop.site_id;
+        builder.actors.insert(shop.site_id, shop);
+        builder.actors.insert(maker.site_id, maker);
+        let requirements = BTreeMap::from([((shop_id, "food".to_owned()), 100_u64)]);
+        assert_eq!(
+            shop_offers(&mut builder, &requirements),
+            Err(NationalOpeningError::Policy)
+        );
+        // With no maker of the good anywhere the shop pays the national price.
+        builder.actors.retain(|id, _| *id == shop_id);
+        let national = policy.commodities["food"]
+            .price
+            .as_ref()
+            .expect("a price")
+            .opening;
+        assert_eq!(paid_price(&builder, shop_id, "food"), Ok(national));
     }
 }

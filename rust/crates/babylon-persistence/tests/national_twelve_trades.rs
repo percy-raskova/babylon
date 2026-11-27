@@ -8,7 +8,7 @@ use babylon_material_circuit::{
     AccountId, CommodityKind, FinalDemandPrincipalId, GoodId, HouseholdCohort, HouseholdKind,
     HouseholdNeedBasis, HouseholdWant, LaborCompensation, ProductiveEquipment, PublicAccountId,
     PublicProgramTerms, PublicSpendingRule, PublicTransferTreatment, RollingProcessSupply,
-    ServiceConnection, SiteId, TaxBasis, WantTier,
+    SellerOffer, ServiceConnection, SiteId, TaxBasis, WantTier,
 };
 use babylon_persistence::economic_catalog::{
     self, CapturedEconomicCatalog, EconomicCatalogError, EconomicCatalogInput, SourceArtifact,
@@ -999,11 +999,18 @@ fn every_workplace_can_pay_for_its_first_period() {
     let mut unplanned: BTreeMap<String, (u64, u64)> = BTreeMap::new();
     let mut shown = 0;
     let mut checked = 0_u64;
+    // The national price of each service, and for the workplaces short at the opening the dearest provider's
+    // price over it (basis points), by trade.
+    let national =
+        national_prices(&NationalGamePolicy::parse(fixture_text()).expect("the text admits"));
+    let mut dearest: BTreeMap<String, i128> = BTreeMap::new();
+    let mut domestic_cash = 0_i128;
     for site in opening
         .sites
         .iter()
         .filter(|site| matches!(site.location, EconomicLocation::County(_)))
     {
+        domestic_cash += site.opening_cash.micro_units();
         let floor = opening
             .policies
             .service_inputs
@@ -1027,6 +1034,22 @@ fn every_workplace_can_pay_for_its_first_period() {
                 .map(|member| member.employed)
                 .sum::<u64>();
             let planned: u64 = site.processes.iter().map(|p| p.planned_batches).sum();
+            for row in opening
+                .policies
+                .service_inputs
+                .iter()
+                .filter(|row| row.buyer_site_id == site.site_id)
+            {
+                let offer = opening
+                    .policies
+                    .offers
+                    .iter()
+                    .find(|o| o.site_id == row.provider_site_id && o.good_id == row.good_id)
+                    .expect("the provider offers it");
+                let over = offer.unit_price.micro_units() * 10_000 / national[&row.good_id];
+                let entry = dearest.entry(format!("{:?}", site.function)).or_default();
+                *entry = (*entry).max(over);
+            }
             let table = if planned == 0 {
                 &mut unplanned
             } else {
@@ -1045,6 +1068,10 @@ fn every_workplace_can_pay_for_its_first_period() {
         }
     }
     println!("workplaces with a service input: {checked}");
+    println!("domestic workplaces' opening cash in all: {domestic_cash} micros");
+    println!(
+        "dearest provider's price over the national, in basis points of it, by trade: {dearest:?}"
+    );
     println!("short by trade (workplaces, workers): {short:?}");
     println!("short and planning no batch, by trade (workplaces, workers): {unplanned:?}");
     assert!(short.is_empty(), "workplaces short: {short:?}");
@@ -2954,14 +2981,14 @@ fn the_fixture_keeps_its_places() {
 fn the_map_does_not_follow_the_food_recipe() {
     let text = std::str::from_utf8(FIXTURE).expect("the fixture is text");
     // The food recipe's batch (5,000 units in 126 hours) and the food need (28 a person) as the text has
-    // them, each replaced by another.
+    // them, each replaced by another. The new batch stays above its cost at the nation's wage (O5, Task 14b).
     let recipe = "labor_hours_per_batch = 126\nmargin_bps = 2468\noutput = \"food\"\noutput_units_per_batch = 5000\n";
     let need = "[[household_needs]]\nbasis = \"persons\"\ngood = \"food\"\nunits_per_basis = 28\n";
     let changed = replace_once(
         &replace_once(
             text,
             recipe,
-            "labor_hours_per_batch = 160\nmargin_bps = 2468\noutput = \"food\"\noutput_units_per_batch = 3\n",
+            "labor_hours_per_batch = 160\nmargin_bps = 2468\noutput = \"food\"\noutput_units_per_batch = 6500\n",
         ),
         need,
         "[[household_needs]]\nbasis = \"persons\"\ngood = \"food\"\nunits_per_basis = 1\n",
@@ -3938,4 +3965,345 @@ fn the_dealing_of_goods_fits_its_bounds() {
     assert!(counts.0 <= 262_144 && counts.1 <= 262_144);
     assert!(counts.2 <= 65_536 && counts.3 <= 262_144);
     assert_eq!(counts, (64_140, 71_794, 9_886, 56_102));
+}
+
+// ---- Task 14b: own prices, the shop's paid price and the refusal under cost ----
+
+/// The national opening price of each product by its good, from the policy as the text has it.
+fn national_prices(policy: &NationalGamePolicy) -> BTreeMap<GoodId, i128> {
+    policy
+        .commodities
+        .values()
+        .filter_map(|good| Some((good.good_id, good.price.as_ref()?.opening.micro_units())))
+        .collect()
+}
+
+/// The sites of one trade with their county, wage and persons at work (employees paid a wage).
+fn trade_wages(
+    catalog: &CapturedEconomicCatalog,
+    function: EconomicFunction,
+) -> Vec<(SiteId, EconomicLocation, i128, i128)> {
+    let opening = catalog.opening();
+    let paid: BTreeMap<_, _> = opening
+        .employment
+        .iter()
+        .filter_map(|term| match term.compensation {
+            LaborCompensation::Wage(wage) => Some((term.member_id, wage.micro_units())),
+            _ => None,
+        })
+        .collect();
+    let mut persons = BTreeMap::<SiteId, i128>::new();
+    for pool in &opening.staffing {
+        for member in &pool.members {
+            if paid.contains_key(&member.member.member_id()) {
+                *persons.entry(pool.pool.site_id()).or_default() += i128::from(member.employed);
+            }
+        }
+    }
+    opening
+        .sites
+        .iter()
+        .filter(|site| site.function == function)
+        .filter_map(|site| {
+            Some((
+                site.site_id,
+                site.location,
+                site_wage(catalog, site.site_id)?.micro_units(),
+                *persons.get(&site.site_id)?,
+            ))
+        })
+        .collect()
+}
+
+/// The nation's wage of a trade as the compiler reads it: the payroll of its domestic sites over their
+/// employees' hours, rounded down.
+fn national_wage_of(catalog: &CapturedEconomicCatalog, function: EconomicFunction) -> i128 {
+    let (mut payroll, mut persons) = (0_i128, 0_i128);
+    for (_, location, wage, employed) in trade_wages(catalog, function) {
+        if matches!(location, EconomicLocation::County(_)) {
+            payroll += wage * employed;
+            persons += employed;
+        }
+    }
+    payroll / persons
+}
+
+/// The offer a seller posts for a good.
+fn offer_of(catalog: &CapturedEconomicCatalog, site: SiteId, good: GoodId) -> Option<&SellerOffer> {
+    catalog
+        .opening()
+        .policies
+        .offers
+        .iter()
+        .find(|offer| offer.site_id == site && offer.good_id == good)
+}
+
+/// O5's price on figures read from the text: the national price plus the labor part at the site's wage.
+fn own_price_of(
+    policy: &NationalGamePolicy,
+    function: EconomicFunction,
+    wage: i128,
+    national_wage: i128,
+) -> i128 {
+    let recipe = &policy.recipes[&function];
+    let national = policy.commodities[&recipe.output]
+        .price
+        .as_ref()
+        .expect("a priced product")
+        .opening
+        .micro_units();
+    let margin = i128::from(recipe.margin_bps.expect("a private trade"));
+    national
+        + ((wage - national_wage) * i128::from(recipe.labor_hours_per_batch) * (10_000 + margin))
+            .div_euclid(10_000 * i128::from(recipe.output_units_per_batch))
+}
+
+#[test]
+fn every_private_workplace_posts_its_own_price() {
+    let catalog = captured();
+    let policy = NationalGamePolicy::parse(fixture_text()).expect("the text admits");
+    let mut by_trade = BTreeMap::<String, (u64, u64)>::new();
+    for function in TradeSet::Twelve.functions() {
+        let Some(recipe) = policy.recipes.get(function) else {
+            continue;
+        };
+        let Some(margin) = recipe.margin_bps else {
+            continue;
+        };
+        assert!(margin > 0);
+        let good = &policy.commodities[&recipe.output];
+        let national = national_wage_of(catalog, *function);
+        let national_price = good.price.as_ref().expect("a price").opening.micro_units();
+        let (mut sites, mut moved) = (0_u64, 0_u64);
+        for (site, location, wage, _) in trade_wages(catalog, *function) {
+            let offer = offer_of(catalog, site, good.good_id).expect("a maker offers its product");
+            let expected = own_price_of(&policy, *function, wage, national);
+            assert_eq!(
+                offer.unit_price.micro_units(),
+                expected,
+                "{function:?} at {location:?}"
+            );
+            sites += 1;
+            moved += u64::from(expected != national_price);
+        }
+        by_trade.insert(format!("{function:?}"), (sites, moved));
+    }
+    println!("private trades: (workplaces with a wage, of them at a price other than the national): {by_trade:?}");
+    assert_eq!(by_trade.len(), 10);
+    assert!(by_trade
+        .values()
+        .all(|(sites, moved)| *sites > 0 && *moved > 0));
+}
+
+#[test]
+fn wayne_services_cost_more_where_pay_is_higher() {
+    let catalog = captured();
+    let policy = NationalGamePolicy::parse(fixture_text()).expect("the text admits");
+    let function = EconomicFunction::HouseholdServices;
+    let recipe = &policy.recipes[&function];
+    let good = &policy.commodities[&recipe.output];
+    let national_price = good.price.as_ref().expect("a price").opening.micro_units();
+    let national_wage = national_wage_of(catalog, function);
+    let sites = trade_wages(catalog, function);
+    let wayne: Vec<_> = sites
+        .iter()
+        .filter(|(_, location, ..)| *location == county(WAYNE))
+        .collect();
+    assert!(!wayne.is_empty(), "household services in Wayne");
+    let margin = i128::from(recipe.margin_bps.expect("a margin"));
+    for (site, _, wage, _) in &wayne {
+        let over = offer_of(catalog, *site, good.good_id)
+            .expect("an offer")
+            .unit_price
+            .micro_units()
+            - national_price;
+        let labor =
+            ((wage - national_wage) * i128::from(recipe.labor_hours_per_batch) * (10_000 + margin))
+                .div_euclid(10_000 * i128::from(recipe.output_units_per_batch));
+        assert_eq!(over, labor);
+        println!("Wayne household services at {wage} micros an hour (the nation's {national_wage}) posts {over} micros over the national price");
+    }
+    // Pay and price rise together across the trade's county sites.
+    let mut priced: Vec<(i128, i128)> = sites
+        .iter()
+        .filter(|(_, location, ..)| matches!(location, EconomicLocation::County(_)))
+        .map(|(site, _, wage, _)| {
+            let price = offer_of(catalog, *site, good.good_id)
+                .expect("an offer")
+                .unit_price
+                .micro_units();
+            (*wage, price)
+        })
+        .collect();
+    priced.sort_unstable();
+    assert!(priced.windows(2).all(|pair| pair[0].1 <= pair[1].1));
+    assert!(priced.first().expect("a site").1 < priced.last().expect("a site").1);
+}
+
+#[test]
+fn a_public_provider_posts_the_scenario_s_fee() {
+    let catalog = captured();
+    let policy = NationalGamePolicy::parse(fixture_text()).expect("the text admits");
+    let fee = &policy.commodities[&policy.recipes[&EconomicFunction::PublicProvisioning].output];
+    let fee_micros = fee.price.as_ref().expect("a fee").opening.micro_units();
+    let (mut home, mut abroad) = (0_u64, 0_u64);
+    for site in catalog
+        .opening()
+        .sites
+        .iter()
+        .filter(|site| site.function == EconomicFunction::PublicProvisioning)
+    {
+        let offer =
+            offer_of(catalog, site.site_id, fee.good_id).expect("a provider offers its fee");
+        assert_eq!(offer.unit_price.micro_units(), fee_micros, "{}", site.label);
+        if matches!(site.location, EconomicLocation::County(_)) {
+            home += 1;
+        } else {
+            abroad += 1;
+        }
+    }
+    println!("public provision posts the scenario's fee of {fee_micros} micros at {home} sites at home and {abroad} abroad");
+    assert!(home > 0 && abroad > 0);
+}
+
+#[test]
+fn a_product_under_cost_is_refused() {
+    let text = replace_once(
+        fixture_text(),
+        "label = \"Food for one person for a day\"\nmaximum_price_micros = 7687072\nminimum_price_micros = 480442\nopening_price_micros = 1921768\nprice_step_micros = 48044\n",
+        "label = \"Food for one person for a day\"\nmaximum_price_micros = 1\nminimum_price_micros = 1\nopening_price_micros = 1\nprice_step_micros = 1\n",
+    );
+    match capture_text(&text) {
+        Err(EconomicCatalogError::NationalOpening(
+            national_economy::NationalOpeningError::UnderCost(function),
+        )) => assert_eq!(function, EconomicFunction::Food),
+        other => panic!(
+            "food at one micro should be refused as under cost, got {:?}",
+            other.map(|_| ())
+        ),
+    }
+    // The scenario as written compiles.
+    assert_eq!(captured().compiler_version(), "national-world-v13");
+}
+
+/// The (shop, good) pairs of the opening: each retailer of a stored good with the households it serves.
+fn shop_pairs(
+    catalog: &CapturedEconomicCatalog,
+    policy: &NationalGamePolicy,
+) -> BTreeSet<(SiteId, String)> {
+    let keys: BTreeMap<GoodId, &String> = policy
+        .commodities
+        .iter()
+        .filter(|(_, good)| good.cargo.is_some())
+        .map(|(key, good)| (good.good_id, key))
+        .collect();
+    catalog
+        .opening()
+        .policies
+        .household_purchases
+        .iter()
+        .filter_map(|row| Some((row.retailer_site_id, (*keys.get(&row.good_id)?).clone())))
+        .collect()
+}
+
+#[test]
+fn the_shop_posts_what_it_pays() {
+    let catalog = captured();
+    let opening = catalog.opening();
+    let policy = NationalGamePolicy::parse(fixture_text()).expect("the text admits");
+    let function_at: BTreeMap<SiteId, (EconomicFunction, EconomicLocation)> = opening
+        .sites
+        .iter()
+        .map(|site| (site.site_id, (site.function, site.location)))
+        .collect();
+    let (mut pairs, mut foreign_pairs, mut cheaper) = (0_u64, 0_u64, 0_u64);
+    let mut largest_gap = (0_i128, String::new());
+    let mut by_good = BTreeMap::<String, u64>::new();
+    let mut at_national = 0_u64;
+    let mut off_national = BTreeMap::<String, u64>::new();
+    for (shop, key) in shop_pairs(catalog, &policy) {
+        let good = &policy.commodities[&key];
+        let national = good.price.as_ref().expect("a price").opening.micro_units();
+        let rows: Vec<_> = opening
+            .policies
+            .replenishment
+            .iter()
+            .filter(|row| {
+                row.buyer_site_id == shop && row.good_id == good.good_id && row.maximum_purchase > 0
+            })
+            .collect();
+        if rows.is_empty() {
+            at_national += 1;
+            continue;
+        }
+        let priced: Vec<(i128, i128, EconomicLocation)> = rows
+            .iter()
+            .map(|row| {
+                (
+                    i128::from(row.maximum_purchase),
+                    offer_of(catalog, row.supplier_site_id, good.good_id)
+                        .expect("a supplier offers it")
+                        .unit_price
+                        .micro_units(),
+                    function_at[&row.supplier_site_id].1,
+                )
+            })
+            .collect();
+        let caps: i128 = priced.iter().map(|row| row.0).sum();
+        let paid = (priced.iter().map(|row| row.0 * row.1).sum::<i128>() + caps - 1) / caps;
+        let handling = good.handling.expect("a shop good has handling");
+        let wage = site_wage(catalog, shop)
+            .expect("a shop pays a wage")
+            .micro_units();
+        let charge = (i128::from(handling.hours) * wage + i128::from(handling.units) - 1)
+            / i128::from(handling.units);
+        let posted = offer_of(catalog, shop, good.good_id)
+            .expect("a shop offers the good")
+            .unit_price
+            .micro_units();
+        assert_eq!(posted, paid + charge, "{shop:?} {key}");
+        pairs += 1;
+        // Counted for the hand-over: a posted price more than 1% from the national price plus the charge.
+        if (posted - (national + charge)).abs() * 100 > national + charge {
+            *off_national.entry(key.clone()).or_default() += 1;
+        }
+        if !matches!(function_at[&shop].1, EconomicLocation::County(_)) {
+            continue;
+        }
+        let home: Vec<_> = priced
+            .iter()
+            .filter(|row| matches!(row.2, EconomicLocation::County(_)))
+            .collect();
+        let abroad: Vec<_> = priced
+            .iter()
+            .filter(|row| !matches!(row.2, EconomicLocation::County(_)))
+            .collect();
+        if !abroad.is_empty() && !home.is_empty() {
+            foreign_pairs += 1;
+            let home_caps: i128 = home.iter().map(|row| row.0).sum();
+            let home_paid =
+                (home.iter().map(|row| row.0 * row.1).sum::<i128>() + home_caps - 1) / home_caps;
+            let abroad_caps: i128 = abroad.iter().map(|row| row.0).sum();
+            let abroad_paid = abroad.iter().map(|row| row.0 * row.1).sum::<i128>() / abroad_caps;
+            if abroad_paid < home_paid {
+                // The cheaper goods from abroad bring the shop's price under what its home rows alone cost.
+                assert!(paid < home_paid, "{shop:?} {key}");
+                cheaper += 1;
+                *by_good.entry(key.clone()).or_default() += 1;
+                if home_paid - paid > largest_gap.0 {
+                    largest_gap = (
+                        home_paid - paid,
+                        format!("{key} against the national {national}"),
+                    );
+                }
+            }
+        }
+    }
+    println!("shop and good pairs priced from their rows: {pairs}; with rows at home and abroad: {foreign_pairs}; of them with a cheaper foreign row: {cheaper} by good {by_good:?}; largest gap under the home rows alone: {largest_gap:?}");
+    println!(
+        "(shop, good) pairs with no maker anywhere, posted at the national price: {at_national}"
+    );
+    println!("shops whose posted price differs from the national price plus charge by more than 1%, by good: {off_national:?}");
+    assert_eq!(at_national, 0);
+    assert!(pairs > 0 && cheaper > 0);
 }

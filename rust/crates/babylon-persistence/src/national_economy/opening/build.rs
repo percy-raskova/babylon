@@ -71,6 +71,10 @@ pub enum NationalOpeningError {
     Route,
     Bounds,
     Arithmetic,
+    /// A private product opens under its cost at the nation's average wage (O5, schema 8).
+    UnderCost(EconomicFunction),
+    /// A workplace's own opening price is not above zero (O5, schema 8).
+    Price(EconomicFunction),
     Workforce(AllocationError),
     Households(HouseholdAllocationError),
     HouseholdTime(HouseholdTimeAllocationError),
@@ -126,6 +130,8 @@ pub(in crate::national_economy) struct Builder<'a> {
     pub(in crate::national_economy) logistics_nodes: BTreeMap<EconomicLocation, LogisticsNodeId>,
     /// The luxury scale of each account the scenario names, found once, after the households exist.
     pub(in crate::national_economy) luxury_scales: BTreeMap<FinalDemandPrincipalId, u32>,
+    /// The opening's national wage of each private trade with a recipe, set once under schema 8 (O5).
+    pub(in crate::national_economy) national_wages: BTreeMap<EconomicFunction, Currency>,
     /// Indices of the final rows, built once when the fund's programs are worked out.
     pub(in crate::national_economy) fund_indices: Indices,
     offer_indices: BTreeMap<(SiteId, GoodId, UnitId), usize>,
@@ -379,6 +385,7 @@ impl<'a> Builder<'a> {
                 .map(|node| (node.location(), actors::node_id(node.id())))
                 .collect(),
             luxury_scales: BTreeMap::new(),
+            national_wages: BTreeMap::new(),
             fund_indices: Indices::default(),
             offer_indices: BTreeMap::new(),
             procurement_indices: BTreeMap::new(),
@@ -456,8 +463,23 @@ impl<'a> Builder<'a> {
             self.opening.policies.offers.push(offer);
         }
     }
-    /// The offer a seller posts for a good. Valid once `markets::wire` has sorted the offers (it sorts them
-    /// last, after which no offer is written); the offer indices are not kept through that sort.
+    /// The opening price a seller posts for a good, while the offers are still being written (the indices are
+    /// true until the offers are sorted without `settle_rows`).
+    pub(in crate::national_economy) fn posted_price(
+        &self,
+        site: SiteId,
+        good: GoodId,
+        unit: UnitId,
+    ) -> Option<Currency> {
+        let index = self.offer_indices.get(&(site, good, unit))?;
+        self.opening
+            .policies
+            .offers
+            .get(*index)
+            .map(|offer| offer.unit_price)
+    }
+    /// The offer a seller posts for a good. Valid once the offers are sorted (`settle_rows`, or `markets::wire`
+    /// at its end, after which no offer is written); the offer indices are not kept through a plain sort.
     pub(in crate::national_economy) fn offer(
         &self,
         site: SiteId,
@@ -469,6 +491,34 @@ impl<'a> Builder<'a> {
             .binary_search_by_key(&(site, good, unit), |o| (o.site_id, o.good_id, o.unit_id))
             .ok()
             .and_then(|index| offers.get(index))
+    }
+    /// Sorts the offers and the restocking rows into the order they are written in, and keeps their indices
+    /// true to it, so that `offer` and a binary search of the rows read them and `set_offer` still writes.
+    pub(in crate::national_economy) fn settle_rows(&mut self) {
+        let policies = &mut self.opening.policies;
+        policies
+            .offers
+            .sort_unstable_by_key(|r| (r.site_id, r.good_id, r.unit_id));
+        policies
+            .replenishment
+            .sort_unstable_by_key(|r| (r.buyer_site_id, r.supplier_site_id, r.good_id, r.unit_id));
+        self.offer_indices = policies
+            .offers
+            .iter()
+            .enumerate()
+            .map(|(index, r)| ((r.site_id, r.good_id, r.unit_id), index))
+            .collect();
+        self.procurement_indices = policies
+            .replenishment
+            .iter()
+            .enumerate()
+            .map(|(index, r)| {
+                (
+                    (r.buyer_site_id, r.supplier_site_id, r.good_id, r.unit_id),
+                    index,
+                )
+            })
+            .collect();
     }
     pub(in crate::national_economy) fn add_procurement(
         &mut self,

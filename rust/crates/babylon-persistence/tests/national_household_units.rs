@@ -110,8 +110,9 @@ fn pooled_catalog() -> CapturedEconomicCatalog {
     catalog
 }
 
-/// The twelve-trade scenario's defines (policy schema 8): the plan's fixture.
-const TWELVE_TRADES_DEFINES: &[u8] = include_bytes!("fixtures/national_twelve_trades.defines.toml");
+/// The twelve-trade scenario's defines (policy schema 8): the rebuilt scenario the builder writes.
+const TWELVE_TRADES_DEFINES: &[u8] =
+    include_bytes!("../../../../content/scenarios/national-rebuilt/defines.toml");
 
 /// The scenario a bench run names: the shipped one, or the twelve trades.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2019,7 +2020,7 @@ fn three_periods_with_benefits_close() {
 }
 
 /// An opening that carries its own fund and programs keeps them on the bench: one fund account and the
-/// fixture's two programs, the bench adding none.
+/// scenario's three programs, the bench adding none.
 #[test]
 fn the_bench_keeps_an_opening_s_own_fund() {
     let (catalog, _census) = Scenario::TwelveTrades.captured();
@@ -2030,9 +2031,9 @@ fn the_bench_keeps_an_opening_s_own_fund() {
         Scenario::TwelveTrades.wages(),
     )
     .expect("the bench opens");
-    assert_eq!(bench.own_programs(), ["laid_off", "no_earner"]);
+    assert_eq!(bench.own_programs(), ["laid_off", "no_earner", "residence"]);
     assert_eq!(bench.no_earner_per_person(), None);
-    assert_eq!(opening.institutions.programs.len(), 2);
+    assert_eq!(opening.institutions.programs.len(), 3);
     let funds: Vec<_> = opening
         .institutions
         .public_budgets
@@ -2473,12 +2474,12 @@ fn the_twelve_trades_sizes() {
         BTreeMap::from([("dependency", 6), ("domestic", 1900), ("foreign", 12)])
     );
     assert_eq!(sizes.pools, 8691);
-    assert_eq!(sizes.members, 23281);
-    assert_eq!(sizes.employment_terms, 23281);
-    assert_eq!(sizes.member_labor_rows, 23281);
-    assert_eq!(sizes.offers_goods, 3079);
+    assert_eq!(sizes.members, 23283);
+    assert_eq!(sizes.employment_terms, 23283);
+    assert_eq!(sizes.member_labor_rows, 23283);
+    assert_eq!(sizes.offers_goods, 3931);
     assert_eq!(sizes.offers_services, 5914);
-    assert_eq!(sizes.market_rows_at_most, 12072);
+    assert_eq!(sizes.market_rows_at_most, 13776);
     assert_eq!(sizes.members_outside_their_place, 0);
     assert_eq!(sizes.seeker_rows, 94416);
     assert_eq!(sizes.members_with_seekers, 94416);

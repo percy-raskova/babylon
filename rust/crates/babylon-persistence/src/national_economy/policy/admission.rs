@@ -1144,6 +1144,9 @@ fn profile(
         || raw.opening_employment_bps > 10_000
         || raw.persons_per_household == 0
         || raw.price_scale_bps == 0
+        // Under schema 8 a foreign workplace's prices follow its own wage (O5): a scale on top would
+        // count the cut twice.
+        || (trades == TradeSet::Twelve && raw.price_scale_bps != 10_000)
         || raw.function_weights_bps.len() != trades.functions().len()
         || raw
             .function_weights_bps

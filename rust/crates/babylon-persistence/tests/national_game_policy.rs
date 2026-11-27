@@ -618,6 +618,32 @@ fn the_rebuilt_scenario_parses() {
 }
 
 #[test]
+fn a_price_scale_is_refused_under_schema_8() {
+    let policy = NationalGamePolicy::parse(TWELVE).expect("the rebuilt scenario");
+    assert!(policy
+        .counterparts
+        .values()
+        .all(|p| p.price_scale_bps == 10_000));
+    // Mexico's own block, through its scale line.
+    let start = TWELVE.find("[counterpart.\"mexico\"]").expect("mexico");
+    let end = start
+        + TWELVE[start..]
+            .find("price_scale_bps = 10000")
+            .expect("its scale");
+    let changed = format!(
+        "{}price_scale_bps = 4000{}",
+        &TWELVE[..end],
+        &TWELVE[end + "price_scale_bps = 10000".len()..]
+    );
+    assert_eq!(
+        NationalGamePolicy::parse(&changed).err(),
+        Some(NationalGamePolicyError::Profile("mexico".to_owned()))
+    );
+    // The shipped file's scales (schema 7) still parse.
+    assert!(NationalGamePolicy::parse(SOURCE).is_ok());
+}
+
+#[test]
 fn the_shipped_policy_keeps_its_shape() {
     let policy = NationalGamePolicy::parse(SOURCE).expect("the shipped policy");
     assert_eq!(policy.trades, TradeSet::Ten);
@@ -831,7 +857,7 @@ fn schema_8_weights_split_consumer_goods_from_capital_and_leisure_from_services(
     }
     assert_eq!(
         policy.dependency.profile.function_weights_bps,
-        [1644, 310, 658, 222, 1930, 527, 49, 226, 2816, 527, 406, 685]
+        [1644, 310, 658, 222, 1930, 70, 49, 226, 3791, 9, 406, 685]
     );
 }
 

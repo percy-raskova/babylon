@@ -40,7 +40,8 @@ use std::sync::OnceLock;
 use uuid::Uuid;
 
 const SHIPPED: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
-const FIXTURE: &[u8] = include_bytes!("fixtures/national_twelve_trades.defines.toml");
+const FIXTURE: &[u8] =
+    include_bytes!("../../../../content/scenarios/national-rebuilt/defines.toml");
 const COHORTS_V1: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../src/babylon/data/reference/economy/national_cohort_reference_2024.csv.gz"
@@ -992,6 +993,10 @@ fn every_workplace_can_pay_for_its_first_period() {
     let catalog = captured();
     let opening = catalog.opening();
     let mut short: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    // A short workplace that plans no batch: its cash holds no inputs (cash is the working capital of its
+    // payroll and of its inputs at PLANNED batches), while its service-input rows are sized at its whole
+    // workforce, which may fill a batch the site's hours do not.
+    let mut unplanned: BTreeMap<String, (u64, u64)> = BTreeMap::new();
     let mut shown = 0;
     let mut checked = 0_u64;
     for site in opening
@@ -1021,7 +1026,13 @@ fn every_workplace_can_pay_for_its_first_period() {
                 .flat_map(|pool| pool.members.iter())
                 .map(|member| member.employed)
                 .sum::<u64>();
-            let entry = short.entry(format!("{:?}", site.function)).or_default();
+            let planned: u64 = site.processes.iter().map(|p| p.planned_batches).sum();
+            let table = if planned == 0 {
+                &mut unplanned
+            } else {
+                &mut short
+            };
+            let entry = table.entry(format!("{:?}", site.function)).or_default();
             entry.0 += 1;
             entry.1 += workers;
             if shown < 10 {
@@ -1035,7 +1046,12 @@ fn every_workplace_can_pay_for_its_first_period() {
     }
     println!("workplaces with a service input: {checked}");
     println!("short by trade (workplaces, workers): {short:?}");
+    println!("short and planning no batch, by trade (workplaces, workers): {unplanned:?}");
     assert!(short.is_empty(), "workplaces short: {short:?}");
+    assert_eq!(
+        unplanned,
+        BTreeMap::from([("LeisureHospitality".to_owned(), (1, 1))])
+    );
 }
 
 #[test]
@@ -1092,18 +1108,128 @@ fn want_sensitive_counts(catalog: &CapturedEconomicCatalog) -> (usize, usize, us
 
 #[test]
 fn the_fixture_without_wants_keeps_its_rows() {
-    let counts = want_sensitive_counts(captured());
+    static CATALOG: OnceLock<CapturedEconomicCatalog> = OnceLock::new();
+    let catalog = CATALOG
+        .get_or_init(|| captured_text(&without_wants(std::str::from_utf8(FIXTURE).expect("utf8"))));
+    let counts = want_sensitive_counts(catalog);
     println!("purchase rows, handling rows, offers: {counts:?}");
     assert_eq!(counts, (10_876, 2_020, 8_993));
 }
 
-/// Two want rows on the fixture, as the builder will write them: a comfort of shop goods and a luxury
-/// service, with the shop's handling row for the good that is only wanted.
+/// The text with `old` replaced by `new`; `old` must be in it exactly once.
+fn replace_once(text: &str, old: &str, new: &str) -> String {
+    assert_eq!(text.matches(old).count(), 1, "{old}");
+    text.replacen(old, new, 1)
+}
+
+/// The text with the line that starts with `prefix` replaced by `new` (which ends its own line, or is empty
+/// to drop the line); exactly one line starts so.
+fn replace_line(text: &str, prefix: &str, new: &str) -> String {
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with(prefix))
+        .collect();
+    assert_eq!(lines.len(), 1, "{prefix}");
+    replace_once(text, &format!("{}\n", lines[0]), new)
+}
+
+/// The text without the block that opens at `start` (through its blank line).
+fn remove_block(text: &str, start: &str) -> String {
+    let from = text.find(start).expect("a block to remove");
+    let to = from + text[from..].find("\n\n").expect("its blank line") + 2;
+    let mut out = text.to_owned();
+    out.replace_range(from..to, "");
+    out
+}
+
+/// The text without any `[[place_grants]]` row.
+fn without_grants(text: &str) -> String {
+    let mut out = text.to_owned();
+    while out.contains("[[place_grants]]\n") {
+        out = remove_block(&out, "[[place_grants]]\n");
+    }
+    out
+}
+
+/// The text without its luxury scales, which are its last table.
+fn without_luxury_scales(text: &str) -> String {
+    let at = text.find("[luxury_scale.by_account]").expect("the scales");
+    assert!(
+        text[at..]
+            .lines()
+            .skip(1)
+            .all(|line| line.is_empty() || line.starts_with('"')),
+        "the scales are the last table"
+    );
+    text[..at].to_owned()
+}
+
+/// The text without any `[[household_wants]]` row, and without the handling row that only a want gives
+/// consumer goods: a scenario with the needs alone.
+fn without_wants(text: &str) -> String {
+    let mut out = text.to_owned();
+    while out.contains("[[household_wants]]\n") {
+        out = remove_block(&out, "[[household_wants]]\n");
+    }
+    replace_once(
+        &out,
+        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 40\nhandling_hours = 5\nhandling_units = 52\n",
+        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 40\n",
+    )
+}
+
+/// The text with every share of a service that crosses the border taken out, and no crossing service.
+fn without_crossing(text: &str) -> String {
+    let mut out = replace_once(
+        text,
+        "crossing_services = [\"business_services\"]",
+        "crossing_services = []",
+    );
+    let mut found = 0;
+    for line in text
+        .lines()
+        .filter(|line| line.starts_with("import_bps = {") || line.starts_with("export_bps = {"))
+    {
+        found += 1;
+        // The share and its comma, after the key.
+        let at = line.find("business_services = ").expect("a share");
+        let after = &line[at + "business_services = ".len()..];
+        let digits = after.find(',').expect("another share follows");
+        let cut = format!("{}{}", &line[..at], &after[digits + 2..]);
+        out = replace_once(&out, line, &cut);
+    }
+    assert!(found > 1, "the shares of the crossing service");
+    out
+}
+
+/// The text with a share of business services, in micros of its own key, on the markets' import line and on
+/// every counterpart's and the dependency's export line.
+fn with_crossing_shares(text: &str, imports: u64, exports: u64) -> String {
+    let mut out = replace_once(
+        text,
+        "crossing_services = []",
+        "crossing_services = [\"business_services\"]",
+    );
+    out = replace_once(
+        &out,
+        "import_bps = { ",
+        &format!("import_bps = {{ business_services = {imports}, "),
+    );
+    out.replace(
+        "export_bps = { ",
+        &format!("export_bps = {{ business_services = {exports}, "),
+    )
+}
+
+/// Two want rows on the scenario, as the builder will write them: a comfort of shop goods and a luxury
+/// service, with the shop's handling row for the good that is only wanted. The text's own wants and luxury
+/// scales are replaced; `scale` is a table of scales, or empty.
 fn wants_text(leisure_per_person: u64, scale: &str) -> String {
-    let text = std::str::from_utf8(FIXTURE).expect("utf8").replacen(
+    let text = without_luxury_scales(&without_wants(std::str::from_utf8(FIXTURE).expect("utf8")));
+    let text = replace_once(
+        &text,
         "[commodity.consumer_goods]\n",
         "[commodity.consumer_goods]\nhandling_hours = 1\nhandling_units = 1\n",
-        1,
     );
     format!(
         "{text}\n[[household_wants]]\ngood = \"consumer_goods\"\ntier = \"comfort\"\nbasis = \"persons\"\nunits_per_basis = 3\n\n[[household_wants]]\ngood = \"leisure\"\ntier = \"luxury\"\nbasis = \"persons\"\nunits_per_basis = {leisure_per_person}\n{scale}"
@@ -1279,11 +1405,21 @@ fn the_shop_handles_consumer_goods() {
             .opening_stock
             .iter()
             .any(|s| (s.amount.good_id, s.amount.unit_id) == key && s.amount.quantity > 0));
-        assert!(opening.policies.replenishment.iter().any(|r| (
-            r.buyer_site_id,
-            r.good_id,
-            r.unit_id
-        ) == (retailer, key.0, key.1)));
+        assert!(
+            opening
+                .policies
+                .replenishment
+                .iter()
+                .any(|r| (r.buyer_site_id, r.good_id, r.unit_id) == (retailer, key.0, key.1)),
+            "{} at {:?} stock {:?} restocks no consumer goods",
+            site.label,
+            site.location,
+            site.opening_stock
+                .iter()
+                .filter(|s| (s.amount.good_id, s.amount.unit_id) == key)
+                .map(|s| s.amount.quantity)
+                .collect::<Vec<_>>()
+        );
     }
 }
 
@@ -1371,28 +1507,21 @@ fn fixture_text() -> &'static str {
     std::str::from_utf8(FIXTURE).expect("utf8")
 }
 
-/// The fixture with the fund's two shares at 2,530 and the table of shares by part, if any.
+/// The scenario with the fund's two shares at 2,530, its table of shares by part replaced by `table` (or
+/// left out when empty) and its place grants taken out.
 fn fund_text(table: &str) -> String {
-    fixture_text().replacen(
-        "wage_tax_share_bps = 0\noperating_income_tax_share_bps = 0\nreserve_periods = 2\n",
-        &format!(
-            "wage_tax_share_bps = 2530\noperating_income_tax_share_bps = 2530\nreserve_periods = 2\n{table}"
-        ),
-        1,
-    )
+    let text = replace_once(
+        fixture_text(),
+        "operating_income_tax_share_bps = 2878\nreserve_periods = 2\nwage_tax_share_bps = 2878\n",
+        "operating_income_tax_share_bps = 2530\nreserve_periods = 2\nwage_tax_share_bps = 2530\n",
+    );
+    without_grants(&replace_line(&text, "share_by_part = ", table))
 }
 
-const RESIDENCE_ROW: &str = "\n[[programs]]\nkey = \"residence\"\nkind = \"own_needs\"\nrank = 0\nshare_bps = 10000\nrecipients = \"collective_residence_at_opening\"\n";
-
-/// The fixture with its fund at 2,530, `no_earner` paying each account its own needs and a `residence`
-/// program, and what else the test adds (a table of shares by part before the programs, grant rows after).
+/// The scenario with its fund at 2,530, its `no_earner` and `residence` programs (each account paid its own
+/// needs), no place grants but the rows the test adds, and its table of shares by part replaced by `table`.
 fn programmed_text(table: &str, grants: &str) -> String {
-    let text = fund_text(table).replacen(
-        "kind = \"per_person\"\nrank = 0\namount_per_person_micros = 1595033714\n",
-        "kind = \"own_needs\"\nrank = 0\nshare_bps = 10000\n",
-        1,
-    );
-    format!("{text}{RESIDENCE_ROW}{grants}")
+    format!("{}{grants}", fund_text(table))
 }
 
 fn capture_text(text: &str) -> Result<CapturedEconomicCatalog, EconomicCatalogError> {
@@ -1410,13 +1539,13 @@ fn refused_as_policy(text: &str) -> bool {
     )
 }
 
-/// The fixture with its fund at 2,530 only, captured once.
+/// The scenario with the fund at 2,530 and no grants, captured once.
 fn funded() -> &'static CapturedEconomicCatalog {
     static CATALOG: OnceLock<CapturedEconomicCatalog> = OnceLock::new();
     CATALOG.get_or_init(|| capture_text(&fund_text("")).expect("the funded fixture captures"))
 }
 
-/// The fixture with the fund, own-needs programs and a `residence` program, captured once.
+/// The scenario with the fund at 2,530, its own-needs programs and no grants, captured once.
 fn programmed() -> &'static CapturedEconomicCatalog {
     static CATALOG: OnceLock<CapturedEconomicCatalog> = OnceLock::new();
     CATALOG.get_or_init(|| {
@@ -1732,7 +1861,7 @@ fn wayne_part(
 
 #[test]
 fn a_place_grant_is_paid_by_the_fund() {
-    let base = captured();
+    let base = programmed();
     let parts = parts(base);
     let (label, body, funded_grants) = wayne_part(base, &parts);
     let total: i128 = funded_grants.values().sum();
@@ -2140,7 +2269,7 @@ fn fund_cash_and_budget(catalog: &CapturedEconomicCatalog) -> (i128, i128) {
 
 #[test]
 fn the_fund_opens_with_two_periods_of_its_payments() {
-    for (name, catalog) in [("fixture", captured()), ("programmed", programmed())] {
+    for (name, catalog) in [("rebuilt", captured()), ("programmed", programmed())] {
         let (cash, expected) = fund_cash_and_budget(catalog);
         println!("{name}: the fund opens with {cash} micros");
         assert_eq!(cash, expected, "{name}");
@@ -2150,7 +2279,7 @@ fn the_fund_opens_with_two_periods_of_its_payments() {
 
 #[test]
 fn a_short_fund_cuts_the_grants_first() {
-    let base = captured();
+    let base = programmed();
     let parts = parts(base);
     let (label, _, funded_grants) = wayne_part(base, &parts);
     let row = funded_grants.values().sum::<i128>() / 2;
@@ -2235,8 +2364,9 @@ fn the_support_unit_is_a_period_of_food() {
 
 #[test]
 fn a_public_provider_s_grant_covers_its_wear() {
-    // A grant is payroll + inputs + wear - receipts (never below 0), recomputed from the opening's own rows;
-    // a machine's wear is its $4,000.00 over a life of 100 periods, $40.00, so the rest is whole machines.
+    // A grant is payroll + inputs + wear - receipts (never below 0), recomputed from the opening's own rows.
+    // The wear is the machines `ceil(force / workers_per_machine)` of public provision at the machine's
+    // opening price over the life in periods, rounded up (`opening/equipment.rs` `wear`).
     let catalog = captured();
     let policy = NationalGamePolicy::parse(fixture_text()).expect("the text admits");
     let opening = catalog.opening();
@@ -2250,7 +2380,35 @@ fn a_public_provider_s_grant_covers_its_wear() {
             .opening
             .micro_units()
     };
-    let grants = grants_at(catalog, None, 0);
+    let GameMachines::Workers {
+        workers_per_machine,
+        life_periods,
+    } = &policy.equipment.machines
+    else {
+        panic!("the scenario counts workers a machine");
+    };
+    let workers = workers_per_machine[&EconomicFunction::PublicProvisioning];
+    let machine = policy.commodities["equipment"]
+        .price
+        .as_ref()
+        .expect("a price")
+        .opening
+        .micro_units();
+    let life = i128::from(*life_periods);
+    let force: BTreeMap<SiteId, u64> = opening
+        .staffing
+        .iter()
+        .map(|s| (s.pool.site_id(), s.pool.labor_force()))
+        .collect();
+    // A site's grant is its body's part at priority 0 and, where the scenario has a place grant for the
+    // part, the fund's part at the place grants' priority.
+    let mut grants = grants_at(catalog, None, 0);
+    for (site, (_, part)) in grants_at(catalog, None, PLACE_GRANT_PRIORITY) {
+        grants
+            .entry(site)
+            .or_insert((national_economy::fund_account(), 0))
+            .1 += part;
+    }
     let (mut checked, mut machines) = (0_u64, 0_i128);
     for site in opening.sites.iter().filter(|site| {
         site.function == EconomicFunction::PublicProvisioning
@@ -2277,16 +2435,18 @@ fn a_public_provider_s_grant_covers_its_wear() {
         let wear = grant - without_wear;
         assert!(
             wear >= 0,
-            "{}: the grant covers more than payroll and inputs",
-            site.label
+            "{}: the grant {grant} covers more than payroll {} and inputs {inputs} less receipts {receipts} at {batches} batches",
+            site.label,
+            payroll_of(catalog, site)
         );
+        let site_machines = i128::from(force[&site.site_id].div_ceil(workers));
         assert_eq!(
-            wear % 40_000_000,
-            0,
+            wear,
+            (site_machines * machine + life - 1) / life,
             "{}: wear comes in machines",
             site.label
         );
-        machines += wear / 40_000_000;
+        machines += site_machines;
         checked += 1;
     }
     println!("public providers checked: {checked}; machines worn: {machines}");
@@ -2403,49 +2563,104 @@ fn coarsened_sites_have_machines_for_their_force() {
 const PROCESSES_WITH_MACHINES: u64 = 7_462;
 const OPENING_COHORTS: u64 = 54_049;
 
+/// A count of machines: (machines, due so, due by the old measure, worn in millionths of a machine, cohorts
+/// with one batch of service left, their machines).
+type Count = (u128, u128, u128, u128, u64, u128);
+
 #[test]
 fn about_one_machine_in_a_hundred_is_due() {
+    // The cohorts are worn as the engine does (`babylon-material-circuit`, `valuation/equipment.rs`
+    // `wear`): each domestic process's planned batches go to its cohorts in the opening's stored order, a
+    // cohort taking `min(batches left, units x batches_per_unit_per_period, remaining_service_batches)`; a
+    // cohort left with no service ENDS, and its machines are due.
     let catalog = captured();
     let equipment = productive_equipment(catalog);
-    let per_period: BTreeMap<_, _> = equipment
-        .definitions
-        .iter()
-        .map(|d| (d.id, d.batches_per_unit_per_period))
-        .collect();
+    let definitions: BTreeMap<_, _> = equipment.definitions.iter().map(|d| (d.id, d)).collect();
     let definition_of: BTreeMap<_, _> = equipment
         .bindings
         .iter()
         .map(|b| (b.process_id, b.definition_id))
         .collect();
-    let domestic: BTreeSet<_> = catalog
+    let mut planned = BTreeMap::new();
+    let mut trade_of = BTreeMap::new();
+    for site in catalog
         .opening()
         .sites
         .iter()
         .filter(|s| matches!(s.location, EconomicLocation::County(_)))
-        .flat_map(|s| s.processes.iter().map(|p| p.process_id))
-        .collect();
+    {
+        for process in &site.processes {
+            planned.insert(process.process_id, process.planned_batches);
+            trade_of.insert(process.process_id, format!("{:?}", site.function));
+        }
+    }
     let cohorts: Vec<_> = catalog
         .opening()
         .equipment_position
         .cohorts
         .iter()
-        .filter(|c| domestic.contains(&c.process_id))
+        .filter(|c| planned.contains_key(&c.process_id))
         .collect();
-    let (mut machines, mut due) = (0_u128, 0_u128);
+    assert!(
+        cohorts.iter().all(|c| c.usable_from_period == 1),
+        "every cohort is in use from the first period"
+    );
+    // The counts, by trade.
+    let mut by_trade: BTreeMap<String, Count> = BTreeMap::new();
+    let mut worn_by_process: BTreeMap<_, u128> = BTreeMap::new();
+    let mut left: BTreeMap<_, u64> = planned.clone();
     for cohort in &cohorts {
-        let batches = per_period[&definition_of[&cohort.process_id]];
-        machines += u128::from(cohort.units);
-        if cohort.remaining_service_batches <= cohort.units * batches {
-            due += u128::from(cohort.units);
+        let definition = definitions[&definition_of[&cohort.process_id]];
+        let rate = definition.batches_per_unit_per_period;
+        let row = by_trade
+            .entry(trade_of[&cohort.process_id].clone())
+            .or_default();
+        row.0 += u128::from(cohort.units);
+        if cohort.remaining_service_batches <= cohort.units * rate {
+            row.2 += u128::from(cohort.units);
         }
+        let remaining = left.get_mut(&cohort.process_id).expect("a planned process");
+        let used = (*remaining)
+            .min(cohort.units * rate)
+            .min(cohort.remaining_service_batches);
+        *remaining -= used;
+        if used > 0 && cohort.remaining_service_batches == used {
+            row.1 += u128::from(cohort.units);
+        }
+        if cohort.remaining_service_batches == 1 {
+            row.4 += 1;
+            row.5 += u128::from(cohort.units);
+        }
+        worn_by_process.entry(cohort.process_id).or_insert_with(|| {
+            u128::from(planned[&cohort.process_id]) * 1_000_000
+                / u128::from(definition.service_batches_per_unit)
+        });
+    }
+    for (process, worn) in &worn_by_process {
+        by_trade.entry(trade_of[process].clone()).or_default().3 += worn;
+    }
+    let sum = |pick: fn(&Count) -> u128| by_trade.values().map(pick).sum::<u128>();
+    let (machines, due, old, worn) = (sum(|c| c.0), sum(|c| c.1), sum(|c| c.2), sum(|c| c.3));
+    let one_left: u64 = by_trade.values().map(|c| c.4).sum();
+    let one_left_machines = sum(|c| c.5);
+    println!(
+        "all: machines {machines}; due so {due}; old measure {old} ({} per 10,000); worn {worn} millionths; cohorts with one batch left {one_left}, their machines {one_left_machines}",
+        old * 10_000 / machines
+    );
+    for (trade, (m, d, o, w, c1, m1)) in &by_trade {
+        println!(
+            "{trade}: machines {m}; due so {d}; old measure {o}; worn {w} millionths; cohorts with one batch left {c1}, their machines {m1}"
+        );
     }
     let processes: BTreeSet<_> = cohorts.iter().map(|c| c.process_id).collect();
     println!(
-        "machines {machines}, due within a period {due} ({} per 10,000); processes with machines {}; cohorts {}",
-        due * 10_000 / machines,
+        "processes with machines {}; cohorts {}",
         processes.len(),
         cohorts.len()
     );
+    // The machines worn between 5 and 15 in 1,000 of the machines.
+    assert!(worn * 1_000 >= machines * 1_000_000 * 5 && worn * 1_000 <= machines * 1_000_000 * 15);
+    // The machines due, between 5 and 15 in 1,000 of the machines.
     assert!(due * 1_000 >= machines * 5 && due * 1_000 <= machines * 15);
     assert_eq!(processes.len() as u64, PROCESSES_WITH_MACHINES);
     assert_eq!(cohorts.len() as u64, OPENING_COHORTS);
@@ -2453,25 +2668,21 @@ fn about_one_machine_in_a_hundred_is_due() {
 
 // ---- Task 5: trade by product ----
 
-const FIXTURE_IMPORTS: &str = "import_bps = { food = 2500, resources = 2500, materials = 2500, consumer_goods = 2500, equipment = 0 }";
-const CANADA_EXPORTS: &str = "[counterpart.\"canada\"]\nparticipation_bps = 4500\nopening_employment_bps = 9000\npersons_per_household = 3\nwage_fraction_bps = 8333\nprice_scale_bps = 10000\nfunction_weights_bps = [1200, 150, 1000, 150, 1200, 800, 1800, 800, 1500, 500, 600, 300]\nexport_bps = { food = 2500, resources = 2500, materials = 2500, consumer_goods = 2500, equipment = 2500 }";
-
-/// The fixture with its wants (so that the shop buys consumer goods), the import shares of the task's tests
-/// and Canada's consumer goods at 1,000.
+/// The scenario with its wants replaced by two (so that the shop buys consumer goods), and Canada's
+/// consumer goods at 1,000 in its export shares. The imports are the text's own: food 1,102, consumer goods
+/// 4,277 and equipment 4,104.
 fn trade_text() -> String {
-    let text = wants_text(2, "")
-        .replacen(
-            FIXTURE_IMPORTS,
-            "import_bps = { food = 1102, resources = 2500, materials = 2500, consumer_goods = 4277, equipment = 4104 }",
-            1,
-        )
-        .replacen(
-            CANADA_EXPORTS,
-            &CANADA_EXPORTS.replace("consumer_goods = 2500", "consumer_goods = 1000"),
-            1,
-        );
-    assert_ne!(text, wants_text(2, ""));
-    text
+    let text = wants_text(2, "");
+    let start = text.find("[counterpart.\"canada\"]").expect("canada");
+    let end = start + text[start..].find("\n\n").expect("its blank line");
+    let block = replace_once(
+        &text[start..end],
+        "consumer_goods = 721,",
+        "consumer_goods = 1000,",
+    );
+    let changed = format!("{}{block}{}", &text[..start], &text[end..]);
+    assert_ne!(changed, text);
+    changed
 }
 
 fn traded() -> &'static CapturedEconomicCatalog {
@@ -2509,6 +2720,7 @@ fn restocking_rows(
 #[test]
 fn imports_follow_each_product() {
     let catalog = traded();
+    let policy = NationalGamePolicy::parse(&trade_text()).expect("the text admits");
     let at: BTreeMap<SiteId, EconomicLocation> = catalog
         .opening()
         .sites
@@ -2516,7 +2728,18 @@ fn imports_follow_each_product() {
         .map(|s| (s.site_id, s.location))
         .collect();
     for (good, share) in [("food", 1_102_u64), ("consumer_goods", 4_277)] {
-        let mut checked = 0;
+        // A workplace that sells the good for want of a shop in its place, and whose recipe takes it, has two needs
+        // of it whose shares abroad are one row, each rounded down: its row abroad may be one unit under.
+        let commodity = &policy.commodities[good];
+        let sellers: BTreeSet<SiteId> = catalog
+            .opening()
+            .policies
+            .household_purchases
+            .iter()
+            .filter(|row| (row.good_id, row.unit_id) == (commodity.good_id, commodity.unit_id))
+            .map(|row| row.retailer_site_id)
+            .collect();
+        let (mut checked, mut one_under) = (0_u32, 0_u32);
         for (buyer, rows) in restocking_rows(catalog, good) {
             if !matches!(at[&buyer], EconomicLocation::County(_)) {
                 continue;
@@ -2530,11 +2753,19 @@ fn imports_follow_each_product() {
             if rows.len() < 2 || foreign == 0 {
                 continue;
             }
-            assert_eq!(foreign, required * share / 10_000, "{good} {buyer:?}");
+            let floor = required * share / 10_000;
+            assert!(foreign <= floor, "{good} {buyer:?} {rows:?}");
+            let under = floor - foreign;
+            let allowed = u64::from(sellers.contains(&buyer));
+            assert!(under <= allowed, "{good} {buyer:?} {rows:?}: {under} under");
+            one_under += u32::from(under == 1);
             checked += 1;
         }
-        println!("{good}: {checked} domestic buyers with a foreign second row");
+        println!(
+            "{good}: {checked} domestic buyers with a foreign second row, {one_under} one under"
+        );
         assert!(checked > 0, "{good}");
+        assert_eq!(one_under, 1, "{good}: buyers one unit under");
     }
 }
 
@@ -2608,7 +2839,15 @@ fn equipment_abroad_follows_its_share() {
 
 #[test]
 fn the_fixture_sends_no_equipment_abroad_by_share() {
-    let catalog = captured();
+    // The scenario with equipment out of its import shares (the text's own is 4,104).
+    static CATALOG: OnceLock<CapturedEconomicCatalog> = OnceLock::new();
+    let catalog = CATALOG.get_or_init(|| {
+        captured_text(&replace_once(
+            fixture_text(),
+            "equipment = 4104, food = 1102,",
+            "equipment = 0, food = 1102,",
+        ))
+    });
     let equipment = productive_equipment(catalog);
     let at: BTreeMap<SiteId, EconomicLocation> = catalog
         .opening()
@@ -2695,20 +2934,19 @@ fn the_fixture_keeps_its_places() {
 #[test]
 fn the_map_does_not_follow_the_food_recipe() {
     let text = std::str::from_utf8(FIXTURE).expect("the fixture is text");
-    let recipe = "output = \"food\"\noutput_units_per_batch = 16\nlabor_hours_per_batch = 16\n";
-    let need = "[[household_needs]]\ngood = \"food\"\nbasis = \"persons\"\nunits_per_basis = 1\n";
-    assert!(text.matches(recipe).count() == 1 && text.matches(need).count() == 1);
-    let changed = text
-        .replacen(
+    // The food recipe's batch (5,000 units in 126 hours) and the food need (28 a person) as the text has
+    // them, each replaced by another.
+    let recipe = "labor_hours_per_batch = 126\nmargin_bps = 2468\noutput = \"food\"\noutput_units_per_batch = 5000\n";
+    let need = "[[household_needs]]\nbasis = \"persons\"\ngood = \"food\"\nunits_per_basis = 28\n";
+    let changed = replace_once(
+        &replace_once(
+            text,
             recipe,
-            "output = \"food\"\noutput_units_per_batch = 3\nlabor_hours_per_batch = 160\n",
-            1,
-        )
-        .replacen(
-            need,
-            "[[household_needs]]\ngood = \"food\"\nbasis = \"persons\"\nunits_per_basis = 28\n",
-            1,
-        );
+            "labor_hours_per_batch = 160\nmargin_bps = 2468\noutput = \"food\"\noutput_units_per_batch = 3\n",
+        ),
+        need,
+        "[[household_needs]]\nbasis = \"persons\"\ngood = \"food\"\nunits_per_basis = 1\n",
+    );
     let other = capture_text(&changed).expect("the changed fixture captures");
     assert_eq!(county_labels(captured()), county_labels(&other));
     assert_eq!(
@@ -2851,6 +3089,20 @@ fn every_provider_with_workers_has_a_buyer() {
     }
 }
 
+/// The scenario with two wants and utility out of its country services.
+fn state_utility_text() -> String {
+    replace_once(
+        &wants_text(2, ""),
+        "country_services = [\"business_services\", \"leisure\", \"utility\"]",
+        "country_services = [\"business_services\", \"leisure\"]",
+    )
+}
+
+fn state_utility() -> &'static CapturedEconomicCatalog {
+    static CATALOG: OnceLock<CapturedEconomicCatalog> = OnceLock::new();
+    CATALOG.get_or_init(|| captured_text(&state_utility_text()))
+}
+
 #[test]
 fn a_service_of_the_place_is_bought_in_the_place() {
     let policy = NationalGamePolicy::parse(fixture_text()).expect("the fixture admits");
@@ -2874,6 +3126,11 @@ fn a_service_of_the_place_is_bought_in_the_place() {
         }
         println!("{key}: {elsewhere} buyers in a place with no provider");
     }
+    // Utility is bought in the buyer's own state where `country_services` does not name it: the text
+    // with utility taken out of the three country services (`country_services_are_bought_across_the_country`
+    // holds the rule with it in).
+    let policy = NationalGamePolicy::parse(&state_utility_text()).expect("the text admits");
+    let catalog = state_utility();
     let providers = providers_of(catalog, &policy, "utility");
     let place_of: BTreeMap<_, _> = providers
         .iter()
@@ -2892,14 +3149,12 @@ fn a_service_of_the_place_is_bought_in_the_place() {
     assert!(elsewhere > 0, "some buyer's utility is at another location");
 }
 
-const COUNTRY_SERVICES: &str =
-    "country_services = [\"business_services\", \"leisure\", \"utility\"]\nplace_services = [";
-
+/// The scenario's own three country services (business services, leisure and utility) with two wants.
 fn country_text() -> String {
-    wants_text(2, "").replacen("place_services = [", COUNTRY_SERVICES, 1)
+    wants_text(2, "")
 }
 
-/// The fixture with its three country services and its wants, captured once.
+/// The scenario with its three country services and two wants, captured once.
 fn countrywide() -> &'static CapturedEconomicCatalog {
     static CATALOG: OnceLock<CapturedEconomicCatalog> = OnceLock::new();
     CATALOG.get_or_init(|| captured_text(&country_text()))
@@ -2909,29 +3164,65 @@ fn countrywide() -> &'static CapturedEconomicCatalog {
 fn country_services_are_bought_across_the_country() {
     let policy = NationalGamePolicy::parse(&country_text()).expect("the text admits");
     let catalog = countrywide();
-    for (key, out_bound) in [("utility", 11), ("leisure", 3), ("business_services", 12)] {
+    // Units of each service dealt out of state, units dealt to a provider at home, and units whose provider is
+    // abroad (set aside from both sums; `crossing_rows_fit_their_bounds` holds those rows). They follow the numbers.
+    for (key, pinned_out, pinned_dealt, pinned_abroad) in [
+        ("utility", 2_308_311_064_u64, 20_736_854_480_u64, 0_u64),
+        ("leisure", 55_347_955, 993_342_606, 0),
+        (
+            "business_services",
+            15_327_994_737,
+            111_393_276_607,
+            4_004_293_169,
+        ),
+    ] {
         let (with, providers, without, all) = custom_of(catalog, &policy, key);
-        let place_of: BTreeMap<_, _> = providers_of(catalog, &policy, key)
-            .into_iter()
-            .map(|(site, place, _)| (site, place))
+        let found = providers_of(catalog, &policy, key);
+        let place_of: BTreeMap<_, _> = found
+            .iter()
+            .map(|(site, place, _)| (*site, *place))
             .collect();
-        let (mut out, mut dealt) = (0_u64, 0_u64);
+        let mut persons_by_state = BTreeMap::<[u8; 2], u64>::new();
+        for (_, place, persons) in &found {
+            *persons_by_state.entry(state_of(*place)).or_default() += persons;
+        }
+        let (mut out, mut dealt, mut abroad) = (0_u64, 0_u64, 0_u64);
+        let mut asked = BTreeMap::<[u8; 2], u64>::new();
         for (buyer, provider, units) in dealings(catalog, &policy, key) {
+            let Some(place) = place_of.get(&provider) else {
+                abroad += units;
+                continue;
+            };
             dealt += units;
-            if state_of(place_of[&provider]) != state_of(buyer) {
+            *asked.entry(state_of(buyer)).or_default() += units;
+            if state_of(*place) != state_of(buyer) {
                 out += units;
             }
         }
+        // Each state's asked units above its own providers' share of the dealt units, by persons at work.
+        let persons: u64 = persons_by_state.values().sum();
+        let least: u64 = asked
+            .iter()
+            .map(|(state, asked)| {
+                let own = u128::from(dealt)
+                    * u128::from(persons_by_state.get(state).copied().unwrap_or(0))
+                    / u128::from(persons);
+                (u128::from(*asked)).saturating_sub(own)
+            })
+            .sum::<u128>()
+            .try_into()
+            .expect("fits");
         println!(
-            "{key}: {with} of {providers} providers have a buyer; {without} of {all} persons at none; {out} of {dealt} units out of state"
+            "{key}: {with} of {providers} providers have a buyer; {without} of {all} persons at none; {out} of {dealt} units out of state; the least that must cross {least}; {abroad} units at a provider abroad"
         );
         assert!(
             without * 100 < all,
             "{key}: {without} of {all} persons at providers with no buyer"
         );
-        assert!(
-            out * 100 < dealt * out_bound,
-            "{key}: {out} of {dealt} units out of state"
+        assert_eq!(
+            (out, dealt, abroad),
+            (pinned_out, pinned_dealt, pinned_abroad),
+            "{key}: units out of state, dealt at home, at a provider abroad"
         );
     }
 }
@@ -3000,23 +3291,21 @@ const CROSSING_KEY: &str = "business_services";
 const HOME_IMPORT_BPS: u64 = 1_500;
 const EXPORT_BPS: u64 = 2_000;
 
-/// The fixture with its wants and business services crossing the border, as the builder will write it.
+/// The scenario with two wants and business services crossing the border at one share each way, as the
+/// builder writes the keys (the text's own shares differ by region).
 fn crossing_text() -> String {
-    wants_text(2, "")
-        .replacen(
-            "place_services = [",
-            "crossing_services = [\"business_services\"]\nplace_services = [",
-            1,
-        )
-        .replacen(
-            "equipment = 0 }",
-            "equipment = 0, business_services = 1500 }",
-            1,
-        )
-        .replace(
-            "equipment = 2500 }",
-            "equipment = 2500, business_services = 2000 }",
-        )
+    with_crossing_shares(&uncrossed_text(), HOME_IMPORT_BPS, EXPORT_BPS)
+}
+
+/// The scenario with two wants and no service crossing the border.
+fn uncrossed_text() -> String {
+    without_crossing(&wants_text(2, ""))
+}
+
+/// The scenario with two wants and no service crossing the border, captured once.
+fn uncrossed() -> &'static CapturedEconomicCatalog {
+    static CATALOG: OnceLock<CapturedEconomicCatalog> = OnceLock::new();
+    CATALOG.get_or_init(|| captured_text(&uncrossed_text()))
 }
 
 fn crossed() -> &'static CapturedEconomicCatalog {
@@ -3062,7 +3351,7 @@ fn input_rows(
 #[test]
 fn a_home_site_buys_its_share_abroad() {
     let policy = NationalGamePolicy::parse(&crossing_text()).expect("the text admits");
-    let (base, cross) = (wanting(), crossed());
+    let (base, cross) = (uncrossed(), crossed());
     let at = site_locations(cross);
     let (before, after) = (
         input_rows(base, &policy, CROSSING_KEY),
@@ -3112,7 +3401,7 @@ fn a_home_site_buys_its_share_abroad() {
 #[test]
 fn a_site_abroad_buys_its_share_at_home() {
     let policy = NationalGamePolicy::parse(&crossing_text()).expect("the text admits");
-    let (base, cross) = (wanting(), crossed());
+    let (base, cross) = (uncrossed(), crossed());
     let at = site_locations(cross);
     let (before, after) = (
         input_rows(base, &policy, CROSSING_KEY),
@@ -3213,12 +3502,12 @@ fn no_household_crosses() {
     println!("{checked} household rows of {CROSSING_KEY}");
 }
 
-const CROSSING_SERVICE_INPUTS: usize = 11_570;
-const CROSSING_CONNECTIONS: usize = 20_844;
+const CROSSING_SERVICE_INPUTS: usize = 25_236;
+const CROSSING_CONNECTIONS: usize = 34_510;
 
 #[test]
 fn crossing_rows_fit_their_bounds() {
-    let (base, cross) = (wanting(), crossed());
+    let (base, cross) = (uncrossed(), crossed());
     let rows = |catalog: &CapturedEconomicCatalog| {
         let policies = &catalog.opening().policies;
         (
@@ -3237,7 +3526,7 @@ fn crossing_rows_fit_their_bounds() {
 
 #[test]
 fn the_fixture_crosses_nothing() {
-    let catalog = captured();
+    let catalog = uncrossed();
     let at = site_locations(catalog);
     let homes: BTreeMap<_, _> = catalog
         .opening()
@@ -3629,5 +3918,5 @@ fn the_dealing_of_goods_fits_its_bounds() {
     println!("restocking rows, supplier routes, route stages, memberships: {counts:?}; {pools} hundredths of a pool a stage on mean");
     assert!(counts.0 <= 262_144 && counts.1 <= 262_144);
     assert!(counts.2 <= 65_536 && counts.3 <= 262_144);
-    assert_eq!(counts, (24_243, 31_892, 7_228, 41_221));
+    assert_eq!(counts, (64_140, 71_794, 9_886, 56_102));
 }

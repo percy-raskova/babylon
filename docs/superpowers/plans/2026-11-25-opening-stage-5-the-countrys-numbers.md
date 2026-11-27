@@ -2617,8 +2617,9 @@ PRODUCT: Final[Mapping[str, str]]   # trade -> product: food->food, extraction->
 HouseholdKey = Literal["earning_lower_paid_half", "earning_better_paid_forty", "earning_owner",
                        "no_earner_nonowner", "no_earner_owner", "collective_residence"]
 BUDGET_LABEL: Final[Mapping[HouseholdKey, str]]   # `HouseholdBudgetKey::label()`, for a luxury scale's account
-    # (`<part label>:<budget key label>`, Task 11 decision 10) and the metadata: EarningLowerPaidHalf,
-    # EarningBetterPaidForty, EarningOwner, NoEarnerNonowner, NoEarnerOwner, CollectiveResidence
+    # (`<part label>:<budget key label>`, Task 11 decision 10) and the metadata: earning-lower-paid-half,
+    # earning-better-paid-forty, earning-owner, no-earner-nonowner, no-earner-owner, collective-residence
+    # (corrected on 27 November: this text had the variants' names, which the compiler refuses)
 BenefitRule = Literal["each_account_own"]                 # ruling 3 (E8: the compiler works the amounts out)
 PlaceBody = Literal["every_place_even"]                   # ruling 4 (D4)
 ShopImportSaving = Literal["households"]                  # ruling 6 (D6)
@@ -3755,6 +3756,18 @@ def regions(o: Opening, census: Census, w: Written, t: Tiers, settings: Settings
    every written figure (decisions 7 and 8) is unchanged between two rounds; after 100 rounds, `abroad_unsettled`.
 7. **Weights.** A region's hours by trade, shared over 10,000 by largest remainder (`apportion`); a trade at 0 takes
    1 from the trade with most (the policy refuses 0, `admission.rs` `profile`). Written in the policy's Ord order.
+   **The dependency's smallest place is staffed** (27 November). The compiler peoples each dependency by the one
+   `[dependency]` profile, and the one with no observed persons at the template's 50 game residents: 22 in its
+   labor force and 19 at work (`GameProfile::opening_counts` floors twice). A household buys a service in its own
+   place, and the compiler refuses an opening where a service a household needs or wants has nobody at work there
+   (`NationalOpeningError::MissingObservation`). So, in the dependency's weights only, the shop and every trade
+   that sells a period service (`must_be_staffed`: business services, construction and housing, distribution,
+   energy and utilities, household services, leisure and hospitality, public provision) has at least `ceil(10,000
+   / 19) = 527`, which gives it one of the 19 whatever the remainders (the compiler gives a trade the floor of its
+   share first, `external.rs` `partition`); what a trade gains comes off the trade with the most to spare
+   (`staffed_weights`). The scenario's builder applies it after `regions` (`staff_the_dependency`, which reads the
+   three counts from the template), and the metadata keeps the weights by hours beside the written ones. The twelve
+   counterparts are untouched: each has persons enough for one basis point to be thousands at work.
 8. **Shares.** `export_bps[r][i] = half_up(10_000 x beta_r x c_i)`; above 10,000 is `export_share: <region>/<good>`.
    Each region balances by construction; the nation does too (O6.3), up to the rounding of shares and of import
    prices to written micros, which Task 13 reports. For business services the share is what the country sells the
@@ -4047,7 +4060,11 @@ grants, the country services, the crossing service and the luxury scales among t
   national_twelve_trades.defines rust/crates`) includes `content/scenarios/national-rebuilt/defines.toml` instead:
   `include_bytes!("../../../../content/...")` from `tests/*.rs`, `include_bytes!("../../../../../content/...")` from
   `tests/support/*.rs`
-- Delete: `rust/crates/babylon-persistence/tests/fixtures/national_twelve_trades.defines.toml`
+- Delete: `rust/crates/babylon-persistence/tests/fixtures/national_twelve_trades.defines.toml`. The builder's
+  Python tests read it until 27 November; they now take its facts from the builder's template and hold the
+  template's facts and hand-made sections by their digests (`tests/unit/tools/test_national_opening_numbers.py`),
+  so nothing in Python reads the fixture when it goes. `rg -l national_twelve_trades.defines` over the whole
+  repository, documents apart, must find nothing after this task.
 - Modify: `tests/support/opening_census.rs` (the check reads the rebuilt scenario);
   `rust/crates/babylon-persistence/src/national_economy/policy/admission.rs` (the price scale's refusal)
 - Test: `tests/national_game_policy.rs`, `tests/national_twelve_trades.rs`, `tests/national_opening_census.rs`
@@ -4064,6 +4081,35 @@ grants, the country services, the crossing service and the luxury scales among t
 3. **Prices abroad follow wages.** Under schema 8 every `price_scale_bps` must be 10,000 (`Profile(<region>)`): a
    foreign workplace's prices follow its own wage by O5 (Task 14b), and a scale on top would count the cut twice. The
    rebuilt scenario writes 10,000 everywhere; the fixture, which did not, is gone.
+4. **Built in two commits** (27 November; the lead ran the stopped build on the mended scenario: 54 tests to
+   adapt). First `test(economy): open the rebuilt scenario in the policy's and the census's tests`:
+   `tests/national_game_policy.rs` (17 tests failed), `tests/national_opening_census.rs` with
+   `tests/support/opening_census.rs` (3; `the_census_does_not_follow_the_numbers` passes) and the crate's own test
+   modules (2); `tests/national_twelve_trades.rs` and `tests/national_household_units.rs` still read the fixture,
+   which stays. Then the subject above: those two files (30 and 2), decision 3, and the fixture deleted.
+5. **A test that edits the scenario's text keeps its meaning.** The fixture had few of the builder's keys, and many
+   tests add one to a copy of it. The rebuilt text has them all. Such a test now REPLACES the text's own line or
+   block with its own (one helper a kind of edit, in the test file, each asserting that it found exactly what it
+   replaces), or first takes the key out where the test is about a scenario without it
+   (`the_fixture_crosses_nothing`, `the_fixture_sends_no_equipment_abroad_by_share`,
+   `the_fixture_without_wants_keeps_its_rows` and their like). No test is deleted, ignored or emptied; a name
+   changes only where "fixture" no longer fits. The hand-over lists every test changed, with one line on what
+   changed and why it still tests what it did.
+6. **Three tests of a property, ruled by the lead on the probe's figures.** Any other assertion of a bound or a
+   property that fails is reported and not changed.
+   - `every_workplace_can_pay_for_its_first_period`: one workplace is short, a leisure workplace of one person in
+     Kusilvak Census Area. Its 160 hours are under one batch of 299, so it plans no batch and its opening cash
+     holds no inputs. A workplace that plans no batch is left out of the assertion and counted: pin the count and
+     the persons at work by trade (1 and 1, leisure). Any other short workplace fails the test as before.
+   - `about_one_machine_in_a_hundred_is_due`: its measure, the cohorts that end within a period at the MOST a
+     machine can serve, was a hundredth only while every batch divided a machine's hours; on the rebuilt scenario
+     it gives 197 in 10,000. It now asserts the machines worn by the planned batches: over the domestic
+     processes, `planned_batches / service_batches_per_unit` of a machine a period (summed in millionths of a
+     machine, each rounded down), between 5 and 15 in 1,000 of the machines. The old measure is printed.
+   - `a_service_of_the_place_is_bought_in_the_place`: its last part held that utility is bought in the buyer's
+     own state, which is so where `country_services` does not name it. The rebuilt scenario names it (ruling 5).
+     That part runs on the text with utility taken out of `country_services`;
+     `country_services_are_bought_across_the_country` holds the rule with it in.
 
 - [ ] **Step 1: Write the failing tests:**
   - `the_census_does_not_follow_the_numbers` (decision 2).
@@ -4311,6 +4357,9 @@ pub fn opening_ledger(opening: &EconomicOpening, policy: &NationalGamePolicy) ->
   - `sellers_under_their_own_cost_are_reported`: every site whose own price is under its own cost (labor at its own
     wage, inputs at its suppliers' prices, wear) is written into the report with its trade, place and gap; the count
     is printed, nothing asserted (design 8.2).
+  - `workplaces_that_plan_no_batch_are_reported` (27 November): every domestic workplace with persons at work
+    whose hours fill less than one batch of its recipe plans no batch and makes nothing; the report gives their
+    count and persons at work by trade (Task 14a found one, of one person). Nothing asserted.
   - `the_shop_s_prices_are_reported` (ruling 6): for every shop and good, its posted price less its charge against
     the good's national price, and the share of its restocking caps from abroad; the count of shops below the
     national price and the largest gap are printed; and, by good and part, the builder's estimate of the shop's price
@@ -5200,7 +5249,7 @@ luxuries: 15, 6, 37, 16, 8, 105, 24 and leisure 1,332); every product's demand w
 206 parts send a share to the fund and the fund pays 110; 114 accounts have a luxury scale. The share of use
 that its own state cannot serve is 4.7% for household services, 7.8% for housing and 9.6% for public provision.
 
-**What the builder's numbers found at the households' own prices (27 November, 04:40).** Run C4 built the public
+**What the builder's numbers found at the households' own prices (27 November, 04:30).** Run C4 built the public
 provider's income, Task 11's two tests as ruled, and Tasks 12 and 13. The scenario and its metadata are committed
 (42,882 and 687,637 bytes). The four balances as written close within 0.3% of their flows. The eight short
 accounts are the same eight (the residences by $10,531 to $71,136 a period; `02158/at` by $546,717 and
@@ -5238,3 +5287,30 @@ built before the bench is theirs to order.
 
 The scripts and their output are in the lead's notes (`stage5/own-prices/`: `make.py`, `count.py` to
 `count4.py`).
+
+**A stop in Task 14a (27 November, 05:20).** Run D built Task 6b and stopped at the first task that opens the
+rebuilt scenario with the compiler, as its orders said it must. The compiler refused the scenario (`Location`): the
+luxury scales' accounts were written `<part>:EarningOwner`, with the name of the variant, where the compiler
+matches `HouseholdBudgetKey::label()`, `<part>:earning-owner`. The fault was this plan's: Task 9's Interfaces
+listed the variants' names as the label, and the builder followed them letter for letter. The lead mended it
+between the runs, with the builder's tests: `BUDGET_LABEL` holds the game's labels, a new test reads them from the
+game's own source (`national_household_allocation/model.rs`), and the scenario and its metadata were built again
+(the metadata's keys by household key change with it: `keys.by_part`, `shops.estimated_price_micros`,
+`scale.scaled_accounts`, `short_accounts`).
+
+The same stop showed a second thing. Four of the builder's Python test files read the twelve-trade fixture that
+Task 14a deletes, so the Python suite would have gone red with that task, in a gate that runs only Rust. They now
+read the same facts from the builder's template (held equal to the fixture's while both stood: the eleven priced
+products' labels, grams and prices, exactly), and two tests that compared the template with the fixture hold its
+facts and its hand-made sections by digest instead.
+
+With the label mended the compiler read the scenario and refused its opening once more
+(`NationalOpening(MissingObservation)`). The lead found the cause with a throwaway test that compiled the scenario
+with one part changed at a time: the dependency's mix of jobs. Task 12 had set it by hours alone, as a region's:
+energy and utilities at 70 of 10,000 and leisure at 9, since no household abroad reaches leisure. The dependency
+has one place with no observed persons, kept at 50 game residents, 19 of them at work; at those weights none of
+the 19 sells power and none sells leisure, and a household there finds no seller. Each of the two alone still
+refuses; with both at 527 the opening compiles. Task 12's decision 7 now staffs that place (the fixture's
+hand-made weights had done so without saying it). It costs the dependency about a tenth of its jobs set in two
+trades that its own buyers do not need: counted, not solved. The plan had judged a region as a whole and never
+each place the compiler makes of it.

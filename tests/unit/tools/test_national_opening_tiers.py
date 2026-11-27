@@ -14,6 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools"))
 import make_national_county_reference as county  # type: ignore[import-not-found]  # noqa: E402
+import make_national_opening_numbers as mk  # type: ignore[import-not-found]  # noqa: E402
 import national_opening_recut as r  # type: ignore[import-not-found]  # noqa: E402
 import national_opening_solve as s  # type: ignore[import-not-found]  # noqa: E402
 import national_opening_tiers as t  # type: ignore[import-not-found]  # noqa: E402
@@ -25,9 +26,6 @@ M = 10**6
 ECONOMY_DIR = ROOT / "src/babylon/data/reference/economy"
 ACCOUNTS = ECONOMY_DIR / "national_trade_accounts_2024.csv.gz"
 CENSUS = ECONOMY_DIR / "national_opening_census_v13.json.gz"
-FIXTURE = (
-    ROOT / "rust/crates/babylon-persistence/tests/fixtures/national_twelve_trades.defines.toml"
-)
 
 KEY: r.HouseholdKey = "earning_lower_paid_half"
 
@@ -751,19 +749,15 @@ def test_no_float_in_the_module() -> None:
 
 
 def fixture_facts() -> u.TemplateFacts:
-    import tomllib
-
-    commodities = tomllib.loads(FIXTURE.read_text(encoding="utf-8"))["commodity"]
-    labels: dict[str, tuple[str, str]] = {}
-    grams: dict[str, int] = {}
-    prices: dict[str, int] = {}
-    for key, row_ in commodities.items():
-        if "opening_price_micros" not in row_:
-            continue
-        labels[key] = (row_["label"], row_["unit_label"])
-        grams[key] = row_["grams_per_unit"]
-        prices[key] = row_["opening_price_micros"]
-    return u.TemplateFacts(labels=labels, grams=grams, prices=prices)
+    """The facts of the twelve-trade fixture, read from the builder's template, whose `#@fact`
+    lines carry them since the fixture was retired (Task 14a): every priced product's labels,
+    grams (0 for a service) and opening price."""
+    facts = mk.template_facts(mk.TEMPLATE.read_text(encoding="utf-8"))
+    return u.TemplateFacts(
+        labels={key: facts.labels[key] for key in facts.prices},
+        grams={key: facts.grams.get(key, 0) for key in facts.prices},
+        prices=dict(facts.prices),
+    )
 
 
 @pytest.fixture(scope="module")

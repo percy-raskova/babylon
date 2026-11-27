@@ -379,3 +379,21 @@ def test_rounding_rules() -> None:
     assert r.to_grid(Fraction(1, 200), 100) == Fraction(1, 100)
     assert r.up_to_grid(Fraction(1, 3), 100) == Fraction(34, 100)
     assert r.up_to_grid(Fraction(1, 5), 5) == Fraction(1, 5)
+
+
+def test_a_key_s_label_is_the_game_s_own() -> None:
+    """`BUDGET_LABEL` is `HouseholdBudgetKey::label()`, read here from the game's own source: the
+    compiler matches a luxury scale's account against it and refuses any other spelling."""
+    import re
+
+    source = (
+        ROOT / "rust/crates/babylon-persistence/src/national_household_allocation/model.rs"
+    ).read_text(encoding="utf-8")
+    start = source.index("pub const fn label(self) -> &'static str {")
+    body = source[start : source.index("\n    }\n", start)]
+    game = dict(re.findall(r'Self::(\w+) => "([a-z-]+)"', body))
+    assert len(game) >= len(r.HOUSEHOLD_KEYS)
+    assert set(r.BUDGET_LABEL) == set(r.HOUSEHOLD_KEYS)
+    for key, label in r.BUDGET_LABEL.items():
+        variant = "".join(word.capitalize() for word in key.split("_"))
+        assert game[variant] == label, (key, label, game.get(variant))

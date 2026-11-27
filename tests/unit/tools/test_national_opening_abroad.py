@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import sys
-import tomllib
 from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
@@ -15,6 +14,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools"))
 import make_national_county_reference as county  # type: ignore[import-not-found]  # noqa: E402
+import make_national_opening_numbers as mk  # type: ignore[import-not-found]  # noqa: E402
 import national_opening_abroad as ab  # type: ignore[import-not-found]  # noqa: E402
 import national_opening_recut as r  # type: ignore[import-not-found]  # noqa: E402
 import national_opening_solve as s  # type: ignore[import-not-found]  # noqa: E402
@@ -27,9 +27,6 @@ M = 10**6
 ECONOMY_DIR = ROOT / "src/babylon/data/reference/economy"
 ACCOUNTS = ECONOMY_DIR / "national_trade_accounts_2024.csv.gz"
 CENSUS = ECONOMY_DIR / "national_opening_census_v13.json.gz"
-FIXTURE = (
-    ROOT / "rust/crates/babylon-persistence/tests/fixtures/national_twelve_trades.defines.toml"
-)
 
 # ---- a hand economy ---------------------------------------------------------------------
 # Food (a shop good, 1 hour for 10 units at the shop) and household services, one shop.
@@ -296,6 +293,59 @@ def test_weights_are_whole_and_positive() -> None:
         ab.function_weights({}, ["a"])
 
 
+def partition(persons: int, weights: tuple[int, ...]) -> list[int]:
+    """The compiler's own rule (`opening/external.rs` `partition`): each trade the floor of its
+    share of the persons, then one each to the largest remainders, a tie to the trade first in
+    the order."""
+    shares = [persons * weight // 10_000 for weight in weights]
+    order = sorted(range(len(weights)), key=lambda i: (-(persons * weights[i] % 10_000), i))
+    for i in order[: persons - sum(shares)]:
+        shares[i] += 1
+    return shares
+
+
+def test_a_place_s_persons_at_work_are_the_compiler_s() -> None:
+    # `GameProfile::opening_counts`: floor(50 x 0.45) = 22, floor(22 x 0.9) = 19.
+    assert ab.place_employed(50, 4500, 9000) == 19
+    assert ab.place_employed(3_193_694, 4500, 9000) == 1_293_445
+    assert ab.place_employed(1, 4500, 9000) == 0
+
+
+def test_the_smallest_place_has_someone_in_every_trade_it_cannot_do_without() -> None:
+    trades = tuple(sorted(r.TWELVE.trades))
+    must = ab.must_be_staffed(r.TWELVE)
+    assert must == (
+        "business_services",
+        "construction_housing",
+        "distribution_transport",
+        "energy_utilities",
+        "household_services",
+        "leisure_hospitality",
+        "public_provisioning",
+    )
+    # The dependency's weights by hours, as the first build wrote them: of the 19 at work in its
+    # place of 50 game residents, nobody sells power and nobody sells leisure, and the compiler
+    # refuses the opening.
+    by_hours = (1644, 310, 658, 222, 1930, 70, 49, 226, 3791, 9, 406, 685)
+    before = dict(zip(trades, partition(19, by_hours), strict=True))
+    assert before["energy_utilities"] == 0
+    assert before["leisure_hospitality"] == 0
+    staffed = ab.staffed_weights(by_hours, trades, 19, must)
+    # ceil(10_000 / 19) = 527 for each; the 457 and the 518 come off household services.
+    assert staffed == (1644, 310, 658, 222, 1930, 527, 49, 226, 2816, 527, 406, 685)
+    assert sum(staffed) == 10_000
+    after = dict(zip(trades, partition(19, staffed), strict=True))
+    assert all(after[trade] >= 1 for trade in must)
+    # Weights that staff the place already are kept, and so are any at a place large enough.
+    assert ab.staffed_weights(staffed, trades, 19, must) == staffed
+    assert ab.staffed_weights(by_hours, trades, 20_000, must) == by_hours
+    with pytest.raises(ReferenceBuildError, match=r"^abroad_unstaffed"):
+        ab.staffed_weights(by_hours, trades, 0, must)
+    # Seven trades at 5,000 each do not fit in 10,000.
+    with pytest.raises(ReferenceBuildError, match=r"^abroad_unstaffed"):
+        ab.staffed_weights(by_hours, trades, 2, must)
+
+
 def test_the_weights_follow_the_policy_order() -> None:
     assert sorted(r.TRADES) == [
         "business_services",
@@ -497,17 +547,15 @@ def test_no_float_in_the_module() -> None:
 
 
 def fixture_facts() -> u.TemplateFacts:
-    commodities = tomllib.loads(FIXTURE.read_text(encoding="utf-8"))["commodity"]
-    labels: dict[str, tuple[str, str]] = {}
-    grams: dict[str, int] = {}
-    prices: dict[str, int] = {}
-    for key, row_ in commodities.items():
-        if "opening_price_micros" not in row_:
-            continue
-        labels[key] = (row_["label"], row_["unit_label"])
-        grams[key] = row_["grams_per_unit"]
-        prices[key] = row_["opening_price_micros"]
-    return u.TemplateFacts(labels=labels, grams=grams, prices=prices)
+    """The facts of the twelve-trade fixture, read from the builder's template, whose `#@fact`
+    lines carry them since the fixture was retired (Task 14a): every priced product's labels,
+    grams (0 for a service) and opening price."""
+    facts = mk.template_facts(mk.TEMPLATE.read_text(encoding="utf-8"))
+    return u.TemplateFacts(
+        labels={key: facts.labels[key] for key in facts.prices},
+        grams={key: facts.grams.get(key, 0) for key in facts.prices},
+        prices=dict(facts.prices),
+    )
 
 
 @pytest.fixture(scope="module")

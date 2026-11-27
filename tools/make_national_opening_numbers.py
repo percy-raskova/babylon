@@ -25,13 +25,21 @@ import re
 import sys
 import tomllib
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, fields, replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Any, Final
 
 from make_national_county_reference import ROOT, ReferenceBuildError
-from national_opening_abroad import RegionOpening, regions, scale_rows
+from national_opening_abroad import (
+    DEPENDENCY,
+    RegionOpening,
+    must_be_staffed,
+    place_employed,
+    regions,
+    scale_rows,
+    staffed_weights,
+)
 from national_opening_recut import (
     ACCOUNTS_PATH,
     BUDGET_LABEL,
@@ -347,6 +355,47 @@ def _region_block(key: str, region: RegionOpening, settings: Settings) -> str:
         "price_scale_bps": "10000",
     }
     return "\n".join(f"{name} = {rows[name]}" for name in sorted(rows))
+
+
+def dependency_profile(template: str) -> tuple[int, int, int]:
+    """The template's hand-made counts of the dependency: the game residents of a place with no
+    observed persons, the participation and the employment in basis points. A missing one is
+    `scenario_shape: dependency <key>`."""
+    block = tomllib.loads(template).get("dependency", {})
+    keys = ("missing_population_game_persons", "participation_bps", "opening_employment_bps")
+    for key in keys:
+        if not isinstance(block.get(key), int):
+            raise _fail("scenario_shape", f"dependency {key}")
+    return (block[keys[0]], block[keys[1]], block[keys[2]])
+
+
+def staff_the_dependency(
+    regs: Mapping[str, RegionOpening],
+    template: str,
+    economy: Economy = TWELVE,
+) -> dict[str, RegionOpening]:
+    """Task 12, decision 7 as amended on 27 November: the dependency's weights with someone at
+    work in every trade its smallest place cannot do without. The compiler peoples each
+    dependency by its own profile, the one with no observed persons at the template's game
+    residents, and refuses an opening where a household finds no seller of a service there."""
+    out = dict(regs)
+    if DEPENDENCY not in out:
+        return out
+    persons, participation, employment = dependency_profile(template)
+    region = out[DEPENDENCY]
+    weights = staffed_weights(
+        region.function_weights_bps,
+        sorted(economy.trades),
+        place_employed(persons, participation, employment),
+        must_be_staffed(economy),
+    )
+    if weights != region.function_weights_bps:
+        out[DEPENDENCY] = replace(
+            region,
+            function_weights_bps=weights,
+            weights_by_hours_bps=region.function_weights_bps,
+        )
+    return out
 
 
 def _luxury(t: Tiers, abroad: Mapping[str, RegionOpening]) -> str:
@@ -1031,6 +1080,7 @@ def metadata(
                 "purchases_written_micros": region.purchases_written_micros,
                 "rounds": region.rounds,
                 "sales_micros": region.sales_micros,
+                "weights_by_hours_bps": list(region.weights_by_hours_bps),
             }
             for key, region in sorted(regs.items())
         },
@@ -1115,7 +1165,7 @@ def build(
     o = solve(cut, cen, settings)
     w = written(o, cut, cen, settings, facts)
     t = tiers(o, cen, w, settings)
-    regs = dict(regions(o, cen, w, t, settings))
+    regs = staff_the_dependency(regions(o, cen, w, t, settings), template_text)
     text = render(template_text, w, t, regs, settings)
     bought = purchases(t, settings)
     balances = written_balances(o, cen, w, t, regs, bought)

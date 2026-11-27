@@ -80,15 +80,17 @@ HOUSEHOLD_KEYS: Final[tuple[HouseholdKey, ...]] = (
     "no_earner_owner",
     "collective_residence",
 )
-# `HouseholdBudgetKey::label()`: a luxury scale's account is `<part label>:<this>`.
+# `HouseholdBudgetKey::label()` (`national_household_allocation/model.rs`): a luxury scale's account
+# is `<part label>:<this>`, and the compiler refuses any other spelling. A test holds these against
+# the game's own source.
 BUDGET_LABEL: Final[Mapping[HouseholdKey, str]] = MappingProxyType(
     {
-        "earning_lower_paid_half": "EarningLowerPaidHalf",
-        "earning_better_paid_forty": "EarningBetterPaidForty",
-        "earning_owner": "EarningOwner",
-        "no_earner_nonowner": "NoEarnerNonowner",
-        "no_earner_owner": "NoEarnerOwner",
-        "collective_residence": "CollectiveResidence",
+        "earning_lower_paid_half": "earning-lower-paid-half",
+        "earning_better_paid_forty": "earning-better-paid-forty",
+        "earning_owner": "earning-owner",
+        "no_earner_nonowner": "no-earner-nonowner",
+        "no_earner_owner": "no-earner-owner",
+        "collective_residence": "collective-residence",
     }
 )
 # The census spells a household key as `HouseholdBudgetKey`'s serde label.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
 import re
 import sys
@@ -26,9 +27,11 @@ import national_opening_units as u  # type: ignore[import-not-found]  # noqa: E4
 ROOT = county.ROOT
 ReferenceBuildError = county.ReferenceBuildError
 F = Fraction
-FIXTURE = (
-    ROOT / "rust/crates/babylon-persistence/tests/fixtures/national_twelve_trades.defines.toml"
-)
+# The twelve-trade fixture was retired onto the rebuilt scenario (Task 14a). Its facts and its
+# hand-made sections live on in the builder's template, and these digests are what they were
+# while the fixture stood beside it (each test then compared the two directly).
+FACT_LINES_SHA256 = "0ce653990e2c874956df07ac48c0dd3e2248fe427e03ca21f7ff78c1adc1bcf1"
+HAND_MADE_SHA256 = "c8c83c7b7f37be4d97eb7fcbfc9df9eb212c4bf6f3c7030f6b0455be39a9b5de"
 TEMPLATE_TEXT = mk.TEMPLATE.read_text(encoding="utf-8")
 SETTINGS = r.Settings()
 
@@ -225,42 +228,48 @@ def test_the_template_has_every_marker() -> None:
         assert key in markers
 
 
-def test_the_template_facts_are_the_fixtures() -> None:
+def test_the_template_facts_are_the_retired_fixtures() -> None:
+    lines = sorted(
+        line for line in TEMPLATE_TEXT.split("\n") if line.startswith(("#@fact ", "#@cargo "))
+    )
+    assert len(lines) == 17
+    assert hashlib.sha256("\n".join(lines).encode("utf-8")).hexdigest() == FACT_LINES_SHA256
     facts = mk.template_facts(TEMPLATE_TEXT)
-    commodities = tomllib.loads(FIXTURE.read_text(encoding="utf-8"))["commodity"]
-    for key, row in commodities.items():
-        if key == "resource_deposit":
-            assert facts.labels[key][0] == row["label"]
-            continue
-        assert facts.labels[key] == (row["label"], row["unit_label"])
-        assert facts.prices[key] == row["opening_price_micros"]
-        if row["grams_per_unit"] > 0:
-            assert facts.grams[key] == row["grams_per_unit"]
-        else:
-            assert key not in facts.grams
-    cargo = mk.template_cargo(TEMPLATE_TEXT)
-    assert cargo == {k: v["cargo_class"] for k, v in commodities.items() if "cargo_class" in v}
+    # Every product has its labels; the deposit has no price; a service has no grams.
+    assert set(facts.labels) == set(facts.prices) | {"resource_deposit"}
+    storable = {"consumer_goods", "equipment", "food", "materials", "resources"}
+    assert set(facts.grams) == storable | {"resource_deposit"}
+    assert set(mk.template_cargo(TEMPLATE_TEXT)) == storable
 
 
 def test_the_template_keeps_the_fixtures_hand_made_sections() -> None:
     text = tomllib.loads(rendered())
-    fixture = tomllib.loads(FIXTURE.read_text(encoding="utf-8"))
-    for section in (
-        "organizer",
-        "aid",
-        "grain",
-        "companies",
-        "household_lifecycle",
-        "county_review",
-        "city_pd",
-        "household_support_claimant",
-        "households",
-    ):
-        assert text[section] == fixture[section], section
+    hand_made: dict[str, Any] = {
+        section: text[section]
+        for section in (
+            "organizer",
+            "aid",
+            "grain",
+            "companies",
+            "household_lifecycle",
+            "county_review",
+            "city_pd",
+            "household_support_claimant",
+            "households",
+        )
+    }
+    hand_made["markets"] = {
+        key: text["markets"][key] for key in ("place_services", "journey_timing", "service_reach")
+    }
+    blob = json.dumps(hand_made, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    assert hashlib.sha256(blob.encode("utf-8")).hexdigest() == HAND_MADE_SHA256
     assert text["companies"]["opening_treasury_bps"] == 0
-    for key in ("place_services", "journey_timing", "service_reach"):
-        assert text["markets"][key] == fixture["markets"][key]
-    assert text["grain"]["basis"] == fixture["grain"]["basis"]
+    assert text["grain"]["basis"] == {
+        "food_labor_hours_per_batch": 16,
+        "food_output_units_per_batch": 16,
+        "food_units_per_person": 1,
+        "food_grams_per_unit": 14_000,
+    }
 
 
 def test_render_refuses_a_stray_marker() -> None:
@@ -316,9 +325,8 @@ def test_render_writes_integers_only() -> None:
     for value in _value_lines(text):
         # Text in quotes may hold a full stop; a figure may not.
         assert "." not in re.sub(r'"[^"]*"', "", value), value
-    fixture = tomllib.loads(FIXTURE.read_text(encoding="utf-8"))
-    assert set(document["commodity"]) == set(fixture["commodity"])
-    assert set(document["process"]) == set(fixture["process"])
+    assert set(document["commodity"]) == set(mk.template_facts(TEMPLATE_TEXT).labels)
+    assert set(document["process"]) == set(r.TWELVE.trades) - {r.TWELVE.shop_trade}
     assert document["schema_version"] == 8
     assert "builder" not in document
     assert text.endswith("\n")
@@ -401,7 +409,7 @@ def test_render_writes_each_shop_good_with_its_handling_and_cargo() -> None:
 def test_render_writes_the_luxury_scales_where_the_compiler_admits_them() -> None:
     document = tomllib.loads(rendered())
     scales = document["luxury_scale"]["by_account"]
-    assert scales["26163:EarningOwner"] == 12_500
+    assert scales["26163:earning-owner"] == 12_500
     assert scales["canada:pooled-external"] == 12_500
     for code in ab.DEPENDENCY_CODES:
         assert scales[f"{code}:pooled-external"] == 12_500
@@ -489,6 +497,59 @@ def test_no_float_in_the_module() -> None:
 
 
 # ---- the committed scenario --------------------------------------------------------------
+
+
+def test_the_dependency_is_staffed_at_its_smallest_place() -> None:
+    assert mk.dependency_profile(TEMPLATE_TEXT) == (50, 4500, 9000)
+    by_hours = (1644, 310, 658, 222, 1930, 70, 49, 226, 3791, 9, 406, 685)
+    regs = {
+        key: replace(region, function_weights_bps=by_hours)
+        for key, region in hand_regions().items()
+    }
+    staffed = mk.staff_the_dependency(regs, TEMPLATE_TEXT)
+    assert staffed["dependency"].function_weights_bps == (
+        1644,
+        310,
+        658,
+        222,
+        1930,
+        527,
+        49,
+        226,
+        2816,
+        527,
+        406,
+        685,
+    )
+    assert staffed["dependency"].weights_by_hours_bps == by_hours
+    for key in REGION_KEYS:
+        if key != "dependency":
+            assert staffed[key] == regs[key]
+    with pytest.raises(ReferenceBuildError, match=r"^scenario_shape: dependency"):
+        mk.dependency_profile("[dependency]\nparticipation_bps = 4500\n")
+
+
+def test_the_committed_scenario_staffs_the_dependency_s_smallest_place() -> None:
+    scenario = tomllib.loads(mk.SCENARIO_OUT.read_text(encoding="utf-8"))
+    profile = scenario["dependency"]
+    employed = ab.place_employed(
+        profile["missing_population_game_persons"],
+        profile["participation_bps"],
+        profile["opening_employment_bps"],
+    )
+    assert employed == 19
+    weights = profile["function_weights_bps"]
+    assert sum(weights) == 10_000
+    trades = sorted(r.TWELVE.trades)
+    # The compiler gives a trade the floor of its share first (`external.rs` `partition`).
+    at_work = {
+        trade: employed * weight // 10_000 for trade, weight in zip(trades, weights, strict=True)
+    }
+    for trade in ab.must_be_staffed(r.TWELVE):
+        assert at_work[trade] >= 1, trade
+    meta = _committed_metadata()
+    assert meta["regions"]["dependency"]["function_weights_bps"] == weights
+    assert len(meta["regions"]["dependency"]["weights_by_hours_bps"]) == 12
 
 
 def _committed_metadata() -> dict[str, Any]:

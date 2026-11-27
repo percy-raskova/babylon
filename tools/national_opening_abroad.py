@@ -86,6 +86,8 @@ class RegionOpening:
     purchases_written_micros: int = 0
     sells_units: Mapping[str, Fraction] = field(default_factory=dict)  # to the country, by product
     buys_units: Mapping[str, Fraction] = field(default_factory=dict)  # from the country, by product
+    # The weights by hours alone, where `staffed_weights` moved them (the dependency); else empty.
+    weights_by_hours_bps: tuple[int, ...] = ()
 
 
 # --------------------------------------------------------------------------------------
@@ -111,6 +113,56 @@ def function_weights(hours: Mapping[str, Fraction], trades: Sequence[str]) -> tu
             shares[largest] -= 1
             shares[i] = 1
     return tuple(shares)
+
+
+def place_employed(persons: int, participation_bps: int, employment_bps: int) -> int:
+    """A place's persons at work as the compiler counts them (`GameProfile::opening_counts`).
+    Rounding rule: the persons at the participation, down; then that at the employment, down."""
+    return (persons * participation_bps // BASIS) * employment_bps // BASIS
+
+
+def must_be_staffed(economy: Economy) -> tuple[str, ...]:
+    """The trades a place abroad cannot do without, in the policy's order: the shop, and every
+    trade that sells a period service. A household buys a service in its own place, and the
+    compiler refuses an opening where one of them has nobody at work there
+    (`NationalOpeningError::MissingObservation`); a good may come from another place."""
+    return tuple(
+        trade
+        for trade in sorted(economy.trades)
+        if trade == economy.shop_trade
+        or (trade in economy.product and economy.product[trade] not in economy.storable)
+    )
+
+
+def staffed_weights(
+    weights: Sequence[int],
+    trades: Sequence[str],
+    employed: int,
+    must: Sequence[str],
+) -> tuple[int, ...]:
+    """`weights` (in the order of `trades`) with each trade of `must` at `ceil(10_000 /
+    employed)` or more, so that a place of `employed` persons at work has one of them in each
+    such trade whatever the remainders: the compiler gives a trade the floor of its share first
+    (`opening/external.rs` `partition`). What a trade gains comes off the trade with the most to
+    spare above its own least (that floor for a trade of `must`, 1 for another; a tie to the
+    trade first in `trades`). A place with nobody at work, or weights with too little to
+    spare, is `abroad_unstaffed`."""
+    if employed <= 0:
+        raise _fail("abroad_unstaffed", "nobody at work")
+    # Rounding rule: the least weight that gives one whole person, up.
+    least = -(-BASIS // employed)
+    floor = [least if trade in must else 1 for trade in trades]
+    out = list(weights)
+    for i, trade in enumerate(trades):
+        while out[i] < floor[i]:
+            spare = max(range(len(out)), key=lambda j: (out[j] - floor[j], -j))
+            room = out[spare] - floor[spare]
+            if room <= 0:
+                raise _fail("abroad_unstaffed", trade)
+            moved = min(floor[i] - out[i], room)
+            out[spare] -= moved
+            out[i] += moved
+    return tuple(out)
 
 
 # --------------------------------------------------------------------------------------
@@ -517,6 +569,9 @@ __all__ = [
     "SHARE_GRID",
     "RegionOpening",
     "function_weights",
+    "must_be_staffed",
+    "place_employed",
+    "staffed_weights",
     "regions",
     "scale_rows",
 ]

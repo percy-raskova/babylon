@@ -1247,7 +1247,7 @@ mod retailer_index_controls {
         use crate::national_economy::GameWant;
         use babylon_material_circuit::{FinalDemandPrincipalId, WantTier};
         let mut policy = NationalGamePolicy::parse(include_str!(
-            "../../../tests/fixtures/national_twelve_trades.defines.toml"
+            "../../../../../../content/scenarios/national-rebuilt/defines.toml"
         ))
         .expect("the fixture admits");
         policy.household_needs.clear();
@@ -1295,7 +1295,7 @@ mod foreign_share_controls {
     use babylon_kernel::geography::CountyGeoid;
 
     const FIXTURE: &str =
-        include_str!("../../../tests/fixtures/national_twelve_trades.defines.toml");
+        include_str!("../../../../../../content/scenarios/national-rebuilt/defines.toml");
     const SHIPPED: &str = include_str!("../../../../../../content/scenarios/national/defines.toml");
 
     fn wayne() -> EconomicLocation {
@@ -1305,38 +1305,41 @@ mod foreign_share_controls {
         .expect("a domestic county")
     }
 
-    fn crossing_text() -> String {
+    /// The rebuilt scenario with its crossing service taken out: the line, and its share in every
+    /// table of shares.
+    fn uncrossed_text() -> String {
         FIXTURE
-            .replacen(
-                "place_services = [",
-                "crossing_services = [\"business_services\"]\nplace_services = [",
-                1,
-            )
-            .replacen(
-                "equipment = 0 }",
-                "equipment = 0, business_services = 1500 }",
-                1,
-            )
-            .replace(
-                "equipment = 2500 }",
-                "equipment = 2500, business_services = 1000 }",
-            )
+            .replacen("crossing_services = [\"business_services\"]\n", "", 1)
+            .lines()
+            .map(|line| {
+                if line.starts_with("import_bps = {") || line.starts_with("export_bps = {") {
+                    let at = line.find("business_services = ").expect("its share");
+                    let end = at + line[at..].find(", ").expect("a next share") + 2;
+                    let mut changed = line.to_owned();
+                    changed.replace_range(at..end, "");
+                    changed
+                } else {
+                    line.to_owned()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     #[test]
     fn a_crossing_service_has_a_share() {
         let canada = EconomicLocation::Foreign(ForeignCounterpart::Canada);
-        let policy = NationalGamePolicy::parse(&crossing_text()).expect("the text admits");
+        let policy = NationalGamePolicy::parse(FIXTURE).expect("the text admits");
         assert_eq!(
             foreign_share_bps(&policy, wayne(), "business_services"),
-            Ok(1_500)
+            Ok(347)
         );
         assert_eq!(
             foreign_share_bps(&policy, canada, "business_services"),
-            Ok(1_000)
+            Ok(1_440)
         );
-        assert_eq!(foreign_share_bps(&policy, wayne(), "food"), Ok(2_500));
-        let fixture = NationalGamePolicy::parse(FIXTURE).expect("the fixture admits");
+        assert_eq!(foreign_share_bps(&policy, wayne(), "food"), Ok(1_102));
+        let fixture = NationalGamePolicy::parse(&uncrossed_text()).expect("the text admits");
         assert_eq!(
             foreign_share_bps(&fixture, wayne(), "business_services"),
             Err(NationalOpeningError::Policy)

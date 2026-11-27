@@ -1,5 +1,5 @@
 //! The census of the twelve-trade opening: the game's workforce, bands, wages, places and foreign rows, read once
-//! from the compiled fixture and committed as a gzipped, pinned table that the stage 5 builder reads.
+//! from the compiled scenario and committed as a gzipped, pinned table that the stage 5 builder reads.
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::AccountId;
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
@@ -20,7 +20,7 @@ use opening_census::{MAX_GZ_BYTES, MAX_JSON_BYTES};
 /// The sha256 of the census text (never of the gzipped file): the builder names the census by it.
 const CENSUS_TEXT_SHA256: &str = "efa195be9d8da65cd0d28ae5967639833c41cba94d1118e6c0896aeeb1b2b215";
 
-const FIXTURE: &str = include_str!("fixtures/national_twelve_trades.defines.toml");
+const SCENARIO: &str = include_str!("../../../../content/scenarios/national-rebuilt/defines.toml");
 
 /// The campaign of the bench's records: the County Review's, with no organizer commitment.
 fn campaign() -> CampaignId {
@@ -34,7 +34,7 @@ fn committed_path() -> PathBuf {
 
 /// The fixture as the census scenario compiles it, captured as the campaign compiler builds it.
 fn captured() -> (CapturedEconomicCatalog, NationalGamePolicy, String) {
-    let text = opening_census::census_scenario(FIXTURE);
+    let text = opening_census::census_scenario(SCENARIO);
     let policy = NationalGamePolicy::parse(&text).expect("the census scenario admits");
     let input = economic_catalog::national_catalog_input_for(text.as_bytes())
         .expect("the census scenario parses");
@@ -61,9 +61,19 @@ fn members(value: &Value) -> impl Iterator<Item = (&String, &Value)> {
     value.as_object().expect("an object").iter()
 }
 
+/// The handling lines of consumer goods in the rebuilt text, with the grams line that fixes them to it.
+const CONSUMER_GOODS_HANDLING: &str =
+    "grams_per_unit = 40\nhandling_hours = 5\nhandling_units = 52\n";
+
+/// The text with `old` replaced by `new`; `old` must be in it exactly once.
+fn replace_once(text: &str, old: &str, new: &str) -> String {
+    assert_eq!(text.matches(old).count(), 1, "{old}");
+    text.replacen(old, new, 1)
+}
+
 #[test]
 fn the_census_scenario_makes_three_edits() {
-    let text = opening_census::census_scenario(FIXTURE);
+    let text = opening_census::census_scenario(SCENARIO);
     let policy = NationalGamePolicy::parse(&text).expect("the census scenario admits");
     assert_eq!(
         policy.country_services,
@@ -85,7 +95,8 @@ fn the_census_scenario_makes_three_edits() {
     let handling = policy.commodities["consumer_goods"]
         .handling
         .expect("handling");
-    assert_eq!((handling.hours, handling.units), (1, 1));
+    // The rebuilt text has its own handling row on consumer goods, which the census scenario keeps.
+    assert_eq!((handling.hours, handling.units), (5, 52));
     // The text has one `country_services` line and three want rows, and nothing else of it moved.
     assert_eq!(text.matches("country_services").count(), 1);
     assert_eq!(text.matches("[[household_wants]]").count(), 3);
@@ -93,18 +104,15 @@ fn the_census_scenario_makes_three_edits() {
 
 #[test]
 fn the_census_scenario_replaces_what_the_text_has() {
-    let own = FIXTURE
-        .replacen(
-            "[markets]\n",
-            "[markets]\ncountry_services = [\n  \"housing\",\n]\n",
-            1,
-        )
-        .replacen(
-            "[commodity.consumer_goods]\n",
-            "[commodity.consumer_goods]\nhandling_hours = 2\nhandling_units = 3\n",
-            1,
-        )
-        + "\n[[household_wants]]\ngood = \"leisure\"\ntier = \"comfort\"\nbasis = \"persons\"\nunits_per_basis = 9\n";
+    let own = replace_once(
+        &replace_once(
+            SCENARIO,
+            "country_services = [\"business_services\", \"leisure\", \"utility\"]\n",
+            "country_services = [\n  \"housing\",\n]\n",
+        ),
+        CONSUMER_GOODS_HANDLING,
+        "grams_per_unit = 40\nhandling_hours = 2\nhandling_units = 3\n",
+    ) + "\n[[household_wants]]\ngood = \"leisure\"\ntier = \"comfort\"\nbasis = \"persons\"\nunits_per_basis = 9\n";
     let text = opening_census::census_scenario(&own);
     let policy = NationalGamePolicy::parse(&text).expect("the census scenario admits");
     assert_eq!(
@@ -124,10 +132,11 @@ fn the_census_scenario_replaces_what_the_text_has() {
 
 #[test]
 fn the_census_scenario_adds_only_the_handling_line_the_text_lacks() {
-    let own = FIXTURE.replacen(
-        "[commodity.consumer_goods]\n",
-        "[commodity.consumer_goods]\nhandling_units = 3\n",
-        1,
+    // The text has both handling lines; this copy has the units line alone, so the hours are added.
+    let own = replace_once(
+        SCENARIO,
+        CONSUMER_GOODS_HANDLING,
+        "grams_per_unit = 40\nhandling_units = 3\n",
     );
     let text = opening_census::census_scenario(&own);
     let policy = NationalGamePolicy::parse(&text).expect("the census scenario admits");
@@ -137,17 +146,51 @@ fn the_census_scenario_adds_only_the_handling_line_the_text_lacks() {
     assert_eq!((handling.hours, handling.units), (1, 3));
 }
 
+/// The first paths where two JSON values differ, with both values, at most `limit` of them.
+fn differences(path: &str, a: &Value, b: &Value, found: &mut Vec<String>, limit: usize) {
+    if found.len() >= limit || a == b {
+        return;
+    }
+    match (a, b) {
+        (Value::Object(x), Value::Object(y)) => {
+            let keys: BTreeSet<_> = x.keys().chain(y.keys()).collect();
+            for key in keys {
+                let null = Value::Null;
+                differences(
+                    &format!("{path}/{key}"),
+                    x.get(key).unwrap_or(&null),
+                    y.get(key).unwrap_or(&null),
+                    found,
+                    limit,
+                );
+            }
+        }
+        (Value::Array(x), Value::Array(y)) if x.len() == y.len() => {
+            for (i, (p, q)) in x.iter().zip(y).enumerate() {
+                differences(&format!("{path}/{i}"), p, q, found, limit);
+            }
+        }
+        _ => found.push(format!("{path}: committed {b} / rebuilt {a}")),
+    }
+}
+
 #[test]
-fn the_committed_census_is_the_opening_s() {
+fn the_census_does_not_follow_the_numbers() {
     let (catalog, policy, _) = captured();
-    let fresh = opening_census::census_bytes(&census_of(&catalog, &policy));
+    let census = census_of(&catalog, &policy);
+    let fresh = opening_census::census_bytes(&census);
     let committed = std::fs::read(committed_path()).expect("the committed census exists");
     assert!(committed.len() < MAX_GZ_BYTES);
     let text = opening_census::gunzip_text(&committed).expect("the committed census expands");
-    assert!(
-        text == fresh,
-        "the committed census differs from the opening's: run the recorder"
-    );
+    if text != fresh {
+        let before: Value = serde_json::from_slice(&text).expect("the committed census parses");
+        let mut found = Vec::new();
+        differences("", &census, &before, &mut found, 12);
+        panic!(
+            "the committed census differs from the rebuilt scenario's:\n{}",
+            found.join("\n")
+        );
+    }
     assert_eq!(opening_census::sha_hex(&text), CENSUS_TEXT_SHA256);
 }
 

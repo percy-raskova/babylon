@@ -5,9 +5,9 @@ use babylon_material_circuit::WantTier;
 use babylon_material_circuit::{CommodityKind, HouseholdNeedBasis, ServiceStage};
 use babylon_persistence::national_economy;
 use babylon_persistence::national_economy::{
-    GameFundPolicy, GameHandling, GameLuxuryScale, GameMachines, GameMapBasis, GamePlaceGrant,
-    GameProcurement, GameProfileWage, GameProgramRecipients, GameProgramTerms, GameWages,
-    NationalGamePolicy, NationalGamePolicyError, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameHandling, GameLuxuryScale, GameMachines, GameMapBasis, GamePlaceGrant, GameProcurement,
+    GameProfileWage, GameProgramRecipients, GameProgramTerms, GameWages, NationalGamePolicy,
+    NationalGamePolicyError, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
 use std::collections::BTreeMap;
@@ -516,8 +516,59 @@ fn county_review_terms_are_designed_and_required_from_schema_7() {
 
 const TWELVE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/tests/fixtures/national_twelve_trades.defines.toml"
+    "/../../../content/scenarios/national-rebuilt/defines.toml"
 ));
+
+/// The text with `old` replaced by `new`; `old` must be in it exactly once.
+fn replace_once(text: &str, old: &str, new: &str) -> String {
+    assert_eq!(text.matches(old).count(), 1, "{old}");
+    text.replacen(old, new, 1)
+}
+
+/// The text without the block that opens at `start` (through its blank line).
+fn remove_block(text: &str, start: &str) -> String {
+    let from = text.find(start).expect("a block to remove");
+    let to = from + text[from..].find("\n\n").expect("its blank line") + 2;
+    let mut out = text.to_owned();
+    out.replace_range(from..to, "");
+    out
+}
+
+/// The text without any `[[household_wants]]` row, and without the handling row that only a want
+/// gives consumer goods: a scenario with the needs alone.
+fn without_wants(text: &str) -> String {
+    let mut out = text.to_owned();
+    while out.contains("[[household_wants]]\n") {
+        out = remove_block(&out, "[[household_wants]]\n");
+    }
+    replace_once(
+        &out,
+        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 40\nhandling_hours = 5\nhandling_units = 52\n",
+        "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 40\n",
+    )
+}
+
+/// The text without any `[[place_grants]]` row.
+fn without_grants(text: &str) -> String {
+    let mut out = text.to_owned();
+    while out.contains("[[place_grants]]\n") {
+        out = remove_block(&out, "[[place_grants]]\n");
+    }
+    out
+}
+
+/// The text without its luxury scales, which are its last table.
+fn without_luxury_scales(text: &str) -> String {
+    let at = text.find("[luxury_scale.by_account]").expect("the scales");
+    assert!(
+        text[at..]
+            .lines()
+            .skip(1)
+            .all(|line| line.is_empty() || line.starts_with('"')),
+        "the scales are the last table"
+    );
+    text[..at].to_owned()
+}
 
 #[test]
 fn the_twelve_trade_fixture_parses() {
@@ -538,9 +589,9 @@ fn the_twelve_trade_fixture_parses() {
             "consumer_goods",
             "utility",
             "housing",
+            "business_services",
             "household_services",
             "leisure",
-            "business_services",
             "resources"
         ]
     );
@@ -619,9 +670,11 @@ fn shape_or_profile(changed: &str) {
 
 #[test]
 fn schema_8_needs_all_its_keys() {
-    let order_start = TWELVE.find("paying_order = ").expect("order");
-    let order_end = order_start + TWELVE[order_start..].find('\n').expect("eol") + 1;
-    let mut no_order = TWELVE.to_owned();
+    // Without its order the scenario is refused for the order; its wants name the order's products
+    // and would be refused first, so the wants are taken out of this case.
+    let mut no_order = without_wants(TWELVE);
+    let order_start = no_order.find("\npaying_order = ").expect("order") + 1;
+    let order_end = order_start + no_order[order_start..].find('\n').expect("eol") + 1;
     no_order.replace_range(order_start..order_end, "");
     shape_or_profile(&no_order);
     shape_or_profile(&TWELVE.replace("next_forty_households_bps = 4000\n", ""));
@@ -630,7 +683,7 @@ fn schema_8_needs_all_its_keys() {
         "work_hours_per_person = 160\ndefault_wage_micros_per_hour = 24000000\n",
     ));
     shape_or_profile(&TWELVE.replace(
-        "function_weights_bps = [1200, 150, 1000, 150, 1200, 800, 1800, 800, 1500, 500, 600, 300]",
+        "function_weights_bps = [1537, 374, 663, 285, 1930, 71, 53, 232, 3711, 11, 448, 685]",
         "function_weights_bps = [1200, 300, 1000, 1200, 800, 1800, 800, 2000, 600, 300]",
     ));
     // A schema 7 wage key under schema 8 is a shape fault, not a profile fault.
@@ -652,31 +705,33 @@ fn schema_8_needs_all_its_keys() {
 
 #[test]
 fn an_order_of_paying_is_refused_when_wrong() {
-    let original = "paying_order = [\"food\", \"materials\", \"consumer_goods\", \"utility\", \"housing\", \"household_services\", \"leisure\", \"business_services\", \"resources\"]";
+    let original = "paying_order = [\"food\", \"materials\", \"consumer_goods\", \"utility\", \"housing\", \"business_services\", \"household_services\", \"leisure\", \"resources\"]";
     assert!(TWELVE.contains(original));
     let with = |order: &str| TWELVE.replace(original, &format!("paying_order = [{order}]"));
     let cases = [
         // an unknown product
-        with("\"food\", \"materials\", \"consumer_goods\", \"utility\", \"housing\", \"household_services\", \"leisure\", \"business_services\", \"resources\", \"nothing\""),
+        with("\"food\", \"materials\", \"consumer_goods\", \"utility\", \"housing\", \"business_services\", \"household_services\", \"leisure\", \"resources\", \"nothing\""),
         // a product twice
-        with("\"food\", \"materials\", \"consumer_goods\", \"utility\", \"housing\", \"household_services\", \"leisure\", \"business_services\", \"resources\", \"food\""),
+        with("\"food\", \"materials\", \"consumer_goods\", \"utility\", \"housing\", \"business_services\", \"household_services\", \"leisure\", \"resources\", \"food\""),
         // a storable household need after a service
-        with("\"food\", \"utility\", \"housing\", \"materials\", \"consumer_goods\", \"household_services\", \"leisure\", \"business_services\", \"resources\""),
-        // a storable household need left out
-        with("\"food\", \"consumer_goods\", \"utility\", \"housing\", \"household_services\", \"leisure\", \"business_services\", \"resources\""),
-        // utility after a local service
-        with("\"food\", \"materials\", \"consumer_goods\", \"housing\", \"utility\", \"household_services\", \"leisure\", \"business_services\", \"resources\""),
+        with("\"food\", \"utility\", \"housing\", \"materials\", \"consumer_goods\", \"business_services\", \"household_services\", \"leisure\", \"resources\""),
+        // a storable household need left out (the wants name materials and are refused first, so
+        // this case runs on the text without them)
+        without_wants(TWELVE).replace(original, "paying_order = [\"food\", \"consumer_goods\", \"utility\", \"housing\", \"business_services\", \"household_services\", \"leisure\", \"resources\"]"),
+        // utility after a local service (household services is one; housing and business services
+        // are of the utility stage)
+        with("\"food\", \"materials\", \"consumer_goods\", \"housing\", \"business_services\", \"household_services\", \"utility\", \"leisure\", \"resources\""),
         // a product with no price
-        with("\"food\", \"materials\", \"consumer_goods\", \"utility\", \"housing\", \"household_services\", \"leisure\", \"business_services\", \"resources\", \"resource_deposit\""),
+        with("\"food\", \"materials\", \"consumer_goods\", \"utility\", \"housing\", \"business_services\", \"household_services\", \"leisure\", \"resources\", \"resource_deposit\""),
     ];
-    for changed in cases {
+    for (index, changed) in cases.into_iter().enumerate() {
         assert_ne!(changed, TWELVE);
         assert!(
             matches!(
                 NationalGamePolicy::parse(&changed),
                 Err(NationalGamePolicyError::Profile(ref what)) if what == "paying order"
             ),
-            "{:?}",
+            "case {index}: {:?}",
             NationalGamePolicy::parse(&changed)
         );
     }
@@ -697,64 +752,61 @@ fn bands_need_a_bottom_half() {
 
 #[test]
 fn schema_8_weights_split_consumer_goods_from_capital_and_leisure_from_services() {
-    let policy = NationalGamePolicy::parse(TWELVE).expect("the twelve-trade fixture parses");
+    let policy = NationalGamePolicy::parse(TWELVE).expect("the rebuilt scenario parses");
     let shipped = NationalGamePolicy::parse(SOURCE).expect("the shipped policy parses");
-    // Ord order of the ten trades: capital 1, household services 7. Of the twelve: capital 1,
-    // consumer goods 3, household services 8, leisure 9. Consumer goods took half of the old
-    // capital weight, leisure a quarter of the old household-services weight, each rounded
-    // down to 50; every other trade keeps its weight.
-    let derive = |ten: &[u16]| -> Vec<u16> {
-        assert_eq!(ten.len(), 10);
-        let consumer = ten[1] / 2 / 50 * 50;
-        let leisure = ten[7] / 4 / 50 * 50;
-        vec![
-            ten[0],
-            ten[1] - consumer,
-            ten[2],
-            consumer,
-            ten[3],
-            ten[4],
-            ten[5],
-            ten[6],
-            ten[7] - leisure,
-            leisure,
-            ten[8],
-            ten[9],
-        ]
-    };
+    // The fixture's weights were the shipped ten split by a rule. The rebuilt scenario's weights are
+    // the builder's own (Task 12), so the rule no longer holds; what stays is the shape: the same
+    // counterparts, twelve weights each (consumer goods at place 3, leisure at place 9, apart from
+    // capital and household services), summing to 10,000.
     assert_eq!(policy.counterparts.len(), shipped.counterparts.len());
     for (counterpart, profile) in &policy.counterparts {
-        let ten = &shipped
-            .counterparts
-            .get(counterpart)
-            .expect("the shipped policy holds the same counterpart")
-            .function_weights_bps;
-        assert_eq!(profile.function_weights_bps, derive(ten), "{counterpart:?}");
+        assert!(shipped.counterparts.contains_key(counterpart));
+        assert_eq!(profile.function_weights_bps.len(), 12, "{counterpart:?}");
+        assert_eq!(
+            profile
+                .function_weights_bps
+                .iter()
+                .map(|w| u64::from(*w))
+                .sum::<u64>(),
+            10_000,
+            "{counterpart:?}"
+        );
     }
     assert_eq!(
-        policy.dependency.profile.function_weights_bps,
-        derive(&shipped.dependency.profile.function_weights_bps)
+        policy.counterparts[&ForeignCounterpart::Canada].function_weights_bps,
+        [1537, 374, 663, 285, 1930, 71, 53, 232, 3711, 11, 448, 685]
+    );
+    assert_eq!(policy.dependency.profile.function_weights_bps.len(), 12);
+    assert_eq!(
+        policy
+            .dependency
+            .profile
+            .function_weights_bps
+            .iter()
+            .map(|w| u64::from(*w))
+            .sum::<u64>(),
+        10_000
     );
 }
 
 #[test]
 fn consumer_goods_must_be_a_storable_good_and_leisure_a_period_service() {
-    let goods = "kind = \"storable\"\ncargo_class = \"general\"\ngrams_per_unit = 5000\nopening_price_micros = 240000000";
-    let as_service = TWELVE.replace(
+    let goods = "[commodity.consumer_goods]\ncargo_class = \"general\"\ngrams_per_unit = 40\nhandling_hours = 5\nhandling_units = 52\nkind = \"storable\"\n";
+    let as_service = replace_once(
+        TWELVE,
         goods,
-        "kind = \"service\"\ngrams_per_unit = 0\nopening_price_micros = 240000000",
+        "[commodity.consumer_goods]\ngrams_per_unit = 0\nkind = \"service\"\n",
     );
-    assert_ne!(as_service, TWELVE);
     assert!(matches!(
         NationalGamePolicy::parse(&as_service),
         Err(NationalGamePolicyError::Profile(_))
     ));
-    let leisure = "kind = \"service\"\ngrams_per_unit = 0\nopening_price_micros = 300000000";
-    let as_good = TWELVE.replace(
+    let leisure = "[commodity.leisure]\ngrams_per_unit = 0\nkind = \"service\"\n";
+    let as_good = replace_once(
+        TWELVE,
         leisure,
-        "kind = \"storable\"\ncargo_class = \"general\"\ngrams_per_unit = 5000\nopening_price_micros = 300000000",
+        "[commodity.leisure]\ncargo_class = \"general\"\ngrams_per_unit = 40\nhandling_hours = 5\nhandling_units = 52\nkind = \"storable\"\n",
     );
-    assert_ne!(as_good, TWELVE);
     assert!(matches!(
         NationalGamePolicy::parse(&as_good),
         Err(NationalGamePolicyError::Profile(_))
@@ -769,20 +821,17 @@ fn expect_error(changed: &str, expected: NationalGamePolicyError) {
 }
 
 #[test]
-fn the_fixture_takes_the_fund_and_the_programs() {
-    let policy = NationalGamePolicy::parse(TWELVE).expect("the schema 8 fixture");
-    assert_eq!(policy.household_wants.len(), 0);
-    assert_eq!(
-        policy.fund,
-        Some(GameFundPolicy {
-            wage_tax_share_bps: 0,
-            operating_income_tax_share_bps: 0,
-            reserve_periods: 2,
-            share_by_part: BTreeMap::new(),
-        })
-    );
+fn the_rebuilt_scenario_takes_the_fund_and_the_programs() {
+    let policy = NationalGamePolicy::parse(TWELVE).expect("the schema 8 scenario");
+    assert_eq!(policy.household_wants.len(), 15);
+    let fund = policy.fund.as_ref().expect("a fund");
+    assert_eq!(fund.wage_tax_share_bps, 2_878);
+    assert_eq!(fund.operating_income_tax_share_bps, 2_878);
+    assert_eq!(fund.reserve_periods, 2);
+    assert_eq!(fund.share_by_part.len(), 316);
+    assert_eq!(fund.share_by_part["01073/above"], 5_017);
     let keys: Vec<_> = policy.programs.iter().map(|p| p.key.as_str()).collect();
-    assert_eq!(keys, ["laid_off", "no_earner"]);
+    assert_eq!(keys, ["laid_off", "no_earner", "residence"]);
     assert!(policy.programs.iter().all(|p| p.rank == 0));
     assert_eq!(
         policy.programs[0].terms,
@@ -797,22 +846,31 @@ fn the_fixture_takes_the_fund_and_the_programs() {
     );
     assert_eq!(
         policy.programs[1].terms,
-        GameProgramTerms::PerPerson {
-            amount_per_person: Currency::from_micro_units(1_595_033_714)
-        }
+        GameProgramTerms::OwnNeeds { share_bps: 10_000 }
     );
     assert_eq!(
         policy.programs[1].recipients,
         GameProgramRecipients::NoEarnerAtOpening
     );
-    assert_eq!(policy.luxury_scales.len(), 0);
-    assert_eq!(policy.place_grants.len(), 0);
-    assert_eq!(policy.crossing_services.len(), 0);
-    assert_eq!(policy.country_services.len(), 0);
+    assert_eq!(
+        policy.programs[2].terms,
+        GameProgramTerms::OwnNeeds { share_bps: 10_000 }
+    );
+    assert_eq!(
+        policy.programs[2].recipients,
+        GameProgramRecipients::CollectiveResidenceAtOpening
+    );
+    assert_eq!(policy.luxury_scales.len(), 115);
+    assert_eq!(policy.place_grants.len(), 110);
+    assert_eq!(policy.crossing_services, ["business_services"]);
+    assert_eq!(
+        policy.country_services,
+        ["business_services", "leisure", "utility"]
+    );
 }
 
 #[test]
-fn the_fixture_takes_the_places_and_the_markets() {
+fn the_rebuilt_scenario_takes_the_places_and_the_markets() {
     let policy = NationalGamePolicy::parse(TWELVE).expect("the schema 8 fixture");
     assert_eq!(
         policy.place_services,
@@ -830,24 +888,47 @@ fn the_fixture_takes_the_places_and_the_markets() {
     let GameProcurement::ByProduct { import_bps } = &policy.markets.procurement else {
         panic!("schema 8 procurement is by product");
     };
-    assert_eq!(import_bps.len(), 5);
-    for (key, bps) in import_bps {
-        assert_eq!(*bps, if key == "equipment" { 0 } else { 2_500 }, "{key}");
-    }
+    // Six products: five goods and the crossing service. The shares follow the builder's numbers.
+    assert_eq!(
+        import_bps
+            .iter()
+            .map(|(k, v)| (k.as_str(), *v))
+            .collect::<Vec<_>>(),
+        [
+            ("business_services", 347),
+            ("consumer_goods", 4_277),
+            ("equipment", 4_104),
+            ("food", 1_102),
+            ("materials", 2_242),
+            ("resources", 2_294),
+        ]
+    );
     let canada = &policy.counterparts[&ForeignCounterpart::Canada];
     let export = canada.export_bps.as_ref().expect("export shares");
-    assert_eq!(export.len(), 5);
-    assert!(export.values().all(|bps| *bps == 2_500));
+    assert_eq!(
+        export
+            .iter()
+            .map(|(k, v)| (k.as_str(), *v))
+            .collect::<Vec<_>>(),
+        [
+            ("business_services", 1_440),
+            ("consumer_goods", 721),
+            ("equipment", 1_574),
+            ("food", 713),
+            ("materials", 1_084),
+            ("resources", 1_747),
+        ]
+    );
     assert!(policy
         .dependency
         .profile
         .export_bps
         .as_ref()
-        .is_some_and(|rows| rows.len() == 5));
+        .is_some_and(|rows| rows.len() == 6 && rows.values().all(|bps| *bps == 0)));
 }
 
 #[test]
-fn the_fixture_takes_the_machines_and_the_handling() {
+fn the_rebuilt_scenario_takes_the_machines_and_the_handling() {
     let policy = NationalGamePolicy::parse(TWELVE).expect("the schema 8 fixture");
     let GameMachines::Workers {
         workers_per_machine,
@@ -865,14 +946,29 @@ fn the_fixture_takes_the_machines_and_the_handling() {
     );
     assert_eq!(policy.handling_hours_per_unit, None);
     for (key, commodity) in &policy.commodities {
-        let expected = matches!(key.as_str(), "food" | "materials")
-            .then_some(GameHandling { hours: 1, units: 1 });
+        // The goods a need or a want names take a handling row; its figures follow the builder.
+        let expected = match key.as_str() {
+            "food" | "consumer_goods" => Some(GameHandling {
+                hours: 5,
+                units: 52,
+            }),
+            "materials" => Some(GameHandling {
+                hours: 7,
+                units: 31,
+            }),
+            _ => None,
+        };
         assert_eq!(commodity.handling, expected, "{key}");
     }
+    // Every recipe carries the margin the builder observed, but public provision, which has none.
     assert!(policy
         .recipes
         .values()
-        .all(|r| r.margin_bps == Some(0) || r.output == "public_provision"));
+        .all(|r| r.margin_bps.is_some() || r.output == "public_provision"));
+    assert_eq!(
+        policy.recipes[&EconomicFunction::Food].margin_bps,
+        Some(2_468)
+    );
     assert_eq!(
         policy.recipes[&EconomicFunction::PublicProvisioning].margin_bps,
         None
@@ -952,24 +1048,18 @@ fn remove_between(text: &str, start: &str, end: &str) -> String {
 
 #[test]
 fn schema_8_needs_the_builder_keys() {
-    let no_fund = remove_between(TWELVE, "[fund]", "reserve_periods = 2\n");
-    let no_programs = remove_between(
-        TWELVE,
-        "[[programs]]",
-        "recipients = \"no_earner_at_opening\"\n",
+    let no_fund = remove_block(TWELVE, "[fund]");
+    let no_programs = remove_block(
+        &remove_block(
+            &remove_block(TWELVE, "[[programs]]\nhalf_periods"),
+            "[[programs]]\nkey = \"no_earner\"",
+        ),
+        "[[programs]]\nkey = \"residence\"",
     );
-    let one_program = remove_between(
-        TWELVE,
-        "[[programs]]\nkey = \"no_earner\"",
-        "recipients = \"no_earner_at_opening\"\n",
-    );
-    let no_basis = remove_between(TWELVE, "[grain.basis]", "food_grams_per_unit = 14000\n");
+    let one_program = remove_block(TWELVE, "[[programs]]\nkey = \"no_earner\"");
+    let no_basis = remove_block(TWELVE, "[grain.basis]");
     let no_import = remove_between(TWELVE, "import_bps = {", "}\n");
-    let no_export = TWELVE.replacen(
-        "export_bps = { food = 2500, resources = 2500, materials = 2500, consumer_goods = 2500, equipment = 2500 }\n",
-        "",
-        1,
-    );
+    let no_export = remove_between(TWELVE, "export_bps = {", "}\n");
     let no_workers = remove_between(TWELVE, "workers_per_machine = {", "}\n");
     let no_life = TWELVE.replace("machine_life_periods = 100\n", "");
     let old_handling = TWELVE.replacen(
@@ -987,8 +1077,8 @@ fn schema_8_needs_the_builder_keys() {
         "[equipment]\nbatches_per_unit_per_period = 40\n",
         1,
     );
-    let no_handling = TWELVE.replacen("handling_hours = 1\nhandling_units = 1\n", "", 1);
-    let no_margin = TWELVE.replacen("margin_bps = 0\n", "", 1);
+    let no_handling = TWELVE.replacen("handling_hours = 5\nhandling_units = 52\n", "", 1);
+    let no_margin = TWELVE.replacen("margin_bps = 2468\n", "", 1);
     for changed in [
         no_fund,
         no_programs,
@@ -1014,33 +1104,43 @@ fn profile(name: &str) -> NationalGamePolicyError {
 
 #[test]
 fn bad_builder_values_are_refused() {
+    let no_earner = "[[programs]]\nkey = \"no_earner\"\nkind = \"own_needs\"\nrank = 0\nrecipients = \"no_earner_at_opening\"\nshare_bps = 10000\n";
+    let no_earner_with =
+        |old: &str, new: &str| replace_once(TWELVE, no_earner, &no_earner.replace(old, new));
     let cases: Vec<(String, NationalGamePolicyError)> = vec![
-        (TWELVE.replacen("handling_hours = 1", "handling_hours = 0", 1), profile("handling")),
-        (TWELVE.replacen("handling_units = 1", "handling_units = 0", 1), profile("handling")),
-        (TWELVE.replacen("import_bps = { food = 2500", "import_bps = { food = 10001", 1), profile("import_bps")),
-        (TWELVE.replacen("food = 2500, resources = 2500, materials = 2500, consumer_goods = 2500, equipment = 2500 }\n\n[", "food = 10001, resources = 2500, materials = 2500, consumer_goods = 2500, equipment = 2500 }\n\n[", 1), profile("export_bps")),
-        (TWELVE.replacen("margin_bps = 0", "margin_bps = 100001", 1), profile("margin_bps")),
+        (TWELVE.replacen("handling_hours = 5", "handling_hours = 0", 1), profile("handling")),
+        (TWELVE.replacen("handling_units = 52", "handling_units = 0", 1), profile("handling")),
+        (TWELVE.replacen("import_bps = { business_services = 347", "import_bps = { business_services = 10001", 1), profile("import_bps")),
+        (TWELVE.replacen("export_bps = { business_services = 1440", "export_bps = { business_services = 10001", 1), profile("export_bps")),
+        (TWELVE.replacen("margin_bps = 2468", "margin_bps = 100001", 1), profile("margin_bps")),
         (TWELVE.replacen("food = 4,", "food = 0,", 1), profile("workers_per_machine")),
         (TWELVE.replace("machine_life_periods = 100", "machine_life_periods = 0"), profile("machine_life_periods")),
         (TWELVE.replace("machine_life_periods = 100", "machine_life_periods = 10001"), profile("machine_life_periods")),
-        (TWELVE.replace("wage_tax_share_bps = 0", "wage_tax_share_bps = 10001"), profile("fund")),
+        (TWELVE.replace("wage_tax_share_bps = 2878", "wage_tax_share_bps = 10001"), profile("fund")),
         (TWELVE.replace("reserve_periods = 2", "reserve_periods = 0"), profile("fund")),
         (TWELVE.replace("reserve_periods = 2", "reserve_periods = 17"), profile("fund")),
         (TWELVE.replace("key = \"no_earner\"", "key = \"other\""), profile("program")),
         (TWELVE.replace("key = \"no_earner\"", "key = \"laid_off\""), profile("program")),
-        (TWELVE.replace("rank = 0\nwage_share_bps", "rank = 256\nwage_share_bps"), profile("program")),
+        (TWELVE.replace("kind = \"after_layoff\"\nrank = 0", "kind = \"after_layoff\"\nrank = 256"), profile("program")),
         (TWELVE.replace("wage_share_bps = 5000", "wage_share_bps = 0"), profile("program")),
         (TWELVE.replace("wage_share_bps = 5000", "wage_share_bps = 10001"), profile("program")),
         (TWELVE.replace("half_periods = 13", "half_periods = 0"), profile("program")),
         (TWELVE.replace("half_periods = 13", "half_periods = 27"), profile("program")),
-        (TWELVE.replace("amount_per_person_micros = 1595033714", "amount_per_person_micros = 0"), profile("program")),
-        (TWELVE.replace("kind = \"per_person\"", "kind = \"after_layoff\""), profile("program")),
+        (no_earner_with("share_bps = 10000", "share_bps = 0"), profile("program")),
+        (
+            replace_once(
+                TWELVE,
+                no_earner,
+                "[[programs]]\nhalf_periods = 13\nkey = \"no_earner\"\nkind = \"after_layoff\"\nrank = 0\nrecipients = \"no_earner_at_opening\"\nwage_share_bps = 5000\n",
+            ),
+            profile("program"),
+        ),
         (TWELVE.replace("recipients = \"no_earner_at_opening\"", "recipients = \"collective_residence_at_opening\""), profile("program")),
         (TWELVE.replace("food_labor_hours_per_batch = 16", "food_labor_hours_per_batch = 0"), profile("grain basis")),
         (TWELVE.replace("food_grams_per_unit = 14000", "food_grams_per_unit = 0"), profile("grain basis")),
         (TWELVE.replace("food_output_units_per_batch = 16", "food_output_units_per_batch = 0"), profile("grain basis")),
         (TWELVE.replace("food_units_per_person = 1", "food_units_per_person = 0"), profile("grain basis")),
-        (TWELVE.replace("operating_income_tax_share_bps = 0", "operating_income_tax_share_bps = 10001"), profile("fund")),
+        (TWELVE.replace("operating_income_tax_share_bps = 2878", "operating_income_tax_share_bps = 10001"), profile("fund")),
         (TWELVE.replacen("food = 4, ", "", 1), profile("workers_per_machine")),
     ];
     for (index, (changed, expected)) in cases.into_iter().enumerate() {
@@ -1048,11 +1148,12 @@ fn bad_builder_values_are_refused() {
         let got = NationalGamePolicy::parse(&changed);
         assert_eq!(got, Err(expected), "case {index}");
     }
-    // A want's own refusals, on top of a valid want with its handling row.
-    let with_handling = TWELVE.replacen(
+    // A want's own refusals, on a scenario with the needs alone and a handling row for the good.
+    let base = without_wants(TWELVE);
+    let with_handling = replace_once(
+        &base,
         "[commodity.consumer_goods]\n",
         "[commodity.consumer_goods]\nhandling_hours = 1\nhandling_units = 1\n",
-        1,
     );
     let want = |good: &str, units: u32| {
         format!(
@@ -1065,29 +1166,25 @@ fn bad_builder_values_are_refused() {
         ("no_such", 1),
         ("resource_deposit", 1),
     ] {
-        expect_error(
+        expect_error_on(
             &want(good, units),
             NationalGamePolicyError::HouseholdNeed(good.to_owned()),
         );
     }
     // A handling row on a good that no need or want names.
-    let changed = TWELVE.replacen(
-        "[commodity.consumer_goods]\n",
-        "[commodity.consumer_goods]\nhandling_hours = 1\nhandling_units = 1\n",
-        1,
-    );
-    expect_error(&changed, NationalGamePolicyError::Shape);
+    expect_error_on(&with_handling, NationalGamePolicyError::Shape);
 }
 
 const WANTS: &str = "\n[[household_wants]]\ngood = \"leisure\"\ntier = \"luxury\"\nbasis = \"persons\"\nunits_per_basis = 2\n\n[[household_wants]]\ngood = \"consumer_goods\"\ntier = \"comfort\"\nbasis = \"households\"\nunits_per_basis = 1\n";
 
 #[test]
 fn a_want_is_read_in_tier_and_key_order() {
-    // Consumer goods are a storable good the wants now name, so they take a handling row.
-    let with_wants = TWELVE.replacen(
+    // The needs alone; consumer goods are a storable good the wants name, so they take a handling row.
+    let base = without_wants(TWELVE);
+    let with_wants = replace_once(
+        &base,
         "[commodity.consumer_goods]\n",
         "[commodity.consumer_goods]\nhandling_hours = 1\nhandling_units = 1\n",
-        1,
     ) + WANTS;
     let policy = NationalGamePolicy::parse(&with_wants).expect("two wants");
     let wants: Vec<_> = policy
@@ -1103,10 +1200,10 @@ fn a_want_is_read_in_tier_and_key_order() {
         ]
     );
     // Without its handling row the wanted shop good is refused.
-    expect_error(&(TWELVE.to_owned() + WANTS), NationalGamePolicyError::Shape);
-    let equipment = TWELVE.to_owned()
+    expect_error_on(&(base.clone() + WANTS), NationalGamePolicyError::Shape);
+    let equipment = base
         + "\n[[household_wants]]\ngood = \"equipment\"\ntier = \"comfort\"\nbasis = \"persons\"\nunits_per_basis = 1\n";
-    expect_error(
+    expect_error_on(
         &equipment,
         NationalGamePolicyError::HouseholdNeed("equipment".to_owned()),
     );
@@ -1114,7 +1211,7 @@ fn a_want_is_read_in_tier_and_key_order() {
         + &WANTS
             .replace("leisure", "consumer_goods")
             .replace("luxury", "comfort");
-    expect_error(
+    expect_error_on(
         &twice,
         NationalGamePolicyError::HouseholdNeed("consumer_goods".to_owned()),
     );
@@ -1122,7 +1219,8 @@ fn a_want_is_read_in_tier_and_key_order() {
 
 #[test]
 fn luxury_scales_and_place_services_are_read() {
-    let scales = |entries: &str| format!("{TWELVE}\n[luxury_scale]\nby_account = {entries}\n");
+    let bare = without_luxury_scales(TWELVE);
+    let scales = |entries: &str| format!("{bare}\n[luxury_scale]\nby_account = {entries}\n");
     let policy =
         NationalGamePolicy::parse(&scales("{ \"26163:earning-owner\" = 12500 }")).expect("a scale");
     assert_eq!(
@@ -1173,23 +1271,13 @@ fn luxury_scales_and_place_services_are_read() {
 
 // ---- Task 1b of stage 5: the keys the rulings of 26 November add (schema 8) ----
 
-/// The fixture with a crossing service: its list, and its share in every table of shares.
+/// The rebuilt scenario with its crossing service replaced by `list`; its shares stay as written.
 fn with_crossing(list: &str) -> String {
-    TWELVE
-        .replacen(
-            "place_services = [",
-            &format!("crossing_services = {list}\nplace_services = ["),
-            1,
-        )
-        .replacen(
-            "equipment = 0 }",
-            "equipment = 0, business_services = 1500 }",
-            1,
-        )
-        .replace(
-            "equipment = 2500 }",
-            "equipment = 2500, business_services = 1000 }",
-        )
+    replace_once(
+        TWELVE,
+        "crossing_services = [\"business_services\"]",
+        &format!("crossing_services = {list}"),
+    )
 }
 
 #[test]
@@ -1225,28 +1313,47 @@ fn a_crossing_service_has_its_shares() {
         panic!("schema 8 procurement is by product");
     };
     assert_eq!(import_bps.len(), 6);
-    assert_eq!(import_bps["business_services"], 1_500);
+    assert_eq!(import_bps["business_services"], 347);
     let canada = &policy.counterparts[&ForeignCounterpart::Canada];
     let export = canada.export_bps.as_ref().expect("export shares");
     assert_eq!(export.len(), 6);
-    assert_eq!(export["business_services"], 1_000);
+    assert_eq!(export["business_services"], 1_440);
 
     let ok = with_crossing("[\"business_services\"]");
     expect_error_on(
-        &ok.replacen(", business_services = 1500", "", 1),
+        &ok.replacen(
+            "import_bps = { business_services = 347, ",
+            "import_bps = { ",
+            1,
+        ),
         profile("import_bps"),
     );
     expect_error_on(
-        &ok.replacen(", business_services = 1000", "", 1),
+        &ok.replacen(
+            "export_bps = { business_services = 1440, ",
+            "export_bps = { ",
+            1,
+        ),
         profile("export_bps"),
     );
     // A share of a service that crosses nowhere.
-    let uncrossed = TWELVE.replacen(
-        "equipment = 0 }",
-        "equipment = 0, business_services = 1500 }",
-        1,
-    );
-    expect_error(&uncrossed, profile("import_bps"));
+    // Its export shares go too, which the check of the exports would refuse first.
+    let uncrossed = replace_once(TWELVE, "crossing_services = [\"business_services\"]\n", "")
+        .lines()
+        .map(|line| {
+            if line.starts_with("export_bps = {") {
+                let at = line.find("business_services = ").expect("its export share");
+                let end = at + line[at..].find(", ").map_or(0, |i| i + 2);
+                let mut changed = line.to_owned();
+                changed.replace_range(at..end, "");
+                changed
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    expect_error_on(&uncrossed, profile("import_bps"));
     expect_error_on(&with_crossing("[\"food\"]"), profile("crossing_services"));
     expect_error_on(
         &with_crossing("[\"leisure\", \"leisure\"]"),
@@ -1261,10 +1368,10 @@ fn expect_error_on(changed: &str, expected: NationalGamePolicyError) {
 #[test]
 fn country_services_are_read_sorted() {
     let with = |list: &str| {
-        TWELVE.replacen(
-            "place_services = [",
-            &format!("country_services = {list}\nplace_services = ["),
-            1,
+        replace_once(
+            TWELVE,
+            "country_services = [\"business_services\", \"leisure\", \"utility\"]",
+            &format!("country_services = {list}"),
         )
     };
     let policy =
@@ -1274,10 +1381,10 @@ fn country_services_are_read_sorted() {
         policy.country_services,
         ["business_services", "leisure", "utility"]
     );
-    expect_error(&with("[\"housing\"]"), profile("country_services"));
-    expect_error(&with("[\"materials\"]"), profile("country_services"));
-    expect_error(&with("[\"no_such\"]"), profile("country_services"));
-    expect_error(
+    expect_error_on(&with("[\"housing\"]"), profile("country_services"));
+    expect_error_on(&with("[\"materials\"]"), profile("country_services"));
+    expect_error_on(&with("[\"no_such\"]"), profile("country_services"));
+    expect_error_on(
         &with("[\"utility\", \"utility\"]"),
         profile("country_services"),
     );
@@ -1286,7 +1393,7 @@ fn country_services_are_read_sorted() {
 #[test]
 fn own_needs_rows_are_read() {
     let residence = "\n[[programs]]\nkey = \"residence\"\nkind = \"own_needs\"\nrank = 0\nshare_bps = 10000\nrecipients = \"collective_residence_at_opening\"\n";
-    let policy = NationalGamePolicy::parse(&format!("{TWELVE}{residence}")).expect("three rows");
+    let policy = NationalGamePolicy::parse(TWELVE).expect("three rows");
     assert_eq!(policy.programs.len(), 3);
     assert_eq!(
         policy.programs[2].terms,
@@ -1296,50 +1403,49 @@ fn own_needs_rows_are_read() {
         policy.programs[2].recipients,
         GameProgramRecipients::CollectiveResidenceAtOpening
     );
-    let own = TWELVE.replace(
-        "kind = \"per_person\"\nrank = 0\namount_per_person_micros = 1595033714\n",
-        "kind = \"own_needs\"\nrank = 0\nshare_bps = 9000\n",
+    let no_earner = "[[programs]]\nkey = \"no_earner\"\nkind = \"own_needs\"\nrank = 0\nrecipients = \"no_earner_at_opening\"\nshare_bps = 10000\n";
+    let own = replace_once(
+        TWELVE,
+        no_earner,
+        &no_earner.replace("share_bps = 10000", "share_bps = 9000"),
     );
-    assert_ne!(own, TWELVE);
     let policy = NationalGamePolicy::parse(&own).expect("own needs for no earner");
     assert_eq!(
         policy.programs[1].terms,
         GameProgramTerms::OwnNeeds { share_bps: 9_000 }
     );
     for bps in ["0", "100001"] {
-        expect_error(
+        expect_error_on(
             &own.replace("share_bps = 9000", &format!("share_bps = {bps}")),
             profile("program"),
         );
     }
+    // The text's own residence row taken out, then put back as a kind that does not fit it.
+    let without_residence = remove_block(TWELVE, "[[programs]]\nkey = \"residence\"");
     for kind in ["per_person_by_place", "per_person"] {
         let changed = residence.replace("own_needs", kind);
-        expect_error_on(&format!("{TWELVE}{changed}"), profile("program"));
+        expect_error_on(&format!("{without_residence}{changed}"), profile("program"));
     }
-    expect_error(
+    expect_error_on(
         &own.replace(
             "share_bps = 9000",
             "share_bps = 9000\namount_per_person_micros = 1",
         ),
         NationalGamePolicyError::Shape,
     );
-    expect_error(
+    expect_error_on(
         &own.replace("share_bps = 9000", "share_bps = 9000\nhalf_periods = 1"),
         NationalGamePolicyError::Shape,
     );
-    expect_error(
+    expect_error_on(
         &own.replace("share_bps = 9000\n", ""),
         NationalGamePolicyError::Shape,
     );
-    expect_error(
+    expect_error_on(
         &own.replace("share_bps = 9000", "share_bps = 9000\namounts_micros = {}"),
         NationalGamePolicyError::Syntax,
     );
-    let no_no_earner = remove_between(
-        &format!("{TWELVE}{residence}"),
-        "[[programs]]\nkey = \"no_earner\"",
-        "recipients = \"no_earner_at_opening\"\n",
-    );
+    let no_no_earner = remove_block(TWELVE, "[[programs]]\nkey = \"no_earner\"");
     expect_error_on(&no_no_earner, NationalGamePolicyError::Shape);
 }
 
@@ -1395,10 +1501,13 @@ fn a_policy_of_schema_8_may_be_larger() {
 
 #[test]
 fn a_part_s_share_and_grant_are_read() {
-    let fund = TWELVE.replacen(
-        "reserve_periods = 2\n",
-        "reserve_periods = 2\nshare_by_part = { \"26163\" = 2600, \"01073/below\" = 0 }\n",
-        1,
+    // The scenario's own shares and grants taken out, and the test's put in their place.
+    let shares_at = TWELVE.find("\nshare_by_part = ").expect("its shares") + 1;
+    let shares_end = shares_at + TWELVE[shares_at..].find('\n').expect("eol") + 1;
+    let mut fund = without_grants(TWELVE);
+    fund.replace_range(
+        shares_at..shares_end,
+        "share_by_part = { \"26163\" = 2600, \"01073/below\" = 0 }\n",
     );
     let grants = |rows: &[(&str, i128)]| {
         let tables = rows

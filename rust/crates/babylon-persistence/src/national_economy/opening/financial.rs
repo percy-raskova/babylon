@@ -536,12 +536,12 @@ mod tests {
     }
 
     const FIXTURE: &str =
-        include_str!("../../../tests/fixtures/national_twelve_trades.defines.toml");
+        include_str!("../../../../../../content/scenarios/national-rebuilt/defines.toml");
     const SHIPPED: &str = include_str!("../../../../../../content/scenarios/national/defines.toml");
 
     #[test]
     fn the_support_unit_is_a_period_of_the_food_need() {
-        let food = "good = \"food\"\nbasis = \"persons\"\nunits_per_basis = ";
+        let food = "basis = \"persons\"\ngood = \"food\"\nunits_per_basis = ";
         let price = |text: &str| {
             let policy = NationalGamePolicy::parse(text).expect("the text admits");
             let unit = county_support_unit_price(&policy).expect("a unit");
@@ -553,12 +553,13 @@ mod tests {
                 .opening;
             (unit.micro_units(), periods, opening.micro_units())
         };
+        // The rebuilt scenario's food need is a period's: 28 units a person (the period's days).
         let (unit, periods, opening) = price(FIXTURE);
-        assert_eq!(unit, i128::from(periods) * opening);
-        let two = FIXTURE.replacen(&format!("{food}1"), &format!("{food}2"), 1);
+        assert_eq!(unit, 28 * i128::from(periods) * opening);
+        let two = FIXTURE.replacen(&format!("{food}28"), &format!("{food}56"), 1);
         assert_ne!(two, FIXTURE);
         let (unit, periods, opening) = price(&two);
-        assert_eq!(unit, 2 * i128::from(periods) * opening);
+        assert_eq!(unit, 56 * i128::from(periods) * opening);
         // Schema 7 and earlier keep one unit of food.
         let (unit, periods, opening) = price(SHIPPED);
         assert_eq!(unit, i128::from(periods) * opening);

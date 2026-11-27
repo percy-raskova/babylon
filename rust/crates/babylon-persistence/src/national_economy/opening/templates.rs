@@ -296,7 +296,7 @@ mod tests {
     use babylon_kernel::economic_identity::TradeSet;
 
     const FIXTURE: &str =
-        include_str!("../../../tests/fixtures/national_twelve_trades.defines.toml");
+        include_str!("../../../../../../content/scenarios/national-rebuilt/defines.toml");
     const SHIPPED: &str = include_str!("../../../../../../content/scenarios/national/defines.toml");
 
     #[test]

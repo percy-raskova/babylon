@@ -753,7 +753,7 @@ mod tests {
     #[test]
     fn the_fixture_compiles_as_v13_and_the_shipped_input_as_v12() {
         let fixture = super::super::preset::national_catalog_input_for(include_bytes!(
-            "../../tests/fixtures/national_twelve_trades.defines.toml"
+            "../../../../../content/scenarios/national-rebuilt/defines.toml"
         ))
         .expect("the fixture parses");
         assert_eq!(compiler_for(&fixture), Ok("national-world-v13"));

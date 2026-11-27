@@ -824,7 +824,7 @@ mod tests {
     #[test]
     fn a_definition_takes_the_life_of_its_trade_s_batch() {
         let mut policy = NationalGamePolicy::parse(include_str!(
-            "../../../tests/fixtures/national_twelve_trades.defines.toml"
+            "../../../../../../content/scenarios/national-rebuilt/defines.toml"
         ))
         .expect("the fixture admits");
         policy

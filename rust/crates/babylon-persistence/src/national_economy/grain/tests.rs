@@ -241,7 +241,7 @@ fn place_wage_without_jobs_is_the_plain_mean() {
 #[test]
 fn cash_after_folding_covers_the_place_payroll() {
     let policy = NationalGamePolicy::parse(include_str!(
-        "../../../tests/fixtures/national_twelve_trades.defines.toml"
+        "../../../../../../content/scenarios/national-rebuilt/defines.toml"
     ))
     .expect("the twelve-trade fixture admits");
     let mut folded = OpeningProductiveEndowment::default();

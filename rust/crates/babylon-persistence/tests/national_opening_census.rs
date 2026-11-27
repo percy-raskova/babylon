@@ -18,7 +18,7 @@ mod opening_census;
 use opening_census::{MAX_GZ_BYTES, MAX_JSON_BYTES};
 
 /// The sha256 of the census text (never of the gzipped file): the builder names the census by it.
-const CENSUS_TEXT_SHA256: &str = "efa195be9d8da65cd0d28ae5967639833c41cba94d1118e6c0896aeeb1b2b215";
+const CENSUS_TEXT_SHA256: &str = "c656ba398cc533dc5dce7b8b63731936f9af3fd2666bc129fd9ab325b6f8d901";
 
 const SCENARIO: &str = include_str!("../../../../content/scenarios/national-rebuilt/defines.toml");
 
@@ -249,6 +249,9 @@ fn check_sums(census: &Value) {
             "payroll_micros_per_period",
             "public_employee_persons",
             "public_payroll_micros_per_period",
+            "working_owner_persons",
+            "unpaid_family_persons",
+            "unpaid_work_micros_per_period",
         ] {
             let sum: u128 = members(places)
                 .map(|(_, part)| number(&part["trades"][name][field]))
@@ -323,6 +326,40 @@ fn check_rotation(census: &Value) {
             _ => 0,
         };
         assert_eq!(sum, expected, "{good}");
+    }
+}
+
+/// Unpaid work by part: every part and trade holds the three fields, the parts sum to the trade, and only
+/// household services has any (its working owners and unpaid family).
+#[test]
+fn the_census_counts_unpaid_work_by_part() {
+    let (catalog, policy, _) = captured();
+    let census = census_of(&catalog, &policy);
+    let places = at(&census, &["places"]);
+    for (label, part) in members(places) {
+        for (name, row) in members(&part["trades"]) {
+            for field in [
+                "working_owner_persons",
+                "unpaid_family_persons",
+                "unpaid_work_micros_per_period",
+            ] {
+                assert!(row[field].is_u64(), "{label} {name} {field}");
+            }
+        }
+    }
+    for (name, row) in members(at(&census, &["trades"])) {
+        assert!(row["unpaid_work_micros_per_period"].is_u64(), "{name}");
+        let owners = number(&row["working_owner_persons"]);
+        let family = number(&row["unpaid_family_persons"]);
+        let work = number(&row["unpaid_work_micros_per_period"]);
+        if name == "household_services" {
+            assert_eq!(owners, 16_052_757);
+            assert_eq!(family, 301_690);
+            assert!(work > 0);
+            println!("household_services unpaid work micros a period {work}");
+        } else {
+            assert_eq!((owners, family, work), (0, 0, 0), "{name}");
+        }
     }
 }
 

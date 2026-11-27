@@ -927,12 +927,12 @@
     "builder_sources_sha256": {
       "tools/make_national_opening_numbers.py": "ad868f4a501195581e037f4d5820ddd37c8e50927d5c6bed8213d6a3c7120ede",
       "tools/national_opening_abroad.py": "17aa379d3ad1744633b5ebdd34d9a679f2089284dd5966786c4da244b614cb9f",
-      "tools/national_opening_recut.py": "9ae6bf8fe327cf1ddb51382ce85ab1c3c227f2ecc41790294af356c6c49df184",
+      "tools/national_opening_recut.py": "27e56d9fdcc1311423506805166740fb3662502d5968d2f62532567d1b9ce29f",
       "tools/national_opening_solve.py": "097cb2ef6f7d39c5e2671ca3365b24bf7b263303e74312b8afee20c9b157e520",
       "tools/national_opening_tiers.py": "ede8309a9f254654d563c4a8fb975c666b61ae0370c3827edb3b0bac895cda61",
       "tools/national_opening_units.py": "82a0c55433c7b70823d41a2720094ee8379370d8bd23ec447fd054ed56b3b87c"
     },
-    "census_text_sha256": "efa195be9d8da65cd0d28ae5967639833c41cba94d1118e6c0896aeeb1b2b215",
+    "census_text_sha256": "c656ba398cc533dc5dce7b8b63731936f9af3fd2666bc129fd9ab325b6f8d901",
     "pay_sha256": "c88289b106d37a723ab0756e5127b1f71fa665e2b92ba50873d3bc5ed0f03267",
     "template_sha256": "2627e27a361c70004d91d66838b90b4645973965f6ff698f68e63913a3ec9088"
   },

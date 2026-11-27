@@ -22,7 +22,7 @@ ReferenceBuildError = county.ReferenceBuildError
 ECONOMY_DIR = ROOT / "src/babylon/data/reference/economy"
 ACCOUNTS = ECONOMY_DIR / "national_trade_accounts_2024.csv.gz"
 CENSUS = ECONOMY_DIR / "national_opening_census_v13.json.gz"
-CENSUS_TEXT_SHA256 = "efa195be9d8da65cd0d28ae5967639833c41cba94d1118e6c0896aeeb1b2b215"
+CENSUS_TEXT_SHA256 = "c656ba398cc533dc5dce7b8b63731936f9af3fd2666bc129fd9ab325b6f8d901"
 
 FOOD, CAPITAL, HS, SHOP, PUBLIC = (
     "food",
@@ -299,6 +299,26 @@ def test_the_committed_census_is_read() -> None:
     assert first.retail_assignment[("food", "canada")] >= 0
 
 
+def test_the_census_counts_unpaid_work_by_part() -> None:
+    census = r.read_census(CENSUS)
+    hs = census.trades["household_services"]
+    assert (hs.working_owner_persons, hs.unpaid_family_persons) == (16_052_757, 301_690)
+    assert hs.unpaid_work_micros > 0
+    for trade, count in census.trades.items():
+        rows = [place.trades[trade] for place in census.places]
+        assert sum(x.working_owner_persons for x in rows) == count.working_owner_persons
+        assert sum(x.unpaid_family_persons for x in rows) == count.unpaid_family_persons
+        assert sum(x.unpaid_work_micros for x in rows) == count.unpaid_work_micros
+        if trade != "household_services":
+            assert count.unpaid_work_micros == 0
+
+
+_UNPAID_MENDS = {
+    "unpaid_work_over": "unpaid_work_micros_per_period",
+    "owners_over": "working_owner_persons",
+}
+
+
 def mend(document: dict[str, Any], what: str) -> None:
     place = document["places"]["26163"]
     if what == "unknown_key":
@@ -325,6 +345,8 @@ def mend(document: dict[str, Any], what: str) -> None:
         )
     elif what == "served":
         place["public_persons_served"] += 1
+    elif what in _UNPAID_MENDS:
+        place["trades"]["household_services"][_UNPAID_MENDS[what]] += 1
     elif what == "sources":
         document["sources"]["country_services"] = ["utility"]
     elif what == "unknown_seller_region":
@@ -347,6 +369,11 @@ def mend(document: dict[str, Any], what: str) -> None:
         ("short_force", "census_sites: business_services/food"),
         ("unknown_region", "census_shape: crossing_force.business_services.atlantis"),
         ("served", "census_places: public_persons_served"),
+        (
+            "unpaid_work_over",
+            "census_inconsistent: household_services/unpaid_work_micros_per_period",
+        ),
+        ("owners_over", "census_inconsistent: household_services/working_owner_persons"),
         ("sources", "census_shape: sources.country_services"),
         ("unknown_seller_region", "census_shape: places.26163.abroad.earning-owner.food"),
     ],

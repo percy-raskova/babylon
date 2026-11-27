@@ -239,6 +239,8 @@ class TradeCount:
     machines: int
     public_employee_persons: int
     public_payroll_micros: int
+    unpaid_work_micros: int
+    """Hours of working owners and unpaid family at their own workplace's wage, micros a period."""
 
 
 @dataclass(frozen=True)
@@ -268,6 +270,9 @@ class PlaceTrade:
     payroll_micros: int
     public_employee_persons: int
     public_payroll_micros: int
+    working_owner_persons: int
+    unpaid_family_persons: int
+    unpaid_work_micros: int
 
 
 @dataclass(frozen=True)
@@ -545,6 +550,7 @@ _TRADE_FIELDS: Final = (
     "public_payroll_micros_per_period",
     "sites",
     "unpaid_family_persons",
+    "unpaid_work_micros_per_period",
     "working_owner_persons",
 )
 _KEY_FIELDS: Final = (
@@ -567,6 +573,9 @@ _PLACE_TRADE_FIELDS: Final = (
     "payroll_micros_per_period",
     "public_employee_persons",
     "public_payroll_micros_per_period",
+    "unpaid_family_persons",
+    "unpaid_work_micros_per_period",
+    "working_owner_persons",
 )
 _REGION_FIELDS: Final = ("employed", "households", "labor_force", "persons", "wage_micros")
 _SHOP_GOODS: Final = ("consumer_goods", "food", "materials")
@@ -626,6 +635,7 @@ def _read_trade(value: object, path: str) -> TradeCount:
         machines=got["machines"],
         public_employee_persons=got["public_employee_persons"],
         public_payroll_micros=got["public_payroll_micros_per_period"],
+        unpaid_work_micros=got["unpaid_work_micros_per_period"],
     )
 
 
@@ -667,6 +677,9 @@ def _read_place(label: str, value: object, regions: Mapping[str, Region]) -> Pla
             payroll_micros=got["payroll_micros_per_period"],
             public_employee_persons=got["public_employee_persons"],
             public_payroll_micros=got["public_payroll_micros_per_period"],
+            working_owner_persons=got["working_owner_persons"],
+            unpaid_family_persons=got["unpaid_family_persons"],
+            unpaid_work_micros=got["unpaid_work_micros_per_period"],
         )
     keys_block = _object(block["keys"], f"{path}.keys", list(_CENSUS_KEY))
     sellers_block = _object(block["sellers"], f"{path}.sellers", list(_CENSUS_KEY))
@@ -759,6 +772,25 @@ def _check_census(census: Census, settings: Settings) -> None:
         )
         if not same:
             raise ReferenceBuildError(f"census_places: {trade}")
+        for name, total, part_sum in (
+            (
+                "working_owner_persons",
+                national.working_owner_persons,
+                sum(r.working_owner_persons for r in rows),
+            ),
+            (
+                "unpaid_family_persons",
+                national.unpaid_family_persons,
+                sum(r.unpaid_family_persons for r in rows),
+            ),
+            (
+                "unpaid_work_micros_per_period",
+                national.unpaid_work_micros,
+                sum(r.unpaid_work_micros for r in rows),
+            ),
+        ):
+            if total != part_sum:
+                raise ReferenceBuildError(f"census_inconsistent: {trade}/{name}")
     for key, count in census.households.items():
         krows = [place.keys[key] for place in census.places]
         same = (

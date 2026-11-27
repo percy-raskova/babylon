@@ -320,6 +320,7 @@ def hand_trade(**more: Any) -> r.TradeCount:
             "machines",
             "public_employee_persons",
             "public_payroll_micros",
+            "unpaid_work_micros",
         ),
         0,
     )
@@ -469,8 +470,8 @@ def two_places() -> tuple[r.Census, s.Opening, u.Written]:
         },
         20_000_000,
         {
-            FOOD_T: place_trade(60, 36 * M, 0, 0),
-            HS_T: place_trade(10, 8 * M, 4, 3 * M),
+            FOOD_T: place_trade(60, 36 * M, 0, 0, 0, 0, 0),
+            HS_T: place_trade(10, 8 * M, 4, 3 * M, 0, 0, 0),
         },
     )
     two = hand_place(
@@ -482,8 +483,8 @@ def two_places() -> tuple[r.Census, s.Opening, u.Written]:
         },
         21_500_000,
         {
-            FOOD_T: place_trade(40, 14 * M, 0, 0),
-            HS_T: place_trade(30, 12 * M, 6, 3 * M),
+            FOOD_T: place_trade(40, 14 * M, 0, 0, 0, 0, 0),
+            HS_T: place_trade(30, 12 * M, 6, 3 * M, 0, 0, 0),
         },
     )
     trades = {
@@ -641,8 +642,8 @@ def test_a_part_s_body_follows_its_incomes() -> None:
         {"earning_lower_paid_half": (5, 12, 12, 0, 30 * M)},
         20_000_000,
         {
-            FOOD_T: r.PlaceTrade(7, 0, 4, 0),
-            PUB_T: r.PlaceTrade(5, 50 * M, 5, 50 * M),
+            FOOD_T: r.PlaceTrade(7, 0, 4, 0, 0, 0, 0),
+            PUB_T: r.PlaceTrade(5, 50 * M, 5, 50 * M, 0, 0, 0),
         },
     )
     trades = {
@@ -695,8 +696,8 @@ def test_a_state_s_services_are_counted() -> None:
             {KEY: (persons, persons, persons, 0, 0)} if persons else {},
             20_000_000,
             {
-                HS_T: r.PlaceTrade(hs_workers, 0, 0, 0),
-                "leisure_hospitality": r.PlaceTrade(leisure_workers, 0, 0, 0),
+                HS_T: r.PlaceTrade(hs_workers, 0, 0, 0, 0, 0, 0),
+                "leisure_hospitality": r.PlaceTrade(leisure_workers, 0, 0, 0, 0, 0, 0),
             },
         )
 

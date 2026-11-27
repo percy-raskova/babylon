@@ -238,6 +238,7 @@ def count_of(trade: str, **more: int) -> r.TradeCount:
         "machines": MACHINES.get(trade, 0),
         "public_employee_persons": 0,
         "public_payroll_micros": 0,
+        "unpaid_work_micros": 0,
     }
     fields.update(more)
     return r.TradeCount(**fields)
@@ -620,7 +621,7 @@ def service_world(m_share: Fraction) -> tuple[r.Recut, r.Census, r.Settings]:
     persons = {SVC: 60, A: 30, B: 30}
 
     def count(t: str, force: int) -> r.TradeCount:
-        return r.TradeCount(persons[t], 0, 0, 10**9, force, 1, 0, 0, 0)
+        return r.TradeCount(persons[t], 0, 0, 10**9, force, 1, 0, 0, 0, 0)
 
     region = lambda key: r.Region(  # noqa: E731
         key, 1, 1, 1, 1, {SVC: 10**6, A: 10**6, B: 10**6}
@@ -698,7 +699,7 @@ def test_a_shop_good_s_import_weights_share_one_scale() -> None:
     )
 
     def count(force: int) -> r.TradeCount:
-        return r.TradeCount(30, 0, 0, 10**9, force, 1, 0, 0, 0)
+        return r.TradeCount(30, 0, 0, 10**9, force, 1, 0, 0, 0, 0)
 
     region = lambda key: r.Region(key, 1, 1, 1, 1, {FOOD: 10**6})  # noqa: E731
     census = r.Census(

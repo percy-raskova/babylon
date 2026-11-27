@@ -260,7 +260,7 @@ FACTS = u.TemplateFacts(
 
 
 def hand_census() -> r.Census:
-    trade = r.TradeCount(0, 0, 0, 0, 0, 10, 0, 0, 0)
+    trade = r.TradeCount(0, 0, 0, 0, 0, 10, 0, 0, 0, 0)
     return r.Census(
         trades={t: replace(trade, machines=MACHINES[t]) for t in TRADES},
         households={"earning_owner": r.KeyCount(1, 400, 1000, 500, 0, 0)},

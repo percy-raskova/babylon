@@ -614,6 +614,36 @@ fn wage_hours(wage: u128, employed: u64, hours: u128) -> u128 {
     wage * u128::from(employed) * hours
 }
 
+/// Records the working owners or unpaid family of a site: their persons and their hours at the site's own wage.
+fn record_unpaid(
+    doc: &mut Doc,
+    site: &Site,
+    part: &str,
+    name: &str,
+    compensation: LaborCompensation,
+    employed: u64,
+    hours: u128,
+) -> Result<()> {
+    let wage = site
+        .wage
+        .ok_or_else(|| CensusError::NoWage(format!("the site at {}", site.location)))?;
+    let persons = u128::from(employed);
+    let (owners, family) = match compensation {
+        LaborCompensation::WorkingOwner => (persons, 0),
+        _ => (0, persons),
+    };
+    let work = wage_hours(wage, employed, hours);
+    doc.add(&["trades", name, "unpaid_work_micros_per_period"], work)?;
+    for (field, n) in [
+        ("working_owner_persons", owners),
+        ("unpaid_family_persons", family),
+        ("unpaid_work_micros_per_period", work),
+    ] {
+        doc.add(&["places", part, "trades", name, field], n)?;
+    }
+    Ok(())
+}
+
 /// `trades`, the keys of `households` and the figures of `places` that follow the workforce.
 fn workforce(frame: &Frame<'_>, doc: &mut Doc) -> Result<()> {
     let opening = frame.opening;
@@ -660,6 +690,9 @@ fn workforce(frame: &Frame<'_>, doc: &mut Doc) -> Result<()> {
                 }
             };
             let paid = matches!(compensation, LaborCompensation::Wage(_));
+            if !paid && seed.employed > 0 {
+                record_unpaid(doc, site, &part, name, *compensation, seed.employed, hours)?;
+            }
             let payroll = wage_hours(wage, seed.employed, hours);
             doc.add(&["trades", name, "payroll_micros_per_period"], payroll)?;
             if paid && site.public {
@@ -731,6 +764,7 @@ fn sites_and_machines(frame: &Frame<'_>, doc: &mut Doc) -> Result<()> {
             "public_employee_persons",
             "public_payroll_micros_per_period",
             "machines",
+            "unpaid_work_micros_per_period",
         ] {
             doc.ensure(&["trades", name, field])?;
         }
@@ -747,6 +781,9 @@ fn sites_and_machines(frame: &Frame<'_>, doc: &mut Doc) -> Result<()> {
                 "payroll_micros_per_period",
                 "public_employee_persons",
                 "public_payroll_micros_per_period",
+                "working_owner_persons",
+                "unpaid_family_persons",
+                "unpaid_work_micros_per_period",
             ] {
                 doc.ensure(&["places", label, "trades", name, field])?;
             }

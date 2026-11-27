@@ -1202,7 +1202,7 @@ fn without_crossing(text: &str) -> String {
     out
 }
 
-/// The text with a share of business services, in micros of its own key, on the markets' import line and on
+/// The text with a share of business services, in basis points of its own key, on the markets' import line and on
 /// every counterpart's and the dependency's export line.
 fn with_crossing_shares(text: &str, imports: u64, exports: u64) -> String {
     let mut out = replace_once(
@@ -2395,11 +2395,10 @@ fn a_public_provider_s_grant_covers_its_wear() {
         .opening
         .micro_units();
     let life = i128::from(*life_periods);
-    let force: BTreeMap<SiteId, u64> = opening
-        .staffing
-        .iter()
-        .map(|s| (s.pool.site_id(), s.pool.labor_force()))
-        .collect();
+    let mut force: BTreeMap<SiteId, u64> = BTreeMap::new();
+    for pool in &opening.staffing {
+        *force.entry(pool.pool.site_id()).or_default() += pool.pool.labor_force();
+    }
     // A site's grant is its body's part at priority 0 and, where the scenario has a place grant for the
     // part, the fund's part at the place grants' priority.
     let mut grants = grants_at(catalog, None, 0);
@@ -2605,6 +2604,11 @@ fn about_one_machine_in_a_hundred_is_due() {
         cohorts.iter().all(|c| c.usable_from_period == 1),
         "every cohort is in use from the first period"
     );
+    // The engine's `cohorts_for` range depends on the stored order being (process_id, id).
+    let stored = &catalog.opening().equipment_position.cohorts;
+    assert!(stored
+        .windows(2)
+        .all(|w| (w[0].process_id, w[0].id) < (w[1].process_id, w[1].id)));
     // The counts, by trade.
     let mut by_trade: BTreeMap<String, Count> = BTreeMap::new();
     let mut worn_by_process: BTreeMap<_, u128> = BTreeMap::new();
@@ -2636,6 +2640,10 @@ fn about_one_machine_in_a_hundred_is_due() {
                 / u128::from(definition.service_batches_per_unit)
         });
     }
+    assert!(
+        left.values().all(|batches| *batches == 0),
+        "every process's planned batches are used up: {left:?}"
+    );
     for (process, worn) in &worn_by_process {
         by_trade.entry(trade_of[process].clone()).or_default().3 += worn;
     }
@@ -2739,6 +2747,12 @@ fn imports_follow_each_product() {
             .filter(|row| (row.good_id, row.unit_id) == (commodity.good_id, commodity.unit_id))
             .map(|row| row.retailer_site_id)
             .collect();
+        let function_of: BTreeMap<SiteId, EconomicFunction> = catalog
+            .opening()
+            .sites
+            .iter()
+            .map(|s| (s.site_id, s.function))
+            .collect();
         let (mut checked, mut one_under) = (0_u32, 0_u32);
         for (buyer, rows) in restocking_rows(catalog, good) {
             if !matches!(at[&buyer], EconomicLocation::County(_)) {
@@ -2756,7 +2770,12 @@ fn imports_follow_each_product() {
             let floor = required * share / 10_000;
             assert!(foreign <= floor, "{good} {buyer:?} {rows:?}");
             let under = floor - foreign;
-            let allowed = u64::from(sellers.contains(&buyer));
+            // One unit under is allowed only for a buyer that sells goods AND whose recipe takes the good.
+            let takes_it = policy
+                .recipes
+                .get(&function_of[&buyer])
+                .is_some_and(|recipe| recipe.inputs.contains_key(good));
+            let allowed = u64::from(sellers.contains(&buyer) && takes_it);
             assert!(under <= allowed, "{good} {buyer:?} {rows:?}: {under} under");
             one_under += u32::from(under == 1);
             checked += 1;

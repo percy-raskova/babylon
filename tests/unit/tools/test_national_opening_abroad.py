@@ -293,59 +293,6 @@ def test_weights_are_whole_and_positive() -> None:
         ab.function_weights({}, ["a"])
 
 
-def partition(persons: int, weights: tuple[int, ...]) -> list[int]:
-    """The compiler's own rule (`opening/external.rs` `partition`): each trade the floor of its
-    share of the persons, then one each to the largest remainders, a tie to the trade first in
-    the order."""
-    shares = [persons * weight // 10_000 for weight in weights]
-    order = sorted(range(len(weights)), key=lambda i: (-(persons * weights[i] % 10_000), i))
-    for i in order[: persons - sum(shares)]:
-        shares[i] += 1
-    return shares
-
-
-def test_a_place_s_persons_at_work_are_the_compiler_s() -> None:
-    # `GameProfile::opening_counts`: floor(50 x 0.45) = 22, floor(22 x 0.9) = 19.
-    assert ab.place_employed(50, 4500, 9000) == 19
-    assert ab.place_employed(3_193_694, 4500, 9000) == 1_293_445
-    assert ab.place_employed(1, 4500, 9000) == 0
-
-
-def test_the_smallest_place_has_someone_in_every_trade_it_cannot_do_without() -> None:
-    trades = tuple(sorted(r.TWELVE.trades))
-    must = ab.must_be_staffed(r.TWELVE)
-    assert must == (
-        "business_services",
-        "construction_housing",
-        "distribution_transport",
-        "energy_utilities",
-        "household_services",
-        "leisure_hospitality",
-        "public_provisioning",
-    )
-    # The dependency's weights by hours, as the first build wrote them: of the 19 at work in its
-    # place of 50 game residents, nobody sells power and nobody sells leisure, and the compiler
-    # refuses the opening.
-    by_hours = (1644, 310, 658, 222, 1930, 70, 49, 226, 3791, 9, 406, 685)
-    before = dict(zip(trades, partition(19, by_hours), strict=True))
-    assert before["energy_utilities"] == 0
-    assert before["leisure_hospitality"] == 0
-    staffed = ab.staffed_weights(by_hours, trades, 19, must)
-    # ceil(10_000 / 19) = 527 for each; the 457 and the 518 come off household services.
-    assert staffed == (1644, 310, 658, 222, 1930, 527, 49, 226, 2816, 527, 406, 685)
-    assert sum(staffed) == 10_000
-    after = dict(zip(trades, partition(19, staffed), strict=True))
-    assert all(after[trade] >= 1 for trade in must)
-    # Weights that staff the place already are kept, and so are any at a place large enough.
-    assert ab.staffed_weights(staffed, trades, 19, must) == staffed
-    assert ab.staffed_weights(by_hours, trades, 20_000, must) == by_hours
-    with pytest.raises(ReferenceBuildError, match=r"^abroad_unstaffed"):
-        ab.staffed_weights(by_hours, trades, 0, must)
-    # Seven trades at 5,000 each do not fit in 10,000.
-    with pytest.raises(ReferenceBuildError, match=r"^abroad_unstaffed"):
-        ab.staffed_weights(by_hours, trades, 2, must)
-
-
 def test_the_weights_follow_the_policy_order() -> None:
     assert sorted(r.TRADES) == [
         "business_services",

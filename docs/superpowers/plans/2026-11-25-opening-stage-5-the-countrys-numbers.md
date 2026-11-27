@@ -3756,18 +3756,26 @@ def regions(o: Opening, census: Census, w: Written, t: Tiers, settings: Settings
    every written figure (decisions 7 and 8) is unchanged between two rounds; after 100 rounds, `abroad_unsettled`.
 7. **Weights.** A region's hours by trade, shared over 10,000 by largest remainder (`apportion`); a trade at 0 takes
    1 from the trade with most (the policy refuses 0, `admission.rs` `profile`). Written in the policy's Ord order.
-   **The dependency's smallest place is staffed** (27 November). The compiler peoples each dependency by the one
-   `[dependency]` profile, and the one with no observed persons at the template's 50 game residents: 22 in its
-   labor force and 19 at work (`GameProfile::opening_counts` floors twice). A household buys a service in its own
-   place, and the compiler refuses an opening where a service a household needs or wants has nobody at work there
-   (`NationalOpeningError::MissingObservation`). So, in the dependency's weights only, the shop and every trade
-   that sells a period service (`must_be_staffed`: business services, construction and housing, distribution,
-   energy and utilities, household services, leisure and hospitality, public provision) has at least `ceil(10,000
-   / 19) = 527`, which gives it one of the 19 whatever the remainders (the compiler gives a trade the floor of its
-   share first, `external.rs` `partition`); what a trade gains comes off the trade with the most to spare
-   (`staffed_weights`). The scenario's builder applies it after `regions` (`staff_the_dependency`, which reads the
-   three counts from the template), and the metadata keeps the weights by hours beside the written ones. The twelve
-   counterparts are untouched: each has persons enough for one basis point to be thousands at work.
+   **A small place abroad is staffed by the compiler, never by the weights** (27 November, the second mend).
+   The six dependencies share the one `[dependency]` profile, so one mix of jobs: Puerto Rico's 1,313,091 at work
+   and the 19 of the dependency with no observed residents, which the compiler keeps at the template's 50 game
+   residents (`GameProfile::opening_counts` floors twice: 22 in its labor force, 19 at work). A place abroad buys
+   in its own place: a household each period service, and the compiler refuses an opening where one has nobody at
+   work (`NationalOpeningError::MissingObservation`); its shop each good, since the dependency takes nothing from
+   the country. At the mix by hours the 19 include nobody in consumer goods, energy (70 of 10,000), extraction or
+   leisure (9). The first mend raised energy and leisure to 527 in the shared weights. It compiled, and it took
+   975 of 10,000 of EVERY dependency's jobs out of household services, which its households need: counted on the
+   world population table, 141,602 of the six dependencies' 1,452,316 at work, Puerto Rico's care and schools
+   down from 497,793 to 369,766 for 60,008 more in energy and 68,018 more in leisure than its hours ask; and the
+   place's shop still had no maker of consumer goods to restock from. So the weights are the hours, and the
+   compiler staffs the place that needs it (`opening/external.rs` `staff`, schema 8 only): after the
+   apportionment, each trade that has nobody takes one person at work from the trade that then has the most (a
+   tie to the trade first in the policy's order), while that trade has two or more. The place of 50 opens with 3,
+   1, 1, 1, 3, 1, 1, 1, 4, 1, 1, 1 at work, in the policy's order. The five observed dependencies, the smallest
+   with 17,932 at work, and the twelve counterparts have someone in every trade by their mix, and are left as
+   written. The builder holds no copy of the compiler's rule. Such a place is lawful, and it does not work: one
+   person fills no batch of energy (281 hours), extraction (167), leisure (299) or capital goods (7,724), so four
+   of its trades make nothing. It is a placeholder of 50 game residents, counted as such.
 8. **Shares.** `export_bps[r][i] = half_up(10_000 x beta_r x c_i)`; above 10,000 is `export_share: <region>/<good>`.
    Each region balances by construction; the nation does too (O6.3), up to the rounding of shares and of import
    prices to written micros, which Task 13 reports. For business services the share is what the country sells the
@@ -4095,21 +4103,73 @@ grants, the country services, the crossing service and the luxury scales among t
    `the_fixture_without_wants_keeps_its_rows` and their like). No test is deleted, ignored or emptied; a name
    changes only where "fixture" no longer fits. The hand-over lists every test changed, with one line on what
    changed and why it still tests what it did.
-6. **Three tests of a property, ruled by the lead on the probe's figures.** Any other assertion of a bound or a
-   property that fails is reported and not changed.
-   - `every_workplace_can_pay_for_its_first_period`: one workplace is short, a leisure workplace of one person in
-     Kusilvak Census Area. Its 160 hours are under one batch of 299, so it plans no batch and its opening cash
-     holds no inputs. A workplace that plans no batch is left out of the assertion and counted: pin the count and
-     the persons at work by trade (1 and 1, leisure). Any other short workplace fails the test as before.
-   - `about_one_machine_in_a_hundred_is_due`: its measure, the cohorts that end within a period at the MOST a
-     machine can serve, was a hundredth only while every batch divided a machine's hours; on the rebuilt scenario
-     it gives 197 in 10,000. It now asserts the machines worn by the planned batches: over the domestic
-     processes, `planned_batches / service_batches_per_unit` of a machine a period (summed in millionths of a
-     machine, each rounded down), between 5 and 15 in 1,000 of the machines. The old measure is printed.
+6. **Seven tests of a property, ruled by the lead on counted figures.** Any other assertion of a bound or a
+   property that fails is reported and not changed. (Three were known when run D2's orders were written; the
+   fourth, the grant's wear, was found by reading every failure again; the last three were behind failures of a
+   text edit and showed when run D2's builder had mended those. This list stands.)
+   - `every_workplace_can_pay_for_its_first_period`: one workplace is short, a leisure workplace in Kusilvak
+     Census Area with one person at work. Its 160 hours are under one batch of 299, so it plans no batch and its
+     opening cash holds no inputs (`actors.rs`: cash is `working_capital_periods` times its payroll and its
+     inputs at PLANNED batches), while its service-input rows are sized at its whole workforce, which fills a
+     batch (`markets.rs` `required_input`: batches at its force). A SHORT workplace that plans no batch is left
+     out of the assertion and counted: pin the count of those and their persons at work by trade (1 and 1,
+     leisure). A short workplace that plans a batch fails the test as before. A workplace that plans no batch
+     and is not short stays in the assertion (Task 15 counts every workplace that plans none).
+   - `about_one_machine_in_a_hundred_is_due` (rewritten on 27 November after a second reading): its measure, the
+     cohorts that COULD end within a period at the most a machine can serve (`batches_per_unit_per_period`,
+     which is rounded up), was a hundredth only while every batch divided a machine's hours; on the rebuilt
+     scenario it gives 197 in 10,000, nearly all of it capital goods, whose machine can serve 1 batch a period
+     where its four workers run 0.083. The test keeps reading the cohorts and now wears them as the engine does
+     (`babylon-material-circuit`, `valuation/equipment.rs` `wear`): each domestic process's planned batches go
+     to its cohorts in the opening's stored order (`equipment_position.cohorts`, by process and cohort id), a
+     cohort taking `min(batches left, units x batches_per_unit_per_period, remaining_service_batches)`; a cohort
+     left with no service ENDS, and its machines are due. It prints, in all and by trade: the machines; the
+     machines due so; the old measure; the machines worn by the planned batches (`planned_batches /
+     service_batches_per_unit` of a machine, in millionths of a machine, each process rounded down); and the
+     cohorts that open with one batch of service left, with their machines. It asserts the machines worn between
+     5 and 15 in 1,000 of the machines, and the two pins as before. Run D2's builder built it so and counted
+     80,430 of 9,388,617 machines due, 85.7 in 10,000 (by trade from 41 for food to 110 for construction and
+     housing; capital goods 97, where the old measure gave 1,252; the machines worn are 94.6 in 10,000; 20 cohorts
+     of capital goods open with one batch of service left, 47 machines). So the test ALSO asserts the machines
+     due between 5 and 15 in 1,000 of the machines: the bound it has always had, on the measure the engine makes
+     true. (The ruling first written here asserted the machines worn alone; a reader of the lead's mend showed
+     that it would pass whatever the cohorts' ages were.)
    - `a_service_of_the_place_is_bought_in_the_place`: its last part held that utility is bought in the buyer's
      own state, which is so where `country_services` does not name it. The rebuilt scenario names it (ruling 5).
      That part runs on the text with utility taken out of `country_services`;
      `country_services_are_bought_across_the_country` holds the rule with it in.
+   - `a_public_provider_s_grant_covers_its_wear`: it held the wear in a grant to whole machines at the fixture's
+     $40.00 a machine a period ($4,000.00 over 100 periods). The rebuilt machine costs 771,010,850,176 micros,
+     which 100 does not divide, and the compiler rounds a site's wear up (`opening/equipment.rs` `wear`:
+     `ceil(machines x the machine's opening price / machine_life_periods)`, the machines `ceil(force /
+     workers_per_machine)` of its trade). The test now works that out from the opening's own rows and the policy
+     (the site's force from its staffing pool, public provision's workers a machine, the life in periods, the
+     machine's opening price) and asserts the grant's wear EQUAL to it, summing the machines as before. On the
+     probe one site left 6,076,099 micros over $40.00: the rounded-up wear of 56 machines, to the micro.
+   - `country_services_are_bought_across_the_country`: its bounds on the units dealt out of state (utility 11%,
+     leisure 3%, business services 12%) were the prototype's counts on the fixture, rounded up (Task 7b's table:
+     10.0%, 2.4%, 11.3%). They follow the numbers. On the rebuilt scenario, in the test's own text, utility sends
+     2,308,311,064 of 20,736,854,480 units out of state (11.13%), leisure 55,347,955 of 993,342,606 (5.57%) and
+     business services 15,327,994,737 of the 111,393,276,607 dealt at home (13.76%). The test pins the three
+     pairs to the unit, as pins that follow numbers, in place of the rounded bounds; keeps its bound on the
+     persons at providers with no buyer (0, 9,441 of 16,406,061 and 717 of 26,744,137); and prints beside each
+     the least that must cross (each state's asked units above its own providers' share of the dealt units by
+     persons at work: 12.38%, 5.74%, 6.49%). A row whose provider is abroad is set aside from both sums and
+     counted (pinned: 4,004,293,169 units of business services, which cross the border in the rebuilt text): the
+     fixture's text had none, the test's map of providers is domestic and would not find it, and those rows are
+     held by `crossing_rows_fit_their_bounds`.
+   - `imports_follow_each_product`: it held a buyer's row abroad equal to `floor(required x share / 10,000)`,
+     `required` being the sum of its rows' caps. The compiler takes the share of each NEED and rounds each down
+     (`dealing.rs` `split`), and a workplace that sells goods for want of a shop in its place, and whose recipe
+     takes the good, has two needs of it whose shares abroad are one row. On the rebuilt scenario one buyer is
+     so, for food and for consumer goods alike (household services in Kalawao County), one unit under each time;
+     the fixture's quarter of even figures left no fraction. The test asserts the row abroad at most that floor;
+     under it by at most 1 for a buyer that sells goods and whose recipe takes the good, and by 0 for any other;
+     and pins the count of buyers one under (1 for food, 1 for consumer goods).
+   - `the_shop_handles_consumer_goods`: the shop of the dependency with no observed residents had no restocking
+     row of consumer goods, since none of its 19 at work made them. That is the compiler's to mend, and the
+     lead's second mend does (Task 12, decision 7: every trade of a small place abroad has someone at work). The
+     test is unchanged and passes: 721 retailers, each with its row.
 
 - [ ] **Step 1: Write the failing tests:**
   - `the_census_does_not_follow_the_numbers` (decision 2).
@@ -4328,7 +4388,8 @@ pub fn opening_ledger(opening: &EconomicOpening, policy: &NationalGamePolicy) ->
     workplace with a service-input row, opening cash less its payroll less the row's cash floor is at least what its
     service inputs of one period cost at their providers' opening prices. Here the prices follow each provider's
     own wage (Task 14b), so a workplace whose provider is dear is the one to fail: a failure is reported with the
-    workplace, its cash, payroll, floor and cost, and nothing is loosened.
+    workplace, its cash, payroll, floor and cost, and nothing is loosened. A short workplace that plans no batch
+    is left out and counted, as Task 14a's decision 6 rules, and the report gives each one with the same figures.
   - `every_private_price_covers_its_cost_at_the_national_wage`: national price x n at least labor, inputs and wear.
   - `no_account_with_no_earner_opens_going_without` (amended on 27 November): every domestic NO-EARNER account's
     income reaches its tier 1 at its own sellers' posted prices (O12, ruling 3). Every other account that does not
@@ -4357,9 +4418,13 @@ pub fn opening_ledger(opening: &EconomicOpening, policy: &NationalGamePolicy) ->
   - `sellers_under_their_own_cost_are_reported`: every site whose own price is under its own cost (labor at its own
     wage, inputs at its suppliers' prices, wear) is written into the report with its trade, place and gap; the count
     is printed, nothing asserted (design 8.2).
-  - `workplaces_that_plan_no_batch_are_reported` (27 November): every domestic workplace with persons at work
-    whose hours fill less than one batch of its recipe plans no batch and makes nothing; the report gives their
-    count and persons at work by trade (Task 14a found one, of one person). Nothing asserted.
+  - `workplaces_that_plan_no_batch_are_reported` (27 November): a domestic workplace with persons at work whose
+    hours fill less than one batch of its recipe plans no batch and makes nothing (in capital goods, at 7,724
+    hours a batch, any workplace of under 49 persons). The report gives their count and persons at work by
+    trade and, beside it, by trade, the hours at work that fill no whole batch over every domestic workplace
+    (the hours `planned_batches` was worked out from, less `planned_batches x labor_hours_per_batch`) against
+    the trade's hours at work. Task 14a's probe found one of them short of its first period's inputs, which is
+    not their count. Nothing asserted.
   - `the_shop_s_prices_are_reported` (ruling 6): for every shop and good, its posted price less its charge against
     the good's national price, and the share of its restocking caps from abroad; the count of shops below the
     national price and the largest gap are printed; and, by good and part, the builder's estimate of the shop's price
@@ -5314,3 +5379,36 @@ refuses; with both at 527 the opening compiles. Task 12's decision 7 now staffs 
 hand-made weights had done so without saying it). It costs the dependency about a tenth of its jobs set in two
 trades that its own buyers do not need: counted, not solved. The plan had judged a region as a whole and never
 each place the compiler makes of it.
+
+**What a second reader found in that mend, and the second mend (27 November, 06:40 to 08:30).** An independent
+reader checked the mend's commit against the compiler while run D2 built. It confirmed the builder's copies of the
+compiler's arithmetic, the key labels and every other key the builder writes, and it objected on three points.
+Each stood.
+
+1. The sentence above is wrong, and the rule it defends was the fifth of this plan judged on one party. The six
+   dependencies share the one mix, so staffing the place of 50 by the weights bent Puerto Rico's too, and energy is
+   a need of its households, not a trade "its own buyers do not need". Task 12's decision 7 is rewritten: the
+   weights are the hours, and the compiler staffs a small place itself. The lead made that mend between runs D2
+   and D3, after a second independent reading of it: the compiler's rule with its test, the builder without its
+   staffing, the scenario built again (one line differs, the dependency's weights).
+2. Task 14a's ruling on the machines test asserted the machines worn alone, which no longer read the cohorts. It is
+   rewritten in decision 6: the test wears the cohorts as the engine does, and asserts the machines due.
+3. The one workplace short of its first period is short because its inputs are sized at its whole workforce and its
+   cash at its planned batches. Decision 6 and Task 15 say so, and Task 15 counts every workplace that plans no
+   batch, which the lead had taken for one.
+
+Run D2 built the first of Task 14a's two commits (`d36b5686b`, and `4782958c0` after its review) and stopped in the
+second with everything built but three tests, which had failed on a text edit in the lead's probe and failed on a
+figure once the builder had mended the edit. The lead counted each from the rows and ruled them in decision 6. The
+probe had read each failing test's first failure only; a test that fails on its text hides whatever it asserts
+after.
+
+Two figures of these counts are for the Director with ruling 5 (the lead's reading there said "about a tenth of
+utility and of business services crosses" a state line): on the rebuilt numbers it is 11.1% of utility, 5.6% of
+leisure and 13.8% of business services, and business services cross twice what must (6.5%).
+
+The engine's wear, read for the machines test (`valuation/equipment.rs`): a process's batches go to its cohorts one
+after another in their stored order, each up to the most its machines can serve. Capital goods' machine can serve
+twelve times what its four workers run (1 batch a period against 0.083; a batch is 7,724 hours), so there the wear
+falls on one cohort at a time. The bench's records are read for it (equipment ordered against equipment worn, by
+trade).

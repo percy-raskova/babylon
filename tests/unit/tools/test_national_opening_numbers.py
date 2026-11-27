@@ -325,8 +325,33 @@ def test_render_writes_integers_only() -> None:
     for value in _value_lines(text):
         # Text in quotes may hold a full stop; a figure may not.
         assert "." not in re.sub(r'"[^"]*"', "", value), value
-    assert set(document["commodity"]) == set(mk.template_facts(TEMPLATE_TEXT).labels)
-    assert set(document["process"]) == set(r.TWELVE.trades) - {r.TWELVE.shop_trade}
+    assert set(document["commodity"]) == {
+        "business_services",
+        "consumer_goods",
+        "equipment",
+        "food",
+        "household_services",
+        "housing",
+        "leisure",
+        "materials",
+        "public_provision",
+        "resource_deposit",
+        "resources",
+        "utility",
+    }
+    assert set(document["process"]) == {
+        "business_services",
+        "capital_goods",
+        "construction_housing",
+        "consumer_goods",
+        "energy_utilities",
+        "extraction",
+        "food",
+        "household_services",
+        "leisure_hospitality",
+        "manufacturing",
+        "public_provisioning",
+    }
     assert document["schema_version"] == 8
     assert "builder" not in document
     assert text.endswith("\n")
@@ -497,59 +522,6 @@ def test_no_float_in_the_module() -> None:
 
 
 # ---- the committed scenario --------------------------------------------------------------
-
-
-def test_the_dependency_is_staffed_at_its_smallest_place() -> None:
-    assert mk.dependency_profile(TEMPLATE_TEXT) == (50, 4500, 9000)
-    by_hours = (1644, 310, 658, 222, 1930, 70, 49, 226, 3791, 9, 406, 685)
-    regs = {
-        key: replace(region, function_weights_bps=by_hours)
-        for key, region in hand_regions().items()
-    }
-    staffed = mk.staff_the_dependency(regs, TEMPLATE_TEXT)
-    assert staffed["dependency"].function_weights_bps == (
-        1644,
-        310,
-        658,
-        222,
-        1930,
-        527,
-        49,
-        226,
-        2816,
-        527,
-        406,
-        685,
-    )
-    assert staffed["dependency"].weights_by_hours_bps == by_hours
-    for key in REGION_KEYS:
-        if key != "dependency":
-            assert staffed[key] == regs[key]
-    with pytest.raises(ReferenceBuildError, match=r"^scenario_shape: dependency"):
-        mk.dependency_profile("[dependency]\nparticipation_bps = 4500\n")
-
-
-def test_the_committed_scenario_staffs_the_dependency_s_smallest_place() -> None:
-    scenario = tomllib.loads(mk.SCENARIO_OUT.read_text(encoding="utf-8"))
-    profile = scenario["dependency"]
-    employed = ab.place_employed(
-        profile["missing_population_game_persons"],
-        profile["participation_bps"],
-        profile["opening_employment_bps"],
-    )
-    assert employed == 19
-    weights = profile["function_weights_bps"]
-    assert sum(weights) == 10_000
-    trades = sorted(r.TWELVE.trades)
-    # The compiler gives a trade the floor of its share first (`external.rs` `partition`).
-    at_work = {
-        trade: employed * weight // 10_000 for trade, weight in zip(trades, weights, strict=True)
-    }
-    for trade in ab.must_be_staffed(r.TWELVE):
-        assert at_work[trade] >= 1, trade
-    meta = _committed_metadata()
-    assert meta["regions"]["dependency"]["function_weights_bps"] == weights
-    assert len(meta["regions"]["dependency"]["weights_by_hours_bps"]) == 12
 
 
 def _committed_metadata() -> dict[str, Any]:

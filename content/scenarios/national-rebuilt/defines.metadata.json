@@ -925,8 +925,8 @@
   "inputs": {
     "accounts_sha256": "398d48d346a5676413823559a6244c34faa34a5e050f34262872c4c8e0e503b3",
     "builder_sources_sha256": {
-      "tools/make_national_opening_numbers.py": "790b334886efc4baabc055d1aebc079cb3bf711cd1a0293ca4d5064efc7e777e",
-      "tools/national_opening_abroad.py": "051138c7d23c2b855a8d81940f0622b655974a4107a2146678c4bc18f6b74a82",
+      "tools/make_national_opening_numbers.py": "ad868f4a501195581e037f4d5820ddd37c8e50927d5c6bed8213d6a3c7120ede",
+      "tools/national_opening_abroad.py": "17aa379d3ad1744633b5ebdd34d9a679f2089284dd5966786c4da244b614cb9f",
       "tools/national_opening_recut.py": "9ae6bf8fe327cf1ddb51382ce85ab1c3c227f2ecc41790294af356c6c49df184",
       "tools/national_opening_solve.py": "097cb2ef6f7d39c5e2671ca3365b24bf7b263303e74312b8afee20c9b157e520",
       "tools/national_opening_tiers.py": "ede8309a9f254654d563c4a8fb975c666b61ae0370c3827edb3b0bac895cda61",
@@ -7043,8 +7043,7 @@
       "purchases_micros": 6790220504968196,
       "purchases_written_micros": 6791338724971319,
       "rounds": 4,
-      "sales_micros": 6788307126245146,
-      "weights_by_hours_bps": []
+      "sales_micros": 6788307126245146
     },
     "china": {
       "export_bps": {
@@ -7074,8 +7073,7 @@
       "purchases_micros": 4819600958998249,
       "purchases_written_micros": 4832193373642344,
       "rounds": 4,
-      "sales_micros": 4818242869851852,
-      "weights_by_hours_bps": []
+      "sales_micros": 4818242869851852
     },
     "dependency": {
       "export_bps": {
@@ -7092,11 +7090,11 @@
         658,
         222,
         1930,
-        527,
+        70,
         49,
         226,
-        2816,
-        527,
+        3791,
+        9,
         406,
         685
       ],
@@ -7105,21 +7103,7 @@
       "purchases_micros": 0,
       "purchases_written_micros": 0,
       "rounds": 4,
-      "sales_micros": 0,
-      "weights_by_hours_bps": [
-        1644,
-        310,
-        658,
-        222,
-        1930,
-        70,
-        49,
-        226,
-        3791,
-        9,
-        406,
-        685
-      ]
+      "sales_micros": 0
     },
     "european_union": {
       "export_bps": {
@@ -7149,8 +7133,7 @@
       "purchases_micros": 7254520742638544,
       "purchases_written_micros": 7241185005840611,
       "rounds": 4,
-      "sales_micros": 7252476530256116,
-      "weights_by_hours_bps": []
+      "sales_micros": 7252476530256116
     },
     "india": {
       "export_bps": {
@@ -7180,8 +7163,7 @@
       "purchases_micros": 4748097522116273,
       "purchases_written_micros": 4787956462210071,
       "rounds": 4,
-      "sales_micros": 4746759581600657,
-      "weights_by_hours_bps": []
+      "sales_micros": 4746759581600657
     },
     "japan": {
       "export_bps": {
@@ -7211,8 +7193,7 @@
       "purchases_micros": 7434230796330425,
       "purchases_written_micros": 7436494946932143,
       "rounds": 4,
-      "sales_micros": 7432135949978642,
-      "weights_by_hours_bps": []
+      "sales_micros": 7432135949978642
     },
     "latin_america_caribbean": {
       "export_bps": {
@@ -7242,8 +7223,7 @@
       "purchases_micros": 4169068153191066,
       "purchases_written_micros": 4179570290241801,
       "rounds": 4,
-      "sales_micros": 4167893376466176,
-      "weights_by_hours_bps": []
+      "sales_micros": 4167893376466176
     },
     "mexico": {
       "export_bps": {
@@ -7273,8 +7253,7 @@
       "purchases_micros": 4394749758101310,
       "purchases_written_micros": 4397953466609755,
       "rounds": 4,
-      "sales_micros": 4393511389475635,
-      "weights_by_hours_bps": []
+      "sales_micros": 4393511389475635
     },
     "remaining_asia_pacific": {
       "export_bps": {
@@ -7304,8 +7283,7 @@
       "purchases_micros": 5258544330220912,
       "purchases_written_micros": 5224042975401226,
       "rounds": 4,
-      "sales_micros": 5257062553625028,
-      "weights_by_hours_bps": []
+      "sales_micros": 5257062553625028
     },
     "remaining_europe": {
       "export_bps": {
@@ -7335,8 +7313,7 @@
       "purchases_micros": 5966557933464535,
       "purchases_written_micros": 5960337272520909,
       "rounds": 4,
-      "sales_micros": 5964876651577491,
-      "weights_by_hours_bps": []
+      "sales_micros": 5964876651577491
     },
     "russia": {
       "export_bps": {
@@ -7366,8 +7343,7 @@
       "purchases_micros": 5540399915774025,
       "purchases_written_micros": 5538839768414057,
       "rounds": 4,
-      "sales_micros": 5538838719019621,
-      "weights_by_hours_bps": []
+      "sales_micros": 5538838719019621
     },
     "sub_saharan_africa": {
       "export_bps": {
@@ -7397,8 +7373,7 @@
       "purchases_micros": 4768962390545367,
       "purchases_written_micros": 4751868563839895,
       "rounds": 4,
-      "sales_micros": 4767618570651315,
-      "weights_by_hours_bps": []
+      "sales_micros": 4767618570651315
     },
     "west_asia_north_africa": {
       "export_bps": {
@@ -7428,8 +7403,7 @@
       "purchases_micros": 4849716845510849,
       "purchases_written_micros": 4849068369496036,
       "rounds": 4,
-      "sales_micros": 4848350270253603,
-      "weights_by_hours_bps": []
+      "sales_micros": 4848350270253603
     }
   },
   "scale": {
@@ -7896,7 +7870,7 @@
       }
     ]
   },
-  "scenario_bytes": 43069,
+  "scenario_bytes": 43066,
   "settings": {
     "choices": {
       "accounts_margin_floor": {

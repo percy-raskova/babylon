@@ -264,7 +264,8 @@ fn processes_with_machines(builder: &Builder<'_>, actors: &[ActorContext]) -> Re
 
 /// One definition per trade under schema 8: its id from sha256(b"NationalEquipmentDefinitionV2\0" ++ good ++ unit
 /// ++ trade key), `batches_per_unit_per_period = ceil(work_hours_per_person x workers_per_machine /
-/// labor_hours_per_batch)`, `service_batches_per_unit = batches_per_unit_per_period x machine_life_periods`.
+/// labor_hours_per_batch)` (the most batches a machine can serve in a period), `service_batches_per_unit =
+/// machine_life_batches(...)` (the batches its workers run in `machine_life_periods`).
 /// Under schema 7 and earlier every trade shares the one definition of today.
 fn definitions(builder: &Builder<'_>) -> Result<BTreeMap<EconomicFunction, EquipmentDefinition>> {
     let good = builder.commodity("equipment")?;
@@ -322,9 +323,12 @@ fn definitions(builder: &Builder<'_>) -> Result<BTreeMap<EconomicFunction, Equip
                     return Err(NationalOpeningError::Policy);
                 }
                 let batches = hours.div_ceil(recipe.labor_hours_per_batch);
-                let service = batches
-                    .checked_mul(*life_periods)
-                    .ok_or(NationalOpeningError::Arithmetic)?;
+                let service = machine_life_batches(
+                    policy.work_hours_per_person,
+                    *workers,
+                    *life_periods,
+                    recipe.labor_hours_per_batch,
+                )?;
                 let mut identity = b"NationalEquipmentDefinitionV2\0".to_vec();
                 identity.extend_from_slice(&good.good_id.as_bytes());
                 identity.extend_from_slice(&good.unit_id.as_bytes());
@@ -334,6 +338,33 @@ fn definitions(builder: &Builder<'_>) -> Result<BTreeMap<EconomicFunction, Equip
         }
     }
     Ok(found)
+}
+
+/// A machine's life in batches under schema 8: the batches its workers run in `life_periods` periods, to the nearest
+/// batch (a half up) and at least 1: `max(1, floor((2 x hours x workers x life + L) / (2 x L)))`, in u128.
+///
+/// # Errors
+/// `Policy` for a batch of 0 hours; `Arithmetic` on overflow.
+fn machine_life_batches(
+    hours_per_person: u64,
+    workers_per_machine: u64,
+    life_periods: u64,
+    labor_hours_per_batch: u64,
+) -> Result<u64> {
+    if labor_hours_per_batch == 0 {
+        return Err(NationalOpeningError::Policy);
+    }
+    let hours = u128::from(hours_per_person)
+        .checked_mul(u128::from(workers_per_machine))
+        .and_then(|h| h.checked_mul(u128::from(life_periods)))
+        .and_then(|h| h.checked_mul(2))
+        .ok_or(NationalOpeningError::Arithmetic)?;
+    let batch = u128::from(labor_hours_per_batch);
+    let rounded = hours
+        .checked_add(batch)
+        .ok_or(NationalOpeningError::Arithmetic)?
+        / (2 * batch);
+    u64::try_from(rounded.max(1)).map_err(|_| NationalOpeningError::Arithmetic)
 }
 
 /// A site's machines under schema 8: the persons over the trade's workers a machine, rounded up.
@@ -757,6 +788,7 @@ fn installation_policy(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::national_economy::NationalGamePolicy;
 
     #[test]
     fn wear_is_a_period_of_the_machines_life() {
@@ -774,6 +806,39 @@ mod tests {
         let mut bytes = [7_u8; 32];
         bytes[0] = first;
         ProcessId::from_bytes(bytes)
+    }
+
+    #[test]
+    fn a_machine_s_life_follows_its_workers_hours() {
+        assert_eq!(machine_life_batches(160, 4, 100, 16), Ok(4_000));
+        assert_eq!(machine_life_batches(160, 4, 100, 126), Ok(508));
+        assert_eq!(machine_life_batches(160, 4, 100, 7_724), Ok(8));
+        assert_eq!(machine_life_batches(160, 4, 100, 100_000), Ok(1));
+        assert_eq!(machine_life_batches(160, 40, 100, 410), Ok(1_561));
+        assert_eq!(
+            machine_life_batches(160, 4, 100, 0),
+            Err(NationalOpeningError::Policy)
+        );
+    }
+
+    #[test]
+    fn a_definition_takes_the_life_of_its_trade_s_batch() {
+        let mut policy = NationalGamePolicy::parse(include_str!(
+            "../../../tests/fixtures/national_twelve_trades.defines.toml"
+        ))
+        .expect("the fixture admits");
+        policy
+            .recipes
+            .get_mut(&EconomicFunction::Food)
+            .expect("food recipe")
+            .labor_hours_per_batch = 126;
+        let transport =
+            crate::national_transport::national_transport_reference().expect("transport");
+        let builder = Builder::new(&policy, None, transport, None).expect("builder");
+        let found = definitions(&builder).expect("definitions");
+        let food = &found[&EconomicFunction::Food];
+        assert_eq!(food.batches_per_unit_per_period, 6);
+        assert_eq!(food.service_batches_per_unit, 508);
     }
 
     #[test]

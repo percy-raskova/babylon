@@ -5,10 +5,11 @@ use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::geography::CountyGeoid;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    AccountId, CommodityKind, FinalDemandPrincipalId, GoodId, HouseholdCohort, HouseholdKind,
-    HouseholdNeedBasis, HouseholdWant, LaborCompensation, ProductiveEquipment, PublicAccountId,
-    PublicProgramTerms, PublicSpendingRule, PublicTransferTreatment, RollingProcessSupply,
-    SellerOffer, ServiceConnection, SiteId, TaxBasis, WantTier,
+    AccountId, CommodityKind, EquipmentAssetId, FinalDemandPrincipalId, GoodId, HouseholdCohort,
+    HouseholdKind, HouseholdNeedBasis, HouseholdWant, LaborCompensation, ProcessId,
+    ProductiveEquipment, PublicAccountId, PublicProgramTerms, PublicSpendingRule,
+    PublicTransferTreatment, RollingProcessSupply, SellerOffer, ServiceConnection, SiteId,
+    TaxBasis, WantTier,
 };
 use babylon_persistence::economic_catalog::{
     self, CapturedEconomicCatalog, EconomicCatalogError, EconomicCatalogInput, SourceArtifact,
@@ -2415,12 +2416,6 @@ fn a_public_provider_s_grant_covers_its_wear() {
         panic!("the scenario counts workers a machine");
     };
     let workers = workers_per_machine[&EconomicFunction::PublicProvisioning];
-    let machine = policy.commodities["equipment"]
-        .price
-        .as_ref()
-        .expect("a price")
-        .opening
-        .micro_units();
     let life = i128::from(*life_periods);
     let mut force: BTreeMap<SiteId, u64> = BTreeMap::new();
     for pool in &opening.staffing {
@@ -2466,9 +2461,11 @@ fn a_public_provider_s_grant_covers_its_wear() {
             payroll_of(catalog, site)
         );
         let site_machines = i128::from(force[&site.site_id].div_ceil(workers));
+        // The machines are carried at the price of the process's own maker where it has one (Task 14c).
+        let (price, _) = machine_price_of(catalog, &policy, process.process_id);
         assert_eq!(
             wear,
-            (site_machines * machine + life - 1) / life,
+            (site_machines * price + life - 1) / life,
             "{}: wear comes in machines",
             site.label
         );
@@ -2477,6 +2474,271 @@ fn a_public_provider_s_grant_covers_its_wear() {
     }
     println!("public providers checked: {checked}; machines worn: {machines}");
     assert!(checked > 0 && machines > 0);
+}
+
+// ---- Task 14c: an owner's work is paid out; a machine is carried at its maker's price ----
+
+#[test]
+fn an_owner_s_work_may_be_paid_out() {
+    // A site's payout cap is its opening cash plus one period of its unpaid work at its own wage:
+    // `(persons at work - paid employees) x 160 x wage`. The paid employees are the members with a wage term.
+    let catalog = captured();
+    let opening = catalog.opening();
+    let caps: BTreeMap<SiteId, i128> = opening
+        .institutions
+        .distributions
+        .iter()
+        .map(|row| (row.issuer_site_id, row.period_cap.micro_units()))
+        .collect();
+    let (mut with_unpaid, mut added, mut checked, mut workers) = (0_u64, 0_i128, 0_u64, 0_u64);
+    for site in opening
+        .sites
+        .iter()
+        .filter(|site| matches!(site.location, EconomicLocation::County(_)))
+    {
+        let Some(cap) = caps.get(&site.site_id) else {
+            continue;
+        };
+        let wages: BTreeSet<_> = opening
+            .employment
+            .iter()
+            .filter(|term| term.site_id == site.site_id)
+            .filter(|term| matches!(term.compensation, LaborCompensation::Wage(_)))
+            .map(|term| term.member_id)
+            .collect();
+        let unpaid: u64 = opening
+            .staffing
+            .iter()
+            .filter(|pool| pool.workplace == site.subject)
+            .flat_map(|pool| pool.members.iter())
+            .filter(|member| !wages.contains(&member.member.member_id()))
+            .map(|member| member.employed)
+            .sum();
+        let wage = catalog
+            .national_workplace_wage(site.site_id)
+            .expect("a domestic site has its wage")
+            .micro_units();
+        let extra = i128::from(unpaid) * WORK_HOURS_PER_PERSON * wage;
+        assert_eq!(
+            *cap,
+            site.opening_cash.micro_units() + extra,
+            "{}: {unpaid} persons with no wage at {wage}",
+            site.label
+        );
+        checked += 1;
+        if unpaid > 0 {
+            with_unpaid += 1;
+            added += extra;
+            workers += unpaid;
+        }
+    }
+    println!(
+        "sites with a payout row: {checked}; with unpaid persons: {with_unpaid} ({workers} persons); the caps add {added} micros a period"
+    );
+    assert!(with_unpaid > 0);
+}
+
+/// A machine's life in batches of a process, and the price it is carried at: the supplier's posted price of
+/// equipment where the process has an investment policy, the scenario's opening price where it has none.
+fn machine_price_of(
+    catalog: &CapturedEconomicCatalog,
+    policy: &NationalGamePolicy,
+    process: ProcessId,
+) -> (i128, Option<SiteId>) {
+    let equipment_good = &policy.commodities["equipment"];
+    let own = equipment_good
+        .price
+        .as_ref()
+        .expect("a price")
+        .opening
+        .micro_units();
+    let Some(row) = productive_equipment(catalog)
+        .investment_policies
+        .iter()
+        .find(|row| row.process_id == process)
+    else {
+        return (own, None);
+    };
+    let offer = catalog
+        .opening()
+        .policies
+        .offers
+        .iter()
+        .find(|offer| {
+            offer.site_id == row.supplier_site_id && offer.good_id == equipment_good.good_id
+        })
+        .expect("a maker of equipment offers it");
+    (offer.unit_price.micro_units(), Some(row.supplier_site_id))
+}
+
+#[test]
+fn a_machine_is_carried_at_its_maker_s_price() {
+    // A cohort of `m` machines at age `a` per cent carries `c = floor(m x price x a / 100)` and has
+    // `r = max(1, floor(life x m x a / 100))` batches of service left. With `A = life x m x a / 100`:
+    // `c x life = price x A - e1 x life` and `price x r = price x A - e2 x price` (e1, e2 in [0, 1)),
+    // and a clamp of `r` to 1 adds under one price. So `|c x life - price x r| < life + price`.
+    let catalog = captured();
+    let policy = NationalGamePolicy::parse(fixture_text()).expect("the text admits");
+    let equipment = productive_equipment(catalog);
+    let opening = catalog.opening();
+    let life_of: BTreeMap<_, _> = equipment
+        .definitions
+        .iter()
+        .map(|d| (d.id, i128::from(d.service_batches_per_unit)))
+        .collect();
+    let definition_of: BTreeMap<_, _> = equipment
+        .bindings
+        .iter()
+        .map(|b| (b.process_id, b.definition_id))
+        .collect();
+    let carrying: BTreeMap<_, i128> = opening
+        .equipment
+        .iter()
+        .map(|row| (row.asset, row.amount.micro_units()))
+        .collect();
+    let site_of: BTreeMap<_, _> = opening
+        .sites
+        .iter()
+        .flat_map(|site| site.processes.iter().map(move |p| (p.process_id, site)))
+        .collect();
+    let (mut at_home, mut abroad_machines, mut home_machines) = (0_i128, 0_i128, 0_u64);
+    let (mut carried_home, mut carried_abroad, mut cohorts) = (0_i128, 0_i128, 0_u64);
+    for cohort in &opening.equipment_position.cohorts {
+        let (price, supplier) = machine_price_of(catalog, &policy, cohort.process_id);
+        let life = life_of[&definition_of[&cohort.process_id]];
+        let value = carrying[&EquipmentAssetId::Installed(cohort.id)];
+        let difference =
+            (value * life - price * i128::from(cohort.remaining_service_batches)).abs();
+        assert!(
+            difference < life + price,
+            "{}: carried {value}, {} batches left of {life}, price {price}",
+            site_of[&cohort.process_id].label,
+            cohort.remaining_service_batches
+        );
+        let domestic = matches!(
+            site_of[&cohort.process_id].location,
+            EconomicLocation::County(_)
+        );
+        let maker_abroad = supplier.is_some_and(|maker| {
+            opening
+                .sites
+                .iter()
+                .find(|site| site.site_id == maker)
+                .is_some_and(|site| !matches!(site.location, EconomicLocation::County(_)))
+        });
+        if domestic {
+            home_machines += cohort.units;
+            carried_home += value;
+            if maker_abroad {
+                abroad_machines += i128::from(cohort.units);
+            }
+        } else {
+            carried_abroad += value;
+        }
+        at_home += i128::from(supplier.is_some());
+        cohorts += 1;
+    }
+    println!(
+        "cohorts {cohorts} ({at_home} at a maker's price); domestic machines {home_machines}, of them carried at a price abroad {abroad_machines}; carrying values at home {carried_home} and abroad {carried_abroad} micros"
+    );
+    assert!(at_home > 0 && abroad_machines > 0);
+}
+
+/// A life no game reaches (`opening/equipment.rs` `SOLE_MAKER_LIFE`).
+const SOLE_MAKER_LIFE: i128 = 1_000;
+
+#[test]
+fn a_lone_maker_of_machines_keeps_its_own() {
+    let catalog = captured();
+    let equipment = productive_equipment(catalog);
+    let opening = catalog.opening();
+    let domestic = |location: EconomicLocation| matches!(location, EconomicLocation::County(_));
+    let site_by_id: BTreeMap<_, _> = opening.sites.iter().map(|s| (s.site_id, s)).collect();
+    let life_of: BTreeMap<_, _> = equipment
+        .definitions
+        .iter()
+        .map(|d| (d.id, i128::from(d.service_batches_per_unit)))
+        .collect();
+    let definition_of: BTreeMap<_, _> = equipment
+        .bindings
+        .iter()
+        .map(|b| (b.process_id, b.definition_id))
+        .collect();
+    let policy_of: BTreeMap<_, _> = equipment
+        .investment_policies
+        .iter()
+        .map(|p| (p.process_id, p))
+        .collect();
+    let mut machines_of = BTreeMap::<_, u64>::new();
+    for cohort in &opening.equipment_position.cohorts {
+        *machines_of.entry(cohort.process_id).or_default() += cohort.units;
+    }
+    // The trade's ordinary life: that of a county's maker of machines.
+    let ordinary = opening
+        .sites
+        .iter()
+        .find(|s| s.function == EconomicFunction::CapitalGoods && domestic(s.location))
+        .and_then(|s| s.processes.first())
+        .map(|p| life_of[&definition_of[&p.process_id]])
+        .expect("a county's maker of machines");
+    let (mut lone, mut lone_machines, mut abroad_policies, mut domestic_without) =
+        (0_u64, 0_u64, 0_u64, 0_u64);
+    for site in &opening.sites {
+        let Some(process) = site.processes.first().map(|p| p.process_id) else {
+            continue;
+        };
+        let machines = machines_of.get(&process).copied().unwrap_or(0);
+        let policy = policy_of.get(&process);
+        if let Some(policy) = policy {
+            let maker = site_by_id[&policy.supplier_site_id];
+            assert!(
+                domestic(site.location) || !domestic(maker.location),
+                "{}: a buyer outside the counties has a maker in a county",
+                site.label
+            );
+        }
+        if machines == 0 {
+            continue;
+        }
+        if domestic(site.location) {
+            assert!(
+                policy.is_some(),
+                "{}: a domestic process with machines has a policy",
+                site.label
+            );
+            domestic_without += u64::from(policy.is_none());
+        } else if site.function == EconomicFunction::CapitalGoods {
+            assert!(policy.is_none(), "{}: a lone maker buys none", site.label);
+            let life = life_of[&definition_of[&process]];
+            assert_eq!(life, SOLE_MAKER_LIFE * ordinary, "{}", site.label);
+            for cohort in opening
+                .equipment_position
+                .cohorts
+                .iter()
+                .filter(|c| c.process_id == process)
+            {
+                assert!(
+                    i128::from(cohort.remaining_service_batches) <= life * i128::from(cohort.units),
+                    "{}: service fits the life",
+                    site.label
+                );
+            }
+            lone += 1;
+            lone_machines += machines;
+        } else {
+            let policy = policy.unwrap_or_else(|| panic!("{}: has a policy", site.label));
+            assert_eq!(
+                site_by_id[&policy.supplier_site_id].location, site.location,
+                "{}: its maker is in its own place",
+                site.label
+            );
+            abroad_policies += 1;
+        }
+    }
+    println!(
+        "lone makers {lone} with {lone_machines} machines; other processes outside the counties with a policy {abroad_policies}; domestic processes with machines and no policy {domestic_without}"
+    );
+    assert_eq!(lone, 18, "twelve regions and six dependencies");
 }
 
 // ---- Task 6: machines by trade, of every age, for the whole workforce ----
@@ -2507,22 +2769,37 @@ fn workers_per_machine() -> BTreeMap<EconomicFunction, u64> {
 fn the_engine_admits_a_definition_per_trade() {
     let catalog = captured();
     let equipment = productive_equipment(catalog);
-    assert_eq!(equipment.definitions.len(), 11, "one definition a trade");
+    // One definition a trade, and a twelfth: the machine of a place's only maker of machines (Task 14c),
+    // which has no installation input.
+    assert_eq!(
+        equipment.definitions.len(),
+        12,
+        "a definition a trade and the sole maker's"
+    );
     let good = equipment.definitions[0].equipment_good_id;
     assert!(equipment
         .definitions
         .iter()
         .all(|d| d.equipment_good_id == good));
     assert_eq!(equipment.installation_inputs.len(), 11);
+    let mut without_inputs = 0;
     for definition in &equipment.definitions {
         let rows: Vec<_> = equipment
             .installation_inputs
             .iter()
             .filter(|input| input.definition_id == definition.id)
             .collect();
+        if rows.is_empty() {
+            without_inputs += 1;
+            continue;
+        }
         assert_eq!(rows.len(), 1, "each definition has its own input row");
         assert_eq!(rows[0].quantity_per_equipment_unit, 4);
     }
+    assert_eq!(
+        without_inputs, 1,
+        "only the sole maker's definition has none"
+    );
     // The foundation admits the material catalog: `MaterialCatalog::try_new` returns `Ok`.
     capture_text(fixture_text())
         .expect("the fixture captures again")
@@ -3974,7 +4251,7 @@ fn the_dealing_of_goods_fits_its_bounds() {
     println!("restocking rows, supplier routes, route stages, memberships: {counts:?}; {pools} hundredths of a pool a stage on mean");
     assert!(counts.0 <= 262_144 && counts.1 <= 262_144);
     assert!(counts.2 <= 65_536 && counts.3 <= 262_144);
-    assert_eq!(counts, (64_140, 71_794, 9_886, 56_102));
+    assert_eq!(counts, (64_139, 71_781, 9_876, 56_041));
 }
 
 // ---- Task 14b: own prices, the shop's paid price and the refusal under cost ----

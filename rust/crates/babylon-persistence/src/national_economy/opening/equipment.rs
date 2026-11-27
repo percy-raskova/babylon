@@ -23,6 +23,10 @@ use std::collections::{BTreeMap, BTreeSet};
 const ROW_BOUND: u64 = 65_536;
 /// The most ages one process opens with under schema 8.
 const MOST_AGES: u64 = 8;
+/// The life, as a multiple of its trade's, of the machines of a place's only maker of machines (schema 8): a
+/// life no game reaches, because nothing in the place could replace them and the engine lets no workplace
+/// be its own supplier.
+const SOLE_MAKER_LIFE: u64 = 1_000;
 
 pub(super) fn wire(
     builder: &mut Builder<'_>,
@@ -64,20 +68,39 @@ pub(super) fn wire(
     };
     let actors: Vec<_> = builder.actors.values().cloned().collect();
     let ages = machine_ages(processes_with_machines(builder, &actors)?)?;
+    let mut sole_definitions = BTreeMap::new();
     for actor in actors.into_iter().filter(|a| a.process_id.is_some()) {
-        let definition = definitions
+        let ordinary = definitions
             .get(&actor.function)
             .ok_or(NationalOpeningError::Policy)?;
+        let sole = sole_maker(builder, &mut sourcing, &actor, ordinary)?;
+        let definition = sole.as_ref().unwrap_or(ordinary);
+        // The maker is found first: under schema 8 the machines are carried at its posted price.
+        policies(
+            builder,
+            &actor,
+            definition,
+            &mut equipment,
+            (&mut sourcing, sole.is_some()),
+        )?;
+        let maker = equipment
+            .investment_policies
+            .last()
+            .filter(|row| Some(row.process_id) == actor.process_id)
+            .map(|row| row.supplier_site_id);
         opening_asset(
             builder,
             &actor,
             definition,
-            ages,
-            &mut equipment,
-            &mut position,
+            (ages, carrying_price(builder, &actor, maker, false)?),
+            (&mut equipment, &mut position),
         )?;
-        policies(builder, &actor, definition, &mut equipment, &mut sourcing)?;
+        if let Some(sole) = sole {
+            sole_definitions.insert(sole.id, sole);
+        }
     }
+    equipment.definitions.extend(sole_definitions.into_values());
+    equipment.definitions.sort_unstable_by_key(|d| d.id);
     equipment.bindings.sort_unstable_by_key(|r| r.process_id);
     position
         .cohorts
@@ -340,6 +363,52 @@ fn definitions(builder: &Builder<'_>) -> Result<BTreeMap<EconomicFunction, Equip
     Ok(found)
 }
 
+/// Under schema 8, the second definition of its trade's machine that a place's only maker of machines is bound
+/// to, or `None`: a process outside the counties, with machines, that makes equipment in a place with no other
+/// workplace that does (`primary_supplier` finds it none). The definition is the trade's in everything but its
+/// service, `SOLE_MAKER_LIFE x service_batches_per_unit`, and its own id.
+fn sole_maker(
+    builder: &Builder<'_>,
+    sourcing: &mut Sourcing<'_, '_>,
+    actor: &ActorContext,
+    ordinary: &EquipmentDefinition,
+) -> Result<Option<EquipmentDefinition>> {
+    if builder.policy.trades != TradeSet::Twelve
+        || matches!(actor.location, EconomicLocation::County(_))
+        || machine_units(builder, actor, actor.force, ordinary)? == 0
+    {
+        return Ok(None);
+    }
+    let good = builder.commodity("equipment")?;
+    let Some(locations) = sourcing.providers.get(&(good.good_id, good.unit_id)) else {
+        return Ok(None);
+    };
+    if !locations.at(actor.location).contains(&actor.site_id) {
+        return Ok(None);
+    }
+    let other = markets::primary_supplier(
+        locations,
+        sourcing.network,
+        sourcing.preferences,
+        actor.location,
+        actor.site_id,
+        good,
+    )?;
+    if other.is_some() {
+        return Ok(None);
+    }
+    let mut identity = b"NationalEquipmentSoleMakerV1\0".to_vec();
+    identity.extend_from_slice(&ordinary.id.as_bytes());
+    Ok(Some(EquipmentDefinition {
+        id: EquipmentDefinitionId::from_bytes(content_digest::sha256_of(&identity)),
+        service_batches_per_unit: ordinary
+            .service_batches_per_unit
+            .checked_mul(SOLE_MAKER_LIFE)
+            .ok_or(NationalOpeningError::Arithmetic)?,
+        ..ordinary.clone()
+    }))
+}
+
 /// A machine's life in batches under schema 8: the batches its workers run in `life_periods` periods, to the nearest
 /// batch (a half up) and at least 1: `max(1, floor((2 x hours x workers x life + L) / (2 x L)))`, in u128.
 ///
@@ -452,9 +521,8 @@ fn opening_asset(
     builder: &mut Builder<'_>,
     actor: &ActorContext,
     definition: &EquipmentDefinition,
-    ages: u64,
-    equipment: &mut ProductiveEquipment,
-    position: &mut EquipmentPosition,
+    (ages, price): (u64, Currency),
+    (equipment, position): (&mut ProductiveEquipment, &mut EquipmentPosition),
 ) -> Result<()> {
     let process = actor.process_id.ok_or(NationalOpeningError::Identity)?;
     equipment.bindings.push(EquipmentBinding {
@@ -472,7 +540,7 @@ fn opening_asset(
         }
         GameMachines::Workers { .. } => {
             let units = machine_units(builder, actor, actor.force, definition)?;
-            worker_assets(builder, actor, definition, (units, ages), position)
+            worker_assets(builder, actor, definition, (units, ages, price), position)
         }
     }
 }
@@ -482,7 +550,7 @@ fn worker_assets(
     builder: &mut Builder<'_>,
     actor: &ActorContext,
     definition: &EquipmentDefinition,
-    (units, ages): (u64, u64),
+    (units, ages, price): (u64, u64, Currency),
     position: &mut EquipmentPosition,
 ) -> Result<()> {
     let process = actor.process_id.ok_or(NationalOpeningError::Identity)?;
@@ -491,7 +559,6 @@ fn worker_assets(
     }
     let plan = cohort_plan(process, units, ages)?;
     let cohorts = opening_cohorts(process, units, definition.service_batches_per_unit, ages)?;
-    let price = equipment_price(builder, actor)?;
     for ((machines, age), cohort) in plan.into_iter().zip(cohorts) {
         let original = super::amount(machines, price)?.micro_units();
         let carrying = original
@@ -567,8 +634,10 @@ fn batch_asset(
 }
 
 /// One period of a site's machines' wear under schema 8: the machines `machines_for` gives for `actor.force`,
-/// times the equipment's opening price at the actor's price scale, over `machine_life_periods`, rounded up.
-/// Zero under schema 7 and earlier, whose machines have no life in periods.
+/// times the price they are carried at (`carrying_price`: the posted price of the process's own maker of
+/// machines, else the equipment's opening price at the actor's price scale), over `machine_life_periods`,
+/// rounded up. Zero under schema 7 and earlier, whose machines have no life in periods. Read after the offers
+/// are sorted (`markets::wire`).
 pub(super) fn wear_per_period(builder: &Builder<'_>, actor: &ActorContext) -> Result<Currency> {
     let GameMachines::Workers {
         workers_per_machine,
@@ -581,7 +650,54 @@ pub(super) fn wear_per_period(builder: &Builder<'_>, actor: &ActorContext) -> Re
         .get(&actor.function)
         .ok_or(NationalOpeningError::Policy)?;
     let machines = machines_for(actor.force, *workers)?;
-    wear(machines, equipment_price(builder, actor)?, *life_periods)
+    let maker = actor
+        .process_id
+        .and_then(|process| investment_supplier(builder, process));
+    wear(
+        machines,
+        carrying_price(builder, actor, maker, true)?,
+        *life_periods,
+    )
+}
+
+/// The maker a process buys its machines from, once the equipment is written.
+fn investment_supplier(builder: &Builder<'_>, process: ProcessId) -> Option<SiteId> {
+    let CatalogCapacity::Rolling(RollingProcessSupply::Equipment(equipment)) =
+        &builder.opening.capacity
+    else {
+        return None;
+    };
+    let policies = &equipment.investment_policies;
+    policies
+        .binary_search_by_key(&process, |row| row.process_id)
+        .ok()
+        .map(|index| policies[index].supplier_site_id)
+}
+
+/// The price a process's machines are carried at. Under schema 8, the opening price its maker posts for
+/// equipment (`maker`: the supplier of its investment policy; `sorted` says whether the offers are sorted, so
+/// that `Builder::offer` reads them, or still being written, so that `Builder::posted_price` does); a process
+/// with no maker, and every process under schema 7, keeps the scenario's opening price at its price scale.
+fn carrying_price(
+    builder: &Builder<'_>,
+    actor: &ActorContext,
+    maker: Option<SiteId>,
+    sorted: bool,
+) -> Result<Currency> {
+    let own = equipment_price(builder, actor)?;
+    let (GameMachines::Workers { .. }, Some(maker)) = (&builder.policy.equipment.machines, maker)
+    else {
+        return Ok(own);
+    };
+    let good = builder.commodity("equipment")?;
+    let posted = if sorted {
+        builder
+            .offer(maker, good.good_id, good.unit_id)
+            .map(|offer| offer.unit_price)
+    } else {
+        builder.posted_price(maker, good.good_id, good.unit_id)
+    };
+    posted.ok_or(NationalOpeningError::MissingObservation)
 }
 
 /// What one batch of a trade wears of its machines, under schema 8: the equipment's national opening price over
@@ -677,13 +793,14 @@ fn replacement_units(
     machine_units(builder, actor, persons, definition)
 }
 
-fn policies(
-    builder: &mut Builder<'_>,
+/// The maker a process buys its machines from and the most it buys a period: the one it was dealt, or the
+/// nearest in its own place, else (outside the counties, or abroad by share) the next candidate.
+fn choose_maker(
+    builder: &Builder<'_>,
     actor: &ActorContext,
-    definition: &EquipmentDefinition,
-    equipment: &mut ProductiveEquipment,
+    starts: u64,
     sourcing: &mut Sourcing<'_, '_>,
-) -> Result<()> {
+) -> Result<Option<(SiteId, u64)>> {
     let Sourcing {
         providers,
         network,
@@ -692,24 +809,6 @@ fn policies(
         machines,
     } = sourcing;
     let process = actor.process_id.ok_or(NationalOpeningError::Identity)?;
-    let Some((starts, maximum)) = installation_policy(builder, actor, definition, equipment)?
-    else {
-        return Ok(());
-    };
-    for (key, coefficient) in builder.policy.equipment.installation_inputs.clone() {
-        markets::procure(
-            builder,
-            providers,
-            network,
-            preferences,
-            markets::ProcurementNeed {
-                buyer: actor.site_id,
-                key: &key,
-                required: super::quantity(starts, coefficient)?,
-                buffer_periods: builder.policy.opening_input_periods,
-            },
-        )?;
-    }
     let good = builder.commodity("equipment")?.clone();
     let cargo = good.cargo.ok_or(NationalOpeningError::Policy)?;
     let locations = providers
@@ -753,7 +852,42 @@ fn policies(
         };
         (secondary, cap)
     };
-    let Some(supplier) = supplier.filter(|_| cap > 0) else {
+    Ok(supplier.filter(|_| cap > 0).map(|supplier| (supplier, cap)))
+}
+
+fn policies(
+    builder: &mut Builder<'_>,
+    actor: &ActorContext,
+    definition: &EquipmentDefinition,
+    equipment: &mut ProductiveEquipment,
+    (sourcing, sole): (&mut Sourcing<'_, '_>, bool),
+) -> Result<()> {
+    let process = actor.process_id.ok_or(NationalOpeningError::Identity)?;
+    let Some((starts, maximum)) = installation_policy(builder, actor, definition, equipment)?
+    else {
+        return Ok(());
+    };
+    if sole {
+        // A place's only maker of machines buys none (`sole_maker`): no inputs, no route, no policy.
+        return Ok(());
+    }
+    for (key, coefficient) in builder.policy.equipment.installation_inputs.clone() {
+        markets::procure(
+            builder,
+            sourcing.providers,
+            sourcing.network,
+            sourcing.preferences,
+            markets::ProcurementNeed {
+                buyer: actor.site_id,
+                key: &key,
+                required: super::quantity(starts, coefficient)?,
+                buffer_periods: builder.policy.opening_input_periods,
+            },
+        )?;
+    }
+    let good = builder.commodity("equipment")?.clone();
+    let cargo = good.cargo.ok_or(NationalOpeningError::Policy)?;
+    let Some((supplier, cap)) = choose_maker(builder, actor, starts, sourcing)? else {
         return Ok(());
     };
     let from = builder.actors[&supplier].location;

@@ -345,7 +345,7 @@ fn ownership(
         .get(&actor.site_id)
         .and_then(|i| builder.opening.sites.get(*i))
         .ok_or(NationalOpeningError::Identity)?;
-    let period_cap = super::amount(1, site.opening_cash)?;
+    let period_cap = payout_cap(builder, actor, site.opening_cash)?;
     builder
         .opening
         .institutions
@@ -362,6 +362,33 @@ fn ownership(
         });
     Ok(())
 }
+/// What a site may pay its owners in a period: its opening cash. Under schema 8 (`TradeSet::Twelve`) it also
+/// holds one period of its unpaid work at its own wage, `(employed - employee_persons) x work_hours_per_person x
+/// wage`: a workplace run by its owners earns mostly their work and has no payroll to size its cash by. A site
+/// with no unpaid person, and every site of schema 7, keeps one period of its opening cash.
+fn payout_cap(
+    builder: &Builder<'_>,
+    actor: &ActorContext,
+    opening_cash: Currency,
+) -> Result<Currency> {
+    let cash = super::amount(1, opening_cash)?;
+    if builder.policy.trades != TradeSet::Twelve {
+        return Ok(cash);
+    }
+    let unpaid = actor
+        .employed
+        .checked_sub(actor.employee_persons)
+        .ok_or(NationalOpeningError::Arithmetic)?;
+    if unpaid == 0 {
+        return Ok(cash);
+    }
+    let work = super::amount(
+        super::quantity(unpaid, builder.policy.work_hours_per_person)?,
+        actor.wage,
+    )?;
+    super::sum_amount(cash, work)
+}
+
 fn claim(builder: &mut Builder<'_>, actor: &ActorContext, beneficiary: AccountId, shares: u64) {
     builder.opening.institutions.ownership.push(OwnershipClaim {
         issuer_site_id: actor.site_id,

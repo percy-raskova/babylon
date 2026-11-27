@@ -3773,9 +3773,14 @@ def regions(o: Opening, census: Census, w: Written, t: Tiers, settings: Settings
    tie to the trade first in the policy's order), while that trade has two or more. The place of 50 opens with 3,
    1, 1, 1, 3, 1, 1, 1, 4, 1, 1, 1 at work, in the policy's order. The five observed dependencies, the smallest
    with 17,932 at work, and the twelve counterparts have someone in every trade by their mix, and are left as
-   written. The builder holds no copy of the compiler's rule. Such a place is lawful, and it does not work: one
+   written. The builder holds no copy of the compiler's rule. Such a place is lawful, and it does not work. One
    person fills no batch of energy (281 hours), extraction (167), leisure (299) or capital goods (7,724), so four
-   of its trades make nothing. It is a placeholder of 50 game residents, counted as such.
+   of its trades plan nothing. And the engine serves a service only from a provider that plans a batch
+   (`services/close.rs` `allocate`), a buyer abroad buys only in its own place, and 8 of the 11 recipes take
+   utility, as every household does. So from the first period the place makes at most business services and
+   housing: a shortfall, never a refusal. This is new with the rebuilt batches (the fixture's were small enough
+   for one person). It is a placeholder of 50 game residents and is counted as such; a note for stage 6: no
+   screen may draw it as a place that starves (it is hidden, or given a size that works).
 8. **Shares.** `export_bps[r][i] = half_up(10_000 x beta_r x c_i)`; above 10,000 is `export_share: <region>/<good>`.
    Each region balances by construction; the nation does too (O6.3), up to the rounding of shares and of import
    prices to written micros, which Task 13 reports. For business services the share is what the country sells the
@@ -4153,8 +4158,13 @@ grants, the country services, the crossing service and the luxury scales among t
      business services 15,327,994,737 of the 111,393,276,607 dealt at home (13.76%). The test pins the three
      pairs to the unit, as pins that follow numbers, in place of the rounded bounds; keeps its bound on the
      persons at providers with no buyer (0, 9,441 of 16,406,061 and 717 of 26,744,137); and prints beside each
-     the least that must cross (each state's asked units above its own providers' share of the dealt units by
-     persons at work: 12.38%, 5.74%, 6.49%). A row whose provider is abroad is set aside from both sums and
+     what would cross at an even fill (each state's asked units above its own providers' share of the dealt
+     units by persons at work: 12.38%, 5.74%, 6.49%; Task 7b's table called it "the least that must cross", and
+     it is not a least: a home provider may be filled past the level, so utility and leisure cross under it).
+     So that a return to a plain dealing shows as more than a moved pin, it also asserts that utility and
+     business services each send under a quarter of their units out of state (a plain dealing sent 34.7% and
+     39.6% on the fixture; for leisure it sent 4.1%, so no such bound). A row whose provider is abroad is set
+     aside from both sums and
      counted (pinned: 4,004,293,169 units of business services, which cross the border in the rebuilt text): the
      fixture's text had none, the test's map of providers is domestic and would not find it, and those rows are
      held by `crossing_rows_fit_their_bounds`.
@@ -4165,7 +4175,8 @@ grants, the country services, the crossing service and the luxury scales among t
      so, for food and for consumer goods alike (household services in Kalawao County), one unit under each time;
      the fixture's quarter of even figures left no fraction. The test asserts the row abroad at most that floor;
      under it by at most 1 for a buyer that sells goods and whose recipe takes the good, and by 0 for any other;
-     and pins the count of buyers one under (1 for food, 1 for consumer goods).
+     and pins the count of buyers one under (1 for food, 1 for consumer goods). (Materials are not read here:
+     a buyer can hold a third need of them, its machines' installation, and be two under.)
    - `the_shop_handles_consumer_goods`: the shop of the dependency with no observed residents had no restocking
      row of consumer goods, since none of its 19 at work made them. That is the compiler's to mend, and the
      lead's second mend does (Task 12, decision 7: every trade of a small place abroad has someone at work). The
@@ -4233,6 +4244,25 @@ pub(super) fn refuse_under_cost(builder: &Builder<'_>) -> Result<()>;
    maximum and step moved by the same ratio as the scenario's own (rounded down, each at least 1 micro). Foreign and
    dependency workplaces too (their wage is a fraction of the country's; no price scale, Task 14a). `own_price` is
    for the site that makes a product.
+   **Public provision keeps its fee** (27 November, counted from the census before this task was built).
+   `own_price` is for the private trades with a recipe, whose price is their cost. A public provider's fee is the
+   scenario's at every site, at home and abroad, as under schema 7: its cost is met by its grant (Task 4). Its
+   fee is $1.00 a unit, $16.00 a batch, against $2,932 of labor a batch at the nation's wage, so `own_price`
+   would be at or below zero at 454 of the census's 632 part wages of public provision
+   (`Price(PublicProvisioning)`, and no opening). For every private trade the labor part at the nation's wage,
+   with its margin, is under the price of a batch, so `own_price` is above zero at any wage; the lowest by a
+   part's wage in the census is business services at $0.57 against $1.92.
+   **A workplace's cash reads what it will pay for its services.** This decision names "opening cash" and "a
+   provider's fee". Run `every_workplace_can_pay_for_its_first_period` (`national_twelve_trades.rs`) once own
+   prices are in. If a workplace that plans a batch is then short, do NOT stop: under schema 8 the part of a
+   workplace's opening cash that is its service inputs then counts each input at its dealt provider's own
+   opening price in place of the national one (the same units, at planned batches, times
+   `working_capital_periods`; Task 7f's shares where an input has several providers; up or down; in a pass where
+   the service rows are written, after every maker's offer is set), and the test must then pass with the one
+   workplace Task 14a's decision 6 sets aside. The hand-over gives the workplaces that were short before the
+   rule, by trade, the dearest provider's price over the national one, and the domestic workplaces' opening
+   cash in all before and after. If no workplace is short without the rule, do not build it, and say so with
+   the test's figures. A workplace's goods inputs stay at the national price in its stock and its cash.
 2. **The shop posts what it pays** (ruling 6, D6). A shop makes no product: its posted price of a good is
    `paid_price` plus its own charge at its own wage (Task 3, decision 4), and its minimum, maximum and step are the
    scenario's moved by the ratio of `paid_price` to the national price (rounded down, each at least 1 micro), the
@@ -4285,6 +4315,8 @@ pub(super) fn refuse_under_cost(builder: &Builder<'_>) -> Result<()>;
     `Err(UnderCost(Food))`; the rebuilt scenario as written compiles.
   - `wayne_services_cost_more_where_pay_is_higher`: a Wayne household services site's price over the national price
     equals its labor part at Wayne's wage (recomputed in the test).
+  - `a_public_provider_posts_the_scenario_s_fee` (27 November): every site of public provision, at home and
+    abroad, offers `public_provision` at the scenario's opening price, whatever its wage; print the count.
   - `the_census_does_not_follow_the_numbers` still passes.
   - Every pin that follows prices is re-pinned from the first failing run and listed with its old and new value.
 - [ ] **Step 2: Run them and see them fail. Step 3: Implement. Step 4: Run** `binary(national_twelve_trades)`,
@@ -5405,7 +5437,8 @@ after.
 
 Two figures of these counts are for the Director with ruling 5 (the lead's reading there said "about a tenth of
 utility and of business services crosses" a state line): on the rebuilt numbers it is 11.1% of utility, 5.6% of
-leisure and 13.8% of business services, and business services cross twice what must (6.5%).
+leisure and 13.8% of business services. At an even fill of each state's own providers 6.5% of business
+services would cross, so twice that does; the 6.5% is not a least (decision 6).
 
 The engine's wear, read for the machines test (`valuation/equipment.rs`): a process's batches go to its cohorts one
 after another in their stored order, each up to the most its machines can serve. Capital goods' machine can serve

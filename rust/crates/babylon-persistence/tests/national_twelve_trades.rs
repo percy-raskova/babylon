@@ -3246,9 +3246,10 @@ fn country_services_are_bought_across_the_country() {
                 out += units;
             }
         }
-        // Each state's asked units above its own providers' share of the dealt units, by persons at work.
+        // What would cross at an even fill: each state's asked units above its own providers' share of the dealt
+        // units, by persons at work. Not a least: a home provider may be filled past the level, and less crosses.
         let persons: u64 = persons_by_state.values().sum();
-        let least: u64 = asked
+        let even_fill: u64 = asked
             .iter()
             .map(|(state, asked)| {
                 let own = u128::from(dealt)
@@ -3260,7 +3261,7 @@ fn country_services_are_bought_across_the_country() {
             .try_into()
             .expect("fits");
         println!(
-            "{key}: {with} of {providers} providers have a buyer; {without} of {all} persons at none; {out} of {dealt} units out of state; the least that must cross {least}; {abroad} units at a provider abroad"
+            "{key}: {with} of {providers} providers have a buyer; {without} of {all} persons at none; {out} of {dealt} units out of state; at an even fill {even_fill} would cross; {abroad} units at a provider abroad"
         );
         assert!(
             without * 100 < all,
@@ -3271,6 +3272,14 @@ fn country_services_are_bought_across_the_country() {
             (pinned_out, pinned_dealt, pinned_abroad),
             "{key}: units out of state, dealt at home, at a provider abroad"
         );
+        // A bound that is not fitted, so that a return to a plain dealing shows as more than a moved pin: dealt
+        // plainly over the country, utility sent 34.7% and business services 39.6% of their units out of state.
+        if key != "leisure" {
+            assert!(
+                out * 4 < dealt,
+                "{key}: {out} of {dealt} units out of state"
+            );
+        }
     }
 }
 

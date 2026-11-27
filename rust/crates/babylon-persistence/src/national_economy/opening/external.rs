@@ -223,6 +223,11 @@ fn staffing(
 /// with 19 persons at work, and its mix by hours gives none to consumer goods, energy, extraction or leisure. A
 /// larger place has someone in every trade by its mix and is left as written. Where nobody can be spared the
 /// place is left as it is, and the opening is refused where its households are wired.
+///
+/// Staffed so, a place is lawful and may still make next to nothing: a trade whose batch takes more hours than
+/// its persons work plans no batch, and a service is served only by a provider that plans one
+/// (`babylon-material-circuit`, `services/close.rs` `allocate`). In the rebuilt scenario the place of 50 is so
+/// for energy, and most recipes take utility: it is a placeholder, not a working place.
 fn staff(employed: &mut [u64]) {
     for index in 0..employed.len() {
         if employed[index] > 0 {

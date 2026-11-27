@@ -1,7 +1,8 @@
 # Events on the agenda: design
 
-**Date:** 26 November 2026. **Status:** draft for the Director's approval. Nothing here is built,
-and nothing is built from it before it is approved.
+**Date:** 26 November 2026, amended 27 November 2026. **Status:** draft, amended to the Director's
+answers of 27 November; it awaits the Director's approval. Nothing here is built, and nothing is
+built from it before it is approved.
 
 **In one paragraph.** The world keeps a record of everything that happens in a period, with its
 cause. Most of it is news. When a piece of news touches your organization, it goes on the agenda of
@@ -10,14 +11,50 @@ that the porch sessions describe. No outcome is written for an event. Each optio
 organization can really take, aimed at one of the parties the event names, with what it stakes. If
 you carry on and answer nothing, the need or the fight is still there, and whoever else can reach
 those people answers it. What followed comes back at the next close and over later periods, and is
-kept as the event's page in the wiki. Storms and floods are drawn from the campaign's seed, once,
-when the campaign is made, at the rates real places have. They may only destroy or burden things. A
-financial panic is nothing anyone fires: it is what bank runs look like once the banks are built.
+kept as the event's page in the wiki. Storms and floods are drawn from the campaign's seed, period
+by period, at the rates real places have, and a storm's chance in a place may depend on that
+period's world. They may only destroy or burden things. A financial panic is nothing anyone fires:
+it is what bank runs look like once the banks are built.
 
 **Why.** The design for how the economy adjusts promised the player an economy that is "weather with
 causes", where "every turn of it is an event the player can trace to its cause and act on". The
 record and the causes are being built. What is missing is the acting: a way for the world's events
 to reach the player as decisions worth making, and never as a spreadsheet or a script.
+
+## Rulings of 27 November
+
+The Director answered five questions on this draft on 27 November 2026. They are ruled, and the
+design below is amended to them. Labels and texts are word for word.
+
+1. **Calendar.** **"None dated (Recommended)"**: "Storms come from the seed at real rates;
+   everything else comes from the world itself. The calendar stays in the engine for scenario
+   authors and for the pandemic benchmark. Every campaign's history is its own." (E22.)
+2. **Storms.** **"Period by period"**: "Each period draws its own weather inside the simulation. The
+   player sees no difference. It needs three of your decisions changed, and a branch of the timeline
+   may meet different weather." This was not the lead's recommendation, which was to draw all the
+   weather once, when the campaign is made. (E20.)
+3. **Causes.** **"The acts in order (Recommended)"**: "The page links who did what after what, as
+   the record has it: the owner shut the plant after the bank did not renew the loan. Sums and
+   private particulars are earned by investigating. The game never says why anyone chose as they
+   did, and shows no formula." (E16.)
+4. **How long.** **"When the books say so (Recommended)"**: "A need lasts until somebody meets it or
+   the people leave; a fight until it is won, lost or withdrawn. The card says how long it looks to
+   be and what would end it. It can end sooner than it looked. No number is written for any kind of
+   event." (E13.)
+5. **Weather**, a follow-up asked with no recommendation. **"Answer to the world"**: "A storm's
+   chance in a place may depend on that period's world: the season, a warming climate, defenses
+   built or neglected. Every branch of one campaign still draws from the same seed." (E20.)
+
+**The lead's reading of picks 2 and 5 together** (the lead's, not the Director's words). Each period
+the simulation draws storms from the campaign's seed. The draw for a given period, place and kind of
+storm is fixed by the seed alone, so replay is exact and no outside randomness enters. What the
+world changes is the chance the draw is compared against: the season, a warming climate, defenses
+built or neglected. Two branches of one campaign therefore meet the same weather wherever their
+worlds are the same, and may differ where their worlds differ.
+
+The three decisions pick 2 names are Amendment AJ, ADR224 and ADR248. Drafts of the change each
+needs go to the Director with this design, for their signature. Until they are signed, E20 is a
+ruled direction that the law does not yet allow.
 
 ## 1. What was asked
 
@@ -73,7 +110,8 @@ evening. The last two are told here.
 - The dialog's third question said "Your law rules out a calendar". It does not. A22 lets a scenario
   date an outside event on a calendar. The Director's own answer of 21 November named "a calendar of
   world events" beside "shocks drawn from the campaign's seed". The pick for nature stands on its
-  own; E22 keeps the calendar in the record for dated world events.
+  own; E22 keeps the calendar in the record for dated world events. On 27 November the Director
+  ruled that the shipped scenario dates none (pick 1 above).
 - The dialog was written without the porch sessions of 25 and 26 October (`docs/gameplay/`). They
   already rule the form of a decision. This design is built on them (section 2). The dialog also
   called the chance to act "an opening"; this design says **occasion**, the pay fight's word,
@@ -86,8 +124,9 @@ evening. The last two are told here.
 - The third question offered storms drawn from the seed and did not say what the law makes of that.
   Amendment AJ gives chance no seat in an outside event. ADR224 forbids a shock to pass as a
   Mechanic. ADR248 authorizes no "stochastic shock". A22's own words are "drawn once from the
-  campaign's seed". Section 5 reads them to the letter (E20): nature is drawn once, when the
-  campaign is made.
+  campaign's seed". The draft of 26 November read them to the letter: nature drawn once, when the
+  campaign is made. The question was then put to the Director, who picked a draw period by period,
+  told that "It needs three of your decisions changed" (pick 2 above). E20 now follows the pick.
 
 ## 2. What is already ruled, and binds this design
 
@@ -107,8 +146,8 @@ Read on 26 November at commit `9912d98f5`. Words in quotation marks are the text
   *discovers*."
 - **The hard rule.** "the game never explains *why* mechanistically. It shows what happened, who did
   what, what it cost. Causes are for the player to infer, argue about, and post." A23, newer, has
-  every record carry its cause and the client show it. E16 reads the two together, and call 3 of
-  section 11 flags the reading.
+  every record carry its cause and the client show it. E16 reads the two together, as the Director
+  ruled on 27 November (pick 3 above).
 - **The visibility rule.** "Show only what a participant could learn from reading a communist
   history book ... *would Mao have put it in the treatise?* Funds seized — yes, a fact in the world.
   Cohesion modifier — no ... **Failure mode:** spreadsheet popups. Visible math. Gameable
@@ -258,13 +297,13 @@ WHO ANSWERED  us: 410 households, 6 joined . the county: 520 on its list . the c
 the same page, because the record names the same cause. It hits people the page has not named
 before, so it is on the agenda again. This time you knew it could come.
 
-**A storm.** In period 52 a tornado strikes Wayne. It was drawn from the campaign's seed when the
-campaign was made, like all its weather. The record says what it destroyed: a third of the machines
-at two workplaces, the stock of one warehouse, the road past the rail yard for some periods. Nothing
-else is written by the storm. What follows is the economy's and the organizations' own doing: work
-lost at the two workplaces, a market short of what the warehouse held, the county's fund drawn down.
-Each is an ordinary event with its ordinary ceremony. The chain on its page ends at the storm, which
-is nobody's hand.
+**A storm.** In period 52 a tornado strikes Wayne. It was drawn from the campaign's seed in period
+52, like all its weather, against that period's chance of a tornado in Wayne. The record says what
+it destroyed: a third of the machines at two workplaces, the stock of one warehouse, the road past
+the rail yard for some periods. Nothing else is written by the storm. What follows is the economy's
+and the organizations' own doing: work lost at the two workplaces, a market short of what the
+warehouse held, the county's fund drawn down. Each is an ordinary event with its ordinary ceremony.
+The chain on its page ends at the storm, which is nobody's hand.
 
 **A run.** Once banks exist: a bank short of capital stops renewing loans, a business that misses
 three payments is taken by its lender, the large depositors of that lender leave, the federal level
@@ -480,11 +519,14 @@ says what happens: "every squeezed household defaults to the best offer *actuall
 county", and it names the two that offer: the buffer that promises to restore the bribe through
 public transfers, and the militias and posses.
 
-**E13. An occasion has no timer.** A need lasts until somebody meets it, or the people leave, or
-their own means cover it again. A fight lasts until it is won, lost or withdrawn. The ceremony says
-how long in a sentence with its condition (about three periods of savings and benefit, if prices
-hold), and the game enforces no countdown. The supporter labor that a crisis brings "surges during
-crises and decays when idle" (porch 02): an occasion left alone loses the people it moved.
+**E13. An occasion lasts when the books say so.** Ruled on 27 November (pick 4): "A need lasts until
+somebody meets it or the people leave; a fight until it is won, lost or withdrawn. The card says how
+long it looks to be and what would end it. It can end sooner than it looked. No number is written
+for any kind of event." A need also ends when the people's own means cover it again. The ceremony
+says how long it looks to be in a sentence with its condition (about three periods of savings and
+benefit, if prices hold), and says what would end it. The game enforces no countdown. The supporter
+labor that a crisis brings "surges during crises and decays when idle" (porch 02): an occasion left
+alone loses the people it moved.
 
 **E14. Who came is a record, not a score.** What an act leaves is what the registry writes for it: a
 tie, a membership, a household served by a program, an agreement. Long memory lives in objects (the
@@ -505,11 +547,14 @@ payer's six periods (PF17). A closed page stays in the wiki.
 
 **E16. No mechanical why.** Porch 01: "the game never explains *why* mechanistically. It shows what
 happened, who did what, what it cost. Causes are for the player to infer, argue about, and post."
-A23, a month newer, has every record carry its cause. This design reads them together. A page links
-acts and actors in the order the record gives them: the owner shut the plant after the bank did not
-renew the loan. It never shows a formula, a weight or a share of blame, and it never says why an
-actor chose as it did: that is the player's to work out. A quantity or a private particular that the
-organization has not earned is a named unknown, with how to learn it.
+A23, a month newer, has every record carry its cause. The Director ruled how the two are read
+together on 27 November (pick 3): "The page links who did what after what, as the record has it: the
+owner shut the plant after the bank did not renew the loan. Sums and private particulars are earned
+by investigating. The game never says why anyone chose as they did, and shows no formula." So a page
+links acts and actors in the order the record gives them. It never shows a formula, a weight or a
+share of blame, and it never says why an actor chose as it did: that is the player's to work out. A
+quantity or a private particular that the organization has not earned is a named unknown, with how
+to learn it.
 
 ### Part five: repetition
 
@@ -557,23 +602,47 @@ loss on a route has today:
 No row writes a layoff, a shortage, a price, a death, a move, an outlook or a failure. Those "must
 emerge through the shared systems" (Article III). A storm therefore kills nobody by its own record.
 
-**E20. Nature is drawn once, when the campaign is made.** A22's words are "drawn once from the
-campaign's seed, so that the same seed replays the same history". When a campaign is made, the seed
-fills the outside-event record with all of that campaign's weather: for each event its period, its
-kind, the places it strikes, how heavy it is, and its burdens. In play each arrives as a dated
-outside event of its period. Nothing is drawn inside a period.
+**E20. Nature is drawn period by period, from the campaign's seed.** Ruled on 27 November. Pick 2:
+"Each period draws its own weather inside the simulation. The player sees no difference. It needs
+three of your decisions changed, and a branch of the timeline may meet different weather." Pick 5:
+"A storm's chance in a place may depend on that period's world: the season, a warming climate,
+defenses built or neglected. Every branch of one campaign still draws from the same seed."
 
-This is the only reading that the present law allows. Amendment AJ gives chance no seat in an
-outside event. ADR224 forbids a shock to "regain mechanic authority by relabeling itself", so a
-hazard cannot be dressed as a Mechanic. ADR248 authorizes no "stochastic shock" and wants "one joint
-kernel" for one shared cause, and a hurricane over forty places is one cause. Drawn once, a storm is
-one event with its footprint, and the period's adjudication stays free of chance. A seeded set-up of
-a campaign is already ruled for its opening figures (onboarding, R6).
+Each period, inside its adjudication, the simulation draws that period's weather from the campaign's
+seed. A storm that is drawn arrives as an outside event of that period, with its kind, the places it
+strikes, how heavy it is, and its burdens (E19). Nothing of the weather is filled in when the
+campaign is made.
 
-It also serves play. Every branch of a campaign's timeline meets the same weather, so "what if we
-had been ready before the flood" compares like with like (Article III wants outcomes that "respond
-to counterfactual play"). The record is the engine's truth. The player never sees it, and the game
-offers no forecast of it.
+*The draw and the chance.* This is the lead's reading of the two picks, for the Director to check
+(call 4 of section 11). The draw for a given period, place and kind of storm is fixed by the seed
+alone, so a replay is exact and no outside randomness enters. What the world changes is the chance
+the draw is compared against. Two branches of one campaign therefore meet the same weather wherever
+their worlds are the same, and may differ where their worlds differ.
+
+*What the chance may read:* the season, a warming climate, defenses built or neglected (pick 5).
+Which record holds a warming climate, and which holds a defense, is not stated in this design, and
+section 4 names neither among the records the engine has today. The chance reads the material world
+only, never what an organization knows: fog never enters the tick (the ruling of 18 July).
+
+*The law it needs.* Three texts allow no such draw today. Amendment AJ "grants no stochastic
+authority to" an `ExternalEvent`. ADR248 has `ExternalEvent` "remain deterministic" and authorizes
+no "stochastic shock". ADR224 gives external events no allowance row, and a shock "cannot regain
+mechanic authority by relabeling itself", so a storm cannot borrow a Mechanic's draw. The changes
+are drafted for the Director's signature: an outside event of a nature kind may make its draw in its
+period, from the campaign's seed, through the same replay key, ticket and receipt as a Mechanic's
+draw; its chance may read the world; its outcomes are only the burdens of E19, or no storm. Nothing
+else gains chance. What stays: ADR248's "One shared cause uses one joint kernel over its complete
+carrier", so a hurricane over forty places is one cause; and Article III, by which outside events
+bring "only their declared exogenous burden, capacity change, or pressure".
+
+*Every draw is kept.* Article V has every such draw "publish a hash-bound transactional choice
+receipt", which "records both the selected and unselected alternatives". So each period's weather is
+in the committed record, including a period where no storm fell. The chance and the draw are the
+engine's truth. The player never sees them, and the game offers no forecast of the weather.
+
+It also serves play. Article III wants outcomes that "respond to counterfactual play". Under the
+lead's reading, "what if we had been ready before the flood" compares like with like where two
+branches' worlds agree, and a defense built in one branch may change what that branch meets.
 
 - *Kinds:* flood, hurricane, tornado, severe storm, ice and winter storm, heat wave, drought,
   wildfire, earthquake.
@@ -589,18 +658,18 @@ offers no forecast of it.
 | Wildfire | stock, machines, homes | hours kept away |
 | Earthquake | stock, machines, homes | a route cut, a yield cut |
 
-- *The one dial:* a figure of the scenario multiplies every kind's rate when the record is filled.
-  At its opening value the rates are the real ones.
+- *The one dial:* a figure of the scenario multiplies every kind's chance in every period. At its
+  opening value the rates are the real ones.
 - *The table:* for each of the 187 places, each kind and each of two severities: a yearly rate, the
   places one event of that kind strikes together, and the share each burden takes. A yearly rate is
   spread over the thirteen periods of a year (Amendment AK asks that a rate be stated in periods).
-  The rates are Observed. The shares are Derived from the source's own loss figures where it has
-  them. The severities, the mapping above and the dial are Designed. The source proposed is the
-  federal National Risk Index, which is public and gives a yearly frequency for each county and
-  hazard; the plan checks it before anything is fetched. The trove holds no such table today.
-- *The filling:* a declared, deterministic procedure with three inputs: the seed, the table, the
-  dial. Its output is part of the campaign's opening and carries a digest. The same three inputs
-  give the same record.
+  How the season shapes that spread is left to the plan. The rates are Observed. The shares are
+  Derived from the source's own loss figures where it has them. The severities, the mapping above
+  and the dial are Designed. The source proposed is the federal National Risk Index, which is public
+  and gives a yearly frequency for each county and hazard; the plan checks it before anything is
+  fetched. The trove holds no such table today.
+- *The draw:* a declared procedure with four inputs: the seed, the table, the dial, and the period's
+  world. The same four inputs give the same draws and the same record, byte for byte.
 
 **E21. Repair.** Machines are replaced by their owner's own investment rule, which exists. A cut
 route is repaired as a public work: the place's public body buys the materials and the hours from
@@ -609,13 +678,15 @@ cut, and that is an event of the kind "a public budget unpaid". This says nothin
 public provider reopens: ADR325 keeps "A public body's own restart" for "a later design". Homes come
 with the housing design.
 
-**E22. The shipped scenario carries no authored date.** In the national scenario every outside event
-is nature's, filled from the seed. The calendar and the state-fired source stay in the record for
-scenario authors and for the benchmark of ADR250, whose shocks are "a historical shock envelope".
-The October onboarding design ruled "zero scripted shock schedules", on the premise that "executable
-shocks remain absent". A22 and the Director's pick of 26 November are newer and set that premise
-aside for nature. What this design keeps of the October rule is that nobody writes a date into the
-shipped game.
+**E22. The shipped scenario carries no authored date.** Ruled on 27 November (pick 1): "Storms come
+from the seed at real rates; everything else comes from the world itself. The calendar stays in the
+engine for scenario authors and for the pandemic benchmark. Every campaign's history is its own." In
+the national scenario every outside event is nature's, drawn from the seed period by period (E20).
+The calendar and the state-fired source stay in the record for scenario authors and for the
+benchmark of ADR250, whose shocks are "a historical shock envelope". The October onboarding design
+ruled "zero scripted shock schedules", on the premise that "executable shocks remain absent". A22
+and the Director's picks of 26 and 27 November are newer and set that premise aside for nature. What
+this design keeps of the October rule is that nobody writes a date into the shipped game.
 
 ### Part seven: panic
 
@@ -670,9 +741,11 @@ Article VII asks every gameplay surface for a contract. The ceremony's:
   owners and public bodies, filed on the storm's page like any other act. A burden falls on "a share
   of a place's homes" with no regard to whose homes stand where, though floods and heat fall hardest
   on the poor and on oppressed nations: that belongs to the design of homes and nations, and is the
-  Director's. And the rates are the past's: nothing the world does to its land changes its weather
-  here. A disaster that the world brings on itself is an event fired by the world's state, A22's
-  first source, and belongs to the design of the ecological metabolism.
+  Director's. And a storm's chance in a place "may depend on that period's world: the season, a
+  warming climate, defenses built or neglected" (pick 5, E20), so what the world does to its land
+  and its defenses may change its weather. The records that would hold a warming climate or a
+  defense are not designed here; the draft of 26 November placed a disaster that the world brings on
+  itself in the design of the ecological metabolism.
 - **No win is promised.** "It cannot make anyone stop, go back or join" (PF10). "A fight you cannot
   win is yours to start" (PF16). No option is hidden because it cannot succeed.
 - **Who answers when you do not.** The county, a church, a union, a landlord, the buffer, a militia.
@@ -723,22 +796,26 @@ Three shapes were put to the Director on 26 November.
    out written effects. What that shape does well is kept in the first: a scene with a voice, and
    options that read as choices of meaning.
 
-Two choices of construction, the lead's.
+One choice of construction, the lead's.
 
 - The agenda is made where the organization's view is made, in the runtime, and not in the client,
   where today's notices are made. Article VII wants fog enforced at the data, and a scripted play
   must see what the window sees.
-- Nature is drawn once, when the campaign is made (E20), and not period by period. A draw inside
-  each period would need three texts changed: Amendment AJ (chance in an outside event), ADR224 (a
-  shock passing as a Mechanic) and ADR248 (a stochastic shock; draws that assert independence
-  between places). The player sees no difference between the two. The first draft of this design had
-  the draw inside the period; its one check found the conflict.
+
+One choice of construction, the Director's (27 November, picks 2 and 5).
+
+- Nature is drawn period by period (E20), and not once when the campaign is made, which was the
+  lead's recommendation. A draw inside each period needs three texts changed: Amendment AJ (chance
+  in an outside event), ADR224 (a shock passing as a Mechanic) and ADR248 (a stochastic shock; draws
+  that assert independence between places). The player sees no difference between the two. The first
+  draft of this design had the draw inside the period; its one check found the conflict, and the
+  Director picked the draw inside the period with the conflict told.
 
 ## 10. How we know it works
 
-1. **The storm writes only its burdens.** Twin runs on one seed, with the record of outside events
-   and with an empty one. An audit of direct writes lists every row an outside event wrote: only the
-   seven of E19. Every other difference between the twins is downstream of them (Article VIII).
+1. **The storm writes only its burdens.** Twin runs on one seed, with nature's draws and with none.
+   An audit of direct writes lists every row an outside event wrote: only the seven of E19. Every
+   other difference between the twins is downstream of them (Article VIII).
 2. **Play changes the page.** One seed, one event, three runs: one act, another act, carry on. At
    the reckoning the three pages differ in recorded facts beyond the act's own receipt.
 3. **Somebody else comes.** In the run that carries on, the page lists another answer wherever an
@@ -754,8 +831,10 @@ Two choices of construction, the lead's.
    longest stretch without one. It is tuned by what counts as reach, by E5's rule on repeats and by
    standing answers, and by no coefficient (ADR176, 24).
 7. **No two identical ceremonies in a row** (the July gate).
-8. **The weather replays.** The same seed, table and dial give the same record of outside events,
-   byte for byte, and every branch of a campaign meets it.
+8. **The weather replays.** The same seed, table, dial and world give the same draws and the same
+   record of outside events, byte for byte. Under the lead's reading (E20), two branches of one
+   campaign meet the same weather in a period wherever their worlds are the same, and a branch whose
+   world differs in what the chance reads may meet different weather.
 9. **The window is looked at.** The ceremony is driven in the real client, and its picture is shown
    to the Director beside porch 01's words before anything is built on it.
 10. **Each kind names its road to the screen:** its line on the Ticker, its item on the agenda, its
@@ -763,60 +842,54 @@ Two choices of construction, the lead's.
 
 ## 11. Calls made here, for the Director to check
 
-Each is the lead's, not the Director's, until they say so. The first six touch what the Director
-picked or ruled, and come first.
+Each is the lead's, not the Director's, until they say so. The first four touch what the Director
+picked or ruled, and come first. The calls of 26 November on how long an occasion lasts, on what a
+page shows of causes, on drawing nature once and on the shipped calendar are closed by the rulings
+of 27 November, and are removed.
 
 1. **How the picks are met.** The pick's "who the people there blame" is the hand (E2). Its "who
    acted and what they gained among those people" is on the page, in things that can be counted
    (E14). Its "up to four plays" are up to four acts, with "Carry on" beside them (E9). "All nine
    verbs stay one key away" is every other act of the workspace, one key away: the code has a
    registry of practices, of which three run today, and no menu of nine verbs.
-2. **An occasion has no timer (E13).** This departs from the words of the picks, which said the card
-   shows "how long the chance lasts" and that "An opening lasts a few periods". What the player sees
-   is the same: the card says how long it looks to be, and what would end it. What differs is that
-   no number of periods is written for a kind: the occasion ends when the books say the need is met
-   or the fight is over, sometimes sooner than it looked. A written number would be a constant of
-   the sort the standing rules forbid. If the Director wants one all the same, it is theirs to say.
-3. **Causes are shown as the record has them (E16).** Porch 01 says "Causes are for the player to
-   infer". A23 says news is shown "with its cause". Read together here: the page links acts and
-   actors in order, and never says why an actor chose as it did. If the Director reads porch 01 more
-   strictly, the next link of E2, the filing by cause of E15 and the chain of E23 change.
-4. **The fact is public, the quantity is earned (E4).** The direction of 23 November says that
+2. **The fact is public, the quantity is earned (E4).** The direction of 23 November says that
    "organizing shows the chain". ADR182 rules that "organizing buys the QUANTITY, not the FACT". E4
    follows the ruling: a page shows that a cause stands behind an act, and organizing buys its
    particulars.
-5. **Nature is drawn once, when the campaign is made (E20).** It is the lead's reading of A22's
-   "drawn once", and the only one the present law allows. It still needs a governed decision: the
-   allowance rows for the seven burdens (ADR224), and the seeded filling of the record, which sets
-   aside the October premise that "executable shocks remain absent". Both are the Director's.
-6. **The shipped scenario carries no authored date (E22).** The lead told the Director on 26
-   November that their law ruled a calendar out; A22 admits one. This call keeps the calendar in the
-   record and out of the shipped game. It is the Director's to overturn.
-7. The word is "occasion", not "opening".
-8. An event kind's scene and lines of meaning are written; its options are acts of the registry
+3. **The law the storms need (E19, E20).** A governed decision for the allowance rows of the seven
+   burdens (ADR224), and the changes that the pick "Period by period" needs in Amendment AJ, ADR224
+   and ADR248. For the draw itself, ADR224 may need its rows and no new words. The changes are
+   drafted for the Director's signature; their words are the Director's to ratify. The draw also
+   sets aside the October premise that "executable shocks remain absent".
+4. **The lead's reading of picks 2 and 5 (E20).** The draw for a period, place and kind is fixed by
+   the seed alone, and the world moves only the chance it is compared against; so branches meet the
+   same weather wherever their worlds are the same. If the Director reads "a branch of the timeline
+   may meet different weather" otherwise, E20 and check 8 of section 10 change.
+5. The word is "occasion", not "opening".
+6. An event kind's scene and lines of meaning are written; its options are acts of the registry
    aimed at its parties; no outcome is written (E9). When the Line and Doctrine screen exists, the
    organization's line may order the options. It never hides one.
-9. One act a ceremony. How many acts a period allows is the practice rules' bound, not this design's
+7. One act a ceremony. How many acts a period allows is the practice rules' bound, not this design's
    (E11).
-10. Reach, and the three cases of E5, decide what stops play. No score, and no number: an escalation
-    is a new kind or a new largest.
-11. The player may change, kind by kind, whether an event stops play (E6).
-12. The seven burdens of E19 are the whole of what an outside event may write.
-13. A storm kills nobody by its own record. Article III says so; if the Director wants a disaster's
+8. Reach, and the three cases of E5, decide what stops play. No score, and no number: an escalation
+   is a new kind or a new largest.
+9. The player may change, kind by kind, whether an event stops play (E6).
+10. The seven burdens of E19 are the whole of what an outside event may write.
+11. A storm kills nobody by its own record. Article III says so; if the Director wants a disaster's
     deaths written, that is a change to the Constitution and not to this design.
-14. Nature's kinds, its two severities, and which burdens each kind may carry (E20). All Designed.
+12. Nature's kinds, its two severities, and which burdens each kind may carry (E20). All Designed.
     The National Risk Index as the table's source, to be checked when the plan is written.
-15. A burden takes a share of a place's homes or stock with no regard to whose they are (section 6).
+13. A burden takes a share of a place's homes or stock with no regard to whose they are (section 6).
     It is stated, not defended.
-16. Repair of a route is a public work with a bill (E21). It does not touch how a public provider
+14. Repair of a route is a public work with a bill (E21). It does not touch how a public provider
     reopens.
-17. A panic is a chain of events on one page, defined by no number (E23).
-18. The Standard's pacing gates were written when a tick was a week. Read in calendar time: the game
+15. A panic is a chain of events on one page, defined by no number (E23).
+16. The Standard's pacing gates were written when a tick was a week. Read in calendar time: the game
     stops for an event at most 150 times in a hundred years. This design is counted against that.
     The Standard's other gate, a decision in every twenty weeks, belongs to the monthly meeting's
     own verbs.
-19. The scene's ceremony is an administrative view, with everything known, and says so on its face.
-20. This design asks for no change in the order of work, and does not say when the outside-event
+17. The scene's ceremony is an administrative view, with everything known, and says so on its face.
+18. This design asks for no change in the order of work, and does not say when the outside-event
     record is built (section 12).
 
 ## 12. Build order
@@ -847,11 +920,12 @@ designed and come after it". This design attaches to that order and asks for no 
    likewise. The scene has its first such organization earlier, a union, from the pay fight's second
    part (P2-6).
 5. **With the outside-event record:** its three sources, the seven burdens with their receipts and
-   their allowance rows, nature with its table, its filling and its dial, and repair as a public
-   work. When the record itself is built is not this design's to say, and the ruled texts differ:
-   the adjust design builds "Outside events and the pushes of organized people (A22) ... with piece
-   3", which is work and pay; ADR250 needs the rows by its benchmark, the gate after player agency.
-   That order is the Director's.
+   their allowance rows, nature with its table, its draw in each period and its dial, and repair as
+   a public work. Nature's draw waits for the Director's signature on the changes of E20. When the
+   record itself is built is not this design's to say, and the ruled texts differ: the adjust design
+   builds "Outside events and the pushes of organized people (A22) ... with piece 3", which is work
+   and pay; ADR250 needs the rows by its benchmark, the gate after player agency. That order is the
+   Director's.
 6. **With the banks** (ADR314, A7 to A13), which ADR325 puts after this branch: the four kinds of
    credit event, and the rescue's ceremony.
 
@@ -861,5 +935,7 @@ This design gets no plan of its own now. Each step is planned with the work it a
 
 Where the reading of occasions sits in the period, and whether a kind is a Recognizer rule or is
 read beside the economy's close. The types and their names. The words of each scene. The table's
-build and its exact shares. The procedure that fills nature's record. Which figures of the catalog
-each strain moves. How a page is linked from the records. The keys.
+build and its exact shares. The procedure that draws nature in each period: what one draw decides
+(one place, or the places a kind strikes together), its key, and which records of the season, a
+warming climate and defenses its chance reads. Which figures of the catalog each strain moves. How a
+page is linked from the records. The keys.

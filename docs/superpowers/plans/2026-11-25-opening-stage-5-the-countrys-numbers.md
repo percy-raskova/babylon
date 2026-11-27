@@ -4328,9 +4328,315 @@ pub(super) fn refuse_under_cost(builder: &Builder<'_>) -> Result<()>;
 What the player would see: services that cost more in Wayne than where pay is lower, foreign goods cheaper than the
 country's, and cheaper in the shop too: the gain from cheap foreign labor in the price of what households consume.
 
+### Task 14c: An owner's work is paid out, a machine is carried at its maker's price, a lone maker keeps its own
+
+Commit `fix(economy): pay out an owner's work, carry a machine at its maker's price`.
+
+**Why, counted on the compiled rebuilt opening** (27 November: Task 15's report, six readers and the lead's own
+probe; "What the opening's report found" after the tasks).
+
+- A period's payout is capped at the site's opening cash (`opening/financial.rs`, `period_cap`), and that cash is
+  `working_capital_periods x (payroll + inputs)`. The 316 workplaces run by their owners (household services, one a
+  part: 16,354,447 persons at work, none paid a wage) earn $92.68 thousand million a period, mostly their owners'
+  work, on no payroll. The cap binds at 251 of them and withholds $18.50 thousand million a period of the $71.77
+  they owe their owners. It binds nowhere else. The builder pays every owner in full.
+- Every machine is carried at the scenario's opening price of equipment (`opening/equipment.rs`, `worker_assets`,
+  `wear_per_period`). A process that buys its machines abroad (Task 5) replaces them at the foreign maker's own
+  price (Task 14b). The opening books $68.45 thousand million of wear a period and would spend $58.25 replacing
+  what wears: $10.20 stays in those workplaces as cash, where the builder counts that saving as income, taxed and
+  paid out (Task 10, decision 7). O6's fourth balance does not close in the compiled opening.
+- The engine lets no workplace be its own supplier of machines (`equipment/receipts.rs`, `validate`), and a place
+  abroad has one workplace of capital goods. So `policies` finds that workplace no maker in its own place and
+  sends it to a home maker, capped at the region's export share (Task 5, decision 2: "with no own supplier"). All
+  twelve regions' capital goods trades are sent to ONE home maker, the first county by employment with a path
+  (`secondary_candidates`): Santa Clara's, 110,853 persons at work. They hold 27,687,365 machines and ask it for
+  131,685 a period; it can make 2,296, and has 389 home buyers of its own. A dependency's capital goods workplace
+  gets no policy at all. So no machine maker abroad can replace its machines: they wear out within a hundred
+  periods, and the machines of every other trade abroad after them. (In the first period none of the twelve has
+  a cohort due, which is why the first report showed no machine sold abroad.)
+
+**Files:**
+- Modify: `rust/crates/babylon-persistence/src/national_economy/opening/{financial.rs, equipment.rs}`
+- Test: `tests/national_twelve_trades.rs`; crate tests where the arithmetic is pure
+
+**Decisions:**
+1. **The cap.** Under schema 8 (`builder.policy.trades == TradeSet::Twelve`: the line has no guard today) a
+   site's `period_cap` is its opening cash plus one period of its unpaid work at its own wage: `(employed -
+   employee_persons) x work_hours_per_person x wage` (the `ActorContext`'s fields; the wage of a site with no
+   employee is in `workplace_wages`). A site with no unpaid person keeps today's cap; schema 7 keeps today's rule.
+2. **A machine's carrying price.** Under schema 8 the price a process's machines are carried at is the opening
+   posted price of equipment at its investment supplier (`InvestmentPolicy.supplier_site_id`: the maker Task 7d
+   dealt it at home, or the maker abroad Task 5 gave it), read with `Builder::posted_price`. A process with no
+   investment policy keeps the scenario's opening price. The cohorts' carrying values (`worker_assets`: `machines x
+   price x age / 100`, as today) and `wear_per_period` (`ceil(machines x price / life_periods)`) both read it.
+   Change those two functions, never `equipment_price`, which schema 7's `batch_asset` also calls.
+   `wear_per_batch` (O5's refusal, Task 14b) keeps the scenario's price: the refusal is a rule about the
+   scenario's national figures. **Order:** every maker's offer is posted in `markets::wire` before
+   `equipment::wire` runs, so the price is there; but in `equipment::wire`'s loop `opening_asset` values a
+   process's cohorts before `policies` finds its supplier. Find the supplier first, or value the cohorts after
+   both. `wear_per_period` (read by `financial.rs`) finds the supplier in the investment policies.
+3. **A place's only maker of machines keeps up its own.** Under schema 8, a process with machines that is not in
+   a county and whose place holds no OTHER workplace that makes equipment (so `primary_supplier` finds it none)
+   is bound to a second definition of its trade's machine: the same in everything but its service,
+   `SOLE_MAKER_LIFE x service_batches_per_unit` with `SOLE_MAKER_LIFE: u64 = 1_000` (a named constant with this
+   reason: a life no game reaches). Its cohorts open by the same plan on that service. It gets no investment
+   policy, no supplier route and no rows for installation inputs, and its machines are carried at the scenario's
+   price (decision 2). Every other process of its place buys from it as today. No region's capital goods trade buys
+   from a home maker any more, and a region's `export_bps["equipment"]` is read by nothing (Task 14e sets it to 0).
+   A county's process is never such a process: Task 7d deals it another home maker.
+4. **What reads the wear.** A public provider's grant (Task 4, decision 8) reads `wear_per_period`, so it follows
+   the provider's own maker. Nothing else reads it.
+5. Schema 7: no byte of the shipped world moves (`binary(shipped_world_bytes)`).
+
+- [ ] **Step 1: Write the failing tests** (on the rebuilt scenario):
+  - `an_owner_s_work_may_be_paid_out`: for every domestic site with a distribution policy, `period_cap` equals its
+    opening cash plus `(persons at work - paid employees) x 160 x its wage` (`catalog.national_workplace_wage`
+    for a site with no employee); print the sites with unpaid persons and the sum added. The lead's count: 316
+    such sites, all household services.
+  - `a_machine_is_carried_at_its_maker_s_price`: for every cohort of a process with an investment policy,
+    `carrying x life_batches x machines` and `machines x price x remaining_service_batches` (the supplier's posted
+    price, the definition's `service_batches_per_unit`) differ by no more than the two roundings allow (state the
+    bound you prove in the test's comment); for a process with no policy the same at the scenario's price. Print
+    the machines carried at a price abroad, their share of all domestic machines, and the sum of carrying values
+    at home and abroad.
+  - `a_lone_maker_of_machines_keeps_its_own`: no investment policy has a buyer outside the counties and a supplier
+    in a county (the lead's count before the change: 12, with 27,687,365 machines); every process outside the
+    counties whose trade is capital goods has no investment policy, and its cohorts' service fits `SOLE_MAKER_LIFE
+    x` the trade's; every other process with machines outside the counties has a policy whose supplier is in its
+    own place; every domestic process with machines has a policy.
+  - `a_public_provider_s_grant_covers_its_wear` (Task 14a's): its wear is recomputed at its own supplier's posted
+    price.
+  - The shipped world's bytes: `binary(shipped_world_bytes)`.
+- [ ] **Step 2: Run them and see them fail. Step 3: Implement. Step 4: Run** `binary(national_twelve_trades)`,
+  `binary(national_opening)`, `binary(national_opening_census)` (`the_census_does_not_follow_the_numbers`),
+  `binary(national_game_policy)`, `binary(shipped_world_bytes)`, `binary(national_household_units)`, the crate.
+- [ ] **Step 5: Gate and commit** with the subject above. Hand over every pin that moved, old and new.
+
+What the player would see: nothing new on a screen. A family business pays its owners what their work earned; a
+workplace that buys foreign machines no longer piles up cash it never spends; and the regions abroad keep their
+machine makers, so what the country buys from them does not dry up.
+
+### Task 14d: The census counts unpaid work by part (test support, the census, its reader)
+
+Commit `test(persistence): the census counts unpaid work by part`.
+
+**Why.** The census gives working owners and unpaid family by trade only. The builder needs them by part, with
+their hours at their own workplace's wage: to place the owners' income and the tax on it in the right part
+(ruling 4), and to count a trade's wage over every hour at work (Task 14e).
+
+**Files:**
+- Modify: `rust/crates/babylon-persistence/tests/support/opening_census.rs`,
+  `tests/national_opening_census.rs`, `src/babylon/data/reference/economy/national_opening_census_v13.json.gz`
+  (by its recorder), `data-artifacts.yaml` (its record of the census's digest, checked by
+  `tests/unit/reference/test_data_artifacts.py` and `make_data_artifacts.py --check`),
+  `tools/national_opening_recut.py`, the tools' unit tests that build a `TradeCount` or a `PlaceTrade` by hand
+  (`tests/unit/tools/test_national_opening_{recut,solve,units,tiers}.py`: positional fixtures and `**fields`
+  helpers), `content/scenarios/national-rebuilt/defines.metadata.json` (its record of the builder's sources, by
+  the builder's own command; the scenario's bytes do not move)
+
+**Decisions:**
+1. **Three figures a part and trade, one a trade.** In `workforce`, for a member whose compensation is
+   `WorkingOwner` or `UnpaidFamily`: its employed persons go to `places/<part>/trades/<trade>/working_owner_persons`
+   or `.../unpaid_family_persons` (beside the national fields that exist), and `employed x hours x the site's wage`
+   goes to `places/<part>/trades/<trade>/unpaid_work_micros_per_period` and to
+   `trades/<trade>/unpaid_work_micros_per_period`. The site's wage is the one the compiler's own price reads
+   (`Site.wage`, from `national_workplace_wage`, the compiler's `workplace_wages`). A site with unpaid persons and
+   no wage is a typed error naming the site's place. Every part and trade carries the three fields, zero where it
+   has none (`sites_and_machines`).
+2. **The reader** (`read_census`): `PlaceTrade` gains `working_owner_persons`, `unpaid_family_persons` and
+   `unpaid_work_micros`; `TradeCount` gains `unpaid_work_micros`. Each is required. The parts' three sums must
+   equal the trade's (`census_inconsistent: <trade>/<field>`).
+3. The builder's rules do not read them yet. The scenario's bytes do not move; the metadata's digests do.
+
+- [ ] **Step 1: Write the failing tests:** the census of the rebuilt opening holds the three fields for every part
+  and trade; the parts sum to the trade; household services' unpaid persons are its 16,052,757 working owners and
+  301,690 unpaid family, and no other trade has any; `the_census_does_not_follow_the_numbers` still passes; the
+  reader refuses a census whose parts do not sum (Python).
+- [ ] **Step 2 to 4:** see them fail, implement, record the census with its recorder, run
+  `binary(national_opening_census)`, the tools' and the reference's unit tests, and the builder's own command
+  (the scenario must come out byte for byte as it is).
+- [ ] **Step 5: Gate and commit.** Hand over the census's old and new digest and size, and, for household
+  services, the unpaid work in dollars a period and the wage it gives over every hour at work.
+
+### Task 14e: The builder's rules mended (the builder only)
+
+Commit `fix(economy): the builder counts owners' work, home use and machines as the compiler does`.
+
+**Why, counted** (the same record). Three of the plan's rules were wrong, each judged on one party only.
+
+- **Public-owned income** (Task 10, decision 8; Task 11, decision 1). The public share was taken of a trade's
+  whole operating income, by public employees over employees. Household services' income of $86.62 thousand
+  million holds $80.36 of imputed pay of its working owners and unpaid family, and no public workplace has such
+  workers. The builder gave public bodies $21.70 thousand million of payouts a period where the compiled opening
+  gives $5.89, and owners' households the difference. The nation's public bodies open 5.2% short of their
+  payments, and 288 of 316 parts are more than 1% off.
+- **A good's share bought abroad** (Task 10, decision 3; Task 10b, decision 8). The solve's imports are a share of
+  all supply; the written share is applied by the compiler to what home buyers require, which is supply less
+  exports. Imports fall short by the share times the exports: home makers of resources are asked 4.8% more than
+  the builder counts, of consumer goods 5.7%, of materials 2.8%.
+- **Machines sold abroad** (Task 12 against Task 5, decision 2). The builder has each region buy machines from the
+  country by its export share, 16,500 a period in all. The engine admits one maker of machines a process, and a
+  region's trade is one process of tens of millions of workers that no home maker could carry. What the compiler
+  did instead is in Task 14c.
+- **A trade's wage.** The compiler's own price compares a site's wage with the trade's wage over PAID hours
+  (`opening_national_wage`), but every hour at work makes product. Household services' owners work at sites whose
+  wage is above that average, so own prices raise its revenue by about $10 thousand million over the builder's
+  (owner-run sites: revenue $124.09 thousand million, income $92.68).
+
+**Files:**
+- Modify: `tools/national_opening_{recut,solve,units,tiers,abroad}.py`, `tools/make_national_opening_numbers.py`,
+  their unit tests under `tests/unit/tools/`. NOT the scenario, NOT its metadata, no Rust: Task 14f writes the
+  numbers again, with the compiler's one line.
+
+**Decisions:**
+1. **A trade's wage counts every hour at work, at its site's wage.** `quantities`: `wage[j] = floor((payroll +
+   unpaid_work) / (persons at work x 160))` in micros, the census's figures (Task 14d); `U[j] = wage[j] x hours[j]
+   - payroll` as it is. A trade with no unpaid work keeps today's wage to the micro. `wexact[j] = (payroll +
+   unpaid_work) / (persons at work x 160)`, exactly, wherever a margin term compares a part's or a public
+   workplace's wages with the trade's.
+2. **Public-owned income.** For a trade with unpaid work: `(OI[j] - U[j]) x public_employee_persons[j] /
+   at_work[j] + mu[j] x (public_payroll[j] - wexact[j] x 160 x public_employee_persons[j])`, `at_work` the trade's
+   employees, working owners and unpaid family. For a trade with none the rule is today's to the last digit
+   (`OI[j]` whole: its `U[j]` is the residue of the floored wage, not anybody's pay). `PO` is the sum. A public
+   workplace earns its share of the trade's product by its hours, and none of the owners' imputed pay.
+3. **Each part's income** (Task 11, decision 1; `place_incomes`, `_trade_oi`, `part_balances`). For a trade with
+   unpaid work: `OI_c,j = (OI[j] - U[j]) x at_work_c,j / at_work_j + U[j] x unpaid_work_c,j / unpaid_work_j +
+   mu[j] x (payroll_c,j + unpaid_work_c,j - wexact[j] x 160 x at_work_c,j)`, and its public-owned part by decision
+   2's rule over the part's public employees and public payroll. For a trade with none, today's rule. The part's
+   private income is the rest. Both sum over the parts to the nation's, exactly: assert it in the builder.
+4. **A good's share bought abroad is its share of home use.** In `opening`, once `_trade` has the exports:
+   `home_share[i] = import_cover[i] x (x[i] + m[i]) / (x[i] + m[i] - X[i])`, the accounts' imports over what home
+   buyers use, kept on the `Opening`. `import_bps[i] = half_up(10_000 x home_share[i])` (Task 10b, decision 8); a
+   home use of 0 or less, or a share above 1, is `import_coverage: <good>`. The solve's own price of a shop good at
+   a seller abroad (`_own_price`, which today blends with `import_cover`) blends with `home_share`, as the
+   compiler and `national_opening_tiers.py` blend with the written share. A crossing service's share is already
+   its imports over the home business buyers' demand.
+5. **Machines are netted.** `Settings` gains `machine_trade` (`national_opening_recut.py`), value
+   `"net_of_exports"`, written into the metadata's `settings.choices` with the note: the lead's call of 27
+   November for the Director to check; it departs from O11 for this one product, because the engine admits one
+   maker of machines a process. In `quantities`: `m[capital] = half_up(x[capital] x IMP / (1 - IMP) -
+   xs[capital] x x[capital])` (below 0 is `machines_netted: equipment`), then `xs[capital] = 0`, and equipment's
+   cover follows the netted volume, `m[capital] / (x[capital] + m[capital])` times the two weights' ratio. No
+   region buys machines from the country, and the country buys abroad what it bought less what it sold. The
+   metadata keeps the accounts' own volumes (`machines.accounts_exports`, `machines.accounts_imports`, machines a
+   period).
+6. **A region's machine makers keep up their own** (Task 14c, decision 3). In the model every region shares
+   (`national_opening_abroad.py`, `_model`), the capital trade's own machines serve `SOLE_MAKER_LIFE = 1_000`
+   times the batches of `machine_life_batches`, the compiler's constant under the same name; every other trade's
+   as today. So a region's capital goods trade is sized to the machines its other trades wear.
+7. **The metadata** follows: `trades.<trade>.public_owned_part` by decision 2, `rate`, `solve`, every figure.
+8. **Run the builder into a scratch folder** (`make_national_opening_numbers.py <scenario out> <metadata out>`,
+   under the job's temporary directory, about four minutes, never beside a cargo) and hand its figures over. Its
+   own checks must pass as they are: the four balances as written, every trade's jobs, the tier money. A check of
+   the builder that fails is reported with its figures and not loosened. Do not write the committed scenario or
+   metadata: a test that holds those two files against the builder's output is expected to fail until Task 14f,
+   and the commit's message names it.
+
+- [ ] **Step 1: Write the failing tests** (Python, hand examples; state each with `mu = 0` unless it tests the
+  margin term):
+  - `a_trade_s_wage_counts_every_hour_at_work`: 10 employees at $20 an hour and 5 owners whose unpaid work is $24
+    an hour: the wage is `floor(320 x 10^6 / 15) = 21,333,333` micros; with no owner it is today's 20,000,000.
+  - `a_public_workplace_earns_none_of_the_owners_pay`: a trade of 60 employees (20 public), 40 owners, `OI` 1,000
+    of which `U` 700, `mu = 0`: its public part is `300 x 20 / 100 = 60`; the old rule's `1,000 x 20 / 60` is the
+    failing value. A trade with no owner and a floored wage keeps today's value exactly.
+  - `the_parts_incomes_sum_to_the_nation_s`: two parts, one with all the owners: the owners' pay is in that part,
+    and the two parts' private and public-owned incomes sum to the nation's exactly, for a trade with unpaid
+    work and for one without.
+  - `a_good_s_share_is_of_home_use`: output 80, imports 20, exports 25, every buyer importing: the share written is
+    `half_up(10_000 x 20 / 75) = 2,667`, and the old rule's 2,000 is the failing value; the solve's own price of
+    that good at a seller abroad blends at 20/75.
+  - `machines_are_netted`: output 60, imports 40, exports 15: imports become 25, exports 0, the share written
+    `half_up(10_000 x 25 / 85) = 2,941`; exports above imports are refused; no region's `export_bps` holds
+    equipment above 0.
+  - `a_region_s_machine_makers_keep_up_their_own`: in the regions' model the capital trade's own coefficient of
+    equipment is a thousandth of what `machine_life_batches` alone gives, every other trade's unchanged.
+- [ ] **Step 2: Run them and see them fail. Step 3: Implement.**
+- [ ] **Step 4: Run** the tools' unit tests (the slow ones once, at the end) and the builder into scratch.
+- [ ] **Step 5: Gate and commit** with the subject above. Hand over, from the scratch run: the solve before and
+  after (the margin factor, the tax rate, the fund's share, the export factor), income by trade, the public-owned
+  part, each trade's jobs as written and at own prices, money a person by band, the written import shares, every
+  recipe whose batch changed, each region's job mix before and after, and the builder's balances.
+
+### Task 14f: The numbers again, and the pins that follow them
+
+Commit `feat(economy): the rebuilt opening on the mended numbers`.
+
+**Decisions:**
+1. **The compiler's wage of a trade** (`opening/markets.rs`, `opening_national_wage`): `floor(sum over the
+   trade's domestic sites of employed x hours x the site's wage / sum of employed x hours)`: every hour at work,
+   at its site's wage, the same integer as Task 14e's `wage[j]` (assert the two equal for every trade with a
+   recipe, in a test that reads the metadata).
+2. **The tests' own copies of that rule follow it:** `trade_wages`, `national_wage_of` and `site_wage` in
+   `tests/national_twelve_trades.rs` count every person at work and read a site's wage from
+   `catalog.national_workplace_wage` (a site with no employee has no wage term);
+   `every_private_workplace_posts_its_own_price` and `wayne_services_cost_more_where_pay_is_higher` keep their
+   assertions.
+3. **The numbers again:** the builder's own command writes the scenario and its metadata. The scenario must
+   compile (`binary(national_opening)`).
+4. **The pins follow once,** from one failing run, as Task 14a's decisions 4 to 6 rule: a pin that follows the
+   numbers moves and is listed with its old and new value; a text edit that named a figure of the old numbers is
+   rewritten to keep its meaning; a test of a property is not changed, and one that fails is reported to the lead
+   with its figures. The seven property tests of Task 14a's decision 6 keep their rulings; their pinned counts
+   move with the numbers. `data-artifacts.yaml` and the Python tests that pin a digest follow.
+
+- [ ] Run `binary(national_twelve_trades)`, `binary(national_game_policy)`, `binary(national_opening_census)`,
+  `binary(national_opening)`, `binary(national_household_units)`, `binary(shipped_world_bytes)`, the crate, the
+  tools' and the reference's unit tests (the slow ones once), `check:bsl-sentinels`. Gate and commit. Hand over
+  every pin, old and new, every property test's printed figures, and the builder's printed balances.
+
 ### Task 15: The opening's own report, before any period
 
 Commit `test(persistence): the rebuilt opening's report before any period`.
+
+**Amended on 27 November (amendment 11), after its first run stopped on figures.** The rulings here replace
+the text below wherever the two differ. A first builder wrote the ledger, a second mended it for rulings 1, 2, 5,
+6, 7, 8 and 10; rulings 3, 4 and 9 are built in this task.
+
+1. **One count of needed hours, as the engine buys.** Every account buys at its own sellers' posted prices,
+   limited by its money. The count at the national posted prices is gone: the builder's own balance sheet holds
+   it, and a second copy of it in the ledger only tested that two programs agree on prices nobody pays.
+2. **Machines at expected replacement.** Which cohorts end in the first period is a lottery of ages (80,430
+   machines came due where 88,780 wear out). Everything that asks a maker for machines counts each process's
+   planned batches over its machine's service in batches, exactly, of its investment supplier, held to the
+   policy's maximum a period. The machines due stay in the report beside it.
+3. **Three readings of a workplace's income.** *At capacity, whole:* every workplace sells what it plans to make,
+   and its income is counted whole, in the black or in the red, as if its owners and its tax office shared both.
+   This is the builder's reading: the comparisons with the builder and the four balances are asserted on it.
+   *At capacity, as paid:* tax and payouts come only from the workplaces in the black, and payouts are held to
+   the cap, as the engine pays them. Reported, with what the workplaces in the red lose by trade and kind. On the
+   first numbers that is $20 thousand million a period: the private employers of household services earn $5.60
+   thousand million in the black and lose $4.63 in the red, those of leisure $4.06 and $3.09, because a price
+   follows the workplace's own wage and not what its own providers charge it. *As dealt:* every workplace sells
+   what its dealt buyers ask, a service no more than it can make. It is what the first period would look like.
+   Reported by trade: the sales that find no buyer, the asks that find no seller, and the public bodies' receipts
+   and the owners' payouts on that reading. The bench plays it.
+4. **The assertions are "the compiled opening is what the builder says", item by item,** on the first reading,
+   each within 100 basis points of the builder's own figure in the metadata: each trade's needed hours against
+   `jobs_at_own_prices[<trade>].needed_hours` (or one batch a site); each band's money a person against
+   `keys.national`; the four balances (the nation's public bodies and the fund among them); the tier money
+   against the builder's tier costs. **By part** the builder cannot be exact: it does not know which workplaces
+   buy abroad or what each workplace's own providers charge. So every part's receipts, grants and payments are
+   reported against the builder's `parts.rows` with the three differences, the count of parts within 100 basis
+   points and the widest part are pinned from the first run, and the parts' TOTAL is asserted within 100. This
+   stands in for `every_public_body_opens_within_one_percent`'s bound and goes to the Director as a measure
+   (ruling 4 asked that every place open even).
+5. **Balance 4** is wear charged against expected replacement at each supplier's posted price (Task 14c makes
+   the two the same price). The report also gives the machines worn at the scenario's price against the
+   builder's own balance 4.
+6. **Payouts** are held to the cap as the engine holds them; the report gives them before the cap too.
+7. **Conservation that can fail:** no account spends more than it has; no site pays tax and payout above its
+   positive income; what owners and bodies receive is what sites pay. (A fourth check, what buyers pay for a
+   product against what its sellers receive, is kept only on the as-dealt reading, where it must hold.)
+8. **Shop payouts settle:** the passes repeat, 40 at most, until they move by at most 1,000 micros in all; past
+   the bound the ledger returns an error that names the last change.
+9. **A want few accounts reach.** Leisure is a luxury that 574 of 1,896 accounts reached on the first numbers,
+   and an account has one seller. So `every_workplace_is_asked_for_its_work` holds its bound of 25% for every
+   trade but leisure, whose share (43.2% of its persons at workplaces asked for under half on the first numbers)
+   is pinned from the first run on the mended numbers and reported with this cause. It waits for shared custom
+   (ruling 7; V11), and it goes to the Director with the bench's records.
+10. **New sections of the report:** by trade and kind of site (public, shop, owner-run, private employer); the
+    shops; the tax on operating income by payer and receiver; households' payouts by band and kind of payer; each
+    part's receipts by kind.
 
 **What the rulings of 26 November add to it.** Each part's public body opens even, the fund paying the poorer parts'
 providers (ruling 4, D4): asserted for every part. The benefit is each account's own needs, worked out by the compiler
@@ -4563,6 +4869,55 @@ Commit `test(persistence): the rebuilt opening's runs of 400 periods`. Test code
 
 The lead then reads the records, runs `mise run rust:check-no-docs` and `mise run check`, and writes
 `reports/country-opening-v13/README.md`.
+
+## What the opening's report found, and what was mended (27 November)
+
+Run D3 built Tasks 14a (second commit) and 14b and stopped in Task 15: five of the report's fifteen tests failed
+on the compiled rebuilt opening, by wide margins. Six readers traced the figures and the lead probed the compiled
+opening. Nothing here was the Director's ruling. The builder's three rules and the rule on machines abroad were
+this plan's own, each judged on one party only (the sixth to the ninth such rule of this plan: the public share
+without the owners, the import share without the exports, the regions' machines without the home makers, and
+"a region buys from its own maker" without the maker itself).
+
+**The builder (Task 14e).** Public-owned income counted the imputed pay of working owners: public bodies were
+promised $21.70 thousand million of payouts a period and the compiled opening pays $5.89. A good's written import
+share was a share of all supply, applied by the compiler to home use: imports fell short by the share times the
+exports. Machines sold abroad cannot be bought as the builder assumed. On a scratch copy of the builder the
+first four mends (the public share, home use, machines netted, the wage) settle each time: the tax rate goes
+from 22.56% to about 24%, the margin factor from 0.209 to between 0.16 and 0.18, the export factor from 0.964
+to about 1.05, and equipment's share bought abroad from 41.0% of all supply to about 29.6% of home use.
+
+**The compiler (Task 14c, and one line in Task 14f).** The payout cap withheld $18.50 thousand million a period
+from owner-run workplaces. Machines were carried at the national price where two fifths are replaced at a foreign
+maker's price ($10.20 thousand million a period kept as cash). All twelve regions' machine makers were sent to
+one home maker for 131,685 machines a period, which can make 2,296. The trade's wage in the own price left out
+the owners' hours.
+
+**The census (Task 14d).** It had no working owners by part.
+
+**The ledger (Task 15's rulings).** Its count at national prices limited needs by money sized for own prices and
+put public provision 10.6% under; it repriced foreign accounts at home prices; its conservation test could not
+fail; and its first-period count of machines due hid the regions' orders.
+
+**The opening's real shape, found by the same report and not mended here.** Each goes to the Director with the
+bench's records (ruling 7: deal, then measure).
+- At its own prices the opening leaves between a tenth and a seventh of leisure unbought (the builder's own
+  count, 84.7% to 89.2% of its hours on the scratch runs; the wrong payouts hid it), and construction and housing
+  about 2% over-asked.
+- An account has one seller, and leisure is a luxury of three accounts in ten: 43.2% of leisure's persons work
+  at sellers asked for under half of what they can make.
+- A workplace's price follows its own wage and not what its own providers charge. At capacity the workplaces
+  in the red lose $20 thousand million a period: the private employers of household services $4.63 (against
+  $5.60 earned by those in the black), of leisure $3.09 (against $4.06), and $8.58 at shops that are asked for
+  less than their hours can handle.
+- A buyer replaces an eighth of its machines about every twelve periods and has one maker: a maker's orders come
+  in lumps.
+- A part's public body cannot be set even to the percent by a builder that does not know which workplaces buy
+  abroad or what each pays its providers (Task 15, ruling 4).
+
+**What the approved design asks** (section 8): the builder's balance sheet within 1% (O6), the opening's own
+report with no tolerance named, then the quiet run. The 1% on the compiled opening is this plan's, and it now
+compares the compiled opening with the builder's own figures.
 
 ## What the prototype found (25 November)
 

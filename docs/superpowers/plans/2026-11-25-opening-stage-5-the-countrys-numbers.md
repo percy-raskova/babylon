@@ -4472,13 +4472,19 @@ $1,432 thousand million for 1.35 (the dearest unit $4,491.75 against $5.63 poste
 `floor(hours x units / hours_per_unit) x grams_per_unit` (worked in `u128`; `Arithmetic` when it does not fit).
 A row of schema 7 has `units = 1`, so every byte of the shipped opening stays.
 
+**Built after Task 14h.** With the room right and the offer as it is, the engine refuses the first period
+(`PayrollInvariant`; link 2 of the record below): the first builder of this task stopped there on 27 November
+with its work kept as a patch. With Task 14h in, the two played tests of `binary(national_household_units)`
+(`the_twelve_trades_open_on_the_bench`, `a_period_names_every_band`) must pass with the room right.
+
 **Files:** `rust/crates/babylon-persistence/src/national_economy/opening/routes.rs` and its tests.
 
 - [ ] **Step 1: the failing tests.** (a) A pure test of the room of one row: 160 hours, 5 hours per 52 units, 96
   grams a unit gives 159,744 grams (the old formula gives 3,072). (b) On the rebuilt scenario
   (`Scenario::TwelveTrades`): for every merchant and every handling row of it,
-  `room / grams_per_unit >= floor(hours x units / hours_per_unit)`, hours being its force times the policy's hours
-  a person.
+  `room / grams_per_unit >= floor(hours x units / hours_per_unit)`, hours being its people at work times the
+  policy's hours a person (what the compiled opening names; the compiler's own hours are of the whole force and
+  are no fewer).
 - [ ] **Step 2: the formula**, then both tests, the opening's own tests and `shipped_world_bytes`. A pin of the
   twelve-trade tests that follows the compiled opening's rooms moves once.
 - [ ] **Step 3: commit.**
@@ -4543,9 +4549,11 @@ address, no thread-local, no clock. NOTHING THE ENGINE COMPUTES MAY MOVE: this t
   fixture world of `limit.rs` and for one with two suppliers and two providers of one product, every
   `(buyer, good, unit)` gives the same limit through the index as through the scan.
 - [ ] **Step 2: the index and the callers**, then the engine's default tests.
-- [ ] **Step 3: nothing moved.** `binary(national_household_units)` of `babylon-persistence` (the country bench's
-  digest pins) and `shipped_world_bytes` pass with no pin edited. A pin that fails here is a FINDING: return
-  blocked.
+- [ ] **Step 3: nothing moved.** The engine's default tests, `binary(national_household_units)` of
+  `babylon-persistence` and `shipped_world_bytes` pass with no pin edited. A pin that fails here is a FINDING:
+  return blocked. These do not play the rebuilt country through the index's every path: the lead holds a digest
+  of everything one played period of the rebuilt country returns, taken before this task, against the same after
+  it, and runs the ignored `the_bench_digests_before_the_squares`. Say in the hand-off that both are owed.
 - [ ] **Step 4: commit.**
 
 ### Task 14l: A workplace opens at its restocking target (compiler)
@@ -4559,26 +4567,79 @@ opening_input_periods`). The target is `required x buffer_periods`, so every wor
 target. Counted on 27 November, by trade: opening stock over target, median 0.928 (capital goods) to 0.960
 (public provision). In period 1 every workplace then orders its use and the gap: orders to domestic makers were
 5.0% (consumer goods), 7.4% (materials) and 9.1% (resources) above the makers' plans, and a maker's plan rule
-doubles a change in what it shipped. A site that makes the good it also buys (materials) opens ABOVE the
-target, since the engine keeps one stock of a good at a site, and would order nothing.
+doubles a change in what it shipped.
 
-**Decision.** Under schema 8 (`builder.policy.trades == TradeSet::Twelve`), after the restocking rows are built:
-for every site that has a process (a maker or a seller of a service, in a county or abroad; a merchant is not
-one) and every good it opens with a stock of, each of its restocking rows of that good gets
-`target_stock = the site's opening stock of the good` (the sum of its `opening_stock` entries of the good, its
-own output of the same good included). `maximum_purchase` and `cash_floor` stay. A row whose buyer opens with
-none of the good is left as it is. Schema 7 keeps every byte. A workplace's first order is then what it used.
+**Decision.** Under schema 8 (`builder.policy.trades == TradeSet::Twelve`), in `opening/markets.rs` `wire`, after
+`shop_offers` has written the shops' stock (the rows and every site's stock are complete only there): for every
+site that has a process (a fallback retailer, which also keeps a shop, is one) and every storable good that it
+restocks, that it opens with a stock of and that it does not itself make, each of its restocking rows of that
+good gets `target_stock = the site's opening stock of the good`. `maximum_purchase` and `cash_floor` stay.
 
-**Files:** `rust/crates/babylon-persistence/src/national_economy/opening/` (the pass sits where the rows are
-complete: after the dealing; `THE CODE BINDS` on the seat), and its tests.
+Left as they are: a row of a good the buyer itself makes (the engine keeps one stock of a good at a site, and
+its restocking runs after it has made and shipped, so such a target would have it buy to replace its own
+sales); and a row whose buyer opens with none of the good (a site with nobody at work has rows sized on its
+force and no stock). Schema 7 keeps every byte.
+
+To be said in the doc comment: the buyer's first order is then what it used. The part of a target that stood
+for the inputs of installing machines (`opening/equipment.rs`: `starts x coefficient`, merged into the same
+rows by `add_procurement`, with no opening stock of its own) goes with the old target; those inputs are bought
+as they are used. With the caps unchanged the engine still fills a buyer's rows one maker after another, so
+each maker gets its share only with Task 14n: the two are built in this order and judged together.
+
+**Files:** `rust/crates/babylon-persistence/src/national_economy/opening/markets.rs` (the pass and its call in
+`wire`; `THE CODE BINDS` on the seat) and its tests.
 
 - [ ] **Step 1: the failing test,** on `Scenario::TwelveTrades`: for every site with a process and every
-  restocking row it buys by whose good it opens with a stock of, `target_stock` equals that stock. Print, and
-  hand over, the count of rows changed, by trade the old and the new sum of targets, and the count and the sum
-  of targets of the rows left alone because the buyer opens with none of the good, by good and by trade.
-- [ ] **Step 2: the pass,** the test, the opening's own tests and `shipped_world_bytes`. A pin of the
-  twelve-trade tests that follows the restocking rows moves once.
+  restocking row it buys by, whose good it opens with a stock of and does not make, `target_stock` equals that
+  stock. Print, and hand over: the rows changed, and by trade the old and the new sum of targets; the rows left
+  alone because the buyer makes the good, by trade; the rows left alone because the buyer opens with none of the
+  good, with the sums of their targets and caps by trade, and how many of those buyers have nobody at work.
+- [ ] **Step 2: the pass,** the test, the opening's own tests and `shipped_world_bytes`. No test asserts a
+  restocking target today; if a pin moves, list it.
 - [ ] **Step 3: commit.**
+
+### Task 14n: A buyer's order is shared over its makers (engine)
+
+Commit `fix(material-circuit): a buyer's order is shared over its makers`.
+
+**Why.** `recurring/firms.rs` `position` gives each restocking row
+`min(maximum_purchase, target_stock - (stock + inbound))`, and `replenish` walks the markets in the order of the
+suppliers' ids, counting what earlier rows were sold as inbound. So a buyer with several makers of a good fills
+them one after another: the first take their whole cap, the last gets what is left. Whenever a buyer orders
+less than the sum of its caps (after Task 14l: on day one, by about 5.6%; in play: whenever it uses less than
+its whole force would), the shortfall of EVERY buyer lands on the makers whose ids sort last, and a maker's
+plan rule doubles a change in what it shipped. The compiler deals a buyer's makers by shares (`dealing.rs`
+`caps`); the engine never read them as shares.
+
+**Decision.** A new switch of the market policy, `restock_by_shares: bool` on `MarketClearingPolicy` (the policy
+is never encoded, so no stored byte moves). The national compiler sets it under schema 8; the bench's
+`country_rules::market_policy` keeps the opening's value of it. Off, the engine is as today, byte for byte (the
+shipped world, the adjustment bench).
+
+On: at the start of the restocking pass, for each `(buyer, good, unit)` with more than one row,
+`gap = (the largest target_stock of its rows) - (stock + inbound)`, at least 0 and at most the sum of the rows'
+`maximum_purchase`. The gap is dealt over the rows in proportion to `maximum_purchase`: floors, then the
+remainder one unit each to the largest remainders, ties to the lower supplier id (as
+`services/requirements.rs` `input_shares` deals a service). A row's ask in its market is its part, plus what
+the buyer's earlier rows were not sold of their parts in this pass, at most its cap and at most what `position`
+allows today. A buyer with one row of a good is as today. The cut by the buyer's money above its floor stays
+where it is, row by row.
+
+**Files:** `rust/crates/babylon-material-circuit/src/recurring/firms.rs`; the market policy's type and its
+constructors; the place under `rust/crates/babylon-persistence/src/national_economy/` where the opening's
+market policy is set; `rust/crates/babylon-persistence/tests/support/country_rules.rs`; their tests.
+
+- [ ] **Step 1: the failing tests,** in the engine, the switch on. Two makers with caps 60 and 40: a gap of 50
+  asks 30 and 20 (today 50 and 0); a gap of 100 or more asks 60 and 40. Three makers with caps 2, 2 and 3: a
+  gap of 5 asks 2, 1 and 2. Caps 60 and 40, a gap of 50, the first maker's market sells 10 of its 30: the second
+  is asked 40. The switch off: 50 and 0.
+- [ ] **Step 2: a property,** the switch on: the asks of a buyer's rows never sum to more than its gap, and no
+  ask passes its cap; the switch off: every ask is today's.
+- [ ] **Step 3: the rule;** the compiler sets the switch under schema 8 (a test on `Scenario::TwelveTrades`
+  reads it; the shipped scenario has it off); the bench keeps it. Then the engine's default tests,
+  `shipped_world_bytes` and `binary(national_household_units)`. A pin of a played period of the REBUILT world
+  may move once; none of the shipped world's may.
+- [ ] **Step 4: commit.**
 
 ### Task 14k: A route opens with room for the opening's own traffic (compiler)
 
@@ -4598,22 +4659,31 @@ pool's room is the larger of its designed figure and what the opening's own rows
 the sum over the routes that pass it of
 
 - each restocking row on the route: `maximum_purchase x grams_per_unit` of its good;
-- each machine policy on the route (`InvestmentPolicy`, the buyer's process and its supplier, the equipment
-  good): `replacement_target_units x grams_per_unit / machine_life_periods` (the machines that wear out in a
-  period at rest; integer division of the product).
+- each machine policy on the route (`InvestmentPolicy`: the buyer's process, its supplier, the equipment good):
+  the units of the LARGEST of the buyer's opening cohorts (`equipment_position.cohorts` of its process) times
+  the equipment's grams. A workplace's machines come due one cohort at a time (`valuation/equipment.rs` `wear`);
+  the order is sent in the next period's first pass, ahead of the goods, and is never cancelled; so a route
+  carries a whole cohort or the goods wait. The policy's `maximum_purchase_per_period` is what the buyer's
+  people could install and is NOT used (207 million machines over all buyers);
+- each routed aid mandate on the route: the most it may send in a period times the grams of its good (`THE
+  CODE BINDS` on the field; the bench passes no aid).
 
 A merchant's own pool is Task 14g's and is not touched. Worked in `u128`; `Arithmetic` when a room does not fit
 `u64`. Schema 7 keeps every byte. The transport reference and the map's folding, which reads a hub road's
-designed room, are not changed.
+designed room, are not changed. To be said in the doc comment: the engine's row bound keeps a workplace's
+machines to a few ages (`MOST_AGES`, `ROW_BOUND` in `opening/equipment.rs`), so a cohort is an eighth or more
+of its machines and the rooms are wide for goods; they are fitted again when machine orders are made even.
 
 **Files:** `rust/crates/babylon-persistence/src/national_economy/opening/routes.rs` and its tests.
 
 - [ ] **Step 1: the failing test,** on `Scenario::TwelveTrades`: recompute each pool's ask from the compiled
-  opening (its restocking rows, supplier routes, memberships, commodities, and the machine policies of
-  `opening.capacity`), and assert for every pool with a membership `room >= ask` and
+  opening (its restocking rows, supplier routes, memberships, commodities, the machine policies and bindings of
+  `opening.capacity`, the opening cohorts), and assert for every pool with a membership `room >= ask` and
   `room == max(designed, ask)`, the designed figure read from the transport reference the compiler reads. Print
   and hand over: the pools raised and the pools kept, by kind of pool (the pool id's first two parts and, for a
-  lane, its last), with the sums of designed room, goods asked, machines asked and fitted room.
+  lane, its last), with the sums of designed room, goods asked, machines asked and fitted room. Print as well,
+  reported and not asserted: for each merchant that is also a maker, what its restocking rows as a SUPPLIER may
+  ask of its own pool (caps times grams) against that pool's room, with the count where the ask passes the room.
 - [ ] **Step 2: the rule,** the test, the opening's own tests and `shipped_world_bytes`. A pin of the
   twelve-trade tests that follows the rooms moves once.
 - [ ] **Step 3: commit.**
@@ -4626,20 +4696,66 @@ Commit `test(persistence): the rebuilt opening plays its first periods`.
 right about the routes and was never held against a period.
 
 **Decision.** `the_rebuilt_opening_closes_its_first_periods` in
-`rust/crates/babylon-persistence/tests/national_household_units.rs`,
-`#[ignore = "three periods of the rebuilt country"]`: the bench of `Scenario::TwelveTrades` with
-`RuleSet::AllSixWithBenefits`, three `step()`s. It asserts the mechanics only: each period closes, and money is
-equal in every row (the bench's own check). It prints, for each period and not asserted: the time the period
-took; persons at work at the close and laid off, by trade, in the country; the short markets by moment with what
-was paid above posted prices; the routed units ordered, carried and cancelled; the workplaces with a plan that
-ran no batch; the rows the bound on hiring cut and their hours. The opening is known not to hold its jobs yet
-(the record below); the bands of the design's section 8 are asserted by Tasks 16 to 18 when it does.
+`rust/crates/babylon-persistence/tests/national_household_units.rs`, beside `record_twelve_trades_sets`,
+`#[ignore = "three periods of the rebuilt country"]`. It plays three periods of `Scenario::TwelveTrades` with
+`RuleSet::AllSixWithBenefits` through `scenario_report` (which returns a refusal instead of panicking; the bench
+opens with the scenario's own `wages()`), reusing `bench_row`. It asserts the mechanics only: each period
+closes, and money is equal in every row (the bench's own check). It prints, for each period and not asserted:
 
-- [ ] **Step 1: the test**, run with Tasks 14g, 14h, 14i, 14l and 14k in place:
+- the time the period took (`elapsed`);
+- persons at work at the close and laid off, by trade, in the country (`economy_health` `jobs()`);
+- the short markets by moment, with what was paid above posted prices: from `market_clearings`, the sum of
+  `(clearing_price - quote_price) x sold_quantity`;
+- routed units ordered (`receipts.procurement` admitted, and `investment` admitted), carried
+  (`receipts.dispatches`) and the difference; and by good, the units the domestic makers planned and the units
+  ordered from them;
+- the workplaces with a plan that ran no batch (`businesses`, `idle_with_plan`);
+- the rows the bound on hiring cut and their hours (`rules_record.hiring_bound`).
+
+The opening is known not to hold its jobs yet (the record below); the bands of the design's section 8 are
+asserted by Tasks 16 to 18 when it does.
+
+- [ ] **Step 1: the test**, run with the earlier tasks of this amendment in place:
   `mise run rust:test:q -- -p babylon-persistence --run-ignored ignored-only --no-capture -E 'test(the_rebuilt_opening_closes_its_first_periods)'`
   If a period does not close, that is a FINDING: print the refusal's own words and the period, keep the work,
   and return blocked.
 - [ ] **Step 2: commit**, with the printed lines of the run in the commit message's body.
+
+### Task 14m: The bound on hiring shares a provider's shortfall (engine)
+
+Commit `fix(material-circuit): the bound on hiring shares a provider's shortfall`.
+
+**Why.** `adjustment/bound.rs` `maker` counts, for a service input at each provider, `made - others`: what the
+provider plans for the next period less everything it performed in the closed period for every OTHER buyer.
+When a provider plans a little less than it performed, each business buyer is charged the whole shortfall, and
+a buyer whose own share is under the shortfall plans no hours. Counted on 27 November at the first close of the
+rebuilt country (own-pace emulation): about 1,270 domestic workplaces planned no hours, with people, machines
+and stock in hand; one provider abroad had planned 0.95% less than it performed, and the cut ran down the chain
+in the same close. The rule is "ADR314, A5 and A6 as measured in round nine"; rule A5 as approved reads "its
+suppliers take those orders into their own plans".
+
+**Decision.** In `maker`, for one provider row: `mine` is what the provider performed in the closed period for
+this site (the rows of `tables.performed` whose buyer is the site), `others` as today, `made` as today. Where
+`made >= others + mine` the row offers `made - others`, as today. Where `made < others + mine` it offers
+`floor(made x mine / (others + mine))`, worked in `u128`. The caps follow as today. Nothing else of the bound
+changes. Told to the Director on 27 November: the rule then differs from its round-nine twin and is proved
+again on the bench rows.
+
+**Files:** `rust/crates/babylon-material-circuit/src/adjustment/bound.rs` and its tests;
+`rust/crates/babylon-material-circuit/tests/adjustment_bench/` (a row writer for the long tests).
+
+- [ ] **Step 1: the failing tests,** in the engine. A provider that performed 1,000 units, 990 for others and 10
+  for a site whose batch takes 1 unit, and plans 990: the site may hire for 9 batches (today: none). The same
+  provider planning 1,000 or more: as today. A site that took nothing in the closed period: as today.
+- [ ] **Step 2: the rule,** the engine's default tests (the quiet worlds stay still for 34 periods).
+- [ ] **Step 3: the bench rows.** The long tests of the forms that hold the bound
+  (`reproduces_pc_{bound,stop,rest,restart,down}_400` and their `_nat` twins) are run once, in the background,
+  one cargo process, with a new environment variable `ADJUSTMENT_BENCH_ROWS=<directory>` that makes a long test
+  write each run's projected rows as `<set>/<run>.tsv` (test support only). Hand over: for each of the sets, the
+  runs whose digest differs from the committed one, with both digests, and the directory of the rows. DO NOT
+  edit a digest file. Then return blocked=true with that list: the lead judges the Director's three lines on the
+  new rows and moves the digests.
+- [ ] **Step 4: commit** the rule, its tests and the row writer (the commit is made before Step 3's run).
 
 ### Task 14e: The builder's rules mended (the builder only)
 
@@ -5114,7 +5230,22 @@ Word for word in the lead's hand-over folder, `rulings-27/answers-27-november-ev
    fight's first part. Until then public bodies keep the staff the data gives them and pay them from their
    budgets (the lead's call, stated in the options picked).
 
-**The order of work now.** Tasks 14g to 14l (this amendment); the bound's shares (Task 14m); the short design of
+**Amended the same night (amendment 13), after an independent reader checked Tasks 14l, 14k and 14j against the
+code.** The engine fills a buyer's restocking rows one maker after another in the order of the makers' ids, so
+Task 14l alone would have moved the over-ordering onto the makers that sort last: Task 14n makes a buyer's order
+follow its makers' shares. Machine orders come a whole cohort at a time, are sent ahead of the goods and are
+never cancelled: Task 14k counts a buyer's largest cohort, not an average. Task 14l leaves a good the buyer
+makes alone and sits after the shops' stock is written. Task 14j uses the bench's own report. Task 14i's third
+step does not test what it says (the digest test it names is ignored and plays the shipped world): the step is
+reworded and the lead holds a digest of one played period of the rebuilt country, taken before the task, against
+the same after it. Task 14m is written.
+
+**The order of the build is 14i, 14h, 14g, 14l, 14n, 14k, 14j, 14m.** The first builder of Task 14g stopped,
+rightly: with the room right and the offer as it is, the engine refuses the first period (link 2 of the record
+below), so the offer (Task 14h) goes in before the room. The speed task goes first of all, so that every later
+played test takes seconds.
+
+**The order of work now.** Tasks 14g to 14n (amendments 12 and 13); the bound's shares (Task 14m); the short design of
 shared custom, its approval, its plan and build; each place's own pace in the builder and the compiler; the
 machines' orders; Tasks 14e and 14f (the builder's mended rules and the numbers again, which the pace changes
 too); Task 15; Tasks 16 to 18. Then the pay fight's first part, as ruled on 25 November.

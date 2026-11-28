@@ -785,6 +785,39 @@ C3 and before the rows a short place takes elsewhere (Task 13): that bound is pa
   envelope's pins). If any pin, byte ceiling or SQL figure moves, stop and return blocked=true with it.
 - [ ] **Step 3: commit.** No live database focus is run for this task: no stored figure moves.
 
+### Task 9b: What the reviewers of Tasks 5b to 9 left open (engine)
+
+Commit `fix(material-circuit): the carry scans nothing inside a market`.
+
+**Why.** The reviewers approved Tasks 5b to 9 and left findings that a Global Constraint or the plan's own text
+names. They are mended before a world deals several sellers. Added on 28 November, after run B2.
+
+**Decision.**
+1. `pass_on_market` (`recurring/households.rs`) filters the market's wants once for every member
+   (`wants.iter().filter(..)`): members times wants inside one market. It reads each member's bought want units
+   from a map built once for the market, as `price_rungs` does (Global Constraints: never a scan inside a market).
+2. `restart_stopped` (`adjustment/restart.rs`) is 112 lines. It is split so that no function is over 100 lines,
+   with no change of behavior.
+3. `the_order_of_ids_does_not_decide` compares the SORTED money transfers, fulfillments and handling rows of the
+   two worlds, mapped by role, as Task 7's text asks; today it compares a count and two triples.
+4. A played test asserts Task 7's sentence: what the key's last row could not serve is offered nowhere, the
+   receipts show the need unmet by it, and the money is back in cash.
+5. `tiers/lists.rs` `want_items`: a `debug_assert_eq!` between its two sources of "shared" (the custom and the
+   catalog), so that they cannot drift apart unseen.
+6. `tests/order_principal_limits.rs`: the fresh service id is derived from `MAX_SERVICE_ORDERS`, not written as
+   `4 * FAMILY`. `babylon-tick` `register.rs`: each of the two stored constants of Task 9 has its own comment.
+
+Nothing of any world moves; no pin, digest or literal moves; a world with one row a product keeps every byte.
+
+**Files:** `recurring/households.rs`, `recurring/households_tests.rs`, `tiers/lists.rs`, `adjustment/restart.rs`,
+`tests/order_principal_limits.rs`, `babylon-tick` `src/material_world/register.rs` (comments only), tests.
+
+- [ ] **Step 1: the tests** of decisions 3 and 4. If the test of decision 4 shows the engine wrong, that is a
+  FINDING: keep your work and return blocked=true.
+- [ ] **Step 2: the change**, the engine's default tests, `binary(restart_price_range)`, `babylon-tick`'s
+  default tests, `shipped_world_bytes`, `national_household_units`.
+- [ ] **Step 3: commit.**
+
 ### Task 10: The readers of the stored world sum over sellers (readers)
 
 Commit `fix(persistence): readers of a household's purchases sum over its sellers`.
@@ -1280,11 +1313,18 @@ The check's twelve findings are worked into Tasks 9 and 12 to 15. Beside them th
 - **R19. A finding for the builder's own run, not for this plan.** Counted on the played first period at
   `7d2de3219` (a throwaway split of Task 14j's print by scope): of $14.0 thousand thousand million paid above
   posted prices, $12.6 is consumer goods in the twelve regions abroad, each short by 88%; leisure abroad $0.64;
-  the country's shops $0.67, its care and leisure $0.04, its power and housing $0.02. A region's one pooled
-  household account can pay for its whole basket of wants (China: 106.4 thousand million units of consumer goods
-  a period), about twice what the region's shop is staffed to hand over (53.9 on 27 November's rows, where its
-  hours fit exactly). The recorder will therefore give the shops abroad a pace near 1.29: expect it. Whether
-  abroad's baskets or abroad's sizes are wrong is the builder's question (the stage 5 plan's Tasks 14e and 14f).
+  the country's shops $0.67, its care and leisure $0.04, its power and housing $0.02. Counted again at
+  `49bfe8a60` with the shops' own books: on day one households ask their shops for nearly their whole lists of
+  goods (abroad all of it; at home 99% of the food list, 96% of materials and 88% of consumer goods). A shop's
+  hours go to its goods in the order of its markets: food and materials are handed over in full and consumer
+  goods get the hours left (abroad 12% of what is asked, at 55 to 104 times the posted price). The hours those
+  asks need are 1.51 times the hours at work in the shops abroad and 1.34 times at home. The recorder will
+  therefore give shops a pace near those figures: expect it. A pace that far from 1 across a whole scope is a
+  finding for the builder's own run (stage 5 plan, Task 14f, decision 5): either households hold more money
+  for goods than the builder's tiers assume, or they spend it in another order than the builder counts. An
+  earlier text here said "about twice", from 27 November's rows: on that day's engine the same shop abroad
+  handed over four times as many consumer goods. In period 2 the shops hire up to what is asked (abroad from
+  97.7 to 147.4 thousand million hours), so the shortage is a matter of day one.
 
 ## The rules and proofs, task by task
 

@@ -1288,6 +1288,51 @@ there), `tests/small_world.rs`, `tests/small_world/{support,shared_custom}.rs`.
   and return blocked=true.
 - [ ] **Step 3: commit** (one commit: the engine change with its tests).
 
+### Task 16b: The two clinics change places, and nothing else does (test, the design's third failure condition)
+
+Commit `test(material-circuit): two clinics change ids and every figure follows its role`.
+
+**Why.** The design fails "if what a seller is asked or paid came to depend on the order of the sellers' ids". Task
+16's `the_order_of_clinic_ids_does_not_decide` plays the short-heavy world and a mirror that swaps the two clinics'
+shares and plans, and it had to leave out the short market's price and what each account paid: they differ
+(274,000,001 against 292,500,001 micros a unit; account 13 is dealt 2 units against 3). The builder's cause is that
+the mirror is not the same world: clinic 1's staff (`worker(CLINIC)`) are a consuming account paid for the hours
+its plan calls in, and clinic 2's staff (`worker(4)`) hold no needs and no cash, and the mirror does not swap them.
+That cause is likely and it is not proved. Until a true mirror gives equal figures, the failure condition is open
+for services.
+
+**Decision.**
+1. **A true mirror.** `support.rs` gains what makes the mirrored world the plain world with the two clinic ids
+   exchanged in EVERYTHING that names them: each account's shares, the plans of period 1, the opening reaches, and
+   which clinic each of the two staff accounts works at and is paid by, so that the consuming staff work at the
+   short clinic in both worlds or at the clinic with room in both. Choose the smaller way and say which: (a) a
+   switch on `SecondClinic` that seats `worker(CLINIC)` at site 4 and `worker(4)` at the first clinic, or (b) both
+   staffs alike (both consuming, the world still forty persons, or neither). Every existing world, test and
+   literal keeps its bytes: the switch is off wherever it is not asked for.
+2. **Everything by role.** `the_order_of_clinic_ids_does_not_decide` plays the pair for period 1 and asserts, with
+   the heavy short clinic and the light clinic with room as the two roles: what each account asked of, was
+   performed by and left unmet at each role's clinic; the price each market cleared at; what each account paid
+   each role's clinic; each clinic's batches run and output expired; and both clinics' plans for the next period.
+   Accounts are compared by what they are (the short clinic's staff, the other clinic's staff, each other
+   account), never by number where the mirror moves them. No figure is left out.
+3. **The purse share, made to bind** (Task 16's reviewer: the bound in `a_short_seller_takes_only_its_share` is
+   loose, about 1.6 thousand million micros against 1.1 paid). If the period's money transfers give each account's
+   cash when the care market opens (their order in the receipts), the test asserts that no account pays the short
+   clinic more than that cash times the posted cost of what it asks of the short clinic over the posted cost of
+   what it asks of both, and prints by how much the bound holds. If the receipts do not give that order, say so in
+   the hand-off and leave the loose bound: do not guess the cash.
+
+If the true mirror still differs by role in any figure, that is a FINDING against the design's failure condition:
+print both worlds by role, keep the work, and return blocked=true. Do not mend the engine and do not narrow the
+assertion.
+
+**Files:** `tests/small_world/support.rs`, `tests/small_world/shared_custom.rs`. No engine file.
+
+- [ ] **Step 1: the test** of decision 2 on today's mirror: it fails at the short market's price (the red run).
+- [ ] **Step 2: the true mirror** (decision 1), then decision 3; `binary(small_world)` with every existing literal
+  unchanged, the engine's default tests.
+- [ ] **Step 3: commit.**
+
 ## Ruled by the lead on 27 November, after the one check
 
 1. **The bounds.** No register limit binds today (Task 1). The engine's bounds on a period's service orders and
@@ -1405,6 +1450,12 @@ The check's twelve findings are worked into Tasks 9 and 12 to 15. Beside them th
   it was built and found nothing blocking; what follows from it in a world with share rows is listed in the
   task's decision 3. Told to the Director.
 
+- **R21. The id-order proof for clinics is closed by a true mirror (Task 16b, 28 November).** Task 16's mirrored
+  pair differed in the short market's price and in what accounts paid, for a likely cause that was not proved: the
+  two clinics' staff accounts are of different kinds and the mirror did not swap them. A cause is counted before
+  it is stated, and this one bears on a failure condition of the approved design, so the lead does not count proof
+  3 as closed on it. Task 16b builds the mirror in which only the ids change and asserts every figure by role.
+
 ## The rules and proofs, task by task
 
 | Rule or proof | Task |
@@ -1425,6 +1476,6 @@ The check's twelve findings are worked into Tasks 9 and 12 to 15. Beside them th
 | P5 three services keep the country's pace | 13 |
 | Proof 1 day one at rest | 15 |
 | Proof 2 a seller shuts | 16 |
-| Proof 3 a seller is short | 7, 16 |
+| Proof 3 a seller is short | 7, 16, 16b |
 | Proof 4 nothing else moved | every task; 15 runs the bench digests |
 | Proof 5 the long run | not here (D-k; the opening design's section 8) |

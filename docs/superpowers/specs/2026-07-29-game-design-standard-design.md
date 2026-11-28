@@ -100,6 +100,20 @@ slice pulls each disposition; completing all 34 systems is not a prerequisite
 for gameplay. Kimi-derived data stays in Research until a named mechanic names
 a field consumer.
 
+### Decision models
+
+Section 5's narrator stays as written: a voice over the history, never a hand
+in it. Narration never enters the tick hash, the narrator's model never touches
+the input path, and replays never re-roll the story. One seam admits another
+model to the input path, and only this one. A pinned decision model, which
+generates no text, may supply the odds of a single non-player actor's choice
+among the acts the rules open to it, as Amendment AJ states. It is asked
+between periods about what that actor may know. Its answer, or the recorded
+absence of one, is stored with the period, enters the tick hash as an input,
+and is never asked again in a replay. Template-first holds here too: without
+the model the actor takes the act its own ranking puts first, so the game is
+whole with the model off, as it is with the narrator muted.
+
 <!-- V4-GAME-DESIGN-ADDENDUM:END -->
 
 **Purpose.** The Director's end state, verbatim: *"Babylon becomes a playable game, a good game, a game with a sharp interface, you can play through the entire thing"* — built agentically, ideologically aligned, with playable output that agents can verify. This standard concentrates every scattered idea into one binding design, and re-cuts Program 27 so the engine port serves the game rather than the other way around.

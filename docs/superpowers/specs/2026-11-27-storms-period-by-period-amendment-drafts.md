@@ -1,4 +1,10 @@
-# DRAFT for the Director's signature. Nothing here is in force.
+# Signed by the Director on 28 November 2026 within Amendment AN (v4.5.0)
+
+Recorded in ADR329. The text below is the draft as signed, through the combined draft of the same
+day, `docs/superpowers/specs/2026-11-27-dice-for-actors-and-storms-amendment-drafts.md`, which
+carries this storm wording word for word. That draft also changes one sentence of decision 14
+below, "V1 has no tensor or parallel-independence declaration", for actors' choices. The optional
+sentence for ADR224 in section 2 is not part of the signed text.
 
 **What the drafts permit, and nothing more.** On 27 November the Director picked "Period by period"
 for storms ("Each period draws its own weather inside the simulation. The player sees no difference.

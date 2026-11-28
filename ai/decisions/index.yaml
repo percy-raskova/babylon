@@ -1,6 +1,6 @@
 meta:
-  version: 1.117.0
-  updated: '2026-11-27'
+  version: 1.118.0
+  updated: '2026-11-28'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
   # ADR NUMBER ALLOCATION (controller ruling 2026-07-21, v1.0.0 parallel lanes —
@@ -25,6 +25,11 @@ meta:
   # ADR160-169 = P26 international-trade lane block (101-trade-activation),
   # allocated by Director ruling 2026-07-27; ADR160 minted at its charter.
 decisions:
+  ADR329_amendment_an_storms_and_dice:
+    title: Amendment AN lets a storm draw inside a period and a single actor roll among its open acts, with odds from a recorded decision model
+    status: accepted
+    date: '2026-11-28'
+    file: ADR329_amendment_an_storms_and_dice.yaml
   ADR328_dice_for_actors_shared_custom_approved_agencies_framed:
     title: A decision model sets the odds for single actors and the seed rolls; Amendment AM stands; a need's purse is shared among its sellers; the shared custom design approved; public bodies pursue what their funding rules pay, at three levels
     status: accepted

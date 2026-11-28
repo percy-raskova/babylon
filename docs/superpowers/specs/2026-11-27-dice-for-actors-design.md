@@ -1,8 +1,11 @@
 # Dice for actors: design
 
-**Date:** 27 November 2026. **Status:** draft for the Director's approval. Its frame is ruled
-(ADR328, D1 and D2: "Dice for actors (Recommended)"). Nothing here is built, and nothing is built
-from it before the changes to the law are signed (ADR328, D3).
+**Date:** 27 November 2026. **Status:** approved by the Director on 28 November 2026, "Approve as
+written (Recommended)" (ADR329), with the Director's two answers of that day folded in (A5;
+section 8, call 1). Its frame is ruled (ADR328, D1 and D2: "Dice for actors (Recommended)"). The
+changes to the law are signed as Amendment AN (ADR329). Nothing here is built. It is the authority
+the public agencies' design argues from, and the agencies are built after the pay fight's first
+part.
 
 **In one paragraph.** Each period, every non-player actor with more than one act open to it rolls
 for what it does. The game's rules say which acts are open and what each costs. A pinned decision
@@ -69,6 +72,11 @@ source of chance is added.
 **A5. The act.** The act the roll picks becomes the actor's intent for the next period and is
 carried out, paid for and receipted as any intent is. The receipt holds the menu, the odds, the
 model's pin, the sheet's digest and the roll.
+
+**Ruled 28 November: a period slower** ("A period slower (Recommended)"; ADR329). The model reads
+the state as period N closed, the roll falls in N+1, and the act is carried out in N+2. After you
+strike, there is one period in which the landlord, the sheriff or the school board has not
+answered yet, and you can use it. It is judged in play and can be changed later.
 
 **A6. Asked between periods, recorded, never asked again.** The model is asked after a period
 closes, while the player takes their turn. Its answers are stored with the period. A replay reads
@@ -151,6 +159,10 @@ yearly revenue.
 1. **Rules already ruled stand, so firms get dice only where their rules leave a choice.** The first
    actors with dice are the public bodies (aims ruled on 27 November) and the organizations, as each
    is built.
+   The City PD may roll (ruled 28 November, "It may roll (Recommended)"; ADR329). Which open case
+   the City PD visits becomes its first rolled choice, inside the same budget, jurisdiction and
+   knowledge limits as today (ADR291). It is the first state actor a player meets, so the dice reach
+   the screen there first. Without the model it visits the case its own ranking puts first.
 2. **The odds an actor faced are earned knowledge,** not shown by default (ADR182: structure public,
    magnitudes earned).
 3. **Ending the turn waits for the odds,** with what is still being worked out shown; a setting lets

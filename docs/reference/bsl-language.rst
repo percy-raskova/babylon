@@ -263,11 +263,15 @@ The complete content set must meet these conditions:
   carrier kernel and refuses V1 enumeration.
 * The finite kernel grants no stochastic authority to ``recognizer``,
    ``external-event``, or ``intent``. Those roles remain deterministic and
-   exact-allowlist.
+   exact-allowlist. Amendment AN permits a declared natural-hazard
+   ``external-event`` to realize one finite kernel. The language does not
+   have that form yet.
 
 One material cause uses one kernel over its joint carrier. The language does
 not infer independence and has no tensor, parallel-choice, or
-independent-sample declaration.
+independent-sample declaration. Amendment AN permits one declaration of
+parallel independence, for the choices of different actors in one period.
+The language does not have it yet.
 
 Evaluation and ticket allocation
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -352,7 +356,9 @@ binding, guard, or effect may call it. ``KernelRng`` remains private to finite
 kernel realization. BSL has no stochastic recognizer, stochastic event,
 empirical-distribution sampler, universal sigmoid, authored event probability,
 or terminal-outcome branch. Those absences enforce Amendment AJ rather than
-postpone a second stochastic API.
+postpone a second stochastic API. One exception exists since Amendment AN:
+the law permits a natural-hazard ``external-event`` kernel, and it is not
+built yet.
 
 Design intent (non-normative)
 -------------------------------

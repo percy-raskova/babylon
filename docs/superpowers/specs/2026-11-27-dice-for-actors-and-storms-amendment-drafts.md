@@ -1,4 +1,6 @@
-# DRAFT for the Director's signature. Nothing here is in force.
+# Signed by the Director on 28 November 2026 as Amendment AN (v4.5.0)
+
+Recorded in ADR329. The text below is the draft as signed.
 
 **What the drafts permit, and nothing more.** On 27 November the Director ruled twice. For storms
 they picked "Period by period" and "Answer to the world" (quoted in full in

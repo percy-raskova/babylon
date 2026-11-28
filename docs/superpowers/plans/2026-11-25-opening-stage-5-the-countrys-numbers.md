@@ -4887,6 +4887,22 @@ Commit `feat(economy): the rebuilt opening on the mended numbers`.
    rewritten to keep its meaning; a test of a property is not changed, and one that fails is reported to the lead
    with its figures. The seven property tests of Task 14a's decision 6 keep their rulings; their pinned counts
    move with the numbers. `data-artifacts.yaml` and the Python tests that pin a digest follow.
+5. **The three country services close** (the Director, 28 November: "Pace now, close it later (Recommended)",
+   ADR330 T1). Added on 28 November; to be read by an independent reader with Task 14e before a builder sees
+   it. After the numbers are written, the recorder of the shared custom plan (its Task 14) is run again and
+   the three country shares are read: for each of utility, business services and leisure, what the country
+   asks on day one over what its hours make at the posted price, without the pace's room. Each must lie
+   between 990,000 and 997,000 parts in a million: inside the design's first proof, and not short, with the
+   room to spare. Where one does not, the cause is counted first, from the builder's own balance of the
+   households' account (leisure is bought with what money is left, so its share is the residual of every
+   other figure), the builder's rule is mended in Task 14e's manner, and the numbers are written again.
+   When all three lie in the window, `country_pace` is set to `false` in `opening-custom.toml` and the proof
+   of day one must still pass. If the window cannot be met, the three figures go to the Director: "Pace
+   for good" was offered and not picked.
+   The same run reads the shops' pace by scope. Counted on 28 November at `49bfe8a60`: the units
+   households ask of their shops on day one need 1.34 times the shops' hours at home and 1.51 times
+   abroad (the shared custom plan's R19). A pace that far from 1 across a whole scope is closed the same
+   way, at its source, and its figures go to the Director if it cannot be.
 
 - [ ] Run `binary(national_twelve_trades)`, `binary(national_game_policy)`, `binary(national_opening_census)`,
   `binary(national_opening)`, `binary(national_household_units)`, `binary(shipped_world_bytes)`, the crate, the

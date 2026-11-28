@@ -1255,14 +1255,20 @@ The check's twelve findings are worked into Tasks 9 and 12 to 15. Beside them th
   stay inside the engine's bounds.
 - **R13. A seller whose workplaces ask its whole target** holds no household row; the proof lists such sellers.
 - **R14. Utility, business services and leisure get one pace for the whole country each,** as one setting of the
-  side file (`country_pace = true`), and their price a unit stays. THE LEAD'S CALL FOR THE DIRECTOR TO CHECK. Rule
+  side file (`country_pace = true`), and their price a unit stays. RULED by the Director on 28 November: "Pace
+  now, close it later (Recommended)" (ADR330, T1); it was the lead's call until then. Rule
   P5 reads "keep the country's pace ... balance there". On 27 November's rows the country's shares were 99.6%
   (utility), 99.7% (business services) and 105.4% (leisure): leisure would open over-asked at every seller, proof
   1 could not hold, and a need-bearing trade a few tenths of a percent from short is one rounding from a price
   several times the posted one. With `false` the three have no pace in the country, as P5 reads to the letter,
   and the proof prints a FINDING. Their price does not follow this pace: leisure is bought with what money is
   left, so a cheaper unit is asked for more and the recorder would never rest; the trade's margin takes the
-  difference (about 5% more for leisure's owners, a few tenths less for the other two).
+  difference: leisure's sellers take in about 5.4% more than their costs assume (about $4.5 thousand million a
+  month on 27 November's rows; what is left over their direct costs goes from about $11 to about $16 thousand
+  million), the other two a few tenths of a percent less. An earlier text of this ruling said "about 5% more
+  for leisure's owners": that was a share of sales, not of what the owners keep. The next working-out of the
+  country's numbers closes the gap at its source (stage 5 plan, Task 14f, decision 5). When the three country
+  shares read 1 the setting goes off and P5 holds to the letter.
 - **R15. Task 9 raises the bound on a period's service receipts too,** the stored side keeping both its figures.
 - **R16. Task 16 is built before the compiler tasks,** so that the engine's shared custom is proved in the small
   world before the country is dealt on it.

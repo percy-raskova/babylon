@@ -1,5 +1,5 @@
 meta:
-  version: 1.118.0
+  version: 1.119.0
   updated: '2026-11-28'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
@@ -25,6 +25,11 @@ meta:
   # ADR160-169 = P26 international-trade lane block (101-trade-activation),
   # allocated by Director ruling 2026-07-27; ADR160 minted at its charter.
 decisions:
+  ADR330_three_trades_paced_public_bodies_know_bid_reopen_show:
+    title: The three country trades are paced until the numbers close; a public body never outbids, shows its rule, budget and acts, reads the state's records, and reopens by its funding rule or a private buy-out
+    status: accepted
+    date: '2026-11-28'
+    file: ADR330_three_trades_paced_public_bodies_know_bid_reopen_show.yaml
   ADR329_amendment_an_storms_and_dice:
     title: Amendment AN lets a storm draw inside a period and a single actor roll among its open acts, with odds from a recorded decision model
     status: accepted

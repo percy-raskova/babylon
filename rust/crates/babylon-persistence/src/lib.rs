@@ -30,6 +30,7 @@ pub mod freight_access;
 mod glossary_concepts;
 pub mod h3_reference_cohort;
 mod h3_reference_installer;
+mod household_sellers;
 pub mod identity;
 pub mod inspection_copy;
 pub mod material_envelope;

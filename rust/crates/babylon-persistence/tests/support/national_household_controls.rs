@@ -448,7 +448,16 @@ pub fn assert_admitted_state(opening: &EconomicOpening, aid: &NationalAidCapture
         .map(|household| templates[&household.template])
         .sum::<usize>();
     assert_eq!(compiled.catalog.household_needs.len(), expected_needs);
-    assert_eq!(recurring.household_purchases.len(), expected_needs);
+    // One row a seller: a product with several sellers holds a row for each, so the needs are the distinct keys.
+    assert_eq!(
+        recurring
+            .household_purchases
+            .iter()
+            .map(|row| (row.principal_id, row.good_id, row.unit_id))
+            .collect::<BTreeSet<_>>()
+            .len(),
+        expected_needs
+    );
     assert_eq!(
         e.financial.ownership.len(),
         opening.institutions.ownership.len()

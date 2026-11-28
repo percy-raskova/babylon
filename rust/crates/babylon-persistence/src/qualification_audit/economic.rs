@@ -55,8 +55,9 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 type QuantityTotals = BTreeMap<(GoodId, UnitId), NativeQuantity>;
+/// A need's demand rows: one for each of its sellers.
 type DemandIndex<'a> =
-    BTreeMap<(FinalDemandPrincipalId, GoodId, UnitId), &'a HouseholdDemandReceipt>;
+    BTreeMap<(FinalDemandPrincipalId, GoodId, UnitId), Vec<&'a HouseholdDemandReceipt>>;
 type PaymentKey = (u8, u8, [u8; 32]);
 fn payment_key(purpose: MoneyTransferPurpose) -> Option<PaymentKey> {
     let (tag, order) = match purpose {
@@ -375,15 +376,24 @@ impl Audit {
         index: &PeriodIndex,
         quantities: &mut QuantityTotals,
     ) -> Result<DemandIndex<'a>> {
-        let mut demand = BTreeMap::new();
+        let mut demand = DemandIndex::new();
+        // A need with several rows is dealt over several sellers: its ids name the seller.
+        let mut counts = BTreeMap::<_, usize>::new();
         for row in rows {
+            *counts
+                .entry((row.principal_id, row.good_id, row.unit_id))
+                .or_default() += 1;
+        }
+        let mut sellers = BTreeSet::new();
+        for row in rows {
+            let key = (row.principal_id, row.good_id, row.unit_id);
             if row.period != tick
                 || row.order_id
                     != babylon_material_circuit::household_order_id(
                         tick,
-                        (row.principal_id, row.good_id, row.unit_id),
+                        key,
                         row.retailer_site_id,
-                        false,
+                        counts.get(&key).is_some_and(|count| *count > 1),
                     )
                 || row.admitted_quantity > row.requested_quantity
                 || row.fulfilled_quantity > row.admitted_quantity
@@ -391,12 +401,10 @@ impl Audit {
             {
                 return Err(Refusal::Quantity);
             }
-            if demand
-                .insert((row.principal_id, row.good_id, row.unit_id), row)
-                .is_some()
-            {
+            if !sellers.insert((key, row.retailer_site_id)) {
                 return Err(Refusal::Duplicate);
             }
+            demand.entry(key).or_default().push(row);
             let order = OutboundOrderId::LocalFinalDemand(row.order_id);
             let reserve = MoneyLocation::PurchaseReserve(order);
             for (purpose, from, to, quantity) in [
@@ -450,29 +458,34 @@ impl Audit {
             let q = quantities.entry((row.good_id, row.unit_id)).or_default();
             add(&mut q.consumed, row.consumed_quantity)?;
             add(&mut q.unmet, row.unmet_quantity)?;
-            if let Some(d) = demand.get(&(row.principal_id, row.good_id, row.unit_id)) {
-                // Conservative lower bound: opening stock is consumed before purchases.
-                // Aid may also supply goods, so count only matching actual retail handoffs.
-                let actual = index
-                    .handoffs
-                    .get(&(
-                        d.order_id,
-                        d.principal_id,
-                        d.retailer_site_id,
-                        d.good_id,
-                        d.unit_id,
-                    ))
-                    .copied()
-                    .unwrap_or(0);
-                if actual != d.fulfilled_quantity {
-                    return Err(Refusal::Unit);
+            if let Some(rows) = demand.get(&(row.principal_id, row.good_id, row.unit_id)) {
+                // The need is the sum over its sellers; each row's handoffs must match its own fulfilled units.
+                let mut actual = 0;
+                for d in rows {
+                    let handed = index
+                        .handoffs
+                        .get(&(
+                            d.order_id,
+                            d.principal_id,
+                            d.retailer_site_id,
+                            d.good_id,
+                            d.unit_id,
+                        ))
+                        .copied()
+                        .unwrap_or(0);
+                    if handed != d.fulfilled_quantity {
+                        return Err(Refusal::Unit);
+                    }
+                    add(&mut actual, handed)?;
                 }
                 let aid = index
                     .aid
                     .get(&(row.principal_id, row.good_id, row.unit_id))
                     .copied()
                     .unwrap_or(0);
-                let preexisting = d.opening_stock.checked_add(aid).ok_or(Refusal::Overflow)?;
+                // Every row of a need holds the same opening stock.
+                let opening_stock = rows.first().map_or(0, |d| d.opening_stock);
+                let preexisting = opening_stock.checked_add(aid).ok_or(Refusal::Overflow)?;
                 add(
                     &mut q.purchased_consumption_lower_bound,
                     row.consumed_quantity

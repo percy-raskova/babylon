@@ -3,7 +3,7 @@
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, CommodityKind, FinalDemandPrincipalId, GoodId, MonetaryCircuit,
-    TaxBasis, UnitId,
+    SiteId, TaxBasis, UnitId,
 };
 use babylon_persistence::economic_catalog::CommodityLabel;
 use babylon_persistence::runtime_session::Band;
@@ -198,28 +198,66 @@ fn is_service(session: &Session, good: GoodId, unit: UnitId) -> bool {
         .is_some_and(|row| matches!(row.kind, CommodityKind::PeriodService { .. }))
 }
 
-/// The period's price of a good for an account: its purchase policy's retailer's offer.
-fn price_of(session: &Session, spec: &AccountSpec, good: GoodId, unit: UnitId) -> i128 {
+/// The period's posted offers of a good for an account: one for each seller its purchase policy holds.
+fn offers_of(
+    session: &Session,
+    spec: &AccountSpec,
+    good: GoodId,
+    unit: UnitId,
+) -> Vec<(SiteId, i128)> {
     let recurring = economy(session)
         .recurring
         .as_ref()
         .expect("a recurring economy");
-    let policy = recurring
+    let mut offers: Vec<(SiteId, i128)> = recurring
         .household_purchases
         .iter()
-        .find(|row| {
+        .filter(|row| {
             row.principal_id == spec.principal && row.good_id == good && row.unit_id == unit
         })
-        .unwrap_or_else(|| panic!("{}: a purchase policy for each need", spec.label));
-    recurring
-        .offers
-        .iter()
-        .find(|row| {
-            row.site_id == policy.retailer_site_id && row.good_id == good && row.unit_id == unit
+        .map(|policy| {
+            let price = recurring
+                .offers
+                .iter()
+                .find(|row| {
+                    row.site_id == policy.retailer_site_id
+                        && row.good_id == good
+                        && row.unit_id == unit
+                })
+                .unwrap_or_else(|| panic!("{}: an offer at the policy's retailer", spec.label))
+                .unit_price
+                .micro_units();
+            (policy.retailer_site_id, price)
         })
-        .unwrap_or_else(|| panic!("{}: an offer at the policy's retailer", spec.label))
-        .unit_price
-        .micro_units()
+        .collect();
+    assert!(
+        !offers.is_empty(),
+        "{}: a purchase policy for each need",
+        spec.label
+    );
+    offers.sort();
+    offers
+}
+
+/// What a need costs a unit over its sellers: the average of their offers weighted by the units asked of
+/// each, rounded down to a micro. The first seller's offer when nothing was asked; one seller's own offer.
+fn average_price(offers: &[(SiteId, i128)], parts: &[(SiteId, u64)]) -> i128 {
+    let weight = |site: SiteId| {
+        parts
+            .iter()
+            .filter(|(seller, _)| *seller == site)
+            .map(|(_, units)| i128::from(*units))
+            .sum::<i128>()
+    };
+    let units: i128 = offers.iter().map(|(site, _)| weight(*site)).sum();
+    if units == 0 {
+        return offers[0].1;
+    }
+    let value: i128 = offers
+        .iter()
+        .map(|(site, price)| weight(*site) * price)
+        .sum();
+    value.div_euclid(units)
 }
 
 /// The key a commodity is labelled with.
@@ -232,23 +270,25 @@ fn key_of(labels: &[CommodityLabel], good: GoodId, unit: UnitId, label: &str) ->
         .clone()
 }
 
-/// The need rows of one account that are goods: demand and consumption receipts.
+/// The need rows of one account that are goods: demand and consumption receipts. A need held at several
+/// sellers is the sum over its rows, priced at the average of the sellers' offers by the units asked.
 fn goods_need(
     receipts: &MaterialTickReceipts,
     spec: &AccountSpec,
     good: GoodId,
     unit: UnitId,
-    price: i128,
+    offers: &[(SiteId, i128)],
     key: String,
 ) -> NeedReading {
     let label = &spec.label;
-    let demand = receipts
+    let rows: Vec<_> = receipts
         .household_demand
         .iter()
-        .find(|row| {
+        .filter(|row| {
             row.principal_id == spec.principal && row.good_id == good && row.unit_id == unit
         })
-        .unwrap_or_else(|| panic!("{label}: a demand receipt for {key}"));
+        .collect();
+    assert!(!rows.is_empty(), "{label}: a demand receipt for {key}");
     let consumption = receipts
         .household_consumption
         .iter()
@@ -256,16 +296,33 @@ fn goods_need(
             row.principal_id == spec.principal && row.good_id == good && row.unit_id == unit
         })
         .unwrap_or_else(|| panic!("{label}: a consumption receipt for {key}"));
-    assert_eq!(
-        demand.unit_price.micro_units(),
-        price,
-        "{label}: admission prices {key} at the retailer's offer"
-    );
+    for demand in &rows {
+        let offer = offers
+            .iter()
+            .find(|(site, _)| *site == demand.retailer_site_id)
+            .unwrap_or_else(|| panic!("{label}: a policy at each seller of {key}"));
+        assert_eq!(
+            demand.unit_price.micro_units(),
+            offer.1,
+            "{label}: admission prices {key} at the retailer's offer"
+        );
+    }
+    let parts: Vec<(SiteId, u64)> = rows
+        .iter()
+        .map(|row| (row.retailer_site_id, row.requested_quantity))
+        .collect();
+    let price = average_price(offers, &parts);
     NeedReading {
         required: consumption.required_quantity,
         unmet: consumption.unmet_quantity,
-        unpaid: demand.requested_quantity - demand.admitted_quantity,
-        unsupplied: demand.admitted_quantity - demand.fulfilled_quantity,
+        unpaid: rows
+            .iter()
+            .map(|row| row.requested_quantity - row.admitted_quantity)
+            .sum(),
+        unsupplied: rows
+            .iter()
+            .map(|row| row.admitted_quantity - row.fulfilled_quantity)
+            .sum(),
         cost_micros: i128::from(consumption.required_quantity) * price,
         key,
     }
@@ -277,7 +334,7 @@ fn services_need(
     spec: &AccountSpec,
     good: GoodId,
     unit: UnitId,
-    price: i128,
+    offers: &[(SiteId, i128)],
     key: String,
 ) -> NeedReading {
     let account = AccountId::Household(spec.principal);
@@ -294,6 +351,10 @@ fn services_need(
             .iter()
             .filter(move |row| row.buyer == account && row.good_id == good && row.unit_id == unit)
     };
+    let parts: Vec<(SiteId, u64)> = rows()
+        .map(|row| (row.provider_site_id, row.requested_quantity))
+        .collect();
+    let price = average_price(offers, &parts);
     NeedReading {
         required: service.required_quantity,
         unmet: service.unmet_quantity,
@@ -322,12 +383,12 @@ fn needs_of(
         .filter(|need| need.principal_id == spec.principal)
         .map(|need| {
             let (good, unit) = (need.good_id, need.unit_id);
-            let price = price_of(session, spec, good, unit);
+            let offers = offers_of(session, spec, good, unit);
             let key = key_of(labels, good, unit, &spec.label);
             if is_service(session, good, unit) {
-                services_need(receipts, spec, good, unit, price, key)
+                services_need(receipts, spec, good, unit, &offers, key)
             } else {
-                goods_need(receipts, spec, good, unit, price, key)
+                goods_need(receipts, spec, good, unit, &offers, key)
             }
         })
         .collect()
@@ -433,4 +494,28 @@ pub fn top_tenth(
 /// Whether a spec is one of the top tenth, for the tests that name the set.
 pub fn is_top_tenth(spec: &AccountSpec) -> bool {
     in_top_tenth(spec)
+}
+
+#[cfg(test)]
+mod seller_rows {
+    use super::{average_price, SiteId};
+
+    fn site(id: u8) -> SiteId {
+        SiteId::from_bytes([id; 32])
+    }
+
+    #[test]
+    fn a_need_at_two_sellers_prices_at_the_average_by_units() {
+        let offers = [(site(1), 10_000_000), (site(2), 12_500_000)];
+        // Care of 6 at $10 and 4 at $12.50: floor((60 + 50) / 10) = $11.
+        let parts = [(site(1), 6), (site(2), 4)];
+        assert_eq!(average_price(&offers, &parts), 11_000_000);
+        // Nothing asked: the first seller's posted offer.
+        assert_eq!(average_price(&offers, &[]), 10_000_000);
+        // One seller: its own offer, whatever the part.
+        assert_eq!(average_price(&offers[..1], &[(site(1), 7)]), 10_000_000);
+        // Rounded down to a micro.
+        let odd = [(site(1), 1), (site(2), 2)];
+        assert_eq!(average_price(&odd, &[(site(1), 1), (site(2), 1)]), 1);
+    }
 }

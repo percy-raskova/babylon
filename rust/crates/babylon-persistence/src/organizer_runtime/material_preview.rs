@@ -1,4 +1,5 @@
 //! Actor-safe material facts; no forecast of admission, delivered quantity or practice.
+use crate::household_sellers;
 use crate::runtime_session::RuntimeSessionErrorCode;
 use babylon_material_circuit::CapacitySupply;
 use babylon_material_circuit::CorridorId;
@@ -351,25 +352,7 @@ fn food_projection(
         Err(_) => return Err(refused()),
     }
     let (donor_stock, own_need) = pantry_amounts(catalog, recurring, mandate)?;
-    let ordinary_offer = recurring
-        .household_purchases
-        .iter()
-        .find(|p| {
-            p.principal_id == mandate.donor
-                && p.good_id == mandate.good_id
-                && p.unit_id == mandate.unit_id
-        })
-        .and_then(|p| {
-            recurring.offers.iter().find(|o| {
-                o.site_id == p.retailer_site_id
-                    && o.good_id == mandate.good_id
-                    && o.unit_id == mandate.unit_id
-            })
-        })
-        .map(|o| OrganizerAidOrdinaryOffer {
-            seller_id: o.site_id.as_bytes(),
-            unit_price: o.unit_price.micro_units(),
-        });
+    let ordinary_offer = ordinary_offer(catalog, recurring, mandate)?;
     let time = remaining_time(state, mandate.donor, mandate.labor_unit_id, period)?;
     let transport = transport(catalog, state, mandate.transport)?;
     Ok(Some(OrganizerAidFoodPreview {
@@ -381,6 +364,59 @@ fn food_projection(
         fulfillment_hours_per_unit: mandate.hours_per_unit,
         time,
         transport,
+    }))
+}
+
+/// The donor's ordinary offer of the food: its one seller's posted price, or of several sellers the one of
+/// the largest share (ties to the lower site id) at the price the shares make together
+/// (`floor(sum(weight x price) / sum(weight))`). A product with no share table shows the lowest site id.
+fn ordinary_offer(
+    catalog: &MaterialCatalog,
+    recurring: &RecurringEconomy,
+    mandate: &AidMandate,
+) -> Result<Option<OrganizerAidOrdinaryOffer>> {
+    let posted = |site| {
+        recurring
+            .offers
+            .iter()
+            .find(|o| {
+                o.site_id == site && o.good_id == mandate.good_id && o.unit_id == mandate.unit_id
+            })
+            .map(|o| o.unit_price)
+    };
+    let mut sellers: Vec<_> = recurring
+        .household_purchases
+        .iter()
+        .filter(|p| {
+            p.principal_id == mandate.donor
+                && p.good_id == mandate.good_id
+                && p.unit_id == mandate.unit_id
+        })
+        .map(|p| p.retailer_site_id)
+        .collect();
+    sellers.sort_unstable();
+    let shares = catalog
+        .market_clearing
+        .as_ref()
+        .map(|policy| policy.shares_of(mandate.donor, mandate.good_id, mandate.unit_id))
+        .unwrap_or_default();
+    let (seller, price) = if sellers.len() > 1 && !shares.is_empty() {
+        match household_sellers::largest_share(shares, posted).map_err(|_| refused())? {
+            Some(found) => found,
+            None => return Ok(None),
+        }
+    } else {
+        let Some(seller) = sellers.first().copied() else {
+            return Ok(None);
+        };
+        let Some(price) = posted(seller) else {
+            return Ok(None);
+        };
+        (seller, price)
+    };
+    Ok(Some(OrganizerAidOrdinaryOffer {
+        seller_id: seller.as_bytes(),
+        unit_price: price.micro_units(),
     }))
 }
 

@@ -477,6 +477,13 @@ impl Audit {
         let c = self.chain.as_mut().ok_or(Refusal::Identity)?;
         let mut seen = BTreeSet::new();
         let mut matched = BTreeSet::new();
+        // A household with several rows of the product is dealt over several sellers: its ids name the seller.
+        let mut sellers = BTreeMap::<_, usize>::new();
+        for d in &r.household_demand {
+            if c.households.contains(&d.principal_id) && (d.good_id, d.unit_id) == c.native {
+                *sellers.entry(d.principal_id).or_default() += 1;
+            }
+        }
         for d in &r.household_demand {
             if !c.households.contains(&d.principal_id) || (d.good_id, d.unit_id) != c.native {
                 continue;
@@ -487,9 +494,9 @@ impl Audit {
                         d.period,
                         (d.principal_id, d.good_id, d.unit_id),
                         d.retailer_site_id,
-                        false,
+                        sellers.get(&d.principal_id).is_some_and(|rows| *rows > 1),
                     )
-                || !seen.insert(d.principal_id)
+                || !seen.insert((d.principal_id, d.retailer_site_id))
                 || d.unit_price.micro_units() <= 0
                 || d.admitted_quantity > d.requested_quantity
                 || d.fulfilled_quantity.checked_add(d.expired_quantity) != Some(d.admitted_quantity)

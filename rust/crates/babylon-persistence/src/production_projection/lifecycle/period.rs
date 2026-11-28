@@ -155,15 +155,26 @@ pub(in crate::production_projection) fn admit_households(
         .collect();
     let mut expected: BTreeMap<_, _> = policies
         .iter()
-        .map(|row| ((row.principal_id, row.good_id, row.unit_id), *row))
+        .map(|row| {
+            (
+                (
+                    row.principal_id,
+                    row.good_id,
+                    row.unit_id,
+                    row.retailer_site_id,
+                ),
+                *row,
+            )
+        })
         .collect();
+    // One row a seller: an account's product with several sellers holds a policy and a receipt for each.
     if expected.len() != policies.len() {
         return Err(ProductionProjectionError::State);
     }
     for row in &receipts.household_demand {
         let key = (row.principal_id, row.good_id, row.unit_id);
         let policy = expected
-            .remove(&key)
+            .remove(&(key.0, key.1, key.2, row.retailer_site_id))
             .ok_or(ProductionProjectionError::State)?;
         let price = *offers
             .get(&(policy.retailer_site_id, row.good_id, row.unit_id))

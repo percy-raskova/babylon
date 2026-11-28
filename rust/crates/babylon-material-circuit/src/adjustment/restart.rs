@@ -852,7 +852,8 @@ fn household_need(
     let mut need = 0_i128;
     for &(good, unit, quantity) in wanted {
         let key = (principal, good, unit);
-        let parts = if custom.is_shared(&key) {
+        let shared = custom.is_shared(&key);
+        let parts = if shared {
             custom.parts(&key, quantity)?
         } else if let Some(retailer) = first_retailer(&key) {
             vec![(retailer, quantity)]
@@ -860,7 +861,7 @@ fn household_need(
             continue;
         };
         for (seller, part) in parts {
-            if part == 0 && custom.is_shared(&key) {
+            if part == 0 && shared {
                 continue;
             }
             let price =
@@ -1203,7 +1204,8 @@ fn try_site(
 
 /// The restart at the very end of the close, before staffing; the module's note says the order. The caller has
 /// the catalog's own word that it asks for the restart; `standing` is the closed period's own and `bound` the
-/// bound reckoned at this close.
+/// bound reckoned at this close. `custom` is the period's shared custom as it opened, before attendance was
+/// funded: its weights are the ones the households' parts were dealt by.
 ///
 /// # Errors
 /// `MarketClearingInvariant` when the catalog does not ask for the restart; a circuit refusal for arithmetic,
@@ -1213,7 +1215,7 @@ pub(crate) fn restart_stopped(
     transition: &mut MaterialCircuitTransition,
     standing: &mut WorkplaceStanding,
     bound: &mut HiringBound,
-    next_period: u64,
+    (next_period, custom): (u64, &SharedCustom),
 ) -> Result<()> {
     let outlay_periods = catalog
         .market_clearing
@@ -1236,9 +1238,8 @@ pub(crate) fn restart_stopped(
         count(standing.row_mut(*site), did)?;
     }
     let period = transition.state.period;
-    // A shared key's need is priced at each of its sellers by the period's weights.
-    let custom = SharedCustom::open(catalog, &transition.state)?;
-    let mut spares = owner_spares(transition, &tables, &custom)?;
+    // A shared key's need is priced at each of its sellers by the weights the period opened with (`custom`).
+    let mut spares = owner_spares(transition, &tables, custom)?;
     transition
         .adjustments
         .extend(spares.iter().map(|(owner, spare)| {
@@ -1851,7 +1852,14 @@ mod tests {
                 rows: vec![],
                 cuts: BTreeMap::new(),
             };
-            restart_stopped(&catalog, &mut transition, &mut standing, &mut bound, 2)?;
+            let custom = SharedCustom::open(&catalog, &transition.state)?;
+            restart_stopped(
+                &catalog,
+                &mut transition,
+                &mut standing,
+                &mut bound,
+                (2, &custom),
+            )?;
             let tested: Vec<SiteId> = transition
                 .adjustments
                 .iter()
@@ -2352,7 +2360,14 @@ mod tests {
                 rows: vec![],
                 cuts: BTreeMap::new(),
             };
-            restart_stopped(&catalog, &mut transition, &mut standing, &mut bound, 2)?;
+            let custom = SharedCustom::open(&catalog, &transition.state)?;
+            restart_stopped(
+                &catalog,
+                &mut transition,
+                &mut standing,
+                &mut bound,
+                (2, &custom),
+            )?;
             let tested: BTreeSet<SiteId> = transition
                 .adjustments
                 .iter()

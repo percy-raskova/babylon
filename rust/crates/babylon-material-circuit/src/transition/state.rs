@@ -2005,6 +2005,7 @@ fn close_with_rules(
     )?;
     let household_lifecycle = crate::household_lifecycle::close(catalog, &mut close.state)?;
     let tiers = close.funded.services.tier_receipts(close.state.period)?;
+    let opened_custom = close.funded.services.custom().clone();
     let mut bound = plans.bound;
     // In the order they acted: the prices that rested (services, then goods), the goods offers, then the bound.
     let mut adjustments: Vec<AdjustmentReceipt> = close
@@ -2088,7 +2089,13 @@ fn close_with_rules(
         let (Some(held), Some(bound)) = (kept.as_mut(), bound.as_mut()) else {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         };
-        crate::adjustment::restart_stopped(catalog, &mut transition, held, bound, next_period)?;
+        crate::adjustment::restart_stopped(
+            catalog,
+            &mut transition,
+            held,
+            bound,
+            (next_period, &opened_custom),
+        )?;
     }
     Ok(ClosedMaterialPeriod {
         next_period,

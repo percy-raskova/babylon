@@ -96,6 +96,10 @@ impl ServiceClose {
             custom,
         })
     }
+    /// The period's shared custom, its weights as they were opened before attendance was funded.
+    pub(crate) fn custom(&self) -> &SharedCustom {
+        &self.custom
+    }
     /// The orders of this period that buy wants: the rows of `performance` that are no need's.
     pub(crate) fn want_orders(&self) -> BTreeSet<OrderId> {
         self.performance

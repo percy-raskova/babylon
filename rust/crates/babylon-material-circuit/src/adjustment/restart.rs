@@ -20,6 +20,7 @@ use super::receipts::{
 };
 use super::rest::{self, Product};
 use super::standing::{StopHold, WorkplaceStanding, WorkplaceStandingRow};
+use crate::custom::SharedCustom;
 use crate::{
     AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
     HistoricalCostBook, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
@@ -836,11 +837,49 @@ fn made_or_sold(tables: &CloseTables, site: SiteId) -> Result<bool> {
     Ok(made.checked_add(taken).ok_or(arithmetic)? > 0)
 }
 
+/// What a household requires at the posted prices: each product of `wanted` at its retailer. A key with share
+/// rows (C1) is dealt over its sellers by `custom`'s weights and each part is priced at its own seller's posted
+/// price, floors plus largest remainder; every other key is priced at its first retailer, as before. A part of
+/// 0 units asks no price.
+fn household_need(
+    custom: &SharedCustom,
+    principal: FinalDemandPrincipalId,
+    wanted: &[(GoodId, UnitId, u64)],
+    first_retailer: impl Fn(&(FinalDemandPrincipalId, GoodId, UnitId)) -> Option<SiteId>,
+    posted: impl Fn(SiteId, GoodId, UnitId) -> Option<i128>,
+) -> Result<i128> {
+    let arithmetic = MaterialCircuitError::Arithmetic;
+    let mut need = 0_i128;
+    for &(good, unit, quantity) in wanted {
+        let key = (principal, good, unit);
+        let parts = if custom.is_shared(&key) {
+            custom.parts(&key, quantity)?
+        } else if let Some(retailer) = first_retailer(&key) {
+            vec![(retailer, quantity)]
+        } else {
+            continue;
+        };
+        for (seller, part) in parts {
+            if part == 0 && custom.is_shared(&key) {
+                continue;
+            }
+            let price =
+                posted(seller, good, unit).ok_or(MaterialCircuitError::PurchaseInvariant)?;
+            need = i128::from(part)
+                .checked_mul(price)
+                .and_then(|cost| need.checked_add(cost))
+                .ok_or(arithmetic)?;
+        }
+    }
+    Ok(need)
+}
+
 /// An owner's money beyond one period of its own need at the posted prices: its cash less the goods and
 /// services its household requires. Each owner of a workplace, in account order.
 fn owner_spares(
     transition: &MaterialCircuitTransition,
     tables: &CloseTables,
+    custom: &SharedCustom,
 ) -> Result<BTreeMap<AccountId, i128>> {
     let arithmetic = MaterialCircuitError::Arithmetic;
     let (economy, _) = economy_of(&transition.state)?;
@@ -849,18 +888,13 @@ fn owner_spares(
         let cash = economy.book.cash(owner)?.micro_units();
         let mut need = 0_i128;
         if let AccountId::Household(principal) = owner {
-            for &(good, unit, quantity) in rows_at(&tables.period.wanted, &principal) {
-                let Some(&retailer) = tables.plant.retailer.get(&(principal, good, unit)) else {
-                    continue;
-                };
-                let price = tables
-                    .posted(retailer, good, unit)
-                    .ok_or(MaterialCircuitError::PurchaseInvariant)?;
-                need = i128::from(quantity)
-                    .checked_mul(price)
-                    .and_then(|cost| need.checked_add(cost))
-                    .ok_or(arithmetic)?;
-            }
+            need = household_need(
+                custom,
+                principal,
+                rows_at(&tables.period.wanted, &principal),
+                |key| tables.plant.retailer.get(key).copied(),
+                |site, good, unit| tables.posted(site, good, unit),
+            )?;
         }
         spares.insert(owner, cash.checked_sub(need).ok_or(arithmetic)?);
     }
@@ -1202,7 +1236,9 @@ pub(crate) fn restart_stopped(
         count(standing.row_mut(*site), did)?;
     }
     let period = transition.state.period;
-    let mut spares = owner_spares(transition, &tables)?;
+    // A shared key's need is priced at each of its sellers by the period's weights.
+    let custom = SharedCustom::open(catalog, &transition.state)?;
+    let mut spares = owner_spares(transition, &tables, &custom)?;
     transition
         .adjustments
         .extend(spares.iter().map(|(owner, spare)| {
@@ -1338,6 +1374,41 @@ mod tests {
             earn: dollars(earn),
             money: dollars(money),
         }
+    }
+
+    #[test]
+    fn an_owner_s_need_is_priced_at_each_seller_by_its_part() -> Result<()> {
+        let principal = FinalDemandPrincipalId::from_bytes([7; 32]);
+        let (care, unit) = (GoodId::from_bytes([2; 32]), UnitId::from_bytes([1; 32]));
+        let posted = |seller: SiteId, _: GoodId, _: UnitId| match seller {
+            s if s == site(1) => Some(dollars(10)),
+            s if s == site(2) => Some(dollars(12)),
+            _ => None,
+        };
+        let wanted = [(care, unit, 10)];
+        // Two rows, parts 6 and 4 at $10 and $12: $60 + $48, where the first row alone priced $100.
+        let shared = SharedCustom::with_rows(BTreeMap::from([(
+            (principal, care, unit),
+            vec![(site(1), 6), (site(2), 4)],
+        )]));
+        let need = household_need(&shared, principal, &wanted, |_| Some(site(1)), posted)?;
+        assert_eq!(need, dollars(108));
+        // A seller whose weight is 0 is asked nothing and needs no posted price.
+        let shut = SharedCustom::with_rows(BTreeMap::from([(
+            (principal, care, unit),
+            vec![(site(1), 5), (site(3), 0)],
+        )]));
+        assert_eq!(
+            household_need(&shut, principal, &wanted, |_| Some(site(1)), posted)?,
+            dollars(100)
+        );
+        // One row a product: the first retailer, as today.
+        let none = SharedCustom::default();
+        assert_eq!(
+            household_need(&none, principal, &wanted, |_| Some(site(1)), posted)?,
+            dollars(100)
+        );
+        Ok(())
     }
 
     #[test]

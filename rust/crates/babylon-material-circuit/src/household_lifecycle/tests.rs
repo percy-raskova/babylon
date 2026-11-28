@@ -389,3 +389,88 @@ fn a_purchase_row_for_a_want_alone_survives_the_rebase() {
     let want = &recurring.household_purchases[1];
     assert_eq!((want.target_closing_stock, want.maximum_purchase), (0, 5));
 }
+
+#[test]
+fn rebase_gives_every_row_of_a_shared_need_the_same_cap() {
+    use crate::{
+        CapacitySupply, CommodityDefinition, CommodityKind, GoodId, HouseholdCohort, HouseholdKind,
+        HouseholdNeed, HouseholdNeedBasis, HouseholdPurchasePolicy, MaterialCatalog,
+        MaterialCatalogDefinition, RecurringEconomy, SiteId, UnitId,
+    };
+    let principal = FinalDemandPrincipalId::from_bytes([1; 32]);
+    let (good, unit) = (GoodId::from_bytes([1; 32]), UnitId::from_bytes([1; 32]));
+    let catalog = MaterialCatalog::try_new(MaterialCatalogDefinition {
+        company_portfolios: None,
+        company_payouts: vec![],
+        capacity_policy: CapacitySupply::FiniteSchedule,
+        site_logistics_nodes: vec![],
+        process_outputs: vec![],
+        input_coefficients: vec![],
+        labor_coefficients: vec![],
+        commodities: vec![CommodityDefinition {
+            good_id: good,
+            unit_id: unit,
+            kind: CommodityKind::Storable { grams_per_unit: 1 },
+        }],
+        supplier_routes: vec![],
+        route_stages: vec![],
+        merchants: vec![],
+        handling_coefficients: vec![],
+        maintenance_binding: None,
+        aid_mandates: vec![],
+        household_time_policy: vec![],
+        service_inputs: vec![],
+        household_needs: vec![HouseholdNeed {
+            principal_id: principal,
+            good_id: good,
+            unit_id: unit,
+            basis: HouseholdNeedBasis::Persons,
+            units_per_basis: 2,
+        }],
+        market_clearing: None,
+    })
+    .expect("a catalog with one need");
+    let row = |seller: u8, target: u64, maximum: u64| HouseholdPurchasePolicy {
+        principal_id: principal,
+        retailer_site_id: SiteId::from_bytes([seller; 32]),
+        good_id: good,
+        unit_id: unit,
+        target_closing_stock: target,
+        maximum_purchase: maximum,
+        enabled: true,
+    };
+    let mut recurring = RecurringEconomy {
+        households: vec![HouseholdCohort {
+            kind: HouseholdKind::Ordinary,
+            principal_id: principal,
+            households: 1,
+            persons: 4,
+        }],
+        household_stocks: vec![],
+        household_purchases: vec![row(7, 0, 0), row(8, 1, 3)],
+        offers: vec![],
+        replenishment: vec![],
+        production: vec![],
+        attendance: vec![],
+        last_household_admission_period: 0,
+        last_household_consumption_period: 0,
+    };
+    let rates = HouseholdLifecycleRates {
+        births_per_million_working_age_per_period: 0,
+        deaths_per_million_per_period: [0; 4],
+    };
+    let opening = ResidentAges {
+        age_18_64: 4,
+        ..ResidentAges::default()
+    };
+    let mut book = HouseholdLifecycleBook::new(rates, vec![(principal, opening)])
+        .expect("captured resident exposure");
+    book.purchase_buffer_periods = Some(3);
+    super::close::rebase_purchases(&catalog, &mut recurring, &book, 3).expect("rows rebase");
+    let caps: Vec<(u64, u64)> = recurring
+        .household_purchases
+        .iter()
+        .map(|row| (row.target_closing_stock, row.maximum_purchase))
+        .collect();
+    assert_eq!(caps, vec![(8, 24), (8, 24)]);
+}

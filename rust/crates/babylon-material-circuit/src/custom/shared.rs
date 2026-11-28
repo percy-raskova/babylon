@@ -76,6 +76,15 @@ impl SharedCustom {
         })
     }
 
+    /// A custom of the given rows, for a test of a reader.
+    #[cfg(test)]
+    pub(crate) fn with_rows(rows: BTreeMap<CustomKey, Vec<(SiteId, u64)>>) -> Self {
+        Self {
+            rows,
+            ..Self::default()
+        }
+    }
+
     /// Whether the key has share rows.
     pub(crate) fn is_shared(&self, key: &CustomKey) -> bool {
         self.rows.contains_key(key)

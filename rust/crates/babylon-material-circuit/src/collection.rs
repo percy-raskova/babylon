@@ -9,7 +9,8 @@ use crate::{
     OrganizationAccountId, TaxReceipt, UnitId,
 };
 use crate::{
-    GoodId, HouseholdNeed, MaterialCatalog, OrderId, RecurringEconomy, ServicePerformanceReceipt,
+    GoodId, HouseholdNeed, HouseholdPurchasePolicy, MaterialCatalog, OrderId, RecurringEconomy,
+    ServicePerformanceReceipt,
 };
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
@@ -195,6 +196,27 @@ fn one<'a, T: 'a>(mut rows: impl Iterator<Item = &'a T>) -> Result<&'a T> {
     }
     Ok(row)
 }
+/// The purchase policy of a need: its one row, or its rows when the need has several sellers, which by the
+/// catalog's rule share their cap, target and `enabled`. The first is read; rows that differ are refused.
+fn purchase_policy<'a>(
+    mut rows: impl Iterator<Item = &'a HouseholdPurchasePolicy>,
+) -> Result<&'a HouseholdPurchasePolicy> {
+    let first = rows
+        .next()
+        .ok_or(MaterialCircuitError::CollectionInvariant)?;
+    for row in rows {
+        if (row.target_closing_stock, row.maximum_purchase, row.enabled)
+            != (
+                first.target_closing_stock,
+                first.maximum_purchase,
+                first.enabled,
+            )
+        {
+            return Err(MaterialCircuitError::CollectionInvariant);
+        }
+    }
+    Ok(first)
+}
 fn protected(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
@@ -250,7 +272,7 @@ fn protected(
                 if row.unmet_quantity > 0 {
                     outcome.get_or_insert(CollectionOutcome::ProtectedConsumptionUnmet);
                 }
-                let policy = one(recurring.household_purchases.iter().filter(|row| {
+                let policy = purchase_policy(recurring.household_purchases.iter().filter(|row| {
                     row.principal_id == input.donor
                         && row.good_id == need.good_id
                         && row.unit_id == need.unit_id
@@ -595,7 +617,36 @@ pub(crate) fn close(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CashAccount, MonetaryBook};
+    use crate::{CashAccount, MonetaryBook, SiteId};
+
+    fn purchase(seller: u8, target: u64, maximum: u64) -> HouseholdPurchasePolicy {
+        HouseholdPurchasePolicy {
+            principal_id: FinalDemandPrincipalId::from_bytes([1; 32]),
+            retailer_site_id: SiteId::from_bytes([seller; 32]),
+            good_id: GoodId::from_bytes([2; 32]),
+            unit_id: UnitId::from_bytes([3; 32]),
+            target_closing_stock: target,
+            maximum_purchase: maximum,
+            enabled: true,
+        }
+    }
+
+    #[test]
+    fn a_donor_s_rows_of_a_need_must_share_their_policy() {
+        let equal = [purchase(1, 4, 8), purchase(2, 4, 8)];
+        let first = purchase_policy(equal.iter()).expect("equal rows read as the first");
+        assert_eq!(first.retailer_site_id, SiteId::from_bytes([1; 32]));
+        let one_row = [purchase(1, 4, 8)];
+        assert!(purchase_policy(one_row.iter()).is_ok());
+        let cap = [purchase(1, 4, 8), purchase(2, 4, 9)];
+        assert_eq!(
+            purchase_policy(cap.iter()).map(|_| ()),
+            Err(MaterialCircuitError::CollectionInvariant)
+        );
+        let target = [purchase(1, 4, 8), purchase(2, 5, 8)];
+        assert!(purchase_policy(target.iter()).is_err());
+        assert!(purchase_policy([].iter()).is_err());
+    }
 
     #[test]
     fn protective_cash_source_control_excludes_real_incoming_gift_before_clamping() {

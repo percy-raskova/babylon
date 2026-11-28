@@ -271,6 +271,12 @@ impl Demand {
     }
 }
 
+/// Whether a service is paced over an area: a state's always; the country's only where `country_pace` is true; a
+/// place that is its own country (a dependency or a region abroad), always.
+fn is_paced(scope: Scope, country_pace: bool, area: AreaKey) -> bool {
+    scope == Scope::State || country_pace || matches!(area, AreaKey::Place(_))
+}
+
 /// The paces of the services: for each paced product and area, `D` the table's units over the area, `W` the
 /// workplaces' asks at its sellers and `R` their reach at the country's recipe. Utility, business services and
 /// leisure are paced in the country only where `country_pace` is true; a dependency and a region abroad hold one
@@ -301,9 +307,7 @@ fn service_paces(
             }
         }
         for (area, (asks, reach)) in sellers {
-            let paced =
-                scope == Scope::State || demand.country_pace || matches!(area, AreaKey::Place(_));
-            if !paced {
+            if !is_paced(scope, demand.country_pace, area) {
                 continue;
             }
             let units = demand.over(key, scope, area)?;
@@ -565,6 +569,24 @@ mod tests {
             shop_pace_ppm(&[(1, block(1, 0))], 5, 3000),
             Err(NationalOpeningError::Policy)
         );
+    }
+
+    #[test]
+    fn the_country_s_share_has_the_plan_s_pace() {
+        // R 1,000, W 100, D 760, room 3,000: ceil(860 x 1,003,000 / 1,000).
+        assert_eq!(pace_ppm(760, 100, 1000, 3000), Ok(Some(862_580)));
+    }
+
+    #[test]
+    fn a_country_is_paced_only_where_the_switch_says_and_a_state_or_place_always() {
+        let wayne = area(county("26163"));
+        let canada = area(EconomicLocation::Foreign(ForeignCounterpart::Canada));
+        for country_pace in [true, false] {
+            assert!(is_paced(Scope::State, country_pace, wayne.state));
+            assert!(is_paced(Scope::Country, country_pace, canada.country));
+        }
+        assert!(is_paced(Scope::Country, true, wayne.country));
+        assert!(!is_paced(Scope::Country, false, wayne.country));
     }
 
     #[test]

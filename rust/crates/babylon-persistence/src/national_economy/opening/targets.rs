@@ -108,10 +108,11 @@ fn lay(
         if part == 0 {
             continue;
         }
-        *room.left.entry(site).or_default() -= part;
+        let kept = room.left.entry(site).or_default();
+        *kept = kept.checked_sub(part).ok_or_else(overflow)?;
         let at = taken.entry(site).or_default();
         *at = at.checked_add(part).ok_or_else(overflow)?;
-        more -= part;
+        more = more.checked_sub(part).ok_or_else(overflow)?;
     }
     Ok(())
 }
@@ -176,9 +177,11 @@ fn take_turns(
             let place = places.get(&from).ok_or(NationalOpeningError::Identity)?;
             let taken = laid.taken.entry(own).or_default();
             lay(place, give, &mut room, taken)?;
-            *room.place.entry(from).or_default() -= give;
-            *laid.inside.entry(from).or_default() += give;
-            more -= give;
+            let left = room.place.entry(from).or_default();
+            *left = left.checked_sub(give).ok_or_else(overflow)?;
+            let inside = laid.inside.entry(from).or_default();
+            *inside = inside.checked_add(give).ok_or_else(overflow)?;
+            more = more.checked_sub(give).ok_or_else(overflow)?;
         }
         laid.stay.insert(own, more);
     }

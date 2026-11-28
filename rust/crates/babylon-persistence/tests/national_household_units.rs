@@ -3333,6 +3333,85 @@ fn a_made_up_table_compiles() {
     );
 }
 
+/// Task 13, step 1: with `country_pace = false` the country's utility, business services and leisure have no pace
+/// there: no site of the domestic counties holds a template above the twelve trades', and the prices they post are
+/// those of the country compiled without the table. A region abroad and a dependency stay paced.
+#[test]
+fn without_the_country_switch_the_country_s_three_services_keep_their_units_and_prices() {
+    let (base, compiled) = dealt_country();
+    let table = made_up_table(base.opening(), compiled)
+        .replace("country_pace = true", "country_pace = false");
+    let catalog =
+        with_table(&table).unwrap_or_else(|error| panic!("the table is refused: {error}"));
+    let opening = catalog.opening();
+    let labels: BTreeMap<_, _> = opening
+        .commodity_labels
+        .iter()
+        .map(|label| ((label.good_id, label.unit_id), label.key.clone()))
+        .collect();
+    let three = ["utility", "business_services", "leisure"];
+    let domestic: BTreeSet<_> = opening
+        .sites
+        .iter()
+        .filter(|site| economy_health::scope(&site.location.to_string()) == "domestic")
+        .map(|site| site.site_id)
+        .collect();
+    let paced_domestic = opening
+        .sites
+        .iter()
+        .filter(|site| domestic.contains(&site.site_id))
+        .filter(|site| {
+            site.processes
+                .iter()
+                .any(|process| process.recipe.0 > TRADES)
+        })
+        .count();
+    let offers = |opening: &EconomicOpening| -> BTreeMap<_, _> {
+        opening
+            .policies
+            .offers
+            .iter()
+            .filter(|offer| domestic.contains(&offer.site_id))
+            .filter(|offer| {
+                labels
+                    .get(&(offer.good_id, offer.unit_id))
+                    .is_some_and(|key| three.contains(&key.as_str()))
+            })
+            .map(|offer| ((offer.site_id, offer.good_id, offer.unit_id), offer.clone()))
+            .collect()
+    };
+    let (with, without) = (offers(opening), offers(base.opening()));
+    println!(
+        "PACE country switch off: {} offers of the three services in the counties, {paced_domestic} paced county sites",
+        with.len()
+    );
+    assert!(!with.is_empty(), "no county posts the three services");
+    assert_eq!(with, without);
+    // Only housing and household services are paced in the counties (a state's pace); the three services' sites
+    // hold the country's template.
+    for site in opening
+        .sites
+        .iter()
+        .filter(|site| domestic.contains(&site.site_id))
+    {
+        let makes_three = opening.policies.offers.iter().any(|offer| {
+            offer.site_id == site.site_id
+                && labels
+                    .get(&(offer.good_id, offer.unit_id))
+                    .is_some_and(|key| three.contains(&key.as_str()))
+        });
+        if makes_three {
+            assert!(
+                site.processes
+                    .iter()
+                    .all(|process| process.recipe.0 <= TRADES),
+                "a county site of the three services is paced: {:?}",
+                site.site_id
+            );
+        }
+    }
+}
+
 /// Task 13: a table the opening does not match is refused by the compiler: a place it does not hold, a pair missing.
 #[test]
 fn a_table_that_does_not_fit_the_opening_is_refused() {
@@ -3344,4 +3423,44 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
         println!("PACE refused: {error}");
         assert!(error.contains("Policy"), "{error}");
     }
+}
+
+/// The rebuilt country read with its committed side file, which holds no demand row: Task 12's opening as Task 13
+/// compiles it. The foundation digest covers the compiled opening and its state; the catalog digest covers the
+/// sources. Both were taken at the commit before Task 13 (81d4f9323) and held at the commit after it; Task 14 writes
+/// the table and may move the foundation's once.
+const DEALT_OPENING_CATALOG_DIGEST: &str =
+    "10d2da1f49f907e479b2faf6e44be0f1bb1606ed6d3ea35fdbfebb16dfb01a72";
+const DEALT_OPENING_FOUNDATION_DIGEST: &str =
+    "6e75384ad8565a1efda2ed6fb49461c7338f5f9453aea401f9ba63752e349081";
+
+/// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
+#[test]
+fn a_side_file_with_no_demand_row_keeps_every_byte_of_the_dealt_opening() {
+    let (dealt, _compiled) = dealt_country();
+    let catalog = CapturedEconomicCatalog::capture_national_campaign(
+        Scenario::TwelveTrades.input(),
+        campaign(),
+    )
+    .expect("the national campaign");
+    assert_eq!(catalog.digest(), dealt.digest());
+    let catalog_digest_bytes = catalog.digest();
+    let foundation = catalog
+        .create_foundation(
+            ReplaySessionId::try_from("dealt-opening-bytes")
+                .expect("the fixture value fits the target range"),
+            ReplaySeed::new(319),
+        )
+        .expect("the dealt country builds the foundation");
+    let hex = |bytes: [u8; 32]| {
+        let mut text = String::new();
+        for byte in bytes {
+            write!(text, "{byte:02x}").expect("a string takes text");
+        }
+        text
+    };
+    let (catalog_digest, foundation_digest) = (hex(catalog_digest_bytes), hex(foundation.digest()));
+    println!("DEALT catalog {catalog_digest} foundation {foundation_digest}");
+    assert_eq!(catalog_digest, DEALT_OPENING_CATALOG_DIGEST);
+    assert_eq!(foundation_digest, DEALT_OPENING_FOUNDATION_DIGEST);
 }

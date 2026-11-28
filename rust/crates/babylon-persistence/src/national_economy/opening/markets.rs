@@ -1803,6 +1803,11 @@ mod retailer_index_controls {
         // Rounded up to a whole micro; a block of one unit is the hours times the wage.
         assert_eq!(charge(1, 3, 10), Ok(4));
         assert_eq!(charge(2, 1, 30_000_000), Ok(60_000_000));
+        // A paced block: $20 an hour on (500, 5,425) is ceil(10,000,000,000 / 5,425); on (500, 5,200) it is
+        // today's charge on (5, 52).
+        assert_eq!(charge(500, 5425, 20_000_000), Ok(1_843_318));
+        assert_eq!(charge(500, 5200, 20_000_000), Ok(1_923_077));
+        assert_eq!(charge(5, 52, 20_000_000), Ok(1_923_077));
     }
 
     #[test]

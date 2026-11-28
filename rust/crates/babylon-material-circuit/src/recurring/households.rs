@@ -3,7 +3,7 @@
 use super::{HouseholdConsumptionReceipt, HouseholdDemandReceipt, RecurringEconomy, Result};
 use crate::clearing::{self, LadderBid, MarketMoment, MarketTable, Offer};
 use crate::custom::{purse, Dealing, SharedCustom};
-use crate::tiers::HouseholdLists;
+use crate::tiers::{HouseholdLists, ListRung};
 use crate::transition::outbound::HandOver;
 use crate::valuation::CostClose;
 use crate::MaterialCatalog;
@@ -477,6 +477,19 @@ fn bid_purse(custom: &mut SharedCustom, intent: &Intent, cash: Currency) -> Resu
     }
 }
 
+/// For a shared product, each rung's reserve becomes the seller's part of it (C5); other rungs are kept.
+fn shared_reserves(custom: &SharedCustom, intent: &Intent, rungs: &mut [ListRung]) -> Result<()> {
+    let key = (intent.principal_id, intent.good_id, intent.unit_id);
+    if !custom.is_shared(&key) {
+        return Ok(());
+    }
+    for rung in rungs {
+        rung.rung.reserve =
+            custom.reserve_part(&key, intent.retailer_site_id, rung.rung.reserve)?;
+    }
+    Ok(())
+}
+
 /// The posted cost of what each seller of a shared product is asked, need and wants, for the purse and
 /// the reserves of the moment's bids. A want's quantity is the list's item at that seller.
 fn register_asks(
@@ -743,16 +756,7 @@ fn price_rungs(
             intent.retailer_site_id,
             intent.requested_quantity,
         )?;
-        let key = (intent.principal_id, intent.good_id, intent.unit_id);
-        if selling.custom.is_shared(&key) {
-            for rung in &mut rungs {
-                rung.rung.reserve = selling.custom.reserve_part(
-                    &key,
-                    intent.retailer_site_id,
-                    rung.rung.reserve,
-                )?;
-            }
-        }
+        shared_reserves(selling.custom, intent, &mut rungs)?;
         let wanted = rungs
             .iter()
             .try_fold(0_u64, |sum, r| sum.checked_add(r.rung.wanted))

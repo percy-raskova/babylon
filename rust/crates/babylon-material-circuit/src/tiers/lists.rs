@@ -669,9 +669,10 @@ impl<'a> Opening<'a> {
                     crate::recurring_service_order_id(period, buyer, seller, key.1, key.2),
                 )
             } else {
+                let versioned = households::household_key_is_shared(self.catalog, key);
                 (
-                    records::household_want_order_id(period, key, seller, want.tier, shared),
-                    households::household_order_id(period, key, seller, shared),
+                    records::household_want_order_id(period, key, seller, want.tier, versioned),
+                    households::household_order_id(period, key, seller, versioned),
                 )
             };
             let posted = self.posted(seller, key.1, key.2)?;

@@ -203,6 +203,13 @@ mod tests {
     }
 
     #[test]
+    fn a_remainder_tie_goes_to_the_lower_seller_id() {
+        // 100 micros over three equal parts: 33 r 1 each, the spare micro to the first row, site 1.
+        let mut custom = custom(&[(1, 1), (1, 1), (1, 1)]);
+        assert_eq!(purses(&mut custom, 3, 100), vec![34, 33, 33]);
+    }
+
+    #[test]
     fn the_first_call_fixes_the_purse_for_the_later_markets() {
         let mut custom = custom(&[(7, DOLLAR), (3, DOLLAR)]);
         assert_eq!(custom.purse(&key(), site(1), micros(100)), Ok(micros(70)));
@@ -252,7 +259,7 @@ mod tests {
 
     #[test]
     fn the_parts_never_spend_more_than_the_purse() {
-        // Two to four rows, units 0..=5 and posted prices 1..=3, purses over a small range: the shares of a
+        // Two to four rows, units 0, 1, 2 and 5 and posted prices 1, 3 and 7, purses over a small range: the shares of a
         // product sum to the purse exactly, and a market never spends above its share.
         let units = [0_u64, 1, 2, 5];
         let prices = [1_i128, 3, 7];

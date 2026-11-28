@@ -46,10 +46,10 @@ Do not build a second system beside these. Extend them.
 | Organization | `organization_state_*`, `organization_territory_v1`, graph tables | Ready to build |
 | Player's organization | `organizer_*` tables, `OrganizerView` | Ready as a view over the organization page |
 | County, place | Archive producers exist | Already pages |
-| Industry | No table. Client-side grouping in `money_map/industry.rs` | Needs a ruling |
+| Industry | No table. Client-side grouping in `money_map/industry.rs` | Ruled: twelve trades; waits for ADR313 on `dev` |
 | Group (household group, class) | No table on `dev`. The household work is on unmerged branches | Blocked until that work lands |
-| Government agency | Nothing | Needs design and a ruling |
-| Law | Nothing | Needs design and a ruling |
+| Government agency | Nothing | Design first, before laws |
+| Law | Nothing | Design after agencies |
 
 `dev` dates from 2026-11-18. The household, country and abroad work of the last ten days is not on it.
 
@@ -66,15 +66,15 @@ Do not build a second system beside these. Extend them.
 4. **Bulk work, in parallel, one card per unit.** Each unit adds a card kind for a "ready" row above: company
    identity, owners and claims, sites, balance sheet, income, cash flow, stock on hand, staff roster, hours,
    money in and out, organization state, territory, memberships.
-5. **Stop at the rows marked as needing a ruling.** A new `ArchiveSubjectKind`, a new table or a new producer
+5. **Stop at the rows that wait on a design or a merge.** A new `ArchiveSubjectKind`, a new table or a new producer
    is a new primitive. `AGENTS.md` says to ask the Director first and to record a new ADR.
 
 ## Rules that bind every card
 
 - A card shows only what its reader returns. No invented value, no default that looks like data. When a read
   has nothing, the card says what is missing and why.
-- Player-facing pages read through the known-only reader. What the player's organization has not learned
-  stays unknown on the page. Player knowledge never enters the tick hash.
+- In play, pages read through the known-only reader. What the player's organization has not learned stays
+  unknown on the page. The full view exists only in observer mode. Player knowledge never enters the tick hash.
 - Every value is classified Observed, Derived, Calibrated or Designed, and every number leads somewhere.
 - A card that only a test can reach is not done. Name each card's road to the screen, then look at the real
   window (`mise run play`) and compare it with what was intended.
@@ -82,10 +82,14 @@ Do not build a second system beside these. Extend them.
 - Work by `AGENTS.md`: test first, Cargo from `rust/`, gates run one at a time, one build at a time on this
   machine, commit with `mise run commit`, no Sphinx or `cargo doc`.
 
-## Open questions for the Director
+## Director rulings, 2026-11-28
 
-1. Does the wiki extend the Archive page model (the recommendation here), or is it a separate live-read
-   surface with the Archive kept for retained history?
-2. Are industries a page kind of their own, and from which grouping: the twelve trades of ADR313?
-3. Which design comes first for agencies and laws, given that neither exists in the engine yet?
-4. Does the wiki show the observer's full view anywhere, or the known-only view everywhere?
+1. **The wiki extends the Archive.** Wiki pages are Archive pages with more subject kinds and more cards. There
+   is one page system. A new page kind needs a producer that publishes its pages each period, and an ADR.
+2. **Industries are a page kind, grouped by the twelve trades of ADR313.** That work is not on `dev` yet. Until
+   it merges, a business card carries its trade as a label only. Do not promote the money map's grouping.
+3. **Agencies are designed before laws.** A law then attaches to the agency that enforces it. Neither is built
+   in this pass; the design comes first.
+4. **Known-only in play, full view in observer mode.** In play, every page shows only what the player's
+   organization knows. The observer and debug mode also offers the full view, for the Director and for testing.
+   The two never mix on one page, and the page says which view it is showing.

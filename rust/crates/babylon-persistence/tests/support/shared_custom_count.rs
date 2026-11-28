@@ -25,7 +25,16 @@ use std::time::Instant;
 const FIRST_PERIOD: u64 = 1;
 /// The most lines the print may hold.
 const MAX_LINES: usize = 400;
-/// Family 7 and family 13 of the register: `receipt_row_limit` (`babylon-tick` `register.rs:1648-1663`).
+/// "fits" or "DOES NOT FIT" for a count against a bound.
+fn fit(value: u64, bound: u64) -> &'static str {
+    if value <= bound {
+        "fits"
+    } else {
+        "DOES NOT FIT"
+    }
+}
+/// Family 7 and family 13 of the register (these limits do not bind today: the register refuses market
+/// clearings, `register.rs:1900-1907`): `receipt_row_limit` (`babylon-tick` `register.rs:1648-1663`).
 const REGISTER_FAMILY_7: u64 = 65_536;
 /// Family 6, handling.
 const REGISTER_FAMILY_6: u64 = 131_072;
@@ -1183,6 +1192,8 @@ struct Market<'a> {
     workplace: Vec<Vec<(SiteId, u64)>>,
     asked: Vec<u64>,
     held: BTreeMap<Account, Vec<(usize, u64)>>,
+    /// Way F: what each short seller served each holder at its one clearing, by seller.
+    cleared: Vec<Option<Vec<(Holder, u64)>>>,
 }
 
 impl<'a> Market<'a> {
@@ -1236,6 +1247,7 @@ impl<'a> Market<'a> {
             workplace,
             asked: Vec::new(),
             held,
+            cleared: vec![None; sellers.len()],
         };
         market.asked = (0..sellers.len())
             .map(|s| market.sum_at(s))
@@ -1305,7 +1317,14 @@ impl<'a> Market<'a> {
             if self.asked[s] <= self.supply[s] {
                 continue;
             }
-            for (holder, ask, served) in self.served(s)? {
+            let first = self.served(s)?;
+            self.cleared[s] = Some(
+                first
+                    .iter()
+                    .map(|&(holder, _, served)| (holder, served))
+                    .collect(),
+            );
+            for (holder, ask, served) in first {
                 let Holder::Household(account) = holder else {
                     continue;
                 };
@@ -1477,7 +1496,16 @@ impl<'a> Market<'a> {
                 self.asked[s],
                 self.sellers[s].reach,
             ));
-            for (holder, _, served) in self.served(s)? {
+            // A seller way F cleared keeps its one clearing; units a household could not move stay unmet.
+            let list: Vec<(Holder, u64)> = match &self.cleared[s] {
+                Some(done) => done.clone(),
+                None => self
+                    .served(s)?
+                    .into_iter()
+                    .map(|(holder, _, served)| (holder, served))
+                    .collect(),
+            };
+            for (holder, served) in list {
                 if let Holder::Household(account) = holder {
                     *served_by.entry(account).or_default() += served;
                 }
@@ -1707,7 +1735,7 @@ fn rows_by_product(print: &mut Print, study: &Study<'_>) {
             "goods"
         };
         let mut text = format!(
-            "{key} [{kind}] accounts {accounts} rows today {accounts} dealt {dealt_rows} | accounts by rows held:"
+            "{key} [{kind}] accounts {accounts} accounts today {accounts} dealt {dealt_rows} | accounts by rows held:"
         );
         for (label, n) in BUCKETS.iter().zip(buckets) {
             let _ = write!(text, " {label}:{n}");
@@ -1993,8 +2021,11 @@ fn item_5(print: &mut Print, study: &Study<'_>) -> Result<()> {
         let positive = o.requests_positive + wp_positive;
         let transfers = 2 * (o.handovers + positive);
         print.line(format!(
-            "{when}: service requests {requests} (households {} + workplaces {wp_all}) against MAX_SERVICE_RECEIPTS_PER_PERIOD {MAX_SERVICE_RECEIPTS_PER_PERIOD}; with a quantity above 0: {positive} against MAX_SERVICE_ORDERS {MAX_SERVICE_ORDERS}; money transfers at two a sale {transfers} against {MAX_MONEY_TRANSFERS_PER_PERIOD}; want receipts: none (the register refuses wants)",
+            "{when}: service requests {requests} (households {} + workplaces {wp_all}) against MAX_SERVICE_RECEIPTS_PER_PERIOD {MAX_SERVICE_RECEIPTS_PER_PERIOD}: {}; with a quantity above 0: {positive} against MAX_SERVICE_ORDERS {MAX_SERVICE_ORDERS}: {}; money transfers at two a sale {transfers} against {MAX_MONEY_TRANSFERS_PER_PERIOD}: {}; want receipts: none (the register refuses wants)",
             o.requests,
+            fit(requests, u64::try_from(MAX_SERVICE_RECEIPTS_PER_PERIOD).unwrap_or(u64::MAX)),
+            fit(positive, u64::try_from(MAX_SERVICE_ORDERS).unwrap_or(u64::MAX)),
+            fit(transfers, u64::try_from(MAX_MONEY_TRANSFERS_PER_PERIOD).unwrap_or(u64::MAX)),
         ));
     }
     Ok(())
@@ -2249,13 +2280,13 @@ fn item_7(print: &mut Print, study: &Study<'_>) -> Result<()> {
         }
         let units: Vec<u64> = rows.iter().map(|row| row.units).collect();
         let ask: u64 = units.iter().sum();
-        units_rounding(&mut by_share, ask, &units, &units)?;
+        units_rounding(&mut by_share, ask, &units)?;
         let reach: Vec<u64> = rows
             .iter()
             .map(|row| reach_of.get(&(row.site, product)).copied().unwrap_or(0))
             .collect();
         if reach.iter().any(|&r| r > 0) {
-            units_rounding(&mut by_reach, ask, &units, &reach)?;
+            units_rounding(&mut by_reach, ask, &reach)?;
         }
         let held = money.held.get(&(account, product)).copied().unwrap_or(0);
         let held = u128::try_from(held).map_err(|_| CountError::Arithmetic("a purse"))?;
@@ -2305,7 +2336,7 @@ fn item_7(print: &mut Print, study: &Study<'_>) -> Result<()> {
     Ok(())
 }
 
-fn units_rounding(into: &mut Rounding, ask: u64, rows: &[u64], weights: &[u64]) -> Result<()> {
+fn units_rounding(into: &mut Rounding, ask: u64, weights: &[u64]) -> Result<()> {
     let (parts, leftover) = split_units(ask, weights)?;
     into.keys += 1;
     into.largest_leftover = into.largest_leftover.max(leftover);
@@ -2322,7 +2353,6 @@ fn units_rounding(into: &mut Rounding, ask: u64, rows: &[u64], weights: &[u64]) 
             into.largest_part_over_share = into.largest_part_over_share.max(ratio);
         }
     }
-    let _ = rows;
     Ok(())
 }
 
@@ -2558,4 +2588,50 @@ pub fn count_and_try(
         print.line(note.clone());
     }
     print.finish()
+}
+
+#[cfg(test)]
+mod way_f_tests {
+    use super::*;
+    use babylon_kernel::economic_location::UsDependency;
+
+    fn site(byte: u8) -> SiteId {
+        SiteId::from_bytes([byte; 32])
+    }
+
+    fn seller(byte: u8, supply: u64) -> Seller {
+        Seller {
+            site: site(byte),
+            place: EconomicLocation::Dependency(UsDependency::Guam),
+            reach: supply,
+            plan: supply,
+        }
+    }
+
+    /// Way F cuts a short market once: a seller of 10 asked x 7, y 3 and a workplace 4 serves 5, 2 and 3;
+    /// x and y move their 2 and 1 lost units to the seller with room, and the workplace's 1 stays lost.
+    #[test]
+    fn forward_clears_a_short_seller_once() {
+        let sellers = [seller(1, 10), seller(2, 100)];
+        let x = Account::from_bytes([11; 32]);
+        let y = Account::from_bytes([12; 32]);
+        let row = |at: u8, units: u64| Row {
+            site: site(at),
+            units,
+        };
+        let households = BTreeMap::from([
+            (x, vec![row(1, 7), row(2, 0)]),
+            (y, vec![row(1, 3), row(2, 0)]),
+        ]);
+        let workplaces = BTreeMap::from([(site(1), vec![(site(9), 4_u64)])]);
+        let mut market = Market::new(&sellers, SupplyKind::Reach, &households, Some(&workplaces))
+            .expect("the market builds");
+        let moved = market.forward().expect("way F runs");
+        assert_eq!(moved, 3);
+        let original = BTreeMap::from([(x, 7_u64), (y, 3_u64)]);
+        let out = market
+            .outcome(4, moved, &original)
+            .expect("the outcome reads");
+        assert_eq!((out.unmet_units, out.accounts_unmet), (0, 0));
+    }
 }

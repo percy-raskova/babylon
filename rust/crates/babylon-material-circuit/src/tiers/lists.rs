@@ -649,6 +649,8 @@ mod opening_tests {
         let policy = MarketClearingPolicy {
             plans_from_spare_money: false,
             restock_by_shares: false,
+            household_shares: Vec::new(),
+            seller_reaches: Vec::new(),
             adjustments: Vec::new(),
             paying_order: vec![(limit_fixture::good(1), limit_fixture::units())],
             household_wants: vec![],

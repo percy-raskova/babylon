@@ -431,6 +431,8 @@ impl World {
             market_clearing: self.market.then(|| MarketClearingPolicy {
                 plans_from_spare_money: self.spare_money,
                 restock_by_shares: false,
+                household_shares: Vec::new(),
+                seller_reaches: Vec::new(),
                 adjustments: Vec::new(),
                 paying_order: [FOOD, POWER, CARE]
                     .into_iter()

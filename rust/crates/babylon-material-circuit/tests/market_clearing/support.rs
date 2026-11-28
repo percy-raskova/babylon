@@ -314,6 +314,8 @@ impl Fixture {
                 .map(|order| MarketClearingPolicy {
                     plans_from_spare_money: false,
                     restock_by_shares: false,
+                    household_shares: Vec::new(),
+                    seller_reaches: Vec::new(),
                     adjustments: Vec::new(),
                     paying_order: order.iter().map(|&g| (good(g), units())).collect(),
                     household_wants: self

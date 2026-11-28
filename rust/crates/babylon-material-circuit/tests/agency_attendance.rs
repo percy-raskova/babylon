@@ -836,6 +836,8 @@ fn taxed_opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
     definition.market_clearing = Some(MarketClearingPolicy {
         plans_from_spare_money: false,
         restock_by_shares: false,
+        household_shares: Vec::new(),
+        seller_reaches: Vec::new(),
         adjustments: Vec::new(),
         paying_order: vec![
             (

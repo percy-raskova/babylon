@@ -273,6 +273,8 @@ impl Restock {
                 .map(|order| MarketClearingPolicy {
                     plans_from_spare_money: false,
                     restock_by_shares: self.by_shares,
+                    household_shares: Vec::new(),
+                    seller_reaches: Vec::new(),
                     adjustments: Vec::new(),
                     paying_order: order
                         .iter()

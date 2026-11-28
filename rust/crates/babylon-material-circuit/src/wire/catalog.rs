@@ -36,6 +36,50 @@ const HANDLING_BLOCK_CATALOG_SCHEMA_VERSION: u16 = 10;
 /// want row's scale (after the handling blocks' tail where both are written).
 const WANT_SCALE_CATALOG_SCHEMA_VERSION: u16 = 11;
 
+/// A catalog whose market policy holds shares writes this version right after the domain bytes (after versions 10
+/// and 11 where those are written), then every byte the same catalog writes without it, then a tail (after the
+/// want scales' tail): the count of share rows and each row, then the count of reach rows and each row.
+const SHARED_CUSTOM_CATALOG_SCHEMA_VERSION: u16 = 12;
+
+fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| !policy.household_shares.is_empty())
+}
+
+fn append_shares(
+    out: &mut Vec<u8>,
+    catalog: &MaterialCatalogDefinition,
+) -> Result<(), MaterialCircuitError> {
+    let Some(policy) = &catalog.market_clearing else {
+        return Ok(());
+    };
+    super::state::append_bounded_rows(
+        out,
+        &policy.household_shares,
+        crate::MAX_HOUSEHOLD_NEEDS,
+        |b, row| {
+            b.extend_from_slice(&row.principal_id.as_bytes());
+            b.extend_from_slice(&row.seller_site_id.as_bytes());
+            b.extend_from_slice(&row.good_id.as_bytes());
+            b.extend_from_slice(&row.unit_id.as_bytes());
+            b.extend_from_slice(&row.weight.to_be_bytes());
+        },
+    )?;
+    super::state::append_bounded_rows(
+        out,
+        &policy.seller_reaches,
+        crate::MAX_HOUSEHOLD_NEEDS,
+        |b, row| {
+            b.extend_from_slice(&row.site_id.as_bytes());
+            b.extend_from_slice(&row.good_id.as_bytes());
+            b.extend_from_slice(&row.unit_id.as_bytes());
+            b.extend_from_slice(&row.opening_reach.to_be_bytes());
+        },
+    )
+}
+
 fn has_scaled_wants(catalog: &MaterialCatalogDefinition) -> bool {
     catalog.market_clearing.as_ref().is_some_and(|policy| {
         policy
@@ -234,9 +278,12 @@ fn append_policy(out: &mut Vec<u8>, policy: &CapacitySupply) -> Result<(), Mater
 ///
 /// # Errors
 /// Returns the first row-bound refusal.
-/// The versions of the tails written right after the domain bytes: handling blocks (10), then want scales (11).
-/// Each says whether its tail follows the body.
-fn append_tail_versions(out: &mut Vec<u8>, catalog: &MaterialCatalogDefinition) -> (bool, bool) {
+/// The versions of the tails written right after the domain bytes: handling blocks (10), want scales (11), then
+/// shares (12). Each says whether its tail follows the body.
+fn append_tail_versions(
+    out: &mut Vec<u8>,
+    catalog: &MaterialCatalogDefinition,
+) -> (bool, bool, bool) {
     let blocks = catalog
         .handling_coefficients
         .iter()
@@ -248,14 +295,18 @@ fn append_tail_versions(out: &mut Vec<u8>, catalog: &MaterialCatalogDefinition) 
     if scales {
         out.extend_from_slice(&WANT_SCALE_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
-    (blocks, scales)
+    let shares = has_shares(catalog);
+    if shares {
+        out.extend_from_slice(&SHARED_CUSTOM_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
+    (blocks, scales, shares)
 }
 
 pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, MaterialCircuitError> {
     let mut out = Vec::new();
     out.extend_from_slice(MATERIAL_CATALOG_DOMAIN_BYTES);
     out.push(0);
-    let (blocks, scales) = append_tail_versions(&mut out, catalog);
+    let (blocks, scales, shares) = append_tail_versions(&mut out, catalog);
     if let Some(policy) = &catalog.market_clearing {
         append_adjustments(&mut out, &policy.adjustments)?;
     }
@@ -347,6 +398,9 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
     }
     if scales {
         append_want_scales(&mut out, catalog)?;
+    }
+    if shares {
+        append_shares(&mut out, catalog)?;
     }
     Ok(out)
 }

@@ -345,6 +345,41 @@ pub struct RoutedFreightLot {
 }
 identity_type!(FinalDemandPrincipalId);
 
+/// One row's opening weight in an account's ask for a product that has several sellers (C1). The rows of a
+/// key `(principal, good, unit)` take its ask in proportion to their weights. The compiler writes weights
+/// that sum to 1,000,000,000,000 for a key, so a weight keeps its digits when it is cut for a smaller reach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HouseholdPurchaseShare {
+    pub principal_id: FinalDemandPrincipalId,
+    pub seller_site_id: SiteId,
+    pub good_id: GoodId,
+    pub unit_id: UnitId,
+    pub weight: u64,
+}
+
+impl HouseholdPurchaseShare {
+    /// The order of the table: account, good, unit, then seller.
+    #[must_use]
+    pub const fn key(&self) -> (FinalDemandPrincipalId, GoodId, UnitId, SiteId) {
+        (
+            self.principal_id,
+            self.good_id,
+            self.unit_id,
+            self.seller_site_id,
+        )
+    }
+}
+
+/// What one seller could make for households at the opening (C4): units a period for a service provider,
+/// hours for a shop (one row a shop and good, the same hours on each).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SellerOpeningReach {
+    pub site_id: SiteId,
+    pub good_id: GoodId,
+    pub unit_id: UnitId,
+    pub opening_reach: u64,
+}
+
 /// Staffed circulation role; neither role transforms its goods.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]

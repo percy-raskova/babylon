@@ -1532,6 +1532,8 @@ mod tests {
                     household_wants: vec![],
                     plans_from_spare_money: false,
                     restock_by_shares: false,
+                    household_shares: Vec::new(),
+                    seller_reaches: Vec::new(),
                     adjustments: vec![
                         AdjustmentRule::HiringWithinMeans,
                         AdjustmentRule::SeekingInPlace,

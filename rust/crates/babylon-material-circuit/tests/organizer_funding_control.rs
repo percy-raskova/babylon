@@ -1222,6 +1222,8 @@ fn market_policy_opening(
     definition.market_clearing = Some(babylon_material_circuit::MarketClearingPolicy {
         plans_from_spare_money: false,
         restock_by_shares: false,
+        household_shares: Vec::new(),
+        seller_reaches: Vec::new(),
         adjustments: Vec::new(),
         paying_order: (1..=7)
             .map(|g| (control::good(g), control::unit(g)))

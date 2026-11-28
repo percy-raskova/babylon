@@ -16,10 +16,10 @@ use crate::SiteId;
 use crate::UnitId;
 use crate::{
     AidMandate, CapacitySupply, CommodityDefinition, CommodityKind, HouseholdNeed,
-    HouseholdTimePolicy, InputOutputCoefficient, LaborCoefficient, MaintenanceBinding,
-    MaterialCircuitError, MerchantHandling, MerchantHandlingCoefficient, ProcessOutput,
-    ProductiveEquipment, RollingProcessSupply, RouteStage, ServiceInputPolicy, SiteLogisticsNode,
-    SupplierRoute, SupplierTransport, MAX_HOUSEHOLD_NEEDS, MAX_HOUSEHOLD_WANTS,
+    HouseholdPurchaseShare, HouseholdTimePolicy, InputOutputCoefficient, LaborCoefficient,
+    MaintenanceBinding, MaterialCircuitError, MerchantHandling, MerchantHandlingCoefficient,
+    ProcessOutput, ProductiveEquipment, RollingProcessSupply, RouteStage, ServiceInputPolicy,
+    SiteLogisticsNode, SupplierRoute, SupplierTransport, MAX_HOUSEHOLD_NEEDS, MAX_HOUSEHOLD_WANTS,
     MAX_INPUT_COEFFICIENTS, MAX_MATERIAL_CIRCUIT_ROWS, MAX_SUPPLIER_ROUTES,
 };
 use std::collections::BTreeMap;
@@ -418,7 +418,7 @@ impl MaterialCatalogDefinition {
         {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
-        Ok(())
+        validate_shares(policy, &named)
     }
 
     fn route_stages(&self, route: RouteId) -> &[RouteStage] {
@@ -437,6 +437,38 @@ impl MaterialCatalogDefinition {
             .ok()
             .map(|index| self.site_logistics_nodes[index].node_id)
     }
+}
+
+/// The two tables of shared custom (C1, C4) stand on their own: bounded, canonical, every weight and every
+/// reach under a share positive, every seller of a share with a reach row, every product one that clears by
+/// price (so that a product's markets are contiguous in the paying order), and no reach without a share (it
+/// would lie outside the digest, which writes the tables only when there are shares).
+fn validate_shares(
+    policy: &crate::MarketClearingPolicy,
+    named: &BTreeSet<(GoodId, UnitId)>,
+) -> Result<(), MaterialCircuitError> {
+    let (shares, reaches) = (&policy.household_shares, &policy.seller_reaches);
+    if shares.len() > MAX_HOUSEHOLD_NEEDS || reaches.len() > MAX_HOUSEHOLD_NEEDS {
+        return Err(MaterialCircuitError::RowLimit);
+    }
+    let unsorted = shares.windows(2).any(|pair| pair[0].key() >= pair[1].key())
+        || reaches.windows(2).any(|pair| {
+            (pair[0].site_id, pair[0].good_id, pair[0].unit_id)
+                >= (pair[1].site_id, pair[1].good_id, pair[1].unit_id)
+        });
+    if unsorted || (shares.is_empty() && !reaches.is_empty()) {
+        return Err(MaterialCircuitError::FinalDemandInvariant);
+    }
+    for share in shares {
+        let reach = policy.reach_of(share.seller_site_id, share.good_id, share.unit_id);
+        if share.weight == 0
+            || reach.is_none_or(|units| units == 0)
+            || !named.contains(&(share.good_id, share.unit_id))
+        {
+            return Err(MaterialCircuitError::FinalDemandInvariant);
+        }
+    }
+    Ok(())
 }
 
 /// Hash one canonical catalog.
@@ -489,6 +521,12 @@ impl MaterialCatalogDefinition {
             policy
                 .household_wants
                 .sort_by_key(|row| (row.principal_id, row.tier, row.good_id, row.unit_id));
+            policy
+                .household_shares
+                .sort_by_key(HouseholdPurchaseShare::key);
+            policy
+                .seller_reaches
+                .sort_by_key(|row| (row.site_id, row.good_id, row.unit_id));
         }
         crate::capacity::canonicalize_policy(&mut self.capacity_policy);
     }
@@ -499,7 +537,7 @@ mod tests {
     use super::*;
     use crate::{
         adjustment, AdjustmentRule, FinalDemandPrincipalId, HouseholdNeedBasis, HouseholdWant,
-        MarketClearingPolicy, WantTier,
+        MarketClearingPolicy, SellerOpeningReach, WantTier,
     };
     use babylon_kernel::currency::Currency;
 
@@ -572,6 +610,8 @@ mod tests {
             household_wants: vec![],
             plans_from_spare_money: false,
             restock_by_shares: false,
+            household_shares: Vec::new(),
+            seller_reaches: Vec::new(),
             adjustments: Vec::new(),
         }
     }
@@ -711,6 +751,142 @@ mod tests {
         with.market_clearing = Some(policy(&[1, 2]));
         let catalog = MaterialCatalog::try_new(with).expect("valid");
         assert_eq!(catalog.catalog_digest(), PINNED_POLICY_DIGEST);
+    }
+
+    #[test]
+    fn one_row_a_product_keeps_its_bytes() {
+        let rows = vec![
+            want(9, WantTier::Comfort, 2, 3),
+            want(9, WantTier::Luxury, 2, 1),
+        ];
+        let catalog = MaterialCatalog::try_new(with_wants(rows)).expect("valid");
+        // Taken from the code before the two tables existed.
+        assert_eq!(
+            catalog.catalog_digest(),
+            [
+                73, 233, 43, 139, 22, 111, 224, 93, 50, 172, 36, 202, 125, 14, 207, 53, 183, 109,
+                161, 119, 252, 99, 45, 142, 45, 55, 118, 235, 53, 194, 118, 193
+            ]
+        );
+    }
+
+    fn seller(n: u8) -> crate::SiteId {
+        crate::SiteId::from_bytes([n; 32])
+    }
+
+    fn share(principal: u8, seller_site: u8, weight: u64) -> HouseholdPurchaseShare {
+        HouseholdPurchaseShare {
+            principal_id: FinalDemandPrincipalId::from_bytes([principal; 32]),
+            seller_site_id: seller(seller_site),
+            good_id: good(2),
+            unit_id: unit(2),
+            weight,
+        }
+    }
+
+    fn reach(seller_site: u8, opening_reach: u64) -> SellerOpeningReach {
+        SellerOpeningReach {
+            site_id: seller(seller_site),
+            good_id: good(2),
+            unit_id: unit(2),
+            opening_reach,
+        }
+    }
+
+    fn sharing(
+        shares: Vec<HouseholdPurchaseShare>,
+        reaches: Vec<SellerOpeningReach>,
+    ) -> MaterialCatalogDefinition {
+        let mut definition = with_wants(vec![]);
+        let order = definition.market_clearing.as_mut().expect("a policy");
+        order.household_shares = shares;
+        order.seller_reaches = reaches;
+        definition
+    }
+
+    #[test]
+    fn shares_write_version_twelve() {
+        let plain = crate::wire::catalog_bytes(&with_wants(vec![])).expect("bytes");
+        let shared = sharing(
+            vec![share(9, 8, 4), share(9, 7, 6)],
+            vec![reach(8, 50), reach(7, 100)],
+        );
+        let catalog = MaterialCatalog::try_new(shared).expect("valid");
+        let bytes = crate::wire::catalog_bytes(&catalog).expect("bytes");
+        let domain = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES;
+        assert_eq!(&bytes[..domain.len()], domain);
+        assert_eq!(bytes[domain.len()], 0);
+        let head = domain.len() + 1;
+        assert_eq!(bytes[head..head + 2], [0x00, 0x0c]);
+        // The body is the bytes without shares, then the tail: shares, then reaches, each in key order.
+        let mut tail = 2_u32.to_be_bytes().to_vec();
+        for (seller_site, weight) in [(7_u8, 6_u64), (8, 4)] {
+            tail.extend_from_slice(&[9; 32]);
+            tail.extend_from_slice(&[seller_site; 32]);
+            tail.extend_from_slice(&[2; 32]);
+            tail.extend_from_slice(&[2; 32]);
+            tail.extend_from_slice(&weight.to_be_bytes());
+        }
+        tail.extend_from_slice(&2_u32.to_be_bytes());
+        for (seller_site, units) in [(7_u8, 100_u64), (8, 50)] {
+            tail.extend_from_slice(&[seller_site; 32]);
+            tail.extend_from_slice(&[2; 32]);
+            tail.extend_from_slice(&[2; 32]);
+            tail.extend_from_slice(&units.to_be_bytes());
+        }
+        assert_eq!(tail.len(), 4 + 2 * 136 + 4 + 2 * 104);
+        assert!(bytes.ends_with(&tail));
+        assert_eq!(
+            &bytes[head + 2..bytes.len() - tail.len()],
+            &plain[head..],
+            "the bytes without shares come between the version and the tail"
+        );
+        let order = catalog.market_clearing.as_ref().expect("a policy");
+        let principal = FinalDemandPrincipalId::from_bytes([9; 32]);
+        let found = order.shares_of(principal, good(2), unit(2));
+        assert_eq!(
+            found.iter().map(|row| row.weight).collect::<Vec<_>>(),
+            vec![6, 4]
+        );
+        assert_eq!(order.shares_of(principal, good(1), unit(1)), []);
+        assert_eq!(order.reach_of(seller(8), good(2), unit(2)), Some(50));
+        assert_eq!(order.reach_of(seller(9), good(2), unit(2)), None);
+    }
+
+    #[test]
+    fn shares_are_refused_when_they_do_not_stand() {
+        let ok = || vec![share(9, 7, 6), share(9, 8, 4)];
+        let reaches = || vec![reach(7, 100), reach(8, 50)];
+        MaterialCatalog::try_new(sharing(ok(), reaches())).expect("the pair is admitted");
+        let invalid = |definition| {
+            matches!(
+                MaterialCatalog::try_new(definition),
+                Err(MaterialCircuitError::FinalDemandInvariant)
+            )
+        };
+        assert!(invalid(sharing(ok(), vec![reach(7, 100)])), "no reach");
+        assert!(
+            invalid(sharing(vec![share(9, 7, 0), share(9, 8, 4)], reaches())),
+            "zero weight"
+        );
+        assert!(
+            invalid(sharing(ok(), vec![reach(7, 100), reach(8, 0)])),
+            "zero reach under a share"
+        );
+        assert!(
+            invalid(sharing(vec![], reaches())),
+            "reaches without shares"
+        );
+        assert!(
+            invalid(sharing(vec![share(9, 7, 6), share(9, 7, 6)], reaches())),
+            "one seller twice"
+        );
+        let mut elsewhere = share(9, 7, 6);
+        elsewhere.good_id = good(3);
+        elsewhere.unit_id = unit(3);
+        let mut definition = sharing(vec![elsewhere, share(9, 8, 4)], reaches());
+        definition.commodities.push(storable(3));
+        assert!(invalid(definition), "a product outside the paying order");
     }
 
     #[test]

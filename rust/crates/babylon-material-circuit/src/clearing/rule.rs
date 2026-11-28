@@ -5,7 +5,8 @@
 //! keeps the difference. The rule is one pure function over exact integers.
 
 use crate::{
-    AdjustmentRule, FinalDemandPrincipalId, GoodId, HouseholdWant, MaterialCircuitError, UnitId,
+    AdjustmentRule, FinalDemandPrincipalId, GoodId, HouseholdPurchaseShare, HouseholdWant,
+    MaterialCircuitError, SellerOpeningReach, SiteId, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -25,6 +26,12 @@ pub struct MarketClearingPolicy {
     /// The rules of ADR314 this policy asks for, in the order of `AdjustmentRule`, each once.
     /// Empty keeps today's behaviour and bytes.
     pub adjustments: Vec<AdjustmentRule>,
+    /// Each row's opening weight where an account's product has several sellers (C1), in canonical order
+    /// (account, good, unit, seller). Empty keeps one row a product, today's bytes and today's play.
+    pub household_shares: Vec<HouseholdPurchaseShare>,
+    /// What each seller of such a product could make at the opening (C4), in canonical order (site, good,
+    /// unit). Empty exactly when `household_shares` is.
+    pub seller_reaches: Vec<SellerOpeningReach>,
 }
 
 impl MarketClearingPolicy {
@@ -50,6 +57,37 @@ impl MarketClearingPolicy {
             .household_wants
             .partition_point(|row| row.principal_id <= principal);
         &self.household_wants[start..end]
+    }
+
+    /// The share rows of one account's product, in seller order (empty for a product with one row).
+    ///
+    /// It reads an admitted catalog, whose shares are in canonical order, so the rows are one
+    /// contiguous run found by binary search.
+    #[must_use]
+    pub fn shares_of(
+        &self,
+        principal: FinalDemandPrincipalId,
+        good: GoodId,
+        unit: UnitId,
+    ) -> &[HouseholdPurchaseShare] {
+        let key = (principal, good, unit);
+        let head = |row: &HouseholdPurchaseShare| (row.principal_id, row.good_id, row.unit_id);
+        let start = self.household_shares.partition_point(|row| head(row) < key);
+        let end = self
+            .household_shares
+            .partition_point(|row| head(row) <= key);
+        &self.household_shares[start..end]
+    }
+
+    /// One seller's opening reach for a product, or `None` when the seller has no row.
+    #[must_use]
+    pub fn reach_of(&self, site: SiteId, good: GoodId, unit: UnitId) -> Option<u64> {
+        self.seller_reaches
+            .binary_search_by_key(&(site, good, unit), |row| {
+                (row.site_id, row.good_id, row.unit_id)
+            })
+            .ok()
+            .map(|index| self.seller_reaches[index].opening_reach)
     }
 }
 

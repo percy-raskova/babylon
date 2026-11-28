@@ -697,6 +697,8 @@ fn opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
     catalog.market_clearing = Some(crate::MarketClearingPolicy {
         plans_from_spare_money: false,
         restock_by_shares: false,
+        household_shares: Vec::new(),
+        seller_reaches: Vec::new(),
         adjustments: Vec::new(),
         paying_order: vec![(g(), u()), (other, u())],
         household_wants: vec![crate::HouseholdWant {
@@ -774,6 +776,169 @@ fn a_purchase_row_for_a_want_alone_with_a_stock_target_is_refused() {
         super::validate(&catalog, &state),
         Err(MaterialCircuitError::FinalDemandInvariant)
     );
+}
+
+fn second_seller() -> SiteId {
+    SiteId::from_bytes([9; 32])
+}
+
+/// The fixture where the household's good clears by price and has two sellers: the first and a second retail
+/// merchant of the same place, each with its offer, handling and purchase row, and the weights 6 and 4.
+fn opening_with_two_rows() -> (MaterialCatalog, MaterialCircuitState) {
+    let (catalog, mut state) = opening(16, 0);
+    let mut catalog = catalog.into_definition();
+    let second = second_seller();
+    catalog.site_logistics_nodes.push(SiteLogisticsNode {
+        site_id: second,
+        node_id: LogisticsNodeId::from_bytes([9; 32]),
+    });
+    let mut merchant = catalog.merchants[0].clone();
+    merchant.site_id = second;
+    catalog.merchants.push(merchant);
+    catalog
+        .handling_coefficients
+        .push(MerchantHandlingCoefficient {
+            site_id: second,
+            good_id: g(),
+            unit_id: u(),
+            hours_per_unit: 1,
+            units: 1,
+        });
+    catalog.market_clearing = Some(crate::MarketClearingPolicy {
+        plans_from_spare_money: false,
+        restock_by_shares: false,
+        adjustments: Vec::new(),
+        household_shares: [(s(), 6), (second, 4)]
+            .into_iter()
+            .map(|(seller_site_id, weight)| crate::HouseholdPurchaseShare {
+                principal_id: h(),
+                seller_site_id,
+                good_id: g(),
+                unit_id: u(),
+                weight,
+            })
+            .collect(),
+        seller_reaches: [(s(), 100), (second, 50)]
+            .into_iter()
+            .map(|(site_id, opening_reach)| crate::SellerOpeningReach {
+                site_id,
+                good_id: g(),
+                unit_id: u(),
+                opening_reach,
+            })
+            .collect(),
+        paying_order: vec![(g(), u())],
+        household_wants: vec![],
+    });
+    let rows = household_rows(&mut state);
+    rows.offers.clear();
+    for site in [s(), second] {
+        rows.offers.push(SellerOffer {
+            site_id: site,
+            good_id: g(),
+            unit_id: u(),
+            unit_price: cash(4),
+            pricing: PricePolicy::Responsive {
+                minimum: cash(4),
+                maximum: cash(4),
+                step: cash(1),
+                target_stock: 0,
+            },
+        });
+    }
+    let mut row = rows.household_purchases[0].clone();
+    row.retailer_site_id = second;
+    rows.household_purchases.push(row);
+    crate::canonicalize(rows);
+    (
+        MaterialCatalog::try_new(catalog).expect("valid fixture definitions"),
+        state,
+    )
+}
+
+fn with_policy_tables(catalog: MaterialCatalog, keep: bool) -> MaterialCatalog {
+    let mut definition = catalog.into_definition();
+    if !keep {
+        let policy = definition.market_clearing.as_mut().expect("a policy");
+        policy.household_shares.clear();
+        policy.seller_reaches.clear();
+    }
+    MaterialCatalog::try_new(definition).expect("valid definitions")
+}
+
+#[test]
+fn two_rows_of_a_key_with_shares_are_admitted_in_seller_order() {
+    let (catalog, state) = opening_with_two_rows();
+    super::validate(&catalog, &state).expect("two rows with their shares pass validation");
+    let sellers: Vec<_> = household_rows(&mut state.clone())
+        .household_purchases
+        .iter()
+        .map(|row| row.retailer_site_id)
+        .collect();
+    assert_eq!(sellers, vec![s(), second_seller()]);
+    let (_, mut shuffled) = opening_with_two_rows();
+    household_rows(&mut shuffled).household_purchases.reverse();
+    crate::canonicalize(household_rows(&mut shuffled));
+    assert_eq!(shuffled, state, "the sort key ends with the seller");
+}
+
+#[test]
+fn a_second_row_without_shares_is_refused() {
+    let (catalog, state) = opening_with_two_rows();
+    let catalog = with_policy_tables(catalog, false);
+    assert_eq!(
+        super::validate(&catalog, &state),
+        Err(MaterialCircuitError::FinalDemandInvariant)
+    );
+}
+
+#[test]
+fn the_same_seller_twice_is_a_duplicate_row() {
+    let (catalog, mut state) = opening_with_two_rows();
+    let rows = household_rows(&mut state);
+    rows.household_purchases[1].retailer_site_id = s();
+    assert_eq!(
+        super::validate(&catalog, &state),
+        Err(MaterialCircuitError::DuplicateRow)
+    );
+}
+
+#[test]
+fn a_share_for_a_single_row_is_refused() {
+    let (catalog, mut state) = opening_with_two_rows();
+    household_rows(&mut state).household_purchases.truncate(1);
+    assert_eq!(
+        super::validate(&catalog, &state),
+        Err(MaterialCircuitError::FinalDemandInvariant)
+    );
+}
+
+#[test]
+fn a_share_for_no_row_of_the_key_is_refused() {
+    let (catalog, mut state) = opening_with_two_rows();
+    let rows = household_rows(&mut state);
+    rows.household_purchases[1].retailer_site_id = SiteId::from_bytes([10; 32]);
+    assert_eq!(
+        super::validate(&catalog, &state),
+        Err(MaterialCircuitError::FinalDemandInvariant)
+    );
+}
+
+#[test]
+fn rows_of_one_key_with_different_caps_are_refused() {
+    for edit in [
+        (|row: &mut HouseholdPurchasePolicy| row.maximum_purchase = 3)
+            as fn(&mut HouseholdPurchasePolicy),
+        |row| row.target_closing_stock = 1,
+        |row| row.enabled = false,
+    ] {
+        let (catalog, mut state) = opening_with_two_rows();
+        edit(&mut household_rows(&mut state).household_purchases[1]);
+        assert_eq!(
+            super::validate(&catalog, &state),
+            Err(MaterialCircuitError::FinalDemandInvariant)
+        );
+    }
 }
 
 /// The fixture with a want, paid a wage of $4.000012 at its opening (4 hours at $1.000003), taxed at

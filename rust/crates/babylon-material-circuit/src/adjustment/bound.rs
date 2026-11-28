@@ -372,16 +372,29 @@ impl Reading<'_> {
         Ok(made)
     }
 
-    /// What the provider performed in the closed period for buyers other than this site.
-    fn others(&self, provider: SiteId, input: &InputOutputCoefficient, site: SiteId) -> u64 {
-        self.tables
+    /// What the provider performed in the closed period for buyers other than this site, and for this site.
+    fn performed_split(
+        &self,
+        provider: SiteId,
+        input: &InputOutputCoefficient,
+        site: SiteId,
+    ) -> (u64, u64) {
+        let mut others = 0_u64;
+        let mut mine = 0_u64;
+        for row in self
+            .tables
             .performed
             .get(&(provider, input.good_id, input.unit_id))
             .into_iter()
             .flatten()
-            .filter(|row| row.buyer != AccountId::Site(site))
-            .map(|row| row.performed_quantity)
-            .fold(0_u64, u64::saturating_add)
+        {
+            if row.buyer == AccountId::Site(site) {
+                mine = mine.saturating_add(row.performed_quantity);
+            } else {
+                others = others.saturating_add(row.performed_quantity);
+            }
+        }
+        (others, mine)
     }
 
     /// One maker's request: the batches capacity, inputs and money allow, and what set the cut.
@@ -414,9 +427,9 @@ impl Reading<'_> {
             let mut prices = Vec::with_capacity(rows.len());
             for policy in rows {
                 let provider = policy.provider_site_id;
+                let (others, mine) = self.performed_split(provider, input, request.site_id);
                 available.push(
-                    self.made(provider, input, bound)?
-                        .saturating_sub(self.others(provider, input, request.site_id))
+                    offered(self.made(provider, input, bound)?, others, mine)
                         .min(policy.quantity_per_period)
                         .min(policy.maximum_purchase),
                 );
@@ -697,9 +710,22 @@ pub(crate) fn rebound(
     bound_hiring(catalog, state, performance, maintenance, next_period)
 }
 
+/// What a provider offers one buyer of a service. `made` is what it plans for the next period; `others` is what it
+/// performed in the closed period for every other buyer and `mine` what it performed for this buyer. Where the
+/// plan covers all of that, the buyer is offered the plan less the others'. Where it is under it, the shortfall
+/// is shared: the buyer is offered its own share of the plan, `floor(made x mine / (others + mine))`.
+fn offered(made: u64, others: u64, mine: u64) -> u64 {
+    let performed = u128::from(others) + u128::from(mine);
+    if u128::from(made) >= performed {
+        return made - others;
+    }
+    let share = u128::from(made) * u128::from(mine) / performed;
+    u64::try_from(share).unwrap_or(u64::MAX)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{batches_within, provider_first};
+    use super::{batches_within, offered, provider_first};
     use crate::ProcessId;
     use std::collections::{BTreeMap, BTreeSet};
 
@@ -743,5 +769,21 @@ mod tests {
         // A cycle falls back to process id order.
         let cycle = BTreeMap::from([(low, BTreeSet::from([high])), (high, BTreeSet::from([low]))]);
         assert_eq!(provider_first(&cycle), vec![low, high]);
+    }
+
+    #[test]
+    fn a_shortfall_is_shared_by_what_each_buyer_took() {
+        // Performed 1,000: 990 for others, 10 for this site; planned 990. Today's rule offers none.
+        assert_eq!(offered(990, 990, 10), 9);
+        // Planned 1,000 or more: the plan less the others', as before.
+        assert_eq!(offered(1_000, 990, 10), 10);
+        assert_eq!(offered(1_500, 990, 10), 510);
+        // A site that took nothing in the closed period: as before.
+        assert_eq!(offered(990, 990, 0), 0);
+        assert_eq!(offered(1_200, 990, 0), 210);
+        assert_eq!(offered(500, 990, 0), 0);
+        // The whole plan goes to a lone buyer; a share is worked without overflow.
+        assert_eq!(offered(7, 0, 10), 7);
+        assert_eq!(offered(u64::MAX - 1, u64::MAX, u64::MAX), u64::MAX / 2);
     }
 }

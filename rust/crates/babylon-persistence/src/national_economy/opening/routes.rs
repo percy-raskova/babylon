@@ -1,12 +1,14 @@
 //! Source-compatible directed paths, finite shared pools and coarse game journeys.
 use super::{Builder, NationalOpeningError, Result};
+use crate::economic_catalog::CatalogCapacity;
 use crate::national_transport::{CargoClass, NationalTransportReference};
+use babylon_kernel::economic_identity::TradeSet;
 use babylon_kernel::economic_location::EconomicLocation;
 
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
-    CorridorId, RouteId, RouteStage, RouteStageCapacity, SharedCapacitySupply, SupplierRoute,
-    SupplierTransport,
+    AidTransport, CommodityKind, CorridorId, GoodId, RollingProcessSupply, RouteId, RouteStage,
+    RouteStageCapacity, SharedCapacitySupply, SupplierRoute, SupplierTransport, UnitId,
 };
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -175,7 +177,7 @@ fn corridor(key: &str) -> CorridorId {
 pub(super) fn finish(builder: &mut Builder<'_>) -> Result<()> {
     let mut network = Network::new(builder.transport)?;
     let mut routes = BTreeSet::new();
-    let capacities = capacities(builder)?;
+    let mut capacities = capacities(builder)?;
     add_replenishment_routes(builder)?;
     add_route_stages(builder, &mut network, &mut routes)?;
     let remote = builder
@@ -196,6 +198,9 @@ pub(super) fn finish(builder: &mut Builder<'_>) -> Result<()> {
             let to = builder.aid.children[2].location;
             add_stage(builder, &mut network, from, to, CargoClass::General, id)?;
         }
+    }
+    if builder.policy.trades == TradeSet::Twelve {
+        fit_rooms(builder, &mut capacities)?;
     }
     // Current capacity is defined only for principals used by a route or merchant.
     let used: BTreeSet<_> = builder
@@ -262,6 +267,129 @@ fn capacities(builder: &Builder<'_>) -> Result<BTreeMap<CorridorId, u64>> {
     }
 
     Ok(capacities)
+}
+
+/// Under schema 8, the room of every pool a route passes is the larger of its designed figure and what the
+/// opening's own rows may ask of it in one period (`traffic`). The designed figures are one for each kind of lane,
+/// made for an earlier scenario (a county's local road 20 kt, an airport's handling 1 kt); the rebuilt opening's
+/// restocking rows alone may ask half as much again as the pools pass. The transport reference and the map's
+/// folding, which reads a hub road's designed room, are not changed. A merchant's own pool is `capacities`' and is
+/// not touched.
+///
+/// The engine's row bound keeps a workplace's machines to a few ages (`MOST_AGES`, `ROW_BOUND` in
+/// `opening/equipment.rs`), so a cohort is an eighth or more of its machines and the rooms are wide for goods; they
+/// are fitted again when machine orders are made even.
+///
+/// # Errors
+/// `Arithmetic` when a room does not fit `u64`; `Policy` or `Identity` for a row the policy or the sites do not name.
+fn fit_rooms(builder: &Builder<'_>, capacities: &mut BTreeMap<CorridorId, u64>) -> Result<()> {
+    for (pool, ask) in traffic(builder)? {
+        let ask = u64::try_from(ask).map_err(|_| NationalOpeningError::Arithmetic)?;
+        let room = capacities
+            .get_mut(&pool)
+            .ok_or(NationalOpeningError::Route)?;
+        *room = (*room).max(ask);
+    }
+    Ok(())
+}
+
+/// What the opening's own rows may ask of each pool in one period, in grams, summed over the routes that pass it:
+/// - each restocking row on the route: `maximum_purchase x grams_per_unit` of its good;
+/// - each machine policy on the route (the buyer's process, its supplier, the equipment good): the units of the
+///   LARGEST of the buyer's opening cohorts times the equipment's grams. A workplace's machines come due one cohort
+///   at a time (`valuation/equipment.rs` `wear`); the order is sent in the next period's first pass, ahead of the
+///   goods, and is never cancelled, so a route carries a whole cohort or the goods wait. The policy's
+///   `maximum_purchase_per_period` (what the buyer's people could install) is NOT used;
+/// - each routed aid mandate on the route: `maximum_quantity x grams_per_unit` of its good.
+///
+/// Worked in `u128`.
+fn traffic(builder: &Builder<'_>) -> Result<BTreeMap<CorridorId, u128>> {
+    let opening = &builder.opening;
+    let grams: BTreeMap<(GoodId, UnitId), u128> = builder
+        .policy
+        .commodities
+        .values()
+        .filter_map(|good| match good.kind {
+            CommodityKind::Storable { grams_per_unit } => {
+                Some(((good.good_id, good.unit_id), u128::from(grams_per_unit)))
+            }
+            CommodityKind::PeriodService { .. } => None,
+        })
+        .collect();
+    let grams_of =
+        |key: &(GoodId, UnitId)| grams.get(key).copied().ok_or(NationalOpeningError::Policy);
+    let routes: BTreeMap<_, RouteId> = opening
+        .logistics
+        .supplier_routes
+        .iter()
+        .map(|r| {
+            (
+                (r.buyer_site_id, r.supplier_site_id, r.good_id, r.unit_id),
+                r.route_id,
+            )
+        })
+        .collect();
+    let mut pools_of = BTreeMap::<RouteId, Vec<CorridorId>>::new();
+    for member in &opening.logistics.memberships {
+        pools_of
+            .entry(member.route_id)
+            .or_default()
+            .push(member.corridor_id);
+    }
+    let mut asks = BTreeMap::<CorridorId, u128>::new();
+    let mut add = |route: &RouteId, amount: u128| {
+        for pool in pools_of.get(route).map_or(&[][..], Vec::as_slice) {
+            *asks.entry(*pool).or_default() += amount;
+        }
+    };
+    for row in &opening.policies.replenishment {
+        let key = (row.good_id, row.unit_id);
+        if let Some(route) = routes.get(&(row.buyer_site_id, row.supplier_site_id, key.0, key.1)) {
+            add(route, u128::from(row.maximum_purchase) * grams_of(&key)?);
+        }
+    }
+    if let CatalogCapacity::Rolling(RollingProcessSupply::Equipment(equipment)) = &opening.capacity
+    {
+        let definitions: BTreeMap<_, _> = equipment.definitions.iter().map(|d| (d.id, d)).collect();
+        let bindings: BTreeMap<_, _> = equipment
+            .bindings
+            .iter()
+            .map(|b| (b.process_id, b))
+            .collect();
+        for policy in &equipment.investment_policies {
+            let binding = bindings
+                .get(&policy.process_id)
+                .ok_or(NationalOpeningError::Identity)?;
+            let definition = definitions
+                .get(&binding.definition_id)
+                .ok_or(NationalOpeningError::Policy)?;
+            let key = (definition.equipment_good_id, definition.equipment_unit_id);
+            let cohort = opening
+                .equipment_position
+                .cohorts
+                .iter()
+                .filter(|c| c.process_id == policy.process_id)
+                .map(|c| c.units)
+                .max()
+                .unwrap_or(0);
+            if let Some(route) =
+                routes.get(&(binding.site_id, policy.supplier_site_id, key.0, key.1))
+            {
+                add(route, u128::from(cohort) * grams_of(&key)?);
+            }
+        }
+    }
+    // The mandates reach `opening.policies` only after the routes are finished: read the builder's own.
+    for mandate in &builder.aid.mandates {
+        if let AidTransport::Routed { route_id, .. } = mandate.transport {
+            let key = (mandate.good_id, mandate.unit_id);
+            add(
+                &route_id,
+                u128::from(mandate.maximum_quantity) * grams_of(&key)?,
+            );
+        }
+    }
+    Ok(asks)
 }
 
 /// The grams a merchant's own pool holds for one handling row: the units its `hours` handle, `floor(hours x units /

@@ -5,11 +5,11 @@ use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::geography::CountyGeoid;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    AccountId, CommodityKind, EquipmentAssetId, FinalDemandPrincipalId, GoodId, HouseholdCohort,
-    HouseholdKind, HouseholdNeedBasis, HouseholdWant, LaborCompensation, ProcessId,
-    ProductiveEquipment, PublicAccountId, PublicProgramTerms, PublicSpendingRule,
-    PublicTransferTreatment, RollingProcessSupply, SellerOffer, ServiceConnection, SiteId,
-    TaxBasis, WantTier,
+    AccountId, AidTransport, CommodityKind, CorridorId, EquipmentAssetId, FinalDemandPrincipalId,
+    GoodId, HouseholdCohort, HouseholdKind, HouseholdNeedBasis, HouseholdWant, LaborCompensation,
+    ProcessId, ProductiveEquipment, PublicAccountId, PublicProgramTerms, PublicSpendingRule,
+    PublicTransferTreatment, RollingProcessSupply, RouteId, SellerOffer, ServiceConnection, SiteId,
+    TaxBasis, UnitId, WantTier,
 };
 use babylon_persistence::economic_catalog::{
     self, CapturedEconomicCatalog, EconomicCatalogError, EconomicCatalogInput, SourceArtifact,
@@ -4714,4 +4714,211 @@ fn a_workplace_opens_at_its_restocking_target() {
         nobody.len()
     );
     assert!(set.values().sum::<u64>() > 0);
+}
+
+// ---- Task 14k: a route opens with room for the opening's own traffic ----
+
+/// What the opening's own rows may ask of one pool in a period, in grams: its restocking rows, its machine orders
+/// and its routed aid.
+#[derive(Default, Clone, Copy)]
+struct PoolAsk {
+    goods: u128,
+    machines: u128,
+    aid: u128,
+}
+
+impl PoolAsk {
+    fn total(self) -> u128 {
+        self.goods + self.machines + self.aid
+    }
+}
+
+/// The pools' asks, recomputed from the compiled opening alone.
+fn pool_asks(opening: &economic_catalog::CapturedEconomicCatalog) -> BTreeMap<CorridorId, PoolAsk> {
+    let opening = opening.opening();
+    let grams: BTreeMap<(GoodId, UnitId), u128> = opening
+        .commodities
+        .iter()
+        .filter_map(|row| match row.kind {
+            CommodityKind::Storable { grams_per_unit } => {
+                Some(((row.good_id, row.unit_id), u128::from(grams_per_unit)))
+            }
+            CommodityKind::PeriodService { .. } => None,
+        })
+        .collect();
+    let routes: BTreeMap<_, RouteId> = opening
+        .logistics
+        .supplier_routes
+        .iter()
+        .map(|r| {
+            (
+                (r.buyer_site_id, r.supplier_site_id, r.good_id, r.unit_id),
+                r.route_id,
+            )
+        })
+        .collect();
+    let mut pools_of = BTreeMap::<RouteId, Vec<CorridorId>>::new();
+    for member in &opening.logistics.memberships {
+        pools_of
+            .entry(member.route_id)
+            .or_default()
+            .push(member.corridor_id);
+    }
+    let mut asks = BTreeMap::<CorridorId, PoolAsk>::new();
+    let mut add = |route: &RouteId, grams: u128, kind: fn(&mut PoolAsk) -> &mut u128| {
+        for pool in pools_of.get(route).map_or(&[][..], Vec::as_slice) {
+            *kind(asks.entry(*pool).or_default()) += grams;
+        }
+    };
+    for row in &opening.policies.replenishment {
+        let key = (row.good_id, row.unit_id);
+        if let Some(route) = routes.get(&(row.buyer_site_id, row.supplier_site_id, key.0, key.1)) {
+            add(route, u128::from(row.maximum_purchase) * grams[&key], |a| {
+                &mut a.goods
+            });
+        }
+    }
+    if let CatalogCapacity::Rolling(RollingProcessSupply::Equipment(equipment)) = &opening.capacity
+    {
+        let definitions: BTreeMap<_, _> = equipment.definitions.iter().map(|d| (d.id, d)).collect();
+        let bindings: BTreeMap<_, _> = equipment
+            .bindings
+            .iter()
+            .map(|b| (b.process_id, b))
+            .collect();
+        for policy in &equipment.investment_policies {
+            let binding = bindings[&policy.process_id];
+            let definition = definitions[&binding.definition_id];
+            let key = (definition.equipment_good_id, definition.equipment_unit_id);
+            let cohort = opening
+                .equipment_position
+                .cohorts
+                .iter()
+                .filter(|c| c.process_id == policy.process_id)
+                .map(|c| c.units)
+                .max()
+                .unwrap_or(0);
+            let Some(route) = routes.get(&(binding.site_id, policy.supplier_site_id, key.0, key.1))
+            else {
+                continue;
+            };
+            add(route, u128::from(cohort) * grams[&key], |a| &mut a.machines);
+        }
+    }
+    for mandate in &opening.policies.aid_mandates {
+        if let AidTransport::Routed { route_id, .. } = mandate.transport {
+            let key = (mandate.good_id, mandate.unit_id);
+            add(
+                &route_id,
+                u128::from(mandate.maximum_quantity) * grams[&key],
+                |a| &mut a.aid,
+            );
+        }
+    }
+    asks
+}
+
+#[test]
+fn a_route_has_room_for_the_openings_own_traffic() {
+    let catalog = captured();
+    let opening = catalog.opening();
+    let reference = babylon_persistence::national_transport::national_transport_reference()
+        .expect("the transport reference");
+    let named: BTreeMap<CorridorId, (&str, u128)> = reference
+        .pools()
+        .iter()
+        .map(|pool| {
+            let mut bytes = b"NationalFreightPoolV1\0".to_vec();
+            bytes.extend_from_slice(pool.id.as_bytes());
+            (
+                CorridorId::from_bytes(babylon_kernel::content_digest::sha256_of(&bytes)),
+                (pool.id.as_str(), u128::from(pool.capacity_grams)),
+            )
+        })
+        .collect();
+    let asks = pool_asks(catalog);
+    let member: BTreeSet<CorridorId> = opening
+        .logistics
+        .memberships
+        .iter()
+        .map(|m| m.corridor_id)
+        .collect();
+    // kind of pool -> (pools, pools raised, designed room, goods asked, machines asked, aid asked, fitted room)
+    let mut kinds = BTreeMap::<String, [u128; 7]>::new();
+    for supply in &opening.logistics.shared_capacity {
+        if !member.contains(&supply.corridor_id) {
+            continue;
+        }
+        let (id, designed) = named[&supply.corridor_id];
+        let ask = asks.get(&supply.corridor_id).copied().unwrap_or_default();
+        let room = u128::from(supply.grams_per_period);
+        assert!(
+            room >= ask.total(),
+            "{id}: room {room} under an ask of {}",
+            ask.total()
+        );
+        assert_eq!(room, designed.max(ask.total()), "{id}");
+        let parts: Vec<&str> = id.split('|').collect();
+        let kind = if parts[0] == "lane" {
+            format!(
+                "{}|{}|{}",
+                parts[0],
+                parts[1].split(':').next().unwrap_or(""),
+                parts[parts.len() - 1]
+            )
+        } else {
+            format!("{}|{}", parts[0], parts[1].split(':').next().unwrap_or(""))
+        };
+        let row = kinds.entry(kind).or_default();
+        row[0] += 1;
+        row[1] += u128::from(room > designed);
+        row[2] += designed;
+        row[3] += ask.goods;
+        row[4] += ask.machines;
+        row[5] += ask.aid;
+        row[6] += room;
+    }
+    println!("by kind of pool: pools, raised, designed room, goods asked, machines asked, aid asked, fitted room (grams)");
+    for (kind, row) in &kinds {
+        println!("  {kind}: {row:?}");
+    }
+    let total: Vec<u128> = (0..7).map(|i| kinds.values().map(|r| r[i]).sum()).collect();
+    println!("  all: {total:?}");
+    // Reported, not asserted: a merchant that is also a maker is a SUPPLIER of its restocking rows.
+    let grams: BTreeMap<(GoodId, UnitId), u128> = opening
+        .commodities
+        .iter()
+        .filter_map(|row| match row.kind {
+            CommodityKind::Storable { grams_per_unit } => {
+                Some(((row.good_id, row.unit_id), u128::from(grams_per_unit)))
+            }
+            CommodityKind::PeriodService { .. } => None,
+        })
+        .collect();
+    let mut as_supplier = BTreeMap::<SiteId, u128>::new();
+    for row in &opening.policies.replenishment {
+        *as_supplier.entry(row.supplier_site_id).or_default() +=
+            u128::from(row.maximum_purchase) * grams[&(row.good_id, row.unit_id)];
+    }
+    let room: BTreeMap<_, _> = opening
+        .logistics
+        .shared_capacity
+        .iter()
+        .map(|r| (r.corridor_id, u128::from(r.grams_per_period)))
+        .collect();
+    let (mut makers, mut over) = (0_u64, 0_u64);
+    for site in &opening.sites {
+        let Some(merchant) = &site.merchant else {
+            continue;
+        };
+        if site.processes.is_empty() {
+            continue;
+        }
+        makers += 1;
+        over += u64::from(
+            as_supplier.get(&site.site_id).copied().unwrap_or(0) > room[&merchant.capacity_id],
+        );
+    }
+    println!("merchants that are also makers: {makers}; of them asked as a supplier more than their own pool's room: {over}");
+    assert!(total[1] > 0, "the opening raises pools");
 }

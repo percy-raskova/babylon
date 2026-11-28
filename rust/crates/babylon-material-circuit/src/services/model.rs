@@ -147,7 +147,7 @@ impl ServiceOutputReceipt {
     }
 }
 /// Independent close ceiling, including captured orders and zero-admission requests.
-pub const MAX_SERVICE_RECEIPTS_PER_PERIOD: usize = 3 * crate::MAX_MATERIAL_CIRCUIT_ROWS;
+pub const MAX_SERVICE_RECEIPTS_PER_PERIOD: usize = 6 * crate::MAX_MATERIAL_CIRCUIT_ROWS;
 
 impl ServicePerformanceReceipt {
     /// Check quantity partitions without claiming knowledge of absent production state.

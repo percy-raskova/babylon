@@ -358,7 +358,7 @@ mod tests {
             Currency::from_micro_units(7),
         )
         .expect("the fixture stock account admits the credit");
-        assert_eq!(book.stocks.len(), 393_216);
+        assert_eq!(book.stocks.len(), 524_288);
         book.credit_stock(
             key(MAX_WORKING_CARRYING_STOCKS - 1),
             Currency::from_micro_units(3),

@@ -74,7 +74,7 @@ fn disjoint_purchase_principals_fill_the_combined_bound_without_losing_cash() {
         6
     );
     let mut excess = purchase(COMBINED - 1);
-    excess.order = OutboundOrderId::Service(OrderId::from_bytes(identity(2 * FAMILY)));
+    excess.order = OutboundOrderId::Service(OrderId::from_bytes(identity(4 * FAMILY)));
     let unchanged = book.clone();
     assert_eq!(book.reserve_purchase(excess), Err(MonetaryError::RowLimit));
     assert_eq!(book, unchanged);

@@ -2268,7 +2268,25 @@ pub(crate) fn begin_close(
 #[cfg(test)]
 mod tests {
     use super::super::outbound::ensure_resource_group_count;
-    use crate::{MaterialCircuitError, MAX_FREIGHT_RESOURCE_REQUESTS};
+    use super::check_order_principal_limits;
+    use crate::{
+        MaterialCircuitError, MAX_FREIGHT_RESOURCE_REQUESTS, MAX_MATERIAL_CIRCUIT_ROWS,
+        MAX_SERVICE_RECEIPTS_PER_PERIOD,
+    };
+
+    #[test]
+    fn a_period_may_hold_the_service_orders_of_several_sellers_a_household() {
+        assert_eq!(check_order_principal_limits(0, 0, 131_073), Ok(()));
+        assert_eq!(check_order_principal_limits(0, 0, 262_144), Ok(()));
+        assert_eq!(
+            check_order_principal_limits(0, 0, 262_145),
+            Err(MaterialCircuitError::RowLimit)
+        );
+        assert_eq!(
+            MAX_SERVICE_RECEIPTS_PER_PERIOD,
+            6 * MAX_MATERIAL_CIRCUIT_ROWS
+        );
+    }
 
     #[test]
     fn resource_group_ceiling_accepts_maximum_and_refuses_plus_one() {

@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn transient_inventory_has_its_own_exact_finite_insertion_bound() {
-        let limit = 393_216;
+        let limit = 524_288;
         let mut inventory: InventoryLedger = (0..limit - 1).map(|i| (key(i), 1)).collect();
         credit_inventory(&mut inventory, key(limit - 1), 7)
             .expect("the fixture inventory admits the credit");

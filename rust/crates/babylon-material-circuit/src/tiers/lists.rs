@@ -570,6 +570,7 @@ impl<'a> Opening<'a> {
             0
         };
         let seller = purchase.retailer_site_id;
+        let shared = !self.policy.shares_of(key.0, key.1, key.2).is_empty();
         let (order_id, need_order) = if crate::services::is_service(self.catalog, key.1, key.2) {
             let buyer = AccountId::Household(key.0);
             (
@@ -580,8 +581,8 @@ impl<'a> Opening<'a> {
             )
         } else {
             (
-                records::recurring_household_want_order_id(period, key, want.tier),
-                households::recurring_household_order_id(period, key),
+                records::household_want_order_id(period, key, seller, want.tier, shared),
+                households::household_order_id(period, key, seller, shared),
             )
         };
         let place = self.policy.place(key.1, key.2).unwrap_or(usize::MAX);

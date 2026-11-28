@@ -116,8 +116,9 @@ pub use valuation::{
 };
 
 pub use tiers::{
-    household_standard, recurring_household_want_order_id, recurring_service_want_order_id,
-    HouseholdStandard, HouseholdTierReceipt, HouseholdWantReceipt,
+    household_standard, household_want_order_id, recurring_household_seller_want_order_id,
+    recurring_household_want_order_id, recurring_service_want_order_id, HouseholdStandard,
+    HouseholdTierReceipt, HouseholdWantReceipt,
 };
 pub use transition::{
     advance_material_circuit, advance_material_circuit_with_aid, close_material_period,

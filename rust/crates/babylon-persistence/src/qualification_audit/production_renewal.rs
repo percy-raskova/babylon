@@ -483,9 +483,11 @@ impl Audit {
             }
             if d.period != r.resolve_tick
                 || d.order_id
-                    != babylon_material_circuit::recurring_household_order_id(
+                    != babylon_material_circuit::household_order_id(
                         d.period,
                         (d.principal_id, d.good_id, d.unit_id),
+                        d.retailer_site_id,
+                        false,
                     )
                 || !seen.insert(d.principal_id)
                 || d.unit_price.micro_units() <= 0

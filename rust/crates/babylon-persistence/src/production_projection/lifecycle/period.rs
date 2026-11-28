@@ -170,7 +170,12 @@ pub(in crate::production_projection) fn admit_households(
             .ok_or(ProductionProjectionError::State)?;
         if row.period != prior.period
             || row.order_id
-                != babylon_material_circuit::recurring_household_order_id(prior.period, key)
+                != babylon_material_circuit::household_order_id(
+                    prior.period,
+                    key,
+                    policy.retailer_site_id,
+                    babylon_material_circuit::household_key_is_shared(catalog, key),
+                )
             || row.retailer_site_id != policy.retailer_site_id
             || row.unit_price != price
             || row.admitted_quantity > row.requested_quantity

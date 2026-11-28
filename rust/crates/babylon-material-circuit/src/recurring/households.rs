@@ -32,6 +32,60 @@ pub fn recurring_household_order_id(
     OrderId::from_bytes(content_digest::sha256_of(&bytes))
 }
 
+/// Exact identity of one seller's part of a household's need of a product that has several sellers.
+#[must_use]
+pub fn recurring_household_seller_order_id(
+    period: u64,
+    key: (FinalDemandPrincipalId, GoodId, UnitId),
+    seller: SiteId,
+) -> OrderId {
+    let mut bytes = b"babylon.recurring-household-order.v2\0".to_vec();
+    bytes.extend_from_slice(&period.to_be_bytes());
+    bytes.extend_from_slice(&key.0.as_bytes());
+    bytes.extend_from_slice(&key.1.as_bytes());
+    bytes.extend_from_slice(&key.2.as_bytes());
+    bytes.extend_from_slice(&seller.as_bytes());
+    OrderId::from_bytes(content_digest::sha256_of(&bytes))
+}
+
+/// The order id of a need's row: the version 2 id (it names its seller) when the key has share rows
+/// (`shared`), the version 1 id otherwise, which leaves the seller out.
+#[must_use]
+pub fn household_order_id(
+    period: u64,
+    key: (FinalDemandPrincipalId, GoodId, UnitId),
+    seller: SiteId,
+    shared: bool,
+) -> OrderId {
+    if shared {
+        recurring_household_seller_order_id(period, key, seller)
+    } else {
+        recurring_household_order_id(period, key)
+    }
+}
+
+/// Whether the catalog deals the account's product over several sellers (the key has share rows).
+#[must_use]
+pub fn household_key_is_shared(
+    catalog: &MaterialCatalog,
+    key: (FinalDemandPrincipalId, GoodId, UnitId),
+) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| !policy.shares_of(key.0, key.1, key.2).is_empty())
+}
+
+/// A purchase row's order id for the period: version 2 where its key has share rows.
+fn catalog_order_id(
+    catalog: &MaterialCatalog,
+    period: u64,
+    key: HouseholdKey,
+    seller: SiteId,
+) -> OrderId {
+    household_order_id(period, key, seller, household_key_is_shared(catalog, key))
+}
+
 fn desired(required: u64, buffer: u64, stock: u64) -> Result<u64> {
     if required == 0 {
         return Ok(0);
@@ -117,7 +171,7 @@ pub(crate) fn admit_household_orders(
         let Some(&opening_stock) = stock.get(&key) else {
             continue;
         };
-        let id = recurring_household_order_id(state.period, key);
+        let id = catalog_order_id(catalog, state.period, key, policy.retailer_site_id);
         if existing.contains(&id) {
             return Err(MaterialCircuitError::DuplicateRow);
         }
@@ -235,7 +289,7 @@ pub(crate) fn household_intents(
         let Some(&opening_stock) = stock.get(&key) else {
             continue;
         };
-        let order_id = recurring_household_order_id(state.period, key);
+        let order_id = catalog_order_id(catalog, state.period, key, policy.retailer_site_id);
         if existing.contains(&order_id) {
             return Err(MaterialCircuitError::DuplicateRow);
         }
@@ -488,7 +542,7 @@ fn bare_want_intents(
             retailer_site_id: purchase.retailer_site_id,
             good_id: key.1,
             unit_id: key.2,
-            order_id: recurring_household_order_id(state.period, key),
+            order_id: catalog_order_id(catalog, state.period, key, purchase.retailer_site_id),
             opening_stock: 0,
             required_quantity: 0,
             desired_quantity: 0,
@@ -885,7 +939,7 @@ fn validate_demand_receipts(
         }
         if !seen.insert(key)
             || demand.period != period
-            || demand.order_id != recurring_household_order_id(period, key)
+            || demand.order_id != catalog_order_id(catalog, period, key, policy.retailer_site_id)
             || demand.retailer_site_id != policy.retailer_site_id
             || demand.unit_price.micro_units() <= 0
             || demand.admitted_quantity > demand.requested_quantity
@@ -1072,10 +1126,8 @@ pub(crate) fn consume_household_needs(
         .map(|r| r.order_id)
         .collect();
     for policy in &rows.household_purchases {
-        let id = recurring_household_order_id(
-            state.period,
-            (policy.principal_id, policy.good_id, policy.unit_id),
-        );
+        let key = (policy.principal_id, policy.good_id, policy.unit_id);
+        let id = catalog_order_id(catalog, state.period, key, policy.retailer_site_id);
         if existing.contains(&id)
             || economy
                 .book
@@ -1118,17 +1170,24 @@ fn refuse_open_want_orders(
     let Some(policy) = &catalog.market_clearing else {
         return Ok(());
     };
-    let ids: BTreeSet<OrderId> = policy
-        .household_wants
-        .iter()
-        .map(|want| {
-            crate::tiers::recurring_household_want_order_id(
+    let mut ids = BTreeSet::<OrderId>::new();
+    for want in &policy.household_wants {
+        let key = (want.principal_id, want.good_id, want.unit_id);
+        let shares = policy.shares_of(key.0, key.1, key.2);
+        if shares.is_empty() {
+            ids.insert(crate::tiers::recurring_household_want_order_id(
+                period, key, want.tier,
+            ));
+        }
+        for share in shares {
+            ids.insert(crate::tiers::recurring_household_seller_want_order_id(
                 period,
-                (want.principal_id, want.good_id, want.unit_id),
+                key,
+                share.seller_site_id,
                 want.tier,
-            )
-        })
-        .collect();
+            ));
+        }
+    }
     if orders.iter().any(|r| ids.contains(&r.order_id))
         || ids
             .iter()
@@ -1281,5 +1340,68 @@ mod open_want_order_tests {
         );
         // The same orders of another period carry no want's identity of this one.
         assert_eq!(refuse_open_want_orders(&catalog, &book, &orders, 5), Ok(()));
+    }
+    fn hex(id: OrderId) -> String {
+        use std::fmt::Write as _;
+        id.as_bytes().iter().fold(String::new(), |mut out, b| {
+            write!(out, "{b:02x}").expect("a string takes a write");
+            out
+        })
+    }
+
+    fn key(n: u8) -> (FinalDemandPrincipalId, GoodId, UnitId) {
+        (
+            FinalDemandPrincipalId::from_bytes([1; 32]),
+            GoodId::from_bytes([2; 32]),
+            UnitId::from_bytes([n; 32]),
+        )
+    }
+
+    #[test]
+    fn one_row_a_product_keeps_the_version_one_order_ids() {
+        let key = key(3);
+        let seller = SiteId::from_bytes([8; 32]);
+        let v1 = "b4bc69038e10a9b13feb2845831eadabc7de8fbf7bfa55962cc4037c88a04f9a";
+        assert_eq!(hex(recurring_household_order_id(3, key)), v1);
+        assert_eq!(hex(household_order_id(3, key, seller, false)), v1);
+        let comfort = "81b7af42df96dcbba8bbe13ac01c902655d1bcda0771e8f06dd7742e3333aabd";
+        let luxury = "d1f42e0a62eefd50e64a721c6a308d580486746f00206ab00e476d3d15d69e5c";
+        for (tier, literal) in [(WantTier::Comfort, comfort), (WantTier::Luxury, luxury)] {
+            let id = crate::tiers::household_want_order_id(3, key, seller, tier, false);
+            assert_eq!(hex(id), literal);
+            assert_eq!(
+                id,
+                crate::tiers::recurring_household_want_order_id(3, key, tier)
+            );
+        }
+    }
+
+    #[test]
+    fn two_sellers_give_two_version_two_order_ids() {
+        let key = key(3);
+        let (a, b) = (SiteId::from_bytes([8; 32]), SiteId::from_bytes([9; 32]));
+        let v1 = recurring_household_order_id(3, key);
+        let (ia, ib) = (
+            recurring_household_seller_order_id(3, key, a),
+            recurring_household_seller_order_id(3, key, b),
+        );
+        assert_ne!(ia, ib);
+        assert!(ia != v1 && ib != v1);
+        assert_eq!(household_order_id(3, key, a, true), ia);
+        for tier in [WantTier::Comfort, WantTier::Luxury] {
+            let v1 = crate::tiers::recurring_household_want_order_id(3, key, tier);
+            let wa = crate::tiers::recurring_household_seller_want_order_id(3, key, a, tier);
+            let wb = crate::tiers::recurring_household_seller_want_order_id(3, key, b, tier);
+            assert!(wa != wb && wa != v1 && wb != v1 && wa != ia && wb != ib);
+            assert_eq!(
+                crate::tiers::household_want_order_id(3, key, a, tier, true),
+                wa
+            );
+        }
+        let comfort =
+            crate::tiers::recurring_household_seller_want_order_id(3, key, a, WantTier::Comfort);
+        let luxury =
+            crate::tiers::recurring_household_seller_want_order_id(3, key, a, WantTier::Luxury);
+        assert_ne!(comfort, luxury);
     }
 }

@@ -379,9 +379,11 @@ impl Audit {
         for row in rows {
             if row.period != tick
                 || row.order_id
-                    != babylon_material_circuit::recurring_household_order_id(
+                    != babylon_material_circuit::household_order_id(
                         tick,
                         (row.principal_id, row.good_id, row.unit_id),
+                        row.retailer_site_id,
+                        false,
                     )
                 || row.admitted_quantity > row.requested_quantity
                 || row.fulfilled_quantity > row.admitted_quantity

@@ -24,6 +24,42 @@ pub fn recurring_household_want_order_id(
     OrderId::from_bytes(content_digest::sha256_of(&bytes))
 }
 
+/// Exact identity of a household's want of one product in one tier in one period, at one of the
+/// product's several sellers.
+#[must_use]
+pub fn recurring_household_seller_want_order_id(
+    period: u64,
+    key: (FinalDemandPrincipalId, GoodId, UnitId),
+    seller: SiteId,
+    tier: WantTier,
+) -> OrderId {
+    let mut bytes = b"babylon.recurring-household-want-order.v2\0".to_vec();
+    bytes.extend_from_slice(&period.to_be_bytes());
+    bytes.extend_from_slice(&key.0.as_bytes());
+    bytes.extend_from_slice(&key.1.as_bytes());
+    bytes.extend_from_slice(&key.2.as_bytes());
+    bytes.extend_from_slice(&seller.as_bytes());
+    bytes.push(tier as u8);
+    OrderId::from_bytes(content_digest::sha256_of(&bytes))
+}
+
+/// The order id of a want's row: version 2 (it names its seller) when the key has share rows
+/// (`shared`), version 1 otherwise.
+#[must_use]
+pub fn household_want_order_id(
+    period: u64,
+    key: (FinalDemandPrincipalId, GoodId, UnitId),
+    seller: SiteId,
+    tier: WantTier,
+    shared: bool,
+) -> OrderId {
+    if shared {
+        recurring_household_seller_want_order_id(period, key, seller, tier)
+    } else {
+        recurring_household_want_order_id(period, key, tier)
+    }
+}
+
 /// Exact identity of a household's want of one service in one tier in one period.
 #[must_use]
 pub fn recurring_service_want_order_id(

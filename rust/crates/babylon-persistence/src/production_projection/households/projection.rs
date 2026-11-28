@@ -6,8 +6,8 @@ use babylon_kernel::economic_location::EconomicLocation;
 
 use babylon_material_circuit::{
     FinalDemandPrincipalId, GoodId, HouseholdCohort, HouseholdConsumptionReceipt,
-    HouseholdDemandReceipt, HouseholdNeed, HouseholdPurchasePolicy, MaterialCatalog,
-    MaterialCircuitState, SiteId, UnitId,
+    HouseholdDemandReceipt, HouseholdNeed, HouseholdPurchasePolicy, HouseholdPurchaseShare,
+    MaterialCatalog, MaterialCircuitState, SiteId, UnitId,
 };
 
 use babylon_tick::material_world::MaterialTickReceipts;
@@ -237,8 +237,13 @@ pub(in crate::production_projection) fn project_with_labels(
             .get(&key.0)
             .ok_or(ProductionProjectionError::State)?;
         let need = needs.get(&key).ok_or(ProductionProjectionError::State)?;
+        let shares = catalog
+            .market_clearing
+            .as_ref()
+            .map(|policy| policy.shares_of(key.0, key.1, key.2))
+            .unwrap_or_default();
         let seller = shown_seller(
-            catalog,
+            shares,
             key,
             policies.get(&key).ok_or(ProductionProjectionError::State)?,
             &offers,
@@ -271,7 +276,7 @@ pub(in crate::production_projection) fn project_with_labels(
 /// The seller an account's product shows: its one seller, or of several the one of the largest share of
 /// the catalog's table (ties to the lower site id); rows with no share table show the lowest site id.
 fn shown_seller(
-    catalog: &MaterialCatalog,
+    shares: &[HouseholdPurchaseShare],
     key: Key,
     policies: &[&HouseholdPurchasePolicy],
     offers: &BTreeMap<(SiteId, GoodId, UnitId), Currency>,
@@ -279,11 +284,6 @@ fn shown_seller(
     if let [only] = policies {
         return Ok(only.retailer_site_id);
     }
-    let shares = catalog
-        .market_clearing
-        .as_ref()
-        .map(|policy| policy.shares_of(key.0, key.1, key.2))
-        .unwrap_or_default();
     let largest =
         household_sellers::largest_share(shares, |site| offers.get(&(site, key.1, key.2)).copied())
             .map_err(|_| ProductionProjectionError::State)?;
@@ -516,6 +516,80 @@ pub(in crate::production_projection) fn received_stock(
         }
     }
     Ok(received)
+}
+
+#[cfg(test)]
+mod shown_seller_tests {
+    use super::*;
+
+    fn site(id: u8) -> SiteId {
+        SiteId::from_bytes([id; 32])
+    }
+    fn key() -> Key {
+        (
+            FinalDemandPrincipalId::from_bytes([1; 32]),
+            GoodId::from_bytes([7; 32]),
+            UnitId::from_bytes([8; 32]),
+        )
+    }
+    fn policy(seller: u8) -> HouseholdPurchasePolicy {
+        HouseholdPurchasePolicy {
+            principal_id: key().0,
+            retailer_site_id: site(seller),
+            good_id: key().1,
+            unit_id: key().2,
+            target_closing_stock: 0,
+            maximum_purchase: 10,
+            enabled: true,
+        }
+    }
+    fn share(seller: u8, weight: u64) -> HouseholdPurchaseShare {
+        HouseholdPurchaseShare {
+            principal_id: key().0,
+            seller_site_id: site(seller),
+            good_id: key().1,
+            unit_id: key().2,
+            weight,
+        }
+    }
+    fn offers() -> BTreeMap<(SiteId, GoodId, UnitId), Currency> {
+        BTreeMap::from([
+            (
+                (site(1), key().1, key().2),
+                Currency::from_micro_units(10_000_000),
+            ),
+            (
+                (site(2), key().1, key().2),
+                Currency::from_micro_units(12_500_000),
+            ),
+        ])
+    }
+
+    #[test]
+    fn two_rows_with_shares_of_six_and_four_show_the_first_seller() {
+        let (first, second) = (policy(2), policy(1));
+        let shown = shown_seller(
+            &[share(1, 6), share(2, 4)],
+            key(),
+            &[&first, &second],
+            &offers(),
+        );
+        assert_eq!(shown.ok(), Some(site(1)));
+    }
+
+    #[test]
+    fn one_row_shows_its_seller_and_no_table_shows_the_lowest_site_id() {
+        let only = policy(2);
+        assert_eq!(
+            shown_seller(&[], key(), &[&only], &offers()).ok(),
+            Some(site(2))
+        );
+        let (first, second) = (policy(2), policy(1));
+        assert_eq!(
+            shown_seller(&[], key(), &[&first, &second], &offers()).ok(),
+            Some(site(1))
+        );
+    }
 }
 
 #[cfg(test)]

@@ -475,20 +475,38 @@ impl Audit {
     }
     fn households(&mut self, r: &MaterialTickReceipts, index: &Index) -> Result<()> {
         let c = self.chain.as_mut().ok_or(Refusal::Identity)?;
+        Self::household_demand(c, &r.household_demand, r.resolve_tick, index)?;
+        Self::household_consumption(c, &r.household_consumption, r.resolve_tick)?;
+        for a in &r.aid {
+            if a.outcome == AidOutcome::Granted
+                && c.households.contains(&a.recipient)
+                && (a.good_id, a.unit_id) == c.native
+            {
+                add(&mut c.other_household, a.quantity)?;
+            }
+        }
+        Ok(())
+    }
+    fn household_demand(
+        c: &mut Chain,
+        rows: &[HouseholdDemandReceipt],
+        tick: u64,
+        index: &Index,
+    ) -> Result<()> {
         let mut seen = BTreeSet::new();
         let mut matched = BTreeSet::new();
         // A household with several rows of the product is dealt over several sellers: its ids name the seller.
         let mut sellers = BTreeMap::<_, usize>::new();
-        for d in &r.household_demand {
+        for d in rows {
             if c.households.contains(&d.principal_id) && (d.good_id, d.unit_id) == c.native {
                 *sellers.entry(d.principal_id).or_default() += 1;
             }
         }
-        for d in &r.household_demand {
+        for d in rows {
             if !c.households.contains(&d.principal_id) || (d.good_id, d.unit_id) != c.native {
                 continue;
             }
-            if d.period != r.resolve_tick
+            if d.period != tick
                 || d.order_id
                     != babylon_material_circuit::household_order_id(
                         d.period,
@@ -536,15 +554,6 @@ impl Audit {
             if c.households.contains(&key.1) && (key.3, key.4) == c.native && !matched.contains(key)
             {
                 add(&mut c.other_household, *q)?;
-            }
-        }
-        Self::household_consumption(c, &r.household_consumption, r.resolve_tick)?;
-        for a in &r.aid {
-            if a.outcome == AidOutcome::Granted
-                && c.households.contains(&a.recipient)
-                && (a.good_id, a.unit_id) == c.native
-            {
-                add(&mut c.other_household, a.quantity)?;
             }
         }
         Ok(())
@@ -907,4 +916,135 @@ fn selected_sites(
     suppliers
         .get(&key)
         .map(|sites| sites.iter().copied().take(MAX_PRODUCERS).collect())
+}
+
+#[cfg(test)]
+mod household_seller_tests {
+    use super::*;
+    use babylon_kernel::currency::Currency;
+
+    const TICK: u64 = 3;
+
+    fn site(id: u8) -> SiteId {
+        SiteId::from_bytes([id; 32])
+    }
+    fn key() -> (FinalDemandPrincipalId, GoodId, UnitId) {
+        (
+            FinalDemandPrincipalId::from_bytes([1; 32]),
+            GoodId::from_bytes([7; 32]),
+            UnitId::from_bytes([8; 32]),
+        )
+    }
+    fn row(seller: u8, part: u64, price: i128, shared: bool) -> HouseholdDemandReceipt {
+        let (principal_id, good_id, unit_id) = key();
+        HouseholdDemandReceipt {
+            period: TICK,
+            principal_id,
+            retailer_site_id: site(seller),
+            good_id,
+            unit_id,
+            order_id: babylon_material_circuit::household_order_id(
+                TICK,
+                key(),
+                site(seller),
+                shared,
+            ),
+            opening_stock: 0,
+            required_quantity: 10,
+            desired_quantity: 10,
+            requested_quantity: part,
+            admitted_quantity: part,
+            fulfilled_quantity: part,
+            expired_quantity: 0,
+            unit_price: Currency::from_micro_units(price),
+        }
+    }
+    fn chain() -> Chain {
+        let (principal, good, unit) = key();
+        Chain {
+            retailer: site(1),
+            native: (good, unit),
+            households: BTreeSet::from([principal]),
+            producers: BTreeMap::new(),
+            direct: false,
+            retailer_unknown: 0,
+            incoming: 0,
+            retail_paid: 0,
+            household_unknown: 0,
+            other_household: 0,
+            consumed: 0,
+        }
+    }
+    fn index_of(rows: &[HouseholdDemandReceipt]) -> Index {
+        let mut index = Index::default();
+        for d in rows {
+            let order = OutboundOrderId::LocalFinalDemand(d.order_id);
+            let reserve = MoneyLocation::PurchaseReserve(order);
+            let value = |q: u64| i128::from(q) * d.unit_price.micro_units();
+            index.payments.insert(
+                (0, order),
+                Payment {
+                    debit: MoneyLocation::Cash(AccountId::Household(d.principal_id)),
+                    credit: reserve,
+                    amount: value(d.admitted_quantity),
+                },
+            );
+            index.payments.insert(
+                (1, order),
+                Payment {
+                    debit: reserve,
+                    credit: MoneyLocation::Cash(AccountId::Site(d.retailer_site_id)),
+                    amount: value(d.fulfilled_quantity),
+                },
+            );
+            index.handoffs.insert(
+                (
+                    d.order_id,
+                    d.principal_id,
+                    d.retailer_site_id,
+                    d.good_id,
+                    d.unit_id,
+                ),
+                d.fulfilled_quantity,
+            );
+        }
+        index
+    }
+
+    #[test]
+    fn two_sellers_of_one_household_pass_with_seller_ids_and_split_the_units() {
+        let rows = [row(1, 6, 10_000_000, true), row(2, 4, 12_500_000, true)];
+        let mut c = chain();
+        Audit::household_demand(&mut c, &rows, TICK, &index_of(&rows))
+            .expect("two sellers of one household");
+        assert_eq!((c.retail_paid, c.other_household), (6, 4));
+    }
+
+    #[test]
+    fn two_sellers_with_the_one_row_id_are_refused() {
+        let rows = [row(1, 6, 10_000_000, false), row(2, 4, 12_500_000, false)];
+        let mut c = chain();
+        assert_eq!(
+            Audit::household_demand(&mut c, &rows, TICK, &index_of(&rows)),
+            Err(Refusal::Identity)
+        );
+    }
+
+    #[test]
+    fn two_rows_at_one_seller_are_refused() {
+        let rows = [row(1, 5, 10_000_000, true), row(1, 5, 10_000_000, true)];
+        let mut c = chain();
+        assert_eq!(
+            Audit::household_demand(&mut c, &rows, TICK, &index_of(&rows)),
+            Err(Refusal::Identity)
+        );
+    }
+
+    #[test]
+    fn one_row_with_the_one_row_id_reads_as_before() {
+        let rows = [row(1, 10, 10_000_000, false)];
+        let mut c = chain();
+        Audit::household_demand(&mut c, &rows, TICK, &index_of(&rows)).expect("today's row");
+        assert_eq!((c.retail_paid, c.other_household), (10, 0));
+    }
 }

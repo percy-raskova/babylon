@@ -4,6 +4,8 @@ use crate::runtime_session::RuntimeSessionErrorCode;
 use babylon_material_circuit::CapacitySupply;
 use babylon_material_circuit::CorridorId;
 use babylon_material_circuit::FinalDemandPrincipalId;
+use babylon_material_circuit::GoodId;
+use babylon_material_circuit::HouseholdPurchaseShare;
 use babylon_material_circuit::MonetaryError;
 use babylon_material_circuit::RecurringEconomy;
 use babylon_material_circuit::UnitId;
@@ -352,7 +354,16 @@ fn food_projection(
         Err(_) => return Err(refused()),
     }
     let (donor_stock, own_need) = pantry_amounts(catalog, recurring, mandate)?;
-    let ordinary_offer = ordinary_offer(catalog, recurring, mandate)?;
+    let shares = catalog
+        .market_clearing
+        .as_ref()
+        .map(|policy| policy.shares_of(mandate.donor, mandate.good_id, mandate.unit_id))
+        .unwrap_or_default();
+    let ordinary_offer = ordinary_offer(
+        shares,
+        recurring,
+        (mandate.donor, mandate.good_id, mandate.unit_id),
+    )?;
     let time = remaining_time(state, mandate.donor, mandate.labor_unit_id, period)?;
     let transport = transport(catalog, state, mandate.transport)?;
     Ok(Some(OrganizerAidFoodPreview {
@@ -371,35 +382,24 @@ fn food_projection(
 /// the largest share (ties to the lower site id) at the price the shares make together
 /// (`floor(sum(weight x price) / sum(weight))`). A product with no share table shows the lowest site id.
 fn ordinary_offer(
-    catalog: &MaterialCatalog,
+    shares: &[HouseholdPurchaseShare],
     recurring: &RecurringEconomy,
-    mandate: &AidMandate,
+    (donor, good_id, unit_id): (FinalDemandPrincipalId, GoodId, UnitId),
 ) -> Result<Option<OrganizerAidOrdinaryOffer>> {
     let posted = |site| {
         recurring
             .offers
             .iter()
-            .find(|o| {
-                o.site_id == site && o.good_id == mandate.good_id && o.unit_id == mandate.unit_id
-            })
+            .find(|o| o.site_id == site && o.good_id == good_id && o.unit_id == unit_id)
             .map(|o| o.unit_price)
     };
     let mut sellers: Vec<_> = recurring
         .household_purchases
         .iter()
-        .filter(|p| {
-            p.principal_id == mandate.donor
-                && p.good_id == mandate.good_id
-                && p.unit_id == mandate.unit_id
-        })
+        .filter(|p| p.principal_id == donor && p.good_id == good_id && p.unit_id == unit_id)
         .map(|p| p.retailer_site_id)
         .collect();
     sellers.sort_unstable();
-    let shares = catalog
-        .market_clearing
-        .as_ref()
-        .map(|policy| policy.shares_of(mandate.donor, mandate.good_id, mandate.unit_id))
-        .unwrap_or_default();
     let (seller, price) = if sellers.len() > 1 && !shares.is_empty() {
         match household_sellers::largest_share(shares, posted).map_err(|_| refused())? {
             Some(found) => found,
@@ -610,6 +610,100 @@ mod tests {
             net_capacity(100, 101),
             Err(RuntimeSessionErrorCode::OrganizerRefused)
         );
+    }
+}
+
+#[cfg(test)]
+mod ordinary_offer_tests {
+    use super::*;
+    use babylon_kernel::currency::Currency;
+    use babylon_material_circuit::{HouseholdPurchasePolicy, PricePolicy, SellerOffer, SiteId};
+
+    fn site(id: u8) -> SiteId {
+        SiteId::from_bytes([id; 32])
+    }
+    fn key() -> (FinalDemandPrincipalId, GoodId, UnitId) {
+        (
+            FinalDemandPrincipalId::from_bytes([1; 32]),
+            GoodId::from_bytes([7; 32]),
+            UnitId::from_bytes([8; 32]),
+        )
+    }
+    fn share(seller: u8, weight: u64) -> HouseholdPurchaseShare {
+        let (principal_id, good_id, unit_id) = key();
+        HouseholdPurchaseShare {
+            principal_id,
+            seller_site_id: site(seller),
+            good_id,
+            unit_id,
+            weight,
+        }
+    }
+    /// Care at two sellers: $10 and $12.50, a policy row at each.
+    fn recurring(sellers: &[(u8, i128)]) -> RecurringEconomy {
+        let (principal_id, good_id, unit_id) = key();
+        RecurringEconomy {
+            households: Vec::new(),
+            household_stocks: Vec::new(),
+            household_purchases: sellers
+                .iter()
+                .map(|(seller, _)| HouseholdPurchasePolicy {
+                    principal_id,
+                    retailer_site_id: site(*seller),
+                    good_id,
+                    unit_id,
+                    target_closing_stock: 0,
+                    maximum_purchase: 10,
+                    enabled: true,
+                })
+                .collect(),
+            offers: sellers
+                .iter()
+                .map(|(seller, price)| SellerOffer {
+                    site_id: site(*seller),
+                    good_id,
+                    unit_id,
+                    unit_price: Currency::from_micro_units(*price),
+                    pricing: PricePolicy::Fixed,
+                })
+                .collect(),
+            replenishment: Vec::new(),
+            production: Vec::new(),
+            attendance: Vec::new(),
+            last_household_admission_period: 0,
+            last_household_consumption_period: 0,
+        }
+    }
+
+    #[test]
+    fn shares_of_six_and_four_show_the_first_seller_at_eleven_dollars() {
+        let economy = recurring(&[(1, 10_000_000), (2, 12_500_000)]);
+        let shares = [share(1, 6), share(2, 4)];
+        let offer = ordinary_offer(&shares, &economy, key())
+            .expect("a priced pair")
+            .expect("an offer");
+        assert_eq!(offer.seller_id, site(1).as_bytes());
+        assert_eq!(offer.unit_price, 11_000_000);
+    }
+
+    #[test]
+    fn one_row_shows_its_sellers_posted_price() {
+        let economy = recurring(&[(3, 4_000_000)]);
+        let offer = ordinary_offer(&[], &economy, key())
+            .expect("one row")
+            .expect("an offer");
+        assert_eq!(offer.seller_id, site(3).as_bytes());
+        assert_eq!(offer.unit_price, 4_000_000);
+    }
+
+    #[test]
+    fn two_rows_with_no_share_table_show_the_lowest_site_id() {
+        let economy = recurring(&[(2, 12_500_000), (1, 10_000_000)]);
+        let offer = ordinary_offer(&[], &economy, key())
+            .expect("two rows")
+            .expect("an offer");
+        assert_eq!(offer.seller_id, site(1).as_bytes());
+        assert_eq!(offer.unit_price, 10_000_000);
     }
 }
 

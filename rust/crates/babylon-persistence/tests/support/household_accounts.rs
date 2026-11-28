@@ -239,8 +239,10 @@ fn offers_of(
     offers
 }
 
-/// What a need costs a unit over its sellers: the average of their offers weighted by the units asked of
-/// each, rounded down to a micro. The first seller's offer when nothing was asked; one seller's own offer.
+/// What a need costs a unit over its sellers: the average of their offers weighted by the units ASKED of
+/// each (the admission price), rounded down to a micro. The readers' price PAID (`household_sellers::totals`)
+/// weights by the units FULFILLED instead; the two agree wherever every part asked was bought, and for one
+/// row each is that row's offer. The first seller's offer when nothing was asked; one seller's own offer.
 fn average_price(offers: &[(SiteId, i128)], parts: &[(SiteId, u64)]) -> i128 {
     let weight = |site: SiteId| {
         parts

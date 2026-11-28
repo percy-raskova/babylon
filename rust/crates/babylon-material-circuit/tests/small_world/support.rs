@@ -149,6 +149,9 @@ pub(crate) struct SecondClinic {
     pub plans: (u64, u64),
     /// What each consuming account holds at the opening, so that no purse binds.
     pub household_cash: Currency,
+    /// The two clinics' staff exchange places: the consuming staff account works at the second clinic and the
+    /// account that holds no needs at the first. Set with `World::mirrored`.
+    pub staff_swapped: bool,
 }
 
 /// One change to an opening: the four pushes of the record and one to the fund's taxes.
@@ -232,8 +235,30 @@ impl World {
                 shares: (6, 4),
                 plans: (24, 16),
                 household_cash: dollars(1_500),
+                staff_swapped: false,
             }),
             ..Self::plain()
+        }
+    }
+
+    /// The world with the two clinics' ids exchanged.
+    pub(crate) fn mirrored(mut self) -> Self {
+        let second = self
+            .second_clinic
+            .as_mut()
+            .expect("a world with two clinics");
+        second.plans = (second.plans.1, second.plans.0);
+        second.shares = (second.shares.1, second.shares.0);
+        second.staff_swapped = !second.staff_swapped;
+        self
+    }
+
+    /// The account that works at site `i` and is paid by it.
+    fn staff_of(&self, i: usize) -> FinalDemandPrincipalId {
+        match &self.second_clinic {
+            Some(second) if second.staff_swapped && i == CLINIC => worker(4),
+            Some(second) if second.staff_swapped && i == 4 => worker(CLINIC),
+            _ => worker(i),
         }
     }
 
@@ -1043,7 +1068,7 @@ impl World {
                         member_id: member(i),
                         site_id: site(i),
                         unit_id: self::hours(),
-                        payee: worker(i),
+                        payee: self.staff_of(i),
                         compensation: LaborCompensation::Wage(
                             self.wage[if i < 4 { i } else { CLINIC }],
                         ),
@@ -1516,7 +1541,7 @@ fn member_state(world: &World, site_index: usize, employed: u64) -> StaffingMemb
     let force = world.workers_of(site_index);
     let binding = StaffingMemberBinding::from_living_force(
         member(site_index),
-        worker(site_index),
+        world.staff_of(site_index),
         place(),
         force,
     );

@@ -2,7 +2,9 @@
 //! to the other (C6). The design's proofs 2 and 3, played through the engine's own periods.
 
 use super::support::{self, World, CARE, CLINIC};
-use babylon_material_circuit::{AccountId, MaterialCircuitTransition, MoneyLocation};
+use babylon_material_circuit::{
+    AccountId, MaterialCircuitTransition, MoneyLocation, MoneyTransferPurpose, OutboundOrderId,
+};
 use std::collections::BTreeMap;
 
 /// The second clinic's site index.
@@ -33,6 +35,11 @@ struct Care {
     expired: [u64; 2],
     /// What each account was credited in cash this period, an upper bound on what it gained before a market.
     credited: BTreeMap<u8, i128>,
+    /// What each account's care need was (units), as the household's receipt gives it.
+    required: BTreeMap<u8, u64>,
+    /// The net money each account was credited before the care market first took its money: its cash at that
+    /// market is its opening cash plus this.
+    net_before_market: BTreeMap<u8, i128>,
 }
 
 impl Care {
@@ -63,11 +70,16 @@ impl Care {
         for row in &closed.household_services {
             if row.good_id == support::good_of(CARE) {
                 *care
+                    .required
+                    .entry(row.principal_id.as_bytes()[0])
+                    .or_default() += row.required_quantity;
+                *care
                     .unmet
                     .entry(row.principal_id.as_bytes()[0])
                     .or_default() += row.unmet_quantity;
             }
         }
+        care.read_cash_net_before_market(closed);
         for transfer in &closed.money_transfers {
             if let MoneyLocation::Cash(AccountId::Household(principal)) = transfer.credit.location {
                 if transfer.credit.delta.micro_units() > 0 {
@@ -111,6 +123,36 @@ impl Care {
         care
     }
 
+    /// Walk the period's money transfers in their order, keeping each account's net cash, and take it at the
+    /// account's first care reservation.
+    fn read_cash_net_before_market(&mut self, closed: &MaterialCircuitTransition) {
+        let mut care_orders = BTreeMap::new();
+        for row in &closed.service_performance {
+            if let AccountId::Household(principal) = row.buyer {
+                if row.good_id == support::good_of(CARE) {
+                    care_orders.insert(row.order_id, principal.as_bytes()[0]);
+                }
+            }
+        }
+        let mut running: BTreeMap<u8, i128> = BTreeMap::new();
+        for transfer in &closed.money_transfers {
+            if let MoneyTransferPurpose::PurchaseReservation(OutboundOrderId::Service(id)) =
+                transfer.purpose
+            {
+                if let Some(account) = care_orders.get(&id) {
+                    let cash = running.get(account).copied().unwrap_or(0);
+                    self.net_before_market.entry(*account).or_insert(cash);
+                }
+            }
+            for posting in [&transfer.debit, &transfer.credit] {
+                if let MoneyLocation::Cash(AccountId::Household(principal)) = posting.location {
+                    *running.entry(principal.as_bytes()[0]).or_default() +=
+                        posting.delta.micro_units();
+                }
+            }
+        }
+    }
+
     fn at(&self, clinic: usize) -> Dealt {
         self.dealt
             .iter()
@@ -128,6 +170,15 @@ impl Care {
             .iter()
             .filter(|((site, _), _)| *site == clinic)
             .map(|((_, account), row)| (*account, row.paid))
+            .collect()
+    }
+
+    /// What each account asked of, was performed by and paid the clinic.
+    fn account_rows(&self, clinic: usize) -> BTreeMap<u8, Dealt> {
+        self.dealt
+            .iter()
+            .filter(|((site, _), _)| *site == clinic)
+            .map(|((_, account), row)| (*account, *row))
             .collect()
     }
 
@@ -261,8 +312,10 @@ fn a_short_seller_takes_only_its_share() {
     }
 }
 
-/// The design's third failure condition for services: the order of the clinics' ids does not decide. The
-/// first case's world and its mirror, the two ids swapping their shares and their plans.
+/// The design's third failure condition for services: the order of the clinics' ids does not decide. The world
+/// of the first case and its true mirror, the two clinics exchanging their ids in everything that names them:
+/// shares, plans, reaches, and which staff account works at which clinic. Every figure is compared by role (the
+/// heavy short clinic, the light clinic with room), and every account by what it is.
 #[test]
 fn the_order_of_clinic_ids_does_not_decide() {
     let plain = play(
@@ -271,27 +324,88 @@ fn the_order_of_clinic_ids_does_not_decide() {
             .for_periods(1),
         |_| vec![15, 5, 5, 5, 5],
     );
-    let mut mirror = World::two_clinics()
-        .with_clinic_plans((28, 12))
-        .for_periods(1);
-    mirror.second_clinic.as_mut().expect("two clinics").shares = (4, 6);
-    let mirrored = play(&mirror, |_| vec![15, 5, 5, 5, 5]);
+    let mirrored = play(
+        &World::two_clinics()
+            .with_clinic_plans((12, 28))
+            .for_periods(1)
+            .mirrored(),
+        |_| vec![15, 5, 5, 5, 5],
+    );
     let (plain, mirrored) = (&plain[0], &mirrored[0]);
     println!("plain {plain:?}\nmirror {mirrored:?}");
-    // By role: the heavy short clinic (clinic 1, then clinic 2 in the mirror) and the light clinic with room.
-    // What each clinic was asked and performed, in all, is the same; so is what the accounts leave unmet and the
-    // price at the clinic with room. What each account was dealt, and the price the short clinic's market
-    // rose to, are NOT: clinic 1's staff (account 13) consume and are paid for the hours its plan calls in, so
-    // that account holds less when the short clinic is clinic 1. See the hand-off.
-    for (a, b) in [(CLINIC, SECOND), (SECOND, CLINIC)] {
-        assert_eq!(plain.at(a).requested, mirrored.at(b).requested);
-        assert_eq!(plain.at(a).performed, mirrored.at(b).performed);
-        assert_eq!(plain.paid_at[&a].len(), 1);
-        assert_eq!(mirrored.paid_at[&b].len(), 1);
+    // Role by role: the short clinic is clinic 1 in the plain world and clinic 2 in the mirror.
+    for (role, a, b) in [("short", CLINIC, SECOND), ("room", SECOND, CLINIC)] {
+        let (i, j) = (usize::from(a == SECOND), usize::from(b == SECOND));
+        assert_eq!(plain.at(a), mirrored.at(b), "{role}: totals");
+        assert_eq!(
+            plain.account_rows(a),
+            mirrored.account_rows(b),
+            "{role}: what each account asked, was performed and paid"
+        );
+        assert_eq!(
+            plain.paid_at[&a], mirrored.paid_at[&b],
+            "{role}: unit prices paid"
+        );
+        assert_eq!(plain.prices[i], mirrored.prices[j], "{role}: posted price");
+        assert_eq!(plain.ran[i], mirrored.ran[j], "{role}: batches run");
+        assert_eq!(
+            plain.expired[i], mirrored.expired[j],
+            "{role}: output expired"
+        );
+        assert_eq!(
+            plain.plans[i], mirrored.plans[j],
+            "{role}: next period's plan"
+        );
     }
-    assert_eq!(plain.paid_at[&SECOND], mirrored.paid_at[&CLINIC]);
-    assert_eq!(plain.at(SECOND).paid, mirrored.at(CLINIC).paid);
-    assert_eq!(plain.unmet, mirrored.unmet);
+    assert_eq!(
+        plain.unmet, mirrored.unmet,
+        "what each account leaves unmet"
+    );
+    assert_eq!(
+        plain.credited, mirrored.credited,
+        "what each account was credited"
+    );
+    assert_eq!(plain.required, mirrored.required);
+    assert_eq!(
+        plain.net_before_market, mirrored.net_before_market,
+        "cash at the care market"
+    );
+}
+
+/// The purse share, made to bind: no account pays the short clinic more than its cash at the care market times
+/// the share of what it asked of the short clinic in what it asked of both (the posted prices are equal).
+#[test]
+fn no_account_pays_the_short_clinic_more_than_its_share_of_its_cash() {
+    for (name, plans, short) in [
+        ("short first", (12, 28), CLINIC),
+        ("short last", (32, 8), SECOND),
+    ] {
+        let periods = play(
+            &World::two_clinics().with_clinic_plans(plans).for_periods(1),
+            |_| vec![15, 5, 5, 5, 5],
+        );
+        let care = &periods[0];
+        assert_eq!(
+            care.prices[0], care.prices[1],
+            "{name}: equal posted prices"
+        );
+        let mut tightest: Option<(u8, i128, i128)> = None;
+        for (account, paid) in care.paid_by_account(short) {
+            let opening = if account == 20 { 800 } else { 1_500 };
+            let cash = support::dollars(opening).micro_units() + care.net_before_market[&account];
+            let asked = i128::from(care.dealt[&(short, account)].requested);
+            let bound = cash * asked / i128::from(care.required[&account]);
+            println!("{name}: account {account} paid {paid} of at most {bound} (cash {cash})");
+            assert!(
+                paid <= bound,
+                "{name}: account {account} paid {paid}, bound {bound}"
+            );
+            if tightest.is_none_or(|(_, p, b)| b - paid < b - p) {
+                tightest = Some((account, paid, bound));
+            }
+        }
+        println!("{name}: the bound holds tightest at {tightest:?}");
+    }
 }
 
 /// Decision 2: a clinic with room runs only the batches the units it is asked need.

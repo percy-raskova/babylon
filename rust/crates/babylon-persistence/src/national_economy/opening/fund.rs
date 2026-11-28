@@ -251,10 +251,13 @@ pub(super) fn recipients(
     Ok(found)
 }
 
+/// An account's rows of a product: each seller with its opening share (one row holds the whole).
+type Purchases = BTreeMap<(FinalDemandPrincipalId, GoodId, UnitId), Vec<(SiteId, u64)>>;
+
 /// Indices of the opening's final rows, built once when the programs are worked out.
 #[derive(Default)]
 pub(super) struct Indices {
-    purchases: OnceCell<BTreeMap<(FinalDemandPrincipalId, GoodId, UnitId), SiteId>>,
+    purchases: OnceCell<Purchases>,
     staffed: OnceCell<Staffed>,
 }
 
@@ -299,23 +302,96 @@ fn staffed<'a>(builder: &'a Builder<'_>) -> Result<&'a Staffed> {
     Ok(builder.fund_indices.staffed.get_or_init(|| staffed))
 }
 
-fn purchases<'a>(
-    builder: &'a Builder<'_>,
-) -> &'a BTreeMap<(FinalDemandPrincipalId, GoodId, UnitId), SiteId> {
-    builder.fund_indices.purchases.get_or_init(|| {
-        builder
-            .opening
-            .policies
-            .household_purchases
-            .iter()
-            .map(|row| {
-                (
-                    (row.principal_id, row.good_id, row.unit_id),
-                    row.retailer_site_id,
-                )
-            })
-            .collect()
-    })
+/// Each account's rows of each product with their shares. A key of one row holds the whole (share 1); a key
+/// of several rows reads the market policy's `household_shares`, and each of its rows must hold one.
+fn purchases<'a>(builder: &'a Builder<'_>) -> Result<&'a Purchases> {
+    if let Some(held) = builder.fund_indices.purchases.get() {
+        return Ok(held);
+    }
+    let mut rows: BTreeMap<(FinalDemandPrincipalId, GoodId, UnitId), Vec<SiteId>> = BTreeMap::new();
+    for row in &builder.opening.policies.household_purchases {
+        rows.entry((row.principal_id, row.good_id, row.unit_id))
+            .or_default()
+            .push(row.retailer_site_id);
+    }
+    let mut held = Purchases::new();
+    for ((principal, good, unit), mut sellers) in rows {
+        sellers.sort_unstable();
+        sellers.dedup();
+        let parts = if let [only] = sellers[..] {
+            vec![(only, 1)]
+        } else {
+            let shares = builder
+                .opening
+                .market_clearing
+                .as_ref()
+                .map(|clearing| clearing.shares_of(principal, good, unit))
+                .unwrap_or_default();
+            sellers
+                .iter()
+                .map(|seller| {
+                    shares
+                        .iter()
+                        .find(|share| share.seller_site_id == *seller && share.weight > 0)
+                        .map(|share| (*seller, share.weight))
+                        .ok_or(NationalOpeningError::Policy)
+                })
+                .collect::<Result<Vec<_>>>()?
+        };
+        held.insert((principal, good, unit), parts);
+    }
+    Ok(builder.fund_indices.purchases.get_or_init(|| held))
+}
+
+/// `total` dealt over `weights`: the floors of `total x w / W`, the units left over one each to the largest
+/// remainders, the lower index on a tie.
+///
+/// # Errors
+/// `Arithmetic` on overflow; `Policy` when the weights sum to 0.
+fn deal_units(total: u64, weights: &[u64]) -> Result<Vec<u64>> {
+    let overflow = || NationalOpeningError::Arithmetic;
+    let sum = weights.iter().try_fold(0_u128, |sum, &w| {
+        sum.checked_add(u128::from(w)).ok_or_else(overflow)
+    })?;
+    if sum == 0 {
+        return Err(NationalOpeningError::Policy);
+    }
+    let mut parts = Vec::with_capacity(weights.len());
+    let mut order = Vec::with_capacity(weights.len());
+    let mut floors = 0_u128;
+    for (index, &weight) in weights.iter().enumerate() {
+        let product = u128::from(total)
+            .checked_mul(u128::from(weight))
+            .ok_or_else(overflow)?;
+        let floor = product / sum;
+        floors += floor;
+        parts.push(floor);
+        order.push((std::cmp::Reverse(product % sum), index));
+    }
+    order.sort_unstable();
+    let left = usize::try_from(u128::from(total).checked_sub(floors).ok_or_else(overflow)?)
+        .map_err(|_| overflow())?;
+    for &(_, index) in order.iter().take(left) {
+        parts[index] += 1;
+    }
+    parts
+        .into_iter()
+        .map(|part| u64::try_from(part).map_err(|_| overflow()))
+        .collect()
+}
+
+/// What `units` of a product cost over its rows `(share, unit price)`: the units dealt over the shares by
+/// largest remainder (ties to the earlier row), each part at its seller's price, summed.
+///
+/// # Errors
+/// `Policy` for no rows or shares of 0; `Arithmetic` on overflow.
+fn cost_at_sellers(units: u64, rows: &[(u64, Currency)]) -> Result<Currency> {
+    let weights: Vec<u64> = rows.iter().map(|row| row.0).collect();
+    let mut cost = Currency::from_micro_units(0);
+    for (part, (_, price)) in deal_units(units, &weights)?.into_iter().zip(rows) {
+        cost = super::sum_amount(cost, super::amount(part, *price)?)?;
+    }
+    Ok(cost)
 }
 
 /// What a household account's needs cost a period at its own sellers' posted opening prices: over the
@@ -340,13 +416,19 @@ pub(super) fn needs_cost(
         };
         let units = super::quantity(count, need.units_per_basis)?;
         let good = builder.commodity(&need.key)?;
-        let seller = purchases(builder)
+        let rows = purchases(builder)?
             .get(&(household.principal_id, good.good_id, good.unit_id))
             .ok_or(NationalOpeningError::Policy)?;
-        let offer = builder
-            .offer(*seller, good.good_id, good.unit_id)
-            .ok_or(NationalOpeningError::Policy)?;
-        cost = super::sum_amount(cost, super::amount(units, offer.unit_price)?)?;
+        let priced = rows
+            .iter()
+            .map(|&(seller, share)| {
+                builder
+                    .offer(seller, good.good_id, good.unit_id)
+                    .map(|offer| (share, offer.unit_price))
+                    .ok_or(NationalOpeningError::Policy)
+            })
+            .collect::<Result<Vec<_>>>()?;
+        cost = super::sum_amount(cost, cost_at_sellers(units, &priced)?)?;
     }
     Ok(cost)
 }
@@ -735,6 +817,26 @@ mod tests {
         assert_eq!(
             own_need_amount(micros(i128::MAX), micros(0), 2, Some(2)),
             Err(NationalOpeningError::Arithmetic)
+        );
+    }
+
+    #[test]
+    fn a_need_is_priced_at_each_seller_by_its_share() {
+        // 3 units over shares 2 and 1 at $5 and $8: 2 x 5 + 1 x 8 = $18 (the last row alone: $24).
+        let dollars = |d: i128| micros(d * 1_000_000);
+        let rows = [(2, dollars(5)), (1, dollars(8))];
+        assert_eq!(cost_at_sellers(3, &rows), Ok(dollars(18)));
+        // One row holds the whole.
+        assert_eq!(cost_at_sellers(3, &[(1, dollars(8))]), Ok(dollars(24)));
+        // 5 units over shares 1 and 1: the odd unit goes to the earlier row.
+        assert_eq!(
+            cost_at_sellers(5, &[(1, dollars(5)), (1, dollars(8))]),
+            Ok(dollars(3 * 5 + 2 * 8))
+        );
+        assert_eq!(cost_at_sellers(3, &[]), Err(NationalOpeningError::Policy));
+        assert_eq!(
+            cost_at_sellers(3, &[(0, dollars(5))]),
+            Err(NationalOpeningError::Policy)
         );
     }
 }

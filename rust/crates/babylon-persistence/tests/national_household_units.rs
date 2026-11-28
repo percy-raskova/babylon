@@ -2800,3 +2800,139 @@ fn record_twelve_trades_sets() {
         assert_money_totals_equal(&record);
     }
 }
+
+/// What the plan's first periods print for one closed period of the rebuilt country: not asserted.
+fn print_first_period(
+    opening: &EconomicOpening,
+    bench: &CountryBench,
+    stepped: &BenchPeriod,
+    row: &Value,
+) {
+    let period = stepped.period;
+    let scope: BTreeMap<_, _> = opening
+        .sites
+        .iter()
+        .map(|s| (s.site_id, economy_health::scope(&s.location.to_string())))
+        .collect();
+    let label: BTreeMap<_, _> = opening
+        .commodity_labels
+        .iter()
+        .map(|r| ((r.good_id, r.unit_id), r.key.clone()))
+        .collect();
+    println!(
+        "FIRST-PERIODS period {period}: elapsed {:?}",
+        stepped.elapsed
+    );
+    // Persons at work at the close and laid off, by trade, in the country.
+    if let Some(domestic) = row["jobs"]["domestic"].as_object() {
+        for (trade, sums) in domestic {
+            println!(
+                "FIRST-PERIODS period {period} jobs domestic {trade}: at work at the close {}, laid off {}",
+                sums[2], sums[5]
+            );
+        }
+    }
+    // The short markets by moment, with what was paid above posted prices.
+    let mut moments: BTreeMap<String, (u64, i128)> = BTreeMap::new();
+    for clearing in &stepped.market_clearings {
+        let above = i128::from(clearing.sold_quantity)
+            * (clearing.clearing_price.micro_units() - clearing.quote_price.micro_units());
+        let entry = moments.entry(format!("{:?}", clearing.moment)).or_default();
+        entry.0 += 1;
+        entry.1 += above;
+    }
+    for (moment, (markets, above)) in &moments {
+        println!(
+            "FIRST-PERIODS period {period} short markets {moment}: {markets} markets, paid above posted prices {above} micros"
+        );
+    }
+    // Routed units ordered and carried.
+    let receipts = &stepped.receipts;
+    let procurement: u64 = receipts
+        .procurement
+        .iter()
+        .map(|r| r.admitted_quantity)
+        .sum();
+    let investment: u64 = receipts.investment.iter().map(|r| r.admitted_units).sum();
+    let carried: u64 = receipts.dispatches.iter().map(|r| r.quantity).sum();
+    let ordered = procurement + investment;
+    println!(
+        "FIRST-PERIODS period {period} routed units: ordered {ordered} (procurement {procurement}, investment {investment}), carried {carried}, difference {}",
+        i128::from(ordered) - i128::from(carried)
+    );
+    // By good: the units the domestic makers planned and the units ordered from them.
+    let per_batch: BTreeMap<_, _> = bench
+        .catalog()
+        .process_outputs
+        .iter()
+        .map(|o| (o.process_id, ((o.good_id, o.unit_id), o.quantity_per_batch)))
+        .collect();
+    let mut by_good: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+    for plan in &receipts.production_plans {
+        if scope.get(&plan.site_id) != Some(&"domestic") {
+            continue;
+        }
+        if let Some((key, per)) = per_batch.get(&plan.process_id) {
+            by_good.entry(label[key].clone()).or_default().0 += plan.planned_batches * per;
+        }
+    }
+    for order in &receipts.procurement {
+        if scope.get(&order.supplier_site_id) == Some(&"domestic") {
+            by_good
+                .entry(label[&(order.good_id, order.unit_id)].clone())
+                .or_default()
+                .1 += order.admitted_quantity;
+        }
+    }
+    for (good, (planned, asked)) in &by_good {
+        println!(
+            "FIRST-PERIODS period {period} good {good}: domestic makers planned {planned} units, ordered from them {asked}"
+        );
+    }
+    // Workplaces with a plan that ran no batch, by trade.
+    if let Some(domestic) = row["businesses"]["domestic"].as_object() {
+        for (trade, sums) in domestic {
+            println!(
+                "FIRST-PERIODS period {period} idle with a plan, domestic {trade}: {} of {} sites",
+                sums[3], sums[0]
+            );
+        }
+    }
+    let hiring = &row["rules"]["hiring_bound"];
+    println!(
+        "FIRST-PERIODS period {period} hiring bound: {} rows, {} cut, {} hours cut",
+        hiring[0], hiring[1], hiring[2]
+    );
+}
+
+/// The rebuilt opening plays its first three periods. Mechanics only: each period closes and money is
+/// equal in every row. The figures it prints are for the reader, and the design's bands are asserted by
+/// the tasks that follow.
+#[test]
+#[ignore = "three periods of the rebuilt country"]
+fn the_rebuilt_opening_closes_its_first_periods() {
+    let scenario = Scenario::TwelveTrades;
+    let (catalog, census) = scenario.captured();
+    let mut bench = CountryBench::open_with(
+        catalog.opening(),
+        RuleSet::AllSixWithBenefits,
+        scenario.wages(),
+    )
+    .expect("the bench opens");
+    let bands = Bands::read(&catalog).expect("the bands of the opening are read");
+    let mut rows: Vec<Value> = Vec::new();
+    for period in 1..=3_u64 {
+        let open = Opening::read(&census, bench.catalog(), bench.state());
+        let stepped = bench.step().unwrap_or_else(|error| {
+            panic!("period {period} of the rebuilt opening is refused: {error:?}")
+        });
+        let mut row = bench_row(&census, &open, &stepped, &bench);
+        assert_eq!(row["period"], json!(stepped.period));
+        add_earners(&mut row, &bands, &stepped, &bench)
+            .unwrap_or_else(|error| panic!("period {period}'s earners are refused: {error:?}"));
+        print_first_period(catalog.opening(), &bench, &stepped, &row);
+        rows.push(row);
+    }
+    assert_money_totals_equal(&json!({ "periods": rows }));
+    assert_eq!(rows.len(), 3);
+}

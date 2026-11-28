@@ -1,6 +1,6 @@
 meta:
-  version: 1.115.0
-  updated: '2026-11-26'
+  version: 1.116.0
+  updated: '2026-11-27'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
   # ADR NUMBER ALLOCATION (controller ruling 2026-07-21, v1.0.0 parallel lanes —
@@ -25,6 +25,11 @@ meta:
   # ADR160-169 = P26 international-trade lane block (101-trade-activation),
   # allocated by Director ruling 2026-07-27; ADR160 minted at its charter.
 decisions:
+  ADR327_shared_custom_now_own_pace_agencies_as_agents:
+    title: The first months played; shared custom now; every private job busy at its own pace; public agencies as agents; the events design approved
+    status: accepted
+    date: '2026-11-27'
+    file: ADR327_shared_custom_now_own_pace_agencies_as_agents.yaml
   ADR326_seven_choices_of_the_countrys_numbers:
     title: Seven choices of the country's numbers, ruled; the benefit at each place's own cost; every place opens even
     status: accepted

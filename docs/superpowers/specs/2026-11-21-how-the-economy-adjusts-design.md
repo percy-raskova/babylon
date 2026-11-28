@@ -321,8 +321,11 @@ share of their group's money and debts. Places that lose work empty; places that
 - Its own tendencies, always: capital leaving for low-pay regions, credit building up and breaking,
   machines wearing out, people born, dying and moving, unions pushing.
 - Outside events, built as one kind of record that the scenario can fill three ways: fired when the
-  world's state meets a condition; dated on a calendar in the scenario; or drawn once from the
-  campaign's seed, so that the same seed replays the same history.
+  world's state meets a condition; dated on a calendar in the scenario; or drawn from the
+  campaign's seed in each period, with a chance that may answer to that period's world, so that
+  the same seed and the same play replay the same history. (Reworded on 27 November 2026, ADR327.
+  It read: "or drawn once from the campaign's seed, so that the same seed replays the same
+  history".)
 - What organized people do. A stoppage withholds hours, a rent or debt strike withholds payments, a
   blockade closes a route, a boycott withholds buying. The economy takes each as a push like any
   other, whoever starts it.

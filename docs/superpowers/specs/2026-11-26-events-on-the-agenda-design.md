@@ -1,8 +1,10 @@
 # Events on the agenda: design
 
-**Date:** 26 November 2026, amended 27 November 2026. **Status:** draft, amended to the Director's
-answers of 27 November; it awaits the Director's approval. Nothing here is built, and nothing is
-built from it before it is approved.
+**Date:** 26 November 2026, amended 27 November 2026. **Status:** approved by the Director on 27
+November 2026, as amended to their answers of that day (ADR327: "Approve as written
+(Recommended)"). Nothing here is built yet; each part is planned with the work it attaches to. No
+storm is drawn inside a period until the Director has signed the changes to Amendment AJ and ADR248
+(`2026-11-27-storms-period-by-period-amendment-drafts.md`, beside this file).
 
 **In one paragraph.** The world keeps a record of everything that happens in a period, with its
 cause. Most of it is news. When a piece of news touches your organization, it goes on the agenda of

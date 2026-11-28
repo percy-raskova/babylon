@@ -4641,3 +4641,73 @@ fn a_shops_room_holds_the_units_its_hours_handle() {
     println!("{rows} handling rows, {blocks} of them blocks of several units");
     assert!(blocks > 0, "the rebuilt scenario has blocks");
 }
+
+// ---- Task 14l: a workplace opens at its restocking target ----
+
+#[test]
+fn a_workplace_opens_at_its_restocking_target() {
+    let catalog = captured();
+    let policy = NationalGamePolicy::parse(fixture_text()).expect("the fixture's policy");
+    let opening = catalog.opening();
+    let sites: BTreeMap<SiteId, &EconomicSiteSeed> = opening
+        .sites
+        .iter()
+        .map(|site| (site.site_id, site))
+        .collect();
+    let (mut set, mut made, mut none) = (
+        BTreeMap::<EconomicFunction, u64>::new(),
+        BTreeMap::<EconomicFunction, u64>::new(),
+        BTreeMap::<EconomicFunction, (u64, u128, u128)>::new(),
+    );
+    let mut empty_buyers = BTreeMap::<EconomicFunction, BTreeSet<SiteId>>::new();
+    let work = persons_at_work(catalog);
+    let mut nobody = BTreeSet::new();
+    for row in &opening.policies.replenishment {
+        let site = sites[&row.buyer_site_id];
+        if site.processes.is_empty() {
+            continue;
+        }
+        let key = (row.good_id, row.unit_id);
+        let makes = policy.recipes.get(&site.function).is_some_and(|recipe| {
+            let good = &policy.commodities[&recipe.output];
+            (good.good_id, good.unit_id) == key
+        });
+        let stock = site
+            .opening_stock
+            .iter()
+            .filter(|s| (s.amount.good_id, s.amount.unit_id) == key)
+            .map(|s| s.amount.quantity)
+            .sum::<u64>();
+        if makes {
+            *made.entry(site.function).or_default() += 1;
+        } else if stock == 0 {
+            let entry = none.entry(site.function).or_default();
+            entry.0 += 1;
+            entry.1 += u128::from(row.target_stock);
+            entry.2 += u128::from(row.maximum_purchase);
+            empty_buyers
+                .entry(site.function)
+                .or_default()
+                .insert(site.site_id);
+            if work.get(&site.site_id).copied().unwrap_or(0) == 0 {
+                nobody.insert(site.site_id);
+            }
+        } else {
+            assert_eq!(
+                row.target_stock, stock,
+                "{:?} restocks to its opening stock",
+                site.site_id
+            );
+            *set.entry(site.function).or_default() += 1;
+        }
+    }
+    println!("restocking rows at their opening stock, by trade: {set:?}");
+    println!("rows left alone because the buyer makes the good, by trade: {made:?}");
+    println!("rows left alone because the buyer opens with none (rows, sum of targets, sum of caps), by trade: {none:?}");
+    println!(
+        "buyers that open with none of a good: {}; of them with nobody at work: {}",
+        empty_buyers.values().map(BTreeSet::len).sum::<usize>(),
+        nobody.len()
+    );
+    assert!(set.values().sum::<u64>() > 0);
+}

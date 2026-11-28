@@ -182,6 +182,7 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     super::equipment::wire(builder, &providers, &mut network, &mut preferences)?;
     dealing::deal_goods(builder, &providers, &mut network, &mut preferences)?;
     shop_offers(builder, &retail)?;
+    open_at_restocking_target(builder)?;
     let policies = &mut builder.opening.policies;
     policies
         .offers
@@ -1399,6 +1400,66 @@ fn has_maker(builder: &Builder<'_>, key: &str) -> bool {
                 .get(&actor.function)
                 .is_some_and(|recipe| recipe.output == key)
     })
+}
+
+/// Schema 8: a workplace opens at its restocking target. A workplace's restocking need is sized on its whole
+/// force while its plan and its opening stock are sized on the people at work, so each would open under its own
+/// target and order its use and the gap in period 1. Each restocking row of a storable good that a site with a
+/// process opens with a stock of, and does not itself make, takes the site's opening stock of the good as its
+/// target; `maximum_purchase` and `cash_floor` stay. The buyer's first order is then what it used.
+///
+/// Left as they are: a row of a good the buyer itself makes (the engine keeps one stock of a good at a site and
+/// restocks after the site has made and shipped, so such a target would have it buy to replace its own sales),
+/// and a row whose buyer opens with none of the good (a site with nobody at work has rows sized on its force
+/// and no stock). The part of a target that stood for the inputs of installing machines (`equipment.rs`, merged
+/// into the same rows by `add_procurement`, with no opening stock of its own) goes with the old target: those
+/// inputs are bought as they are used. Schema 7 keeps every byte. It runs after `shop_offers`, because the
+/// rows and every site's stock are complete only there.
+fn open_at_restocking_target(builder: &mut Builder<'_>) -> Result<()> {
+    if builder.policy.trades != TradeSet::Twelve {
+        return Ok(());
+    }
+    let opening = &mut builder.opening;
+    for row in &mut opening.policies.replenishment {
+        let key = (row.good_id, row.unit_id);
+        let Some(actor) = builder.actors.get(&row.buyer_site_id) else {
+            continue;
+        };
+        if actor.process_id.is_none() {
+            continue;
+        }
+        let recipe = builder
+            .policy
+            .recipes
+            .get(&actor.function)
+            .ok_or(NationalOpeningError::Policy)?;
+        let output = builder
+            .policy
+            .commodities
+            .get(&recipe.output)
+            .ok_or(NationalOpeningError::Policy)?;
+        if (output.good_id, output.unit_id) == key {
+            continue;
+        }
+        let index = *builder
+            .sites
+            .get(&row.buyer_site_id)
+            .ok_or(NationalOpeningError::Identity)?;
+        let site = opening
+            .sites
+            .get(index)
+            .ok_or(NationalOpeningError::Identity)?;
+        let stock = site
+            .opening_stock
+            .iter()
+            .filter(|s| (s.amount.good_id, s.amount.unit_id) == key)
+            .try_fold(0_u64, |sum, s| sum.checked_add(s.amount.quantity))
+            .ok_or(NationalOpeningError::Arithmetic)?;
+        if stock > 0 {
+            row.target_stock = stock;
+        }
+    }
+    Ok(())
 }
 
 /// Schema 8: the shops' offers, stock and working cash, once every maker's offer is final and every restocking

@@ -984,8 +984,25 @@ November's played runs: a market that opened short by one part in two thousand p
 need bids the whole purse, and a purse holds savings); and the regions abroad, one seller a product each, opened
 short of leisure by 2% to 6% and paid a hundred times the posted price. So the pace leaves a little room at every
 paced seller, and it reaches the dependencies and the regions abroad. One `RecipeTemplate` a trade today
-(`opening/templates.rs:64-72`), one set of handling rows (`actors.rs:533-548`), `own_price` divides by the recipe's
-units (`markets.rs:1128-1153`). A shop's block of 5 hours per 52 units moves in steps of 1/52, 1.9%.
+(`opening/templates.rs`), one set of handling rows (`actors.rs`), `own_price` divides by the recipe's units
+(`markets.rs`). A shop's block of 5 hours per 52 units moves in steps of 1/52, 1.9%.
+
+**As Task 12 built it** (read on 28 November against `57257c77b`; the lines of this task were written before
+it, so names bind and line numbers do not). `markets::wire` runs: `luxury_scales`, `open_prices`,
+`local_retailers`; `post_offers`, ONE loop that posts every site's price and offer (`site_price`,
+`value_output_stock`, `set_offer`) and collects the providers by product (`sites_by_good`, sites with people at
+work); `ProviderLocations`; `deal_services`, `deal_shops`, `dealing::exports`; `custom::deal`
+(`workplace_asks`, then `Reaches::read` with `read_shops` and `held_back`, then `deal_shared`); `households`,
+`producers`, `equipment::wire`, `deal_goods`, `shop_offers`, `open_at_restocking_target`;
+`shared.write_tables`; the sorts and the bounds. Nothing between `post_offers` and `custom::deal` reads a price
+or an offer; the first readers of posted prices are `service_cash` (inside `producers`), `equipment::wire` and
+`shop_offers`. `site_price(builder, actor)` is called once, in `post_offers`; `own_price(trade, national,
+site_wage, national_wage, recipe)` divides by the recipe's `output_units_per_batch`, the country's;
+`handling_charge(handling, wage)` is called in `retail_stock` on the scenario's block. In `custom.rs`,
+`service_reach`, `net_reach` and `shop_net_reach` work in units at the country's units a batch;
+`service_figures` gives `reach`, `net` and `engine` (the engine's own figure). `OpeningCustom { shared, room_ppm,
+country_pace, demand }` is admitted by the policy, and `room_ppm`, `country_pace` or a demand row is refused
+today with `NationalGamePolicyError::Profile("opening_custom")` (`policy/builder_keys.rs`).
 
 **Decision.** `[opening_custom]` gains `room_ppm` (0 to 20,000), `country_pace` (true or false) and
 `[[opening_custom.demand]]` rows `{ place = "<the place, as the opening prints its location>", product = "<the
@@ -993,8 +1010,13 @@ commodity's key>", units = <u64> }`. The
 products are the eight that households or workplaces buy, public provision left out: `food`, `materials`,
 `consumer_goods`, `utility`, `housing`, `household_services`, `business_services`, `leisure`. The table is whole or
 absent: with one row present, `room_ppm` and `country_pace` are present and every place the opening has (the
-country's, the dependencies', the regions abroad) has a row for each of the eight (0 is a row); a pair twice, an
-unknown place or product, a missing pair, rows without the two settings, or a setting without rows is `Policy`.
+country's, the dependencies', the regions abroad) has a row for each of the eight (0 is a row). A table that is
+not so is refused where it can be seen: a pair twice, an unknown product, `room_ppm` out of its range, rows
+without the two settings, or a setting without rows when the policy is read
+(`NationalGamePolicyError::Profile("opening_custom")`, the refusal Task 12 gives all three keys today); an
+unknown place or a missing pair by the compiler, which alone knows the opening's places
+(`NationalOpeningError::Policy`). Task 12's two tests in `tests/national_game_policy.rs` (the keys refused; the
+committed file read as `None`, `None` and no row) are rewritten to this.
 With no demand row Task 12's opening is compiled byte for byte. With the table:
 
 1. **Areas.** A place of the country belongs to its state and to the country. A dependency and a region abroad
@@ -1007,9 +1029,8 @@ With no demand row Task 12's opening is compiled byte for byte. With the table:
    - housing and household services: the state;
    - utility, business services and leisure: one figure for a whole country. In a dependency or a region abroad
      that is the region itself: one seller has no country to balance in. In the country it is the country, where
-     `country_pace` is true; where it is false they have no pace there, as P5 reads to the letter. (The committed
-     file says true: the lead's call of 28 November for the Director to check, section `Ruled by the lead on 28
-     November`, R14.)
+     `country_pace` is true; where it is false they have no pace there, as P5 reads to the letter. (Task 14's
+     committed file says true: RULED by the Director on 28 November, ADR330 T1; see R14.)
 3. **The figures.** For a paced service and its area, `D` is the table's units over the area's places, `W` the
    workplaces' asks at the area's sellers and `R` those sellers' reach at the country's recipe (Task 12's words):
    `pace_ppm = ceil((D + W) x (1,000,000 + room_ppm) / R)`; an area with `R = 0` has no pace. For the shops of a
@@ -1022,22 +1043,34 @@ With no demand row Task 12's opening is compiled byte for byte. With the table:
    - `shop_block(handling: GameHandling, pace_ppm: u64) -> Result<GameHandling>`: `hours x 100` hours per
      `ceil(units x 100 x pace_ppm / 1,000,000)` units, so a step is 1/5,200 for food.
    Every rounding is up: a paced seller can make what it is asked and the room on top.
+   `R`, `A` and every `reach_s` of this task's formulas are at the COUNTRY's units a batch and the scenario's
+   block (Task 12's `service_reach`, `net_reach`, `shop_net_reach`). Task 12 reads them for the counties only:
+   `equipment::opening_batches`, `Reaches::read`, `read_shops` and `held_back` skip every other location. They
+   are extended to every location, and a site's machines are read from the definition INSTALLED at it (a
+   region's lone maker of machines has its own), not from the trade's. With no demand row nothing reads the new
+   figures, and no row or byte moves.
    The products of the last line of item 2 keep their PRICE a unit: their pace changes the units a batch and
    nothing else (item 5).
-4. **The seat.** The loop at `markets.rs:117-165` both builds `providers` (`sites_by_good`), which the dealing
-   needs, and posts each site's price. Split it: first `providers`, then the workplaces' dealing and asks, then
-   the pace, then the offers. The dealing reads no price, so the order can change; if a later step of `wire`
-   reads something the new order moved, stop and say so. A site's units a batch are
-   copied from its process's `RecipeTemplate` when the catalog is compiled (`economic_catalog/compile.rs:149-158`,
-   not touched), so `templates.rs` makes one more template for each trade and area whose units a batch differ
-   from the country's (the trade's hours, machines and inputs a batch, its own output), and a paced site's
-   `ProcessInstallation.recipe` (written at `actors.rs:443`, before `wire`) is rewritten to it. A template's
-   `recipe_id` is its position plus one (`templates.rs:26`): the new ones follow the trades', in the order of
-   trade and then area key. A paced shop's
-   handling rows are rewritten with its place's block. `tests/support/economy_health.rs:229-290` groups wages by
-   recipe content: it groups by trade, so that a state's template does not split a trade in the bench's row.
-5. **The price** (P3), for housing, household services and the shops. `site_price` (`markets.rs:1277-1301`) passes
-   the site's own units a batch to `own_price`:
+4. **The seat.** As built, every offer and price is posted BEFORE the workplaces' asks and the reaches are
+   worked, and the pace needs both. The order of `wire` becomes: the providers (split from `post_offers`);
+   `deal_services`, `deal_shops`, `dealing::exports`; the workplaces' asks and the reaches at the country's
+   recipe (split from `custom::deal`); the pace; the offers and prices (the rest of `post_offers`, with
+   `site_price` at each site's own units); `deal_shared`, reading the demand; then `households` and the steps
+   after it as today; `write_tables` last. The dealing reads no price, so the order can change; if a step reads
+   something the new order moved, stop and say so.
+   A site's units a batch are copied from its process's `RecipeTemplate` when the catalog is compiled
+   (`economic_catalog/compile.rs`, not touched). The templates are compiled in `Builder::new` (`build.rs`),
+   before any actor, demand or reach exists. So the pace APPENDS to `builder.opening.recipes`, from inside
+   `wire`, one more template for each trade and area whose units a batch differ from the country's (the trade's
+   hours, machines and inputs a batch, its own output), and rewrites the paced site's
+   `ProcessInstallation.recipe` in `builder.opening.sites[..].processes` (installed in `actors.rs`). A
+   template's `recipe_id` is the trade's position in `trades.functions()` plus one (`templates.rs`): the new
+   ones follow the trades', in the order of trade and then area key. A paced shop's handling rows are
+   rewritten with its place's block. `tests/support/economy_health.rs` groups wages by recipe content: it
+   groups by the site's `function` (a `Recipe` holds no trade), so that a state's template does not split a
+   trade in the bench's row, and its `products()` prints a trade once, at the country's template.
+5. **The price** (P3), for housing, household services and the shops. `site_price` passes the site's own units a
+   batch to `own_price`:
    `p_s = floor((p x n x 10,000 + (w_s - w_n) x L x (10,000 + m)) / (10,000 x n_s))` (`div_euclid`); with `n_s ==
    n` it is today's `p + floor(..)` exactly. A shop's charge is `handling_charge` on its own block. What its
    providers charge stays the country's figure (P3), and `refuse_under_cost` stays on the national recipe (O5).
@@ -1045,8 +1078,9 @@ With no demand row Task 12's opening is compiled byte for byte. With the table:
    are paced: their price a unit is today's, and the trade's margin takes the difference. (A want that is bought
    with what money is left, as leisure is in the country, asks for more units when its price falls: a price that
    followed its pace would never rest.)
-   `markets.rs:142` and `:327` and `actors.rs:439` size stored outputs only and read the site's own units where
-   they read units a batch (a service stores nothing: no figure of theirs moves).
+   The places that size stored outputs (`value_output_stock` in `post_offers`, the fallback retailer in
+   `local_retailers`, the installation in `actors.rs`) read the site's own units where they read units a batch
+   (a service stores nothing: no figure of theirs moves).
 6. **The dealing that reads demand** (in `opening/custom.rs`; services of the country; it replaces Task 12's
    weights). A dependency and a region abroad hold one seller a product and their accounts one row: nothing is
    dealt there.
@@ -1064,20 +1098,31 @@ With no demand row Task 12's opening is compiled byte for byte. With the table:
      key), from each `min(what it still lacks, that place's room left)`. What it takes from a place is laid on that
      place's sellers one at a time, the largest `C` left first (ties to the lower site id), each up to its `C`
      left: a short place so adds the fewest rows. What no place of the area has room for stays with the short
-     place's own sellers, in proportion to `C`.
+     place's own sellers, in proportion to `C`; where their `C` are all 0, in proportion to their reach; where
+     the place has no seller of the product, with the sellers of the nearest place of the area that has one, in
+     proportion to their reach. (`network.nearest(buyer, cargo, places)` skips a place with no route and takes
+     the lower location on a tie.)
    - Every account of `p` then holds: each seller of `p` for `(C_s - what others took at it) x h / (K_p - what
      others took in p)`, with `h = min(D_p, K_p - what others took in p)`; each seller elsewhere for what `p` took
      at it; and its part of what stayed. Those parts over `D_p` are the weights: 1,000,000,000,000 in all, largest
      remainder, ties to the lower seller id, a weight of 0 dropped.
-   - A place whose row is 0, or whose sellers' `C` are all 0, keeps Task 12's weights. C3 and the carved accounts
-     are as in Task 12. `check_bounds` and `check_service_bounds` refuse rows past the engine's bounds
-     (`Bounds`), and the tests print the rows by product.
+   - A place whose row is 0 keeps Task 12's weights. Every other place takes its turn, a place with no seller of
+     the product or whose sellers' `C` are all 0 among them: its lack is its whole row. (Left on Task 12's
+     weights, such a place would load other places' sellers outside their targets.) The carved accounts are as
+     in Task 12. C3's second seller is the one of largest `C` left among the area's other sellers (ties to the
+     lower site id), and Task 12's choice where none has any. Kept from Task 12: `with_second`, `second_seller`,
+     `second_choice`, `largest`, `parts`, and `weigh` for the shops and for a place whose row is 0; replaced:
+     the weights of the country's services (`weigh` in `Worked::place`). `check_bounds` and
+     `check_service_bounds` refuse rows past the engine's bounds (`Bounds`), and the tests print the rows by
+     product.
 7. **The shops** keep Task 12's weights (net reach); nothing crosses a place.
-8. The reaches of `seller_reaches` and the shops' figures of Task 12 are worked at each site's own units a batch
-   and block, so `the_opening_reach_is_the_engine_s` still holds.
+8. The reach rows of `seller_reaches` are written at each site's OWN units a batch, so
+   `the_opening_reach_is_the_engine_s` still holds: the engine's `seller_reach` multiplies by the site's
+   `quantity_per_batch`, which the rewritten template changes. A shop's reach is hours: its row does not move.
+   The figures the pace and the targets read stay at the country's (item 3), so there is no circle.
 
-**Files:** `opening/{pace,custom,actors,markets,templates,build}.rs`, the policy files,
-`tests/support/economy_health.rs`, tests.
+**Files:** `opening/{pace,custom,actors,markets,templates,build,equipment}.rs`, the policy files,
+`tests/support/economy_health.rs`, `tests/national_game_policy.rs`, tests.
 
 - [ ] **Step 1: the failing tests.** With `room_ppm = 3000` and `country_pace = true`. The pace: a state with D 900,
   W 100 and R 800 has
@@ -1091,13 +1136,17 @@ With no demand row Task 12's opening is compiled byte for byte. With the table:
   places of one state, `p` with sellers of `C` 60 and 40 and demand 120, `q` with one seller of `C` 50 and demand
   30: every account of `p` holds 500,000,000,000 and 333,333,333,333 at its own sellers and 166,666,666,667 at
   `q`'s (the one left to the largest remainder), every account of `q` holds `q`'s seller and C3's row, and the
-  sellers are asked 60, 40 and 50. The fewest rows: `r` lacks 30 and takes it from `t`, whose sellers have `C` 50
+  sellers are asked 60, 40 and 50 (`q`'s less the millionth its accounts give C3's row). The fewest rows: `r`
+  lacks 30 and takes it from `t`, whose sellers have `C` 50
   and 20 and whose demand is 40: the 30 lie on the first; `t`'s accounts hold its sellers by 500,000,000,000
   each; they are asked 50 and 20. The country's share: R 1,000, W 100 and D 760: a seller of reach 100 with
   workplaces' asks of 10 has a target of 86 and `C` 76; its pace is `ceil(860 x 1,003,000 / 1,000)` = 862,580 ppm
   and its price a unit is the price without the table; with `country_pace = false` it has no pace and the same
-  target. A place whose row is 0 keeps Task 12's weights. A table
-  with a missing pair is refused; a side file with no demand row compiles every byte of Task 12's opening.
+  target. A place whose row is 0 keeps Task 12's weights. A place with no seller of the product and a row of 30
+  takes the 30 from the nearest place with room. A dependency and a region abroad have a reach (the four
+  readers cover every location) and a pace from their own rows. A table with a pair twice is refused by the
+  policy, one with a missing pair or an unknown place by the compiler; a side file with no demand row compiles
+  every byte of Task 12's opening.
   `a_made_up_table_compiles`: on `Scenario::TwelveTrades` with the side file and a table made in the test (a
   service: each place's sellers' net reach summed, times 9/10 for a place of even rank by key and 11/10 for an
   odd one; food and materials: the place's accounts' need units; consumer goods: a fifth of their want units),
@@ -1116,8 +1165,10 @@ were asked and could make, writes the pace, and repeats until it rests." Gate R1
 place's funded demand; the compiler works the pace and the dealing from that one table (Task 13).
 
 **What a test can read.** The engine publishes a clearing receipt only for a SHORT market
-(`clearing/table.rs:121-139`, `MarketClearingReceipt.demand_at_quote`); a market without one sold everything that
-was asked and could be paid for at its posted price. Sales by buyer are in the period's receipts. Services:
+(`clearing/table.rs`, `MarketClearingReceipt` with `supply`, `demand_at_quote` and `sold_quantity`); a market
+without one sold everything that was asked and could be paid for at its posted price. The clearings are on the
+played period itself (`stepped.market_clearings`), not among its receipts. Sales by buyer are in the period's
+receipts. Services:
 `receipts.service_performance` (`buyer: AccountId`, `provider_site_id`, `good_id`, `unit_id`, `requested_quantity`,
 `admitted_quantity`; a want has rows of its own). A household's `requested_quantity` is its need before cash, and
 for a want what it could pay for; a workplace's is its whole share before cash (`services/tiers.rs:271-285`).
@@ -1139,10 +1190,22 @@ products, what its households asked and could pay for at the posted price:
   never below 0. It is split over the places of the market's household buyers in proportion to their
   `requested_quantity` there (a good: to the shop's own place). The test prints the short markets with a buyer
   from another place, and those with a workplace among their buyers (the figure is exact where each workplace
-  could pay for its share). A unit that a short seller could not serve and that moved on under C6 is counted at
-  both sellers while markets are short; at rest none is.
+  could pay for its share).
+- **Units counted twice.** A unit that a short seller could not serve and that another seller of the account
+  then served (C6; the engine carries custom in a played period since Task 16) is in the short market's
+  priced-out units and in the other seller's sales, at the same place. Nothing in the receipts tells an order's
+  own part from what moved into it (`requested_quantity` at the second seller is its own part plus what moved
+  in). So each round also works, for every pair, an upper bound of the units counted twice: over the place's
+  accounts, the lesser of what the account was priced out of at its short sellers (its share by
+  `requested_quantity`) and what it was admitted or handed at its other sellers of the product whose market
+  was NOT short (a short market has no room and takes no carry, so two short sellers of one account count
+  nothing twice). The round's print gives the bound by product and scope.
 It rests when, for every pair of more than 1,000 units, the figure differs from the table it compiled with by at
-most 2,000 ppm; at most 12 rounds, else it fails and prints the pairs still moving. It writes the side file (the
+most 2,000 ppm AND the bound of the units counted twice is at most 2,000 ppm of the figure; at most 12 rounds,
+else it fails and prints the pairs still moving and the pairs whose bound is too large. Each round builds the
+scenario's text in memory (`defines + "\n" + side`, as the support joins them) and compiles that: the
+committed side file is read with `include_bytes!` and is stale until the test binary is built again. It writes
+the side file (the
 `[opening_custom]` header, `shared = true`, `room_ppm = 3000` and `country_pace = true` kept, the demand rows
 sorted by place then product) and prints its sha256; for each round the pairs still moving, the largest move, the
 short markets by
@@ -1152,7 +1215,8 @@ product. The non-ignored `the_committed_demand_is_its_digest` asserts the file's
 the census pins its text (`national_opening_census.rs:21, 202`). Recorded again whenever the numbers change: now,
 and after the builder's own run (the stage 5 plan's Tasks 14e and 14f).
 
-**Files:** `tests/national_household_units.rs`, a helper in `tests/support/`, the side file.
+**Files:** `tests/national_household_units.rs`, a helper in `tests/support/`, the side file, and
+`tests/national_game_policy.rs` (its test of the committed side file's settings follows the file).
 
 - [ ] **Step 1: the recorder and the pin test**; run the recorder once in the background; it prints each round out
   of band and the time. If it does not rest, keep the work and the print and return blocked=true: do not widen the
@@ -1455,6 +1519,20 @@ The check's twelve findings are worked into Tasks 9 and 12 to 15. Beside them th
   two clinics' staff accounts are of different kinds and the mirror did not swap them. A cause is counted before
   it is stated, and this one bears on a failure condition of the approved design, so the lead does not count proof
   3 as closed on it. Task 16b builds the mirror in which only the ids change and asserts every figure by role.
+
+- **R22. Tasks 13 and 14 follow the code as Task 12 built it (28 November).** One reader checked both tasks
+  against `57257c77b` before a builder saw them; every figure of Task 13's examples followed, and six sentences
+  did not stand. Ruled by the lead in mending them: (a) the pace sits between the workplaces' asks and the
+  posting of offers, so `post_offers` and `custom::deal` are each split; (b) the paced templates are appended
+  inside `wire`, since the trades' templates are compiled before any reach exists; (c) the reaches are read for
+  every location, a dependency and a region abroad among them, or they could not be paced; (d) the pace and
+  the targets read reaches at the country's units a batch, and only the reach rows are at a site's own; (e)
+  only a place whose row is 0 keeps Task 12's weights: a place with no capacity takes its turn like any short
+  place, and what no place has room for goes by reach where no `C` is left; (f) a table is refused by the
+  policy where the policy can see the fault and by the compiler where only it can; (g) the recorder cannot
+  count once a unit that moved from a short seller to another (the receipts do not tell an order's own part
+  from what moved in), so it works an upper bound of the units counted twice and rests only when that bound is
+  inside its band.
 
 ## The rules and proofs, task by task
 

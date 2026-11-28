@@ -213,10 +213,12 @@ ADR331_public_agencies_approved_duties_dice_free_services_am_accepted:
         decision model, is still owed its own decision with the plan
         (ADR329).
     - >-
-        ADR301's two other open matters are untouched: whether an exact
-        table of counts lawfully carries a group's spread under ADR176
-        ruling 17, and which period holds the hours a household spends in
-        the county's room.
+        ADR301's three other open questions are not answered by this
+        record: the review contact's cell among the verbs, whether an
+        exact table of counts lawfully carries a group's spread under
+        ADR176 ruling 17, and which period holds the hours a household
+        spends in the county's room. The Director answered them the same
+        day (ADR332).
   verification: |
     The design file exists at the path R5 names and states its approval.
     ADR300 and the index both read accepted, and `mise run

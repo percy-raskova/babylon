@@ -208,7 +208,8 @@ MIM's line. Neither is a source for method here.
     proposed until the Director accepts it (Appendix E).
 18. The roster is a table of counts over a finer split of the same households. The author treats it
     as current mathematics. ADR176 ruling 17 named moments or a fixed-size sketch, and an exact
-    table is neither, so section 5 puts the question to the Director.
+    table is neither, so section 5 put the question to the Director, who ruled the table lawful as
+    it stands on 28 November 2026 (ADR332 C3).
 19. The City PD pays its investigator-hour as a wage to one of the aid partners' households, by an
     engine binding. That wage is not counted toward a place (section 7.4).
 20. A household asks only if its budget group has two free hours for it, and hours are set aside in
@@ -524,8 +525,8 @@ moved one unit and stopped at 2 of its family's 185 households. The second moved
   "amendment-recorded if new mathematics". The roster is a table of whole-number counts over a finer
   split of the same households. It uses sums, ratios of sums and exact splits, all of which the
   engine and its records use today. The author treats it as current mathematics. **[Call]** ADR176
-  named moments or a fixed-size sketch, and an exact table is neither. Section 12 puts the question
-  to the Director.
+  named moments or a fixed-size sketch, and an exact table is neither. Section 12 put the question
+  to the Director, who ruled the table lawful as it stands on 28 November 2026 (ADR332 C3).
 - *No draw, so no kernel receipt.* Every split here is exact arithmetic. Amendment AJ owes a choice
   receipt to a draw. The session's own record holds every split it makes. **[Call]** The research
   for this lane flagged that as a point for the Director to confirm.
@@ -1090,7 +1091,8 @@ records of the period that has just closed. The hours a household spends in the 
 against that same period, which is the period the engine's own check on household hours expects. The
 City PD's operation already decides and acts after a close in the same way. Record 7 must state this
 in the record's own words. Whether the hours in the room belong to the period just closed or to the
-next is put to the Director (section 12).
+next was put to the Director (section 12), who ruled on 28 November 2026 that they belong to the
+period just closed (ADR332 C2).
 
 ### 7.6 Reach
 
@@ -1681,11 +1683,11 @@ Archive.
   again. The amendment's scope sentence, its general construct and its three prohibitions are the
   author's wording. The Director accepted them on 28 November 2026 (ADR331 R6), and its record is
   accepted.
-- **Two questions are open for the Director.** Whether an exact table of counts is a lawful way to
-  carry a group's spread under ADR176 ruling 17, which named moments or a fixed-size sketch. Whether
-  the hours a household spends in the county's room belong to the period just closed, as the
-  engine's check on household hours expects, or to the next under Article III. A third, whether
-  Amendment AM's wording is accepted, was answered on 28 November 2026: accepted (ADR331 R6).
+- **The three questions put to the Director are answered** (28 November 2026). Amendment AM's
+  wording is accepted (ADR331 R6). An exact table of counts is a lawful way to carry a group's
+  spread under ADR176 ruling 17, as it stands, and the hours a household spends in the county's
+  room belong to the period just closed (ADR332 C3 and C2). The review contact's place under
+  mobilize is confirmed with them (ADR332 C1).
 - **Only part of the rule of thirds is in this slice.** The bands and the Director's statement of
   who works are on the roster. Nothing here holds household wealth, so the shares of wealth are
   recorded and bind the next slice (section 11). Three things in the banding are the author's

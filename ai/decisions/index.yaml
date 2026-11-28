@@ -1,5 +1,5 @@
 meta:
-  version: 1.120.0
+  version: 1.121.0
   updated: '2026-11-28'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
@@ -25,6 +25,11 @@ meta:
   # ADR160-169 = P26 international-trade lane block (101-trade-activation),
   # allocated by Director ruling 2026-07-27; ADR160 minted at its charter.
 decisions:
+  ADR332_county_review_contact_room_hours_and_roster_confirmed:
+    title: The County Review's three open questions answered; the review contact sits under mobilize, the room's hours belong to the period just closed, the roster's exact table is lawful
+    status: accepted
+    date: '2026-11-28'
+    file: ADR332_county_review_contact_room_hours_and_roster_confirmed.yaml
   ADR331_public_agencies_approved_duties_dice_free_services_am_accepted:
     title: The public agencies design approved; duties are law, a pooled body rolls, free services count as support; the City PD rolls a period later; Amendment AM's wording accepted
     status: accepted

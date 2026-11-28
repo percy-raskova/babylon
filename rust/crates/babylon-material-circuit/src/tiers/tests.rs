@@ -19,12 +19,15 @@ fn unit() -> UnitId {
 fn order(n: u8) -> OrderId {
     OrderId::from_bytes([n; 32])
 }
+fn seller() -> SiteId {
+    SiteId::from_bytes([5; 32])
+}
 fn item(good_n: u8, tier: u8, order_n: u8, posted: i128, wanted: u64, place: usize) -> ListItem {
     ListItem::new(
         (account(), good(good_n), unit()),
         tier,
         place,
-        SiteId::from_bytes([5; 32]),
+        seller(),
         order(order_n),
         money(posted),
         wanted,
@@ -45,7 +48,7 @@ fn list() -> HouseholdLists {
 }
 fn reserves(lists: &HouseholdLists, good_n: u8, need: u64) -> Vec<i128> {
     lists
-        .rungs(account(), good(good_n), unit(), need)
+        .rungs(account(), good(good_n), unit(), seller(), need)
         .expect("the account has the product")
         .iter()
         .map(|r| r.rung.reserve.micro_units() / 1_000_000)
@@ -62,6 +65,7 @@ fn the_reserve_counts_what_is_ahead_and_still_to_buy() {
             account(),
             good(UTILITY),
             unit(),
+            seller(),
             &[(order(11), 10), (order(12), 0)],
             money(2),
         )
@@ -77,6 +81,7 @@ fn an_unmet_need_keeps_its_reserve_and_a_want_does_not() {
             account(),
             good(UTILITY),
             unit(),
+            seller(),
             &[(order(11), 4), (order(12), 0)],
             money(2),
         )
@@ -110,6 +115,7 @@ fn receipts_sum_each_tier_at_posted_prices() {
             account(),
             good(FOOD),
             unit(),
+            seller(),
             &[(order(10), 10), (order(13), 2)],
             money(5),
         )
@@ -119,6 +125,7 @@ fn receipts_sum_each_tier_at_posted_prices() {
             account(),
             good(UTILITY),
             unit(),
+            seller(),
             &[(order(11), 10), (order(12), 5)],
             money(2),
         )
@@ -280,21 +287,31 @@ fn want_order_ids_differ_by_tier_and_from_the_need() {
 #[test]
 fn the_bare_need_rung_of_a_want_only_product_settles() {
     let key = (account(), good(FOOD), unit());
-    let lists =
-        HouseholdLists::from_items(vec![item(FOOD, 2, 13, 4, 5, 0)]).with_bare_need(key, order(14));
+    let lists = HouseholdLists::from_items(vec![item(FOOD, 2, 13, 4, 5, 0)]).with_bare_need(
+        key,
+        seller(),
+        order(14),
+    );
     let rungs = lists
-        .rungs(account(), good(FOOD), unit(), 0)
+        .rungs(account(), good(FOOD), unit(), seller(), 0)
         .expect("the account wants the product");
     assert_eq!(rungs.len(), 2);
     assert_eq!(rungs[0].order_id, order(14));
     let mut lists = lists;
     let bought: Vec<_> = rungs.iter().map(|r| (r.order_id, 0)).collect();
     lists
-        .settle(account(), good(FOOD), unit(), &bought, money(4))
+        .settle(account(), good(FOOD), unit(), seller(), &bought, money(4))
         .expect("the bare need rung is a known order");
     assert!(
         lists
-            .settle(account(), good(FOOD), unit(), &[(order(14), 1)], money(4))
+            .settle(
+                account(),
+                good(FOOD),
+                unit(),
+                seller(),
+                &[(order(14), 1)],
+                money(4)
+            )
             .is_err(),
         "a bare need rung wants 0 and may not buy more"
     );
@@ -306,7 +323,7 @@ fn taxed(tax_ahead: i128) -> HouseholdLists {
         item(FOOD, 1, 10, 4, 15, 0),
         item(UTILITY, 2, 12, 4, 10, 1),
     ])
-    .with_bare_need((account(), good(UTILITY), unit()), order(20))
+    .with_bare_need((account(), good(UTILITY), unit()), seller(), order(20))
     .with_tax_ahead(account(), money(tax_ahead))
 }
 
@@ -338,7 +355,7 @@ fn the_tax_is_added_to_every_want_rung_and_to_no_need() {
             item(UTILITY, 2, 12, 4, 10, 1),
             item(UTILITY, 3, 14, 4, 3, 1),
         ])
-        .with_bare_need((account(), good(UTILITY), unit()), order(20))
+        .with_bare_need((account(), good(UTILITY), unit()), seller(), order(20))
         .with_tax_ahead(account(), money(tax))
     };
     let (without, with) = (lists(0), lists(20));

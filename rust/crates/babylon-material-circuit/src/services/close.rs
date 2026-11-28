@@ -15,6 +15,7 @@ use super::UnitId;
 use crate::adjustment::RestingPriceReceipt;
 use crate::clearing::MarketTable;
 use crate::collection_funding::ServiceAdmissions;
+use crate::custom::SharedCustom;
 use crate::inventory;
 use crate::inventory::InventoryLedger;
 use crate::tiers::HouseholdLists;
@@ -54,6 +55,7 @@ impl ServiceClose {
         movements: &mut Vec<MoneyTransferReceipt>,
         donor: Option<FinalDemandPrincipalId>,
         lists: HouseholdLists,
+        custom: &SharedCustom,
     ) -> Result<Self> {
         let mut collection_admissions = ServiceAdmissions::capture_opening(state, donor)?;
         if catalog.market_clearing.is_some() {
@@ -67,7 +69,7 @@ impl ServiceClose {
                 household: vec![],
                 households: BTreeMap::new(),
                 wants_used: BTreeMap::new(),
-                requests: super::admission::requests(catalog, state)?,
+                requests: super::admission::requests(catalog, state, custom)?,
                 donor,
                 lists,
             });

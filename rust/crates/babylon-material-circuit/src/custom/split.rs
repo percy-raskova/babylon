@@ -7,7 +7,6 @@ use crate::MaterialCircuitError;
 ///
 /// # Errors
 /// `MarketClearingInvariant` for an opening reach of 0; `Arithmetic` if the result does not fit.
-#[cfg_attr(not(test), expect(dead_code, reason = "called from Task 5"))]
 pub(crate) fn row_weight(
     weight: u64,
     opening_reach: u64,
@@ -27,7 +26,6 @@ pub(crate) fn row_weight(
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
-#[cfg_attr(not(test), expect(dead_code, reason = "called from Task 5"))]
 pub(crate) fn largest_remainder(
     total: u128,
     weights: &[u128],

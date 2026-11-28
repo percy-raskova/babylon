@@ -7,6 +7,7 @@ use super::ServicePerformanceReceipt;
 use super::UnitId;
 use super::MAX_SERVICE_RECEIPTS_PER_PERIOD;
 use crate::clearing::{self, LimitIndex, MarketMoment, MarketTable};
+use crate::custom::{Dealing, SharedCustom};
 use crate::inventory::InventoryLedger;
 use crate::tiers::HouseholdLists;
 use crate::valuation::CostClose;
@@ -69,9 +70,13 @@ pub(crate) struct Request {
     /// The tier of a want; `None` for a need and for a business.
     pub(crate) tier: Option<WantTier>,
 }
+/// The period's requests: a business's for each provider of its inputs, and a household's for each of its
+/// providers, a need and each want. A product with several providers (`custom`) is asked of each by its
+/// part.
 pub(crate) fn requests(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
+    custom: &SharedCustom,
 ) -> Result<Vec<Request>> {
     let CircuitAccounting::Monetary(e) = &state.accounting else {
         return Ok(vec![]);
@@ -103,6 +108,7 @@ pub(crate) fn requests(
             tier: None,
         });
     }
+    let mut dealing = Dealing::default();
     for p in &r.household_purchases {
         if !super::is_service(catalog, p.good_id, p.unit_id) {
             continue;
@@ -124,6 +130,17 @@ pub(crate) fn requests(
             continue;
         };
         let required = need.required_quantity(cohort)?;
+        let key = (p.principal_id, p.good_id, p.unit_id);
+        let asked = if p.enabled {
+            required.min(p.maximum_purchase)
+        } else {
+            0
+        };
+        let requested = if custom.is_shared(&key) {
+            dealing.part(custom, key, asked, p.retailer_site_id)?
+        } else {
+            asked
+        };
         result.push(Request {
             order_id: recurring_service_order_id(
                 state.period,
@@ -136,44 +153,45 @@ pub(crate) fn requests(
             provider: p.retailer_site_id,
             good: p.good_id,
             unit: p.unit_id,
-            requested: if p.enabled {
-                required.min(p.maximum_purchase)
-            } else {
-                0
-            },
+            requested,
             floor: Currency::from_micro_units(0),
             tier: None,
         });
     }
-    want_requests(catalog, state, r, &mut result)?;
+    want_requests(catalog, state, (r, custom), &mut result)?;
     deduct_due_commitments(state, &mut result)?;
     result.sort_by_key(|r| (r.buyer, r.good, r.unit, r.provider));
     Ok(result)
 }
-/// One request for each want of a service: its own order, the purchase row's provider, no floor.
+/// One request for each want of a service at each provider of the product: its own order, the purchase
+/// row's provider, no floor. A want of a product with several providers is dealt over them.
 fn want_requests(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
-    rows: &RecurringEconomy,
+    books: (&RecurringEconomy, &SharedCustom),
     result: &mut Vec<Request>,
 ) -> Result<()> {
+    let (rows, custom) = books;
     let Some(policy) = &catalog.market_clearing else {
         return Ok(());
     };
-    // Each purchase row by its key, the first of a key as a scan would find it.
-    let mut purchases = BTreeMap::new();
+    // Each key's purchase rows, one a provider, in provider order.
+    let mut purchases = BTreeMap::<_, Vec<_>>::new();
     for p in &rows.household_purchases {
         purchases
             .entry((p.principal_id, p.good_id, p.unit_id))
-            .or_insert(p);
+            .or_default()
+            .push(p);
     }
+    let mut dealing = Dealing::default();
     for want in &policy.household_wants {
         if !super::is_service(catalog, want.good_id, want.unit_id) {
             continue;
         }
         let key = (want.principal_id, want.good_id, want.unit_id);
-        let purchase = purchases
+        let providers = purchases
             .get(&key)
+            .filter(|rows| !rows.is_empty())
             .ok_or(MaterialCircuitError::FinalDemandInvariant)?;
         let cohort = rows
             .households
@@ -181,27 +199,35 @@ fn want_requests(
             .ok()
             .map(|i| &rows.households[i])
             .ok_or(MaterialCircuitError::FinalDemandInvariant)?;
-        result.push(Request {
-            order_id: crate::recurring_service_want_order_id(
-                state.period,
-                want.principal_id,
-                purchase.retailer_site_id,
-                want.good_id,
-                want.unit_id,
-                want.tier,
-            ),
-            buyer: AccountId::Household(want.principal_id),
-            provider: purchase.retailer_site_id,
-            good: want.good_id,
-            unit: want.unit_id,
-            requested: if purchase.enabled {
+        for purchase in providers {
+            let asked = if purchase.enabled {
                 want.quantity(cohort)?
             } else {
                 0
-            },
-            floor: Currency::from_micro_units(0),
-            tier: Some(want.tier),
-        });
+            };
+            let requested = if custom.is_shared(&key) {
+                dealing.part(custom, key, asked, purchase.retailer_site_id)?
+            } else {
+                asked
+            };
+            result.push(Request {
+                order_id: crate::recurring_service_want_order_id(
+                    state.period,
+                    want.principal_id,
+                    purchase.retailer_site_id,
+                    want.good_id,
+                    want.unit_id,
+                    want.tier,
+                ),
+                buyer: AccountId::Household(want.principal_id),
+                provider: purchase.retailer_site_id,
+                good: want.good_id,
+                unit: want.unit_id,
+                requested,
+                floor: Currency::from_micro_units(0),
+                tier: Some(want.tier),
+            });
+        }
     }
     Ok(())
 }
@@ -253,7 +279,8 @@ pub(super) fn admit(
     state: &mut MaterialCircuitState,
     movements: &mut Vec<MoneyTransferReceipt>,
 ) -> Result<Vec<ServicePerformanceReceipt>> {
-    let requests = requests(catalog, state)?;
+    // Without a market policy no key has several providers.
+    let requests = requests(catalog, state, &SharedCustom::default())?;
     let CircuitAccounting::Monetary(e) = &mut state.accounting else {
         return Ok(vec![]);
     };

@@ -34,6 +34,7 @@ use crate::{
 
 use crate::adjustment::{GoodsOfferReceipt, HiringBound, RestingPriceReceipt, StopRound};
 use crate::clearing::MarketTable;
+use crate::custom::SharedCustom;
 use crate::financial::FinancialClose;
 use crate::inventory;
 use crate::inventory::InventoryLedger;
@@ -1663,7 +1664,10 @@ pub(crate) fn close_funded_production(
     costs.admit_attendance(attendance);
     let agency = crate::agency_attendance::reserve(opening, state, agency_inputs, money_transfers)?;
     let mut markets = MarketTable::default();
-    let mut lists = HouseholdLists::open(catalog, state, wage_accruals)?;
+    // What each seller can make is read once, with the period's attendance funded, for every household's
+    // goods, services and list.
+    let custom = SharedCustom::open(catalog, state)?;
+    let mut lists = HouseholdLists::open(catalog, state, wage_accruals, &custom)?;
     let (household_demand, household_sale) = if catalog.market_clearing.is_some() {
         let sale = crate::recurring::sell_household_goods(
             catalog,
@@ -1672,6 +1676,7 @@ pub(crate) fn close_funded_production(
             money_transfers,
             &mut markets,
             &mut lists,
+            &custom,
         )?;
         (
             sale.demand,
@@ -1686,7 +1691,14 @@ pub(crate) fn close_funded_production(
             None,
         )
     };
-    let mut services = ServiceClose::new(catalog, state, money_transfers, collection_donor, lists)?;
+    let mut services = ServiceClose::new(
+        catalog,
+        state,
+        money_transfers,
+        collection_donor,
+        lists,
+        &custom,
+    )?;
     let productive = execute_production_stages(
         catalog,
         opening,

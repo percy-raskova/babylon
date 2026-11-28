@@ -2,6 +2,7 @@
 
 use super::{HouseholdConsumptionReceipt, HouseholdDemandReceipt, RecurringEconomy, Result};
 use crate::clearing::{self, LadderBid, MarketMoment, MarketTable, Offer};
+use crate::custom::{Dealing, SharedCustom};
 use crate::tiers::HouseholdLists;
 use crate::transition::outbound::HandOver;
 use crate::valuation::CostClose;
@@ -259,11 +260,14 @@ pub(crate) struct Intent {
     quote: Currency,
 }
 
-/// The plans of every household with a stock row, in household, good and unit order.
+/// The plans of every household with a stock row, in household, good, unit and seller order. A product
+/// with several sellers (`custom`) is asked of each by its part; the product's required, opening and
+/// desired quantities are the same on each of its rows.
 pub(crate) fn household_intents(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
     rows: &RecurringEconomy,
+    custom: &SharedCustom,
 ) -> Result<Vec<Intent>> {
     let required = requirements(catalog, rows)?;
     let stock: BTreeMap<_, _> = rows
@@ -284,6 +288,7 @@ pub(crate) fn household_intents(
     let mut policies: Vec<_> = rows.household_purchases.iter().collect();
     policies.sort_by_key(|r| (r.principal_id, r.good_id, r.unit_id));
     let mut intents = vec![];
+    let mut dealing = Dealing::default();
     for policy in policies {
         let key = (policy.principal_id, policy.good_id, policy.unit_id);
         let Some(&opening_stock) = stock.get(&key) else {
@@ -301,10 +306,15 @@ pub(crate) fn household_intents(
             policy.target_closing_stock,
             opening_stock,
         )?;
-        let requested_quantity = if policy.enabled {
+        let asked = if policy.enabled {
             desired_quantity.min(policy.maximum_purchase)
         } else {
             0
+        };
+        let requested_quantity = if custom.is_shared(&key) {
+            dealing.part(custom, key, asked, policy.retailer_site_id)?
+        } else {
+            asked
         };
         let quote = *offers
             .get(&(policy.retailer_site_id, policy.good_id, policy.unit_id))
@@ -347,6 +357,7 @@ pub(crate) fn sell_household_goods(
     transfers: &mut Vec<MoneyTransferReceipt>,
     markets: &mut MarketTable,
     lists: &mut HouseholdLists,
+    custom: &SharedCustom,
 ) -> Result<HouseholdGoodsSale> {
     super::validate(catalog, state)?;
     let policy = catalog
@@ -372,7 +383,7 @@ pub(crate) fn sell_household_goods(
     {
         return Err(MaterialCircuitError::MarketClearingInvariant);
     }
-    let mut intents = household_intents(catalog, state, rows)?;
+    let mut intents = household_intents(catalog, state, rows, custom)?;
     let stocked = intents.len();
     intents.extend(bare_want_intents(catalog, state, rows, &intents)?);
     let mut by_market: BTreeMap<_, Vec<usize>> = BTreeMap::new();
@@ -516,11 +527,13 @@ fn bare_want_intents(
         .filter(|&(_, good, unit)| !crate::services::is_service(catalog, good, unit))
         .filter(|key| !planned.contains(key))
         .collect();
-    let mut purchases = BTreeMap::new();
+    // Each key's purchase rows, one a seller: a bare want is planned at every one of them.
+    let mut purchases = BTreeMap::<HouseholdKey, Vec<_>>::new();
     for p in &rows.household_purchases {
         purchases
             .entry((p.principal_id, p.good_id, p.unit_id))
-            .or_insert(p);
+            .or_default()
+            .push(p);
     }
     let mut quotes = BTreeMap::new();
     for o in &rows.offers {
@@ -530,25 +543,28 @@ fn bare_want_intents(
     }
     let mut bare = vec![];
     for key in keys {
-        let purchase = purchases
+        let rows = purchases
             .get(&key)
+            .filter(|rows| !rows.is_empty())
             .ok_or(MaterialCircuitError::FinalDemandInvariant)?;
-        let quote = quotes
-            .get(&(purchase.retailer_site_id, key.1, key.2))
-            .copied()
-            .ok_or(MaterialCircuitError::PurchaseInvariant)?;
-        bare.push(Intent {
-            principal_id: key.0,
-            retailer_site_id: purchase.retailer_site_id,
-            good_id: key.1,
-            unit_id: key.2,
-            order_id: catalog_order_id(catalog, state.period, key, purchase.retailer_site_id),
-            opening_stock: 0,
-            required_quantity: 0,
-            desired_quantity: 0,
-            requested_quantity: 0,
-            quote,
-        });
+        for purchase in rows {
+            let quote = quotes
+                .get(&(purchase.retailer_site_id, key.1, key.2))
+                .copied()
+                .ok_or(MaterialCircuitError::PurchaseInvariant)?;
+            bare.push(Intent {
+                principal_id: key.0,
+                retailer_site_id: purchase.retailer_site_id,
+                good_id: key.1,
+                unit_id: key.2,
+                order_id: catalog_order_id(catalog, state.period, key, purchase.retailer_site_id),
+                opening_stock: 0,
+                required_quantity: 0,
+                desired_quantity: 0,
+                requested_quantity: 0,
+                quote,
+            });
+        }
     }
     Ok(bare)
 }
@@ -666,6 +682,7 @@ fn price_rungs(
             intent.principal_id,
             intent.good_id,
             intent.unit_id,
+            intent.retailer_site_id,
             intent.requested_quantity,
         )?;
         let wanted = rungs
@@ -730,6 +747,7 @@ fn price_rungs(
             intent.principal_id,
             intent.good_id,
             intent.unit_id,
+            intent.retailer_site_id,
             rungs,
             outcome.price,
         )?;

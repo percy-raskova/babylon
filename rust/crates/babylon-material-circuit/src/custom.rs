@@ -9,5 +9,4 @@ pub(crate) mod reach;
 pub(crate) mod shared;
 pub(crate) mod split;
 
-#[expect(unused_imports, reason = "called from Task 5")]
-pub(crate) use shared::{CustomKey, SharedCustom};
+pub(crate) use shared::{Dealing, SharedCustom};

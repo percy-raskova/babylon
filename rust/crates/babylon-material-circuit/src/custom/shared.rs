@@ -13,20 +13,17 @@ use crate::custom::{reach, split};
 pub(crate) type CustomKey = (FinalDemandPrincipalId, GoodId, UnitId);
 
 /// The rows of every shared key, their sellers in site id order with their weights for the period.
-#[cfg_attr(not(test), expect(dead_code, reason = "called from Task 5"))]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct SharedCustom {
     rows: BTreeMap<CustomKey, Vec<(SiteId, u64)>>,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "called from Task 5"))]
 impl SharedCustom {
     /// Every key with share rows, its sellers' weights read from `state` (the period it plays). Each seller's
     /// reach is read once.
     ///
     /// # Errors
     /// `MarketClearingInvariant` for a share whose seller has no opening reach; `Arithmetic` on overflow.
-    #[expect(dead_code, reason = "called from Task 5")]
     pub(crate) fn open(
         catalog: &MaterialCatalog,
         state: &MaterialCircuitState,
@@ -91,6 +88,38 @@ impl SharedCustom {
                     .map_err(|_| MaterialCircuitError::Arithmetic)
             })
             .collect()
+    }
+}
+
+/// The parts of an ask over a key's rows, dealt once for each ask as a key's rows come in order, so that
+/// a row finds its own part without the split being worked out again for every row.
+#[derive(Debug, Default)]
+pub(crate) struct Dealing {
+    asked: Option<(CustomKey, u64)>,
+    parts: Vec<(SiteId, u64)>,
+}
+
+impl Dealing {
+    /// The part of the ask `total` of `key` that falls to the row at `seller`.
+    ///
+    /// # Errors
+    /// `MarketClearingInvariant` for a key with no share rows; `FinalDemandInvariant` for a seller that
+    /// holds no share row of the key; `Arithmetic` on overflow.
+    pub(crate) fn part(
+        &mut self,
+        custom: &SharedCustom,
+        key: CustomKey,
+        total: u64,
+        seller: SiteId,
+    ) -> Result<u64, MaterialCircuitError> {
+        if self.asked != Some((key, total)) {
+            self.parts = custom.parts(&key, total)?;
+            self.asked = Some((key, total));
+        }
+        self.parts
+            .binary_search_by_key(&seller, |&(site, _)| site)
+            .map(|at| self.parts[at].1)
+            .map_err(|_| MaterialCircuitError::FinalDemandInvariant)
     }
 }
 

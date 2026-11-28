@@ -5,6 +5,7 @@
 
 use super::records::{self, HouseholdTierReceipt, HouseholdWantReceipt};
 use crate::clearing::BidRung;
+use crate::custom::{Dealing, SharedCustom};
 use crate::recurring::households;
 use crate::recurring::households::Intent;
 use crate::services::Request;
@@ -75,6 +76,11 @@ impl ListItem {
         (self.principal, self.good, self.unit)
     }
 
+    /// The order of the list: account, tier, good, unit, and the seller within a product.
+    fn sort_key(&self) -> (FinalDemandPrincipalId, u8, GoodId, UnitId, SiteId) {
+        (self.principal, self.tier, self.good, self.unit, self.seller)
+    }
+
     fn cost_still(&self) -> Result<i128, MaterialCircuitError> {
         records::value(self.still, self.posted)
     }
@@ -91,12 +97,13 @@ pub(crate) struct ListRung {
 /// What every household has still to buy this period, and what it bought of its wants.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct HouseholdLists {
-    /// Sorted by account, tier, good and unit.
+    /// Sorted by account, tier, good, unit and seller: one item a seller of the product.
     items: Vec<ListItem>,
     /// Every account of the period, in order.
     principals: Vec<FinalDemandPrincipalId>,
-    /// The order a need rung would carry for a product the account wants and does not need.
-    bare_needs: BTreeMap<Product, OrderId>,
+    /// The order a need rung would carry for a product the account wants and does not need, at each of
+    /// its sellers.
+    bare_needs: BTreeMap<(Product, SiteId), OrderId>,
     /// The order id of every want, so a household moment asks once per order, not once per item.
     want_orders: BTreeSet<OrderId>,
     /// The wage tax each account owes for the period as the lists opened: held back from every want.
@@ -117,6 +124,7 @@ impl HouseholdLists {
         catalog: &MaterialCatalog,
         state: &MaterialCircuitState,
         wage_accruals: &[WageAccrualReceipt],
+        custom: &SharedCustom,
     ) -> Result<Self, MaterialCircuitError> {
         let Some(policy) = catalog
             .market_clearing
@@ -139,8 +147,9 @@ impl HouseholdLists {
             state,
             policy,
             rows,
-            households::household_intents(catalog, state, rows)?,
-            crate::services::requests(catalog, state)?,
+            custom,
+            households::household_intents(catalog, state, rows, custom)?,
+            crate::services::requests(catalog, state, custom)?,
         );
         let mut lists = Self {
             principals: rows.households.iter().map(|r| r.principal_id).collect(),
@@ -149,21 +158,21 @@ impl HouseholdLists {
         };
         let mut needed: BTreeSet<Product> = BTreeSet::new();
         for need in &catalog.household_needs {
-            let item = opening.need_item(need)?;
-            needed.insert(item.product());
-            lists.items.push(item);
+            for item in opening.need_items(need)? {
+                needed.insert(item.product());
+                lists.items.push(item);
+            }
         }
         for want in &policy.household_wants {
             let key = (want.principal_id, want.good_id, want.unit_id);
-            let (item, bare) = opening.want_item(want)?;
-            if !needed.contains(&key) {
-                lists.bare_needs.insert(key, bare);
+            for (item, bare) in opening.want_items(want)? {
+                if !needed.contains(&key) {
+                    lists.bare_needs.insert((key, item.seller), bare);
+                }
+                lists.items.push(item);
             }
-            lists.items.push(item);
         }
-        lists
-            .items
-            .sort_by_key(|i| (i.principal, i.tier, i.good, i.unit));
+        lists.items.sort_by_key(ListItem::sort_key);
         lists.want_orders = lists
             .items
             .iter()
@@ -176,7 +185,7 @@ impl HouseholdLists {
     /// Tests only: a list from hand-built items, without a catalog or a state.
     #[cfg(test)]
     pub(crate) fn from_items(mut items: Vec<ListItem>) -> Self {
-        items.sort_by_key(|i| (i.principal, i.tier, i.good, i.unit));
+        items.sort_by_key(ListItem::sort_key);
         let mut principals: Vec<_> = items.iter().map(|i| i.principal).collect();
         principals.dedup();
         let want_orders = items
@@ -214,11 +223,22 @@ impl HouseholdLists {
             .unwrap_or_else(|| Currency::from_micro_units(0))
     }
 
-    /// Tests only: seed the need rung of a product the account only wants.
+    /// Tests only: seed the need rung of a product the account only wants, at one of its sellers.
     #[cfg(test)]
-    pub(crate) fn with_bare_need(mut self, product: Product, order: OrderId) -> Self {
-        self.bare_needs.insert(product, order);
+    pub(crate) fn with_bare_need(
+        mut self,
+        product: Product,
+        seller: SiteId,
+        order: OrderId,
+    ) -> Self {
+        self.bare_needs.insert((product, seller), order);
         self
+    }
+
+    /// Tests only: the items of one account, in the order of the list.
+    #[cfg(test)]
+    pub(crate) fn account_items(&self, principal: FinalDemandPrincipalId) -> &[ListItem] {
+        self.account(principal)
     }
 
     fn account(&self, principal: FinalDemandPrincipalId) -> &[ListItem] {
@@ -243,16 +263,18 @@ impl HouseholdLists {
         Ok(Currency::from_micro_units(total))
     }
 
-    /// The rungs of one account in one market: its need (`need` units, reserve 0), then each want of
-    /// the product, each with its reserve.
+    /// The rungs of one account in one market, the market of one seller: its need (`need` units, reserve
+    /// 0), then each want of the product at that seller, each with its reserve.
     ///
     /// # Errors
-    /// `MarketClearingInvariant` for a product the account neither needs nor wants; `Arithmetic`.
+    /// `MarketClearingInvariant` for a product the account neither needs nor wants at the seller;
+    /// `Arithmetic`.
     pub(crate) fn rungs(
         &self,
         principal: FinalDemandPrincipalId,
         good: GoodId,
         unit: UnitId,
+        seller: SiteId,
         need: u64,
     ) -> Result<Vec<ListRung>, MaterialCircuitError> {
         let account = self.account(principal);
@@ -260,9 +282,9 @@ impl HouseholdLists {
         let key = (principal, good, unit);
         let need_order = account
             .iter()
-            .find(|i| i.tier == 1 && i.product() == key)
+            .find(|i| i.tier == 1 && i.product() == key && i.seller == seller)
             .map(|i| i.order_id)
-            .or_else(|| self.bare_needs.get(&key).copied())
+            .or_else(|| self.bare_needs.get(&(key, seller)).copied())
             .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
         let mut rungs = vec![ListRung {
             tier: 1,
@@ -272,7 +294,10 @@ impl HouseholdLists {
                 reserve: Currency::from_micro_units(0),
             },
         }];
-        for want in account.iter().filter(|i| i.tier > 1 && i.product() == key) {
+        for want in account
+            .iter()
+            .filter(|i| i.tier > 1 && i.product() == key && i.seller == seller)
+        {
             rungs.push(ListRung {
                 tier: want.tier,
                 order_id: want.order_id,
@@ -290,7 +315,8 @@ impl HouseholdLists {
         Ok(rungs)
     }
 
-    /// Record each rung's (order id, bought), the need's included, and settle the product's items.
+    /// Record each rung's (order id, bought), the need's included, and settle the product's items at the
+    /// seller whose market cleared.
     ///
     /// A need is still to buy by the part it did not get; a want is done whatever it got.
     ///
@@ -303,13 +329,14 @@ impl HouseholdLists {
         principal: FinalDemandPrincipalId,
         good: GoodId,
         unit: UnitId,
+        seller: SiteId,
         bought: &[(OrderId, u64)],
         price: Currency,
     ) -> Result<(), MaterialCircuitError> {
         let start = self.items.partition_point(|i| i.principal < principal);
         let end = self.items.partition_point(|i| i.principal <= principal);
         let key = (principal, good, unit);
-        let bare = self.bare_needs.get(&key).copied();
+        let bare = self.bare_needs.get(&(key, seller)).copied();
         let account = &mut self.items[start..end];
         for (order, quantity) in bought {
             if Some(*order) == bare {
@@ -319,12 +346,15 @@ impl HouseholdLists {
                 }
             } else if !account
                 .iter()
-                .any(|i| i.product() == key && i.order_id == *order)
+                .any(|i| i.product() == key && i.seller == seller && i.order_id == *order)
             {
                 return Err(MaterialCircuitError::MarketClearingInvariant);
             }
         }
-        for item in account.iter_mut().filter(|i| i.product() == key) {
+        for item in account
+            .iter_mut()
+            .filter(|i| i.product() == key && i.seller == seller)
+        {
             let got = bought
                 .iter()
                 .filter(|(order, _)| *order == item.order_id)
@@ -433,25 +463,26 @@ fn wage_tax_ahead(
 }
 
 /// What the list of a period is read from, with each family of rows indexed by the key a need or a
-/// want looks it up by (the first row of a key, as a scan for it would find): the national world has
-/// tens of thousands of accounts, and a scan for every one of them is a square.
+/// want looks it up by (a key's rows, in the order given): the national world has tens of thousands of
+/// accounts, and a scan for every one of them is a square.
 struct Opening<'a> {
     catalog: &'a MaterialCatalog,
     state: &'a MaterialCircuitState,
     policy: &'a MarketClearingPolicy,
+    custom: &'a SharedCustom,
     intents: Vec<Intent>,
     requests: Vec<Request>,
     /// The posted price of each seller's product.
     offers: BTreeMap<(SiteId, GoodId, UnitId), Currency>,
-    /// The purchase row of each account's product.
-    purchases: BTreeMap<Product, &'a HouseholdPurchasePolicy>,
+    /// The purchase rows of each account's product, one a seller, in seller order.
+    purchases: BTreeMap<Product, Vec<&'a HouseholdPurchasePolicy>>,
     /// The cohort of each account.
     cohorts: BTreeMap<FinalDemandPrincipalId, &'a HouseholdCohort>,
-    /// The place in `intents` of each account's product.
-    intent_places: BTreeMap<Product, usize>,
-    /// The place in `requests` of each household's request of a service as a need (one without a
-    /// tier).
-    need_requests: BTreeMap<Product, usize>,
+    /// The places in `intents` of each account's product, one a seller.
+    intent_places: BTreeMap<Product, Vec<usize>>,
+    /// The places in `requests` of each household's requests of a service as a need (one without a
+    /// tier), one a provider.
+    need_requests: BTreeMap<Product, Vec<usize>>,
 }
 
 /// The first value of each key, in the order given.
@@ -463,12 +494,22 @@ fn first_by_key<K: Ord, V>(rows: impl Iterator<Item = (K, V)>) -> BTreeMap<K, V>
     map
 }
 
+/// Every value of each key, in the order given.
+fn all_by_key<K: Ord, V>(rows: impl Iterator<Item = (K, V)>) -> BTreeMap<K, Vec<V>> {
+    let mut map = BTreeMap::<K, Vec<V>>::new();
+    for (key, value) in rows {
+        map.entry(key).or_default().push(value);
+    }
+    map
+}
+
 impl<'a> Opening<'a> {
     fn new(
         catalog: &'a MaterialCatalog,
         state: &'a MaterialCircuitState,
         policy: &'a MarketClearingPolicy,
         rows: &'a RecurringEconomy,
+        custom: &'a SharedCustom,
         intents: Vec<Intent>,
         requests: Vec<Request>,
     ) -> Self {
@@ -478,19 +519,19 @@ impl<'a> Opening<'a> {
                     .iter()
                     .map(|r| ((r.site_id, r.good_id, r.unit_id), r.unit_price)),
             ),
-            purchases: first_by_key(
+            purchases: all_by_key(
                 rows.household_purchases
                     .iter()
                     .map(|p| ((p.principal_id, p.good_id, p.unit_id), p)),
             ),
             cohorts: first_by_key(rows.households.iter().map(|c| (c.principal_id, c))),
-            intent_places: first_by_key(
+            intent_places: all_by_key(
                 intents
                     .iter()
                     .enumerate()
                     .map(|(at, i)| ((i.principal_id, i.good_id, i.unit_id), at)),
             ),
-            need_requests: first_by_key(requests.iter().enumerate().filter_map(|(at, r)| {
+            need_requests: all_by_key(requests.iter().enumerate().filter_map(|(at, r)| {
                 match (r.tier, r.buyer) {
                     (None, AccountId::Household(principal)) => {
                         Some(((principal, r.good, r.unit), at))
@@ -501,6 +542,7 @@ impl<'a> Opening<'a> {
             catalog,
             state,
             policy,
+            custom,
             intents,
             requests,
         }
@@ -518,85 +560,114 @@ impl<'a> Opening<'a> {
             .ok_or(MaterialCircuitError::PurchaseInvariant)
     }
 
-    /// A need: its seller, order and quantity are today's, from the intent or the service request.
-    fn need_item(&self, need: &HouseholdNeed) -> Result<ListItem, MaterialCircuitError> {
+    /// A need: one item a seller of its product, each seller, order and quantity today's, from the
+    /// intent or the service request of that seller.
+    fn need_items(&self, need: &HouseholdNeed) -> Result<Vec<ListItem>, MaterialCircuitError> {
         let key = (need.principal_id, need.good_id, need.unit_id);
-        let (seller, order_id, wanted) = if crate::services::is_service(self.catalog, key.1, key.2)
-        {
+        let place = self.policy.place(key.1, key.2).unwrap_or(usize::MAX);
+        let mut items = vec![];
+        if crate::services::is_service(self.catalog, key.1, key.2) {
             // The requests also hold the want requests of the same key: a need's is the one without
             // a tier, whatever the order of the requests.
-            let request = self
+            let at = self
                 .need_requests
                 .get(&key)
-                .map(|&at| &self.requests[at])
                 .ok_or(MaterialCircuitError::ServiceInvariant)?;
-            (request.provider, request.order_id, request.requested)
+            for request in at.iter().map(|&at| &self.requests[at]) {
+                let posted = self.posted(request.provider, key.1, key.2)?;
+                items.push(ListItem::new(
+                    key,
+                    1,
+                    place,
+                    request.provider,
+                    request.order_id,
+                    posted,
+                    request.requested,
+                ));
+            }
         } else {
-            let intent = self
+            let at = self
                 .intent_places
                 .get(&key)
-                .map(|&at| &self.intents[at])
                 .ok_or(MaterialCircuitError::FinalDemandInvariant)?;
-            (
-                intent.retailer_site_id,
-                intent.order_id,
-                intent.requested_quantity,
-            )
-        };
-        let place = self.policy.place(key.1, key.2).unwrap_or(usize::MAX);
-        let posted = self.posted(seller, key.1, key.2)?;
-        Ok(ListItem::new(
-            key, 1, place, seller, order_id, posted, wanted,
-        ))
+            for intent in at.iter().map(|&at| &self.intents[at]) {
+                let posted = self.posted(intent.retailer_site_id, key.1, key.2)?;
+                items.push(ListItem::new(
+                    key,
+                    1,
+                    place,
+                    intent.retailer_site_id,
+                    intent.order_id,
+                    posted,
+                    intent.requested_quantity,
+                ));
+            }
+        }
+        Ok(items)
     }
 
-    /// A want, and the order its product's need rung would carry were the product not needed.
-    fn want_item(&self, want: &HouseholdWant) -> Result<(ListItem, OrderId), MaterialCircuitError> {
+    /// A want, one item a seller of its product, each with the order its product's need rung would carry
+    /// at that seller were the product not needed. A shared product's want is dealt over its sellers by
+    /// their weights.
+    fn want_items(
+        &self,
+        want: &HouseholdWant,
+    ) -> Result<Vec<(ListItem, OrderId)>, MaterialCircuitError> {
         let period = self.state.period;
         let key = (want.principal_id, want.good_id, want.unit_id);
-        let purchase = self
+        let rows = self
             .purchases
             .get(&key)
-            .copied()
             .ok_or(MaterialCircuitError::FinalDemandInvariant)?;
         let cohort = self
             .cohorts
             .get(&key.0)
             .copied()
             .ok_or(MaterialCircuitError::FinalDemandInvariant)?;
-        let wanted = if purchase.enabled {
-            want.quantity(cohort)?
-        } else {
-            0
-        };
-        let seller = purchase.retailer_site_id;
-        let shared = !self.policy.shares_of(key.0, key.1, key.2).is_empty();
-        let (order_id, need_order) = if crate::services::is_service(self.catalog, key.1, key.2) {
-            let buyer = AccountId::Household(key.0);
-            (
-                records::recurring_service_want_order_id(
-                    period, key.0, seller, key.1, key.2, want.tier,
-                ),
-                crate::recurring_service_order_id(period, buyer, seller, key.1, key.2),
-            )
-        } else {
-            (
-                records::household_want_order_id(period, key, seller, want.tier, shared),
-                households::household_order_id(period, key, seller, shared),
-            )
-        };
+        let shared = self.custom.is_shared(&key);
         let place = self.policy.place(key.1, key.2).unwrap_or(usize::MAX);
-        let posted = self.posted(seller, key.1, key.2)?;
-        let item = ListItem::new(
-            key,
-            want.tier as u8,
-            place,
-            seller,
-            order_id,
-            posted,
-            wanted,
-        );
-        Ok((item, need_order))
+        let mut dealing = Dealing::default();
+        let mut items = vec![];
+        for purchase in rows {
+            let asked = if purchase.enabled {
+                want.quantity(cohort)?
+            } else {
+                0
+            };
+            let wanted = if shared {
+                dealing.part(self.custom, key, asked, purchase.retailer_site_id)?
+            } else {
+                asked
+            };
+            let seller = purchase.retailer_site_id;
+            let (order_id, need_order) = if crate::services::is_service(self.catalog, key.1, key.2)
+            {
+                let buyer = AccountId::Household(key.0);
+                (
+                    records::recurring_service_want_order_id(
+                        period, key.0, seller, key.1, key.2, want.tier,
+                    ),
+                    crate::recurring_service_order_id(period, buyer, seller, key.1, key.2),
+                )
+            } else {
+                (
+                    records::household_want_order_id(period, key, seller, want.tier, shared),
+                    households::household_order_id(period, key, seller, shared),
+                )
+            };
+            let posted = self.posted(seller, key.1, key.2)?;
+            let item = ListItem::new(
+                key,
+                want.tier as u8,
+                place,
+                seller,
+                order_id,
+                posted,
+                wanted,
+            );
+            items.push((item, need_order));
+        }
+        Ok(items)
     }
 }
 
@@ -688,18 +759,21 @@ mod opening_tests {
         let rows = state
             .recurring_economy()
             .expect("the fixture state is monetary");
+        let custom = SharedCustom::default();
         let opening = Opening::new(
             &catalog,
             &state,
             &policy,
             rows,
+            &custom,
             vec![],
             vec![
                 request(20, Some(WantTier::Comfort), 5),
                 request(10, None, 3),
             ],
         );
-        let item = opening.need_item(&need).expect("the need has its request");
-        assert_eq!((item.order_id, item.wanted), (order(10), 3));
+        let items = opening.need_items(&need).expect("the need has its request");
+        assert_eq!(items.len(), 1);
+        assert_eq!((items[0].order_id, items[0].wanted), (order(10), 3));
     }
 }

@@ -1,3 +1,4 @@
+use crate::custom::SharedCustom;
 use crate::tiers::HouseholdLists;
 use crate::AccountId;
 use crate::AidBook;
@@ -39,10 +40,12 @@ use crate::MonetaryCircuit;
 use crate::OrderId;
 use crate::OutboundOrderId;
 use crate::PricePolicy;
+use crate::ProcessId;
 use crate::PublicAccountId;
 use crate::PurchaseEscrow;
 use crate::RecurringEconomy;
 use crate::SellerOffer;
+use crate::ServiceStage;
 use crate::SiteId;
 use crate::SiteLogisticsNode;
 use crate::StaffingMemberId;
@@ -1015,8 +1018,13 @@ fn the_tax_held_back_is_what_the_close_assesses_to_the_millionth() {
         .map(|accrual| accrual.amount.micro_units())
         .sum();
     assert_eq!(paid, 4_000_012, "the wage was booked at the opening");
-    let opened = HouseholdLists::open(&catalog, &state, &closed.wage_accruals)
-        .expect("the taxed fixture's lists open");
+    let opened = HouseholdLists::open(
+        &catalog,
+        &state,
+        &closed.wage_accruals,
+        &SharedCustom::default(),
+    )
+    .expect("the taxed fixture's lists open");
     for principal in [h(), FinalDemandPrincipalId::from_bytes([77; 32])] {
         let assessed: i128 = closed
             .taxes
@@ -1150,4 +1158,375 @@ fn a_scaled_want_is_floored_on_its_whole_quantity() {
         want(u64::MAX, 10_000).quantity(&cohort(2)),
         Err(MaterialCircuitError::Arithmetic)
     );
+}
+
+/// The two-shop fixture with the household's cohort at `persons`, a stock target of `target` and a cap that
+/// does not bind on both rows, and the shops' hours: the first at its opening reach, the second at `hours`.
+fn two_shops(
+    persons: u64,
+    target: u64,
+    second_hours: u64,
+) -> (MaterialCatalog, MaterialCircuitState) {
+    let (catalog, mut state) = opening_with_two_rows();
+    let staffed = [(s(), 100), (second_seller(), second_hours)];
+    state.labor = staffed
+        .iter()
+        .map(|&(site_id, available)| LaborCapacityRow {
+            site_id,
+            unit_id: hours(),
+            period: 1,
+            available,
+        })
+        .collect();
+    let member = |site: SiteId| StaffingMemberId::from_bytes(site.as_bytes());
+    economy(&mut state).employment = staffed
+        .iter()
+        .map(|&(site_id, _)| EmploymentTerms {
+            member_id: member(site_id),
+            site_id,
+            unit_id: hours(),
+            payee: h(),
+            compensation: LaborCompensation::Wage(cash(4)),
+        })
+        .collect();
+    economy(&mut state).member_labor = staffed
+        .iter()
+        .map(
+            |&(site_id, available_hours)| crate::MemberLaborCapacityRow {
+                member_id: member(site_id),
+                period: 1,
+                available_hours,
+            },
+        )
+        .collect();
+    household_rows(&mut state).attendance = staffed
+        .iter()
+        .map(|&(site_id, planned_hours)| AttendancePlan {
+            site_id,
+            unit_id: hours(),
+            period: 1,
+            planned_hours,
+        })
+        .collect();
+    let rows = household_rows(&mut state);
+    rows.households[0].persons = persons;
+    for row in &mut rows.household_purchases {
+        row.target_closing_stock = target;
+        row.maximum_purchase = 100;
+    }
+    (catalog, state)
+}
+
+fn intents_of(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Vec<(SiteId, OrderId, u64)> {
+    let custom = SharedCustom::open(catalog, state).expect("the weights read");
+    let rows = state.recurring_economy().expect("a monetary fixture");
+    super::households::household_intents(catalog, state, rows, &custom)
+        .expect("the intents are made")
+        .iter()
+        .map(|i| (i.retailer_site_id, i.order_id, i.requested_quantity))
+        .collect()
+}
+
+#[test]
+fn a_goods_need_is_asked_of_each_shop_by_its_part() {
+    let key = (h(), g(), u());
+    // A need of 10 with a target of 2 and nothing in stock asks 12: 72 / 10 = 7 r 2 and 48 / 10 = 4 r 8, the
+    // floors make 11 and the one left goes to the larger remainder.
+    let (catalog, state) = two_shops(10, 2, 50);
+    let intents = intents_of(&catalog, &state);
+    let asked: Vec<_> = intents
+        .iter()
+        .map(|&(site, _, quantity)| (site, quantity))
+        .collect();
+    assert_eq!(asked, vec![(s(), 7), (second_seller(), 5)]);
+    assert_eq!(
+        intents.iter().map(|i| i.1).collect::<Vec<_>>(),
+        vec![
+            super::households::recurring_household_seller_order_id(1, key, s()),
+            super::households::recurring_household_seller_order_id(1, key, second_seller()),
+        ]
+    );
+    // The second shop's hours at half its opening reach make the weights 6 and 2: a need of 10 asks 8 and 2.
+    let (catalog, state) = two_shops(10, 0, 25);
+    let asked: Vec<_> = intents_of(&catalog, &state).iter().map(|i| i.2).collect();
+    assert_eq!(asked, vec![8, 2]);
+    // A shop shut asks nothing and the other the whole need.
+    let (catalog, state) = two_shops(10, 0, 0);
+    let asked: Vec<_> = intents_of(&catalog, &state).iter().map(|i| i.2).collect();
+    assert_eq!(asked, vec![10, 0]);
+}
+
+/// The two-shop fixture with its good a service of two clinics of the household's place, and a comfort of half
+/// the need: each clinic makes one unit of the service for ten hours, at ten batches or a hundred hours at
+/// most, and the second clinic's hours are `second_hours`.
+fn two_clinics(second_hours: u64) -> (MaterialCatalog, MaterialCircuitState) {
+    let (catalog, mut state) = two_shops(10, 0, second_hours);
+    let mut definition = catalog.into_definition();
+    definition.commodities[0].kind = crate::CommodityKind::PeriodService {
+        stage: ServiceStage::LocalServiceProvision,
+    };
+    definition.merchants.clear();
+    definition.handling_coefficients.clear();
+    let sites = [s(), second_seller()];
+    let process = |site: SiteId| ProcessId::from_bytes(site.as_bytes());
+    definition.process_outputs = sites
+        .iter()
+        .map(|&site| crate::ProcessOutput {
+            process_id: process(site),
+            site_id: site,
+            good_id: g(),
+            unit_id: u(),
+            quantity_per_batch: 1,
+        })
+        .collect();
+    definition.labor_coefficients = sites
+        .iter()
+        .map(|&site| crate::LaborCoefficient {
+            process_id: process(site),
+            unit_id: hours(),
+            quantity_per_batch: 10,
+        })
+        .collect();
+    let policy = definition.market_clearing.as_mut().expect("a policy");
+    for reach in &mut policy.seller_reaches {
+        reach.opening_reach = 10;
+    }
+    policy.household_wants = vec![crate::HouseholdWant {
+        principal_id: h(),
+        tier: WantTier::Comfort,
+        good_id: g(),
+        unit_id: u(),
+        basis: HouseholdNeedBasis::Persons,
+        units_per_basis: 1,
+        scale_bps: 5_000,
+    }];
+    household_rows(&mut state).production = sites
+        .iter()
+        .map(|&site_id| crate::ProductionDemandPolicy {
+            process_id: process(site_id),
+            site_id,
+            output_buffer: 0,
+            planned_batches: 1,
+        })
+        .collect();
+    household_rows(&mut state)
+        .production
+        .sort_by_key(|row| row.process_id);
+    state.service_connections = sites
+        .iter()
+        .map(|&provider_site_id| crate::ServiceConnection {
+            provider_site_id,
+            buyer: AccountId::Household(h()),
+            good_id: g(),
+            unit_id: u(),
+        })
+        .collect();
+    state.service_connections.sort();
+    state.inventory.clear();
+    household_rows(&mut state).household_stocks.clear();
+    state.capacities = sites
+        .iter()
+        .map(|&site| crate::CapacityRow {
+            process_id: process(site),
+            site_id: site,
+            period: 1,
+            available_batches: 10,
+        })
+        .collect();
+    (
+        MaterialCatalog::try_new(definition).expect("valid fixture definitions"),
+        state,
+    )
+}
+
+#[test]
+fn a_service_need_and_want_are_asked_of_each_clinic_by_its_part() {
+    let asked = |second_hours: u64| {
+        let (catalog, state) = two_clinics(second_hours);
+        let custom = SharedCustom::open(&catalog, &state).expect("the weights read");
+        crate::services::requests(&catalog, &state, &custom)
+            .expect("the requests are made")
+            .iter()
+            .map(|r| (r.provider, r.tier, r.requested))
+            .collect::<Vec<_>>()
+    };
+    let comfort = Some(WantTier::Comfort);
+    let second = second_seller();
+    // The care need of 10 asks 6 and 4; the comfort of 5 asks 3 and 2 (5 x 6 / 10 and 5 x 4 / 10).
+    assert_eq!(
+        asked(100),
+        vec![
+            (s(), None, 6),
+            (s(), comfort, 3),
+            (second, None, 4),
+            (second, comfort, 2),
+        ]
+    );
+    // The second clinic's reach at half: the need asks 8 and 2 (weights 6 and 2).
+    let halved = asked(50);
+    assert_eq!(
+        halved
+            .iter()
+            .filter(|r| r.1.is_none())
+            .map(|r| r.2)
+            .collect::<Vec<_>>(),
+        vec![8, 2]
+    );
+}
+
+#[test]
+fn the_list_holds_one_item_a_seller() {
+    let (catalog, state) = two_clinics(100);
+    let custom = SharedCustom::open(&catalog, &state).expect("the weights read");
+    let lists = HouseholdLists::open(&catalog, &state, &[], &custom).expect("the lists open");
+    let items: Vec<_> = lists
+        .account_items(h())
+        .iter()
+        .map(|i| (i.tier, i.seller, i.wanted))
+        .collect();
+    let second = second_seller();
+    assert_eq!(
+        items,
+        vec![(1, s(), 6), (1, second, 4), (2, s(), 3), (2, second, 2)]
+    );
+    let mut lists = lists;
+    // Each seller's market reads its own item: the need rung and the comfort rung of that seller.
+    let rungs = lists
+        .rungs(h(), g(), u(), second, 4)
+        .expect("the second clinic's rungs");
+    assert_eq!(
+        rungs.iter().map(|r| r.rung.wanted).collect::<Vec<_>>(),
+        vec![4, 2]
+    );
+    let bought: Vec<_> = rungs.iter().map(|r| (r.order_id, r.rung.wanted)).collect();
+    lists
+        .settle(h(), g(), u(), second, &bought, cash(4))
+        .expect("the second clinic's items settle");
+    // The first clinic's items are still to buy: a market settles only its own seller's items.
+    let first = lists
+        .rungs(h(), g(), u(), s(), 6)
+        .expect("the first clinic's rungs");
+    lists
+        .settle(
+            h(),
+            g(),
+            u(),
+            s(),
+            &first.iter().map(|r| (r.order_id, 0)).collect::<Vec<_>>(),
+            cash(4),
+        )
+        .expect("the first clinic's items settle on their own");
+}
+
+/// The two-shop fixture as a whole period can run it: the second shop holds stock and an account, and the
+/// household has cash for its whole need at the posted price.
+fn two_shops_to_play(second_hours: u64) -> (MaterialCatalog, MaterialCircuitState) {
+    let (catalog, mut state) = two_shops(4, 0, second_hours);
+    let second = second_seller();
+    // Each shop has its own handling room.
+    let mut definition = catalog.into_definition();
+    definition.merchants[1].capacity_id = CorridorId::from_bytes([7; 32]);
+    state.corridor_capacities = definition
+        .merchants
+        .iter()
+        .map(|merchant| crate::CorridorCapacity {
+            corridor_id: merchant.capacity_id,
+            period: 1,
+            available_grams: 1_000,
+        })
+        .collect();
+    state.corridor_capacities.sort();
+    let catalog = MaterialCatalog::try_new(definition).expect("valid fixture definitions");
+    state.inventory.push(InventoryRow {
+        site_id: second,
+        good_id: g(),
+        unit_id: u(),
+        quantity: 8,
+    });
+    state
+        .inventory
+        .sort_by_key(|row| (row.site_id, row.good_id, row.unit_id));
+    let e = economy(&mut state);
+    e.book = MonetaryBook::open(
+        [
+            (AccountId::Site(s()), 100_000),
+            (AccountId::Site(second), 100_000),
+            (AccountId::Household(h()), 16),
+        ]
+        .into_iter()
+        .map(|(id, amount)| CashAccount {
+            id,
+            cash: cash(amount),
+        })
+        .collect(),
+    )
+    .expect("the fixture opens the authored source");
+    e.costs = HistoricalCostBook::open(
+        &e.book,
+        [
+            AccountId::Site(s()),
+            AccountId::Site(second),
+            AccountId::Household(h()),
+        ]
+        .into_iter()
+        .map(|owner| StockCarryingValue {
+            owner,
+            good_id: g(),
+            unit_id: u(),
+            amount: cash(0),
+        })
+        .collect(),
+        vec![],
+        vec![],
+        vec![],
+    )
+    .expect("the fixture opens the authored source");
+    (catalog, state)
+}
+
+#[test]
+fn a_period_plays_a_household_buying_from_two_shops() {
+    let (catalog, state) = two_shops_to_play(50);
+    let closed =
+        crate::advance_material_circuit(&catalog, &state).expect("the two-shop period closes");
+    let key = (h(), g(), u());
+    let rows: Vec<_> = closed
+        .household_demand
+        .iter()
+        .map(|r| {
+            (
+                r.retailer_site_id,
+                r.order_id,
+                r.required_quantity,
+                r.requested_quantity,
+            )
+        })
+        .collect();
+    // A need of 4 over the weights 6 and 4: 24 / 10 = 2 r 4 and 16 / 10 = 1 r 6, the one left to the second.
+    assert_eq!(
+        rows,
+        vec![
+            (
+                s(),
+                super::households::recurring_household_seller_order_id(1, key, s()),
+                4,
+                2
+            ),
+            (
+                second_seller(),
+                super::households::recurring_household_seller_order_id(1, key, second_seller()),
+                4,
+                2
+            ),
+        ]
+    );
+    let bought: u64 = closed
+        .household_demand
+        .iter()
+        .map(|r| r.fulfilled_quantity)
+        .sum();
+    assert_eq!(bought, 4, "the need is met at the two shops");
 }

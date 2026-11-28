@@ -83,6 +83,7 @@ fn household_seat(lists: &HouseholdLists, buyer: &Buyer<'_>, cash: i128) -> Resu
         principal,
         buyer.first.good,
         buyer.first.unit,
+        buyer.first.provider,
         buyer.need.map_or(0, |r| r.requested),
     )?;
     Ok(Some(Seat {
@@ -264,6 +265,7 @@ pub(super) fn price_market<'a>(
                 principal,
                 buyer.first.good,
                 buyer.first.unit,
+                buyer.first.provider,
                 &bought,
                 price,
             )?;
@@ -336,7 +338,14 @@ pub(super) fn fund_market(
         );
         if let AccountId::Household(principal) = buyer.account {
             let rows: Vec<(OrderId, u64)> = seat.orders.iter().copied().zip(got).collect();
-            lists.settle(principal, buyer.first.good, buyer.first.unit, &rows, posted)?;
+            lists.settle(
+                principal,
+                buyer.first.good,
+                buyer.first.unit,
+                buyer.first.provider,
+                &rows,
+                posted,
+            )?;
         }
         total = total
             .checked_add(bought)

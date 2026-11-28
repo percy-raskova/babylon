@@ -7,7 +7,9 @@ use crate::clearing::{self, BidRung, LadderBid, LimitIndex, MarketMoment, Market
 use crate::custom::SharedCustom;
 use crate::tiers::{HouseholdLists, ListRung};
 use crate::valuation::CostClose;
-use crate::{AccountId, CircuitAccounting, MaterialCatalog, OrderId};
+use crate::{
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, GoodId, MaterialCatalog, OrderId, UnitId,
+};
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
 
@@ -90,15 +92,16 @@ fn household_seat(
         buyer.first.good,
         buyer.first.unit,
         buyer.first.provider,
-        buyer.need.map_or(0, |r| r.requested),
+        buyer.need.map_or(Ok(0), |r| admission::asked(custom, r))?,
     )?;
-    // A product with several providers: this provider sees its part of the purse and of each reserve.
+    // A product with several providers: this provider sees its part of the purse and of each reserve, and
+    // what the household's earlier providers did not spend or hold (C6).
     let key = (principal, buyer.first.good, buyer.first.unit);
     let mut purse = Currency::from_micro_units(cash.max(0));
     if custom.is_shared(&key) {
         for rung in &mut rungs {
             rung.rung.reserve =
-                custom.reserve_part(&key, buyer.first.provider, rung.rung.reserve)?;
+                custom.rung_reserve(&key, buyer.first.provider, rung.tier, rung.rung.reserve)?;
         }
         purse = custom.purse(&key, buyer.first.provider, purse)?;
     }
@@ -296,7 +299,7 @@ pub(super) fn price_market<'a>(
         if let Some(request) = buyer.need {
             taken.push(Taken {
                 request,
-                requested: request.requested,
+                requested: admission::asked(custom, request)?,
                 quantity: lookup(&bought, request.order_id),
             });
         }
@@ -316,6 +319,91 @@ pub(super) fn price_market<'a>(
         }
     }
     Ok(Cleared { price, taken })
+}
+
+/// What a stage market's buyers ask, and who among them would take units carried from an earlier provider.
+pub(super) struct StageAsked {
+    /// The units of every bidder's rungs: a buyer with something to buy and money to pay.
+    pub(super) asks: u64,
+    pub(super) takers: Vec<StageTaker>,
+}
+
+/// A household that the key's earlier providers left units for, with money to buy them.
+pub(super) struct StageTaker {
+    pub(super) principal: FinalDemandPrincipalId,
+    pub(super) key: (FinalDemandPrincipalId, GoodId, UnitId),
+    /// Units carried: the need, the comfort, the luxury. The need is 0 where the buyer has no need request.
+    pub(super) carried: [u64; 3],
+    /// The need request the carried need is added to.
+    pub(super) need_order: Option<OrderId>,
+}
+
+/// What the buyers of a market ask as `price_market` would bid them, without pricing anything: a household
+/// bids its rungs with its purse (peeked, so no purse is fixed), a business its request with its cash.
+pub(super) fn market_asks(
+    state: &MaterialCircuitState,
+    members: &[&Request],
+    tables: (&HouseholdLists, &SharedCustom),
+) -> Result<StageAsked> {
+    let (lists, custom) = tables;
+    let CircuitAccounting::Monetary(e) = &state.accounting else {
+        return Err(MaterialCircuitError::MonetaryInvariant);
+    };
+    let mut asked = StageAsked {
+        asks: 0,
+        takers: vec![],
+    };
+    for buyer in buyers(state.period, members) {
+        let cash = e.book.cash(buyer.account)?.micro_units();
+        let need = buyer.need.map_or(Ok(0), |r| admission::asked(custom, r))?;
+        let (wanted, purse, key) = if let AccountId::Household(principal) = buyer.account {
+            let key = (principal, buyer.first.good, buyer.first.unit);
+            let live = Currency::from_micro_units(cash.max(0));
+            let purse = if custom.is_shared(&key) {
+                custom.purse_peek(&key, buyer.first.provider, live)?
+            } else {
+                live
+            };
+            let wanted = if lists.is_empty() {
+                need
+            } else {
+                lists
+                    .rungs(principal, key.1, key.2, buyer.first.provider, need)?
+                    .iter()
+                    .try_fold(0_u64, |sum, r| sum.checked_add(r.rung.wanted))
+                    .ok_or(MaterialCircuitError::Arithmetic)?
+            };
+            (wanted, purse, Some((principal, key)))
+        } else {
+            let request = buyer.need.ok_or(MaterialCircuitError::ServiceInvariant)?;
+            let money = cash.saturating_sub(request.floor.micro_units()).max(0);
+            (request.requested, Currency::from_micro_units(money), None)
+        };
+        if wanted > 0 && purse.micro_units() > 0 {
+            asked.asks = asked
+                .asks
+                .checked_add(wanted)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+        let Some((principal, key)) = key else {
+            continue;
+        };
+        if let Some(carry) = custom.carried(&key).filter(|c| c.has_units()) {
+            if purse.micro_units() > 0 {
+                let mut carried = carry.units();
+                if buyer.need.is_none() {
+                    carried[0] = 0;
+                }
+                asked.takers.push(StageTaker {
+                    principal,
+                    key,
+                    carried,
+                    need_order: buyer.need.map(|r| r.order_id),
+                });
+            }
+        }
+    }
+    Ok(asked)
 }
 
 /// What a market's buyers could fund at the posted price, each spending from its scratch cash and

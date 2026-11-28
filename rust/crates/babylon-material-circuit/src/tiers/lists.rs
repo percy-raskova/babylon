@@ -370,6 +370,106 @@ impl HouseholdLists {
         Ok(())
     }
 
+    /// The items of one account's product at one seller, in tier order.
+    fn seller_items(
+        &mut self,
+        key: Product,
+        seller: SiteId,
+    ) -> impl Iterator<Item = &mut ListItem> {
+        let start = self.items.partition_point(|i| i.principal < key.0);
+        let end = self.items.partition_point(|i| i.principal <= key.0);
+        self.items[start..end]
+            .iter_mut()
+            .filter(move |i| i.product() == key && i.seller == seller)
+    }
+
+    /// The carry gives `quantity` more units of `tier` (1 the need, 2 comfort, 3 luxury) to the item at the
+    /// seller whose market is about to clear: its `wanted` and `still` grow together.
+    ///
+    /// # Errors
+    /// `MarketClearingInvariant` for a product with no item of that tier at the seller, or an item already
+    /// cleared; `Arithmetic` on overflow.
+    pub(crate) fn raise(
+        &mut self,
+        key: Product,
+        seller: SiteId,
+        tier: u8,
+        quantity: u64,
+    ) -> Result<(), MaterialCircuitError> {
+        if quantity == 0 {
+            return Ok(());
+        }
+        let item = self
+            .seller_items(key, seller)
+            .find(|i| i.tier == tier && i.cleared.is_none())
+            .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
+        item.wanted = item
+            .wanted
+            .checked_add(quantity)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        item.still = item
+            .still
+            .checked_add(quantity)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        Ok(())
+    }
+
+    /// The carry took `quantity` units of `tier` away from the item at the seller whose market has cleared and
+    /// could not serve them: a need's `still` and a want's `wanted` fall, so that each unit is counted once.
+    ///
+    /// # Errors
+    /// `MarketClearingInvariant` for a product with no item of that tier at the seller, or more units than the
+    /// item left unserved.
+    pub(crate) fn lower(
+        &mut self,
+        key: Product,
+        seller: SiteId,
+        tier: u8,
+        quantity: u64,
+    ) -> Result<(), MaterialCircuitError> {
+        if quantity == 0 {
+            return Ok(());
+        }
+        let item = self
+            .seller_items(key, seller)
+            .find(|i| i.tier == tier)
+            .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
+        if tier == 1 {
+            item.still = item
+                .still
+                .checked_sub(quantity)
+                .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
+        } else {
+            // A want's `wanted` never falls below what it bought.
+            item.wanted = item
+                .wanted
+                .checked_sub(quantity)
+                .filter(|&wanted| wanted >= item.bought)
+                .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
+        }
+        Ok(())
+    }
+
+    /// What the account's product at the seller left unserved once its market has cleared: the need's `still`,
+    /// and for each want tier what was wanted and not bought (comfort, then luxury).
+    pub(crate) fn unmet(&self, key: Product, seller: SiteId) -> [u64; 3] {
+        let account = self.account(key.0);
+        let mut unmet = [0_u64; 3];
+        for item in account
+            .iter()
+            .filter(|i| i.product() == key && i.seller == seller)
+        {
+            match item.tier {
+                1 => unmet[0] = item.still,
+                2 | 3 => {
+                    unmet[usize::from(item.tier) - 1] = item.wanted.saturating_sub(item.bought);
+                }
+                _ => {}
+            }
+        }
+        unmet
+    }
+
     /// The posted cost of what the lists' wants ask at each seller, by account's product and seller: the part
     /// of a shared product's purse that each seller's wants claim.
     ///
@@ -795,5 +895,123 @@ mod opening_tests {
         let items = opening.need_items(&need).expect("the need has its request");
         assert_eq!(items.len(), 1);
         assert_eq!((items[0].order_id, items[0].wanted), (order(10), 3));
+    }
+}
+
+#[cfg(test)]
+mod carry_tests {
+    use super::*;
+
+    fn site(n: u8) -> SiteId {
+        SiteId::from_bytes([n; 32])
+    }
+
+    fn product() -> Product {
+        (
+            FinalDemandPrincipalId::from_bytes([9; 32]),
+            GoodId::from_bytes([1; 32]),
+            UnitId::from_bytes([1; 32]),
+        )
+    }
+
+    fn order(n: u8) -> OrderId {
+        OrderId::from_bytes([n; 32])
+    }
+
+    fn posted() -> Currency {
+        Currency::from_micro_units(10)
+    }
+
+    /// The need of 6 and the comfort of 3 at the first seller, the need of 4 and the comfort of 2 at the second.
+    fn lists() -> HouseholdLists {
+        let item = |tier: u8, seller: u8, order_n: u8, wanted: u64| {
+            ListItem::new(
+                product(),
+                tier,
+                0,
+                site(seller),
+                order(order_n),
+                posted(),
+                wanted,
+            )
+        };
+        HouseholdLists::from_items(vec![
+            item(1, 1, 1, 6),
+            item(2, 1, 2, 3),
+            item(1, 2, 3, 4),
+            item(2, 2, 4, 2),
+        ])
+    }
+
+    fn settle(lists: &mut HouseholdLists, seller: u8, need: (u8, u64), comfort: (u8, u64)) {
+        lists
+            .settle(
+                product().0,
+                product().1,
+                product().2,
+                site(seller),
+                &[(order(need.0), need.1), (order(comfort.0), comfort.1)],
+                posted(),
+            )
+            .expect("the seller's items settle");
+    }
+
+    #[test]
+    fn what_the_first_seller_left_unserved_is_read_and_moved_to_the_second() {
+        let mut lists = lists();
+        settle(&mut lists, 1, (1, 3), (2, 0));
+        assert_eq!(lists.unmet(product(), site(1)), [3, 3, 0]);
+        // The second seller takes the 3 of the need and the 3 of the comfort: its items grow, the first's fall,
+        // so each unit is counted once.
+        lists
+            .raise(product(), site(2), 1, 3)
+            .expect("the need item is open");
+        lists
+            .raise(product(), site(2), 2, 3)
+            .expect("the comfort item is open");
+        lists
+            .lower(product(), site(1), 1, 3)
+            .expect("the need was unserved");
+        lists
+            .lower(product(), site(1), 2, 3)
+            .expect("the comfort was unserved");
+        settle(&mut lists, 2, (3, 7), (4, 5));
+        assert_eq!(lists.unmet(product(), site(1)), [0, 0, 0]);
+        assert_eq!(lists.unmet(product(), site(2)), [0, 0, 0]);
+        let (wants, tiers) = lists.receipts(1).expect("the records hold together");
+        let wanted: u64 = wants.iter().map(|w| w.wanted_quantity).sum();
+        let bought: u64 = wants.iter().map(|w| w.bought_quantity).sum();
+        assert_eq!(
+            (wanted, bought),
+            (5, 5),
+            "the comfort is wanted once and bought once"
+        );
+        assert_eq!(tiers.len(), 2);
+    }
+
+    #[test]
+    fn more_cannot_be_taken_back_than_was_left_unserved() {
+        let mut lists = lists();
+        settle(&mut lists, 1, (1, 3), (2, 2));
+        assert_eq!(
+            lists.lower(product(), site(1), 1, 4),
+            Err(MaterialCircuitError::MarketClearingInvariant)
+        );
+        // The comfort bought 2 of 3: only 1 is unserved.
+        assert_eq!(
+            lists.lower(product(), site(1), 2, 2),
+            Err(MaterialCircuitError::MarketClearingInvariant)
+        );
+        assert_eq!(lists.lower(product(), site(1), 2, 1), Ok(()));
+    }
+
+    #[test]
+    fn a_cleared_item_cannot_be_raised() {
+        let mut lists = lists();
+        settle(&mut lists, 1, (1, 6), (2, 3));
+        assert_eq!(
+            lists.raise(product(), site(1), 1, 1),
+            Err(MaterialCircuitError::MarketClearingInvariant)
+        );
     }
 }

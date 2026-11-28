@@ -27,7 +27,7 @@ pub use model::*;
 pub use prices::{GoodsPriceCostBasis, GoodsPriceCostEvidence, PriceDecision, PriceReceipt};
 
 #[cfg(test)]
-mod households_tests;
+pub(crate) mod households_tests;
 
 #[path = "recurring/validation.rs"]
 mod validation;

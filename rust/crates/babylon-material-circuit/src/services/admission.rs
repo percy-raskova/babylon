@@ -7,7 +7,7 @@ use super::ServicePerformanceReceipt;
 use super::UnitId;
 use super::MAX_SERVICE_RECEIPTS_PER_PERIOD;
 use crate::clearing::{self, LimitIndex, MarketMoment, MarketTable};
-use crate::custom::{purse, Dealing, SharedCustom};
+use crate::custom::{carry, purse, Dealing, SharedCustom};
 use crate::inventory::InventoryLedger;
 use crate::tiers::HouseholdLists;
 use crate::valuation::CostClose;
@@ -69,6 +69,18 @@ pub(crate) struct Request {
     pub(crate) floor: Currency,
     /// The tier of a want; `None` for a need and for a business.
     pub(crate) tier: Option<WantTier>,
+}
+/// What a request asks now: its own part and the units the carry moved into it from the household's earlier
+/// providers (C6). The requests are read through shared references for the whole phase, so the moved units
+/// are held beside them, by order.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(crate) fn asked(custom: &SharedCustom, request: &Request) -> Result<u64> {
+    request
+        .requested
+        .checked_add(custom.moved_in(request.order_id))
+        .ok_or(MaterialCircuitError::Arithmetic)
 }
 /// The period's requests: a business's for each provider of its inputs, and a household's for each of its
 /// providers, a need and each want. A product with several providers (`custom`) is asked of each by its
@@ -652,7 +664,8 @@ fn price_stage_market(
     let mut bidders = vec![];
     for (index, request) in members.iter().enumerate() {
         let money = purse(request, custom)?;
-        if request.requested > 0 && money.micro_units() > 0 {
+        let wanted = asked(custom, request)?;
+        if wanted > 0 && money.micro_units() > 0 {
             // A business stops at its limit (P5); a household pays up to its purse.
             let limit = match request.buyer {
                 AccountId::Site(site) => Some(clearing::limit_price(
@@ -666,7 +679,7 @@ fn price_stage_market(
                 _ => None,
             };
             bids.push(MarketBid {
-                wanted: request.requested,
+                wanted,
                 purse: money,
                 limit,
             });
@@ -765,8 +778,221 @@ fn funded_receipts(
     Ok(owed)
 }
 
+/// What a market's buyers got, for the carry: the price, and the units each account bought of every tier.
+struct StageCleared {
+    price: Currency,
+    bought: BTreeMap<AccountId, u64>,
+}
+
+/// A stage market's shortage: what its bidders ask less what it can supply, signed.
+fn shortage(
+    state: &MaterialCircuitState,
+    members: &[&Request],
+    supply: Option<u64>,
+    tables: (&HouseholdLists, &SharedCustom),
+) -> Result<i128> {
+    let supply = supply.ok_or(MaterialCircuitError::MarketClearingInvariant)?;
+    let asked = super::tiers::market_asks(state, members, tables)?;
+    Ok(i128::from(asked.asks) - i128::from(supply))
+}
+
+/// What waits for this market's households from their earlier providers of the product moves in, but only into
+/// the room the market has left after its own asks: the need of every household first, then the comfort, then
+/// the luxury. The need goes into its request by order; the wants into the list's items.
+fn carry_into_market(
+    state: &MaterialCircuitState,
+    members: &[&Request],
+    supply: Option<u64>,
+    tables: (&mut HouseholdLists, &mut SharedCustom),
+) -> Result<()> {
+    let (lists, custom) = tables;
+    let supply = supply.ok_or(MaterialCircuitError::MarketClearingInvariant)?;
+    let asked = super::tiers::market_asks(state, members, (&*lists, &*custom))?;
+    let provider = members
+        .first()
+        .ok_or(MaterialCircuitError::MarketClearingInvariant)?
+        .provider;
+    let mut takers = asked.takers;
+    takers.sort_by_key(|taker| taker.principal);
+    let carried: Vec<[u64; 3]> = takers.iter().map(|taker| taker.carried).collect();
+    let took = carry::deal_room(carry::room_left(supply, asked.asks), &carried)?;
+    let on_lists = !lists.is_empty();
+    for (taker, took) in takers.iter().zip(took) {
+        if took.iter().all(|&units| units == 0) {
+            continue;
+        }
+        for (origin, from) in custom.take_carried(&taker.key, took)? {
+            for (tier, &units) in (1_u8..).zip(&from).filter(|_| on_lists) {
+                lists.lower(taker.key, origin, tier, units)?;
+            }
+        }
+        if let Some(order) = taker.need_order {
+            custom.move_into(order, took[0])?;
+        }
+        for (tier, &units) in (1_u8..).zip(&took).filter(|_| on_lists) {
+            lists.raise(taker.key, provider, tier, units)?;
+        }
+    }
+    Ok(())
+}
+
+/// A stage market of shared products has cleared: what each household did not get, the money of its purse it did
+/// not spend and its reserves wait for its next provider.
+fn pass_on_market(
+    members: &[&Request],
+    cleared: &StageCleared,
+    tables: (&HouseholdLists, &mut SharedCustom),
+) -> Result<()> {
+    let (lists, custom) = tables;
+    let mut done = BTreeSet::new();
+    for request in members {
+        let AccountId::Household(principal) = request.buyer else {
+            continue;
+        };
+        let key = (principal, request.good, request.unit);
+        if !custom.is_shared(&key) || !done.insert(key) {
+            continue;
+        }
+        let bought = cleared.bought.get(&request.buyer).copied().unwrap_or(0);
+        let spent = cleared
+            .price
+            .micro_units()
+            .checked_mul(i128::from(bought))
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let unmet = if lists.is_empty() {
+            [asked(custom, request)?.saturating_sub(bought), 0, 0]
+        } else {
+            lists.unmet(key, request.provider)
+        };
+        custom.pass_on(
+            &key,
+            request.provider,
+            Currency::from_micro_units(spent),
+            unmet,
+        )?;
+    }
+    Ok(())
+}
+
+/// Price one stage market, fund the orders its buyers bought and book their receipts.
+fn clear_stage_market(
+    context: (&MaterialCatalog, &mut MaterialCircuitState),
+    pricing: (&LimitIndex, MarketMoment, Option<u64>),
+    members: &[&Request],
+    books: (
+        &mut MarketTable,
+        &CostClose,
+        &mut HouseholdLists,
+        &mut SharedCustom,
+    ),
+    out: (
+        &mut BTreeSet<OrderId>,
+        &mut Vec<ServicePerformanceReceipt>,
+        &mut Vec<MoneyTransferReceipt>,
+    ),
+) -> Result<StageCleared> {
+    let (catalog, state) = context;
+    let (index, moment, supply) = pricing;
+    let (markets, costs, lists, custom) = books;
+    let (order_ids, performance, movements) = out;
+    let mut bought = BTreeMap::<AccountId, u64>::new();
+    let mut add = |buyer: AccountId, quantity: u64| -> Result<()> {
+        let total = bought.entry(buyer).or_default();
+        *total = total
+            .checked_add(quantity)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        Ok(())
+    };
+    if lists.is_empty() {
+        let (price, quantities) = price_stage_market(
+            (catalog, state, costs, index),
+            moment,
+            members,
+            supply,
+            (&mut *markets, &mut *custom),
+        )?;
+        for (request, quantity) in members.iter().zip(quantities) {
+            performance.push(book_order(
+                state,
+                order_ids,
+                request,
+                (asked(custom, request)?, quantity, price),
+                movements,
+            )?);
+            add(request.buyer, quantity)?;
+        }
+        return Ok(StageCleared { price, bought });
+    }
+    let cleared = super::tiers::price_market(
+        (catalog, state, costs, index),
+        moment,
+        members,
+        supply,
+        (&mut *markets, &mut *lists, &mut *custom),
+    )?;
+    for taken in cleared.taken {
+        performance.push(book_order(
+            state,
+            order_ids,
+            taken.request,
+            (taken.requested, taken.quantity, cleared.price),
+            movements,
+        )?);
+        add(taken.request.buyer, taken.quantity)?;
+    }
+    Ok(StageCleared {
+        price: cleared.price,
+        bought,
+    })
+}
+
+/// What one stage's markets share: its limit index, its moment and its output.
+struct Stage<'a> {
+    index: LimitIndex,
+    moment: MarketMoment,
+    potential: &'a InventoryLedger,
+    owed: InventoryLedger,
+}
+
+impl Stage<'_> {
+    /// What the market offers: the provider's potential output less what it owes. A product left out of the
+    /// order of paying is public provision and has none.
+    fn supply(&self, key: StageKey) -> Option<u64> {
+        let (place, provider, good, unit) = key;
+        let product = (provider, good, unit);
+        (place != usize::MAX).then(|| {
+            self.potential
+                .get(&product)
+                .copied()
+                .unwrap_or(0)
+                .saturating_sub(self.owed.get(&product).copied().unwrap_or(0))
+        })
+    }
+}
+
+/// The end of the run of markets that starts at `at`: the markets of one product, which sit side by side (the
+/// key leads with the product's place). A product left out of the order of paying has no run to speak of.
+fn run_end(markets: &[(StageKey, Vec<&Request>)], at: usize) -> usize {
+    let (place, _, good, unit) = markets[at].0;
+    if place == usize::MAX {
+        return at + 1;
+    }
+    markets[at..]
+        .iter()
+        .position(|((p, _, g, u), _)| (*p, *g, *u) != (place, good, unit))
+        .map_or(markets.len(), |len| at + len)
+}
+
+fn shared_request(custom: &SharedCustom, request: &Request) -> bool {
+    matches!(request.buyer, AccountId::Household(principal)
+        if custom.is_shared(&(principal, request.good, request.unit)))
+}
+
 /// Bid for, price and fund the service orders of one phase. The potential output of the phase is
 /// what its providers can supply once the funded orders of the period are served first.
+///
+/// A product with share rows clears its short markets first and carries what a provider could not serve to
+/// the household's next provider (C6); any other product clears in provider order as it always did.
 pub(super) fn admit_stage(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
@@ -783,57 +1009,61 @@ pub(super) fn admit_stage(
 ) -> Result<()> {
     let (phase, potential) = phase;
     let (markets, costs, lists, custom) = books;
-    let index = LimitIndex::of_state(catalog, state);
     let owed = funded_receipts(catalog, state, phase, performance)?;
-    let moment = match phase {
-        ServiceStage::UtilityProvision => MarketMoment::Utility,
-        ServiceStage::LocalServiceProvision => MarketMoment::LocalService,
+    let phase_books = Stage {
+        index: LimitIndex::of_state(catalog, state),
+        moment: match phase {
+            ServiceStage::UtilityProvision => MarketMoment::Utility,
+            ServiceStage::LocalServiceProvision => MarketMoment::LocalService,
+        },
+        potential,
+        owed,
     };
     let mut order_ids: BTreeSet<_> = state.service_orders.iter().map(|r| r.order_id).collect();
-    for ((place, provider, good, unit), members) in phase_markets(catalog, requests, phase)? {
-        let key = (provider, good, unit);
-        let supply = (place != usize::MAX).then(|| {
-            potential
-                .get(&key)
-                .copied()
-                .unwrap_or(0)
-                .saturating_sub(owed.get(&key).copied().unwrap_or(0))
-        });
-        if lists.is_empty() {
-            let (price, quantities) = price_stage_market(
-                (catalog, state, costs, &index),
-                moment,
-                &members,
-                supply,
-                (&mut *markets, &mut *custom),
-            )?;
-            for (request, quantity) in members.into_iter().zip(quantities) {
-                performance.push(book_order(
-                    state,
-                    &mut order_ids,
-                    request,
-                    (request.requested, quantity, price),
-                    movements,
-                )?);
+    let walk: Vec<_> = phase_markets(catalog, requests, phase)?
+        .into_iter()
+        .collect();
+    let mut at = 0;
+    while at < walk.len() {
+        let end = run_end(&walk, at);
+        let run = &walk[at..end];
+        let shared = run
+            .iter()
+            .any(|(_, members)| members.iter().any(|r| shared_request(custom, r)));
+        let order = if shared {
+            let mut shortages = vec![];
+            for (key @ (_, provider, _, _), members) in run {
+                let supply = phase_books.supply(*key);
+                shortages.push((
+                    *provider,
+                    shortage(state, members, supply, (&*lists, &*custom))?,
+                ));
             }
-            continue;
+            carry::clearing_order(&shortages)
+        } else {
+            (0..run.len()).collect()
+        };
+        for position in order {
+            let (key, members) = &run[position];
+            let supply = phase_books.supply(*key);
+            if shared {
+                carry_into_market(state, members, supply, (&mut *lists, &mut *custom))?;
+            }
+            let cleared = clear_stage_market(
+                (catalog, &mut *state),
+                (&phase_books.index, phase_books.moment, supply),
+                members,
+                (&mut *markets, costs, &mut *lists, &mut *custom),
+                (&mut order_ids, &mut *performance, &mut *movements),
+            )?;
+            if shared {
+                pass_on_market(members, &cleared, (&*lists, &mut *custom))?;
+            }
         }
-        let cleared = super::tiers::price_market(
-            (catalog, state, costs, &index),
-            moment,
-            &members,
-            supply,
-            (&mut *markets, &mut *lists, &mut *custom),
-        )?;
-        for taken in cleared.taken {
-            performance.push(book_order(
-                state,
-                &mut order_ids,
-                taken.request,
-                (taken.requested, taken.quantity, cleared.price),
-                movements,
-            )?);
+        if shared {
+            custom.end_run();
         }
+        at = end;
     }
     performance.sort_by_key(|r| r.order_id);
     state.service_orders.sort_by_key(|r| r.order_id);
@@ -847,4 +1077,94 @@ pub(super) fn admit_stage(
         return Err(MaterialCircuitError::DuplicateRow);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::recurring::households_tests as fixture;
+
+    /// The local services stage of the two-clinic world, run by hand with the clinics' potential output given.
+    fn staged(potential: (u64, u64)) -> Vec<ServicePerformanceReceipt> {
+        let (catalog, mut state) = fixture::two_clinics_to_play(10_000, (1, 1));
+        let mut custom = SharedCustom::open(&catalog, &state).expect("the weights read");
+        let asked = requests(&catalog, &state, &custom).expect("the requests are made");
+        register_asks(&state, &asked, &mut custom).expect("the asks are posted");
+        let mut lists =
+            HouseholdLists::open(&catalog, &state, &[], &custom).expect("the lists open");
+        let ledger: InventoryLedger = [
+            (fixture::s(), potential.0),
+            (fixture::second_seller(), potential.1),
+        ]
+        .into_iter()
+        .map(|(site, quantity)| ((site, fixture::g(), fixture::u()), quantity))
+        .collect();
+        let costs = CostClose::new(&state, &catalog);
+        let mut markets = MarketTable::default();
+        let mut performance = vec![];
+        admit_stage(
+            &catalog,
+            &mut state,
+            &asked,
+            (ServiceStage::LocalServiceProvision, &ledger),
+            &mut performance,
+            &mut vec![],
+            (&mut markets, &costs, &mut lists, &mut custom),
+        )
+        .expect("the stage is admitted");
+        performance
+    }
+
+    /// (requested, admitted) of the household's need and of its comfort at one clinic.
+    fn at(performance: &[ServicePerformanceReceipt], clinic: SiteId) -> ((u64, u64), (u64, u64)) {
+        let need = recurring_service_order_id(
+            1,
+            AccountId::Household(fixture::h()),
+            clinic,
+            fixture::g(),
+            fixture::u(),
+        );
+        let comfort = crate::recurring_service_want_order_id(
+            1,
+            fixture::h(),
+            clinic,
+            fixture::g(),
+            fixture::u(),
+            WantTier::Comfort,
+        );
+        let of = |id: OrderId| {
+            performance
+                .iter()
+                .find(|row| row.order_id == id)
+                .map_or((0, 0), |row| {
+                    (row.requested_quantity, row.admitted_quantity)
+                })
+        };
+        (of(need), of(comfort))
+    }
+
+    #[test]
+    fn a_clinic_with_room_takes_what_the_short_clinic_could_not_serve() {
+        // The need of 10 asks 6 and 4 of the clinics and the comfort of 5 asks 3 and 2 (weights 6 and 4). The
+        // first clinic can supply 3 of its 9: it is the shorter, clears first, and serves 3 of the need. The
+        // second has room for 20 less its own 6: the household's missing 3 of the need and 3 of the comfort move
+        // into it, so it is asked 7 and 5, and the household is served its whole need of 10 and comfort of 5.
+        let performance = staged((3, 20));
+        let (first_need, first_comfort) = at(&performance, fixture::s());
+        let (second_need, second_comfort) = at(&performance, fixture::second_seller());
+        assert_eq!(first_need, (6, 3));
+        assert_eq!(first_comfort.1, 0);
+        assert_eq!(second_need, (7, 7));
+        assert_eq!(second_comfort, (5, 5));
+    }
+
+    #[test]
+    fn a_full_clinic_takes_nothing_moved() {
+        // The second clinic can supply only its own 6: it has no room, nothing moves into it, and the need that
+        // the first could not serve goes unmet.
+        let performance = staged((3, 6));
+        let (second_need, second_comfort) = at(&performance, fixture::second_seller());
+        assert_eq!(second_need, (4, 4));
+        assert_eq!(second_comfort, (2, 2));
+    }
 }

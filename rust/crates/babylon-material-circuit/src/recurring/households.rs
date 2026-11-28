@@ -2,7 +2,7 @@
 
 use super::{HouseholdConsumptionReceipt, HouseholdDemandReceipt, RecurringEconomy, Result};
 use crate::clearing::{self, LadderBid, MarketMoment, MarketTable, Offer};
-use crate::custom::{purse, Dealing, SharedCustom};
+use crate::custom::{carry, purse, Dealing, SharedCustom};
 use crate::tiers::{HouseholdLists, ListRung};
 use crate::transition::outbound::HandOver;
 use crate::valuation::CostClose;
@@ -387,7 +387,7 @@ pub(crate) fn sell_household_goods(
     let stocked = intents.len();
     intents.extend(bare_want_intents(catalog, state, rows, &intents)?);
     register_asks(custom, &intents, lists)?;
-    let mut by_market: BTreeMap<_, Vec<usize>> = BTreeMap::new();
+    let mut by_market: BTreeMap<MarketKey, Vec<usize>> = BTreeMap::new();
     for (index, intent) in intents.iter().enumerate() {
         let place = policy
             .place(intent.good_id, intent.unit_id)
@@ -402,6 +402,10 @@ pub(crate) fn sell_household_goods(
             .or_default()
             .push(index);
     }
+    let mut walk: Vec<(MarketKey, Vec<usize>)> = by_market.into_iter().collect();
+    for (_, members) in &mut walk {
+        members.sort_by_key(|&index| intents[index].order_id);
+    }
     let mut offer = Offer::new(catalog, state)?;
     let mut paid = vec![(Currency::from_micro_units(0), 0_u64); intents.len()];
     let mut selling = Selling {
@@ -412,17 +416,17 @@ pub(crate) fn sell_household_goods(
         lists,
         custom,
     };
-    for mut members in by_market.into_values() {
-        members.sort_by_key(|&index| intents[index].order_id);
-        let cleared = sell_market((catalog, &mut *state), &intents, &members, &mut selling)?;
-        sale.fulfillments.extend(cleared.hand_over.fulfillments);
-        sale.handling.extend(cleared.hand_over.handling);
-        for &index in &members {
-            paid[index] = (
-                cleared.price,
-                cleared.sold.get(&index).copied().unwrap_or(0),
-            );
-        }
+    let mut at = 0;
+    while at < walk.len() {
+        let end = run_end(&walk, at);
+        clear_run(
+            (catalog, &mut *state),
+            &mut intents,
+            &walk[at..end],
+            &mut selling,
+            (&mut sale, &mut paid),
+        )?;
+        at = end;
     }
     sale.demand = intents
         .iter()
@@ -455,6 +459,279 @@ pub(crate) fn sell_household_goods(
     Ok(sale)
 }
 
+/// A goods market: its place in the order of paying, its seller, and the product.
+type MarketKey = (usize, SiteId, GoodId, UnitId);
+
+/// The end of the run of markets that starts at `at`: the markets of one product, which sit side by side
+/// (the key leads with the product's place). A product left out of the order of paying has no run to speak of.
+fn run_end(walk: &[(MarketKey, Vec<usize>)], at: usize) -> usize {
+    let (place, _, good, unit) = walk[at].0;
+    if place == usize::MAX {
+        return at + 1;
+    }
+    walk[at..]
+        .iter()
+        .position(|((p, _, g, u), _)| (*p, *g, *u) != (place, good, unit))
+        .map_or(walk.len(), |len| at + len)
+}
+
+fn intent_key(intent: &Intent) -> HouseholdKey {
+    (intent.principal_id, intent.good_id, intent.unit_id)
+}
+
+/// Clear one product's run of markets. A product with share rows clears its short markets first and carries
+/// what a seller could not serve to the household's next seller (C6); any other product clears in seller order
+/// as it always did.
+fn clear_run(
+    context: (&MaterialCatalog, &mut MaterialCircuitState),
+    intents: &mut [Intent],
+    run: &[(MarketKey, Vec<usize>)],
+    selling: &mut Selling<'_, '_>,
+    outcome: (&mut HouseholdGoodsSale, &mut [(Currency, u64)]),
+) -> Result<()> {
+    let (catalog, state) = context;
+    let (sale, paid) = outcome;
+    let shared = run.iter().any(|(_, members)| {
+        members
+            .iter()
+            .any(|&index| selling.custom.is_shared(&intent_key(&intents[index])))
+    });
+    let order = if shared {
+        let shortages = shortages_of(state, intents, run, selling)?;
+        carry::clearing_order(&shortages)
+    } else {
+        (0..run.len()).collect()
+    };
+    for at in order {
+        let members = &run[at].1;
+        if shared {
+            carry_into_market(state, intents, members, selling)?;
+        }
+        let cleared = sell_market((catalog, &mut *state), intents, members, selling)?;
+        sale.fulfillments.extend(cleared.hand_over.fulfillments);
+        sale.handling.extend(cleared.hand_over.handling);
+        for &index in members {
+            paid[index] = (
+                cleared.price,
+                cleared.sold.get(&index).copied().unwrap_or(0),
+            );
+        }
+        if shared {
+            pass_on_market(
+                intents,
+                members,
+                &cleared.sold,
+                &cleared.wants,
+                cleared.price,
+                selling,
+            )?;
+        }
+    }
+    if shared {
+        selling.custom.end_run();
+    }
+    Ok(())
+}
+
+/// What a market's members ask, and who among them would take carried units.
+struct Asked {
+    /// The units its bidders ask: the need and every rung of each.
+    asks: u64,
+    /// The orders its bidders make: one a bid, or one a rung where households have wants.
+    orders: u64,
+    /// The members the key's earlier rows left units for, with money to buy them.
+    takers: Vec<Taker>,
+}
+
+struct Taker {
+    index: usize,
+    carried: [u64; 3],
+    /// Whether the member bids on its own asks, so that its orders are already counted.
+    bidding: bool,
+    /// The orders it would make were it to bid.
+    rungs: u64,
+}
+
+/// What the market's members ask now, as `price_needs` and `price_rungs` would bid.
+fn market_asked(
+    state: &MaterialCircuitState,
+    intents: &[Intent],
+    members: &[usize],
+    selling: &Selling<'_, '_>,
+) -> Result<Asked> {
+    let mut asked = Asked {
+        asks: 0,
+        orders: 0,
+        takers: vec![],
+    };
+    for &index in members {
+        let intent = &intents[index];
+        let key = intent_key(intent);
+        let cash = household_cash(state, intent.principal_id)?;
+        let purse = if selling.custom.is_shared(&key) {
+            selling
+                .custom
+                .purse_peek(&key, intent.retailer_site_id, cash)?
+        } else {
+            cash
+        };
+        let (wanted, rungs) = if selling.lists.is_empty() {
+            (intent.requested_quantity, 1)
+        } else {
+            let rungs = selling.lists.rungs(
+                intent.principal_id,
+                intent.good_id,
+                intent.unit_id,
+                intent.retailer_site_id,
+                intent.requested_quantity,
+            )?;
+            let wanted = rungs
+                .iter()
+                .try_fold(0_u64, |sum, r| sum.checked_add(r.rung.wanted))
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+            (
+                wanted,
+                u64::try_from(rungs.len()).map_err(|_| MaterialCircuitError::Arithmetic)?,
+            )
+        };
+        let bidding = wanted > 0 && purse.micro_units() > 0;
+        if bidding {
+            asked.asks = asked
+                .asks
+                .checked_add(wanted)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+            asked.orders = asked
+                .orders
+                .checked_add(rungs)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+        if let Some(carry) = selling.custom.carried(&key).filter(|c| c.has_units()) {
+            if purse.micro_units() > 0 {
+                asked.takers.push(Taker {
+                    index,
+                    carried: carry.units(),
+                    bidding,
+                    rungs,
+                });
+            }
+        }
+    }
+    Ok(asked)
+}
+
+/// Each market's shortage of a shared product, asks less supply, before any of them clears.
+fn shortages_of(
+    state: &MaterialCircuitState,
+    intents: &[Intent],
+    run: &[(MarketKey, Vec<usize>)],
+    selling: &Selling<'_, '_>,
+) -> Result<Vec<(SiteId, i128)>> {
+    run.iter()
+        .map(|((_, seller, good, unit), members)| {
+            let asked = market_asked(state, intents, members, selling)?;
+            let supply = selling.offer.supply(*seller, *good, *unit, asked.orders)?;
+            Ok((*seller, i128::from(asked.asks) - i128::from(supply)))
+        })
+        .collect()
+}
+
+/// What waits for this market's members from the earlier rows of their products moves in, but only into the room
+/// the market has left after its own asks: the need of every member first, then the comfort, then the luxury.
+fn carry_into_market(
+    state: &MaterialCircuitState,
+    intents: &mut [Intent],
+    members: &[usize],
+    selling: &mut Selling<'_, '_>,
+) -> Result<()> {
+    let asked = market_asked(state, intents, members, selling)?;
+    if asked.takers.is_empty() {
+        return Ok(());
+    }
+    let first = &intents[members[0]];
+    let seller = (first.retailer_site_id, first.good_id, first.unit_id);
+    // The orders are counted as if every taker bid: the offer holds back more with more orders, so the room
+    // never counts on hours the carried bids will need.
+    let mut orders = asked.orders;
+    for taker in asked.takers.iter().filter(|taker| !taker.bidding) {
+        orders = orders
+            .checked_add(taker.rungs)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    let supply = selling.offer.supply(seller.0, seller.1, seller.2, orders)?;
+    let mut takers = asked.takers;
+    takers.sort_by_key(|taker| intents[taker.index].principal_id);
+    let carried: Vec<[u64; 3]> = takers.iter().map(|taker| taker.carried).collect();
+    let took = carry::deal_room(carry::room_left(supply, asked.asks), &carried)?;
+    for (taker, took) in takers.iter().zip(took) {
+        if took.iter().all(|&units| units == 0) {
+            continue;
+        }
+        let key = intent_key(&intents[taker.index]);
+        let lists = !selling.lists.is_empty();
+        for (origin, from) in selling.custom.take_carried(&key, took)? {
+            for (tier, &units) in (1_u8..).zip(&from).filter(|_| lists) {
+                selling.lists.lower(key, origin, tier, units)?;
+            }
+        }
+        intents[taker.index].requested_quantity = intents[taker.index]
+            .requested_quantity
+            .checked_add(took[0])
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        for (tier, &units) in (1_u8..).zip(&took).filter(|_| lists) {
+            selling.lists.raise(key, seller.0, tier, units)?;
+        }
+    }
+    Ok(())
+}
+
+/// A market of shared products has cleared: what each member did not get, the money of its purse it did not
+/// spend and its reserves wait for the household's next seller.
+fn pass_on_market(
+    intents: &[Intent],
+    members: &[usize],
+    sold: &BTreeMap<usize, u64>,
+    wants: &[(usize, OrderId, u64)],
+    price: Currency,
+    selling: &mut Selling<'_, '_>,
+) -> Result<()> {
+    for &index in members {
+        let intent = &intents[index];
+        let key = intent_key(intent);
+        if !selling.custom.is_shared(&key) {
+            continue;
+        }
+        let bought = wants
+            .iter()
+            .filter(|(at, _, _)| *at == index)
+            .try_fold(sold.get(&index).copied().unwrap_or(0), |sum, (_, _, q)| {
+                sum.checked_add(*q)
+            })
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let spent = price
+            .micro_units()
+            .checked_mul(i128::from(bought))
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let unmet = if selling.lists.is_empty() {
+            [
+                intent
+                    .requested_quantity
+                    .saturating_sub(sold.get(&index).copied().unwrap_or(0)),
+                0,
+                0,
+            ]
+        } else {
+            selling.lists.unmet(key, intent.retailer_site_id)
+        };
+        selling.custom.pass_on(
+            &key,
+            intent.retailer_site_id,
+            Currency::from_micro_units(spent),
+            unmet,
+        )?;
+    }
+    Ok(())
+}
+
 /// The accumulators that every market of one moment of sale shares.
 struct Selling<'a, 'c> {
     offer: &'a mut Offer<'c>,
@@ -477,15 +754,20 @@ fn bid_purse(custom: &mut SharedCustom, intent: &Intent, cash: Currency) -> Resu
     }
 }
 
-/// For a shared product, each rung's reserve becomes the seller's part of it (C5); other rungs are kept.
-fn shared_reserves(custom: &SharedCustom, intent: &Intent, rungs: &mut [ListRung]) -> Result<()> {
+/// For a shared product, each rung's reserve becomes the seller's part of it (C5) with what the earlier
+/// rows held on the same tier (C6); other rungs are kept.
+fn shared_reserves(
+    custom: &mut SharedCustom,
+    intent: &Intent,
+    rungs: &mut [ListRung],
+) -> Result<()> {
     let key = (intent.principal_id, intent.good_id, intent.unit_id);
     if !custom.is_shared(&key) {
         return Ok(());
     }
     for rung in rungs {
         rung.rung.reserve =
-            custom.reserve_part(&key, intent.retailer_site_id, rung.rung.reserve)?;
+            custom.rung_reserve(&key, intent.retailer_site_id, rung.tier, rung.rung.reserve)?;
     }
     Ok(())
 }
@@ -529,6 +811,8 @@ struct ClearedMarket {
     price: Currency,
     /// What each buyer, by intent index, bought to meet its need.
     sold: BTreeMap<usize, u64>,
+    /// What each buyer, by intent index, bought of its wants: the want's order and quantity.
+    wants: Vec<(usize, OrderId, u64)>,
     hand_over: HandOver,
 }
 
@@ -673,6 +957,7 @@ fn sell_market(
     Ok(ClearedMarket {
         price: priced.price,
         sold: priced.sold,
+        wants: priced.wants,
         hand_over,
     })
 }
@@ -1493,5 +1778,40 @@ mod open_want_order_tests {
         let luxury =
             crate::tiers::recurring_household_seller_want_order_id(3, key, a, WantTier::Luxury);
         assert_ne!(comfort, luxury);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn market(place: usize, seller: u8, good: u8) -> (MarketKey, Vec<usize>) {
+        (
+            (
+                place,
+                SiteId::from_bytes([seller; 32]),
+                GoodId::from_bytes([good; 32]),
+                UnitId::from_bytes([1; 32]),
+            ),
+            vec![],
+        )
+    }
+
+    #[test]
+    fn a_product_s_markets_are_one_run_and_a_product_out_of_the_order_is_none() {
+        let walk = vec![
+            market(0, 1, 1),
+            market(0, 2, 1),
+            market(0, 3, 1),
+            market(1, 1, 2),
+            market(usize::MAX, 1, 3),
+            market(usize::MAX, 2, 3),
+        ];
+        assert_eq!(run_end(&walk, 0), 3);
+        assert_eq!(run_end(&walk, 1), 3);
+        assert_eq!(run_end(&walk, 3), 4);
+        // A product left out of the order of paying is walked one market a run, in seller order, as it was.
+        assert_eq!(run_end(&walk, 4), 5);
+        assert_eq!(run_end(&walk, 5), 6);
     }
 }

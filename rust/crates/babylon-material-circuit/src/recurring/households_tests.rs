@@ -56,19 +56,19 @@ use crate::UnitId;
 use crate::WantTier;
 use babylon_kernel::currency::Currency;
 
-fn cash(n: i128) -> Currency {
+pub(crate) fn cash(n: i128) -> Currency {
     Currency::from_micro_units(n)
 }
-fn h() -> FinalDemandPrincipalId {
+pub(crate) fn h() -> FinalDemandPrincipalId {
     FinalDemandPrincipalId::from_bytes([1; 32])
 }
-fn s() -> SiteId {
+pub(crate) fn s() -> SiteId {
     SiteId::from_bytes([2; 32])
 }
-fn g() -> GoodId {
+pub(crate) fn g() -> GoodId {
     GoodId::from_bytes([3; 32])
 }
-fn u() -> UnitId {
+pub(crate) fn u() -> UnitId {
     UnitId::from_bytes([4; 32])
 }
 fn hours() -> UnitId {
@@ -248,13 +248,13 @@ fn opening(household_cash: i128, stock: u64) -> (MaterialCatalog, MaterialCircui
     )
 }
 
-fn economy(state: &mut MaterialCircuitState) -> &mut MonetaryCircuit {
+pub(crate) fn economy(state: &mut MaterialCircuitState) -> &mut MonetaryCircuit {
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         panic!("monetary fixture");
     };
     economy
 }
-fn household_rows(state: &mut MaterialCircuitState) -> &mut RecurringEconomy {
+pub(crate) fn household_rows(state: &mut MaterialCircuitState) -> &mut RecurringEconomy {
     economy(state)
         .recurring
         .as_mut()
@@ -782,7 +782,7 @@ fn a_purchase_row_for_a_want_alone_with_a_stock_target_is_refused() {
     );
 }
 
-fn second_seller() -> SiteId {
+pub(crate) fn second_seller() -> SiteId {
     SiteId::from_bytes([9; 32])
 }
 
@@ -1263,7 +1263,7 @@ fn a_goods_need_is_asked_of_each_shop_by_its_part() {
 /// The two-shop fixture with its good a service of two clinics of the household's place, and a comfort of half
 /// the need: each clinic makes one unit of the service for ten hours, at ten batches or a hundred hours at
 /// most, and the second clinic's hours are `second_hours`.
-fn two_clinics(second_hours: u64) -> (MaterialCatalog, MaterialCircuitState) {
+pub(crate) fn two_clinics(second_hours: u64) -> (MaterialCatalog, MaterialCircuitState) {
     let (catalog, mut state) = two_shops(10, 0, second_hours);
     let mut definition = catalog.into_definition();
     definition.commodities[0].kind = crate::CommodityKind::PeriodService {
@@ -1467,7 +1467,15 @@ fn two_shops_to_play_at(
     state
         .inventory
         .sort_by_key(|row| (row.site_id, row.good_id, row.unit_id));
-    let e = economy(&mut state);
+    open_two_books(&mut state, household_cash);
+    (catalog, state)
+}
+
+/// The money of the two-seller fixtures: each seller $0.1 and the household `household_cash` micros, with no
+/// stock carried at cost.
+pub(crate) fn open_two_books(state: &mut MaterialCircuitState, household_cash: i128) {
+    let second = second_seller();
+    let e = economy(state);
     e.book = MonetaryBook::open(
         [
             (AccountId::Site(s()), 100_000),
@@ -1502,7 +1510,6 @@ fn two_shops_to_play_at(
         vec![],
     )
     .expect("the fixture opens the authored source");
-    (catalog, state)
 }
 
 #[test]
@@ -1626,17 +1633,119 @@ fn a_short_shop_takes_only_its_share_of_the_purse() {
         .iter()
         .map(|r| (r.retailer_site_id, r.requested_quantity))
         .collect();
-    assert_eq!(asked, vec![(s(), 6), (second_seller(), 4)]);
+    // The second shop's figure holds the 3 units that the first could not serve (below).
+    assert_eq!(asked, vec![(s(), 6), (second_seller(), 7)]);
     // The lowest price above $10 at which floor(600 / p) <= 3 is $150.000001: 3 units, $450.000003. Under
     // the whole purse it would be $250.000001 and $750.000003.
     assert_eq!(
         paid_to(&closed, s()),
         (3, 150 * dollars + 1, 450 * dollars + 3)
     );
+    // The second shop (posted $10, hours for 50, its own ask 4) has room 46 and takes the 3 the first could not
+    // serve, with the $149.999997 the first did not spend: the household bids 7 with $549.999997 and buys 7 for
+    // $70, and its need of 10 is met.
     assert_eq!(
         paid_to(&closed, second_seller()),
-        (4, 10 * dollars, 40 * dollars)
+        (7, 10 * dollars, 70 * dollars)
     );
+    let bought: u64 = closed
+        .household_demand
+        .iter()
+        .map(|r| r.fulfilled_quantity)
+        .sum();
+    assert_eq!(bought, 10);
+}
+
+/// The two-shop world of the short shop with the weights, the stock and the hours of its two shops as given by
+/// role: the heavy shop (weight 6, 3 units in stock) and the light one (weight 4, 100 units), each with hours for
+/// 50 units and a reach of 50. `heavy` is the site that plays the heavy role.
+fn short_heavy_shop_world(
+    heavy: SiteId,
+) -> (MaterialCatalog, MaterialCircuitState, SiteId, SiteId) {
+    short_heavy_shop_world_with(heavy, 50)
+}
+
+/// The same with the light shop's hours (and its reach) at `light_hours`.
+fn short_heavy_shop_world_with(
+    heavy: SiteId,
+    light_hours: u64,
+) -> (MaterialCatalog, MaterialCircuitState, SiteId, SiteId) {
+    let dollars = 1_000_000_i128;
+    let light = if heavy == s() { second_seller() } else { s() };
+    // The hours of the two shops at 4 micros are paid at the opening: the household starts that much short of
+    // $1,000, so that its purse at the first market is exactly $1,000.
+    let paid = 4 * i128::from(50 + light_hours);
+    let (catalog, mut state) = two_shops_to_play_at(50, (10, 1_000 * dollars - paid, 10 * dollars));
+    let hours_of = |site: SiteId| if site == light { light_hours } else { 50 };
+    for row in &mut state.labor {
+        row.available = hours_of(row.site_id);
+    }
+    let rows = household_rows(&mut state);
+    for plan in &mut rows.attendance {
+        plan.planned_hours = hours_of(plan.site_id);
+    }
+    for row in &mut economy(&mut state).member_labor {
+        let site = if row.member_id == crate::StaffingMemberId::from_bytes(light.as_bytes()) {
+            light
+        } else {
+            heavy
+        };
+        row.available_hours = hours_of(site);
+    }
+    for row in &mut state.inventory {
+        row.quantity = if row.site_id == heavy { 3 } else { 100 };
+    }
+    let mut definition = catalog.into_definition();
+    let policy = definition.market_clearing.as_mut().expect("a policy");
+    for reach in &mut policy.seller_reaches {
+        reach.opening_reach = if reach.site_id == light {
+            light_hours
+        } else {
+            50
+        };
+    }
+    for share in &mut policy.household_shares {
+        share.weight = if share.seller_site_id == heavy { 6 } else { 4 };
+    }
+    (
+        MaterialCatalog::try_new(definition).expect("valid fixture definitions"),
+        state,
+        heavy,
+        light,
+    )
+}
+
+#[test]
+fn the_order_of_ids_does_not_decide() {
+    // The same world with the two shops' ids swapped, the short shop having the lower id and then the higher:
+    // each role is served the same units at the same prices.
+    let played = |heavy: SiteId| {
+        let (catalog, state, heavy, light) = short_heavy_shop_world(heavy);
+        let closed = crate::advance_material_circuit(&catalog, &state).expect("the period closes");
+        let mut demand: Vec<_> = closed
+            .household_demand
+            .iter()
+            .map(|r| {
+                (
+                    r.retailer_site_id,
+                    r.requested_quantity,
+                    r.fulfilled_quantity,
+                )
+            })
+            .collect();
+        demand.sort();
+        (
+            paid_to(&closed, heavy),
+            paid_to(&closed, light),
+            demand.len(),
+        )
+    };
+    let low = played(s());
+    let high = played(second_seller());
+    assert_eq!(low, high);
+    let dollars = 1_000_000_i128;
+    assert_eq!(low.0 .0, 3, "the short shop sells what it holds");
+    assert_eq!(low.1, (7, 10 * dollars, 70 * dollars));
 }
 
 #[test]
@@ -1658,4 +1767,55 @@ fn a_clinics_purse_is_its_share_of_what_the_household_asks_of_it() {
         custom.reserve_part(&key, second_seller(), cash(50)),
         Ok(cash(20))
     );
+}
+
+/// The two-clinic fixture as a period can play it: the clinics' posted prices fixed at 4 micros, the books of the
+/// two sellers and the household open, and the first clinic's plan of `first` batches, the second's of `second`.
+pub(crate) fn two_clinics_to_play(
+    household_cash: i128,
+    (first, second): (u64, u64),
+) -> (MaterialCatalog, MaterialCircuitState) {
+    let (catalog, mut state) = two_clinics(100);
+    open_two_books(&mut state, household_cash);
+    let e = economy(&mut state);
+    e.costs = HistoricalCostBook::open(&e.book, vec![], vec![], vec![], vec![])
+        .expect("the fixture opens the authored source");
+    for offer in &mut household_rows(&mut state).offers {
+        offer.pricing = PricePolicy::ServiceResponsive {
+            minimum: cash(4),
+            maximum: cash(4),
+            step: cash(1),
+        };
+    }
+    state.production_commitments = [(s(), first), (second_seller(), second)]
+        .into_iter()
+        .map(|(site_id, planned_batches)| crate::ProductionCommitment {
+            process_id: ProcessId::from_bytes(site_id.as_bytes()),
+            site_id,
+            period: 1,
+            planned_batches,
+        })
+        .collect();
+    state.production_commitments.sort_by_key(|c| c.process_id);
+    (catalog, state)
+}
+
+#[test]
+fn carries_take_only_the_room_left() {
+    // The light shop has hours for 6 units and its own ask is 4: it has room for 2 of the 3 units that the short
+    // heavy shop could not serve. It is asked 6, which it can supply, so it is not short and sells at its posted
+    // price; the household's last unit is unmet, since both its sellers are full.
+    let dollars = 1_000_000_i128;
+    let (catalog, state, heavy, light) = short_heavy_shop_world_with(s(), 6);
+    let closed = crate::advance_material_circuit(&catalog, &state).expect("the period closes");
+    assert_eq!(
+        paid_to(&closed, heavy),
+        (3, 150 * dollars + 1, 450 * dollars + 3)
+    );
+    assert_eq!(paid_to(&closed, light), (6, 10 * dollars, 60 * dollars));
+    let light_market = closed
+        .market_clearings
+        .iter()
+        .any(|receipt| receipt.site_id == light);
+    assert!(!light_market, "the light shop's market was not short");
 }

@@ -6,6 +6,7 @@
 
 use babylon_kernel::currency::Currency;
 
+use crate::custom::carry::RowFigures;
 use crate::custom::shared::{CustomKey, SharedCustom};
 use crate::custom::split;
 use crate::{MaterialCircuitError, SiteId};
@@ -63,13 +64,14 @@ impl SharedCustom {
             .map_err(|_| MaterialCircuitError::FinalDemandInvariant)
     }
 
-    /// What the row at `seller` sees of the account's money. The first call for a key takes `live`, the
-    /// account's cash, once as the purse and deals it; later calls return the row's share.
+    /// What the row at `seller` sees of the account's money: its share of the purse and the money the key's
+    /// earlier rows did not spend (C6). The first call for a key takes `live`, the account's cash, once as the
+    /// purse and deals it; later calls return the row's share. The figure is kept for `pass_on`.
     ///
     /// # Errors
-    /// `MarketClearingInvariant` for a key with no share rows, or for a share above the live cash (money
-    /// spent between a product's first and last market); `FinalDemandInvariant` for a seller that holds no
-    /// row of the key; `Arithmetic`.
+    /// `MarketClearingInvariant` for a key with no share rows, or for a share (with what is carried) above the
+    /// live cash (money spent between a product's first and last market); `FinalDemandInvariant` for a seller
+    /// that holds no row of the key; `Arithmetic`.
     pub(crate) fn purse(
         &mut self,
         key: &CustomKey,
@@ -88,10 +90,90 @@ impl SharedCustom {
             .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
         let share = i128::try_from(Self::part_of(parts, seller)?)
             .map_err(|_| MaterialCircuitError::Arithmetic)?;
-        if share > live.micro_units().max(0) {
+        let total = self.with_carried_money(key, share)?;
+        if total > live.micro_units().max(0) {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
-        Ok(Currency::from_micro_units(share))
+        self.row
+            .entry(*key)
+            .and_modify(|figures| figures.purse = Currency::from_micro_units(total))
+            .or_insert(RowFigures {
+                purse: Currency::from_micro_units(total),
+                reserves: [Currency::from_micro_units(0); 2],
+            });
+        Ok(Currency::from_micro_units(total))
+    }
+
+    /// The purse of `purse` without keeping anything: what the row would see now, for ordering the markets.
+    ///
+    /// # Errors
+    /// As `purse`, except that nothing is refused for being above the live cash.
+    pub(crate) fn purse_peek(
+        &self,
+        key: &CustomKey,
+        seller: SiteId,
+        live: Currency,
+    ) -> Result<Currency, MaterialCircuitError> {
+        let share = if let Some(parts) = self.purses.get(key) {
+            Self::part_of(parts, seller)?
+        } else {
+            let taken = u128::try_from(live.micro_units().max(0))
+                .map_err(|_| MaterialCircuitError::Arithmetic)?;
+            Self::part_of(&self.deal(key, taken)?, seller)?
+        };
+        let share = i128::try_from(share).map_err(|_| MaterialCircuitError::Arithmetic)?;
+        Ok(Currency::from_micro_units(
+            self.with_carried_money(key, share)?,
+        ))
+    }
+
+    fn with_carried_money(
+        &self,
+        key: &CustomKey,
+        share: i128,
+    ) -> Result<i128, MaterialCircuitError> {
+        let carried = self
+            .carries
+            .get(key)
+            .map_or(0, |carry| carry.money.micro_units());
+        share
+            .checked_add(carried)
+            .ok_or(MaterialCircuitError::Arithmetic)
+    }
+
+    /// A want rung's reserve at `seller` for the want of `tier` (2 comfort, 3 luxury; the need's rung has none):
+    /// its part of `reserve` and the reserve the key's earlier rows held on that tier (C6). Kept for `pass_on`.
+    ///
+    /// # Errors
+    /// As `reserve_part`; `MarketClearingInvariant` for a tier that is no want's.
+    pub(crate) fn rung_reserve(
+        &mut self,
+        key: &CustomKey,
+        seller: SiteId,
+        tier: u8,
+        reserve: Currency,
+    ) -> Result<Currency, MaterialCircuitError> {
+        let part = self.reserve_part(key, seller, reserve)?;
+        let Some(at) = usize::from(tier).checked_sub(2).filter(|&at| at < 2) else {
+            return Ok(part);
+        };
+        let carried = self
+            .carries
+            .get(key)
+            .map_or(0, |carry| carry.reserves[at].micro_units());
+        let total = Currency::from_micro_units(
+            part.micro_units()
+                .checked_add(carried)
+                .ok_or(MaterialCircuitError::Arithmetic)?,
+        );
+        self.row
+            .entry(*key)
+            .or_insert(RowFigures {
+                purse: Currency::from_micro_units(0),
+                reserves: [Currency::from_micro_units(0); 2],
+            })
+            .reserves[at] = total;
+        Ok(total)
     }
 
     /// A want rung's reserve at `seller`: `reserve` (what is ahead of the want, and the tax) dealt over the

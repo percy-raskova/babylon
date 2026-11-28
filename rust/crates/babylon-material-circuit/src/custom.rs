@@ -5,6 +5,7 @@
 //! opening, from people and machines only, never from the plan. The ask is dealt over the rows by those weights,
 //! whole units, floors plus largest remainder, the lower seller id on a tie.
 
+pub(crate) mod carry;
 pub(crate) mod purse;
 pub(crate) mod reach;
 pub(crate) mod shared;

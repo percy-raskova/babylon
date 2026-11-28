@@ -4,9 +4,10 @@ use std::collections::BTreeMap;
 
 use crate::{
     FinalDemandPrincipalId, GoodId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    SiteId, UnitId,
+    OrderId, SiteId, UnitId,
 };
 
+use crate::custom::carry::{Carry, RowFigures};
 use crate::custom::{reach, split};
 
 /// One account's product: the account, the good and the unit.
@@ -20,6 +21,14 @@ pub(crate) struct SharedCustom {
     pub(super) asked: BTreeMap<(CustomKey, SiteId), u128>,
     /// The purse dealt at each key's first market of the moment, by seller.
     pub(super) purses: BTreeMap<CustomKey, Vec<(SiteId, u128)>>,
+    /// What waits for each key's next row while a product's run of markets is walked (C6).
+    pub(super) carries: BTreeMap<CustomKey, Carry>,
+    /// Where the units that wait came from, oldest first, so that the household's list takes them back there.
+    pub(super) origins: BTreeMap<CustomKey, Vec<(SiteId, [u64; 3])>>,
+    /// The units moved into each service need request by the carry.
+    pub(super) moved: BTreeMap<OrderId, u64>,
+    /// What each key's current row saw of its money and its reserves.
+    pub(super) row: BTreeMap<CustomKey, RowFigures>,
 }
 
 impl SharedCustom {

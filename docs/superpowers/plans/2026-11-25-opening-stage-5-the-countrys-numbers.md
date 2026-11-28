@@ -4458,6 +4458,189 @@ their hours at their own workplace's wage: to place the owners' income and the t
 - [ ] **Step 5: Gate and commit.** Hand over the census's old and new digest and size, and, for household
   services, the unpaid work in dollars a period and the wage it gives over every hour at work.
 
+### Task 14g: A shop's room counts the units its hours handle (compiler)
+
+Commit `fix(economy): a shop's room is the units its hours handle`.
+
+**Why.** `opening/routes.rs` `capacities` sizes a merchant's own pool as `hours / row.hours_per_unit` units of its
+heaviest good. Under schema 8 a handling row is a block (`hours_per_unit` hours handle `units` units; food is 5
+hours per 52 units), and the formula ignores `units`. Counted on 27 November at `1a334ca29`: of 42.99 thousand
+million units of food in the shops, the hours alone would pass 47.72 and the room alone 1.35; households paid
+$1,432 thousand million for 1.35 (the dearest unit $4,491.75 against $5.63 posted).
+
+**Decision.** The room is the largest, over the merchant's handling rows, of
+`floor(hours x units / hours_per_unit) x grams_per_unit` (worked in `u128`; `Arithmetic` when it does not fit).
+A row of schema 7 has `units = 1`, so every byte of the shipped opening stays.
+
+**Files:** `rust/crates/babylon-persistence/src/national_economy/opening/routes.rs` and its tests.
+
+- [ ] **Step 1: the failing tests.** (a) A pure test of the room of one row: 160 hours, 5 hours per 52 units, 96
+  grams a unit gives 159,744 grams (the old formula gives 3,072). (b) On the rebuilt scenario
+  (`Scenario::TwelveTrades`): for every merchant and every handling row of it,
+  `room / grams_per_unit >= floor(hours x units / hours_per_unit)`, hours being its force times the policy's hours
+  a person.
+- [ ] **Step 2: the formula**, then both tests, the opening's own tests and `shipped_world_bytes`. A pin of the
+  twelve-trade tests that follows the compiled opening's rooms moves once.
+- [ ] **Step 3: commit.**
+
+### Task 14h: Each sale takes its own hours (engine)
+
+Commit `fix(material-circuit): a shop's offer leaves hours for every sale it hands over`.
+
+**Why.** `recurring/households.rs` `sell_market` reads `Offer::supply` (one floor over the shop's hours), takes the
+market's whole sale with one ceiling (`offer.take(total)`), and `hand_over_household_goods` then charges EVERY
+order its own `block_hours`, rounded up (`transition/outbound/orders.rs` `apply_handling`). Under a block rule a
+shop near its hours runs over, and the close refuses: `PayrollInvariant` in `payments/attendance.rs`
+`AttendanceLedger::consume` (counted with Task 14g's formula in place: a shop of six people in county 02105 had
+used 7,602 of 8,800 hours and was asked 1,202 more with 1,198 idle). Whole hours a unit (schema 7) cannot round.
+
+**Decision.** `Offer::supply` takes the number of sales the market may hand over, `orders`. For a handling row
+with `units > 1` the hours it counts are the shop's hours less one for each order after the first; a row with
+`units == 1` holds nothing back, so schema 7 is unchanged byte for byte. `sell_market` passes the number of rungs
+of the market's bids, summed over its bidders, and takes each sale on its own (`offer.take(.., quantity)` once a
+sale). The restocking market (`recurring/firms.rs`) passes 1: its orders go through the freight allocator, which
+already counts every order's ceiling (`transition/outbound/residual.rs`). The doc comment carries the bound:
+`sum(ceil(q_i x h / u)) <= ceil(sum(q_i) x h / u) + n - 1`.
+
+**Files:** `rust/crates/babylon-material-circuit/src/clearing/supply.rs`, `recurring/households.rs`,
+`recurring/firms.rs`, and the engine's tests of the household goods market.
+
+- [ ] **Step 1: the failing test.** A merchant with 20 hours and a block of 5 hours per 52 units (208 units by
+  hours), stock and room to spare, three households each able to pay for 70 units. Today the close refuses with
+  `PayrollInvariant`. Expected after: the period closes; the units sold are at most 208; the handling hours used
+  over the three sales are at most 20; every sale's handling hours are its own `block_hours`.
+- [ ] **Step 2: a property.** For blocks `(h, u)` with `u > 1`, hours and asks drawn over a small range, the
+  hand-over never uses more hours than the shop holds, and the market sells at least what
+  `handled_units(hours - (orders - 1))` allows when the asks pass it.
+- [ ] **Step 3: the change**, then the engine's default tests (`-p babylon-material-circuit`) and
+  `shipped_world_bytes`.
+- [ ] **Step 4: commit.**
+
+### Task 14i: A business's price limit reads an index (engine, speed)
+
+Commit `perf(material-circuit): a business's price limit reads an index`.
+
+**Why.** Counted with temporary timers on the rebuilt opening: a period took 466 seconds, 444 of them in
+`clearing/limit.rs`: `limit_price` (77,845 calls) through `maker_figure` to `cheapest_supplier` (410,759 calls),
+which scans the whole of `recurring.replenishment` (64,139 rows) and of `catalog.service_inputs` on every call;
+`maker_figure` scans `catalog.input_coefficients` twice and `limit_in` scans `catalog.process_outputs`. Its
+callers are `recurring/firms.rs` `restock_at_market_price` (256 s) and `services/tiers.rs` `seat_of` (189 s). A
+throwaway index gave 19 seconds a period with every row of period 1 byte for byte the same (13 row files
+compared). At 466 seconds the bench of 400 periods would take two days.
+
+**Decision.** `pub(crate) struct LimitIndex` in `clearing/limit.rs`, built once for a market pass from
+`(catalog, recurring)`: the sellers of each `(buyer, good, unit)` (the replenishment rows, then the service
+inputs), the input coefficient rows of each process, the outputs of each site, the merchants by site.
+`limit_price` takes `&LimitIndex`. Each caller builds it once a pass: the restocking pass in
+`recurring/firms.rs`, each stage in `services/admission.rs` and `services/tiers.rs`. Posted prices are read as
+today (`posted`, a binary search), so a price that moves inside a pass is still seen. No cache keyed by an
+address, no thread-local, no clock. NOTHING THE ENGINE COMPUTES MAY MOVE: this task changes speed only.
+
+**Files:** `rust/crates/babylon-material-circuit/src/clearing/limit.rs`, `clearing.rs`, `recurring/firms.rs`,
+`services/admission.rs`, `services/tiers.rs`.
+
+- [ ] **Step 1: the oracle.** Keep today's scanning functions under `#[cfg(test)]` and add a test: for the
+  fixture world of `limit.rs` and for one with two suppliers and two providers of one product, every
+  `(buyer, good, unit)` gives the same limit through the index as through the scan.
+- [ ] **Step 2: the index and the callers**, then the engine's default tests.
+- [ ] **Step 3: nothing moved.** `binary(national_household_units)` of `babylon-persistence` (the country bench's
+  digest pins) and `shipped_world_bytes` pass with no pin edited. A pin that fails here is a FINDING: return
+  blocked.
+- [ ] **Step 4: commit.**
+
+### Task 14l: A workplace opens at its restocking target (compiler)
+
+Commit `fix(economy): a workplace opens at its restocking target`.
+
+**Why.** `opening/markets.rs` `required_input` sizes a workplace's restocking need on its whole FORCE (its people
+at work and its people looking for work); its plan and its opening stock are sized on the people at work
+(`reserve_retail_labor`: `actor.employed`; `opening/actors.rs`: `planned_batches x coefficient x
+opening_input_periods`). The target is `required x buffer_periods`, so every workplace opens under its own
+target. Counted on 27 November, by trade: opening stock over target, median 0.928 (capital goods) to 0.960
+(public provision). In period 1 every workplace then orders its use and the gap: orders to domestic makers were
+5.0% (consumer goods), 7.4% (materials) and 9.1% (resources) above the makers' plans, and a maker's plan rule
+doubles a change in what it shipped. A site that makes the good it also buys (materials) opens ABOVE the
+target, since the engine keeps one stock of a good at a site, and would order nothing.
+
+**Decision.** Under schema 8 (`builder.policy.trades == TradeSet::Twelve`), after the restocking rows are built:
+for every site that has a process (a maker or a seller of a service, in a county or abroad; a merchant is not
+one) and every good it opens with a stock of, each of its restocking rows of that good gets
+`target_stock = the site's opening stock of the good` (the sum of its `opening_stock` entries of the good, its
+own output of the same good included). `maximum_purchase` and `cash_floor` stay. A row whose buyer opens with
+none of the good is left as it is. Schema 7 keeps every byte. A workplace's first order is then what it used.
+
+**Files:** `rust/crates/babylon-persistence/src/national_economy/opening/` (the pass sits where the rows are
+complete: after the dealing; `THE CODE BINDS` on the seat), and its tests.
+
+- [ ] **Step 1: the failing test,** on `Scenario::TwelveTrades`: for every site with a process and every
+  restocking row it buys by whose good it opens with a stock of, `target_stock` equals that stock. Print, and
+  hand over, the count of rows changed, by trade the old and the new sum of targets, and the count and the sum
+  of targets of the rows left alone because the buyer opens with none of the good, by good and by trade.
+- [ ] **Step 2: the pass,** the test, the opening's own tests and `shipped_world_bytes`. A pin of the
+  twelve-trade tests that follows the restocking rows moves once.
+- [ ] **Step 3: commit.**
+
+### Task 14k: A route opens with room for the opening's own traffic (compiler)
+
+Commit `fix(economy): a route opens with room for the opening's own traffic`.
+
+**Why.** The pools' rooms are the designed figures of `contracts/national_transport_policy_v1.json`, one figure
+for each kind of lane (a county's local road 20 kt, an airport's handling 1 kt), made for the earlier scenario.
+Counted on the rebuilt opening (27 November): the restocking rows may ask 49.6 Mt of pool room a period where
+they pass; 235 of the 481 pools in use are asked more than their room, by 23.5 Mt: all 149 county roads (14.6 Mt
+against 3.0), the airports (2.2 against 0.04), Los Angeles's bulk handling (2.4 against 0.2). Played: of the
+routed goods ordered in period 1 about a quarter was carried and the rest cancelled; makers' next plans fell by
+half. The approved design's O15 raises airports "so that the opening's flows fit". THE LEAD'S READING, told to
+the Director on 27 November: every pool is fitted, not airports alone.
+
+**Decision.** Under schema 8, in `opening/routes.rs` `finish`, once the routes and memberships are complete: a
+pool's room is the larger of its designed figure and what the opening's own rows may ask of it in one period,
+the sum over the routes that pass it of
+
+- each restocking row on the route: `maximum_purchase x grams_per_unit` of its good;
+- each machine policy on the route (`InvestmentPolicy`, the buyer's process and its supplier, the equipment
+  good): `replacement_target_units x grams_per_unit / machine_life_periods` (the machines that wear out in a
+  period at rest; integer division of the product).
+
+A merchant's own pool is Task 14g's and is not touched. Worked in `u128`; `Arithmetic` when a room does not fit
+`u64`. Schema 7 keeps every byte. The transport reference and the map's folding, which reads a hub road's
+designed room, are not changed.
+
+**Files:** `rust/crates/babylon-persistence/src/national_economy/opening/routes.rs` and its tests.
+
+- [ ] **Step 1: the failing test,** on `Scenario::TwelveTrades`: recompute each pool's ask from the compiled
+  opening (its restocking rows, supplier routes, memberships, commodities, and the machine policies of
+  `opening.capacity`), and assert for every pool with a membership `room >= ask` and
+  `room == max(designed, ask)`, the designed figure read from the transport reference the compiler reads. Print
+  and hand over: the pools raised and the pools kept, by kind of pool (the pool id's first two parts and, for a
+  lane, its last), with the sums of designed room, goods asked, machines asked and fitted room.
+- [ ] **Step 2: the rule,** the test, the opening's own tests and `shipped_world_bytes`. A pin of the
+  twelve-trade tests that follows the rooms moves once.
+- [ ] **Step 3: commit.**
+
+### Task 14j: The first periods are played (test)
+
+Commit `test(persistence): the rebuilt opening plays its first periods`.
+
+**Why.** Until 27 November no test had played the rebuilt opening past its compile. Its own static report was
+right about the routes and was never held against a period.
+
+**Decision.** `the_rebuilt_opening_closes_its_first_periods` in
+`rust/crates/babylon-persistence/tests/national_household_units.rs`,
+`#[ignore = "three periods of the rebuilt country"]`: the bench of `Scenario::TwelveTrades` with
+`RuleSet::AllSixWithBenefits`, three `step()`s. It asserts the mechanics only: each period closes, and money is
+equal in every row (the bench's own check). It prints, for each period and not asserted: the time the period
+took; persons at work at the close and laid off, by trade, in the country; the short markets by moment with what
+was paid above posted prices; the routed units ordered, carried and cancelled; the workplaces with a plan that
+ran no batch; the rows the bound on hiring cut and their hours. The opening is known not to hold its jobs yet
+(the record below); the bands of the design's section 8 are asserted by Tasks 16 to 18 when it does.
+
+- [ ] **Step 1: the test**, run with Tasks 14g, 14h, 14i, 14l and 14k in place:
+  `mise run rust:test:q -- -p babylon-persistence --run-ignored ignored-only --no-capture -E 'test(the_rebuilt_opening_closes_its_first_periods)'`
+  If a period does not close, that is a FINDING: print the refusal's own words and the period, keep the work,
+  and return blocked.
+- [ ] **Step 2: commit**, with the printed lines of the run in the commit message's body.
+
 ### Task 14e: The builder's rules mended (the builder only)
 
 Commit `fix(economy): the builder counts owners' work, home use and machines as the compiler does`.
@@ -4869,6 +5052,72 @@ Commit `test(persistence): the rebuilt opening's runs of 400 periods`. Test code
 
 The lead then reads the records, runs `mise run rust:check-no-docs` and `mise run check`, and writes
 `reports/country-opening-v13/README.md`.
+
+## What the first periods showed (27 November, evening)
+
+The rebuilt opening was played on the real engine for the first time, with throwaway mends and counters, none of
+them committed. First periods show MECHANICS only; nothing here is a verdict on the long run.
+
+**As compiled at `1a334ca29`:** period 2 lays off 62 of 164 million.
+
+**The chain, each link counted** (rows and scripts in the lead's hand-over folder, `stage5/mend4/probe/`; the
+running notes in `stage5/found-run-a.md`):
+
+1. A shop's room ignored the block's units (Task 14g).
+2. With the room right the engine refused the period: one floor at the offer, a ceiling for every order
+   (Task 14h).
+3. A period took 466 seconds (Task 14i: 19 seconds with an index).
+4. Freight. Orders to domestic makers were 93% to 97% of their plans (food, materials, resources). Of the routed
+   part about a quarter was carried and the rest cancelled: 140 of 149 county roads in use were asked more than
+   their 20 kt, airports' trunk legs 1.39 Mt against 0.012 (Task 14k). A pooled place's one road carries what 17
+   counties' roads were designed for.
+5. Every workplace opens 5.6% under its restocking target and over-orders in period 1 (Task 14l).
+6. The bound on hiring (`adjustment/bound.rs`) counts, at each provider of a service input, what the provider
+   plans LESS everything it performed for every other buyer. When a provider plans a little less than it
+   performed, the whole shortfall is charged to each business buyer: at the first close about 1,270 domestic
+   workplaces planned no hours at all, with people, machines and stock in hand (one provider abroad planned 0.95%
+   less; the cut then ran down the chain in the same close). Told to the Director on 27 November: a shortfall is
+   to be shared among a provider's buyers in proportion, and the rule re-proved on the bench rows, since it then
+   differs from its round-nine twin. Its task is written when the twin is ready (Task 14m, not in this
+   amendment).
+7. Shops. The builder's hours a unit fit the country to 0.4% and no place: 283 of 703 shops are asked more hours
+   than they hold, 420 hold spare.
+8. Services. Against what their HOURS can make (the receipt's `available_capacity` is the machines' figure),
+   sellers are asked 95% to 101% for the country, so the builder's accounts hold. By seller, with one seller a
+   household: asks beyond the seller's reach are 14% of the asks of household services, 13% of public provision,
+   11% of housing, 8% of utility, 7% of business services; pooled by place 3%, 13%, 9%, 6%, 6%.
+9. Machines. A workplace's machines come due an eighth at a time, about every twelve periods, and an order
+   waits a period, so a machine maker plans nothing at the first close. A machine weighs 48 t in the rebuilt
+   scenario, so machine orders are a large part of the freight.
+10. Money. A household account opens with two periods of its needs in cash and is paid a period's wages before
+    it buys; a company pays its owners a period late.
+
+**Measured with switches (throwaway), at work at the close in millions.** Links 1 to 3 mended and unlimited
+freight room, periods 1 to 4: 163, 114, 98, 87. Every shop and service seller also at its own pace (period 1 at
+rest: asked equals admitted in every service), periods 1, 2, 3 and 8: 162, 145, 125, 28. The bound sharing a
+shortfall as well: 162, 149, 128, 38. The remaining fall is by maker: each buyer has few makers, and a maker
+plans twice the change in what it shipped.
+
+## Ruled by the Director on 27 November (evening)
+
+Word for word in the lead's hand-over folder, `rulings-27/answers-27-november-evening.md`, and in ADR327.
+
+1. **Sellers: "Now, before the long run (Recommended)".** Shared custom for households is built now, before the
+   country's long run and before the pay fight: "A household's custom is shared among the sellers it can reach,
+   in proportion to what each can make." Its own short design first.
+2. **Spare work, the private part: "Every job busy, pace differs (Recommended)".** Every job in the data exists
+   and works. Where a state has many of these workers for its people, each serves fewer and the service costs a
+   little more there. Housing, private care, and the shops place by place.
+3. **The public part, in the Director's words:** "We'll have to build out schools, public services, state and
+   local and federal government agencies out and get them acting as agents according to their own cellular
+   automata style logic trying to maximize for some function or minimize etc". Designed next, built after the pay
+   fight's first part. Until then public bodies keep the staff the data gives them and pay them from their
+   budgets (the lead's call, stated in the options picked).
+
+**The order of work now.** Tasks 14g to 14l (this amendment); the bound's shares (Task 14m); the short design of
+shared custom, its approval, its plan and build; each place's own pace in the builder and the compiler; the
+machines' orders; Tasks 14e and 14f (the builder's mended rules and the numbers again, which the pace changes
+too); Task 15; Tasks 16 to 18. Then the pay fight's first part, as ruled on 25 November.
 
 ## What the opening's report found, and what was mended (27 November)
 

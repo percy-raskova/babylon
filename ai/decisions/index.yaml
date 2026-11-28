@@ -1,5 +1,5 @@
 meta:
-  version: 1.123.0
+  version: 1.123.1
   updated: '2026-11-28'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
@@ -26,7 +26,7 @@ meta:
   # allocated by Director ruling 2026-07-27; ADR160 minted at its charter.
 decisions:
   ADR334_the_world_outside_design_approved_holders_franchise_cast:
-    title: The world outside design approved; who holds each of twenty-four states; Israel the franchise; same hours and a lower wage; movements by place and kind with names the narrator may invent; core and periphery read from the books
+    title: The world outside design approved; who holds each of twenty-three states and the European Union; Israel the franchise; same hours and a lower wage; movements by place and kind with names the narrator may invent; core and periphery read from the books
     status: accepted
     date: '2026-11-28'
     file: ADR334_the_world_outside_design_approved_holders_franchise_cast.yaml

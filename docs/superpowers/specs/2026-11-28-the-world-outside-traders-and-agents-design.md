@@ -82,10 +82,10 @@ something to act on, one piece at a time (X26).
 **X1. The player reads "El Salvador signs", never "Latin America decides".** RULED (W2): "Only
 actors that are one authority in life roll". The actor is the government node; the book it steers is
 its country's border book (lead's call). A pooled economy never rolls (Amendment AN). The first cast
-is twenty-four states and the European Union (RULED, section 8, points 1 and 5): Canada, Mexico,
-China, Russia, India, Japan, Iran, Israel, Saudi Arabia, Bahrain, El Salvador, Taiwan, Ukraine,
-Australia, New Zealand, Cuba, Venezuela, the Philippines, Yemen (the government in Sanaa), Egypt,
-the Congo, the Republic of Korea and the DPRK. The EU acts "for its
+is twenty-three states and the European Union, twenty-four cards (RULED, section 8, points 1 and
+5): Canada, Mexico, China, Russia, India, Japan, Iran, Israel, Saudi Arabia, Bahrain, El Salvador,
+Taiwan, Ukraine, Australia, New Zealand, Cuba, Venezuela, the Philippines, Yemen (the government in
+Sanaa), Egypt, the Congo, the Republic of Korea and the DPRK. The EU acts "for its
 trade", so its menu holds trade acts only (made by the drafter).
 
 **X2. Where no state is named, goods still come and go: the rest of each region is a trader without
@@ -398,7 +398,8 @@ The draft brought seven points. All are ruled (ADR334), each by the option recom
 Director also added states and a direction in their own words.
 
 **1. Who holds each state at the opening, and its wage.** RULED: "As proposed (Recommended)", for
-the sixteen and then for the eight added. The wage is a share of the United States wage.
+the first sixteen cards (fifteen states and the European Union) and then for the eight states
+added. The wage is a share of the United States wage.
 
 | State | Held by | Wage | Note |
 |---|---|---|---|

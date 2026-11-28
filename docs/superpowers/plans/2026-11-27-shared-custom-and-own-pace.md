@@ -1200,26 +1200,93 @@ every digest as committed after the lead moved them for Task 14m (proof 4).
   print it, keep the work, return blocked.
 - [ ] **Step 2: commit** with the print in the body.
 
-### Task 16: A seller shuts; a seller is short (test, proofs 2 and 3)
+### Task 16: A provider with room takes carried custom (engine and test, proofs 2 and 3)
 
-Commit `test(material-circuit): a household's custom moves when its clinic shuts or is short`.
+Commit `fix(material-circuit): a provider with room takes the custom a short one turns away`.
 
-**Decision.** `tests/small_world/shared_custom.rs`, included from `tests/small_world.rs`. `support.rs` gains a world
-with a second clinic in the place (site index 4) and the household rows by seller with shares, and
-`run_driven_sites(world, employed: impl Fn(u64) -> Vec<u64>)`, which `run_driven` calls (every existing literal
-stays).
-- `a_seller_that_shuts_hands_its_custom_on`: two clinics, shares 6 and 4 of each account; in period 3 clinic 2's
-  people are 0. From period 3 clinic 1 is asked every account's whole need; no account's need of care goes unmet for
-  want of a seller while clinic 1's reach covers it; clinic 2 is asked nothing.
-- `a_short_seller_takes_only_its_share`: clinic 1 plans half of what it is asked with its people and machines
-  whole; clinic 2's plan stands above its own asks by at least what clinic 1 cannot serve (the world sets its planned
-  batches so: a service market offers only what its plan makes); in that period clinic 2 serves the rest, and
-  clinic 1 is paid no more than each buyer's purse share for it. The test prints both clinics' plans for the next
-  period and what, if anything, stayed unmet, and it is run with the short clinic as the lower id and as the
-  higher id: no account's outcome may differ between the two.
+**Why, found by this task's own first build** (28 November; the builder stopped as told and kept its work). In a
+played period no service market has room for carried custom. `execute_production` (`production.rs`) caps a stage's
+batches by `ServiceClose::funded_at_quotes` before the stage's markets are admitted: what each provider's OWN buyers
+could fund at the posted prices. So a provider's supply at its market is at most its own funded asks, and the room
+of `carry_into_market` (`supply - own asks`) is 0. In the kept small world (plans 12 and 28, asks 24 and 16) clinic
+2 performed 16 and 12 units of need stayed unmet, with clinic 2 planned, staffed and supplied for 28. That breaks C6
+("as far as they have room") and the design's proof 3. Task 7's tests did not show it: they hand the stage its
+potential output directly (`staged(potential)`), past the cap. This plan's sentence "a service market offers only
+what its plan makes" was wrong: it offers the least of its plan, its people and inputs, and its own funded asks.
 
-- [ ] **Step 1: the tests**, `binary(small_world)` with every existing test unchanged, the engine's default tests.
-- [ ] **Step 2: commit.**
+The price design of 20 November says "The batches of a stage are still capped by what buyers could fund at the
+posted prices", so that no provider runs batches for need nobody pays for. That purpose is kept: a provider that may
+be carried to runs the batches its ADMITTED orders need, its own buyers' and the carried ones', and none besides.
+
+**Decision.**
+1. **A product open to a carry is not capped by its own funded asks.** In `execute_production`, for a stage under a
+   market policy, a provider's product `(provider, good, unit)` is OPEN TO A CARRY when one of the stage's requests
+   at that provider is a household's request of a shared key (`shared_request`, private today: give the close an
+   accessor). The set is built once for the stage. For such a product the cap of `funded_at_quotes` is lifted: its
+   batches are its plan's, limited by capacity, upkeep, people and inputs as for any process. Every other product
+   keeps `funded_at_quotes` as its cap, to the unit.
+2. **It runs only what it was asked.** After `admit_stage` and before `ServiceClose::allocate`, the batches of each
+   product open to a carry are cut, product by product, to what its admitted orders need: `min(batches,
+   ceil(admitted / quantity_per_batch))`, `admitted` the sum of `admitted_quantity` over the period's performance
+   receipts of that provider's product, the orders funded before the stage among them. No batch is run, and no
+   input or hour is used up, for output nobody was admitted for. What a provider bought and called in BY ITS PLAN
+   before the stage (power, offices' work, its people's hours) is not changed: that follows its plan, as today.
+3. **No other code moves.** `clearing_order`, `room_left`, `deal_room`, the purse and the receipts stay as Tasks 6
+   and 7 built them. A market with more supply than asks clears at its posted price and serves every ask. With no
+   share rows no product is open to a carry, so a world with one row a product keeps every byte.
+   In a world WITH share rows four things follow from the two decisions, and none is a fault (the check of 28
+   November read them from the code): (a) a run's markets are ordered by their shortage against what each
+   provider could make, no longer against its own funded asks; (b) a provider whose buyers bring money passed on
+   from an earlier row is no longer made short by a cap that did not count that money; (c) where earlier short
+   markets took more of the buyers' money than the scratch pass foresaw, the provider runs what was admitted
+   and no longer makes output that expires; (d) the plan for the next period counts carried units at both
+   providers: the short one plans for what it was asked, the one with room for what it served (24 and 28 here,
+   for a need of 40). That is the plan rule as it stands (a plan follows last period's custom); it settles the
+   period after, and the test prints it. A site with two processes of one stage that share its hours would
+   split them by the lifted request; no compiled world and no small world has such a site (one process a site).
+4. **The small world**, kept from the first build (`git status`; the same work as a patch:
+   `task16-wip.patch` beside this run's files). `tests/small_world/shared_custom.rs`, included from
+   `tests/small_world.rs`; `support.rs` holds the world of two clinics (site index 4, shares 6 and 4 of each
+   account, a reach table of 40 each) and `run_driven_sites`, with every existing literal and test unchanged.
+
+**The tests** (all in `tests/small_world/shared_custom.rs`; each prints what it holds):
+- `a_seller_that_shuts_hands_its_custom_on` (as first built): in period 3 clinic 2's people are 0. From period 3
+  clinic 1 is asked every account's whole need and clinic 2 nothing. What stays unmet in a period is the need less
+  what clinic 1 performed, never more: its plan follows last period's asks, so it grows into the custom over the
+  next periods (the first build printed 24, 32 and 39 performed of 40 in periods 3 to 5). The test holds those
+  three periods' plans, performed units and unmet units as literals.
+- `a_short_seller_takes_only_its_share`: the heavy clinic (share 6, asked 24) plans 12 with its people and machines
+  whole; the light one (share 4, asked 16) plans 28. In that period the heavy clinic performs 12 and the light one
+  28, its own 16 and the 12 carried; no account's need is unmet; no account pays the heavy clinic more than its
+  purse share there (C5: its cash at the product's first market times the posted cost of what it asks of that
+  clinic over the posted cost of what it asks of both); and the 12 carried units are paid at the light clinic's
+  posted price. The test prints both markets' prices, both clinics' plans for the next period, and what each
+  account paid each clinic. A second case has the light clinic short (plans 32 and 8): 32 and 8 performed, nothing
+  unmet.
+- `the_order_of_clinic_ids_does_not_decide`: the first case's world and its mirror, in which the two clinic ids
+  swap their shares and their plans (`SecondClinic.shares` and `plans`). By ROLE (the heavy short clinic, the
+  light clinic with room, each account that buys care) the asked, performed and unmet units, the two prices and
+  what each account paid are equal in period 1. This is the design's third failure condition for services. The
+  two clinics are not alike in one thing the mirror does not swap: clinic 1's staff are a consuming account and
+  clinic 2's are not. So the equality is asserted for period 1, where no purse binds; say in the hand-off if
+  that difference shows in any figure, and do not hide it by changing the world.
+- `a_clinic_with_room_runs_only_what_it_is_asked`: plans 24 and 28, nobody short. Clinic 2 performs its own 16,
+  runs only the batches 16 units need (its production receipt), and no more of its output expires than a batch's
+  rounding (its service output receipt; the kept `Care::read` reads neither yet). This guards decision 2. It
+  passes before the engine change too (the cap gave the same figures): say so in the hand-off.
+
+**Files:** `production.rs`, `services/close.rs`, `services/admission.rs` (only if the set of decision 1 is built
+there), `tests/small_world.rs`, `tests/small_world/{support,shared_custom}.rs`.
+
+- [ ] **Step 1: the failing test.** With the kept work in the tree, run `binary(small_world)`:
+  `a_short_seller_takes_only_its_share` fails at clinic 2's performed units, left 16, right 28, and every earlier
+  test passes. Add the other assertions and tests above; show which fail before the change.
+- [ ] **Step 2: the change** (decisions 1 and 2), then `binary(small_world)` with every existing literal
+  unchanged, the engine's default tests, `binary(market_clearing)`, `shipped_world_bytes`,
+  `national_household_units`. If the light clinic still performs fewer than 28, the cause is a FINDING: print the
+  stage's cap, batches before and after people and inputs, and the market's supply, asks and room; keep the work
+  and return blocked=true.
+- [ ] **Step 3: commit** (one commit: the engine change with its tests).
 
 ## Ruled by the lead on 27 November, after the one check
 
@@ -1323,8 +1390,20 @@ The check's twelve findings are worked into Tasks 9 and 12 to 15. Beside them th
   finding for the builder's own run (stage 5 plan, Task 14f, decision 5): either households hold more money
   for goods than the builder's tiers assume, or they spend it in another order than the builder counts. An
   earlier text here said "about twice", from 27 November's rows: on that day's engine the same shop abroad
-  handed over four times as many consumer goods. In period 2 the shops hire up to what is asked (abroad from
-  97.7 to 147.4 thousand million hours), so the shortage is a matter of day one.
+  handed over four times as many consumer goods. For period 2 the shops abroad hire up to what is asked (from
+  97.7 to 147.4 thousand million hours) and the shops at home from 4.59 to 5.78 of the 6.14 asked, so the
+  shortage is mostly a matter of day one.
+
+- **R20. A provider with room takes carried custom (Task 16, amended on 28 November).** The small world's first
+  build found that in a played period no service market had room for carried custom: a stage's batches are capped
+  by each provider's own funded asks before its markets are admitted (the price design of 20 November, section 5).
+  Ruled by the lead, inside C6 and with no rule of either design changed: a product open to a carry is not capped
+  before its market, and its batches are cut to what its admitted orders need after it, so that still no provider
+  runs a batch for need nobody pays for. Task 7's tests handed the stage its potential output and so did not show
+  the fault; this plan's sentence that a service market offers what its plan makes was wrong. The goods carry is
+  not touched: a shop sells from stock. One independent reader tried to refute the mend against the code before
+  it was built and found nothing blocking; what follows from it in a world with share rows is listed in the
+  task's decision 3. Told to the Director.
 
 ## The rules and proofs, task by task
 
@@ -1335,7 +1414,7 @@ The check's twelve findings are worked into Tasks 9 and 12 to 15. Beside them th
 | C3 never one seller alone | 1, 12 |
 | C4 the split by weight, people and machines | 3, 5, 5b |
 | C5 each seller sees its share of the purse and the hold-back | 6 |
-| C6 what a seller cannot serve moves on | 7 |
+| C6 what a seller cannot serve moves on | 7, 16 |
 | C7 each market clears as today | 5, 6, 7 (no change to `clearing/`), 15 |
 | C8 one household, one record; the benefit by shares | 5, 8, 10, 11 |
 | C9 the shipped world keeps every byte | 2 to 13 (each runs `shipped_world_bytes`), 15 |

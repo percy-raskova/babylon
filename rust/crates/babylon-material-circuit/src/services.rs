@@ -28,4 +28,7 @@ pub(crate) use requirements::{
     shared_price, stage, Result,
 };
 
+#[cfg(test)]
+pub(crate) use requirements::input_shares;
+
 use crate::{GoodId, MaterialCircuitError, MaterialCircuitState, UnitId};

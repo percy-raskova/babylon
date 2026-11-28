@@ -232,6 +232,47 @@ mod tests {
     }
 
     #[test]
+    fn the_split_agrees_with_input_shares_on_a_cap_free_row() {
+        use crate::services::{self, ServiceInputPolicy};
+        use babylon_kernel::currency::Currency;
+        let rows_of = |weights: &[u64]| -> Vec<ServiceInputPolicy> {
+            weights
+                .iter()
+                .enumerate()
+                .map(|(index, weight)| ServiceInputPolicy {
+                    buyer_site_id: site(1),
+                    provider_site_id: site(u8::try_from(index).unwrap_or(0) + 2),
+                    good_id: good(1),
+                    unit_id: unit(1),
+                    quantity_per_period: *weight,
+                    maximum_purchase: u64::MAX,
+                    cash_floor: Currency::from_micro_units(0),
+                })
+                .collect()
+        };
+        for (weights, total) in [
+            (vec![3_u64, 3, 1], 5_u64),
+            (vec![3, 3, 1], 7),
+            (vec![1, 1], 1),
+            (vec![6, 2], 5),
+        ] {
+            let rows = rows_of(&weights);
+            let refs: Vec<&ServiceInputPolicy> = rows.iter().collect();
+            let wide: Vec<u128> = weights.iter().map(|w| u128::from(*w)).collect();
+            let dealt = split::largest_remainder(u128::from(total), &wide).map(|shares| {
+                shares
+                    .into_iter()
+                    .map(|share| u64::try_from(share).unwrap_or(u64::MAX))
+                    .collect::<Vec<u64>>()
+            });
+            assert_eq!(
+                services::input_shares(u128::from(total), &refs).ok(),
+                dealt.ok()
+            );
+        }
+    }
+
+    #[test]
     fn an_ask_is_dealt_by_weights_the_lower_id_taking_the_tie() {
         let key = (
             FinalDemandPrincipalId::from_bytes([9; 32]),

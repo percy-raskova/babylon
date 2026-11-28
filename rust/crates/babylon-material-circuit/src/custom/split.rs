@@ -62,7 +62,9 @@ pub(crate) fn largest_remainder(
     )
     .map_err(|_| MaterialCircuitError::Arithmetic)?;
     for &(_, index) in remainders.iter().take(left) {
-        shares[index] += 1;
+        shares[index] = shares[index]
+            .checked_add(1)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
     }
     Ok(shares)
 }

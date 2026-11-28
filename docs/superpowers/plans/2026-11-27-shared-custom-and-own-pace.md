@@ -8,7 +8,10 @@ Drafted once on 27 November 2026 against `81d569253`, for the code as it will st
 Tasks 14g, 14h, 14i, 14l, 14n, 14k, 14j and 14m (built now, before this plan). Each task names the ones it leans on.
 Checked once against the code by an independent reader the same evening; its findings are worked in below
 (amendment 1), and the lead's rulings on what the draft left open are in the last section. A second reader then
-checked Task 1 alone as amended; Task 1 was rewritten from its findings (amendment 2).
+checked Task 1 alone as amended; Task 1 was rewritten from its findings (amendment 2). Task 1 was then built and
+its print read; the section `The gate after Task 1` near the end holds what it showed and what the lead ruled, and
+Tasks 2, 3, 6 and 7 carry those rulings (amendment 3). Tasks 9 and 12 to 15 are rewritten from the same rulings
+before they are built; until that amendment lands they are NOT to be built.
 
 **Goal:** On the rebuilt country's first day every private seller and every shop is asked what its people and
 machines can make, within 1%, and no short market pays more than 1% above posted prices in all. A household buys
@@ -339,7 +342,10 @@ shipped world has nothing.
 **Decision.** On `MarketClearingPolicy` (`clearing/rule.rs:14`): `pub household_shares: Vec<HouseholdPurchaseShare>`
 and `pub seller_reaches: Vec<SellerOpeningReach>`, both canonical (sorted by their keys), empty by default.
 - `HouseholdPurchaseShare { principal_id: FinalDemandPrincipalId, seller_site_id: SiteId, good_id: GoodId,
-  unit_id: UnitId, opening_units: u64 }`, key `(principal_id, good_id, unit_id, seller_site_id)`.
+  unit_id: UnitId, weight: u64 }`, key `(principal_id, good_id, unit_id, seller_site_id)`. The share is a WEIGHT,
+  not a count of units (the gate after Task 1): the rows of a key take its ask in proportion to their weights.
+  The compiler writes weights that sum to 1,000,000,000,000 for a key, so a weight keeps its digits when it is
+  cut for a smaller reach.
 - `SellerOpeningReach { site_id: SiteId, good_id: GoodId, unit_id: UnitId, opening_reach: u64 }`: units a period for
   a service provider; hours for a shop (one row a shop and good, the same hours on each).
 - `MarketClearingPolicy::shares_of(principal, good, unit) -> &[HouseholdPurchaseShare]` (a binary-searched run, as
@@ -360,7 +366,7 @@ Validation (`catalog.rs` `validate_market_clearing`, and `recurring/validation.r
   only when the key has share rows.
 - A key with more than one row has exactly one share row for each of its rows and the rows' `target_closing_stock`,
   `maximum_purchase` and `enabled` are equal; a key with one row has none; every share's seller has a reach row
-  for the product; `opening_units > 0`; a reach of 0 under a share is refused. All refusals
+  for the product; `weight > 0`; a reach of 0 under a share is refused. All refusals
   `FinalDemandInvariant`; more than `MAX_HOUSEHOLD_NEEDS` shares or reaches, `RowLimit`.
 - Reach rows with an empty share table are refused (they would lie outside the digest: the tag is written only
   when there are shares).
@@ -384,7 +390,7 @@ three crates (`git grep -n 'MarketClearingPolicy {' -- rust/crates`: the engine'
   (b) `shares_write_version_twelve`: the fixture with a key of two rows, shares 6 and 4, reaches 100 and 50: the
   bytes start with the domain, `0`, then `00 0c`; the tail holds `2` shares and `2` reaches in key order.
   (c) Refusals, one test each: a second row without shares; a share for a single row; a share with no reach;
-  `opening_units == 0`; rows of one key with different caps.
+  `weight == 0`; rows of one key with different caps.
 - [ ] **Step 2: the types, the tail and the checks**, then `binary(market_clearing)`, the engine's default tests,
   `shipped_world_bytes`, `national_household_units`.
 - [ ] **Step 3: commit.**
@@ -409,8 +415,8 @@ supply is `potential_output` (`services/close.rs:527`), which follows the plan a
   `(state.period, site, merchant.labor_unit_id)` as `Offer::new` reads it before any owed order (`clearing/supply.rs`),
   in hours; its stock (an input) and its room are not read. Public, so Task 12's test can call it on the compiled
   opening. Read once a period, at the opening of the household moment (after `fund_attendance`).
-- `pub(crate) fn row_weight(opening_units: u64, opening_reach: u64, reach: u64) -> Result<u64, _>`:
-  `floor(opening_units x min(reach, opening_reach) / opening_reach)` in `u128`. Never above the share; 0 when shut.
+- `pub(crate) fn row_weight(weight: u64, opening_reach: u64, reach: u64) -> Result<u64, _>`:
+  `floor(weight x min(reach, opening_reach) / opening_reach)` in `u128`. Never above the share; 0 when shut.
 - `pub(crate) fn largest_remainder(total: u128, weights: &[u128]) -> Result<Vec<u128>, _>`: the weights in seller id
   order; floors of `total x w / W`, the rest one each to the largest remainders, the lower index on a tie; all 0 when
   `W == 0`. `input_shares` keeps its own body (its caps differ) and its tests prove the two agree on a cap-free row.
@@ -523,28 +529,31 @@ is the live cash: `price_needs` and `price_rungs` (`households.rs:560, 607`), `s
 
 **Decision.** In `custom/purse.rs`, on `SharedCustom`:
 - `purse(&mut self, key, seller, live: Currency) -> Result<Currency, _>`: at the product's first market of the
-  period (the first call for the key) the live cash is taken once as `P`, and split over the key's rows by the units
-  each row asks (its need part plus its want parts), `largest_remainder` in micros, ties to the lower seller id.
+  period (the first call for the key) the live cash is taken once as `P`, and split over the key's rows by the
+  POSTED COST of what each row asks: its need part plus its want parts, in units, times the row's posted price
+  (the gate after Task 1: 9,578 of 15,146 keys differ by more than 1% of the purse between a split by units and
+  one by cost, because an account's sellers post different prices). `largest_remainder` in micros, ties to the
+  lower seller id. So each part can pay the same fraction of its posted cost.
   Later calls return the row's share. The markets of a product WITH A PLACE IN THE PAYING ORDER are contiguous
   inside a moment (they are keyed `(place, seller, good, unit)`, `households.rs:327-338`, `admission.rs:398-422`;
   Task 2 refuses shares for a product without a place), so between a product's first and
   last market only that product spends, and a share is never above the live cash; a share above it is refused
   (`MarketClearingInvariant`).
 - `reserve_part(key, seller, reserve: Currency) -> Result<Currency, _>`: a want rung's reserve (`lists.reserve` plus
-  the tax ahead) split by the same units, largest remainder in micros. A rung of a shared key bids with that part.
+  the tax ahead) split by the same posted costs, largest remainder in micros. A rung of a shared key bids with
+  that part.
 - An account with no asked units for a key has purse 0 at each row. One row: the live cash and the whole reserve,
   as today.
 - The four call sites read `purse` and `reserve_part` for a shared key and today's figures otherwise.
 
 **Files:** `custom/purse.rs`, `custom.rs`, `recurring/households.rs`, `services/tiers.rs`, tests.
 
-**The weight of the split is the lead's to fix at the gate** from item 7 of Task 1's print: the units a row asks
-(written here), or those units at the row's posted price, which follows "the same share of the money" more closely
-where an account's sellers post different prices.
-
 **Interfaces.** Task 7 adds to the share what an earlier row did not spend.
 
-- [ ] **Step 1: the failing tests.** Purse $100 and parts of 7 and 3 units: shares $70 and $30. Purse 100 micros and
+- [ ] **Step 1: the failing tests.** Where nothing else is said the rows post one price, so a split by cost is a
+  split by units. Two prices: purse $100, parts of 6 and 4 units at posted $10 and $15 cost $60 and $60: shares $50
+  and $50 (by units they would be $60 and $40). Purse $100 and parts of 7 and 3 units: shares $70 and $30. Purse
+  100 micros and
   parts of 1 and 2: 100/3 = 33 r 1, 200/3 = 66 r 2, floors 99, the micro left to the second: 33 and 67. A reserve of
   $10 over parts 7 and 3: $7 and $3. `the_parts_never_spend_more_than_the_purse`: a property over two to four rows,
   purses and posted prices drawn over a small range: the sum paid over a product's markets never passes `P`. The
@@ -557,42 +566,43 @@ where an account's sellers post different prices.
 
 ### Task 7: What a seller could not serve moves on (engine, C6)
 
-Commit `feat(material-circuit): what a seller could not serve moves to the household's next seller`.
+Commit `feat(material-circuit): what a seller could not serve moves to the household's other sellers`.
 
-**Why.** C6: "a need goes unmet only when all of an account's sellers are short." D-d: in the engine's own order of
-markets, with the money that went with it, within caps and room.
+**Why.** C6: "a need goes unmet only when all of an account's sellers are short", and nothing may depend on the
+order of the sellers' ids (design section 2). Markets clear one after another and a market cannot clear twice
+(`MarketTable::record` refuses a second row for a seller, `clearing/table.rs:103-118`). Moving forward in seller
+order would strand what an account's LAST seller could not serve. Ruled at the gate after Task 1: custom moves
+FORWARD, and a product's SHORT MARKETS CLEAR FIRST.
 
-**NOT RULED YET; this is the draft's way F.** The lead rules way F or way O from Task 1's four cases and rewrites
-this task at the gate. Way O moves custom before the markets open, by arithmetic on the parts, so the list's
-items and the requests are made from the final parts and nothing is raised after a market. Whichever way is
-built, the check's findings bind it:
-- A unit bought at another seller raises what the buyer wanted THERE. `HouseholdLists::settle` refuses
-  `got > item.wanted` (`tiers/lists.rs:333`) and a service performance receipt refuses `admitted > requested`
-  (`services/model.rs:166, 205`). So what a member takes at a row raises that row's item (`wanted`, `still`) and
-  request (`requested`) before the market is priced, and lowers them at the row it left.
-- A service market offers what its seller's PLAN makes, less what it owes (`services/admission.rs:705-712`). A
-  seller planned to its own asks has almost no room, so within a period moved custom is small; across periods
-  custom moves by C4's weights. Task 16's short seller needs a neighbour planned above its own asks.
-- WHOSE DEMAND IT IS, for the next plans. They read a market's priced-out units and its demand at the posted price
-  (`recurring/firms.rs:539, 703`, `recurring/prices.rs:202`, `services/market.rs:214`, `adjustment/restart.rs:401`)
-  and `spare_money::unpaid_asking`. Written here, to be confirmed at the gate: the units stay demand of the
-  seller they were asked of by the split (so a seller short by its plan plans for its whole ask again, else its
-  plan would feed on itself, C4), and they also count as sold at the seller that served them (so that seller sees
-  the custom it took). The two plans together then stand above the product's ask by the moved units for one
-  period; Task 16 prints both sellers' next plans so the lead sees it. What a HOUSEHOLD could not get is counted
-  once for the product, after its last row: asked less what all its rows served.
-
-**Decision (way F).** In `custom/carry.rs`, on `SharedCustom`:
-- After a row's market, `settle(key, seller, Settled { asked_need: u64, bought_need: u64, asked_wants: [u64; 2],
-  bought_wants: [u64; 2], paid: Currency })` adds to the key's carry what that row did not get of its need and of
-  each want tier, and the money of the row's purse (its share plus what it carried in) that it did not spend.
-- At the next row of the key in market order, `carry(key) -> Carry { need: u64, wants: [u64; 2], money: Currency }`
-  is offered. ROOM: before the market is priced, its room is `supply - (the sum of its members' own asks)`, at
-  least 0. If the carried units of all its members fit, each takes all; else the room is dealt over the members by
-  their carried units, `largest_remainder`, ties to the lower account id. What a member takes is added to its rungs
-  of the same tier (need first), and its money is added to its purse. What is not taken stays in the carry. Caps
-  never cut: every row of a key carries the product's whole cap (Task 2, Task 12).
-- After the key's last row the carry is dropped: the unmet need is the product's, as today.
+**Decision.** In `custom/carry.rs`, on `SharedCustom`:
+- **The order.** For a product with share rows, the markets of a moment clear in the order of their shortage:
+  `asks - supply` as a signed figure, the largest first, ties to the lower seller id. Asks are the members' own asks
+  of the period (the households' parts and, for a service, the workplaces' requests). Supply is what the market
+  offers (a service: its potential less what it owes, `services/admission.rs`; a shop: `Offer::supply` for the
+  market's orders). Both are worked for every market of the product BEFORE any of them clears: a product's markets
+  are different sellers, so one does not change another's supply. A product without share rows keeps today's order,
+  so the shipped world keeps every byte. The product's markets stay contiguous (Task 2).
+- **What moves.** After a row's market, what the row did not get of its need and of each want tier, and the money
+  of its purse share (its share plus what it carried in) that it did not spend, go into the key's carry:
+  `settle(key, seller, Settled { asked_need: u64, bought_need: u64, asked_wants: [u64; 2], bought_wants: [u64; 2],
+  paid: Currency })`.
+- **Where it goes.** At the key's next row in the clearing order, before that market is priced,
+  `carry(key) -> Carry { need: u64, wants: [u64; 2], money: Currency }` is offered. ROOM is `supply - (the sum of
+  the market's members' own asks)`, at least 0. If the carried units of all its members fit, each takes all; else
+  the room is dealt over the members by their carried units, `largest_remainder`, ties to the lower account id.
+  What a member takes raises that row's list item (`wanted`, `still`) and its request (`requested`) of the same
+  tier, need first, BEFORE the market is priced, and its money is added to that row's purse. So `settle` and the
+  performance receipt never see more bought than asked at a row (`tiers/lists.rs:333`, `services/model.rs:166,
+  205`). What is not taken stays in the carry for the row after. Caps never cut: every row of a key carries the
+  product's whole cap (Task 2, Task 12).
+- After the key's last row the carry is dropped. What a HOUSEHOLD could not get is counted once for the product:
+  asked less what all its rows served.
+- **Whose demand it is.** Nothing is corrected. The units stay asked at the seller that could not serve them (its
+  market was short and records it) and are sold at the seller that served them, so both sellers' next plans see
+  them for one period (`recurring/firms.rs:539, 703`, `recurring/prices.rs:202`, `services/market.rs:214`,
+  `adjustment/restart.rs:401`). Task 16 prints both plans.
+- A service market offers what its seller's PLAN makes, less what it owes. A seller planned to its own asks has
+  almost no room, so inside a period little moves; across periods custom moves by C4's weights.
 - Goods and services alike; the ledger lives in `SharedCustom`, which crosses the goods moment and both service
   moments.
 
@@ -601,12 +611,14 @@ tests.
 
 **Interfaces.** Task 16's small world reads the result through receipts; Task 15 through the market records.
 
-- [ ] **Step 1: the failing tests.** The short clinic of Task 6 continued: A sells 3 of 6 for $450.000003; clinic B
-  (posted $10, supply 20, its own ask 4) has room 16, takes the carry of 3 with $149.999997; the household bids 7 at
-  B with $549.999997 and buys 7 for $70: the need of 10 is met. `carries_take_only_the_room_left`: at a market of room
-  5, two accounts carry 4 and 3: 20/7 = 2 r 6 and 15/7 = 2 r 1, floors 4, the one left to the first: 3 and 2; the
-  market is not short and its price is the posted one. A carry from the last row is not offered anywhere and the
-  receipts show the need unmet by it. One row: nothing carried, today's literals.
+- [ ] **Step 1: the failing tests.** The short clinic of Task 6 continued: A (supply 3, asked 6) is the shorter and
+  clears first, selling 3 of 6 for $450.000003; clinic B (posted $10, supply 20, its own ask 4) has room 16, takes
+  the carry of 3 with $149.999997; the household bids 7 at B with $549.999997 and buys 7 for $70: the need of 10 is
+  met. `the_order_of_ids_does_not_decide`: the same world with the two clinics' ids swapped serves every account
+  the same units at the same prices. `carries_take_only_the_room_left`: at a market of room 5, two accounts carry 4
+  and 3: 20/7 = 2 r 6 and 15/7 = 2 r 1, floors 4, the one left to the first: 3 and 2; the market is not short and its
+  price is the posted one. What the key's last row could not serve is offered nowhere and the receipts show the
+  need unmet by it. One row: nothing carried, today's order of markets, today's literals.
 - [ ] **Step 2: the change**, `binary(market_clearing)`, `binary(small_world)`, the engine's default tests,
   `shipped_world_bytes`, `national_household_units`.
 - [ ] **Step 3: commit.**
@@ -875,8 +887,8 @@ stays).
    The register's family limits are ruled with the register's own task.
 2. **C3 and zero shares:** as Task 1 has it. An account whose ask is 1 keeps one row; a row whose share rounds to 0
    is dropped; never fewer than two rows where the area holds two sellers and the ask is 2 or more.
-3. **How custom moves inside a period: NOT RULED.** My first ruling (forward only) does not stand against the
-   design's own words. Task 1 plays forward and order-free; the lead rules at the gate and rewrites Task 7.
+3. **How custom moves inside a period:** forward, a product's short markets first (the gate after Task 1, R4).
+   My first ruling (forward only, in seller order) did not stand against the design's own words.
 4. **Moved custom takes only the room left** after a market's own asks; it never makes a market short.
 5. **"Asked"** is the requested units before cash; the recorder and the proof also print what was admitted.
 6. **The switch and the pace** live in the side file beside the rebuilt scenario, joined to the defines by the
@@ -888,13 +900,40 @@ stays).
     the agencies are built.
 11. **The recorder rests at 0.5% a pair,** at most 8 rounds.
 
-## Still to fix at the gate after Task 1, from its print
+## The gate after Task 1 (28 November)
 
-- The way custom moves inside a period (F or O), and with it Task 7's text.
-- The weight of the purse split (units, or units at posted prices): item 7.
-- A shop's `able` in the recorder and the proof (hours, or hours less Task 14h's hold-back): item 8.
-- Whose demand moved units are for the next plans (written in Task 7; confirmed with Task 16's print).
-- Whether any engine bound is passed (Task 9), and the seconds of a period once the rows are dealt (Task 12).
+What the print showed (commits `bfd7574fe` and `8ddb164e7`; the print is in the first commit's body):
+- The task's definition of an account's ask (its need plus each want's quantity in full) is NOT what sellers are
+  asked: a want's quantity is what the account would take if it could pay. Counted so, households ask leisure
+  for ten times its sellers' reach. The moved cases stand on those inflated asks and do not settle the two ways.
+- With every account holding every seller of its place: purchase rows 83,759 against 131,072; service
+  connections 85,848 against 131,072; service requests 190,386 against 196,608; service orders with a quantity
+  164,306 against `MAX_SERVICE_ORDERS` 131,072, which does not fit if a period's orders stand at once.
+- A seller's room ignored the workplaces' asks at it, so the dealt cases start worse than today for utility.
+- A split of the purse by units and one by posted cost differ by more than 1% of the purse for 9,578 of 15,146
+  keys. Task 14h's hold-back is 66,993 of 4,564,095,680 shop hours; it passes 1% of a place's hours in three tiny
+  places.
+
+Ruled by the lead from it:
+- **R1.** A share is a weight. The dealing and the pace read each place's DAY-ONE FUNDED DEMAND of each product
+  (what its households bought and could pay for in the played first period), written by the recorder into one
+  committed table. Want quantities are never read as demand.
+- **R2.** Every account of a place holds every seller of the place, by the same weights.
+- **R3.** Task 9 raises the engine's bounds on service orders and receipts, the stored side keeping its own
+  figures, if a reading of the code confirms that the bound binds and that no stored byte moves.
+- **R4.** Custom moves forward inside a period, a product's short markets first (Task 7).
+- **R5.** The purse is split by posted cost (Task 6).
+- **R6.** A shop's "able" is what its offer can hand over: its hours less the hours the offer holds back.
+- **R7.** A seller's room for households is its reach less the workplaces' asks at it.
+- **R8.** The three services sold across the country are dealt so that every seller is asked the same share of
+  its reach; a share outside 99% to 101% is brought to the Director (P5 gives those three no pace).
+
+## Still to write before Tasks 9 and 12 to 15 are built
+
+- Tasks 12, 13 and 14 around the one recorded table of day-one funded demand (R1, R2, R7, R8), checked once by an
+  independent reader.
+- Task 9 as R3, after the reading of the code.
+- Task 15's proof on funded demand, with R6 for the shops.
 
 ## The rules and proofs, task by task
 

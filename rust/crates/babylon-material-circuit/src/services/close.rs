@@ -47,6 +47,8 @@ pub(crate) struct ServiceClose {
     donor: Option<FinalDemandPrincipalId>,
     /// What every household has still to buy this period; kept for the stages that buy wants.
     lists: HouseholdLists,
+    /// What each provider of a household's shared product sees of its purse, the asks of the period's requests.
+    custom: SharedCustom,
 }
 impl ServiceClose {
     pub(crate) fn new(
@@ -55,11 +57,13 @@ impl ServiceClose {
         movements: &mut Vec<MoneyTransferReceipt>,
         donor: Option<FinalDemandPrincipalId>,
         lists: HouseholdLists,
-        custom: &SharedCustom,
+        mut custom: SharedCustom,
     ) -> Result<Self> {
         let mut collection_admissions = ServiceAdmissions::capture_opening(state, donor)?;
         if catalog.market_clearing.is_some() {
             // The orders are admitted in their stages, when the output is known.
+            let requests = super::admission::requests(catalog, state, &custom)?;
+            super::admission::register_asks(state, &requests, &mut custom)?;
             return Ok(Self {
                 collection_admissions,
                 markets: super::market::capture(catalog, state)?,
@@ -69,9 +73,10 @@ impl ServiceClose {
                 household: vec![],
                 households: BTreeMap::new(),
                 wants_used: BTreeMap::new(),
-                requests: super::admission::requests(catalog, state, custom)?,
+                requests,
                 donor,
                 lists,
+                custom,
             });
         }
         let performance = super::admission::admit(catalog, state, movements)?;
@@ -88,6 +93,7 @@ impl ServiceClose {
             requests: vec![],
             donor,
             lists,
+            custom,
         })
     }
     /// The orders of this period that buy wants: the rows of `performance` that are no need's.
@@ -130,7 +136,7 @@ impl ServiceClose {
             (phase, potential),
             &mut self.performance,
             movements,
-            (markets, costs, &mut self.lists),
+            (markets, costs, &mut self.lists, &mut self.custom),
         )
     }
     /// What buyers could fund at the posted prices, by market, for the stage's cap on batches.
@@ -140,7 +146,13 @@ impl ServiceClose {
         state: &MaterialCircuitState,
         phase: ServiceStage,
     ) -> Result<InventoryLedger> {
-        super::admission::funded_at_quotes(catalog, state, &self.requests, phase, &self.lists)
+        super::admission::funded_at_quotes(
+            catalog,
+            state,
+            &self.requests,
+            phase,
+            (&self.lists, &self.custom),
+        )
     }
     pub(crate) fn allocate(
         &mut self,
@@ -575,6 +587,7 @@ mod tests {
             requests: vec![],
             donor: None,
             lists: HouseholdLists::default(),
+            custom: SharedCustom::default(),
         };
         let result = close.consume_households(&catalog, &state, &mut costs, &mut BTreeMap::new());
         assert_eq!(result, Err(MaterialCircuitError::Arithmetic));

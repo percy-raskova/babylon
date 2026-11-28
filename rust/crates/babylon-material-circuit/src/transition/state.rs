@@ -1663,7 +1663,7 @@ pub(crate) fn close_funded_production(
     // What each seller can make is read once, from its people as the period opens: attendance funded below sets
     // a labor row to the hours attended, which follow the seller's plan, and the plan follows last period's custom.
     // The same reaches serve every household's goods, services and list.
-    let custom = SharedCustom::open(catalog, state)?;
+    let mut custom = SharedCustom::open(catalog, state)?;
     let attendance = crate::payments::fund_attendance(state, money_transfers, wage_accruals)?;
     costs.admit_attendance(attendance);
     let agency = crate::agency_attendance::reserve(opening, state, agency_inputs, money_transfers)?;
@@ -1677,7 +1677,7 @@ pub(crate) fn close_funded_production(
             money_transfers,
             &mut markets,
             &mut lists,
-            &custom,
+            &mut custom,
         )?;
         (
             sale.demand,
@@ -1698,7 +1698,7 @@ pub(crate) fn close_funded_production(
         money_transfers,
         collection_donor,
         lists,
-        &custom,
+        custom,
     )?;
     let productive = execute_production_stages(
         catalog,

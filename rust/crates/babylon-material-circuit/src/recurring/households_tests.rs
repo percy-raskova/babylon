@@ -32,6 +32,7 @@ use crate::MaterialCatalog;
 use crate::MaterialCatalogDefinition;
 use crate::MaterialCircuitError;
 use crate::MaterialCircuitState;
+use crate::MaterialCircuitTransition;
 use crate::MerchantHandling;
 use crate::MerchantHandlingCoefficient;
 use crate::MerchantRole;
@@ -1424,7 +1425,24 @@ fn the_list_holds_one_item_a_seller() {
 /// The two-shop fixture as a whole period can run it: the second shop holds stock and an account, and the
 /// household has cash for its whole need at the posted price.
 fn two_shops_to_play(second_hours: u64) -> (MaterialCatalog, MaterialCircuitState) {
-    let (catalog, mut state) = two_shops(4, 0, second_hours);
+    two_shops_to_play_at(second_hours, (4, 16, 4))
+}
+
+/// The same with the household's persons, its cash and the shops' posted price (micros) as given.
+fn two_shops_to_play_at(
+    second_hours: u64,
+    (persons, household_cash, price): (u64, i128, i128),
+) -> (MaterialCatalog, MaterialCircuitState) {
+    let (catalog, mut state) = two_shops(persons, 0, second_hours);
+    for offer in &mut household_rows(&mut state).offers {
+        offer.unit_price = cash(price);
+        offer.pricing = PricePolicy::Responsive {
+            minimum: cash(price),
+            maximum: cash(price),
+            step: cash(1),
+            target_stock: 0,
+        };
+    }
     let second = second_seller();
     // Each shop has its own handling room.
     let mut definition = catalog.into_definition();
@@ -1454,7 +1472,7 @@ fn two_shops_to_play(second_hours: u64) -> (MaterialCatalog, MaterialCircuitStat
         [
             (AccountId::Site(s()), 100_000),
             (AccountId::Site(second), 100_000),
-            (AccountId::Household(h()), 16),
+            (AccountId::Household(h()), household_cash),
         ]
         .into_iter()
         .map(|(id, amount)| CashAccount {
@@ -1572,4 +1590,72 @@ fn nobody_at_work_weighs_nothing() {
     // The second shop's members offer no hours: its weight is 0 and the first is asked the whole need.
     let asked = asked_in_a_played_period(10, 0, &[]);
     assert_eq!(asked, vec![(s(), 10), (second_seller(), 0)]);
+}
+
+/// The money one shop was paid in a played period: its demand receipts' quantities at the market's price.
+fn paid_to(closed: &MaterialCircuitTransition, shop: SiteId) -> (u64, i128, i128) {
+    let rows: Vec<_> = closed
+        .household_demand
+        .iter()
+        .filter(|r| r.retailer_site_id == shop)
+        .collect();
+    let quantity: u64 = rows.iter().map(|r| r.fulfilled_quantity).sum();
+    let price = rows.first().map_or(0, |r| r.unit_price.micro_units());
+    (quantity, price, price * i128::from(quantity))
+}
+
+#[test]
+fn a_short_shop_takes_only_its_share_of_the_purse() {
+    // Cash $1,000, a need of 10 over the weights 6 and 4 at a posted $10: the parts are 6 and 4, costing $60
+    // and $40, so the shops see $600 and $400 of the purse. The first shop holds 3 units.
+    let dollars = 1_000_000_i128;
+    // The household is paid 600 micros of wages as the period opens (150 hours at 4 micros): it starts 600 short
+    // of $1,000, so that its purse at the first market is exactly $1,000.
+    let (catalog, mut state) = two_shops_to_play_at(50, (10, 1_000 * dollars - 600, 10 * dollars));
+    for row in &mut state.inventory {
+        if row.site_id == s() {
+            row.quantity = 3;
+        }
+        if row.site_id == second_seller() {
+            row.quantity = 100;
+        }
+    }
+    let closed = crate::advance_material_circuit(&catalog, &state).expect("the period closes");
+    let asked: Vec<_> = closed
+        .household_demand
+        .iter()
+        .map(|r| (r.retailer_site_id, r.requested_quantity))
+        .collect();
+    assert_eq!(asked, vec![(s(), 6), (second_seller(), 4)]);
+    // The lowest price above $10 at which floor(600 / p) <= 3 is $150.000001: 3 units, $450.000003. Under
+    // the whole purse it would be $250.000001 and $750.000003.
+    assert_eq!(
+        paid_to(&closed, s()),
+        (3, 150 * dollars + 1, 450 * dollars + 3)
+    );
+    assert_eq!(
+        paid_to(&closed, second_seller()),
+        (4, 10 * dollars, 40 * dollars)
+    );
+}
+
+#[test]
+fn a_clinics_purse_is_its_share_of_what_the_household_asks_of_it() {
+    // The need of 10 and the comfort of 5 ask 6 + 3 and 4 + 2 units of the clinics: 36 and 24 micros at the
+    // posted 4, so a household with 100 micros sees 60 at the first clinic and 40 at the second, on its need
+    // and its comfort alike, and its reserves are cut the same way.
+    let (catalog, state) = two_clinics(100);
+    let mut custom = SharedCustom::open(&catalog, &state).expect("the weights read");
+    let requests =
+        crate::services::requests(&catalog, &state, &custom).expect("the requests are made");
+    crate::services::register_asks(&state, &requests, &mut custom).expect("the asks are posted");
+    let key = (h(), g(), u());
+    for (provider, seen) in [(s(), 60), (second_seller(), 40)] {
+        assert_eq!(custom.purse(&key, provider, cash(100)), Ok(cash(seen)));
+    }
+    assert_eq!(custom.reserve_part(&key, s(), cash(50)), Ok(cash(30)));
+    assert_eq!(
+        custom.reserve_part(&key, second_seller(), cash(50)),
+        Ok(cash(20))
+    );
 }

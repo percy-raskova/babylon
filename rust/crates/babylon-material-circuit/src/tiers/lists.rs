@@ -5,7 +5,7 @@
 
 use super::records::{self, HouseholdTierReceipt, HouseholdWantReceipt};
 use crate::clearing::BidRung;
-use crate::custom::{Dealing, SharedCustom};
+use crate::custom::{purse, Dealing, SharedCustom};
 use crate::recurring::households;
 use crate::recurring::households::Intent;
 use crate::services::Request;
@@ -368,6 +368,25 @@ impl HouseholdLists {
             item.cleared = Some(price);
         }
         Ok(())
+    }
+
+    /// The posted cost of what the lists' wants ask at each seller, by account's product and seller: the part
+    /// of a shared product's purse that each seller's wants claim.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub(crate) fn want_costs(
+        &self,
+    ) -> Result<BTreeMap<(Product, SiteId), u128>, MaterialCircuitError> {
+        let mut costs = BTreeMap::new();
+        for item in self.items.iter().filter(|i| i.tier > 1) {
+            let cost = purse::posted_cost(item.wanted, item.posted)?;
+            let total: &mut u128 = costs.entry((item.product(), item.seller)).or_default();
+            *total = total
+                .checked_add(cost)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+        Ok(costs)
     }
 
     /// Whether the period's lists hold nothing: a catalog without wants.

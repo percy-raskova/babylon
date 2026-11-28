@@ -4,6 +4,7 @@
 use super::admission::{self, Request};
 use super::{MaterialCircuitError, MaterialCircuitState, Result};
 use crate::clearing::{self, BidRung, LadderBid, LimitIndex, MarketMoment, MarketTable};
+use crate::custom::SharedCustom;
 use crate::tiers::{HouseholdLists, ListRung};
 use crate::valuation::CostClose;
 use crate::{AccountId, CircuitAccounting, MaterialCatalog, OrderId};
@@ -75,21 +76,36 @@ struct Seat {
     orders: Vec<OrderId>,
 }
 
-fn household_seat(lists: &HouseholdLists, buyer: &Buyer<'_>, cash: i128) -> Result<Option<Seat>> {
+fn household_seat(
+    books: (&HouseholdLists, &mut SharedCustom),
+    buyer: &Buyer<'_>,
+    cash: i128,
+) -> Result<Option<Seat>> {
+    let (lists, custom) = books;
     let AccountId::Household(principal) = buyer.account else {
         return Ok(None);
     };
-    let rungs: Vec<ListRung> = lists.rungs(
+    let mut rungs: Vec<ListRung> = lists.rungs(
         principal,
         buyer.first.good,
         buyer.first.unit,
         buyer.first.provider,
         buyer.need.map_or(0, |r| r.requested),
     )?;
+    // A product with several providers: this provider sees its part of the purse and of each reserve.
+    let key = (principal, buyer.first.good, buyer.first.unit);
+    let mut purse = Currency::from_micro_units(cash.max(0));
+    if custom.is_shared(&key) {
+        for rung in &mut rungs {
+            rung.rung.reserve =
+                custom.reserve_part(&key, buyer.first.provider, rung.rung.reserve)?;
+        }
+        purse = custom.purse(&key, buyer.first.provider, purse)?;
+    }
     Ok(Some(Seat {
         bid: LadderBid {
             rungs: rungs.iter().map(|r| r.rung).collect(),
-            purse: Currency::from_micro_units(cash.max(0)),
+            purse,
             limit: None,
         },
         orders: rungs.iter().map(|r| r.order_id).collect(),
@@ -148,7 +164,7 @@ fn seat_of(
         &CostClose,
         &LimitIndex,
     ),
-    lists: &HouseholdLists,
+    tables: (&HouseholdLists, &mut SharedCustom),
     buyer: &Buyer<'_>,
     pricing: (Currency, bool),
 ) -> Result<Seat> {
@@ -158,7 +174,7 @@ fn seat_of(
         return Err(MaterialCircuitError::MonetaryInvariant);
     };
     let cash = e.book.cash(buyer.account)?.micro_units();
-    if let Some(seat) = household_seat(lists, buyer, cash)? {
+    if let Some(seat) = household_seat(tables, buyer, cash)? {
         return Ok(seat);
     }
     let AccountId::Site(site) = buyer.account else {
@@ -236,10 +252,10 @@ pub(super) fn price_market<'a>(
     moment: MarketMoment,
     members: &[&'a Request],
     supply: Option<u64>,
-    tables: (&mut MarketTable, &mut HouseholdLists),
+    tables: (&mut MarketTable, &mut HouseholdLists, &mut SharedCustom),
 ) -> Result<Cleared<'a>> {
     let state = books.1;
-    let (markets, lists) = tables;
+    let (markets, lists, custom) = tables;
     let buyers = buyers(state.period, members);
     let first = buyers
         .first()
@@ -248,7 +264,14 @@ pub(super) fn price_market<'a>(
     let posted = admission::quote(state, first.provider, first.good, first.unit)?;
     let seats = buyers
         .iter()
-        .map(|buyer| seat_of(books, lists, buyer, (posted, supply.is_some())))
+        .map(|buyer| {
+            seat_of(
+                books,
+                (&*lists, &mut *custom),
+                buyer,
+                (posted, supply.is_some()),
+            )
+        })
         .collect::<Result<Vec<_>>>()?;
     let reachable = seats
         .iter()
@@ -301,8 +324,9 @@ pub(super) fn fund_market(
     state: &MaterialCircuitState,
     members: &[&Request],
     scratch: &mut BTreeMap<AccountId, i128>,
-    lists: &mut HouseholdLists,
+    tables: (&mut HouseholdLists, &mut SharedCustom),
 ) -> Result<u64> {
+    let (lists, custom) = tables;
     let CircuitAccounting::Monetary(e) = &state.accounting else {
         return Ok(0);
     };
@@ -318,7 +342,7 @@ pub(super) fn fund_market(
             Some(&cash) => cash,
             None => e.book.cash(buyer.account)?.micro_units(),
         };
-        let seat = if let Some(seat) = household_seat(lists, buyer, cash)? {
+        let seat = if let Some(seat) = household_seat((&*lists, &mut *custom), buyer, cash)? {
             seat
         } else {
             business_seat(
@@ -399,7 +423,7 @@ mod tests {
         let posted = Currency::from_micro_units(50_000_000);
         seat_of(
             (&catalog, &state, &costs, &index),
-            &HouseholdLists::default(),
+            (&HouseholdLists::default(), &mut SharedCustom::default()),
             &buyer,
             (posted, true),
         )

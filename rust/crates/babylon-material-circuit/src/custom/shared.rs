@@ -15,7 +15,11 @@ pub(crate) type CustomKey = (FinalDemandPrincipalId, GoodId, UnitId);
 /// The rows of every shared key, their sellers in site id order with their weights for the period.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct SharedCustom {
-    rows: BTreeMap<CustomKey, Vec<(SiteId, u64)>>,
+    pub(super) rows: BTreeMap<CustomKey, Vec<(SiteId, u64)>>,
+    /// The posted cost of what each row asks in the moment, by key and seller (C5).
+    pub(super) asked: BTreeMap<(CustomKey, SiteId), u128>,
+    /// The purse dealt at each key's first market of the moment, by seller.
+    pub(super) purses: BTreeMap<CustomKey, Vec<(SiteId, u128)>>,
 }
 
 impl SharedCustom {
@@ -57,7 +61,10 @@ impl SharedCustom {
                 .or_default()
                 .push((share.seller_site_id, weight));
         }
-        Ok(Self { rows })
+        Ok(Self {
+            rows,
+            ..Self::default()
+        })
     }
 
     /// Whether the key has share rows.
@@ -310,6 +317,7 @@ mod tests {
         );
         let custom = SharedCustom {
             rows: BTreeMap::from([(key, vec![(site(1), 6), (site(2), 2)])]),
+            ..SharedCustom::default()
         };
         assert!(custom.is_shared(&key));
         assert_eq!(custom.parts(&key, 10), Ok(vec![(site(1), 8), (site(2), 2)]));

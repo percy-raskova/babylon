@@ -7,7 +7,7 @@ use super::ServicePerformanceReceipt;
 use super::UnitId;
 use super::MAX_SERVICE_RECEIPTS_PER_PERIOD;
 use crate::clearing::{self, LimitIndex, MarketMoment, MarketTable};
-use crate::custom::{Dealing, SharedCustom};
+use crate::custom::{purse, Dealing, SharedCustom};
 use crate::inventory::InventoryLedger;
 use crate::tiers::HouseholdLists;
 use crate::valuation::CostClose;
@@ -510,8 +510,9 @@ pub(super) fn funded_at_quotes(
     state: &MaterialCircuitState,
     requests: &[Request],
     phase: ServiceStage,
-    lists: &HouseholdLists,
+    books: (&HouseholdLists, &SharedCustom),
 ) -> Result<InventoryLedger> {
+    let (lists, custom) = books;
     let CircuitAccounting::Monetary(e) = &state.accounting else {
         return Ok(InventoryLedger::new());
     };
@@ -526,10 +527,17 @@ pub(super) fn funded_at_quotes(
     let mut scratch = BTreeMap::<AccountId, i128>::new();
     // With wants, each market is read through the households' rungs, in a scratch clone of the lists.
     let mut scratch_lists = lists.clone();
+    // The scratch pass deals its own purses, from its scratch cash: the real pass, after it, takes the live
+    // cash at each product's first market, and a purse dealt here would be the real one's.
+    let mut scratch_custom = custom.clone();
     for ((_, provider, good, unit), members) in phase_markets(catalog, requests, phase)? {
         if !lists.is_empty() {
-            let quantity =
-                super::tiers::fund_market(state, &members, &mut scratch, &mut scratch_lists)?;
+            let quantity = super::tiers::fund_market(
+                state,
+                &members,
+                &mut scratch,
+                (&mut scratch_lists, &mut scratch_custom),
+            )?;
             add_quantity(&mut funded, (provider, good, unit), quantity)?;
             continue;
         }
@@ -540,6 +548,7 @@ pub(super) fn funded_at_quotes(
                 None => e.book.cash(request.buyer)?.micro_units(),
             };
             let usable = cash.saturating_sub(request.floor.micro_units()).max(0);
+            let usable = household_share(&mut scratch_custom, request, usable)?;
             let quantity = u64::try_from((usable / price).min(i128::from(request.requested)))
                 .map_err(|_| MaterialCircuitError::Arithmetic)?;
             scratch.insert(
@@ -550,6 +559,48 @@ pub(super) fn funded_at_quotes(
         }
     }
     Ok(funded)
+}
+
+/// What a household's request can spend of `usable`: all of it, or for a product with several providers
+/// this provider's part of the purse (C5). A business keeps its usable cash.
+fn household_share(custom: &mut SharedCustom, request: &Request, usable: i128) -> Result<i128> {
+    let AccountId::Household(principal) = request.buyer else {
+        return Ok(usable);
+    };
+    let key = (principal, request.good, request.unit);
+    if !custom.is_shared(&key) {
+        return Ok(usable);
+    }
+    Ok(custom
+        .purse(&key, request.provider, Currency::from_micro_units(usable))?
+        .micro_units())
+}
+
+/// The posted cost of what each provider of a shared product is asked by a household, its need and wants
+/// in the period's requests, for the purse's split (C5).
+pub(crate) fn register_asks(
+    state: &MaterialCircuitState,
+    requests: &[Request],
+    custom: &mut SharedCustom,
+) -> Result<()> {
+    let mut asked = BTreeMap::<_, u128>::new();
+    for request in requests {
+        let AccountId::Household(principal) = request.buyer else {
+            continue;
+        };
+        let key = (principal, request.good, request.unit);
+        if !custom.is_shared(&key) {
+            continue;
+        }
+        let price = quote(state, request.provider, request.good, request.unit)?;
+        let cost = purse::posted_cost(request.requested, price)?;
+        let total: &mut u128 = asked.entry((key, request.provider)).or_default();
+        *total = total
+            .checked_add(cost)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    custom.set_asked(asked);
+    Ok(())
 }
 
 /// What a market's buyers get, and the price they pay.
@@ -563,9 +614,10 @@ fn price_stage_market(
     moment: MarketMoment,
     members: &[&Request],
     supply: Option<u64>,
-    markets: &mut MarketTable,
+    tables: (&mut MarketTable, &mut SharedCustom),
 ) -> Result<(Currency, Vec<u64>)> {
     let (catalog, state, costs, limits) = books;
+    let (markets, custom) = tables;
     let CircuitAccounting::Monetary(e) = &state.accounting else {
         return Err(MaterialCircuitError::MonetaryInvariant);
     };
@@ -573,20 +625,22 @@ fn price_stage_market(
         .first()
         .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
     let posted = quote(state, first.provider, first.good, first.unit)?;
-    let purse = |request: &Request| -> Result<Currency> {
-        Ok(Currency::from_micro_units(
-            e.book
-                .cash(request.buyer)?
-                .micro_units()
-                .saturating_sub(request.floor.micro_units())
-                .max(0),
-        ))
+    let purse = |request: &Request, custom: &mut SharedCustom| -> Result<Currency> {
+        let usable = e
+            .book
+            .cash(request.buyer)?
+            .micro_units()
+            .saturating_sub(request.floor.micro_units())
+            .max(0);
+        Ok(Currency::from_micro_units(household_share(
+            custom, request, usable,
+        )?))
     };
     let Some(supply) = supply else {
         // Public provision: admitted at the posted price for what each buyer can pay for.
         let mut quantities = vec![];
         for request in members {
-            let affordable = purse(request)?.micro_units() / posted.micro_units();
+            let affordable = purse(request, custom)?.micro_units() / posted.micro_units();
             quantities.push(
                 u64::try_from(affordable.min(i128::from(request.requested)))
                     .map_err(|_| MaterialCircuitError::Arithmetic)?,
@@ -597,7 +651,7 @@ fn price_stage_market(
     let mut bids = vec![];
     let mut bidders = vec![];
     for (index, request) in members.iter().enumerate() {
-        let money = purse(request)?;
+        let money = purse(request, custom)?;
         if request.requested > 0 && money.micro_units() > 0 {
             // A business stops at its limit (P5); a household pays up to its purse.
             let limit = match request.buyer {
@@ -720,10 +774,15 @@ pub(super) fn admit_stage(
     phase: (ServiceStage, &InventoryLedger),
     performance: &mut Vec<ServicePerformanceReceipt>,
     movements: &mut Vec<MoneyTransferReceipt>,
-    books: (&mut MarketTable, &CostClose, &mut HouseholdLists),
+    books: (
+        &mut MarketTable,
+        &CostClose,
+        &mut HouseholdLists,
+        &mut SharedCustom,
+    ),
 ) -> Result<()> {
     let (phase, potential) = phase;
-    let (markets, costs, lists) = books;
+    let (markets, costs, lists, custom) = books;
     let index = LimitIndex::of_state(catalog, state);
     let owed = funded_receipts(catalog, state, phase, performance)?;
     let moment = match phase {
@@ -746,7 +805,7 @@ pub(super) fn admit_stage(
                 moment,
                 &members,
                 supply,
-                markets,
+                (&mut *markets, &mut *custom),
             )?;
             for (request, quantity) in members.into_iter().zip(quantities) {
                 performance.push(book_order(
@@ -764,7 +823,7 @@ pub(super) fn admit_stage(
             moment,
             &members,
             supply,
-            (&mut *markets, &mut *lists),
+            (&mut *markets, &mut *lists, &mut *custom),
         )?;
         for taken in cleared.taken {
             performance.push(book_order(

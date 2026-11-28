@@ -2,7 +2,7 @@
 
 use super::{HouseholdConsumptionReceipt, HouseholdDemandReceipt, RecurringEconomy, Result};
 use crate::clearing::{self, LadderBid, MarketMoment, MarketTable, Offer};
-use crate::custom::{Dealing, SharedCustom};
+use crate::custom::{purse, Dealing, SharedCustom};
 use crate::tiers::HouseholdLists;
 use crate::transition::outbound::HandOver;
 use crate::valuation::CostClose;
@@ -357,7 +357,7 @@ pub(crate) fn sell_household_goods(
     transfers: &mut Vec<MoneyTransferReceipt>,
     markets: &mut MarketTable,
     lists: &mut HouseholdLists,
-    custom: &SharedCustom,
+    custom: &mut SharedCustom,
 ) -> Result<HouseholdGoodsSale> {
     super::validate(catalog, state)?;
     let policy = catalog
@@ -386,6 +386,7 @@ pub(crate) fn sell_household_goods(
     let mut intents = household_intents(catalog, state, rows, custom)?;
     let stocked = intents.len();
     intents.extend(bare_want_intents(catalog, state, rows, &intents)?);
+    register_asks(custom, &intents, lists)?;
     let mut by_market: BTreeMap<_, Vec<usize>> = BTreeMap::new();
     for (index, intent) in intents.iter().enumerate() {
         let place = policy
@@ -409,6 +410,7 @@ pub(crate) fn sell_household_goods(
         transfers,
         markets,
         lists,
+        custom,
     };
     for mut members in by_market.into_values() {
         members.sort_by_key(|&index| intents[index].order_id);
@@ -460,6 +462,54 @@ struct Selling<'a, 'c> {
     transfers: &'a mut Vec<MoneyTransferReceipt>,
     markets: &'a mut MarketTable,
     lists: &'a mut HouseholdLists,
+    /// What each seller of a shared product sees of an account's money (C5).
+    custom: &'a mut SharedCustom,
+}
+
+/// What a household's bid at one seller can spend: its cash, or for a product with several sellers the
+/// part of the purse the product's first market took, dealt by what each seller is asked.
+fn bid_purse(custom: &mut SharedCustom, intent: &Intent, cash: Currency) -> Result<Currency> {
+    let key = (intent.principal_id, intent.good_id, intent.unit_id);
+    if custom.is_shared(&key) {
+        custom.purse(&key, intent.retailer_site_id, cash)
+    } else {
+        Ok(cash)
+    }
+}
+
+/// The posted cost of what each seller of a shared product is asked, need and wants, for the purse and
+/// the reserves of the moment's bids. A want's quantity is the list's item at that seller.
+fn register_asks(
+    custom: &mut SharedCustom,
+    intents: &[Intent],
+    lists: &HouseholdLists,
+) -> Result<()> {
+    let mut asked = BTreeMap::<(HouseholdKey, SiteId), u128>::new();
+    let mut add = |row: (HouseholdKey, SiteId), cost: u128| -> Result<()> {
+        let total = asked.entry(row).or_insert(0);
+        *total = total
+            .checked_add(cost)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        Ok(())
+    };
+    let mut goods = BTreeSet::<HouseholdKey>::new();
+    for intent in intents {
+        let key = (intent.principal_id, intent.good_id, intent.unit_id);
+        if custom.is_shared(&key) {
+            goods.insert(key);
+            add(
+                (key, intent.retailer_site_id),
+                purse::posted_cost(intent.requested_quantity, intent.quote)?,
+            )?;
+        }
+    }
+    for (row, cost) in lists.want_costs()? {
+        if goods.contains(&row.0) {
+            add(row, cost)?;
+        }
+    }
+    custom.set_asked(asked);
+    Ok(())
 }
 
 struct ClearedMarket {
@@ -627,7 +677,11 @@ fn price_needs(
     let mut bidders = vec![];
     for &index in members {
         let intent = &intents[index];
-        let purse = household_cash(state, intent.principal_id)?;
+        let purse = bid_purse(
+            selling.custom,
+            intent,
+            household_cash(state, intent.principal_id)?,
+        )?;
         if intent.requested_quantity > 0 && purse.micro_units() > 0 {
             bids.push(MarketBid {
                 wanted: intent.requested_quantity,
@@ -677,14 +731,28 @@ fn price_rungs(
     let mut bidders = vec![];
     for &index in members {
         let intent = &intents[index];
-        let purse = household_cash(state, intent.principal_id)?;
-        let rungs = selling.lists.rungs(
+        let purse = bid_purse(
+            selling.custom,
+            intent,
+            household_cash(state, intent.principal_id)?,
+        )?;
+        let mut rungs = selling.lists.rungs(
             intent.principal_id,
             intent.good_id,
             intent.unit_id,
             intent.retailer_site_id,
             intent.requested_quantity,
         )?;
+        let key = (intent.principal_id, intent.good_id, intent.unit_id);
+        if selling.custom.is_shared(&key) {
+            for rung in &mut rungs {
+                rung.rung.reserve = selling.custom.reserve_part(
+                    &key,
+                    intent.retailer_site_id,
+                    rung.rung.reserve,
+                )?;
+            }
+        }
         let wanted = rungs
             .iter()
             .try_fold(0_u64, |sum, r| sum.checked_add(r.rung.wanted))

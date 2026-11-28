@@ -11,6 +11,8 @@ mod tiers;
 
 mod validation;
 
+#[cfg(test)]
+pub(crate) use admission::register_asks;
 pub use admission::{recurring_service_order_id, recurring_service_topup_order_id};
 pub(crate) use admission::{requests, Request};
 

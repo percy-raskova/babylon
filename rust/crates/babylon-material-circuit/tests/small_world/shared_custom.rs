@@ -165,12 +165,19 @@ fn a_seller_that_shuts_hands_its_custom_on() {
         // Clinic 1 is asked every account's whole need and clinic 2 nothing.
         assert_eq!(care.at(SECOND).requested, 0, "period {period}");
         assert_eq!(care.at(CLINIC).requested, need, "period {period}");
-        println!(
-            "period {period}: plans {:?} unmet {:?} performed {}",
-            care.plans,
-            care.unmet,
-            care.at(CLINIC).performed
+        // Literals of the three periods (plans, performed units, unmet units), as the engine gives them.
+        let (plans, performed, unmet) = match period {
+            3 => ([39, 0], 24, 16),
+            4 => ([40, 0], 32, 8),
+            _ => ([40, 0], 39, 1),
+        };
+        assert_eq!(care.plans, plans, "period {period} plans");
+        assert_eq!(
+            care.at(CLINIC).performed,
+            performed,
+            "period {period} performed"
         );
+        assert_eq!(care.unmet_total(), unmet, "period {period} unmet");
         // Clinic 1's reach (its people's forty hours) covers the whole need, so what it serves is its plan
         // alone, and nothing goes unmet for want of a seller.
         assert_eq!(

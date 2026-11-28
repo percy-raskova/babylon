@@ -55,6 +55,7 @@ pub fn market_policy(
         paying_order,
         household_wants: Vec::new(),
         plans_from_spare_money: !matches!(set, RuleSet::Market),
+        restock_by_shares: false,
         adjustments: rules_of(set),
     }))
 }

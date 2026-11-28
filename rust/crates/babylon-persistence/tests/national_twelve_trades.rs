@@ -1311,11 +1311,15 @@ fn every_account_wants_its_tiers() {
         }
     }
     expected.sort_by_key(|w| (w.principal_id, w.tier, w.good_id, w.unit_id));
-    let wants = &opening
+    let clearing = opening
         .market_clearing
         .as_ref()
-        .expect("schema 8 clears by price")
-        .household_wants;
+        .expect("schema 8 clears by price");
+    assert!(
+        clearing.restock_by_shares,
+        "schema 8 shares a buyer's order over its makers"
+    );
+    let wants = &clearing.household_wants;
     assert_eq!(wants.len(), opening.households.len() * 2);
     assert_eq!(wants, &expected);
     let seeds: BTreeMap<_, _> = opening

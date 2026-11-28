@@ -188,6 +188,7 @@ fn market_clearing(world: &World, rules: &[AdjustmentRule]) -> MarketClearingPol
             .collect(),
         household_wants: household_wants(world),
         plans_from_spare_money: true,
+        restock_by_shares: false,
         adjustments: rules.to_vec(),
     }
 }

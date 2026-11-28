@@ -147,6 +147,7 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
         paying_order,
         household_wants: vec![],
         plans_from_spare_money: false,
+        restock_by_shares: true,
         adjustments: vec![],
     }))
 }
@@ -317,6 +318,7 @@ mod tests {
         }
         assert_eq!(clearing.household_wants.len(), 0);
         assert!(!clearing.plans_from_spare_money);
+        assert!(clearing.restock_by_shares);
         assert_eq!(clearing.adjustments.len(), 0);
         let shipped = NationalGamePolicy::parse(SHIPPED).expect("the shipped policy admits");
         assert_eq!(market_clearing(&shipped), Ok(None));

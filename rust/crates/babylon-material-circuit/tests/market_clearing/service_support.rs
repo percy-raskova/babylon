@@ -311,6 +311,7 @@ impl ServiceFixture {
                 .as_ref()
                 .map(|order| MarketClearingPolicy {
                     plans_from_spare_money: false,
+                    restock_by_shares: false,
                     adjustments: self.adjustments.clone(),
                     paying_order: order
                         .iter()

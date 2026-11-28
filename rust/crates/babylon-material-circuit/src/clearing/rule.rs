@@ -18,6 +18,10 @@ pub struct MarketClearingPolicy {
     /// Rule A6 (ADR314): a workplace with more money than one period of what it pays out plans for
     /// what was asked of it, as far as that money carries. `false` keeps today's plans and bytes.
     pub plans_from_spare_money: bool,
+    /// A buyer with several makers of a good deals its gap over its rows in proportion to their
+    /// caps (largest remainder), instead of filling them one after another in the order of the
+    /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.
+    pub restock_by_shares: bool,
     /// The rules of ADR314 this policy asks for, in the order of `AdjustmentRule`, each once.
     /// Empty keeps today's behaviour and bytes.
     pub adjustments: Vec<AdjustmentRule>,

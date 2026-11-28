@@ -1531,6 +1531,7 @@ mod tests {
                     paying_order: vec![(good(), unit())],
                     household_wants: vec![],
                     plans_from_spare_money: false,
+                    restock_by_shares: false,
                     adjustments: vec![
                         AdjustmentRule::HiringWithinMeans,
                         AdjustmentRule::SeekingInPlace,

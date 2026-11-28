@@ -779,6 +779,7 @@ fn want_opening() -> (MaterialCatalog, MaterialCircuitState) {
     let mut definition = catalog.into_definition();
     definition.market_clearing = Some(MarketClearingPolicy {
         plans_from_spare_money: false,
+        restock_by_shares: false,
         adjustments: Vec::new(),
         paying_order: vec![(crate::good(2), crate::units())],
         household_wants: vec![HouseholdWant {

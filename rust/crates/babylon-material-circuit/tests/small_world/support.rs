@@ -430,6 +430,7 @@ impl World {
         MaterialCatalogDefinition {
             market_clearing: self.market.then(|| MarketClearingPolicy {
                 plans_from_spare_money: self.spare_money,
+                restock_by_shares: false,
                 adjustments: Vec::new(),
                 paying_order: [FOOD, POWER, CARE]
                     .into_iter()

@@ -196,6 +196,99 @@ struct Accepted<'a> {
     receipts: Vec<(usize, ProcurementReceipt)>,
     pending: StockLedger,
     transfers: &'a mut Vec<MoneyTransferReceipt>,
+    /// The buyers whose order is shared over their makers (`restock_by_shares`); empty when off.
+    shares: BTreeMap<StockKey, Shared>,
+}
+
+/// One buyer's order of one good, dealt over its rows at the start of the pass.
+struct Shared {
+    /// Each row's part, by the row's index in the policies.
+    parts: BTreeMap<usize, u64>,
+    /// What the earlier rows of the buyer were not sold of their parts in this pass.
+    carry: u64,
+}
+
+/// Deal `gap` over rows with these caps by largest remainder: floors first, then one unit each
+/// to the largest remainders, ties to the earlier row. The sum is `gap` limited to the sum of
+/// the caps; no part passes its cap.
+fn deal(gap: u64, caps: &[u64]) -> Result<Vec<u64>, MaterialCircuitError> {
+    let total = caps.iter().try_fold(0_u128, |sum, &cap| {
+        sum.checked_add(u128::from(cap))
+            .ok_or(MaterialCircuitError::Arithmetic)
+    })?;
+    let dealt = u128::from(gap).min(total);
+    let mut parts = Vec::with_capacity(caps.len());
+    let mut remainders = Vec::with_capacity(caps.len());
+    let mut floors = 0_u128;
+    for (index, &cap) in caps.iter().enumerate() {
+        let product = dealt
+            .checked_mul(u128::from(cap))
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let floor = product.checked_div(total).unwrap_or(0);
+        let remainder = product.checked_rem(total).unwrap_or(0);
+        floors += floor;
+        parts.push(floor);
+        remainders.push((std::cmp::Reverse(remainder), index));
+    }
+    remainders.sort_unstable();
+    let left = usize::try_from(dealt - floors).map_err(|_| MaterialCircuitError::Arithmetic)?;
+    for &(_, index) in remainders.iter().take(left) {
+        parts[index] += 1;
+    }
+    parts
+        .iter()
+        .zip(caps)
+        .map(|(&part, &cap)| {
+            u64::try_from(part.min(u128::from(cap))).map_err(|_| MaterialCircuitError::Arithmetic)
+        })
+        .collect()
+}
+
+/// The shared order of every buyer with more than one row of a good, from the state at the start
+/// of the pass: the gap is the largest target of its rows less its stock and what is inbound.
+fn share_orders(
+    policies: &[ReplenishmentPolicy],
+    on_hand: &StockLedger,
+    pending: &StockLedger,
+) -> Result<BTreeMap<StockKey, Shared>, MaterialCircuitError> {
+    let mut groups: BTreeMap<StockKey, Vec<usize>> = BTreeMap::new();
+    for (index, policy) in policies.iter().enumerate() {
+        groups
+            .entry((policy.buyer_site_id, policy.good_id, policy.unit_id))
+            .or_default()
+            .push(index);
+    }
+    let mut shared = BTreeMap::new();
+    for (key, mut rows) in groups {
+        if rows.len() < 2 {
+            continue;
+        }
+        rows.sort_by_key(|&index| (policies[index].supplier_site_id, index));
+        let target = rows
+            .iter()
+            .map(|&index| policies[index].target_stock)
+            .max()
+            .unwrap_or(0);
+        let held = on_hand
+            .get(&key)
+            .copied()
+            .unwrap_or(0)
+            .checked_add(pending.get(&key).copied().unwrap_or(0))
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let caps: Vec<u64> = rows
+            .iter()
+            .map(|&index| policies[index].maximum_purchase)
+            .collect();
+        let parts = deal(target.saturating_sub(held), &caps)?;
+        shared.insert(
+            key,
+            Shared {
+                parts: rows.into_iter().zip(parts).collect(),
+                carry: 0,
+            },
+        );
+    }
+    Ok(shared)
 }
 
 /// Fund and record one accepted order of a policy.
@@ -327,8 +420,18 @@ fn restock_at_market_price(
     let mut bids = vec![];
     let mut bidders = vec![];
     let mut held = vec![];
-    for (slot, &(_, policy)) in members.iter().enumerate() {
-        let position = position(policy, on_hand, &accepted.pending)?;
+    let mut available = vec![None; members.len()];
+    for (slot, &(index, policy)) in members.iter().enumerate() {
+        let mut position = position(policy, on_hand, &accepted.pending)?;
+        let key = (policy.buyer_site_id, policy.good_id, policy.unit_id);
+        if let Some(group) = accepted.shares.get(&key) {
+            let part = group.parts.get(&index).copied().unwrap_or(0);
+            let allowed = part
+                .checked_add(group.carry)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+            available[slot] = Some(allowed);
+            position.desired = position.desired.min(allowed).min(policy.maximum_purchase);
+        }
         let purse = spendable(state, policy)?;
         if position.desired > 0 && purse > 0 {
             bids.push(MarketBid {
@@ -375,6 +478,12 @@ fn restock_at_market_price(
         if sold[slot] > 0 {
             accept(state, accepted, policy, id, (sold[slot], price))?;
         }
+        if let Some(allowed) = available[slot] {
+            let key = (policy.buyer_site_id, policy.good_id, policy.unit_id);
+            if let Some(group) = accepted.shares.get_mut(&key) {
+                group.carry = allowed.saturating_sub(sold[slot]);
+            }
+        }
     }
     Ok(())
 }
@@ -397,11 +506,21 @@ pub(crate) fn replenish(
     }
     let (on_hand, pending) = stock_position(state, deferred_local)?;
     let policies: Vec<ReplenishmentPolicy> = economy_of(state)?.1.replenishment.clone();
+    let shares = if catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|rule| rule.restock_by_shares)
+    {
+        share_orders(&policies, &on_hand, &pending)?
+    } else {
+        BTreeMap::new()
+    };
     let mut accepted = Accepted {
         ids: BTreeSet::new(),
         receipts: Vec::new(),
         pending,
         transfers,
+        shares,
     };
     let mut at_posted_price = vec![];
     let mut by_market: BTreeMap<_, Vec<usize>> = BTreeMap::new();

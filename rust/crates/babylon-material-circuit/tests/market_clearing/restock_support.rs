@@ -78,6 +78,10 @@ pub(crate) struct Restock {
     /// Units of the first supplier's stock owed to an earlier order that its route cannot carry.
     pub owed: u64,
     pub paying_order: Option<Vec<u8>>,
+    /// The policy's switch: a buyer's order is shared over its makers.
+    pub by_shares: bool,
+    /// Each supplier's cap in every buyer's rows; empty keeps the buyer's `wanted` for all.
+    pub caps: Vec<u64>,
 }
 
 pub(crate) fn supplier_site(index: usize) -> SiteId {
@@ -135,6 +139,8 @@ impl Restock {
             buyers,
             owed: 0,
             paying_order: Some(vec![INPUT]),
+            by_shares: false,
+            caps: vec![],
         }
     }
 
@@ -266,6 +272,7 @@ impl Restock {
                 .as_ref()
                 .map(|order| MarketClearingPolicy {
                     plans_from_spare_money: false,
+                    restock_by_shares: self.by_shares,
                     adjustments: Vec::new(),
                     paying_order: order
                         .iter()
@@ -358,7 +365,7 @@ impl Restock {
                     good_id: support::good(INPUT),
                     unit_id: support::units(),
                     target_stock: buyer.wanted,
-                    maximum_purchase: buyer.wanted,
+                    maximum_purchase: self.caps.get(s).copied().unwrap_or(buyer.wanted),
                     cash_floor: Currency::from_micro_units(0),
                 });
             }

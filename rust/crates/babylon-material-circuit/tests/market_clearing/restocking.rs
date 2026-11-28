@@ -301,3 +301,65 @@ fn a_second_supplier_sees_what_the_first_sold() {
     );
     assert_eq!(total(&opening), total(&closed.state));
 }
+
+/// What a lone buyer with a gap of `wanted` asks of each maker, by the caps, in the order of the
+/// makers, with each maker's stock.
+fn asks(by_shares: bool, caps: &[u64], stocks: &[u64], wanted: u64) -> Vec<u64> {
+    let mut buyer = Buyer::maker(support::dollars(1_000_000), support::dollars(250), wanted);
+    buyer.hours = 0;
+    let mut fixture = Restock::new(stocks.iter().map(|&s| supplier(s)).collect(), vec![buyer]);
+    fixture.by_shares = by_shares;
+    fixture.caps = caps.to_vec();
+    let (_, closed) = close(&fixture);
+    closed
+        .procurement
+        .iter()
+        .map(|row| row.desired_quantity)
+        .collect()
+}
+
+#[test]
+fn a_gap_is_shared_over_the_makers_by_their_caps() {
+    assert_eq!(asks(true, &[60, 40], &[1000, 1000], 50), vec![30, 20]);
+    assert_eq!(asks(true, &[60, 40], &[1000, 1000], 100), vec![60, 40]);
+    assert_eq!(asks(true, &[60, 40], &[1000, 1000], 150), vec![60, 40]);
+    assert_eq!(
+        asks(true, &[2, 2, 3], &[1000, 1000, 1000], 5),
+        vec![2, 1, 2]
+    );
+}
+
+#[test]
+fn what_an_earlier_maker_did_not_sell_passes_to_the_next() {
+    // The first maker holds 10 of its part of 30: the second is asked its 20 and the 20 left.
+    assert_eq!(asks(true, &[60, 40], &[10, 1000], 50), vec![30, 40]);
+}
+
+#[test]
+fn with_the_switch_off_the_makers_are_filled_one_after_another() {
+    assert_eq!(asks(false, &[60, 40], &[1000, 1000], 50), vec![50, 0]);
+}
+
+#[test]
+fn the_asks_of_a_buyer_never_pass_its_gap_or_its_caps() {
+    let caps_sets: [&[u64]; 4] = [&[60, 40], &[2, 2, 3], &[1, 1, 1, 1], &[7, 0, 5]];
+    for caps in caps_sets {
+        let stocks = vec![1000; caps.len()];
+        for gap in 0..=20_u64 {
+            let on = asks(true, caps, &stocks, gap);
+            assert!(on.iter().sum::<u64>() <= gap, "{caps:?} {gap}: {on:?}");
+            assert!(on.iter().zip(caps).all(|(ask, cap)| ask <= cap));
+            let off = asks(false, caps, &stocks, gap);
+            let mut left = gap;
+            let today: Vec<u64> = caps
+                .iter()
+                .map(|&cap| {
+                    let ask = left.min(cap);
+                    left -= ask;
+                    ask
+                })
+                .collect();
+            assert_eq!(off, today, "{caps:?} {gap}");
+        }
+    }
+}

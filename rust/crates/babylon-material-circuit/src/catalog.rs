@@ -571,6 +571,7 @@ mod tests {
             paying_order: order.iter().map(|&n| (good(n), unit(n))).collect(),
             household_wants: vec![],
             plans_from_spare_money: false,
+            restock_by_shares: false,
             adjustments: Vec::new(),
         }
     }

@@ -1,5 +1,5 @@
 meta:
-  version: 1.119.0
+  version: 1.120.0
   updated: '2026-11-28'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
@@ -25,6 +25,11 @@ meta:
   # ADR160-169 = P26 international-trade lane block (101-trade-activation),
   # allocated by Director ruling 2026-07-27; ADR160 minted at its charter.
 decisions:
+  ADR331_public_agencies_approved_duties_dice_free_services_am_accepted:
+    title: The public agencies design approved; duties are law, a pooled body rolls, free services count as support; the City PD rolls a period later; Amendment AM's wording accepted
+    status: accepted
+    date: '2026-11-28'
+    file: ADR331_public_agencies_approved_duties_dice_free_services_am_accepted.yaml
   ADR330_three_trades_paced_public_bodies_know_bid_reopen_show:
     title: The three country trades are paced until the numbers close; a public body never outbids, shows its rule, budget and acts, reads the state's records, and reopens by its funding rule or a private buy-out
     status: accepted
@@ -157,7 +162,7 @@ decisions:
     file: ADR301_county_review_session.yaml
   ADR300_amendment_am_no_imposed_functional_form:
     title: Amendment AM writes the no-imposed-functional-form ruling into the Constitution
-    status: proposed
+    status: accepted
     date: '2026-11-19'
     file: ADR300_amendment_am_no_imposed_functional_form.yaml
   ADR299_wayne_relief_hearing:

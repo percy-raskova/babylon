@@ -1,0 +1,234 @@
+ADR331_public_agencies_approved_duties_dice_free_services_am_accepted:
+  title: The public agencies design approved; duties are law, a pooled body rolls, free services count as support; the City PD rolls a period later; Amendment AM's wording accepted
+  date: '2026-11-28'
+  status: accepted
+  issue: PER-371
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-11-28, typed: "ask away with your questions". Then
+        one question dialog in two calls: four questions, then two. Every
+        pick was the option marked recommended.
+    - >-
+        Director, 2026-11-28, asked whether public bodies should also be
+        bound by duties: "Duties written as law (Recommended)", whose text
+        was: "Each kind of body carries duties as law with a public record:
+        every resident child has a school place, an emergency is treated,
+        relief owed is paid while the money lasts. An act that would break a
+        duty is not open to the body. Bodies cut down to the law and no
+        further, and the law itself becomes what a fight is about: you can
+        defend a duty, and their side can repeal one."
+    - >-
+        Director, 2026-11-28, asked whether a pooled public body may roll
+        dice for its choices: "Yes, it is one authority (Recommended)",
+        whose text was: "A public body is one authority over its territory
+        by law, and pooling places pools territories. Landlords are many
+        owners; a district is one board. Pooled bodies roll like any single
+        actor, so the dice are in play everywhere on the map. I record this
+        as your reading of the text you signed."
+    - >-
+        Director, 2026-11-28, asked whether the hours a household takes
+        free from a public school or hospital count as hours it gets back:
+        "Yes, as support (Recommended)", whose text was: "Counted beside
+        benefits, with no special rule. Your rule for judging a win then
+        reads a fight over a school as it reads a fight over pay: where the
+        winners get back fewer hours than they give, the win took back part
+        of what they give; where they already get back more, the bribe
+        grew, whoever paid. Saving a school in a place that gives more than
+        it gets then looks different on screen from saving one in a rich
+        suburb."
+    - >-
+        Director, 2026-11-28, asked whether the City PD's visit lands a
+        period later when it rolls: "Yes, a period later (Recommended)",
+        whose text was: "When the City PD rolls, there is one period in
+        which it has not yet answered, and you can use it. Without the
+        decision model it visits by its own ranking at today's pace. I
+        record it as your ruling and amend the first-opponent record to say
+        so."
+    - >-
+        Director, 2026-11-28, asked whether they approve the design "Public
+        agencies as agents": "Approve as written (Recommended)", whose text
+        was: "It becomes the approved design the agencies are planned and
+        built from, after the pay fight's first part. Its section 7 lists
+        the seventeen calls I made inside it for you to check at any time;
+        a correction later is a small amendment."
+    - >-
+        Director, 2026-11-28, asked whether they accept the wording of
+        Amendment AM, with its operative wording shown beside the option:
+        "Accept as written (Recommended)", whose text was: "The record
+        becomes accepted and this point no longer holds the branch. Nothing
+        is built or changed by it: the text has stood in the Constitution
+        since v4.4.0, and Amendment AN was written on top of it unchanged."
+        The wording shown is recorded word for word in ADR300.
+  partially_supersedes:
+    - ADR291 only for the sentence "State and player material effects enter the same next four-week period", and only for a choice the City PD rolls (R4); its budget, jurisdiction and knowledge bounds and the rest of the record remain binding.
+  context: |
+    ADR330 T7 said the design of public agencies as agents is written next.
+    It was drafted on 28 November from ADR327 S3 and S4, ADR328 D7 to D10,
+    ADR329 and ADR330, and checked once by an independent builder. It came
+    to the Director with three points it could not settle from the records.
+    By its ruled aim alone (ADR328 D7, "What its funding rule pays") a body
+    cuts whatever its rule does not pay for. Amendment AN forbids dice to
+    an actor whose node stands for many members, and the country is drawn
+    as 187 pooled places. And the hours ledger (ADR322) splits hours back
+    by the money that brought them, where a free service is brought by no
+    money of the household's. A sweep of the decisions, the approved
+    designs and the porch sessions found no earlier ruling on any of the
+    three. The research note of 25 October on the state as cells with
+    mandates is prior art for a body's menu, not a ruling on duties.
+
+    Two records were owed the Director's word. ADR329 read the tempo ruling
+    and the City PD ruling together as a visit that lands a period later,
+    and held back from superseding ADR291's sentence until the Director
+    confirmed it. ADR300, the record of Amendment AM, had stood proposed
+    since 19 November because the Director had not read its wording, and
+    ADR301 made its acceptance a condition of merging.
+  decision: |
+    R1. DUTIES ARE ROWS OF LAW WITH A PUBLIC RECORD. Each kind of public
+        body carries duties beside its funding rule. The three named in the
+        pick are the first: every resident child has a school place, an
+        emergency is treated, relief owed is paid while the money lasts. An
+        act that would break a duty is not open to the body. A duty closes
+        acts on a body's menu; it never sets the body's aim, which stays
+        what its funding rule pays (ADR328 D7). The law itself is what a
+        fight is about: a duty can be defended, and it can be repealed. Not
+        picked: "No duties, only the aim".
+
+    R2. A POOLED PUBLIC BODY IS ONE AUTHORITY, AND IT MAY ROLL. This is the
+        Director's reading of Amendment AN's sentence "An actor whose node
+        stands for many members, such as a household group, a class, or a
+        particle, takes no dice." A public body is one authority over its
+        territory by law, and pooling places pools territories. The one
+        declared body a kind of a pooled place is a single actor for the
+        dice. Household groups, classes, particles and the landlords of a
+        place still take none. The Constitution's text is not edited. Not
+        picked: "No, only bodies that are one".
+
+    R3. HOURS TAKEN FREE FROM PUBLIC SERVICES COUNT AS HOURS BACK, AS
+        SUPPORT. They are counted beside benefits, with no special rule.
+        The rule that judges a win (ADR323 F9) then reads a fight over a
+        school as it reads a fight over pay. The word "bribe" stays as
+        ruled on 23 November, with hours that come through wages (ADR322 H1
+        and H4). Not picked: "Yes, and name it bribe", which would have
+        named a household's free services as part of the bribe on screen
+        where it gets back more hours than it gives; "No, off the ledger".
+
+    R4. THE CITY PD, WHEN IT ROLLS, ANSWERS A PERIOD LATER. The model reads
+        how period N closed, the roll among the City PD's own cases falls
+        in N+1, and the visit is carried out in N+2. Without the decision
+        model it visits the case its own ranking puts first, in the next
+        period, as today. ADR329's reading is confirmed. Not picked: "No,
+        it keeps today's pace", under which the City PD would not roll.
+
+    R5. THE DESIGN "PUBLIC AGENCIES AS AGENTS" IS APPROVED AS WRITTEN. It
+        is docs/superpowers/specs/2026-11-28-public-agencies-as-agents-design.md,
+        with R1 to R3 folded in as its rules G18 to G20. It is the
+        authority the agencies are planned and built from. Its section 7
+        lists the calls the lead made inside it, which the Director may
+        correct at any time by a small amendment. Not picked: "Approve,
+        with changes"; "Not yet".
+
+    R6. AMENDMENT AM'S WORDING IS ACCEPTED AS WRITTEN. ADR300 becomes
+        accepted. The text accepted is the section "Amendment AM — No
+        Imposed Functional Form" as it stands in the Constitution. Nothing
+        is built or changed by the acceptance. Not picked: "Accept, with
+        changes"; "Not yet".
+
+    R7. WHEN. Unchanged: the agencies are built after the pay fight's first
+        part (ADR330 T7), and the dice with them, after the City PD's first
+        roll (ADR329 S9).
+  amends:
+    - >-
+        ADR329, the lead's reading on the City PD's pace: confirmed (R4).
+        ADR291's sentence is superseded for a rolled choice only, as listed
+        under partially_supersedes.
+    - >-
+        ADR329, the open question that ADR300 is still proposed and the
+        Director's ratification of AM is owed before the branch can merge:
+        closed (R6).
+    - >-
+        ADR301, "Acceptance of Amendment AM's wording is a third open
+        matter. It is held by ADR300, which stays proposed. The branch must
+        not merge while it is.": the matter is closed (R6). ADR301's other
+        open matters stand.
+    - >-
+        ADR300: its status moves from proposed to accepted, and it gains the
+        Director's acceptance and the wording shown. Its decision is
+        unchanged.
+    - >-
+        ADR322 H1, the kind "as support (benefits, kin)": it gains the hours
+        a household takes free from public services, when free at use is
+        built (R3). H1's other words and H4 stand.
+    - >-
+        Amendment AN (ADR329), "An actor whose node stands for many members,
+        such as a household group, a class, or a particle, takes no dice":
+        read as R2. The sentence is not edited.
+    - >-
+        ADR328 D7, "What its funding rule pays": stands as a body's aim. A
+        duty bounds the acts open to it (R1).
+  lead_readings_for_the_director_to_check:
+    - >-
+        1. The Director accepted Amendment AM on the wording shown in the
+        dialog, which was the lead's condensation of the 65-line section,
+        not the section itself. ADR300 records the wording shown and names
+        what it left out: the section's history (ADR173 and ADR175), its
+        sentences that Article IV, Amendment AJ and historical records are
+        unchanged, that the derivations ADR175 requires remain owed, that
+        no campaign format, state or stored data changes, and its version
+        line. The lead reads the pick as accepting the section as it
+        stands. If the Director reads a left-out sentence otherwise, the
+        section is amended and brought back.
+    - >-
+        2. Repealing or restoring a duty is an act on the menu of the level
+        that holds the row, with a cost, chosen and shown like any other
+        act of a body: it is news as a vote a period before it lands. A new
+        duty, or priority for a public service, is won only as a law, and
+        nothing wins a law before the electoral design (the design's call
+        18).
+    - >-
+        3. A body that cannot pay for a duty stays bound by it. It is short
+        and goes by the design's rule for a body that is short; the unmet
+        duty is news (call 19).
+    - >-
+        4. Which duties each kind of body opens with, beyond the three
+        named, is Designed content, each with its record, and is brought
+        with the plan.
+    - >-
+        5. A unit taken free carries the hours the ledger gives a bought
+        unit of the same service, and is entered under support. The tax
+        that pays for it comes out of the household's money, so its hours
+        back for work fall as its hours back as support rise. What that
+        does to the bribe as ruled, which comes through wages, has not been
+        counted. It is counted when free at use is planned, and brought to
+        the Director if it changes what the screen says (call 20).
+  open_questions:
+    - >-
+        The design's holes stand: a treasurer's fines and tax foreclosures
+        (with homes, police and courts), laws and rate bands (the electoral
+        design), borrowing and the buy-out (banks and a rate of interest),
+        the national overlay (nations drawn over household groups), unions
+        and stoppages (the pay fight, built first).
+    - >-
+        ADR096 D4, the AI role's boundary for the process that asks the
+        decision model, is still owed its own decision with the plan
+        (ADR329).
+    - >-
+        ADR301's two other open matters are untouched: whether an exact
+        table of counts lawfully carries a group's spread under ADR176
+        ruling 17, and which period holds the hours a household spends in
+        the county's room.
+  verification: |
+    The design file exists at the path R5 names and states its approval.
+    ADR300 and the index both read accepted, and `mise run
+    check:adr-catalog` passes. No rule of this record is built: no code,
+    scenario, campaign format or stored data changes.
+  related:
+    - ADR291_first_state_opponent_observation
+    - ADR300_amendment_am_no_imposed_functional_form
+    - ADR301_county_review_session
+    - ADR322_whose_hours
+    - ADR323_the_pay_fight
+    - ADR327_shared_custom_now_own_pace_agencies_as_agents
+    - ADR328_dice_for_actors_shared_custom_approved_agencies_framed
+    - ADR329_amendment_an_storms_and_dice
+    - ADR330_three_trades_paced_public_bodies_know_bid_reopen_show

@@ -78,8 +78,8 @@ MIM's line. Neither is a source for method here.
   amendment that the floor needs is to be made. Amendment AM does both, and says so (Appendix E). It
   writes the ruling into Article III in its own words. It then states that a rule may decide for one
   member of a population by comparing material amounts that the engine holds for that member, and it
-  bars a constant placed to set where a response turns. That second part is the author's wording,
-  and its record stays proposed until the Director accepts it.
+  bars a constant placed to set where a response turns. That second part is the author's wording.
+  The Director accepted it on 28 November 2026 (ADR331 R6), and its record is accepted.
 
 **The Director's direction after the fifth draft** (19 November 2026)
 
@@ -1462,7 +1462,7 @@ say how many records these become. The list is what must be decided and written 
 | 11 | The graph payload | Either "blocked on PER-44 and hypergraph-rs issue 2", or the Director opens the payload ceremony in this lane. It covers a body's link and a workplace's link | ADR198 R4; Game Design Standard W.2 |
 | 12 | Opening conditions and evidence gaps | The first session in period 4. The opening reach of 2 and 3 households, which moves no money. The two standing claims. No organizer for either body. Geographic and sector variation recorded as BLOCKED, because the slice is one county | They are Designed; Constitution Article VIII |
 | 13 | The City PD's budget | Three numbers in place of one. The payroll: positions, hours and the wage, from a named count, carried as a record on the public workplace that employs the force. The engine's lines and the opening economy do not change. One visit a period, as before. It amends ADR291's sizing of the proxy and leaves the rest of that record standing | The Director's ruling; ADR291; ADR184 R4 |
-| 14 | Amendment AM | Article III carries ruling 5 in its own words, and the amendment says how the rule is applied: a rule may decide for one member by comparing material amounts held for that member, and three forms stay prohibited. It is written as ADR300 on this branch, with the status proposed (Appendix E). The Director's acceptance of the wording accepts it. The branch must not merge while it is proposed | Constitution Article VIII |
+| 14 | Amendment AM | Article III carries ruling 5 in its own words, and the amendment says how the rule is applied: a rule may decide for one member by comparing material amounts held for that member, and three forms stay prohibited. It is written as ADR300 on this branch (Appendix E). The Director accepted the wording on 28 November 2026 (ADR331 R6), and the record is accepted | Constitution Article VIII |
 | 15 | The rule of thirds | The Director's anchoring law: the top hundredth of a population holds a third of the wealth, the next nine hundredths a third, the next two fifths a third, and the lower half nothing. With it, the Director's statement of who works in each band. The bands and that statement bind the opening roster of this slice (section 7.2). The shares of wealth bind the opening split when positions hold accounts of their own (section 11). After the opening both are measured and never enforced | The Director's direction of 19 November; the owner's ruling of 16 July on empirical laws |
 
 ## 9. Build order and proof
@@ -1679,13 +1679,13 @@ Archive.
 - **Amendment AM binds every mechanic, not only this slice.** The July audit covered the live rules
   of that time, and ADR173 left three findings open. This design did not audit the rest of the game
   again. The amendment's scope sentence, its general construct and its three prohibitions are the
-  author's wording. The Director has not read them. Its record is proposed, and the branch must not
-  merge while it is.
-- **Three questions are open for the Director.** Whether Amendment AM's wording is accepted. Whether
-  an exact table of counts is a lawful way to carry a group's spread under ADR176 ruling 17, which
-  named moments or a fixed-size sketch. Whether the hours a household spends in the county's room
-  belong to the period just closed, as the engine's check on household hours expects, or to the next
-  under Article III.
+  author's wording. The Director accepted them on 28 November 2026 (ADR331 R6), and its record is
+  accepted.
+- **Two questions are open for the Director.** Whether an exact table of counts is a lawful way to
+  carry a group's spread under ADR176 ruling 17, which named moments or a fixed-size sketch. Whether
+  the hours a household spends in the county's room belong to the period just closed, as the
+  engine's check on household hours expects, or to the next under Article III. A third, whether
+  Amendment AM's wording is accepted, was answered on 28 November 2026: accepted (ADR331 R6).
 - **Only part of the rule of thirds is in this slice.** The bands and the Director's statement of
   who works are on the roster. Nothing here holds household wealth, so the shares of wealth are
   recorded and bind the next slice (section 11). Three things in the banding are the author's
@@ -2306,8 +2306,8 @@ record is `ai/decisions/ADR300_amendment_am_no_imposed_functional_form.yaml`.
 - Two documents state the rule in older words and are left as they were before this branch:
   `ai/bsl-architecture-standard.md` and `docs/concepts/survival-calculus.rst`.
 - The transition record is `ai/decisions/ADR300_amendment_am_no_imposed_functional_form.yaml`. Its
-  status is proposed, because the Director has not read this wording. The branch must not merge to
-  dev or main while it is proposed.
+  status was proposed until the Director accepted this wording on 28 November 2026 (ADR331 R6). It
+  is now accepted.
 - Checked on 19 November, after the redraft: the decision catalog and the governance mass check
   pass, and so do the governance unit tests.
 
@@ -2336,7 +2336,8 @@ record is `ai/decisions/ADR300_amendment_am_no_imposed_functional_form.yaml`.
 3. *A named exception.* The sentence, and one line that excepts this slice's floor. It is the
    narrowest, and it says nothing about the next household rule.
 
-The author recommends the second. The Director's acceptance of ADR300 chooses it.
+The author recommends the second. The Director's acceptance of ADR300 chooses it, and the Director
+accepted it on 28 November 2026 (ADR331 R6).
 
 **What the amendment does not do.** It does not audit the rest of the game against ruling 5. ADR173
 left three audit findings open, and they stay open. The derivations that ADR175 requires for each

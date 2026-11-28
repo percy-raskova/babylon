@@ -271,8 +271,8 @@ Appendix B gives each source.
 - **Article IV.** Every value carries its evidence class. A Designed value says so on screen.
 - **The Aleksandrov test.** Every new object names the material thing it stands for: a household's
   purse, a house, a rent, a tax bill, a debt.
-- **Amendment AM** (proposed, ADR300). No rule has an imposed curve. A rule decides for one
-  household, and the answer for a unit is the count of households the rule admits.
+- **Amendment AM** (ADR300, accepted on 28 November 2026). No rule has an imposed curve. A rule
+  decides for one household, and the answer for a unit is the count of households the rule admits.
 - **ADR184.** What a body spends belongs to that body. The county forecloses and sells as the county
   administration, from its own account.
 - **ADR182.** What exists is public. A unit's dollar figures are earned by contact, as in the County

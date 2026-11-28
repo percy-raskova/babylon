@@ -744,6 +744,13 @@ impl<'a> Opening<'a> {
             .copied()
             .ok_or(MaterialCircuitError::FinalDemandInvariant)?;
         let shared = self.custom.is_shared(&key);
+        // The custom and the catalog each say whether a key has share rows (the order ids follow the catalog,
+        // the parts follow the custom): they must not drift apart unseen.
+        debug_assert_eq!(
+            shared,
+            households::household_key_is_shared(self.catalog, key),
+            "the custom and the catalog disagree on whether {key:?} is shared"
+        );
         let place = self.policy.place(key.1, key.2).unwrap_or(usize::MAX);
         let mut dealing = Dealing::default();
         let mut items = vec![];

@@ -38,6 +38,8 @@ use crate::MerchantHandlingCoefficient;
 use crate::MerchantRole;
 use crate::MonetaryBook;
 use crate::MonetaryCircuit;
+use crate::MoneyLocation;
+use crate::MoneyTransferPurpose;
 use crate::OrderId;
 use crate::OutboundOrderId;
 use crate::PricePolicy;
@@ -55,6 +57,7 @@ use crate::TaxBasis;
 use crate::UnitId;
 use crate::WantTier;
 use babylon_kernel::currency::Currency;
+use std::collections::BTreeMap;
 
 pub(crate) fn cash(n: i128) -> Currency {
     Currency::from_micro_units(n)
@@ -1715,37 +1718,131 @@ fn short_heavy_shop_world_with(
     )
 }
 
+/// One order id as the role of the shop it names, so that two worlds with the shops' ids swapped compare.
+fn order_text(roles: &BTreeMap<crate::OrderId, String>, order: crate::OutboundOrderId) -> String {
+    let (kind, id) = match order {
+        crate::OutboundOrderId::Delivery(id) => ("delivery", id),
+        crate::OutboundOrderId::LocalFinalDemand(id) => ("local", id),
+        crate::OutboundOrderId::Service(id) => ("service", id),
+    };
+    format!(
+        "{kind}:{}",
+        roles.get(&id).cloned().unwrap_or_else(|| format!("{id:?}"))
+    )
+}
+
+/// A cash account as text, a shop by its role.
+fn account_text(heavy: SiteId, light: SiteId, account: AccountId) -> String {
+    match account {
+        AccountId::Site(site) if site == heavy => "heavy".to_owned(),
+        AccountId::Site(site) if site == light => "light".to_owned(),
+        other => format!("{other:?}"),
+    }
+}
+
+/// Everything a period's goods market wrote about the two shops, by role and sorted: the money transfers of the
+/// households' orders, the demand receipts (fulfillments) and the handling rows.
+fn rows_by_role(
+    closed: &MaterialCircuitTransition,
+    heavy: SiteId,
+    light: SiteId,
+) -> (Vec<String>, Vec<String>, Vec<String>) {
+    let role = |site: SiteId| account_text(heavy, light, AccountId::Site(site));
+    let roles: BTreeMap<crate::OrderId, String> = closed
+        .household_demand
+        .iter()
+        .map(|r| (r.order_id, role(r.retailer_site_id)))
+        .collect();
+    let location = |at: MoneyLocation| match at {
+        MoneyLocation::Cash(account) => format!("cash:{}", account_text(heavy, light, account)),
+        MoneyLocation::PurchaseReserve(order) => format!("reserve:{}", order_text(&roles, order)),
+        MoneyLocation::PayrollReserve(_) => "payroll".to_owned(),
+    };
+    let mut transfers: Vec<String> = closed
+        .money_transfers
+        .iter()
+        .filter_map(|t| {
+            let purpose = match t.purpose {
+                MoneyTransferPurpose::PurchaseReservation(o) => {
+                    format!("reservation:{}", order_text(&roles, o))
+                }
+                MoneyTransferPurpose::DeliverySettlement(o) => {
+                    format!("settlement:{}", order_text(&roles, o))
+                }
+                MoneyTransferPurpose::PurchaseRefund(o) => {
+                    format!("refund:{}", order_text(&roles, o))
+                }
+                _ => return None,
+            };
+            Some(format!(
+                "{purpose} {} {} {} {}",
+                location(t.debit.location),
+                t.debit.delta.micro_units(),
+                location(t.credit.location),
+                t.credit.delta.micro_units()
+            ))
+        })
+        .collect();
+    let mut demand: Vec<String> = closed
+        .household_demand
+        .iter()
+        .map(|r| {
+            format!(
+                "{} {} {} {} {} {} {}",
+                role(r.retailer_site_id),
+                r.required_quantity,
+                r.requested_quantity,
+                r.admitted_quantity,
+                r.fulfilled_quantity,
+                r.expired_quantity,
+                r.unit_price.micro_units()
+            )
+        })
+        .collect();
+    let mut handling: Vec<String> = closed
+        .handling
+        .iter()
+        .map(|h| {
+            format!(
+                "{} {} {} {} {} {}",
+                role(h.site_id),
+                order_text(&roles, h.order),
+                h.feasible_quantity,
+                h.handled_quantity,
+                h.needed_hours,
+                h.used_hours
+            )
+        })
+        .collect();
+    transfers.sort();
+    demand.sort();
+    handling.sort();
+    (transfers, demand, handling)
+}
+
 #[test]
 fn the_order_of_ids_does_not_decide() {
     // The same world with the two shops' ids swapped, the short shop having the lower id and then the higher:
-    // each role is served the same units at the same prices.
+    // each role is served the same units at the same prices, and every sorted transfer, fulfillment and
+    // handling row is the same by role.
     let played = |heavy: SiteId| {
         let (catalog, state, heavy, light) = short_heavy_shop_world(heavy);
         let closed = crate::advance_material_circuit(&catalog, &state).expect("the period closes");
-        let mut demand: Vec<_> = closed
-            .household_demand
-            .iter()
-            .map(|r| {
-                (
-                    r.retailer_site_id,
-                    r.requested_quantity,
-                    r.fulfilled_quantity,
-                )
-            })
-            .collect();
-        demand.sort();
         (
             paid_to(&closed, heavy),
             paid_to(&closed, light),
-            demand.len(),
+            rows_by_role(&closed, heavy, light),
         )
     };
     let low = played(s());
     let high = played(second_seller());
-    assert_eq!(low, high);
+    assert_eq!(low.0, high.0);
+    assert_eq!(low.1, high.1);
+    assert_eq!(low.2, high.2);
     let dollars = 1_000_000_i128;
     assert_eq!(low.0 .0, 3, "the short shop sells what it holds");
     assert_eq!(low.1, (7, 10 * dollars, 70 * dollars));
+    assert!(!low.2 .0.is_empty() && !low.2 .1.is_empty() && !low.2 .2.is_empty());
 }
 
 #[test]
@@ -1818,4 +1915,57 @@ fn carries_take_only_the_room_left() {
         .iter()
         .any(|receipt| receipt.site_id == light);
     assert!(!light_market, "the light shop's market was not short");
+}
+
+#[test]
+fn what_the_last_row_could_not_serve_is_offered_nowhere() {
+    // The light shop has room for 2 of the 3 units that the short heavy shop could not serve: the household's
+    // tenth unit is unmet. It is offered at no third seller (there is none), the receipts show the need met by
+    // 9 of 10, and the money of the unmet unit is back in the household's cash, nothing held in a reserve.
+    let dollars = 1_000_000_i128;
+    let (catalog, mut state, heavy, light) = short_heavy_shop_world_with(s(), 6);
+    let principal = household_rows(&mut state).households[0].principal_id;
+    let before = economy(&mut state)
+        .book
+        .cash(AccountId::Household(principal))
+        .expect("the household holds cash")
+        .micro_units();
+    let mut closed = crate::advance_material_circuit(&catalog, &state).expect("the period closes");
+    let mut rows: Vec<_> = closed
+        .household_demand
+        .iter()
+        .map(|r| {
+            (
+                r.retailer_site_id,
+                r.requested_quantity,
+                r.fulfilled_quantity,
+            )
+        })
+        .collect();
+    rows.sort();
+    let mut expected = vec![(heavy, 6, 3), (light, 6, 6)];
+    expected.sort();
+    assert_eq!(rows, expected);
+    let fulfilled: u64 = closed
+        .household_demand
+        .iter()
+        .map(|r| r.fulfilled_quantity)
+        .sum();
+    assert_eq!(fulfilled, 9, "the need of 10 is unmet by one unit");
+    assert!(closed
+        .household_demand
+        .iter()
+        .all(|r| r.required_quantity == 10));
+    let book = &economy(&mut closed.state).book;
+    assert!(
+        book.snapshot().purchases.is_empty(),
+        "no reserve is left holding the unmet unit's money"
+    );
+    let after = book
+        .cash(AccountId::Household(principal))
+        .expect("the household holds cash")
+        .micro_units();
+    // Wages of 4 micros an hour for the 56 hours its members worked; it paid $450.000003 and $60.
+    let spent = 450 * dollars + 3 + 60 * dollars;
+    assert_eq!(before - after, spent - 4 * 56);
 }

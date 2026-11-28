@@ -1249,32 +1249,75 @@ pub(crate) fn restart_stopped(
                 spare: Currency::from_micro_units(*spare),
             })
         }));
-    let mut tried = Vec::new();
-    for site in &sites {
-        // A provider of a service that the market shares is not tested: it lives on its public body's
-        // money. The test of standing comes first, so the product is read only for a tested workplace.
-        let skipped = !is_tested(&standing.row_of(*site), tables.ledger.hours.contains(site))
-            || product_of(&tables, *site)
-                .is_some_and(|(good, unit)| policy::is_shared_service(catalog, good, unit));
-        if !skipped {
-            tried.extend(try_site(
-                catalog,
-                transition,
-                &tables,
-                bound,
-                *site,
-                outlay_periods,
-            )?);
-        }
-    }
+    let tried = test_sites(
+        (catalog, &tables),
+        transition,
+        (&sites, standing, bound),
+        outlay_periods,
+    )?;
     let mut candidates: Vec<Candidate> = tried.iter().filter_map(|row| row.candidate).collect();
     rank(&mut candidates);
     let seated = seat(&candidates, |site| tables.holder_of(site), &mut spares);
     let seat_of: BTreeMap<SiteId, Option<AccountId>> =
         first_by(&seated, |(site, _)| *site, |(_, owner)| *owner);
     let money_of: BTreeMap<SiteId, i128> = first_by(&candidates, |row| row.site, |row| row.money);
+    let receipts = settle_tests(
+        transition,
+        standing,
+        (&tried, &tables),
+        (&seat_of, &money_of),
+        &mut moved,
+    )?;
+    transition.adjustments.extend(receipts);
+    if moved {
+        bound_again(catalog, transition, bound)?;
+    }
+    Ok(())
+}
+
+/// The restart's test of every workplace that is stopped and tested; a provider of a service that the market
+/// shares is not tested: it lives on its public body's money.
+fn test_sites(
+    (catalog, tables): (&MaterialCatalog, &CloseTables),
+    transition: &mut MaterialCircuitTransition,
+    (sites, standing, bound): (&BTreeSet<SiteId>, &WorkplaceStanding, &mut HiringBound),
+    outlay_periods: u64,
+) -> Result<Vec<Tried>> {
+    let mut tried = Vec::new();
+    for site in sites {
+        // The test of standing comes first, so the product is read only for a tested workplace.
+        let skipped = !is_tested(&standing.row_of(*site), tables.ledger.hours.contains(site))
+            || product_of(tables, *site)
+                .is_some_and(|(good, unit)| policy::is_shared_service(catalog, good, unit));
+        if !skipped {
+            tried.extend(try_site(
+                catalog,
+                transition,
+                tables,
+                bound,
+                *site,
+                outlay_periods,
+            )?);
+        }
+    }
+    Ok(tried)
+}
+
+/// What each tested workplace's restart came to: the owner's money put in for a seated candidate, the standing
+/// freed, and one receipt a workplace tried. `moved` is set when any money went in.
+fn settle_tests(
+    transition: &mut MaterialCircuitTransition,
+    standing: &mut WorkplaceStanding,
+    (tried, tables): (&[Tried], &CloseTables),
+    (seat_of, money_of): (
+        &BTreeMap<SiteId, Option<AccountId>>,
+        &BTreeMap<SiteId, i128>,
+    ),
+    moved: &mut bool,
+) -> Result<Vec<AdjustmentReceipt>> {
+    let period = transition.state.period;
     let mut receipts = Vec::new();
-    for row in &tried {
+    for row in tried {
         let seat = seat_of.get(&row.site);
         let money = money_of.get(&row.site).copied().unwrap_or(0);
         let (test, owner) = match seat {
@@ -1283,7 +1326,7 @@ pub(crate) fn restart_stopped(
             _ => (RestartTest::NoBuyer, tables.holder_of(row.site)),
         };
         if test == RestartTest::Restarted {
-            moved = true;
+            *moved = true;
             let Some(owner) = owner else { continue };
             let CircuitAccounting::Monetary(economy) = &mut transition.state.accounting else {
                 return Err(MaterialCircuitError::MonetaryInvariant);
@@ -1315,11 +1358,7 @@ pub(crate) fn restart_stopped(
             turned: row.turned,
         }));
     }
-    transition.adjustments.extend(receipts);
-    if moved {
-        bound_again(catalog, transition, bound)?;
-    }
-    Ok(())
+    Ok(receipts)
 }
 
 /// Reckon the bound of the next period again from the state as it now stands, and put its receipts where the

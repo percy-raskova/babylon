@@ -694,18 +694,25 @@ fn pass_on_market(
     price: Currency,
     selling: &mut Selling<'_, '_>,
 ) -> Result<()> {
+    // The want units each member bought, read once for the market: a member is not looked up in every want.
+    let mut bought_wants: BTreeMap<usize, u64> = BTreeMap::new();
+    for &(at, _, quantity) in wants {
+        let total = bought_wants.entry(at).or_insert(0);
+        *total = total
+            .checked_add(quantity)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
     for &index in members {
         let intent = &intents[index];
         let key = intent_key(intent);
         if !selling.custom.is_shared(&key) {
             continue;
         }
-        let bought = wants
-            .iter()
-            .filter(|(at, _, _)| *at == index)
-            .try_fold(sold.get(&index).copied().unwrap_or(0), |sum, (_, _, q)| {
-                sum.checked_add(*q)
-            })
+        let bought = sold
+            .get(&index)
+            .copied()
+            .unwrap_or(0)
+            .checked_add(bought_wants.get(&index).copied().unwrap_or(0))
             .ok_or(MaterialCircuitError::Arithmetic)?;
         let spent = price
             .micro_units()

@@ -1643,10 +1643,12 @@ pub(crate) fn bounded_bytes(length: usize, maximum: usize) -> Result<Vec<u8>, Ma
     Ok(bytes)
 }
 
-/// The stored record's bounds are ruled when the register learns the market's receipts; the
-/// engine's larger bounds on a period's service receipts and company basis movements do not
-/// move them.
+/// Family 19, service receipts: the stored record's bound, kept at the figure the engine's
+/// `MAX_SERVICE_RECEIPTS_PER_PERIOD` had before it was raised. The stored bounds are ruled when the register
+/// learns the market's receipts; the engine's larger bound on a period's receipts does not move them.
 const STORED_SERVICE_RECEIPTS_PER_PERIOD: usize = 196_608;
+/// Family 38, company basis movements: the stored record's bound, kept at the figure the engine's
+/// `MAX_COMPANY_BASIS_MOVEMENTS` had before it was raised, for the same reason.
 const STORED_COMPANY_BASIS_MOVEMENTS: usize = 1_769_472;
 
 /// Canonical collection limit for an admitted zero-based receipt family.

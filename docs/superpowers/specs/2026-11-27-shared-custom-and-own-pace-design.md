@@ -1,8 +1,8 @@
 # Shared custom and each place's own pace: design
 
-**Date:** 27 November 2026. **Status:** draft, read once by an independent checker as the engineer
-who must plan from it; it awaits the Director's approval, and one question in it is the Director's
-to rule (section 6). Nothing here is built, and nothing is built from it before it is approved.
+**Date:** 27 November 2026. **Status:** approved by the Director on 27 November 2026 (ADR328:
+"Approve as written (Recommended)"), after one check by an independent reader. The question of
+section 6 is ruled: "Each seller sees its share (Recommended)". The plan is written from this text.
 
 **In one paragraph.** A household buys each thing from several sellers: the sellers of its own place
 first, each in proportion to what it can make, and what its place cannot serve from sellers with
@@ -152,7 +152,8 @@ and balance there.
 
 ## 6. For the Director
 
-**To rule: how a need bids when it has several sellers.** The opening design's call 20, approved,
+**Ruled on 27 November (ADR328, D5): each seller sees its share.** The question was how a need bids
+when it has several sellers. The opening design's call 20, approved,
 reads "A need still bids with the whole purse, as today." It was written when a household had one
 seller of each thing. With several, there are two ways to read it:
 

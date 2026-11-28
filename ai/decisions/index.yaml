@@ -1,5 +1,5 @@
 meta:
-  version: 1.116.0
+  version: 1.117.0
   updated: '2026-11-27'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
@@ -25,6 +25,11 @@ meta:
   # ADR160-169 = P26 international-trade lane block (101-trade-activation),
   # allocated by Director ruling 2026-07-27; ADR160 minted at its charter.
 decisions:
+  ADR328_dice_for_actors_shared_custom_approved_agencies_framed:
+    title: A decision model sets the odds for single actors and the seed rolls; Amendment AM stands; a need's purse is shared among its sellers; the shared custom design approved; public bodies pursue what their funding rules pay, at three levels
+    status: accepted
+    date: '2026-11-27'
+    file: ADR328_dice_for_actors_shared_custom_approved_agencies_framed.yaml
   ADR327_shared_custom_now_own_pace_agencies_as_agents:
     title: The first months played; shared custom now; every private job busy at its own pace; public agencies as agents; the events design approved
     status: accepted

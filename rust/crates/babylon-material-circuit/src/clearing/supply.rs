@@ -135,7 +135,14 @@ impl<'a> Offer<'a> {
         Ok((hours, grams))
     }
 
-    /// What the seller can sell of this product now.
+    /// What the seller can sell of this product now, when the sale is handed over as up to `orders`
+    /// separate orders (at least one).
+    ///
+    /// Each order is charged its own handling hours, rounded up. For a handling row of a block of
+    /// more than one unit the offer therefore counts the shop's hours less one for each order after
+    /// the first: `sum(ceil(q_i x h / u)) <= ceil(sum(q_i) x h / u) + n - 1`, so orders that sum to
+    /// what the reduced hours handle never cost more than the hours held. A row of one unit a block
+    /// holds nothing back, since its hours are whole and cannot round.
     ///
     /// # Errors
     /// `MerchantInvariant` for a merchant's product with no handling coefficient.
@@ -144,6 +151,7 @@ impl<'a> Offer<'a> {
         site: SiteId,
         good: GoodId,
         unit: UnitId,
+        orders: u64,
     ) -> Result<u64, MaterialCircuitError> {
         let key: InventoryKey = (site, good, unit);
         let stock = self.stock.get(&key).copied().unwrap_or(0);
@@ -151,8 +159,19 @@ impl<'a> Offer<'a> {
             return Ok(stock);
         };
         let (_, grams) = Self::needs(self.catalog, site, (good, unit), 1)?;
-        let by_hours =
-            merchant_admission::handled_units(self.catalog, site, good, unit, hands.hours)?;
+        let (_, block) = merchant_admission::handling_row(self.catalog, site, good, unit)?;
+        let held_back = if block > 1 {
+            orders.saturating_sub(1)
+        } else {
+            0
+        };
+        let by_hours = merchant_admission::handled_units(
+            self.catalog,
+            site,
+            good,
+            unit,
+            hands.hours.saturating_sub(held_back),
+        )?;
         let by_room = hands
             .grams
             .checked_div(grams)
@@ -171,7 +190,7 @@ impl<'a> Offer<'a> {
         unit: UnitId,
         quantity: u64,
     ) -> Result<(), MaterialCircuitError> {
-        if quantity > self.supply(site, good, unit)? {
+        if quantity > self.supply(site, good, unit, 1)? {
             return Err(MaterialCircuitError::MarketClearingInvariant);
         }
         if quantity == 0 {

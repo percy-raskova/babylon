@@ -509,19 +509,20 @@ fn sell_market(
     let (catalog, state) = context;
     let first = &intents[members[0]];
     let seller = (first.retailer_site_id, first.good_id, first.unit_id);
-    let supply = selling.offer.supply(seller.0, seller.1, seller.2)?;
     let priced = if selling.lists.is_empty() {
-        price_needs(state, intents, members, supply, selling)?
+        price_needs(state, intents, members, selling)?
     } else {
-        price_rungs(state, intents, members, supply, selling)?
+        price_rungs(state, intents, members, selling)?
     };
-    let total = priced
+    // Each sale is handed over on its own and charged its own handling hours.
+    for &quantity in priced
         .sold
         .values()
         .chain(priced.wants.iter().map(|(_, _, quantity)| quantity))
-        .try_fold(0_u64, |sum, &quantity| sum.checked_add(quantity))
-        .ok_or(MaterialCircuitError::Arithmetic)?;
-    selling.offer.take(seller.0, seller.1, seller.2, total)?;
+        .filter(|&&quantity| quantity > 0)
+    {
+        selling.offer.take(seller.0, seller.1, seller.2, quantity)?;
+    }
     let mut sales: Vec<Sale> = priced
         .sold
         .iter()
@@ -548,7 +549,6 @@ fn price_needs(
     state: &MaterialCircuitState,
     intents: &[Intent],
     members: &[usize],
-    supply: u64,
     selling: &mut Selling<'_, '_>,
 ) -> Result<Priced> {
     let first = &intents[members[0]];
@@ -567,6 +567,8 @@ fn price_needs(
             bidders.push(index);
         }
     }
+    let orders = u64::try_from(bids.len()).map_err(|_| MaterialCircuitError::Arithmetic)?;
+    let supply = selling.offer.supply(seller.0, seller.1, seller.2, orders)?;
     let outcome = clearing::clear_market(supply, first.quote, &bids)?;
     selling.markets.record(
         state.period,
@@ -597,7 +599,6 @@ fn price_rungs(
     state: &MaterialCircuitState,
     intents: &[Intent],
     members: &[usize],
-    supply: u64,
     selling: &mut Selling<'_, '_>,
 ) -> Result<Priced> {
     let first = &intents[members[0]];
@@ -626,6 +627,15 @@ fn price_rungs(
             bidders.push((index, rungs));
         }
     }
+    let orders = bids
+        .iter()
+        .try_fold(0_u64, |sum, bid| {
+            u64::try_from(bid.rungs.len())
+                .ok()
+                .and_then(|rungs| sum.checked_add(rungs))
+        })
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    let supply = selling.offer.supply(seller.0, seller.1, seller.2, orders)?;
     let outcome = clearing::clear_ladder_market(supply, first.quote, &bids)?;
     selling.markets.record(
         state.period,

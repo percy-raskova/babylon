@@ -41,3 +41,6 @@ mod handling_blocks;
 
 #[path = "market_clearing/shared_providers.rs"]
 mod shared_providers;
+
+#[path = "market_clearing/sale_hours.rs"]
+mod sale_hours;

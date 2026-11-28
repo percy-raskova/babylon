@@ -150,6 +150,8 @@ pub(crate) struct Fixture {
     pub wanted: u64,
     /// The handling hours of the retailer in the period.
     pub hours: u64,
+    /// The retailer's handling rows: hours a block takes and the units the block handles.
+    pub block: (u64, u64),
     /// The goods in the order of paying, or `None` for a catalog without a policy.
     pub paying_order: Option<Vec<u8>>,
     /// Units of the first good owed to an order accepted earlier.
@@ -197,6 +199,7 @@ impl Fixture {
             purses: purses.to_vec(),
             wanted: 100,
             hours: 100_000,
+            block: (1, 1),
             paying_order: Some(vec![2]),
             owed: 0,
             process_batches: None,
@@ -353,8 +356,8 @@ impl Fixture {
                     site_id: retailer,
                     good_id: good(shelf.good),
                     unit_id: units(),
-                    hours_per_unit: 1,
-                    units: 1,
+                    hours_per_unit: self.block.0,
+                    units: self.block.1,
                 })
                 .collect(),
             company_portfolios: None,

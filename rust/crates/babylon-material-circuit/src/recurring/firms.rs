@@ -323,7 +323,7 @@ fn restock_at_market_price(
         .1;
     let seller = (first.supplier_site_id, first.good_id, first.unit_id);
     let quote = posted_price(state, first)?;
-    let supply = market.offer.supply(seller.0, seller.1, seller.2)?;
+    let supply = market.offer.supply(seller.0, seller.1, seller.2, 1)?;
     let mut bids = vec![];
     let mut bidders = vec![];
     let mut held = vec![];

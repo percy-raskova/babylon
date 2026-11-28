@@ -988,6 +988,23 @@ fn shared_request(custom: &SharedCustom, request: &Request) -> bool {
         if custom.is_shared(&(principal, request.good, request.unit)))
 }
 
+/// The products of a phase that a household's shared request reaches: what a provider of one may be carried
+/// to, so its batches are not capped by its own buyers' funded asks (C6).
+pub(super) fn carry_open(
+    catalog: &MaterialCatalog,
+    requests: &[Request],
+    phase: ServiceStage,
+    custom: &SharedCustom,
+) -> Result<BTreeSet<(SiteId, GoodId, UnitId)>> {
+    let mut open = BTreeSet::new();
+    for ((_, provider, good, unit), members) in phase_markets(catalog, requests, phase)? {
+        if members.iter().any(|r| shared_request(custom, r)) {
+            open.insert((provider, good, unit));
+        }
+    }
+    Ok(open)
+}
+
 /// Bid for, price and fund the service orders of one phase. The potential output of the phase is
 /// what its providers can supply once the funded orders of the period are served first.
 ///

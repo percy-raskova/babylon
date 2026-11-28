@@ -20,6 +20,7 @@ use crate::inventory;
 use crate::inventory::InventoryLedger;
 use crate::tiers::HouseholdLists;
 use crate::valuation::CostClose;
+use crate::SiteId;
 use crate::{
     AccountId, CircuitAccounting, MoneyTransferReceipt, OutboundOrderId, ProductionCommitment,
 };
@@ -157,6 +158,54 @@ impl ServiceClose {
             phase,
             (&self.lists, &self.custom),
         )
+    }
+    /// The products of the stage that a household's shared request reaches; empty without share rows.
+    pub(crate) fn open_to_carry(
+        &self,
+        catalog: &MaterialCatalog,
+        phase: ServiceStage,
+    ) -> Result<BTreeSet<(SiteId, GoodId, UnitId)>> {
+        super::admission::carry_open(catalog, &self.requests, phase, &self.custom)
+    }
+    /// Cut the batches of each product open to a carry to what its admitted orders need, so that no batch
+    /// is run, and no input or hour used up, for output nobody was admitted for.
+    pub(crate) fn cut_to_admitted(
+        &self,
+        catalog: &MaterialCatalog,
+        period: u64,
+        open: &BTreeSet<(SiteId, GoodId, UnitId)>,
+        (commitments, allocations): (&[ProductionCommitment], &mut [u64]),
+    ) -> Result<()> {
+        if open.is_empty() {
+            return Ok(());
+        }
+        let mut admitted = BTreeMap::<(SiteId, GoodId, UnitId), u64>::new();
+        for row in self.performance.iter().filter(|r| r.period == period) {
+            let sum = admitted
+                .entry((row.provider_site_id, row.good_id, row.unit_id))
+                .or_default();
+            *sum = sum
+                .checked_add(row.admitted_quantity)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+        for (commitment, batches) in commitments.iter().zip(allocations.iter_mut()) {
+            let output = catalog
+                .process_outputs
+                .binary_search_by_key(&commitment.process_id, |o| o.process_id)
+                .ok()
+                .map(|i| &catalog.process_outputs[i])
+                .ok_or(MaterialCircuitError::ProcessInvariant)?;
+            let key = (output.site_id, output.good_id, output.unit_id);
+            if open.contains(&key) {
+                let needed = admitted
+                    .get(&key)
+                    .copied()
+                    .unwrap_or(0)
+                    .div_ceil(output.quantity_per_batch);
+                *batches = (*batches).min(needed);
+            }
+        }
+        Ok(())
     }
     pub(crate) fn allocate(
         &mut self,

@@ -14,20 +14,20 @@ use babylon_material_circuit::{
     CashAccount, CircuitAccounting, CommodityDefinition, CommodityKind, CorridorCapacity,
     CorridorId, DistributionPolicy, EmploymentTerms, EquityCarryingValue, FinalDemandPrincipal,
     FinalDemandPrincipalId, FinancialInstitutions, GoodId, HistoricalCostBook, HouseholdCohort,
-    HouseholdKind, HouseholdNeed, HouseholdNeedBasis, HouseholdPurchasePolicy, HouseholdStandard,
-    HouseholdStock, HouseholdTimeAccounting, HouseholdWant, InputOutputCoefficient,
-    InstitutionLocation, InventoryRow, LaborCapacityRow, LaborCoefficient, LaborCompensation,
-    LogisticsNodeId, MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition,
-    MaterialCircuitState, MaterialCircuitTransition, MemberLaborCapacityRow, MerchantHandling,
-    MerchantHandlingCoefficient, MerchantRole, MonetaryBook, MonetaryCircuit, OwnershipClaim,
-    PricePolicy, ProcessId, ProcessOutput, ProductionCommitment, ProductionDemandPolicy,
-    PublicAccountId, PublicAllocation, PublicBudget, PublicProgram, PublicProgramKey,
-    PublicProgramTerms, PublicTransferTreatment, RecurringEconomy, ReplenishmentPolicy, RouteId,
-    SellerOffer, ServiceConnection, ServiceInputPolicy, ServiceStage, SiteId, SiteLogisticsNode,
-    StaffingMemberBinding, StaffingMemberId, StaffingMemberReceipt, StaffingMemberState,
-    StaffingPolicy, StaffingPoolBinding, StaffingPoolId, StaffingPoolState, StaffingState,
-    StaffingWorkSource, StockCarryingValue, SupplierRoute, SupplierTransport, TaxBasis, TaxPolicy,
-    UnitId, WantTier,
+    HouseholdKind, HouseholdNeed, HouseholdNeedBasis, HouseholdPurchasePolicy,
+    HouseholdPurchaseShare, HouseholdStandard, HouseholdStock, HouseholdTimeAccounting,
+    HouseholdWant, InputOutputCoefficient, InstitutionLocation, InventoryRow, LaborCapacityRow,
+    LaborCoefficient, LaborCompensation, LogisticsNodeId, MarketClearingPolicy, MaterialCatalog,
+    MaterialCatalogDefinition, MaterialCircuitState, MaterialCircuitTransition,
+    MemberLaborCapacityRow, MerchantHandling, MerchantHandlingCoefficient, MerchantRole,
+    MonetaryBook, MonetaryCircuit, OwnershipClaim, PricePolicy, ProcessId, ProcessOutput,
+    ProductionCommitment, ProductionDemandPolicy, PublicAccountId, PublicAllocation, PublicBudget,
+    PublicProgram, PublicProgramKey, PublicProgramTerms, PublicTransferTreatment, RecurringEconomy,
+    ReplenishmentPolicy, RouteId, SellerOffer, SellerOpeningReach, ServiceConnection,
+    ServiceInputPolicy, ServiceStage, SiteId, SiteLogisticsNode, StaffingMemberBinding,
+    StaffingMemberId, StaffingMemberReceipt, StaffingMemberState, StaffingPolicy,
+    StaffingPoolBinding, StaffingPoolId, StaffingPoolState, StaffingState, StaffingWorkSource,
+    StockCarryingValue, SupplierRoute, SupplierTransport, TaxBasis, TaxPolicy, UnitId, WantTier,
 };
 use std::collections::BTreeMap;
 
@@ -137,6 +137,20 @@ pub(crate) struct Fund {
     pub after_layoff: Option<(u16, u16)>,
 }
 
+/// A second clinic in the place (site index 4) with its own staff, and the household rows by seller (C1) that
+/// share each account's care between the two clinics. Set with `World::two_clinics`.
+#[derive(Clone, Debug)]
+pub(crate) struct SecondClinic {
+    /// The persons of the second clinic's staff account. It holds no needs: it only earns.
+    pub workers: u64,
+    /// The opening shares of each consuming account's care at the first and the second clinic.
+    pub shares: (u64, u64),
+    /// The batches each clinic plans for period 1.
+    pub plans: (u64, u64),
+    /// What each consuming account holds at the opening, so that no purse binds.
+    pub household_cash: Currency,
+}
+
 /// One change to an opening: the four pushes of the record and one to the fund's taxes.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Push {
@@ -181,6 +195,8 @@ pub(crate) struct World {
     pub spare_money: bool,
     /// How many periods a run lasts: `PERIODS` unless a test asks for a longer look.
     pub periods: u64,
+    /// A second clinic in the place and each account's care shared between the two. Set with `two_clinics`.
+    pub second_clinic: Option<SecondClinic>,
 }
 
 impl World {
@@ -202,7 +218,130 @@ impl World {
             tiers: false,
             spare_money: false,
             periods: PERIODS,
+            second_clinic: None,
         }
+    }
+
+    /// The plain world on the market policy with a second clinic: both have people for a whole need (forty
+    /// hours), care is shared six to four, and the plans of period 1 are the shares of the need.
+    pub(crate) fn two_clinics() -> Self {
+        Self {
+            market: true,
+            second_clinic: Some(SecondClinic {
+                workers: 5,
+                shares: (6, 4),
+                plans: (24, 16),
+                household_cash: dollars(1_500),
+            }),
+            ..Self::plain()
+        }
+    }
+
+    /// The same world with the clinics' plans of period 1 set by the caller.
+    pub(crate) fn with_clinic_plans(mut self, plans: (u64, u64)) -> Self {
+        self.second_clinic
+            .as_mut()
+            .expect("a world with two clinics")
+            .plans = plans;
+        self
+    }
+
+    /// The number of sites: four, and a fifth when there is a second clinic.
+    pub(crate) fn site_count(&self) -> usize {
+        4 + usize::from(self.second_clinic.is_some())
+    }
+
+    /// The persons that work at site `i`.
+    pub(crate) fn workers_of(&self, i: usize) -> u64 {
+        match (&self.second_clinic, i) {
+            (Some(second), 4) => second.workers,
+            _ => self.workers[i],
+        }
+    }
+
+    /// The hours the people of site `i` offer in period 1 (never the plan's hours).
+    fn offered(&self, i: usize) -> u64 {
+        if self.second_clinic.is_some() {
+            self.workers_of(i) * self.hours_per_person
+        } else {
+            self.site_hours()[i]
+        }
+    }
+
+    /// The batches site `i` plans in period 1, for a site with a process.
+    fn planned_batches(&self, i: usize) -> u64 {
+        let [utility, farm, clinic] = self.batches();
+        match (&self.second_clinic, i) {
+            (Some(second), CLINIC) => second.plans.0,
+            (Some(second), 4) => second.plans.1,
+            (_, UTILITY) => utility,
+            (_, FARM) => farm,
+            _ => clinic,
+        }
+    }
+
+    /// The hours site `i` plans to attend in period 1.
+    fn planned_hours(&self, i: usize) -> u64 {
+        if i == SHOP || i == FARM || i == UTILITY || self.second_clinic.is_none() {
+            self.site_hours()[i.min(3)]
+        } else {
+            self.planned_batches(i)
+        }
+    }
+
+    /// The sites that own a process: the utility, the farm and the clinics.
+    fn producers(&self) -> Vec<usize> {
+        let mut sites = vec![UTILITY, FARM, CLINIC];
+        if self.second_clinic.is_some() {
+            sites.push(4);
+        }
+        sites
+    }
+
+    /// The account of the second clinic's staff, which holds no needs: its persons and cash.
+    fn staff_account(&self) -> Option<(FinalDemandPrincipalId, u64, Currency)> {
+        self.second_clinic
+            .as_ref()
+            .map(|second| (worker(4), second.workers, dollars(0)))
+    }
+
+    /// The clinics of the place, in site order.
+    fn clinics(&self) -> Vec<usize> {
+        let mut sites = vec![CLINIC];
+        if self.second_clinic.is_some() {
+            sites.push(4);
+        }
+        sites
+    }
+
+    /// The share rows (C1) and the reach rows (C4) of the second clinic's world; both empty without it.
+    fn share_tables(&self) -> (Vec<HouseholdPurchaseShare>, Vec<SellerOpeningReach>) {
+        let Some(second) = &self.second_clinic else {
+            return (Vec::new(), Vec::new());
+        };
+        let mut shares = Vec::new();
+        for (principal, _, _, _) in self.households() {
+            for (clinic, weight) in [(CLINIC, second.shares.0), (4, second.shares.1)] {
+                shares.push(HouseholdPurchaseShare {
+                    principal_id: principal,
+                    seller_site_id: site(clinic),
+                    good_id: good(CARE),
+                    unit_id: units(),
+                    weight,
+                });
+            }
+        }
+        shares.sort_by_key(HouseholdPurchaseShare::key);
+        let reaches = [CLINIC, 4]
+            .into_iter()
+            .map(|clinic| SellerOpeningReach {
+                site_id: site(clinic),
+                good_id: good(CARE),
+                unit_id: units(),
+                opening_reach: self.offered(clinic),
+            })
+            .collect();
+        (shares, reaches)
     }
 
     /// A wage tax and an operating-income tax pay one support payment. Ten hours a person.
@@ -340,10 +479,17 @@ impl World {
         [utility, farm * FARM_BATCH_INPUT, clinic, self.need()]
     }
 
+    /// What a worker account holds at the opening: nothing, unless the second clinic's world sets it.
+    fn consumer_cash(&self) -> Currency {
+        self.second_clinic
+            .as_ref()
+            .map_or(dollars(0), |second| second.household_cash)
+    }
+
     /// Every household account with its persons, need rate and opening cash.
     fn households(&self) -> Vec<(FinalDemandPrincipalId, u64, u64, Currency)> {
         let mut rows: Vec<_> = (0..4)
-            .map(|i| (worker(i), self.workers[i], 1, dollars(0)))
+            .map(|i| (worker(i), self.workers[i], 1, self.consumer_cash()))
             .collect();
         rows.push((owner(), self.owner_persons, 1, self.owner_cash));
         if self.taxes.is_some() {
@@ -385,11 +531,16 @@ impl World {
             },
         ];
         commodities.sort_by_key(|row| (row.good_id, row.unit_id));
-        let outputs = [
+        let mut outputs = vec![
             (UTILITY, POWER, 1),
             (FARM, FOOD, self.farm_output_per_batch),
             (CLINIC, CARE, 1),
         ];
+        let (household_shares, seller_reaches) = self.share_tables();
+        let clinics = self.clinics();
+        if self.second_clinic.is_some() {
+            outputs.push((4, CARE, 1));
+        }
         let [_, farm, clinic] = self.batches();
         let mut household_needs = vec![];
         for (principal, _, rate, _) in self.households() {
@@ -431,8 +582,8 @@ impl World {
             market_clearing: self.market.then(|| MarketClearingPolicy {
                 plans_from_spare_money: self.spare_money,
                 restock_by_shares: false,
-                household_shares: Vec::new(),
-                seller_reaches: Vec::new(),
+                household_shares,
+                seller_reaches,
                 adjustments: Vec::new(),
                 paying_order: [FOOD, POWER, CARE]
                     .into_iter()
@@ -441,7 +592,7 @@ impl World {
                 household_wants,
             }),
             capacity_policy: CapacitySupply::FiniteSchedule,
-            site_logistics_nodes: (0..4)
+            site_logistics_nodes: (0..self.site_count())
                 .map(|i| SiteLogisticsNode {
                     site_id: site(i),
                     node_id: LogisticsNodeId::from_bytes(site(i).as_bytes()),
@@ -457,8 +608,9 @@ impl World {
                     quantity_per_batch,
                 })
                 .collect(),
-            input_coefficients: [(FARM, FARM_BATCH_INPUT), (CLINIC, 1)]
+            input_coefficients: [(FARM, FARM_BATCH_INPUT)]
                 .into_iter()
+                .chain(clinics.iter().map(|&clinic| (clinic, 1)))
                 .map(|(s, quantity_per_batch)| InputOutputCoefficient {
                     process_id: process(s),
                     good_id: good(POWER),
@@ -466,8 +618,9 @@ impl World {
                     quantity_per_batch,
                 })
                 .collect(),
-            labor_coefficients: [(UTILITY, 1), (FARM, FARM_BATCH_INPUT), (CLINIC, 1)]
+            labor_coefficients: [(UTILITY, 1), (FARM, FARM_BATCH_INPUT)]
                 .into_iter()
+                .chain(clinics.iter().map(|&clinic| (clinic, 1)))
                 .map(|(s, quantity_per_batch)| LaborCoefficient {
                     process_id: process(s),
                     unit_id: hours(),
@@ -504,8 +657,9 @@ impl World {
             aid_mandates: vec![],
             household_time_policy: vec![],
             // The caps are twice the opening requirement, so they never bind in these runs.
-            service_inputs: [(FARM, farm_utility), (CLINIC, clinic)]
+            service_inputs: [(FARM, farm_utility)]
                 .into_iter()
+                .chain(clinics.iter().map(|&site| (site, clinic)))
                 .map(|(s, quantity)| ServiceInputPolicy {
                     buyer_site_id: site(s),
                     provider_site_id: site(UTILITY),
@@ -526,7 +680,7 @@ impl World {
     )]
     fn recurring(&self) -> RecurringEconomy {
         let need = self.need();
-        let [utility, farm, clinic] = self.batches();
+        let [_, farm, _] = self.batches();
         let mut households = vec![];
         let mut stocks = vec![];
         let mut purchases = vec![];
@@ -549,11 +703,9 @@ impl World {
                 unit_id: units(),
                 quantity: required,
             });
-            for (g, seller, target) in [
-                (FOOD, SHOP, required),
-                (POWER, UTILITY, 0),
-                (CARE, CLINIC, 0),
-            ] {
+            let mut rows = vec![(FOOD, SHOP, required), (POWER, UTILITY, 0)];
+            rows.extend(self.clinics().into_iter().map(|clinic| (CARE, clinic, 0)));
+            for (g, seller, target) in rows {
                 purchases.push(HouseholdPurchasePolicy {
                     principal_id: principal,
                     retailer_site_id: site(seller),
@@ -578,6 +730,7 @@ impl World {
             step,
         };
         let farm_output = farm * OPENING_FARM_YIELD;
+        households.sort_by_key(|row| row.principal_id);
         let mut offers = vec![
             SellerOffer {
                 site_id: site(UTILITY),
@@ -598,7 +751,7 @@ impl World {
                 good_id: good(CARE),
                 unit_id: units(),
                 unit_price: self.price[CLINIC],
-                pricing: service,
+                pricing: service.clone(),
             },
             SellerOffer {
                 site_id: site(SHOP),
@@ -608,8 +761,16 @@ impl World {
                 pricing: goods(need),
             },
         ];
+        if self.second_clinic.is_some() {
+            offers.push(SellerOffer {
+                site_id: site(4),
+                good_id: good(CARE),
+                unit_id: units(),
+                unit_price: self.price[CLINIC],
+                pricing: service,
+            });
+        }
         offers.sort_by_key(|row| (row.site_id, row.good_id, row.unit_id));
-        let hours = self.site_hours();
         RecurringEconomy {
             households,
             household_stocks: stocks,
@@ -624,27 +785,22 @@ impl World {
                 maximum_purchase: need,
                 cash_floor: dollars(0),
             }],
-            production: [
-                (UTILITY, 0, utility),
-                (FARM, farm_output, farm),
-                (CLINIC, 0, clinic),
-            ]
-            .into_iter()
-            .map(
-                |(s, output_buffer, planned_batches)| ProductionDemandPolicy {
+            production: self
+                .producers()
+                .into_iter()
+                .map(|s| ProductionDemandPolicy {
                     process_id: process(s),
                     site_id: site(s),
-                    output_buffer,
-                    planned_batches,
-                },
-            )
-            .collect(),
-            attendance: (0..4)
+                    output_buffer: if s == FARM { farm_output } else { 0 },
+                    planned_batches: self.planned_batches(s),
+                })
+                .collect(),
+            attendance: (0..self.site_count())
                 .map(|i| AttendancePlan {
                     site_id: site(i),
                     unit_id: self::hours(),
                     period: 1,
-                    planned_hours: hours[i],
+                    planned_hours: self.planned_hours(i),
                 })
                 .collect(),
             last_household_admission_period: 0,
@@ -654,7 +810,7 @@ impl World {
 
     fn financial(&self) -> FinancialInstitutions {
         let mut f = FinancialInstitutions::empty();
-        for i in 0..4 {
+        for i in 0..self.site_count() {
             f.ownership.push(OwnershipClaim {
                 issuer_site_id: site(i),
                 beneficiary: AccountId::Household(owner()),
@@ -792,12 +948,18 @@ impl World {
         let need = self.need();
         let [utility, farm, clinic] = self.batches();
         let farm_output = farm * OPENING_FARM_YIELD;
-        let mut accounts: Vec<_> = (0..4)
+        let mut accounts: Vec<_> = (0..self.site_count())
             .map(|i| CashAccount {
                 id: AccountId::Site(site(i)),
-                cash: self.cash[i],
+                cash: self.cash[if i < 4 { i } else { CLINIC }],
             })
             .collect();
+        if let Some((principal, _, cash)) = self.staff_account() {
+            accounts.push(CashAccount {
+                id: AccountId::Household(principal),
+                cash,
+            });
+        }
         for (principal, _, _, cash) in self.households() {
             accounts.push(CashAccount {
                 id: AccountId::Household(principal),
@@ -849,7 +1011,7 @@ impl World {
                 amount: unit_cost(self.price[SHOP], persons * rate),
             });
         }
-        let equity = (0..4)
+        let equity = (0..self.site_count())
             .map(|i| EquityCarryingValue {
                 owner: AccountId::Household(owner()),
                 issuer_site_id: site(i),
@@ -858,32 +1020,33 @@ impl World {
             .collect();
         let costs = HistoricalCostBook::open(&book, carrying, vec![], equity, vec![])
             .expect("the small world opens its historical costs");
-        let hours = self.site_hours();
         let horizon = self.periods + 2;
-        let capacity = [utility, 2 * farm, clinic];
+        let capacity = [utility, 2 * farm, clinic, 0, clinic];
         MaterialCircuitState {
             period: 1,
             accounting: CircuitAccounting::Monetary(Box::new(MonetaryCircuit {
                 aid: AidBook::default(),
                 household_time: HouseholdTimeAccounting::NotModeled,
                 financial: self.financial(),
-                member_labor: (0..4)
+                member_labor: (0..self.site_count())
                     .map(|i| MemberLaborCapacityRow {
                         member_id: member(i),
                         period: 1,
-                        available_hours: hours[i],
+                        available_hours: self.offered(i),
                     })
                     .collect(),
                 costs,
                 book,
                 recurring: Some(Box::new(self.recurring())),
-                employment: (0..4)
+                employment: (0..self.site_count())
                     .map(|i| EmploymentTerms {
                         member_id: member(i),
                         site_id: site(i),
                         unit_id: self::hours(),
                         payee: worker(i),
-                        compensation: LaborCompensation::Wage(self.wage[i]),
+                        compensation: LaborCompensation::Wage(
+                            self.wage[if i < 4 { i } else { CLINIC }],
+                        ),
                     })
                     .collect(),
             })),
@@ -915,7 +1078,7 @@ impl World {
                 .collect(),
             capacities: (1..=horizon)
                 .flat_map(|period| {
-                    (0..3).map(move |i| CapacityRow {
+                    self.producers().into_iter().map(move |i| CapacityRow {
                         process_id: process(i),
                         site_id: site(i),
                         period,
@@ -923,32 +1086,40 @@ impl World {
                     })
                 })
                 .collect(),
-            labor: (0..4)
+            labor: (0..self.site_count())
                 .map(|i| LaborCapacityRow {
                     site_id: site(i),
                     unit_id: self::hours(),
                     period: 1,
-                    available: hours[i],
+                    available: self.offered(i),
                 })
                 .collect(),
-            production_commitments: [utility, farm, clinic]
+            production_commitments: self
+                .producers()
                 .into_iter()
-                .enumerate()
-                .map(|(i, planned_batches)| ProductionCommitment {
+                .map(|i| ProductionCommitment {
                     process_id: process(i),
                     site_id: site(i),
                     period: 1,
-                    planned_batches,
+                    planned_batches: self.planned_batches(i),
                 })
                 .collect(),
-            final_demand_principals: self
-                .households()
-                .into_iter()
-                .map(|(id, _, _, _)| FinalDemandPrincipal {
-                    id,
-                    location: place(),
-                })
-                .collect(),
+            final_demand_principals: {
+                let mut principals: Vec<_> = self
+                    .households()
+                    .into_iter()
+                    .map(|(id, _, _, _)| id)
+                    .chain(self.staff_account().map(|row| row.0))
+                    .collect();
+                principals.sort_unstable();
+                principals
+                    .into_iter()
+                    .map(|id| FinalDemandPrincipal {
+                        id,
+                        location: place(),
+                    })
+                    .collect()
+            },
             final_demand_orders: vec![],
             maintenance_service: None,
             capacity_reservations: CapacityReservations::default(),
@@ -958,7 +1129,9 @@ impl World {
     fn connections(&self) -> Vec<ServiceConnection> {
         let mut rows = vec![];
         for (principal, _, _, _) in self.households() {
-            for (g, provider) in [(POWER, UTILITY), (CARE, CLINIC)] {
+            let mut providers = vec![(POWER, UTILITY)];
+            providers.extend(self.clinics().into_iter().map(|clinic| (CARE, clinic)));
+            for (g, provider) in providers {
                 rows.push(ServiceConnection {
                     provider_site_id: site(provider),
                     buyer: AccountId::Household(principal),
@@ -967,7 +1140,8 @@ impl World {
                 });
             }
         }
-        for buyer in [FARM, CLINIC] {
+        let buyers = std::iter::once(FARM).chain(self.clinics());
+        for buyer in buyers {
             rows.push(ServiceConnection {
                 provider_site_id: site(UTILITY),
                 buyer: AccountId::Site(site(buyer)),
@@ -981,8 +1155,7 @@ impl World {
 
     /// One staffing pool per site, its whole workforce employed, its last request the opening's.
     fn staffing(&self) -> (Vec<StaffingPoolBinding>, StaffingState) {
-        let hours = self.site_hours();
-        let bindings: Vec<_> = (0..4)
+        let bindings: Vec<_> = (0..self.site_count())
             .map(|i| {
                 let source = if i == SHOP {
                     StaffingWorkSource::MerchantHandling(site(i))
@@ -993,7 +1166,7 @@ impl World {
                     StaffingPoolId::from_bytes(site(i).as_bytes()),
                     site(i),
                     self::hours(),
-                    self.workers[i],
+                    self.workers_of(i),
                     StaffingPolicy::one_period(self.hours_per_person).expect("a positive schedule"),
                     vec![source],
                 )
@@ -1004,7 +1177,7 @@ impl World {
             .iter()
             .enumerate()
             .map(|(i, binding)| {
-                StaffingPoolState::try_new(binding.clone(), self.workers[i], 0, hours[i])
+                StaffingPoolState::try_new(binding.clone(), self.workers_of(i), 0, self.offered(i))
                     .expect("the whole workforce is employed")
             })
             .collect();
@@ -1071,6 +1244,8 @@ fn account_name(id: AccountId) -> &'static str {
         AccountId::Site(s) if s == site(FARM) => "farm",
         AccountId::Site(s) if s == site(CLINIC) => "clinic",
         AccountId::Site(s) if s == site(SHOP) => "shop",
+        AccountId::Site(s) if s == site(4) => "clinic2",
+        AccountId::Household(h) if h == worker(4) => "w_clinic2",
         AccountId::Household(h) if h == worker(UTILITY) => "w_utility",
         AccountId::Household(h) if h == worker(FARM) => "w_farm",
         AccountId::Household(h) if h == worker(CLINIC) => "w_clinic",
@@ -1084,7 +1259,7 @@ fn account_name(id: AccountId) -> &'static str {
 }
 
 fn site_index(id: SiteId) -> usize {
-    (0..4)
+    (0..5)
         .find(|&i| site(i) == id)
         .expect("a site of the small world")
 }
@@ -1095,11 +1270,16 @@ fn good_index(id: GoodId) -> usize {
         .expect("a good of the small world")
 }
 
-fn economy(state: &MaterialCircuitState) -> &MonetaryCircuit {
+pub(crate) fn economy(state: &MaterialCircuitState) -> &MonetaryCircuit {
     let CircuitAccounting::Monetary(e) = &state.accounting else {
         panic!("the small world is monetary")
     };
     e
+}
+
+/// The first four of five slots: the sites every world has.
+fn first4<T: Copy>(row: [T; 5]) -> [T; 4] {
+    [row[0], row[1], row[2], row[3]]
 }
 
 type TierMeasures = (
@@ -1144,8 +1324,8 @@ fn tier_measures(closed: &MaterialCircuitTransition) -> TierMeasures {
 fn snapshot(
     catalog: &MaterialCatalog,
     closed: &MaterialCircuitTransition,
-    asked: [u64; 4],
-    employed: [u64; 4],
+    asked: [u64; 5],
+    employed: [u64; 5],
 ) -> Snapshot {
     let state = &closed.state;
     let e = economy(state);
@@ -1157,7 +1337,7 @@ fn snapshot(
         cash.insert(name, row.cash.micro_units() / 1_000_000);
     }
     let recurring = e.recurring.as_ref().expect("the world is recurring");
-    let mut planned = [0; 4];
+    let mut planned = [0; 5];
     for row in &recurring.production {
         planned[site_index(row.site_id)] = row.planned_batches;
     }
@@ -1166,16 +1346,16 @@ fn snapshot(
             planned[SHOP] = row.planned_hours;
         }
     }
-    let mut hours_planned = [0; 4];
-    let mut hours_attended = [0; 4];
-    let mut hours_used = [0; 4];
+    let mut hours_planned = [0; 5];
+    let mut hours_attended = [0; 5];
+    let mut hours_used = [0; 5];
     for row in &closed.labor_use {
         let i = site_index(row.site_id);
         hours_planned[i] = row.planned_hours;
         hours_attended[i] = row.funded_hours + row.non_wage_hours;
         hours_used[i] = row.used_hours;
     }
-    let mut output = [0; 4];
+    let mut output = [0; 5];
     for row in &closed.production {
         let i = site_index(row.site_id);
         let per_batch = catalog
@@ -1186,7 +1366,7 @@ fn snapshot(
             .quantity_per_batch;
         output[i] = row.produced_batches * per_batch;
     }
-    let mut sales = [0; 4];
+    let mut sales = [0; 5];
     for row in &closed.local_transfers {
         sales[site_index(row.supplier_site_id)] += row.quantity;
         output[site_index(row.buyer_site_id)] += row.quantity;
@@ -1197,11 +1377,11 @@ fn snapshot(
     for row in &closed.service_markets {
         sales[site_index(row.site_id)] += row.performed_quantity;
     }
-    let mut stock = [0; 4];
+    let mut stock = [0; 5];
     for row in &state.inventory {
         stock[site_index(row.site_id)] += row.quantity;
     }
-    let mut price_cents = [0; 4];
+    let mut price_cents = [0; 5];
     for row in &recurring.offers {
         price_cents[site_index(row.site_id)] = row.unit_price.micro_units() / 10_000;
     }
@@ -1232,7 +1412,7 @@ fn snapshot(
             .entry(account_name(AccountId::Household(row.principal_id)))
             .or_insert([0; 3])[g] += row.unmet_quantity;
     }
-    let mut cleared_cents = [0; 4];
+    let mut cleared_cents = [0; 5];
     for row in &closed.market_clearings {
         let i = site_index(row.site_id);
         cleared_cents[i] = cleared_cents[i].max(row.clearing_price.micro_units() / 10_000);
@@ -1253,22 +1433,22 @@ fn snapshot(
         program_paid,
         covered,
         period: state.period - 1,
-        cleared_cents,
+        cleared_cents: first4(cleared_cents),
         want_bought,
         tier_values,
         standards,
         cash,
         micro_cash,
-        planned,
-        asked,
-        hours_planned,
-        hours_attended,
-        hours_used,
-        employed,
-        output,
-        stock,
-        price_cents,
-        sales,
+        planned: first4(planned),
+        asked: first4(asked),
+        hours_planned: first4(hours_planned),
+        hours_attended: first4(hours_attended),
+        hours_used: first4(hours_used),
+        employed: first4(employed),
+        output: first4(output),
+        stock: first4(stock),
+        price_cents: first4(price_cents),
+        sales: first4(sales),
         required,
         bought,
         consumed,
@@ -1326,9 +1506,14 @@ pub(crate) fn run_driven(world: &World, employed: impl Fn(u64) -> [u64; 4]) -> V
     run_staffed(world, Some(&employed), &mut |_, _| {})
 }
 
+/// `run_driven` for a world of any number of sites: `employed(p)` holds one count for each.
+pub(crate) fn run_driven_sites(world: &World, employed: impl Fn(u64) -> Vec<u64>) -> Vec<Snapshot> {
+    run_staffed_sites(world, Some(&employed), &mut |_, _| {})
+}
+
 /// The one member of a site's pool, as the engine's staffing sees it.
 fn member_state(world: &World, site_index: usize, employed: u64) -> StaffingMemberState {
-    let force = world.workers[site_index];
+    let force = world.workers_of(site_index);
     let binding = StaffingMemberBinding::from_living_force(
         member(site_index),
         worker(site_index),
@@ -1343,7 +1528,7 @@ fn member_state(world: &World, site_index: usize, employed: u64) -> StaffingMemb
 pub(crate) struct Staffed {
     pub labor: Vec<LaborCapacityRow>,
     pub receipts: Vec<StaffingMemberReceipt>,
-    pub employed: [u64; 4],
+    pub employed: Vec<u64>,
 }
 impl Staffed {
     /// One member row for each site's labor row.
@@ -1375,11 +1560,21 @@ pub(crate) fn staff_by_hand(
     before: [u64; 4],
     after: [u64; 4],
 ) -> Staffed {
+    staff_by_hand_sites(world, period, &before, &after)
+}
+
+/// `staff_by_hand` for a world of any number of sites.
+pub(crate) fn staff_by_hand_sites(
+    world: &World,
+    period: u64,
+    before: &[u64],
+    after: &[u64],
+) -> Staffed {
     let mut labor = Vec::new();
     let mut receipts = Vec::new();
-    for i in 0..4 {
+    for i in 0..world.site_count() {
         labor.push(labor_row(world, period, i, after[i]));
-        let force = world.workers[i];
+        let force = world.workers_of(i);
         let (hires, separations) = (
             after[i].saturating_sub(before[i]),
             before[i].saturating_sub(after[i]),
@@ -1407,13 +1602,35 @@ pub(crate) fn staff_by_hand(
     Staffed {
         labor,
         receipts,
-        employed: after,
+        employed: after.to_vec(),
     }
 }
 
 pub(crate) fn run_staffed(
     world: &World,
     by_hand: Option<&dyn Fn(u64) -> [u64; 4]>,
+    observe: &mut dyn FnMut(u64, &MaterialCircuitTransition),
+) -> Vec<Snapshot> {
+    let widened = by_hand.map(|employed| move |period: u64| employed(period).to_vec());
+    run_staffed_sites(
+        world,
+        widened
+            .as_ref()
+            .map(|employed| employed as &dyn Fn(u64) -> Vec<u64>),
+        observe,
+    )
+}
+
+/// The slots of a row of five that a world of four sites does not fill stay 0.
+fn five(counts: &[u64]) -> [u64; 5] {
+    let mut row = [0; 5];
+    row[..counts.len()].copy_from_slice(counts);
+    row
+}
+
+pub(crate) fn run_staffed_sites(
+    world: &World,
+    by_hand: Option<&dyn Fn(u64) -> Vec<u64>>,
     observe: &mut dyn FnMut(u64, &MaterialCircuitTransition),
 ) -> Vec<Snapshot> {
     let (catalog, mut state) = world.build();
@@ -1424,23 +1641,25 @@ pub(crate) fn run_staffed(
         .expect("the book totals")
         .micro_units();
     let mut rows = Vec::new();
-    let mut before = world.workers;
+    let mut before: Vec<u64> = (0..world.site_count())
+        .map(|i| world.workers_of(i))
+        .collect();
     for period in 1..=world.periods {
         let closed = babylon_material_circuit::close_material_period(&catalog, &state)
             .unwrap_or_else(|e| panic!("period {period} closes: {e:?}"));
         let requests = closed
             .staffing_requests(&catalog, &bindings)
             .unwrap_or_else(|e| panic!("period {period} asks for staff: {e:?}"));
-        let mut asked = [0; 4];
+        let mut asked = [0; 5];
         for request in &requests {
             asked[site_index(request.site_id())] += request.hours();
         }
         let staffed = if let Some(employed) = by_hand {
-            staff_by_hand(world, period, before, employed(period))
+            staff_by_hand_sites(world, period, &before, &employed(period))
         } else {
             let staffed = babylon_material_circuit::advance_staffing(&staffing, &requests)
                 .unwrap_or_else(|e| panic!("period {period} staffs: {e:?}"));
-            let mut employed = [0; 4];
+            let mut employed = vec![0; world.site_count()];
             let mut receipts = Vec::new();
             for receipt in staffed.receipts() {
                 let i = site_index(receipt.binding().site_id());
@@ -1464,8 +1683,8 @@ pub(crate) fn run_staffed(
             .finish_with_staffing(&catalog, staffed.labor, members, &staffed.receipts)
             .unwrap_or_else(|e| panic!("period {period} finishes: {e:?}"));
         observe(period, &closed);
-        before = staffed.employed;
-        let row = snapshot(&catalog, &closed, asked, staffed.employed);
+        before.clone_from(&staffed.employed);
+        let row = snapshot(&catalog, &closed, asked, five(&staffed.employed));
         assert_eq!(
             row.total_money, opening_money,
             "period {period}: money is conserved"
@@ -1553,4 +1772,11 @@ pub(crate) fn describe(name: &str, rows: &[Snapshot]) -> String {
         }
     }
     text
+}
+
+pub(crate) fn good_of(index: usize) -> GoodId {
+    good(index)
+}
+pub(crate) fn site_name(id: SiteId) -> usize {
+    site_index(id)
 }

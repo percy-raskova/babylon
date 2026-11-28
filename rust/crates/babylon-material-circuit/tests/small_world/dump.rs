@@ -6,7 +6,7 @@ use super::support::{self, Push, World};
 #[test]
 #[ignore = "prints the record's tables; it asserts nothing"]
 fn dump_every_run() {
-    let runs = [
+    let runs = vec![
         ("quiet", World::plain()),
         ("taxed quiet", World::taxed()),
         ("market quiet", World::plain().with_market()),

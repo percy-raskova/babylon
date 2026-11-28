@@ -432,11 +432,23 @@ fn execute_production(
     state.production_commitments = later;
     // With a market policy the stage's orders are not admitted yet: batches are capped by what
     // buyers could fund at the posted prices, and the orders are priced once the output is known.
-    let funded = match phase {
+    let mut funded = match phase {
         Some(this) if catalog.market_clearing.is_some() => {
             Some(services.funded_at_quotes(catalog, state, this)?)
         }
         _ => None,
+    };
+    // A product a household's shared request reaches may be carried to (C6): its batches are its plan's, and are
+    // cut to what its admitted orders need once the stage's markets are admitted.
+    let open = match (phase, funded.as_mut()) {
+        (Some(this), Some(funded)) => {
+            let open = services.open_to_carry(catalog, this)?;
+            for key in &open {
+                funded.insert(*key, u64::MAX);
+            }
+            open
+        }
+        _ => BTreeSet::new(),
     };
     let mut allocations = allocate_production_batches(
         catalog,
@@ -451,6 +463,12 @@ fn execute_production(
     if let Some(stage) = phase.filter(|_| catalog.market_clearing.is_some()) {
         let potential = crate::services::potential_output(catalog, &commitments, &allocations)?;
         services.admit_stage(catalog, state, stage, &potential, costs, movements, markets)?;
+        services.cut_to_admitted(
+            catalog,
+            state.period,
+            &open,
+            (&commitments, &mut allocations),
+        )?;
     }
     if phase.is_some() {
         services.allocate(catalog, state, &commitments, &mut allocations)?;

@@ -21,3 +21,6 @@ mod spare_money;
 
 #[path = "small_world/dump.rs"]
 mod dump;
+
+#[path = "small_world/shared_custom.rs"]
+mod shared_custom;

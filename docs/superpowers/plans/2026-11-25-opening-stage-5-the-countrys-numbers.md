@@ -4606,10 +4606,17 @@ Commit `fix(material-circuit): a buyer's order is shared over its makers`.
 `min(maximum_purchase, target_stock - (stock + inbound))`, and `replenish` walks the markets in the order of the
 suppliers' ids, counting what earlier rows were sold as inbound. So a buyer with several makers of a good fills
 them one after another: the first take their whole cap, the last gets what is left. Whenever a buyer orders
-less than the sum of its caps (after Task 14l: on day one, by about 5.6%; in play: whenever it uses less than
-its whole force would), the shortfall of EVERY buyer lands on the makers whose ids sort last, and a maker's
-plan rule doubles a change in what it shipped. The compiler deals a buyer's makers by shares (`dealing.rs`
-`caps`); the engine never read them as shares.
+less than the sum of its caps (after Task 14l: on day one; in play: whenever it uses less than its whole
+force would), the shortfall of EVERY buyer lands on the makers whose ids sort last, and a maker's plan rule
+doubles a change in what it shipped. The compiler deals a buyer's makers by shares (`dealing.rs` `caps`); the
+engine never read them as shares.
+
+**Counted on the compiled opening** (27 November, a throwaway static probe at `be97373d0`; buyers with a
+process; the first order taken as what the opening plan uses). Today every row orders its whole cap. With
+Task 14l alone, of the 943 domestic makers of the four goods 73 are asked for nothing (6 of them are asked for
+nothing today as well), 39 for under half of their caps and 315 for half to nine tenths, while 342 keep 98% or
+more. With the shares, none is asked for nothing beyond those 6, and 826 lie between 90% and 98% of their caps.
+A shop opens at its target and orders what it sold, over two or three makers: the same rule shares that order.
 
 **Decision.** A new switch of the market policy, `restock_by_shares: bool` on `MarketClearingPolicy` (the policy
 is never encoded, so no stored byte moves). The national compiler sets it under schema 8; the bench's
@@ -4741,21 +4748,24 @@ this site (the rows of `tables.performed` whose buyer is the site), `others` as 
 changes. Told to the Director on 27 November: the rule then differs from its round-nine twin and is proved
 again on the bench rows.
 
-**Files:** `rust/crates/babylon-material-circuit/src/adjustment/bound.rs` and its tests;
-`rust/crates/babylon-material-circuit/tests/adjustment_bench/` (a row writer for the long tests).
+**Files:** `rust/crates/babylon-material-circuit/src/adjustment/bound.rs` and its tests. No file under
+`rust/crates/babylon-material-circuit/tests/adjustment_bench/` is edited: a long test that no longer reproduces
+already names each differing run and writes its rows (`compare.rs` `assert_set`).
 
 - [ ] **Step 1: the failing tests,** in the engine. A provider that performed 1,000 units, 990 for others and 10
   for a site whose batch takes 1 unit, and plans 990: the site may hire for 9 batches (today: none). The same
   provider planning 1,000 or more: as today. A site that took nothing in the closed period: as today.
 - [ ] **Step 2: the rule,** the engine's default tests (the quiet worlds stay still for 34 periods).
-- [ ] **Step 3: the bench rows.** The long tests of the forms that hold the bound
-  (`reproduces_pc_{bound,stop,rest,restart,down}_400` and their `_nat` twins) are run once, in the background,
-  one cargo process, with a new environment variable `ADJUSTMENT_BENCH_ROWS=<directory>` that makes a long test
-  write each run's projected rows as `<set>/<run>.tsv` (test support only). Hand over: for each of the sets, the
-  runs whose digest differs from the committed one, with both digests, and the directory of the rows. DO NOT
-  edit a digest file. Then return blocked=true with that list: the lead judges the Director's three lines on the
-  new rows and moves the digests.
-- [ ] **Step 4: commit** the rule, its tests and the row writer (the commit is made before Step 3's run).
+- [ ] **Step 3: commit** the rule and its tests.
+- [ ] **Step 4: the bench rows.** The long tests of the forms that hold the bound are run once, in the
+  background, as one cargo process:
+  `mise run rust:test:q -- -p babylon-material-circuit --test adjustment_bench --run-ignored only -E 'test(/^reproduces_pc_(bound|stop|rest|restart|down)/)'`.
+  A test whose runs no longer reproduce FAILS, and that is expected here: `assert_set` names every run whose
+  digest differs, with the first differing period and column, and writes that run's projected rows under the
+  target directory (`CARGO_TARGET_TMPDIR/adjustment-bench/<set>/<run>.tsv`). Copy those directories to the place
+  the run's orders name and hand over, for each set, the runs that differ and the line `assert_set` printed for
+  each, and the sets that still reproduce. DO NOT edit a digest file and do not change the tests. Then return
+  blocked=true with that list: the lead judges the Director's three lines on the new rows and moves the digests.
 
 ### Task 14e: The builder's rules mended (the builder only)
 

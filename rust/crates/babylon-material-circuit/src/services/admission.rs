@@ -6,7 +6,7 @@ use super::ServiceOrder;
 use super::ServicePerformanceReceipt;
 use super::UnitId;
 use super::MAX_SERVICE_RECEIPTS_PER_PERIOD;
-use crate::clearing::{self, MarketMoment, MarketTable};
+use crate::clearing::{self, LimitIndex, MarketMoment, MarketTable};
 use crate::inventory::InventoryLedger;
 use crate::tiers::HouseholdLists;
 use crate::valuation::CostClose;
@@ -527,13 +527,18 @@ pub(super) fn funded_at_quotes(
 
 /// What a market's buyers get, and the price they pay.
 fn price_stage_market(
-    books: (&MaterialCatalog, &MaterialCircuitState, &CostClose),
+    books: (
+        &MaterialCatalog,
+        &MaterialCircuitState,
+        &CostClose,
+        &LimitIndex,
+    ),
     moment: MarketMoment,
     members: &[&Request],
     supply: Option<u64>,
     markets: &mut MarketTable,
 ) -> Result<(Currency, Vec<u64>)> {
-    let (catalog, state, costs) = books;
+    let (catalog, state, costs, limits) = books;
     let CircuitAccounting::Monetary(e) = &state.accounting else {
         return Err(MaterialCircuitError::MonetaryInvariant);
     };
@@ -571,11 +576,10 @@ fn price_stage_market(
             let limit = match request.buyer {
                 AccountId::Site(site) => Some(clearing::limit_price(
                     catalog,
+                    limits,
                     state,
                     costs,
-                    site,
-                    request.good,
-                    request.unit,
+                    (site, request.good, request.unit),
                     posted,
                 )?),
                 _ => None,
@@ -693,6 +697,7 @@ pub(super) fn admit_stage(
 ) -> Result<()> {
     let (phase, potential) = phase;
     let (markets, costs, lists) = books;
+    let index = LimitIndex::of_state(catalog, state);
     let owed = funded_receipts(catalog, state, phase, performance)?;
     let moment = match phase {
         ServiceStage::UtilityProvision => MarketMoment::Utility,
@@ -709,8 +714,13 @@ pub(super) fn admit_stage(
                 .saturating_sub(owed.get(&key).copied().unwrap_or(0))
         });
         if lists.is_empty() {
-            let (price, quantities) =
-                price_stage_market((catalog, state, costs), moment, &members, supply, markets)?;
+            let (price, quantities) = price_stage_market(
+                (catalog, state, costs, &index),
+                moment,
+                &members,
+                supply,
+                markets,
+            )?;
             for (request, quantity) in members.into_iter().zip(quantities) {
                 performance.push(book_order(
                     state,
@@ -723,7 +733,7 @@ pub(super) fn admit_stage(
             continue;
         }
         let cleared = super::tiers::price_market(
-            (catalog, state, costs),
+            (catalog, state, costs, &index),
             moment,
             &members,
             supply,

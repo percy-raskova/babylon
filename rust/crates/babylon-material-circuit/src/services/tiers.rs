@@ -3,7 +3,7 @@
 
 use super::admission::{self, Request};
 use super::{MaterialCircuitError, MaterialCircuitState, Result};
-use crate::clearing::{self, BidRung, LadderBid, MarketMoment, MarketTable};
+use crate::clearing::{self, BidRung, LadderBid, LimitIndex, MarketMoment, MarketTable};
 use crate::tiers::{HouseholdLists, ListRung};
 use crate::valuation::CostClose;
 use crate::{AccountId, CircuitAccounting, MaterialCatalog, OrderId};
@@ -141,12 +141,17 @@ fn lookup(rows: &[(OrderId, u64)], order: OrderId) -> u64 {
 
 /// The bid of one buyer at a market: a household's rungs, or a business's one rung and its limit.
 fn seat_of(
-    books: (&MaterialCatalog, &MaterialCircuitState, &CostClose),
+    books: (
+        &MaterialCatalog,
+        &MaterialCircuitState,
+        &CostClose,
+        &LimitIndex,
+    ),
     lists: &HouseholdLists,
     buyer: &Buyer<'_>,
     pricing: (Currency, bool),
 ) -> Result<Seat> {
-    let (catalog, state, costs) = books;
+    let (catalog, state, costs, index) = books;
     let (posted, limited) = pricing;
     let CircuitAccounting::Monetary(e) = &state.accounting else {
         return Err(MaterialCircuitError::MonetaryInvariant);
@@ -165,11 +170,10 @@ fn seat_of(
     if limited && wanted(&seat)? > 0 && seat.bid.purse.micro_units() > 0 {
         seat.bid.limit = Some(clearing::limit_price(
             catalog,
+            index,
             state,
             costs,
-            site,
-            request.good,
-            request.unit,
+            (site, request.good, request.unit),
             posted,
         )?);
     }
@@ -222,7 +226,12 @@ fn paired(orders: &[OrderId], quantities: &[u64]) -> Vec<(OrderId, u64)> {
 /// What a market's buyers get, the price they pay and the orders they fund. A want that money
 /// cannot reach at the posted price leaves no order.
 pub(super) fn price_market<'a>(
-    books: (&MaterialCatalog, &MaterialCircuitState, &CostClose),
+    books: (
+        &MaterialCatalog,
+        &MaterialCircuitState,
+        &CostClose,
+        &LimitIndex,
+    ),
     moment: MarketMoment,
     members: &[&'a Request],
     supply: Option<u64>,
@@ -369,6 +378,7 @@ mod tests {
     fn seat(requested: u64) -> Result<Seat> {
         let (catalog, state) = unlimited_world();
         let costs = CostClose::new(&state, &catalog);
+        let index = LimitIndex::of_state(&catalog, &state);
         let request = request(requested);
         let buyer = Buyer {
             key: request.order_id,
@@ -379,7 +389,7 @@ mod tests {
         };
         let posted = Currency::from_micro_units(50_000_000);
         seat_of(
-            (&catalog, &state, &costs),
+            (&catalog, &state, &costs, &index),
             &HouseholdLists::default(),
             &buyer,
             (posted, true),

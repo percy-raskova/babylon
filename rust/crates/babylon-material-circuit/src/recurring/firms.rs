@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use babylon_kernel::currency::Currency;
 
 use super::AttendancePlan;
-use crate::clearing::{MarketBid, MarketMoment, MarketTable, Offer};
+use crate::clearing::{LimitIndex, MarketBid, MarketMoment, MarketTable, Offer};
 use crate::transition::MaterialContext;
 use crate::valuation::CostClose;
 use crate::LocalRetailFulfillmentReceipt;
@@ -303,6 +303,7 @@ fn restock_at_posted_price(
 struct Market<'a> {
     catalog: &'a MaterialCatalog,
     costs: &'a CostClose,
+    index: &'a LimitIndex,
     offer: Offer<'a>,
     table: &'a mut MarketTable,
 }
@@ -335,11 +336,10 @@ fn restock_at_market_price(
                 purse: Currency::from_micro_units(purse),
                 limit: Some(crate::clearing::limit_price(
                     market.catalog,
+                    market.index,
                     state,
                     market.costs,
-                    policy.buyer_site_id,
-                    policy.good_id,
-                    policy.unit_id,
+                    (policy.buyer_site_id, policy.good_id, policy.unit_id),
                     quote,
                 )?),
             });
@@ -424,9 +424,11 @@ pub(crate) fn replenish(
         }
     }
     if !by_market.is_empty() {
+        let index = LimitIndex::of_state(catalog, state);
         let mut market = Market {
             catalog,
             costs,
+            index: &index,
             offer: Offer::new(catalog, state)?,
             table: markets,
         };

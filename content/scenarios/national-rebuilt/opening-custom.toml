@@ -1,0 +1,7 @@
+# Shared custom on the rebuilt country (Task 12 of the shared custom and own pace plan).
+#
+# Read joined to the rebuilt scenario's defines (`defines + "\n" + this file`). With `shared = true` every
+# account of the country holds every seller of its place by the same weights; the defines are not edited.
+
+[opening_custom]
+shared = true

@@ -1,5 +1,6 @@
 //! Finite supplier preferences, recurring household purchases and funded offers.
-use super::dealing::{self, Dealt, Need};
+use super::custom::{self, SharedDealt};
+use super::dealing::{self, Dealt, Exports, Need};
 use super::routes::Network;
 use super::{actors, templates, ActorContext, Builder, NationalOpeningError, Result};
 use crate::national_economy::grain::FinancialDomainId;
@@ -113,7 +114,84 @@ impl ProviderLocations {
 pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     builder.luxury_scales = templates::luxury_scales(builder)?;
     open_prices(builder)?;
-    let retailers = local_retailers(builder)?;
+    let (retailers, retail_hours) = local_retailers(builder)?;
+    let sites_by_good = post_offers(builder)?;
+    let providers = sites_by_good
+        .into_iter()
+        .map(|(good, sites)| (good, ProviderLocations::new(sites, &builder.actors)))
+        .collect();
+    let mut network = Network::new(builder.transport)?;
+    let mut preferences = Preferences::default();
+    let dealt = dealing::deal_services(builder, &providers, &mut network)?;
+    let shops = dealing::deal_shops(builder)?;
+    // The workplaces' service rows are settled before the households' (`producers` writes them later): a seller's
+    // room for households is its reach less what its workplaces ask of it.
+    let exported = dealing::exports(builder, &providers, &mut network, &mut preferences)?;
+    let shared = custom::deal(
+        builder,
+        &custom::Sellers {
+            providers: &providers,
+            dealt: &dealt,
+            exported: &exported,
+            retail_hours: &retail_hours,
+        },
+        &mut network,
+        &mut preferences,
+    )?;
+    let retail = households(
+        builder,
+        &retailers,
+        &providers,
+        &mut network,
+        &mut preferences,
+        &Dealings {
+            services: &dealt,
+            shops: &shops,
+            shared: shared.rows(),
+        },
+    )?;
+    producers(
+        builder,
+        &providers,
+        &mut network,
+        &mut preferences,
+        (&dealt, &exported),
+    )?;
+    super::equipment::wire(builder, &providers, &mut network, &mut preferences)?;
+    dealing::deal_goods(builder, &providers, &mut network, &mut preferences)?;
+    shop_offers(builder, &retail)?;
+    open_at_restocking_target(builder)?;
+    shared.write_tables(builder)?;
+    let policies = &mut builder.opening.policies;
+    policies
+        .offers
+        .sort_unstable_by_key(|r| (r.site_id, r.good_id, r.unit_id));
+    policies
+        .replenishment
+        .sort_unstable_by_key(|r| (r.buyer_site_id, r.supplier_site_id, r.good_id, r.unit_id));
+    policies
+        .household_purchases
+        .sort_unstable_by_key(|r| (r.principal_id, r.good_id, r.unit_id, r.retailer_site_id));
+    policies
+        .service_inputs
+        .sort_unstable_by_key(|r| (r.buyer_site_id, r.good_id, r.unit_id, r.provider_site_id));
+    policies.service_connections.sort_unstable();
+    check_service_bounds(
+        policies.service_inputs.len(),
+        policies.service_connections.len(),
+    )?;
+    check_shop_bounds(policies.offers.len(), policies.replenishment.len())
+}
+
+/// Every workplace with a process posts its offer and values its stock of its own product; returns the sites
+/// with people at work that make each product, by location.
+#[allow(
+    clippy::type_complexity,
+    reason = "the map is the shape `ProviderLocations::new` takes"
+)]
+fn post_offers(
+    builder: &mut Builder<'_>,
+) -> Result<BTreeMap<(GoodId, UnitId), BTreeMap<EconomicLocation, Vec<SiteId>>>> {
     let mut sites_by_good = BTreeMap::<_, BTreeMap<_, Vec<_>>>::new();
     let actors: Vec<_> = builder.actors.values().cloned().collect();
     for actor in actors {
@@ -159,49 +237,7 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
                 .push(actor.site_id);
         }
     }
-    let providers = sites_by_good
-        .into_iter()
-        .map(|(good, sites)| (good, ProviderLocations::new(sites, &builder.actors)))
-        .collect();
-    let mut network = Network::new(builder.transport)?;
-    let mut preferences = Preferences::default();
-    let dealt = dealing::deal_services(builder, &providers, &mut network)?;
-    let shops = dealing::deal_shops(builder)?;
-    let retail = households(
-        builder,
-        &retailers,
-        &providers,
-        &mut network,
-        &mut preferences,
-        &Dealings {
-            services: &dealt,
-            shops: &shops,
-        },
-    )?;
-    producers(builder, &providers, &mut network, &mut preferences, &dealt)?;
-    super::equipment::wire(builder, &providers, &mut network, &mut preferences)?;
-    dealing::deal_goods(builder, &providers, &mut network, &mut preferences)?;
-    shop_offers(builder, &retail)?;
-    open_at_restocking_target(builder)?;
-    let policies = &mut builder.opening.policies;
-    policies
-        .offers
-        .sort_unstable_by_key(|r| (r.site_id, r.good_id, r.unit_id));
-    policies
-        .replenishment
-        .sort_unstable_by_key(|r| (r.buyer_site_id, r.supplier_site_id, r.good_id, r.unit_id));
-    policies
-        .household_purchases
-        .sort_unstable_by_key(|r| (r.principal_id, r.good_id, r.unit_id));
-    policies
-        .service_inputs
-        .sort_unstable_by_key(|r| (r.buyer_site_id, r.good_id, r.unit_id, r.provider_site_id));
-    policies.service_connections.sort_unstable();
-    check_service_bounds(
-        policies.service_inputs.len(),
-        policies.service_connections.len(),
-    )?;
-    check_shop_bounds(policies.offers.len(), policies.replenishment.len())
+    Ok(sites_by_good)
 }
 
 // Only missing retailer locations need these indices. Actor locations/employment
@@ -230,7 +266,10 @@ impl RetailFallbackIndices {
     }
 }
 
-fn local_retailers(builder: &mut Builder<'_>) -> Result<BTreeMap<EconomicLocation, SiteId>> {
+/// The retailer of each place with no shop, and the hours each fallback retailer reserves for its retailing.
+type Retailers = (BTreeMap<EconomicLocation, SiteId>, BTreeMap<SiteId, u64>);
+
+fn local_retailers(builder: &mut Builder<'_>) -> Result<Retailers> {
     let mut selected = BTreeMap::new();
     for actor in builder
         .actors
@@ -255,8 +294,9 @@ fn local_retailers(builder: &mut Builder<'_>) -> Result<BTreeMap<EconomicLocatio
         .filter(|(location, _)| !selected.contains_key(location))
         .collect();
     if missing.is_empty() {
-        return Ok(selected);
+        return Ok((selected, BTreeMap::new()));
     }
+    let mut reserved = BTreeMap::new();
     let fallback = RetailFallbackIndices::new(&builder.actors, &builder.opening.staffing);
     for (location, accounts) in missing {
         let site = fallback
@@ -274,6 +314,7 @@ fn local_retailers(builder: &mut Builder<'_>) -> Result<BTreeMap<EconomicLocatio
         };
         let retail_hours = retail_hours(builder, &accounts)?;
         reserve_retail_labor(builder, site, retail_hours)?;
+        reserved.insert(site, retail_hours);
         builder.site_mut(site)?.merchant = Some(merchant);
         let index = *fallback
             .staffing
@@ -298,7 +339,7 @@ fn local_retailers(builder: &mut Builder<'_>) -> Result<BTreeMap<EconomicLocatio
         .map_err(|_| NationalOpeningError::Policy)?;
         selected.insert(location, site);
     }
-    Ok(selected)
+    Ok((selected, reserved))
 }
 
 fn reserve_retail_labor(builder: &mut Builder<'_>, site: SiteId, retail_hours: u64) -> Result<()> {
@@ -497,6 +538,92 @@ fn check_shop_bounds(offers: usize, replenishment: usize) -> Result<()> {
 struct Dealings<'a> {
     services: &'a Dealt,
     shops: &'a BTreeMap<FinalDemandPrincipalId, SiteId>,
+    /// The rows of the accounts that hold several sellers of a product (empty without shared custom).
+    shared: &'a SharedDealt,
+}
+
+/// The sellers an account holds of one product: the rows shared custom dealt it, else the one seller today's
+/// chain gives it (a shop for a stored good, a provider for a service), with the whole weight.
+fn account_sellers(
+    builder: &Builder<'_>,
+    (providers, network, preferences): (&Providers, &mut Network<'_>, &mut Preferences),
+    dealings: &Dealings<'_>,
+    (household, good, retailer): (&EconomicHouseholdSeed, &GameCommodity, SiteId),
+) -> Result<Vec<(SiteId, u64)>> {
+    if let Some(rows) = dealings
+        .shared
+        .get(&(good.good_id, good.unit_id, household.principal_id))
+    {
+        return Ok(rows.clone());
+    }
+    let seller = match good.kind {
+        CommodityKind::Storable { .. } => retailer,
+        CommodityKind::PeriodService { .. } => {
+            let found = if dealing::applies(builder.policy, household.location) {
+                let account = AccountId::Household(household.principal_id);
+                dealings
+                    .services
+                    .get(&(good.good_id, good.unit_id, account))
+                    .copied()
+            } else {
+                service_provider(
+                    providers,
+                    network,
+                    preferences,
+                    household.location,
+                    good.good_id,
+                    good.unit_id,
+                )?
+            };
+            found.ok_or(NationalOpeningError::MissingObservation)?
+        }
+    };
+    Ok(vec![(seller, custom::WHOLE)])
+}
+
+/// One purchase row for each seller an account holds of a product, each with the product's whole figures, and for
+/// a service the connection of each. A want is used where it is bought: it has no pantry, so no stock to hold.
+fn push_rows(
+    builder: &mut Builder<'_>,
+    household: &EconomicHouseholdSeed,
+    good: &GameCommodity,
+    row: &Purchase,
+    sellers: &[(SiteId, u64)],
+) -> Result<()> {
+    let maximum_purchase = super::quantity(
+        row.need
+            .checked_add(row.want)
+            .ok_or(NationalOpeningError::Arithmetic)?,
+        builder.policy.retailer_buffer_periods,
+    )?;
+    for &(seller, _) in sellers {
+        builder
+            .opening
+            .policies
+            .household_purchases
+            .push(HouseholdPurchasePolicy {
+                principal_id: household.principal_id,
+                retailer_site_id: seller,
+                good_id: good.good_id,
+                unit_id: good.unit_id,
+                target_closing_stock: if good.cargo.is_some() { row.need } else { 0 },
+                maximum_purchase,
+                enabled: true,
+            });
+        if let CommodityKind::PeriodService { .. } = good.kind {
+            builder
+                .opening
+                .policies
+                .service_connections
+                .push(ServiceConnection {
+                    provider_site_id: seller,
+                    buyer: AccountId::Household(household.principal_id),
+                    good_id: good.good_id,
+                    unit_id: good.unit_id,
+                });
+        }
+    }
+    Ok(())
 }
 
 fn households(
@@ -507,10 +634,6 @@ fn households(
     preferences: &mut Preferences,
     dealings: &Dealings<'_>,
 ) -> Result<BTreeMap<(SiteId, String), u64>> {
-    let Dealings {
-        services: dealt,
-        shops,
-    } = *dealings;
     let households = builder.opening.households.clone();
     let domain_retailers = representative_retailers(builder)?;
     let mut retail_requirements = BTreeMap::<(SiteId, String), u64>::new();
@@ -519,7 +642,8 @@ fn households(
             AccountId::Household(household.principal_id),
             household.location,
         )?;
-        let retailer = *shops
+        let retailer = *dealings
+            .shops
             .get(&household.principal_id)
             .or_else(|| domain_retailers.get(&domain))
             .or_else(|| retailers.get(&household.location))
@@ -530,59 +654,25 @@ fn households(
                 .need
                 .checked_add(row.want)
                 .ok_or(NationalOpeningError::Arithmetic)?;
-            let seller = match good.kind {
-                CommodityKind::Storable { .. } => retailer,
-                CommodityKind::PeriodService { .. } => {
-                    let account = AccountId::Household(household.principal_id);
-                    let found = if dealing::applies(builder.policy, household.location) {
-                        dealt.get(&(good.good_id, good.unit_id, account)).copied()
-                    } else {
-                        service_provider(
-                            providers,
-                            network,
-                            preferences,
-                            household.location,
-                            good.good_id,
-                            good.unit_id,
-                        )?
-                    };
-                    found.ok_or(NationalOpeningError::MissingObservation)?
-                }
-            };
-            // A want is used where it is bought: it has no pantry, so no stock to hold.
-            builder
-                .opening
-                .policies
-                .household_purchases
-                .push(HouseholdPurchasePolicy {
-                    principal_id: household.principal_id,
-                    retailer_site_id: seller,
-                    good_id: good.good_id,
-                    unit_id: good.unit_id,
-                    target_closing_stock: if good.cargo.is_some() { row.need } else { 0 },
-                    maximum_purchase: super::quantity(
-                        required,
-                        builder.policy.retailer_buffer_periods,
-                    )?,
-                    enabled: true,
-                });
-            if let CommodityKind::PeriodService { .. } = good.kind {
-                builder
-                    .opening
-                    .policies
-                    .service_connections
-                    .push(ServiceConnection {
-                        provider_site_id: seller,
-                        buyer: AccountId::Household(household.principal_id),
-                        good_id: good.good_id,
-                        unit_id: good.unit_id,
-                    });
+            let sellers = account_sellers(
+                builder,
+                (providers, &mut *network, &mut *preferences),
+                dealings,
+                (&household, &good, retailer),
+            )?;
+            push_rows(builder, &household, &good, &row, &sellers)?;
+            if matches!(good.kind, CommodityKind::PeriodService { .. }) {
                 continue;
             }
-            let total = retail_requirements.entry((retailer, row.key)).or_default();
-            *total = total
-                .checked_add(required)
-                .ok_or(NationalOpeningError::Arithmetic)?;
+            // A shop is sized on the units each account would buy of it: the account's units by its weights.
+            for ((seller, _), part) in sellers.iter().zip(custom::parts(required, &sellers)?) {
+                let total = retail_requirements
+                    .entry((*seller, row.key.clone()))
+                    .or_default();
+                *total = total
+                    .checked_add(part)
+                    .ok_or(NationalOpeningError::Arithmetic)?;
+            }
         }
     }
     check_bounds(builder.opening.policies.household_purchases.len())?;
@@ -721,9 +811,8 @@ fn producers(
     providers: &Providers,
     network: &mut Network<'_>,
     preferences: &mut Preferences,
-    dealt: &Dealt,
+    (dealt, exported): (&Dealt, &Exports),
 ) -> Result<()> {
-    let exported = dealing::exports(builder, providers, network, preferences)?;
     let actors: Vec<_> = builder.actors.values().cloned().collect();
     for actor in actors {
         if actor.process_id.is_none() {
@@ -758,22 +847,15 @@ fn producers(
                     },
                 )?,
                 CommodityKind::PeriodService { .. } => {
-                    let home = if dealing::applies(builder.policy, actor.location) {
-                        dealt
-                            .get(&(good.good_id, good.unit_id, AccountId::Site(actor.site_id)))
-                            .copied()
-                    } else {
-                        service_provider(
-                            providers,
-                            network,
-                            preferences,
-                            actor.location,
-                            good.good_id,
-                            good.unit_id,
-                        )?
-                    };
+                    let home = service_home(
+                        builder,
+                        (providers, network, preferences),
+                        dealt,
+                        &actor,
+                        &good,
+                    )?;
                     let rows = dealing::service_rows(
-                        builder, providers, &exported, &actor, key, home, required,
+                        builder, providers, exported, &actor, key, home, required,
                     )?;
                     for &(provider, cap) in &rows {
                         if provider == actor.site_id {
@@ -787,6 +869,30 @@ fn producers(
         }
     }
     Ok(())
+}
+
+/// The provider a buying workplace is dealt of a service at its own side of the border.
+pub(super) fn service_home(
+    builder: &Builder<'_>,
+    (providers, network, preferences): (&Providers, &mut Network<'_>, &mut Preferences),
+    dealt: &Dealt,
+    actor: &ActorContext,
+    good: &GameCommodity,
+) -> Result<Option<SiteId>> {
+    if dealing::applies(builder.policy, actor.location) {
+        Ok(dealt
+            .get(&(good.good_id, good.unit_id, AccountId::Site(actor.site_id)))
+            .copied())
+    } else {
+        service_provider(
+            providers,
+            network,
+            preferences,
+            actor.location,
+            good.good_id,
+            good.unit_id,
+        )
+    }
 }
 
 /// Schema 8: the part of a workplace's opening cash that is one of its service inputs counts the input at its

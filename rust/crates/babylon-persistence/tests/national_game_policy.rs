@@ -7,7 +7,7 @@ use babylon_persistence::national_economy;
 use babylon_persistence::national_economy::{
     GameHandling, GameLuxuryScale, GameMachines, GameMapBasis, GamePlaceGrant, GameProcurement,
     GameProfileWage, GameProgramRecipients, GameProgramTerms, GameWages, NationalGamePolicy,
-    NationalGamePolicyError, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    NationalGamePolicyError, OpeningCustom, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
 use std::collections::BTreeMap;
@@ -1650,5 +1650,59 @@ fn a_part_s_share_and_grant_are_read() {
     expect_error_on(
         &grants(&[("01073/north", 1)]),
         NationalGamePolicyError::Location,
+    );
+}
+
+/// The side file beside the rebuilt scenario (Task 12 of the shared custom plan).
+const OPENING_CUSTOM: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../content/scenarios/national-rebuilt/opening-custom.toml"
+));
+
+#[test]
+fn the_side_file_switches_shared_custom_on() {
+    let joined = format!("{TWELVE}\n{OPENING_CUSTOM}");
+    let policy = NationalGamePolicy::parse(&joined).expect("the defines and the side file admit");
+    assert_eq!(
+        policy.opening_custom,
+        Some(OpeningCustom {
+            shared: true,
+            room_ppm: None,
+            country_pace: None,
+            demand: Vec::new(),
+        })
+    );
+    // Without the side file there is no table, and the policy is the one the defines alone give.
+    let alone = NationalGamePolicy::parse(TWELVE).expect("the rebuilt defines admit");
+    assert_eq!(alone.opening_custom, None);
+    let off = format!("{TWELVE}\n[opening_custom]\nshared = false\n");
+    let off = NationalGamePolicy::parse(&off).expect("a switch that is off admits");
+    assert_eq!(off.opening_custom.map(|table| table.shared), Some(false));
+}
+
+#[test]
+fn the_table_is_refused_under_schema_7_and_before_its_later_keys_exist() {
+    let table = "\n[opening_custom]\nshared = true\n";
+    assert_eq!(
+        NationalGamePolicy::parse(&format!("{SOURCE}{table}")),
+        Err(NationalGamePolicyError::Shape)
+    );
+    for extra in [
+        "room_ppm = 3000\n",
+        "country_pace = true\n",
+        "[[opening_custom.demand]]\nplace = \"26163\"\nproduct = \"food\"\nunits = 1\n",
+    ] {
+        expect_error_on(
+            &format!("{TWELVE}{table}{extra}"),
+            profile("opening_custom"),
+        );
+    }
+    expect_error_on(
+        &format!("{TWELVE}\n[opening_custom]\n"),
+        NationalGamePolicyError::Syntax,
+    );
+    expect_error_on(
+        &format!("{TWELVE}{table}unknown = 1\n"),
+        NationalGamePolicyError::Syntax,
     );
 }

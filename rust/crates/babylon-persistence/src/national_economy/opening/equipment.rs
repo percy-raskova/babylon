@@ -123,6 +123,48 @@ pub(super) fn wire(
     Ok(())
 }
 
+/// The batches each domestic process's machines can serve in period 1 (schema 8), as the engine reads them
+/// (`process_available`, rolling supply): over a process's opening cohorts, the sum of `min(machines x batches a
+/// machine serves in a period, the service its machines have left)`. A process with no machines serves none.
+///
+/// # Errors
+/// `Policy` for a scenario whose machines are not counted by their workers; `Arithmetic` on overflow.
+pub(super) fn opening_batches(builder: &Builder<'_>) -> Result<BTreeMap<SiteId, u64>> {
+    let GameMachines::Workers { .. } = &builder.policy.equipment.machines else {
+        return Err(NationalOpeningError::Policy);
+    };
+    let definitions = definitions(builder)?;
+    let actors: Vec<_> = builder.actors.values().cloned().collect();
+    let ages = machine_ages(processes_with_machines(builder, &actors)?)?;
+    let mut found = BTreeMap::new();
+    for actor in &actors {
+        let (Some(process), EconomicLocation::County(_)) = (actor.process_id, actor.location)
+        else {
+            continue;
+        };
+        let definition = definitions
+            .get(&actor.function)
+            .ok_or(NationalOpeningError::Policy)?;
+        let units = machine_units(builder, actor, actor.force, definition)?;
+        let mut batches = 0_u64;
+        if units > 0 {
+            for cohort in
+                opening_cohorts(process, units, definition.service_batches_per_unit, ages)?
+            {
+                let nameplate = cohort
+                    .units
+                    .checked_mul(definition.batches_per_unit_per_period)
+                    .ok_or(NationalOpeningError::Arithmetic)?;
+                batches = batches
+                    .checked_add(nameplate.min(cohort.remaining_service_batches))
+                    .ok_or(NationalOpeningError::Arithmetic)?;
+            }
+        }
+        found.insert(actor.site_id, batches);
+    }
+    Ok(found)
+}
+
 /// What a process's sourcing reads: the sellers, the routes, the cached preferences and the processes that
 /// buy their machines abroad.
 struct Sourcing<'a, 'n> {

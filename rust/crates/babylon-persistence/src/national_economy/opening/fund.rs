@@ -348,7 +348,7 @@ fn purchases<'a>(builder: &'a Builder<'_>) -> Result<&'a Purchases> {
 ///
 /// # Errors
 /// `Arithmetic` on overflow; `Policy` when the weights sum to 0.
-fn deal_units(total: u64, weights: &[u64]) -> Result<Vec<u64>> {
+pub(super) fn deal_units(total: u64, weights: &[u64]) -> Result<Vec<u64>> {
     let overflow = || NationalOpeningError::Arithmetic;
     let sum = weights.iter().try_fold(0_u128, |sum, &w| {
         sum.checked_add(u128::from(w)).ok_or_else(overflow)

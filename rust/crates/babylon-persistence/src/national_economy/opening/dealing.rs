@@ -146,7 +146,7 @@ pub(super) fn deal(kinds: &[Vec<Custom>], stalls: &[Stall]) -> Result<BTreeMap<A
 }
 
 /// The state a stall or a buyer is in: `None` outside the counties.
-fn state(location: EconomicLocation) -> Option<[u8; 2]> {
+pub(super) fn state(location: EconomicLocation) -> Option<[u8; 2]> {
     match location {
         EconomicLocation::County(county) => Some(county.geoid().state_fips()),
         _ => None,
@@ -766,7 +766,7 @@ fn stalls(builder: &Builder<'_>, sites: &[SiteId]) -> Result<Vec<Stall>> {
 }
 
 /// The accounts carved from another, by parent: the aid donors and recipients and the support claimant.
-fn carved_parents(
+pub(super) fn carved_parents(
     builder: &Builder<'_>,
 ) -> BTreeMap<FinalDemandPrincipalId, Vec<FinalDemandPrincipalId>> {
     let mut parents = BTreeMap::<FinalDemandPrincipalId, Vec<FinalDemandPrincipalId>>::new();

@@ -1,6 +1,6 @@
 use super::builder_keys::{
-    self, RawFund, RawHandling, RawKeys, RawLuxuryScale, RawMapBasis, RawPlaceGrant, RawProgram,
-    RawWant,
+    self, RawFund, RawHandling, RawKeys, RawLuxuryScale, RawMapBasis, RawOpeningCustom,
+    RawPlaceGrant, RawProgram, RawWant,
 };
 use super::{
     GameCommodity, GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy,
@@ -69,6 +69,7 @@ struct RawPolicy {
     programs: Option<Vec<RawProgram>>,
     luxury_scale: Option<RawLuxuryScale>,
     place_grants: Option<Vec<RawPlaceGrant>>,
+    opening_custom: Option<RawOpeningCustom>,
     counterpart: BTreeMap<String, RawProfile>,
     dependency: RawDependency,
 }
@@ -450,6 +451,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         crossing_services,
         country_services: keys.country_services,
         place_grants: keys.place_grants,
+        opening_custom: keys.opening_custom,
         map_basis: keys.map_basis,
         counterparts,
         dependency,
@@ -503,6 +505,7 @@ fn raw_keys(raw: &mut RawPolicy) -> RawKeys {
         place_services: raw.markets.place_services.take(),
         country_services: raw.markets.country_services.take(),
         place_grants: raw.place_grants.take(),
+        opening_custom: raw.opening_custom.take(),
     }
 }
 

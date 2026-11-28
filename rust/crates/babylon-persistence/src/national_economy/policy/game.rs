@@ -82,6 +82,9 @@ pub struct NationalGamePolicy {
     pub place_grants: Vec<GamePlaceGrant>,
     /// The food figures that fold the counties into places: `Some` exactly under schema 8.
     pub map_basis: Option<GameMapBasis>,
+    /// The side file's table of shared custom (`opening-custom.toml`): `Some` only under schema 8 and only when
+    /// the side file is joined to the defines.
+    pub opening_custom: Option<OpeningCustom>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
 }
@@ -166,6 +169,24 @@ pub struct GameFundPolicy {
     /// K4: the fund's share of both taxes collected in a part, by the part's label. Empty: the two shares above
     /// apply everywhere.
     pub share_by_part: BTreeMap<String, u16>,
+}
+
+/// The side file's `[opening_custom]` table. `shared` deals each account the sellers of its place; the later
+/// settings are read by the pace (`room_ppm`, `country_pace`) and by the table of day-one demand (`demand`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OpeningCustom {
+    pub shared: bool,
+    pub room_ppm: Option<u32>,
+    pub country_pace: Option<bool>,
+    pub demand: Vec<DemandRow>,
+}
+
+/// One row of the table of day-one demand: the units a place's households were asked for of a product.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DemandRow {
+    pub place: String,
+    pub product: String,
+    pub units: u64,
 }
 
 /// K5: what the fund pays a part's funded public providers a period (D4).

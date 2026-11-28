@@ -5,14 +5,14 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    self as engine, AccountId, AdjustmentReceipt, FinalDemandPrincipalId, LaborCompensation,
-    MaterialCircuitState, PublicSpendingRule, RestartTest, StaffingMemberState, StopHold, TaxBasis,
-    TaxPolicy,
+    self as engine, AccountId, AdjustmentReceipt, FinalDemandPrincipalId, GoodId,
+    LaborCompensation, MaterialCircuitState, PublicSpendingRule, RestartTest, SiteId,
+    StaffingMemberState, StopHold, TaxBasis, TaxPolicy, UnitId,
 };
 use babylon_persistence::economic_catalog;
 use babylon_persistence::economic_catalog::{
-    CapturedEconomicCatalog, CommodityLabel, EconomicCatalogInput, EconomicOpening, SourceArtifact,
-    SourceArtifactKind,
+    CapturedEconomicCatalog, CommodityLabel, CompiledEconomicOpening, EconomicCatalogInput,
+    EconomicOpening, SourceArtifact, SourceArtifactKind,
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::national_economy;
@@ -26,6 +26,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Instant;
 use uuid::Uuid;
 
@@ -47,6 +48,8 @@ mod economy_health;
 mod household_accounts;
 #[path = "support/shared_custom_count.rs"]
 mod shared_custom_count;
+#[path = "support/shared_custom_rows.rs"]
+mod shared_custom_rows;
 #[path = "support/supply_chain.rs"]
 mod supply_chain;
 
@@ -118,6 +121,18 @@ fn pooled_catalog() -> CapturedEconomicCatalog {
 const TWELVE_TRADES_DEFINES: &[u8] =
     include_bytes!("../../../../content/scenarios/national-rebuilt/defines.toml");
 
+/// The side file beside the rebuilt scenario: the switch of shared custom (Task 12 of the shared custom plan).
+const OPENING_CUSTOM: &[u8] =
+    include_bytes!("../../../../content/scenarios/national-rebuilt/opening-custom.toml");
+
+/// The defines and the side file joined, `defines + "\n" + side`: the text the rebuilt country is read from.
+fn twelve_trades_joined() -> Vec<u8> {
+    let mut joined = TWELVE_TRADES_DEFINES.to_vec();
+    joined.push(b'\n');
+    joined.extend_from_slice(OPENING_CUSTOM);
+    joined
+}
+
 /// The scenario a bench run names: the shipped one, or the twelve trades.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Scenario {
@@ -137,8 +152,8 @@ impl Scenario {
         match self {
             Self::Shipped => economic_catalog::national_catalog_input(),
             Self::TwelveTrades => {
-                economic_catalog::national_catalog_input_for(TWELVE_TRADES_DEFINES)
-                    .expect("the twelve-trade defines parse")
+                economic_catalog::national_catalog_input_for(&twelve_trades_joined())
+                    .expect("the twelve-trade defines and the side file parse")
             }
         }
     }
@@ -2481,9 +2496,9 @@ fn the_twelve_trades_sizes() {
     assert_eq!(sizes.members, 23283);
     assert_eq!(sizes.employment_terms, 23283);
     assert_eq!(sizes.member_labor_rows, 23283);
-    assert_eq!(sizes.offers_goods, 3931);
+    assert_eq!(sizes.offers_goods, 4792);
     assert_eq!(sizes.offers_services, 5914);
-    assert_eq!(sizes.market_rows_at_most, 13776);
+    assert_eq!(sizes.market_rows_at_most, 15498);
     assert_eq!(sizes.members_outside_their_place, 0);
     assert_eq!(sizes.seeker_rows, 94416);
     assert_eq!(sizes.members_with_seekers, 94416);
@@ -2805,6 +2820,69 @@ fn record_twelve_trades_sets() {
     }
 }
 
+/// A moment and a scope: the markets, their supply, their demand at the posted price, what was paid above posted
+/// prices and the posted value of what they sold.
+type ShortMarkets<'a> = BTreeMap<(String, &'a str), (u64, u128, u128, i128, i128)>;
+
+/// The short markets of one closed period, by moment and by scope of the seller (the country, the dependencies,
+/// abroad): how many, their supply, their demand at the posted price, what was paid above posted prices and the
+/// posted value of what they sold; and the fifteen markets paid most above, each with its place and product.
+fn print_short_markets(
+    opening: &EconomicOpening,
+    stepped: &BenchPeriod,
+    scope: &BTreeMap<SiteId, &'static str>,
+    label: &BTreeMap<(GoodId, UnitId), String>,
+) {
+    let period = stepped.period;
+    // (markets, supply, demand at the posted price, paid above, posted value sold)
+    let mut rows: ShortMarkets = BTreeMap::new();
+    let mut paid_most: Vec<(i128, String)> = Vec::new();
+    let place: BTreeMap<_, _> = opening
+        .sites
+        .iter()
+        .map(|s| (s.site_id, s.location.to_string()))
+        .collect();
+    for clearing in &stepped.market_clearings {
+        let sold = i128::from(clearing.sold_quantity);
+        let above =
+            sold * (clearing.clearing_price.micro_units() - clearing.quote_price.micro_units());
+        let whose = scope.get(&clearing.site_id).copied().unwrap_or("unknown");
+        let row = rows
+            .entry((format!("{:?}", clearing.moment), whose))
+            .or_default();
+        row.0 += 1;
+        row.1 += u128::from(clearing.supply);
+        row.2 += u128::from(clearing.demand_at_quote);
+        row.3 += above;
+        row.4 += sold * clearing.quote_price.micro_units();
+        paid_most.push((
+            above,
+            format!(
+                "{} {} supply {} demand at the posted price {} price {} against {}",
+                place.get(&clearing.site_id).map_or("?", String::as_str),
+                label
+                    .get(&(clearing.good_id, clearing.unit_id))
+                    .map_or("?", String::as_str),
+                clearing.supply,
+                clearing.demand_at_quote,
+                clearing.clearing_price.micro_units(),
+                clearing.quote_price.micro_units(),
+            ),
+        ));
+    }
+    for ((moment, whose), (markets, supply, demand, above, posted)) in &rows {
+        println!(
+            "FIRST-PERIODS period {period} short markets {moment} {whose}: {markets} markets, supply {supply}, demand at the posted price {demand}, paid above posted prices {above} micros, posted value of what they sold {posted} micros"
+        );
+    }
+    paid_most.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+    for (above, text) in paid_most.iter().take(15) {
+        println!(
+            "FIRST-PERIODS period {period} paid most above posted prices: {above} micros, {text}"
+        );
+    }
+}
+
 /// What the plan's first periods print for one closed period of the rebuilt country: not asserted.
 fn print_first_period(
     opening: &EconomicOpening,
@@ -2836,20 +2914,7 @@ fn print_first_period(
             );
         }
     }
-    // The short markets by moment, with what was paid above posted prices.
-    let mut moments: BTreeMap<String, (u64, i128)> = BTreeMap::new();
-    for clearing in &stepped.market_clearings {
-        let above = i128::from(clearing.sold_quantity)
-            * (clearing.clearing_price.micro_units() - clearing.quote_price.micro_units());
-        let entry = moments.entry(format!("{:?}", clearing.moment)).or_default();
-        entry.0 += 1;
-        entry.1 += above;
-    }
-    for (moment, (markets, above)) in &moments {
-        println!(
-            "FIRST-PERIODS period {period} short markets {moment}: {markets} markets, paid above posted prices {above} micros"
-        );
-    }
+    print_short_markets(opening, stepped, &scope, &label);
     // Routed units ordered and carried.
     let receipts = &stepped.receipts;
     let procurement: u64 = receipts
@@ -2949,7 +3014,13 @@ fn the_rebuilt_opening_closes_its_first_periods() {
 #[ignore = "counts and tries shared custom on the rebuilt country"]
 fn count_and_try_shared_custom() {
     let started = Instant::now();
-    let (catalog, _census) = Scenario::TwelveTrades.captured();
+    // The count reads the country as the defines alone give it (one row a product), not with its side file.
+    let catalog = CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_catalog_input_for(TWELVE_TRADES_DEFINES)
+            .expect("the twelve-trade defines parse"),
+        campaign(),
+    )
+    .expect("the national campaign");
     let opening = catalog.opening();
     let compiled = opening
         .compile()
@@ -2967,4 +3038,103 @@ fn count_and_try_shared_custom() {
         std::fs::write(target, format!("{print}\n")).expect("the print is written");
     }
     assert!(!print.is_empty(), "the count ran");
+}
+
+/// The rebuilt country compiled with its side file, once for the tests of the dealing.
+fn dealt_country() -> &'static (CapturedEconomicCatalog, CompiledEconomicOpening) {
+    static COUNTRY: OnceLock<(CapturedEconomicCatalog, CompiledEconomicOpening)> = OnceLock::new();
+    COUNTRY.get_or_init(|| {
+        let (catalog, _census) = Scenario::TwelveTrades.captured();
+        let compiled = catalog
+            .opening()
+            .compile()
+            .expect("the dealt country compiles");
+        (catalog, compiled)
+    })
+}
+
+/// The products of public provision, by their key: the ones whose households keep one row.
+fn public_products(opening: &EconomicOpening) -> BTreeSet<(GoodId, UnitId)> {
+    opening
+        .commodity_labels
+        .iter()
+        .filter(|label| label.key == "public_provision")
+        .map(|label| (label.good_id, label.unit_id))
+        .collect()
+}
+
+/// Task 12: every account of the country that is not carved holds every seller of its place; each key's weights
+/// sum to 1,000,000,000,000; rows are written in seller order; the counts are printed beside Task 1's (83,759
+/// purchase rows, 85,848 connections).
+#[test]
+fn the_rebuilt_country_deals_every_account_the_sellers_of_its_place() {
+    let (catalog, compiled) = dealt_country();
+    let opening = catalog.opening();
+    let counts = shared_custom_rows::counts(opening);
+    println!("SHARED-CUSTOM counts {counts:?} (Task 1 counted 83,759 purchase rows and 85,848 connections)");
+    assert!(
+        counts.keys_of_several_rows > 0,
+        "no key holds several sellers"
+    );
+    assert!(counts.share_rows >= 2 * counts.keys_of_several_rows);
+    let labels: BTreeMap<_, _> = opening
+        .commodity_labels
+        .iter()
+        .map(|label| ((label.good_id, label.unit_id), label.key.clone()))
+        .collect();
+    let reading = shared_custom_rows::read(opening, compiled, &public_products(opening), &labels);
+    println!(
+        "SHARED-CUSTOM second rows (C3) {}; accounts of one row in a place of several {}; account-keys in a place with no seller {}; sellers with a reach {}, of them holding no row {}",
+        reading.second_rows,
+        reading.one_row_in_a_place_of_several,
+        reading.sellerless,
+        reading.expected,
+        reading.dropped.len()
+    );
+    let mut by_product = BTreeMap::<&str, usize>::new();
+    for (_, product, _) in &reading.dropped {
+        *by_product.entry(product.as_str()).or_default() += 1;
+    }
+    println!("SHARED-CUSTOM sellers holding no row, by product: {by_product:?}");
+    for (place, product, seller) in reading.dropped.iter().take(12) {
+        println!("SHARED-CUSTOM dropped {place} {product} {seller}");
+    }
+    assert_eq!(reading.bad_weights, Vec::<String>::new());
+    assert_eq!(reading.unlike, Vec::<String>::new());
+    assert_eq!(reading.unsorted, 0);
+}
+
+/// Task 12, review focus 4: the opening reach the compiler writes is the engine's own period 1 figure.
+#[test]
+fn the_opening_reach_is_the_engine_s() {
+    let (catalog, compiled) = dealt_country();
+    let opening = catalog.opening();
+    let differing = shared_custom_rows::reach_differences(opening, compiled);
+    let rows = opening
+        .market_clearing
+        .as_ref()
+        .map_or(0, |clearing| clearing.seller_reaches.len());
+    assert!(rows > 0, "the country holds no reach row");
+    assert_eq!(
+        differing.len(),
+        0,
+        "{:?}",
+        &differing[..differing.len().min(10)]
+    );
+}
+
+/// Task 12: the defines alone, with no side file, deal no shared custom: one row a key, no share or reach row.
+#[test]
+fn without_the_side_file_every_account_holds_one_seller_a_product() {
+    let catalog = CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_catalog_input_for(TWELVE_TRADES_DEFINES)
+            .expect("the twelve-trade defines parse"),
+        campaign(),
+    )
+    .expect("the national campaign");
+    let opening = catalog.opening();
+    let counts = shared_custom_rows::counts(opening);
+    assert_eq!(counts.keys_of_several_rows, 0);
+    assert_eq!((counts.share_rows, counts.reach_rows), (0, 0));
+    println!("SHARED-CUSTOM without the side file: {counts:?}");
 }

@@ -2,9 +2,9 @@
 //! luxury scales, place services and the map's basis. Each key is refused under schema 7 and
 //! earlier, and each is required under schema 8 unless the plan names it optional.
 use super::{
-    GameCommodity, GameFundPolicy, GameHandling, GameLuxuryScale, GameMapBasis, GameNeed,
-    GamePlaceGrant, GameProgram, GameProgramRecipients, GameProgramTerms, GameWant,
-    NationalGamePolicyError, MAX_GAME_PROGRAM_SHARE_BPS,
+    DemandRow, GameCommodity, GameFundPolicy, GameHandling, GameLuxuryScale, GameMapBasis,
+    GameNeed, GamePlaceGrant, GameProgram, GameProgramRecipients, GameProgramTerms, GameWant,
+    NationalGamePolicyError, OpeningCustom, MAX_GAME_PROGRAM_SHARE_BPS,
 };
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_kernel::currency::Currency;
@@ -87,6 +87,24 @@ pub(super) struct RawMapBasis {
     grams_per_unit: u64,
 }
 
+/// The side file's `[opening_custom]` table as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawOpeningCustom {
+    shared: bool,
+    room_ppm: Option<u32>,
+    country_pace: Option<bool>,
+    demand: Option<Vec<RawDemandRow>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawDemandRow {
+    place: String,
+    product: String,
+    units: u64,
+}
+
 /// The handling figures as written, by commodity key: hours and units, each optional.
 pub(super) type RawHandling = BTreeMap<String, (Option<u64>, Option<u64>)>;
 
@@ -101,6 +119,7 @@ pub(super) struct RawKeys {
     pub(super) place_services: Option<Vec<String>>,
     pub(super) country_services: Option<Vec<String>>,
     pub(super) place_grants: Option<Vec<RawPlaceGrant>>,
+    pub(super) opening_custom: Option<RawOpeningCustom>,
 }
 
 /// The admitted keys.
@@ -113,6 +132,7 @@ pub(super) struct BuilderKeys {
     pub(super) country_services: Vec<String>,
     pub(super) place_grants: Vec<GamePlaceGrant>,
     pub(super) map_basis: Option<GameMapBasis>,
+    pub(super) opening_custom: Option<OpeningCustom>,
 }
 
 /// Admit every key of the rebuilt opening, and set the handling of the shop goods.
@@ -142,8 +162,42 @@ pub(super) fn admit(
         programs: programs(raw.programs, schema_8)?,
         luxury_scales: luxury_scales(raw.luxury_scale, schema_8)?,
         map_basis: map_basis(raw.basis, schema_8)?,
+        opening_custom: opening_custom(raw.opening_custom, schema_8)?,
         wants,
     })
+}
+
+/// The side file's table: admitted under schema 8 only. Its settings of pace and its table of demand are read
+/// by a later task; until then each is refused, so that no text is admitted that nothing reads.
+fn opening_custom(
+    raw: Option<RawOpeningCustom>,
+    schema_8: bool,
+) -> Result<Option<OpeningCustom>, Error> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    if !schema_8 {
+        return Err(Error::Shape);
+    }
+    let demand: Vec<DemandRow> = raw
+        .demand
+        .unwrap_or_default()
+        .into_iter()
+        .map(|row| DemandRow {
+            place: row.place,
+            product: row.product,
+            units: row.units,
+        })
+        .collect();
+    if raw.room_ppm.is_some() || raw.country_pace.is_some() || !demand.is_empty() {
+        return Err(Error::Profile("opening_custom".to_owned()));
+    }
+    Ok(Some(OpeningCustom {
+        shared: raw.shared,
+        room_ppm: raw.room_ppm,
+        country_pace: raw.country_pace,
+        demand,
+    }))
 }
 
 fn storable(goods: &BTreeMap<String, GameCommodity>, key: &str) -> bool {

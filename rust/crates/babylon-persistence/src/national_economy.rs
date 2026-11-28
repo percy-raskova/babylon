@@ -24,13 +24,13 @@ pub use identity::{
     NATIONAL_SCENARIO_ID,
 };
 pub use policy::{
-    GameAidPolicy, GameCityPdPolicy, GameCommodity, GameCountyReviewPolicy, GameDependencyProfile,
-    GameEquipmentPolicy, GameFinancialPolicy, GameFundPolicy, GameHandling,
+    DemandRow, GameAidPolicy, GameCityPdPolicy, GameCommodity, GameCountyReviewPolicy,
+    GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy, GameFundPolicy, GameHandling,
     GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdSupportClaimant,
     GameHouseholdTimePolicy, GameJourneyTiming, GameLuxuryScale, GameMachines, GameMapBasis,
     GameMarketPolicy, GameNeed, GamePlaceGrant, GamePrice, GameProcurement, GameProfile,
     GameProfileWage, GameProgram, GameProgramRecipients, GameProgramTerms, GameRecipe,
     GameServiceReach, GameWages, GameWant, InitialAgeDistribution, NationalGamePolicy,
-    NationalGamePolicyError, ResidentOpeningCounts, VenueLogReader, MAX_GAME_PROGRAM_SHARE_BPS,
-    MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    NationalGamePolicyError, OpeningCustom, ResidentOpeningCounts, VenueLogReader,
+    MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };

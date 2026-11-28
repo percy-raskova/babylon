@@ -11,6 +11,10 @@ use crate::{GoodId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
 /// merchant): its labor hours of `period`, as an offer reads them before any owed order; its stock and room are
 /// not read. The caller names the period whose labor rows are read: the engine passes the period it plays.
 ///
+/// `state` is the state before attendance is funded, as the compiled opening's is: the labor row then holds the
+/// hours the seller's members offer, and `fund_attendance` later sets it to the hours attended, which follow the
+/// seller's plan.
+///
 /// # Errors
 /// `ProcessInvariant` for a site that is neither a merchant nor the owner of a process that outputs the product;
 /// `Arithmetic` on overflow.

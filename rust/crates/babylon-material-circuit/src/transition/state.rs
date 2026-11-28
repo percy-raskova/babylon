@@ -1660,13 +1660,14 @@ pub(crate) fn close_funded_production(
     crate::payments::settle_deliveries(state, money_transfers)?;
     crate::recurring::firms::retire_resolved_purchases(state)?;
     let finance = FinancialClose::opening(state, costs, money_transfers)?;
+    // What each seller can make is read once, from its people as the period opens: attendance funded below sets
+    // a labor row to the hours attended, which follow the seller's plan, and the plan follows last period's custom.
+    // The same reaches serve every household's goods, services and list.
+    let custom = SharedCustom::open(catalog, state)?;
     let attendance = crate::payments::fund_attendance(state, money_transfers, wage_accruals)?;
     costs.admit_attendance(attendance);
     let agency = crate::agency_attendance::reserve(opening, state, agency_inputs, money_transfers)?;
     let mut markets = MarketTable::default();
-    // What each seller can make is read once, with the period's attendance funded, for every household's
-    // goods, services and list.
-    let custom = SharedCustom::open(catalog, state)?;
     let mut lists = HouseholdLists::open(catalog, state, wage_accruals, &custom)?;
     let (household_demand, household_sale) = if catalog.market_clearing.is_some() {
         let sale = crate::recurring::sell_household_goods(

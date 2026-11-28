@@ -1530,3 +1530,46 @@ fn a_period_plays_a_household_buying_from_two_shops() {
         .sum();
     assert_eq!(bought, 4, "the need is met at the two shops");
 }
+
+/// A played period of the two-shop fixture: what each shop was asked, by its site, with the household's
+/// persons at `persons` and the attendance plan of `planned` (site, hours) rows set as given.
+fn asked_in_a_played_period(
+    persons: u64,
+    second_hours: u64,
+    planned: &[(SiteId, u64)],
+) -> Vec<(SiteId, u64)> {
+    let (catalog, mut state) = two_shops_to_play(second_hours);
+    household_rows(&mut state).households[0].persons = persons;
+    for &(site, hours_planned) in planned {
+        for plan in &mut household_rows(&mut state).attendance {
+            if plan.site_id == site {
+                plan.planned_hours = hours_planned;
+            }
+        }
+    }
+    let closed =
+        crate::advance_material_circuit(&catalog, &state).expect("the two-shop period closes");
+    closed
+        .household_demand
+        .iter()
+        .map(|r| (r.retailer_site_id, r.requested_quantity))
+        .collect()
+}
+
+#[test]
+fn a_low_attendance_plan_keeps_the_weight() {
+    // A need of 10 over the opening weights 6 and 4 asks 6 and 4.
+    let full = asked_in_a_played_period(10, 50, &[]);
+    assert_eq!(full, vec![(s(), 6), (second_seller(), 4)]);
+    // The first shop's plan is half its people's hours. Its reach reads its people, so the ask is as before
+    // (weights read off the plan would be 3 and 4, and ask 4 and 6).
+    let planned = asked_in_a_played_period(10, 50, &[(s(), 50)]);
+    assert_eq!(planned, full);
+}
+
+#[test]
+fn nobody_at_work_weighs_nothing() {
+    // The second shop's members offer no hours: its weight is 0 and the first is asked the whole need.
+    let asked = asked_in_a_played_period(10, 0, &[]);
+    assert_eq!(asked, vec![(s(), 10), (second_seller(), 0)]);
+}

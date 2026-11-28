@@ -19,8 +19,8 @@ pub(crate) struct SharedCustom {
 }
 
 impl SharedCustom {
-    /// Every key with share rows, its sellers' weights read from `state` (the period it plays). Each seller's
-    /// reach is read once.
+    /// Every key with share rows, its sellers' weights read from `state` (the period it plays, before its
+    /// attendance is funded). Each seller's reach is read once.
     ///
     /// # Errors
     /// `MarketClearingInvariant` for a share whose seller has no opening reach; `Arithmetic` on overflow.

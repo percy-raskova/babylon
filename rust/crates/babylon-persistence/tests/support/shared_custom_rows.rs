@@ -15,6 +15,36 @@ pub const SECOND_ROW: u64 = 1_000_000;
 type Product = (GoodId, UnitId);
 type Key = (FinalDemandPrincipalId, GoodId, UnitId);
 
+/// What each place's sellers of a product can make in period 1, as the engine reads it (`seller_reach`), summed:
+/// the owners of a process that makes the product, each of a reach above 0.
+pub fn reach_by_place(
+    opening: &EconomicOpening,
+    compiled: &CompiledEconomicOpening,
+) -> BTreeMap<(Product, EconomicLocation), u64> {
+    let place: BTreeMap<SiteId, EconomicLocation> = opening
+        .sites
+        .iter()
+        .map(|site| (site.site_id, site.location))
+        .collect();
+    let mut found = BTreeMap::<(Product, EconomicLocation), u64>::new();
+    for output in &compiled.catalog.process_outputs {
+        let reach = engine::seller_reach(
+            &compiled.catalog,
+            &compiled.state,
+            1,
+            output.site_id,
+            output.good_id,
+            output.unit_id,
+        );
+        if let (Some(&at), Ok(reach)) = (place.get(&output.site_id), reach) {
+            *found
+                .entry(((output.good_id, output.unit_id), at))
+                .or_default() += reach;
+        }
+    }
+    found
+}
+
 /// What the compiled country holds, counted.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Counts {

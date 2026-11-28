@@ -123,28 +123,44 @@ pub(super) fn wire(
     Ok(())
 }
 
-/// The batches each domestic process's machines can serve in period 1 (schema 8), as the engine reads them
+/// The batches each process's machines can serve in period 1 (schema 8), as the engine reads them
 /// (`process_available`, rolling supply): over a process's opening cohorts, the sum of `min(machines x batches a
-/// machine serves in a period, the service its machines have left)`. A process with no machines serves none.
+/// machine serves in a period, the service its machines have left)`. A process with no machines serves none. Every
+/// location is read, and a site's machines are those of the definition installed at it: a place's only maker of
+/// machines outside the counties has its own (`sole_maker`).
 ///
 /// # Errors
 /// `Policy` for a scenario whose machines are not counted by their workers; `Arithmetic` on overflow.
-pub(super) fn opening_batches(builder: &Builder<'_>) -> Result<BTreeMap<SiteId, u64>> {
+pub(super) fn opening_batches(
+    builder: &Builder<'_>,
+    providers: &Providers,
+    network: &mut Network<'_>,
+    preferences: &mut Preferences,
+) -> Result<BTreeMap<SiteId, u64>> {
     let GameMachines::Workers { .. } = &builder.policy.equipment.machines else {
         return Err(NationalOpeningError::Policy);
     };
     let definitions = definitions(builder)?;
     let actors: Vec<_> = builder.actors.values().cloned().collect();
     let ages = machine_ages(processes_with_machines(builder, &actors)?)?;
+    let abroad = BTreeSet::new();
+    let mut sourcing = Sourcing {
+        providers,
+        network,
+        preferences,
+        abroad: &abroad,
+        machines: None,
+    };
     let mut found = BTreeMap::new();
     for actor in &actors {
-        let (Some(process), EconomicLocation::County(_)) = (actor.process_id, actor.location)
-        else {
+        let Some(process) = actor.process_id else {
             continue;
         };
-        let definition = definitions
+        let ordinary = definitions
             .get(&actor.function)
             .ok_or(NationalOpeningError::Policy)?;
+        let sole = sole_maker(builder, &mut sourcing, actor, ordinary)?;
+        let definition = sole.as_ref().unwrap_or(ordinary);
         let units = machine_units(builder, actor, actor.force, definition)?;
         let mut batches = 0_u64;
         if units > 0 {

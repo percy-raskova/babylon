@@ -3138,3 +3138,210 @@ fn without_the_side_file_every_account_holds_one_seller_a_product() {
     assert_eq!((counts.share_rows, counts.reach_rows), (0, 0));
     println!("SHARED-CUSTOM without the side file: {counts:?}");
 }
+
+/// The place of a location as the side file's table names it: the geoid of a county, the key of a region abroad,
+/// the code of a dependency.
+fn place_label(location: &str) -> String {
+    location
+        .split_once(':')
+        .map_or(location, |(_, name)| name)
+        .to_owned()
+}
+
+/// A table of day-one demand made up from the opening itself, for the compiler's tests (Task 13): a service is the
+/// engine's reach of the place's sellers, times 9/10 for a place of even rank by key and 11/10 for an odd one; food
+/// and materials the place's accounts' need units; consumer goods a fifth of their want units; the rest 0.
+fn made_up_table(opening: &EconomicOpening, compiled: &CompiledEconomicOpening) -> String {
+    let keys: BTreeMap<(GoodId, UnitId), String> = opening
+        .commodity_labels
+        .iter()
+        .map(|label| ((label.good_id, label.unit_id), label.key.clone()))
+        .collect();
+    let places: BTreeSet<_> = opening.households.iter().map(|h| h.location).collect();
+    let rank: BTreeMap<_, usize> = places.iter().enumerate().map(|(i, p)| (*p, i)).collect();
+    let place_of: BTreeMap<_, _> = opening
+        .households
+        .iter()
+        .map(|h| (h.principal_id, h.location))
+        .collect();
+    let mut units = BTreeMap::<(_, String), u64>::new();
+    for ((product, place), reach) in shared_custom_rows::reach_by_place(opening, compiled) {
+        let Some(key) = keys
+            .get(&product)
+            .filter(|key| key.as_str() != "public_provision")
+        else {
+            continue;
+        };
+        let scaled = if rank.get(&place).is_some_and(|rank| rank % 2 == 0) {
+            reach * 9 / 10
+        } else {
+            reach * 11 / 10
+        };
+        *units.entry((place, key.clone())).or_default() += scaled;
+    }
+    let mut needs = BTreeMap::<(FinalDemandPrincipalId, GoodId, UnitId), u64>::new();
+    for row in &opening.policies.household_purchases {
+        needs
+            .entry((row.principal_id, row.good_id, row.unit_id))
+            .or_insert(row.target_closing_stock);
+    }
+    for ((principal, good, unit), need) in needs {
+        let (Some(&place), Some(key)) = (place_of.get(&principal), keys.get(&(good, unit))) else {
+            continue;
+        };
+        if key == "food" || key == "materials" {
+            *units.entry((place, key.clone())).or_default() += need;
+        }
+    }
+    let cohorts: BTreeMap<_, _> = opening
+        .households
+        .iter()
+        .map(|h| {
+            (
+                h.principal_id,
+                engine::HouseholdCohort {
+                    kind: h.kind,
+                    principal_id: h.principal_id,
+                    households: h.households,
+                    persons: h.persons,
+                },
+            )
+        })
+        .collect();
+    for want in opening
+        .market_clearing
+        .iter()
+        .flat_map(|clearing| &clearing.household_wants)
+    {
+        let (Some(&place), Some(cohort)) = (
+            place_of.get(&want.principal_id),
+            cohorts.get(&want.principal_id),
+        ) else {
+            continue;
+        };
+        if keys.get(&(want.good_id, want.unit_id)).map(String::as_str) == Some("consumer_goods") {
+            let quantity = want.quantity(cohort).expect("the want counts");
+            *units
+                .entry((place, "consumer_goods".to_owned()))
+                .or_default() += quantity / 5;
+        }
+    }
+    let mut table = String::from("room_ppm = 3000\ncountry_pace = true\n");
+    for place in &places {
+        for product in national_economy::DEMAND_PRODUCTS {
+            let figure = units
+                .get(&(*place, (*product).to_owned()))
+                .copied()
+                .unwrap_or(0);
+            let _ = write!(
+                table,
+                "[[opening_custom.demand]]\nplace = \"{}\"\nproduct = \"{product}\"\nunits = {figure}\n",
+                place_label(&place.to_string())
+            );
+        }
+    }
+    table
+}
+
+/// The rebuilt country read with its side file and a table of day-one demand after it.
+fn with_table(table: &str) -> Result<CapturedEconomicCatalog, String> {
+    let mut text = twelve_trades_joined();
+    text.push(b'\n');
+    text.extend_from_slice(table.as_bytes());
+    let input = economic_catalog::national_catalog_input_for(&text)
+        .map_err(|error| format!("the text is refused: {error:?}"))?;
+    CapturedEconomicCatalog::capture_national_campaign(input, campaign())
+        .map_err(|error| format!("{error:?}"))
+}
+
+/// The twelve trades' recipe ids run from 1 to this; a template above it is a paced site's own.
+const TRADES: u16 = 12;
+
+/// Task 13: the country compiled with a table made up from its own opening. The opening compiles and validates,
+/// every key's weights sum to 1,000,000,000,000, every reach row equals the engine's `seller_reach` (at the
+/// site's own units), and the rows by product are printed, inside the engine's bounds.
+#[test]
+fn a_made_up_table_compiles() {
+    let (base, compiled) = dealt_country();
+    let table = made_up_table(base.opening(), compiled);
+    let catalog =
+        with_table(&table).unwrap_or_else(|error| panic!("the table is refused: {error}"));
+    let opening = catalog.opening();
+    let paced = opening
+        .compile()
+        .expect("the opening with a table compiles and validates");
+    let counts = shared_custom_rows::counts(opening);
+    println!("PACE counts {counts:?}");
+    println!(
+        "PACE templates {} against the country's {}",
+        opening.recipes.len(),
+        base.opening().recipes.len()
+    );
+    assert!(
+        opening.recipes.len() > base.opening().recipes.len(),
+        "no site was paced"
+    );
+    let labels: BTreeMap<_, _> = opening
+        .commodity_labels
+        .iter()
+        .map(|label| ((label.good_id, label.unit_id), label.key.clone()))
+        .collect();
+    let mut by_product = BTreeMap::<&str, usize>::new();
+    for row in &opening.policies.household_purchases {
+        if let Some(key) = labels.get(&(row.good_id, row.unit_id)) {
+            *by_product.entry(key.as_str()).or_default() += 1;
+        }
+    }
+    println!("PACE purchase rows by product {by_product:?}");
+    let mut connections = BTreeMap::<&str, usize>::new();
+    for row in &opening.policies.service_connections {
+        if let Some(key) = labels.get(&(row.good_id, row.unit_id)) {
+            *connections.entry(key.as_str()).or_default() += 1;
+        }
+    }
+    println!("PACE service connections by product {connections:?}");
+    let reading = shared_custom_rows::read(opening, &paced, &public_products(opening), &labels);
+    assert_eq!(reading.bad_weights, Vec::<String>::new());
+    assert_eq!(reading.unsorted, 0);
+    let differing = shared_custom_rows::reach_differences(opening, &paced);
+    assert_eq!(
+        differing.len(),
+        0,
+        "{:?}",
+        &differing[..differing.len().min(10)]
+    );
+    // A region abroad and a dependency are paced from their own rows: their sites carry a template of their own,
+    // one the twelve trades' (ids 1 to 12) do not hold.
+    let paced_places: BTreeSet<String> = opening
+        .sites
+        .iter()
+        .filter(|site| {
+            site.processes
+                .iter()
+                .any(|process| process.recipe.0 > TRADES)
+        })
+        .map(|site| economy_health::scope(&site.location.to_string()).to_owned())
+        .collect();
+    println!("PACE scopes with a paced site {paced_places:?}");
+    assert_eq!(
+        paced_places,
+        BTreeSet::from([
+            "dependency".to_owned(),
+            "domestic".to_owned(),
+            "foreign".to_owned()
+        ])
+    );
+}
+
+/// Task 13: a table the opening does not match is refused by the compiler: a place it does not hold, a pair missing.
+#[test]
+fn a_table_that_does_not_fit_the_opening_is_refused() {
+    let head = "room_ppm = 3000\ncountry_pace = true\n[[opening_custom.demand]]\n";
+    let unknown = format!("{head}place = \"nowhere\"\nproduct = \"food\"\nunits = 1\n");
+    let missing = format!("{head}place = \"26163\"\nproduct = \"food\"\nunits = 1\n");
+    for table in [unknown, missing] {
+        let error = with_table(&table).expect_err("the table is refused");
+        println!("PACE refused: {error}");
+        assert!(error.contains("Policy"), "{error}");
+    }
+}

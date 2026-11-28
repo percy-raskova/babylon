@@ -2,7 +2,7 @@
 use super::custom::{self, SharedDealt};
 use super::dealing::{self, Dealt, Exports, Need};
 use super::routes::Network;
-use super::{actors, templates, ActorContext, Builder, NationalOpeningError, Result};
+use super::{actors, pace, templates, ActorContext, Builder, NationalOpeningError, Result};
 use crate::national_economy::grain::FinancialDomainId;
 
 use crate::economic_catalog::{
@@ -115,8 +115,7 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     builder.luxury_scales = templates::luxury_scales(builder)?;
     open_prices(builder)?;
     let (retailers, retail_hours) = local_retailers(builder)?;
-    let sites_by_good = post_offers(builder)?;
-    let providers = sites_by_good
+    let providers: Providers = provider_sites(builder)?
         .into_iter()
         .map(|(good, sites)| (good, ProviderLocations::new(sites, &builder.actors)))
         .collect();
@@ -127,17 +126,18 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     // The workplaces' service rows are settled before the households' (`producers` writes them later): a seller's
     // room for households is its reach less what its workplaces ask of it.
     let exported = dealing::exports(builder, &providers, &mut network, &mut preferences)?;
-    let shared = custom::deal(
-        builder,
-        &custom::Sellers {
-            providers: &providers,
-            dealt: &dealt,
-            exported: &exported,
-            retail_hours: &retail_hours,
-        },
-        &mut network,
-        &mut preferences,
-    )?;
+    let sellers = custom::Sellers {
+        providers: &providers,
+        dealt: &dealt,
+        exported: &exported,
+        retail_hours: &retail_hours,
+    };
+    // The workplaces' asks and the sellers' reach at the country's recipes come before any price or offer: the pace
+    // reads them, and the offers are posted at the pace.
+    let mut counted = custom::count(builder, &sellers, &mut network, &mut preferences)?;
+    pace::wire(builder, counted.as_mut())?;
+    post_offers(builder)?;
+    let shared = custom::deal(builder, &sellers, &mut network, counted)?;
     let retail = households(
         builder,
         &retailers,
@@ -183,16 +183,37 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     check_shop_bounds(policies.offers.len(), policies.replenishment.len())
 }
 
-/// Every workplace with a process posts its offer and values its stock of its own product; returns the sites
-/// with people at work that make each product, by location.
+/// The sites with people at work that make each product, by location.
 #[allow(
     clippy::type_complexity,
     reason = "the map is the shape `ProviderLocations::new` takes"
 )]
-fn post_offers(
-    builder: &mut Builder<'_>,
+fn provider_sites(
+    builder: &Builder<'_>,
 ) -> Result<BTreeMap<(GoodId, UnitId), BTreeMap<EconomicLocation, Vec<SiteId>>>> {
     let mut sites_by_good = BTreeMap::<_, BTreeMap<_, Vec<_>>>::new();
+    for actor in builder.actors.values() {
+        if actor.process_id.is_none() || actor.employed == 0 {
+            continue;
+        }
+        let recipe = builder
+            .policy
+            .recipes
+            .get(&actor.function)
+            .ok_or(NationalOpeningError::Policy)?;
+        let good = builder.commodity(&recipe.output)?;
+        sites_by_good
+            .entry((good.good_id, good.unit_id))
+            .or_default()
+            .entry(actor.location)
+            .or_default()
+            .push(actor.site_id);
+    }
+    Ok(sites_by_good)
+}
+
+/// Every workplace with a process posts its offer, at its own price, and values its stock of its own product.
+fn post_offers(builder: &mut Builder<'_>) -> Result<()> {
     let actors: Vec<_> = builder.actors.values().cloned().collect();
     for actor in actors {
         if actor.process_id.is_none() {
@@ -218,7 +239,7 @@ fn post_offers(
                     step: price.step,
                     target_stock: super::quantity(
                         actor.planned_batches,
-                        recipe.output_units_per_batch,
+                        pace::site_units(builder, &actor)?,
                     )?,
                 },
                 CommodityKind::PeriodService { .. } => PricePolicy::ServiceResponsive {
@@ -228,16 +249,8 @@ fn post_offers(
                 },
             },
         });
-        if actor.employed > 0 {
-            sites_by_good
-                .entry((good.good_id, good.unit_id))
-                .or_default()
-                .entry(actor.location)
-                .or_default()
-                .push(actor.site_id);
-        }
     }
-    Ok(sites_by_good)
+    Ok(())
 }
 
 // Only missing retailer locations need these indices. Actor locations/employment
@@ -739,7 +752,10 @@ fn retail_stock(
             .scaled(actor.price_scale_bps)
             .map_err(|_| NationalOpeningError::Arithmetic)?,
     };
-    let handling_charge = handling_charge(handling(builder.policy, key)?, actor.wage)?;
+    let handling_charge = handling_charge(
+        pace::shop_handling(builder, actor.location, key)?,
+        actor.wage,
+    )?;
     let unit_price = super::sum_amount(price.opening, handling_charge)?;
     let minimum = super::sum_amount(price.minimum, handling_charge)?;
     let maximum = super::sum_amount(price.maximum, handling_charge)?;
@@ -1224,9 +1240,11 @@ pub(super) fn procure(
     }
     Ok(())
 }
-/// A workplace's opening price (O5, schema 8): the national price plus its labor part at its own wage,
-/// `p + floor((w_site - w_nation) x L x (10_000 + margin_bps) / (10_000 x n))`, `L` and `n` the recipe's batch.
-/// The floor is toward negative infinity (`div_euclid`) where the site's wage is below the nation's.
+/// A workplace's opening price (O5, schema 8, and P3 of the pace): the national price plus its labor part at its own
+/// wage, over the units its own batch makes, `floor((p x n x 10_000 + (w_site - w_nation) x L x (10_000 +
+/// margin_bps)) / (10_000 x n_s))`, `L` and `n` the country's recipe and `n_s` the site's units a batch (the
+/// argument `site_units`); with `n_s == n` that is `p + floor((w_site - w_nation) x L x (10_000 + margin_bps) /
+/// (10_000 x n))`. The floor is toward negative infinity (`div_euclid`) where the site's wage is below the nation's.
 ///
 /// # Errors
 /// `Price(trade)` for a result not above 0; `Policy` for a recipe with no margin or no output;
@@ -1237,10 +1255,14 @@ pub(super) fn own_price(
     site_wage: Currency,
     national_wage: Currency,
     recipe: &GameRecipe,
+    site_units: u64,
 ) -> Result<Currency> {
     let margin = recipe.margin_bps.ok_or(NationalOpeningError::Policy)?;
-    let units = i128::from(recipe.output_units_per_batch);
-    if units == 0 {
+    let (country, own) = (
+        i128::from(recipe.output_units_per_batch),
+        i128::from(site_units),
+    );
+    if country == 0 || own == 0 {
         return Err(NationalOpeningError::Policy);
     }
     let labor = site_wage
@@ -1249,10 +1271,15 @@ pub(super) fn own_price(
         .and_then(|gap| gap.checked_mul(i128::from(recipe.labor_hours_per_batch)))
         .and_then(|part| part.checked_mul(10_000 + i128::from(margin)))
         .ok_or(NationalOpeningError::Arithmetic)?;
-    let price = national
+    let national_batch = national
         .micro_units()
-        .checked_add(labor.div_euclid(10_000 * units))
+        .checked_mul(country)
+        .and_then(|batch| batch.checked_mul(10_000))
         .ok_or(NationalOpeningError::Arithmetic)?;
+    let price = national_batch
+        .checked_add(labor)
+        .ok_or(NationalOpeningError::Arithmetic)?
+        .div_euclid(10_000 * own);
     if price <= 0 {
         return Err(NationalOpeningError::Price(trade));
     }
@@ -1402,7 +1429,14 @@ pub(super) fn site_price(builder: &Builder<'_>, actor: &ActorContext) -> Result<
         .ok_or(NationalOpeningError::Policy)?;
     moved(
         national,
-        own_price(actor.function, national.opening, actor.wage, *wage, recipe)?,
+        own_price(
+            actor.function,
+            national.opening,
+            actor.wage,
+            *wage,
+            recipe,
+            pace::price_units(builder, actor)?,
+        )?,
     )
 }
 
@@ -1947,7 +1981,8 @@ mod own_price_controls {
                 micros(5_000_000),
                 micros(40_000_000),
                 micros(30_000_000),
-                &recipe()
+                &recipe(),
+                100
             ),
             Ok(micros(6_824_000))
         );
@@ -1958,7 +1993,8 @@ mod own_price_controls {
                 micros(5_000_000),
                 micros(30_000_000),
                 micros(30_000_000),
-                &recipe()
+                &recipe(),
+                100
             ),
             Ok(micros(5_000_000))
         );
@@ -1968,7 +2004,8 @@ mod own_price_controls {
                 micros(5_000_000),
                 micros(29_990_000),
                 micros(30_000_000),
-                &recipe()
+                &recipe(),
+                100
             ),
             Ok(micros(5_000_000 - 1_824))
         );
@@ -1979,7 +2016,8 @@ mod own_price_controls {
                 micros(5_000_000),
                 micros(29_999_999),
                 micros(30_000_000),
-                &recipe()
+                &recipe(),
+                100
             ),
             Ok(micros(4_999_999))
         );
@@ -1994,7 +2032,8 @@ mod own_price_controls {
                 micros(5_000_000),
                 micros(0),
                 micros(40_000_000),
-                &recipe()
+                &recipe(),
+                100
             ),
             Err(NationalOpeningError::Price(EconomicFunction::Food))
         );
@@ -2008,10 +2047,39 @@ mod own_price_controls {
                 micros(5_000_000),
                 micros(40_000_000),
                 micros(30_000_000),
-                &public
+                &public,
+                100
             ),
             Err(NationalOpeningError::Policy)
         );
+    }
+
+    #[test]
+    fn a_paced_site_prices_a_unit_over_its_own_batch() {
+        // $2.000000 for a batch of 1,000 units, 97 hours at a margin of 1,500; a wage $1.500000 above the trade's.
+        let batch = GameRecipe {
+            output: "housing".to_owned(),
+            output_units_per_batch: 1000,
+            labor_hours_per_batch: 97,
+            inputs: BTreeMap::new(),
+            margin_bps: Some(1_500),
+        };
+        let price = |site: i128, own: u64| {
+            own_price(
+                EconomicFunction::ConstructionHousing,
+                micros(2_000_000),
+                micros(site),
+                micros(0),
+                &batch,
+                own,
+            )
+        };
+        // floor(21,673,250,000,000 / 12,540,000) at 1,254 units a batch; today's figure at 1,000.
+        assert_eq!(price(1_500_000, 1254), Ok(micros(1_728_329)));
+        assert_eq!(price(1_500_000, 1000), Ok(micros(2_167_325)));
+        // A wage $1.500000 below the trade's, at the country's units: today's figure.
+        assert_eq!(price(-1_500_000, 1000), Ok(micros(1_832_675)));
+        assert_eq!(price(1_500_000, 0), Err(NationalOpeningError::Policy));
     }
 
     #[test]

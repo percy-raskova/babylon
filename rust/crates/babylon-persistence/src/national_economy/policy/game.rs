@@ -181,6 +181,18 @@ pub struct OpeningCustom {
     pub demand: Vec<DemandRow>,
 }
 
+/// The products the table of day-one demand names: those households or workplaces buy, public provision left out.
+pub const DEMAND_PRODUCTS: [&str; 8] = [
+    "food",
+    "materials",
+    "consumer_goods",
+    "utility",
+    "housing",
+    "household_services",
+    "business_services",
+    "leisure",
+];
+
 /// One row of the table of day-one demand: the units a place's households were asked for of a product.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DemandRow {

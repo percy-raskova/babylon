@@ -4,7 +4,7 @@
 use super::{
     DemandRow, GameCommodity, GameFundPolicy, GameHandling, GameLuxuryScale, GameMapBasis,
     GameNeed, GamePlaceGrant, GameProgram, GameProgramRecipients, GameProgramTerms, GameWant,
-    NationalGamePolicyError, OpeningCustom, MAX_GAME_PROGRAM_SHARE_BPS,
+    NationalGamePolicyError, OpeningCustom, DEMAND_PRODUCTS, MAX_GAME_PROGRAM_SHARE_BPS,
 };
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_kernel::currency::Currency;
@@ -167,8 +167,13 @@ pub(super) fn admit(
     })
 }
 
-/// The side file's table: admitted under schema 8 only. Its settings of pace and its table of demand are read
-/// by a later task; until then each is refused, so that no text is admitted that nothing reads.
+/// The most `room_ppm` the side file may give: two parts in a hundred.
+const MOST_ROOM_PPM: u32 = 20_000;
+
+/// The side file's table: admitted under schema 8 only. The table of day-one demand is whole or absent: with
+/// one row present `room_ppm` and `country_pace` are present, and a setting has rows; no pair is twice, every
+/// product is one of the eight, `room_ppm` is at most 20,000, and rows need the switch on. The places are the
+/// compiler's to check.
 fn opening_custom(
     raw: Option<RawOpeningCustom>,
     schema_8: bool,
@@ -189,7 +194,18 @@ fn opening_custom(
             units: row.units,
         })
         .collect();
-    if raw.room_ppm.is_some() || raw.country_pace.is_some() || !demand.is_empty() {
+    let whole = !demand.is_empty() && raw.room_ppm.is_some() && raw.country_pace.is_some();
+    let absent = demand.is_empty() && raw.room_ppm.is_none() && raw.country_pace.is_none();
+    let mut pairs = BTreeSet::new();
+    let sound = demand.iter().all(|row| {
+        DEMAND_PRODUCTS.contains(&row.product.as_str())
+            && pairs.insert((row.place.as_str(), row.product.as_str()))
+    });
+    if !(whole || absent)
+        || !sound
+        || raw.room_ppm.is_some_and(|room| room > MOST_ROOM_PPM)
+        || (!demand.is_empty() && !raw.shared)
+    {
         return Err(Error::Profile("opening_custom".to_owned()));
     }
     Ok(Some(OpeningCustom {

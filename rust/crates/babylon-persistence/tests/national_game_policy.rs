@@ -1680,23 +1680,18 @@ fn the_side_file_switches_shared_custom_on() {
     assert_eq!(off.opening_custom.map(|table| table.shared), Some(false));
 }
 
+/// One demand row of the side file's table, as text.
+fn demand_row(place: &str, product: &str, units: u64) -> String {
+    format!("[[opening_custom.demand]]\nplace = \"{place}\"\nproduct = \"{product}\"\nunits = {units}\n")
+}
+
 #[test]
-fn the_table_is_refused_under_schema_7_and_before_its_later_keys_exist() {
+fn the_table_is_refused_under_schema_7() {
     let table = "\n[opening_custom]\nshared = true\n";
     assert_eq!(
         NationalGamePolicy::parse(&format!("{SOURCE}{table}")),
         Err(NationalGamePolicyError::Shape)
     );
-    for extra in [
-        "room_ppm = 3000\n",
-        "country_pace = true\n",
-        "[[opening_custom.demand]]\nplace = \"26163\"\nproduct = \"food\"\nunits = 1\n",
-    ] {
-        expect_error_on(
-            &format!("{TWELVE}{table}{extra}"),
-            profile("opening_custom"),
-        );
-    }
     expect_error_on(
         &format!("{TWELVE}\n[opening_custom]\n"),
         NationalGamePolicyError::Syntax,
@@ -1704,5 +1699,66 @@ fn the_table_is_refused_under_schema_7_and_before_its_later_keys_exist() {
     expect_error_on(
         &format!("{TWELVE}{table}unknown = 1\n"),
         NationalGamePolicyError::Syntax,
+    );
+}
+
+#[test]
+fn the_table_of_day_one_demand_is_admitted_whole_or_absent() {
+    let head = "\n[opening_custom]\nshared = true\n";
+    let with =
+        |settings: &str, rows: &[String]| format!("{TWELVE}{head}{settings}{}", rows.concat());
+    let row = demand_row("26163", "food", 7);
+    let policy = NationalGamePolicy::parse(&with(
+        "room_ppm = 3000\ncountry_pace = true\n",
+        &[row.clone(), demand_row("26163", "housing", 0)],
+    ))
+    .expect("a whole table admits");
+    let table = policy.opening_custom.expect("the table");
+    assert_eq!(
+        (table.room_ppm, table.country_pace),
+        (Some(3000), Some(true))
+    );
+    assert_eq!(table.demand.len(), 2);
+    assert_eq!(table.demand[0].units, 7);
+    // The settings alone, the rows alone, a half of each: refused.
+    for text in [
+        with("room_ppm = 3000\ncountry_pace = true\n", &[]),
+        with("room_ppm = 3000\n", std::slice::from_ref(&row)),
+        with("country_pace = true\n", std::slice::from_ref(&row)),
+        with("", std::slice::from_ref(&row)),
+    ] {
+        expect_error_on(&text, profile("opening_custom"));
+    }
+    // A pair twice, an unknown product, a product of public provision, a room out of its range.
+    for text in [
+        with(
+            "room_ppm = 3000\ncountry_pace = true\n",
+            &[row.clone(), demand_row("26163", "food", 9)],
+        ),
+        with(
+            "room_ppm = 3000\ncountry_pace = true\n",
+            &[demand_row("26163", "grain", 1)],
+        ),
+        with(
+            "room_ppm = 3000\ncountry_pace = true\n",
+            &[demand_row("26163", "public_provision", 1)],
+        ),
+        with(
+            "room_ppm = 20001\ncountry_pace = true\n",
+            std::slice::from_ref(&row),
+        ),
+    ] {
+        expect_error_on(&text, profile("opening_custom"));
+    }
+    let top = NationalGamePolicy::parse(&with(
+        "room_ppm = 20000\ncountry_pace = false\n",
+        std::slice::from_ref(&row),
+    ))
+    .expect("the largest room admits");
+    assert_eq!(top.opening_custom.map(|t| t.room_ppm), Some(Some(20_000)));
+    // A table nothing reads (the switch is off) is refused too.
+    expect_error_on(
+        &format!("{TWELVE}\n[opening_custom]\nshared = false\nroom_ppm = 3000\ncountry_pace = true\n{row}"),
+        profile("opening_custom"),
     );
 }

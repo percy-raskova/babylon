@@ -132,6 +132,11 @@ pub(in crate::national_economy) struct Builder<'a> {
     pub(in crate::national_economy) luxury_scales: BTreeMap<FinalDemandPrincipalId, u32>,
     /// The opening's national wage of each private trade with a recipe, set once under schema 8 (O5).
     pub(in crate::national_economy) national_wages: BTreeMap<EconomicFunction, Currency>,
+    /// The units a batch of each site the pace moved (the country's recipe elsewhere), set once under the table of
+    /// day-one demand.
+    pub(in crate::national_economy) paced_units: BTreeMap<SiteId, u64>,
+    /// The pace of each place's shops, in parts of a million, set once under the table of day-one demand.
+    pub(in crate::national_economy) shop_paces: BTreeMap<EconomicLocation, u64>,
     /// Indices of the final rows, built once when the fund's programs are worked out.
     pub(in crate::national_economy) fund_indices: Indices,
     offer_indices: BTreeMap<(SiteId, GoodId, UnitId), usize>,
@@ -386,6 +391,8 @@ impl<'a> Builder<'a> {
                 .collect(),
             luxury_scales: BTreeMap::new(),
             national_wages: BTreeMap::new(),
+            paced_units: BTreeMap::new(),
+            shop_paces: BTreeMap::new(),
             fund_indices: Indices::default(),
             offer_indices: BTreeMap::new(),
             procurement_indices: BTreeMap::new(),

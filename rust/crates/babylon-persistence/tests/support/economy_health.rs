@@ -225,8 +225,32 @@ fn recipe_of(row: &RecipeTemplate) -> Recipe {
     }
 }
 
+/// Each template's process as the country makes it: a paced trade has one more template for each place whose units a
+/// batch differ (its labor, inputs and output good the same), and these are the trade's one process, at the
+/// template of the lowest id (the country's).
+fn country_recipes(opening: &EconomicOpening) -> BTreeMap<u16, Recipe> {
+    let mut first = BTreeMap::<(Key, u64, Vec<(Key, u64)>), (u16, Recipe)>::new();
+    let mut templates: Vec<&RecipeTemplate> = opening.recipes.iter().collect();
+    templates.sort_unstable_by_key(|row| row.id.0);
+    for row in templates {
+        let recipe = recipe_of(row);
+        let content = (recipe.output, recipe.labor_hours, recipe.inputs.clone());
+        first.entry(content).or_insert_with(|| (row.id.0, recipe));
+    }
+    let by_id: BTreeMap<u16, Recipe> = opening
+        .recipes
+        .iter()
+        .map(|row| {
+            let recipe = recipe_of(row);
+            let content = (recipe.output, recipe.labor_hours, recipe.inputs);
+            (row.id.0, first[&content].1.clone())
+        })
+        .collect();
+    by_id
+}
+
 fn recipes(opening: &EconomicOpening) -> BTreeSet<Recipe> {
-    opening.recipes.iter().map(recipe_of).collect()
+    country_recipes(opening).into_values().collect()
 }
 
 /// For each designed process, the sum of wage times employed persons over the members paid a wage at
@@ -259,11 +283,7 @@ fn process_wages(opening: &EconomicOpening) -> Result<(BTreeMap<Recipe, i128>, i
             }
         }
     }
-    let template_recipe: BTreeMap<u16, Recipe> = opening
-        .recipes
-        .iter()
-        .map(|row| (row.id.0, recipe_of(row)))
-        .collect();
+    let template_recipe: BTreeMap<u16, Recipe> = country_recipes(opening);
     let mut sums: BTreeMap<Recipe, (i128, i128)> = BTreeMap::new();
     for site in &opening.sites {
         let Some(&(paid, persons)) = by_site.get(&site.site_id) else {

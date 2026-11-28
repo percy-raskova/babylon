@@ -23,7 +23,11 @@ mod lifecycle;
 
 mod markets;
 
+mod pace;
+
 mod routes;
+
+mod targets;
 
 mod templates;
 

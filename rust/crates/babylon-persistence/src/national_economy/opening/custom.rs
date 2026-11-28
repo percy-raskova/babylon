@@ -5,9 +5,12 @@
 //! weight, a tie or the order of a row.
 use super::dealing::{self, Dealt, Exports};
 use super::markets::{self, Preferences, Providers};
+use super::pace::{self, AreaKey, Demand, Scope};
 use super::routes::Network;
+use super::targets::{self, PlaceInput};
 use super::{equipment, fund, Builder, NationalOpeningError, Result};
 use crate::economic_catalog::EconomicHouseholdSeed;
+use crate::national_economy::DEMAND_PRODUCTS;
 use crate::national_transport::CargoClass;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
 use babylon_kernel::economic_location::EconomicLocation;
@@ -28,6 +31,8 @@ pub(super) struct Candidate {
     pub site: SiteId,
     pub reach: u64,
     pub net: u64,
+    /// What the workplaces ask of the seller (a shop is asked nothing).
+    pub ask: u64,
 }
 
 /// A service seller's reach: `min(machine_batches, floor(labor_hours / hours_per_batch)) x units_per_batch`.
@@ -224,6 +229,9 @@ pub(super) struct Reaches {
     services: BTreeMap<(GoodId, UnitId), BTreeMap<EconomicLocation, Vec<Candidate>>>,
     /// What the engine reads of a service seller (`seller_reach`): the opening reach the table holds.
     engine: BTreeMap<(SiteId, GoodId, UnitId), u64>,
+    /// The batches a service seller makes in period 1 (its machines or its people, whichever binds), for each
+    /// seller whose engine reach is its batches times its units a batch (a fallback retailer's is its hours).
+    batches: BTreeMap<(SiteId, GoodId, UnitId), u64>,
     /// The shops of each place, in seller order, each with its hours and those less what its offer can lose.
     shops: BTreeMap<EconomicLocation, Vec<Candidate>>,
     /// Each shop's hours.
@@ -236,6 +244,8 @@ struct Figures {
     reach: u64,
     net: u64,
     engine: u64,
+    /// The batches behind `reach`; none for a fallback retailer, whose engine figure is its hours.
+    batches: Option<u64>,
 }
 
 /// A service seller's reach from its people and its machines of period 1, never from its plan. A fallback
@@ -263,9 +273,10 @@ fn service_figures(
         .get(&site)
         .copied()
         .ok_or(NationalOpeningError::Identity)?;
+    let people = all.saturating_sub(retailing.unwrap_or(0));
     let reach = service_reach(
         batches,
-        all.saturating_sub(retailing.unwrap_or(0)),
+        people,
         recipe.labor_hours_per_batch,
         recipe.output_units_per_batch,
     )?;
@@ -273,6 +284,13 @@ fn service_figures(
         reach,
         net: net_reach(reach, asked),
         engine: if retailing.is_some() { all } else { reach },
+        batches: retailing.is_none().then(|| {
+            batches.min(
+                people
+                    .checked_div(recipe.labor_hours_per_batch)
+                    .unwrap_or(0),
+            )
+        }),
     })
 }
 
@@ -282,9 +300,6 @@ fn service_figures(
 fn held_back(builder: &Builder<'_>) -> Result<BTreeMap<EconomicLocation, u64>> {
     let mut held = BTreeMap::<EconomicLocation, u64>::new();
     for household in &builder.opening.households {
-        if dealing::state(household.location).is_none() {
-            continue;
-        }
         let collective = household.kind == HouseholdKind::CollectiveResidence;
         for row in markets::purchases(builder, household)? {
             let good = builder.commodity(&row.key)?;
@@ -316,9 +331,15 @@ fn held_back(builder: &Builder<'_>) -> Result<BTreeMap<EconomicLocation, u64>> {
 }
 
 impl Reaches {
-    /// Reads the reach of every service seller of a place of the country and every shop.
-    fn read(builder: &Builder<'_>, sellers: &Sellers<'_>, asks: &Asks) -> Result<Self> {
-        let machines = equipment::opening_batches(builder)?;
+    /// Reads the reach of every service seller, at every location, and every shop.
+    fn read(
+        builder: &Builder<'_>,
+        sellers: &Sellers<'_>,
+        asks: &Asks,
+        (network, preferences): (&mut Network<'_>, &mut Preferences),
+    ) -> Result<Self> {
+        let machines =
+            equipment::opening_batches(builder, sellers.providers, network, preferences)?;
         let mut found = Self::default();
         let services: BTreeSet<(GoodId, UnitId)> = builder
             .policy
@@ -332,15 +353,15 @@ impl Reaches {
                 continue;
             }
             for (location, sites) in locations.locations() {
-                if dealing::state(location).is_none() {
-                    continue;
-                }
                 for &site in sites {
                     let asked = asks.get(&(site, good_id, unit_id)).copied().unwrap_or(0);
                     let figures = service_figures(builder, sellers, &machines, asked, site)?;
                     found
                         .engine
                         .insert((site, good_id, unit_id), figures.engine);
+                    if let Some(batches) = figures.batches {
+                        found.batches.insert((site, good_id, unit_id), batches);
+                    }
                     if figures.reach > 0 {
                         found
                             .services
@@ -352,6 +373,7 @@ impl Reaches {
                                 site,
                                 reach: figures.reach,
                                 net: figures.net,
+                                ask: asked,
                             });
                     }
                 }
@@ -366,12 +388,44 @@ impl Reaches {
         Ok(found)
     }
 
+    /// Rewrites what the engine reads of each paced seller: its batches times its own units a batch.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub(super) fn set_own_units(&mut self, units: &BTreeMap<SiteId, u64>) -> Result<()> {
+        for (&(site, good, unit), &batches) in &self.batches {
+            if let Some(&own) = units.get(&site) {
+                let reach = batches
+                    .checked_mul(own)
+                    .ok_or(NationalOpeningError::Arithmetic)?;
+                self.engine.insert((site, good, unit), reach);
+            }
+        }
+        Ok(())
+    }
+
+    /// The service sellers of a product by place, each of a reach above 0, in seller order.
+    pub(super) fn sellers_of(
+        &self,
+        product: (GoodId, UnitId),
+    ) -> impl Iterator<Item = (EconomicLocation, &[Candidate])> {
+        self.services
+            .get(&product)
+            .into_iter()
+            .flat_map(|places| places.iter().map(|(place, list)| (*place, list.as_slice())))
+    }
+
+    /// The shops by place, each with its hours and net reach, in seller order.
+    pub(super) fn shops_by_place(&self) -> impl Iterator<Item = (EconomicLocation, &[Candidate])> {
+        self.shops
+            .iter()
+            .map(|(place, list)| (*place, list.as_slice()))
+    }
+
     fn read_shops(&mut self, builder: &Builder<'_>) -> Result<()> {
         let held = held_back(builder)?;
         for actor in builder.actors.values().filter(|actor| {
-            actor.employed > 0
-                && actor.function == EconomicFunction::DistributionTransport
-                && dealing::state(actor.location).is_some()
+            actor.employed > 0 && actor.function == EconomicFunction::DistributionTransport
         }) {
             let hours = super::quantity(actor.employed, builder.policy.work_hours_per_person)?;
             let lost = held.get(&actor.location).copied().unwrap_or(0);
@@ -382,6 +436,7 @@ impl Reaches {
                     site: actor.site_id,
                     reach: hours,
                     net: shop_net_reach(hours, lost),
+                    ask: 0,
                 });
             self.hours.insert(actor.site_id, hours);
         }
@@ -419,6 +474,8 @@ fn public_products(builder: &Builder<'_>) -> Result<BTreeSet<(GoodId, UnitId)>> 
 struct Worked {
     places: BTreeMap<(GoodId, UnitId, EconomicLocation), Vec<(SiteId, u64)>>,
     seconds: BTreeMap<(GoodId, UnitId, EconomicLocation, SiteId), Option<SiteId>>,
+    /// The dealing of each paced product's areas by the table of day-one demand; none without a table.
+    targeted: Option<Targets>,
 }
 
 impl Worked {
@@ -451,6 +508,93 @@ impl Worked {
     }
 }
 
+/// The dealing by demand of every paced service of the country: for each product and area, the weights of each
+/// place with a row, and what is left of each seller's capacity.
+#[derive(Default)]
+struct Targets {
+    scope: BTreeMap<(GoodId, UnitId), Scope>,
+    areas: BTreeMap<((GoodId, UnitId), AreaKey), targets::Dealt>,
+}
+
+impl Targets {
+    fn area(&self, product: (GoodId, UnitId), place: EconomicLocation) -> Option<&targets::Dealt> {
+        let scope = *self.scope.get(&product)?;
+        self.areas.get(&(product, pace::area_of(place, scope)))
+    }
+
+    /// The weights of a place's accounts; none for a place whose row is 0 or an area with no reach.
+    fn row(
+        &self,
+        product: (GoodId, UnitId),
+        place: EconomicLocation,
+    ) -> Option<&Vec<(SiteId, u64)>> {
+        self.area(product, place)?.weights.get(&place)
+    }
+
+    /// C3's second seller: of the largest capacity left among the area's other sellers, the lower site id on a
+    /// tie; none where no other has any left.
+    fn second(
+        &self,
+        product: (GoodId, UnitId),
+        place: EconomicLocation,
+        first: SiteId,
+    ) -> Option<SiteId> {
+        self.area(product, place)?
+            .left
+            .iter()
+            .filter(|&(&site, &left)| site != first && left > 0)
+            .max_by_key(|&(&site, &left)| (left, std::cmp::Reverse(site)))
+            .map(|(&site, _)| site)
+    }
+}
+
+/// Deals each paced service of the country by the table: its areas' places with their sellers and their rows.
+fn target(
+    builder: &Builder<'_>,
+    reaches: &Reaches,
+    demand: &Demand,
+    network: &mut Network<'_>,
+) -> Result<Targets> {
+    let mut found = Targets::default();
+    for key in DEMAND_PRODUCTS {
+        let Some((_, scope)) = pace::service_scope(key) else {
+            continue;
+        };
+        let good = builder.commodity(key)?;
+        let product = (good.good_id, good.unit_id);
+        found.scope.insert(product, scope);
+        let mut areas = BTreeMap::<AreaKey, BTreeMap<EconomicLocation, PlaceInput>>::new();
+        for (place, list) in reaches
+            .sellers_of(product)
+            .filter(|(place, _)| dealing::state(*place).is_some())
+        {
+            areas
+                .entry(pace::area_of(place, scope))
+                .or_default()
+                .entry(place)
+                .or_default()
+                .sellers = list.to_vec();
+        }
+        for place in demand.places().filter(|&p| dealing::state(p).is_some()) {
+            areas
+                .entry(pace::area_of(place, scope))
+                .or_default()
+                .entry(place)
+                .or_default()
+                .demand = demand.at(place, key);
+        }
+        for (area, places) in areas {
+            let mut nearest = |own: EconomicLocation, offered: &BTreeSet<EconomicLocation>| {
+                network.nearest(own, CargoClass::General, offered.iter().copied())
+            };
+            found
+                .areas
+                .insert((product, area), targets::deal_area(&places, &mut nearest)?);
+        }
+    }
+    Ok(found)
+}
+
 /// C3: the seller an account of `own` takes a second row at, for a service: of the largest net reach in the
 /// nearest other place of its area that holds a seller other than `first`. The area is the state; for a service
 /// of the country the places of its own state come first, then the country's. `nearest` gives a place among
@@ -462,7 +606,7 @@ fn second_seller(
     country_wide: bool,
 ) -> Result<Option<SiteId>> {
     let other = |(place, list): &(&EconomicLocation, &Vec<Candidate>)| {
-        **place != own && list.iter().any(|c| c.site != first)
+        **place != own && dealing::state(**place).is_some() && list.iter().any(|c| c.site != first)
     };
     let mut candidates: Vec<EconomicLocation> = places
         .iter()
@@ -501,7 +645,14 @@ fn service_rows(
     let (builder, sellers, reaches) = context;
     let good = builder.commodity(key)?;
     let product = (good.good_id, good.unit_id);
-    let at = worked.place(reaches, product, false, household.location)?;
+    let at = match worked
+        .targeted
+        .as_ref()
+        .and_then(|targets| targets.row(product, household.location))
+    {
+        Some(row) => row.clone(),
+        None => worked.place(reaches, product, false, household.location)?,
+    };
     if at.len() > 1 {
         return Ok(at);
     }
@@ -527,6 +678,13 @@ fn service_rows(
     let second_key = (good.good_id, good.unit_id, household.location, first);
     let second = if let Some(known) = worked.seconds.get(&second_key) {
         *known
+    } else if let Some(left) = worked
+        .targeted
+        .as_ref()
+        .and_then(|targets| targets.second(product, household.location, first))
+    {
+        worked.seconds.insert(second_key, Some(left));
+        Some(left)
     } else {
         let found = match reaches.services.get(&product) {
             Some(places) => second_seller(
@@ -556,13 +714,18 @@ pub(super) fn deal_shared(
     builder: &Builder<'_>,
     sellers: &Sellers<'_>,
     network: &mut Network<'_>,
-    reaches: &Reaches,
+    (reaches, demand): (&Reaches, Option<&Demand>),
 ) -> Result<SharedDealt> {
     let parents = dealing::carved_parents(builder);
     let carved: BTreeSet<_> = parents.values().flatten().copied().collect();
     let public = public_products(builder)?;
     let mut shared = SharedDealt::new();
-    let mut worked = Worked::default();
+    let mut worked = Worked {
+        targeted: demand
+            .map(|demand| target(builder, reaches, demand, network))
+            .transpose()?,
+        ..Worked::default()
+    };
     for household in &builder.opening.households {
         if carved.contains(&household.principal_id) || dealing::state(household.location).is_none()
         {
@@ -679,19 +842,47 @@ impl Shared {
     }
 }
 
-/// Deals shared custom where the side file switches it on; nothing otherwise.
-pub(super) fn deal(
+/// What the dealing and the pace read of the sellers: every seller's reach, with the workplaces' asks at it, at the
+/// country's recipes.
+pub(super) struct Counted {
+    pub(super) reaches: Reaches,
+    /// The table of day-one demand where the side file holds one, set by the pace.
+    pub(super) demand: Option<Demand>,
+}
+
+/// Counts the workplaces' asks and every seller's reach where the side file switches shared custom on; nothing
+/// otherwise.
+pub(super) fn count(
     builder: &Builder<'_>,
     sellers: &Sellers<'_>,
     network: &mut Network<'_>,
     preferences: &mut Preferences,
-) -> Result<Shared> {
+) -> Result<Option<Counted>> {
     if !applies(builder) {
-        return Ok(Shared::default());
+        return Ok(None);
     }
     let asks = workplace_asks(builder, sellers, network, preferences)?;
-    let reaches = Reaches::read(builder, sellers, &asks)?;
-    let rows = deal_shared(builder, sellers, network, &reaches)?;
+    let reaches = Reaches::read(builder, sellers, &asks, (network, preferences))?;
+    Ok(Some(Counted {
+        reaches,
+        demand: None,
+    }))
+}
+
+/// Deals shared custom on what was counted; nothing where the side file does not switch it on.
+pub(super) fn deal(
+    builder: &Builder<'_>,
+    sellers: &Sellers<'_>,
+    network: &mut Network<'_>,
+    counted: Option<Counted>,
+) -> Result<Shared> {
+    let Some(Counted {
+        reaches, demand, ..
+    }) = counted
+    else {
+        return Ok(Shared::default());
+    };
+    let rows = deal_shared(builder, sellers, network, (&reaches, demand.as_ref()))?;
     Ok(Shared { rows, reaches })
 }
 
@@ -708,6 +899,7 @@ mod tests {
             site: site(byte),
             reach,
             net,
+            ask: 0,
         }
     }
 

@@ -1,0 +1,314 @@
+ADR334_the_world_outside_design_approved_holders_franchise_cast:
+  title: The world outside design approved; who holds each of twenty-four states; Israel the franchise; same hours and a lower wage; movements by place and kind with names the narrator may invent; core and periphery read from the books
+  date: '2026-11-28'
+  status: accepted
+  issue: PER-371
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-11-28, typed: "Hit me with your seven questions as
+        popups for official rulings". The seven followed in two calls, and
+        one follow-up on the states the Director added. Every pick was the
+        option marked recommended.
+    - >-
+        Director, 2026-11-28, asked whether the proposed opening of the
+        sixteen states is right: "As proposed (Recommended)", whose text
+        was: "Mexico, India and Ukraine open held by rulers on a cut; Taiwan
+        by its own owners, armed by Washington; Iran by its own owners. A
+        state held by its own owners pursues its owners' profit, at home and
+        from abroad, so your core and rival share one aim and differ in what
+        their books show. No state opens held by its working people: that
+        happens in play, when a movement wins." The table shown beside it is
+        recorded under tables_shown_to_the_director.
+    - >-
+        Director, 2026-11-28, asked how Israel should stand: "A fifth name:
+        the franchise (Recommended)", whose text was: "Its dossier says
+        franchise of the United States, the porch record's own word. Its aim
+        is what its settler owners take, grants included. Any other state
+        paid mostly by a patron shows the same way."
+    - >-
+        Director, 2026-11-28, asked which opening the cards take: "Same
+        hours, lower wage (Recommended)", whose text was: "No new figures.
+        Every hour abroad counts as an hour at home on the ledger, and the
+        bribe is the gap in pay."
+    - >-
+        Director, 2026-11-28, asked how movements abroad are named: "By
+        place and kind (Recommended)", whose text was: "For example "the
+        movement in the forest belt". The game then never speaks in the name
+        of a real organization, and you may add, cut or rename any."
+    - >-
+        Director, 2026-11-28, typed while the dialog was open: "the LLM can
+        invent names and what not for the various organizations on an
+        ad-hoc basis".
+    - >-
+        Director, 2026-11-28, asked which further states join the first
+        cast (several could be picked), picked all four offered, "Cuba and
+        Venezuela", "The Philippines", "Yemen and Egypt" and "The Congo",
+        and added in their own words: "Korea, DPRK, KSA, India,".
+    - >-
+        Director, 2026-11-28, asked who holds each added state: "As
+        proposed (Recommended)", whose text was: "Cuba and the DPRK open
+        held by their working people: the only two people's states at the
+        opening. Venezuela and Yemen (the government in Sanaa, which
+        blockades the route) are held by their own owners. The Republic of
+        Korea is held by its own owners and armed by Washington, like
+        Taiwan. The Philippines, Egypt and the Congo are held by rulers on a
+        cut. Movements open in the Philippines and the Congo." The question
+        gave the lead's reading of the Director's four names; the Director
+        did not correct it.
+    - >-
+        Director, 2026-11-28, asked how the design stands against Article
+        II, the trade ruling's fixed labels and the visualization ruling:
+        "Read from the books (Recommended)", whose text was: "Core and
+        periphery are read each period from the books and drive no rule;
+        who holds a government is a fact that play changes. I record that
+        Article II is met without an amendment, that the fixed labels are
+        superseded, and that heights abroad are drawn from the cards'
+        declared hours, shown hollow as unmeasured."
+    - >-
+        Director, 2026-11-28, asked whether they approve the design:
+        "Approve as written (Recommended)", whose text was: "It becomes the
+        approved design the world outside is planned and built from, after
+        the shared custom plan's last tasks. Its section 7 lists every call
+        I made inside it, for you to check at any time; a correction later
+        is a small amendment." The question said: "The border, the cards and
+        the rebuilt opening are built first. States begin to act after the
+        pay fight's first part, when you have the stoppage at a plant to
+        answer with."
+  partially_supersedes:
+    - ADR313 only for O2, the second sentence of O11, the call on tiers abroad and the Canadian half of O1's claims; the rest of the record remains binding.
+    - ADR314 only for A20 as a mechanism and three calls (the same rules in every region; core-owned workplaces abroad; Australia with New Zealand as one region); one money and the rest remain binding.
+    - ADR165 only for Q3 (Mexico in Latin America) and the static label set at campaign start; tariffs moved by legislation and the rest remain binding.
+    - ADR317 only for R21 in hours abroad, which are drawn from declared hours and shown hollow; the rail and the rest remain binding.
+  tables_shown_to_the_director: |
+    HELD BY ITS OWN OWNERS            wage, share of US wage
+      Canada                          10/12
+      Japan                           11/12
+      European Union                  11/12
+      Australia                       11/12
+      New Zealand                     10/12
+      China                            5/12
+      Russia                         5.5/12
+      Iran (under embargo)             3/12
+      Taiwan (armed by Washington)     7/12   <- was open
+
+    HELD BY RULERS ON A CUT OF WHAT LEAVES
+      Saudi Arabia                     4/12
+      Bahrain                          4/12
+      El Salvador                    2.5/12
+      Mexico                         3.5/12   <- was open
+      India                          2.5/12   <- was open
+      Ukraine (paid by patrons)        3/12   <- was open
+
+    HELD BY ITS SETTLER OWNERS, PAID BY WASHINGTON
+      Israel                          10/12   (next question)
+
+    WHAT THE BOOKS SHOULD THEN SHOW AT THE OPENING
+      core:    Canada, Japan, the EU, Australia, New Zealand
+               (their owners bring profit home from other books)
+      rivals:  China, Russia
+               (they make machines and keep their profit)
+      drained: the others
+
+    Then, for the states added:
+
+    HELD BY ITS WORKING PEOPLE        wage, share of US wage
+      Cuba (under embargo)             3/12
+      DPRK (under embargo)             3/12
+
+    HELD BY ITS OWN OWNERS
+      Republic of Korea                8/12
+        (makes machines; armed by Washington, like Taiwan)
+      Venezuela (under embargo)        3/12
+      Yemen, the government in Sanaa   2/12
+        (blockades the route; under embargo)
+
+    HELD BY RULERS ON A CUT OF WHAT LEAVES
+      The Philippines                  3/12   (a movement opens)
+      Egypt (a patron's arms)          3/12
+      The Congo                        2/12   (a movement opens)
+
+    ALREADY IN THE CAST, UNCHANGED
+      Saudi Arabia (KSA)   rulers on a cut   4/12
+      India                rulers on a cut   2.5/12
+
+    The cast is then twenty-four states and the EU.
+  context: |
+    ADR333 ruled the frame: the regions abroad stop being simulated and
+    become traders; only named states and the European Union take dice;
+    movements abroad are organizations; a state pursues what the class
+    that holds it takes. The Director then handed the question of how real
+    the cast should be to the gameplay compass, and the lead adjudicated a
+    cast of characters with cards and no fetch. The design was drafted the
+    same day from four read-only studies (the engine's border, the opening
+    builder abroad, the data by country, the earlier records), reviewed by
+    the lead, checked once by an independent builder and revised. The
+    builder's check found twelve places it could not be built as drafted;
+    the lead ruled on them under the delegation, and they are the design's
+    calls 36 to 45. Seven points were the Director's: the line and the
+    approval.
+  decision: |
+    V1. WHO HOLDS EACH STATE AT THE OPENING, AND ITS WAGE. As the two
+        tables shown. Held by its own owners: Canada, Japan, the European
+        Union, Australia, New Zealand, China, Russia, Iran, Taiwan, the
+        Republic of Korea, Venezuela and Yemen (the government in Sanaa).
+        Held by rulers on a cut of what leaves: Saudi Arabia, Bahrain, El
+        Salvador, Mexico, India, Ukraine, the Philippines, Egypt and the
+        Congo. Held by its settler owners and paid by Washington: Israel.
+        Held by its working people: Cuba and the DPRK. The wage is a share
+        of the United States wage, as the tables give it. Who holds a
+        state is a fact of its government and changes only when the
+        government changes hands (ADR333 W4).
+
+    V2. A STATE HELD BY ITS OWN OWNERS HAS ONE AIM: its owners' profit, at
+        home and from abroad. The Director's core and rival share it and
+        differ in what their books show. This reads ADR333 W4 and was put
+        in the option the Director picked under V1.
+
+    V3. ISRAEL IS THE FRANCHISE, A FIFTH NAME. Its dossier says franchise
+        of the United States. Its aim is what its settler owners take,
+        grants included. Any other state paid mostly by a patron shows the
+        same way. The arrow runs one way, as the porch record of 25 October
+        rules. Not picked: "Its own owners, with a row".
+
+    V4. THE SAME HOURS AND A LOWER WAGE. Every card opens with the
+        country's own hours behind each product and its own wage. Every
+        hour abroad counts as an hour at home on the ledger, and the bribe
+        is the gap in pay. Not picked: "More hours abroad as well".
+
+    V5. MOVEMENTS ARE NAMED BY PLACE AND KIND. The game never speaks in
+        the name of a real organization. One opens against the occupation
+        in Palestine, in El Salvador, in Bahrain, in India's forest belt,
+        in the Philippines and in the Congo. The Director may add, cut or
+        rename any. Not picked: "Real names".
+
+    V6. THE NARRATOR MAY INVENT NAMES. In the Director's words: "the LLM
+        can invent names and what not for the various organizations on an
+        ad-hoc basis". How this sits with the law is the lead's reading 1.
+
+    V7. EIGHT STATES JOIN THE FIRST CAST. Cuba, Venezuela, the
+        Philippines, Yemen, Egypt and the Congo by the Director's picks,
+        and "Korea, DPRK, KSA, India," in the Director's words. The cast is
+        twenty-four states and the European Union (reading 2).
+
+    V8. CORE AND PERIPHERY ARE READ FROM THE BOOKS AND DRIVE NO RULE. Who
+        holds a government is a fact that play changes. Article II is met
+        without an amendment. The trade ruling's fixed labels are
+        superseded. Heights abroad are drawn from the cards' declared
+        hours, shown hollow as unmeasured. Not picked: "Amend Article II".
+
+    V9. THE DESIGN IS APPROVED AS WRITTEN. It is
+        docs/superpowers/specs/2026-11-28-the-world-outside-traders-and-agents-design.md,
+        with V1 to V8 folded into its section 8. The border, the cards and
+        the rebuilt opening are built first, after the shared custom plan's
+        last tasks. States begin to act after the pay fight's first part.
+        The decision model arrives with the agencies. Not picked:
+        "Approve, with changes"; "Not yet".
+  superseded_sentences:
+    - >-
+        ADR313 O2, "A foreign region pays a designed fraction of the United
+        States wage of the same trade": superseded as a rule of pay. The
+        fraction lives on as a card's opening wage (V1).
+    - >-
+        ADR313 O11, its second sentence, "A foreign region's mix of jobs is
+        computed so that the region is in balance", and the call "Abroad
+        the tiers apply and the benefits do not": superseded. A trader has
+        no jobs and no households.
+    - >-
+        ADR313 O1, the claim of Wayne's owners on a plant in Canada:
+        superseded as a workplace abroad. It becomes a share in a state's
+        sales. The Japanese claim on a Wayne plant stands.
+    - >-
+        ADR314 A20 as a mechanism, the calls "One money for the world, and
+        the same rules in every region" in its second half, "core-owned
+        workplaces abroad" and "Australia with New Zealand becomes a region
+        of its own": superseded. One money stands.
+    - >-
+        The design of the price of a short market, its rule "Abroad":
+        superseded. An import is cheap by its card's wage (V4).
+    - >-
+        ADR317 R21, in hours: heights abroad are drawn from the cards'
+        declared hours and shown hollow (V8). ADR322's open item on hours
+        by place of origin abroad is closed by ADR333 W1. ADR326 S6's "the
+        hours ledger that already counts it in hours" is read with declared
+        hours.
+    - >-
+        ADR165 Q3, "Mexico belongs to latin_america", and its "static
+        label set at campaign start": superseded (V1, V8). ADR162's
+        periphery worker abroad and the Game Design Standard's periphery
+        strike: carried by a movement abroad.
+  read_again:
+    - >-
+        ADR313 O6 and O11's first sentence (trade balanced in money, by
+        product): the traders' opening books. ADR314 A19 (capital at home
+        or abroad): a share in a state's sales. ADR326 S2 (offices' work
+        across the border): traded with traders. ADR322 H4 and ADR323 F4
+        and F9 (the bribe; who paid; work moved abroad): read from the
+        cards' hours and the shares. The porch record of 25 October,
+        section 9: the four standalone actors are widened to the cast, and
+        delinking is an act of a state its working people hold.
+  lead_readings_for_the_director_to_check:
+    - >-
+        1. The narrator's names (V6). The rules, the engine's state and the
+        sheet the decision model reads know an organization by its place
+        and kind, in the game's own words (ADR329, forbidden item 6: no
+        generated text in the input path, no narration in the hash). The
+        first time an organization is shown the narrator may invent a name
+        for it, and the like (a slogan, a banner, a leader's name). That is
+        display only and is kept with the campaign, so the Ticker and the
+        dossiers agree. With the narrator off the plain name shows. An
+        invented name is never a real organization's (V5).
+    - >-
+        2. The Director's four names (V7). "Korea" is read as the Republic
+        of Korea and "DPRK" as the north, both new to the cast. "KSA" is
+        Saudi Arabia and "India" is India: both were already in the cast.
+        The Director did not correct this reading in the follow-up.
+    - >-
+        3. Yemen's card is the government in Sanaa, which blockades the
+        route. A named state must be one authority (ADR333 W2).
+    - >-
+        4. A state its own owners hold that makes no machines (Iran,
+        Venezuela, Yemen) takes its owners' profit as its aim and shows as
+        held by its own owners. It is none of the four names by its books.
+    - >-
+        5. The eight added states were not checked against the
+        repository's trade reference. The plan checks them. A state under
+        embargo takes its purse from declared money rows between traders.
+    - >-
+        6. The design's other calls stand as the lead's, listed in its
+        section 7. Two were raised as conflicts in drafting: the dollars of
+        2024 set each trader's share while every book opens balanced; and a
+        trader is read as no firm under forbidden item 17, so its amounts
+        may roll while the engine sets its price.
+  open_questions:
+    - >-
+        The design's holes stand (its section 10): the engine has no border
+        inflow or outflow; a trader's machines and arms wait for the
+        machines' orders design; default waits for credit, Washington's
+        answers for the agencies, a tariff at home for the electoral
+        design, people for migration, and a blockade of a route or a port
+        for the transport design.
+    - >-
+        NORTH_STAR.md says "Twelve finite external markets". It is
+        restated when the rebuilt opening lands, not before.
+    - >-
+        ADR096 D4, the AI role's boundary for the process that asks the
+        decision model, is still owed its own decision with the plan.
+  verification: |
+    The design file exists at the path V9 names and states its approval.
+    `mise run check:adr-catalog` passes with ADR333 and this record in the
+    index. No rule of this record is built: no code, scenario, campaign
+    format or stored data changes.
+  related:
+    - ADR162_p26_u2_interactive_trade_parity
+    - ADR165_p26_director_rulings_trade_slate
+    - ADR184_capacity_belongs_to_organizations
+    - ADR313_the_national_economy_opens_in_balance
+    - ADR314_how_the_economy_adjusts
+    - ADR317_field_and_particles
+    - ADR322_whose_hours
+    - ADR323_the_pay_fight
+    - ADR326_seven_choices_of_the_countrys_numbers
+    - ADR329_amendment_an_storms_and_dice
+    - ADR331_public_agencies_approved_duties_dice_free_services_am_accepted
+    - ADR333_the_world_outside_becomes_traders_and_agents

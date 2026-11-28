@@ -16,6 +16,7 @@ use babylon_persistence::economic_catalog::{
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::national_economy;
+use babylon_persistence::national_economy::NationalGamePolicy;
 use babylon_persistence::runtime_session::Band;
 use babylon_practice_contract::CountyPeriodFacts;
 use babylon_tick::material_replay::PreparedMaterialTick;
@@ -25,6 +26,7 @@ use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 use uuid::Uuid;
 
 #[path = "support/country_bands.rs"]
@@ -43,6 +45,8 @@ mod country_sizes;
 mod economy_health;
 #[path = "support/household_accounts.rs"]
 mod household_accounts;
+#[path = "support/shared_custom_count.rs"]
+mod shared_custom_count;
 #[path = "support/supply_chain.rs"]
 mod supply_chain;
 
@@ -2935,4 +2939,32 @@ fn the_rebuilt_opening_closes_its_first_periods() {
     }
     assert_money_totals_equal(&json!({ "periods": rows }));
     assert_eq!(rows.len(), 3);
+}
+
+/// Counts and tries shared custom on the rebuilt country (Task 1 of the shared custom plan): rows, markets,
+/// orders and hours the dealing of C2 and C3 gives, and period 1's services moved two ways. It asserts only
+/// that it ran. `SHARED_CUSTOM_PRINT` names the file the print is also written to; nothing is written
+/// without it.
+#[test]
+#[ignore = "counts and tries shared custom on the rebuilt country"]
+fn count_and_try_shared_custom() {
+    let started = Instant::now();
+    let (catalog, _census) = Scenario::TwelveTrades.captured();
+    let opening = catalog.opening();
+    let compiled = opening
+        .compile()
+        .expect("the twelve-trade opening compiles");
+    let text = std::str::from_utf8(TWELVE_TRADES_DEFINES).expect("the defines are text");
+    let policy = NationalGamePolicy::parse(text).expect("the defines admit");
+    let print = shared_custom_count::count_and_try(opening, &compiled, &policy, started)
+        .unwrap_or_else(|error| panic!("the count is refused: {error}"));
+    println!("{print}");
+    if let Ok(target) = std::env::var("SHARED_CUSTOM_PRINT") {
+        let target = Path::new(&target);
+        if let Some(parent) = target.parent() {
+            std::fs::create_dir_all(parent).expect("the print's folder");
+        }
+        std::fs::write(target, format!("{print}\n")).expect("the print is written");
+    }
+    assert!(!print.is_empty(), "the count ran");
 }

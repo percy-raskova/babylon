@@ -253,7 +253,8 @@ fn capacities(builder: &Builder<'_>) -> Result<BTreeMap<CorridorId, u64>> {
                 else {
                     return Err(NationalOpeningError::Policy);
                 };
-                Ok(largest.max(super::quantity(hours / row.hours_per_unit, grams_per_unit)?))
+                let room = handled_room(hours, row.hours_per_unit, row.units, grams_per_unit)?;
+                Ok(largest.max(room))
             })?;
             // A zero-workforce merchant remains unable to handle goods.
             capacities.insert(merchant.capacity_id, grams);
@@ -261,6 +262,19 @@ fn capacities(builder: &Builder<'_>) -> Result<BTreeMap<CorridorId, u64>> {
     }
 
     Ok(capacities)
+}
+
+/// The grams a merchant's own pool holds for one handling row: the units its `hours` handle, `floor(hours x units /
+/// hours_per_unit)` (a row of schema 7 has `units` 1), times the grams of a unit. Worked in `u128`.
+///
+/// # Errors
+/// `Arithmetic` for a row of no hours or no units, or a figure that does not fit.
+fn handled_room(hours: u64, hours_per_unit: u64, units: u64, grams_per_unit: u64) -> Result<u64> {
+    let handled = (u128::from(hours) * u128::from(units))
+        .checked_div(u128::from(hours_per_unit))
+        .ok_or(NationalOpeningError::Arithmetic)?;
+    let handled = u64::try_from(handled).map_err(|_| NationalOpeningError::Arithmetic)?;
+    super::quantity(handled, grams_per_unit)
 }
 
 /// What a stage over a path is: its travel periods, loss and shared pools.
@@ -437,4 +451,19 @@ fn add_route_stages(
         add_stage(builder, network, from, to, cargo, id)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::handled_room;
+
+    #[test]
+    fn a_shops_room_is_the_units_its_hours_handle() {
+        // 160 hours, 5 hours per 52 units: 1,664 units of 96 grams. The old formula gave 32 x 96 = 3,072.
+        assert_eq!(handled_room(160, 5, 52, 96).ok(), Some(159_744));
+        // A row of schema 7 (one unit) is the whole number of units its hours handle, as before.
+        assert_eq!(handled_room(160, 5, 1, 96).ok(), Some(3_072));
+        assert!(handled_room(160, 0, 1, 96).is_err());
+        assert!(handled_room(u64::MAX, 1, u64::MAX, 1).is_err());
+    }
 }

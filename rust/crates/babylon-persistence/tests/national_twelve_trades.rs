@@ -4594,3 +4594,50 @@ fn the_shop_posts_what_it_pays() {
     assert_eq!(at_national, 0);
     assert!(pairs > 0 && cheaper > 0);
 }
+
+// ---- Task 14g: a shop's room counts the units its hours handle ----
+
+#[test]
+fn a_shops_room_holds_the_units_its_hours_handle() {
+    let catalog = captured();
+    let policy = NationalGamePolicy::parse(fixture_text()).expect("the fixture's policy");
+    let opening = catalog.opening();
+    let work = persons_at_work(catalog);
+    let room: BTreeMap<_, _> = opening
+        .logistics
+        .shared_capacity
+        .iter()
+        .map(|row| (row.corridor_id, row.grams_per_period))
+        .collect();
+    let mut rows = 0_u64;
+    let mut blocks = 0_u64;
+    for site in &opening.sites {
+        let Some(merchant) = &site.merchant else {
+            continue;
+        };
+        let hours = work.get(&site.site_id).copied().unwrap_or(0) * policy.work_hours_per_person;
+        for row in &merchant.handling {
+            let grams = policy
+                .commodities
+                .values()
+                .find(|good| (good.good_id, good.unit_id) == (row.good_id, row.unit_id))
+                .and_then(|good| match good.kind {
+                    CommodityKind::Storable { grams_per_unit } => Some(grams_per_unit),
+                    CommodityKind::PeriodService { .. } => None,
+                })
+                .expect("a handled good is storable");
+            let handled =
+                u128::from(hours) * u128::from(row.units) / u128::from(row.hours_per_unit);
+            let held = u128::from(room[&merchant.capacity_id]);
+            assert!(
+                held >= handled * u128::from(grams),
+                "{:?}: room {held} grams under {handled} units of {grams} grams",
+                site.site_id
+            );
+            rows += 1;
+            blocks += u64::from(row.units > 1);
+        }
+    }
+    println!("{rows} handling rows, {blocks} of them blocks of several units");
+    assert!(blocks > 0, "the rebuilt scenario has blocks");
+}

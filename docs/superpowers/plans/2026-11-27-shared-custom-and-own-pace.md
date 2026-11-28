@@ -10,8 +10,14 @@ Checked once against the code by an independent reader the same evening; its fin
 (amendment 1), and the lead's rulings on what the draft left open are in the last section. A second reader then
 checked Task 1 alone as amended; Task 1 was rewritten from its findings (amendment 2). Task 1 was then built and
 its print read; the section `The gate after Task 1` near the end holds what it showed and what the lead ruled, and
-Tasks 2, 3, 6 and 7 carry those rulings (amendment 3). Tasks 9 and 12 to 15 are rewritten from the same rulings
-before they are built; until that amendment lands they are NOT to be built.
+Tasks 2, 3, 6 and 7 carry those rulings (amendment 3). A reader checked Tasks 6 and 7 as amended, and a reader
+read the engine's bounds on service orders; Tasks 6, 7, 9 and 12 to 15 are written from those findings and the
+gate's rulings (amendment 4). A reader then checked Tasks 9 and 12 to 15 once against the code, and the lead
+counted the saved rows of 27 November's played runs; those tasks are written again from both (amendment 5; the
+section `Ruled by the lead on 28 November, after the check of the compiler tasks`). A second, narrow check of
+the new parts followed; its findings are worked in, and Task 5b mends an error of the lead's in Task 3 that it
+exposed. Tasks 2 to 5 are built (`6da79ce94`, `8a33dca4b` with `4b5591f96`, `3b4722906`, `0bb9a157d`); what their
+builders handed over is in Tasks 5b, 6, 7 and 10 below.
 
 **Goal:** On the rebuilt country's first day every private seller and every shop is asked what its people and
 machines can make, within 1%, and no short market pays more than 1% above posted prices in all. A household buys
@@ -29,7 +35,7 @@ seller, the household's list and its requests by seller, the purse split (C5), t
 side file; a recorder writes it by playing period 1 until it rests. (6) The proof: the played test of period 1 and
 two small-world tests.
 
-**Tech Stack:** Rust (`babylon-material-circuit`, `babylon-persistence`, one read in `babylon-tick`), TOML. No
+**Tech Stack:** Rust (`babylon-material-circuit`, `babylon-persistence`, two stored bounds in `babylon-tick`), TOML. No
 Python, no builder run, no file under `contracts/`.
 
 **Spec:** `docs/superpowers/specs/2026-11-27-shared-custom-and-own-pace-design.md` (approved 27 November 2026),
@@ -39,8 +45,9 @@ Record: `ai/decisions/ADR327_shared_custom_now_own_pace_agencies_as_agents.yaml`
 Kept: ADR326 S3 (the benefit is each place's own cost) and S5 (three services cross state lines);
 ADR312 P2 and P12 (public provision does not clear by price); ADR313 O5 as amended by ADR327; ADR314 A4 held.
 
-**Build order:** run A: Task 1 alone, then the lead's gate (it fixes the rounding and the bound). Run B: Tasks 2 to
-9. Run C: Tasks 10 to 12. Run D: Tasks 13 and 14 (the recorder runs last in D). Run E: Tasks 15 and 16.
+**Build order:** run A: Task 1 alone, then the lead's gate (done). Run B: Tasks 2 to 5, then 5b and 6 to 9. Run C: Tasks
+16, 10, 11 and 12 (the small world proves the engine's shared custom before the country is dealt on it). Run D:
+Tasks 13 and 14 (the recorder runs last in D). Run E: Task 15.
 
 ## Global Constraints
 
@@ -54,9 +61,11 @@ ADR312 P2 and P12 (public provision does not clear by price); ADR313 O5 as amend
 - **Every task that changes an engine or persistence crate runs** `binary(shipped_world_bytes)` and
   `binary(national_household_units)` of `babylon-persistence`.
 - **Pins that may move:** a pin of the rebuilt country (`national_twelve_trades.rs`, `national_household_units.rs`,
-  `national_rebuilt_opening.rs`) once in each of Tasks 12, 13 and 14, listed in the commit body. Never: the shipped
-  world's pins, the census pin `CENSUS_TEXT_SHA256` (`tests/national_opening_census.rs:21`), the adjustment
-  bench's digests (`tests/adjustment_bench/`), any literal of `binary(market_clearing)` or `binary(small_world)`.
+  `national_rebuilt_opening.rs`) once in each of Tasks 12 and 14, listed in the commit body (Task 13 moves none:
+  the committed side file holds no demand row until Task 14). Never: the shipped world's pins, the census pin
+  `CENSUS_TEXT_SHA256` (`tests/national_opening_census.rs:21`), the adjustment bench's digests
+  (`tests/adjustment_bench/`), any literal of `binary(market_clearing)` or `binary(small_world)`, a byte ceiling,
+  SQL bound or family limit of the stored record.
 - **Inputs, never outputs:** `content/scenarios/national-rebuilt/defines.toml`, the builder under `tools/`, the
   census `src/babylon/data/reference/economy/national_opening_census_v13.json.gz`, stage 1's tables.
 - No file under `contracts/` is touched. `economic_catalog/preset.rs` and `economic_catalog/compile.rs` are not
@@ -64,7 +73,7 @@ ADR312 P2 and P12 (public provision does not clear by price); ADR313 O5 as amend
 - **Speed.** A played period of the rebuilt country takes about 13 seconds before this plan. Every lookup this
   plan adds is a map or a sorted run built once a period, never a scan inside a market. Task 12 prints the seconds
   of each played period; above 60 seconds a period the builder stops and returns blocked with the times, and the
-  lead profiles before the recorder (which plays period 1 up to eight times) is run.
+  lead profiles before the recorder (which plays period 1 up to twelve times) is run.
 - **Not yet called.** An item a task adds for a later task carries `#[cfg_attr(not(test), expect(dead_code, reason =
   "called from Task N"))]`, in the form the crate already uses; the later task removes it (an `expect` that is no
   longer met fails the lint, so it cannot be forgotten).
@@ -115,12 +124,13 @@ Engine, `rust/crates/babylon-material-circuit/`:
   receipts by row (Tasks 5 to 7).
 - `src/tiers/lists.rs`: the household's list, one item a seller (Tasks 4 to 6).
 - `src/services/{admission,tiers,close}.rs`: service requests, seats and carries by row (Tasks 5 to 7).
-- `src/transition/state.rs`: opens `SharedCustom` beside the lists (Task 5).
+- `src/transition/state.rs`: opens `SharedCustom` beside the lists (Task 5); takes the reaches before attendance
+  is funded (Task 5b).
 - `src/adjustment/restart.rs`, `src/household_lifecycle/close.rs`, `src/collection.rs`: the engine's own readers
   (Task 8).
-- As the lead rules: `src/recurring/households.rs`, `src/tiers/lists.rs`, or
-  `rust/crates/babylon-tick/src/material_world/register.rs` with `babylon-persistence/tests/sql_material_bounds.rs`:
-  the goods bound (Task 9).
+- `src/model.rs`, `src/services/model.rs`, `src/transition/state.rs` (a test), `tests/order_principal_limits.rs`,
+  and `rust/crates/babylon-tick/src/material_world/register.rs` with its test `tests/recurring_receipt_wire.rs`:
+  the bounds on a period's service orders and receipts, the stored side keeping its own (Task 9).
 - `tests/small_world.rs`, `tests/small_world/{support.rs, shared_custom.rs (new)}`: shuts and short (Task 16).
 
 Persistence, `rust/crates/babylon-persistence/`:
@@ -133,14 +143,15 @@ Persistence, `rust/crates/babylon-persistence/`:
 - `src/national_economy/opening/fund.rs`: the benefit by shares (Task 11).
 - `src/national_economy/policy/{admission,builder_keys,game}.rs`: the side file's `[opening_custom]` table (Tasks 12,
   13).
-- `src/national_economy/opening/{dealing,markets,templates}.rs`: the dealing, the rows, the shares, the reaches
-  (Task 12).
-- `src/national_economy/opening/pace.rs` (new), `opening/{actors,markets,templates,build}.rs`: the pace (Task 13).
-- `tests/national_opening_pace.rs` (new): the recorder and its pin (Task 14).
-- `tests/national_household_units.rs`: the scenario read with its side file (Task 12); the proof (Task 15).
+- `src/national_economy/opening/custom.rs` (new), `opening/{dealing,markets,build}.rs`: the dealing, the rows, the
+  shares, the reaches (Task 12); the dealing that reads demand (Task 13).
+- `src/national_economy/opening/pace.rs` (new), `opening/{actors,markets,templates,build}.rs`,
+  `tests/support/economy_health.rs`: the pace (Task 13).
+- `tests/national_household_units.rs`: the scenario read with its side file (Task 12); the recorder and its pin
+  (Task 14); the proof (Task 15).
 
-Content: `content/scenarios/national-rebuilt/opening-custom.toml` (new): the switch (Task 12) and the pace table
-(Task 14), beside the rebuilt scenario, which is not edited.
+Content: `content/scenarios/national-rebuilt/opening-custom.toml` (new): the switch (Task 12) and the table of
+day-one demand (Task 14), beside the rebuilt scenario, which is not edited.
 
 ---
 
@@ -518,14 +529,53 @@ key (`admission.rs:164-169`, `households.rs:465-470`); `HouseholdLists` holds on
   `shipped_world_bytes`, `national_household_units`.
 - [ ] **Step 3: commit.**
 
+### Task 5b: A seller's reach reads its people, not the hours its plan called in (engine)
+
+Commit `fix(material-circuit): a seller's reach reads its people before the attendance plan`.
+
+**Why.** C4: "The weight reads people and machines, never the seller's plan: a plan follows last period's custom
+and would feed on itself." Task 3 reads the period's labor row "after `fund_attendance`", and `fund_attendance`
+(`payments/attendance.rs:278-358`) sets that row's `available` to the hours ATTENDED: the attendance plan's
+`planned_hours`, capped by the row and by what cash pays. So in every period after the first a seller that planned
+fewer hours would lose that share of its weight, the loop C4 forbids; Task 3's test `a_low_plan_keeps_the_weight`
+holds only because it writes the labor row by hand. The error is the lead's, in Task 3's text; the second reader
+of the compiler tasks found it.
+
+**As built.** `SharedCustom` lives in `custom/shared.rs`. Task 5 opens it in `close_funded_production`, just before
+`HouseholdLists::open` and AFTER `fund_attendance`, and hands it by reference to `HouseholdLists::open`,
+`sell_household_goods` and `ServiceClose::new`. Its builder saw the same thing from the other side: "a poor shop's
+reach, and so its weight, falls with its cash".
+
+**Decision.** A seller's people's hours are the period's labor rows AS THE PERIOD OPENS, before `fund_attendance`
+changes them: what the members it employs offer this period. The transition takes every seller's reach there
+(`SharedCustom::open`, or the reaches it reads, moves before the call of `fund_attendance`) and carries it to the
+household moment and to both service moments; nothing else of `SharedCustom` changes. `seller_reach` keeps its
+signature; its doc says that it is handed the state before attendance is funded, as the compiled opening's state
+is. A member who offers no hours counts for none, so a workplace nobody works at weighs nothing. Machines as
+before. One row a product: nothing reads a reach, and every byte is today's.
+
+**Files:** `custom.rs`, `custom/reach.rs`, `transition/state.rs`, tests.
+
+- [ ] **Step 1: the failing tests**, each through a played period (a transition, not a labor row written by hand)
+  of a world with two clinics and share rows: Task 5's fixture, or the small world with a second clinic. (If you
+  add that second clinic to `tests/small_world/support.rs`, add exactly what Task 16 describes, so that Task 16
+  uses it.) `a_low_attendance_plan_keeps_the_weight`: a clinic whose attendance plan for the period is half its
+  people's hours keeps its opening share of every account's ask (today its weight halves).
+  `nobody_at_work_weighs_nothing`: its members offer no hours in the period: its weight is 0 and the other clinic
+  is asked every account's whole part.
+- [ ] **Step 2: the change**, `binary(small_world)`, `binary(market_clearing)`, the engine's default tests,
+  `shipped_world_bytes`, `national_household_units`.
+- [ ] **Step 3: commit.**
+
 ### Task 6: Each part carries its share of the purse (engine, C5)
 
 Commit `feat(material-circuit): each of a household's sellers sees its share of its purse`.
 
 **Why.** Ruled 27 November (section 6): "The need still bids everything the household has, split among its
 sellers by what it asks of each. A short clinic can take only its share of a patient's money." Today a bid's purse
-is the live cash: `price_needs` and `price_rungs` (`households.rs:560, 607`), `services/tiers.rs` `seat_of`
-(`:159`) and `fund_market` (`:317`).
+is the live cash: `price_needs` and `price_rungs` (`households.rs:560, 610`), `services/tiers.rs` `seat_of`
+(`:159`) and `fund_market` (`:317`), `services/admission.rs` `price_stage_market` (its `purse` closure, `:549-557`)
+and the branch of `funded_at_quotes` without a list (`:509-523`).
 
 **Decision.** In `custom/purse.rs`, on `SharedCustom`:
 - `purse(&mut self, key, seller, live: Currency) -> Result<Currency, _>`: at the product's first market of the
@@ -544,9 +594,20 @@ is the live cash: `price_needs` and `price_rungs` (`households.rs:560, 607`), `s
   that part.
 - An account with no asked units for a key has purse 0 at each row. One row: the live cash and the whole reserve,
   as today.
-- The four call sites read `purse` and `reserve_part` for a shared key and today's figures otherwise.
+- SIX call sites read `purse` and `reserve_part` for a shared key and today's figures otherwise: `price_needs`,
+  `price_rungs`, `seat_of`, `fund_market`, `price_stage_market`, and the branch of `funded_at_quotes` without a
+  list. `funded_at_quotes(&self)` runs BEFORE `admit_stage` (`production.rs:437`, then `:453`) on a cloned list
+  with scratch cash, and `purse` changes `SharedCustom` (its first call fixes `P`): so that pass works on its own
+  clone of `SharedCustom`, and its `P` is the scratch cash. Without that the seller of the lowest id would spend
+  the whole scratch cash and the later sellers' potential would be capped too low.
 
-**Files:** `custom/purse.rs`, `custom.rs`, `recurring/households.rs`, `services/tiers.rs`, tests.
+- As built by Task 5, `SharedCustom` is passed by reference and stored in neither `Selling` nor `ServiceClose`:
+  this task adds what it needs there (it mutates it: `&mut`). And the list's `want_items` picks a version 1 or 2
+  order id by `custom.is_shared(key)` where the intents pick it by `household_key_is_shared(catalog, key)`: both
+  take the one from the catalog (one source), where the list has the catalog in reach.
+
+**Files:** `custom/purse.rs`, `custom/shared.rs`, `recurring/households.rs`, `services/tiers.rs`,
+`services/admission.rs`, `tiers/lists.rs`, tests.
 
 **Interfaces.** Task 7 adds to the share what an earlier row did not spend.
 
@@ -572,53 +633,81 @@ Commit `feat(material-circuit): what a seller could not serve moves to the house
 order of the sellers' ids (design section 2). Markets clear one after another and a market cannot clear twice
 (`MarketTable::record` refuses a second row for a seller, `clearing/table.rs:103-118`). Moving forward in seller
 order would strand what an account's LAST seller could not serve. Ruled at the gate after Task 1: custom moves
-FORWARD, and a product's SHORT MARKETS CLEAR FIRST.
+FORWARD, and a product's SHORT MARKETS CLEAR FIRST. Checked once against the code by an independent reader, whose
+findings are in the text below.
 
 **Decision.** In `custom/carry.rs`, on `SharedCustom`:
-- **The order.** For a product with share rows, the markets of a moment clear in the order of their shortage:
-  `asks - supply` as a signed figure, the largest first, ties to the lower seller id. Asks are the members' own asks
-  of the period (the households' parts and, for a service, the workplaces' requests). Supply is what the market
-  offers (a service: its potential less what it owes, `services/admission.rs`; a shop: `Offer::supply` for the
-  market's orders). Both are worked for every market of the product BEFORE any of them clears: a product's markets
-  are different sellers, so one does not change another's supply. A product without share rows keeps today's order,
-  so the shipped world keeps every byte. The product's markets stay contiguous (Task 2).
-- **What moves.** After a row's market, what the row did not get of its need and of each want tier, and the money
-  of its purse share (its share plus what it carried in) that it did not spend, go into the key's carry:
-  `settle(key, seller, Settled { asked_need: u64, bought_need: u64, asked_wants: [u64; 2], bought_wants: [u64; 2],
-  paid: Currency })`.
-- **Where it goes.** At the key's next row in the clearing order, before that market is priced,
-  `carry(key) -> Carry { need: u64, wants: [u64; 2], money: Currency }` is offered. ROOM is `supply - (the sum of
-  the market's members' own asks)`, at least 0. If the carried units of all its members fit, each takes all; else
-  the room is dealt over the members by their carried units, `largest_remainder`, ties to the lower account id.
-  What a member takes raises that row's list item (`wanted`, `still`) and its request (`requested`) of the same
-  tier, need first, BEFORE the market is priced, and its money is added to that row's purse. So `settle` and the
-  performance receipt never see more bought than asked at a row (`tiers/lists.rs:333`, `services/model.rs:166,
-  205`). What is not taken stays in the carry for the row after. Caps never cut: every row of a key carries the
-  product's whole cap (Task 2, Task 12).
-- After the key's last row the carry is dropped. What a HOUSEHOLD could not get is counted once for the product:
-  asked less what all its rows served.
-- **Whose demand it is.** Nothing is corrected. The units stay asked at the seller that could not serve them (its
-  market was short and records it) and are sold at the seller that served them, so both sellers' next plans see
-  them for one period (`recurring/firms.rs:539, 703`, `recurring/prices.rs:202`, `services/market.rs:214`,
-  `adjustment/restart.rs:401`). Task 16 prints both plans.
+- **Shortage.** For a market: `asks` is the sum, over the members that would bid (wanted units above 0 and a purse
+  above 0), of all their rungs' wanted units (the need and each want; for a service the workplaces' requests too).
+  `supply` is, for a service, `potential[key]` less `owed[key]` (`services/admission.rs`); for goods,
+  `offer.supply(site, good, unit, orders)` with `orders` the bids of `price_needs` (`households.rs:570`) or the rungs
+  of `price_rungs` (`:630-637`). Shortage is `asks - supply`, signed.
+- **The order.** For a product with share rows, the markets of a moment clear in the order of their shortage, the
+  largest first, ties to the lower seller id. The shortages of all the product's markets are worked at the
+  product's first market, after the earlier products have cleared (a shop's hours are one pool for its goods,
+  `clearing/supply.rs:204-207`, so an earlier product changes a later product's supply; sellers of ONE product
+  never change each other's). That ordering pass clears and settles nothing: bids are built again after the carry.
+  Only the walk over a product's run changes (`into_values()` at `households.rs:348`; the loop over
+  `phase_markets` in `admit_stage`): the `by_market` key, `MarketTable::record` and the `LimitIndex` stay. A product
+  without share rows keeps today's order, so the shipped world keeps every byte.
+- **What moves.** After a row's market, the key's carry takes: what the row did not get of its need and of each
+  want tier; the money of its purse share (its share plus what it carried in) that it did not spend (the purse
+  used less price times units bought); and the RESERVE PARTS of its want rungs, one for Comfort and one for Luxury
+  (there are exactly two tiers, `recurring/model.rs:105-108`). `Carry { need: u64, wants: [u64; 2], money: Currency,
+  reserves: [Currency; 2] }`. A want rung bids only above its reserve (`tiers/lists.rs:281-285`), and the reserve
+  protects the items ahead of it in other products: money that moved on without it could be spent twice.
+- **Where it goes.** Money and reserves move WHOLE to the key's next row in the clearing order, whether or not that
+  row takes any units: its purse is its own share plus the carried money, and each want rung's reserve is its own
+  `reserve_part` plus the carried reserve of the same tier. Units move only into ROOM: `supply - (the sum of the
+  market's members' own asks)`, at least 0, with `supply` worked for the order count AFTER the carry (the offer's
+  hold-back grows with the orders, `clearing/supply.rs:163-167`). The room is dealt TIER BY TIER: the carried need
+  of all members first, then Comfort, then Luxury; within a tier by carried units, `largest_remainder`, ties to
+  the lower ACCOUNT id (this split is over accounts, not sellers). What is not taken stays in the carry for the row
+  after. After the key's last row the carry is dropped: unspent money simply stays in the account's cash.
+- **Raising and lowering.** What a member takes at row B raises B's figures BEFORE B's market is priced, and lowers
+  A's, so each unit is counted once in the household's own records:
+  - the list: `HouseholdLists::raise(principal, good, unit, seller, tier, n)` adds to B's item (`wanted`, `still`)
+    and `lower(..)` takes from A's (a want's `wanted`, a need's `still`). Without the lowering the tier receipts
+    would count a moved want twice (`tiers/records.rs:150-166, 204-210`: wanted 13 against bought 10 where the
+    household got all 10) and A's `still` would go on reserving money for a unit already served at B.
+  - goods: `intents[i].requested_quantity` of B's row is raised inside the loop over markets, before
+    `sell_market`. `ClearedMarket` (`households.rs:400`) today drops what each member bought of each want tier: it
+    returns them, since the carry needs them. `Selling` (`:392`) gains `&mut SharedCustom`.
+  - services: requests are read through shared references for the whole phase (`admit_stage` takes
+    `&[Request]`, `phase_markets` returns `Vec<&Request>`, and `Buyer`, `Taken` and `Cleared` hold `&Request`,
+    `services/tiers.rs:14-33`), so nothing can change `requested` there. `SharedCustom` holds the moved units by
+    order id and tier, and `Buyer::need`, `household_seat` (`tiers.rs:86`), `Taken.requested` (`tiers.rs:274`) and
+    `book_order` read the request's figure plus that. (If indices into `&mut [Request]` come out simpler, use them
+    and say so.) The market's own records are worked from the raised asks, so a performance receipt never shows
+    more admitted than requested (`services/model.rs:166, 205`) and `ServiceMarketReceipt::validate` holds
+    (`:207`).
+- **Whose demand it is.** The MARKET records are not corrected: the units stay asked at the seller that could not
+  serve them (its market was short and records it) and are sold at the seller that served them, so both sellers'
+  next plans see them for one period (`recurring/firms.rs:658, 822`, `recurring/prices.rs:202`,
+  `services/market.rs:214`, `adjustment/restart.rs:401`). Task 16 prints both plans.
 - A service market offers what its seller's PLAN makes, less what it owes. A seller planned to its own asks has
   almost no room, so inside a period little moves; across periods custom moves by C4's weights.
 - Goods and services alike; the ledger lives in `SharedCustom`, which crosses the goods moment and both service
-  moments.
+  moments. `sell_household_goods` is 101 lines today (`households.rs:289-389`): the ordering step is its own
+  function.
 
 **Files:** `custom/carry.rs`, `custom.rs`, `recurring/households.rs`, `services/admission.rs`, `services/tiers.rs`,
-tests.
+`services/close.rs`, `tiers/lists.rs`, tests.
 
 **Interfaces.** Task 16's small world reads the result through receipts; Task 15 through the market records.
 
 - [ ] **Step 1: the failing tests.** The short clinic of Task 6 continued: A (supply 3, asked 6) is the shorter and
   clears first, selling 3 of 6 for $450.000003; clinic B (posted $10, supply 20, its own ask 4) has room 16, takes
   the carry of 3 with $149.999997; the household bids 7 at B with $549.999997 and buys 7 for $70: the need of 10 is
-  met. `the_order_of_ids_does_not_decide`: the same world with the two clinics' ids swapped serves every account
-  the same units at the same prices. `carries_take_only_the_room_left`: at a market of room 5, two accounts carry 4
-  and 3: 20/7 = 2 r 6 and 15/7 = 2 r 1, floors 4, the one left to the first: 3 and 2; the market is not short and its
-  price is the posted one. What the key's last row could not serve is offered nowhere and the receipts show the
-  need unmet by it. One row: nothing carried, today's order of markets, today's literals.
+  met, and its list shows wanted 10, bought 10. `the_order_of_ids_does_not_decide`: the same world with the two
+  clinics' ids swapped serves every account the same units at the same prices (compare SORTED receipts: transfers,
+  fulfillments and handling rows come in clearing order). `carries_take_only_the_room_left`: at a market of room 5
+  whose block is one unit, two accounts carry a need of 4 and of 3: 20/7 = 2 r 6 and 15/7 = 2 r 1, floors 4, the one
+  left to the first: 3 and 2; the market is not short and its price is the posted one. `a_need_goes_before_a_want`:
+  room 3, one account carries a need of 2 and another a comfort of 5: the need takes 2, the comfort 1.
+  `a_reserve_moves_with_its_money`: a want rung that could not buy at A bids at B above its own reserve part plus
+  A's, never below. What the key's last row could not serve is offered nowhere, the receipts show the need unmet by
+  it, and the money is back in cash. One row: nothing carried, today's order of markets, today's literals.
 - [ ] **Step 2: the change**, `binary(market_clearing)`, `binary(small_world)`, the engine's default tests,
   `shipped_world_bytes`, `national_household_units`.
 - [ ] **Step 3: commit.**
@@ -645,26 +734,56 @@ recipients, the support claimant) get one row from the compiler (Task 12), so th
   `national_household_units`. The adjustment bench's digests are not run here (one row everywhere there).
 - [ ] **Step 3: commit.**
 
-### Task 9: The goods bound, as the lead rules after Task 1 (engine)
+### Task 9: The engine holds a period's service orders and receipts of several sellers (engine)
 
-Commit `fix(material-circuit): <as ruled>`.
+Commit `fix(material-circuit): room for the service orders of several sellers a household`.
 
-**Built only if Task 1 shows a bound of the ENGINE passed** (item 5 of its print). No register limit binds the
-rebuilt country today (Task 1). If no engine bound is passed, this task is NOT built: the lead files Task 1's
-counts against the register's family limits with the register's own later task (the game's own turn), where
-options (a) to (c) of Task 1 are ruled.
+**Why.** With every account holding every seller of its place, Task 1 counted 164,306 service orders with a
+quantity in one period and 190,386 requests. The orders of BOTH service stages stand in `state.service_orders`
+until `services.finish` (`transition/state.rs:1430-1459`; `services/close.rs:437-439` is the only place they
+leave), and every push of an order with a quantity is first checked against `MAX_SERVICE_ORDERS` = 131,072
+(`services/admission.rs:634-643`, `transition/state.rs:111`): the 131,073rd is refused with `RowLimit`. The requests
+stand 6,222 under `MAX_SERVICE_RECEIPTS_PER_PERIOD` = 196,608 (`services/model.rs:150`), before the second rows of
+C3 and before the rows a short place takes elsewhere (Task 13): that bound is passed too.
 
-**Decision, if built.** The lead writes the ruled option into this task before run B reaches it. For each option
-the step that follows is: (a) one order a row for a need and its wants: `Sale` carries `need` and `want` parts, the
-hand-over credits only the need to the pantry and `use_at_purchase` takes the want part; (b) the wants of a shared
-goods key go to its row of largest share (ties lower seller id) and `parts` is not applied to them; (c) a limit
-moves under schema 8 with the test that pins it.
+**Decision.**
+- `MAX_SERVICE_ORDERS` becomes 262,144 (`model.rs:15`) and `MAX_SERVICE_RECEIPTS_PER_PERIOD` 393,216 (`6 x
+  MAX_MATERIAL_CIRCUIT_ROWS`). What follows from them in the ENGINE follows: `MAX_MATERIAL_ORDER_PRINCIPALS`
+  (`model.rs:24`), `MAX_WORKING_INVENTORY_ROWS` (`inventory.rs:12`), `MAX_WORKING_CARRYING_STOCKS`
+  (`valuation/book.rs:22`), `MAX_COMPANY_BASIS_MOVEMENTS` (`valuation/company_basis.rs:80-82`). No encoded byte
+  moves: a limit only refuses, and a count is written as the rows' own number (`wire/state.rs:106-110`). Tests
+  that hold yesterday's figures follow: `tests/period_services/order_limits.rs:17` (`SERVICE_LIMIT`, which reads
+  the constant from now on) and the literals at `inventory.rs:93` and `valuation/book.rs:361`, each listed in the
+  commit body with its old and new value. `babylon-persistence` `production_observation/freight_orders.rs:41,
+  66` reads twice `MAX_MATERIAL_ORDER_PRINCIPALS` as a count held in memory: it grows, and nothing pins it.
+- THE STORED SIDE KEEPS ITS FIGURES. In `babylon-tick` `material_world/register.rs` the two family limits that read
+  those engine constants (`:1653`, family 19, service receipts; `:1659`, family 38, company basis movements) read
+  two constants of the register's own, `STORED_SERVICE_RECEIPTS_PER_PERIOD = 196_608` and
+  `STORED_COMPANY_BASIS_MOVEMENTS = 1_769_472`, with one comment: the stored record's bounds are ruled when the
+  register learns the market's receipts. So `maximum_material_receipt_bytes`, `MAX_MATERIAL_TICK_RECEIPT_BYTES`,
+  the SQL bound (`current_schema.sql:1094`), `MAX_RECEIPT_STORAGE_BYTES` and every pin of them stay as they are.
+  `babylon-tick/tests/recurring_receipt_wire.rs:263` reads the stored constant. The state layout holds its own
+  literals already (`babylon-persistence` `state_storage/layout.rs:259`, `:103`) and is not touched. A period's
+  orders are gone at `finish`, before a state is stored.
+- `tests/order_principal_limits.rs:77` takes `identity(2 * FAMILY)` as a fresh service id, which the larger family
+  now fills (the reserve would answer `DuplicatePurchase`, not the `RowLimit` it asserts): it takes an id above
+  every family.
 
-- [ ] **Step 1: the failing test** the ruled option names, on the engine fixture of two shops, with a figure from
-  Task 1's print.
-- [ ] **Step 2: the change**, the engine's default tests, `shipped_world_bytes`, `national_household_units`, and for
-  (c) `mise run rust:test:q -- -p babylon-persistence -E 'binary(sql_material_bounds)'`.
-- [ ] **Step 3: commit.**
+**Files:** engine `model.rs`, `services/model.rs`, `transition/state.rs` (the test), `tests/order_principal_limits.rs`,
+`tests/period_services/order_limits.rs`, the two literals in `inventory.rs` and `valuation/book.rs`;
+`babylon-tick` `src/material_world/register.rs`, `tests/recurring_receipt_wire.rs`.
+
+- [ ] **Step 1: the failing tests.** In `transition/state.rs`: `check_order_principal_limits(0, 0, 131_073)` is
+  `Ok` and `(0, 0, 262_145)` is `RowLimit` (today the first is refused; the monetary book checks only the combined
+  bound, `accounts.rs:466`, so the test belongs here). The receipts bound is checked inline on a whole state
+  (`services/admission.rs:335, 754`), and a state of 200,000 requests is no unit test: assert
+  `MAX_SERVICE_RECEIPTS_PER_PERIOD == 6 * MAX_MATERIAL_CIRCUIT_ROWS`; Task 12's played period proves the rest.
+  In `babylon-tick`: the two family limits are the literals 196,608 and 1,769,472.
+- [ ] **Step 2: the constants and the test's id**, then the engine's default tests, `-p babylon-tick` (default
+  tests: every byte ceiling and pin as it is), and of `babylon-persistence` `binary(shipped_world_bytes)`,
+  `binary(national_household_units)`, `binary(sql_material_bounds)` and the library's own tests (`--lib`: the
+  envelope's pins). If any pin, byte ceiling or SQL figure moves, stop and return blocked=true with it.
+- [ ] **Step 3: commit.** No live database focus is run for this task: no stored figure moves.
 
 ### Task 10: The readers of the stored world sum over sellers (readers)
 
@@ -674,13 +793,17 @@ Commit `fix(persistence): readers of a household's purchases sum over its seller
 units." Readers keep one row a key: `observer_reader/household.rs:485-504`; `production_projection/lifecycle/
 period.rs:156-174`, `lifecycle/services.rs:199-214`, `households/projection.rs:213-230`,
 `households/services.rs:73-101`;
-`organizer_runtime/material_preview.rs:353-370`; `qualification_audit/production_renewal.rs:683-690`; and test
+`organizer_runtime/material_preview.rs:353-370`; `qualification_audit/production_renewal.rs:683-690` and
+`qualification_audit/economic.rs:382` (its insert by key refuses a second row of a key, `Refusal::Duplicate`); and test
 support `household_accounts.rs:202-224`, `national_household_controls.rs:451`, `supply_chain.rs:148`.
 
 **Decision.** Each reader groups by `(principal, good, unit)` over every row and receipt of the key: quantities summed,
 the price paid `floor(sum(quantity x price) / sum(quantity))` (0 units: the first row's posted price, as today's
 reader shows it), the seller shown as the row of largest part (ties lower site id). No stored row and no column
-changes. Already right and not touched: service grants (`services/close.rs:343-353`), organizer reports joining by
+changes. Task 4 left three readers that hold no catalog passing `shared = false` to the order-id picker: the two
+audit readers (`production_renewal.rs`, `economic.rs`) now know a key's sellers from the rows they sum and pass the
+truth; `material_storage/descriptors.rs` writes a version 2 id as a 33-byte literal, which loses nothing
+and stays. Already right and not touched: service grants (`services/close.rs:343-353`), organizer reports joining by
 order id, the County Review's configured unit price, the hours ledger.
 
 **Files:** the files above and their tests.
@@ -710,132 +833,297 @@ rows but no shares is `Policy`.
 - [ ] **Step 2: the change**, the opening's own tests, `shipped_world_bytes`, `national_household_units`.
 - [ ] **Step 3: commit.**
 
-### Task 12: The compiler deals each account its sellers (compiler)
+### Task 12: The compiler deals each account the sellers of its place (compiler)
 
-Commit `feat(economy): an account buys from the sellers it reaches, by their shares`.
+Commit `feat(economy): an account buys from every seller of its place`.
 
-Leans on Tasks 14g (a shop's room), 14l and 14n (workplaces' restocking by shares, untouched here) and 14k (pools
-fitted to the opening's own traffic: the shops' restocking follows the new shop totals).
+Leans on Tasks 2 to 9 (the engine's rows by seller; Task 9's bounds: a played period makes about 164,000 service
+orders and over 190,000 requests), and on the stage 5 plan's Tasks 14g, 14l, 14n and 14k (the shops' restocking
+and the pools follow the new shop totals).
 
-**Why.** `opening/markets.rs` `households` (`:501-595`) writes one row and one connection an account and product;
-`dealing.rs` `deal_services` and `deal_shops` deal whole buyers (`:792-900`).
+**Why.** `opening/markets.rs` `households` (`:502-595`) writes one row and one connection an account and product;
+`dealing.rs` deals whole buyers by persons (`buyers` `:662-710`, `deal_shops` `:792-837`, `deal_services`
+`:843-910`). Gate R2: every account of a place holds every seller of the place, by the same weights. Gate R7: a
+seller's room for households is net of the workplaces' asks.
 
 **Decision.**
-- **The switch.** A side file `content/scenarios/national-rebuilt/opening-custom.toml`, new, starting with
-  `[opening_custom]` and `shared = true` (later Task 14's `[[opening_custom.pace]]` rows). The policy admits the table
-  under schema 8 only (`policy/{admission,builder_keys,game}.rs`), as `NationalGamePolicy.opening_custom:
-  Option<OpeningCustom>`, `OpeningCustom { shared: bool, pace: Vec<PaceRow> }`. `Scenario::TwelveTrades` in
-  `national_household_units.rs` reads the defines and the side file joined (`defines + "\n" + side`), so the
-  committed defines and `preset.rs` stay as they are. The census reads the defines alone: one row a product, its
-  pin unchanged.
-- **The dealing**, under `policy.trades == TradeSet::Twelve` and `shared`: `dealing::deal_shared(builder, providers,
-  network) -> Result<SharedDealt>`, `SharedDealt = BTreeMap<(GoodId, UnitId, FinalDemandPrincipalId), Vec<(SiteId,
-  u64)>>`, by Task 1's rule as the lead fixed it, "nearest" by `network.nearest(location, CargoClass::General, ..)`
-  (`dealing.rs:603-611`) over the places with room left, repeated, as `deal_by_room` walks (`dealing.rs:385-455`).
-  Public provision keeps `deal_services`' one row. Carved accounts take one row: their
-  parent's seller of largest share, ties lower site id. Foreign and dependency accounts are as today.
+- **The switch.** A side file `content/scenarios/national-rebuilt/opening-custom.toml`, new: `[opening_custom]` and
+  `shared = true`. The policy admits the table under schema 8 only (`policy/{admission,builder_keys,game}.rs`), as
+  `NationalGamePolicy.opening_custom: Option<OpeningCustom>`, `OpeningCustom { shared: bool, room_ppm: Option<u32>,
+  country_pace: Option<bool>, demand: Vec<DemandRow> }` (Task 13 reads the last three; here a `room_ppm`, a
+  `country_pace` or a demand row is `Policy`).
+  `Scenario::TwelveTrades` in `national_household_units.rs` reads the defines and the side file joined (`defines +
+  "\n" + side`), so the committed defines and `preset.rs` stay as they are. The census reads the defines alone:
+  one row a product, its pin unchanged.
+- **Words** (all worked in `markets::wire` BEFORE `households`, `:170`; none reads a price or a household row).
+  - A service seller's REACH is Task 3's figure as the compiler works it: `min(its machines' batches of period 1,
+    floor(labor hours / labor hours a batch)) x units a batch`. Labor hours are `ActorContext.employed x
+    policy.work_hours_per_person`; labor hours a batch `recipes[f].labor_hours_per_batch`; the machines' batches
+    are the sum over the site's cohorts of `min(units x batches_per_unit_per_period, remaining_service_batches)`,
+    by `equipment.rs`'s own cohort sizing, as `economic_catalog/compile.rs:256-262` installs them
+    (`equipment::wire` itself runs later, `:182`). A fallback retailer (`:233-302`) makes its own product with the
+    hours its retailing leaves (`:304-341`): its labor hours here are net of those.
+  - The WORKPLACES' ASKS at a seller come from the rows `producers` later writes (`:177`, `push_service_input`
+    `:839`): `dealt`, `dealing::exports` and `dealing::service_rows`, the rows of buyers abroad included. A buying
+    workplace's requirement of an input is `ActorContext.planned_batches x recipes[f].inputs[key]`, shared over its
+    rows by the rule of `services/requirements.rs` `input_shares` (caps = the rows' caps). `dealing::exports` is
+    called today from `producers` (`:726`), after `households`: call it once before, and hand its result down (it
+    only fills the `preferences.services` cache).
+  - A seller's NET REACH is its reach less the workplaces' asks at it, never below 0.
+  - A shop's reach is its hours, `employed x hours a person` (a fallback retailer's: its retail hours). Its net
+    reach is those less the hours its offer can lose (gate R6), counted from above: for each of its goods whose
+    block holds more than one unit, one hour for every rung an account holding a row at it can bid (one for its
+    need and one for each want item of the good in its list: `tiers/lists.rs:267-289`). The engine holds back
+    `orders - 1` hours in each good's market (`clearing/supply.rs:163-174`) and rounds each sale's hours up
+    (`:205`), and it counts only the accounts with cash and a wish: this figure is never under the engine's.
+- **The dealing** (new `opening/custom.rs`, `deal_shared(builder, ..) -> Result<SharedDealt>`, `SharedDealt =
+  BTreeMap<(GoodId, UnitId, FinalDemandPrincipalId), Vec<(SiteId, u64)>>`), under `TradeSet::Twelve` and `shared`,
+  for each account of the country that is not carved and each product other than public provision:
+  - one row for every seller of the product in the account's own place whose reach is above 0, with weights in
+    proportion to net reach; where every net reach in the place is 0, in proportion to reach. A seller of reach 0
+    holds no row, and a place whose sellers all have reach 0 counts as a place with no seller;
+  - where its place has no seller of the product, the one seller today's chain gives it (`markets.rs:522-526`);
+  - C3, for SERVICES only (a household's shop must be in its own place: `recurring/validation.rs:203-205`): an
+    account with one row of a service, whose area holds another seller of reach above 0, gets a second row at the
+    seller of largest net reach (ties to the lower site id) in the nearest other place of the area that holds one.
+    The area is the state for housing and household services; for utility, leisure and business services the
+    places of its own state come first, then the country's. `network.nearest` (`routes.rs:99`) takes
+    `CargoClass::General` and gives a LOCATION among those it is handed; where it gives none, the place of the
+    lowest key. The second row's weight is 1,000,000, taken from the first row;
+  - a key's weights sum to 1,000,000,000,000 (largest remainder, ties to the lower seller id); a row whose weight
+    comes to 0 is dropped.
+  Every account of a place so holds the same sellers by the same weights. Public provision keeps `deal_services`'
+  one row. A carved account takes one row: its parent's seller of largest weight, ties to the lower site id.
+  Accounts of a dependency or of a region abroad are as today.
 - **The rows:** one `HouseholdPurchasePolicy` a dealt seller, each with the product's whole `maximum_purchase` and
-  `target_closing_stock` (today's figures); one `ServiceConnection` a service row; the shops' `retail_requirements`
-  summed by each row's share (a want of goods by its share as well), and so are `retail_hours` (`markets.rs:348`)
-  and `retail_stock` (`:635`), which count whole accounts today. `check_bounds` and `check_service_bounds` as
-  today; a share table past `MAX_HOUSEHOLD_NEEDS` is `Bounds`.
-- **The tables:** `household_shares` for every key of more than one row; `seller_reaches` for every seller with a
-  share, its `opening_reach` worked by the compiler from its own figures (a provider: `min(its machines' batches,
-  floor(employed x hours a person / labor hours a batch)) x units a batch`; a shop: `employed x hours a person`).
-  Both tables are written into the market policy AFTER the dealing, as `wire_wants` writes the wants
-  (`build.rs:602-615`): the policy itself is built from the policy file alone in `Builder::new` (`build.rs:393`),
-  before `markets::wire` (`:290`).
+  `target_closing_stock` (today's figures); one `ServiceConnection` a service row; the sort of the purchase rows
+  (`markets.rs:196-198`) takes the seller as its last key. What sizes a shop from its custom takes each account's
+  figure by its weight at the shop (largest remainder over the account's rows): `retail_requirements` and
+  `retail_stock` (`:636`). `retail_hours` (`:349`) serves only a fallback retailer, the one shop of its place, and
+  stays.
+- **The tables:** `household_shares` for every key with more than one row (its weights); `seller_reaches` for every
+  seller with a share row, `opening_reach` = its REACH (not the net figure: C4 compares what the seller can make
+  with what it could at the opening; a fallback retailer's is what the engine reads, all its hours). Both are
+  written into the market policy at the END of `markets::wire`, after `shop_offers` and before the sorts
+  (`:187-198`), so that `financial::wire` and `fund::wire` (`build.rs:293`) read them: Task 11's benefit refuses a
+  key of several rows without shares. `check_bounds` and `check_service_bounds` as today; a share table past
+  `MAX_HOUSEHOLD_NEEDS` is `Bounds`.
+- **The played periods' print** (`print_first_period`, Task 14j) gains the split by scope: for each moment and
+  each of the country, the dependencies and abroad (`economy_health::scope`), the short markets, their supply,
+  their demand at the posted price, what they were paid above posted prices and the posted value of what they
+  sold; and the fifteen markets paid most above, each with its place and product.
 
-**Files:** `policy/{admission,builder_keys,game}.rs`, `opening/{dealing,markets,templates}.rs`, the side file,
-`tests/national_household_units.rs` (the joined input), their tests.
+**Files:** `policy/{admission,builder_keys,game}.rs`, `opening/{custom,dealing,markets,build}.rs`, the side file,
+`tests/national_household_units.rs` (the joined input, the print), their tests.
 
-**Interfaces.** Task 13 adds pace rows to `OpeningCustom`; Task 14 writes the side file; Task 15 plays it.
+**Interfaces.** Task 13 reads `OpeningCustom.room_ppm`, `country_pace` and `demand`, and replaces the weights where
+the table is present; Task 14 writes the side file's rows; Task 15 plays it.
 
-- [ ] **Step 1: the failing tests.** Pure: a place with sellers of reach 60 and 40 and accounts asking 30 and 20 gives
-  18 and 12, then 12 and 8; a place with one seller of reach 30 and an account asking 40 takes 30 at home and 10 from
-  the nearest place (room 60 - 30 = 30 and 40 - 20 = 20): 6 and 4; an account alone with one seller and an area of
-  two gets 1 unit at the other. On `Scenario::TwelveTrades`: every domestic account's rows of a product sum to its
-  ask; no row has a share of 0; every account with two sellers in its area holds two rows; the counts are printed
-  beside Task 1's (the two use different "nearest", so they are not asserted equal);
-  `the_opening_reach_is_the_engine_s`: for every reach row, `seller_reach(.., 1, ..)` on the compiled opening
-  equals it.
-  Without the side file: every row and byte as before this task.
-- [ ] **Step 2: the dealing**, the opening's own tests, `the_census_does_not_follow_the_numbers` and the census tests
-  unchanged, `shipped_world_bytes`, `national_household_units` (a pin of the rebuilt country may move once: list it),
-  and the ignored `the_rebuilt_opening_closes_its_first_periods` (Task 14j) once, its print and the seconds of each
-  period in the commit body. Above 60 seconds a period: stop and return blocked with the times (Global
-  Constraints, Speed).
+- [ ] **Step 1: the failing tests.** Pure: a place with sellers of net reach 60 and 40 gives every account of the
+  place the weights 600,000,000,000 and 400,000,000,000; a seller of reach 100 with workplaces' asks of 40 has a net
+  reach of 60; a place whose sellers all have a net reach of 0 and reaches 30 and 10 gives 750,000,000,000 and
+  250,000,000,000; a seller of reach 0 beside one of reach 10 holds no row; an account whose place holds one seller
+  of a service, with another in its area, holds 999,999,000,000 and 1,000,000; an account whose place holds one
+  SHOP holds that shop alone; a carved account holds one row; two rows of a key are written in seller order. On
+  `Scenario::TwelveTrades` with the side file: every account of the country that is not carved holds a row for
+  every seller of its place with a reach, of every product but public provision; every key's weights sum to
+  1,000,000,000,000; the counts of rows, connections, share rows and reach rows are printed beside Task 1's (83,759
+  purchase rows, 85,848 connections); `the_opening_reach_is_the_engine_s`: for every reach row,
+  `seller_reach(.., 1, ..)` on the compiled opening equals it. Without the side file: every row and byte as before
+  this task.
+- [ ] **Step 2: the dealing**, the opening's own tests, `binary(national_opening_census)` unchanged,
+  `shipped_world_bytes`, `national_household_units` (a pin of the rebuilt country may move once: list it), and the
+  ignored `the_rebuilt_opening_closes_its_first_periods` (Task 14j) once, read with the side file, its print and
+  the seconds of each period in the commit body. A refusal with `RowLimit` or above 60 seconds a period: stop and
+  return blocked with which bound or the times (Global Constraints, Speed).
 - [ ] **Step 3: commit.**
 
-### Task 13: Each state's and place's pace in the compiler (compiler)
+### Task 13: The opening follows each place's own day-one demand (compiler)
 
-Commit `feat(economy): housing, care and the shops work at their own pace`.
+Commit `feat(economy): the opening follows each place's own day-one demand`.
 
-**Why.** P1 to P3. One `RecipeTemplate` a trade (`opening/templates.rs:64-72`), one set of handling rows
-(`actors.rs:533-548`), `own_price` divides by the recipe's units (`markets.rs:1127-1153`). A shop's block of 5 hours
-per 52 units (`defines.toml:641-642`) moves in steps of 1/52, 1.9%.
+**Why.** Gate R1: want quantities are not demand; the dealing across places and the pace read what each place's
+households BOUGHT AND COULD PAY FOR on day one, which only a played period gives (Task 14 records it). P1 to P3:
+housing, care and the shops work at their own pace and price. C2: what a place's sellers cannot make for its
+households comes from sellers with room elsewhere in the product's area. Gate R8: the three services sold across
+the country are dealt so that every seller is asked the same share of its reach. Counted on the saved rows of 27
+November's played runs: a market that opened short by one part in two thousand paid nine times its posted price (a
+need bids the whole purse, and a purse holds savings); and the regions abroad, one seller a product each, opened
+short of leisure by 2% to 6% and paid a hundred times the posted price. So the pace leaves a little room at every
+paced seller, and it reaches the dependencies and the regions abroad. One `RecipeTemplate` a trade today
+(`opening/templates.rs:64-72`), one set of handling rows (`actors.rs:533-548`), `own_price` divides by the recipe's
+units (`markets.rs:1128-1153`). A shop's block of 5 hours per 52 units moves in steps of 1/52, 1.9%.
 
-**Decision.** `[[opening_custom.pace]]` rows: `{ process = "construction_housing" | "household_services", state =
-"<two-digit fips>", pace_ppm = <u32> }` and `{ shops = "<hub geoid>", pace_ppm = <u32> }`; at most one row a pair;
-others refused (`Policy`). New `opening/pace.rs`:
-- `units_per_batch(n: u64, pace_ppm: u32) -> Result<u64>`: `round_half_up(n x pace_ppm / 1_000_000)`, at least 1.
-  Every site of the trade in the state gets its own `ProcessOutput.quantity_per_batch`; its labor hours, machines
-  and inputs a batch stay the country's (P1). A state with no row keeps `n`. THE SEAT: a site's figure is copied
-  from its process's `RecipeTemplate` when the catalog is compiled (`economic_catalog/compile.rs:149-158`, not
-  touched). So `templates.rs` makes one more template for each trade and state whose pace row is not 1,000,000:
-  the trade's hours, machines and inputs a batch, its own output; a site's process names its state's template.
-- `shop_block(handling: GameHandling, pace_ppm: u32) -> Result<GameHandling>`: `hours x 100` hours per
-  `round_half_up(units x 100 x pace_ppm / 1_000_000)` units, so a step is 1/5,200 for food. Every shop of the place
-  gets its own handling rows (the engine reads them by site already). A place with no row keeps the scenario's block.
-- `own_price` takes the site's own units a batch: `p_s = floor((p x n x 10_000 + (w_s - w_n) x L x (10_000 + m)) /
-  (10_000 x n_s))` (`div_euclid`); with `n_s == n` it is today's `p + floor(..)` exactly. A shop's charge is
-  `handling_charge` on its own block. What its providers charge stays the country's figure (P3). Of the batch
-  counts in `markets.rs`, `:326` reads the output's units a batch and takes the site's own; `:316` and `:714` divide
-  by the labor hours a batch, which stay the country's. Two more readers take the site's own units a batch:
-  `opening/financial.rs:507` (the opening receipts behind "every place opens even") and `opening/actors.rs:439`.
-  `refuse_under_cost` stays on the national recipe (O5).
-- The reaches and the dealing of Task 12 are worked at each site's own pace, so `the_opening_reach_is_the_engine_s`
-  still holds and a state's dealt asks meet its reach.
-- Power, leisure and offices' work have no pace row (P5); a row for them is refused.
+**Decision.** `[opening_custom]` gains `room_ppm` (0 to 20,000), `country_pace` (true or false) and
+`[[opening_custom.demand]]` rows `{ place = "<the place, as the opening prints its location>", product = "<the
+commodity's key>", units = <u64> }`. The
+products are the eight that households or workplaces buy, public provision left out: `food`, `materials`,
+`consumer_goods`, `utility`, `housing`, `household_services`, `business_services`, `leisure`. The table is whole or
+absent: with one row present, `room_ppm` and `country_pace` are present and every place the opening has (the
+country's, the dependencies', the regions abroad) has a row for each of the eight (0 is a row); a pair twice, an
+unknown place or product, a missing pair, rows without the two settings, or a setting without rows is `Policy`.
+With no demand row Task 12's opening is compiled byte for byte. With the table:
 
-**Files:** `opening/pace.rs`, `opening/{actors,markets,templates,build}.rs`, the policy files, tests.
+1. **Areas.** A place of the country belongs to its state and to the country. A dependency and a region abroad
+   are each a place, a state and a country of their own (each holds one place, one seller a trade, one shop and
+   one pooled household account). `dealing::state()` (`dealing.rs:149-154`) answers only for a county, and its
+   callers read `None` as abroad: it is NOT extended. A new `area(location)` gives a place's state key and
+   country key (a county: its state and the country; a dependency or a region: itself, twice).
+2. **What is paced, and over which area** (new `opening/pace.rs`):
+   - the shops of a place (their goods together, in hours): the place;
+   - housing and household services: the state;
+   - utility, business services and leisure: one figure for a whole country. In a dependency or a region abroad
+     that is the region itself: one seller has no country to balance in. In the country it is the country, where
+     `country_pace` is true; where it is false they have no pace there, as P5 reads to the letter. (The committed
+     file says true: the lead's call of 28 November for the Director to check, section `Ruled by the lead on 28
+     November`, R14.)
+3. **The figures.** For a paced service and its area, `D` is the table's units over the area's places, `W` the
+   workplaces' asks at the area's sellers and `R` those sellers' reach at the country's recipe (Task 12's words):
+   `pace_ppm = ceil((D + W) x (1,000,000 + room_ppm) / R)`; an area with `R = 0` has no pace. For the shops of a
+   place: `pace_ppm = ceil(H x (1,000,000 + room_ppm) / A)`, `H` the hours the place's demand takes at the
+   scenario's blocks (the sum over its goods of `units x hours / units of the block`, worked as one fraction) and
+   `A` the shops' net reach. A region's `W` counts every workplace that buys there, the country's included
+   (business services cross a border: the scenario's `crossing_services`, `dealing.rs:561-571`).
+   - `units_per_batch(n: u64, pace_ppm: u64) -> Result<u64>`: `ceil(n x pace_ppm / 1,000,000)`, at least 1. A paced
+     site's process yields that; its labor hours, machines and inputs a batch stay the country's (P1).
+   - `shop_block(handling: GameHandling, pace_ppm: u64) -> Result<GameHandling>`: `hours x 100` hours per
+     `ceil(units x 100 x pace_ppm / 1,000,000)` units, so a step is 1/5,200 for food.
+   Every rounding is up: a paced seller can make what it is asked and the room on top.
+   The products of the last line of item 2 keep their PRICE a unit: their pace changes the units a batch and
+   nothing else (item 5).
+4. **The seat.** The loop at `markets.rs:117-165` both builds `providers` (`sites_by_good`), which the dealing
+   needs, and posts each site's price. Split it: first `providers`, then the workplaces' dealing and asks, then
+   the pace, then the offers. The dealing reads no price, so the order can change; if a later step of `wire`
+   reads something the new order moved, stop and say so. A site's units a batch are
+   copied from its process's `RecipeTemplate` when the catalog is compiled (`economic_catalog/compile.rs:149-158`,
+   not touched), so `templates.rs` makes one more template for each trade and area whose units a batch differ
+   from the country's (the trade's hours, machines and inputs a batch, its own output), and a paced site's
+   `ProcessInstallation.recipe` (written at `actors.rs:443`, before `wire`) is rewritten to it. A template's
+   `recipe_id` is its position plus one (`templates.rs:26`): the new ones follow the trades', in the order of
+   trade and then area key. A paced shop's
+   handling rows are rewritten with its place's block. `tests/support/economy_health.rs:229-290` groups wages by
+   recipe content: it groups by trade, so that a state's template does not split a trade in the bench's row.
+5. **The price** (P3), for housing, household services and the shops. `site_price` (`markets.rs:1277-1301`) passes
+   the site's own units a batch to `own_price`:
+   `p_s = floor((p x n x 10,000 + (w_s - w_n) x L x (10,000 + m)) / (10,000 x n_s))` (`div_euclid`); with `n_s ==
+   n` it is today's `p + floor(..)` exactly. A shop's charge is `handling_charge` on its own block. What its
+   providers charge stays the country's figure (P3), and `refuse_under_cost` stays on the national recipe (O5).
+   For utility, business services and leisure `own_price` is passed the COUNTRY's units a batch, wherever they
+   are paced: their price a unit is today's, and the trade's margin takes the difference. (A want that is bought
+   with what money is left, as leisure is in the country, asks for more units when its price falls: a price that
+   followed its pace would never rest.)
+   `markets.rs:142` and `:327` and `actors.rs:439` size stored outputs only and read the site's own units where
+   they read units a batch (a service stores nothing: no figure of theirs moves).
+6. **The dealing that reads demand** (in `opening/custom.rs`; services of the country; it replaces Task 12's
+   weights). A dependency and a region abroad hold one seller a product and their accounts one row: nothing is
+   dealt there.
+   - A seller's TARGET is `T_s = floor(reach_s x (D + W) / R)`, with `D`, `W` and `R` over its state for housing
+     and household services and over the country for utility, leisure and business services: the pace's own
+     figures, before the room (R8: every seller of the country is asked the same share of its reach, whether or
+     not `country_pace` gives it the units to make them). Its capacity
+     for households is `C_s = T_s - W_s`, never below 0; a seller whose workplaces ask its whole target has no
+     household row.
+   - For a place `p`, `K_p` is the sum of its sellers' `C` and `D_p` its row. Its lack is `D_p - K_p` where that
+     is above 0, its room `K_p - D_p` where that is.
+   - The short places take turns, the largest lack first, ties to the lower place key. A short place takes from
+     the places of the product's area that still have room, the nearest first (`network.nearest` over them,
+     repeated; for a country area the places of its own state first; a place nothing reaches comes last, by
+     key), from each `min(what it still lacks, that place's room left)`. What it takes from a place is laid on that
+     place's sellers one at a time, the largest `C` left first (ties to the lower site id), each up to its `C`
+     left: a short place so adds the fewest rows. What no place of the area has room for stays with the short
+     place's own sellers, in proportion to `C`.
+   - Every account of `p` then holds: each seller of `p` for `(C_s - what others took at it) x h / (K_p - what
+     others took in p)`, with `h = min(D_p, K_p - what others took in p)`; each seller elsewhere for what `p` took
+     at it; and its part of what stayed. Those parts over `D_p` are the weights: 1,000,000,000,000 in all, largest
+     remainder, ties to the lower seller id, a weight of 0 dropped.
+   - A place whose row is 0, or whose sellers' `C` are all 0, keeps Task 12's weights. C3 and the carved accounts
+     are as in Task 12. `check_bounds` and `check_service_bounds` refuse rows past the engine's bounds
+     (`Bounds`), and the tests print the rows by product.
+7. **The shops** keep Task 12's weights (net reach); nothing crosses a place.
+8. The reaches of `seller_reaches` and the shops' figures of Task 12 are worked at each site's own units a batch
+   and block, so `the_opening_reach_is_the_engine_s` still holds.
 
-- [ ] **Step 1: the failing tests.** `units_per_batch(1000, 1_043_210) == 1043`; `shop_block((5, 52), 970_000) ==
-  (500, 5044)`; `(5, 52)` at 1,000,000 gives `(500, 5200)`. `own_price` for p $2.000000, n 1000, n_s 1043, a wage gap
-  of $1.500000 an hour, L 97, margin 1,500: `floor((20,000,000,000,000 + 1,673,250,000,000) / 10,430,000)` =
-  2,077,972 micros (at n_s 1000: 2,167,325, today's). The charge at $20 an hour on (500, 5044):
-  `ceil(10,000,000,000 / 5044)` = 1,982,554 micros; on (500, 5200) 1,923,077, today's on (5, 52). A side file with no
-  pace row compiles every byte of Task 12's opening.
-- [ ] **Step 2: the change**, the opening's own tests, `shipped_world_bytes`, `national_household_units` (a pin of
-  the rebuilt country may move once).
+**Files:** `opening/{pace,custom,actors,markets,templates,build}.rs`, the policy files,
+`tests/support/economy_health.rs`, tests.
+
+- [ ] **Step 1: the failing tests.** With `room_ppm = 3000` and `country_pace = true`. The pace: a state with D 900,
+  W 100 and R 800 has
+  1,253,750 ppm; a place whose demand takes 5,200 hours where its shops' net reach is 5,000 has 1,043,120 ppm.
+  `units_per_batch(1000, 1_253_750) == 1254`; `(800, 1_000_001)` gives 801; `(1000, 1_000_000)` gives 1000.
+  `shop_block((5, 52), 1_043_120) == (500, 5425)`; `(5, 52)` at 1,000,000 gives `(500, 5200)`. `own_price` for p
+  $2.000000, n 1000, n_s 1254, a wage $1.500000 an hour above the trade's, L 97, margin 1,500:
+  `floor(21,673,250,000,000 / 12,540,000)` = 1,728,329 micros (at n_s 1000: 2,167,325, today's; with the wage
+  $1.500000 BELOW the trade's and n_s 1000: 1,832,675, today's). The charge at $20 an hour on (500, 5425):
+  `ceil(10,000,000,000 / 5425)` = 1,843,318 micros; on (500, 5200) 1,923,077, today's on (5, 52). The dealing: two
+  places of one state, `p` with sellers of `C` 60 and 40 and demand 120, `q` with one seller of `C` 50 and demand
+  30: every account of `p` holds 500,000,000,000 and 333,333,333,333 at its own sellers and 166,666,666,667 at
+  `q`'s (the one left to the largest remainder), every account of `q` holds `q`'s seller and C3's row, and the
+  sellers are asked 60, 40 and 50. The fewest rows: `r` lacks 30 and takes it from `t`, whose sellers have `C` 50
+  and 20 and whose demand is 40: the 30 lie on the first; `t`'s accounts hold its sellers by 500,000,000,000
+  each; they are asked 50 and 20. The country's share: R 1,000, W 100 and D 760: a seller of reach 100 with
+  workplaces' asks of 10 has a target of 86 and `C` 76; its pace is `ceil(860 x 1,003,000 / 1,000)` = 862,580 ppm
+  and its price a unit is the price without the table; with `country_pace = false` it has no pace and the same
+  target. A place whose row is 0 keeps Task 12's weights. A table
+  with a missing pair is refused; a side file with no demand row compiles every byte of Task 12's opening.
+  `a_made_up_table_compiles`: on `Scenario::TwelveTrades` with the side file and a table made in the test (a
+  service: each place's sellers' net reach summed, times 9/10 for a place of even rank by key and 11/10 for an
+  odd one; food and materials: the place's accounts' need units; consumer goods: a fifth of their want units),
+  the opening compiles and its catalog validates, every key's weights sum to 1,000,000,000,000, every reach row
+  equals `seller_reach(.., 1, ..)`, and the rows by product are printed and within the engine's bounds.
+- [ ] **Step 2: the change**, the opening's own tests, `shipped_world_bytes`, `national_household_units`. NO PIN
+  MOVES in this task: the committed side file holds no demand row until Task 14.
 - [ ] **Step 3: commit.**
 
-### Task 14: The pace recorder (test)
+### Task 14: The recorder of day-one demand (test)
 
-Commit `test(persistence): record each state's and place's pace from the first period`.
+Commit `test(persistence): record each place's day-one demand`.
 
 **Why.** P4: "A recorder plays the opening's first period, reads what each state's sellers and each place's shops
-were asked and could make, writes the pace, and repeats until it rests."
+were asked and could make, writes the pace, and repeats until it rests." Gate R1: what it reads and writes is each
+place's funded demand; the compiler works the pace and the dealing from that one table (Task 13).
 
-**Decision.** `rust/crates/babylon-persistence/tests/national_opening_pace.rs`, ignored test
-`record_national_opening_pace`, `#[ignore = "writes content/scenarios/national-rebuilt/opening-custom.toml; run once,
-by name"]`. Round `k` (from pace 1,000,000 everywhere): compile `Scenario::TwelveTrades` with the side file of round
-`k`, play period 1 (`RuleSet::AllSixWithBenefits`, as Task 14j), and for every pair read `asked` (the requested
-units of the sellers' markets: services `ServiceMarketReceipt.requested_quantity`; shops the hours their orders are
-charged as the engine charges them, `apply_handling`: a ceiling for each order, the need and each want tier of each
-row) and `able` (services: `seller_reach` at period 1, summed; shops: their people's hours less the hours Task
-14h's offer holds back, which is what the offer can hand over; the lead confirms this from item 8 of Task 1's
-print). It prints what was admitted beside what was asked.
-`pace_ppm(k+1) = round_half_up(pace_ppm(k) x asked / able)`. It rests when every pair's `asked / able` lies within
-995,000 to 1,005,000 ppm; at most 8 rounds, else it fails and prints the last table. It writes the side file (the
-`[opening_custom]` header kept, rows sorted) and prints its sha256. The non-ignored
-`the_committed_pace_is_its_digest` asserts the file's text has `PACE_TEXT_SHA256`, as the census pins its text
-(`national_opening_census.rs:21, 202`). Recorded again whenever the numbers change.
+**What a test can read.** The engine publishes a clearing receipt only for a SHORT market
+(`clearing/table.rs:121-139`, `MarketClearingReceipt.demand_at_quote`); a market without one sold everything that
+was asked and could be paid for at its posted price. Sales by buyer are in the period's receipts. Services:
+`receipts.service_performance` (`buyer: AccountId`, `provider_site_id`, `good_id`, `unit_id`, `requested_quantity`,
+`admitted_quantity`; a want has rows of its own). A household's `requested_quantity` is its need before cash, and
+for a want what it could pay for; a workplace's is its whole share before cash (`services/tiers.rs:271-285`).
+Goods: `receipts.local_fulfillments` (`LocalRetailFulfillmentReceipt`: `retailer_site_id`, `demand_principal_id`,
+`good_id`, `unit_id`, `quantity`; every sale, of a need or of a want). `receipts.household_demand` holds the NEEDS
+only (`recurring/households.rs:364-380`) and is not read. Household goods markets hold households only (shops
+restock at `Restocking`).
 
-**Files:** `tests/national_opening_pace.rs`, the side file.
+**Decision.** In `rust/crates/babylon-persistence/tests/national_household_units.rs` (it holds the scenario and Task
+14j's played test), the ignored test `record_national_opening_demand`, `#[ignore = "writes
+content/scenarios/national-rebuilt/opening-custom.toml; run once, by name"]`. Round 0 compiles with `shared = true`
+and no demand row. Round `k` compiles with the table of round `k - 1`, `room_ppm = 3000` and `country_pace =
+true`, plays period 1 (`RuleSet::AllSixWithBenefits`, as Task 14j) and reads, for every place and each of the eight
+products, what its households asked and could pay for at the posted price:
+- what they bought: every unit a household account was admitted (a service) or handed (a good), counted at the
+  place of the buying account (`opening.households[i].location`), whether the market was short or not;
+- and, for a short market, what households were priced out of there: `demand_at_quote - supply`, less, for a
+  service, what the workplaces asked and did not get (their `requested_quantity` less `admitted_quantity`),
+  never below 0. It is split over the places of the market's household buyers in proportion to their
+  `requested_quantity` there (a good: to the shop's own place). The test prints the short markets with a buyer
+  from another place, and those with a workplace among their buyers (the figure is exact where each workplace
+  could pay for its share). A unit that a short seller could not serve and that moved on under C6 is counted at
+  both sellers while markets are short; at rest none is.
+It rests when, for every pair of more than 1,000 units, the figure differs from the table it compiled with by at
+most 2,000 ppm; at most 12 rounds, else it fails and prints the pairs still moving. It writes the side file (the
+`[opening_custom]` header, `shared = true`, `room_ppm = 3000` and `country_pace = true` kept, the demand rows
+sorted by place then product) and prints its sha256; for each round the pairs still moving, the largest move, the
+short markets by
+moment and scope and the seconds; and at the end each pace as Task 13 works it (by place for the shops, by state,
+by region outside the country), the country's share for utility, business services and leisure, and the rows by
+product. The non-ignored `the_committed_demand_is_its_digest` asserts the file's text has `DEMAND_TEXT_SHA256`, as
+the census pins its text (`national_opening_census.rs:21, 202`). Recorded again whenever the numbers change: now,
+and after the builder's own run (the stage 5 plan's Tasks 14e and 14f).
 
-- [ ] **Step 1: the recorder and the pin test**; run the recorder once in the background; it prints each round's
-  pairs out of band and the time.
+**Files:** `tests/national_household_units.rs`, a helper in `tests/support/`, the side file.
+
+- [ ] **Step 1: the recorder and the pin test**; run the recorder once in the background; it prints each round out
+  of band and the time. If it does not rest, keep the work and the print and return blocked=true: do not widen the
+  band or the rounds.
 - [ ] **Step 2: the pin**, `national_household_units` (a pin of the rebuilt country may move once: list it),
   `shipped_world_bytes`; `mise run check:hygiene`.
 - [ ] **Step 3: commit** the file and the tests, the rounds' print in the body.
@@ -845,19 +1133,38 @@ print). It prints what was admitted beside what was asked.
 Commit `test(persistence): the rebuilt opening rests seller by seller on day one`.
 
 **Decision.** `the_rebuilt_opening_rests_seller_by_seller` in `national_household_units.rs`, `#[ignore = "one
-period of the rebuilt country"]`, beside Task 14j's test, reusing its run. For period 1 it asserts: every private
-service seller (housing, household services, utility, leisure, business services; public provision left out, D-j)
-and every shop with people at work is asked between 990,000 and 1,010,000 ppm of its `seller_reach` (`asked` as in
-Task 14); `sum((clearing_price - quote_price) x sold_quantity)` over the period's short markets, all moments, is at
-most 1% of `sum(quote_price x sold_quantity)` over every market. It prints the time of the period, what was
-admitted beside what was asked, and the 10 sellers furthest from 1,000,000 ppm. Then
-`binary(shipped_world_bytes)`, the ignored
-`the_bench_digests_before_the_squares` of the same file, and the engine's adjustment bench
-(`-p babylon-material-circuit --test adjustment_bench --run-ignored only`) once each, every digest as
-committed after Task 14m (proof 4).
+period of the rebuilt country"]`, beside Task 14j's test, read with the committed side file. What a seller's
+product was ASKED on day one is its receipt's `demand_at_quote` where its market was short, and what it sold
+otherwise (Task 14's receipts; never the want quantities, gate R1). PACED sellers are those Task 13 paces under
+the committed side file: every seller of housing and of household services, every service seller of a dependency
+or of a region abroad, every shop, and, with `country_pace = true`, the country's sellers of utility, business
+services and leisure. LARGE means a `seller_reach(.., 1, ..)` above 10,000 units, or for a shop above 10,000 hours:
+below that a household's part is a few units and whole numbers alone move a seller by a percent. Left out of the
+first two points and listed apart: a seller whose reach is 0 (its area has no pace: the dependency with no
+observed residents is one), and a seller whose workplaces alone ask its whole target (Task 13). For period 1 it
+asserts:
+- no market of a large paced seller is short (it has no clearing receipt);
+- every large, PRIVATE paced service seller with people at work is asked between 990,000 and 1,000,000 ppm of its
+  reach, and every large shop with people at work has the hours its goods were asked for, at its own blocks,
+  between 990,000 and 1,000,000 ppm of its net reach (its hours less the hours it can lose, gate R6);
+- with `country_pace = false`: for utility, business services and leisure in the country, every large seller with
+  people at work is within 10,000 ppm of the country's share (asked over reach, the country's sellers together);
+- what short markets were paid above posted prices, `sum((clearing_price - quote_price) x sold_quantity)` over
+  every receipt of the period (all moments, all scopes, sellers of every size), is at most 1% of the posted value
+  of everything households bought in the period (each purchase's units at its seller's posted price: the
+  opening's offer, or the receipt's `quote_price`).
+If `country_pace` is false and the country's share of one of the three is outside 990,000 to 1,000,000 ppm, the
+test prints `FINDING` with the three shares and what their short markets were paid above posted prices, and
+leaves those products' markets out of the last point: rule P5 gives them no pace, and the share is the Director's
+to hear (gate R8). The builder then returns blocked=true with the print. It prints the time of the period; the
+public and the small sellers outside the band, with their short markets and what those were paid above posted
+prices; the 10 large sellers furthest from their band; and what was paid above posted prices by moment and scope.
+Then `binary(shipped_world_bytes)`, the ignored `the_bench_digests_before_the_squares` of the same file, and the
+engine's adjustment bench (`-p babylon-material-circuit --test adjustment_bench --run-ignored only`) once each,
+every digest as committed after the lead moved them for Task 14m (proof 4).
 
-- [ ] **Step 1: the test, run once.** A seller outside the band is a FINDING: print it, keep the work, return
-  blocked.
+- [ ] **Step 1: the test, run once.** A paced seller outside its band, or a short market of one, is a FINDING:
+  print it, keep the work, return blocked.
 - [ ] **Step 2: commit** with the print in the body.
 
 ### Task 16: A seller shuts; a seller is short (test, proofs 2 and 3)
@@ -883,22 +1190,24 @@ stays).
 
 ## Ruled by the lead on 27 November, after the one check
 
-1. **The goods bound.** No register limit binds today (Task 1). Task 9 is built only if an engine bound is passed.
-   The register's family limits are ruled with the register's own task.
-2. **C3 and zero shares:** as Task 1 has it. An account whose ask is 1 keeps one row; a row whose share rounds to 0
-   is dropped; never fewer than two rows where the area holds two sellers and the ask is 2 or more.
+1. **The bounds.** No register limit binds today (Task 1). The engine's bounds on a period's service orders and
+   receipts do: Task 9 raises both. The register's family limits are ruled with the register's own task.
+2. **C3 and zero shares:** in weights, as Task 12 has it (the gate's R1 made a share a weight): a second row of a
+   millionth of the ask for a service; a row whose weight comes to 0 is dropped.
 3. **How custom moves inside a period:** forward, a product's short markets first (the gate after Task 1, R4).
    My first ruling (forward only, in seller order) did not stand against the design's own words.
 4. **Moved custom takes only the room left** after a market's own asks; it never makes a market short.
-5. **"Asked"** is the requested units before cash; the recorder and the proof also print what was admitted.
-6. **The switch and the pace** live in the side file beside the rebuilt scenario, joined to the defines by the
-   test support. A loader for the shipped path is later work (the game's own turn).
+5. **"Asked"** is what buyers ask and can pay for at the posted price (the gate after Task 1, R1; my first
+   ruling, the requested units before cash, counted wants nobody could pay for).
+6. **The switch and the table of day-one demand** live in the side file beside the rebuilt scenario, joined to
+   the defines by the test support. A loader for the shipped path is later work (the game's own turn).
 7. **A carved account keeps one row,** at its parent's seller of largest share.
 8. **A shop's reach is its people's hours.** Its room is not read (Task 14g sizes the room to those hours).
 9. **The pace is recorded now, and again after the builder's own run** (the stage 5 plan's Tasks 14e and 14f).
 10. **Public schools and hospitals get the pace with household services** and keep their staff (ADR327, S4), until
     the agencies are built.
-11. **The recorder rests at 0.5% a pair,** at most 8 rounds.
+11. **The recorder rests at 0.2% a pair,** at most 12 rounds (Task 14; tighter than the room of R9, which a
+    table 0.5% off would use up).
 
 ## The gate after Task 1 (28 November)
 
@@ -919,8 +1228,9 @@ Ruled by the lead from it:
   (what its households bought and could pay for in the played first period), written by the recorder into one
   committed table. Want quantities are never read as demand.
 - **R2.** Every account of a place holds every seller of the place, by the same weights.
-- **R3.** Task 9 raises the engine's bounds on service orders and receipts, the stored side keeping its own
-  figures, if a reading of the code confirms that the bound binds and that no stored byte moves.
+- **R3.** Task 9 raises the engine's bound on a period's service orders. A reading of the code confirmed that a
+  period's orders of both stages stand at once, that the raise moves no encoded byte, and that the stored side
+  holds its own figures. The bound on service receipts stood 6,222 above the count: Task 9 raises it too (R15).
 - **R4.** Custom moves forward inside a period, a product's short markets first (Task 7).
 - **R5.** The purse is split by posted cost (Task 6).
 - **R6.** A shop's "able" is what its offer can hand over: its hours less the hours the offer holds back.
@@ -928,12 +1238,47 @@ Ruled by the lead from it:
 - **R8.** The three services sold across the country are dealt so that every seller is asked the same share of
   its reach; a share outside 99% to 101% is brought to the Director (P5 gives those three no pace).
 
-## Still to write before Tasks 9 and 12 to 15 are built
+## Ruled by the lead on 28 November, after the check of the compiler tasks
 
-- Tasks 12, 13 and 14 around the one recorded table of day-one funded demand (R1, R2, R7, R8), checked once by an
-  independent reader.
-- Task 9 as R3, after the reading of the code.
-- Task 15's proof on funded demand, with R6 for the shops.
+The check's twelve findings are worked into Tasks 9 and 12 to 15. Beside them the lead counted the saved rows of
+27 November's played runs, and ruled:
+
+- **R9. The pace leaves room.** `room_ppm = 3000`: a paced seller can make three parts in a thousand more than it
+  is asked. On those rows a market short by one part in two thousand paid nine times its posted price; the
+  emulation whose figures the design's proof 1 quotes left 1%.
+- **R10. The dependencies and the regions abroad are paced too,** each as a place, a state and a country of its
+  own, for every service and for the shops. Left alone their leisure opened 2% to 6% short and paid a hundred
+  times the posted price ($637 thousand million in one period); the emulation paced them by seller.
+- **R11. C3 is for services,** and its second row carries a millionth of the ask: in a period where that is less
+  than a unit it asks nothing, and it is there when the first seller is short or shut.
+- **R12. A short place takes what it lacks from the fewest sellers,** the largest room first, so that the rows
+  stay inside the engine's bounds.
+- **R13. A seller whose workplaces ask its whole target** holds no household row; the proof lists such sellers.
+- **R14. Utility, business services and leisure get one pace for the whole country each,** as one setting of the
+  side file (`country_pace = true`), and their price a unit stays. THE LEAD'S CALL FOR THE DIRECTOR TO CHECK. Rule
+  P5 reads "keep the country's pace ... balance there". On 27 November's rows the country's shares were 99.6%
+  (utility), 99.7% (business services) and 105.4% (leisure): leisure would open over-asked at every seller, proof
+  1 could not hold, and a need-bearing trade a few tenths of a percent from short is one rounding from a price
+  several times the posted one. With `false` the three have no pace in the country, as P5 reads to the letter,
+  and the proof prints a FINDING. Their price does not follow this pace: leisure is bought with what money is
+  left, so a cheaper unit is asked for more and the recorder would never rest; the trade's margin takes the
+  difference (about 5% more for leisure's owners, a few tenths less for the other two).
+- **R15. Task 9 raises the bound on a period's service receipts too,** the stored side keeping both its figures.
+- **R16. Task 16 is built before the compiler tasks,** so that the engine's shared custom is proved in the small
+  world before the country is dealt on it.
+- **R17. A seller's reach reads its people before the attendance plan** (Task 5b). Task 3 said "after
+  `fund_attendance`", which is the plan's own hours: the lead's error against C4, found by the second check.
+- **R18. The proof asserts its bands for large sellers** (a reach above 10,000 units or hours) and prints the
+  rest: below that, whole numbers alone move a seller by a percent. The sum paid above posted prices counts
+  sellers of every size.
+- **R19. A finding for the builder's own run, not for this plan.** Counted on the played first period at
+  `7d2de3219` (a throwaway split of Task 14j's print by scope): of $14.0 thousand thousand million paid above
+  posted prices, $12.6 is consumer goods in the twelve regions abroad, each short by 88%; leisure abroad $0.64;
+  the country's shops $0.67, its care and leisure $0.04, its power and housing $0.02. A region's one pooled
+  household account can pay for its whole basket of wants (China: 106.4 thousand million units of consumer goods
+  a period), about twice what the region's shop is staffed to hand over (53.9 on 27 November's rows, where its
+  hours fit exactly). The recorder will therefore give the shops abroad a pace near 1.29: expect it. Whether
+  abroad's baskets or abroad's sizes are wrong is the builder's question (the stage 5 plan's Tasks 14e and 14f).
 
 ## The rules and proofs, task by task
 
@@ -942,7 +1287,7 @@ Ruled by the lead from it:
 | C1 rows by seller, each with its opening share | 2, 12 |
 | C2 whom an account reaches | 1, 12 |
 | C3 never one seller alone | 1, 12 |
-| C4 the split by weight, people and machines | 3, 5 |
+| C4 the split by weight, people and machines | 3, 5, 5b |
 | C5 each seller sees its share of the purse and the hold-back | 6 |
 | C6 what a seller cannot serve moves on | 7 |
 | C7 each market clears as today | 5, 6, 7 (no change to `clearing/`), 15 |

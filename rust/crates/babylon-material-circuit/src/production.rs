@@ -53,7 +53,10 @@ pub(crate) struct ProcessLaborRequest {
     pub(crate) hours: u64,
 }
 
-fn process_output(catalog: &MaterialCatalog, process: ProcessId) -> Option<&ProcessOutput> {
+pub(crate) fn process_output(
+    catalog: &MaterialCatalog,
+    process: ProcessId,
+) -> Option<&ProcessOutput> {
     catalog
         .process_outputs
         .binary_search_by_key(&process, |row| row.process_id)

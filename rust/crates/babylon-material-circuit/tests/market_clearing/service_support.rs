@@ -29,7 +29,7 @@ const PRODUCT: u8 = 5;
 /// The business that takes the utility as an input.
 pub(crate) const BUSINESS: u8 = 4;
 /// The provider of the public service.
-const PUBLIC_PROVIDER: u8 = 6;
+pub(crate) const PUBLIC_PROVIDER: u8 = 6;
 /// The payee of every wage.
 const PAYEE: u8 = 99;
 /// The second provider of the utility, when a fixture has one.

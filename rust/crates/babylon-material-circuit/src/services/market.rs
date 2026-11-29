@@ -9,6 +9,7 @@ use super::UnitId;
 use crate::adjustment::{self, AdjustmentRule, RestingPriceReceipt};
 use crate::clearing::{MarketMoment, MarketTable};
 use crate::MaterialCatalog;
+use crate::ProductionDemandPolicy;
 use crate::SiteId;
 use crate::{CircuitAccounting, CommodityKind, PricePolicy, ServiceOrder, ServiceStage};
 use babylon_kernel::currency::Currency;
@@ -152,20 +153,7 @@ pub(super) fn update(
             future,
         )?
         .max(staffed.get(&key).copied().unwrap_or(0));
-        r.production
-            .binary_search_by_key(&market.process_id, |p| p.process_id)
-            .ok()
-            .map(|i| &mut r.production[i])
-            .ok_or(MaterialCircuitError::ProcessInvariant)?
-            .planned_batches = market.planned_quantity.div_ceil(
-            catalog
-                .process_outputs
-                .binary_search_by_key(&market.process_id, |o| o.process_id)
-                .ok()
-                .map(|i| &catalog.process_outputs[i])
-                .ok_or(MaterialCircuitError::ProcessInvariant)?
-                .quantity_per_batch,
-        );
+        set_planned_batches(catalog, &mut r.production, market)?;
         let priced_out = priced.priced_out(market.site_id, market.good_id, market.unit_id) > 0;
         let (price, reason) = if resting.contains(&key) {
             rests.push(RestingPriceReceipt {
@@ -185,10 +173,29 @@ pub(super) fn update(
     }
     Ok(())
 }
+/// Sets the batches the process plans for the next period: the units the market plans, over the units a batch
+/// makes, rounded up.
+fn set_planned_batches(
+    catalog: &MaterialCatalog,
+    production: &mut [ProductionDemandPolicy],
+    market: &ServiceMarketReceipt,
+) -> Result<()> {
+    let per_batch = crate::production::process_output(catalog, market.process_id)
+        .ok_or(MaterialCircuitError::ProcessInvariant)?
+        .quantity_per_batch;
+    production
+        .binary_search_by_key(&market.process_id, |p| p.process_id)
+        .ok()
+        .map(|i| &mut production[i])
+        .ok_or(MaterialCircuitError::ProcessInvariant)?
+        .planned_batches = market.planned_quantity.div_ceil(per_batch);
+    Ok(())
+}
 /// What the people of each public provider can make in the next period, by product: where the market policy asks
 /// for the bound on hiring (ADR327, S4; ADR325, N3), a public provider keeps the staff the data gives it, so it
 /// plans `floor(hours / labor hours a batch) x units a batch`, with `hours` what its members offered in the
-/// closing period at the workplace, capped by the batches its capacity runs in the next. A process with no labor
+/// closing period at the workplace (the hours of every member at a site and labor unit count for the public
+/// plan, as `sites_with_hours` counts them), capped by the batches its capacity runs in the next. A process with no labor
 /// coefficient, or a product that is no public provision, has no row.
 fn staffed_plans(
     catalog: &MaterialCatalog,
@@ -279,11 +286,8 @@ fn people_can_make(
         market.site_id,
         next_period,
     )?;
-    let per_batch_units = catalog
-        .process_outputs
-        .binary_search_by_key(&market.process_id, |o| o.process_id)
-        .ok()
-        .map(|i| catalog.process_outputs[i].quantity_per_batch)
+    let per_batch_units = crate::production::process_output(catalog, market.process_id)
+        .map(|out| out.quantity_per_batch)
         .ok_or(MaterialCircuitError::ProcessInvariant)?;
     batches
         .min(capacity)

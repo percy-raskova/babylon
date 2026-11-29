@@ -2,7 +2,9 @@
 //! under the bound on hiring its plan is what its people can make, and the bound does not cut it for its
 //! service inputs, only for its capacity and its money.
 
-use super::service_support::{self, ServiceFixture, BUSINESS, LOCAL, PUBLIC, UTILITY};
+use super::service_support::{
+    self, ServiceFixture, BUSINESS, LOCAL, PUBLIC, PUBLIC_PROVIDER, UTILITY,
+};
 use super::support;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
@@ -41,9 +43,6 @@ fn bound_of(closed: &MaterialCircuitTransition, producer: u8) -> (u64, u64, Hiri
         .expect("the producer has a row of the bound")
 }
 
-/// The public provider's site: its service's number is the product's, its site is the sixth.
-const PUBLIC_SITE: u8 = 6;
-
 /// One account that asks for 60 units of each of the public and the local service, both providers with people
 /// for 100 units; the market policy asks for the bound.
 fn asked_for_60() -> ServiceFixture {
@@ -64,7 +63,7 @@ fn a_public_provider_plans_for_all_its_people() {
     assert_eq!(plan(&closed, LOCAL), (60, 60));
     // It asks for all its people's hours; the private seller for what it plans.
     assert_eq!(
-        bound_of(&closed, PUBLIC_SITE),
+        bound_of(&closed, PUBLIC_PROVIDER),
         (100, 100, HiringLimit::None)
     );
     assert_eq!(bound_of(&closed, LOCAL), (60, 60, HiringLimit::None));
@@ -92,7 +91,10 @@ fn a_public_provider_is_not_cut_for_its_inputs() {
     // The utility's nameplate for the next period is 60: it offers each buyer half of it, the business is cut to 30 for its inputs.
     assert_eq!(bound_of(&closed, BUSINESS), (60, 30, HiringLimit::Inputs));
     // The public provider's hours stay whole.
-    assert_eq!(bound_of(&closed, PUBLIC_SITE), (60, 60, HiringLimit::None));
+    assert_eq!(
+        bound_of(&closed, PUBLIC_PROVIDER),
+        (60, 60, HiringLimit::None)
+    );
 }
 
 #[test]
@@ -103,7 +105,10 @@ fn a_public_provider_is_cut_when_its_money_runs_short() {
     fixture.public_cash = Some(Currency::from_micro_units(30));
     fixture.adjustments = vec![AdjustmentRule::HiringWithinMeans];
     let closed = close(&fixture);
-    assert_eq!(bound_of(&closed, PUBLIC_SITE), (60, 30, HiringLimit::Money));
+    assert_eq!(
+        bound_of(&closed, PUBLIC_PROVIDER),
+        (60, 30, HiringLimit::Money)
+    );
 }
 
 #[test]

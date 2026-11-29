@@ -399,13 +399,8 @@ impl Reading<'_> {
 
     /// Whether a process makes a public provision: a service that the market shares in proportion.
     fn is_public(&self, process: ProcessId) -> bool {
-        self.catalog
-            .process_outputs
-            .binary_search_by_key(&process, |o| o.process_id)
-            .is_ok_and(|i| {
-                let out = &self.catalog.process_outputs[i];
-                super::is_shared_service(self.catalog, out.good_id, out.unit_id)
-            })
+        crate::production::process_output(self.catalog, process)
+            .is_some_and(|out| super::is_shared_service(self.catalog, out.good_id, out.unit_id))
     }
 
     /// One maker's request: the batches capacity, inputs and money allow, and what set the cut.

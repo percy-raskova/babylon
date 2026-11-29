@@ -26,7 +26,7 @@ use crate::ServicePerformanceReceipt;
 use crate::{
     AccountId, CircuitAccounting, FinalDemandOrder, FreightLotId, MaterialCircuitError,
     MaterialCircuitState, MemberLaborUseReceipt, OrderId, OrderRow, OutboundOrderId, ProcessOutput,
-    RoutedFreightLot, SiteId, UnitId, WageAccrualReceipt, MAX_MATERIAL_CIRCUIT_ROWS,
+    RoutedFreightLot, SiteId, UnitId, WageAccrualReceipt,
 };
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
@@ -310,7 +310,7 @@ impl CostClose {
         let AccountId::Site(owner) = key.0 else {
             return Err(MaterialCircuitError::ValuationInvariant);
         };
-        if active.book.freight.len() >= MAX_MATERIAL_CIRCUIT_ROWS {
+        if active.book.freight.len() >= crate::MAX_FREIGHT_LOTS {
             return Err(MaterialCircuitError::RowLimit);
         }
         let cost = active.withdraw(
@@ -414,7 +414,7 @@ impl CostClose {
             .active
             .as_mut()
             .ok_or(MaterialCircuitError::ValuationInvariant)?;
-        if active.book.freight.len() >= MAX_MATERIAL_CIRCUIT_ROWS {
+        if active.book.freight.len() >= crate::MAX_FREIGHT_LOTS {
             return Err(MaterialCircuitError::RowLimit);
         }
         if active.book.freight.contains_key(&lot) {

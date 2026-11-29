@@ -259,7 +259,7 @@ pub(crate) fn append_freight(
     output: &mut Vec<u8>,
     rows: &[RoutedFreightLot],
 ) -> Result<(), MaterialCircuitError> {
-    append_rows(output, rows, |bytes, row| {
+    append_bounded_rows(output, rows, crate::MAX_FREIGHT_LOTS, |bytes, row| {
         bytes.extend_from_slice(&row.lot_id.as_bytes());
         bytes.extend_from_slice(&row.order_id.as_bytes());
         bytes.extend_from_slice(&row.route_id.as_bytes());
@@ -374,7 +374,7 @@ pub(crate) fn decode_orders(
 pub(crate) fn decode_freight(
     cursor: &mut Cursor<'_>,
 ) -> Result<Vec<RoutedFreightLot>, MaterialCircuitError> {
-    decode_rows(cursor, |bytes| {
+    decode_bounded_rows(cursor, crate::MAX_FREIGHT_LOTS, |bytes| {
         Ok(RoutedFreightLot {
             lot_id: FreightLotId::from_bytes(bytes.array()?),
             order_id: OrderId::from_bytes(bytes.array()?),

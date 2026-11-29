@@ -85,7 +85,7 @@ impl HistoricalCostBook {
     pub fn from_snapshot(rows: HistoricalCostSnapshot) -> Result<Self> {
         if rows.accounts.len() > crate::MAX_MONETARY_ACCOUNTS
             || rows.stocks.len() > MAX_CARRYING_STOCKS
-            || rows.freight.len() > MAX_MATERIAL_CIRCUIT_ROWS
+            || rows.freight.len() > crate::MAX_FREIGHT_LOTS
             || rows.equity.len() > crate::MAX_OWNERSHIP_CLAIMS
             || rows.equipment.len() > 2 * MAX_MATERIAL_CIRCUIT_ROWS
         {

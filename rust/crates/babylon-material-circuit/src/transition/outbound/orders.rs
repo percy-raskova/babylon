@@ -1041,16 +1041,15 @@ pub(in crate::transition) fn apply_one_aid_dispatch(
             let crate::CircuitAccounting::Monetary(economy) = &mut state.accounting else {
                 return Err(MaterialCircuitError::AidInvariant);
             };
-            if economy
-                .aid
-                .freight
-                .len()
-                .checked_add(state.freight.len())
-                .ok_or(MaterialCircuitError::Arithmetic)?
-                >= crate::MAX_MATERIAL_CIRCUIT_ROWS
-            {
-                return Err(MaterialCircuitError::RowLimit);
-            }
+            crate::aid::check_freight_lots(
+                economy
+                    .aid
+                    .freight
+                    .len()
+                    .checked_add(1)
+                    .ok_or(MaterialCircuitError::Arithmetic)?,
+                state.freight.len(),
+            )?;
             economy.aid.freight.push(lot);
             receipts.push(crate::aid::receipt(
                 mandate,

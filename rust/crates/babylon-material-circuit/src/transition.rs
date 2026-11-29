@@ -7,6 +7,10 @@ pub(crate) mod outbound;
 #[path = "transition/state.rs"]
 mod state;
 
+#[cfg(test)]
+#[path = "transition/freight_lots_tests.rs"]
+mod freight_lots_tests;
+
 pub use state::{
     advance_material_circuit, advance_material_circuit_with_aid, close_material_period,
     close_material_period_with_aid, close_material_period_with_portfolios,

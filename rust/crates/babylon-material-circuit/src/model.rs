@@ -11,6 +11,11 @@ use babylon_kernel::economic_location::EconomicLocation;
 
 /// Designed serialization and validation ceiling, not material abundance.
 pub const MAX_MATERIAL_CIRCUIT_ROWS: usize = 65_536;
+/// Designed ceiling after a calm national close held 65,696 freight lots (58,336 at the first
+/// close and 64,484 at the second on a going period's money). It bounds the state's freight lots,
+/// and the state's and the aid book's lots together; the aid book's own lots keep
+/// `MAX_MATERIAL_CIRCUIT_ROWS`.
+pub const MAX_FREIGHT_LOTS: usize = 262_144;
 /// Designed ceiling after the actual national close exceeded 65,536 service orders; raised to
 /// hold the orders of several sellers a household (shared custom).
 pub const MAX_SERVICE_ORDERS: usize = 262_144;

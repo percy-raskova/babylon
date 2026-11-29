@@ -150,8 +150,10 @@ pub(crate) fn check_row_limits(
     {
         return Err(MaterialCircuitError::RowLimit);
     }
+    if state.freight.len() > crate::MAX_FREIGHT_LOTS {
+        return Err(MaterialCircuitError::RowLimit);
+    }
     let lengths = [
-        state.freight.len(),
         state.corridor_capacities.len(),
         state.capacities.len(),
         state.labor.len(),
@@ -204,7 +206,7 @@ pub(crate) fn validate_unique_rows(
     let dispatch_ids: BTreeSet<_> = state
         .freight
         .iter()
-        .take(MAX_MATERIAL_CIRCUIT_ROWS + 1)
+        .take(crate::MAX_FREIGHT_LOTS + 1)
         .map(|row| (row.order_id, row.dispatch_period))
         .collect();
     let duplicate = has_duplicate(&state.route_stage_capacities, |row| {
@@ -365,7 +367,7 @@ pub(crate) fn validate_orders_and_freight(
     let routes = supplier_routes(catalog);
     let backlog = state.derived_backlog()?;
     let mut in_transit = BTreeMap::<OrderId, u128>::new();
-    for lot in state.freight.iter().take(MAX_MATERIAL_CIRCUIT_ROWS + 1) {
+    for lot in state.freight.iter().take(crate::MAX_FREIGHT_LOTS + 1) {
         let Some(index) = order_index(state, lot.order_id) else {
             return Err(MaterialCircuitError::FreightInvariant);
         };
@@ -536,7 +538,7 @@ pub(crate) fn process_due_freight(
     let MaterialContext { catalog, state } = context;
     let opening = std::mem::take(&mut state.freight);
     let mut remaining = Vec::with_capacity(opening.len());
-    for mut lot in opening.into_iter().take(MAX_MATERIAL_CIRCUIT_ROWS + 1) {
+    for mut lot in opening.into_iter().take(crate::MAX_FREIGHT_LOTS + 1) {
         if lot.stage_arrival_period != state.period {
             remaining.push(lot);
             continue;

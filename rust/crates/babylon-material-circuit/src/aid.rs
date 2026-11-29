@@ -211,21 +211,25 @@ impl PreparedAid {
     }
 }
 
+/// The aid book's lots alone stay within the general bound; the aid book's and the state's lots
+/// together stay within `MAX_FREIGHT_LOTS`. Each is `RowLimit`, an overflow `Arithmetic`.
+pub(crate) fn check_freight_lots(aid_lots: usize, state_lots: usize) -> Result<()> {
+    let total = aid_lots
+        .checked_add(state_lots)
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    if aid_lots > crate::MAX_MATERIAL_CIRCUIT_ROWS || total > crate::MAX_FREIGHT_LOTS {
+        return Err(MaterialCircuitError::RowLimit);
+    }
+    Ok(())
+}
+
 pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) -> Result<()> {
     use std::collections::BTreeSet;
     let crate::CircuitAccounting::Monetary(economy) = &state.accounting else {
         return Ok(());
     };
     let book = &economy.aid;
-    if book
-        .freight
-        .len()
-        .checked_add(state.freight.len())
-        .ok_or(MaterialCircuitError::Arithmetic)?
-        > crate::MAX_MATERIAL_CIRCUIT_ROWS
-    {
-        return Err(MaterialCircuitError::RowLimit);
-    }
+    check_freight_lots(book.freight.len(), state.freight.len())?;
     if book.freight.windows(2).any(|w| w[0].lot_id >= w[1].lot_id) {
         return Err(MaterialCircuitError::AidInvariant);
     }

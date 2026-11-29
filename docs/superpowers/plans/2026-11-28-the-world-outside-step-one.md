@@ -54,9 +54,10 @@ card). Twenty-four cards and five rests are twenty-nine traders. The lead's L2 s
 
 - Work only in `/media/user/dev-ssd/worktrees/households-homes/babylon`, branch `codex/households-and-homes`; `cd`
   first in every command. Never push. No secrets, no `.env`, nothing read from `/media/user/data/babylon-data`.
-- One cargo, mise or pytest process on the whole machine at a time; never `-j`. Long runs go to the background with
-  a log in the scratch directory and an `END <name> status=$?` marker, waited for on that marker. The builder under
-  `tools/` runs about four minutes and never beside a cargo.
+- One cargo, mise or pytest process of yours at a time; never `-j`. Since 29 November this checkout builds in a
+  folder of its own (host policy v15, ADR336), sharing 8 processors and 20 GB with one other checkout. Long runs go
+  to the background with a log in the scratch directory and an `END <name> status=$?` marker, waited for on that
+  marker. The builder under `tools/` runs about four minutes and never beside a cargo.
 - **Shipped bytes.** A policy of schema 7 gives every byte it gives today: catalog, opening, foundation, state,
   receipts. `binary(shipped_world_bytes)` of `babylon-persistence` never moves. If it must, stop and tell the lead.
   `opening/external.rs` keeps every line that a schema 7 policy, or a schema 8 policy with no cards file, reaches.

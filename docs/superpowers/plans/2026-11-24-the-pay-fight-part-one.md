@@ -97,10 +97,11 @@ and this record. It is committed with this plan and is no task.
 
 - Work only in `/media/user/dev-ssd/worktrees/households-homes/babylon`, branch `codex/households-and-homes`.
   Start every shell command with `cd` to it (or its `rust/`). Never push. No `.env`, no `uv.lock`.
-- One cargo, mise or test process at a time on the whole machine. Never pass `-j`. Only `mise exec -- cargo
-  ...` and `mise run ...`. A build in another checkout empties this one's cache: a long test then builds again
-  first, which is slow and is not a failure. `--no-build` belongs to `mise run play` (the lead's looks at the
-  window); never pass it to a test.
+- One cargo, mise or test process of yours at a time. Never pass `-j`. Only `mise exec -- cargo ...` and `mise
+  run ...`. Since 29 November this checkout builds in a folder of its own (host policy v15, ADR336): a build in
+  another checkout no longer empties this one's cache. The two share 8 processors and 20 GB of memory, so a
+  build or a long test may be slower while both work, which is not a failure. `--no-build` belongs to `mise run
+  play` (the lead's looks at the window); never pass it to a test.
 - The closest form is the six switches of `World::switches_at`. No small world asks for
   `AdjustmentRule::CompaniesPassOn`, the country's seventh switch of 29 November (the shared custom plan's
   R25), and no task of this plan turns it on.

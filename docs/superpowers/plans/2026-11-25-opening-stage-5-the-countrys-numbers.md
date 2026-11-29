@@ -157,9 +157,10 @@ records through the tick, is a later plan's.
   every shell command with `cd` to it (or to its `rust/` directory). Never push. No secrets, no `.env`, no
   `babylon-data` on this disk. Nothing from `/media/user/data/babylon-data` is read by any task of this plan: every
   input is a committed table.
-- One cargo, mise or pytest process at a time, on the whole machine. Never pass `-j` or `--jobs`. A build in another
-  checkout empties this one's cache, so a test command builds again first. Never pass `--no-build`: it is a flag of
-  `mise run play` only, not of cargo or of `mise run rust:test:q`.
+- One cargo, mise or pytest process of yours at a time. Never pass `-j` or `--jobs`. Since 29 November this checkout
+  builds in a folder of its own (host policy v15, ADR336): a build in another checkout no longer empties this one's
+  cache, but the two share 8 processors and 20 GB of memory, so a build may be slower while both work. Never pass
+  `--no-build`: it is a flag of `mise run play` only, not of cargo or of `mise run rust:test:q`.
 - A run that outlasts one command goes to the background with a log in your scratch directory, ends with its own
   marker (`...; echo "END <name> status=$?" >> <log>`), and is waited for on that marker. Never wait on the word `real`
   (zsh's `time` prints `total`). Leave no shell running when you report.

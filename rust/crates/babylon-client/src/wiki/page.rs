@@ -324,13 +324,15 @@ fn drive_wiki_page(
     };
 }
 
-/// Close a page whose panel can no longer show, so a stale page never
-/// reappears over another subject's dossier when the shell returns.
+/// Close the page only when the Archive surface itself closes, so a stale
+/// page never reappears over another subject's dossier when the shell
+/// returns. The menu, splash, and comparison overlays merely hide the panel;
+/// they keep the page and its history to re-show afterwards.
 fn close_hidden_wiki_page(
     mut navigation: ResMut<WikiNavigation>,
     ui: Option<Res<ObserverUiState>>,
 ) {
-    if navigation.current().is_none() || page_conditions_open(ui.as_deref()) {
+    if navigation.current().is_none() || ui.as_deref().is_none_or(|ui| ui.archive_open) {
         return;
     }
     navigation.close();
@@ -1803,6 +1805,28 @@ mod tests {
             None,
             "a page the panel cannot show is closed, not kept for later"
         );
+    }
+
+    #[test]
+    fn opening_the_menu_hides_the_archive_page_without_closing_it() {
+        let mut navigation = open_navigation();
+        navigation.open(target("9"));
+        let mut app = panel_app(open_ui(), navigation, None);
+        app.update();
+
+        app.world_mut().resource_mut::<ObserverUiState>().menu_open = true;
+        app.update();
+        let mut navigation = app.world_mut().resource_mut::<WikiNavigation>();
+        assert_eq!(
+            navigation.current(),
+            Some(&target("9")),
+            "a menu visit hides the panel and keeps the page shown"
+        );
+        assert!(
+            navigation.go_back(),
+            "the menu visit keeps the back history reachable"
+        );
+        assert_eq!(navigation.current(), Some(&target("7")));
     }
 
     #[test]

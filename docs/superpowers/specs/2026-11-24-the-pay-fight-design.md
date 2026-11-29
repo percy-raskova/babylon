@@ -11,6 +11,15 @@ check; calls 35 to 47 were added while the build was planned, and the Director r
 them that afternoon (answers 11 to 13: calls 44, 41 and 45). Corrections are small amendments
 while the build runs.
 
+On 29 November the Director ruled what moves a household to give when an organization asks the
+people of a place for money, and let stand the lead's reading of where a fund's money comes from
+(ADR337; answer 15 below). PF19 records it. **PF19 is not worked out.** A first draft of it was
+checked by a second reader and could not raise a fund on the bench's figures; what the reader
+found is listed under PF19. It is worked out when the second part of the build is detailed, with
+the count that ends the first part, and what needs a ruling goes to the Director with its
+arithmetic. The sketch of period 40 below spends from a fund that was simply there: under answer
+15 it is redrawn, or the figures are set so that it still plays, and the Director sees the rows.
+
 ## What was asked
 
 On 22 November the Director ruled on the slump that comes years after a failed harvest has
@@ -161,6 +170,35 @@ each text is the dialog's own.
     ruling 11), replaced as worded on 24 November by ADR323 (F4 and F9). Nothing else in the
     Standard changes."
 
+**The Director's answer of 29 November**, typed, and a fifth dialog the same afternoon.
+
+15. What moves a household to give. The lead had told the Director that in the rebuilt country
+    only the best-off households keep money, while A16 has a union give way "when its fund and
+    its members' money run out". The Director answered, typed: "the workers have to organize
+    among the people to raise the funds through solidarity that is one example". Asked then what
+    moves a household to give when an organization asks the people of a place for money: **"Both
+    reasons (Recommended)".** "A household gives if the organization has stood by it before
+    (relief, strike pay, work won for its people), or if winning would bring its own people
+    something. Each decides from its own record, and the screen says which reason moved it. So a
+    fund can be built two ways: by work among the people, and by asking for more than your own
+    members' pay. About two tasks more than one reason alone." Not picked: "Those it stood by",
+    "Same thing to win", and "Everyone who can" ("Every household that is asked and has money
+    left after its needs gives a small set share. Simplest to build and quickest to fill a fund.
+    But giving is then assumed and not earned, and the approved design says that no rule writes
+    solidarity.").
+
+    *The lead's reading, which the Director let stand.* The question itself said how the lead
+    read the typed sentence: "no working household is given savings to strike on, and your
+    organization's fund is no longer a sum handed to it at the start. It is raised by collections
+    among the people, and a collection commands nobody. That comes with organizations, in the pay
+    fight's second part; the part being built now does not change." The Director answered without
+    changing it. These are the lead's words, not the Director's. One part was too wide as
+    written: it means that no reserve to strike on is designed. What a household holds by the
+    rule of thirds (ADR305: the 10% to 50% band owns the last third, the bottom half nothing) is
+    its own money. "One example" is read with July's ruling 14 (funding is a surface of an
+    organization's line; "Ship simple at start."): a collection is one way a fund is filled, the
+    first one built, and not the only one there will be.
+
 **Two faults of the lead's, recorded.** On 23 November the lead asked who pays for a win and
 offered "The bribe sets core pay" as one option without saying that it was the Director's own
 ruling 11 of July. Answer 4 settles that, asked with both records named. And the lead wrote both
@@ -179,6 +217,13 @@ to the Director:
 - "or a card and the same demand": on this bench a card with nothing paid holds nobody who goes
   without. Put to the Director, who ruled that a stoppage may ask for work for them (answer 8;
   PF6, PF12).
+
+**A third fault, of 29 November.** The option the Director picked in answer 15 was the lead's
+text, and two things in it had not been counted before it was shown: "a fund can be built ... by
+work among the people" and "by asking for more than your own members' pay". On the approved rules
+and the bench's figures neither holds yet (PF19, open points 1 and 2). The ruling stands: who
+gives, and that the two reasons are kept apart and shown. Making both roads able to fill a fund is
+the lead's work, and where it needs the approved rules changed it goes back to the Director.
 
 ## What the player sees
 
@@ -240,6 +285,8 @@ What can be seen at any time:
 - **Organizations**: each as a hatched ring around its member households (a set's drawing,
   ADR317), with its fund, its people at work and its people who look for work. A fund that people
   are keeping, before it is an organization, is a thinner ring.
+- **A collection**: who in the place was asked, who gave and for which of the two reasons, and
+  the money coming into the fund, drawn in gold like any payment (PF19).
 - **A stoppage**: the people at the gate, no hours going in, money leaving a fund for the people
   out and for the people it holds back, the struck work offered and who takes it.
 - **A contract**, on the workplace: its pay, its terms and its last period.
@@ -305,7 +352,7 @@ power makes nothing (PF7). In nine cases of ten there are people looking for wor
 Eighteen rules. PF1 to PF4 give the economy what it lacks. PF5 to PF8 are the weighings: each is
 a rule for one household or one employer, comparing its own amounts. PF9 to PF13 are
 organizations, the win and the loss. PF18 is founding. PF14 to PF17 are what is shown and who
-decides.
+decides. A nineteenth, PF19, is how a fund is raised: ruled on 29 November and not yet worked out.
 
 ### What the economy gains
 
@@ -458,11 +505,11 @@ section 5). For a period N:
    withheld hours for N+1. A contract's dates fall here. A fund kept for three periods running
    founds its organization here (PF18).
 2. *Organizations decide for N+1*, in the order of their ids: accept an offer, call or withdraw,
-   take up a stoppage, whom to pay, whom to invite. They read N's receipts and what they know.
-   Yours decides here: the scene waits at an event.
+   take up a stoppage, open or close a collection (PF19), whom to pay, whom to invite. They read
+   N's receipts and what they know. Yours decides here: the scene waits at an event.
 3. *Households decide for N+1*, each from what is committed by then: stop, stay out or go back
-   (PF5); take struck work (PF6); join or leave (PF8); pay into a fund (PF18). No household reads
-   another's decision of this step.
+   (PF5); take struck work (PF6); join or leave (PF8); pay into a fund (PF18); give to a
+   collection (PF19). No household reads another's decision of this step.
 4. *N+1 runs with these orders.* Funds pay at its start, as the benefit is paid. Withheld hours
    are off the clock. Payments into a fund, and dues that an employer collects, are taken when
    wages are paid; other dues at the close.
@@ -495,9 +542,9 @@ stoppage that its members began with no call, which makes their ask its own, wit
 rule names; and *withdraw* its call. What is asked may be a rise, terms of a contract, and work
 for its own people who look for work in the place (PF12). The call itself carries no figure
 (ADR234): the household's weighing reads the record of what is asked as a fact. Anywhere, it may
-pay relief to any household, pay strike pay to its members who are out, and invite households to
-join. It cannot make anyone stop, go back or join, and it cannot call where it has no members
-(ADR237). So an organization from outside begins by paying. That is how a union moves in, and how
+open a collection (PF19), pay relief to any household, pay strike pay to its members who are out,
+and invite households to join. It cannot make anyone stop, go back, join or give, and it cannot
+call where it has no members (ADR237). So an organization from outside begins by paying. That is how a union moves in, and how
 yours does.
 
 A call costs what it commits: strike pay, by the organization's own rule, to every member who
@@ -605,7 +652,72 @@ periods.
   Designed figure, raised if any counted run comes near it. One fund more is a fault of the
   build: the run stops and says so. It is never news and never a rule of the world. A dead
   organization's account is not used again in the same run.
-- An organization with no members and no money is dead, by arithmetic.
+- An organization with no members and no money is dead, by arithmetic. Yours is the exception:
+  it stands for the player, opens with neither (PF19), and is never dead.
+
+**PF19. A fund is raised: an organization asks the people of a place, and each household decides
+for itself. Ruled on 29 November; not worked out.**
+
+*What the Director ruled* (answer 15). An organization may ask the people of a place for money. A
+household gives for one of two reasons, from its own record: the organization has stood by it
+before (relief, strike pay, work won for its people), or winning would bring its own people
+something. The two reasons are kept apart, and the screen says which one moved each giver.
+
+*The lead's readings, which the Director let stand.* Yours opens the scene with an empty fund and
+raises it (call 22). No household is given a reserve to strike on; what it holds by the rule of
+thirds is its own money, and PF5 reads it. The ask is a collection: like a call it commands
+nobody. A collection is one way among others (July's ruling 14) and the first one built.
+
+*What is settled by the engine as built* (the first part's Task 1). A share of a household's pay,
+net of the tax to come, can be moved into an organization's fund in the period its wages are
+paid. The engine does not ask whether the payer is a member, and a payer with no pay moves
+nothing. It is the order that carries paying in (PF18) and dues an employer collects (PF12).
+
+*Open: what a second reader found in the lead's first draft* (29 November). That draft had a
+gift at the organization's rate of dues, asked of the households of the place that are not its
+members, and given while what the organization brought the household in a year, or what the
+collection was for would bring it in a year, was more than a year of giving.
+
+1. *By work among the people.* If a household gives while what the fund paid it within a year is
+   more than a year of giving, then all it gives is less than what it was paid, by arithmetic:
+   relief of $200, given back at about $5 a period, is $65 at most. Strike pay goes to members
+   (PF10) and a place won goes to the organization's own (PF12), and members were not asked. So
+   relief and strike pay come back as a part of their cost, and work among the people fills a
+   fund only through what is WON for people: a rise or a place, which the employer pays.
+2. *By asking for more.* An organization has an open demand only where it has members among a
+   workplace's workers (PF10), and a place is asked only for its own people who look for work
+   (PF12). So what is asked reaches nobody outside the organization but the co-workers of its
+   members; on the bench, where a workplace has one household, nobody. Either an organization may
+   write what it asks for people who are not its members, or this road is closed.
+3. *The first dollar.* In a calm world nobody has either reason to give. Paying needs raising,
+   and raising needs paying or members. Where yours starts is not settled.
+4. *The size.* The dues of call 17 are about 1.4% of pay: about $5 a period from a bench
+   household, about $20 from a place's four. The sketch of period 40 spends $90 a period. A fund
+   gathered over many periods, a gift in a fight that is more than dues, or a redrawn sketch.
+5. *Out of needs, or after them.* A share of pay is taken before a household buys, and on the
+   bench pay equals needs (call 16), so every giver there goes without. A member's own dues are
+   paid from what is left after it has bought (PF3). A gift taken after buying raises nothing in
+   a squeeze. The real game's collection keeps a household's needs safe.
+6. *Told apart.* Where a rise is asked or won, hours cancel on both sides of the comparison, so
+   every co-worker gives or none does: a switch between two set figures, which Amendment AM
+   refuses. The weighing must read amounts that differ between households, and its two tests
+   need a world where they do.
+7. *The rest.* What a year of giving is; whether a household is asked by several organizations
+   and pays into a fund in the making at once; what opening a collection costs the organization
+   (a choice with no cost is a failure of this design); whether a union collects at all, when its
+   contract covers people who are not its members (PF11); a payment kind of its own, so the
+   record can hold the giver's reason; how the scene's collection meets the real game's, which
+   has consent, a protected floor and organizers' hours. The line's entry is written (The line,
+   7) and waits for the Director's reading.
+8. *A third road, not one of the Director's two.* People pay into a fund because such a fund
+   would have carried them through their own bad year: PF18's weighing, opened to a place by an
+   organization's ask. The first draft put it under the second reason. It is the lead's, and it
+   is ruled by the Director before it is built.
+
+None of it is built before the second part is detailed. Its tests, when it is worked out: the
+two of Amendment AM; a calm world raises nothing; an organization that has done nothing among the
+people of a place, and asks for nothing that reaches them, raises nothing there; each giver's
+reason is recorded and the two are never added into one figure; money and people stay exact.
 
 ### What is shown, and who decides
 
@@ -682,8 +794,9 @@ player can read the result.
 
 ## The line
 
-The game takes MIM's line as its own. Six places where this design meets it, each with MIM's own
-words, for the Director to check. Sources and lines are in the notes of the build.
+The game takes MIM's line as its own. Seven places where this design meets it, each with MIM's
+own words, for the Director to check. Sources and lines are in the notes of the build. The seventh
+was written with PF19 on 29 November, and the Director has not read it.
 
 1. **A fight for pay is not the class struggle.** "Only the utterly garbage pseudo-Marxists with
    a very bad case of economism insist that the only valid class struggle is purely economic
@@ -712,6 +825,20 @@ words, for the Director to check. Sources and lines are in the notes of the buil
    contract, nothing else. That is economism by construction, and it is the lead's cut, not a
    position: the small world has no war, no border and no nation for a demand to be about. What is
    asked is a record with kinds, so that other demands come with the country.
+7. **Where a fund's money comes from, and whose fight it carries.** MIM pays for itself: "what
+   MIM has is people in leadership with the honor of paying the most money for the operation of
+   MIM out of their own pockets" (MIM's FAQ), and the members of the study groups it led "will
+   donate at least 1% percent of their annual income or raise at least $20 a month" (MIM Notes
+   95, 1994). Of money from outside: "we cannot build a movement on government handouts or
+   foundation grants. If we become dependent on that then we are at their mercy" (a MIM comrade
+   to a study group of an organization it led). And it does not carry every strike. Of the
+   newspaper strike in Detroit in 1995: "The strikers have solicited funds from the AFL-CIO to
+   support their strike", and "history tells us not to tail after struggles that ignore the
+   interests of the Third World proletariat" (MIM Notes 104, 1995). To striking telephone workers
+   in Korea it "sent a token sum of about $35 to support the struggle" (MIM Notes 102, 1995). So
+   PF19 hands the player's organization no fund, gives no household a reason to give that is not
+   in its own record, and does not say which fights deserve the people's money. The record shows
+   who gave to what, and the winners' hours show what the fight was (answer 9).
 
 ## What it does not do
 
@@ -721,8 +848,11 @@ words, for the Director to check. Sources and lines are in the notes of the buil
   nation (ADR315, H2). In the country the people who can take struck work include people who come
   from elsewhere, and MIM puts the reserve army of the core abroad. That is the border's design.
 - The lines of organizations: what a reformist union, a settler socialist group or a nationalist
-  organization asks for, whom it takes in, where its money comes from and what that money does to
-  it (ADR176, 14 and 38; ADR180, R8). A place is kept for each.
+  organization asks for, whom it takes in, where its money comes from beyond dues and collections
+  (PF19) and what that money does to it (ADR176, 14 and 38; ADR180, R8). A place is kept for each.
+- A reserve to strike on. No household is given one, and no rule here fills one (the lead's
+  reading, let stand in answer 15). What a household holds by the rule of thirds (ADR305) is its
+  own money.
 - What a win or a loss does to how people see the world. That is the design of outlook, which will
   read this design's record: who stopped, who paid, who took whose place, and the winners' hours.
   This design writes none of its results. "Tension", which July's ruling 11 named as a product of
@@ -865,10 +995,12 @@ words, for the Director to check. Sources and lines are in the notes of the buil
     would end it is work for the people let go, which an organization's demand can ask.
 21. A stoppage asks for pay, for terms of a contract and for work for its people. Political
     demands come with the country (The line, 6).
-22. In the scene the person at the window plays one organization, "yours", which opens with a
-    fund that is a labelled figure of the scene, and may set a union present to "ask me". The
-    scene is an administrative view; the decision screen of the real game is the Organizer
-    Workspace, with the strike beside its collecting and its aid.
+22. In the scene the person at the window plays one organization, "yours", and may set a union
+    present to "ask me". Yours opens with an empty fund and raises it: the lead's reading of
+    answer 15, which the Director let stand, replaced the labelled figure that this call first
+    gave it. How it is raised is PF19, which is not worked out. The scene is an administrative
+    view; the decision screen of the real game is the Organizer Workspace, with the strike beside
+    its collecting and its aid.
 23. In the scene a stoppage is called a stoppage. The button that strikes a shock gets another
     word (call 40).
 24. The payer is shown for six periods. Its hours are means for one person on the clock over the
@@ -943,6 +1075,12 @@ words, for the Director to check. Sources and lines are in the notes of the buil
 47. Part one's count has a second run that is not a rule of the game: what the people of a
     workplace would ask is offered at once, with no stoppage. It measures what rises that follow
     needs do to the later slump, whoever would win them.
+48. A union that a world opens with keeps a fund: a labelled figure of that world, standing for
+    its members' dues before the first period (A16; call 31). Without it a union never acts
+    (PF16). The lead's reading of answer 15 is about yours. In the real game an organization
+    opens with one dollar of its own, and the policy refuses an opening of nothing.
+49. PF19 is in this design as a ruling with its open points, not as a rule to build from. The
+    lead's first draft of it is not kept here; the second reader's findings are.
 
 ## Build order
 
@@ -962,7 +1100,8 @@ six rules were built. After stored hours, before the bridge.
    work; the two tests of Amendment AM.
 7. The employer's rule, the offer, both counts over the last year.
 8. The order inside a period; organizations as actors; yours: pay, invite, call, negotiate, take
-   up; the event and the forecast.
+   up; the event and the forecast. Collections (PF19) are built after membership and the
+   contract, which their weighing reads, once PF19 is worked out: about three tasks more.
 9. Membership, joining and leaving; ties and the record.
 10. Founding: the fund kept up, the organization founded, the money sent back; its four tests;
     the thinner ring.

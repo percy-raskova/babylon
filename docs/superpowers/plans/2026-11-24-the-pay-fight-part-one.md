@@ -1606,7 +1606,8 @@ the runner calls `fight::decide(..)`.
 - Add an account, a location or any byte for `Fight::Absent`; touch the catalog; add a `CashTransferPurpose`.
 - Call the orders entry, or any fight code, when `self.fight` is `None`.
 - Add a test-only hook to `decide` or a setter of the runner's state.
-- Give "yours" a fund figure in `scene_with_fight()` (the plan's "Calls of the lead", 4: Part Two).
+- Give "yours" a fund figure in `scene_with_fight()` (no world of the scene does, in either part: the design's
+  PF19 and call 22; the plan's "Calls of the lead", 4).
 - Change anything under `babylon-tick`, `babylon-persistence` or `babylon-practice-contract`.
 
 ---
@@ -4697,8 +4698,13 @@ Detailed after the count of Task 9 is read with the Director.
 
 - **P2-1** Organizations as actors in step 2, yours (pay, invite, call, withdraw, negotiate, take up),
   `YoursCommand` and `Runner::command`, the event and its forecast, with its scene piece (the event's buttons).
-  The scene's world then opens yours with its labelled fund, and the scene reads organizations and their money
-  (the section after this list).
+  The scene's world then opens yours with an EMPTY fund (the lead's reading, let stand by the Director on 29
+  November: ADR337; the design's PF19 and call 22), and the scene reads organizations and their money (the
+  section after this list). Yours with no members and no money is not dead (the design's PF18, as mended). How
+  yours raises its fund is the design's PF19, which is NOT worked out: it is worked out before this task is
+  detailed. By the second reader's finding its collection is built after membership (P2-2) and the contract
+  (P2-4), with a payment kind of its own that carries the giver's reason: the five kinds of `FundPaymentKind`
+  cannot show it.
   Consumes `FightBook`, `decide`, `FundPaymentOrder`, `WageShareOrder`, `PaymentRecord`, `weigh_stop`
   (`Ground::Called`), `EmployerCount`, `Line::Yours`.
 - **P2-2** Membership PF8 (`weigh_membership`), ties and the record, the hatched ring; a member's own
@@ -4794,8 +4800,10 @@ Numbered as the tasks cite them.
 2. Where several households stop on asks of their own, the workplace's ask is the largest of them (design call
    37).
 3. Payments to and from a fund reach the screen in Part Two's first task. Part One adds no command of yours.
-4. The labelled figures of the scene (yours' fund, strike pay, the share of dues, a contract's length) are Part
-   Two's. `World::scene_with_fight()` opens no organization (design call 43).
+4. The labelled figures of the scene (strike pay, the share of dues, a contract's length) are Part Two's. Yours'
+   fund is no longer one of them: it opens empty and is raised (the lead's reading, let stand by the Director on
+   29 November; the design's PF19 and call 22). A test world may still open an organization with a fund: that is
+   a figure of the test. `World::scene_with_fight()` opens no organization (design call 43).
 5. A household's cost of a struck period is never below 0.
 6. PF6's "what it has without it": money held; the benefit drawn in the period just closed; relief committed for
    the next period; its other people's pay at full work.
@@ -5041,7 +5049,8 @@ already in this plan's File Structure and tasks; the list says what the detailin
 12. **Task 8 does not touch `W/runner/run.rs`.** Task 2 composes `advance` (its tests need the orders entry in
     use); Task 8 fills `decide` and `close`.
 13. **`World::scene_with_fight()` opens no organization in Part One.** The plan's "Calls of the lead", 4, puts every
-    labelled figure of the scene in Part Two. Its fund and "yours" come with P2-1.
+    labelled figure of the scene in Part Two. "Yours" comes with P2-1, with an empty fund that it raises (the
+    design's PF19, not yet worked out).
 14. **Staffing orders are applied to what the close leaves.** `StaffingOrderReceipt` is `{ period, order,
     household_id, moved: u64, displaced: Vec<(StaffingMemberId, u64)> }` (the engine's Task 5: `moved = min(persons,
     the from slot's reserve now, the room under the stop rule's limit)`, a `PlaceTaken` displaces `min(moved, the

@@ -47,8 +47,10 @@ The tool reads every `*.rs` file under the configured root, in sorted order, and
 expression matches in its production text.
 
 - Skip a file whose name matches `(^|_)tests?(_|\.rs$)|^test_support\.rs$|_fixture\.rs$`.
-- Production text is every line before the first line that matches
-  `^(pub(\([\w:]+\))? )?mod \w*tests?\w* \{`.
+- Production text is the file with each test module block removed. A block starts at a line
+  that matches `^(pub(\([\w:]+\))? )?mod \w*tests?\w* \{` and ends at the next line that is
+  exactly `}`. Lines after the block count. Keep line numbers stable: replace a removed line
+  with an empty line.
 - Remove line comments first: delete `//.*$` from each line.
 - A measure skips a file whose path relative to the root, in POSIX form, equals an `exempt` entry
   or starts with one.
@@ -171,6 +173,7 @@ reason = "One sentence that says why the count had to rise."
 Build small source trees under `tmp_path`. Do not read the real client source in a test. Cover:
 
 - Production text only: a `mod tests {` block, a `*_tests.rs` file and a line comment add nothing.
+  A pattern on a line after a closed test module block counts.
 - Each measure counts one positive sample and ignores one near miss. Near misses include
   `BorderRadius::ZERO`, `Color::NONE`, `palette::GOLD`, `ComputedStates` in a `use` line, and a
   `count: usize` field.

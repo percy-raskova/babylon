@@ -1,0 +1,77 @@
+//! The orders' own digest: SHA-256 over canonical bytes. Designed: the domain and the layout are ADR323's plan's.
+
+use super::model::{AboveRollsCause, PeriodOrders, StaffingOrderKind};
+use super::validate;
+use super::PeriodOrderError;
+use babylon_kernel::content_digest;
+
+const DOMAIN: &[u8] = b"babylon.period-orders.v1\0";
+
+fn length(bytes: &mut Vec<u8>, count: usize) -> Result<(), PeriodOrderError> {
+    let count = u32::try_from(count).map_err(|_| PeriodOrderError::Arithmetic)?;
+    bytes.extend_from_slice(&count.to_be_bytes());
+    Ok(())
+}
+
+/// SHA-256 of the canonical bytes of the orders (domain "babylon.period-orders.v1").
+///
+/// # Errors
+/// `NotCanonical` for a list out of its key order or a key twice; `Arithmetic` for a list longer than u32.
+pub fn period_orders_digest(orders: &PeriodOrders) -> Result<[u8; 32], PeriodOrderError> {
+    validate::canonical(orders)?;
+    let mut bytes = DOMAIN.to_vec();
+    bytes.extend_from_slice(&orders.period.to_be_bytes());
+    length(&mut bytes, orders.rates.len())?;
+    for row in &orders.rates {
+        bytes.extend_from_slice(&row.site_id.as_bytes());
+        bytes.extend_from_slice(&row.unit_id.as_bytes());
+        bytes.extend_from_slice(&row.rate.micro_units().to_be_bytes());
+    }
+    length(&mut bytes, orders.withheld.len())?;
+    for row in &orders.withheld {
+        bytes.extend_from_slice(&row.member_id.as_bytes());
+        bytes.extend_from_slice(&row.share_bps.to_be_bytes());
+    }
+    length(&mut bytes, orders.above_rolls.len())?;
+    for row in &orders.above_rolls {
+        bytes.extend_from_slice(&row.member_id.as_bytes());
+        bytes.extend_from_slice(&row.hours.to_be_bytes());
+        bytes.push(match row.cause {
+            AboveRollsCause::StruckWork => 1,
+            AboveRollsCause::Named => 2,
+        });
+    }
+    length(&mut bytes, orders.floors.len())?;
+    for row in &orders.floors {
+        bytes.extend_from_slice(&row.pool_id.as_bytes());
+        bytes.extend_from_slice(&row.site_id.as_bytes());
+        bytes.extend_from_slice(&row.unit_id.as_bytes());
+        bytes.extend_from_slice(&row.persons.to_be_bytes());
+        bytes.extend_from_slice(&row.paid_hours.to_be_bytes());
+    }
+    length(&mut bytes, orders.moves.len())?;
+    for row in &orders.moves {
+        bytes.extend_from_slice(&row.host_pool.as_bytes());
+        bytes.extend_from_slice(&row.to_member.as_bytes());
+        bytes.extend_from_slice(&row.from_pool.as_bytes());
+        bytes.extend_from_slice(&row.from_member.as_bytes());
+        bytes.extend_from_slice(&row.persons.to_be_bytes());
+        bytes.push(match row.kind {
+            StaffingOrderKind::PlaceTaken => 1,
+            StaffingOrderKind::TakenOn => 2,
+        });
+    }
+    length(&mut bytes, orders.fund_payments.len())?;
+    for row in &orders.fund_payments {
+        bytes.extend_from_slice(&row.organization.as_bytes());
+        bytes.extend_from_slice(&row.household.as_bytes());
+        bytes.extend_from_slice(&row.amount.micro_units().to_be_bytes());
+    }
+    length(&mut bytes, orders.wage_shares.len())?;
+    for row in &orders.wage_shares {
+        bytes.extend_from_slice(&row.payer.as_bytes());
+        bytes.extend_from_slice(&row.organization.as_bytes());
+        bytes.extend_from_slice(&row.share_bps.to_be_bytes());
+    }
+    Ok(content_digest::sha256_of(&bytes))
+}

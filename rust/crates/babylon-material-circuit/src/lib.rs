@@ -40,6 +40,7 @@ pub use household_lifecycle::{
 mod inventory;
 mod maintenance;
 mod model;
+mod orders;
 mod payments;
 mod production;
 mod recurring;
@@ -85,6 +86,13 @@ pub use household_time::{
     HouseholdTimeReceipt, HouseholdUnmetTimeBurden,
 };
 pub use model::*;
+pub use orders::{
+    period_orders_digest, AboveRollsCause, AboveRollsOrder, AboveRollsReceipt, FloorHeld,
+    FloorOrder, FloorReceipt, FundPaymentOrder, FundPaymentReceipt, OrderKind, OrderReceipt,
+    OrderedCloseError, PeriodOrderError, PeriodOrders, RateOrder, RateReceipt, StaffingOrder,
+    StaffingOrderKind, StaffingOrderReceipt, WageShareOrder, WageShareReceipt, WithheldOrder,
+    WithheldReceipt,
+};
 pub use payments::{
     admit_material_purchase, member_shift_id, CircuitAccounting, EmploymentTerms,
     LaborCompensation, LaborUseReceipt, MaterialPurchase, MemberLaborUseReceipt, MonetaryCircuit,
@@ -122,8 +130,9 @@ pub use tiers::{
 };
 pub use transition::{
     advance_material_circuit, advance_material_circuit_with_aid, close_material_period,
-    close_material_period_with_aid, close_material_period_with_portfolios,
-    close_material_period_with_standing, close_material_period_with_support, ClosedMaterialPeriod,
+    close_material_period_with_aid, close_material_period_with_orders,
+    close_material_period_with_portfolios, close_material_period_with_standing,
+    close_material_period_with_support, ClosedMaterialPeriod,
 };
 pub use wire::{
     decode_material_circuit_state, decode_material_circuit_state_for_encoding,

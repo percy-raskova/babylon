@@ -1,4 +1,5 @@
 use crate::custom::SharedCustom;
+use crate::orders::OrderedHours;
 use crate::tiers::HouseholdLists;
 use crate::AccountId;
 use crate::AidBook;
@@ -322,8 +323,13 @@ fn only_paid_current_cash_admits_household_orders() {
     );
     assert!(unpaid.final_demand_orders.is_empty() && transfers.is_empty());
     let (catalog, mut paid) = opening(0, 0);
-    crate::payments::fund_attendance(&mut paid, &mut transfers, &mut vec![])
-        .expect("the fixture funds the authored attendance");
+    crate::payments::fund_attendance(
+        &mut paid,
+        &mut transfers,
+        &mut vec![],
+        &OrderedHours::none(),
+    )
+    .expect("the fixture funds the authored attendance");
     let requests = crate::admit_household_orders(&catalog, &mut paid, &mut transfers)
         .expect("the fixture admits the household orders");
     assert_eq!(requests[0].admitted_quantity, 4);

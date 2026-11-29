@@ -591,6 +591,12 @@ fn place_error(period: u64, error: &PlaceStaffingError) -> RunnerError {
             stage: Stage::StaffInPlaces,
             error: *error,
         },
+        // The runner gives no orders before Task 2 of the pay fight, which gives this arm `RunnerError::Orders`.
+        PlaceStaffingError::Order(_) => engine_error(
+            period,
+            Stage::StaffInPlaces,
+            MaterialCircuitError::MarketClearingInvariant,
+        ),
     }
 }
 

@@ -9,8 +9,8 @@ use super::{
 use crate::financial::LayoffRecord;
 use crate::{
     FinalDemandPrincipalId, LaborCapacityRow, MaterialCircuitError, MemberLaborCapacityRow,
-    PlaceMoveReceipt, SiteId, StaffingMemberId, StaffingMemberReceipt, StaffingWorkRequest,
-    StopReceipt, WorkplaceStanding,
+    PeriodOrderError, PlaceMoveReceipt, SiteId, StaffingMemberId, StaffingMemberReceipt,
+    StaffingWorkRequest, StopReceipt, WorkplaceStanding,
 };
 
 /// The pools whose people look for work at one another: one place.
@@ -66,6 +66,13 @@ pub enum PlaceStaffingError {
     Circuit(MaterialCircuitError),
     /// The staffing refused.
     Staffing(StaffingError),
+    /// An order of the period was refused by the staffing (ADR323).
+    Order(PeriodOrderError),
+}
+impl From<PeriodOrderError> for PlaceStaffingError {
+    fn from(error: PeriodOrderError) -> Self {
+        Self::Order(error)
+    }
 }
 impl From<MaterialCircuitError> for PlaceStaffingError {
     fn from(error: MaterialCircuitError) -> Self {

@@ -1812,6 +1812,7 @@ mod tests {
                 household_wants: vec![],
                 household_tiers: vec![],
                 adjustments: vec![],
+                orders: vec![],
             }
         }
 

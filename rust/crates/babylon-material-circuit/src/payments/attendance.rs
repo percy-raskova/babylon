@@ -2,6 +2,7 @@
 use std::collections::BTreeMap;
 use std::ops::Range;
 
+use crate::orders::OrderedHours;
 use crate::MonetaryBook;
 use crate::{
     AccountId, CircuitAccounting, FinalDemandPrincipalId, FundedShift, MaterialCircuitError,
@@ -278,6 +279,7 @@ pub(crate) fn fund_attendance(
     state: &mut MaterialCircuitState,
     transfers: &mut Vec<MoneyTransferReceipt>,
     accruals: &mut Vec<WageAccrualReceipt>,
+    hours: &OrderedHours,
 ) -> Result<AttendanceLedger> {
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         return Ok(AttendanceLedger::default());
@@ -310,15 +312,22 @@ pub(crate) fn fund_attendance(
             }
             continue;
         };
+        // What each member offers: its capacity, less what the orders withhold, plus what they add above the rolls.
         let available = indices
             .iter()
             .map(|i| {
-                capacities
-                    .get(&economy.employment[*i].member_id)
+                let member_id = economy.employment[*i].member_id;
+                let capacity = capacities
+                    .get(&member_id)
                     .copied()
-                    .ok_or(MaterialCircuitError::PayrollInvariant)
+                    .ok_or(MaterialCircuitError::PayrollInvariant)?;
+                hours.offered(member_id, capacity)
             })
             .collect::<Result<Vec<_>>>()?;
+        let mut offered_total = 0;
+        for offered in &available {
+            add_hours(&mut offered_total, *offered)?;
+        }
         let planned = if let Some(recurring) = &economy.recurring {
             let index = recurring
                 .attendance
@@ -328,9 +337,11 @@ pub(crate) fn fund_attendance(
             if plan.period != state.period {
                 return Err(MaterialCircuitError::PeriodInvariant);
             }
-            plan.planned_hours.min(labor.available)
+            plan.planned_hours
+                .max(hours.paid_floor(labor.site_id, labor.unit_id))
+                .min(offered_total)
         } else {
-            labor.available
+            offered_total
         };
         let shares = crate::staffing::proportional_shares(planned, &available)
             .map_err(|_| MaterialCircuitError::PayrollInvariant)?;

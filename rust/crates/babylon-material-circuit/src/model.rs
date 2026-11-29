@@ -101,6 +101,7 @@ use crate::LaborUseReceipt;
 use crate::MaterialCatalog;
 use crate::MemberLaborUseReceipt;
 use crate::MoneyTransferReceipt;
+use crate::OrderReceipt;
 use crate::PriceReceipt;
 use crate::ProcurementReceipt;
 use crate::ProductionPlanReceipt;
@@ -847,4 +848,7 @@ pub struct MaterialCircuitTransition {
     pub household_tiers: Vec<HouseholdTierReceipt>,
     /// What the rules of ADR314 did, in the order they acted. Empty unless the catalog asks.
     pub adjustments: Vec<AdjustmentReceipt>,
+    /// What the orders of the period did, in the order they acted (ADR323). Empty unless the close was given
+    /// orders.
+    pub orders: Vec<OrderReceipt>,
 }

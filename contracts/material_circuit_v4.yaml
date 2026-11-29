@@ -335,6 +335,21 @@ market_clearing:
     - a market policy requires no company portfolio
     - under a market policy every offer of a product in the order is responsive
 
+# The pay fight (ADR323): the orders of one period. A close that is given none keeps today's bytes.
+period_orders:
+  ADR323_orders: >-
+    a close may be given the orders of its period: rates, hours withheld, hours above the rolls, floors on the
+    rolls, staffing moves, payments from a fund and shares of wages, each list in the order of its key with no key
+    twice; the orders are refused as a whole, before anything closes, when one names what the opening does not
+    hold, and a kind not yet built is refused; the engine keeps nothing of an order after its period, and each
+    order has a receipt; a payment from a fund goes from an organization's account to a household after the
+    public programs and before wages, and an organization's payments of a period sum to no more than its cash at
+    the opening; a share of wages goes from a household to an organization when wages are paid and before any
+    purchase, as the share of that period's wages net of the wage taxes to come, and nothing when there are no
+    wages (paying into a fund in the making and dues an employer collects; a member's own dues at the close come
+    later); both are mutual aid; the orders have a digest of their own (domain babylon.period-orders.v1); the
+    state's digest reads only what they change; empty orders close as the entry without orders, byte for byte
+
 # Households buy in tiers (O7, O8). A catalog without wants has none of this: no list, no record, today's bytes.
 household_tiers:
   O7_tiers: >-

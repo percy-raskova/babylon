@@ -397,6 +397,17 @@ impl Reading<'_> {
         (others, mine)
     }
 
+    /// Whether a process makes a public provision: a service that the market shares in proportion.
+    fn is_public(&self, process: ProcessId) -> bool {
+        self.catalog
+            .process_outputs
+            .binary_search_by_key(&process, |o| o.process_id)
+            .is_ok_and(|i| {
+                let out = &self.catalog.process_outputs[i];
+                super::is_shared_service(self.catalog, out.good_id, out.unit_id)
+            })
+    }
+
     /// One maker's request: the batches capacity, inputs and money allow, and what set the cut.
     fn maker(
         &self,
@@ -418,6 +429,7 @@ impl Reading<'_> {
             .get(&(request.site_id, request.unit_id))
             .copied()
             .unwrap_or(0);
+        let public = self.is_public(request.process_id);
         let mut by_inputs = u64::MAX;
         let mut per = i128::from(per_batch_labor)
             .checked_mul(wage)
@@ -438,8 +450,11 @@ impl Reading<'_> {
                         .ok_or(MaterialCircuitError::PurchaseInvariant)?,
                 );
             }
-            let for_me = crate::services::shared_availability(rows, &available)?;
-            by_inputs = by_inputs.min(for_me / input.quantity_per_batch);
+            // A public provider keeps its staff while its money pays them: its inputs do not cut its hours.
+            if !public {
+                let for_me = crate::services::shared_availability(rows, &available)?;
+                by_inputs = by_inputs.min(for_me / input.quantity_per_batch);
+            }
             let price = crate::services::shared_price(rows, &prices)?;
             per = i128::from(input.quantity_per_batch)
                 .checked_mul(price)

@@ -12,7 +12,7 @@ pub(crate) use bound::{bound_hiring, HiringBound};
 #[cfg(test)]
 pub(crate) use policy::refuse_combinations;
 pub use policy::AdjustmentRule;
-pub(crate) use policy::{admit, asks};
+pub(crate) use policy::{admit, asks, is_shared_service};
 pub use receipts::{
     AdjustmentReceipt, GoodsOfferReceipt, HiringBoundReceipt, HiringLimit, OwnerSpareReceipt,
     PlaceMoveReceipt, RestartReceipt, RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt,

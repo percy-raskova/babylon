@@ -47,3 +47,6 @@ mod shared_providers;
 
 #[path = "market_clearing/sale_hours.rs"]
 mod sale_hours;
+
+#[path = "market_clearing/public_staff.rs"]
+mod public_staff;

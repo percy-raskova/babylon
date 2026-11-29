@@ -111,6 +111,13 @@ pub(crate) struct ServiceFixture {
     pub business_crew: Vec<LaborCompensation>,
     /// The business takes no service input.
     pub business_without_input: bool,
+    /// The units of utility the public provider's process takes a batch, from the utility's provider, at most
+    /// `public_capacity` a period; none for 0.
+    pub public_utility_a_batch: u64,
+    /// The batches the utility can run from the second period on, where that is fewer than its first period's.
+    pub utility_later_capacity: Option<u64>,
+    /// The cash the public provider holds once its payroll is paid, in place of one thousand dollars.
+    pub public_cash: Option<Currency>,
 }
 
 impl ServiceFixture {
@@ -136,6 +143,9 @@ impl ServiceFixture {
             business_hours: 1,
             business_crew: vec![],
             business_without_input: false,
+            public_utility_a_batch: 0,
+            utility_later_capacity: None,
+            public_cash: None,
         }
     }
 
@@ -161,6 +171,17 @@ impl ServiceFixture {
             .business_crew
             .iter()
             .map(|terms| terms.wage_rate().micro_units() * i128::from(share))
+            .sum();
+        support::money(cash.micro_units() + bill)
+    }
+
+    /// The public provider's cash with its period's payroll added: the figure of `public_cash` is what is left
+    /// after the wages are paid.
+    fn public_with_payroll(&self, cash: Currency) -> Currency {
+        let bill: i128 = self
+            .crew(PUBLIC_PROVIDER)
+            .iter()
+            .map(|(_, terms)| terms.wage_rate().micro_units() * i128::from(self.public_capacity))
             .sum();
         support::money(cash.micro_units() + bill)
     }
@@ -350,6 +371,23 @@ impl ServiceFixture {
                     });
                 }
             }
+        }
+        if self.public_utility_a_batch > 0 {
+            input_coefficients.push(InputOutputCoefficient {
+                process_id: Self::process(PUBLIC),
+                good_id: support::good(UTILITY),
+                unit_id: support::units(),
+                quantity_per_batch: self.public_utility_a_batch,
+            });
+            service_inputs.push(ServiceInputPolicy {
+                buyer_site_id: support::site(PUBLIC_PROVIDER),
+                provider_site_id: support::site(UTILITY),
+                good_id: support::good(UTILITY),
+                unit_id: support::units(),
+                quantity_per_period: self.public_capacity,
+                maximum_purchase: self.public_capacity,
+                cash_floor: support::money(0),
+            });
         }
         let mut household_needs = vec![];
         for (index, wants) in self.wants.iter().enumerate() {
@@ -558,6 +596,14 @@ impl ServiceFixture {
                 unit_id: support::units(),
             });
         }
+        if self.public_utility_a_batch > 0 {
+            rows.push(ServiceConnection {
+                provider_site_id: support::site(UTILITY),
+                buyer: AccountId::Site(support::site(PUBLIC_PROVIDER)),
+                good_id: support::good(UTILITY),
+                unit_id: support::units(),
+            });
+        }
         if self.business.is_some() {
             if self.business_without_input {
                 rows.sort();
@@ -593,6 +639,9 @@ impl ServiceFixture {
                 cash: if id == BUSINESS {
                     self.business
                         .map_or_else(|| support::money(0), |cash| self.with_payroll(cash))
+                } else if id == PUBLIC_PROVIDER && self.public_cash.is_some() {
+                    self.public_cash
+                        .map_or_else(|| support::money(0), |cash| self.public_with_payroll(cash))
                 } else {
                     support::dollars(1_000)
                 },
@@ -698,7 +747,10 @@ impl ServiceFixture {
                         process_id: process,
                         site_id: support::site(id),
                         period,
-                        available_batches: planned,
+                        available_batches: match self.utility_later_capacity {
+                            Some(later) if id == UTILITY && period > 1 => later,
+                            _ => planned,
+                        },
                     })
                 })
                 .collect(),

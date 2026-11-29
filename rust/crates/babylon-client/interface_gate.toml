@@ -1,0 +1,57 @@
+# Client interface gate ceilings (ADR350, PER-372).
+# Specification: docs/agents/client-interface.md, section "The gate".
+#
+# Rule 1: lower a ceiling in the same commit that lowers the count.
+# Rule 2: raise a ceiling only with an [[allowance]] row that names its Linear
+#         issue and reason, in the same commit that raises it:
+#
+#   [[allowance]]
+#   measure = "colour_literals"
+#   amount = 2
+#   issue = "PER-123"
+#   reason = "One sentence that says why the count had to rise."
+
+root = "rust/crates/babylon-client/src"
+
+[measure.colour_literals]
+rule = "UI-05"
+ceiling = 25
+enforced = true
+exempt = ["palette.rs", "observer_theme.rs"]
+
+[measure.rounded_corners]
+rule = "UI-05"
+ceiling = 3
+enforced = true
+
+[measure.mode_flag_fields]
+rule = "UI-01"
+ceiling = 25
+enforced = true
+
+[measure.deprecated_interaction]
+rule = "UI-06"
+ceiling = 89
+enforced = true
+
+[measure.state_types_outside_navigation]
+rule = "UI-02"
+ceiling = 0
+enforced = true
+exempt = ["navigation/"]
+
+[measure.state_writes_outside_navigation]
+rule = "UI-02"
+ceiling = 0
+enforced = true
+exempt = ["navigation/"]
+
+[measure.modal_guard_tokens]
+rule = "UI-03"
+ceiling = 236
+enforced = false
+
+[measure.hand_built_nodes]
+rule = "UI-06"
+ceiling = 193
+enforced = false

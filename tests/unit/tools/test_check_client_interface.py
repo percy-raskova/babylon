@@ -1,0 +1,218 @@
+"""The client interface gate counts old patterns and holds them at their ceilings."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+TOOLS_DIR = Path(__file__).resolve().parents[3] / "tools"
+sys.path.insert(0, str(TOOLS_DIR))
+
+import check_client_interface as gate  # type: ignore[import-not-found]  # noqa: E402
+
+SRC = "rust/crates/babylon-client/src"
+CEILINGS = "rust/crates/babylon-client/interface_gate.toml"
+
+POSITIVE_AND_NEAR_MISS = {
+    "colour_literals": (
+        "let c = Color::srgb(0.1, 0.2, 0.3);",
+        "let c = Color::NONE; let d = palette::GOLD;",
+    ),
+    "rounded_corners": ("BorderRadius::all(Val::Px(4.0))", "BorderRadius::ZERO"),
+    "mode_flag_fields": ("    pub menu_open: bool,", "    pub count: usize,"),
+    "deprecated_interaction": ("Query<&Interaction>", "let interactive = 1;"),
+    "state_types_outside_navigation": (
+        "#[derive(States, Clone)]",
+        "use bevy::state::ComputedStates;",
+    ),
+    "state_writes_outside_navigation": (
+        "fn f(n: ResMut<NextState<Mode>>) {}",
+        "let next_state = 1;",
+    ),
+    "modal_guard_tokens": ("if menu_open {}", "if menu_opened {}"),
+    "hand_built_nodes": ("Node { width: Val::Auto }", "NodeBundle::default()"),
+}
+
+
+def _config_text(
+    *,
+    overrides: dict[str, tuple[int, bool]] | None = None,
+    skip: str | None = None,
+    extra: str = "",
+) -> str:
+    lines = [f'root = "{SRC}"']
+    for name in gate.MEASURE_PATTERNS:
+        if name == skip:
+            continue
+        ceiling, enforced = (overrides or {}).get(name, (0, True))
+        exempt = (
+            ' exempt = ["palette.rs", "navigation/"]'
+            if name in {"colour_literals", "state_types_outside_navigation"}
+            else ""
+        )
+        lines.append(
+            f'[measure.{name}]\nrule = "UI-01"\nceiling = {ceiling}\nenforced = {str(enforced).lower()}\n{exempt.strip()}'
+        )
+    return "\n".join(lines) + "\n" + extra
+
+
+def _config(**kwargs: object) -> gate.GateConfig:
+    config, errors = gate.parse_config(_config_text(**kwargs))  # type: ignore[arg-type]
+    assert config is not None, errors
+    return config
+
+
+def _measure(name: str, exempt: tuple[str, ...] = ()) -> gate.MeasureConfig:
+    return gate.MeasureConfig(name, "UI-01", 0, True, exempt)
+
+
+def _count(name: str, files: dict[str, str], tmp_path: Path, exempt: tuple[str, ...] = ()) -> int:
+    for relative, text in files.items():
+        target = tmp_path / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+    return len(gate.find_matches(_measure(name, exempt), gate.read_sources(tmp_path)))
+
+
+@pytest.mark.parametrize("name", list(POSITIVE_AND_NEAR_MISS))
+def test_measure_counts_positive_and_ignores_near_miss(name: str, tmp_path: Path) -> None:
+    positive, near_miss = POSITIVE_AND_NEAR_MISS[name]
+    assert _count(name, {"a.rs": positive + "\n"}, tmp_path) == 1
+    assert _count(name, {"a.rs": near_miss + "\n"}, tmp_path) == 0
+
+
+def test_only_production_text_counts(tmp_path: Path) -> None:
+    files = {
+        "a.rs": "// Interaction in a comment\nfn f() {}\n#[cfg(test)]\nmod tests {\n    fn t(i: Interaction) {}\n}\n",
+        "a_tests.rs": "fn t(i: Interaction) {}\n",
+        "test_support.rs": "fn t(i: Interaction) {}\n",
+        "b_fixture.rs": "fn t(i: Interaction) {}\n",
+    }
+    assert _count("deprecated_interaction", files, tmp_path) == 0
+    assert _count("deprecated_interaction", {"c.rs": "fn f(i: Interaction) {}\n"}, tmp_path) == 1
+
+
+def test_exempt_paths_add_nothing(tmp_path: Path) -> None:
+    colour = "let c = Color::WHITE;\n"
+    states = "#[derive(States)]\nenum Mode {}\n"
+    exempt = ("palette.rs", "navigation/")
+    assert _count("colour_literals", {"palette.rs": colour}, tmp_path, exempt) == 0
+    assert _count("colour_literals", {"map.rs": colour}, tmp_path, exempt) == 1
+    assert (
+        _count("state_types_outside_navigation", {"navigation/state.rs": states}, tmp_path, exempt)
+        == 0
+    )
+    assert _count("state_types_outside_navigation", {"map.rs": states}, tmp_path, exempt) == 1
+
+
+def test_enforced_count_must_equal_ceiling() -> None:
+    config = _config(overrides={"hand_built_nodes": (5, True)})
+    counts = dict.fromkeys(gate.MEASURE_PATTERNS, 0)
+    below = gate.check_counts(config, {**counts, "hand_built_nodes": 4})
+    assert len(below) == 1 and "set `ceiling = 4`" in below[0]
+    above = gate.check_counts(config, {**counts, "hand_built_nodes": 6})
+    assert (
+        len(above) == 1 and "hand_built_nodes" in above[0] and "6" in above[0] and "5" in above[0]
+    )
+    assert "--list hand_built_nodes" in above[0] and "UI-01" in above[0]
+    assert gate.check_counts(config, {**counts, "hand_built_nodes": 5}) == ()
+
+
+def test_reported_measure_never_fails() -> None:
+    config = _config(overrides={"modal_guard_tokens": (5, False)})
+    counts = dict.fromkeys(gate.MEASURE_PATTERNS, 0)
+    for count in (0, 5, 500):
+        assert gate.check_counts(config, {**counts, "modal_guard_tokens": count}) == ()
+
+
+def test_unknown_missing_and_malformed_configuration_fail() -> None:
+    _, unknown = gate.parse_config(
+        _config_text(extra='[measure.invented]\nrule = "UI-01"\nceiling = 0\nenforced = true\n')
+    )
+    assert any("unknown measure `invented`" in message for message in unknown)
+    _, missing = gate.parse_config(_config_text(skip="rounded_corners"))
+    assert any("missing measure `rounded_corners`" in message for message in missing)
+    bad_row = '[[allowance]]\nmeasure = "colour_literals"\namount = 0\nissue = "123"\nreason = ""\n'
+    _, malformed = gate.parse_config(_config_text(extra=bad_row))
+    assert any("allowance row 1" in message for message in malformed)
+
+
+def test_rise_without_allowance_fails_and_covering_allowance_passes() -> None:
+    base = _config(overrides={"colour_literals": (5, True)})
+    rise = _config(overrides={"colour_literals": (7, True)})
+    assert any(
+        "colour_literals" in m and "rose from 5 to 7" in m for m in gate.check_rise(rise, base)
+    )
+    row = '[[allowance]]\nmeasure = "colour_literals"\namount = 2\nissue = "PER-9"\nreason = "A new map overlay."\n'
+    covered = _config(overrides={"colour_literals": (7, True)}, extra=row)
+    assert gate.check_rise(covered, base) == ()
+    short = row.replace("amount = 2", "amount = 1")
+    assert gate.check_rise(_config(overrides={"colour_literals": (7, True)}, extra=short), base)
+
+
+def test_allowance_already_in_base_does_not_cover() -> None:
+    row = '[[allowance]]\nmeasure = "colour_literals"\namount = 2\nissue = "PER-9"\nreason = "A new map overlay."\n'
+    base = _config(overrides={"colour_literals": (5, True)}, extra=row)
+    current = _config(overrides={"colour_literals": (7, True)}, extra=row)
+    assert gate.check_rise(current, base)
+
+
+def test_enforced_to_reported_fails_and_lowering_passes() -> None:
+    base = _config(overrides={"hand_built_nodes": (5, True)})
+    assert gate.check_rise(_config(overrides={"hand_built_nodes": (5, False)}), base)
+    assert gate.check_rise(_config(overrides={"hand_built_nodes": (3, True)}), base) == ()
+
+
+def test_measure_absent_from_base_has_no_rise_check() -> None:
+    base = _config()
+    base_without = gate.GateConfig(
+        base.root, tuple(m for m in base.measures if m.name != "hand_built_nodes"), ()
+    )
+    assert gate.check_rise(_config(overrides={"hand_built_nodes": (50, True)}), base_without) == ()
+
+
+def _git(path: Path, *arguments: str) -> None:
+    subprocess.run(["git", *arguments], cwd=path, check=True, capture_output=True)
+
+
+def _repo(path: Path) -> None:
+    _git(path, "init", "-b", "main")
+    _git(path, "config", "user.email", "test@example.invalid")
+    _git(path, "config", "user.name", "Test User")
+    (path / CEILINGS).parent.mkdir(parents=True)
+    (path / CEILINGS).write_text(_config_text(overrides={"hand_built_nodes": (1, True)}))
+    (path / SRC).mkdir(parents=True)
+    (path / SRC / "a.rs").write_text("fn f() { let n = Node { width: 1 }; }\n")
+    _git(path, "add", ".")
+    _git(path, "commit", "-m", "initial")
+
+
+def test_base_config_loads_from_the_merge_base(tmp_path: Path) -> None:
+    _repo(tmp_path)
+    base, skipped = gate.load_base_config(tmp_path, "main")
+    assert skipped is None and base is not None
+    assert {m.name: m.ceiling for m in base.measures}["hand_built_nodes"] == 1
+
+
+def test_missing_base_ref_skips_the_rise_check(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _repo(tmp_path)
+    assert gate.main(["--root", str(tmp_path), "--base", "no/such-ref"]) == 0
+    assert "rise check skipped" in capsys.readouterr().out
+
+
+def test_list_prints_path_and_line_of_each_match(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _repo(tmp_path)
+    (tmp_path / SRC / "b.rs").write_text("fn g() {}\nfn h() { Node { width: 2 }; }\n")
+    assert gate.main(["--root", str(tmp_path), "--list", "hand_built_nodes"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    assert lines == [
+        f"{SRC}/a.rs:1: fn f() {{ let n = Node {{ width: 1 }}; }}",
+        f"{SRC}/b.rs:2: fn h() {{ Node {{ width: 2 }}; }}",
+    ]

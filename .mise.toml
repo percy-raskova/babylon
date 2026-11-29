@@ -144,7 +144,7 @@ depends = ["check:static", "check:governance-mass", "check:adr-catalog", "test:u
 
 [tasks."check:static"]
 description = "Hosted Fast Gate leaves, reusable locally without source rewrites or reference data"
-depends = ["check:hygiene", "check:dynamic-linking-fence", "lint:check", "format:check", "typecheck", "check:lock"]
+depends = ["check:hygiene", "check:dynamic-linking-fence", "check:client-interface", "lint:check", "format:check", "typecheck", "check:lock"]
 
 [tasks."check:full-local"]
 description = "Canonical check plus workstation data-path and reference-catalog probes"
@@ -185,6 +185,10 @@ run = "uv run --frozen python tools/check_governance_mass.py --check"
 [tasks."check:dynamic-linking-fence"]
 description = "R1.4 fence, static half: bevy/dynamic_linking never referenced in a workflow, never leaks out of the sanctioned rust:client-dev-dylib task, never a default feature (Director ruling 2026-08-18)"
 run = "./tools/check_dynamic_linking_fence.sh"
+
+[tasks."check:client-interface"]
+description = "Client interface gate (ADR350): old interface patterns stay at their ceilings"
+run = "uv run --frozen python tools/check_client_interface.py"
 
 [tasks."check:ceremony"]
 description = "Baseline-ceremony gate (§6.5): commits touching tests/baselines/** must carry Baselines: blessed(<slug>)"

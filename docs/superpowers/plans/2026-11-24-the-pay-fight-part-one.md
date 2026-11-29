@@ -98,8 +98,12 @@ and this record. It is committed with this plan and is no task.
 - Work only in `/media/user/dev-ssd/worktrees/households-homes/babylon`, branch `codex/households-and-homes`.
   Start every shell command with `cd` to it (or its `rust/`). Never push. No `.env`, no `uv.lock`.
 - One cargo, mise or test process at a time on the whole machine. Never pass `-j`. Only `mise exec -- cargo
-  ...` and `mise run ...`. A build in another checkout empties this one's cache: launch long tests with
-  `--no-build` after a build when the lead says another checkout is building.
+  ...` and `mise run ...`. A build in another checkout empties this one's cache: a long test then builds again
+  first, which is slow and is not a failure. `--no-build` belongs to `mise run play` (the lead's looks at the
+  window); never pass it to a test.
+- The closest form is the six switches of `World::switches_at`. No small world asks for
+  `AdjustmentRule::CompaniesPassOn`, the country's seventh switch of 29 November (the shared custom plan's
+  R25), and no task of this plan turns it on.
 - A command that may run longer than ten minutes runs in the background: output to a log in your scratch
   directory, the line ending `; echo "END <name> status=$?" >> <log>`. Wait for the end marker; never poll the
   log in a loop.
@@ -377,7 +381,7 @@ or nothing; every error typed as above; the four checks that need the staffing, 
    at the old rate (Review Focus 1).
 2. **Fund payments.** `orders::pay_funds` right after `FinancialClose::opening`: `book.transfer_cash(
    Organization(o), Household(h), amount, CashTransferPurpose::MutualAid)` and `costs.cash_gift(..)` as
-   `E/collection.rs:565-575` does the other way. Refused before any money moves when an organization's orders
+   `E/collection.rs:585-597` does the other way. Refused before any money moves when an organization's orders
    sum above its opening cash (`FundShort`): the runner orders only from cash it read at the last close.
 3. **Withheld, above the rolls, floor: `payments::fund_attendance`** (attendance.rs:277-360) gains
    `hours: &OrderedHours` (crate-private: per member `withheld`, `above`; per (site, unit) `paid_floor`;
@@ -854,19 +858,22 @@ before any move or order: people moved by an order are read from the receipts, n
   `E/orders/error.rs`, `E/orders/validate.rs`, `E/orders/apply.rs`, `E/orders/attendance.rs`,
   `E/orders/digest.rs`. (`E/orders/staffing.rs` is created by Task 5, which first has something to put in it.)
 - Create: `T/period_orders.rs`, `T/period_orders/support.rs`, `T/period_orders/payments.rs`.
-- Modify: `E/lib.rs` (`mod orders;` beside the other `mod` lines; `pub use orders::{..}` of every public name
-  below; `close_material_period_with_orders` in the `pub use transition::{..}` list, 121-125);
-  `E/transition.rs` (`close_material_period_with_orders` in `pub use state::{..}`, 10-13);
-  `E/model.rs` (`MaterialCircuitTransition`, 751-803: the field `orders` after `adjustments`);
-  `E/transition/state.rs`: `ClosedMaterialPeriod` (621-627), `close_funded_production` (1641-1700),
-  `close_support_parts` (1766-1842), `close_material_period_with_portfolios` and
-  `close_material_period_with_standing` (1866-1907: pass `None`), the new entry beside them, `close_with_rules`
-  (1921-2078, its transition literal 2014-2063);
+- Modify (line hints as of `da9ababed`): `E/lib.rs` (`mod orders;` beside the other `mod` lines; `pub use
+  orders::{..}` of every public name below; `close_material_period_with_orders` in the `pub use
+  transition::{..}` list, 123-127);
+  `E/transition.rs` (`close_material_period_with_orders` in `pub use state::{..}`, 15-18);
+  `E/model.rs` (`MaterialCircuitTransition`, 794-850: the field `orders` after `adjustments`);
+  `E/transition/state.rs`: `ClosedMaterialPeriod` (624-631), `FundedProductionReceipts` (1641-1650),
+  `close_funded_production` (1652-1723), `close_support_parts` (1789-1865),
+  `close_material_period_with_portfolios` and `close_material_period_with_standing` (1891-1930: pass `None`),
+  the new entry beside them, `close_with_rules` (1944-2108, its transition literal from 2038);
+  `E/adjustment/restart.rs` (its tests' helper `transition`, 1765-1817, writes a whole
+  `MaterialCircuitTransition`: `orders: vec![]` after `adjustments`);
   `E/payments/attendance.rs` (`fund_attendance`, 277-360);
-  `E/recurring/households_tests.rs` (the call of `fund_attendance` at 315: pass `&OrderedHours::none()`);
-  `E/staffing/place.rs` (`PlaceStaffingError`, 64-79);
-  `W/runner/run.rs` (`place_error`, 541-551: one arm);
-  `contracts/material_circuit_v4.yaml` and `E/wire/state.rs` (the digest).
+  `E/recurring/households_tests.rs` (the call of `fund_attendance` at 325: pass `&OrderedHours::none()`);
+  `E/staffing/place.rs` (`PlaceStaffingError`, 63-79);
+  `W/runner/run.rs` (`place_error`, 586-595: one arm);
+  `contracts/material_circuit_v4.yaml` and `E/wire/state.rs` (the digest, 31-34).
 
 **Interfaces:**
 
@@ -1006,6 +1013,15 @@ Later tasks rely on: every name above; `transition.orders`; `ClosedMaterialPerio
 `withheld_hours`; `PlaceStaffingError::Order`; `orders::validate::validate(catalog, opening, orders)`
 (crate-private); the support helpers of `T/period_orders/support.rs` (Step 1).
 
+- [ ] **Step 0: Count the run the first test leans on** (a scratch test, not committed). The lead's count of
+  that run is of 24 November, and the bound on hiring has changed three times since. Before anything else, in
+  a scratch test under `T/`, play the run of `empty_orders_close_as_the_older_entry` (Step 2) with the runner
+  alone: `Runner::open_world(&World::scene())`, the strike before step index 20, the five rules before step
+  indices 30, 35, 40, 45 and 50, 70 steps. Print, from `runner.history()`, the periods that hold an
+  `AdjustmentReceipt::PlaceMove`, those that hold a `Stop` receipt, and those that hold a `Restart` receipt with
+  its test. The three guards of Step 2 must hold: at least one `PlaceMove`, a `Stop` in every period from 41, a
+  `Restart` with `RestartTest::Restarted`. If one does not, stop here and hand the lead the periods: the test
+  needs another run, and choosing it is the lead's. Delete the scratch test.
 - [ ] **Step 1: Write the test support** in `T/period_orders/support.rs` (the bench's `sets.rs:280-318` shows the
   pattern: a `Runner` for the opening of a period, then the engine's own entries):
 
@@ -1052,7 +1068,7 @@ Later tasks rely on: every name above; `transition.orders`; `ClosedMaterialPerio
   account: AccountId::Organization(account), location: <the treasury's location, copied from
   economy.financial.locations> }` into `economy.financial.locations`, kept sorted by `account`: every close
   refuses a book whose organization or public accounts are not exactly the accounts of `financial.locations`
-  (`E/financial/validation.rs:59-74`, through `begin_close` and `payments::validate`). Tests use `expect` with
+  (`E/financial/validation.rs:78-88`, through `begin_close` and `payments::validate`). Tests use `expect` with
   a reason.
 - [ ] **Step 2: Write the failing tests** in `T/period_orders/payments.rs`. Unless named otherwise each opens
   `opening(&fund_world())` with its state replaced by `with_organization(&state, ORGANIZATION, $500)`; farm A
@@ -1078,7 +1094,7 @@ Later tasks rely on: every name above; `transition.orders`; `ClosedMaterialPerio
   - `the_orders_entry_refuses_the_stop_rule_without_its_memory`: `opening(&World { rules:
     vec![HiringWithinMeans, SeekingInPlace, StopWithoutPay], ..World::scene() })`; the new entry with standing
     `None` and `PeriodOrders::none(1)`: `Err(OrderedCloseError::Circuit(MaterialCircuitError::
-    MarketClearingInvariant))`, as `close_material_period_with_portfolios` refuses (`state.rs:1877-1879`).
+    MarketClearingInvariant))`, as `close_material_period_with_portfolios` refuses (`state.rs:1900-1902`).
   - `a_fund_pays_a_household_at_the_opening`: one `FundPaymentOrder { organization: ORGANIZATION, household:
     farm A's workers, amount: $50 }`. In `transition.money_transfers`, the transfer `i` of purpose
     `Cash(MutualAid)` has debit `Cash(Organization(ORGANIZATION))` delta -$50 and credit
@@ -1177,14 +1193,17 @@ Later tasks rely on: every name above; `transition.orders`; `ClosedMaterialPerio
     orders.clone())` on the closed period.
   - `close_with_rules` gains `orders: Option<&PeriodOrders>` (last); the two older callers pass `None`.
     `close_support_parts` gains the same and passes it to `close_funded_production`, which gains it too (its
-    eighth parameter: `#[allow(clippy::too_many_arguments, reason = "the orders of the period join the inputs
-    of the funded close")]`, as `recurring/firms.rs:761` does). `FundedProductionReceipts` (1630-1639) gains
-    `orders: Vec<OrderReceipt>`; the transition literal sets `orders: close.funded.orders`.
+    eighth parameter; it has seven today: `#[allow(clippy::too_many_arguments, reason = "the orders of the
+    period join the inputs of the funded close")]`, as `recurring/firms.rs:882` does).
+    `FundedProductionReceipts` (1641-1650) gains `orders: Vec<OrderReceipt>`; the transition literal sets
+    `orders: close.funded.orders`.
   - In `close_funded_production`, behind `if let Some(orders) = orders` only: `orders::apply::pay_funds(state,
-    costs, orders, money_transfers)?` right after `FinancialClose::opening`, pushing its receipts; and
-    `orders::apply::take_wage_shares(state, costs, orders, wage_accruals, money_transfers)?` right after
-    `costs.admit_attendance(attendance)` and before `HouseholdLists::open`. `fund_attendance` takes
-    `&OrderedHours::none()` here in this task.
+    costs, orders, money_transfers)?` right after `FinancialClose::opening` and before `SharedCustom::open`,
+    pushing its receipts; and `orders::apply::take_wage_shares(state, costs, orders, wage_accruals,
+    money_transfers)?` right after `costs.admit_attendance(attendance)` and before
+    `agency_attendance::reserve`. (Today the close runs `FinancialClose::opening`, `SharedCustom::open`,
+    `fund_attendance`, `admit_attendance`, `agency_attendance::reserve`, then `HouseholdLists::open`:
+    `state.rs:1664-1673`.) `fund_attendance` takes `&OrderedHours::none()` here in this task.
   - `ClosedMaterialPeriod` gains `orders: Option<PeriodOrders>`; the older entries set `None`.
   - Receipts stand in `transition.orders` in the order they acted: rates, fund payments, withheld, above the
     rolls, wage shares (the close), then floors and staffing orders (the staffing, appended at the finish); each
@@ -1195,7 +1214,7 @@ Later tasks rely on: every name above; `transition.orders`; `ClosedMaterialPerio
   money_transfers: &mut Vec<MoneyTransferReceipt>) -> Result<Vec<OrderReceipt>, MaterialCircuitError>`: in key
   order, `transfer_ordinal = u32::try_from(money_transfers.len())` (`RowLimit` if it does not fit), then
   `book.transfer_cash(Organization(o), Household(h), amount, CashTransferPurpose::MutualAid)` and
-  `costs.cash_gift(Organization(o), Household(h), amount)`, as `E/collection.rs:565-575` does the other way.
+  `costs.cash_gift(Organization(o), Household(h), amount)`, as `E/collection.rs:585-597` does the other way.
   `pub(crate) fn take_wage_shares(state, costs, orders, wage_accruals: &[WageAccrualReceipt],
   money_transfers) -> Result<Vec<OrderReceipt>, MaterialCircuitError>`, each wage share in key order:
 
@@ -1232,7 +1251,7 @@ Later tasks rely on: every name above; `transition.orders`; `ClosedMaterialPerio
   period_orders`. Expected: all pass. If `empty_orders_close_as_the_older_entry` differs in a period, the
   first differing field of the two `Debug` strings names the step that is not behind `if let Some(orders)`.
 - [ ] **Step 12: The contract.** Add a top-level mapping before the comment `# Households buy in tiers (O7,
-  O8)...` (line 304), and recompute the digest:
+  O8)...` (line 338), and recompute the digest:
 
   ```yaml
   # The pay fight (ADR323): the orders of one period. A close that is given none keeps today's bytes.
@@ -1255,7 +1274,8 @@ Later tasks rely on: every name above; `transition.orders`; `ClosedMaterialPerio
 - [ ] **Step 13: Run the scoped engine gate.** Then, in the background (Global Constraints), the 14 long tests
   (expected: 14 of 14; this task threads the close and the attendance of every world, and
   `empty_orders_close_as_the_older_entry` compares the two entries with each other, not with the bytes of
-  before). The live database tests are the lead's.
+  before). The run's notes say whether the 14 passed on the head this task starts from: if they did, a red one
+  is this task's. The live database tests are the lead's.
 - [ ] **Step 14: Commit** `feat(material-circuit): the orders of a period, and payments to and from a fund`. The
   body says: a close may be given the orders of its period; they are checked against the opening as a whole and
   answered with receipts in the transition; payments from a fund at the opening and shares of wages when wages
@@ -1275,6 +1295,9 @@ Later tasks rely on: every name above; `transition.orders`; `ClosedMaterialPerio
 ---
 
 ### Task 2: A world asks for the fight at its opening
+
+*Read first: this task's corrections in "Read against the code again (commit da9ababed, 29 November)", at
+the end of the plan. Where a step below differs from them, they bind.*
 
 Commit `feat(circuit-worlds): a world asks for the pay fight at its opening`.
 
@@ -1588,6 +1611,9 @@ the runner calls `fight::decide(..)`.
 ---
 
 ### Task 2c: The pay fight's switch and its tab
+
+*Read first: this task's corrections in "Read against the code again (commit da9ababed, 29 November)", at
+the end of the plan. Where a step below differs from them, they bind.*
 
 After this task a person at the window sees a third tab, "Fight", in the rail's lower part. On it a switch,
 "The pay fight: from the opening (starts over)", starts a new run of the scene's world with the fight asked for:
@@ -5099,12 +5125,16 @@ already in this plan's File Structure and tasks; the list says what the detailin
 
 ### The engine
 
-1. `close_with_rules` (state.rs:1921-2078) is reached by the portfolios entry and the standing entry, which pass
-   `None`/`Some(standing)`; the portfolios entry refuses a catalog that asks for the stop rule (1877-1879).
-2. The transition literal is built once, at state.rs:2014; no other crate builds `MaterialCircuitTransition`
-   (`git grep 'MaterialCircuitTransition {'`).
+1. `close_with_rules` (state.rs:1921-2078; 1944-2108 at `da9ababed`) is reached by the portfolios entry and the
+   standing entry, which pass `None`/`Some(standing)`; the portfolios entry refuses a catalog that asks for the
+   stop rule (1877-1879; 1900-1902 at `da9ababed`).
+2. The transition literal was built once, at state.rs:2014. At `da9ababed` it is built at state.rs:2038 and in
+   the tests of `adjustment/restart.rs` (the helper `transition`, 1765-1817); no other crate builds
+   `MaterialCircuitTransition` (`git grep 'MaterialCircuitTransition {'`).
 3. In `close_funded_production` (1641-1700): `settle_deliveries`, `retire_resolved_purchases`,
    `FinancialClose::opening` (1653), `fund_attendance` (1654), `admit_attendance`, then `HouseholdLists::open`.
+   At `da9ababed` (1652-1723): `FinancialClose::opening` (1664), `SharedCustom::open` (1668), `fund_attendance`
+   (1669), `admit_attendance` (1670), `agency_attendance::reserve` (1671), then `HouseholdLists::open` (1673).
 4. `FinancialClose::opening` pays contributions then public funding (financial/close.rs:62-78); taxes come in
    `close_household_finance` after the purchases (state.rs:1727).
 5. Wage income reaches the cost statement only in `costs.payroll` (valuation/close.rs:704-724, from
@@ -5309,3 +5339,90 @@ starts; this section is amended then.
 
 The table "Where this meets stored hours" was checked row by row for the small worlds and is true as written.
 The reader's report is kept with the lead's notes.
+
+## Read against the code again (commit da9ababed, 29 November)
+
+On 29 November the Director ruled that this plan and the country take turns, one task each (ADR335). The plan
+was five days old. Since it was read (`957e09d18`) the engine gained: household purchase rows by seller and the
+custom they carry (`SharedCustom`); a seventh switch (`CompaniesPassOn`); a bound on hiring that shares a
+provider's shortfall, reckons an hour at the mean of its members' rates by hours, and leaves a public provider
+its staff; a bound of their own for freight lots; a business order shared over its makers; a sale that takes
+its own hours; a workplace that opens at its restocking target. An independent reader checked Tasks 1, 2 and 2c
+against `da9ababed`, and the lead ruled on what it found.
+
+Nothing built since breaks a Global Constraint. No task of this plan writes purchase rows, and the small
+world still gives each household one seller of each product. No task counts the rules or names a rule's tag:
+every "every rule on" world is `World::switches_at(scale).to_vec()`, six rules.
+
+### Task 1 (mended in place)
+
+- One more file: the tests of `E/adjustment/restart.rs` write a whole `MaterialCircuitTransition` (the helper
+  `transition`, 1765-1817) and take `orders: vec![]`.
+- The two places in `close_funded_production` are named by today's neighbours: `pay_funds` after
+  `FinancialClose::opening` and before `SharedCustom::open`; `take_wage_shares` after `admit_attendance` and
+  before `agency_attendance::reserve`. `SharedCustom::open` reads labor rows and no cash, and no small world
+  has an agency, so the order asked gives the bytes the first reading meant.
+- Step 0 is new: the run the first test leans on is counted on the head before anything is written.
+- Every line hint; the contract's anchor is at line 338.
+
+### Task 2 (binding)
+
+- Step 8: `PeriodOrderError` is `Copy` (Task 1), so the arm reads `RunnerError::Orders { period, error: *e }`.
+  `e.clone()` fails the gate (`clippy::clone_on_copy`).
+- More `World` literals exist than Step 9 lists. Each is written with `..World::scene()` and needs nothing:
+  `W/runner/hours.rs:609`, `W/tests/hours.rs:382, 440, 612, 657`, the client's `marks.rs:1221`. The engine's own
+  test `World` (`T/small_world/support.rs:173`, with `two_clinics()`) is another type and needs nothing.
+- The kept accounts now meet more of the engine than on 24 November: shared custom's purses and the public
+  provider's plan. `money_and_people_are_conserved_with_accounts` is the one test that walks them. A refusal
+  there is a finding for the lead; no test is changed to pass it.
+- `scene_with_fight` is `impl World { pub fn scene_with_fight() -> Self }`, as the tests call it.
+- Line hints of `da9ababed`: `W/runner/run.rs` `Stepped` 21-28, `Runner` 61-76, `open_world` 93-127,
+  `open_world_with_hours` 134-148, `step` 217-242, `fold_hours` 367-379, `advance` 381-473 (it tests
+  `rules.contains(&AdjustmentRule::StopWithoutPay)` inline at 400), `take_receipts` 873-901; `ids.rs` `byte`
+  76-78, `fund` 337-339, `location` 369; `opening.rs` `wage` 139-145, `cash_accounts` 158-182, `financial`
+  490-509; `world.rs` `World` 57-67, `scene` 79-87.
+
+### Task 2c (binding)
+
+- The Fight tab and its `LowerBody(Lower::Fight)` are spawned inside the same `if RULES_SHOWN` blocks as the
+  rules' tab and body (`C/panel.rs:500-522` and `544-556`): the lead's call, the smallest change. `RULES_SHOWN`
+  is true today. The pin that goes from 2 to 3 is `C/scene_tests.rs:1363`; the `!RULES_SHOWN` branch of that
+  test (1320) keeps 1.
+- The Paint chain holds 20 systems (`C/scene.rs:298-320`), as many as a chain takes. `rules::paint_rules` and
+  `fight::paint_fight` go in as one element: `(rules::paint_rules, fight::paint_fight)`.
+- `a_fight_world_with_no_organization_reads_and_draws` opens with `Runner::open_world_with_hours`, as the scene
+  does (`open_runner_of`), and calls `table::hours_table(result, grouping)` for each grouping beside
+  `table::table`: the hours rows and the hours table read `result.hours`.
+- The companion's gate adds `| binary(decision_surface_contract)`. Its test
+  `every_shipped_visual_entity_declares_a_manifest_surface` is the one that holds a new text or button to
+  `SurfaceId::SmallWorld`.
+- `paint_lower`'s match (`C/panel.rs:1124-1128`) needs `Lower::Fight => 0`. `lower_caption` returns a `String`;
+  the pair ("Fight", "stopped") is the arm of its match (1085-1088).
+- Line hints of `da9ababed`: `C/panel.rs` `Lower` 64-68, `spawn_pressed` 323, `spawn_lower` 499-557,
+  `view_index` 632, `lower_caption` 1084-1094, `paint_lower` 1097-1137, `mark` 1139; `C/scene.rs`
+  `SceneCommand` 96-113 (it gained `Columns(Columns)`), `open_runner` 186, `build` 270-325, the observers
+  289-293, `start_over` 518-530, `handle` 605-633; `C/script.rs` `ScriptCommand` 37-78, `lower_named` 134-140,
+  `check_names` 172, `begin` 622; `C/frame.rs` `twelve_periods` 1572-1582.
+
+### Later tasks: read again before each is built
+
+The lead has each next task read against the head it starts from. What this reading already saw:
+
+- **Task 3.** The bound on hiring now reckons an hour at the mean of the members' rates weighted by hours
+  offered (`recurring/spare_money.rs`, `wages`). The stop rule's limit and the order of hosts keep the largest
+  wage (`PlaceRules.wages`, `staffing/place.rs:92-93`). A `RateOrder` sets every row of its (site, unit), so
+  the mean is the rate: say so. The line hints in `state.rs` have moved.
+- **Task 4.** `adjustment/restart.rs` was rewritten: `is_tested(row, offered_hours: bool)` 111, `count` 116,
+  `restart_stopped` 1213; `rest::made_hours` `rest.rs:48`; `test_workplaces` `standing.rs:257`. A shop's figures
+  may move, since a sale now takes its own hours.
+- **Task 5.** `staffing/place.rs` changed: `PlaceRules` 82-96, `pools_decided` 194, `Taking::fill` 312,
+  `record_receipt` 363, `staff_places` 455, `conclude` 500. A public provider keeps its staff under the bound.
+- **Task 6.** `needs_cost` reads the seller of the household's own purchase row (`retailer_site_id`) and
+  refuses a household with two sellers of a product. The quiet "$80 against $80" is read again from a run.
+- **Task 8.** The fixture's quiet hours (the utility 120, the others 40) are read again from a run; the order
+  inside a period now has `SharedCustom::open` in it.
+- **Task 9.** `Form::Fight` and `Form::Offered` use the six switches. It leans on the bench's digests as they
+  stand when it starts.
+- **Tasks 3c, 4c, 5c, 6c, 8c.** The Paint chain is full, so new paint systems are grouped; the lower part is
+  gated by `RULES_SHOWN`; the inspector has hours rows and the table an hours form; the test of the decision
+  surface belongs in each companion's gate.

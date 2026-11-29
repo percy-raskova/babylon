@@ -86,8 +86,9 @@ card). Twenty-four cards and five rests are twenty-nine traders. The lead's L2 s
     traders the foreign rows go to 0 and the places by this plan's count to 175, read from the failing run); the
     abroad pins of `tests/national_twelve_trades.rs` and `tests/national_game_policy.rs`; the census pin
     `CENSUS_TEXT_SHA256` (`national_opening_census.rs:21`) with `data-artifacts.yaml:1659`, as the stage 5 plan's
-    Task 14f decision 4 moves it (open point 14).
-  - Task 13: `DEMAND_TEXT_SHA256` and the demand rows of `opening-custom.toml` (the shared custom plan's Task 14).
+    Task 14p, decision 12, rules a pin that follows the numbers (open point 14).
+  - Task 13: `DEMAND_TEXT_SHA256` and the demand and cash rows of `opening-custom.toml` (the shared custom plan's
+    Task 21; they moved last in the stage 5 plan's Task 14q).
   - Task 14: `reports/country-opening-v13/opening-report.json`.
   - Task 15: `RUNTIME_SESSION_PROTOCOL_VERSION` (`runtime_session/protocol.rs:44`, its test `:369`,
     `tools/run_observer_session.py:33`).
@@ -824,7 +825,7 @@ pub struct PatronRow { pub payee: String, pub per_period_micros: i128, pub note:
    abroad`), its tables `[abroad]`, `[[abroad.card]]` with sub-tables, `[[abroad.row]]`, `[abroad.patron]` and
    `[abroad.direct_hours]` (written by the builder only while no hours file exists, Task 12, decision 5). It is
    read only under schema 8; a schema 7 policy with an `[abroad]` table is refused (`Profile("abroad")`). The joined
-   text stays under `MAX_POLICY_BYTES_SCHEMA_8 = 262_144` (`policy/game.rs:217`).
+   text stays under `MAX_POLICY_BYTES_SCHEMA_8 = 1_048_576` (`policy/game.rs:228`).
 2. With `[abroad]` present the twelve `[counterpart.*]` blocks must be absent (`Profile("abroad")` if any is
    there), and `counterparts` (`admission.rs:1174-1190`, today exactly twelve) holds none; without it, today's rule
    stands, byte for byte. The `[dependency]` block is required either way.
@@ -1008,14 +1009,16 @@ repository's own 2024 trade reference (the EU summed from its members); the buil
 result, no test reads the data drive. L6: the share of a card's surplus that belongs to owners in the United States
 is counted by the builder as owners' income in the country's numbers. Section 10: "the builder's region solve
 replaced and its dependency parts kept". The stage 5 plan's Task 14e found four rules judged on one party only
-(public-owned income, a good's share bought abroad, machines sold abroad, a trade's wage); it is not built at
-`c3ece121d` (reader B: a grep of `tools/*.py` for `machine_trade` and `net_of_exports` is empty). Its decisions are
-taken here, against traders, and the stage 5 plan's Task 14f (the numbers written again by the builder's own
-command) is planned again here with the cards and the hours. **One commit, so that it is green alone (L15):** a
+(public-owned income, a good's share bought abroad, machines sold abroad, a trade's wage). By the lead's decision of
+29 November they are built before this plan, in that plan's Task 14p (the rules, the compiler's wage and the numbers,
+one commit), and the side file is recorded again and the first periods counted in its Task 14q. This task takes
+14p's rules as built, its decision 6 among them (it holds for the dependency), and writes the numbers ONCE MORE with
+the cards and the hours. **One commit, so that it is green alone (L15):** a
 builder change alone turns red the tests that hold the committed scenario against the builder's sources and template
 (`tests/unit/tools/test_national_opening_numbers.py:33-34` pin the template's fact lines and hand-made sections;
 `:531-547` the committed metadata's input digests; `:608-611` the committed bytes), and the builder's output alone
-cannot compile before Tasks 9 to 11. The pins of the rebuilt country move once, here.
+cannot compile before Tasks 9 to 11. The pins of the rebuilt country, which moved in the stage 5 plan's Task 14p,
+move once more, here.
 
 **Files:**
 - Builder: `tools/national_opening_abroad.py` (the regions' solve, `regions` `:376`, `_Region` `:224`, `_model`
@@ -1034,7 +1037,8 @@ cannot compile before Tasks 9 to 11. The pins of the rebuilt country move once, 
   hours), `tests/support/opening_census.rs:222` (`census_scenario` joins the cards and the hours, never
   `opening-custom.toml`), the in-source tests that read the rebuilt text (`opening/{templates.rs:302,
   financial.rs:566,markets.rs:1852,equipment.rs:1050}`, `national_economy/grain/tests.rs:244`,
-  `economic_catalog/capture.rs:756`); `opening/markets.rs` (`opening_national_wage` `:1316`, Task 14f decision 1);
+  `economic_catalog/capture.rs:756`); `opening/markets.rs` is not edited (`opening_national_wage` counts every hour
+  at work since the stage 5 plan's Task 14p);
   `data-artifacts.yaml`.
 
 **Interfaces.** New inputs read by the builder: `src/babylon/data/reference/economy/
@@ -1092,10 +1096,13 @@ def cards(reference: Path, membership: Path, cast: Sequence[CastRow]) -> dict[st
    joined (Task 10, decision 6).
 6. **The third balance** is `imports + patron row == exports + profit home`, each at written prices, at most 1/100
    of the imports (`balance: 3` otherwise). The patron row is the cards file's figure (open point 3).
-7. **Task 14e's decisions 1 to 5 and 7 are taken as written** there (a trade's wage counts every hour at work; a
-   public workplace earns none of its owners' imputed pay; each part's income by that rule; a good's share bought
-   abroad is its share of home use; machines netted: no purse buys equipment, the country buys abroad what it bought
-   less what it sold; the metadata follows). **Decision 6 is void**: no region makes machines.
+7. **The stage 5 plan's Task 14p's decisions 1 to 5 and 7 stand as built** there (a trade's wage counts every hour at
+   work; a public workplace earns none of its owners' imputed pay; each part's income by that rule, written once in
+   `part_trade_income`; a good's share bought abroad is its share of home use, `Opening.home_share`; machines netted,
+   `Settings.machine_trade`: no purse buys equipment, the country buys abroad what it bought less what it sold; the
+   metadata follows). Where they read a region (`_own_price`'s blend at a region's price, the regions' part of the
+   metadata), the traders' figures take the region's place. **14p's decision 6 stays for the dependency**, whose
+   six places each hold their one maker of machines; it goes only with the last solve that reads `_model`.
 8. **What goes:** the regions' job mix (`function_weights_bps`), `export_bps`, `participation_bps`,
    `opening_employment_bps`, `persons_per_household`, `wage_fraction_bps` and `price_scale_bps` of the twelve
    regions; the luxury rows `<key>:pooled-external` of the regions (`_luxury`); the regions' census lines read for
@@ -1103,9 +1110,9 @@ def cards(reference: Path, membership: Path, cast: Sequence[CastRow]) -> dict[st
 9. The builder's own checks pass as written; a check that fails is reported with its figures and not loosened.
 
 **Decisions, the numbers again:**
-10. **Task 14f's decisions 1, 2 and 4 as written** (the compiler's wage of a trade counts every hour at work; the
-    tests' copies of that rule follow; the pins follow once from one failing run, each listed with old and new
-    value). Its decision 5 (the three country services close) is run in Task 13 here.
+10. **The compiler's wage and the tests' copies stand as the stage 5 plan's Task 14p built them** (its decisions 10
+    and 11); the pins follow once more from one failing run, each listed with old and new value, as 14p's decision
+    12 rules. The three country services are closed in Task 13 here (decision 5).
 11. **The hours (L5, G2).** `record_card_hours`, `#[ignore = "writes content/scenarios/national-rebuilt/
     opening-hours.toml"]`, compiles the rebuilt defines as the builder wrote them in run (a), joined to
     `opening-custom.toml` and to the cards file of run (a) with its `direct_until_recorded` hours and NO hours file
@@ -1120,11 +1127,13 @@ def cards(reference: Path, membership: Path, cast: Sequence[CastRow]) -> dict[st
     hashes, or the builder stops with `hours_moved_recipes`); the cards and metadata follow the recorded hours. (d)
     Every pin from one failing run.
 13. **The census** is compiled from the defines joined to the cards and the hours. Its `abroad.<region>` rows then
-    name the gateways' traders, and `CENSUS_TEXT_SHA256` moves with the census text as Task 14f's decision 4 rules;
+    name the gateways' traders, and `CENSUS_TEXT_SHA256` moves with the census text as the stage 5 plan's Task 14p,
+    decision 12, rules;
     the builder no longer reads those rows (decision 8).
 14. **The cards file's Designed figures** are those of the section "Designed figures for the lead to check", as the
-    gate ruled them; each with its one-line note. The cards file stays under `MAX_POLICY_BYTES_SCHEMA_8 = 262_144`
-    with the defines and side file joined (`policy/game.rs:217`; today 43,066 and 336 bytes by `wc -c`).
+    gate ruled them; each with its one-line note. The cards file stays under `MAX_POLICY_BYTES_SCHEMA_8 = 1_048_576`
+    with the defines and side files joined (`policy/game.rs:228`; at `da9ababed` 43,066 and 325,945 bytes by
+    `wc -c`, so the cards and hours files have about 680,000).
 
 - [ ] **Step 1: the failing tests** (Python, hand examples):
   - `a_card_s_share_is_its_two_way_trade`: a gateway of three members with two-way trade 6, 3 and 1 (millions), two
@@ -1136,7 +1145,7 @@ def cards(reference: Path, membership: Path, cast: Sequence[CastRow]) -> dict[st
   - `the_card_s_wage_is_in_twenty_fourths`: national wage $30.000000, 11/24: 13,750,000 micros.
   - `the_third_balance_counts_profit_home`: imports 100, patron 2, profit home 10, exports 92: residual 0; exports
     91: residual 1, passed (1/100 of 100); exports 90: residual 2, refused.
-  - Task 14e's six hand tests, its decision 6's test left out.
+  - The hand tests of the stage 5 plan's Task 14p stand as built, its decision 6's test among them.
 - [ ] **Step 2: run them and see them fail. Step 3: implement** the builder. Run the tools' unit tests but the
   three that hold the committed files (`:33-34`, `:531-547`, `:608-611`), and the builder into a scratch folder
   first (`make_national_opening_numbers.py <scenario out> <metadata out>`, the cards file beside the scenario out).
@@ -1166,18 +1175,24 @@ a state and a country of their own"; R10 paced them), and the pace of every plac
 L14: the period's seconds after.
 
 **Files:** `tests/national_household_units.rs` (the shared custom plan's `record_national_opening_demand` and
-`the_rebuilt_opening_rests_seller_by_seller`, amended only where named below), `tests/support/border_check.rs`
+`the_rebuilt_opening_closes_its_first_periods`, amended only where named below), `tests/support/border_check.rs`
 (new), `content/scenarios/national-rebuilt/opening-custom.toml` (the recorder's output), `tests/national_game_policy.rs`
 (its test of the committed side file follows the file).
 
 **Decision.**
-1. **The recorder** runs as that plan's Task 14 rules, on the four files joined. Its rows are every place that has
-   households: the country's and the dependencies'. It rests at 2,000 ppm a pair, at most 12 rounds; if it does not
-   rest, keep the print and return blocked (do not widen the band). `DEMAND_TEXT_SHA256` moves once, here.
-2. **The proof of rest** runs as that plan's Task 15 rules, with its list of PACED sellers read again: "every service
-   seller of a dependency or of a region abroad" becomes "every service seller of a dependency"; nothing else in it
-   changes. Its last point (what short markets were paid above posted prices at most 1% of what households bought)
-   counts every market, the traders' included.
+1. **The recorder** runs as that plan's Task 21 rules, on the four files joined: rounds of `RuleSet::Country`, the
+   mean of two tables rounded down, the households' money carried as cash rows. Its rows are every place that has
+   households: the country's and the dependencies'. It rests after two still rounds in a row, a round still when the
+   counties' totals of each product and the counties' households' money move less than 5,000 ppm
+   (`demand_record::STILL_PPM`), at most 32 rounds (`demand_record::MAX_ROUNDS`); if it does not rest, keep the print
+   and return blocked (do not widen the band or add rounds). `DEMAND_TEXT_SHA256` moves once more, here (it moved
+   last in the stage 5 plan's Task 14q).
+2. **The count of the first periods** runs as that plan's Task 22 rules (it replaced Task 15:
+   `the_rebuilt_opening_closes_its_first_periods`, eight periods under `RuleSet::Country`, its four bands, the two
+   sums of the hours cut by the suppliers' limit that the stage 5 plan's Task 14q added). A trader is no workplace of
+   the counties and is in none of its lines; nothing else in it changes. Band 4 (what short markets at the counties'
+   workplaces were paid above posted prices, against what the counties' households paid) keeps its sellers; the sum
+   at the other sellers, the traders' included, is printed apart as it is today. A band that misses is a FINDING.
 3. **New points, for period 1** (`border_check.rs`), asserted:
    - no market at a trader is short (it has no clearing receipt), since each trader's capacity holds the room of
      Task 10, decision 4;
@@ -1194,14 +1209,23 @@ L14: the period's seconds after.
    steps.
 4. **Speed (L14).** Period 1 is played twice from the same opening and the second, warm, time printed beside Task
    1's. More than a tenth slower: stop and return blocked with both times.
-5. **The three country services (Task 14f, decision 5)** are read here as Task 14f rules: each country share between
-   990,000 and 997,000 ppm, or the cause counted and the builder's rule mended in Task 12's manner, the numbers
-   written again (Task 12's run), and the setting `country_pace` set to `false` when all three lie in the window.
-   What cannot be met goes to the Director with the three figures (the lead brings it; "Pace for good" was offered
-   and not picked).
+5. **The three country services close** (the Director, 28 November: "Pace now, close it later", ADR330 T1; the
+   stage 5 plan's Task 14f, decision 5, was not built). For each of utility, business services and leisure, what
+   the country asks on day one over what its hours make at the posted price, WITHOUT the pace's room (the stage 5
+   plan's Task 14q prints it, `PACE WITHOUT ROOM`), must lie between 990,000 and 997,000 ppm. At `da9ababed`, on
+   the old numbers: utility about 996,870 (in), business services about 989,930 (just under), leisure about 893,120
+   (far under; leisure is bought last, so its share is the residual of every other figure, the shared custom plan's
+   R29 and R38). Where one does not lie in the window, the cause is counted first, from the builder's own balance
+   of the households' account, the builder's rule is mended in Task 12's manner, and the numbers are written again
+   (Task 12's run). When all three lie in it, `country_pace = false` is set in the recorder's side text
+   (`demand_record::side_text`) and the recorder is run again (decision 1): the committed file is always a round
+   that was played, never edited by hand. Then the count (decision 2) must still hold its bands, and band 4
+   (`DAY_ONE_SHORT_CEILING_PPM`, 80,000) is tightened from that count's figure, as the shared custom plan's R37
+   rules. What cannot be met goes to the Director with the three figures (the lead brings it; "Pace for good" was
+   offered and not picked). The shops' pace of R19 (1.34 and 1.51) is stale: the going period gave the shops 0.99.
 
 - [ ] **Step 1: the recorder**, run once in the background; it prints each round and the time.
-- [ ] **Step 2: the proof**, run once; a paced seller outside its band, a short market at a trader, a split that is
+- [ ] **Step 2: the count** (decision 2), run once; a band that misses, a short market at a trader, a split that is
   not exact, or a slow period is a FINDING: print it, keep the work, return blocked.
 - [ ] **Step 3: gate**, `mise run check:hygiene`, **commit** the side file and the tests, the rounds' print and the
   proof's print in the body, with the pin `DEMAND_TEXT_SHA256` old and new.
@@ -1635,6 +1659,18 @@ Each with the step of the design's section 11 that owns it:
     shipped census with all six rules, opening included, is marked "about two minutes"
     (`tests/national_household_units.rs:1999`, by the code check). At that rate one run of 400 periods (Task 18) is
     hours. Task 1 prints the seconds of a rebuilt period; the lead plans Task 18's time on that figure.
+22. **The side file names the regions** (found 29 November, when the numbers were written before this plan). The
+    committed `opening-custom.toml` holds demand rows of the twelve regions' places and cash rows of their pooled
+    households. A traders' opening has neither, and the compiler refuses a demand row of a place it does not hold
+    (`Policy`, `opening/pace.rs`) and a cash row that names no household (`UnknownCashHousehold`,
+    `opening/cash.rs`). So Task 12's commit, as planned, is red in every default test that joins the committed
+    side file (`Scenario::TwelveTrades`) until Task 13 records it again. Task 12's own run (b),
+    `record_card_hours`, joins the committed side file too (decision 11), so it is refused before any pin moves;
+    and a household of the traders' opening with no cash row is refused as `MissingCash`. Two ways are named and
+    neither is ruled:
+    Task 12 records the side file again in its own commit, after its numbers; or the tests' joins drop the
+    regions' rows until Task 13. The lead rules before Task 12 is handed out, and a reader checks the ruling
+    against the code.
 
 ## Ruled by the lead on 28 November, after the one check
 
@@ -1687,7 +1723,7 @@ build that keeps the world calm and lets the cast be seen.
 - **X4 (four purses; three in step 1).** Split and spending. Tasks 4, 5. Proved by `a_trader_s_takings_leave_it_whole`;
   `a_purse_that_received_nothing_orders_nothing`.
 - **X5 (hours given and got back).** Counted and printed. Task 13. Proved by
-  `the_rebuilt_opening_rests_seller_by_seller` print (border points).
+  `the_rebuilt_opening_closes_its_first_periods` print (border points).
 - **X6 (who holds a state).** A fact on the card. Tasks 9, 16. Proved by the policy's field test; the dossier's page
   test.
 - **X8 (core read from the books).** Sums on the dossier. Tasks 11, 16. Proved by
@@ -1716,7 +1752,7 @@ build that keeps the world calm and lets the cast be seen.
   the 400-period records.
 - **L12 received nothing, orders nothing.** Small world. Task 8. Proved by
   `a_trader_that_received_nothing_orders_nothing`.
-- **Day one at rest.** Country. Task 13. Proved by `the_rebuilt_opening_rests_seller_by_seller`.
+- **Day one at rest.** Country. Task 13. Proved by `the_rebuilt_opening_closes_its_first_periods` and its bands.
 - **The opening's own report.** Country. Task 14. Proved by balance three; `every_trader_s_book_opens_balanced`.
 
 ## Left by the check

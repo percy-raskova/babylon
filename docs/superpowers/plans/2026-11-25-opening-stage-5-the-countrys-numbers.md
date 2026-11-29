@@ -158,7 +158,8 @@ records through the tick, is a later plan's.
   `babylon-data` on this disk. Nothing from `/media/user/data/babylon-data` is read by any task of this plan: every
   input is a committed table.
 - One cargo, mise or pytest process at a time, on the whole machine. Never pass `-j` or `--jobs`. A build in another
-  checkout empties this one's cache; launch long tests with `--no-build` after a build when the lead says so.
+  checkout empties this one's cache, so a test command builds again first. Never pass `--no-build`: it is a flag of
+  `mise run play` only, not of cargo or of `mise run rust:test:q`.
 - A run that outlasts one command goes to the background with a log in your scratch directory, ends with its own
   marker (`...; echo "END <name> status=$?" >> <log>`), and is waited for on that marker. Never wait on the word `real`
   (zsh's `time` prints `total`). Leave no shell running when you report.
@@ -4769,6 +4770,12 @@ already names each differing run and writes its rows (`compare.rs` `assert_set`)
 
 ### Task 14e: The builder's rules mended (the builder only)
 
+*Not built as written. Replaced by Task 14p on 29 November (the lead's decision, after an independent reader checked
+14e and 14f against `da9ababed`): decisions 1 to 7 are built there with the readers' corrections (decision 6 holds
+for the dependency too, so the world outside keeps it). Decision 8's scratch run and
+"expected to fail until Task 14f" are not built: a builder change alone turns
+`test_the_committed_scenario_names_its_inputs` red, so 14p writes the numbers in the same commit.*
+
 Commit `fix(economy): the builder counts owners' work, home use and machines as the compiler does`.
 
 **Why, counted** (the same record). Three of the plan's rules were wrong, each judged on one party only.
@@ -4868,6 +4875,13 @@ Commit `fix(economy): the builder counts owners' work, home use and machines as 
 
 ### Task 14f: The numbers again, and the pins that follow them
 
+*Not built as written. Replaced on 29 November: decisions 1 to 4 by Task 14p (one commit with the builder's rules),
+and the recorder and the count of the first periods by Task 14q. Decision 5 is not built in either: the three
+country services are not closed now (`country_pace` stays `true`, ADR330's "pace now, close it later"), no window is
+measured, band 4 of the count is not tightened (SC R37), and the shops' figures of R19 are stale (the going period
+gave the shops 0.99). The closing is the world outside's Task 13, decision 5, with `country_pace = false` set in the
+recorder's side text and recorded, never by hand.*
+
 Commit `feat(economy): the rebuilt opening on the mended numbers`.
 
 **Decisions:**
@@ -4908,6 +4922,497 @@ Commit `feat(economy): the rebuilt opening on the mended numbers`.
   `binary(national_opening)`, `binary(national_household_units)`, `binary(shipped_world_bytes)`, the crate, the
   tools' and the reference's unit tests (the slow ones once), `check:bsl-sentinels`. Gate and commit. Hand over
   every pin, old and new, every property test's printed figures, and the builder's printed balances.
+
+### Task 14p: The builder's rules mended and the numbers written again (builder, compiler, numbers; one commit)
+
+Commit `fix(economy): the builder's rules mended and the numbers written again`.
+
+**Starts from the shared custom plan as built whole** (its Task 22 is `e5116cc5d`:
+`the_rebuilt_opening_closes_its_first_periods` plays eight periods under `RuleSet::Country`). Replaces Task 14e
+and decisions 1 to 4 of Task 14f (the lead's decision of 29 November; ADR335, T2a). Line numbers below are hints
+of `da9ababed`; Task 22 has since added lines to `tests/national_household_units.rs`, so find each place by its
+text.
+
+**Why ONE commit.** `test_the_committed_scenario_names_its_inputs` (`tests/unit/tools/test_national_opening_numbers.py
+:533-547`) pins `builder_sources_sha256` of every builder source, so any edit of the six builder files alone turns it
+red, and with it the slow `test_the_committed_scenario_is_what_the_builder_writes` (`:607-611`). The compiler's wage
+must also ride with the numbers it is held against. So the builder's rules, the compiler's wage, the numbers written
+by the builder's own command and every pin that follows them are one commit, green alone.
+
+**Why, counted** (the same record). Three of the plan's rules were wrong, each judged on one party only.
+
+- **Public-owned income** (Task 10, decision 8; Task 11, decision 1). The public share was taken of a trade's
+  whole operating income, by public employees over employees. Household services' income of $86.62 thousand
+  million holds $80.36 of imputed pay of its working owners and unpaid family, and no public workplace has such
+  workers. The builder gave public bodies $21.70 thousand million of payouts a period where the compiled opening
+  gives $5.89, and owners' households the difference. The nation's public bodies open 5.2% short of their
+  payments, and 288 of 316 parts are more than 1% off.
+- **A good's share bought abroad** (Task 10, decision 3; Task 10b, decision 8). The solve's imports are a share of
+  all supply; the written share is applied by the compiler to what home buyers require, which is supply less
+  exports. Imports fall short by the share times the exports: home makers of resources are asked 4.8% more than
+  the builder counts, of consumer goods 5.7%, of materials 2.8%.
+- **Machines sold abroad** (Task 12 against Task 5, decision 2). The builder has each region buy machines from the
+  country by its export share, 16,500 a period in all. The engine admits one maker of machines a process, and a
+  region's trade is one process of tens of millions of workers that no home maker could carry. What the compiler
+  did instead is in Task 14c.
+- **A trade's wage.** The compiler's own price compares a site's wage with the trade's wage over PAID hours
+  (`opening_national_wage`), but every hour at work makes product. Household services' owners work at sites whose
+  wage is above that average, so own prices raise its revenue by about $10 thousand million over the builder's
+  (owner-run sites: revenue $124.09 thousand million, income $92.68).
+
+Counted again by the lead on 29 November (the lead's decision): machine makers sized for sales abroad the game
+cannot make carry 399 of the 931 million hours of plan shortfall at the first close (SC R33, R38).
+
+**Not mended here, and said to the lead (reader's A-M5).** The builder prices each account at ONE seller of a
+product: `own_cost`, the no-earner estimates, `jobs_at_own_prices` and the shops' estimates read the census's one
+seller a key and part. The played world joins `opening-custom.toml` with `shared = true`: every account buys from
+every seller of its place by weights (`57257c77b`), and the benefit prices each need at those sellers by their
+shares (`487ad5037`). The census is compiled from the defines alone and its reader refuses two sellers for one key
+and part (`tests/support/opening_census.rs:893-899`). So those four figures price a dealing the game does not play;
+the recorder (Task 14q) is what fits the opening to the played world.
+
+**The side file is not recorded again here.** `content/scenarios/national-rebuilt/opening-custom.toml` stays the
+bytes it is, so `DEMAND_TEXT_SHA256` holds and no default test fails. For the length of one task it is a record of
+the OLD numbers: its demand rows and cash rows were played on the numbers before this commit. Task 14q records it
+again. The commit body says so.
+
+**Files:**
+- Builder: `tools/national_opening_recut.py`, `tools/national_opening_solve.py`, `tools/national_opening_units.py`,
+  `tools/national_opening_tiers.py`, `tools/national_opening_abroad.py`, `tools/make_national_opening_numbers.py`.
+  NOT `tools/national_opening_v13_defines.toml.in` (so `FACT_LINES_SHA256` and `HAND_MADE_SHA256`,
+  `test_national_opening_numbers.py:33-34`, do not move).
+- Builder tests: `tests/unit/tools/test_national_opening_{recut,solve,tiers,abroad}.py` (the hand tests below);
+  `tests/unit/tools/test_national_opening_solve.py:403, :525, :527` and `test_national_opening_tiers.py:530`
+  (the calls of `public_owned_income` gain decision 2's argument; their values do not move). Three existing tests
+  follow decision 4, and this task changes them:
+  - `test_a_shop_good_s_own_price_is_what_its_shop_pays` (`test_national_opening_solve.py:412-439`) reads
+    `o.home_share[FOOD]` in place of `q.import_cover[FOOD]`; what it holds is unchanged.
+  - `hand_opening` (`test_national_opening_units.py:348`) gains `home_share={FOOD: F(2345, 10_000), EXT: F(1, 10),
+    CAP: F(4104, 10_000)}`, so `test_a_crossing_service_s_share_is_over_its_business_buyers` (`:457-466`) keeps its
+    figures; `_import_bps` refuses a stored good with no `home_share` entry as `import_coverage: <good>` and never
+    reads 0 for it.
+  - The slow `test_the_import_shares_written_meet_the_accounts` (`test_national_opening_units.py:641-662`) asserted
+    the old rule. It is rewritten to the new one: `bps == half_up(10_000 x o.home_share[t])` within one basis
+    point, and `home_share x (x + m - X) == cover x (x + m)`, `m` the netted imports for equipment.
+  The tests of `quantities` at `test_national_opening_solve.py:648` and `:679` hold, because the netting is skipped
+  where the capital trade does not cross (decision 5). The other two hand fixtures of `s.Opening(**fields)`
+  (`test_national_opening_abroad.py:141`, `test_national_opening_tiers.py:432`) need nothing: decision 4 gives the
+  new fields defaults.
+- Written by the builder's own command: `content/scenarios/national-rebuilt/defines.toml`,
+  `content/scenarios/national-rebuilt/defines.metadata.json`.
+- Compiler: `rust/crates/babylon-persistence/src/national_economy/opening/markets.rs` (`opening_national_wage`).
+- Rust tests: `rust/crates/babylon-persistence/tests/national_twelve_trades.rs` (the tests' copies, the new test of
+  decision 10, its pins), `tests/national_household_units.rs`, `tests/national_game_policy.rs`, and the crate's
+  in-source tests that read the rebuilt text (`opening/{templates.rs:302, financial.rs:566, markets.rs:1852, :1900,
+  :2145, equipment.rs:1050}`, `national_economy/grain/tests.rs:244`, `economic_catalog/capture.rs:756`), each only
+  where a pin of decision 12 moves.
+- NOT `content/scenarios/national-rebuilt/opening-custom.toml`, NOT `data-artifacts.yaml` (it holds no record of
+  the rebuilt scenario, only the census at `:1654`), NOT the census.
+
+**Decisions, the builder:**
+
+1. **A trade's wage counts every hour at work, at its site's wage.** `quantities` (`national_opening_solve.py:211-
+   220`): `wage[j] = floor((payroll + unpaid_work) / (persons at work x 160))` in micros, the census's figures
+   (Task 14d: `TradeCount.payroll_micros`, `TradeCount.unpaid_work_micros`, and persons at work
+   `employee_persons + working_owner_persons + unpaid_family_persons`). The "160" is
+   `settings.work_hours_per_person` (`national_opening_recut.py:208`). `U[j] = wage[j] x hours[j] - payroll` as it
+   is (`q.unpaid_labor`). A trade with no unpaid work keeps today's wage to the micro. `wexact[j] = (payroll +
+   unpaid_work) / (persons at work x 160)`, exactly, wherever a margin term compares a part's or a public
+   workplace's wages with the trade's: so `wexact[j] x 160 x n = (payroll + unpaid_work) x n / at_work_j` for `n`
+   persons, and no code needs the 160 there. "A trade with unpaid work" means `TradeCount.unpaid_work_micros > 0`
+   in this task, everywhere.
+2. **Public-owned income** (`national_opening_solve.py`, `public_owned_income`, `:724-741`). For a trade with unpaid
+   work: `(OI[j] - U[j]) x public_employee_persons[j] / at_work[j] + mu[j] x (public_payroll[j] - wexact[j] x 160 x
+   public_employee_persons[j])`, `at_work` the trade's employees, working owners and unpaid family. For a trade with
+   none the rule is today's to the last digit (`OI[j]` whole: its `U[j]` is the residue of the floored wage, not
+   anybody's pay). `PO` is the sum. A public workplace earns its share of the trade's product by its hours, and none
+   of the owners' imputed pay. The function gains a required argument `unpaid: Mapping[str, Fraction]` (the solve
+   passes `q.unpaid_labor`; it is read only for a trade with unpaid work, and a missing entry there is refused as
+   `public_owned_income: <trade>`). For a trade with unpaid work, `OI[j] - U[j]` below 0 is refused as
+   `negative_operating_income: <trade>` (the code exists). The rule is written once, as
+   `public_owned_by_trade(oi, mu, trades, unpaid) -> dict[str, Fraction]`, and `public_owned_income` is its sum.
+   `opening` keeps the by-trade figures on the `Opening` (decision 4's defaults) for the metadata (decision 7).
+   Under the new wage household services' `U` is about $90.13 thousand million, the census's unpaid work, where
+   the "Why" above gives $80.36 under the old wage: that is the rule working, not a fault.
+3. **Each part's income** (Task 11, decision 1). For a trade with unpaid work: `OI_c,j = (OI[j] - U[j]) x at_work_c,j
+   / at_work_j + U[j] x unpaid_work_c,j / unpaid_work_j + mu[j] x (payroll_c,j + unpaid_work_c,j - wexact[j] x 160 x
+   at_work_c,j)`, and its public-owned part by decision 2's rule over the part's public employees and public
+   payroll. For a trade with none, today's rule. The part's private income is the rest. Both sum over the parts to
+   the nation's, exactly: assert it in the builder. **Where the rule lives:** today it is written twice, in
+   `place_incomes` (`national_opening_tiers.py:313-349`) and in `_trade_oi` (`make_national_opening_numbers.py:709-
+   734`, read by `_claims`). Write it once in `national_opening_tiers.py` as `part_trade_income(o, census, place,
+   trade) -> tuple[Fraction, Fraction]` (the part's operating income of one trade and its public-owned part);
+   `place_incomes` sums it over the trades and asserts that the parts' public-owned incomes sum to
+   `o.public_owned_income` and their operating incomes to the sum of `o.operating_income`, else
+   `parts_income_sum: <which>`; `_trade_oi` is deleted and `_claims` calls `part_trade_income`. `part_balances`
+   (`make_national_opening_numbers.py:588`) only calls `place_incomes` and is not edited. The figures a part reads
+   are `PlaceTrade.employee_persons`, `working_owner_persons`, `unpaid_family_persons`, `payroll_micros`,
+   `unpaid_work_micros`, `public_employee_persons`, `public_payroll_micros`, and the margins as `place_incomes`
+   reads them today (`o.prices.margins.get(trade, 0)`).
+4. **A good's share bought abroad is its share of home use.** In `opening` (`national_opening_solve.py:744`), once
+   `_trade` has the exports (`:757`): `home_share[i] = import_cover[i] x (x[i] + m[i]) / (x[i] + m[i] - X[i])`,
+   `x` = `q.output`, `m` = `q.imports` (netted for equipment, decision 5), `X` = `tr.exports`: the accounts'
+   imports over what home buyers use, for each stored good that `_imports_of_goods` gave a cover. It is worked
+   out by a pure `home_share_of(cover, output, imports, exports) -> Fraction` in `national_opening_solve.py`, which
+   `opening` calls and Step 1's test 4 tests directly (a hand world cannot set its exports: they come out of the
+   trade balance). `Opening` gains
+   `home_share: Mapping[str, Fraction] = field(default_factory=dict)` and `public_owned_by_trade: Mapping[str,
+   Fraction] = field(default_factory=dict)`, after the fields that have defaults today, so the hand fixtures that
+   build `s.Opening(**fields)` (`test_national_opening_{abroad,units,tiers}.py`, `:141`, `:348`, `:432`) still
+   build. `import_bps[i] = half_up(10_000 x home_share[i])` (Task 10b, decision 8): `_import_bps`
+   (`national_opening_units.py:488-504`) reads `o.home_share` for a good in place of `q.import_cover`. A home use of
+   0 or less, or a share above 1, is `import_coverage: <good>` (the code exists, `units.py:502`, `solve.py:313`). The
+   solve's own price of a shop good at a seller abroad (`_own_price`, `:550-575`, which today blends with
+   `q.import_cover` at `:569-571`) blends with `home_share`, as the compiler and `national_opening_tiers.py` blend
+   with the written share (`tiers.py:174-191, 232` read `w.import_bps`, which now follows by itself): `_own_price`
+   and `_account_cost` gain the argument `home_share`, and `opening` passes the figures it worked out. A crossing
+   service's share is already its imports over the home business buyers' demand (`service_import_bps`) and does not
+   change.
+5. **Machines are netted.** `Settings` gains `machine_trade: MachineTrade = "net_of_exports"`, with `MachineTrade =
+   Literal["net_of_exports"]` beside `BenefitRule` (`national_opening_recut.py:100-102`), and `CHOICE_FIELDS`
+   (`:220-228`) gains `"machine_trade"`, so `check_ruled` holds it. `settings.choices` in the metadata is written
+   from `fields(settings)` with its note from `RULINGS` (`make_national_opening_numbers.py:138-146`, `:1044-1052`):
+   `RULINGS` gains `"machine_trade": "27 November, the lead's call for the Director to check: departs from O11 for
+   this one product, because the engine admits one maker of machines a process"`. In `quantities`, only where the
+   capital trade's product is in `settings.crossing` and `settings.machine_trade == "net_of_exports"` (otherwise
+   nothing moves; read `xs.get(capital, 0)`, because `xs` holds only the trades that export): right after
+   imports are set (`national_opening_solve.py:248`) and before `final` (`:249`), `imports[capital] =
+   half_up(output[capital] x imp[capital] / (1 - imp[capital]) - xs[capital] x output[capital])` (below 0 is the new
+   code `machines_netted: equipment`), then `xs[capital] = 0`. `recut_on_grid` (`:267-279`) gets, for capital,
+   `imports[capital] / (output[capital] + imports[capital])` in place of `imp[capital]`, so equipment's cover
+   (`cover = import_share x total / foreign`, `:168`) follows the netted volume. No region buys machines from the
+   country, and the country buys abroad what it bought less what it sold. **The netting takes the ACCOUNTS' exports,
+   `xs x x`, while the solve's own exports were `xs x x x kx`** (`_trade`, `:447`; `kx` is 0.964 today): so the
+   home makers' needed hours rise by about 3.6% of the old equipment exports. The metadata keeps the accounts' own
+   volumes: `machines.accounts_exports` (`xs x x` before it is set to 0) and `machines.accounts_imports` (`x x IMP /
+   (1 - IMP)`, half up, before the netting), both by `fr()` in the solve's unit of `trades.<trade>.output`.
+6. **A place's one maker of machines keeps up its own** (Task 14c, decision 3). It holds for every key the regions'
+   solve covers, the dependency among them (`regions` solves each key of `census.abroad` on the one `_model`,
+   `national_opening_abroad.py:376-395`; the compiler gives a sole maker to every place outside the counties,
+   `opening/equipment.rs:424-468`). Under the world outside it stays for the dependency. In the model every region
+   shares
+   (`national_opening_abroad.py`, `_model`, the coefficient at `:167-173`), the capital trade's own machines serve
+   `SOLE_MAKER_LIFE` times the batches of `machine_life_batches`; every other trade's as today. `SOLE_MAKER_LIFE:
+   Final = 1_000` is a new constant of `national_opening_abroad.py`, its comment naming the compiler's private
+   constant of the same name (`opening/equipment.rs:29`, `SOLE_MAKER_LIFE: u64 = 1_000`). So a region's capital goods
+   trade is sized to the machines its other trades wear.
+7. **The metadata** follows: `trades.<trade>.public_owned_part` by decision 2 (from `o.public_owned_by_trade`, 0 for a
+   trade absent), `rate`, `solve`, every figure. Today that key is `OI x public / employees` with NO margin term
+   (`make_national_opening_numbers.py:762-766, 801`), unlike `public_owned_income`: decision 2's rule adds the term,
+   so this figure moves for EVERY trade, not only household services. That is meant, not a fault. The `machines`
+   block gains decision 5's two keys.
+8. **The builder's own bound.** The comment on `POLICY_BOUND = 262_144` (`make_national_opening_numbers.py:86-87`)
+   is false today: it calls this the compiler's bound. It becomes, in substance: "The builder's own bound on the
+   defines it writes, not the compiler's. Under schema 8 the compiler admits up to 1,048,576 bytes
+   (`MAX_POLICY_BYTES_SCHEMA_8`, `policy/game.rs`) for the defines JOINED to the side files beside them
+   (`opening-custom.toml`, and later the cards and hours files). This bound keeps the defines to a quarter of that,
+   so the side files keep the rest. Nothing here checks the joined total: the compiler refuses it as `Bounds`." The
+   value does not change. (SC Task 24 quotes a phrase "it moves only with that bound" that is not in the file; there
+   is nothing of it to keep.)
+9. **The builder's own checks pass as they are:** the four balances (`build`, `check_balances`,
+   `make_national_opening_numbers.py:658`), the tier money (`tiers`), and the slow test of jobs
+   (`test_every_observed_job_is_needed_as_written`, `test_national_opening_numbers.py:628-644`, at national
+   prices). `build` itself checks only the first two. A check of the builder that fails is reported with its figures
+   and not loosened; so is a refusal (for example `negative_residual: equipment` from `_trade`, if the netted
+   imports leave less than nothing for home use).
+
+**Decisions, the compiler and the numbers** (Task 14f, decisions 1 to 4):
+
+10. **The compiler's wage of a trade** (`opening/markets.rs`, `opening_national_wage`, `:1311-1338`): `floor(sum
+    over the trade's domestic sites of employed x hours x the site's wage / sum of employed x hours)`: every hour at
+    work, at its site's wage, the same integer as decision 1's `wage[j]`. It reads `ActorContext.employed` in place
+    of `employee_persons`; every domestic site has `actor.wage`, owner-run ones too (`opening/actors.rs:109,
+    142-151`). Its doc comment says so. Assert the two equal for every trade with a recipe margin (the compiler's own
+    filter, `markets.rs:1393-1399`), in a test that reads the metadata: `the_builder_s_wage_is_the_compiler_s` in
+    `tests/national_twelve_trades.rs`, which reads `content/scenarios/national-rebuilt/defines.metadata.json`
+    (`include_str!`, `serde_json`, already a dependency of the crate), takes `trades.<function.source_key()>.wage.
+    exact` (`"n/d"`), asserts `n x 1,000,000` divides by `d`, and asserts the quotient equal to `national_wage_of`
+    (decision 11's copy) for that function.
+11. **The tests' own copies of that rule follow it:** `trade_wages` and `national_wage_of` in
+    `tests/national_twelve_trades.rs` (`:4273`, `:4311`) count every person at work (every member's `employed` at the
+    site, not only those paid a `Wage`) and read a county site's wage from `catalog.national_workplace_wage`
+    (`site_wage` gives `None` for a site with no paid employee, so the owner-run sites need it); a site outside the
+    counties keeps `site_wage` as today, so the own-price test
+    still checks every foreign maker. `site_wage` (`:234`) itself is NOT changed: it is "the wage every employee of a
+    site is paid", and its eight other callers read it so. `every_private_workplace_posts_its_own_price`
+    (`:4353`) and `wayne_services_cost_more_where_pay_is_higher` (`:4390`) keep their assertions; the first now also
+    holds the owner-run sites of household services.
+12. **The numbers again, and the pins that follow them once.** The builder's own command writes the scenario and its
+    metadata into the repository (`REGENERATE`, `make_national_opening_numbers.py:88-91`). The scenario must compile
+    (`binary(national_twelve_trades)` captures it; `binary(national_opening)` reads the shipped scenario and must
+    hold). The pins follow once, from one failing run, as Task 14a's decisions 4 to 6 rule: a
+    pin that follows the numbers moves and is listed with its old and new value; a text edit that named a figure of
+    the old numbers is rewritten to keep its meaning; a test of a property is not changed, and one that fails is
+    reported to the lead with its figures. The seven property tests of Task 14a's decision 6 keep their rulings;
+    their pinned counts move with the numbers. Found by reading (the failing run is the authority; list each that
+    moves, old and new, and each that holds):
+    - Moved by the builder's command, held by tests: `inputs.builder_sources_sha256` and `scenario_bytes` of the
+      metadata (`test_the_committed_scenario_names_its_inputs`); both files' bytes
+      (`test_the_committed_scenario_is_what_the_builder_writes`, slow).
+    - `tests/national_household_units.rs`: `DEALT_OPENING_CATALOG_DIGEST` and `DEALT_OPENING_FOUNDATION_DIGEST`
+      (`:3566-3569`, test `a_side_file_with_no_demand_row_keeps_every_byte_of_the_dealt_opening`): they compile the
+      defines with `SHARED_ONLY_SIDE`, so they move with the defines. Their comment (`:3446-3451`) names Tasks 12 to
+      14 of SC; add one line that 14p moved them. The literals of `the_twelve_trades_sizes` (`:2473-2525`:
+      `workplaces_by_scope`, `offers_goods` 4,792, `offers_services` 5,914, `market_rows_at_most` 15,498, and the
+      rest) may move where a recipe gains or loses an input or a region a trade; `places_with_households` 187, the
+      household accounts by scope and the persons' counts follow persons, not numbers, and must hold.
+    - `tests/national_twelve_trades.rs`: the counts of Task 14a's decision 6's seven tests (among them
+      `country_services_are_bought_across_the_country`'s three pairs of units and the 4,004,293,169 units abroad,
+      `imports_follow_each_product`'s buyers one under, `every_workplace_can_pay_for_its_first_period`'s short
+      workplaces, `about_one_machine_in_a_hundred_is_due`'s machines due, `a_public_provider_s_grant_covers_its_wear`'s
+      wear); `PROCESSES_WITH_MACHINES` (7,462) and `OPENING_COHORTS` (54,049) (`:2870-2871`);
+      `CROSSING_SERVICE_INPUTS` (25,236) and `CROSSING_CONNECTIONS` (34,510) (`:3842-3843`). Must hold:
+      `FIXTURE_PLACES`, `FIXTURE_PARTS`, `FIXTURE_PARTS_DIGEST` (`:3247-3250`, the map), `PLACES` (`:629`),
+      `WAYNE_NEXT_FORTY_HOUSEHOLDS`, `WAYNE_BETTER_PAID_HOUSEHOLDS` (`:840-841`).
+    - `tests/national_game_policy.rs`: `schema_8_weights_split_consumer_goods_from_capital_and_leisure_from_services`
+      (`:780`) pins every region's and the dependency's `function_weights_bps` (`:800-861`): they move with decisions
+      5 and 6. The text edits that quote a handling block of the old numbers (`without_wants`, `:546`, and
+      `consumer_goods_must_be_a_storable_good_and_leisure_a_period_service`, `:866`, both
+      `handling_hours = 5\nhandling_units = 52` of consumer goods) are rewritten to quote the new block if it moved.
+    - Text edits that name a figure of the old numbers. They panic (`replace_once`) or refuse
+      (`shape_or_profile`'s `assert_ne!`) once their figure moves, and each is rewritten to keep its meaning: in
+      `tests/national_twelve_trades.rs`, `without_wants` `:1202-1206` (handling 5 and 52), `fund_text` `:1545-1549`
+      (2,878), `:2994-2997` (Canada's `consumer_goods = 721,`), `:3172-3176` (`equipment = 4104, food = 1102,`: this
+      one moves for certain), `:3267-3277` (food's recipe), `:4462-4465` (food's prices); in
+      `tests/national_game_policy.rs`, `:711` (Canada's weights), `:1164-1165` and `bad_builder_values_are_refused`
+      `:1195-1203` (handling, 347, 1440, `margin_bps = 2468`, 2878).
+    - More pins of the numbers: `tests/national_game_policy.rs` `:896` (the fund 2,878, its share 5,017, 115 scales,
+      110 grants), `:945` (six `import_bps`, Canada's six `export_bps`, equipment's 1,574 going to 0), `:1003` (ten
+      margins); `tests/national_twelve_trades.rs` `:3046` (1,102 and 4,277), `:4258`, `:1144`.
+    - Must hold: `CENSUS_TEXT_SHA256` (`tests/national_opening_census.rs:21`) and
+      `the_census_does_not_follow_the_numbers`; `binary(shipped_world_bytes)`; `DEMAND_TEXT_SHA256`
+      (`tests/national_household_units.rs:3753`: the side file is not touched). If the census test fails, STOP: the
+      builder reads the census (`census_text_sha256` in the metadata), so a moved census means the builder runs again
+      on it, which is the lead's call. It is not expected: every region keeps every trade (`function_weights`
+      floors at 1 bps, `national_opening_abroad.py:108-112`, and the compiler staffs it), and the census's wages
+      come from the pay table and the template. Also holding: `opening/equipment.rs`
+      `a_definition_takes_the_life_of_its_trade_s_batch` (it sets food's batch to 126 itself).
+    - No Python literal digest moves: `FACT_LINES_SHA256`, `HAND_MADE_SHA256` (`test_national_opening_numbers.py:
+      33-34`) pin the template, which is not edited. `data-artifacts.yaml` does not move.
+13. **Default tests that read the side file with the defines** (the lead's question): they compile the new defines
+    joined to the old side file and still pass, because the compiler matches the side file's demand rows by place
+    label and product (`opening/pace.rs:202-246`) and its cash rows by household name (`opening/cash.rs:25-54`),
+    and neither the places, the eight products nor the households' names follow the numbers (`household-<base32 of
+    the principal>`, `national_economy/identity.rs:216-224`; the pooled `household-pooled-external-<hex>`,
+    `opening/actors.rs:200, 511-527`; the aid roster's own names). They are, in `tests/national_household_units.rs`
+    through
+    `Scenario::TwelveTrades` (`:170-178`, which joins `OPENING_CUSTOM`): `the_bench_keeps_an_opening_s_own_fund`,
+    `the_twelve_trades_sizes`, `the_twelve_trades_open_on_the_bench`, `the_opening_names_every_band` and
+    `a_period_names_every_band` (identities and persons' counts; the sizes' literals of decision 12 follow the
+    numbers, not the side file); `the_committed_demand_is_its_digest` (the side file's own bytes: holds); and in
+    `tests/national_game_policy.rs`, `the_side_file_switches_shared_custom_on` (`:1677-1721`: parse and shape only,
+    holds). No default test pins a digest of an opening compiled from the defines joined with the committed side
+    file: the two `DEALT` pins join `SHARED_ONLY_SIDE`. If one of these tests fails all the same, that is a FINDING:
+    stop and report its words; do not record the side file in this task.
+
+- [ ] **Step 1: Write the failing tests** (Python, hand examples; state each with `mu = 0` unless it tests the
+  margin term). `$` below are dollars a period, wages dollars an hour.
+  - `test_national_opening_solve.py`, `test_a_trade_s_wage_counts_every_hour_at_work`: 10 employees at $20 an hour
+    (payroll $32,000) and 5 owners whose unpaid work is $24 an hour ($19,200): the wage is `floor((32,000 + 19,200)
+    x 10^6 / (15 x 160)) = floor(320 x 10^6 / 15) = 21,333,333` micros, and `U = 21.333333 x 2,400 - 32,000 =
+    19,199.9992`; with no owner it is today's 20,000,000.
+  - `test_national_opening_solve.py`, `test_a_public_workplace_earns_none_of_the_owners_pay`: a trade of 60 employees
+    (20 public), 40 owners, `OI` 1,000 of which `U` 700, `mu = 0`: its public part is `300 x 20 / 100 = 60`; the old
+    rule's `1,000 x 20 / 60 = 333.33` is the failing value. A trade with no owner and a floored wage keeps today's
+    value exactly (the existing `test_public_owned_income_counts_the_public_wages_over_the_trade_s_share`, `:515-
+    530`, stays green with `unpaid={}`: its trades have no unpaid work).
+  - `test_national_opening_tiers.py`, `test_the_parts_incomes_sum_to_the_nation_s`: one trade, `OI` 1,000, `U` 700,
+    two parts. Part a: 10 employees, payroll $32,000, of them 4 public with public payroll $12,800, no owner. Part b:
+    no employee, 5 owners with unpaid work $19,200. With `mu = 0`: part a's income `300 x 10 / 15 = 200`, part b's
+    `300 x 5 / 15 + 700 = 800`; public-owned 80 in a and 0 in b, the nation's `300 x 4 / 15 = 80`; private 120 and
+    800. With `mu = 1/10` the margin terms are `(32,000 - 51,200 x 10 / 15) / 10 = -213.33` and `(19,200 - 51,200 x
+    5 / 15) / 10 = +213.33`: part a `-40/3`, part b `3,040/3`, sum 1,000; public-owned in a `80 + (12,800 - 51,200 x
+    4 / 15) / 10 = 80 - 256/3 = -16/3`, the nation's by decision 2 the same `-16/3`. And for a trade without unpaid
+    work, the parts sum to today's figures exactly.
+  - `test_national_opening_solve.py`, `test_a_good_s_share_is_of_home_use`: output 80, imports 20, exports 25,
+    every buyer importing (so `cover = IMP = 20 / 100`): the share written is `half_up(10_000 x 20 / 75) = 2,667`
+    (`20/100 x 100/75 = 20/75`), and the old rule's 2,000 is the failing value; the solve's own price of that good
+    at a seller abroad blends at 20/75. The share is held on `home_share_of(F(20, 100), 80, 20, 25)`, the blend on
+    `_own_price` with its new argument.
+  - `test_national_opening_solve.py`, `test_machines_are_netted` (its fixture built like
+    `test_a_shop_good_s_import_weights_share_one_scale`, `:679-724`, with the capital trade in `crossing` and every
+    buyer of machines importing): output 60, imports 40 (`IMP = 0.4`), exports 15
+    (`xs = 1/4`): imports become `60 x 0.4 / 0.6 - 15 = 25`, the solve's exports of equipment 0, the share written
+    `half_up(10_000 x 25 / 85) = 2,941`; with exports 45 (above imports) the build is refused `machines_netted:
+    equipment`. (The regions' clause, "no region's `export_bps` holds equipment above 0", follows: a region's
+    `c[equipment]` is the country's exports over need, `abroad.py:393-445`, and those are 0. It is read from the
+    written defines in the hand-over, Step 10.)
+  - `test_national_opening_abroad.py`, `test_a_region_s_machine_makers_keep_up_their_own`: in the regions' model the
+    capital trade's own coefficient of equipment is `1 / (n x life x 1,000)`, a thousandth of what
+    `machine_life_batches` alone gives; every other trade's unchanged.
+  - `test_national_opening_recut.py`, `test_machine_trade_is_a_ruled_choice`: `check_ruled` holds `machine_trade`
+    (`replace(SETTINGS, machine_trade="gross")` is `setting_not_ruled: machine_trade`), and `RULINGS` names it.
+- [ ] **Step 2: Write the failing Rust tests:** decision 10's `the_builder_s_wage_is_the_compiler_s`, and decision
+  11's copies (with them, `every_private_workplace_posts_its_own_price` fails on household services against the old
+  compiler).
+- [ ] **Step 3: Run them and see them fail.** Python: `mise run test:q -- tests/unit/tools/test_national_opening_
+  {recut,solve,tiers,abroad}.py -m 'not slow'` (written out in full). Rust: `mise run rust:test:q -- -p
+  babylon-persistence -E 'binary(national_twelve_trades)'`.
+- [ ] **Step 4: Implement** decisions 1 to 8 in the builder.
+- [ ] **Step 5: Run the tools' unit tests** with `-m 'not slow'`: green but for
+  `test_the_committed_scenario_names_its_inputs`, which stays red until Step 7.
+- [ ] **Step 6: Implement** decisions 10 and 11 in the compiler and the tests. Run no cargo between this step and
+  Step 7: the compiler's new wage is likely to refuse the old numbers (O5).
+- [ ] **Step 7: The numbers.** With no cargo or pytest of yours running, run the builder's own command into
+  the repository, in the background, with a log in your scratch directory and an end marker:
+  `UV_PROJECT_ENVIRONMENT=.venv mise exec -- uv run --frozen python tools/make_national_opening_numbers.py > <log>
+  2>&1; echo "END builder status=$?" >> <log>`. It prints the four balances. A refusal is a FINDING: keep the work and
+  the log, and return blocked. (14e's "about four minutes" was not checked; the slow tests build it once more.)
+- [ ] **Step 8: The pins, from one failing run.** One cargo at a time: `binary(national_twelve_trades)`,
+  `binary(national_game_policy)`, `binary(national_opening_census)` (`the_census_does_not_follow_the_numbers`),
+  `binary(national_opening)`, `binary(national_household_units)`, `binary(shipped_world_bytes)`, then the crate once.
+  Move each pin of decision 12 that follows the numbers; rewrite a text edit to keep its meaning; report a property
+  test that fails, with its figures. Run the moved binaries once more.
+- [ ] **Step 9: The slow Python tests once**, in the background with a log and an end marker:
+  `mise run test:q -- tests/unit/tools/test_national_opening_{recut,solve,units,tiers,abroad,numbers}.py
+  tests/unit/reference/test_data_artifacts.py` (written out in full).
+- [ ] **Step 10: Gate and commit** with the subject above. The Python gate (S5's Global Constraints): `ruff check`
+  and `ruff format --check` of every changed `.py`; `MYPYPATH=tools mise exec -- uv run --frozen mypy --strict
+  --follow-imports=silent` on the six builder files; `UV_PROJECT_ENVIRONMENT=.venv mise exec -- uv run --frozen
+  python tools/make_data_artifacts.py --check`. The scoped Rust gate: `cargo fmt --all -- --check`, `cargo clippy
+  --workspace --all-targets --locked -- -D warnings -D clippy::cognitive_complexity`, the binaries of Step 8,
+  `mise run check:bsl-sentinels`. `git add` the files by name, `PYTHONPATH=src mise exec -- git commit -q -F
+  <message file>`, and check that `git log --oneline -1` moved. The body says that `opening-custom.toml` is
+  unchanged and for one task records the old numbers (Task 14q records it again), lists every pin with its old and
+  new value, ends with `Part of PER-371` and a `Co-Authored-By` line naming the model. Hand over the builder's
+  printed balances and, read from the metadata before and after: the solve's four factors (margin, tax rate, the
+  fund's share, exports), the public-owned part by trade, each trade's wage and the compiler's, the written import
+  shares, each region's `export_bps["equipment"]` (0 or absent in every region), the machines' two accounts
+  volumes; then every property test's printed figures and the two files' sizes. The rest is in the metadata.
+
+**What this task must not do.** Record or edit `opening-custom.toml`; move `DEMAND_TEXT_SHA256`; move a byte of the
+shipped world (`binary(shipped_world_bytes)`); run `the_bench_digests_before_the_squares` (it plays the shipped
+country, SC R35); edit the builder's template; loosen a check or a property test; set `country_pace`; mend the one
+seller an account of A-M5; run the builder beside a cargo, or more than one cargo or pytest process at a time; pass
+`-j`, `--jobs` or `--no-build`.
+
+What the player would see: nothing new on a screen. Public bodies open with the payouts their own work earns, home
+makers are asked for what the builder counted, and the makers of machines are no longer sized for sales abroad that
+the game cannot make.
+
+### Task 14q: A going day one recorded again, and the first periods counted again (test)
+
+Commit `test(persistence): record day one again and count the first periods`.
+
+**Starts after Task 14p is committed.**
+
+**Why.** Task 14p wrote new numbers, and the side file `opening-custom.toml` still holds the day-one demand and the
+households' money of the old ones. The recorder of a going day one (SC Task 21, `record_national_opening_demand`)
+fits the opening to the played world, and the count of eight periods (SC Task 22,
+`the_rebuilt_opening_closes_its_first_periods`) is the table every later mend is read from (SC R29). Its bands are
+floors under the OLD numbers: a band that misses now is a finding for the lead, not a fault to mend here. And the
+lead's proposal to the Director on the limit from suppliers (SC R34) needs a count of the hours that limit cuts,
+workplace by workplace, on numbers without the three known errors.
+
+**Not in this task: the three country services are not closed.** `country_pace` stays `true` (ADR330: "pace now,
+close it later"). There is no window, no "mend and write again" loop, and band 4 (`DAY_ONE_SHORT_CEILING_PPM`,
+80,000) is not tightened (SC R37). That is done in the world outside's Task 13 (decision 5 there, as PART 4 below
+mends it), with `country_pace = false` set in the recorder's side text and recorded, never by hand. For the record,
+this task prints each country service's pace without the room. Today's (the reader's working from `a0679c446`, the
+lead's figures): utility 0.997, business services 0.990, leisure 0.893.
+
+**Files:**
+- `rust/crates/babylon-persistence/tests/support/first_periods.rs` (the two sums, their print, a unit test).
+- `rust/crates/babylon-persistence/tests/support/demand_record.rs` (the paces without the room, printed).
+- `rust/crates/babylon-persistence/tests/national_household_units.rs` (`DEMAND_TEXT_SHA256`; a pin of decision 5).
+- `content/scenarios/national-rebuilt/opening-custom.toml` (the recorder's output, never edited by hand).
+- `rust/crates/babylon-persistence/tests/national_game_policy.rs` only if `the_side_file_switches_shared_custom_on`
+  fails (it reads the shape alone and should hold).
+
+**Decisions:**
+1. **The two sums of the hours cut by the suppliers' limit.** In `tests/support/first_periods.rs`, for each close
+   `k`, for each pair of a county workplace and a labor unit (`(SiteId, UnitId)`, the key `pairs` and `lines_of`
+   already use), from the receipts the count already reads:
+   - `offered` and `used`: the sums of `available_hours` and `used_hours` of the pair's `LaborUseReceipt` rows in
+     `stepped.receipts.labor_use` (the closing period `k`; `Pair.offered`, `Pair.used`);
+   - `asked` and `allowed`: the sums of `asked_hours` and `bound_hours` of the pair's
+     `AdjustmentReceipt::HiringBound` rows in `stepped.adjustments` (their `period` is `k + 1`; `Pair.asked`,
+     `Pair.allowed`);
+   - `inputs`: the sum of `asked_hours - bound_hours` over those rows whose `limit` is `HiringLimit::Inputs` (what
+     `lines_of` puts in `cuts[2]`). `Pair` gains `inputs: u128`, added where `lines_of` adds `cuts[2]`
+     (`first_periods.rs:310-339`); `Pair.asked` is an `Option<u128>`, and a pair with `asked == None` adds nothing.
+     The bound's row is the tuple variant `AdjustmentReceipt::HiringBound(HiringBoundReceipt)`; the four names are
+     the struct's fields.
+
+   Then **(a) asked above offered** is `inputs` where `asked > offered`, else 0; **(b) allowed under used** is
+   `inputs` where `allowed < used`, else 0. A pair with no bound row adds nothing. A pair may count in both, so the
+   two sums are not parts of one whole and need not add to the Inputs cut. Both are summed by the line key (trade
+   and ownership, as `Line`), by trade (both ownerships), and in all, for every close. The arithmetic is one pure
+   function of the five figures, `inputs_cut_parts(offered, used, asked, allowed, inputs) -> (u128, u128)`, in
+   whole numbers (`u128`), no rounding.
+2. **The print, never asserted.** After each close's lines, one line `CLOSE k INPUTS CUT: in all <h>; at workplaces
+   asking above what their people offered <a>; at workplaces allowed under the hours they used <b>; by trade
+   <trade> <h>/<a>/<b> ...`, hours in millions with one decimal as the tables print them (`hours`), and on each
+   trade line the two figures beside `inputs`. The header (`first_periods::header`) gains one sentence defining
+   (a) and (b) as above. No band reads them.
+3. **The paces without the room, printed.** At the end of the recorder, beside `PACE ... the country` of utility,
+   business services and leisure (`demand_record::service_pace_lines` prints a line for every product and area: these
+   are the three whose area is `the country`), one line each `PACE WITHOUT ROOM <key> the
+   country: <low> to <high> ppm`, each `floor(x x 1,000,000 / (1,000,000 + ROOM_PPM))` of that line's lowest and
+   highest figure (`demand_record::ROOM_PPM`, 3,000). The batch's rounding up of the compiler (`units_per_batch`,
+   `opening/pace.rs:125-131`) is still in them; the line says so. Not asserted.
+4. **The recorder, once** (SC Task 21 as built: rounds of `RuleSet::Country`, the mean of two tables rounded down,
+   the households' money carried, still at under `STILL_PPM` 5,000 on the counties' totals, two still rounds in a
+   row, at most `MAX_ROUNDS` 32). It writes the side file and prints its sha256; `DEMAND_TEXT_SHA256` takes that
+   digest. If it does not rest within its rounds, that is a FINDING: keep the work and the log, and return the table
+   of rounds (each round's totals by product, the households' money, still or not, the seconds). The recorder also
+   stops if a round's period takes more than 60 seconds (`national_household_units.rs:4001-4005`): that is a
+   finding too, keep the log and return. Do not change the band, the rounds, the room, the mean or `country_pace`.
+5. **The pins that read the committed side file** move once, here: `DEMAND_TEXT_SHA256`; any other that
+   `binary(national_household_units)` shows reading the committed file (SC Task 21, Step 3), each listed with its old
+   and new value. The two `DEALT` pins read `SHARED_ONLY_SIDE` and do not move.
+6. **The count, once** (SC Task 22 as committed, eight periods, its four bands). A band that misses is a FINDING:
+   stop, keep the work uncommitted, and return the whole print; the lead rules, because the bands are floors under
+   the old numbers. Nothing of the count is changed but decisions 1, 2 and 7.
+7. **Three notes of Task 22's reviewer, mended in the count's print** (no band and no asserted figure changes):
+   - The header says that the gap by cause and "asked above offered" are worked out for each pair of a workplace
+     and a labor unit, and then summed. They equal the figures by workplace while a workplace has one labor unit.
+   - The period line counts every clearing at the counties' workplaces; each is a short market
+     (`MarketClearingReceipt::validate`: demand at the quote above supply, `clearing/table.rs:15-50`). The header
+     says so, and the line prints beside it how many cleared above their quote.
+   - Band 4 prints through `band_line` with its ceiling, as bands 1 to 3 do; the design's 10,000 ppm stays beside
+     it.
+
+- [ ] **Step 1: The failing unit test,** in `tests/support/first_periods.rs`'s own `#[cfg(test)]` module (compiled
+  into `binary(national_household_units)`, as `demand_record.rs`'s are), `the_inputs_cut_is_split_by_asked_and_used`,
+  on `inputs_cut_parts`:
+  - offered 100, used 90, asked 120, allowed 80, inputs 40: (40, 40);
+  - offered 100, used 100, asked 90, allowed 70, inputs 20: (0, 20);
+  - offered 50, used 30, asked 60, allowed 40, inputs 20: (20, 0);
+  - offered 100, used 80, asked 120, allowed 110, inputs 0 (the row's limit is `Money`): (0, 0);
+  - offered 100, used 90, asked 100, allowed 90, inputs 10 (both equal: neither counts): (0, 0).
+  Summed over the five: (60, 60), with 90 cut by Inputs in all.
+- [ ] **Step 2: The sums and the prints** (decisions 1 to 3 and 7). `binary(national_household_units)` (default
+  tests),
+  the scoped gate's `fmt` and `clippy`.
+- [ ] **Step 3: The recorder, once,** in the background with a log and an end marker (about 16 minutes when it was
+  built: 29 rounds, each a compile of the opening and about 30 seconds of play), one cargo of yours at a time:
+  `mise run rust:test:q -- -p babylon-persistence --run-ignored only --no-capture -E
+  'test(record_national_opening_demand)' > <log> 2>&1; echo "END recorder status=$?" >> <log>`.
+- [ ] **Step 4: The pin and the default checks:** `DEMAND_TEXT_SHA256` from the `RECORD wrote` line;
+  `binary(national_household_units)`, `binary(national_game_policy)`, `binary(shipped_world_bytes)`, `mise run
+  check:bsl-sentinels`, `mise run check:hygiene` (the side file stays under 1,048,576 bytes: say its size). In the
+  same edit, the comment on `DAY_ONE_SHORT_CEILING_PPM` (`national_household_units.rs:3001-3002`) stops naming the
+  stage 5 plan's Task 14f: the band is tightened when the three country services are closed, in the world
+  outside's Task 13, decision 5.
+- [ ] **Step 5: The count, once,** in the background with a log and an end marker (about five minutes of play):
+  `mise run rust:test:q -- -p babylon-persistence --run-ignored only --no-capture -E
+  'test(the_rebuilt_opening_closes_its_first_periods)' > <log> 2>&1; echo "END count status=$?" >> <log>`.
+- [ ] **Step 6: Commit** (if every band held), after `mise run rust:test:q -- -p babylon-persistence` once (the
+  plan's gate runs a changed crate whole): the side file, the digest and the test support, by `git add` of each
+  file and `PYTHONPATH=src mise exec -- git commit -q -F <message file>`; check that `git log --oneline -1` moved.
+  In the body: the lines of the two still rounds, the paces and the paces without the room, the file's size and
+  digest, every pin old and new, the eight period lines, the gap by cause of closes 1 and 2, the two sums of every
+  close by trade and in all, and the four bands' lines; `Part of PER-371` and a `Co-Authored-By` line naming the
+  model. Hand over the whole print of both runs.
+
+**What this task must not do.** Run the builder, or edit the defines, the metadata or the builder; edit the side
+file by hand; set `country_pace = false`; measure a window or mend a rule to meet one; tighten or loosen a band; change
+the recorder's band, rounds, room or mean; assert the two sums; run `the_bench_digests_before_the_squares`; move a
+byte of the shipped world; run more than one cargo at a time; pass `-j`, `--jobs` or `--no-build`.
+
+What the player would see: nothing new. The opening's households start day one with what a going period leaves them
+on the mended numbers, and the record says where the suppliers' limit cuts work that people were doing.
 
 ### Task 15: The opening's own report, before any period
 
@@ -5271,10 +5776,14 @@ rightly: with the room right and the offer as it is, the engine refuses the firs
 below), so the offer (Task 14h) goes in before the room. The speed task goes first of all, so that every later
 played test takes seconds.
 
-**The order of work now.** Tasks 14g to 14n (amendments 12 and 13); the bound's shares (Task 14m); the short design of
-shared custom, its approval, its plan and build; each place's own pace in the builder and the compiler; the
-machines' orders; Tasks 14e and 14f (the builder's mended rules and the numbers again, which the pace changes
-too); Task 15; Tasks 16 to 18. Then the pay fight's first part, as ruled on 25 November.
+**The order of work now** (rewritten 29 November). Built: Tasks 14g to 14n (amendments 12 and 13) and the shared
+custom plan to its Task 22. Each place's own pace was built in the compiler and the side file (the shared custom
+plan's Task 13), not in the builder; the machines' orders are not designed (the shared custom plan's R33; ADR335
+lists them as open). Next, by the lead's decision of 29 November: Task 14p (the builder's rules mended and the
+numbers written again, one commit) and Task 14q (a going day one recorded again, the first periods counted again),
+which replace Tasks 14e and 14f; then the world outside's first step, whose Task 12 writes the numbers once more with
+the cards, whose Task 13 closes the three country services, whose Task 14 is Task 15 here (the opening's own
+report) with traders, and whose Task 18 runs Tasks 16 to 18. The pay fight and the country take turns (ADR335).
 
 ## What the opening's report found, and what was mended (27 November)
 

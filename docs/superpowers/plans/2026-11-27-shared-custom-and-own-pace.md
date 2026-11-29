@@ -2184,6 +2184,14 @@ the probes' logs. Their reports are kept with the lead's notes; what binds is he
   country take turns (ADR335). The country's line goes on with the numbers worked out again (the stage 5 plan's
   Tasks 14e and 14f); the limit from suppliers is an engine rule measured on the bench, and goes to the Director
   with a proposal before it is touched.
+- **R39. Where R33, R37 and R38 point at the numbers (29 November).** They name the stage 5 plan's Tasks 14e and
+  14f. Two independent readers checked those tasks against the code, and they are replaced. Task 14p of that plan
+  is the builder's mended rules, the compiler's wage and the numbers written again, in one commit (machines netted
+  is its decision 5). Task 14q records a going day one again and counts the first eight periods again, with two
+  sums of the hours the limit from suppliers cuts (R34). Read "Tasks 14e and 14f" in R33 and R38 as "Tasks 14p and
+  14q". The world outside's Task 12 no longer carries them: it writes the numbers once more, with the cards. Band
+  4 (R37) is tightened where the three country services are closed, which is the world outside's Task 13,
+  decision 5, not Task 14f.
 
 ## The rules and proofs, task by task
 

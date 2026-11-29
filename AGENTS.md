@@ -50,6 +50,15 @@ Run implementation work through Subagent-Driven Development in the Superpowers p
 
 Rust follows the Google Rust Style Guide, summarized with the EXC-01 to EXC-05 register in `docs/agents/rust-style.md`. Only that register allows an exception.
 
+<!-- Vale: this paragraph preserves literal file, task, and rule identifiers. -->
+<!-- vale Vale.Spelling = NO -->
+<!-- vale ste.UnapprovedWords = NO -->
+<!-- vale ste.NounClusters = NO -->
+Client interface work follows `docs/agents/client-interface.md` (ADR350). Read it before you add a screen, mode, panel, control, colour, or read to `babylon-client`. A mode is a Bevy state in `navigation/`, never a new open or visible flag. Colour and size come from the theme. `mise run check:client-interface` holds the old patterns at ceilings in `interface_gate.toml`. A ceiling only goes down. Do not raise one without an allowance row and its PER issue.
+<!-- vale ste.NounClusters = YES -->
+<!-- vale ste.UnapprovedWords = YES -->
+<!-- vale Vale.Spelling = YES -->
+
 ## Live architecture
 
 <!-- Vale: these paragraphs preserve literal crate, schema, and Linear identifiers. -->

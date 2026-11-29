@@ -1,6 +1,6 @@
 meta:
-  version: 1.96.0
-  updated: '2026-11-18'
+  version: 1.97.0
+  updated: '2026-11-29'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
   # ADR NUMBER ALLOCATION (controller ruling 2026-07-21, v1.0.0 parallel lanes —
@@ -24,7 +24,15 @@ meta:
   # Next mainline free >= 154;
   # ADR160-169 = P26 international-trade lane block (101-trade-activation),
   # allocated by Director ruling 2026-07-27; ADR160 minted at its charter.
+  # ADR350-359 = client interface architecture lane block (PER-372), claimed
+  # 2026-11-29 at its charter (ADR350). The households-and-homes lane holds
+  # ADR300-336 unmerged and still mints upward, so this lane starts clear of it.
 decisions:
+  ADR350_client_interface_architecture:
+    title: The Bevy client follows one interface architecture with a state tree, theme, kit and gate
+    status: accepted
+    date: '2026-11-29'
+    file: ADR350_client_interface_architecture.yaml
   ADR299_wayne_relief_hearing:
     title: Give household groups distinct mandates at the Wayne relief hearing
     status: accepted

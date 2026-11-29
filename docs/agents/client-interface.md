@@ -1,0 +1,167 @@
+# Client Interface Architecture
+
+This page is the governed specification for the Bevy client's interface structure (PER-372).
+ADR350 records the decision and the reasoning. `tools/check_client_interface.py` enforces the
+rules that can be measured, through `mise run check:client-interface`.
+
+Read this page before you add a screen, a mode, a panel, a control, a colour or a database read
+to `rust/crates/babylon-client`.
+
+## What the client is
+
+The game world does not live in Bevy. The Rust engine and PostgreSQL own it. The client reads
+committed periods and holds each read as a snapshot in a resource. Entities and components are
+drawn things only. Player intent leaves the client as a typed command message. This shape stays.
+
+## Layers
+
+A layer can use the layers below it. It cannot name a layer above it.
+
+| Layer | Home | Owns |
+| --- | --- | --- |
+| Screens | `babylon-client`, one plugin for each workspace | Layout of one workspace from kit widgets |
+| Navigation | `babylon-client/src/navigation/` | The state tree and the one reducer that changes it |
+| Read models | `babylon-client` resources | Snapshots of committed periods, one loader pattern |
+| Kit | `babylon-interface` crate, `kit` module | Widgets: frame, plate, key, tabs, list, card, dialog |
+| Theme | `babylon-interface` crate, `theme` module | Colour, size, space, type and stroke tokens |
+| Reads | `babylon-persistence` reader | Authenticated reads of committed periods |
+
+The kit and the theme depend on Bevy only. They cannot name a game subject, a snapshot or the
+reader. The `babylon-interface` crate and the `navigation` module do not exist yet. Stage 1 and
+stage 2 below create them.
+
+## Rules
+
+Each rule states when it binds. A rule that waits for a stage gives the interim instruction.
+
+**UI-01. A mode is a state.** Which screen, menu page, overlay, workspace, rail or map mode is
+showing is a Bevy state: `States`, `SubStates` or `ComputedStates`. Do not add a boolean field
+whose name ends in `open`, `visible`, `expanded` or `shown`. Binds now. Before stage 2, add a
+value to the existing enum for that choice in place of a flag.
+
+**UI-02. One module changes state.** State types live in `navigation/`. Only its reducer writes
+`NextState`. A screen sends a command message and the reducer decides the transition. Binds now.
+
+**UI-03. Input reads a derived state.** A system that must not run under a menu, splash or
+comparison runs in the derived `WorldLive` state. Binds at stage 2. Until then, use the existing
+guard on `menu_open`, `splash_visible` and `comparison_open`; the gate reports its count.
+
+**UI-04. An entity leaves with its state.** A menu, panel or dialog carries `DespawnOnExit` for
+the state that shows it. A heavy scene, such as the map, hides by state and stays spawned.
+Binds at stage 2 for each state as it lands.
+
+**UI-05. The theme owns the look.** Colour, size, space, type style and stroke come from theme
+tokens. Do not write a colour literal outside the theme. Do not round a corner: the design has
+no radius. Binds now. Until stage 1, `palette.rs` and `observer_theme.rs` are the theme.
+
+**UI-06. Controls come from the kit.** Build a control or a frame from a kit widget. Kit widgets
+use Bevy's headless widgets, `Activate` observers, and the `Hovered` and `Pressed` components.
+Do not add a read of the deprecated `Interaction` component. The `Interaction` rule binds now:
+give a new control `ui::pressable()` and a button component that an existing handler reads.
+The kit rule binds at stage 1; until then the gate reports the count of hand-built `Node` trees.
+
+**UI-07. One loader pattern.** A read has one status type with the values idle, loading, ready
+and failed. Its key is the subject and the period. Do not add a status enum for one loader.
+Binds at stage 5.
+
+**UI-08. One subject identity.** Each drawn thing that stands for a game subject carries the
+same subject component. One resource holds the current selection. Do not add a selection type
+for one screen. Binds at stage 5.
+
+**UI-09. Perspective is a state.** The page states which view it shows. A play campaign opens
+in the known-only view. An observer campaign opens in the full view. A full-view value never
+appears on a known-only page. Binds at stage 3.
+
+**UI-10. A screen answers a decision question.** Register each screen as a decision surface and
+state its question, as the constitution requires. Binds now.
+
+## The state tree
+
+The agent designed this tree from the traced code on `dev` at `56483608e`. A stage can change a
+name when the code shows a better one. Change this page in the same commit.
+
+```text
+Screen                          replaces OpeningStage and splash_visible
+├─ Warning
+├─ Intro                        the Production stage, renamed
+├─ Title
+│  └─ TitleMenu                 Home · SavedGames · Campaigns · Settings · Comparison
+└─ InGame
+   ├─ Overlay                   None · PauseMenu · Settings · Comparison
+   │  └─ Popover                None · TimeControls · LensPicker (exists while Overlay is None)
+   └─ Workspace                 replaces PrimaryView
+      ├─ Map
+      │  ├─ MapRail             Inspector · Dossier · History
+      │  └─ MapLayer            Relationships · Money · Readings
+      │     └─ MoneyMode        Unscoped · Flow · Freight · CountyAccounts · Company
+      ├─ Production
+      │  └─ ProductionRail      Closed · Readings · History
+      ├─ Organizer
+      │  └─ OrganizerInspector  the nine existing values
+      └─ Archive                the full page of the in-game wiki
+Perspective                     FullObserver · PlayerKnowledge
+```
+
+`MoneyMode` values carry their choice: `Flow` holds money or labour, and map or Sankey.
+`Freight` holds map or network. `Company` holds parent, consolidated or investment. These are
+the eleven legal modes of the money map.
+
+Two derived states replace repeated conditions. `WorldLive` is `Screen::InGame` with
+`Overlay::None`. `Comparing` is the comparison page in either menu.
+
+| Today | Becomes |
+| --- | --- |
+| `OpeningPresentation.stage`, `splash_visible` | `Screen` |
+| `menu_page`, `menu_open`, `comparison_open` | `TitleMenu` on the title screen, `Overlay` in a game |
+| `disclosure` and its clears by hand | `Popover`, which a new overlay closes without code |
+| `PrimaryView` | `Workspace` |
+| `archive_open`, `history_open` | `MapRail` |
+| `ProductionNavigation.details_open` | `ProductionRail` |
+| `OrganizerInspector` resource | sub-state of `Workspace::Organizer` |
+| `MapLens` variants | `MapLayer`; the metric, kind and good stay in a resource |
+| `MoneyView` freight, books, company, diagram and measure flags | `MoneyMode` |
+| `Perspective` session field | `Perspective` state |
+
+These stay resources: `SessionPhase`, which one module already writes; lens settings; the road
+layer and network sector; preferences; page numbers; and the two expand toggles of the economy
+panel.
+
+## The gate
+
+`mise run check:client-interface` counts each measure in the production source of
+`rust/crates/babylon-client/src`. `rust/crates/babylon-client/interface_gate.toml` holds the
+ceilings. An enforced count must equal its ceiling. A count above the ceiling fails. A count
+below the ceiling fails until the same commit lowers the ceiling, so each ceiling only goes down.
+A ceiling can rise only with an allowance row that names its Linear issue and reason.
+
+| Measure | Rule | Ceiling | State | Falls at |
+| --- | --- | --- | --- | --- |
+| `colour_literals` | UI-05 | 25 | enforced | stage 1 |
+| `rounded_corners` | UI-05 | 3 | enforced | stage 1 |
+| `mode_flag_fields` | UI-01 | 25 | enforced | stages 2 to 4 |
+| `deprecated_interaction` | UI-06 | 89 | enforced | stage 6 |
+| `state_types_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
+| `state_writes_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
+| `modal_guard_tokens` | UI-03 | 236 | reported | stage 2, then enforced |
+| `hand_built_nodes` | UI-06 | 193 | reported | stage 1, then enforced |
+
+A reported measure prints its count and does not fail. The stage that supplies its replacement
+turns it to enforced.
+
+## Stages
+
+Each stage is its own delivery under PER-372. A stage shows its screens in the real window and
+compares them with the design system before the next stage starts.
+
+| Stage | Delivery |
+| --- | --- |
+| 0 | This page, ADR350 and the gate |
+| 1 | Theme tokens in the repository, a generated theme, the first kit widgets and a gallery |
+| 2 | `Screen`, `TitleMenu`, `Overlay` and `Popover`; `WorldLive` replaces the repeated guard |
+| 3 | `Workspace` and its rails; `Perspective` as a state |
+| 4 | `MapLayer` and `MoneyMode` |
+| 5 | One loader pattern and one subject identity |
+| 6 | Each screen on the kit: organizer, production, observer |
+
+Stage 1 adds a crate and touches no existing screen. Stages 2 to 6 change files that lanes in
+flight also change. The Director rules their order against those merges.

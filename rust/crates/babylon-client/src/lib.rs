@@ -36,6 +36,7 @@ pub mod tessellate;
 mod test_support;
 pub mod ui;
 pub mod visual_assets;
+pub mod wiki;
 
 pub mod campaign_browser;
 pub mod observer_audio;

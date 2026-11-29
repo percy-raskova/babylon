@@ -1,6 +1,6 @@
 meta:
   version: 1.96.0
-  updated: '2026-11-18'
+  updated: '2026-11-28'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
   # ADR NUMBER ALLOCATION (controller ruling 2026-07-21, v1.0.0 parallel lanes —
@@ -25,6 +25,11 @@ meta:
   # ADR160-169 = P26 international-trade lane block (101-trade-activation),
   # allocated by Director ruling 2026-07-27; ADR160 minted at its charter.
 decisions:
+  ADR300_in_game_wiki_card_contract:
+    title: The in-game wiki extends Archive pages with typed composed cards
+    status: accepted
+    date: '2026-11-28'
+    file: ADR300_in_game_wiki_card_contract.yaml
   ADR299_wayne_relief_hearing:
     title: Give household groups distinct mandates at the Wayne relief hearing
     status: accepted

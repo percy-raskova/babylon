@@ -112,6 +112,7 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
                 .add_plugins(crate::observer_performance::ObserverPerformancePlugin)
                 // The card and telemetry consume the same scoped Archive resources.
                 .add_plugins(ui::dossier_card::DossierCardPlugin)
+                .add_plugins(crate::wiki::page::WikiPlugin)
                 .add_plugins(session_log::SessionLogPlugin)
                 .insert_resource(PrimaryView::Map)
                 .insert_resource(session)

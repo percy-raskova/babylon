@@ -56,6 +56,11 @@ babylon-material-circuit = { path = "../babylon-material-circuit" }
 # status command uses the separately provisioned full-observer reader, as does
 # the window's full-observer view. Neither receives a writer capability.
 babylon-persistence = { path = "../babylon-persistence" }
+# The in-game wiki resolves an Archive workplace subject to its economy site
+# by recomputing the authored actor id (the SHA-256 prefix of the canonical
+# stable-element key) over business subjects the observer snapshot already
+# returns; babylon-graph owns that canonical encoding.
+babylon-graph = { path = "../babylon-graph" }
 earcut = "0.4.11"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 serde_json = "1"
@@ -75,7 +80,6 @@ log = "0.4"
 # only accepts a `Player` from that same crate version.
 rodio = { version = "0.22", default-features = false, features = ["playback"] }
 babylon-tick = { path = "../babylon-tick" }
-babylon-graph = { path = "../babylon-graph" }
 babylon-bsl = { path = "../babylon-bsl" }
 # PER-23 Slice 3 live proof: the dossier CLI test clones the disposable
 # runtime template, commits real ticks, installs the Archive + reader-role

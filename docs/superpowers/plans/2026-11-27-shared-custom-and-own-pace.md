@@ -1397,6 +1397,239 @@ assertion.
   unchanged, the engine's default tests.
 - [ ] **Step 3: commit.**
 
+### Task 17: The bound on hiring counts a wage only for hours somebody is paid for (engine)
+
+Commit `fix(material-circuit): the bound on hiring counts no wage for unpaid hours`.
+
+**Why.** Counted on 29 November on the rebuilt country, with households opened on a going period's money: nobody is
+let go at the first close, and 13.58 million are let go at the second, set by the first close's bound on hiring. At
+the privately owned sellers of household services the bound cut 1,286.9 million hours by its Money limit at 309 of
+632 workplaces, though their money held (425.2 to 422.2 thousand million dollars) and their sellers were asked for
+99.3% of what they could make. Of the 7,116.2 million hours their people offered, 4,499.5 were funded: the rest is
+the work of working owners and unpaid family, who are paid nothing (`payments/attendance.rs:19-42`,
+`LaborCompensation`). The bound reckons a batch's labor at `per_batch_labor x wage` (`adjustment/bound.rs:416-425`,
+`maker`; the merchants at `:580-586`), and `wage` is `recurring::spare_money::wages` (`spare_money.rs:241-251`): "the
+largest `Wage` rate of each (site, labor unit)". So every hour is charged the wage, also the hours nobody is paid
+for, and a workplace of mostly owners is judged unable to pay hours that cost it nothing. Payroll itself splits a
+workplace's planned hours over its members by the hours each offers (`payments/attendance.rs:322-338`), and the
+price limit already reckons an hour at what the workplace paid for it (`clearing/limit.rs:155-171`,
+`wage_of_hours`). The small test economy has no small owner (ADR318), so the bench never showed it. A probe of this
+change on the same country cut the Money limit there from 1,286.9 million hours at 309 workplaces to 109.3 at 28.
+This mends a defect inside rule A6 ("the hours ... its money can use"); no rule changes.
+
+**Decision.**
+1. **What an hour costs a workplace.** `spare_money::wages` gives, for each (site, labor unit) that has at least
+   one member on a wage (the keys it gives today, no more and no fewer: a pair of owners alone has no key, as
+   today, and the spare money still plans nothing more there), the mean of its members' rates: a `Wage(rate)`
+   member at its rate, a `WorkingOwner` and an `UnpaidFamily` member at nothing, each weighted by the hours the
+   member offered in the period that closes (`economy.member_labor`, the rows of `state.period`,
+   `available_hours`: the weight payroll splits by), rounded UP to the micro-unit so that the test never
+   undercounts. The hours of the period being planned cannot be read there: staffing makes them after the bound
+   (`staffing/place.rs:510-528`, installed by `transition/state.rs:990-998`). Where no member of a pair offered
+   hours in the closing period, the pair keeps the largest `Wage` rate of its terms, as today. The function's
+   comment and, if it helps, its name say what it now gives.
+2. **Its readers.** The bound on hiring (`adjustment/bound.rs:630`) and the plans from spare money
+   (`recurring/spare_money.rs:605`) read the new figure. The restart (`adjustment/restart.rs:481`) calls the same
+   function and its figure does not move: it tests only workplaces whose people offered no hours
+   (`restart.rs:111-113`), and those keep the largest rate. A test of this task pins that.
+3. **Left alone, by name:** the two other reckonings of "the largest wage of a site": `transition/state.rs:862-868`
+   (`staff_in_places`), which feeds the stop rule's limit on persons (`adjustment/standing.rs:285`) and the order
+   of hosts in place staffing (`staffing/place.rs:466-479`). The contract's words "at its wage"
+   (`contracts/material_circuit_v4.yaml:244`) stand and the file is not edited.
+4. **Two wage rates at one (site, unit)** give their weighted mean. No committed world that asks for the bound, the
+   spare money or the restart holds two (the rebuilt country puts every member of a workplace in one labor unit at
+   one wage; the doubled world has one rate a host site), so no digest moves. If one does, stop and tell the lead.
+
+**Tests.** `bound.rs` holds tests of pure functions only; start from `tests/market_clearing/service_support.rs`
+(`ServiceFixture`) as `tests/market_clearing/shared_providers.rs:91` (`the_hiring_bound_counts_both_providers`, the
+one test that reads the bound's rows) does, and add an owner's term and a `MemberLaborCapacityRow` of period 1.
+- `a_working_owner_s_hours_cost_the_bound_no_wage` (red before this task): a maker of 10 hours a batch at a wage
+  of 20,000,000 micros an hour; two members who offered the same hours, one on that wage and one a working owner;
+  no service input; capacity for at least 5 batches, a request of 50 hours, money 500,000,000 micros. The bound
+  allows 5 batches with limit `None`; before this task it allowed 2 (200,000,000 a batch) and said `Money`.
+- `a_workplace_of_owners_alone_is_never_cut_for_wages` (a guard: green before and after): every member a working
+  owner, money 0, no service input: the bound cuts nothing, and `wages` holds no key for the pair.
+- `a_workplace_on_wages_alone_is_bound_as_before`: `the_hiring_bound_counts_both_providers` keeps its figures.
+- `the_spare_money_reads_the_same_hour`: the half-owner workplace's period outlay and its raised batch are reckoned
+  at 100,000,000 micros a batch.
+- `the_restart_still_reckons_a_stopped_workplace_at_its_largest_wage`: on the restart's own fixture
+  (`restart.rs:1660-1760`, members with no hours) the batch cost is as before.
+- The adjustment bench's digests do not move (`-p babylon-material-circuit --test adjustment_bench --run-ignored
+  only`, once): none of its worlds has a working owner.
+
+**Files:** `rust/crates/babylon-material-circuit/src/recurring/spare_money.rs`, `src/adjustment/bound.rs` and
+`src/adjustment/restart.rs` only as far as the call needs, `tests/market_clearing/`. No persistence file, no
+contract. No default test pins a played period of the rebuilt country, so no pin moves.
+
+- [ ] **Step 1: the tests**; the first is red, the others green.
+- [ ] **Step 2: the function.**
+- [ ] **Step 3: the scoped gate**, `binary(shipped_world_bytes)` and `binary(national_household_units)` of
+  `babylon-persistence`, the adjustment bench once; commit.
+
+### Task 18: Freight lots have a bound of their own (engine)
+
+Commit `feat(material-circuit): freight lots have a bound of their own`.
+
+**Why.** A calm country keeps about as many freight lots on the road as the engine's general row bound allows:
+58,336 at the first close and 64,484 at the second on a going period's money, and 65,696 on today's opening, where
+`MAX_MATERIAL_CIRCUIT_ROWS = 65_536` refused the second period (`RowLimit` at `valuation/close.rs:313`). The engine
+has raised a family's bound for the measured country before (`model.rs:15-36`); this does it again.
+
+**Decision.** `pub const MAX_FREIGHT_LOTS: usize = 262_144;` in `model.rs`, with a comment in the form of its
+neighbours ("Designed ceiling after a calm national close held 65,696 freight lots"). It bounds the state's freight
+lots, and the state's and the aid book's lots together. The aid book's own lots keep the general bound, so that the
+bound on a period's aid receipts (`MAX_AID_RECEIPTS_PER_PERIOD`, which the stored record reads as its family limit
+34, `babylon-tick/src/material_world/register.rs:1666`) and the aid book's wire do not move. The places, counted on
+29 November by a probe that lifted them until the country ran, and checked by a second reader (line numbers of
+`c3ece121d`; names bind):
+- `transition/state.rs:153-165`: the state's row limits (the freight length leaves the shared array and gets its
+  own check); `:207` the `take` of `validate_unique_rows` (with more lots than the general bound it answered
+  `DuplicateRow`); `:368` the `take` of `validate_orders_and_freight`; `:539` the `take` over lots in
+  `process_due_freight` (it silently dropped lots past the bound);
+- `aid.rs:219-227` and `transition/outbound/orders.rs:1044-1052`: the aid lots and the state's lots together are
+  at most `MAX_FREIGHT_LOTS`, and the aid lots alone at most `MAX_MATERIAL_CIRCUIT_ROWS`, each refused with
+  `RowLimit` as today;
+- `valuation/book.rs:88` (`from_snapshot`) and `valuation/close.rs:313` (`dispatch`) and `:417` (`dispatch_aid`):
+  the cost book holds the state's and the aid book's lots (`valuation/validation.rs:42`), at most
+  `MAX_FREIGHT_LOTS`;
+- the wire: the state's freight (`wire/state.rs:258-271` and `:374`) and the cost book's (`wire/valuation.rs:35`,
+  `:89`) through `append_bounded_rows` and `decode_bounded_rows`. `wire/aid.rs` is not touched;
+- two derived bounds: `MAX_WORKING_INVENTORY_ROWS` (`inventory.rs:12-13`: one of its two general bounds is freight,
+  so `MAX_INVENTORY_ROWS + MAX_SERVICE_ORDERS + MAX_MATERIAL_CIRCUIT_ROWS + MAX_FREIGHT_LOTS`) and
+  `MAX_COMPANY_BASIS_MOVEMENTS` (`valuation/company_basis.rs:80-82`: a lot's dispatch, loss and arrival each move
+  a basis, `valuation/close.rs:355-372`, `505-528`; say in the hand-off which part of its `16 x` is lots and raise
+  that part; the stored record keeps its own figure for it, `register.rs:1651`).
+Not raised, by name: `MAX_AID_RECEIPTS_PER_PERIOD` and `MAX_MONEY_TRANSFERS_PER_PERIOD` (stored family limits);
+the stored families of arrivals, losses and deliveries, which fall to the general bound (`register.rs:1668`): no
+rebuilt period is stored yet, and the task that first stores one rules them. If you find a bound of the general
+size on a period's dispatch, arrival or handling receipts in the engine, name it in the hand-off and leave it. A
+world under 65,536 lots gives every byte it gives today: no bound is written into a byte or a digest.
+
+**Tests.** Copy the form of `tests/monetary_wire/order_principal_limits.rs:100-160` (rows past the general bound
+in a default test) and `wire/row_limits_tests.rs:17-48` (ids from an index); a lot needs an order and a route, and
+in a monetary state a cost-book row, so use `PhysicalControl`. A state with `MAX_MATERIAL_CIRCUIT_ROWS + 2` freight
+lots of distinct orders is admitted, encodes and decodes to itself, and `validate_unique_rows` accepts it;
+`MAX_FREIGHT_LOTS + 1` lots is `RowLimit` at admission and `WireLimit` at decode; two lots of one order and
+dispatch period are still `DuplicateRow`; aid lots past the general bound are still `RowLimit`.
+
+**Files:** the engine files named above and their tests. No persistence file, no `babylon-tick` file, no contract.
+
+- [ ] **Step 1: the tests**, red.
+- [ ] **Step 2: the constant and its uses.** `grep -n MAX_MATERIAL_CIRCUIT_ROWS` over the engine's `src` once
+  more and list in the hand-off every use you changed.
+- [ ] **Step 3: the scoped gate**, `binary(shipped_world_bytes)`, the adjustment bench once; commit.
+
+### Task 19: A company pays on at the same close, where the world asks for it (engine)
+
+Commit `feat(material-circuit): a company pays on what its workplaces paid it at the same close`.
+
+**Why.** Counted on 28 November: the country's workplaces paid their owners $472 thousand million at the first
+close, $440 of it to 121 companies, and a company pays at a close only what it held when the close began
+(`financial/close.rs:328-403`, `distribute`: every workplace's budget is taken at `:340-353`, `company::pay` runs
+at `:354-355`, then the workplaces pay their owners at `:356-401`). So households receive a company's share one
+period late, and an opening can never be a going period: a company opens with no earnings to pay
+(`valuation/book.rs:57-62`), so the first close pays households less than every later one. The pay fight reads what
+workplaces pay their company (PF7), not what the company holds, so it is not touched.
+
+**Decision.**
+1. **A seventh rule a market policy may name:** `AdjustmentRule::CompaniesPassOn`, tag 7, last in the order, needs
+   none (`adjustment/policy.rs:8-63`: the enum, `tag`, the `NEEDS_NONE` arm of `needs`; its comment says it is not
+   a rule of ADR314 but the lead's ruling of 29 November, R25, listed here because this list is the engine's
+   switchboard and a catalog that does not name it keeps every byte). Nothing decodes the list
+   (`wire/catalog.rs:108-124` writes the tag); `catalog.rs:384` admits through `admit`.
+2. **What it does.** In `distribute`, a world that asks for it calls `company::pay` AFTER the workplaces have paid
+   their owners at that close. The workplace loop posts the cash and the income at once (`close.rs:382-388`), so a
+   company's `eligible_earnings` and its money then hold what its workplaces just paid it; nothing else moves, and
+   everything of `company::pay` stays: its protected contributions, its claims, its floors and remainders, its
+   receipts. A world that does not ask is paid in today's order, to the byte.
+3. **The two matches outside the engine** take the seventh, or the workspace does not build:
+   `babylon-circuit-worlds/src/runner/rules.rs:63-72` (`rule_name`: "companies-pass-on") and
+   `babylon-client/src/small_world/rules.rs:94-101` (`SceneRule::of` gives `None` for it: the small world on the
+   screen has no company and shows no switch for it; change its return to an `Option` and its callers with it).
+4. **Where it is written down.** `contracts/material_circuit_v4.yaml`, the line `ADR314_adjustments` (`:221-227`):
+   the seventh rule is added with its tag, and the stale words "a rule not yet built is refused" go. The contract
+   is pinned: `MATERIAL_CIRCUIT_SOURCE_SHA256` (`src/wire/state.rs:30-34`, asserted by
+   `tests/weighted_freight.rs:382-386`) changes with it, as it did for the sixth rule (`145b1485f`). That constant
+   feeds no byte of a state or a catalog. This task alone may edit that contract (R25).
+5. **The country's bench** gains a set of its own: `RuleSet::Country` in
+   `babylon-persistence/tests/support/country_rules.rs`, the six with benefits and this rule. `AllSix` and
+   `AllSixWithBenefits` keep their lists, so the ignored pinned rows of `the_bench_digests_before_the_squares`
+   (`tests/national_household_units.rs:2278-2410`) do not move. No test plays the new set yet: Task 14 does.
+
+**Tests.**
+- Paying on: the company fixture of `tests/financial_circuit.rs:735-830` (one company over its workplaces, which
+  pins today's order: paid nothing at the first close, then paid) has no market policy, and the rule lives only in
+  `market_clearing.adjustments`. Give a copy of that fixture the smallest market policy that names this rule; if
+  a market policy cannot stand there without a recurring economy, build the pair on the smallest fixture that has
+  both and say which. With `earnings_bps = 10_000`, no future contribution and no opening money of the company:
+  at the first close the owner receives what the workplaces paid the company at that close, the company ends the
+  close with no money, and money is exact.
+- Today's order: the same world without the rule keeps `financial_circuit.rs`'s figures.
+- `refuse_combinations` admits the rule alone and after every admitted list, in tag order only; the tests that
+  list the six (`catalog.rs:1072-1108`, `:1110-1130`) take the seventh.
+- The catalog's bytes: a list with tag 7 writes it after tag 6; a catalog without it is unchanged
+  (`binary(shipped_world_bytes)`, the adjustment bench's digests).
+
+**Files:** `src/adjustment/policy.rs`, `src/adjustment.rs`, `src/financial/close.rs`, `src/catalog.rs` (tests),
+`src/wire/state.rs` (the pinned digest), `contracts/material_circuit_v4.yaml`, `tests/financial_circuit.rs` or the
+fixture you name; `babylon-circuit-worlds/src/runner/rules.rs`; `babylon-client/src/small_world/rules.rs` and its
+callers; `babylon-persistence/tests/support/country_rules.rs` and its users' `match`es.
+
+- [ ] **Step 1: the tests**, red.
+- [ ] **Step 2: the rule, the order of payment, the two matches, the contract and its digest.**
+- [ ] **Step 3: the scoped gate** (the whole workspace's clippy), `binary(shipped_world_bytes)`,
+  `binary(national_household_units)`, the default tests of `babylon-circuit-worlds` and of `babylon-client`'s
+  small world, the adjustment bench once; commit.
+
+### Task 20: A household opens with what a going period leaves it (policy, compiler)
+
+Commit `feat(economy): a household opens with a going period's money`.
+
+**Why.** The opening gives a household two periods of the cost of its needs (`opening/actors.rs:280`; the homes
+design's call 5). In the rebuilt country a household spends what is left on comforts and luxuries (ADR313, O7:
+"only what is left after the last tier is kept"), so that money is spent on day one and never again: counted on 28
+and 29 November, the counties' households open with $564 thousand million and buy for $1,223 on day one against an
+income after tax of $739, and from the second period they hold only what the last close paid them. Opened with
+that ($150 thousand million), they buy for $840 on day one and $849 in the second period, and every trade's pace
+comes out near 1.
+
+**Decision.**
+1. **The side file carries the money.** `[opening_custom]` gains rows `cash`, each `{ household, micros }`:
+   `household` is the household's own name, the local name of its subject key (`household-<label>-<hex of its
+   location>`, `opening/actors.rs:200` and `:511-527`; an aid child's and the support claimant's are their own,
+   `opening/aid.rs:58-104`, `opening/claimant.rs:76-78`), which is unique and stable where a place and a budget
+   label are not (aid children and the claimant share their parent's label and place, and the grain's positions
+   fold into one place). `micros` is what it opens with.
+2. **The policy admits them** on the road of the demand rows (`policy/builder_keys.rs:177-217`, `RawOpeningCustom`;
+   `policy/game.rs`, `OpeningCustom.cash: Vec<CashRow>`; `policy/admission.rs:454,508`): sorted by `household`, no
+   name twice, refused without `shared = true` (`Profile("opening_custom")`). Cash rows are whole or absent on
+   their own: a file may hold them without demand rows, and demand rows without them.
+3. **The compiler applies them last,** where `Demand::read` reads its rows (`opening/pace.rs:198-245`), after every
+   household, aid child and claimant exists and after the aid seed is taken: a parent's money is carved after
+   `actors.rs:280` (`:317-321`, `:341-342`; `aid.rs:361-386`; `claimant.rs:115`), so a row applied there would not
+   be what the household opens with. Where the side file holds cash rows, every household account of every scope
+   (counties, dependencies, regions abroad: one pooled household a location, `opening/external.rs:55-75`) opens
+   with its row's money in place of what the carving left it; the aid organizations keep their seed. A household
+   with no row, and a row that names no household, are each refused with a typed error that carries the name
+   (a new variant of `NationalOpeningError`, not the untyped `Policy`). A side file with no cash row opens as
+   today, to the byte. `economic_catalog/compile.rs` is not touched: a household's opening money becomes its
+   account there as today.
+
+**Tests:** a made side file gives two households of one place, one of them an aid child, their rows' money and the
+rest of the opening unchanged; a missing row, a name twice and a row for no household are each refused by name;
+`a_side_file_with_no_demand_row_keeps_every_byte_of_the_dealt_opening` (`tests/national_household_units.rs:3438-
+3466`) still holds both pins with no cash row. The committed side file holds no cash row until Task 14, so no pin
+moves here.
+
+**Files:** `policy/game.rs`, `policy/builder_keys.rs`, `policy/admission.rs`, `opening/pace.rs` or a small module
+beside it for the rows, the compiler's error type, `tests/national_game_policy.rs`,
+`tests/national_household_units.rs`. (Those two test files hold a blocked task's unfinished work; the run's notes
+say how to treat it.)
+
+- [ ] **Step 1: the tests**, red.
+- [ ] **Step 2: the rows, the admission and the compiler.**
+- [ ] **Step 3: the scoped gate**, `binary(shipped_world_bytes)`, `binary(national_household_units)`; commit.
+
 ## Ruled by the lead on 27 November, after the one check
 
 1. **The bounds.** No register limit binds today (Task 1). The engine's bounds on a period's service orders and
@@ -1533,6 +1766,58 @@ The check's twelve findings are worked into Tasks 9 and 12 to 15. Beside them th
   count once a unit that moved from a short seller to another (the receipts do not tell an order's own part
   from what moved in), so it works an upper bound of the units counted twice and rests only when that bound is
   inside its band.
+
+## Ruled by the lead on 29 November, after six counts of the first periods
+
+The recorder of Task 14 did not rest on 28 November, and the lead counted why before mending it. Six runs on the
+rebuilt country (the recorder to sixty rounds; the payouts of the first closes; eight periods under five settings;
+an opening that repeats itself; the first two closes workplace by workplace; one mended rule) gave this:
+
+- The recorder's totals settle by round 18. What never passed was its rest test: about 125 small pairs change
+  between two values every round.
+- Day one was a spree. The counties' households open with $564 thousand million and buy for $1,223 against an
+  income after tax of $739; from the second period they hold only what the last close paid them. Opened with that
+  ($150), they buy for $840 on day one and $849 in the second period, the rounds rest in 18, and every pace comes
+  out near 1 (household services 1.04, housing 1.06, the shops 0.99; utility 1.005, business services 1.002,
+  leisure 0.929 for the country).
+- A company pays its owners a period late, so the first close paid households $32 where the second paid $508.
+- The engine's general row bound refuses a calm country's freight lots (65,696 against 65,536).
+- The bound on hiring charges a wage on owners' unpaid hours. With that mended in a probe, the second close lets
+  8.4 million go where it let 13.6 million go.
+- Sellers fit their buyers on day one: household services are asked for 99.3% of what their people can make.
+
+Ruled on that, and built by Tasks 17 to 20 before the recorder is written again:
+
+- **R23. The opening is a going period.** Each household opens with what the last close paid it (Task 20 carries the
+  rows; the recorder writes them). ADR313's O7 already has it: only what is left after the last tier is kept. This
+  replaces, for a world whose side file holds cash rows, the homes design's call 5 ("two periods of its needs"),
+  which was the lead's own call there. Told to the Director.
+- **R24. The bound on hiring counts a wage only for paid hours (Task 17).** A defect inside rule A6, mended; no rule
+  changes. The stop rule's limit and the order of hosts keep the largest wage and are named there.
+- **R25. A company pays on at the same close, where the world asks (Task 19).** The lead's ruling, not a rule of
+  ADR314: a seventh switch in the engine's list, so that every existing world keeps its bytes. For this task alone
+  the plan's constraints are lifted so far: it edits `contracts/material_circuit_v4.yaml` with its pinned digest,
+  and one file each of `babylon-circuit-worlds` and `babylon-client`. The pay fight reads what workplaces pay their
+  company (PF7) and is not touched.
+- **R26. Freight lots have a bound of their own (Task 18),** 262,144. The aid book's lots keep the general bound, so
+  no limit of the stored record moves.
+- **R27. The recorder (Task 14) and the proof of day one (Task 15) are written again after these four are built,**
+  once, with one check: the recorder carries the households' money with the table, writes the mean of two rounds,
+  rests on plain totals, and plays `RuleSet::Country`. The unfinished work of 28 November is kept as a patch and is
+  where its builder starts. The texts of Tasks 14 and 15 above stand until then as the record of what was tried.
+- **R28. No pin of the rebuilt country moves in Tasks 17 to 20.** The committed side file gains no row until the
+  recorder runs.
+- **R29. Not mended by these, and counted.** With all four in a probe, 8.4 million are still let go at the second
+  close: the makers of machines 2.5 (they are sent orders for 44% of what they make), public provision 1.5 (asked
+  for 88% of what its people can do), household services 1.9, the makers of food, goods and materials 1.5,
+  business services 0.5. And the slide then feeds itself: 153.0 million at work after the second period, 138.4
+  after the third, 108.5 after the fifth, 73.5 after the eighth. Leisure is bought last and takes the first loss
+  (its sellers are asked for 71% of their hours in the second period), and sellers who pay idle hours run short of
+  money for the next period's. Public transfers halve in the fifth period while the fund still holds a quarter of
+  its money: why is not counted. What follows from that is not this plan's to rule: every trade's own pace by the
+  recorder (the lead's call under ADR330's "pace now, close it later", to be brought to the Director), the design
+  of the machines' orders, and the measurement of one calm year and of one year after a single stoppage, brought
+  to the Director with its figures.
 
 ## The rules and proofs, task by task
 

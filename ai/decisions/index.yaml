@@ -1,5 +1,5 @@
 meta:
-  version: 1.98.0
+  version: 1.99.0
   updated: '2026-11-29'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
@@ -27,6 +27,11 @@ meta:
   # ADR350-359 = client interface architecture lane block (PER-372), claimed
   # 2026-11-29 at its charter (ADR350). The households-and-homes lane holds
   # ADR300-336 unmerged and still mints upward, so this lane starts clear of it.
+  # COLLISION, NOT RESOLVED (2026-11-29): two lanes minted ADR300. The in-game
+  # wiki card contract is here through the merge of feat/in-game-wiki-foundations.
+  # Amendment AM is ADR300 on codex/households-and-homes. The catalog refuses a
+  # duplicate number, so one renumbers before both reach dev. The Director rules
+  # which; a renumber of the wiki record would take ADR352 in this block.
 decisions:
   ADR351_campaign_workspace_in_database:
     title: Save the player's campaign workspace in the database
@@ -38,6 +43,11 @@ decisions:
     status: accepted
     date: '2026-11-29'
     file: ADR350_client_interface_architecture.yaml
+  ADR300_in_game_wiki_card_contract:
+    title: The in-game wiki extends Archive pages with typed composed cards
+    status: accepted
+    date: '2026-11-28'
+    file: ADR300_in_game_wiki_card_contract.yaml
   ADR299_wayne_relief_hearing:
     title: Give household groups distinct mandates at the Wayne relief hearing
     status: accepted

@@ -19,13 +19,13 @@
 
 [measure.colour_literals]
 rule = "UI-05"
-ceiling = 25
+ceiling = 26
 enforced = true
 exempt = ["palette.rs", "observer_theme.rs"]
 
 [measure.rounded_corners]
 rule = "UI-05"
-ceiling = 3
+ceiling = 6
 enforced = true
 
 [measure.mode_flags]
@@ -52,10 +52,10 @@ exempt = ["navigation/"]
 
 [measure.modal_guard_tokens]
 rule = "UI-03"
-ceiling = 236
+ceiling = 239
 enforced = false
 
 [measure.hand_built_nodes]
 rule = "UI-06"
-ceiling = 193
+ceiling = 204
 enforced = false

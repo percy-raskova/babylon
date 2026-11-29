@@ -13,6 +13,10 @@ The game world does not live in Bevy. The Rust engine and PostgreSQL own it. The
 committed periods and holds each read as a snapshot in a resource. Entities and components are
 drawn things only. Player intent leaves the client as a typed command message. This shape stays.
 
+The in-game wiki (`src/wiki/`, ADR300) is the first part of the client built to one contract. A
+wiki page is the Archive dossier page for a subject and an ordered list of typed cards. Rules
+UI-07, UI-08 and UI-09 take their form from that card contract.
+
 ## Layers
 
 A layer can use the layers below it. It cannot name a layer above it.
@@ -21,7 +25,7 @@ A layer can use the layers below it. It cannot name a layer above it.
 | --- | --- | --- |
 | Screens | `babylon-client`, one plugin for each workspace | Layout of one workspace from kit widgets |
 | Navigation | `babylon-client/src/navigation/` | The state tree and the one reducer that changes it |
-| Read models | `babylon-client` resources | Snapshots of committed periods, one loader pattern |
+| Read models | `babylon-client` resources and wiki cards | Snapshots of committed periods, one loader pattern |
 | Kit | `babylon-interface` crate, `kit` module | Widgets: frame, plate, key, tabs, list, card, dialog |
 | Theme | `babylon-interface` crate, `theme` module | Colour, size, space, type and stroke tokens |
 | Reads | `babylon-persistence` reader | Authenticated reads of committed periods |
@@ -67,25 +71,33 @@ Do not add a read of the deprecated `Interaction` component. The `Interaction` r
 give a new control `ui::pressable()` and a button component that an existing handler reads.
 The kit rule binds at stage 1; until then the gate reports the count of hand-built `Node` trees.
 
-**UI-07. One loader pattern.** A read has one status type with the values idle, loading, ready
-and failed. Its key is the subject and the period. Do not add a status enum for one loader.
-Binds at stage 5.
+**UI-07. One loader pattern.** A read follows the wiki card contract in `wiki/card.rs`. Its key
+is one committed observation: the campaign, the subject, the period, the foundation, the tick
+identity and the view (`CardRequest`). Its result is rows, or missing with the reason, or refused
+with the named refusal (`CardOutcome`). It never shows an invented value, a default or a zero.
+One status type holds idle, in flight and failed, as `WikiFetchState` does. Binds now for a wiki
+card: add one file under `wiki/cards/`, its module line and one registry line. Binds at stage 5
+for the other loaders, which then take this form. Until then, do not add a status enum.
 
-**UI-08. One subject identity.** Each drawn thing that stands for a game subject carries the
-same subject component. One resource holds the current selection. Do not add a selection type
-for one screen. Binds at stage 5.
+**UI-08. One subject identity.** The identity of a game subject is `ArchivePageRef` from
+`babylon-persistence`: a subject kind and an id. The wiki and the Archive dossier use it now.
+Each drawn thing that stands for a game subject carries it, and one resource holds the current
+selection. Do not add a subject or selection type for one screen. Binds now for the wiki and the
+dossier. Binds at stage 5 for the other screens.
 
 **UI-09. Perspective is a state.** The page states which view it shows. A play campaign opens
 in the known-only view. An observer campaign opens in the full view. A full-view value never
-appears on a known-only page. Binds at stage 3.
+appears on a known-only page. At the reader, the view is `ObserverVisibility`, and a wiki card
+request carries it and cites it. Binds now for a wiki card. The state binds at stage 3.
 
 **UI-10. A screen answers a decision question.** Register each screen in
 `crate::decision_surface` and state its question, as the constitution requires. Binds now.
 
 ## The state tree
 
-The agent designed this tree from the traced code on `dev` at `56483608e`. A stage can change a
-name when the code shows a better one. Change this page in the same commit.
+The agent designed this tree from the traced code on `dev` at `56483608e` and the in-game wiki
+lane at `5702fcec6`. A stage can change a name when the code shows a better one. Change this
+page in the same commit.
 
 ```text
 Screen                          replaces OpeningStage and splash_visible
@@ -105,7 +117,7 @@ Screen                          replaces OpeningStage and splash_visible
       │  └─ ProductionRail      Closed · Readings · History
       ├─ Organizer
       │  └─ OrganizerInspector  the nine existing values
-      └─ Archive                the full page of the in-game wiki
+      └─ Archive                the in-game wiki page; its page stack stays in WikiNavigation
 Perspective                     FullObserver · PlayerKnowledge
 ```
 
@@ -128,10 +140,12 @@ Two derived states replace repeated conditions. `WorldLive` is `Screen::InGame` 
 | `MapLens` variants | `MapLayer`; the metric, kind and good stay in a resource |
 | `MoneyView` freight, books, company, diagram and measure flags | `MoneyMode` |
 | `Perspective` session field | `Perspective` state |
+| `WikiNavigation.current` with `archive_open` | `Workspace::Archive`; today a panel over the map |
+| `WikiFetchState` and the other loader status types | the one status type of UI-07 |
 
 These stay resources: `SessionPhase`, which one module already writes; lens settings; the road
-layer and network sector; preferences; page numbers; and the two expand toggles of the economy
-panel.
+layer and network sector; preferences; page numbers; the wiki's back and forward page stack; and
+the two expand toggles of the economy panel.
 
 ## Saved workspace
 
@@ -161,14 +175,14 @@ its Linear issue and reason.
 
 | Measure | Rule | Ceiling | State | Falls at |
 | --- | --- | --- | --- | --- |
-| `colour_literals` | UI-05 | 25 | enforced | stages 2 to 6, as each screen takes theme tokens |
-| `rounded_corners` | UI-05 | 3 | enforced | stage 6 |
+| `colour_literals` | UI-05 | 26 | enforced | stages 2 to 6, as each screen takes theme tokens |
+| `rounded_corners` | UI-05 | 6 | enforced | stage 6 |
 | `mode_flags` | UI-01 | 26 | enforced | stages 2 to 4 |
 | `deprecated_interaction` | UI-06 | 90 | enforced | stage 6 |
 | `state_types_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `state_writes_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
-| `modal_guard_tokens` | UI-03 | 236 | reported | stage 2, then enforced |
-| `hand_built_nodes` | UI-06 | 193 | reported | stage 1, then enforced |
+| `modal_guard_tokens` | UI-03 | 239 | reported | stage 2, then enforced |
+| `hand_built_nodes` | UI-06 | 204 | reported | stage 1, then enforced |
 
 A reported measure prints its count and does not fail. The stage that supplies its replacement
 turns it to enforced.

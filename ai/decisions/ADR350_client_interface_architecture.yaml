@@ -31,14 +31,21 @@ ADR350_client_interface_architecture:
       hand in about 20 places.
     - Five modules write the flags. A game starts as a side effect of the title
       menu closing.
-    - Three palettes exist. 25 colour literals sit outside them. 193 interface
-      nodes are built by hand, and the source names Bevy's deprecated
-      Interaction 90 times.
+    - Three palettes exist. With the in-game wiki lane merged, 26 colour
+      literals sit outside them, 204 interface nodes are built by hand, and
+      the source names Bevy's deprecated Interaction 90 times.
     - At least six loaders carry three hand-written status types. Thirteen
       subject and selection types name the same game subjects.
 
     Each fault came from a correct local change that had no structure to join.
     A rule in prose did not stop the next change from repeating it.
+
+    The in-game wiki lane (ADR300, merged into this lane at 5702fcec6) is the
+    exception. It builds each card to one contract: one subject, one decision
+    question, one typed read at one committed observation, one pure
+    composition, and a citation. It also adds a fourth hand-written loader
+    status, three rounded corners, one colour literal, and a page panel whose
+    visibility repeats the menu, splash and comparison guard.
   decision: |
     docs/agents/client-interface.md is the governed specification. It holds the
     layers, rules UI-01 to UI-10, the state tree, the gate measures and the
@@ -59,7 +66,11 @@ ADR350_client_interface_architecture:
     4. SessionPhase stays a resource. One module already writes it, and it
        follows the transport, not the player's navigation.
     5. Menus and panels despawn when their state exits. Heavy scenes hide.
-    6. One loader pattern and one subject identity replace the separate ones.
+    6. One loader pattern and one subject identity replace the separate ones,
+       and both take the form of the wiki card contract. The subject identity
+       is ArchivePageRef. A read is keyed by one committed observation and its
+       view. Its result is rows, missing with a reason, or refused with a
+       reason, and never an invented value.
     7. A play campaign opens in the known-only view and an observer campaign in
        the full view, as the 28 November 2026 wiki ruling requires.
     8. A gate counts eight measures in the production source of the client.
@@ -69,12 +80,10 @@ ADR350_client_interface_architecture:
        enforced: the modal guard until WorldLive, and hand-built nodes until
        the kit.
     9. A ceiling can rise, and a measure can gain an exempt path, only through
-       an allowance row that names a Linear issue and a reason. Two lanes in
-       flight exceed today's ceilings and record allowance rows at merge:
-       households and homes (two colour literals), and the in-game wiki (one
-       colour literal and three rounded corners, in two rows). An allowance is
-       a recorded debt. The three corners still break UI-05, and stage 6
-       removes them.
+       an allowance row that names a Linear issue and a reason. An allowance
+       is a recorded debt. The ceilings are the counts on this lane with the
+       in-game wiki merged, so that lane needs no row. The households and
+       homes lane adds two colour literals and records one row at its merge.
     10. Migration runs in seven stages, 0 to 6. Stage 0 is this record, the
         specification and the gate. Stage 1 adds the crate and changes no
         existing screen.
@@ -117,6 +126,8 @@ ADR350_client_interface_architecture:
     Each later stage shows its screens in the real window, compares them with
     the design system, and names every legal transition in a state test.
   related:
+    - ADR300_in_game_wiki_card_contract
+    - ADR351_campaign_workspace_in_database
     - ADR186_bevy_cutover_amendment_af
     - ADR256_same_window_campaign_lifecycle
     - ADR262_native_organizer_practice

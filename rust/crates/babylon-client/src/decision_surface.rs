@@ -18,16 +18,18 @@ pub enum SurfaceId {
     ObserverShell,
     ObserverProduction,
     OrganizerWorkspace,
+    ArchiveWiki,
 }
 
 impl SurfaceId {
     /// Complete closed set used by the manifest-exhaustiveness sentinel.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::TitleLockup,
         Self::CountyDossier,
         Self::ObserverShell,
         Self::ObserverProduction,
         Self::OrganizerWorkspace,
+        Self::ArchiveWiki,
     ];
 }
 
@@ -39,6 +41,7 @@ impl fmt::Display for SurfaceId {
             Self::ObserverShell => "observer-shell",
             Self::ObserverProduction => "observer-production",
             Self::OrganizerWorkspace => "organizer-workspace",
+            Self::ArchiveWiki => "archive-wiki",
         })
     }
 }
@@ -347,6 +350,40 @@ pub const SHIPPED_SURFACE_MANIFEST: &[DecisionSurfaceContract] = &[
         archive_subjects: &["county/<geoid>", "place/<geoid>"],
         admin_debug_exempt: false,
     },
+    DecisionSurfaceContract {
+        id: SurfaceId::ArchiveWiki,
+        role: DecisionSurfaceRole::Observer,
+        decision_question: Some(
+            "What does the committed record show about this subject at the viewed period, and what does each card verify from it?",
+        ),
+        visible_signals: &[
+            "typed cards bound to the exact committed observation",
+            "retained Archive dossier through the fog-safe reader",
+            "every card cites its committed period",
+        ],
+        visible_uncertainty: &[
+            "unknown subjects render fog chips with zero label bytes",
+            "a missing read names what is missing, never zero",
+            "Archive materialization lag: verified tick behind the durable tail",
+        ],
+        fog_requirements: &[
+            "known-only Archive reads through the fog-safe reader role",
+            "full-observer and known-preview views never mix on one page",
+            "reader credentials carry no writer authority",
+        ],
+        actions: INVESTIGATE_SEALED,
+        expected_receipts: &[
+            "committed tick identity cited by every card",
+            "typed reader rows or a named refusal per card",
+        ],
+        archive_subjects: &[
+            "county/<geoid>",
+            "place/<geoid>",
+            "workplace/<actor>",
+            "organization/<actor>",
+        ],
+        admin_debug_exempt: false,
+    },
     gameplay_surface(
         SurfaceId::CountyDossier,
         "What is true here, and what would Investigation reveal?",
@@ -463,5 +500,22 @@ mod tests {
             Err(DecisionSurfaceContractError::MissingActions)
         );
         assert!(!contract.satisfies_gameplay_gate());
+    }
+
+    #[test]
+    fn the_archive_wiki_surface_declares_an_observer_contract_without_a_gate() {
+        let contract = contract_for(SurfaceId::ArchiveWiki);
+        assert!(contract.validate().is_ok());
+        assert_eq!(contract.role, DecisionSurfaceRole::Observer);
+        assert!(!contract.admin_debug_exempt);
+        assert!(contract
+            .decision_question
+            .is_some_and(|question| question.ends_with('?')));
+        assert!(SurfaceId::ALL.contains(&SurfaceId::ArchiveWiki));
+        assert_eq!(SurfaceId::ALL.len(), 6);
+        assert!(
+            !contract.satisfies_gameplay_gate(),
+            "no wiki display claims a gameplay gate before Gate 5"
+        );
     }
 }

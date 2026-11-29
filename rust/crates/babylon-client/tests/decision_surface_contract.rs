@@ -83,6 +83,7 @@ fn observer_app() -> App {
         .add_plugins(babylon_client::observer_history::ObserverHistoryPlugin)
         .add_plugins(babylon_client::organizer::OrganizerPlugin)
         .add_plugins(babylon_client::ui::dossier_card::DossierCardPlugin)
+        .add_plugins(babylon_client::wiki::page::WikiPlugin)
         .add_plugins(babylon_client::session_log::SessionLogPlugin)
         .init_resource::<ObserverAudioSettings>()
         .init_resource::<UiScale>()
@@ -437,6 +438,7 @@ fn every_shipped_visual_entity_declares_a_manifest_surface() {
         SurfaceId::ObserverShell,
         SurfaceId::ObserverProduction,
         SurfaceId::OrganizerWorkspace,
+        SurfaceId::ArchiveWiki,
     ]);
     assert_eq!(observer_ids, observer_surfaces);
     assert_eq!(observer_ids, SurfaceId::ALL.into_iter().collect());

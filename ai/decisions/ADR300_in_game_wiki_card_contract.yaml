@@ -1,0 +1,59 @@
+ADR300_in_game_wiki_card_contract:
+  status: accepted
+  date: '2026-11-28'
+  title: The in-game wiki extends Archive pages with typed composed cards
+  evidence_class: Designed
+  authority: Director rulings of 2026-11-28 settle the wiki brief, and repository rules require this record.
+  context: |
+    The Director asked for an in-game wiki in the Bevy client that reads the
+    live game database and stays current, page by page, as the player's main
+    in-depth way into the data. The Archive dossier already supplies cited
+    county, place, workplace and organization pages through the fog-safe
+    reader, and the observer economy readers already supply committed,
+    frame-bound economy reads. A second page system beside the Archive would
+    duplicate page identity, fog and citation machinery.
+  decision: |
+    Keep one page system. A wiki page is the retained Archive dossier page
+    for its subject, plus an ordered list of typed cards under it. One card
+    is one subject, one decision question, one typed read against an
+    existing reader capability, one pure composition function, and a
+    citation back to the committed period it read.
+
+    A registry keyed by card kind makes a new card one new file plus its
+    module declaration in `cards.rs` plus one registry line, never an edit
+    to shared code. A card shows only what its reader returns. An empty
+    read says what is missing and why; a refused read names the typed
+    refusal; neither invents a value, a default or a zero. In play every
+    read runs through the known-only capability; the full view exists only
+    in observer mode; the page states which view it shows, and the two
+    never mix on one page.
+
+    The wiki declares its own surface in the decision-surface manifest.
+    Its player actions stay sealed, so no wiki display claims a gameplay
+    gate.
+  alternatives: |
+    A second page system beside the Archive would duplicate subject
+    identity, fog handling and citations. Markdown-first rendering would
+    bypass the typed reads that carry provenance. Per-card ad-hoc database
+    access would break the capability split between known-only play reads
+    and the full observer view.
+  consequences: |
+    The card contract adds presentation only. It introduces no new subject
+    kind, table, view, producer, migration, primitive or reserved theory
+    line. Organization state, territory and membership views have no reader
+    method today; cards that would need them are refused and reported
+    rather than invented. Language-model narrative remains a later, separate
+    layer and never supplies a fact.
+  verification:
+    - Registry tests pin unique kinds, one decision question per card and the
+      served page kinds.
+    - Composition tests pin exact row order and exact money bytes, and a
+      zero line stays explicit where the discipline publishes it.
+    - The published-period identity check refuses campaign, period, site,
+      foundation or tick drift.
+    - The real client shows the business page through the known-only view in
+      play, on screen at a committed period. No shipped world pairs a
+      workplace page with the observer view, so the full-view row
+      compositions are unit-pinned rather than seen on screen.
+  source_record: docs/superpowers/plans/2026-11-28-in-game-wiki-foundations-brief.md
+  implementation_record: rust/crates/babylon-client/src/wiki/

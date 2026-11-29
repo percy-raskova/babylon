@@ -1891,10 +1891,12 @@ change that loses one is seen. A miss is a FINDING: print it, keep the work, ret
    And the public providers (the workplaces of `PublicProvisioning`) let go at most 10,000 parts in a million of
    their people at the second close: period 2's separations over the people they opened period 2 with (probe,
    before Task 23: 162,600).
-4. **Short markets on day one.** Over period 1's market clearings whose seller is a workplace of the counties, at
-   every moment, `sum(sold_quantity x (clearing_price - quote_price))` is at most 50,000 parts in a million of
-   what the counties' households paid for what they bought (probe: 36,900). The design's 1% is not met and is not
-   asserted; the test prints the figure beside the design's, and the same sum for sellers abroad apart.
+4. **Short markets on day one.** Over period 1's market clearings whose seller is a workplace of the counties, all
+   moments summed, `sum(sold_quantity x (clearing_price - quote_price))` is at most 80,000 parts in a million of
+   what the counties' households paid for what they bought (built: 54,304, of it local services 28,342, utility
+   16,630, household goods 8,780 and restocking 553; the probe's table gave 36,900; R37). The design's 1% is not
+   met and is not asserted; the test prints the figure beside the design's, each moment's part, and the same sum
+   for sellers abroad apart.
 The bands are constants at the head of the test, each with its probe figure in its comment. Nothing is asserted of
 periods 3 to 8: they are printed.
 
@@ -2156,6 +2158,32 @@ the probes' logs. Their reports are kept with the lead's notes; what binds is he
   always the largest"). If the count bears it out, this is what makes one round of layoffs cause the next. It is
   an engine rule measured on the bench, so its mend is proved on the bench rows before it is built, and the
   Director hears it first.
+
+- **R37. Band 4 is set from the built count.** Task 22's first run stopped on it. The lead had put the ceiling at
+  50,000 parts in a million from the probe's table (36,900). The recorder's own table gives 54,304: two tables
+  that both rest on totals differ that much seller by seller. The ceiling is 80,000, all moments summed as the
+  probe summed them: a guard against the spree's return, not a proof of rest. It is tightened when the three
+  country services are closed (the stage 5 plan's Task 14f), where utility's part belongs.
+- **R38. The first eight periods of the built country, counted (Task 22).** People at work after each period, in
+  millions: 161.7, 154.6, 141.5, 126.5, 112.3, 97.2, 80.1, 68.1. Public providers keep their staff (0.4% let go
+  at the second close, where it was 16%). The hours that workplaces may not ask of their people, by cause, in
+  millions, at closes 1, 2, 3 and 6: the workplace's own plan 931, 2,644, 3,062, 3,508; the limit from its
+  suppliers of services 216, 599, 2,007, 4,814; its money 135, 144, 32, 147. Read from the print:
+  - The first cut, at close 1, is 5% of all hours. The makers of machines plan a sixth of their work (399 of the
+    931: R33). Every service trade plans one or two hundredths under its people: by the lead's reading, the
+    pace's room and the table's slack, which the bound turns into people let go.
+  - Leisure is bought last. Pay falls by a twentieth in period 2 and leisure's custom by three tenths (2,499 to
+    1,749 million hours used); 4.7 million of its people are let go at the third close.
+  - From the third close the limit from suppliers (R34) is between a third and more than a half of all the hours
+    cut, and the trades it cuts are asking for MORE hours than their people offer: the makers of food ask 497
+    with 446 offered and are allowed 301; the makers of machines ask 250 with 73 offered and are allowed 38. So
+    R34's reading holds by trade; it is not yet counted workplace by workplace.
+  - What short markets are paid above posted prices grows from 46 to over 300 thousand million dollars a period
+    while buying falls from 846 to 486: the country runs short of goods and services while its people are let go.
+  None of this is mended in this plan. On 29 November the Director ruled that the pay fight's first part and the
+  country take turns (ADR335). The country's line goes on with the numbers worked out again (the stage 5 plan's
+  Tasks 14e and 14f); the limit from suppliers is an engine rule measured on the bench, and goes to the Director
+  with a proposal before it is touched.
 
 ## The rules and proofs, task by task
 

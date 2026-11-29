@@ -204,6 +204,69 @@ def test_accepted_decision_and_index_name_the_live_policy_version() -> None:
     assert f"printf '%s\\n' +{channel}" in policy
 
 
+# Where the shell contracts may stage their storage, most preferred first. GitHub's runners keep
+# /tmp on the root mount. systemd mounts /dev/shm as a filesystem of its own, so a runner and a
+# developer's machine stage on the same kind of mount.
+_CONTRACT_STAGING_CANDIDATES = ("/dev/shm", "/tmp")
+
+
+def _mount_target(directory: str) -> str:
+    """Name the mount point of the filesystem that holds a folder."""
+    return subprocess.check_output(
+        ["findmnt", "--first-only", "--noheadings", "--output", "TARGET", "--target", directory],
+        text=True,
+    ).strip()
+
+
+def _contract_staging() -> tuple[str, str]:
+    """Pick the temporary folder the contracts stage storage in, and name the mount that holds it.
+
+    The policy contract names ``/`` as a mounted volume that does not hold lane b's storage. On the
+    root mount that is false: the dispatcher rightly admits the storage and the case has nothing to
+    refuse. So the staging mount must not be the root mount, and scripts must be able to run there.
+    """
+    refused = []
+    for candidate in _CONTRACT_STAGING_CANDIDATES:
+        if not Path(candidate).is_dir() or not os.access(candidate, os.W_OK | os.X_OK):
+            refused.append(f"{candidate} is not a writable folder")
+        elif os.statvfs(candidate).f_flag & os.ST_NOEXEC:
+            refused.append(f"{candidate} is mounted noexec")
+        elif (mount := _mount_target(candidate)) == "/":
+            refused.append(f"{candidate} lies on the root mount")
+        else:
+            return candidate, mount
+    pytest.fail(
+        "the host policy contracts need a temporary folder on a mount of its own where scripts "
+        "may run, and none of these serves: " + "; ".join(refused)
+    )
+
+
+@pytest.mark.unit
+def test_contract_staging_takes_the_first_folder_off_the_root_mount(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A folder on the root mount is passed over for the next one."""
+    mounts = dict(zip(_CONTRACT_STAGING_CANDIDATES, ("/", "/elsewhere"), strict=True))
+    monkeypatch.setattr(os, "access", lambda *_: True)
+    monkeypatch.setattr(os, "statvfs", lambda _: os.statvfs_result((0,) * 10))
+    monkeypatch.setattr(Path, "is_dir", lambda _: True)
+    monkeypatch.setitem(globals(), "_mount_target", mounts.__getitem__)
+    assert _contract_staging() == (_CONTRACT_STAGING_CANDIDATES[1], "/elsewhere")
+
+
+@pytest.mark.unit
+def test_contract_staging_refuses_a_machine_with_only_the_root_mount(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Staging on the root mount would leave the contract a case with nothing to refuse."""
+    monkeypatch.setattr(os, "access", lambda *_: True)
+    monkeypatch.setattr(os, "statvfs", lambda _: os.statvfs_result((0,) * 10))
+    monkeypatch.setattr(Path, "is_dir", lambda _: True)
+    monkeypatch.setitem(globals(), "_mount_target", lambda _: "/")
+    with pytest.raises(pytest.fail.Exception, match="lies on the root mount"):
+        _contract_staging()
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize("contract", ("policy-contract.sh", "installer-contract.sh"))
 def test_host_shell_contracts_pass(contract: str, tmp_path: Path) -> None:
@@ -213,10 +276,7 @@ def test_host_shell_contracts_pass(contract: str, tmp_path: Path) -> None:
     shutil.copytree(HOST_ROOT, fixture_host)
     # Exercise real mount checks on the fixture filesystem. Only the copied policy
     # uses fixture paths and a checksum for a local stand-in release asset.
-    mount = subprocess.check_output(
-        ["findmnt", "--first-only", "--noheadings", "--output", "TARGET", "--target", "/tmp"],
-        text=True,
-    ).strip()
+    staging, mount = _contract_staging()
     asset = tmp_path / "budget-asset"
     asset.write_text("#!/bin/sh\nexit 0\n")
     policy = fixture_host / "policy.sh"
@@ -264,7 +324,7 @@ def test_host_shell_contracts_pass(contract: str, tmp_path: Path) -> None:
         cwd=REPO_ROOT,
         env={
             **os.environ,
-            "TMPDIR": "/tmp",
+            "TMPDIR": staging,
             "HOST_CONTRACT_BUDGET_ASSET": str(asset),
             "HOST_CONTRACT_V12": str(HOST_POLICY_FIXTURES / "v12.tar.gz"),
             "HOST_CONTRACT_V13": str(HOST_POLICY_FIXTURES / "v13.tar.gz"),

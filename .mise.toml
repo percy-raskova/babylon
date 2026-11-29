@@ -144,7 +144,7 @@ depends = ["check:static", "check:governance-mass", "check:adr-catalog", "test:u
 
 [tasks."check:static"]
 description = "Hosted Fast Gate leaves, reusable locally without source rewrites or reference data"
-depends = ["check:hygiene", "check:dynamic-linking-fence", "check:client-interface", "lint:check", "format:check", "typecheck", "check:lock"]
+depends = ["check:hygiene", "check:dynamic-linking-fence", "check:client-interface", "check:interface-theme", "lint:check", "format:check", "typecheck", "check:lock"]
 
 [tasks."check:full-local"]
 description = "Canonical check plus workstation data-path and reference-catalog probes"
@@ -189,6 +189,14 @@ run = "./tools/check_dynamic_linking_fence.sh"
 [tasks."check:client-interface"]
 description = "Client interface gate (ADR350): old interface patterns stay at their ceilings"
 run = "uv run --frozen python tools/check_client_interface.py"
+
+[tasks."interface:theme"]
+description = "Regenerate the interface crate's theme constants from its design tokens"
+run = "uv run --frozen python tools/generate_interface_theme.py"
+
+[tasks."check:interface-theme"]
+description = "Interface theme gate: the generated constants match tokens.json"
+run = "uv run --frozen python tools/generate_interface_theme.py --check"
 
 [tasks."check:ceremony"]
 description = "Baseline-ceremony gate (§6.5): commits touching tests/baselines/** must carry Baselines: blessed(<slug>)"

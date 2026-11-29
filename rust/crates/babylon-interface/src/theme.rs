@@ -1,0 +1,43 @@
+//! The design tokens as Rust constants.
+
+mod generated;
+
+pub use generated::*;
+
+#[cfg(test)]
+mod tests {
+    use super::{ColorToken, ThemeId, TypeStyle};
+
+    #[test]
+    fn color_tokens_have_unique_names() {
+        let mut names: Vec<&str> = ColorToken::ALL.iter().map(|token| token.name()).collect();
+        names.sort_unstable();
+        let total = names.len();
+        names.dedup();
+        assert_eq!(names.len(), total);
+    }
+
+    #[test]
+    fn field_in_play_is_the_dark_red_ground() {
+        assert_eq!(ColorToken::Field.rgba(ThemeId::Play), [26, 0, 0, 255]);
+    }
+
+    #[test]
+    fn plate_glass_is_translucent() {
+        assert_eq!(ColorToken::PlateGlass.rgba(ThemeId::Play)[3], 237);
+    }
+
+    #[test]
+    fn well_equals_field_in_both_themes() {
+        for theme in [ThemeId::Play, ThemeId::Observer] {
+            assert_eq!(ColorToken::Well.rgba(theme), ColorToken::Field.rgba(theme));
+        }
+    }
+
+    #[test]
+    fn nameplate_spacing_is_em_times_size() {
+        let spec = TypeStyle::Nameplate.spec();
+        assert!((spec.size - 15.0).abs() < 0.001);
+        assert!((spec.letter_spacing - 2.1).abs() < 0.001);
+    }
+}

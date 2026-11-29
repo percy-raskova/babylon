@@ -37,6 +37,8 @@ inputs. Nested worktrees must exclude the parent checkout's Mise configuration.
 ```bash
 mise run check:static                 # Retained static contracts, lint, types, lock
 mise run check:client-interface        # Client interface gate (ADR350): ceilings on old patterns
+mise run check:interface-theme        # Generated interface theme matches tokens.json
+mise run interface:theme              # Regenerate the interface theme constants
 mise run check                        # Static checks, governance, and Python unit tests
 mise run test:q -- tests/unit/PATH.py # One Python test file
 mise run rust:test:q -- -p CRATE       # Scoped native tests with reports

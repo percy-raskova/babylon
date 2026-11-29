@@ -7,7 +7,16 @@ use super::card::CardSpec;
 
 /// Every shipped card, in the order pages render them.
 pub const WIKI_CARDS: &[CardSpec] = &[
+    super::cards::business_identity::SPEC,
     super::cards::business_balance_sheet::SPEC,
     super::cards::business_income::SPEC,
     super::cards::business_cash_flow::SPEC,
+    super::cards::business_accounts::SPEC,
+    super::cards::business_sites::SPEC,
+    super::cards::business_stock::SPEC,
+    super::cards::business_staff::SPEC,
+    super::cards::business_hours::SPEC,
+    super::cards::business_money_flows::SPEC,
+    super::cards::business_procurement::SPEC,
+    super::cards::organization_report::SPEC,
 ];

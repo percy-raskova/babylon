@@ -3,10 +3,20 @@
 //! The shared seams live in `access`, the leaf module every card reads
 //! through: the reader capability selected by the page's declared view, and
 //! the published-period identity check that binds each read to the exact
-//! committed observation.
+//! committed observation. The page's owning-company binding reads through it
+//! too, so every database visibility decision stays in one leaf.
 
-mod access;
+pub(crate) mod access;
 
+pub mod business_accounts;
 pub mod business_balance_sheet;
 pub mod business_cash_flow;
+pub mod business_hours;
+pub mod business_identity;
 pub mod business_income;
+pub mod business_money_flows;
+pub mod business_procurement;
+pub mod business_sites;
+pub mod business_staff;
+pub mod business_stock;
+pub mod organization_report;

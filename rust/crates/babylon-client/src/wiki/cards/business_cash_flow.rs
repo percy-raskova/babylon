@@ -202,6 +202,7 @@ mod tests {
             tick_hash: Some([0xcd; 32]),
             visibility: ObserverVisibility::FullObserver,
             workplace_site: Some(SiteId::from_bytes([4; 32])),
+            workplace_company: None,
         }
     }
 
@@ -237,6 +238,7 @@ mod tests {
     fn render_reports_a_missing_binding_before_any_read() {
         let request = CardRequest {
             workplace_site: None,
+            workplace_company: None,
             ..request()
         };
         match render(&request) {

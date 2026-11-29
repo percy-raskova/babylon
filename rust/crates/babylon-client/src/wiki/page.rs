@@ -176,6 +176,9 @@ pub fn page_request(
             .and_then(crate::cli::identity_bytes),
         visibility: snapshot.visibility,
         workplace_site: bound_workplace_site(target, snapshot),
+        // The owning company is resolved off-thread by `fetch_page`, never
+        // on the frame thread; unbound stays `None`.
+        workplace_company: None,
     })
 }
 
@@ -212,9 +215,12 @@ fn bound_workplace_site(
 }
 
 /// Read one whole page at the request's committed observation.
-fn fetch_page(request: CardRequest) -> Result<WikiPageRead, WikiFetchError> {
+fn fetch_page(mut request: CardRequest) -> Result<WikiPageRead, WikiFetchError> {
     let scope = committed_scope(&request)?;
     let archive = archive_page_read(&scope, &request)?;
+    // The owning-company binding runs beside the archive read, off-thread;
+    // a refused or absent binding stays unbound and no card guesses one.
+    request.workplace_company = super::cards::access::owning_company_read(&request);
     let cards = card::cards_for(request.subject.kind())
         .map(|spec| (spec, (spec.render)(&request)))
         .collect();
@@ -976,6 +982,7 @@ mod tests {
             tick_hash: Some([0xcd; 32]),
             visibility: ObserverVisibility::FullObserver,
             workplace_site: None,
+            workplace_company: None,
         }
     }
 
@@ -1038,6 +1045,7 @@ mod tests {
     fn installed_read(subject: ArchivePageRef) -> WikiPageRead {
         let request = CardRequest {
             workplace_site: Some(SiteId::from_bytes([4; 32])),
+            workplace_company: None,
             ..expected_request(&subject)
         };
         let outcomes = [

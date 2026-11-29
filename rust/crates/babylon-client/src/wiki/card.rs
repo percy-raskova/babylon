@@ -11,7 +11,7 @@
 //! default, or a zero. In play the known-only capability governs, and the
 //! full observer view exists only in observer mode.
 
-use babylon_material_circuit::SiteId;
+use babylon_material_circuit::{CompanyId, SiteId};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::ObserverVisibility;
 use babylon_persistence::{ArchivePageRef, ArchiveSubjectKind};
@@ -54,6 +54,10 @@ pub struct CardRequest {
     /// The workplace subject's economy site, resolved once by the page from
     /// reader-returned data; absent when no site is bound at this period.
     pub workplace_site: Option<SiteId>,
+    /// The bound site's owning company, resolved off-thread from the
+    /// published opening report's member rows; absent when the site is
+    /// unbound, unowned, or claimed ambiguously, so no card guesses one.
+    pub workplace_company: Option<CompanyId>,
 }
 
 /// What one card produced, without any invented content.
@@ -119,10 +123,18 @@ mod tests {
     use uuid::Uuid;
 
     /// The business page ships with these cards, in this order (ADR300).
-    const WORKPLACE_CARDS: [&str; 3] = [
+    const WORKPLACE_CARDS: [&str; 11] = [
+        "business-identity",
         "business-balance-sheet",
         "business-income",
         "business-cash-flow",
+        "business-accounts",
+        "business-sites",
+        "business-stock",
+        "business-staff",
+        "business-hours",
+        "business-money-flows",
+        "business-procurement",
     ];
 
     fn request() -> CardRequest {
@@ -135,15 +147,27 @@ mod tests {
             tick_hash: Some([0xcd; 32]),
             visibility: ObserverVisibility::FullObserver,
             workplace_site: Some(SiteId::from_bytes([4; 32])),
+            workplace_company: None,
         }
     }
 
     #[test]
-    fn workplace_pages_ship_the_three_foundation_cards() {
+    fn workplace_pages_ship_their_registry_cards_in_order() {
         let kinds: Vec<&str> = cards_for(ArchiveSubjectKind::Workplace)
             .map(|spec| spec.kind.as_str())
             .collect();
         assert_eq!(kinds, WORKPLACE_CARDS);
+    }
+
+    /// The organization page ships with these cards, in this order.
+    const ORGANIZATION_CARDS: [&str; 1] = ["organization-report"];
+
+    #[test]
+    fn organization_pages_ship_their_registry_cards_in_order() {
+        let kinds: Vec<&str> = cards_for(ArchiveSubjectKind::Organization)
+            .map(|spec| spec.kind.as_str())
+            .collect();
+        assert_eq!(kinds, ORGANIZATION_CARDS);
     }
 
     #[test]

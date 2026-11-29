@@ -2,12 +2,24 @@
 //! reads through. One leaf module: cards import the module and call both
 //! qualified, so a card file never imports a free function directly.
 
+use babylon_material_circuit::CompanyId;
 use babylon_persistence::money_journal::PublishedSitePeriod;
 use babylon_persistence::observer_reader::{
     ObserverEconomyError, ObserverEconomyReader, ObserverVisibility,
 };
 
 use crate::wiki::card::CardRequest;
+
+/// The bound site's owning company, resolved from the published opening
+/// report's member rows. Any refusal — the capability absent, the report
+/// refused, a foreign foundation, or membership that is unowned or
+/// ambiguous — stays an unbound company; the page never guesses one.
+pub(crate) fn owning_company_read(request: &CardRequest) -> Option<CompanyId> {
+    let site = request.workplace_site?;
+    let reader = economy_reader(request.visibility).ok()?;
+    let report = reader.company_opening_statements(request.campaign).ok()?;
+    crate::wiki::workplace::select_owning_company(&report, site, request.foundation)
+}
 
 /// The economy reader capability this page is showing; the two never mix.
 pub(crate) fn economy_reader(
@@ -39,6 +51,7 @@ pub(crate) fn published_identity_matches(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::EnvVarGuard;
     use babylon_material_circuit::SiteId;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::{ArchivePageRef, ArchiveSubjectKind};
@@ -54,6 +67,7 @@ mod tests {
             tick_hash: Some([0xcd; 32]),
             visibility: ObserverVisibility::FullObserver,
             workplace_site: Some(SiteId::from_bytes([4; 32])),
+            workplace_company: None,
         }
     }
 
@@ -86,5 +100,18 @@ mod tests {
         let mut other_hash = period(&request);
         other_hash.tick_content_hash = [1; 32];
         assert!(!published_identity_matches(&other_hash, &request));
+    }
+
+    #[test]
+    fn an_unbound_site_or_a_refused_reader_leaves_the_company_unbound() {
+        // No bound site: the binding refuses before any reader is consulted.
+        let mut unbound = request();
+        unbound.workplace_site = None;
+        assert_eq!(owning_company_read(&unbound), None);
+
+        // A refused capability stays an unbound company, never a guess.
+        let observer = EnvVarGuard::lock("BABYLON_OBSERVER_DSN");
+        observer.remove();
+        assert_eq!(owning_company_read(&request()), None);
     }
 }

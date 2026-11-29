@@ -1,0 +1,796 @@
+//! The recorder of day-one demand (Task 14 of the shared custom and own pace plan): what a played first period
+//! says each place's households asked for, and could pay for, of each of the eight products; the table's text;
+//! and the check that two tables agree. Whole numbers only: quantities are `u64`, products `u128`; every division
+//! names its rounding; no hash-map order decides anything (ordered maps only).
+use super::country_bench::BenchPeriod;
+use super::economy_health;
+use babylon_kernel::economic_location::EconomicLocation;
+use babylon_material_circuit::{
+    AccountId, FinalDemandPrincipalId, GoodId, MarketMoment, SiteId, UnitId,
+};
+use babylon_persistence::economic_catalog::EconomicOpening;
+use babylon_persistence::national_economy::DEMAND_PRODUCTS;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+
+/// A pair moves no more than this many parts in a million between two rounds, and the units counted twice are no
+/// more than this share of a figure, for the recorder to rest.
+pub const BAND_PPM: u128 = 2_000;
+/// Pairs of this many units or fewer are not held to the band.
+pub const SMALL: u64 = 1_000;
+/// The most rounds the recorder plays after the first.
+pub const MAX_ROUNDS: usize = 32;
+/// A round is still when a total or the counties' money moves less than this many parts in a million of the first
+/// (R30: the rest is on totals).
+pub const STILL_PPM: u128 = 5_000;
+/// The room the table asks for, in parts of a million.
+pub const ROOM_PPM: u32 = 3_000;
+
+/// The table: (the place as the side file names it, the product) to units.
+pub type Table = BTreeMap<(String, &'static str), u64>;
+type Product = (GoodId, UnitId);
+type Place = (EconomicLocation, &'static str);
+
+/// The place of a location as the side file names it: the geoid of a county, the key of a region abroad, the code
+/// of a dependency.
+pub fn label(location: EconomicLocation) -> String {
+    let text = location.to_string();
+    text.split_once(':')
+        .map_or(text.as_str(), |(_, name)| name)
+        .to_owned()
+}
+
+/// What one played period says, by place and product.
+#[derive(Debug, Default)]
+pub struct Reading {
+    /// What households bought: units admitted (a service) or handed (a good) at the place of the buying account.
+    pub bought: BTreeMap<Place, u64>,
+    /// What they were priced out of at short markets, placed.
+    pub priced_out: BTreeMap<Place, u64>,
+    /// An upper bound of the units counted twice.
+    pub twice: BTreeMap<Place, u64>,
+    /// Priced-out units no household place could be given (a market whose household buyers asked nothing).
+    pub unplaced: BTreeMap<&'static str, u64>,
+    /// Short markets with a household buyer from another place: (product, seller's place, places of buyers).
+    pub from_elsewhere: Vec<String>,
+    /// Short markets with a workplace among their buyers.
+    pub with_workplace: Vec<String>,
+}
+
+impl Reading {
+    /// The figure of a pair: what was bought and what was priced out.
+    pub fn figure(&self, place: Place) -> u64 {
+        self.bought.get(&place).copied().unwrap_or(0)
+            + self.priced_out.get(&place).copied().unwrap_or(0)
+    }
+}
+
+/// `total` split over weights by floors and the largest remainder, ties to the earlier weight; none where the
+/// weights sum to 0.
+fn split<K: Copy>(total: u64, weights: &[(K, u64)]) -> Option<Vec<(K, u64)>> {
+    let sum: u128 = weights.iter().map(|(_, w)| u128::from(*w)).sum();
+    if sum == 0 {
+        return None;
+    }
+    let mut parts: Vec<(K, u64, u128)> = weights
+        .iter()
+        .map(|(key, w)| {
+            let scaled = u128::from(total) * u128::from(*w);
+            (
+                *key,
+                u64::try_from(scaled / sum).unwrap_or(u64::MAX),
+                scaled % sum,
+            )
+        })
+        .collect();
+    let given: u64 = parts.iter().map(|p| p.1).sum();
+    let mut order: Vec<usize> = (0..parts.len()).collect();
+    order.sort_by(|a, b| parts[*b].2.cmp(&parts[*a].2).then(a.cmp(b)));
+    for index in order
+        .into_iter()
+        .take(usize::try_from(total - given).unwrap_or(0))
+    {
+        parts[index].1 += 1;
+    }
+    Some(
+        parts
+            .into_iter()
+            .map(|(key, units, _)| (key, units))
+            .collect(),
+    )
+}
+
+/// What the played period's receipts hold of the households' buying, by account and seller.
+#[derive(Default)]
+struct Bought {
+    /// Units a household was admitted or handed at a seller of a product.
+    served: BTreeMap<(FinalDemandPrincipalId, &'static str, SiteId), u64>,
+    /// What each household asked of a service seller, and what workplaces asked and did not get there.
+    asked: BTreeMap<(SiteId, &'static str), BTreeMap<FinalDemandPrincipalId, u64>>,
+    unmet_workplace: BTreeMap<(SiteId, &'static str), u64>,
+}
+
+fn read_receipts(
+    stepped: &BenchPeriod,
+    keys: &BTreeMap<Product, &'static str>,
+    home: &BTreeMap<FinalDemandPrincipalId, EconomicLocation>,
+) -> Bought {
+    let mut found = Bought::default();
+    for row in &stepped.receipts.service_performance {
+        let Some(&product) = keys.get(&(row.good_id, row.unit_id)) else {
+            continue;
+        };
+        let at = (row.provider_site_id, product);
+        match row.buyer {
+            AccountId::Household(principal) if home.contains_key(&principal) => {
+                *found.served.entry((principal, product, at.0)).or_default() +=
+                    row.admitted_quantity;
+                *found
+                    .asked
+                    .entry(at)
+                    .or_default()
+                    .entry(principal)
+                    .or_default() += row.requested_quantity;
+            }
+            AccountId::Household(_) => {}
+            _ => {
+                *found.unmet_workplace.entry(at).or_default() +=
+                    row.requested_quantity.saturating_sub(row.admitted_quantity);
+            }
+        }
+    }
+    for row in &stepped.receipts.local_fulfillments {
+        let Some(&product) = keys.get(&(row.good_id, row.unit_id)) else {
+            continue;
+        };
+        if home.contains_key(&row.demand_principal_id) {
+            *found
+                .served
+                .entry((row.demand_principal_id, product, row.retailer_site_id))
+                .or_default() += row.quantity;
+        }
+    }
+    found
+}
+
+/// One short market read: the units its households were priced out of, and the weights that place them.
+struct Short {
+    site: SiteId,
+    product: &'static str,
+    priced_out: u64,
+    /// Household accounts and the weight each carries at this market.
+    weights: Vec<(FinalDemandPrincipalId, u64)>,
+    /// Whether it is a service market (its buyers' places count; a good's units fall at the shop's place).
+    service: bool,
+}
+
+fn short_markets(
+    stepped: &BenchPeriod,
+    keys: &BTreeMap<Product, &'static str>,
+    bought: &Bought,
+) -> Vec<Short> {
+    let mut found = Vec::new();
+    for clearing in &stepped.market_clearings {
+        let Some(&product) = keys.get(&(clearing.good_id, clearing.unit_id)) else {
+            continue;
+        };
+        let raw = clearing.demand_at_quote.saturating_sub(clearing.supply);
+        let at = (clearing.site_id, product);
+        match clearing.moment {
+            MarketMoment::Utility | MarketMoment::LocalService => {
+                let unmet = bought.unmet_workplace.get(&at).copied().unwrap_or(0);
+                let weights = bought
+                    .asked
+                    .get(&at)
+                    .map(|asked| asked.iter().map(|(p, w)| (*p, *w)).collect())
+                    .unwrap_or_default();
+                found.push(Short {
+                    site: clearing.site_id,
+                    product,
+                    priced_out: raw.saturating_sub(unmet),
+                    weights,
+                    service: true,
+                });
+            }
+            MarketMoment::HouseholdGoods => {
+                let weights = bought
+                    .served
+                    .iter()
+                    .filter(|((_, p, s), _)| *p == product && *s == clearing.site_id)
+                    .map(|((principal, _, _), w)| (*principal, *w))
+                    .collect();
+                found.push(Short {
+                    site: clearing.site_id,
+                    product,
+                    priced_out: raw,
+                    weights,
+                    service: false,
+                });
+            }
+            MarketMoment::Restocking => {}
+        }
+    }
+    found
+}
+
+/// `ceil(part x total / whole)`.
+fn ceil_share(total: u64, part: u64, whole: u64) -> u64 {
+    if whole == 0 {
+        return 0;
+    }
+    u64::try_from((u128::from(total) * u128::from(part)).div_ceil(u128::from(whole)))
+        .unwrap_or(u64::MAX)
+}
+
+/// Reads one played period of the opening.
+pub fn read(opening: &EconomicOpening, stepped: &BenchPeriod) -> Reading {
+    let keys: BTreeMap<Product, &'static str> = opening
+        .commodity_labels
+        .iter()
+        .filter_map(|l| {
+            DEMAND_PRODUCTS
+                .iter()
+                .find(|p| **p == l.key)
+                .map(|p| ((l.good_id, l.unit_id), *p))
+        })
+        .collect();
+    let home: BTreeMap<_, _> = opening
+        .households
+        .iter()
+        .map(|h| (h.principal_id, h.location))
+        .collect();
+    let site_place: BTreeMap<_, _> = opening
+        .sites
+        .iter()
+        .map(|s| (s.site_id, s.location))
+        .collect();
+    let bought = read_receipts(stepped, &keys, &home);
+    let mut reading = Reading::default();
+    for ((principal, product, _), units) in &bought.served {
+        *reading
+            .bought
+            .entry((home[principal], *product))
+            .or_default() += units;
+    }
+    let shorts = short_markets(stepped, &keys, &bought);
+    // The accounts' own share of what they were priced out of, for the bound.
+    let mut priced: BTreeMap<(FinalDemandPrincipalId, &'static str), u64> = BTreeMap::new();
+    let mut short_at: BTreeSet<(SiteId, &'static str)> = BTreeSet::new();
+    for short in &shorts {
+        short_at.insert((short.site, short.product));
+        place_priced_out(&mut reading, short, &home, &site_place);
+        let whole: u64 = short.weights.iter().map(|w| w.1).sum();
+        for (principal, weight) in &short.weights {
+            *priced.entry((*principal, short.product)).or_default() +=
+                ceil_share(short.priced_out, *weight, whole);
+        }
+    }
+    let mut other: BTreeMap<(FinalDemandPrincipalId, &'static str), u64> = BTreeMap::new();
+    for ((principal, product, site), units) in &bought.served {
+        if !short_at.contains(&(*site, *product)) {
+            *other.entry((*principal, *product)).or_default() += units;
+        }
+    }
+    for ((principal, product), out) in &priced {
+        let twice = (*out).min(other.get(&(*principal, *product)).copied().unwrap_or(0));
+        *reading
+            .twice
+            .entry((home[principal], *product))
+            .or_default() += twice;
+    }
+    reading
+}
+
+/// Places one short market's priced-out units: a service's over the places of its household buyers by what they
+/// asked there, a good's at the shop's own place.
+fn place_priced_out(
+    reading: &mut Reading,
+    short: &Short,
+    home: &BTreeMap<FinalDemandPrincipalId, EconomicLocation>,
+    site_place: &BTreeMap<SiteId, EconomicLocation>,
+) {
+    if short.priced_out == 0 {
+        return;
+    }
+    let seller = site_place.get(&short.site).copied();
+    if !short.service {
+        match seller {
+            Some(at) => {
+                *reading.priced_out.entry((at, short.product)).or_default() += short.priced_out;
+            }
+            None => *reading.unplaced.entry(short.product).or_default() += short.priced_out,
+        }
+        return;
+    }
+    let mut by_place: BTreeMap<EconomicLocation, u64> = BTreeMap::new();
+    for (principal, weight) in &short.weights {
+        *by_place.entry(home[principal]).or_default() += weight;
+    }
+    let weights: Vec<(EconomicLocation, u64)> = by_place.iter().map(|(p, w)| (*p, *w)).collect();
+    let Some(parts) = split(short.priced_out, &weights) else {
+        *reading.unplaced.entry(short.product).or_default() += short.priced_out;
+        return;
+    };
+    for (place, units) in parts {
+        *reading
+            .priced_out
+            .entry((place, short.product))
+            .or_default() += units;
+    }
+    let line = |places: &BTreeMap<EconomicLocation, u64>| {
+        let names: Vec<String> = places.keys().map(|p| label(*p)).collect();
+        format!(
+            "{} at {} priced out {} for places {}",
+            short.product,
+            seller.map_or_else(|| "?".to_owned(), label),
+            short.priced_out,
+            names.join(",")
+        )
+    };
+    if by_place.keys().any(|p| Some(*p) != seller) {
+        reading.from_elsewhere.push(line(&by_place));
+    }
+}
+
+/// Marks the short markets that have a workplace among their buyers (the figure is exact where each workplace could
+/// pay for its share).
+pub fn mark_workplaces(reading: &mut Reading, opening: &EconomicOpening, stepped: &BenchPeriod) {
+    let place: BTreeMap<_, _> = opening
+        .sites
+        .iter()
+        .map(|s| (s.site_id, s.location))
+        .collect();
+    let keys: BTreeMap<Product, &str> = opening
+        .commodity_labels
+        .iter()
+        .map(|l| ((l.good_id, l.unit_id), l.key.as_str()))
+        .collect();
+    let short: BTreeSet<(SiteId, Product)> = stepped
+        .market_clearings
+        .iter()
+        .map(|c| (c.site_id, (c.good_id, c.unit_id)))
+        .collect();
+    let mut seen = BTreeSet::new();
+    for row in &stepped.receipts.service_performance {
+        let at = (row.provider_site_id, (row.good_id, row.unit_id));
+        if !matches!(row.buyer, AccountId::Household(_)) && short.contains(&at) && seen.insert(at) {
+            reading.with_workplace.push(format!(
+                "{} at {}",
+                keys.get(&at.1).copied().unwrap_or("?"),
+                place
+                    .get(&at.0)
+                    .map_or_else(|| "?".to_owned(), |p| label(*p))
+            ));
+        }
+    }
+}
+
+/// The table a reading gives: every place the opening holds households in, each of the eight products (0 is a
+/// row).
+pub fn table(opening: &EconomicOpening, reading: &Reading) -> Table {
+    let places: BTreeSet<EconomicLocation> =
+        opening.households.iter().map(|h| h.location).collect();
+    let mut found = Table::new();
+    for place in places {
+        for product in DEMAND_PRODUCTS {
+            found.insert((label(place), product), reading.figure((place, product)));
+        }
+    }
+    found
+}
+
+/// The side file's text for a table and the households' money: the switch, the room, the country's pace, the cash rows
+/// by household as one inline array with a row a line (a block a household is
+/// a quarter larger).
+pub fn side_text(table: &Table, cash: &BTreeMap<String, u64>) -> String {
+    let mut text = String::from(
+        "# Shared custom and own pace on the rebuilt country (Tasks 12, 13 and 21 of the shared custom plan).\n\
+         #\n\
+         # Read joined to the rebuilt scenario's defines (`defines + \"\\n\" + this file`). `shared = true` deals every\n\
+         # account the sellers of its place; the demand rows are what each place's households were asked for, and could\n\
+         # pay for, of each product in a played first period, and the cash rows what each household opens with (what\n\
+         # the last close paid it): written by the ignored test `record_national_opening_demand` of\n\
+         # `national_household_units` and never by hand. The defines are not edited.\n\n\
+         [opening_custom]\nshared = true\n",
+    );
+    let _ = writeln!(text, "room_ppm = {ROOM_PPM}\ncountry_pace = true");
+    // The cash array sits among the settings: after a demand table a key would belong to that table.
+    if !cash.is_empty() {
+        text.push_str("cash = [\n");
+        for (household, micros) in cash {
+            let _ = writeln!(
+                text,
+                "{{ household = \"{household}\", micros = {micros} }},"
+            );
+        }
+        text.push_str("]\n");
+    }
+    for ((place, product), units) in table {
+        let _ = write!(
+            text,
+            "\n[[opening_custom.demand]]\nplace = \"{place}\"\nproduct = \"{product}\"\nunits = {units}\n"
+        );
+    }
+    text
+}
+
+/// The mean of two tables, pair by pair, rounded down; a pair one of them lacks counts 0 there.
+pub fn mean(first: &Table, second: &Table) -> Table {
+    first
+        .keys()
+        .chain(second.keys())
+        .map(|pair| {
+            let sum = u128::from(first.get(pair).copied().unwrap_or(0))
+                + u128::from(second.get(pair).copied().unwrap_or(0));
+            (pair.clone(), u64::try_from(sum / 2).unwrap_or(u64::MAX))
+        })
+        .collect()
+}
+
+/// Whether a figure stays put: equal, or moved by less than `STILL_PPM` parts in a million of the first.
+pub const fn is_still(was: u128, now: u128) -> bool {
+    was == now || was.abs_diff(now) * 1_000_000 < STILL_PPM * was
+}
+
+/// What each household was paid as an owner at one close: the sum of `paid` over the period's distributions and
+/// company distributions by beneficiary. A household paid nothing has no entry.
+pub fn paid_as_owner(stepped: &BenchPeriod) -> BTreeMap<FinalDemandPrincipalId, i128> {
+    let mut paid: BTreeMap<FinalDemandPrincipalId, i128> = BTreeMap::new();
+    let rows = stepped
+        .receipts
+        .distributions
+        .iter()
+        .map(|r| (r.beneficiary, r.paid))
+        .chain(
+            stepped
+                .receipts
+                .company_distributions
+                .iter()
+                .map(|r| (r.beneficiary, r.paid)),
+        );
+    for (beneficiary, amount) in rows {
+        if let AccountId::Household(principal) = beneficiary {
+            *paid.entry(principal).or_default() += amount.micro_units();
+        }
+    }
+    paid
+}
+
+/// The cash rows of a round: for every household of the opening, by the name its subject gives it, what it was paid
+/// (0 where it was paid nothing).
+///
+/// # Errors
+/// A household whose figure is negative or does not fit a `u64` (named), or a name twice.
+pub fn cash_rows(
+    opening: &EconomicOpening,
+    paid: &BTreeMap<FinalDemandPrincipalId, i128>,
+) -> Result<BTreeMap<String, u64>, String> {
+    let mut rows = BTreeMap::new();
+    for household in &opening.households {
+        let name = crate::household_name(&household.subject);
+        let micros = paid.get(&household.principal_id).copied().unwrap_or(0);
+        let micros = u64::try_from(micros)
+            .map_err(|_| format!("household {name} was paid {micros} micros, which is no u64"))?;
+        if rows.insert(name.clone(), micros).is_some() {
+            return Err(format!("household {name} is named twice"));
+        }
+    }
+    Ok(rows)
+}
+
+/// The counties' places (by label) and households (by name): the scope `domestic` of `economy_health`.
+pub struct Counties {
+    places: BTreeSet<String>,
+    households: BTreeSet<String>,
+}
+
+impl Counties {
+    /// The counties of an opening.
+    pub fn of(opening: &EconomicOpening) -> Self {
+        let domestic =
+            |location: EconomicLocation| economy_health::scope(&location.to_string()) == "domestic";
+        Self {
+            places: opening
+                .households
+                .iter()
+                .filter(|h| domestic(h.location))
+                .map(|h| label(h.location))
+                .collect(),
+            households: opening
+                .households
+                .iter()
+                .filter(|h| domestic(h.location))
+                .map(|h| crate::household_name(&h.subject))
+                .collect(),
+        }
+    }
+
+    /// The counties' total of each product in a table.
+    pub fn totals(&self, table: &Table) -> BTreeMap<&'static str, u128> {
+        let mut found: BTreeMap<&'static str, u128> =
+            DEMAND_PRODUCTS.iter().map(|p| (*p, 0)).collect();
+        for ((place, product), units) in table {
+            if self.places.contains(place) {
+                *found.entry(product).or_default() += u128::from(*units);
+            }
+        }
+        found
+    }
+
+    /// The counties' households' money in a table of cash rows.
+    pub fn money(&self, cash: &BTreeMap<String, u64>) -> u128 {
+        cash.iter()
+            .filter(|(name, _)| self.households.contains(*name))
+            .map(|(_, micros)| u128::from(*micros))
+            .sum()
+    }
+
+    /// A round is still when each product's total and the households' money stay put between the table and the
+    /// money it compiled and the next ones.
+    pub fn still(
+        &self,
+        tables: (&Table, &Table),
+        cash: (&BTreeMap<String, u64>, &BTreeMap<String, u64>),
+    ) -> bool {
+        let (was, now) = (self.totals(tables.0), self.totals(tables.1));
+        was.iter().all(|(product, w)| is_still(*w, now[product]))
+            && is_still(self.money(cash.0), self.money(cash.1))
+    }
+}
+
+/// A pair that still moves: its place and product, the table's figure, the new one.
+#[derive(Debug)]
+pub struct Moving {
+    pub pair: (String, &'static str),
+    pub was: u64,
+    pub now: u64,
+}
+
+impl Moving {
+    /// The move in parts of a million of the table's figure (of the new one where the table has 0).
+    pub fn ppm(&self) -> u128 {
+        let diff = u128::from(self.was.abs_diff(self.now));
+        diff * 1_000_000 / u128::from(self.was.max(1))
+    }
+}
+
+/// The pairs of more than `SMALL` units (in either table) that differ from the table compiled with by more than
+/// `BAND_PPM` of its figure; all of them where there was no table.
+pub fn moving(was: Option<&Table>, now: &Table) -> Vec<Moving> {
+    now.iter()
+        .filter_map(|(pair, &figure)| {
+            let before = was.map(|t| t.get(pair).copied().unwrap_or(0));
+            let old = before.unwrap_or(0);
+            if old.max(figure) <= SMALL {
+                return None;
+            }
+            let row = Moving {
+                pair: pair.clone(),
+                was: old,
+                now: figure,
+            };
+            let held = before.is_some() && row.ppm() <= BAND_PPM;
+            (!held).then_some(row)
+        })
+        .collect()
+}
+
+/// The pairs of more than `SMALL` units whose bound of the units counted twice is above `BAND_PPM` of the figure.
+pub fn twice_too_large(
+    opening: &EconomicOpening,
+    reading: &Reading,
+) -> Vec<(String, &'static str, u64, u64)> {
+    let places: BTreeSet<EconomicLocation> =
+        opening.households.iter().map(|h| h.location).collect();
+    let mut found = Vec::new();
+    for place in places {
+        for product in DEMAND_PRODUCTS {
+            let figure = reading.figure((place, product));
+            let twice = reading.twice.get(&(place, product)).copied().unwrap_or(0);
+            if figure > SMALL && u128::from(twice) * 1_000_000 > u128::from(figure) * BAND_PPM {
+                found.push((label(place), product, figure, twice));
+            }
+        }
+    }
+    found
+}
+
+/// The bound of the units counted twice and the figures, by product and scope (`domestic`, `dependency`,
+/// `foreign`): (figure, bound).
+pub fn by_product_and_scope(
+    reading: &Reading,
+    scope: fn(&str) -> &'static str,
+) -> BTreeMap<(&'static str, &'static str), (u128, u128)> {
+    let mut found: BTreeMap<(&'static str, &'static str), (u128, u128)> = BTreeMap::new();
+    let mut add = |place: Place, figure: u64, twice: u64| {
+        let row = found
+            .entry((place.1, scope(&place.0.to_string())))
+            .or_default();
+        row.0 += u128::from(figure);
+        row.1 += u128::from(twice);
+    };
+    let pairs: BTreeSet<Place> = reading
+        .bought
+        .keys()
+        .chain(reading.priced_out.keys())
+        .chain(reading.twice.keys())
+        .copied()
+        .collect();
+    for place in pairs {
+        add(
+            place,
+            reading.figure(place),
+            reading.twice.get(&place).copied().unwrap_or(0),
+        );
+    }
+    found
+}
+
+/// The area a site is paced over, as a line names it: the state of a county, the place of the rest.
+fn area_text(location: EconomicLocation) -> String {
+    let text = label(location);
+    if location.to_string().starts_with("county:") {
+        format!("state {}", text.get(..2).unwrap_or(&text))
+    } else {
+        text
+    }
+}
+
+/// The units a batch of each site's process, by site: the template the process is installed on.
+fn batch_units(opening: &EconomicOpening) -> BTreeMap<SiteId, (Product, u64)> {
+    let output: BTreeMap<_, _> = opening
+        .recipes
+        .iter()
+        .map(|t| {
+            (
+                t.id,
+                ((t.output.good_id, t.output.unit_id), t.output.quantity),
+            )
+        })
+        .collect();
+    let mut found = BTreeMap::new();
+    for site in &opening.sites {
+        if let Some(process) = site.processes.first() {
+            if let Some(&row) = output.get(&process.recipe) {
+                found.insert(site.site_id, row);
+            }
+        }
+    }
+    found
+}
+
+/// Each service pace as the compiler works it, from the units a batch the paced sites carry against the country's
+/// (`base` is the same country compiled without the table), by product and area: the pace in parts of a million
+/// (rounded down), and the share without the room. Services only; the shops follow.
+pub fn service_pace_lines(base: &EconomicOpening, paced: &EconomicOpening) -> Vec<String> {
+    let keys: BTreeMap<Product, &str> = paced
+        .commodity_labels
+        .iter()
+        .map(|l| ((l.good_id, l.unit_id), l.key.as_str()))
+        .collect();
+    let (was, now) = (batch_units(base), batch_units(paced));
+    let mut found: BTreeMap<(String, String), (u128, u128, usize)> = BTreeMap::new();
+    for site in &paced.sites {
+        let (Some((product, own)), Some((_, country))) =
+            (now.get(&site.site_id), was.get(&site.site_id))
+        else {
+            continue;
+        };
+        let Some(&key) = keys.get(product) else {
+            continue;
+        };
+        if !matches!(
+            key,
+            "housing" | "household_services" | "utility" | "business_services" | "leisure"
+        ) {
+            continue;
+        }
+        let country_wide = matches!(key, "utility" | "business_services" | "leisure");
+        let area = if country_wide && site.location.to_string().starts_with("county:") {
+            "the country".to_owned()
+        } else {
+            area_text(site.location)
+        };
+        let ppm = u128::from(*own) * 1_000_000 / u128::from((*country).max(1));
+        let row = found
+            .entry((key.to_owned(), area))
+            .or_insert((u128::MAX, 0, 0));
+        row.0 = row.0.min(ppm);
+        row.1 = row.1.max(ppm);
+        row.2 += 1;
+    }
+    found
+        .into_iter()
+        .map(|((key, area), (low, high, sites))| {
+            format!("PACE {key} {area}: units a batch against the country's {low} to {high} ppm over {sites} sites")
+        })
+        .collect()
+}
+
+/// Each place's shops' pace, from the blocks of their handling rows against the country's: the lowest and highest
+/// over its shops' rows, in parts of a million (rounded down) of the block's units, a hundredfold.
+pub fn shop_pace_lines(base: &EconomicOpening, paced: &EconomicOpening) -> Vec<String> {
+    let blocks: BTreeMap<SiteId, Vec<(u64, u64)>> = base
+        .sites
+        .iter()
+        .filter_map(|s| {
+            s.merchant.as_ref().map(|m| {
+                (
+                    s.site_id,
+                    m.handling
+                        .iter()
+                        .map(|h| (h.hours_per_unit, h.units))
+                        .collect(),
+                )
+            })
+        })
+        .collect();
+    let mut found: BTreeMap<String, (u128, u128, usize)> = BTreeMap::new();
+    for site in &paced.sites {
+        let (Some(merchant), Some(was)) = (site.merchant.as_ref(), blocks.get(&site.site_id))
+        else {
+            continue;
+        };
+        for (row, (_, units)) in merchant.handling.iter().zip(was) {
+            let ppm = u128::from(row.units) * 1_000_000 / (u128::from((*units).max(1)) * 100);
+            let entry = found
+                .entry(label(site.location))
+                .or_insert((u128::MAX, 0, 0));
+            entry.0 = entry.0.min(ppm);
+            entry.1 = entry.1.max(ppm);
+            entry.2 += 1;
+        }
+    }
+    found
+        .into_iter()
+        .map(|(place, (low, high, rows))| {
+            format!("PACE-SHOP {place}: {low} to {high} ppm over {rows} handling rows")
+        })
+        .collect()
+}
+
+/// The sha256 of bytes as lowercase hex.
+pub fn sha_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut text = String::new();
+    for byte in Sha256::digest(bytes) {
+        let _ = write!(text, "{byte:02x}");
+    }
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_still, mean, Table};
+
+    fn table(rows: &[(&str, &'static str, u64)]) -> Table {
+        rows.iter()
+            .map(|(place, product, units)| (((*place).to_owned(), *product), *units))
+            .collect()
+    }
+
+    #[test]
+    fn the_mean_of_two_tables_rounds_down() {
+        let first = table(&[("a", "food", 5), ("b", "food", 0)]);
+        let second = table(&[("a", "food", 8), ("b", "food", 1)]);
+        assert_eq!(
+            mean(&first, &second),
+            table(&[("a", "food", 6), ("b", "food", 0)])
+        );
+        let lone_a = table(&[("a", "food", 5)]);
+        let lone_b = table(&[("b", "food", 9)]);
+        assert_eq!(
+            mean(&lone_a, &lone_b),
+            table(&[("a", "food", 2), ("b", "food", 4)])
+        );
+    }
+
+    #[test]
+    fn a_round_is_still_under_five_thousand_parts() {
+        assert!(is_still(1_000_000, 1_004_999));
+        assert!(!is_still(1_000_000, 1_005_000));
+        assert!(is_still(1_000_000, 995_001));
+        assert!(is_still(0, 0));
+        assert!(!is_still(0, 1));
+    }
+}

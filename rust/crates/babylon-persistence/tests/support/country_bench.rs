@@ -38,7 +38,6 @@ pub enum RuleSet {
     AllSixWithBenefits,
     /// (v) The country's set: all six rules, the national fund and its programs, and the seventh rule, a
     /// company pays on at the same close what its workplaces paid it (R25).
-    #[expect(dead_code, reason = "played from Task 14")]
     Country,
 }
 

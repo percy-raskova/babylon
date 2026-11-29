@@ -7,10 +7,10 @@ use babylon_persistence::national_economy;
 use babylon_persistence::national_economy::{
     GameHandling, GameLuxuryScale, GameMachines, GameMapBasis, GamePlaceGrant, GameProcurement,
     GameProfileWage, GameProgramRecipients, GameProgramTerms, GameWages, NationalGamePolicy,
-    NationalGamePolicyError, OpeningCustom, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    NationalGamePolicyError, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const SOURCE: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -1676,15 +1676,39 @@ const OPENING_CUSTOM: &str = include_str!(concat!(
 fn the_side_file_switches_shared_custom_on() {
     let joined = format!("{TWELVE}\n{OPENING_CUSTOM}");
     let policy = NationalGamePolicy::parse(&joined).expect("the defines and the side file admit");
+    let table = policy
+        .opening_custom
+        .expect("the side file holds the table");
+    assert!(table.shared);
     assert_eq!(
-        policy.opening_custom,
-        Some(OpeningCustom {
-            shared: true,
-            room_ppm: None,
-            country_pace: None,
-            demand: Vec::new(),
-            cash: Vec::new(),
-        })
+        (table.room_ppm, table.country_pace),
+        (Some(3000), Some(true))
+    );
+    // The recorder's table: eight products for each place, each pair once, rows sorted by place then product.
+    assert!(
+        !table.demand.is_empty(),
+        "the side file holds no demand row"
+    );
+    assert_eq!(table.demand.len() % 8, 0);
+    let pairs: Vec<(&str, &str)> = table
+        .demand
+        .iter()
+        .map(|row| (row.place.as_str(), row.product.as_str()))
+        .collect();
+    assert!(
+        pairs.windows(2).all(|two| two[0] < two[1]),
+        "rows are not sorted or repeat a pair"
+    );
+    let places: BTreeSet<&str> = pairs.iter().map(|pair| pair.0).collect();
+    assert_eq!(table.demand.len(), places.len() * 8);
+    // The recorder's cash rows: one a household, sorted by household, no name twice.
+    assert!(!table.cash.is_empty(), "the side file holds no cash row");
+    assert!(
+        table
+            .cash
+            .windows(2)
+            .all(|two| two[0].household < two[1].household),
+        "cash rows are not sorted or repeat a household"
     );
     // Without the side file there is no table, and the policy is the one the defines alone give.
     let alone = NationalGamePolicy::parse(TWELVE).expect("the rebuilt defines admit");

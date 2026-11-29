@@ -1158,6 +1158,9 @@ With no demand row Task 12's opening is compiled byte for byte. With the table:
 
 ### Task 14: The recorder of day-one demand (test)
 
+*Not built. Replaced by Task 21 (R27, R30); kept as the record of what was tried on 28 November, and for
+what a test can read and the units counted twice, which Task 21 keeps.*
+
 Commit `test(persistence): record each place's day-one demand`.
 
 **Why.** P4: "A recorder plays the opening's first period, reads what each state's sellers and each place's shops
@@ -1226,6 +1229,8 @@ and after the builder's own run (the stage 5 plan's Tasks 14e and 14f).
 - [ ] **Step 3: commit** the file and the tests, the rounds' print in the body.
 
 ### Task 15: Day one is at rest (test, proof 1)
+
+*Not built. Replaced by Task 22 (R27, R30).*
 
 Commit `test(persistence): the rebuilt opening rests seller by seller on day one`.
 
@@ -1630,6 +1635,287 @@ say how to treat it.)
 - [ ] **Step 2: the rows, the admission and the compiler.**
 - [ ] **Step 3: the scoped gate**, `binary(shipped_world_bytes)`, `binary(national_household_units)`; commit.
 
+### Task 24: A rebuilt scenario's text may hold a household table (policy)
+
+Commit `fix(economy): a rebuilt scenario's text may hold a household table`.
+
+**Why.** Found by Task 20's builder. The policy refuses a text above 262,144 bytes (`MAX_POLICY_BYTES_SCHEMA_8`,
+the stage 5 plan's E4), a ceiling set when the scenario was its defines alone: 43,066 bytes today. A going day
+one adds the day-one demand of 187 places (about 138,000 bytes) and a row of money for each of 1,918 households
+(about 192,000): about 373,000 bytes with the defines. Nothing stored leans on the ceiling: a captured source
+row may hold 32 MiB (`economic_catalog/codec.rs`, `MAX_SOURCE_BYTES`).
+
+**Decision.** `MAX_POLICY_BYTES_SCHEMA_8` is `1_048_576`: what the repository allows a committed file. Its
+comment says so. `MAX_POLICY_BYTES` (schema 7 and earlier) stays 65,536, and every refusal of a text of schema 7
+stays as it is. The builder under `tools/` keeps its own `POLICY_BOUND` of 262,144 for the defines it writes and
+is not edited; the hand-off notes that its comment ("it moves only with that bound") is mended when the stage 5
+plan's Task 14e next edits the builder.
+
+**Tests** (`tests/national_game_policy.rs`, the test that pins both ceilings, near its `padded` helper): the
+literal follows; a text of schema 8 padded to exactly the ceiling parses and one byte more is `Bounds`, by `parse`
+and by `from_captured_bytes`; a text of schema 7 padded to 70,000 bytes is still `Bounds`. New and red before this
+task: `a_text_of_schema_8_between_the_old_and_the_new_ceiling_parses`, the fixture padded to 300,000 bytes.
+
+**Files:** `rust/crates/babylon-persistence/src/national_economy/policy/game.rs` (the constant and its comment),
+`tests/national_game_policy.rs`. A doc comment or test elsewhere in the crate that names 262,144 as THIS ceiling
+follows and is listed; no other figure of 262,144 is this ceiling (row limits of other things use the same
+number).
+
+- [ ] **Step 1: the test**, red. **Step 2: the constant.**
+- [ ] **Step 3:** `binary(national_game_policy)`, `binary(national_household_units)`,
+  `binary(shipped_world_bytes)`, the scoped gate; commit.
+
+### Task 21: The recorder of a going day one (test; replaces Task 14)
+
+Commit `test(persistence): record a going day one's demand and money`.
+
+**Why.** R23 and R27. Task 14's recorder played the opening with the money the defines give and held every pair to
+0.2%. It did not rest in sixty rounds, though its totals had settled by round 18: about 125 small pairs change
+between two values every round. A probe that carried the households' money with the table, compiled each round
+with the mean of two rounds and rested on totals rested in 18 rounds, and every pace came out near 1.
+
+**Where its builder starts.** The unfinished recorder of 28 November is kept outside the repository, as a patch on
+the tree as Task 20 left it; the run's notes give its path. The builder lays it over the tree first (`git apply
+--3way`; a hunk that does not lay is joined by hand, keeping both sides, and named in the hand-off). `git status
+--short` then shows it: the helper `tests/support/demand_record.rs` (the
+reading of a played period, the table, the side file's text, the bound of the units counted twice, the pace
+lines), `tests/support/shared_only_side.toml`, and in the two test files the round (`play_round`, `print_round`,
+`print_paces`), the pin `DEMAND_TEXT_SHA256` with its test `the_committed_demand_is_its_digest`, the two `DEALT`
+pins moved onto the shared-only side text, `the_side_file_switches_shared_custom_on` reading the committed file's
+rows, and `record_national_opening_demand`. What Task 14 says under "What a test can read" and of the units
+counted twice stands and is built there. This task changes the rounds, the rest and what is written; it keeps the
+reading.
+
+**Decision.**
+1. **A round.** Round 0 compiles the defines with the side text `shared = true` alone (`SHARED_ONLY_SIDE`), as
+   today. Round `k >= 1` compiles `defines + "\n" + side_k`, where `side_k` holds `shared = true`, `room_ppm =
+   3000`, `country_pace = true`, the demand rows `T_k` and the cash rows `C_k`. Each round plays period 1 under
+   `RuleSet::Country` (Task 19; `play_round` plays `AllSixWithBenefits` today, and Task 19 left `#[expect(
+   dead_code, reason = "played from Task 14")]` on the variant in `tests/support/country_bench.rs`, which goes
+   now) and reads:
+   - `R_k`, the table the reading gives (`demand_record::table`, as today);
+   - `P_k`, what each household account of the opening was paid as an owner at that close: the sum of `paid` over
+     `stepped.receipts.distributions` and `.company_distributions` whose `beneficiary` is the household; 0 where
+     it was paid nothing. Every household of `opening.households`, of every scope, has a figure. Most are 0 (in
+     the probe 1,268 of 1,918): a household that owns no share is paid its wages and its public transfers inside
+     the period and spends them there. What a household kept after its last tier is not carried into the next
+     round: it grows every round, and the rounds would never rest.
+2. **The next round.** `T_1 = R_0`; for `k >= 1`, `T_(k+1)` is the mean of `T_k` and `R_k`, pair by pair, rounded
+   down (a pair that one of them lacks counts 0 there). `C_(k+1) = P_k`: a household opens the next round with
+   what the last close paid it (R23). A household is named in a cash row by the `local_name` of its
+   `household.subject` (`StableElementKey::Node { local_name, .. }`, as `tests/national_twelve_trades.rs` reads
+   it); the test never builds the name, and it is the name Task 20's compiler matches a row by
+   (`CashRow { household, micros }`, `opening/cash.rs`). `micros` is a `u64`: a figure that does not fit is
+   refused by the recorder with the household's name, never clamped.
+3. **Rest.** A round `k >= 1` is STILL when, for each of the eight products, the counties' totals of `T_k` and of
+   `T_(k+1)` are equal or differ by less than 5,000 parts in a million of the first, and the counties'
+   households' money in `C_k` and in `C_(k+1)` is equal or differs by less than 5,000 parts in a million of the
+   first. Whole numbers, in `u128`: `was == now || abs_diff x 1,000,000 < 5,000 x was`. The counties are the
+   places whose location `tests/support/economy_health.rs` `scope` calls `domestic`: a table's key is a place's
+   bare label and a cash row's a household's name, so the test maps each to its location through
+   `opening.households` first. The recorder rests after two still rounds in a row. At most 32 rounds:
+   `demand_record::MAX_ROUNDS` is raised from 12, and the rest's constant `STILL_PPM: u128 = 5_000` stands beside
+   `BAND_PPM`. The pairs outside `BAND_PPM` (`moving`, given the table the round COMPILED) and the bound of the
+   units counted twice are still printed each round; they no longer decide the rest. The check that a period
+   takes at most 60 seconds stays.
+4. **What it writes.** When round `k` is the second still round, the side file is `side_k`: the text that round
+   compiled, so the committed file is a round that was played. The settings, then the demand rows by place then
+   product, as today, then the cash rows by household as ONE inline array with a row a line (`cash = [`, a line
+   `{ household = "...", micros = N },` a household, `]`): a block a household is a quarter larger. The file
+   comes to about 330,000 bytes; Task 24 gives the text its room. `demand_record::side_text` takes the table and
+   the cash. It prints the file's bytes, its rows of each kind and its sha256; `DEMAND_TEXT_SHA256` takes that
+   digest.
+5. **The print of a round:** for each product the counties' total of the table it compiled, of what it recorded
+   and of the next table; the counties' households' money at the open (the compiled `opening_cash` of that
+   round's opening) and what they were paid at the close; the short markets by moment and scope and what they
+   were paid above posted prices (`sum((clearing_price - quote_price) x sold_quantity)`); the pairs outside the
+   band and the largest move; the bound of the units counted twice by product and scope; whether the round is
+   still; the seconds of the compile and of the period. At the end, each pace as Task 13 works it and the rows by
+   product, as today.
+
+**Tests** (default):
+- In the helper's own `#[cfg(test)]` module: `the_mean_of_two_tables_rounds_down`: `{(a, food): 5, (b, food): 0}`
+  and `{(a, food): 8, (b, food): 1}` give `{(a, food): 6, (b, food): 0}`; `{(a, food): 5}` and `{(b, food): 9}`
+  give `{(a, food): 2, (b, food): 4}`. And `a_round_is_still_under_five_thousand_parts`: 1,000,000 then 1,004,999
+  is still; 1,000,000 then 1,005,000 is not; 1,000,000 then 995,001 is still; 0 then 0 is still; 0 then 1 is not.
+- Beside the pin, where the defines are at hand: `the_side_text_carries_the_cash_rows`: a table of two pairs and
+  two households' money give a text that `NationalGamePolicy::parse` (joined to the defines) admits and reads back
+  to the same rows.
+- `the_committed_demand_is_its_digest` (as today, with the new digest), and in `tests/national_game_policy.rs`
+  `the_side_file_switches_shared_custom_on`: the committed file's demand rows as the unfinished work asserts them,
+  and its cash rows: not empty, sorted by household, no name twice.
+
+**Files:** `tests/national_household_units.rs`, `tests/support/demand_record.rs`,
+`tests/support/shared_only_side.toml`, `tests/national_game_policy.rs`,
+`content/scenarios/national-rebuilt/opening-custom.toml`.
+
+- [ ] **Step 1: the helper's tests**, red; then `mean`, the rest and the side text.
+- [ ] **Step 2: the rounds.** Run the recorder once by name, in the background, with a log (a round is about
+  half a minute; the probe rested in 18). If it does not rest in 32 rounds, keep the work and the log and return
+  blocked=true: do not change the band, the rounds, the room or the mean.
+- [ ] **Step 3: the pin and the gate:** `DEMAND_TEXT_SHA256`; `binary(national_household_units)` (a pin that reads
+  the committed side file may move once: list each with its old and new value; the two `DEALT` pins read
+  `SHARED_ONLY_SIDE` and do not move), `binary(national_game_policy)`, `binary(shipped_world_bytes)`,
+  `mise run check:hygiene` (the side file stays under 1,048,576 bytes: say its size).
+- [ ] **Step 4: commit** the file and the tests; in the body the lines of the two still rounds, the paces and the
+  file's digest.
+
+### Task 23: A public body keeps its staff (engine)
+
+Commit `fix(material-circuit): a public provider keeps its staff while its money pays them`.
+
+**Why.** Ruled twice and not built. ADR327, S4: "UNTIL THE AGENCIES ARE BUILT, a public body keeps the staff the
+data gives it and pays them from its budget." ADR325, N3: a public provider "hires within its grant and is cut
+when its public body runs short". Counted on 29 November: the country's 959 public providers (9.3 million people)
+are asked on day one for 77% of what their people can do, because the data puts public jobs where the offices are
+and the asks where people live, one unit a person, bought in the buyer's own place. At the first close they plan
+88% of their hours and the bound's `Inputs` limit takes 6% more, so 1.51 million are let go at the second close,
+though no public body ran short of money (no `Money` row among the 959).
+
+**Decision.** In a world whose market policy asks for the bound on hiring (`AdjustmentRule::HiringWithinMeans`),
+for a public provider:
+- **The world asks:** read inside `services::market::update` with `adjustment::asks(&policy.adjustments,
+  AdjustmentRule::HiringWithinMeans)`. The plan is made (`ServiceClose::plan`) before `transition/state.rs` reads
+  the rule, so the gate cannot sit there.
+- **A public provider** is the engine's own test, `adjustment::policy::is_shared_service` (a market policy, a
+  period service, and no place in the order of paying), which the resting price and the owner's restart have
+  used since the N3 task. It is private to `adjustment`: re-export it from `src/adjustment.rs`.
+1. **Its plan for the next period is what its people can make:** `floor(hours / labor hours a batch) x units a
+   batch`, where `hours` are what its members offered in the closing period (`economy.member_labor`, the rows of
+   `state.period`, `available_hours`, joined to `economy.employment` for the site and the unit, as
+   `adjustment/rest.rs` `sites_with_hours` reads them; never `state.labor[..].available`, which falls as hours are
+   used). It is capped by the batches of `capacity::process_available(catalog, state, process, site,
+   next_period)`, and it is never under today's plan (`requested_quantity.max(future)`, the public branch of
+   `planned_quantity`).
+2. **The bound on hiring does not cut it for its service inputs:** in `maker`, the line that lowers `by_inputs`
+   is skipped for it; the input's cost is still added to `per`, so the money test is whole, and the `Capacity`
+   and `Money` limits stand. `rebound` calls `bound_hiring` and needs nothing more. So its staff are kept while
+   its money pays them, and it is cut when its public body runs short, as N3 says.
+
+**What follows, and is meant.** With its plan raised the provider also commits, and asks for, the service inputs
+of every batch its people can make, as it does in period 1 of the opening (which plans `employed x hours a person
+/ labor a batch`); what it does not use is used up unused. An office keeps its rooms and its light whether or not
+people come. Its grant is sized for that (payroll, wear and inputs of its whole capacity), and its providers keep
+the custom they open with. Its goods inputs still cap its labor request where its stock is short; Task 22's
+count shows whether that happens in the country. What it performs in a played period is still what it is asked
+for and can get inputs for. No other seller changes, and a world that does not ask for the bound plays every byte
+it plays today. The 863 public-owned sellers of household services live on their sales, not on a budget, and stay
+under the sellers' rules until the agencies are designed; the hand-off says so.
+
+**Tests,** on `tests/market_clearing/service_support.rs` (`ServiceFixture`: it has `PUBLIC`, left out of the
+order, beside the private `LOCAL`, with `adjustments` and `public_capacity`; the N3 task's own fixtures are
+private to their modules). `PUBLIC` gains a service input for the second test. State the fixture's own figures
+in the hand-off.
+- `a_public_provider_plans_for_all_its_people`: `PUBLIC`'s members offered the hours of 100 units and it was
+  asked for 60: it plans 100 for the next period and asks for all its people's hours; `LOCAL`, with the same
+  people and the same asks, plans 60.
+- `a_public_provider_is_not_cut_for_its_inputs`: the provider of `PUBLIC`'s service input performed 60 for it and
+  plans 60% of what it performed. The bound leaves `PUBLIC`'s hours whole, limit `None` (before this task: the
+  hours of 36, `Inputs`). A private buyer of the same provider, with capacity above what its inputs feed, is
+  cut, limit `Inputs`.
+- `a_public_provider_is_cut_when_its_money_runs_short`: money for half its batches: half its hours, limit `Money`.
+- `a_world_without_the_bound_plans_a_public_provider_as_before`: the same fixture without the rule plans 60.
+- The adjustment bench's digests do not move (`-p babylon-material-circuit --test adjustment_bench --run-ignored
+  only`, once): no world of the bench, of the small worlds or of the client has a public provider.
+
+**Files:** `rust/crates/babylon-material-circuit/src/services/market.rs` (the plan), `src/adjustment/bound.rs`,
+`src/adjustment.rs` (the re-export), `tests/market_clearing/service_support.rs` and a test file beside it. No
+persistence file. The shipped country has public providers, so the ignored pinned rows of
+`the_bench_digests_before_the_squares` move with this task for the sets that ask for the bound; this task neither
+runs nor edits them, and Task 22 pins them again (R35).
+
+- [ ] **Step 1: the tests**, the first two red.
+- [ ] **Step 2: the plan and the bound.**
+- [ ] **Step 3: the scoped gate**, `binary(shipped_world_bytes)`, `binary(national_household_units)`, the
+  adjustment bench once; commit.
+
+### Task 22: The first periods, counted (test; replaces Task 15)
+
+Commit `test(persistence): the rebuilt country's first periods, counted`.
+
+Built after Task 23, so that its print is the country as the three tasks leave it.
+
+**Why.** Task 15 asked every large seller to be within 1% on day one. The counts of 29 November showed that this
+is not what decides whether people keep their work: with the going period's table the sellers of household
+services were asked for 99.3% of what their people could make, and the layoffs came from the bound on hiring, from
+trades the opening does not pace, and from each close's cuts feeding the next. The Director's word of 28 November
+is a proof loosened to what play needs. So day one is proved by trade, and the first eight closes are counted
+beside it, by cause, so that every later mend is read from the same table (R29).
+
+**Decision.** The ignored test `the_rebuilt_opening_closes_its_first_periods` (the stage 5 plan's Task 14j) plays
+EIGHT periods under `RuleSet::Country` with the committed side file (today: three, under `AllSixWithBenefits`,
+and it asserts three rows), and keeps what it asserts today (no period refused; `assert_money_totals_equal`). Its
+ignore reason becomes `"eight periods of the rebuilt country"`. The new tables take the place of
+`print_first_period` wherever the two would print the same figure; the hand-off says what was kept of it.
+
+After step `k` it prints "close `k`", from that step's published receipts and the state only:
+- **A line of the period:** people at work at the close and let go at it (the counties' `jobs` "all" as
+  `bench_row` gives them); what households bought, were paid in wages, in payouts and in public transfers, and
+  paid in tax (`receipts.money_transfers` by purpose); their money at the open (`bench.state()` before the step)
+  and at the close; the short markets and what they were paid above posted prices; the state's freight lots and
+  the aid book's.
+- **A line for each trade and ownership that has a workplace.** The trade as `bench_row` reads it
+  (`format!("{:?}", site.function)`); a workplace is public where an `opening.institutions.ownership` claim on it
+  has an `AccountId::Public` beneficiary (as `tests/support/opening_census.rs` reads it), else private. It prints
+  the workplaces; people at the open and the close; hours offered, planned and used in the period
+  (`LaborUseReceipt`: `available_hours`, `planned_hours`, `used_hours`); the hours the bound was asked for and
+  allowed for the NEXT period, and for each `HiringLimit` the rows and the hours cut. The bound's rows are
+  `stepped.adjustments`, the `AdjustmentReceipt::HiringBound` among them; after step `k` their `period` reads
+  `k + 1`; a row has one `limit`, and the hours it cut are `asked_hours - bound_hours`.
+- **THE GAP BY CAUSE** on the same line, in hours, by workplace and summed: `plan` = hours offered in period `k`
+  less hours asked, where that is above 0; `capacity`, `inputs`, `money`, `other` = the hours each limit cut;
+  and `asked above offered` = hours asked less hours offered, where that is above 0 (a workplace that wants more
+  people). People leave one close after the cut that sets them free (staffing keeps the larger of this request
+  and the last close's), so the gap of close `k` is read beside the people let go at close `k + 1`; the table's
+  header says so.
+- **A line for each trade that makes a storable good** (a process output of `CommodityKind::Storable`): batches
+  planned for the period and run (`ProductionReceipt`: `planned_batches`, `produced_batches`); units shipped and
+  waiting on orders, the closing stock, the output buffer and the batches planned for the next period
+  (`ProductionPlanReceipt`: `dispatched_quantity`, `unshipped_quantity`, `closing_output_stock`, `output_buffer`,
+  `planned_batches`); and, for the makers of equipment, the machines the counties' workplaces asked to replace
+  and to add at that close, the machines admitted and their money (`InvestmentReceipt`:
+  `replacement_requested_units`, `expansion_requested_units`, `admitted_units`, times `unit_price`).
+Hours are printed in millions with one decimal worked in whole numbers, people in thousands, money in millions of
+dollars; no floating point.
+
+It asserts the lead's bands, each a floor under what the mends gave in the probe of 29 November, so that a later
+change that loses one is seen. A miss is a FINDING: print it, keep the work, return blocked=true.
+1. **Day one, by trade.** In period 1, for every trade that has a private workplace, its private workplaces
+   together use at least 940,000 parts in a million of the hours their people offered (probe: the lowest is
+   extraction, 954,300; household services 971,500; business services 984,300). Public workplaces are printed and
+   not held (probe: public provision 774,400, public leisure 878,000).
+2. **The first close's money test.** At close 1 the `Money` limit cuts at most 30,000 parts in a million of the
+   hours offered at the private workplaces of household services (probe: 15,400; before Task 17: 180,800).
+3. **The second close.** The people at work after period 2 are at least 940,000 parts in a million of those at
+   work after period 1 (probe: 948,000 before Task 23, which keeps 1.5 million more; before Task 17: 916,100).
+   And the public providers (the workplaces of `PublicProvisioning`) let go at most 10,000 parts in a million of
+   their people at the second close: period 2's separations over the people they opened period 2 with (probe,
+   before Task 23: 162,600).
+4. **Short markets on day one.** Over period 1's market clearings whose seller is a workplace of the counties, at
+   every moment, `sum(sold_quantity x (clearing_price - quote_price))` is at most 50,000 parts in a million of
+   what the counties' households paid for what they bought (probe: 36,900). The design's 1% is not met and is not
+   asserted; the test prints the figure beside the design's, and the same sum for sellers abroad apart.
+The bands are constants at the head of the test, each with its probe figure in its comment. Nothing is asserted of
+periods 3 to 8: they are printed.
+
+Then, once each: `binary(shipped_world_bytes)` and the engine's adjustment bench (`-p babylon-material-circuit
+--test adjustment_bench --run-ignored only`), every digest as committed (proof 4); and the ignored
+`the_bench_digests_before_the_squares` of the same file, which plays the SHIPPED country under five rule sets.
+Tasks 17 and 23 changed what the bound on hiring does where a workplace has unpaid owners or is a public
+provider, and the shipped country has both. So in that test the rows of `None` and `Market`, which do not ask for
+the bound, hold as committed (a move there is a FINDING: stop), and the rows of `NoSeekers`, `AllSix` and
+`AllSixWithBenefits` are pinned again from this one run, each with its old and its new digest in the commit body
+(R35). Nothing else is pinned again.
+
+**Files:** `tests/national_household_units.rs` and a helper in `tests/support/` for the tables.
+
+- [ ] **Step 1: the tables and the bands.**
+- [ ] **Step 2: run it once**, in the background with a log (about five minutes of play). The whole print goes in
+  the hand-off.
+- [ ] **Step 3: the three long checks**, once each; pin again only what the text above allows.
+- [ ] **Step 4: commit**; in the body the eight period lines, the gap by cause of closes 1 and 2, and the rows
+  pinned again.
+
 ## Ruled by the lead on 27 November, after the one check
 
 1. **The bounds.** No register limit binds today (Task 1). The engine's bounds on a period's service orders and
@@ -1818,6 +2104,58 @@ Ruled on that, and built by Tasks 17 to 20 before the recorder is written again:
   recorder (the lead's call under ADR330's "pace now, close it later", to be brought to the Director), the design
   of the machines' orders, and the measurement of one calm year and of one year after a single stoppage, brought
   to the Director with its figures.
+
+## Ruled by the lead on 29 November, later: what the counts of the open trades gave
+
+While Tasks 17 to 20 were built, two readers counted the two largest trades R29 names, from committed files and
+the probes' logs. Their reports are kept with the lead's notes; what binds is here.
+
+- **R30. Task 21 replaces Task 14** (the recorder rests on totals, compiles the mean of two rounds and carries the
+  households' money), and **Task 22 replaces Task 15** (day one is proved by trade, and the first eight closes are
+  counted by cause). The design's first proof asked every seller to be within 1% on day one; the lead's bands in
+  Task 22 are looser and are floors under what was counted. Told to the Director.
+- **R31. A public body keeps its staff (Task 23).** Not a new rule: ADR327's S4 and ADR325's N3, which the engine
+  did not yet do. It holds for the engine's public providers (the 959 sites of public provision). The 863
+  public-owned sellers of household services live on sales and stay as they are until the agencies are designed.
+  The check gave the lead a choice: keep only the people, or keep the plan whole. The plan is kept whole: the
+  provider goes on asking for the rooms, the light and the offices' work of its whole staff, as it does in the
+  opening's first period and as its grant is sized, so its providers keep the custom they open with.
+- **R32. The order is Task 24, Task 21, Task 23, Task 22.**
+- **R36. The scenario's text gets room for a household table (Task 24).** Task 20's builder found that the money
+  of 1,918 households does not fit under the policy's ceiling of 262,144 bytes, which the stage 5 plan (E4) set
+  when the scenario was its defines alone. Nothing stored leans on it. It becomes 1,048,576, what the repository
+  allows a committed file. The other road, a table of only the households that are paid something, would make a
+  household the table forgets open with nothing, unseen; the lead did not take it.
+- **R35. The shipped country's long records follow the bound.** The ignored `the_bench_digests_before_the_squares`
+  pins five periods of the shipped country under each rule set. Tasks 17 and 23 change the bound on hiring where a
+  workplace has unpaid owners or is a public provider, and the shipped country has both; so the rows of the sets
+  that ask for the bound (`NoSeekers`, `AllSix`, `AllSixWithBenefits`) are pinned again once, in Task 22, with
+  the old and the new digests listed, and the rows of `None` and `Market` hold. This amends R28, which spoke of
+  the tests that run by default.
+- **R33. The makers of machines: the design is not short of buyers; the built opening is.** Counted from the
+  builder's own record: 88,978 machines wear out a period, 41% are bought abroad, and the country's makers can
+  make 62,034, so the design keeps them busy ("about one in a hundred is replaced each period ... and the makers
+  of capital goods have customers from the first period"). Played: the country's workplaces ask for 40,295 at the
+  first close and 50,350 at the second, an order is placed at a close and ships in the next period, so the makers
+  ship nothing in period 1, plan a sixth of their work and let five in six of their people go. Why the asks run
+  at half the designed wear is not counted (ADR327 lists it as open: "machine orders come due an eighth of a
+  workplace's machines at a time and wait a period"). Task 22 prints the asks period by period; the mend is
+  written from that print. And no machine is sold abroad in the built country: every order the makers held at
+  the first two closes came from a workplace of the counties (26,598, then 38,125 waiting, to the unit), while
+  the builder still counts 16,500 machines a period sold abroad. That was found on 27 November and its mend is
+  ruled: machines are netted (the stage 5 plan's Task 14e, decision 5: "the country buys abroad what it bought
+  less what it sold"). Tasks 14e and 14f of that plan (the builder's rules mended, the numbers again) are not
+  built; the world-outside plan carries them in its Task 12. Until then the makers are sized for sales the game
+  cannot make, and every count of the first periods reads with that in it. No new buyer is designed.
+- **R34. A reading, not yet counted: a workplace that runs low cannot grow back.** The bound on hiring gives a
+  buyer of a service its share of what each provider plans, by what the buyer took in the closed period
+  (`adjustment/bound.rs`, `offered`), and a provider plans what it was asked in that period. A buyer that took
+  little for one period is then held to little: the makers of machines ask 183 million hours at the second close
+  and are allowed 17; the makers of food ask 491 at the third and are allowed 314, under what they worked. With
+  several providers the worst one decides (`services/requirements.rs`, `shared_availability`: "a safe bound, not
+  always the largest"). If the count bears it out, this is what makes one round of layoffs cause the next. It is
+  an engine rule measured on the bench, so its mend is proved on the bench rows before it is built, and the
+  Director hears it first.
 
 ## The rules and proofs, task by task
 

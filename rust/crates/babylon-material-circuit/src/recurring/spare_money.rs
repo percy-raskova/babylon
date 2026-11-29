@@ -9,10 +9,10 @@ use std::result::Result as StdResult;
 use super::firms::{ProcurementReceipt, StockKey, Wanted};
 use crate::inventory::InventoryLedger;
 use crate::{
-    AccountId, CircuitAccounting, GoodId, HouseholdDemandReceipt, InputOutputCoefficient,
-    LaborCoefficient, LaborCompensation, MaterialCatalog, MaterialCircuitError,
-    MaterialCircuitState, MonetaryCircuit, ProcessId, ProcessOutput, RecurringEconomy,
-    ServiceMarketReceipt, SiteId, UnitId,
+    AccountId, CircuitAccounting, EmploymentTerms, GoodId, HouseholdDemandReceipt,
+    InputOutputCoefficient, LaborCoefficient, LaborCompensation, MaterialCatalog,
+    MaterialCircuitError, MaterialCircuitState, MonetaryCircuit, ProcessId, ProcessOutput,
+    RecurringEconomy, ServiceMarketReceipt, SiteId, StaffingMemberId, UnitId,
 };
 
 type Result<T> = StdResult<T, MaterialCircuitError>;
@@ -238,16 +238,77 @@ impl<'a> Tables<'a> {
     }
 }
 
-/// The largest `Wage` rate of each (site, labor unit).
-pub(crate) fn wages(economy: &MonetaryCircuit) -> BTreeMap<(SiteId, UnitId), i128> {
-    let mut wage = BTreeMap::new();
-    for terms in &economy.employment {
-        if let LaborCompensation::Wage(rate) = terms.compensation {
-            let entry = wage.entry((terms.site_id, terms.unit_id)).or_insert(0);
-            *entry = (*entry).max(rate.micro_units());
+/// What one hour costs the workplace at each (site, labor unit) that has a member on a wage: the mean of its
+/// members' rates, each weighted by the hours the member offered in `period` (the closing period, the weight
+/// payroll splits by). A `Wage(rate)` member counts at its rate, a working owner and an unpaid family member at
+/// nothing, so hours nobody is paid for cost the workplace nothing. The mean is rounded up to the micro-unit.
+/// Where no member offered hours, the pair keeps the largest `Wage` rate of its terms. A pair of owners alone has
+/// no key.
+///
+/// # Errors
+/// `Arithmetic` for a sum that does not fit.
+pub(crate) fn wages(
+    economy: &MonetaryCircuit,
+    period: u64,
+) -> Result<BTreeMap<(SiteId, UnitId), i128>> {
+    let offered: BTreeMap<_, u64> = economy
+        .member_labor
+        .iter()
+        .filter(|row| row.period == period)
+        .map(|row| (row.member_id, row.available_hours))
+        .collect();
+    mean_wages(&economy.employment, &offered)
+}
+
+/// `wages` over the employment terms and the hours each member offered.
+fn mean_wages(
+    employment: &[EmploymentTerms],
+    offered: &BTreeMap<StaffingMemberId, u64>,
+) -> Result<BTreeMap<(SiteId, UnitId), i128>> {
+    // For each pair: the largest wage rate, the sum of rate x hours and the sum of hours of every member.
+    let mut sums: BTreeMap<(SiteId, UnitId), (Option<i128>, i128, u128)> = BTreeMap::new();
+    for terms in employment {
+        let hours = offered.get(&terms.member_id).copied().unwrap_or(0);
+        let rate = match terms.compensation {
+            LaborCompensation::Wage(rate) => Some(rate.micro_units()),
+            LaborCompensation::WorkingOwner | LaborCompensation::UnpaidFamily => None,
+        };
+        let entry = sums
+            .entry((terms.site_id, terms.unit_id))
+            .or_insert((None, 0, 0));
+        if let Some(rate) = rate {
+            entry.0 = Some(entry.0.map_or(rate, |largest| largest.max(rate)));
+            entry.1 = i128::from(hours)
+                .checked_mul(rate)
+                .and_then(|paid| entry.1.checked_add(paid))
+                .ok_or(MaterialCircuitError::Arithmetic)?;
         }
+        entry.2 = entry
+            .2
+            .checked_add(u128::from(hours))
+            .ok_or(MaterialCircuitError::Arithmetic)?;
     }
-    wage
+    let mut wage = BTreeMap::new();
+    for (key, (largest, paid, hours)) in sums {
+        let Some(largest) = largest else {
+            continue;
+        };
+        let rate = if hours == 0 {
+            largest
+        } else {
+            let hours = i128::try_from(hours).map_err(|_| MaterialCircuitError::Arithmetic)?;
+            let floor = paid.div_euclid(hours);
+            if paid.rem_euclid(hours) == 0 {
+                floor
+            } else {
+                floor
+                    .checked_add(1)
+                    .ok_or(MaterialCircuitError::Arithmetic)?
+            }
+        };
+        wage.insert(key, rate);
+    }
+    Ok(wage)
 }
 
 /// The largest posted price of each product, and each seller's own, as the offers stand now.
@@ -599,10 +660,11 @@ pub(crate) fn extend(
     sites.dedup();
     let inventory = crate::production::planning_inventory(catalog, state, next_period)?;
     let nameplate = nameplates(catalog, state, &sites, next_period)?;
+    let period = state.period;
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         return Ok(extension);
     };
-    let wage = wages(economy);
+    let wage = wages(economy, period)?;
     let recurring = economy
         .recurring
         .as_deref_mut()
@@ -720,6 +782,99 @@ mod tests {
         assert_eq!(input_room(100, 60, 5), Ok(8));
         assert_eq!(
             input_room(100, 60, 0),
+            Err(MaterialCircuitError::Arithmetic)
+        );
+    }
+
+    fn terms(member: u8, compensation: LaborCompensation) -> EmploymentTerms {
+        EmploymentTerms {
+            member_id: StaffingMemberId::from_bytes([member; 32]),
+            site_id: site(1),
+            unit_id: UnitId::from_bytes([1; 32]),
+            payee: FinalDemandPrincipalId::from_bytes([9; 32]),
+            compensation,
+        }
+    }
+
+    fn wage(micro: i128) -> LaborCompensation {
+        LaborCompensation::Wage(Currency::from_micro_units(micro))
+    }
+
+    fn offered(rows: &[(u8, u64)]) -> BTreeMap<StaffingMemberId, u64> {
+        rows.iter()
+            .map(|&(member, hours)| (StaffingMemberId::from_bytes([member; 32]), hours))
+            .collect()
+    }
+
+    fn pair() -> (SiteId, UnitId) {
+        (site(1), UnitId::from_bytes([1; 32]))
+    }
+
+    #[test]
+    fn the_spare_money_reads_the_same_hour() {
+        // A wage of 20,000,000 and a working owner who offered the same hours: an hour costs 10,000,000, so a
+        // batch of 10 hours is 100,000,000 in the outlay.
+        let rows = [
+            terms(1, wage(20_000_000)),
+            terms(2, LaborCompensation::WorkingOwner),
+        ];
+        let wages = mean_wages(&rows, &offered(&[(1, 25), (2, 25)])).expect("the sums fit");
+        assert_eq!(wages, BTreeMap::from([(pair(), 10_000_000)]));
+        assert_eq!(
+            outlay(&[(10, wages.get(&pair()).copied())], &[], &[]),
+            Ok(Some(100_000_000))
+        );
+    }
+
+    #[test]
+    fn a_pair_of_owners_alone_has_no_wage() {
+        let rows = [
+            terms(1, LaborCompensation::WorkingOwner),
+            terms(2, LaborCompensation::UnpaidFamily),
+        ];
+        assert_eq!(
+            mean_wages(&rows, &offered(&[(1, 25), (2, 25)])),
+            Ok(BTreeMap::new())
+        );
+    }
+
+    #[test]
+    fn a_pair_whose_members_offered_nothing_keeps_its_largest_wage() {
+        let rows = [
+            terms(1, wage(20_000_000)),
+            terms(2, wage(30_000_000)),
+            terms(3, LaborCompensation::WorkingOwner),
+        ];
+        assert_eq!(
+            mean_wages(&rows, &offered(&[])),
+            Ok(BTreeMap::from([(pair(), 30_000_000)]))
+        );
+    }
+
+    #[test]
+    fn the_mean_of_two_wages_is_weighted_by_hours_and_rounded_up() {
+        // Hours of 1 and 2 at rates of 10 and 1: 12 / 3 is exactly 4. A rate of 10 for 1 hour and an owner's 2
+        // hours: 10 / 3 rounds up to 4.
+        let rows = [terms(1, wage(10)), terms(2, wage(1))];
+        assert_eq!(
+            mean_wages(&rows, &offered(&[(1, 1), (2, 2)])),
+            Ok(BTreeMap::from([(pair(), 4)]))
+        );
+        let rows = [
+            terms(1, wage(10)),
+            terms(2, LaborCompensation::UnpaidFamily),
+        ];
+        assert_eq!(
+            mean_wages(&rows, &offered(&[(1, 1), (2, 2)])),
+            Ok(BTreeMap::from([(pair(), 4)]))
+        );
+    }
+
+    #[test]
+    fn a_sum_that_does_not_fit_is_refused() {
+        let rows = [terms(1, wage(i128::MAX))];
+        assert_eq!(
+            mean_wages(&rows, &offered(&[(1, 2)])),
             Err(MaterialCircuitError::Arithmetic)
         );
     }

@@ -21,6 +21,9 @@ mod restocking;
 #[path = "market_clearing/plans.rs"]
 mod plans;
 
+#[path = "market_clearing/owners_bound.rs"]
+mod owners_bound;
+
 #[path = "market_clearing/admission.rs"]
 mod admission;
 

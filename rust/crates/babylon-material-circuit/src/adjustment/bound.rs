@@ -627,7 +627,7 @@ pub(crate) fn bound_hiring(
             catalog,
             state,
             economy,
-            wages: crate::recurring::spare_money::wages(economy),
+            wages: crate::recurring::spare_money::wages(economy, state.period)?,
             next_period,
             tables: Tables::of(catalog, recurring, performance, next_period),
         };

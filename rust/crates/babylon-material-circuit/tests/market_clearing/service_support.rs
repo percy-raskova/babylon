@@ -104,6 +104,13 @@ pub(crate) struct ServiceFixture {
     pub business_caps: (u64, u64),
     /// The adjustments the catalog's policy asks for.
     pub adjustments: Vec<AdjustmentRule>,
+    /// The hours one batch of the business takes.
+    pub business_hours: u64,
+    /// The terms of the business's members, each offering an equal share of its hours; none for one member on a
+    /// wage of one micro-unit an hour.
+    pub business_crew: Vec<LaborCompensation>,
+    /// The business takes no service input.
+    pub business_without_input: bool,
 }
 
 impl ServiceFixture {
@@ -126,7 +133,57 @@ impl ServiceFixture {
             second_utility: None,
             business_caps: (70, 30),
             adjustments: vec![],
+            business_hours: 1,
+            business_crew: vec![],
+            business_without_input: false,
         }
+    }
+
+    /// The hours a producer's people give: its nameplate batches at their hours, but for a utility with fewer hands.
+    fn hours_of(&self, id: u8, planned: u64) -> u64 {
+        let hours = self.hands(id, planned);
+        if id == BUSINESS {
+            hours * self.business_hours
+        } else {
+            hours
+        }
+    }
+
+    /// The business's cash with the period's payroll added, where its crew is named: the figure of `business` is
+    /// then what is left at the bound after the wages are paid.
+    fn with_payroll(&self, cash: Currency) -> Currency {
+        if self.business_crew.is_empty() {
+            return cash;
+        }
+        let share =
+            self.hours_of(BUSINESS, self.business_batches) / self.business_crew.len() as u64;
+        let bill: i128 = self
+            .business_crew
+            .iter()
+            .map(|terms| terms.wage_rate().micro_units() * i128::from(share))
+            .sum();
+        support::money(cash.micro_units() + bill)
+    }
+
+    /// The members of a producer: the id of each and its terms.
+    fn crew(&self, id: u8) -> Vec<(StaffingMemberId, LaborCompensation)> {
+        let first = StaffingMemberId::from_bytes(support::site(id).as_bytes());
+        if id != BUSINESS || self.business_crew.is_empty() {
+            return vec![(first, LaborCompensation::Wage(support::money(1)))];
+        }
+        self.business_crew
+            .iter()
+            .enumerate()
+            .map(|(at, terms)| {
+                let at = u8::try_from(at).expect("few members");
+                let member = if at == 0 {
+                    first
+                } else {
+                    StaffingMemberId::from_bytes([150 + at; 32])
+                };
+                (member, *terms)
+            })
+            .collect()
     }
 
     /// The accounts' purchase rows: what each needs and what it only wants, once each.
@@ -257,39 +314,41 @@ impl ServiceFixture {
                 unit_id: support::units(),
                 quantity_per_batch: 1,
             });
-            input_coefficients.push(InputOutputCoefficient {
-                process_id: Self::business_process(),
-                good_id: support::good(UTILITY),
-                unit_id: support::units(),
-                quantity_per_batch: 1,
-            });
-            service_inputs.push(ServiceInputPolicy {
-                buyer_site_id: support::site(BUSINESS),
-                provider_site_id: support::site(UTILITY),
-                good_id: support::good(UTILITY),
-                unit_id: support::units(),
-                quantity_per_period: if self.second_utility.is_some() {
-                    self.business_caps.0
-                } else {
-                    100
-                },
-                maximum_purchase: if self.second_utility.is_some() {
-                    self.business_caps.0
-                } else {
-                    100
-                },
-                cash_floor: support::money(0),
-            });
-            if self.second_utility.is_some() {
-                service_inputs.push(ServiceInputPolicy {
-                    buyer_site_id: support::site(BUSINESS),
-                    provider_site_id: support::site(SECOND),
+            if !self.business_without_input {
+                input_coefficients.push(InputOutputCoefficient {
+                    process_id: Self::business_process(),
                     good_id: support::good(UTILITY),
                     unit_id: support::units(),
-                    quantity_per_period: self.business_caps.1,
-                    maximum_purchase: self.business_caps.1,
+                    quantity_per_batch: 1,
+                });
+                service_inputs.push(ServiceInputPolicy {
+                    buyer_site_id: support::site(BUSINESS),
+                    provider_site_id: support::site(UTILITY),
+                    good_id: support::good(UTILITY),
+                    unit_id: support::units(),
+                    quantity_per_period: if self.second_utility.is_some() {
+                        self.business_caps.0
+                    } else {
+                        100
+                    },
+                    maximum_purchase: if self.second_utility.is_some() {
+                        self.business_caps.0
+                    } else {
+                        100
+                    },
                     cash_floor: support::money(0),
                 });
+                if self.second_utility.is_some() {
+                    service_inputs.push(ServiceInputPolicy {
+                        buyer_site_id: support::site(BUSINESS),
+                        provider_site_id: support::site(SECOND),
+                        good_id: support::good(UTILITY),
+                        unit_id: support::units(),
+                        quantity_per_period: self.business_caps.1,
+                        maximum_purchase: self.business_caps.1,
+                        cash_floor: support::money(0),
+                    });
+                }
             }
         }
         let mut household_needs = vec![];
@@ -350,7 +409,11 @@ impl ServiceFixture {
                 .map(|&(_, process, _)| LaborCoefficient {
                     process_id: process,
                     unit_id: support::hours(),
-                    quantity_per_batch: 1,
+                    quantity_per_batch: if process == Self::business_process() {
+                        self.business_hours
+                    } else {
+                        1
+                    },
                 })
                 .collect(),
             commodities,
@@ -477,7 +540,7 @@ impl ServiceFixture {
                     site_id: support::site(id),
                     unit_id: support::hours(),
                     period: 1,
-                    planned_hours: self.hands(id, planned),
+                    planned_hours: self.hours_of(id, planned),
                 })
                 .collect(),
             last_household_admission_period: 0,
@@ -496,6 +559,10 @@ impl ServiceFixture {
             });
         }
         if self.business.is_some() {
+            if self.business_without_input {
+                rows.sort();
+                return rows;
+            }
             rows.push(ServiceConnection {
                 provider_site_id: support::site(UTILITY),
                 buyer: AccountId::Site(support::site(BUSINESS)),
@@ -524,7 +591,8 @@ impl ServiceFixture {
             .map(|&(id, _, _)| CashAccount {
                 id: AccountId::Site(support::site(id)),
                 cash: if id == BUSINESS {
-                    self.business.unwrap_or_else(|| support::money(0))
+                    self.business
+                        .map_or_else(|| support::money(0), |cash| self.with_payroll(cash))
                 } else {
                     support::dollars(1_000)
                 },
@@ -576,7 +644,6 @@ impl ServiceFixture {
             .parse()
             .expect("the authored literal parses as the declared type");
         let producers = self.producers();
-        let member = |id: u8| StaffingMemberId::from_bytes(support::site(id).as_bytes());
         MaterialCircuitState {
             period: 1,
             accounting: CircuitAccounting::Monetary(Box::new(MonetaryCircuit {
@@ -586,11 +653,16 @@ impl ServiceFixture {
                 member_labor: producers
                     .iter()
                     .flat_map(|&(id, _, planned)| {
-                        let hours = self.hands(id, planned);
-                        (1..=9).map(move |period| MemberLaborCapacityRow {
-                            member_id: member(id),
-                            period,
-                            available_hours: hours,
+                        let crew = self.crew(id);
+                        let share = self.hours_of(id, planned) / crew.len() as u64;
+                        (1..=9).flat_map(move |period| {
+                            crew.clone().into_iter().map(move |(member_id, _)| {
+                                MemberLaborCapacityRow {
+                                    member_id,
+                                    period,
+                                    available_hours: share,
+                                }
+                            })
                         })
                     })
                     .collect(),
@@ -599,12 +671,16 @@ impl ServiceFixture {
                 recurring: Some(Box::new(self.recurring())),
                 employment: producers
                     .iter()
-                    .map(|&(id, _, _)| EmploymentTerms {
-                        member_id: member(id),
-                        site_id: support::site(id),
-                        unit_id: support::hours(),
-                        payee,
-                        compensation: LaborCompensation::Wage(support::money(1)),
+                    .flat_map(|&(id, _, _)| {
+                        self.crew(id)
+                            .into_iter()
+                            .map(move |(member_id, compensation)| EmploymentTerms {
+                                member_id,
+                                site_id: support::site(id),
+                                unit_id: support::hours(),
+                                payee,
+                                compensation,
+                            })
                     })
                     .collect(),
             })),
@@ -629,7 +705,7 @@ impl ServiceFixture {
             labor: producers
                 .iter()
                 .flat_map(|&(id, _, planned)| {
-                    let hours = self.hands(id, planned);
+                    let hours = self.hours_of(id, planned);
                     (1..=9).map(move |period| LaborCapacityRow {
                         site_id: support::site(id),
                         unit_id: support::hours(),

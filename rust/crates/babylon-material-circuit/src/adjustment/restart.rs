@@ -469,7 +469,7 @@ struct LedgerTables {
 }
 
 impl LedgerTables {
-    fn of(state: &MaterialCircuitState, economy: &MonetaryCircuit) -> Self {
+    fn of(state: &MaterialCircuitState, economy: &MonetaryCircuit) -> Result<Self> {
         let mut held: BTreeMap<Product, u64> = BTreeMap::new();
         for row in &state.inventory {
             let units = held
@@ -478,11 +478,11 @@ impl LedgerTables {
             *units = units.saturating_add(row.quantity);
         }
         let mut rate: BTreeMap<SiteId, i128> = BTreeMap::new();
-        for ((site, _), wage) in crate::recurring::spare_money::wages(economy) {
+        for ((site, _), wage) in crate::recurring::spare_money::wages(economy, state.period)? {
             let largest = rate.entry(site).or_insert(0);
             *largest = (*largest).max(wage);
         }
-        Self {
+        Ok(Self {
             held,
             holder: first_by(
                 &economy.financial.ownership,
@@ -501,7 +501,7 @@ impl LedgerTables {
                 .collect(),
             rate,
             hours: rest::sites_with_hours(state),
-        }
+        })
     }
 }
 
@@ -523,7 +523,7 @@ impl CloseTables {
             offers: OfferTables::of(recurring),
             plant: PlantTables::of(catalog, recurring),
             period: PeriodTables::of(transition),
-            ledger: LedgerTables::of(&transition.state, economy),
+            ledger: LedgerTables::of(&transition.state, economy)?,
         })
     }
 
@@ -1854,6 +1854,21 @@ mod tests {
 
         fn service() -> GoodId {
             GoodId::from_bytes([4; 32])
+        }
+
+        /// The workplaces' members offered no hours: the restart reckons each at its largest wage, $1 an hour.
+        #[test]
+        fn the_restart_still_reckons_a_stopped_workplace_at_its_largest_wage() -> Result<()> {
+            let state = state(2);
+            let CircuitAccounting::Monetary(economy) = &state.accounting else {
+                panic!("the fixture is monetary");
+            };
+            let tables = LedgerTables::of(&state, economy)?;
+            assert_eq!(
+                tables.rate,
+                BTreeMap::from([(workplace(1), 1_000_000), (workplace(2), 1_000_000)])
+            );
+            Ok(())
         }
 
         /// Two stopped workplaces that have been quiet long enough, one of them the maker of a shared

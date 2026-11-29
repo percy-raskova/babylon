@@ -16,25 +16,46 @@ import check_client_interface as gate  # type: ignore[import-not-found]  # noqa:
 SRC = "rust/crates/babylon-client/src"
 CEILINGS = "rust/crates/babylon-client/interface_gate.toml"
 
-POSITIVE_AND_NEAR_MISS = {
-    "colour_literals": (
+POSITIVES: dict[str, list[str]] = {
+    "colour_literals": [
         "let c = Color::srgb(0.1, 0.2, 0.3);",
-        "let c = Color::NONE; let d = palette::GOLD;",
-    ),
-    "rounded_corners": ("BorderRadius::all(Val::Px(4.0))", "BorderRadius::ZERO"),
-    "mode_flag_fields": ("    pub menu_open: bool,", "    pub count: usize,"),
-    "deprecated_interaction": ("Query<&Interaction>", "let interactive = 1;"),
-    "state_types_outside_navigation": (
-        "#[derive(States, Clone)]",
-        "use bevy::state::ComputedStates;",
-    ),
-    "state_writes_outside_navigation": (
+        "let c = Color::hsv(1.0, 1.0, 1.0);",
+        "let c = Srgba::WHITE;",
+        "let c = Srgba { red: 1.0, green: 0.0, blue: 0.0, alpha: 1.0 };",
+        "let c = palettes::css::GOLD;",
+    ],
+    "rounded_corners": [
+        "BorderRadius::all(Val::Px(4.0))",
+        "BorderRadius { top_left: Val::Px(4.0), ..default() }",
+    ],
+    "mode_flags": [
+        "    pub menu_open: bool,",
+        "    hidden: bool,",
+        "    collapsed: bool,",
+        "fn show(\n    open: bool,\n) {}",
+    ],
+    "deprecated_interaction": ["Query<&Interaction>", "Query<&DeprecatedInteraction>"],
+    "state_types_outside_navigation": ["#[derive(States, Clone)]"],
+    "state_writes_outside_navigation": [
         "fn f(n: ResMut<NextState<Mode>>) {}",
-        "let next_state = 1;",
-    ),
-    "modal_guard_tokens": ("if menu_open {}", "if menu_opened {}"),
-    "hand_built_nodes": ("Node { width: Val::Auto }", "NodeBundle::default()"),
+        "commands.set_state(Mode::A);",
+        "NextState::Pending(Mode::A)",
+    ],
+    "modal_guard_tokens": ["if menu_open {}"],
+    "hand_built_nodes": ["Node { width: Val::Auto }"],
 }
+NEAR_MISSES: dict[str, list[str]] = {
+    "colour_literals": ["let c = Color::NONE; let d = palette::GOLD;"],
+    "rounded_corners": ["BorderRadius::ZERO"],
+    "mode_flags": ["    pub count: usize,", "    enabled: bool,"],
+    "deprecated_interaction": ["let interactive = 1;"],
+    "state_types_outside_navigation": ["use bevy::state::ComputedStates;"],
+    "state_writes_outside_navigation": ["let next_state = 1;"],
+    "modal_guard_tokens": ["if menu_opened {}"],
+    "hand_built_nodes": ["NodeBundle::default()"],
+}
+CASES = [(name, text) for name, texts in POSITIVES.items() for text in texts]
+MISSES = [(name, text) for name, texts in NEAR_MISSES.items() for text in texts]
 
 
 def _config_text(
@@ -43,7 +64,7 @@ def _config_text(
     skip: str | None = None,
     extra: str = "",
 ) -> str:
-    lines = [f'root = "{SRC}"']
+    lines: list[str] = []
     for name in gate.MEASURE_PATTERNS:
         if name == skip:
             continue
@@ -77,11 +98,14 @@ def _count(name: str, files: dict[str, str], tmp_path: Path, exempt: tuple[str, 
     return len(gate.find_matches(_measure(name, exempt), gate.read_sources(tmp_path)))
 
 
-@pytest.mark.parametrize("name", list(POSITIVE_AND_NEAR_MISS))
-def test_measure_counts_positive_and_ignores_near_miss(name: str, tmp_path: Path) -> None:
-    positive, near_miss = POSITIVE_AND_NEAR_MISS[name]
-    assert _count(name, {"a.rs": positive + "\n"}, tmp_path) == 1
-    assert _count(name, {"a.rs": near_miss + "\n"}, tmp_path) == 0
+@pytest.mark.parametrize(("name", "text"), CASES)
+def test_measure_counts_positive_sample(name: str, text: str, tmp_path: Path) -> None:
+    assert _count(name, {"a.rs": text + "\n"}, tmp_path) == 1
+
+
+@pytest.mark.parametrize(("name", "text"), MISSES)
+def test_measure_ignores_near_miss(name: str, text: str, tmp_path: Path) -> None:
+    assert _count(name, {"a.rs": text + "\n"}, tmp_path) == 0
 
 
 def test_only_production_text_counts(tmp_path: Path) -> None:
@@ -169,7 +193,7 @@ def test_enforced_to_reported_fails_and_lowering_passes() -> None:
 def test_measure_absent_from_base_has_no_rise_check() -> None:
     base = _config()
     base_without = gate.GateConfig(
-        base.root, tuple(m for m in base.measures if m.name != "hand_built_nodes"), ()
+        tuple(m for m in base.measures if m.name != "hand_built_nodes"), ()
     )
     assert gate.check_rise(_config(overrides={"hand_built_nodes": (50, True)}), base_without) == ()
 
@@ -222,7 +246,7 @@ def test_code_after_a_closed_test_module_counts(tmp_path: Path) -> None:
     text = (
         "#[cfg(test)]\nmod tests {\n    fn t(i: Interaction) {}\n}\n"
         "fn f(i: Interaction) {}\n"
-        "mod more_tests {\n    fn t(i: Interaction) {}\n}\n"
+        "#[cfg(test)]\nmod more_tests {\n    fn t(i: Interaction) {}\n}\n"
     )
     assert _count("deprecated_interaction", {"a.rs": text}, tmp_path) == 1
 
@@ -232,5 +256,96 @@ def test_list_names_the_line_of_a_flag_field_after_a_blank_line(
 ) -> None:
     _repo(tmp_path)
     (tmp_path / SRC / "b.rs").write_text("struct A {\n\n    pub menu_open: bool,\n}\n")
-    assert gate.main(["--root", str(tmp_path), "--list", "mode_flag_fields"]) == 0
+    assert gate.main(["--root", str(tmp_path), "--list", "mode_flags"]) == 0
     assert capsys.readouterr().out.splitlines() == [f"{SRC}/b.rs:3: pub menu_open: bool,"]
+
+
+def test_test_module_removal_follows_cfg_test_not_the_name(tmp_path: Path) -> None:
+    hit = "fn t(i: Interaction) {}\n"
+    cases = {
+        "named.rs": f"#[cfg(test)]\nmod fixtures {{\n    {hit}}}\n",
+        "attr.rs": f"#[cfg(test)]\n#[allow(dead_code)]\nmod fixtures {{\n    {hit}}}\n",
+        "protest.rs": f"mod protest {{\n    {hit}}}\n",
+        "latest.rs": f"mod latest {{\n    {hit}}}\n",
+    }
+    sources = {s.relative_path: s.text for s in _read(cases, tmp_path)}
+    count = {name: text.count("Interaction") for name, text in sources.items()}
+    assert count == {"named.rs": 0, "attr.rs": 0, "protest.rs": 1, "latest.rs": 1}
+
+
+def test_one_line_test_module_does_not_swallow_following_code(tmp_path: Path) -> None:
+    text = "#[cfg(test)]\nmod tests {}\nfn f(i: Interaction) {}\n"
+    assert _count("deprecated_interaction", {"a.rs": text}, tmp_path) == 1
+
+
+def test_embedded_url_does_not_start_a_comment(tmp_path: Path) -> None:
+    text = 'let u = "embedded://x"; let c = Color::WHITE;\n'
+    assert _count("colour_literals", {"a.rs": text}, tmp_path) == 1
+
+
+def _read(files: dict[str, str], tmp_path: Path) -> tuple[gate.SourceFile, ...]:
+    for relative, text in files.items():
+        (tmp_path / relative).write_text(text)
+    return gate.read_sources(tmp_path)
+
+
+def test_root_key_and_unknown_keys_fail() -> None:
+    _, root = gate.parse_config(f'root = "{SRC}"\n' + _config_text())
+    assert any("root" in message for message in root)
+    _, nested = gate.parse_config(
+        _config_text().replace("ceiling = 0", "ceiling = 0\nextra = 1", 1)
+    )
+    assert any("extra" in message for message in nested)
+
+
+def test_allowance_needs_exactly_one_of_amount_or_exempt() -> None:
+    common = 'measure = "colour_literals"\nissue = "PER-9"\nreason = "Why."\n'
+    for body in (f'{common}amount = 1\nexempt = "theme/"\n', common):
+        _, errors = gate.parse_config(_config_text(extra=f"[[allowance]]\n{body}"))
+        assert any("allowance row 1" in message for message in errors)
+    for body in (f"{common}amount = 1\n", f'{common}exempt = "theme/"\n'):
+        config, errors = gate.parse_config(_config_text(extra=f"[[allowance]]\n{body}"))
+        assert config is not None, errors
+
+
+def test_new_exempt_entry_needs_an_exempt_allowance() -> None:
+    base = _config()
+    exempt = _config().measures
+    widened = gate.GateConfig(
+        tuple(
+            gate.MeasureConfig(m.name, m.rule, m.ceiling, m.enforced, (*m.exempt, "theme/"))
+            if m.name == "colour_literals"
+            else m
+            for m in exempt
+        ),
+        (),
+    )
+    errors = gate.check_rise(widened, base)
+    assert any("colour_literals" in m and "theme/" in m for m in errors)
+    row = gate.Allowance("colour_literals", None, "theme/", "PER-9", "A theme module.")
+    assert gate.check_rise(gate.GateConfig(widened.measures, (row,)), base) == ()
+    assert gate.check_rise(
+        gate.GateConfig(widened.measures, (row,)), gate.GateConfig(base.measures, (row,))
+    )
+
+
+def test_missing_source_root_is_its_own_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _git(tmp_path, "init", "-b", "main")
+    (tmp_path / CEILINGS).parent.mkdir(parents=True)
+    (tmp_path / CEILINGS).write_text(_config_text(overrides={"hand_built_nodes": (1, True)}))
+    assert gate.main(["--root", str(tmp_path)]) == 1
+    err = capsys.readouterr().err.splitlines()
+    assert len(err) == 1 and err[0].startswith("source root not found or empty: ")
+    assert "below ceiling" not in err[0]
+
+
+def test_raised_ceiling_without_allowance_exits_one_through_main(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _repo(tmp_path)
+    ceilings = tmp_path / CEILINGS
+    ceilings.write_text(ceilings.read_text().replace("ceiling = 1", "ceiling = 2"))
+    assert gate.main(["--root", str(tmp_path), "--base", "main"]) == 1
+    assert "hand_built_nodes: ceiling rose from 1 to 2" in capsys.readouterr().err

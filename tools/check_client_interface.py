@@ -20,31 +20,39 @@ from dataclasses import dataclass
 from pathlib import Path
 
 CEILINGS_PATH = "rust/crates/babylon-client/interface_gate.toml"
+SCAN_ROOT = "rust/crates/babylon-client/src"
 DEFAULT_BASE_REF = "origin/dev"
 
 MEASURE_PATTERNS: dict[str, re.Pattern[str]] = {
     "colour_literals": re.compile(
-        r"\bColor::(?:(?:srgb|srgba|srgb_u8|srgba_u8|linear_rgb|linear_rgba|hsl|hsla|oklch|oklcha|hex)\("
+        r"\bColor::(?:(?:srgb|srgba|srgb_u8|srgba_u8|srgb_from_array|linear_rgb|linear_rgba"
+        r"|hsl|hsla|hsv|hsva|hwb|hwba|lab|laba|lch|lcha|oklab|oklaba|oklch|oklcha|xyz|xyza|hex)\("
         r"|(?:WHITE|BLACK)\b)"
-        r"|\b(?:Srgba|LinearRgba|Hsla|Oklcha)::(?:new|rgb|rgba|hex|rgb_u8|rgba_u8)\("
+        r"|\b(?:Srgba|LinearRgba|Hsla|Hsva|Hwba|Laba|Lcha|Oklaba|Oklcha|Xyza)"
+        r"(?:::(?:new|rgb|rgba|hex|rgb_u8|rgba_u8|[A-Z][A-Z0-9_]*)\b|\s*\{)"
+        r"|\bpalettes::(?:css|tailwind|basic)\b"
     ),
-    "rounded_corners": re.compile(r"\bBorderRadius::(?!ZERO\b)\w+"),
-    "mode_flag_fields": re.compile(
-        r"^\s*(?:pub(?:\([\w:]+\))?\s+)?(?:\w+_)?(?:open|visible|expanded|shown)\s*:\s*bool\b",
+    "rounded_corners": re.compile(r"\bBorderRadius(?:::(?!ZERO\b)\w+|\s*\{)"),
+    "mode_flags": re.compile(
+        r"^\s*(?:pub(?:\([\w:]+\))?\s+)?(?:\w+_)?(?:open|visible|expanded|shown|hidden|collapsed)"
+        r"\s*:\s*bool\b",
         re.MULTILINE,
     ),
-    "deprecated_interaction": re.compile(r"\bInteraction\b"),
+    "deprecated_interaction": re.compile(r"\b(?:Deprecated)?Interaction\b"),
     "state_types_outside_navigation": re.compile(
         r"derive\([^)]*\b(?:States|SubStates)\b[^)]*\)|\bimpl\s+ComputedStates\s+for\b"
     ),
-    "state_writes_outside_navigation": re.compile(r"\bNextState<"),
+    "state_writes_outside_navigation": re.compile(
+        r"\bNextState\b|\.set_state(?:_if_different)?\s*\("
+    ),
     "modal_guard_tokens": re.compile(r"\b(?:menu_open|splash_visible|comparison_open)\b"),
     "hand_built_nodes": re.compile(r"\bNode\s*\{"),
 }
 
 _SKIPPED_FILE = re.compile(r"(^|_)tests?(_|\.rs$)|^test_support\.rs$|_fixture\.rs$")
-_TEST_MODULE = re.compile(r"^(pub(\([\w:]+\))? )?mod \w*tests?\w* \{")
-_LINE_COMMENT = re.compile(r"//.*$")
+_CFG_TEST = "#[cfg(test)]"
+_MODULE_LINE = re.compile(r"^(?:pub(?:\([\w:]+\))? )?mod \w+ \{(\})?$")
+_LINE_COMMENT = re.compile(r"(?<!:)//.*$")
 _RULE = re.compile(r"^UI-\d{2}$")
 _ISSUE = re.compile(r"^PER-\d+$")
 
@@ -61,14 +69,14 @@ class MeasureConfig:
 @dataclass(frozen=True)
 class Allowance:
     measure: str
-    amount: int
+    amount: int | None
+    exempt: str | None
     issue: str
     reason: str
 
 
 @dataclass(frozen=True)
 class GateConfig:
-    root: str
     measures: tuple[MeasureConfig, ...]
     allowances: tuple[Allowance, ...]
 
@@ -86,19 +94,36 @@ class Match:
     source_line: str
 
 
+def _test_module_end(lines: list[str], start: int) -> int | None:
+    """Index of the last line of a ``#[cfg(test)]`` module that starts at ``start``."""
+    index = start + 1
+    while index < len(lines) and lines[index].startswith("#["):
+        index += 1
+    if index >= len(lines):
+        return None
+    module = _MODULE_LINE.match(lines[index])
+    if module is None:
+        return None
+    if module.group(1):
+        return index
+    while index < len(lines) and lines[index] != "}":
+        index += 1
+    return min(index, len(lines) - 1)
+
+
 def production_text(raw: str) -> str:
     """Line comments and test module blocks removed; removed lines stay empty."""
+    lines = raw.splitlines()
     kept: list[str] = []
-    in_test_module = False
-    for line in raw.splitlines():
-        if in_test_module:
-            in_test_module = line != "}"
-            kept.append("")
-        elif _TEST_MODULE.match(line):
-            in_test_module = True
-            kept.append("")
+    index = 0
+    while index < len(lines):
+        end = _test_module_end(lines, index) if lines[index] == _CFG_TEST else None
+        if end is None:
+            kept.append(_LINE_COMMENT.sub("", lines[index]))
+            index += 1
         else:
-            kept.append(_LINE_COMMENT.sub("", line))
+            kept.extend([""] * (end - index + 1))
+            index = end + 1
     return "\n".join(kept)
 
 
@@ -148,9 +173,8 @@ def parse_config(text: str) -> tuple[GateConfig | None, tuple[str, ...]]:
     except tomllib.TOMLDecodeError as error:
         return None, (f"{CEILINGS_PATH}: invalid TOML: {error}",)
     errors: list[str] = []
-    root = data.get("root")
-    if not isinstance(root, str) or not root:
-        errors.append("`root` must be a non-empty string")
+    for key in sorted(set(data) - {"measure", "allowance"}):
+        errors.append(f"unknown key `{key}`: the scan root is fixed in the tool; remove it")
     raw_measures = data.get("measure", {})
     if not isinstance(raw_measures, dict):
         raw_measures = {}
@@ -165,6 +189,8 @@ def parse_config(text: str) -> tuple[GateConfig | None, tuple[str, ...]]:
         if not isinstance(table, dict):
             continue
         label = f"measure.{name}"
+        for key in sorted(set(table) - {"rule", "ceiling", "enforced", "exempt"}):
+            errors.append(f"{label}: unknown key `{key}`")
         problems = [
             _toml_error(table, "ceiling", int, label),
             _toml_error(table, "enforced", bool, label),
@@ -193,25 +219,33 @@ def parse_config(text: str) -> tuple[GateConfig | None, tuple[str, ...]]:
             allowances.append(allowance)
     if errors:
         return None, tuple(errors)
-    return GateConfig(str(root), tuple(measures), tuple(allowances)), ()
+    return GateConfig(tuple(measures), tuple(allowances)), ()
 
 
 def _parse_allowance(row: object, index: int) -> tuple[Allowance | None, str | None]:
     label = f"allowance row {index}"
     if not isinstance(row, dict):
         return None, f"{label}: must be a table"
-    measure, amount, issue, reason = (
-        row.get(key) for key in ("measure", "amount", "issue", "reason")
-    )
+    unknown = sorted(set(row) - {"measure", "amount", "exempt", "issue", "reason"})
+    if unknown:
+        return None, f"{label}: unknown key `{unknown[0]}`"
+    measure, amount, exempt = row.get("measure"), row.get("amount"), row.get("exempt")
+    issue, reason = row.get("issue"), row.get("reason")
     if measure not in MEASURE_PATTERNS:
         return None, f"{label}: `measure` must name a known measure"
-    if not isinstance(amount, int) or isinstance(amount, bool) or amount < 1:
+    if (amount is None) == (exempt is None):
+        return None, f"{label}: give exactly one of `amount` or `exempt`"
+    if amount is not None and (
+        not isinstance(amount, int) or isinstance(amount, bool) or amount < 1
+    ):
         return None, f"{label}: `amount` must be a positive integer"
+    if exempt is not None and (not isinstance(exempt, str) or not exempt):
+        return None, f"{label}: `exempt` must be a non-empty string"
     if not isinstance(issue, str) or not _ISSUE.match(issue):
         return None, f"{label}: `issue` must look like PER-123"
     if not isinstance(reason, str) or not reason.strip():
-        return None, f"{label}: `reason` must say why the count had to rise"
-    return Allowance(measure, amount, issue, reason), None
+        return None, f"{label}: `reason` must say why the allowance is needed"
+    return Allowance(measure, amount, exempt, issue, reason), None
 
 
 def check_counts(config: GateConfig, counts: dict[str, int]) -> tuple[str, ...]:
@@ -248,12 +282,22 @@ def check_rise(current: GateConfig, base: GateConfig) -> tuple[str, ...]:
                 f"{measure.name}: enforced in the base and reported now; keep it enforced"
             )
         rise = measure.ceiling - before.ceiling
-        covered = sum(row.amount for row in new_rows if row.measure == measure.name)
+        covered = sum(
+            row.amount or 0 for row in new_rows if row.measure == measure.name and row.amount
+        )
         if rise > 0 and covered < rise:
             errors.append(
                 f"{measure.name}: ceiling rose from {before.ceiling} to {measure.ceiling} "
                 f"without an [[allowance]] row covering {rise}; add one that names its PER issue"
             )
+        for path in measure.exempt:
+            if path in before.exempt:
+                continue
+            if not any(row.measure == measure.name and row.exempt == path for row in new_rows):
+                errors.append(
+                    f"{measure.name}: new exempt path `{path}` needs an [[allowance]] row "
+                    f'with `exempt = "{path}"` that names its PER issue'
+                )
     return tuple(errors)
 
 
@@ -299,8 +343,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("\n".join(config_errors), file=sys.stderr)
         return 1
 
-    sources = read_sources(root / config.root)
-    prefix = config.root.rstrip("/") + "/"
+    scan_root = root / SCAN_ROOT
+    sources = read_sources(scan_root)
+    if not sources:
+        print(f"source root not found or empty: {scan_root}", file=sys.stderr)
+        return 1
+    prefix = SCAN_ROOT + "/"
     if args.list_measure is not None:
         selected = next((m for m in config.measures if m.name == args.list_measure), None)
         if selected is None:

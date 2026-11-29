@@ -80,9 +80,12 @@ def _write_host_policy(repo: Path) -> None:
     (host / "systemd").mkdir(parents=True)
     (host / "policy.sh").write_text(
         """\
-CODEX_RUST_HOST_POLICY_VERSION=14
+CODEX_RUST_HOST_POLICY_VERSION=15
 CODEX_RUST_SCCACHE_POLICY_KEY=0.17.0-p2
 CODEX_RUST_SCCACHE_VERSION=0.17.0
+CODEX_RUST_BABYLON_LANE_B_MOUNT=/media/user/dev-ssd
+CODEX_RUST_BABYLON_LANE_B_ROOT="$CODEX_RUST_BABYLON_LANE_B_MOUNT/codex-cache/cargo-worktree-budget/babylon-b"
+CODEX_RUST_LANE_OWNERS_MAX_BYTES=4096
 CODEX_RUST_NNSIMS_MAX_JOBS=4
 CODEX_RUST_BABYLON_MAX_JOBS=8
 CODEX_RUST_PARENT_SLICE=codex-rust.slice
@@ -149,7 +152,7 @@ def test_collect_report_covers_git_mise_and_static_host_policy(tmp_path: Path) -
         "rust_host_policy": {
             "available": True,
             "max_jobs": 8,
-            "policy_version": 14,
+            "policy_version": 15,
             "repository_slice": {
                 "limits": {
                     "CPUQuota": "800%",
@@ -215,7 +218,7 @@ def test_renderers_are_bounded_and_do_not_emit_environment_values(
     assert "branch codex/PER-304-dev-tooling-observability" in text
     assert "ahead 3, behind 5" in text
     assert "2 tasks" in text
-    assert "rust policy (repository): v14, max jobs 8" in text
+    assert "rust policy (repository): v15, max jobs 8" in text
     assert "do-not-print" not in text
     assert "do-not-print" not in encoded
     assert len(text.encode()) <= doctor.MAX_REPORT_BYTES
@@ -227,6 +230,7 @@ def test_repository_host_policy_reports_babylon_limits() -> None:
     """The doctor reads Babylon's own job limit and slice from the live bundle."""
     policy = doctor._collect_host_policy(Path(__file__).resolve().parents[3])
 
+    assert policy["policy_version"] == 15
     assert policy["max_jobs"] == 8
     assert policy["repository_slice"] == {
         "name": "codex-rust-babylon.slice",

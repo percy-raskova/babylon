@@ -6,6 +6,9 @@ test_path="$(readlink -f -- "$0")"
 host_dir="$(dirname -- "$(dirname -- "$test_path")")"
 temporary_root="$(mktemp -d "${TMPDIR:-/tmp}/nnsims-host-install.XXXXXX")"
 export HOST_CONTRACT_BUDGET_ROOT="$temporary_root/budget"
+# Lane b's root and the host's owners file: the staged policy names these.
+export HOST_CONTRACT_LANE_B_ROOT="$temporary_root/budget-b"
+export HOST_CONTRACT_LANE_B_OWNERS="$temporary_root/lane-b.owners"
 trap 'rm -rf -- "$temporary_root"' EXIT HUP INT TERM
 
 fail() {
@@ -127,8 +130,8 @@ cp -a "$upgrade_home/.local/share/codex-rust-host/v12" "$temporary_root/snapshot
 run_installer "$upgrade_home" >/dev/null || fail "original v12 could not upgrade"
 diff -r "$temporary_root/snapshot-v12" "$upgrade_home/.local/share/codex-rust-host/v12" >/dev/null ||
   fail "upgrade modified installed v12"
-[ "$(readlink -f -- "$upgrade_home/.local/bin/cargo")" = "$upgrade_home/.local/share/codex-rust-host/v14/cargo" ] ||
-  fail "upgrade did not activate v14"
+[ "$(readlink -f -- "$upgrade_home/.local/bin/cargo")" = "$upgrade_home/.local/share/codex-rust-host/v15/cargo" ] ||
+  fail "upgrade did not activate v15"
 if run_installer_from "$old_host" "$upgrade_home" >/dev/null 2>&1; then
   fail "v12 repository downgraded the upgraded host"
 fi
@@ -171,22 +174,83 @@ cp -a "$v13_home/.local/share/codex-rust-host/v13" "$temporary_root/snapshot-v13
 run_installer "$v13_home" >/dev/null || fail "installed v13 could not upgrade"
 diff -r "$temporary_root/snapshot-v13" "$v13_home/.local/share/codex-rust-host/v13" >/dev/null ||
   fail "upgrade modified installed v13"
-[ "$(readlink -f -- "$v13_home/.local/bin/cargo")" = "$v13_home/.local/share/codex-rust-host/v14/cargo" ] ||
-  fail "upgrade from v13 did not activate v14"
-[ "$(sed -n '1p' "$v13_home/.local/share/codex-rust-host/highest-policy-version")" = 14 ] ||
-  fail "upgrade from v13 did not persist policy v14 as the high-water mark"
+[ "$(readlink -f -- "$v13_home/.local/bin/cargo")" = "$v13_home/.local/share/codex-rust-host/v15/cargo" ] ||
+  fail "upgrade from v13 did not activate v15"
+[ "$(sed -n '1p' "$v13_home/.local/share/codex-rust-host/highest-policy-version")" = 15 ] ||
+  fail "upgrade from v13 did not persist policy v15 as the high-water mark"
 for upgraded_unit in codex-rust.slice codex-rust-nnsims.slice codex-rust-babylon.slice; do
   cmp -s "$host_dir/systemd/$upgraded_unit" "$v13_home/.config/systemd/user/$upgraded_unit" ||
-    fail "upgrade from v13 did not install the v14 $upgraded_unit"
+    fail "upgrade from v13 did not install the v15 $upgraded_unit"
 done
-run_installer "$v13_home" --check >/dev/null || fail "the upgraded v14 host does not verify"
+run_installer "$v13_home" --check >/dev/null || fail "the upgraded v15 host does not verify"
 if run_installer_from "$v13_host" "$v13_home" >/dev/null 2>"$temporary_root/v13-downgrade"; then
   fail "v13 repository downgraded the upgraded host"
 fi
 grep -Fq 'refusing to downgrade' "$temporary_root/v13-downgrade" ||
   fail "the v13 downgrade was refused for another reason: $(cat "$temporary_root/v13-downgrade")"
-[ "$(readlink -f -- "$v13_home/.local/bin/cargo")" = "$v13_home/.local/share/codex-rust-host/v14/cargo" ] ||
+[ "$(readlink -f -- "$v13_home/.local/bin/cargo")" = "$v13_home/.local/share/codex-rust-host/v15/cargo" ] ||
   fail "the refused v13 downgrade changed the active Cargo shim"
+
+# Pinned original v14 installer and installed files from commit 35fcdcd61, the
+# version installed on the development host before v15. Like the live bundle,
+# its host-specific mount, budget root, and budget digest take the fixture's.
+v14_home="$temporary_root/upgrade-v14"
+v14_host="$temporary_root/old-v14"
+prepare_home "$v14_home"
+mkdir -p "$v14_host"
+[ "$(sha256sum < "$HOST_CONTRACT_V14" | cut -d' ' -f1)" = a120d39b881656a2db7b84a0ea00506e057dbdd7f4bb958a9d0ea867525e686e ] ||
+  fail "v14 archive differs from the original release fixture"
+tar -xzf "$HOST_CONTRACT_V14" -C "$v14_host"
+awk -v fixture="$host_dir/policy.sh" '
+  BEGIN {
+    while ((getline line < fixture) > 0) {
+      if (line ~ /^CODEX_RUST_(BABYLON_MOUNT|BUDGET_ROOT|BUDGET_SHA256)=/) {
+        name = line
+        sub(/=.*/, "", name)
+        host[name] = line
+      }
+    }
+  }
+  {
+    name = $0
+    sub(/=.*/, "", name)
+    if (name in host) { print host[name]; replaced++ } else { print }
+  }
+  END { if (replaced != 3) exit 1 }
+' "$v14_host/policy.sh" >"$temporary_root/v14-policy.sh" ||
+  fail "the v14 fixture policy lacks its host-specific storage lines"
+mv -f -- "$temporary_root/v14-policy.sh" "$v14_host/policy.sh"
+grep -Fqx 'CODEX_RUST_HOST_POLICY_VERSION=14' "$v14_host/policy.sh" ||
+  fail "the v14 fixture is not policy v14"
+run_installer_from "$v14_host" "$v14_home" >/dev/null || fail "the v14 fixture did not install"
+grep -Fqx '# Managed by nnsims .codex/host/install.sh (policy v14).' \
+  "$v14_home/.config/systemd/user/codex-rust-babylon.slice" ||
+  fail "the v14 fixture did not install its own Babylon slice"
+cp -a "$v14_home/.local/share/codex-rust-host/v14" "$temporary_root/snapshot-v14"
+run_installer "$v14_home" >/dev/null || fail "installed v14 could not upgrade"
+diff -r "$temporary_root/snapshot-v14" "$v14_home/.local/share/codex-rust-host/v14" >/dev/null ||
+  fail "upgrade modified installed v14"
+[ "$(readlink -f -- "$v14_home/.local/bin/cargo")" = "$v14_home/.local/share/codex-rust-host/v15/cargo" ] ||
+  fail "upgrade from v14 did not activate v15"
+[ "$(readlink -f -- "$v14_home/.local/share/codex-rust-host/bin/cargo")" = \
+  "$v14_home/.local/share/codex-rust-host/v15/cargo" ] ||
+  fail "upgrade from v14 did not move the dedicated Cargo shim to v15"
+[ "$(sed -n '1p' "$v14_home/.local/share/codex-rust-host/highest-policy-version")" = 15 ] ||
+  fail "upgrade from v14 did not persist policy v15 as the high-water mark"
+for upgraded_unit in codex-rust.slice codex-rust-nnsims.slice codex-rust-babylon.slice; do
+  cmp -s "$host_dir/systemd/$upgraded_unit" "$v14_home/.config/systemd/user/$upgraded_unit" ||
+    fail "upgrade from v14 did not install the v15 $upgraded_unit"
+done
+run_installer "$v14_home" --check >/dev/null || fail "the host upgraded from v14 does not verify"
+if run_installer_from "$v14_host" "$v14_home" >/dev/null 2>"$temporary_root/v14-downgrade"; then
+  fail "v14 repository downgraded the upgraded host"
+fi
+grep -Fq 'refusing to downgrade' "$temporary_root/v14-downgrade" ||
+  fail "the v14 downgrade was refused for another reason: $(cat "$temporary_root/v14-downgrade")"
+[ "$(readlink -f -- "$v14_home/.local/bin/cargo")" = "$v14_home/.local/share/codex-rust-host/v15/cargo" ] ||
+  fail "the refused v14 downgrade changed the active Cargo shim"
+diff -r "$temporary_root/snapshot-v14" "$v14_home/.local/share/codex-rust-host/v14" >/dev/null ||
+  fail "the refused v14 downgrade modified installed v14"
 
 managed_home="$temporary_root/managed-home"
 prepare_home "$managed_home"
@@ -209,14 +273,14 @@ fi
   fail "the first install did not create the dedicated Cargo-only shim"
 [ "$(find "$managed_home/.local/share/codex-rust-host/bin" -mindepth 1 -maxdepth 1 -printf '%f\n')" = cargo ] ||
   fail "the dedicated managed shim directory contains more than Cargo"
-[ "$(sed -n '1p' "$managed_home/.local/share/codex-rust-host/highest-policy-version")" = 14 ] ||
-  fail "the first install did not persist policy v14 as the high-water mark"
+[ "$(sed -n '1p' "$managed_home/.local/share/codex-rust-host/highest-policy-version")" = 15 ] ||
+  fail "the first install did not persist policy v15 as the high-water mark"
 [ -d "$managed_home/cache/sccache/nnsims/0.17.0-p2" ] ||
   fail "the NNSims compiler cache was not provisioned"
 [ -d "$managed_home/cache/sccache/babylon/0.17.0-p2" ] ||
   fail "the Babylon compiler cache was not provisioned"
 printf '%s\n' '# same-version drift' >> \
-  "$managed_home/.local/share/codex-rust-host/v14/policy.sh"
+  "$managed_home/.local/share/codex-rust-host/v15/policy.sh"
 if run_installer "$managed_home" >/dev/null 2>&1; then
   fail "the installer overwrote a divergent copy of its own policy version"
 fi
@@ -266,12 +330,12 @@ set -e
 [ "$second_installer_status" -ne 0 ] ||
   fail "two divergent same-version installers both committed host policy"
 cmp -s "$host_dir/policy.sh" \
-  "$collision_home/.local/share/codex-rust-host/v14/policy.sh" ||
+  "$collision_home/.local/share/codex-rust-host/v15/policy.sh" ||
   fail "the refused concurrent installer mixed its policy into the installed bundle"
 
 partial_home="$temporary_root/partial-bundle-home"
 prepare_home "$partial_home"
-partial_root="$partial_home/.local/share/codex-rust-host/v14"
+partial_root="$partial_home/.local/share/codex-rust-host/v15"
 mkdir -p "$partial_root/real" "$partial_root/systemd"
 install -m 755 "$host_dir/cargo" \
   "$partial_root/cargo"
@@ -292,12 +356,12 @@ rm -f -- \
   "$downgrade_home/.config/systemd/user/codex-rust.slice" \
   "$downgrade_home/.config/systemd/user/codex-rust-nnsims.slice" \
   "$downgrade_home/.config/systemd/user/codex-rust-babylon.slice"
-for downgrade_host in "$old_host" "$v13_host"; do
+for downgrade_host in "$old_host" "$v13_host" "$v14_host"; do
   if run_installer_from "$downgrade_host" "$downgrade_home" >/dev/null 2>&1; then
-    fail "a missing unit set let $downgrade_host replace the persisted v14 high-water mark"
+    fail "a missing unit set let $downgrade_host replace the persisted v15 high-water mark"
   fi
   [ "$(readlink -f -- "$downgrade_home/.local/bin/cargo")" = \
-    "$downgrade_home/.local/share/codex-rust-host/v14/cargo" ] ||
+    "$downgrade_home/.local/share/codex-rust-host/v15/cargo" ] ||
     fail "the refused downgrade from $downgrade_host changed the active Cargo shim"
 done
 
@@ -393,8 +457,23 @@ if unshare --user --map-root-user --mount true 2>/dev/null; then
 fi
 run_setup >/dev/null
 grep -q 'mise run check:worktree-contract' "$setup_home/setup-tools" || fail "setup skipped the worktree contract"
-[ -f "$checkout/.env" ] && [ "$(cat "$setup_home/.local/share/codex-rust-host/highest-policy-version")" = 14 ] ||
-  fail "setup did not install v14"
+[ -f "$checkout/.env" ] && [ "$(cat "$setup_home/.local/share/codex-rust-host/highest-policy-version")" = 15 ] ||
+  fail "setup did not install v15"
+# A checkout the owners file lists builds in lane b, and setup expects it there.
+# Negative control: setup that still expects lane a's directory must fail.
+checkout_root="$(cd -- "$checkout" && pwd -P)"
+printf '%s\n' "$checkout_root" >"$HOST_CONTRACT_LANE_B_OWNERS"
+run_setup >/dev/null 2>"$temporary_root/lane-b-setup" ||
+  fail "setup in a lane b checkout failed: $(cat "$temporary_root/lane-b-setup")"
+sed -i 's|"$codex_rust_build_root/slot/build"$|"$CODEX_RUST_BUDGET_ROOT/slot/build"|' \
+  "$checkout/.codex/environments/environment.toml"
+grep -Fq '"$CODEX_RUST_BUDGET_ROOT/slot/build"' "$checkout/.codex/environments/environment.toml" ||
+  fail "the negative control did not restore setup's lane a expectation"
+if run_setup >/dev/null 2>&1; then
+  fail "setup's build-directory check does not distinguish lane b from lane a"
+fi
+rm -f -- "$HOST_CONTRACT_LANE_B_OWNERS"
+cp "$source_root/.codex/environments/environment.toml" "$checkout/.codex/environments/"
 mkdir "$temporary_root/unmounted"
 sed -i "s|^CODEX_RUST_BABYLON_MOUNT=.*|CODEX_RUST_BABYLON_MOUNT=$temporary_root/unmounted|" "$checkout/.codex/host/policy.sh"
 if run_setup >/dev/null 2>"$temporary_root/setup-error"; then

@@ -11,6 +11,9 @@ host_dir="$(dirname -- "$(dirname -- "$test_path")")"
 dispatcher="$host_dir/cargo"
 temporary_root="$(mktemp -d "${TMPDIR:-/tmp}/nnsims-host-policy.XXXXXX")"
 export HOST_CONTRACT_BUDGET_ROOT="$temporary_root/budget"
+# Lane b's root and the host's owners file: the staged policy names these.
+export HOST_CONTRACT_LANE_B_ROOT="$temporary_root/budget-b"
+export HOST_CONTRACT_LANE_B_OWNERS="$temporary_root/lane-b.owners"
 trap 'rm -rf -- "$temporary_root"' EXIT HUP INT TERM
 
 fail() {
@@ -709,14 +712,14 @@ assert_slice_unit() {
   slice_unit="$1"
   shift
   expected_unit="$(printf '%s\n' \
-    '# Managed by nnsims .codex/host/install.sh (policy v14).' \
+    '# Managed by nnsims .codex/host/install.sh (policy v15).' \
     '[Unit]' "$1" '' '[Slice]' \
     CPUAccounting=yes MemoryAccounting=yes IOAccounting=yes TasksAccounting=yes)"
   shift
   expected_unit="$expected_unit
 $(printf '%s\n' "$@")"
   [ "$(cat "$host_dir/systemd/$slice_unit")" = "$expected_unit" ] ||
-    fail "$slice_unit differs from its policy v14 limits"
+    fail "$slice_unit differs from its policy v15 limits"
 }
 assert_slice_unit codex-rust.slice \
   'Description=Aggregate budget for Codex Rust repositories' \
@@ -809,7 +812,7 @@ slice_policy_admits() (
 write_slice_table 4s 8s 17179869184 21474836480
 for governed_slice in codex-rust.slice codex-rust-nnsims.slice codex-rust-babylon.slice; do
   slice_policy_admits "$governed_slice" ||
-    fail "the dispatcher refused $governed_slice at its exact policy v14 values"
+    fail "the dispatcher refused $governed_slice at its exact policy v15 values"
 done
 write_slice_table 4s 4s 10737418240 12884901888
 if slice_policy_admits codex-rust-babylon.slice; then
@@ -818,6 +821,324 @@ fi
 write_slice_table 8s 8s 17179869184 21474836480
 if slice_policy_admits codex-rust-nnsims.slice; then
   fail "the dispatcher admitted an NNSims slice at Babylon's eight-CPU quota"
+fi
+
+# Policy v15 adds lane b. Which lane a checkout leases is host data: the owners
+# file lists, one a line, the physical root of each checkout that leases lane b.
+# These fixtures write only the owners file and lane root the staged policy names.
+lane_owners="$HOST_CONTRACT_LANE_B_OWNERS"
+lane_a_build="$HOST_CONTRACT_BUDGET_ROOT/slot/build"
+lane_b_build="$HOST_CONTRACT_LANE_B_ROOT/slot/build"
+babylon_root="$(cd -- "$babylon_repository" && pwd -P)"
+lane_b_mount="$(. "$host_dir/policy.sh"; printf '%s\n' "$CODEX_RUST_BABYLON_LANE_B_MOUNT")"
+[ "$(. "$host_dir/policy.sh"; printf '%s\n' "$CODEX_RUST_BABYLON_LANE_B_OWNERS")" = "$lane_owners" ] ||
+  fail "the staged policy does not name the fixture's owners file"
+[ "$(. "$host_dir/policy.sh"; printf '%s\n' "$CODEX_RUST_LANE_OWNERS_MAX_BYTES")" = 4096 ] ||
+  fail "the owners file bound is not 4096 bytes"
+
+rm -f -- "$lane_owners"
+assert_line "$(dry_run "$babylon_repository" check)" "build_dir=$lane_a_build"
+
+# Lines are compared byte for byte, never parsed: none of these names the root.
+set -- '# lane b' '' "# $babylon_root" "$babylon_root/" "$(printf '%s\r' "$babylon_root")" \
+  "${babylon_root%?}" "${babylon_root}x" "${babylon_root#/}" " $babylon_root" "$babylon_root " \
+  "$(dirname -- "$babylon_root")" "$babylon_root/rust"
+for lane_line in "$@"; do
+  printf '%s\n' "$lane_line" >"$lane_owners"
+  lane_output="$(dry_run "$babylon_repository" check)" ||
+    fail "an owners line that does not name the checkout was refused: '$lane_line'"
+  assert_line "$lane_output" "build_dir=$lane_a_build"
+done
+
+printf '%s\n' '# lane b owners' '' "$nnsims_repository" "$babylon_root" >"$lane_owners"
+lane_output="$(dry_run "$babylon_repository" check)"
+assert_line "$lane_output" repository=babylon
+assert_line "$lane_output" slice=codex-rust-babylon.slice
+assert_line "$lane_output" "cache=$temporary_root/cache/sccache/babylon/0.17.0-p2"
+assert_line "$lane_output" "socket=$temporary_root/cache/sccache-server/babylon-0.17.0-p2.sock"
+assert_line "$lane_output" "target=$babylon_repository/rust/target"
+assert_line "$lane_output" "build_dir=$lane_b_build"
+assert_line "$lane_output" jobs=8
+printf '%s\n%s' '# the last line has no newline' "$babylon_root" >"$lane_owners"
+assert_line "$(dry_run "$babylon_repository" check)" "build_dir=$lane_b_build"
+printf '%s\n' "$babylon_root" >"$lane_owners"
+lane_padding=$((4095 - $(wc -c <"$lane_owners")))
+{ head -c "$lane_padding" /dev/zero | tr '\0' '#'; printf '\n'; } >>"$lane_owners"
+[ "$(wc -c <"$lane_owners")" -eq 4096 ] || fail "the bounded owners fixture is not 4096 bytes"
+assert_line "$(dry_run "$babylon_repository" check)" "build_dir=$lane_b_build"
+
+# Anything but a readable regular file within the bound fails closed, for a
+# listed checkout and an unlisted one alike, and the refusal names the file.
+assert_lane_refused() {
+  if dry_run "$babylon_repository" check >/dev/null 2>"$temporary_root/lane-refusal"; then
+    fail "$1 was admitted"
+  else
+    lane_status="$?"
+  fi
+  [ "$lane_status" -eq 69 ] ||
+    fail "$1 exited $lane_status instead of 69: $(cat "$temporary_root/lane-refusal")"
+  grep -Fq -- "$lane_owners" "$temporary_root/lane-refusal" ||
+    fail "the refusal of $1 does not name the owners file: $(cat "$temporary_root/lane-refusal")"
+}
+printf '#' >>"$lane_owners"
+assert_lane_refused "an owners file one byte over the bound"
+rm -f -- "$lane_owners"
+printf '%s\n' "$babylon_root" >"$temporary_root/lane-owners-target"
+ln -s "$temporary_root/lane-owners-target" "$lane_owners"
+assert_lane_refused "a symlinked owners file"
+rm -f -- "$lane_owners"
+mkdir "$lane_owners"
+assert_lane_refused "an owners directory"
+rmdir -- "$lane_owners"
+printf '%s\n' "$babylon_root" >"$lane_owners"
+chmod 000 "$lane_owners"
+if [ ! -r "$lane_owners" ]; then
+  assert_lane_refused "an unreadable owners file"
+fi
+chmod 600 "$lane_owners"
+rm -f -- "$lane_owners"
+
+# Lane a is policy v14 byte for byte. One host directory receives each bundle
+# in turn, so the dispatcher's path, the fakes and the caller's environment are
+# the same; the recorders capture every argument and the whole environment
+# that reaches systemd-run, the budget program and the real Cargo.
+[ "$(sha256sum <"$HOST_CONTRACT_V14" | cut -d' ' -f1)" = a120d39b881656a2db7b84a0ea00506e057dbdd7f4bb958a9d0ea867525e686e ] ||
+  fail "v14 archive differs from the original release fixture"
+record_v14_source="$temporary_root/record-v14-source"
+mkdir -p "$record_v14_source"
+tar -xzf "$HOST_CONTRACT_V14" -C "$record_v14_source"
+grep -Fqx 'CODEX_RUST_HOST_POLICY_VERSION=14' "$record_v14_source/policy.sh" ||
+  fail "the v14 fixture is not policy v14"
+# Like the live bundle, v14 takes the fixture's mount, budget root and digest.
+awk -v fixture="$host_dir/policy.sh" '
+  BEGIN {
+    while ((getline line < fixture) > 0) {
+      if (line ~ /^CODEX_RUST_(BABYLON_MOUNT|BUDGET_ROOT|BUDGET_SHA256)=/) {
+        name = line
+        sub(/=.*/, "", name)
+        host[name] = line
+      }
+    }
+  }
+  {
+    name = $0
+    sub(/=.*/, "", name)
+    if (name in host) { print host[name]; replaced++ } else { print }
+  }
+  END { if (replaced != 3) exit 1 }
+' "$record_v14_source/policy.sh" >"$temporary_root/record-v14-policy.sh" ||
+  fail "the v14 fixture policy lacks its host-specific storage lines"
+
+record_tools="$temporary_root/record-tools"
+record_bin="$temporary_root/record-bin"
+record_host="$temporary_root/record-host"
+record_cgroup="$temporary_root/record-cgroup"
+record_file="$temporary_root/record"
+mkdir -p "$record_tools/sccache/0.17.0/bin" "$record_tools/cargo-worktree-budget/0.1.0" "$record_bin"
+cp -- "$managed_tools/sccache/0.17.0/bin/sccache" "$record_tools/sccache/0.17.0/bin/sccache"
+for recorder in budget cargo systemd-run; do
+  {
+    printf '%s\n' '#!/bin/sh' 'set -eu' '{'
+    printf '  printf "[%%s]\\n" %s\n' "$recorder"
+    printf '%s\n' \
+      '  for recorded_argument in "$@"; do printf "<%s>\n" "$recorded_argument"; done' \
+      '  env | LC_ALL=C sort | sed "s/^/env /"' \
+      '} >>"$HOST_CONTRACT_RECORD"'
+    case "$recorder" in
+      budget)
+        printf '%s\n' \
+          'while [ "$#" -gt 0 ] && [ "$1" != -- ]; do shift; done' \
+          'shift' \
+          'exec "$@"'
+        ;;
+      systemd-run)
+        printf '%s\n' \
+          'while [ "$#" -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done' \
+          'exec /usr/bin/env CODEX_RUST_SCOPE_ACTIVE=1 "$@"'
+        ;;
+    esac
+  } >"$temporary_root/record-$recorder"
+  chmod 755 "$temporary_root/record-$recorder"
+done
+cp -- "$temporary_root/record-budget" "$record_tools/cargo-worktree-budget/0.1.0/cargo-worktree-budget"
+cp -- "$temporary_root/record-systemd-run" "$record_bin/systemd-run"
+record_budget_digest="$(sha256sum <"$temporary_root/record-budget" | cut -d' ' -f1)"
+printf '0::/user.slice/codex-rust.slice/codex-rust-babylon.slice/run-test.scope\n' >"$record_cgroup"
+
+install_record_bundle() {
+  rm -rf -- "$record_host"
+  mkdir -p "$record_host/real" "$record_host/systemd"
+  install -m 755 "$1/cargo" "$record_host/cargo"
+  install -m 644 "$1/cargo-config.py" "$record_host/cargo-config.py"
+  install -m 644 "$2" "$record_host/policy.sh"
+  cp -- "$1/systemd/"*.slice "$record_host/systemd/"
+  install -m 755 "$temporary_root/record-cargo" "$record_host/real/cargo"
+  sed -i "s|^cgroup_membership_file=/proc/self/cgroup$|cgroup_membership_file=$record_cgroup|" \
+    "$record_host/cargo"
+  grep -Fqx "cgroup_membership_file=$record_cgroup" "$record_host/cargo" ||
+    fail "the recorded dispatcher does not name the kernel cgroup membership file"
+  sed -i -e "s|^CODEX_RUST_BUDGET_SHA256=.*|CODEX_RUST_BUDGET_SHA256=$record_budget_digest|" \
+    -e "s|/usr/bin/systemctl|$slice_systemctl|g" "$record_host/policy.sh"
+}
+record_dispatch() (
+  cd "$babylon_repository"
+  exec /usr/bin/env CODEX_RUST_CACHE_ROOT="$temporary_root/cache" \
+    CODEX_RUST_TOOLS_ROOT="$record_tools" HOST_CONTRACT_RECORD="$record_file" \
+    HOST_CONTRACT_SLICE_HOST="$record_host" HOST_CONTRACT_SLICE_TABLE="$slice_table" \
+    PATH="$record_bin:$PATH" "$@"
+)
+record_scenario() {
+  printf '== %s\n' "$1" >>"$record_file"
+  shift
+  record_status=0
+  record_dispatch "$@" >>"$record_file" 2>&1 || record_status="$?"
+  printf 'status=%s\n' "$record_status" >>"$record_file"
+}
+# $1 is the lane's build directory, $2 names the record.
+record_scenarios() {
+  rm -f -- "$record_file"
+  record_scenario 'dry run' CODEX_RUST_HOST_DRY_RUN=1 "$record_host/cargo" check
+  record_scenario 'dry run with two jobs' CODEX_RUST_HOST_DRY_RUN=1 CARGO_BUILD_JOBS=2 \
+    "$record_host/cargo" test --release
+  record_scenario 'scoped check' CODEX_RUST_SCOPE_ACTIVE=1 "$record_host/cargo" check --locked
+  record_scenario 'scoped toolchain test' CODEX_RUST_SCOPE_ACTIVE=1 \
+    "$record_host/cargo" +1.99.1 test -j 4 -- --nocapture
+  record_scenario 'scoped metadata' CODEX_RUST_SCOPE_ACTIVE=1 "$record_host/cargo" metadata --no-deps
+  record_scenario 'scoped nested coverage' CODEX_RUST_SCOPE_ACTIVE=1 \
+    CARGO_WORKTREE_BUDGET_SESSION=fixture CARGO_BUILD_BUILD_DIR="$1/llvm-cov-target" \
+    "$record_host/cargo" clean --target-dir "$babylon_repository/rust/target/llvm-cov-target"
+  record_scenario 'scoped sccache bootstrap' CODEX_RUST_SCOPE_ACTIVE=1 CODEX_RUST_SCCACHE_BOOTSTRAP=1 \
+    "$record_host/cargo" +1.99.1 install --locked --force --version =0.17.0 \
+    --root "$record_tools/sccache/0.17.0" sccache
+  record_scenario 'unscoped build' "$record_host/cargo" build -p babylon-persistence
+  record_scenario 'refused target' "$record_host/cargo" check --target-dir "$temporary_root/elsewhere"
+  record_scenario 'refused build directory' CARGO_BUILD_BUILD_DIR="$temporary_root/elsewhere" \
+    "$record_host/cargo" check
+  mv -f -- "$record_file" "$temporary_root/record-$2"
+}
+write_slice_table 4s 8s 17179869184 21474836480
+
+install_record_bundle "$record_v14_source" "$temporary_root/record-v14-policy.sh"
+record_scenarios "$lane_a_build" v14
+# Five routes are leased: two scoped commands, nested coverage, the sccache
+# bootstrap and the unscoped build. Metadata and dry runs reach no lease.
+for recorded_boundary in '1 [systemd-run]' '5 [budget]' '6 [cargo]' '2 status=64' '2 status=88'; do
+  [ "$(grep -Fcx -- "${recorded_boundary#* }" "$temporary_root/record-v14")" -eq "${recorded_boundary%% *}" ] ||
+    fail "the v14 record lacks ${recorded_boundary#* }: $(cat "$temporary_root/record-v14")"
+done
+grep -Fqx "env CARGO_BUILD_BUILD_DIR=$lane_a_build/llvm-cov-target" "$temporary_root/record-v14" ||
+  fail "the v14 record lacks the nested coverage build directory"
+install_record_bundle "$host_dir" "$host_dir/policy.sh"
+record_scenarios "$lane_a_build" v15-without-owners
+cmp -s "$temporary_root/record-v14" "$temporary_root/record-v15-without-owners" ||
+  fail "without an owners file, lane a differs from policy v14:
+$(diff "$temporary_root/record-v14" "$temporary_root/record-v15-without-owners" || true)"
+printf '%s\n' '# lane b owners' '' "# $babylon_root" "$babylon_root/" "$(printf '%s\r' "$babylon_root")" \
+  "${babylon_root%?}" "${babylon_root#/}" "$nnsims_repository" >"$lane_owners"
+record_scenarios "$lane_a_build" v15-unlisted
+cmp -s "$temporary_root/record-v14" "$temporary_root/record-v15-unlisted" ||
+  fail "an unlisted checkout's lane a differs from policy v14:
+$(diff "$temporary_root/record-v14" "$temporary_root/record-v15-unlisted" || true)"
+if record_dispatch CODEX_RUST_SCOPE_ACTIVE=1 CARGO_WORKTREE_BUDGET_SESSION=fixture \
+  CARGO_BUILD_BUILD_DIR="$lane_b_build/llvm-cov-target" "$record_host/cargo" clean \
+  --target-dir "$babylon_repository/rust/target/llvm-cov-target" >/dev/null 2>&1; then
+  fail "lane a admitted lane b's nested coverage directory"
+fi
+
+# Lane b differs from v14 only where the lane names its directory: written back
+# as lane a's, the whole record is v14's. Every route reaches the lane's root.
+printf '%s\n' '# lane b owners' "$babylon_root" >"$lane_owners"
+record_scenarios "$lane_b_build" v15-listed
+for lane_record in v14 v15-listed; do
+  grep -v '^env HOST_CONTRACT_LANE_B_ROOT=' "$temporary_root/record-$lane_record" |
+    sed "s|$HOST_CONTRACT_LANE_B_ROOT|$HOST_CONTRACT_BUDGET_ROOT|g" >"$temporary_root/compare-$lane_record"
+done
+cmp -s "$temporary_root/compare-v14" "$temporary_root/compare-v15-listed" ||
+  fail "lane b differs from policy v14 beyond its own directory:
+$(diff "$temporary_root/compare-v14" "$temporary_root/compare-v15-listed" || true)"
+if grep -Fq -- "$HOST_CONTRACT_BUDGET_ROOT/" "$temporary_root/record-v15-listed"; then
+  fail "a lane b route still names lane a's directory"
+fi
+# Five budget calls, and systemd-run carries the unscoped one's arguments.
+[ "$(grep -Fx -A1 -- '<--root>' "$temporary_root/record-v15-listed" | grep -Fcx -- "<$HOST_CONTRACT_LANE_B_ROOT>")" -eq 6 ] ||
+  fail "the budget program did not receive lane b's root on every leased route"
+[ "$(grep -Fx -A1 -- '<--mount>' "$temporary_root/record-v15-listed" | grep -Fcx -- "<$lane_b_mount>")" -eq 6 ] ||
+  fail "the budget program did not receive lane b's mount on every leased route"
+grep -Fqx "build_dir=$lane_b_build" "$temporary_root/record-v15-listed" ||
+  fail "the dry run does not show lane b's build directory"
+grep -Fqx "env CARGO_BUILD_BUILD_DIR=$lane_b_build/llvm-cov-target" "$temporary_root/record-v15-listed" ||
+  fail "nested coverage did not reach Cargo in lane b's coverage directory"
+grep -Fqx "env CARGO_LLVM_COV_BUILD_DIR=$lane_b_build/llvm-cov-target" "$temporary_root/record-v15-listed" ||
+  fail "coverage tools were not given lane b's coverage directory"
+if record_dispatch CODEX_RUST_SCOPE_ACTIVE=1 CARGO_WORKTREE_BUDGET_SESSION=fixture \
+  CARGO_BUILD_BUILD_DIR="$lane_a_build/llvm-cov-target" "$record_host/cargo" clean \
+  --target-dir "$babylon_repository/rust/target/llvm-cov-target" >/dev/null 2>&1; then
+  fail "lane b admitted lane a's nested coverage directory"
+fi
+
+# Lane b's build path must be physical, on lane b's own mount, which must be a
+# mountpoint. Lane a keeps today's checks and never consults lane b's mount.
+cp -- "$record_host/policy.sh" "$temporary_root/record-policy.sh"
+set_lane_b_mount() {
+  sed "s|^CODEX_RUST_BABYLON_LANE_B_MOUNT=.*|CODEX_RUST_BABYLON_LANE_B_MOUNT=$1|" \
+    "$temporary_root/record-policy.sh" >"$record_host/policy.sh"
+  grep -Fqx "CODEX_RUST_BABYLON_LANE_B_MOUNT=$1" "$record_host/policy.sh" ||
+    fail "the staged policy does not define lane b's mount"
+}
+assert_lane_storage_refused() {
+  if record_dispatch "$@" >/dev/null 2>"$temporary_root/lane-storage"; then
+    fail "lane b admitted storage that $lane_storage_reason"
+  fi
+  grep -Fq -- "$lane_storage_message" "$temporary_root/lane-storage" ||
+    fail "lane b storage that $lane_storage_reason was refused for another reason: $(cat "$temporary_root/lane-storage")"
+}
+mkdir "$temporary_root/unmounted-lane"
+set_lane_b_mount "$temporary_root/unmounted-lane"
+lane_storage_reason="is not a mountpoint"
+lane_storage_message="requires the mounted $temporary_root/unmounted-lane volume"
+assert_lane_storage_refused CODEX_RUST_HOST_DRY_RUN=1 "$record_host/cargo" check
+set_lane_b_mount /
+lane_storage_reason="lies on another mount"
+lane_storage_message="cargo: $lane_b_build/llvm-cov-target requires the mounted / volume"
+assert_lane_storage_refused CODEX_RUST_HOST_DRY_RUN=1 "$record_host/cargo" check
+cp -- "$temporary_root/record-policy.sh" "$record_host/policy.sh"
+ln -s "$temporary_root" "$temporary_root/lane-link"
+lane_storage_reason="resolves through a symlink"
+lane_storage_message="requires a physical path"
+assert_lane_storage_refused HOST_CONTRACT_LANE_B_ROOT="$temporary_root/lane-link/budget-b" \
+  CODEX_RUST_HOST_DRY_RUN=1 "$record_host/cargo" check
+rm -f -- "$lane_owners"
+set_lane_b_mount "$temporary_root/unmounted-lane"
+lane_a_storage="$(record_dispatch CODEX_RUST_HOST_DRY_RUN=1 "$record_host/cargo" check || true)"
+assert_line "$lane_a_storage" "build_dir=$lane_a_build"
+cp -- "$temporary_root/record-policy.sh" "$record_host/policy.sh"
+
+# Where user namespaces are permitted, lane b's root lies on a mount of its own,
+# so the budget program's --mount names lane b's volume and not lane a's.
+if unshare --user --map-root-user --mount true 2>/dev/null; then
+  lane_volume="$temporary_root/lane-b-volume"
+  mkdir -p "$lane_volume"
+  set_lane_b_mount "$lane_volume"
+  printf '%s\n' "$babylon_root" >"$lane_owners"
+  rm -f -- "$record_file"
+  unshare --user --map-root-user --mount sh -eu -c '
+    mount -t tmpfs tmpfs "$1"
+    cd "$2"
+    shift 2
+    exec /usr/bin/env "$@"
+  ' sh "$lane_volume" "$babylon_repository" \
+    HOST_CONTRACT_LANE_B_ROOT="$lane_volume/budget-b" CODEX_RUST_SCOPE_ACTIVE=1 \
+    CODEX_RUST_CACHE_ROOT="$temporary_root/cache" CODEX_RUST_TOOLS_ROOT="$record_tools" \
+    HOST_CONTRACT_RECORD="$record_file" "$record_host/cargo" check >/dev/null ||
+    fail "lane b on a mount of its own was refused"
+  grep -Fx -A1 -- '<--mount>' "$record_file" | grep -Fqx -- "<$lane_volume>" ||
+    fail "the budget program did not receive lane b's own mount: $(cat "$record_file")"
+  grep -Fx -A1 -- '<--root>' "$record_file" | grep -Fqx -- "<$lane_volume/budget-b>" ||
+    fail "the budget program did not receive lane b's root on its own mount"
+  grep -Fqx "env CARGO_BUILD_BUILD_DIR=$lane_volume/budget-b/slot/build" "$record_file" ||
+    fail "Cargo did not receive lane b's build directory on its own mount"
+  cp -- "$temporary_root/record-policy.sh" "$record_host/policy.sh"
+  rm -f -- "$lane_owners"
 fi
 
 echo "host policy contract: PASS"

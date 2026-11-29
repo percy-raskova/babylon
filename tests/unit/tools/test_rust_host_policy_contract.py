@@ -1,6 +1,6 @@
 """Repository contract for Babylon's versioned Codex Rust host bundle.
 
-The Babylon policy governs its media-backed intermediate build directory.
+The Babylon policy governs its two leased intermediate build directories.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 HOST_ROOT = REPO_ROOT / ".codex" / "host"
-ADR_KEY = "ADR311_host_policy_v14"
+ADR_KEY = "ADR336_host_policy_v15"
 ADR_PATH = REPO_ROOT / "ai" / "decisions" / f"{ADR_KEY}.yaml"
 ADR_INDEX_PATH = REPO_ROOT / "ai" / "decisions" / "index.yaml"
 POLICY_V12_SHA256 = {
@@ -55,6 +55,18 @@ POLICY_V14_SHA256 = {
     "systemd/codex-rust.slice": "cd674d21f9622663e151c39b5bd21ac17183bf43af05b760ac6a090f2d539c28",
     "tests/installer-contract.sh": "3375b0969075fc4c146758887a3e6bea2417dc38ee37ae5f55f61b4e4bdb2e3d",
     "tests/policy-contract.sh": "71320e2385d3184ddbde60360001c1561772f4816d4f7e488544e2301188549c",
+}
+
+POLICY_V15_SHA256 = {
+    "cargo": "36ada131160aaa9ca828b092620aafc0ac5b7fbd8880b6112882bcb2a4970348",
+    "cargo-config.py": "66161ba5bb78db3e5ac578086796bc4a3ff063e0dbeca386cd04762bcc6773f6",
+    "install.sh": "1eac44c57c35d78c1ebd285712b3e02c9d5bd766be82f06032f2d370fed88861",
+    "policy.sh": "7a3b46f027cc0fcd5bd2e27c76e0caed24b1fe8f553a497e8645ee7680f31ab5",
+    "systemd/codex-rust-babylon.slice": "c99b6c7b0fce64ad112fa9e331309e1bb47c4078b70861f0d1d4c50e0d747bde",
+    "systemd/codex-rust-nnsims.slice": "58e921cf75bdfb77086373f9b372aa3adad6d280ff93c97c3ac442e4ea847371",
+    "systemd/codex-rust.slice": "00d5014807295d3053b60c3990edb5198d2b97cbe5e74d5a0ce9791bb5646cff",
+    "tests/installer-contract.sh": "5d25224152f62e4e17e71d2a8831efadb9507cc927a0aa2c1b93632b106dc016",
+    "tests/policy-contract.sh": "00c91702f6fcd3e59464f708307a1486195b0a2f0c4823750a115add02b50538",
 }
 HOST_POLICY_FIXTURES = REPO_ROOT / "tests" / "fixtures" / "host-policy"
 
@@ -144,7 +156,11 @@ def _archive_digests(path: Path) -> dict[str, str]:
 @pytest.mark.unit
 @pytest.mark.parametrize(
     ("fixture", "pins"),
-    (("v12.tar.gz", POLICY_V12_SHA256), ("v13.tar.gz", POLICY_V13_SHA256)),
+    (
+        ("v12.tar.gz", POLICY_V12_SHA256),
+        ("v13.tar.gz", POLICY_V13_SHA256),
+        ("v14.tar.gz", POLICY_V14_SHA256),
+    ),
 )
 def test_original_upgrade_fixtures_match_reviewed_bytes(fixture: str, pins: dict[str, str]) -> None:
     """Check each prior installed source byte before exercising the real upgrade."""
@@ -153,13 +169,13 @@ def test_original_upgrade_fixtures_match_reviewed_bytes(fixture: str, pins: dict
 
 
 @pytest.mark.unit
-def test_policy_v14_bundle_matches_reviewed_bytes() -> None:
+def test_policy_v15_bundle_matches_reviewed_bytes() -> None:
     """A changed bundle must receive review and a new policy version."""
     actual_files = {
         path.relative_to(HOST_ROOT).as_posix() for path in HOST_ROOT.rglob("*") if path.is_file()
     }
-    assert actual_files == set(POLICY_V14_SHA256)
-    assert _bundle_mismatches(HOST_ROOT, POLICY_V14_SHA256) == []
+    assert actual_files == set(POLICY_V15_SHA256)
+    assert _bundle_mismatches(HOST_ROOT, POLICY_V15_SHA256) == []
 
 
 @pytest.mark.unit
@@ -172,14 +188,14 @@ def test_accepted_decision_and_index_name_the_live_policy_version() -> None:
     decisions = index["decisions"]
     assert isinstance(decisions, dict)
 
-    title = "Babylon's Rust build budget rises to eight CPUs and eight Cargo jobs"
-    assert version == "14"
+    title = "Babylon gets a second Cargo build lane on the fast disk"
+    assert version == "15"
     assert decision["title"] == title
     assert decision["issue"] == "PER-368"
     assert decisions[ADR_KEY] == {
         "title": title,
         "status": "accepted",
-        "date": "2026-11-19",
+        "date": "2026-11-29",
         "file": ADR_PATH.name,
     }
     toolchain = tomllib.loads((REPO_ROOT / "rust/rust-toolchain.toml").read_text())
@@ -221,6 +237,16 @@ def test_host_shell_contracts_pass(contract: str, tmp_path: Path) -> None:
         source,
         flags=re.MULTILINE,
     )
+    # Lane b's storage and the host's owners file move under the contract's
+    # temporary root. A missed substitution would let a contract read the real
+    # owners file, so each one must apply exactly once.
+    for name, value in (
+        ("CODEX_RUST_BABYLON_LANE_B_MOUNT", shlex.quote(mount)),
+        ("CODEX_RUST_BABYLON_LANE_B_ROOT", '"${HOST_CONTRACT_LANE_B_ROOT:?}"'),
+        ("CODEX_RUST_BABYLON_LANE_B_OWNERS", '"${HOST_CONTRACT_LANE_B_OWNERS:?}"'),
+    ):
+        source, replaced = re.subn(rf"^{name}=.*$", f"{name}={value}", source, flags=re.MULTILINE)
+        assert replaced == 1, f"policy.sh does not define {name} exactly once"
     policy.write_text(source)
     fixture_scripts = fixture_codex / "scripts"
     fixture_scripts.mkdir()
@@ -242,6 +268,7 @@ def test_host_shell_contracts_pass(contract: str, tmp_path: Path) -> None:
             "HOST_CONTRACT_BUDGET_ASSET": str(asset),
             "HOST_CONTRACT_V12": str(HOST_POLICY_FIXTURES / "v12.tar.gz"),
             "HOST_CONTRACT_V13": str(HOST_POLICY_FIXTURES / "v13.tar.gz"),
+            "HOST_CONTRACT_V14": str(HOST_POLICY_FIXTURES / "v14.tar.gz"),
         },
         check=False,
         capture_output=True,

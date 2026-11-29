@@ -248,6 +248,13 @@ mise run hooks
 mise run check:env-contract
 mise run check:worktree-contract
 
+# The dispatcher builds in the lane the host's owners file gives this checkout
+# (host policy v15, ADR336).
+codex_rust_lane="$(codex_rust_babylon_lane_for_checkout "$(cd "$CODEX_WORKTREE_PATH" && pwd -P)")"
+codex_rust_build_root="$CODEX_RUST_BUDGET_ROOT"
+if [ "$codex_rust_lane" = b ]; then
+  codex_rust_build_root="$CODEX_RUST_BABYLON_LANE_B_ROOT"
+fi
 (
   cd "$CODEX_WORKTREE_PATH/rust"
   cargo metadata --locked --no-deps --format-version 1 |
@@ -257,7 +264,7 @@ metadata = json.load(sys.stdin)
 for key, expected in zip(("target_directory", "build_directory"), sys.argv[1:], strict=True):
     if metadata.get(key) != expected:
         raise SystemExit(f"Cargo {key} must be {expected}, got {metadata.get(key)}")
-' "$CODEX_WORKTREE_PATH/rust/target" "$CODEX_RUST_BUDGET_ROOT/slot/build"
+' "$CODEX_WORKTREE_PATH/rust/target" "$codex_rust_build_root/slot/build"
 )
 
 git status --short --branch

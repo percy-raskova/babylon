@@ -35,13 +35,18 @@ inputs. Nested worktrees must exclude the parent checkout's Mise configuration.
 `mise config ls` shows the files loaded.
 
 Managed Babylon builds keep executables in each checkout's `rust/target`.
-One checkout at a time uses the media mount's intermediate directory. Switching
-checkouts rebuilds from the repository's compiler cache. The lease covers test
+Intermediates live in one of two leased lanes, and one checkout at a time uses
+each. Lane a is the media mount's directory. Lane b is on `/media/user/dev-ssd`,
+for the checkouts whose physical root is a line of the host's owners file
+`/media/user/dev-ssd/codex-cache/cargo-worktree-budget/babylon-b.owners`
+(ADR336). Every other checkout uses lane a. Both lanes share one slice, job
+limit and compiler cache. Switching checkouts within a lane rebuilds from the
+repository's compiler cache. The lease covers test
 execution and all coverage reports. The local dynamic client runs under its own
 profile. For full workspace debugger symbols, run `cargo build --profile
 full-debug` from `rust/`.
 
-`mise run rust:build-budget` shows whether the directory is busy, the last recorded idle owner,
+`mise run rust:build-budget` shows whether this checkout's lane is busy, the last recorded idle owner,
 intermediate bytes, checkout target bytes, and compiler cache bytes.
 
 The `pinned_files` inventory checks launch manifests and later operator build receipts

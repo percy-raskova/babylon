@@ -185,8 +185,18 @@ if [ "$repository" = babylon ]; then
   cache_root="$(codex_rust_babylon_cache_root)"
   tools_root="$(codex_rust_babylon_tools_root)"
   budget_root="$CODEX_RUST_BUDGET_ROOT"
+  budget_mount="$CODEX_RUST_BABYLON_MOUNT"
+  # The owners file, host data, names the checkouts that lease lane b. Every
+  # other checkout leases lane a exactly as policy v14 did.
+  if ! babylon_lane="$(codex_rust_babylon_lane_for_checkout "$repository_root")"; then
+    exit 69
+  fi
+  if [ "$babylon_lane" = b ]; then
+    budget_root="$CODEX_RUST_BABYLON_LANE_B_ROOT"
+    budget_mount="$CODEX_RUST_BABYLON_LANE_B_MOUNT"
+  fi
   managed_build_dir="$budget_root/slot/build"
-  codex_rust_babylon_validate_storage
+  codex_rust_babylon_validate_storage "$budget_mount" "$budget_root"
   if [ "${CODEX_RUST_SCOPE_ACTIVE:-}" = 1 ] && [ -n "${CARGO_WORKTREE_BUDGET_SESSION:-}" ] &&
      [ "${CARGO_BUILD_BUILD_DIR:-}" = "$managed_build_dir/llvm-cov-target" ]; then
     # llvm-cov 0.9 passes these two exact derived paths when invoking Cargo.
@@ -469,7 +479,7 @@ if [ "$repository" = babylon ]; then
       echo "cargo: missing or corrupt pinned $budget_bin; run host setup" >&2; exit 69
     fi
     set -- "$budget_bin" --root "$budget_root" --owner "$repository_root" \
-      --target-dir "$managed_target_dir" --mount "$CODEX_RUST_BABYLON_MOUNT" \
+      --target-dir "$managed_target_dir" --mount "$budget_mount" \
       --budget-bytes "$CODEX_RUST_BUDGET_BYTES" --reserve-bytes "$CODEX_RUST_RESERVE_BYTES" \
       run -- "$@"
   fi

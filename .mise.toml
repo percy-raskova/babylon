@@ -51,7 +51,7 @@ NO_COLOR = "1"
 # PER-286 replaces the old cross-repository sccache directory with the
 # versioned PATH dispatcher in `.codex/host`. The dispatcher owns
 # repository-local target/build roots and cache directory/socket. Eight jobs
-# (host policy v14, ADR311) is the exact defense-in-depth ceiling for ordinary
+# (host policy v15, ADR336) is the exact defense-in-depth ceiling for ordinary
 # clones that have not installed the Codex dispatcher; managed Cargo accepts
 # but cannot raise it.
 CARGO_BUILD_JOBS = "8"

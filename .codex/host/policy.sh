@@ -2,11 +2,17 @@
 # Shared constants for the Codex Rust host boundary. Keep this file POSIX so
 # the PATH dispatcher and the environment installer read one policy.
 
-CODEX_RUST_HOST_POLICY_VERSION=14
+CODEX_RUST_HOST_POLICY_VERSION=15
 CODEX_RUST_SCCACHE_POLICY_KEY=0.17.0-p2
 CODEX_RUST_SCCACHE_VERSION=0.17.0
 CODEX_RUST_BABYLON_MOUNT=/media/user/data
 CODEX_RUST_BUDGET_ROOT="$CODEX_RUST_BABYLON_MOUNT/codex-cache/cargo-worktree-budget/babylon"
+# Lane b is a second leased intermediate directory on its own disk. Which
+# checkouts lease it is host data in the owners file, not policy.
+CODEX_RUST_BABYLON_LANE_B_MOUNT=/media/user/dev-ssd
+CODEX_RUST_BABYLON_LANE_B_ROOT="$CODEX_RUST_BABYLON_LANE_B_MOUNT/codex-cache/cargo-worktree-budget/babylon-b"
+CODEX_RUST_BABYLON_LANE_B_OWNERS="$CODEX_RUST_BABYLON_LANE_B_MOUNT/codex-cache/cargo-worktree-budget/babylon-b.owners"
+CODEX_RUST_LANE_OWNERS_MAX_BYTES=4096
 CODEX_RUST_BUDGET_VERSION=0.1.0
 CODEX_RUST_BUDGET_SHA256=60d70d72e9decb133cd8e368f993e07c2c34c2e9e8cbe598a9f5bf1e8e4d379b
 CODEX_RUST_BUDGET_BYTES=68719476736
@@ -149,19 +155,80 @@ codex_rust_budget_digest_matches() {
     [ "$(sha256sum <"$1" | cut -d' ' -f1)" = "$CODEX_RUST_BUDGET_SHA256" ]
 }
 
+# Print the lane, a or b, that a physical checkout root leases. The owners file
+# lists one root a line; a line equal byte for byte to the root selects lane b.
+# Lines are compared as strings, never parsed: a blank line or a line starting
+# with # cannot equal an absolute root. No file means lane a. A file that is
+# not a readable regular file within the bound fails closed for every checkout.
+codex_rust_babylon_lane_for_checkout() (
+  codex_rust_lane_root="$1"
+  codex_rust_lane_owners="$CODEX_RUST_BABYLON_LANE_B_OWNERS"
+  case "$codex_rust_lane_root" in
+    /*) ;;
+    *) echo "cargo: lane selection requires an absolute checkout root: $codex_rust_lane_root" >&2; exit 1 ;;
+  esac
+  case "$codex_rust_lane_root" in
+    *'
+'*) echo "cargo: lane selection refuses a checkout root containing a newline" >&2; exit 1 ;;
+  esac
+  if [ ! -e "$codex_rust_lane_owners" ] && [ ! -L "$codex_rust_lane_owners" ]; then
+    printf '%s\n' a
+    exit 0
+  fi
+  if [ -L "$codex_rust_lane_owners" ] || [ ! -f "$codex_rust_lane_owners" ] ||
+     [ ! -r "$codex_rust_lane_owners" ]; then
+    echo "cargo: lane owners file must be a readable regular file, not a symlink: $codex_rust_lane_owners" >&2
+    exit 1
+  fi
+  codex_rust_lane_bytes="$(
+    head -c "$((CODEX_RUST_LANE_OWNERS_MAX_BYTES + 1))" -- "$codex_rust_lane_owners" | wc -c | tr -d ' '
+  )"
+  if [ "$codex_rust_lane_bytes" -gt "$CODEX_RUST_LANE_OWNERS_MAX_BYTES" ]; then
+    echo "cargo: lane owners file exceeds $CODEX_RUST_LANE_OWNERS_MAX_BYTES bytes: $codex_rust_lane_owners" >&2
+    exit 1
+  fi
+  codex_rust_lane_match=0
+  LC_ALL=C grep -Fxq -e "$codex_rust_lane_root" -- "$codex_rust_lane_owners" ||
+    codex_rust_lane_match="$?"
+  case "$codex_rust_lane_match" in
+    0) printf '%s\n' b ;;
+    1) printf '%s\n' a ;;
+    *) echo "cargo: cannot read lane owners file: $codex_rust_lane_owners" >&2; exit 1 ;;
+  esac
+)
+
 # Check concrete paths before probing a binary or creating a cache. A bind
 # mount can share the parent device number while naming a different mount.
+# The tools and caches live on the Babylon mount. The leased build path lives
+# on its lane's mount, lane a's by default; a lane with a mount of its own is
+# checked there and that mount must be mounted too.
 codex_rust_babylon_validate_storage() (
+  lane_mount="${1:-$CODEX_RUST_BABYLON_MOUNT}"
+  lane_root="${2:-$CODEX_RUST_BUDGET_ROOT}"
   mountpoint -q -- "$CODEX_RUST_BABYLON_MOUNT" || {
     echo "cargo: storage requires the mounted $CODEX_RUST_BABYLON_MOUNT volume" >&2; exit 69
   }
   tools="$(codex_rust_babylon_tools_root)"
   cache="$(codex_rust_babylon_cache_root)"
   version_root="$tools/sccache/$CODEX_RUST_SCCACHE_VERSION"
-  python3 - "$CODEX_RUST_BABYLON_MOUNT" \
-    "$CODEX_RUST_BUDGET_ROOT/slot/build/llvm-cov-target" "$(codex_rust_budget_bin "$tools")" \
+  if [ "$lane_mount" = "$CODEX_RUST_BABYLON_MOUNT" ]; then
+    set -- "$lane_root/slot/build/llvm-cov-target"
+  else
+    mountpoint -q -- "$lane_mount" || {
+      echo "cargo: storage requires the mounted $lane_mount volume" >&2; exit 69
+    }
+    codex_rust_physical_paths_on_volume "$lane_mount" "$lane_root/slot/build/llvm-cov-target" || exit
+    set --
+  fi
+  codex_rust_physical_paths_on_volume "$CODEX_RUST_BABYLON_MOUNT" \
+    "$@" "$(codex_rust_budget_bin "$tools")" \
     "$version_root/sccache" "$version_root/bin/sccache" \
-    "$(codex_rust_cache_dir babylon "$cache")" "$(codex_rust_server_socket babylon "$cache")" <<'PY'
+    "$(codex_rust_cache_dir babylon "$cache")" "$(codex_rust_server_socket babylon "$cache")"
+)
+
+# Each later argument must be a physical path on the first, a mounted volume.
+codex_rust_physical_paths_on_volume() {
+  python3 - "$@" <<'PY'
 import os
 import sys
 from pathlib import Path
@@ -187,7 +254,7 @@ for argument in sys.argv[2:]:
     if mount_id(path) != expected:
         raise SystemExit(f"cargo: {argument} requires the mounted {volume} volume")
 PY
-)
+}
 
 codex_rust_sccache_matches_version() {
   codex_rust_sccache_candidate="$1"

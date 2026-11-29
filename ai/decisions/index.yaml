@@ -1,5 +1,5 @@
 meta:
-  version: 1.124.1
+  version: 1.125.0
   updated: '2026-11-29'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
@@ -25,6 +25,11 @@ meta:
   # ADR160-169 = P26 international-trade lane block (101-trade-activation),
   # allocated by Director ruling 2026-07-27; ADR160 minted at its charter.
 decisions:
+  ADR336_host_policy_v15:
+    title: Babylon gets a second Cargo build lane on the fast disk
+    status: accepted
+    date: '2026-11-29'
+    file: ADR336_host_policy_v15.yaml
   ADR335_the_pay_fight_and_the_country_take_turns:
     title: The pay fight's first part and the country take turns; the rebuilt country's first eight periods counted, and what the count mended
     status: accepted

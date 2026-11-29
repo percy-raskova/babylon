@@ -87,12 +87,18 @@ class Match:
 
 
 def production_text(raw: str) -> str:
-    """Lines before the first test module, with line comments removed."""
+    """Line comments and test module blocks removed; removed lines stay empty."""
     kept: list[str] = []
+    in_test_module = False
     for line in raw.splitlines():
-        if _TEST_MODULE.match(line):
-            break
-        kept.append(_LINE_COMMENT.sub("", line))
+        if in_test_module:
+            in_test_module = line != "}"
+            kept.append("")
+        elif _TEST_MODULE.match(line):
+            in_test_module = True
+            kept.append("")
+        else:
+            kept.append(_LINE_COMMENT.sub("", line))
     return "\n".join(kept)
 
 
@@ -121,7 +127,9 @@ def find_matches(measure: MeasureConfig, sources: Sequence[SourceFile]) -> tuple
             continue
         lines = source.text.split("\n")
         for hit in pattern.finditer(source.text):
-            line = source.text.count("\n", 0, hit.start()) + 1
+            text = hit.group()
+            first_visible = hit.start() + len(text) - len(text.lstrip())
+            line = source.text.count("\n", 0, first_visible) + 1
             found.append(Match(source.relative_path, line, lines[line - 1].strip()))
     return tuple(found)
 

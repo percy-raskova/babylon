@@ -216,3 +216,21 @@ def test_list_prints_path_and_line_of_each_match(
         f"{SRC}/a.rs:1: fn f() {{ let n = Node {{ width: 1 }}; }}",
         f"{SRC}/b.rs:2: fn h() {{ Node {{ width: 2 }}; }}",
     ]
+
+
+def test_code_after_a_closed_test_module_counts(tmp_path: Path) -> None:
+    text = (
+        "#[cfg(test)]\nmod tests {\n    fn t(i: Interaction) {}\n}\n"
+        "fn f(i: Interaction) {}\n"
+        "mod more_tests {\n    fn t(i: Interaction) {}\n}\n"
+    )
+    assert _count("deprecated_interaction", {"a.rs": text}, tmp_path) == 1
+
+
+def test_list_names_the_line_of_a_flag_field_after_a_blank_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _repo(tmp_path)
+    (tmp_path / SRC / "b.rs").write_text("struct A {\n\n    pub menu_open: bool,\n}\n")
+    assert gate.main(["--root", str(tmp_path), "--list", "mode_flag_fields"]) == 0
+    assert capsys.readouterr().out.splitlines() == [f"{SRC}/b.rs:3: pub menu_open: bool,"]

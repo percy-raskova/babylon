@@ -32,7 +32,8 @@ ADR350_client_interface_architecture:
     - Five modules write the flags. A game starts as a side effect of the title
       menu closing.
     - Three palettes exist. 25 colour literals sit outside them. 193 interface
-      nodes are built by hand, and 89 uses read Bevy's deprecated Interaction.
+      nodes are built by hand, and the source names Bevy's deprecated
+      Interaction 90 times.
     - At least six loaders carry three hand-written status types. Thirteen
       subject and selection types name the same game subjects.
 
@@ -67,11 +68,13 @@ ADR350_client_interface_architecture:
        measure whose replacement does not exist yet is reported and not
        enforced: the modal guard until WorldLive, and hand-built nodes until
        the kit.
-    9. A ceiling can rise only through an allowance row that names a Linear
-       issue and a reason. Two lanes in flight exceed today's ceilings and
-       record one allowance each at merge: households and homes (two colour
-       literals), and the in-game wiki (one colour literal and three rounded
-       corners).
+    9. A ceiling can rise, and a measure can gain an exempt path, only through
+       an allowance row that names a Linear issue and a reason. Two lanes in
+       flight exceed today's ceilings and record allowance rows at merge:
+       households and homes (two colour literals), and the in-game wiki (one
+       colour literal and three rounded corners, in two rows). An allowance is
+       a recorded debt. The three corners still break UI-05, and stage 6
+       removes them.
     10. Migration runs in seven stages, 0 to 6. Stage 0 is this record, the
         specification and the gate. Stage 1 adds the crate and changes no
         existing screen.
@@ -92,14 +95,17 @@ ADR350_client_interface_architecture:
     stop a widget from importing a game type.
   consequences: |
     New client code has one place for each concern, and the gate fails a change
-    that adds a flag, a colour literal, a rounded corner, a deprecated
-    interaction read, or a state outside navigation.
+    that adds a counted spelling of a mode flag, a colour literal, a rounded
+    corner, a deprecated interaction name, or a state type or state change
+    outside navigation.
 
     The specification names a crate and a module that do not exist yet. It
     states which rules bind now and which wait for a stage.
 
-    The gate counts patterns in text. It is a proxy. A stage replaces a count
-    with a type when the type exists.
+    The gate counts patterns in text. It is a proxy: a spelling that its
+    expressions do not know passes. The whole-branch review of this lane found
+    such spellings, and the expressions now count them. A stage replaces a
+    count with a type when the type exists.
 
     Stages 2 to 6 conflict with lanes in flight until the Director orders them.
   verification: |

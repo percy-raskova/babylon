@@ -19,12 +19,19 @@ ADR351_campaign_workspace_in_database:
     ADR350 gives the client one state tree. It does not say which part of that
     tree survives when the player closes a campaign and opens it again.
 
-    The database already has a place for this on dev at 56483608e. The tables
-    babylon_meta.watchlist, babylon_meta.jumplist and babylon_meta.breadcrumb
-    hold a campaign, a position and a text entity identity. The persistence
-    crate has typed reads and atomic replaces for each one in metadata.rs.
+    The database on dev at 56483608e holds part of this. The table
+    babylon_meta.watchlist fits the watchlist. The tables babylon_meta.jumplist
+    and babylon_meta.breadcrumb hold the Archive's navigation history, as
+    program 24 planned them: a jump list and a breadcrumb trail. Each of the
+    three holds a campaign, a position and a text entity identity, and the
+    persistence crate has typed reads and atomic replaces for each one in
+    metadata.rs.
 
-    No client code calls them. The client connects as an observer role, holds
+    No table holds bookmarks, the open page, the workspace or a rail. Whether
+    the last page is the last breadcrumb is not ruled.
+
+    No client code calls those reads or replaces. The client connects as an
+    observer role, holds
     no SQL write, and sends intent to the runtime over a pipe. No code saves
     the player's preferences for one machine, such as interface size, reduced
     motion or volume.
@@ -33,7 +40,9 @@ ADR351_campaign_workspace_in_database:
     page, the bookmarks and the watchlist.
 
     This record adds no table, no database role and no write path. Those wait
-    for the ruling on who writes the workspace.
+    for the ruling on who writes the workspace. Bookmarks and the last page
+    need storage that does not exist yet. Do not put them in the jump list or
+    the breadcrumb trail to avoid a new table.
   open_questions: |
     Who writes the workspace. Two forms exist. One is a third, narrow database
     role that can write only these metadata tables, so that saving works with

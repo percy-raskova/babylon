@@ -35,12 +35,18 @@ stage 2 below create them.
 Each rule states when it binds. A rule that waits for a stage gives the interim instruction.
 
 **UI-01. A mode is a state.** Which screen, menu page, overlay, workspace, rail or map mode is
-showing is a Bevy state: `States`, `SubStates` or `ComputedStates`. Do not add a boolean field
-whose name ends in `open`, `visible`, `expanded` or `shown`. Binds now. Before stage 2, add a
-value to the existing enum for that choice in place of a flag.
+showing is a Bevy state: `States`, `SubStates` or `ComputedStates`. Do not add a boolean whose
+name ends in `open`, `visible`, `expanded`, `shown`, `hidden` or `collapsed`. Binds now. Before
+stage 2, add a value to the existing enum for that choice in place of a flag.
 
-**UI-02. One module changes state.** State types live in `navigation/`. Only its reducer writes
-`NextState`. A screen sends a command message and the reducer decides the transition. Binds now.
+The gate reads names, so it is a proxy. A struct field, a function parameter and a command
+payload with such a name all count: pass the enum value. A mode under another name, such as
+`enabled: bool` or an `Option`, passes the gate and still breaks this rule.
+
+**UI-02. One module changes state.** State types live in `navigation/`. Only its reducer changes
+a state, through `NextState` or `set_state`. A screen sends a command message and the reducer
+decides the transition. Binds now. Stage 2 creates `navigation/` and its reducer. Before stage 2,
+do not add a Bevy state anywhere.
 
 **UI-03. Input reads a derived state.** A system that must not run under a menu, splash or
 comparison runs in the derived `WorldLive` state. Binds at stage 2. Until then, use the existing
@@ -51,8 +57,9 @@ the state that shows it. A heavy scene, such as the map, hides by state and stay
 Binds at stage 2 for each state as it lands.
 
 **UI-05. The theme owns the look.** Colour, size, space, type style and stroke come from theme
-tokens. Do not write a colour literal outside the theme. Do not round a corner: the design has
-no radius. Binds now. Until stage 1, `palette.rs` and `observer_theme.rs` are the theme.
+tokens. Two parts bind now. Do not write a colour literal outside `palette.rs` and
+`observer_theme.rs`, which are the theme until stage 1. Do not round a corner: the design has no
+radius. Size, space, type style and stroke bind at stage 1, which supplies their tokens.
 
 **UI-06. Controls come from the kit.** Build a control or a frame from a kit widget. Kit widgets
 use Bevy's headless widgets, `Activate` observers, and the `Hovered` and `Pressed` components.
@@ -72,8 +79,8 @@ for one screen. Binds at stage 5.
 in the known-only view. An observer campaign opens in the full view. A full-view value never
 appears on a known-only page. Binds at stage 3.
 
-**UI-10. A screen answers a decision question.** Register each screen as a decision surface and
-state its question, as the constitution requires. Binds now.
+**UI-10. A screen answers a decision question.** Register each screen in
+`crate::decision_surface` and state its question, as the constitution requires. Binds now.
 
 ## The state tree
 
@@ -133,12 +140,14 @@ database: the last page, the bookmarks and the watchlist. ADR351 records the rul
 the workspace is not ruled. Do not add a table, a database role or a write path for it until
 that ruling.
 
-`babylon_meta.watchlist`, `babylon_meta.jumplist` and `babylon_meta.breadcrumb` exist, and
-`babylon-persistence` has typed reads and replaces for them. No client code calls them yet.
+`babylon_meta.watchlist` exists. `babylon_meta.jumplist` and `babylon_meta.breadcrumb` exist
+too; they hold the Archive's navigation history. `babylon-persistence` has typed reads and
+replaces for all three, and no client code calls them yet. No table holds bookmarks, the open
+page, the workspace or a rail.
 
 These points are proposed and not ruled. Save only what sits under `Workspace`, the current
-subject, the three lists and the open wiki page. Never save an overlay, a menu, a popover or
-`SessionPhase`. Restore is a request that the navigation reducer can refuse, and it checks the
+subject, the three lists and the open wiki page. Never save an overlay, a menu, a popover, the
+comparison or `SessionPhase`. Restore is a request that the navigation reducer can refuse, and it checks the
 known-only reader first (UI-09). Preferences for one machine go in a local settings file.
 
 ## The gate
@@ -147,14 +156,15 @@ known-only reader first (UI-09). Preferences for one machine go in a local setti
 `rust/crates/babylon-client/src`. `rust/crates/babylon-client/interface_gate.toml` holds the
 ceilings. An enforced count must equal its ceiling. A count above the ceiling fails. A count
 below the ceiling fails until the same commit lowers the ceiling, so each ceiling only goes down.
-A ceiling can rise only with an allowance row that names its Linear issue and reason.
+A ceiling can rise, and a measure can gain an exempt path, only with an allowance row that names
+its Linear issue and reason.
 
 | Measure | Rule | Ceiling | State | Falls at |
 | --- | --- | --- | --- | --- |
-| `colour_literals` | UI-05 | 25 | enforced | stage 1 |
-| `rounded_corners` | UI-05 | 3 | enforced | stage 1 |
-| `mode_flag_fields` | UI-01 | 25 | enforced | stages 2 to 4 |
-| `deprecated_interaction` | UI-06 | 89 | enforced | stage 6 |
+| `colour_literals` | UI-05 | 25 | enforced | stages 2 to 6, as each screen takes theme tokens |
+| `rounded_corners` | UI-05 | 3 | enforced | stage 6 |
+| `mode_flags` | UI-01 | 26 | enforced | stages 2 to 4 |
+| `deprecated_interaction` | UI-06 | 90 | enforced | stage 6 |
 | `state_types_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `state_writes_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `modal_guard_tokens` | UI-03 | 236 | reported | stage 2, then enforced |
@@ -162,6 +172,10 @@ A ceiling can rise only with an allowance row that names its Linear issue and re
 
 A reported measure prints its count and does not fail. The stage that supplies its replacement
 turns it to enforced.
+
+Each measure counts spellings in text. `python3 tools/check_client_interface.py --list <measure>`
+prints every counted line. A spelling that the expressions do not know passes the gate and still
+breaks the rule. Add the spelling to the tool when you find one.
 
 ## Stages
 

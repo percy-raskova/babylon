@@ -54,7 +54,7 @@ Rust follows the Google Rust Style Guide, summarized with the EXC-01 to EXC-05 r
 <!-- vale Vale.Spelling = NO -->
 <!-- vale ste.UnapprovedWords = NO -->
 <!-- vale ste.NounClusters = NO -->
-Client interface work follows `docs/agents/client-interface.md` (ADR350). Read it before you add a screen, mode, panel, control, colour, or read to `babylon-client`. A mode is a Bevy state in `navigation/`, never a new open or visible flag. Colour and size come from the theme. `mise run check:client-interface` holds the old patterns at ceilings in `interface_gate.toml`. A ceiling only goes down. Do not raise one without an allowance row and its PER issue.
+Client interface work follows `docs/agents/client-interface.md` (ADR350). Read it before you add a screen, mode, panel, control, colour, or read to `babylon-client`. Do not add an open, visible, or hidden flag: until stage 2 lands, add a value to the existing mode enum, and from stage 2 a mode is a Bevy state in `navigation/`. Colour comes from `palette.rs` or `observer_theme.rs`. `mise run check:client-interface` holds the old patterns at ceilings in `interface_gate.toml`. An enforced count must equal its ceiling. Lower a ceiling in the commit that lowers its count. Raise one only with an allowance row and its PER issue.
 <!-- vale ste.NounClusters = YES -->
 <!-- vale ste.UnapprovedWords = YES -->
 <!-- vale Vale.Spelling = YES -->

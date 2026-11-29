@@ -80,5 +80,14 @@ pub fn rules_of(set: RuleSet) -> Vec<AdjustmentRule> {
             AdjustmentRule::OwnerRestart { outlay_periods: 2 },
             AdjustmentRule::GoodsStepDown,
         ],
+        RuleSet::Country => vec![
+            AdjustmentRule::HiringWithinMeans,
+            AdjustmentRule::SeekingInPlace,
+            AdjustmentRule::StopWithoutPay,
+            AdjustmentRule::RestingPrice,
+            AdjustmentRule::OwnerRestart { outlay_periods: 2 },
+            AdjustmentRule::GoodsStepDown,
+            AdjustmentRule::CompaniesPassOn,
+        ],
     }
 }

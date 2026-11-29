@@ -221,10 +221,12 @@ market_clearing:
   ADR314_adjustments: >-
     the rules of ADR314 measured in rounds eight to ten, named in adjustments, in this order and each once: a bound
     on hiring (tag 1), people look for work in their place (2), no money no work (3), a resting price (4), the
-    owner restarts a stopped workplace (5, with its periods of outlay as u64), a goods price steps down (6); the
-    list is written as the u16 9, the count as u16, then each tag as u8; the stop rule needs the seekers, the
-    restart needs the bound, the stop rule and the resting price, and a restart has at least one period of outlay;
-    every other combination is admitted; a rule not yet built is refused; empty keeps today's bytes
+    owner restarts a stopped workplace (5, with its periods of outlay as u64), a goods price steps down (6), a
+    company pays on at the same close what its workplaces paid it (7, the lead's ruling of 29 November, not a rule
+    of ADR314: the close pays the company after the workplaces have paid it, where a company otherwise pays what
+    it held when the close began); the list is written as the u16 9, the count as u16, then each tag as u8; the
+    stop rule needs the seekers, the restart needs the bound, the stop rule and the resting price, and a restart
+    has at least one period of outlay; every other combination is admitted; empty keeps today's bytes
   ADR314_seeking: >-
     when a catalog asks for SeekingInPlace the staffing of a closed period is by place: the engine's decision first,
     pool by pool and member by member, so that a workplace calls back its own people; then each workplace that still

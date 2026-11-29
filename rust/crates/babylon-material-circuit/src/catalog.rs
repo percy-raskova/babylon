@@ -1072,8 +1072,8 @@ mod tests {
     #[test]
     fn needs_is_the_table_of_the_refusals() {
         use crate::AdjustmentRule::{
-            GoodsStepDown, HiringWithinMeans, OwnerRestart, RestingPrice, SeekingInPlace,
-            StopWithoutPay,
+            CompaniesPassOn, GoodsStepDown, HiringWithinMeans, OwnerRestart, RestingPrice,
+            SeekingInPlace, StopWithoutPay,
         };
         let all = [
             HiringWithinMeans,
@@ -1082,6 +1082,7 @@ mod tests {
             RestingPrice,
             OwnerRestart { outlay_periods: 1 },
             GoodsStepDown,
+            CompaniesPassOn,
         ];
         for rule in all {
             assert_eq!(
@@ -1110,10 +1111,10 @@ mod tests {
     }
 
     #[test]
-    fn admission_admits_all_six_rules_together() {
+    fn admission_admits_all_seven_rules_together() {
         use crate::AdjustmentRule::{
-            GoodsStepDown, HiringWithinMeans, OwnerRestart, RestingPrice, SeekingInPlace,
-            StopWithoutPay,
+            CompaniesPassOn, GoodsStepDown, HiringWithinMeans, OwnerRestart, RestingPrice,
+            SeekingInPlace, StopWithoutPay,
         };
         let all = [
             HiringWithinMeans,
@@ -1122,12 +1123,79 @@ mod tests {
             RestingPrice,
             OwnerRestart { outlay_periods: 1 },
             GoodsStepDown,
+            CompaniesPassOn,
         ];
         assert!(!refused(asking(&all)), "every rule is built");
         assert!(
             !refused(asking(&[GoodsStepDown])),
             "the step down asks for no other rule"
         );
+        assert!(
+            !refused(asking(&[CompaniesPassOn])),
+            "paying on asks for no other rule"
+        );
+    }
+
+    #[test]
+    fn paying_on_is_admitted_alone_and_after_every_admitted_list_in_tag_order_only() {
+        use crate::AdjustmentRule::{
+            CompaniesPassOn, GoodsStepDown, HiringWithinMeans, OwnerRestart, RestingPrice,
+            SeekingInPlace, StopWithoutPay,
+        };
+        assert_eq!(CompaniesPassOn.tag(), 7);
+        assert_eq!(CompaniesPassOn.needs(), []);
+        assert!(adjustment::refuse_combinations(&[CompaniesPassOn]).is_ok());
+        let lists: [&[crate::AdjustmentRule]; 4] = [
+            &[GoodsStepDown],
+            &[HiringWithinMeans, RestingPrice, GoodsStepDown],
+            &[
+                HiringWithinMeans,
+                SeekingInPlace,
+                StopWithoutPay,
+                RestingPrice,
+                OwnerRestart { outlay_periods: 2 },
+            ],
+            &[
+                HiringWithinMeans,
+                SeekingInPlace,
+                StopWithoutPay,
+                RestingPrice,
+                OwnerRestart { outlay_periods: 2 },
+                GoodsStepDown,
+            ],
+        ];
+        for list in lists {
+            let mut after = list.to_vec();
+            after.push(CompaniesPassOn);
+            assert!(adjustment::refuse_combinations(&after).is_ok(), "{after:?}");
+            let mut before = vec![CompaniesPassOn];
+            before.extend_from_slice(list);
+            assert!(
+                adjustment::refuse_combinations(&before).is_err(),
+                "{before:?} is out of tag order"
+            );
+        }
+        assert!(
+            adjustment::refuse_combinations(&[CompaniesPassOn, CompaniesPassOn]).is_err(),
+            "no kind twice"
+        );
+    }
+
+    #[test]
+    fn paying_on_writes_its_tag_after_the_sixth_and_a_catalog_without_it_is_unchanged() {
+        use crate::AdjustmentRule::{CompaniesPassOn, GoodsStepDown};
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        let without = crate::wire::catalog_bytes(&asking(&[GoodsStepDown])).expect("bytes");
+        let with =
+            crate::wire::catalog_bytes(&asking(&[GoodsStepDown, CompaniesPassOn])).expect("bytes");
+        assert_eq!(with[head..head + 2], 9_u16.to_be_bytes());
+        assert_eq!(with[head + 2..head + 4], 2_u16.to_be_bytes());
+        assert_eq!(with[head + 4..head + 6], [6_u8, 7]);
+        assert_eq!(without[head + 2..head + 4], 1_u16.to_be_bytes());
+        assert_eq!(without[head + 4], 6_u8);
+        assert_eq!(with[head + 6..], without[head + 5..]);
+        let quiet = crate::wire::catalog_bytes(&asking(&[])).expect("bytes");
+        assert_ne!(quiet, with);
     }
 
     #[test]

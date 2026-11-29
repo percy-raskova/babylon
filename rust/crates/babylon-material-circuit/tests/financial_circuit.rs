@@ -1,21 +1,26 @@
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_material_circuit::AdjustmentRule;
 use babylon_material_circuit::AidBook;
 use babylon_material_circuit::CapacityReservations;
 use babylon_material_circuit::CapacitySupply;
 use babylon_material_circuit::CapitalContributionOrder;
 use babylon_material_circuit::CashAccount;
 use babylon_material_circuit::CircuitAccounting;
+use babylon_material_circuit::CommodityDefinition;
+use babylon_material_circuit::CommodityKind;
 use babylon_material_circuit::ContributionId;
 use babylon_material_circuit::DistributionPolicy;
 use babylon_material_circuit::EquityCarryingValue;
 use babylon_material_circuit::FinalDemandPrincipal;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::FinancialInstitutions;
+use babylon_material_circuit::GoodId;
 use babylon_material_circuit::HistoricalCostBook;
 use babylon_material_circuit::HouseholdTimeAccounting;
 use babylon_material_circuit::InstitutionLocation;
 use babylon_material_circuit::LogisticsNodeId;
+use babylon_material_circuit::MarketClearingPolicy;
 use babylon_material_circuit::MaterialCatalog;
 use babylon_material_circuit::MaterialCatalogDefinition;
 use babylon_material_circuit::MaterialCircuitState;
@@ -30,6 +35,7 @@ use babylon_material_circuit::PublicSpendingRule;
 use babylon_material_circuit::PublicTransferTreatment;
 use babylon_material_circuit::SiteId;
 use babylon_material_circuit::SiteLogisticsNode;
+use babylon_material_circuit::UnitId;
 use babylon_material_circuit::{AccountId, CapitalAccount, CompanyId, CompanyPayoutPolicy};
 
 fn money(n: i128) -> Currency {
@@ -819,4 +825,137 @@ fn parent_payout_uses_prior_earnings_protects_funding_and_survives_restart() {
         .expect("capital contribution");
     assert_eq!(third.contributions[0].paid, money(6));
     assert_eq!(third.contributions[0].unfunded, money(0));
+}
+
+/// The company fixture with no money of its own, no contribution and `earnings_bps = 10_000`: one workplace
+/// holding 96 micro-dollars of retained earnings pays all of it to one company, which has two owners at 37 and
+/// 59 of 96. The catalog has a market policy that asks for `rules`, over one storable good it declares.
+fn company_world(rules: Vec<AdjustmentRule>) -> (MaterialCatalog, MaterialCircuitState, CompanyId) {
+    let id = CompanyId::from_bytes([90; 32]);
+    let (base, mut state) = opening([96, 0, 0, 0, 0]);
+    let good = GoodId::from_bytes([5; 32]);
+    let unit = UnitId::from_bytes([6; 32]);
+    let catalog = resealed(base, |d| {
+        d.company_payouts = vec![CompanyPayoutPolicy {
+            company: id,
+            earnings_bps: 10_000,
+            claims: vec![(owner(2), 37), (owner(3), 59)],
+        }];
+        d.commodities = vec![CommodityDefinition {
+            good_id: good,
+            unit_id: unit,
+            kind: CommodityKind::Storable { grams_per_unit: 1 },
+        }];
+        d.market_clearing = Some(MarketClearingPolicy {
+            paying_order: vec![(good, unit)],
+            household_wants: Vec::new(),
+            plans_from_spare_money: false,
+            restock_by_shares: false,
+            household_shares: Vec::new(),
+            seller_reaches: Vec::new(),
+            adjustments: rules,
+        });
+    });
+    let e = economy_mut(&mut state);
+    let mut book = e.book.snapshot();
+    book.accounts.push(CashAccount {
+        id: AccountId::Company(id),
+        cash: money(0),
+    });
+    e.book = MonetaryBook::from_snapshot(book).expect("cash book with company treasury");
+    let mut costs = e.costs.snapshot();
+    for c in &mut costs.accounts {
+        if c.account == AccountId::Site(site()) {
+            c.opening_capital = money(0);
+            c.retained_earnings = money(96);
+        }
+    }
+    costs.accounts.push(CapitalAccount {
+        account: AccountId::Company(id),
+        opening_capital: money(0),
+        retained_earnings: money(0),
+        contributed_capital: money(0),
+    });
+    costs.equity = vec![EquityCarryingValue {
+        owner: AccountId::Company(id),
+        issuer_site_id: site(),
+        amount: money(0),
+    }];
+    e.costs = HistoricalCostBook::from_snapshot(costs).expect("authored parent opening basis");
+    e.financial.ownership = vec![OwnershipClaim {
+        issuer_site_id: site(),
+        beneficiary: AccountId::Company(id),
+        shares: 1,
+    }];
+    e.financial.distributions = vec![DistributionPolicy {
+        issuer_site_id: site(),
+        earnings_fraction_bps: 10_000,
+        period_cap: money(96),
+        cash_floor: money(0),
+    }];
+    (catalog, state, id)
+}
+
+fn cash_of(state: &MaterialCircuitState, account: AccountId) -> Currency {
+    economy(state).book.cash(account).expect("a cash account")
+}
+
+#[test]
+fn a_company_pays_on_what_its_workplaces_paid_it_at_the_same_close() {
+    let (catalog, state, id) = company_world(vec![AdjustmentRule::CompaniesPassOn]);
+    let first =
+        babylon_material_circuit::advance_material_circuit(&catalog, &state).expect("first close");
+    let company = AccountId::Company(id);
+    assert_eq!(cash_of(&first.state, company), money(0), "nothing is left");
+    assert_eq!(cash_of(&first.state, owner(2)), money(37));
+    assert_eq!(cash_of(&first.state, owner(3)), money(59));
+    assert_eq!(cash_of(&first.state, AccountId::Site(site())), money(0));
+    assert_eq!(first.company_distributions.len(), 2);
+    for row in &first.company_distributions {
+        assert_eq!(row.eligible_earnings, money(96));
+        assert_eq!(row.declared, money(96));
+        assert_eq!(row.protected_contributions, money(0));
+    }
+    let paid: Vec<Currency> = first.company_distributions.iter().map(|r| r.paid).collect();
+    assert_eq!(paid, vec![money(37), money(59)]);
+    let owners = [owner(2), owner(3)];
+    let total = |state: &MaterialCircuitState| {
+        [
+            AccountId::Site(site()),
+            company,
+            owners[0],
+            owners[1],
+            AccountId::Household(household()),
+            AccountId::Public(treasury()),
+        ]
+        .into_iter()
+        .map(|a| cash_of(state, a).micro_units())
+        .sum::<i128>()
+    };
+    assert_eq!(total(&state), total(&first.state), "money is exact");
+    let second = babylon_material_circuit::advance_material_circuit(&catalog, &first.state)
+        .expect("second close");
+    assert_eq!(total(&state), total(&second.state));
+}
+
+#[test]
+fn without_the_rule_a_company_pays_a_close_later() {
+    for rules in [Vec::new(), vec![AdjustmentRule::RestingPrice]] {
+        let (catalog, state, id) = company_world(rules);
+        let first = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+            .expect("first close");
+        let company = AccountId::Company(id);
+        assert_eq!(cash_of(&first.state, company), money(96));
+        assert_eq!(cash_of(&first.state, owner(2)), money(0));
+        assert_eq!(cash_of(&first.state, owner(3)), money(0));
+        assert!(first
+            .company_distributions
+            .iter()
+            .all(|r| r.paid == money(0) && r.eligible_earnings == money(0)));
+        let second = babylon_material_circuit::advance_material_circuit(&catalog, &first.state)
+            .expect("second close");
+        assert_eq!(cash_of(&second.state, company), money(0));
+        assert_eq!(cash_of(&second.state, owner(2)), money(37));
+        assert_eq!(cash_of(&second.state, owner(3)), money(59));
+    }
 }

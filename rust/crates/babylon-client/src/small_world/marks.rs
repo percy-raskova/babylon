@@ -229,7 +229,7 @@ pub fn holds(result: &PeriodResult, rule: SceneRule) -> bool {
     result
         .rules
         .iter()
-        .any(|asked| SceneRule::of(*asked) == rule)
+        .any(|asked| SceneRule::of(*asked) == Some(rule))
 }
 
 /// The period's moves of people, in receipt order.

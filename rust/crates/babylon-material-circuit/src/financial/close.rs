@@ -14,7 +14,7 @@ use crate::{
     MoneyTransferReceipt, PublicAccountId,
 };
 
-use crate::{CompanyDistributionReceipt, MaterialCatalog, MaterialCircuitError};
+use crate::{AdjustmentRule, CompanyDistributionReceipt, MaterialCatalog, MaterialCircuitError};
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
 
@@ -351,8 +351,15 @@ impl FinancialClose {
                 Ok((r.issuer_site_id, earnings, declared))
             })
             .collect::<Result<Vec<_>>>()?;
-        self.company_distributions =
-            super::company::pay(catalog, state.period, e, costs, movements)?;
+        // A world that asks for `CompaniesPassOn` pays its companies after the workplaces have paid them at this
+        // close (R25); every other world pays them first, from what they held when the close began.
+        let pass_on = catalog.market_clearing.as_ref().is_some_and(|policy| {
+            crate::adjustment::asks(&policy.adjustments, AdjustmentRule::CompaniesPassOn)
+        });
+        if !pass_on {
+            self.company_distributions =
+                super::company::pay(catalog, state.period, e, costs, movements)?;
+        }
         for (issuer, earnings, declared) in budgets {
             let start = e
                 .financial
@@ -398,6 +405,10 @@ impl FinancialClose {
                     paid,
                 });
             }
+        }
+        if pass_on {
+            self.company_distributions =
+                super::company::pay(catalog, state.period, e, costs, movements)?;
         }
         Ok(())
     }

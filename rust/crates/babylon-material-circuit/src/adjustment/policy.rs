@@ -23,6 +23,11 @@ pub enum AdjustmentRule {
     /// A goods price steps down when goods beyond the buffer went unsold, under its cost if it must (A1;
     /// ADR321, K1).
     GoodsStepDown,
+    /// A company pays its owners at the same close, from what its workplaces paid it at that close.
+    ///
+    /// Not a rule of ADR314: the lead's ruling of 29 November (R25), listed here because this list is the
+    /// engine's switchboard, so that a catalog that does not name it keeps every byte.
+    CompaniesPassOn,
 }
 
 const NEEDS_NONE: &[AdjustmentRule] = &[];
@@ -34,7 +39,7 @@ const NEEDS_RESTART: &[AdjustmentRule] = &[
 ];
 
 impl AdjustmentRule {
-    /// The rule's tag in the catalog bytes: 1 to 6 in the order above.
+    /// The rule's tag in the catalog bytes: 1 to 7 in the order above.
     pub(crate) const fn tag(self) -> u8 {
         match self {
             Self::HiringWithinMeans => 1,
@@ -43,6 +48,7 @@ impl AdjustmentRule {
             Self::RestingPrice => 4,
             Self::OwnerRestart { .. } => 5,
             Self::GoodsStepDown => 6,
+            Self::CompaniesPassOn => 7,
         }
     }
 
@@ -59,7 +65,8 @@ impl AdjustmentRule {
             Self::HiringWithinMeans
             | Self::SeekingInPlace
             | Self::RestingPrice
-            | Self::GoodsStepDown => NEEDS_NONE,
+            | Self::GoodsStepDown
+            | Self::CompaniesPassOn => NEEDS_NONE,
         }
     }
 }
@@ -95,7 +102,7 @@ pub(crate) fn refuse_combinations(rules: &[AdjustmentRule]) -> Result<(), Materi
     Ok(())
 }
 
-/// Admission's last word on the rules: the combinations. Every rule is built.
+/// Admission's last word on the rules: the combinations.
 ///
 /// # Errors
 /// `MarketClearingInvariant`.

@@ -69,6 +69,7 @@ pub const fn rule_name(rule: AdjustmentRule) -> &'static str {
         AdjustmentRule::RestingPrice => "A resting price",
         AdjustmentRule::OwnerRestart { .. } => "The owner restarts a stopped workplace",
         AdjustmentRule::GoodsStepDown => "A goods price steps down",
+        AdjustmentRule::CompaniesPassOn => "Companies pass on what they are paid",
     }
 }
 

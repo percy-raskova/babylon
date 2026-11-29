@@ -36,6 +36,10 @@ pub enum RuleSet {
     AllSix,
     /// (iv) All six rules, with the national fund and its two programs added to the opening.
     AllSixWithBenefits,
+    /// (v) The country's set: all six rules, the national fund and its programs, and the seventh rule, a
+    /// company pays on at the same close what its workplaces paid it (R25).
+    #[expect(dead_code, reason = "played from Task 14")]
+    Country,
 }
 
 impl RuleSet {
@@ -47,18 +51,22 @@ impl RuleSet {
             Self::NoSeekers => "no-seekers",
             Self::AllSix => "all-six",
             Self::AllSixWithBenefits => "all-six-with-benefits",
+            Self::Country => "country",
         }
     }
 
     /// Whether the set staffs by place: its members are the seekers' rows and its period is the
     /// seekers' path.
     pub const fn seeks_in_place(self) -> bool {
-        matches!(self, Self::AllSix | Self::AllSixWithBenefits)
+        matches!(
+            self,
+            Self::AllSix | Self::AllSixWithBenefits | Self::Country
+        )
     }
 
     /// Whether the opening gains the national fund and its programs.
     pub const fn has_benefits(self) -> bool {
-        matches!(self, Self::AllSixWithBenefits)
+        matches!(self, Self::AllSixWithBenefits | Self::Country)
     }
 }
 

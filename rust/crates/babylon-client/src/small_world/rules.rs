@@ -87,16 +87,18 @@ impl SceneRule {
         world.switches()[self.index()]
     }
 
-    /// The kind of a rule (`OwnerRestart` with any `outlay_periods`).
+    /// The kind of a rule (`OwnerRestart` with any `outlay_periods`), or `None` for a rule the small world on
+    /// the screen has no switch for: `CompaniesPassOn`, since that world has no company.
     #[must_use]
-    pub const fn of(rule: AdjustmentRule) -> SceneRule {
+    pub const fn of(rule: AdjustmentRule) -> Option<SceneRule> {
         match rule {
-            AdjustmentRule::HiringWithinMeans => Self::HiringWithinMeans,
-            AdjustmentRule::SeekingInPlace => Self::SeekingInPlace,
-            AdjustmentRule::StopWithoutPay => Self::StopWithoutPay,
-            AdjustmentRule::RestingPrice => Self::RestingPrice,
-            AdjustmentRule::OwnerRestart { .. } => Self::OwnerRestart,
-            AdjustmentRule::GoodsStepDown => Self::GoodsStepDown,
+            AdjustmentRule::HiringWithinMeans => Some(Self::HiringWithinMeans),
+            AdjustmentRule::SeekingInPlace => Some(Self::SeekingInPlace),
+            AdjustmentRule::StopWithoutPay => Some(Self::StopWithoutPay),
+            AdjustmentRule::RestingPrice => Some(Self::RestingPrice),
+            AdjustmentRule::OwnerRestart { .. } => Some(Self::OwnerRestart),
+            AdjustmentRule::GoodsStepDown => Some(Self::GoodsStepDown),
+            AdjustmentRule::CompaniesPassOn => None,
         }
     }
 }
@@ -350,7 +352,10 @@ mod tests {
         for (place, rule) in SceneRule::ALL.into_iter().enumerate() {
             assert_eq!(rule.index(), place);
             assert_eq!(SceneRule::ALL[rule.index()], rule);
-            assert_eq!(SceneRule::of(World::scene().switches()[rule.index()]), rule);
+            assert_eq!(
+                SceneRule::of(World::scene().switches()[rule.index()]),
+                Some(rule)
+            );
             assert_eq!(SceneRule::named(rule.script_name()), Some(rule));
         }
         assert_eq!(

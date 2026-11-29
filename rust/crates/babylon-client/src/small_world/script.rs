@@ -473,7 +473,9 @@ pub(super) fn build_report(
             .runner
             .rules()
             .iter()
-            .map(|on| (SceneRule::of(on.rule).script_name().to_owned(), on.from))
+            .filter_map(|on| {
+                SceneRule::of(on.rule).map(|rule| (rule.script_name().to_owned(), on.from))
+            })
             .collect(),
         stored_hours: report_hours(history)?,
         frame: times.last,

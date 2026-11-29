@@ -1,5 +1,5 @@
 meta:
-  version: 1.97.0
+  version: 1.98.0
   updated: '2026-11-29'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
@@ -28,6 +28,11 @@ meta:
   # 2026-11-29 at its charter (ADR350). The households-and-homes lane holds
   # ADR300-336 unmerged and still mints upward, so this lane starts clear of it.
 decisions:
+  ADR351_campaign_workspace_in_database:
+    title: Save the player's campaign workspace in the database
+    status: accepted
+    date: '2026-11-29'
+    file: ADR351_campaign_workspace_in_database.yaml
   ADR350_client_interface_architecture:
     title: The Bevy client follows one interface architecture with a state tree, theme, kit and gate
     status: accepted

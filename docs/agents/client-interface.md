@@ -126,6 +126,21 @@ These stay resources: `SessionPhase`, which one module already writes; lens sett
 layer and network sector; preferences; page numbers; and the two expand toggles of the economy
 panel.
 
+## Saved workspace
+
+The Director ruled on 2026-11-29 that the player's workspace in a campaign is saved in the
+database: the last page, the bookmarks and the watchlist. ADR351 records the ruling. Who writes
+the workspace is not ruled. Do not add a table, a database role or a write path for it until
+that ruling.
+
+`babylon_meta.watchlist`, `babylon_meta.jumplist` and `babylon_meta.breadcrumb` exist, and
+`babylon-persistence` has typed reads and replaces for them. No client code calls them yet.
+
+These points are proposed and not ruled. Save only what sits under `Workspace`, the current
+subject, the three lists and the open wiki page. Never save an overlay, a menu, a popover or
+`SessionPhase`. Restore is a request that the navigation reducer can refuse, and it checks the
+known-only reader first (UI-09). Preferences for one machine go in a local settings file.
+
 ## The gate
 
 `mise run check:client-interface` counts each measure in the production source of

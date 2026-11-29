@@ -1,0 +1,74 @@
+ADR351_campaign_workspace_in_database:
+  title: Save the player's campaign workspace in the database
+  date: '2026-11-29'
+  status: accepted
+  issue: PER-372
+  evidence_class: Designed
+  authority:
+    - >-
+      The Director ruled on 2026-11-29. Asked "Should the player's per-campaign workspace
+      (last page, bookmarks, watchlist) be saved in the database: yes, in the database, or not yet?",
+      the Director answered "Yes, in the database".
+    - >-
+      The design-system work session asked the question and relayed the answer to this lane to
+      record. This record rests on that relay.
+    - >-
+      The Director has not ruled who writes the workspace. The proposals below are the agent's and
+      are not ruled.
+  context: |
+    ADR350 gives the client one state tree. It does not say which part of that
+    tree survives when the player closes a campaign and opens it again.
+
+    The database already has a place for this on dev at 56483608e. The tables
+    babylon_meta.watchlist, babylon_meta.jumplist and babylon_meta.breadcrumb
+    hold a campaign, a position and a text entity identity. The persistence
+    crate has typed reads and atomic replaces for each one in metadata.rs.
+
+    No client code calls them. The client connects as an observer role, holds
+    no SQL write, and sends intent to the runtime over a pipe. No code saves
+    the player's preferences for one machine, such as interface size, reduced
+    motion or volume.
+  decision: |
+    The player's workspace in a campaign is saved in the database: the last
+    page, the bookmarks and the watchlist.
+
+    This record adds no table, no database role and no write path. Those wait
+    for the ruling on who writes the workspace.
+  open_questions: |
+    Who writes the workspace. Two forms exist. One is a third, narrow database
+    role that can write only these metadata tables, so that saving works with
+    no live engine connection. The other is a save-workspace command over the
+    runtime pipe, so that the client keeps no write of its own. The Director
+    rules this.
+  proposals: |
+    The agent proposes these. None is ruled.
+
+    - Save only what sits under Workspace in the state tree, the current
+      subject, the three lists and the open wiki page. Never save an overlay, a
+      menu, a popover, the comparison or SessionPhase.
+    - Keep the workspace in babylon_meta. No hash includes it and the engine
+      never reads it.
+    - Restore is a request that the navigation reducer can refuse. It checks
+      the request against the known-only reader first, so a subject selected in
+      the full view cannot show itself when the campaign reopens in play
+      (UI-09).
+    - Preferences for one machine go in a local settings file, not in the
+      database. Colours and fonts stay in the repository.
+    - Save the workspace and rail at stage 3. Save the subject and the three
+      lists at stage 5, where the text entity identity of the lists becomes the
+      one subject identity.
+  consequences: |
+    A campaign can reopen where the player left it once a writer exists.
+
+    Until the writer is ruled, the three tables stay unused by the client, and
+    a change that adds a table, a role or a write for the workspace is out of
+    scope.
+  verification: |
+    When a writer exists: close a campaign with a page, a bookmark and a
+    watchlist entry, reopen it, and read all three back. Reopen a campaign
+    saved in the full view as a play campaign and show that no full-view
+    subject appears. Show that the world hash is equal with and without a
+    saved workspace.
+  related:
+    - ADR350_client_interface_architecture
+    - ADR256_same_window_campaign_lifecycle

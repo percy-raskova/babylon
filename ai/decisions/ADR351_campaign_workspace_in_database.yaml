@@ -31,9 +31,14 @@ ADR351_campaign_workspace_in_database:
     the last page is the last breadcrumb is not ruled.
 
     No client code calls those reads or replaces. The client connects as an
-    observer role, holds
-    no SQL write, and sends intent to the runtime over a pipe. No code saves
-    the player's preferences for one machine, such as interface size, reduced
+    observer role, holds no SQL write, and sends intent to the runtime over a
+    pipe.
+
+    The client already saves two things in local files, each with an atomic
+    write. campaign_browser saves which campaign to continue under the
+    personal state directory (XDG_STATE_HOME, or .local/state in the home
+    directory, then babylon/observer-campaign). organizer/draft.rs saves the
+    organizer's personal drafts. No code found saves interface size, reduced
     motion or volume.
   decision: |
     The player's workspace in a campaign is saved in the database: the last
@@ -61,8 +66,9 @@ ADR351_campaign_workspace_in_database:
       the request against the known-only reader first, so a subject selected in
       the full view cannot show itself when the campaign reopens in play
       (UI-09).
-    - Preferences for one machine go in a local settings file, not in the
-      database. Colours and fonts stay in the repository.
+    - Preferences for one machine go in a local file under the personal state
+      directory that the client already uses, not in the database. Colours and
+      fonts stay in the repository.
     - Save the workspace and rail at stage 3. Save the subject and the three
       lists at stage 5, where the text entity identity of the lists becomes the
       one subject identity.

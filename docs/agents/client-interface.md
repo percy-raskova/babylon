@@ -162,7 +162,8 @@ page, the workspace or a rail.
 These points are proposed and not ruled. Save only what sits under `Workspace`, the current
 subject, the three lists and the open wiki page. Never save an overlay, a menu, a popover, the
 comparison or `SessionPhase`. Restore is a request that the navigation reducer can refuse, and it checks the
-known-only reader first (UI-09). Preferences for one machine go in a local settings file.
+known-only reader first (UI-09). Preferences for one machine go in a local file under the
+personal state directory, where the client already saves which campaign to continue.
 
 ## The gate
 

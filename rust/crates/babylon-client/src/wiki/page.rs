@@ -12,7 +12,7 @@
 use babylon_material_circuit::SiteId;
 use babylon_persistence::archive_revision::{
     ArchiveDossierBounds, ArchiveDossierLink, ArchiveDossierRead, ArchiveDossierState,
-    ArchiveReadScope,
+    ArchiveLinkedPageState, ArchiveReadScope,
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
@@ -27,7 +27,7 @@ use bevy::text::LineBreak;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::dossier;
 use crate::observer::{ObservationContext, ObserverSession};
-use crate::observer_focus::{ObserverFocusTarget, ObserverKeyboardActivate};
+use crate::observer_focus::{ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverFontRole, ObserverFrame, ObserverUiState};
 use crate::palette;
@@ -146,10 +146,16 @@ pub struct WikiPageRoot;
 #[derive(Component, Debug)]
 struct WikiPlacesPanel;
 
-/// A clickable row on the page: a link chip or a history control.
+/// A clickable history control on the page: back, forward, or close.
 #[derive(Component, Clone, Debug)]
 struct WikiControlNode {
     control: WikiControl,
+}
+
+/// One subject-link chip: the page target its activation opens.
+#[derive(Component, Clone, Debug)]
+struct WikiLinkNode {
+    target: WikiPageTarget,
 }
 
 /// Derive the exact committed card request for one page from the session.
@@ -277,13 +283,18 @@ impl WikiReadIdentity<'_> {
 }
 
 /// Drive one page read per open target at the session's committed
-/// observation; a stale completion is refused by the collector.
+/// observation; a stale completion is refused by the collector. A page the
+/// panel cannot show is never read in the first place.
 fn drive_wiki_page(
     identity: WikiReadIdentity,
     navigation: Res<WikiNavigation>,
     mut fetch: ResMut<WikiFetchState>,
     installed: Res<InstalledWikiPage>,
+    ui: Option<Res<ObserverUiState>>,
 ) {
+    if !page_conditions_open(ui.as_deref()) {
+        return;
+    }
     let Some(target) = navigation.current().cloned() else {
         return;
     };
@@ -311,6 +322,18 @@ fn drive_wiki_page(
         request,
         task,
     };
+}
+
+/// Close a page whose panel can no longer show, so a stale page never
+/// reappears over another subject's dossier when the shell returns.
+fn close_hidden_wiki_page(
+    mut navigation: ResMut<WikiNavigation>,
+    ui: Option<Res<ObserverUiState>>,
+) {
+    if navigation.current().is_none() || page_conditions_open(ui.as_deref()) {
+        return;
+    }
+    navigation.close();
 }
 
 /// Collect the completed page read, refusing a stale completion: the page
@@ -396,28 +419,62 @@ fn repaint_wiki_page(
     mut roots: Query<&mut Visibility, With<WikiPageRoot>>,
 ) {
     let visible = page_visible(&navigation, ui.as_deref());
-    for mut root in &mut roots {
-        *root = if visible {
-            Visibility::Visible
-        } else {
-            Visibility::Hidden
-        };
-    }
-    let Some(target) = navigation.current() else {
+    let Ok(mut root) = roots.single_mut() else {
         return;
     };
     if !visible {
+        root.set_if_neq(Visibility::Hidden);
+        return;
+    }
+    let became_visible = *root != Visibility::Visible;
+    root.set_if_neq(Visibility::Visible);
+    // Rebuilding a zone despawns and respawns its nodes, so an unchanged
+    // frame must not paint at all.
+    if !(became_visible
+        || navigation.is_changed()
+        || fetch.is_changed()
+        || installed.is_changed()
+        || ui.as_ref().is_some_and(DetectChanges::is_changed))
+    {
+        return;
+    }
+    if navigation.current().is_none() {
         return;
     }
     let focus_context = identity.session.as_ref().map(|session| session.context());
+    let Some(zones) = wiki_zones(&zones) else {
+        return;
+    };
+    paint_wiki_zones(
+        &mut commands,
+        &zones,
+        &mut panels,
+        &navigation,
+        &fetch,
+        &installed,
+        focus_context,
+    );
+}
 
+/// The six zones the painted panel carries, once every one exists.
+struct WikiZones {
+    title: Entity,
+    question: Entity,
+    status: Entity,
+    cards: Entity,
+    places: Entity,
+    actions: Entity,
+}
+
+/// Resolve each zone entity, refusing a panel that is missing any of them.
+fn wiki_zones(zones: &Query<(Entity, &WikiZone)>) -> Option<WikiZones> {
     let mut title = None;
     let mut question = None;
     let mut status = None;
     let mut cards = None;
     let mut places = None;
     let mut actions = None;
-    for (entity, zone) in &zones {
+    for (entity, zone) in zones {
         match zone {
             WikiZone::Title => title = Some(entity),
             WikiZone::Question => question = Some(entity),
@@ -427,12 +484,29 @@ fn repaint_wiki_page(
             WikiZone::Actions => actions = Some(entity),
         }
     }
-    let (Some(title), Some(question), Some(status), Some(cards), Some(places), Some(actions)) =
-        (title, question, status, cards, places, actions)
-    else {
+    Some(WikiZones {
+        title: title?,
+        question: question?,
+        status: status?,
+        cards: cards?,
+        places: places?,
+        actions: actions?,
+    })
+}
+
+/// Fill every zone from the installed read and the still-open page.
+fn paint_wiki_zones(
+    commands: &mut Commands,
+    zones: &WikiZones,
+    panels: &mut Query<&mut Node, With<WikiPlacesPanel>>,
+    navigation: &WikiNavigation,
+    fetch: &WikiFetchState,
+    installed: &InstalledWikiPage,
+    focus_context: Option<ObservationContext>,
+) {
+    let Some(target) = navigation.current() else {
         return;
     };
-
     // Only the read that answers the still-open page may paint.
     let read = installed
         .0
@@ -447,8 +521,8 @@ fn repaint_wiki_page(
             babylon_persistence::fog_chip(target.subject().kind().as_str(), target.subject().id())
         });
     set_line(
-        &mut commands,
-        title,
+        commands,
+        zones.title,
         title_text,
         palette::BONE,
         24.0,
@@ -460,23 +534,23 @@ fn repaint_wiki_page(
         |page| page.question.clone(),
     );
     set_line(
-        &mut commands,
-        question,
+        commands,
+        zones.question,
         question_text,
         palette::GOLD,
         13.0,
         ObserverFontRole::Body,
     );
 
-    let status_segments = wiki_status_segments(read, &fetch);
-    set_segments(&mut commands, status, &status_segments);
+    let status_segments = wiki_status_segments(read, fetch);
+    set_segments(commands, zones.status, &status_segments);
 
     let card_rows = wiki_card_rows(read);
-    set_segment_rows(&mut commands, cards, &card_rows);
+    set_segment_rows(commands, zones.cards, &card_rows);
 
-    let links: &[ArchiveDossierLink] = retained.map_or(&[], |page| page.links.as_slice());
-    paint_wiki_places(&mut commands, places, links, focus_context.clone());
-    for mut panel in &mut panels {
+    let links = current_page_links(navigation, installed);
+    paint_wiki_places(commands, zones.places, links, focus_context.clone());
+    for mut panel in panels.iter_mut() {
         panel.display = if links.is_empty() {
             Display::None
         } else {
@@ -484,7 +558,7 @@ fn repaint_wiki_page(
         };
     }
 
-    paint_wiki_controls(&mut commands, actions, &navigation, focus_context);
+    paint_wiki_controls(commands, zones.actions, navigation, focus_context);
 }
 
 /// The status zone: the named view with dual-tick honesty, or the read's
@@ -529,7 +603,7 @@ fn wiki_status_segments(
             tone: DossierTone::Crimson,
         }),
         ArchiveDossierState::Unavailable(reason) => segments.push(DossierSegment {
-            text: format!(" · {reason:?}"),
+            text: format!(" · {}", dossier::unavailable_label(*reason)),
             tone: DossierTone::Crimson,
         }),
     }
@@ -577,6 +651,43 @@ fn wiki_card_rows(read: Option<&WikiPageRead>) -> Vec<Vec<DossierSegment>> {
     card_rows
 }
 
+/// The page's subject links, when the installed read is the still-open page.
+#[must_use]
+fn current_page_links<'a>(
+    navigation: &WikiNavigation,
+    installed: &'a InstalledWikiPage,
+) -> &'a [ArchiveDossierLink] {
+    let Some(target) = navigation.current() else {
+        return &[];
+    };
+    installed
+        .0
+        .as_ref()
+        .filter(|read| read.request.subject == *target.subject())
+        .and_then(|read| dossier::retained_page(&read.archive))
+        .map_or(&[], |page| page.links.as_slice())
+}
+
+/// A retained link the page may open; an unknown link stays visible but inert.
+#[must_use]
+const fn link_navigable(state: ArchiveLinkedPageState) -> bool {
+    matches!(
+        state,
+        ArchiveLinkedPageState::KnownReady | ArchiveLinkedPageState::KnownPending
+    )
+}
+
+/// The page target of one retained link, or `None` when its identity cannot
+/// be constructed; rendering never panics over a link.
+#[must_use]
+fn chip_target(link: &ArchiveDossierLink) -> Option<WikiPageTarget> {
+    WikiPageTarget::new(
+        link.target.kind(),
+        link.target.id().to_owned(),
+        link.retained_label.clone(),
+    )
+}
+
 /// The places zone: one fog-safe chip per retained link.
 fn paint_wiki_places(
     commands: &mut Commands,
@@ -586,15 +697,12 @@ fn paint_wiki_places(
 ) {
     commands.entity(places).despawn_related::<Children>();
     for link in links {
+        let Some(target) = chip_target(link) else {
+            continue;
+        };
         let chip_text = link.retained_label.clone().unwrap_or_else(|| {
             babylon_persistence::fog_chip(link.target.kind().as_str(), link.target.id())
         });
-        let chip_target = WikiPageTarget::new(
-            link.target.kind(),
-            link.target.id().to_owned(),
-            link.retained_label.clone(),
-        )
-        .expect("the link's target satisfies the constructor invariants");
         commands.entity(places).with_child((
             Text::new(chip_text),
             TextColor(palette::BONE),
@@ -611,9 +719,7 @@ fn paint_wiki_places(
             BorderColor::all(palette::GOLD.with_alpha(0.5)),
             ObserverFontRole::Body,
             DeclaredSurface::new(WIKI_SURFACE),
-            WikiControlNode {
-                control: WikiControl::Link(chip_target),
-            },
+            WikiLinkNode { target },
             ObserverFocusTarget::action(focus_context.clone()),
         ));
     }
@@ -780,16 +886,103 @@ fn set_segment_rows(commands: &mut Commands, zone: Entity, rows: &[Vec<DossierSe
     }
 }
 
-/// Focused activation of one wiki control emits its message.
+/// The control one admitted row stands for. A row that is not currently
+/// eligible emits nothing, exactly as its own keyboard activation refuses.
+#[must_use]
+fn admitted_control(
+    entity: Entity,
+    controls: &Query<(&WikiControlNode, &ObserverFocusTarget)>,
+    links: &Query<(&WikiLinkNode, &ObserverFocusTarget)>,
+) -> Option<WikiControl> {
+    if let Ok((node, target)) = controls.get(entity) {
+        return target.available.then(|| node.control.clone());
+    }
+    let (node, target) = links.get(entity).ok()?;
+    target
+        .available
+        .then(|| WikiControl::Link(node.target.clone()))
+}
+
+/// Focused activation of one page control emits its message.
 fn wiki_control_activate(
     event: On<ObserverKeyboardActivate>,
-    controls: Query<&WikiControlNode>,
+    controls: Query<(&WikiControlNode, &ObserverFocusTarget)>,
+    links: Query<(&WikiLinkNode, &ObserverFocusTarget)>,
     mut writer: MessageWriter<WikiControl>,
 ) {
-    let Ok(node) = controls.get(event.entity) else {
+    if let Some(control) = admitted_control(event.entity, &controls, &links) {
+        writer.write(control);
+    }
+}
+
+/// A pointer click on one page control emits the same message as its
+/// keyboard activation.
+fn wiki_control_click(
+    click: On<PointerClick>,
+    controls: Query<(&WikiControlNode, &ObserverFocusTarget)>,
+    links: Query<(&WikiLinkNode, &ObserverFocusTarget)>,
+    mut writer: MessageWriter<WikiControl>,
+) {
+    if let Some(control) = admitted_control(click.entity, &controls, &links) {
+        writer.write(control);
+    }
+}
+
+/// Whether one history control can act on the current navigation.
+#[must_use]
+fn control_reachable(control: &WikiControl, navigation: &WikiNavigation) -> bool {
+    match control {
+        WikiControl::Back => navigation.can_go_back(),
+        WikiControl::Forward => navigation.can_go_forward(),
+        WikiControl::Close => true,
+        // A subject link is its own chip node and never a history control.
+        WikiControl::Link(_) => false,
+    }
+}
+
+type WikiFocusOwners = Or<(With<WikiControlNode>, With<WikiLinkNode>)>;
+
+/// Admit the panel's rows exactly while the page is showing: a history step
+/// needs its history, close is always there, and a subject chip needs a link
+/// the installed page publishes as navigable. An unknown chip stays visible
+/// but never becomes focusable.
+fn wiki_focus_eligibility(
+    navigation: Res<WikiNavigation>,
+    fetch: Res<WikiFetchState>,
+    installed: Res<InstalledWikiPage>,
+    ui: Option<Res<ObserverUiState>>,
+    mut targets: Query<
+        (
+            &mut ObserverFocusTarget,
+            Option<&WikiControlNode>,
+            Option<&WikiLinkNode>,
+        ),
+        WikiFocusOwners,
+    >,
+) {
+    if !(navigation.is_changed()
+        || fetch.is_changed()
+        || installed.is_changed()
+        || ui.as_ref().is_some_and(DetectChanges::is_changed)
+        || targets.iter_mut().any(|(target, _, _)| target.is_changed()))
+    {
         return;
-    };
-    writer.write(node.control.clone());
+    }
+    let visible = page_visible(&navigation, ui.as_deref());
+    let links = current_page_links(&navigation, &installed);
+    for (mut target, control, link) in &mut targets {
+        let mut next = target.clone();
+        next.available = visible
+            && match (control, link) {
+                (Some(control), _) => control_reachable(&control.control, &navigation),
+                (None, Some(link)) => links.iter().any(|candidate| {
+                    link_navigable(candidate.target_state)
+                        && candidate.target == *link.target.subject()
+                }),
+                (None, None) => false,
+            };
+        target.set_if_neq(next);
+    }
 }
 
 /// `Startup`: spawn the centered wiki panel with every zone present but
@@ -894,12 +1087,17 @@ fn spawn_wiki_page(mut commands: Commands) {
         });
 }
 
+/// Whether the shell's page conditions allow the panel to show at all.
+#[must_use]
+fn page_conditions_open(ui: Option<&ObserverUiState>) -> bool {
+    ui.is_none_or(|ui| {
+        ui.archive_open && !ui.menu_open && !ui.splash_visible && !ui.comparison_open
+    })
+}
+
 /// The page panel's visibility policy.
 fn page_visible(navigation: &WikiNavigation, ui: Option<&ObserverUiState>) -> bool {
-    navigation.current().is_some()
-        && ui.is_none_or(|ui| {
-            ui.archive_open && !ui.menu_open && !ui.splash_visible && !ui.comparison_open
-        })
+    navigation.current().is_some() && page_conditions_open(ui)
 }
 
 /// Wires the wiki page view into an `App`.
@@ -915,6 +1113,7 @@ impl Plugin for WikiPlugin {
             .add_systems(
                 Update,
                 (
+                    close_hidden_wiki_page,
                     drive_wiki_page,
                     collect_wiki_page,
                     apply_wiki_controls,
@@ -924,7 +1123,12 @@ impl Plugin for WikiPlugin {
                     .after(ObserverSet::Install)
                     .before(ObserverSet::Paint),
             )
-            .add_observer(wiki_control_activate);
+            .add_systems(
+                PreUpdate,
+                wiki_focus_eligibility.in_set(ObserverFocusSystems::Eligibility),
+            )
+            .add_observer(wiki_control_activate)
+            .add_observer(wiki_control_click);
     }
 }
 
@@ -934,16 +1138,20 @@ mod tests {
     use crate::test_support::HeadlessVisibilityPlugin;
     use crate::ui::dossier_card::DossierCampaignId;
     use babylon_persistence::archive_revision::{
-        ArchiveChangePage, ArchiveDossierPage, ArchiveDossierState,
+        ArchiveChangePage, ArchiveDossierPage, ArchiveDossierState, ArchiveDossierUnavailable,
         ArchiveLinkedPageState as LinkedState,
     };
     use babylon_persistence::{ArchiveCitation, ArchivePageRef, ArchiveSubjectKind};
+    use bevy::camera::NormalizedRenderTarget;
+    use bevy::picking::backend::HitData;
+    use bevy::picking::pointer::{Location, PointerButton, PointerId};
     use bevy::tasks::TaskPool;
+    use std::time::Duration;
     use uuid::Uuid;
 
     const VIEW_LINE: &str = "full observer view · committed period 3";
     const MISSING_TEXT: &str =
-        "No economy site is bound to this workplace at this committed period.";
+        "No economy site is published for this workplace in this view at the committed period.";
     const REFUSED_TEXT: &str = "the committed observer refused this read";
 
     fn target(id: &str) -> WikiPageTarget {
@@ -1335,6 +1543,295 @@ mod tests {
                 WikiZone::Actions,
             ],
             "every declared zone exists exactly once"
+        );
+    }
+
+    #[test]
+    fn an_unavailable_read_names_the_reason_the_state_carries() {
+        let reason = ArchiveDossierUnavailable::SubjectNotDisclosed;
+        let mut read = installed_read(subject("7"));
+        read.archive.state = ArchiveDossierState::Unavailable(reason);
+        let segments = wiki_status_segments(Some(&read), &WikiFetchState::Idle);
+        let text: String = segments
+            .iter()
+            .map(|segment| segment.text.as_str())
+            .collect();
+        assert!(text.contains(dossier::unavailable_label(reason)));
+        assert!(
+            !text.contains("SubjectNotDisclosed"),
+            "the status line never prints the raw reason: {text}"
+        );
+    }
+
+    fn subject(id: &str) -> ArchivePageRef {
+        ArchivePageRef::try_new(ArchiveSubjectKind::Workplace, id.into())
+            .expect("the authored fixture satisfies the constructor invariants")
+    }
+
+    fn open_ui() -> ObserverUiState {
+        ObserverUiState {
+            archive_open: true,
+            menu_open: false,
+            splash_visible: false,
+            ..default()
+        }
+    }
+
+    fn open_navigation() -> WikiNavigation {
+        let mut navigation = WikiNavigation::default();
+        navigation.open(target("7"));
+        navigation
+    }
+
+    /// The panel with its real paint and admission systems, ready to update.
+    fn panel_app(
+        ui: ObserverUiState,
+        navigation: WikiNavigation,
+        installed: Option<WikiPageRead>,
+    ) -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, HeadlessVisibilityPlugin))
+            .insert_resource(session())
+            .insert_resource(frame())
+            .insert_resource(DossierCampaignId(campaign_id()))
+            .insert_resource(ui)
+            .insert_resource(navigation)
+            .insert_resource(InstalledWikiPage(installed))
+            .init_resource::<WikiFetchState>()
+            .add_message::<WikiControl>()
+            .add_message::<WikiPageRequested>()
+            .add_systems(Startup, spawn_wiki_page)
+            .add_systems(
+                Update,
+                (
+                    close_hidden_wiki_page,
+                    repaint_wiki_page,
+                    wiki_focus_eligibility,
+                    apply_wiki_controls,
+                )
+                    .chain(),
+            )
+            .add_observer(wiki_control_click);
+        app
+    }
+
+    fn painted_panel() -> App {
+        let mut app = panel_app(
+            open_ui(),
+            open_navigation(),
+            Some(installed_read(subject("7"))),
+        );
+        for _ in 0..3 {
+            app.update();
+        }
+        app
+    }
+
+    fn control_entity(app: &mut App, wanted: &WikiControl) -> Entity {
+        let mut query = app.world_mut().query::<(Entity, &WikiControlNode)>();
+        query
+            .iter(app.world())
+            .find_map(|(entity, node)| (&node.control == wanted).then_some(entity))
+            .expect("the painted panel carries this control")
+    }
+
+    fn link_entity(app: &mut App, id: &str) -> Entity {
+        let mut query = app.world_mut().query::<(Entity, &WikiLinkNode)>();
+        query
+            .iter(app.world())
+            .find_map(|(entity, node)| (node.target.subject().id() == id).then_some(entity))
+            .expect("the painted panel carries this subject chip")
+    }
+
+    fn zone_entity(app: &mut App, wanted: WikiZone) -> Entity {
+        let mut query = app.world_mut().query::<(Entity, &WikiZone)>();
+        query
+            .iter(app.world())
+            .find_map(|(entity, zone)| (*zone == wanted).then_some(entity))
+            .expect("the painted panel carries this zone")
+    }
+
+    fn first_child(app: &App, parent: Entity) -> Entity {
+        app.world()
+            .get::<Children>(parent)
+            .and_then(|children| children.iter().next())
+            .expect("the zone is painted with a line")
+    }
+
+    fn available(app: &App, entity: Entity) -> bool {
+        app.world()
+            .get::<ObserverFocusTarget>(entity)
+            .expect("the painted row carries a focus target")
+            .available
+    }
+
+    fn click(entity: Entity) -> PointerClick {
+        PointerClick {
+            entity,
+            pointer: Pointer::new(
+                PointerId::Mouse,
+                Location {
+                    target: NormalizedRenderTarget::None {
+                        width: 0,
+                        height: 0,
+                    },
+                    position: Vec2::ZERO,
+                },
+            ),
+            button: PointerButton::Primary,
+            hit: HitData::new(Entity::PLACEHOLDER, 1.0, None, None),
+            duration: Duration::ZERO,
+            count: 1,
+        }
+    }
+
+    #[test]
+    fn the_panel_admits_its_rows_only_while_it_shows_the_page() {
+        let mut app = painted_panel();
+        let close = control_entity(&mut app, &WikiControl::Close);
+        let back = control_entity(&mut app, &WikiControl::Back);
+        let known = link_entity(&mut app, "2622000");
+        let unknown = link_entity(&mut app, "2674900");
+        assert!(
+            available(&app, close),
+            "close is admitted while the page shows"
+        );
+        assert!(!available(&app, back), "back has no history to step to");
+        assert!(available(&app, known), "a navigable link is admitted");
+        assert!(
+            !available(&app, unknown),
+            "an unknown link stays visible but is never admitted"
+        );
+        assert!(
+            app.world().get::<Text>(unknown).is_some(),
+            "the unknown chip stays on screen"
+        );
+
+        app.world_mut()
+            .resource_mut::<ObserverUiState>()
+            .archive_open = false;
+        app.update();
+        assert!(!available(&app, close), "a closed panel admits nothing");
+        assert!(!available(&app, known));
+        assert!(!available(&app, unknown));
+    }
+
+    #[test]
+    fn a_pointer_click_emits_the_row_control_and_refuses_an_unknown_chip() {
+        let mut app = painted_panel();
+        let close = control_entity(&mut app, &WikiControl::Close);
+        app.world_mut().trigger(click(close));
+        assert_eq!(
+            app.world_mut()
+                .resource_mut::<Messages<WikiControl>>()
+                .drain()
+                .collect::<Vec<_>>(),
+            [WikiControl::Close]
+        );
+
+        let unknown = link_entity(&mut app, "2674900");
+        app.world_mut().trigger(click(unknown));
+        assert!(
+            app.world().resource::<Messages<WikiControl>>().is_empty(),
+            "an unknown chip is not clickable"
+        );
+
+        let known = link_entity(&mut app, "2622000");
+        app.world_mut().trigger(click(known));
+        assert!(matches!(
+            app.world_mut()
+                .resource_mut::<Messages<WikiControl>>()
+                .drain()
+                .next(),
+            Some(WikiControl::Link(target)) if target.subject().id() == "2622000"
+        ));
+    }
+
+    #[test]
+    fn a_no_change_frame_keeps_the_painted_nodes() {
+        let mut app = painted_panel();
+        let title = zone_entity(&mut app, WikiZone::Title);
+        let painted = first_child(&app, title);
+        let text = app
+            .world()
+            .get::<TextSpan>(painted)
+            .expect("the title line carries its span")
+            .0
+            .clone();
+
+        app.update();
+        app.update();
+        assert_eq!(
+            first_child(&app, title),
+            painted,
+            "an unchanged frame does not rebuild the painted zone"
+        );
+        assert_eq!(
+            app.world()
+                .get::<TextSpan>(painted)
+                .expect("the title line keeps its span")
+                .0,
+            text
+        );
+
+        app.world_mut()
+            .resource_mut::<WikiNavigation>()
+            .open(target("9"));
+        app.update();
+        assert_ne!(
+            first_child(&app, title),
+            painted,
+            "a changed page repaints the zone"
+        );
+    }
+
+    #[test]
+    fn leaving_the_archive_closes_an_open_page_so_it_never_reappears() {
+        let mut app = panel_app(open_ui(), open_navigation(), None);
+        app.update();
+        assert!(
+            app.world().resource::<WikiNavigation>().current().is_some(),
+            "the page stays open while the Archive shows"
+        );
+
+        app.world_mut()
+            .resource_mut::<ObserverUiState>()
+            .archive_open = false;
+        app.update();
+        assert_eq!(
+            app.world().resource::<WikiNavigation>().current(),
+            None,
+            "a page the panel cannot show is closed, not kept for later"
+        );
+    }
+
+    #[test]
+    fn a_page_the_panel_cannot_show_never_starts_a_read() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, HeadlessVisibilityPlugin))
+            .insert_resource(session())
+            .insert_resource(frame())
+            .insert_resource(DossierCampaignId(campaign_id()))
+            .insert_resource(ObserverUiState {
+                archive_open: false,
+                menu_open: false,
+                splash_visible: false,
+                ..default()
+            })
+            .init_resource::<WikiFetchState>()
+            .init_resource::<WikiNavigation>()
+            .init_resource::<InstalledWikiPage>()
+            .add_systems(Update, drive_wiki_page);
+        app.world_mut()
+            .resource_mut::<WikiNavigation>()
+            .open(target("7"));
+        app.update();
+        assert!(
+            matches!(
+                app.world().resource::<WikiFetchState>(),
+                WikiFetchState::Idle
+            ),
+            "a hidden panel starts no page read"
         );
     }
 }

@@ -25,7 +25,8 @@ const QUESTION: &str = "What do the owning company's books hold in the committed
 pub const KIND: CardKindId = CardKindId::new("business-accounts");
 
 /// The honest line when no owning company is bound to this site.
-const NO_BOUND_COMPANY: &str = "No owning company is bound to this site at this committed period.";
+const NO_BOUND_COMPANY: &str =
+    "No owning company is published for this site in this view at the committed period.";
 
 /// The honest line at the foundation, where no committed tick identity exists.
 const FOUNDATION: &str = "Company-books reads begin with the first committed period.";
@@ -294,7 +295,10 @@ mod tests {
             ..request()
         };
         match render(&request) {
-            CardOutcome::Missing(reason) => assert_eq!(reason, NO_BOUND_COMPANY),
+            CardOutcome::Missing(reason) => assert_eq!(
+                reason,
+                "No owning company is published for this site in this view at the committed period."
+            ),
             other => panic!("expected a missing binding, got {other:?}"),
         }
     }

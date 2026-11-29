@@ -19,13 +19,14 @@ ADR300_in_game_wiki_card_contract:
     existing reader capability, one pure composition function, and a
     citation back to the committed period it read.
 
-    A registry keyed by card kind makes a new card one file plus one
-    registry line, never an edit to shared code. A card shows only what its
-    reader returns. An empty read says what is missing and why; a refused
-    read names the typed refusal; neither invents a value, a default or a
-    zero. In play every read runs through the known-only capability; the
-    full view exists only in observer mode; the page states which view it
-    shows, and the two never mix on one page.
+    A registry keyed by card kind makes a new card one new file plus its
+    module declaration in `cards.rs` plus one registry line, never an edit
+    to shared code. A card shows only what its reader returns. An empty
+    read says what is missing and why; a refused read names the typed
+    refusal; neither invents a value, a default or a zero. In play every
+    read runs through the known-only capability; the full view exists only
+    in observer mode; the page states which view it shows, and the two
+    never mix on one page.
 
     The wiki declares its own surface in the decision-surface manifest.
     Its player actions stay sealed, so no wiki display claims a gameplay
@@ -51,6 +52,8 @@ ADR300_in_game_wiki_card_contract:
     - The published-period identity check refuses campaign, period, site,
       foundation or tick drift.
     - The real client shows the business page through the known-only view in
-      play and the full view in observer mode.
+      play, on screen at a committed period. No shipped world pairs a
+      workplace page with the observer view, so the full-view row
+      compositions are unit-pinned rather than seen on screen.
   source_record: docs/superpowers/plans/2026-11-28-in-game-wiki-foundations-brief.md
   implementation_record: rust/crates/babylon-client/src/wiki/

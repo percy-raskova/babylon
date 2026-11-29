@@ -22,7 +22,8 @@ const QUESTION: &str = "What stock does this site hold at the committed period?"
 pub const KIND: CardKindId = CardKindId::new("business-stock");
 
 /// The honest line when no economy site is bound to this workplace.
-const NO_BOUND_SITE: &str = "No economy site is bound to this workplace at this committed period.";
+const NO_BOUND_SITE: &str =
+    "No economy site is published for this workplace in this view at the committed period.";
 
 /// The honest line when the committed snapshot publishes no site row for the
 /// bound site.
@@ -258,7 +259,10 @@ mod tests {
             ..request()
         };
         match render(&request) {
-            CardOutcome::Missing(reason) => assert_eq!(reason, NO_BOUND_SITE),
+            CardOutcome::Missing(reason) => assert_eq!(
+                reason,
+                "No economy site is published for this workplace in this view at the committed period."
+            ),
             other => panic!("expected a missing binding, got {other:?}"),
         }
     }

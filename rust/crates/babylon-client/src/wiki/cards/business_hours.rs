@@ -24,7 +24,8 @@ const QUESTION: &str = "What labor moved through this site in the committed peri
 pub const KIND: CardKindId = CardKindId::new("business-hours");
 
 /// The honest line when no economy site is bound to this workplace.
-const NO_BOUND_SITE: &str = "No economy site is bound to this workplace at this committed period.";
+const NO_BOUND_SITE: &str =
+    "No economy site is published for this workplace in this view at the committed period.";
 
 /// The honest line at the foundation: labor flows need a committed tick.
 const FOUNDATION: &str = "Labor-flow reads begin with the first committed period.";
@@ -321,7 +322,10 @@ mod tests {
             ..request()
         };
         match render(&request) {
-            CardOutcome::Missing(reason) => assert_eq!(reason, NO_BOUND_SITE),
+            CardOutcome::Missing(reason) => assert_eq!(
+                reason,
+                "No economy site is published for this workplace in this view at the committed period."
+            ),
             other => panic!("expected a missing binding, got {other:?}"),
         }
     }

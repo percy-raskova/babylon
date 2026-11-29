@@ -24,7 +24,8 @@ const QUESTION: &str = "Which sites belong to the owning company?";
 pub const KIND: CardKindId = CardKindId::new("business-sites");
 
 /// The honest line when no economy site is bound to this workplace.
-const NO_BOUND_SITE: &str = "No economy site is bound to this workplace at this committed period.";
+const NO_BOUND_SITE: &str =
+    "No economy site is published for this workplace in this view at the committed period.";
 
 /// The honest line when the opening report names no single owning company.
 const NO_SINGLE_OWNER: &str =
@@ -344,7 +345,10 @@ mod tests {
             ..request()
         };
         match render(&request) {
-            CardOutcome::Missing(reason) => assert_eq!(reason, NO_BOUND_SITE),
+            CardOutcome::Missing(reason) => assert_eq!(
+                reason,
+                "No economy site is published for this workplace in this view at the committed period."
+            ),
             other => panic!("expected a missing binding, got {other:?}"),
         }
     }

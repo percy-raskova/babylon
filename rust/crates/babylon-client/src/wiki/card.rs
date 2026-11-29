@@ -2,9 +2,9 @@
 //!
 //! A card is one subject, one decision question, one typed read against an
 //! existing reader capability, one pure composition function, and a citation
-//! back to the committed period it read. The registry in `registry.rs` is the
-//! only shared inventory: a new card is one new file plus one registry line,
-//! and this contract never changes for a card.
+//! back to the committed period it read. The inventory is `registry.rs`: a new
+//! card is one new file under `cards/`, its module declaration in `cards.rs`,
+//! and one registry line. This contract never changes for a card.
 //!
 //! A card shows only what its reader returns. Empty reads say what is missing
 //! and why; refused reads name the refusal; neither invents a value, a

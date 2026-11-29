@@ -21,7 +21,8 @@ const QUESTION: &str = "What does this business own and owe at the committed per
 pub const KIND: CardKindId = CardKindId::new("business-balance-sheet");
 
 /// The honest line when no economy site is bound to this workplace.
-const NO_BOUND_SITE: &str = "No economy site is bound to this workplace at this committed period.";
+const NO_BOUND_SITE: &str =
+    "No economy site is published for this workplace in this view at the committed period.";
 
 /// The honest line when the period kept physical books only.
 const PHYSICAL_BOOKS_ONLY: &str =
@@ -302,7 +303,10 @@ mod tests {
             ..request()
         };
         match render(&request) {
-            CardOutcome::Missing(reason) => assert_eq!(reason, NO_BOUND_SITE),
+            CardOutcome::Missing(reason) => assert_eq!(
+                reason,
+                "No economy site is published for this workplace in this view at the committed period."
+            ),
             other => panic!("expected a missing binding, got {other:?}"),
         }
     }

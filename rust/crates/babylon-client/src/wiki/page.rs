@@ -43,6 +43,9 @@ use std::fmt::Result as FmtResult;
 /// The one surface this view renders (ADR300).
 const WIKI_SURFACE: SurfaceId = SurfaceId::ArchiveWiki;
 
+/// The honest line when the registry serves no card for the page's kind.
+const NO_CARDS_YET: &str = "No wiki cards serve this page kind yet.";
+
 /// One complete page read at an exact committed observation.
 ///
 /// No `Debug` or `PartialEq`: the carried `CardSpec` is a bare fn-pointer
@@ -534,7 +537,8 @@ fn wiki_status_segments(
 }
 
 /// The cards zone: per registry card, its question, its outcome rows or
-/// honest refusal, and the committed-period citation.
+/// honest refusal, and the committed-period citation. A kind the registry
+/// serves no card names the gap instead of rendering an empty zone.
 fn wiki_card_rows(read: Option<&WikiPageRead>) -> Vec<Vec<DossierSegment>> {
     let Some(read) = read else {
         return vec![vec![DossierSegment {
@@ -542,6 +546,12 @@ fn wiki_card_rows(read: Option<&WikiPageRead>) -> Vec<Vec<DossierSegment>> {
             tone: DossierTone::BoneDim,
         }]];
     };
+    if read.cards.is_empty() {
+        return vec![vec![DossierSegment {
+            text: NO_CARDS_YET.to_owned(),
+            tone: DossierTone::BoneDim,
+        }]];
+    }
     let mut card_rows: Vec<Vec<DossierSegment>> = Vec::new();
     for (spec, outcome) in &read.cards {
         card_rows.push(vec![DossierSegment {
@@ -1064,6 +1074,23 @@ mod tests {
             archive: archive_read(subject),
             cards,
         }
+    }
+
+    #[test]
+    fn a_page_kind_with_no_cards_names_the_gap_honestly() {
+        let subject = ArchivePageRef::try_new(ArchiveSubjectKind::County, "26163".into())
+            .expect("the authored fixture satisfies the constructor invariants");
+        let read = WikiPageRead {
+            request: expected_request(&subject),
+            archive: archive_read(subject),
+            cards: Vec::new(),
+        };
+        let rows = wiki_card_rows(Some(&read));
+        let text: String = rows
+            .iter()
+            .flat_map(|row| row.iter().map(|segment| segment.text.as_str()))
+            .collect();
+        assert_eq!(text, "No wiki cards serve this page kind yet.");
     }
 
     #[test]

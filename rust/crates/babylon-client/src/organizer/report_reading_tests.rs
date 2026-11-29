@@ -8,10 +8,12 @@ use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
-use crate::observer_ui::{ObserverCommand, ObserverFrame};
+use crate::observer_ui::{ObserverCommand, ObserverFrame, ObserverUiState};
 use crate::organizer::{OrganizerClient, OrganizerInspector};
 use crate::production::PrimaryView;
+use crate::wiki::nav::WikiPageRequested;
 use babylon_persistence::runtime_session::{OrganizerObservation, OrganizerReport};
+use bevy::ecs::message::{MessageCursor, Messages};
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 
@@ -158,6 +160,7 @@ fn measured_report(viewport: UVec2, size: InterfaceSize) -> App {
         );
     crate::observer_ui::tests::install_resource_header_fixture(&mut app, viewport);
     app.add_message::<OrganizerAction>()
+        .add_message::<WikiPageRequested>()
         .add_message::<ObserverCommand>()
         .add_systems(Update, super::actions.in_set(ObserverSet::Input))
         .configure_sets(Update, (ObserverSet::Input, ObserverSet::Paint).chain());
@@ -487,4 +490,47 @@ fn scoped_opening_dossier_selects_only_the_known_subject_and_world_names_its_sco
     .expect("earned World summary");
     assert!(partners.iter().all(|p| world.contains(&p.label)));
     assert!(!world.contains("This is workplace report scope"));
+}
+
+#[test]
+fn the_report_view_offers_the_organization_wiki_way_in() {
+    let mut app = measured_report(UVec2::new(1366, 768), InterfaceSize::Standard);
+    let offered = {
+        let world = app.world_mut();
+        world
+            .query::<&ActionButton>()
+            .iter(world)
+            .any(|button| button.0 == OrganizerAction::OpenOrganizationWiki)
+    };
+    assert!(
+        offered,
+        "the report view offers the organization wiki way-in"
+    );
+}
+
+#[test]
+fn opening_the_organization_wiki_lands_on_the_collective_page() {
+    let mut app = measured_report(UVec2::new(1366, 768), InterfaceSize::Standard);
+    let view = app
+        .world()
+        .resource::<OrganizerClient>()
+        .view
+        .clone()
+        .expect("admitted view");
+    app.world_mut()
+        .write_message(OrganizerAction::OpenOrganizationWiki);
+    settle(&mut app);
+    assert_eq!(*app.world().resource::<PrimaryView>(), PrimaryView::Map);
+    assert!(app.world().resource::<ObserverUiState>().archive_open);
+    let messages = app.world().resource::<Messages<WikiPageRequested>>();
+    let mut cursor = MessageCursor::<WikiPageRequested>::default();
+    let requested: Vec<_> = cursor.read(messages).collect();
+    assert_eq!(requested.len(), 1, "one organization page request");
+    let target = requested[0].target.subject();
+    assert_eq!(target.kind().as_str(), "organization");
+    assert_eq!(target.id(), view.actor_id.to_string());
+    assert_eq!(
+        requested[0].target.label(),
+        Some(view.organization_label.as_str())
+    );
 }

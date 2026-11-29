@@ -7,6 +7,7 @@ use crate::observer::Perspective;
 #[cfg(test)]
 use babylon_persistence::ArchiveEvidenceClass;
 mod amount_editor;
+mod archive_nav;
 mod draft;
 
 mod developments;

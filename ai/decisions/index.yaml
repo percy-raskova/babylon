@@ -1,5 +1,5 @@
 meta:
-  version: 1.124.0
+  version: 1.124.1
   updated: '2026-11-29'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory

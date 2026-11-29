@@ -21,6 +21,7 @@ from pathlib import Path
 
 CEILINGS_PATH = "rust/crates/babylon-client/interface_gate.toml"
 SCAN_ROOT = "rust/crates/babylon-client/src"
+KIT_ROOT = "rust/crates/babylon-interface/src"
 DEFAULT_BASE_REF = "origin/dev"
 
 MEASURE_PATTERNS: dict[str, re.Pattern[str]] = {
@@ -64,6 +65,14 @@ class MeasureConfig:
     ceiling: int
     enforced: bool
     exempt: tuple[str, ...]
+
+
+# Fixed in the tool, not in the ceilings file: the kit crate allows none of these.
+KIT_MEASURES: tuple[MeasureConfig, ...] = (
+    MeasureConfig("colour_literals", "UI-01", 0, True, ("theme/",)),
+    MeasureConfig("rounded_corners", "UI-01", 0, True, ()),
+    MeasureConfig("deprecated_interaction", "UI-01", 0, True, ()),
+)
 
 
 @dataclass(frozen=True)
@@ -330,6 +339,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     parser.add_argument("--base", default=DEFAULT_BASE_REF)
     parser.add_argument("--list", dest="list_measure", metavar="MEASURE")
+    parser.add_argument("--kit", action="store_true", help="with --list: list the kit crate")
     args = parser.parse_args(argv)
     root: Path = args.root
 
@@ -348,13 +358,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not sources:
         print(f"source root not found or empty: {scan_root}", file=sys.stderr)
         return 1
-    prefix = SCAN_ROOT + "/"
+    kit_sources = read_sources(root / KIT_ROOT)
     if args.list_measure is not None:
-        selected = next((m for m in config.measures if m.name == args.list_measure), None)
+        measures = KIT_MEASURES if args.kit else config.measures
+        listed = kit_sources if args.kit else sources
+        prefix = (KIT_ROOT if args.kit else SCAN_ROOT) + "/"
+        selected = next((m for m in measures if m.name == args.list_measure), None)
         if selected is None:
             print(f"unknown measure `{args.list_measure}`", file=sys.stderr)
             return 1
-        for hit in find_matches(selected, sources):
+        for hit in find_matches(selected, listed):
             print(f"{prefix}{hit.relative_path}:{hit.line}: {hit.source_line}")
         return 0
 
@@ -363,6 +376,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         state = "enforced" if measure.enforced else "reported"
         print(f"{measure.name}: {counts[measure.name]} (ceiling {measure.ceiling}, {state})")
     errors = list(check_counts(config, counts))
+    if kit_sources:
+        for measure in KIT_MEASURES:
+            count = len(find_matches(measure, kit_sources))
+            print(f"kit {measure.name}: {count} (must be 0)")
+            if count:
+                errors.append(
+                    f"babylon-interface {measure.name}: count {count} must be 0 ({measure.rule}); "
+                    f"run `--list {measure.name} --kit` to see each use and remove it"
+                )
+    else:
+        print(f"kit scan skipped: {KIT_ROOT} not found or empty")
     base, skipped = load_base_config(root, args.base)
     if base is None:
         print(f"rise check skipped: {skipped}")

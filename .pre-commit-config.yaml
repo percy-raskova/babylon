@@ -105,7 +105,7 @@ repos:
         entry: python3 tools/check_client_interface.py
         language: system
         pass_filenames: false
-        files: ^(rust/crates/babylon-client/(src/.*\.rs|interface_gate\.toml)|tools/check_client_interface\.py)$
+        files: ^(rust/crates/babylon-client/(src/.*\.rs|interface_gate\.toml)|rust/crates/babylon-interface/src/.*\.rs|tools/check_client_interface\.py)$
 
       - id: rust-dev-gate
         name: rust:check-no-docs --dev (local Rust dev gate, pre-push)

@@ -349,3 +349,95 @@ def test_raised_ceiling_without_allowance_exits_one_through_main(
     ceilings.write_text(ceilings.read_text().replace("ceiling = 1", "ceiling = 2"))
     assert gate.main(["--root", str(tmp_path), "--base", "main"]) == 1
     assert "hand_built_nodes: ceiling rose from 1 to 2" in capsys.readouterr().err
+
+
+KIT = "rust/crates/babylon-interface/src"
+
+
+def _kit_run(
+    tmp_path: Path, files: dict[str, str], capsys: pytest.CaptureFixture[str], *extra: str
+) -> tuple[int, str, str]:
+    _repo(tmp_path)
+    for relative, text in files.items():
+        target = tmp_path / KIT / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+    capsys.readouterr()
+    code = gate.main(["--root", str(tmp_path), "--base", "no/such-ref", *extra])
+    out = capsys.readouterr()
+    return code, out.out, out.err
+
+
+def test_kit_colour_literal_outside_theme_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _, err = _kit_run(
+        tmp_path, {"kit/plate.rs": "fn f() { Color::srgb(0.1, 0.2, 0.3); }\n"}, capsys
+    )
+    assert code == 1
+    assert "colour_literals" in err and "babylon-interface" in err
+    assert "--list colour_literals --kit" in err
+
+
+def test_kit_colour_literal_inside_theme_passes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, _ = _kit_run(
+        tmp_path, {"theme/generated.rs": "fn f() { Color::srgb(0.1, 0.2, 0.3); }\n"}, capsys
+    )
+    assert code == 0
+    assert "kit colour_literals: 0" in out
+
+
+def test_kit_rounded_corner_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code, _, err = _kit_run(
+        tmp_path, {"kit/plate.rs": "fn f() { BorderRadius::all(Val::Px(4.0)); }\n"}, capsys
+    )
+    assert code == 1 and "rounded_corners" in err and "babylon-interface" in err
+
+
+def test_kit_deprecated_interaction_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _, err = _kit_run(
+        tmp_path, {"kit/plate.rs": "fn f(i: DeprecatedInteraction) {}\n"}, capsys
+    )
+    assert code == 1 and "deprecated_interaction" in err and "babylon-interface" in err
+
+
+def test_clean_kit_prints_three_lines_after_client_lines(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, _ = _kit_run(tmp_path, {"lib.rs": "fn f() {}\n"}, capsys)
+    lines = out.splitlines()
+    assert code == 0
+    assert lines[8:11] == [
+        "kit colour_literals: 0 (must be 0)",
+        "kit rounded_corners: 0 (must be 0)",
+        "kit deprecated_interaction: 0 (must be 0)",
+    ]
+    assert lines[11].startswith("rise check skipped")
+
+
+def test_missing_kit_root_is_skipped_not_an_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, _ = _kit_run(tmp_path, {}, capsys)
+    assert code == 0
+    assert "kit scan skipped: rust/crates/babylon-interface/src not found" in out
+    assert "kit colour_literals" not in out
+
+
+def test_list_kit_names_the_matching_line(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, out, _ = _kit_run(
+        tmp_path,
+        {"kit/plate.rs": "fn g() {}\nfn f() { Color::srgb(0.1, 0.2, 0.3); }\n"},
+        capsys,
+        "--list",
+        "colour_literals",
+        "--kit",
+    )
+    assert code == 0
+    assert out.splitlines() == [f"{KIT}/kit/plate.rs:2: fn f() {{ Color::srgb(0.1, 0.2, 0.3); }}"]

@@ -1297,8 +1297,9 @@ Later tasks rely on: every name above; `transition.orders`; `ClosedMaterialPerio
 
 ### Task 2: A world asks for the fight at its opening
 
-*Read first: this task's corrections in "Read against the code again (commit da9ababed, 29 November)", at
-the end of the plan. Where a step below differs from them, they bind.*
+*Read first: this task's corrections in "Read against the code again (commit da9ababed, 29 November)" and in
+"Read against the code a third time (commit f89b4fdc4, Task 1 built)", at the end of the plan. Where a step below
+differs from them, they bind; where the two differ, the later one binds.*
 
 Commit `feat(circuit-worlds): a world asks for the pay fight at its opening`.
 
@@ -1584,7 +1585,9 @@ the runner calls `fight::decide(..)`.
 
   `ordered_error`: `OrderedCloseError::Circuit(e)` is `RunnerError::Engine { period, stage: Stage::Orders, error:
   e }`; `OrderedCloseError::Order(e)` is `RunnerError::Orders { period, error: e }`. The arm Task 1 added to
-  `place_error` for `PlaceStaffingError::Order(e)` now returns `RunnerError::Orders { period, error: e.clone() }`.
+  `place_error` (`W/runner/run.rs:594-599` at `f89b4fdc4`, with a comment that names this task) becomes
+  `PlaceStaffingError::Order(error) => RunnerError::Orders { period, error: *error }`; Task 1's comment goes.
+  (`place_error` takes a reference, and `PeriodOrderError` is `Copy`.)
   `take_receipts` gains `orders: transition.orders.clone()`. Words: `Orders`: "Period {period}: the engine refused
   the period's orders: {error}"; `Fight`: "Period {period}: the pay fight refused: {error}".
 - [ ] **Step 9: The literals.** `tests/worlds.rs` 30 and 39 and the bench's `runs.rs` 88 gain `fight:
@@ -1614,8 +1617,9 @@ the runner calls `fight::decide(..)`.
 
 ### Task 2c: The pay fight's switch and its tab
 
-*Read first: this task's corrections in "Read against the code again (commit da9ababed, 29 November)", at
-the end of the plan. Where a step below differs from them, they bind.*
+*Read first: this task's corrections in "Read against the code again (commit da9ababed, 29 November)" and in
+"Read against the code a third time (commit f89b4fdc4, Task 1 built)", at the end of the plan. Where a step below
+differs from them, they bind; where the two differ, the later one binds.*
 
 After this task a person at the window sees a third tab, "Fight", in the rail's lower part. On it a switch,
 "The pay fight: from the opening (starts over)", starts a new run of the scene's world with the fight asked for:
@@ -1687,7 +1691,7 @@ pub fn spawn_fight_tab(body: &mut ChildSpawnerCommands);
 /// Write the state line, mark the switch and rebuild `FightBody` when the runner or the view changed.
 pub fn paint_fight(/* commands, Res<SceneRunner>, Res<PanelView>, the body, the state line, the switch */);
 /// A press of the switch writes `SceneCommand::StartOverWithFight`.
-pub fn pressed(event: On<PointerClick>, buttons: Query<&FightButton>, commands: MessageWriter<SceneCommand>);
+pub fn pressed(event: On<PointerClick>, buttons: Query<&FightButton>, mut commands: MessageWriter<SceneCommand>);
 // C/script.rs
 /// `{"fight":"on"}`: what a press of the Fight tab's switch does.
 Fight(String),
@@ -1728,17 +1732,19 @@ fn a_world_with_no_fight_draws_as_before() -> TestResult {
 
 - [ ] **Step 2: See it fail for the pin, then write the pin.** Run
   `mise run rust:test:q -- -p babylon-client -E 'test(a_world_with_no_fight_draws_as_before)'`. Expected: it
-  fails with the found pair (the zeros are not the frames). Write the found pair into `NO_FIGHT_FRAMES`, run
+  fails with the found pair (the zeros are not the frames). Write the found pair into `NO_FIGHT_FRAMES`, each
+  figure with an underscore every three digits (clippy's `unreadable_literal` refuses a bare 20-digit number), run
   again: it passes. This is the tree before this task's first edit (stored hours' Tasks 5 to 7 and this plan's
   Tasks 1 and 2 built). The pin never changes again in Part One.
 - [ ] **Step 3: Write the failing tests.**
 
-In `C/fight.rs`'s tests:
+In `C/fight.rs`'s tests. There is no `fight_period` helper in this task: nothing here calls it, an unused
+function in a test module is refused as dead code, and Task 6c adds it (opened with
+`Runner::open_world_with_hours`, as the scene opens). The names the test uses come, by the reader's finding at
+`f89b4fdc4`, from `babylon_circuit_worlds::{Household, Lasts, Places, Runner, Shock, Workplace, World}`,
+`babylon_kernel::currency::Currency`, `babylon_material_circuit::AccountId` and
+`crate::small_world::reading::Party`; where the compiler says otherwise, the code binds.
 ```rust
-fn fight_period() -> Result<PeriodResult, Box<dyn Error>> {
-    Ok(Runner::open_world(&World::scene_with_fight())?.step()?.clone())
-}
-
 /// The fight world's kept accounts are in its book with no cash, and every reading of the scene takes its
 /// periods: read, drawn in both modes, tabled in every grouping, and every body and group inspected.
 #[test]
@@ -1747,7 +1753,7 @@ fn a_fight_world_with_no_organization_reads_and_draws() -> TestResult {
     use crate::small_world::frame::ParticleMode;
     use crate::small_world::inspect::Pick;
     use crate::small_world::table::Grouping;
-    let mut runner = Runner::open_world(&World::scene_with_fight())?;
+    let mut runner = Runner::open_world_with_hours(&World::scene_with_fight())?;
     runner.strike(Shock::HarvestFails, Places::Both, Lasts::UntilLifted)?;
     for _ in 0..12 { runner.step()?; }
     let history = runner.history().to_vec();
@@ -1760,6 +1766,7 @@ fn a_fight_world_with_no_organization_reads_and_draws() -> TestResult {
         let read = reading::read_period(result)?;
         for grouping in [Grouping::Workplace, Grouping::Class, Grouping::Place] {
             table::table(&read, grouping)?;
+            table::hours_table(result, grouping)?;
         }
         for mode in [ParticleMode::Groups, ParticleMode::People] {
             let picture = frame::build_picture(result, mode)?;
@@ -5436,3 +5443,86 @@ The lead has each next task read against the head it starts from. What this read
 - **Tasks 3c, 4c, 5c, 6c, 8c.** The Paint chain is full, so new paint systems are grouped; the lower part is
   gated by `RULES_SHOWN`; the inspector has hours rows and the table an hours form; the test of the decision
   surface belongs in each companion's gate.
+
+## Read against the code a third time (commit f89b4fdc4, Task 1 built)
+
+Task 1 is commit `f89b4fdc4` (29 November), approved by its reviewer. An independent reader then read Tasks 2
+and 2c against it, with no build. Its findings are in the lead's notes; what binds is here. Line numbers below
+are of `f89b4fdc4`.
+
+**Task 1 as built.** It matches its plan. Three things are in the code that the plan's interfaces do not name,
+and a later task uses them and adds no second one:
+
+- `ClosedMaterialPeriod::orders(&self) -> Option<&PeriodOrders>` (`E/transition/state.rs:639-643`, `pub const fn`,
+  `#[must_use]`): the field `orders` is private. Tasks 4 and 5 read the field inside `state.rs`.
+- In the test support `T/period_orders/support.rs`: `dollars(i128) -> Currency` (41) and `stop_on(&MaterialCatalog)
+  -> bool` (87). Tasks 3 to 5 use `support::dollars` and write no `$x` helper of their own.
+- `E/orders.rs` holds only `mod` and `use` lines. Its submodules are PRIVATE: it re-exports `pay_funds`,
+  `take_wage_shares`, `OrderedHours` and `validate`. So the built paths are `crate::orders::validate` and
+  `crate::orders::pay_funds`, never `orders::validate::validate` or `orders::apply::pay_funds`.
+
+Four notes of Task 1's review wait for a round of loose ends and block nothing: `next_ordinal`
+(`E/orders/apply.rs:177`) also refuses an ordinal of exactly `u32::MAX`; `T/period_orders/payments.rs:618, 633`
+names a type by its crate path inline; `with_organization` (`support.rs:134-140`) takes the treasury as the first
+`AccountId::Public` row; the builder wrote the types before the tests, so no test was seen red first (two
+mutations stood in).
+
+**Task 2 (binding).**
+
+- `DecideView` and `ClosedView`: in Task 2 nothing reads `DecideView`'s fields but `period`, nor `ClosedView`'s
+  but `result`, and the gate refuses unread fields. Put `#[expect(dead_code, reason = "Task 8's weighings read
+  these fields")]` on each of the two structs. Task 8 removes both: an `expect` that no longer fires is itself
+  refused, so it cannot be forgotten.
+- `decide` gives no order yet, so it never fails, and `clippy::unnecessary_wraps` refuses a function that only
+  returns `Ok`. Put `#[expect(clippy::unnecessary_wraps, reason = "Task 8's weighings refuse with FightError; the
+  runner's call keeps its shape")]` on it. Task 8 removes it.
+- `advance` (`W/runner/run.rs:381-473`) is 93 lines and may not pass 100, nor a cognitive complexity of 25. Move
+  each new part into a method of `Runner`, and add no `allow` for the length:
+  `fn decide_fight(&self, period: u64) -> Result<Option<Decided>, RunnerError>`;
+  `fn close_period(&self, catalog: &MaterialCatalog, period: u64, stop_on: bool, decided: Option<&Decided>) ->
+  Result<ClosedMaterialPeriod, RunnerError>` (three arms: the two older entries exactly as `run.rs:399-404` has
+  them today, and the orders entry with `ordered_error`);
+  `fn close_fight(&self, decided: Option<Decided>, result: &mut PeriodResult, state: &MaterialCircuitState) ->
+  Result<Option<FightBook>, RunnerError>`. `advance` calls the three.
+- Line hints: `place_error` is at `W/runner/run.rs:587-601`, `take_receipts` at 879-907.
+- `tests/fight.rs` defines only the shorthands its tests use (`SHOP_A`, `CLINIC_A`): an unused `const` in an
+  integration test is refused.
+- Step 9: `tests/worlds.rs` and the bench's `runs.rs` do not import `Fight`. Add it to the `use
+  babylon_circuit_worlds::{..}` line of each (`tests/worlds.rs:7`, `runs.rs:3`). Task 1 added two more `World`
+  literals, `T/period_orders/payments.rs:191` and `support.rs:80`: both use `..World::scene()` and need nothing.
+- The fold test in `W/runner/hours.rs` (its test module starts at 584) gains a `dollars` helper and imports
+  what the snippet names; write `AdjustmentRule::SeekingInPlace` in full.
+- The hours fold of the gate is ignored by default. Its command: `mise run rust:test:q -- -p
+  babylon-material-circuit --test adjustment_bench -E 'test(hours_fold_every_reference_run)' --run-ignored only`,
+  in the background with its end marker.
+- Steps 4 and 10: the filter gains `| test(conserved_with_accounts)`, or it does not select
+  `money_and_people_are_conserved_with_accounts`.
+- `FightBook.rule` is read by nothing in Task 2. The derived `PartialEq` should count as a read. If the gate
+  reports it unread all the same, use `#[expect(dead_code, reason = ..)]` on the field and say so in the hand-off.
+- `pay_step` has no `Result`: it multiplies with `checked_mul` and, on `None`, divides first (`wage / 10_000 *
+  250`).
+- `ordered_error` tells every refusal of a fight world's close as `Stage::Orders`, an ordinary one too. That is
+  meant.
+
+**Task 2c (binding).** The notes of `da9ababed` hold at `f89b4fdc4`: the Fight tab inside the two `if
+RULES_SHOWN` blocks (`C/panel.rs:500-522` and 544-556), the pin at `C/scene_tests.rs:1363` from 2 to 3 while the
+one at 1320 stays 1, the Paint chain of 20 systems (`C/scene.rs:297-317`), `Lower::Fight => 0` in `paint_lower`'s
+match (1124-1128), `binary(decision_surface_contract)` in the companion gate.
+
+- The two paint systems are one element of the chain AND chained inside it: `(rules::paint_rules,
+  fight::paint_fight).chain()`. A bare tuple leaves their order to Bevy.
+- The switch's caption is `spawn_pressed`'s own. `FightState` and `FIGHT_LINE` are `controls::text(..,
+  ObserverFontRole::Body)`, and `FightState` is spawned as `(FightState, controls::text(..))`.
+- `view_index` stays private in this task: Task 6c, which first calls it from `fight.rs`, makes it `pub(super)`.
+- The script: `named_press` (`C/script.rs:610-619`) gains `ScriptCommand::Fight(name) =>
+  fight_named(name).map(|()| SceneCommand::StartOverWithFight)`, and `ScriptCommand::Fight(_)` joins the arm of
+  `begin` at 655. `begin` is 84 lines and stays short this way.
+- `the_fight_switch_starts_over_with_the_fight` opens with `if !RULES_SHOWN { return Ok(()); }`, as
+  `the_rail_has_the_rules_tab_only_for_rules_shown` does (`C/scene_tests.rs:1307`).
+- `a_fight_world_with_no_organization_reads_and_draws` passes once it compiles, on Task 2's runner.
+
+**Tasks 3 to 5 (for their own readers).** Each lists `E/orders.rs` in its Files: `apply_rates` (Task 3),
+`withheld_hours` and `withheld_receipts` (Task 4) need a `pub(crate) use` line there, and Task 5 needs `mod
+staffing;` and a re-export of `apply_order_records`. Rate receipts come first in `transition.orders`, so
+`apply_rates`' receipts go into the list before `pay_funds`' (`E/transition/state.rs:1684-1692`); Task 4's
+withheld receipts go between `pay_funds` and `take_wage_shares` (1698-1712).

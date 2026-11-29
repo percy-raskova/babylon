@@ -7,7 +7,7 @@ mod builder_keys;
 mod game;
 
 pub use game::{
-    DemandRow, GameAidPolicy, GameCityPdPolicy, GameCommodity, GameCountyReviewPolicy,
+    CashRow, DemandRow, GameAidPolicy, GameCityPdPolicy, GameCommodity, GameCountyReviewPolicy,
     GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy, GameFundPolicy, GameHandling,
     GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdSupportClaimant,
     GameHouseholdTimePolicy, GameJourneyTiming, GameLuxuryScale, GameMachines, GameMapBasis,

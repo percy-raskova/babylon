@@ -1670,6 +1670,7 @@ fn the_side_file_switches_shared_custom_on() {
             room_ppm: None,
             country_pace: None,
             demand: Vec::new(),
+            cash: Vec::new(),
         })
     );
     // Without the side file there is no table, and the policy is the one the defines alone give.
@@ -1761,4 +1762,56 @@ fn the_table_of_day_one_demand_is_admitted_whole_or_absent() {
         &format!("{TWELVE}\n[opening_custom]\nshared = false\nroom_ppm = 3000\ncountry_pace = true\n{row}"),
         profile("opening_custom"),
     );
+}
+
+/// One cash row of the side file's table, as text.
+fn cash_row(household: &str, micros: u64) -> String {
+    format!("[[opening_custom.cash]]\nhousehold = \"{household}\"\nmicros = {micros}\n")
+}
+
+#[test]
+fn the_cash_table_is_admitted_sorted_and_whole_on_its_own() {
+    let head = "\n[opening_custom]\nshared = true\n";
+    let rows = [cash_row("wayne-b", 7), cash_row("wayne-a", 0)].concat();
+    // Cash rows stand without demand rows and without the settings; they are kept sorted by household.
+    let policy =
+        NationalGamePolicy::parse(&format!("{TWELVE}{head}{rows}")).expect("cash rows admit");
+    let table = policy.opening_custom.expect("the table");
+    let names: Vec<_> = table
+        .cash
+        .iter()
+        .map(|row| (row.household.as_str(), row.micros))
+        .collect();
+    assert_eq!(names, [("wayne-a", 0), ("wayne-b", 7)]);
+    assert_eq!(
+        (table.room_ppm, table.country_pace, table.demand.len()),
+        (None, None, 0)
+    );
+    // Together with a whole demand table they admit too.
+    let both = format!(
+        "{TWELVE}{head}room_ppm = 3000\ncountry_pace = true\n{}{rows}",
+        demand_row("26163", "food", 7)
+    );
+    let table = NationalGamePolicy::parse(&both)
+        .expect("both admit")
+        .opening_custom
+        .expect("table");
+    assert_eq!((table.cash.len(), table.demand.len()), (2, 1));
+    // A name twice, rows without the switch, a negative sum, a row without its money.
+    for text in [
+        format!(
+            "{TWELVE}{head}{}{}",
+            cash_row("wayne-a", 1),
+            cash_row("wayne-a", 2)
+        ),
+        format!("{TWELVE}\n[opening_custom]\nshared = false\n{rows}"),
+    ] {
+        expect_error_on(&text, profile("opening_custom"));
+    }
+    for text in [
+        format!("{TWELVE}{head}[[opening_custom.cash]]\nhousehold = \"a\"\nmicros = -1\n"),
+        format!("{TWELVE}{head}[[opening_custom.cash]]\nhousehold = \"a\"\n"),
+    ] {
+        expect_error_on(&text, NationalGamePolicyError::Syntax);
+    }
 }

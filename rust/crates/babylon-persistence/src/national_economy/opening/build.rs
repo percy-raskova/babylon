@@ -76,6 +76,12 @@ pub enum NationalOpeningError {
     /// A workplace's own opening price is not above zero (O5, schema 8).
     Price(EconomicFunction),
     Workforce(AllocationError),
+    /// A household the side file's cash table gives no row (the household's own name).
+    MissingCash(String),
+    /// A row of the side file's cash table that names no household (its name).
+    UnknownCashHousehold(String),
+    /// A household named twice in the side file's cash table (its name).
+    CashTwice(String),
     Households(HouseholdAllocationError),
     HouseholdTime(HouseholdTimeAllocationError),
     HouseholdRefinement(HouseholdRefinementError),
@@ -292,6 +298,7 @@ impl<'a> Builder<'a> {
         claimant::household(&mut builder)?;
         aid::fund(&mut builder)?;
         external::world(&mut builder, world)?;
+        super::cash::apply(&mut builder)?;
         markets::wire(&mut builder)?;
         actors::validate_people(&builder.opening)?;
         financial::wire(&mut builder)?;

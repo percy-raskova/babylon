@@ -3,6 +3,8 @@
 
 mod actors;
 
+mod cash;
+
 mod custom;
 
 mod dealing;

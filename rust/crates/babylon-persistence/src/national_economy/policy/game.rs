@@ -179,6 +179,16 @@ pub struct OpeningCustom {
     pub room_ppm: Option<u32>,
     pub country_pace: Option<bool>,
     pub demand: Vec<DemandRow>,
+    /// What each household opens with, sorted by household name; empty where the side file holds none.
+    pub cash: Vec<CashRow>,
+}
+
+/// One row of the side file's cash table: the money a household opens with, in millionths of a dollar. The
+/// household is named by the local name of its subject key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CashRow {
+    pub household: String,
+    pub micros: u64,
 }
 
 /// The products the table of day-one demand names: those households or workplaces buy, public provision left out.

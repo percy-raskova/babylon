@@ -2,6 +2,7 @@
 //! engine's own accounts.
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
@@ -3463,4 +3464,155 @@ fn a_side_file_with_no_demand_row_keeps_every_byte_of_the_dealt_opening() {
     println!("DEALT catalog {catalog_digest} foundation {foundation_digest}");
     assert_eq!(catalog_digest, DEALT_OPENING_CATALOG_DIGEST);
     assert_eq!(foundation_digest, DEALT_OPENING_FOUNDATION_DIGEST);
+}
+
+/// The local name of a household's subject key: the name a cash row gives it.
+fn household_name(subject: &StableElementKey) -> String {
+    match subject {
+        StableElementKey::Node { local_name, .. } => local_name.clone(),
+        other => panic!("a household's subject is a node: {other:?}"),
+    }
+}
+
+/// A side file's cash table as text, one inline row to a household of the opening: written as an array of inline
+/// tables so that the whole table stays inside the policy text's own bound (262,144 bytes for the defines and the
+/// side file together).
+fn cash_table(opening: &EconomicOpening, rows: &BTreeMap<String, u64>) -> String {
+    let mut table = String::from("cash = [\n");
+    for household in &opening.households {
+        let name = household_name(&household.subject);
+        let micros = rows
+            .get(&name)
+            .copied()
+            .unwrap_or_else(|| u64::try_from(household.opening_cash.micro_units()).expect("cash"));
+        let _ = writeln!(table, "{{household=\"{name}\",micros={micros}}},");
+    }
+    table.push_str("]\n");
+    table
+}
+
+/// A parent, its aid child and the support claimant of one place (Wayne's), by the local name of their subjects.
+fn three_of_wayne(opening: &EconomicOpening) -> (String, String, String) {
+    use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
+    let child = opening
+        .households
+        .iter()
+        .find(|h| household_name(&h.subject) == "wayne-aid-recipient")
+        .expect("the aid recipient of Wayne");
+    let parent_principal =
+        national_economy::household_principal(child.location, HouseholdBudgetKey::NoEarnerNonowner);
+    let parent = opening
+        .households
+        .iter()
+        .find(|h| h.principal_id == parent_principal)
+        .expect("the aid child's parent");
+    let claimant = opening
+        .households
+        .iter()
+        .find(|h| household_name(&h.subject) == "wayne-household-support-claimants")
+        .expect("the support claimant");
+    assert!(parent.location == child.location && child.location == claimant.location);
+    (
+        household_name(&parent.subject),
+        household_name(&child.subject),
+        household_name(&claimant.subject),
+    )
+}
+
+/// Task 20: a cash row for every household that gives each its own money changes nothing, and rows for a parent, its
+/// aid child and the claimant give those three their money and move nothing else.
+#[test]
+fn a_cash_row_sets_what_a_household_opens_with_and_moves_nothing_else() {
+    let (base, _compiled) = dealt_country();
+    let base = base.opening();
+    let (parent, child, claimant) = three_of_wayne(base);
+    println!(
+        "CASH three households of Wayne: parent {parent}, aid child {child}, claimant {claimant}"
+    );
+    let text = cash_table(base, &BTreeMap::new());
+    let mut joined = twelve_trades_joined();
+    joined.extend_from_slice(text.as_bytes());
+    println!(
+        "CASH {} households, a table of {} bytes, the policy reads {:?}",
+        base.households.len(),
+        text.len(),
+        NationalGamePolicy::parse(std::str::from_utf8(&joined).expect("text")).err()
+    );
+    let same = with_table(&text).expect("rows of their own cash admit");
+    // The aid mandates' ids are taken from the source bytes, which differ with any text appended; nothing else may.
+    let mut unchanged = base.clone();
+    unchanged
+        .policies
+        .aid_mandates
+        .clone_from(&same.opening().policies.aid_mandates);
+    assert!(
+        same.opening() == &unchanged,
+        "rows of each household's own cash moved the opening"
+    );
+    let given: BTreeMap<String, u64> = [
+        (parent.clone(), 111),
+        (child.clone(), 222),
+        (claimant.clone(), 333),
+    ]
+    .into();
+    let set = with_table(&cash_table(base, &given)).expect("rows admit");
+    let mut expected = base.clone();
+    expected
+        .policies
+        .aid_mandates
+        .clone_from(&set.opening().policies.aid_mandates);
+    for household in &mut expected.households {
+        if let Some(micros) = given.get(&household_name(&household.subject)) {
+            household.opening_cash = Currency::from_micro_units(i128::from(*micros));
+        }
+    }
+    assert!(
+        set.opening() == &expected,
+        "more than the three households' money moved"
+    );
+}
+
+/// Task 20: a household with no row, a row for no household and a name twice are each refused by name.
+#[test]
+fn a_cash_table_that_does_not_fit_the_opening_is_refused_by_name() {
+    let (base, _compiled) = dealt_country();
+    let base = base.opening();
+    let (parent, _child, _claimant) = three_of_wayne(base);
+    let whole = cash_table(base, &BTreeMap::new());
+    let row = |name: &str| format!("{{household=\"{name}\",micros=1}},\n");
+    // The table with the parent's row taken out, with a stranger's row put in, and with the parent's name twice.
+    let parent_row = format!("\"{parent}\"");
+    let skipped = whole
+        .lines()
+        .filter(|line| !line.contains(&parent_row))
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    let close = |table: &str, extra: &str| table.replacen("]\n", &format!("{extra}]\n"), 1);
+    let error = with_table(&skipped).expect_err("a household with no row is refused");
+    println!("CASH refused: {error}");
+    assert!(
+        error.contains("MissingCash") && error.contains(&parent),
+        "{error}"
+    );
+    let stranger = close(&whole, &row("nobody-at-all"));
+    let error = with_table(&stranger).expect_err("a row for no household is refused");
+    println!("CASH refused: {error}");
+    assert!(
+        error.contains("UnknownCashHousehold") && error.contains("nobody-at-all"),
+        "{error}"
+    );
+    let twice = close(&whole, &row(&parent));
+    let error = with_table(&twice).expect_err("a name twice is refused");
+    println!("CASH refused: {error}");
+    assert!(error.contains("NationalGamePolicy"), "{error}");
+    let mut text = twelve_trades_joined();
+    text.extend_from_slice(twice.as_bytes());
+    let text = String::from_utf8(text).expect("text");
+    assert_eq!(
+        NationalGamePolicy::parse(&text).err(),
+        Some(national_economy::NationalGamePolicyError::Profile(
+            "opening_custom".to_owned()
+        ))
+    );
 }

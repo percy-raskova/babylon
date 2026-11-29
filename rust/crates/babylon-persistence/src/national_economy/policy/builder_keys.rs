@@ -2,7 +2,7 @@
 //! luxury scales, place services and the map's basis. Each key is refused under schema 7 and
 //! earlier, and each is required under schema 8 unless the plan names it optional.
 use super::{
-    DemandRow, GameCommodity, GameFundPolicy, GameHandling, GameLuxuryScale, GameMapBasis,
+    CashRow, DemandRow, GameCommodity, GameFundPolicy, GameHandling, GameLuxuryScale, GameMapBasis,
     GameNeed, GamePlaceGrant, GameProgram, GameProgramRecipients, GameProgramTerms, GameWant,
     NationalGamePolicyError, OpeningCustom, DEMAND_PRODUCTS, MAX_GAME_PROGRAM_SHARE_BPS,
 };
@@ -95,6 +95,14 @@ pub(super) struct RawOpeningCustom {
     room_ppm: Option<u32>,
     country_pace: Option<bool>,
     demand: Option<Vec<RawDemandRow>>,
+    cash: Option<Vec<RawCashRow>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct RawCashRow {
+    household: String,
+    micros: u64,
 }
 
 #[derive(Deserialize)]
@@ -194,6 +202,19 @@ fn opening_custom(
             units: row.units,
         })
         .collect();
+    let mut cash: Vec<CashRow> = raw
+        .cash
+        .unwrap_or_default()
+        .into_iter()
+        .map(|row| CashRow {
+            household: row.household,
+            micros: row.micros,
+        })
+        .collect();
+    cash.sort_unstable_by(|a, b| a.household.cmp(&b.household));
+    let named_once = cash
+        .windows(2)
+        .all(|pair| pair[0].household != pair[1].household);
     let whole = !demand.is_empty() && raw.room_ppm.is_some() && raw.country_pace.is_some();
     let absent = demand.is_empty() && raw.room_ppm.is_none() && raw.country_pace.is_none();
     let mut pairs = BTreeSet::new();
@@ -205,6 +226,8 @@ fn opening_custom(
         || !sound
         || raw.room_ppm.is_some_and(|room| room > MOST_ROOM_PPM)
         || (!demand.is_empty() && !raw.shared)
+        || !named_once
+        || (!cash.is_empty() && !raw.shared)
     {
         return Err(Error::Profile("opening_custom".to_owned()));
     }
@@ -213,6 +236,7 @@ fn opening_custom(
         room_ppm: raw.room_ppm,
         country_pace: raw.country_pace,
         demand,
+        cash,
     }))
 }
 

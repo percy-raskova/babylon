@@ -1542,6 +1542,19 @@ fn own_needs_rows_are_read() {
 }
 
 #[test]
+fn a_text_of_schema_8_between_the_old_and_the_new_ceiling_parses() {
+    let mut text = TWELVE.to_owned();
+    while text.len() < 300_000 {
+        let room = 300_000 - text.len();
+        let line = "# padding\n";
+        text.push_str(&line[..room.min(line.len())]);
+    }
+    assert_eq!(text.len(), 300_000);
+    NationalGamePolicy::parse(&text).expect("300,000 bytes of schema 8 parse");
+    NationalGamePolicy::from_captured_bytes(text.as_bytes()).expect("captured, the same");
+}
+
+#[test]
 fn a_policy_of_schema_8_may_be_larger() {
     let padded = |text: &str, to: usize| {
         let mut out = text.to_owned();
@@ -1554,7 +1567,7 @@ fn a_policy_of_schema_8_may_be_larger() {
         out
     };
     assert_eq!(MAX_POLICY_BYTES, 65_536);
-    assert_eq!(MAX_POLICY_BYTES_SCHEMA_8, 262_144);
+    assert_eq!(MAX_POLICY_BYTES_SCHEMA_8, 1_048_576);
     let big = padded(TWELVE, 70_000);
     NationalGamePolicy::parse(&big).expect("schema 8 may pass 65,536 bytes");
     NationalGamePolicy::from_captured_bytes(big.as_bytes()).expect("captured, the same");

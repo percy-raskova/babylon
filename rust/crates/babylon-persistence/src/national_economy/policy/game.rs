@@ -223,8 +223,9 @@ pub struct GamePlaceGrant {
 pub const MAX_GAME_PROGRAM_SHARE_BPS: u32 = 100_000;
 /// The most bytes a policy's text may hold under schema 7 and earlier.
 pub const MAX_POLICY_BYTES: usize = 65_536;
-/// The most bytes a policy's text may hold under schema 8 (E4).
-pub const MAX_POLICY_BYTES_SCHEMA_8: usize = 262_144;
+/// The most bytes a policy's text may hold under schema 8 (E4): 1,048,576, what the repository allows a
+/// committed file, so that a scenario's text may hold a household table.
+pub const MAX_POLICY_BYTES_SCHEMA_8: usize = 1_048_576;
 
 /// What a public program pays.
 #[derive(Debug, Clone, PartialEq, Eq)]

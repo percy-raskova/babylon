@@ -3475,7 +3475,7 @@ fn household_name(subject: &StableElementKey) -> String {
 }
 
 /// A side file's cash table as text, one inline row to a household of the opening: written as an array of inline
-/// tables so that the whole table stays inside the policy text's own bound (262,144 bytes for the defines and the
+/// tables so that the whole table stays inside the policy text's own bound (1,048,576 bytes for the defines and the
 /// side file together).
 fn cash_table(opening: &EconomicOpening, rows: &BTreeMap<String, u64>) -> String {
     let mut table = String::from("cash = [\n");

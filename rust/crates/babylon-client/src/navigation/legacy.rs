@@ -112,11 +112,11 @@ impl LegacyValues {
     }
 }
 
-/// Copies the tree into the seven old fields, writing a field only when its value differs.
+/// Copies the tree into the seven old fields without raising change detection.
 ///
-/// A field that is already right is not written, so change detection on both resources fires
-/// only on a real change, as it did when the old writers set the fields. An app without one of
-/// the resources (a headless or test app) skips it.
+/// Every write bypasses change detection, so a system that wants to know the position moved asks
+/// the tree (`Navigation::is_changed`). An app without one of the resources (a headless or test
+/// app) skips it.
 pub(super) fn mirror(
     navigation: Navigation,
     opening: Option<ResMut<OpeningPresentation>>,
@@ -132,30 +132,18 @@ pub(super) fn mirror(
 }
 
 fn mirror_opening(mut opening: ResMut<OpeningPresentation>, values: LegacyValues) {
-    if opening.stage != values.stage {
-        opening.stage = values.stage;
-    }
-    if opening.menu_page != values.menu_page {
-        opening.menu_page = values.menu_page;
-    }
-    if opening.launch_pending != values.launch_pending {
-        opening.launch_pending = values.launch_pending;
-    }
+    let opening = opening.bypass_change_detection();
+    opening.stage = values.stage;
+    opening.menu_page = values.menu_page;
+    opening.launch_pending = values.launch_pending;
 }
 
 fn mirror_ui(mut ui: ResMut<ObserverUiState>, values: LegacyValues) {
-    if ui.menu_open != values.menu_flag {
-        ui.menu_open = values.menu_flag;
-    }
-    if ui.splash_visible != values.splash_flag {
-        ui.splash_visible = values.splash_flag;
-    }
-    if ui.comparison_open != values.comparison_flag {
-        ui.comparison_open = values.comparison_flag;
-    }
-    if ui.disclosure != values.disclosure {
-        ui.disclosure = values.disclosure;
-    }
+    let ui = ui.bypass_change_detection();
+    ui.menu_open = values.menu_flag;
+    ui.splash_visible = values.splash_flag;
+    ui.comparison_open = values.comparison_flag;
+    ui.disclosure = values.disclosure;
 }
 
 #[cfg(test)]
@@ -333,7 +321,7 @@ mod tests {
     }
 
     #[test]
-    fn the_mirror_writes_a_field_only_when_its_value_differs() {
+    fn the_mirror_writes_the_old_fields_without_raising_a_change() {
         use crate::navigation::intent::{Navigate, TitlePage};
         use crate::navigation::support;
 
@@ -350,21 +338,11 @@ mod tests {
             app.world().resource::<Changes>().opening,
             app.world().resource::<Changes>().ui,
         );
-        app.update();
-        assert_eq!(
-            (
-                app.world().resource::<Changes>().opening,
-                app.world().resource::<Changes>().ui
-            ),
-            settled,
-            "a frame with no move wrote a field"
-        );
-        // Home to the saved games changes the page and nothing in `ObserverUiState`.
+        // Home to the saved games changes the page: the value follows, the signal does not.
         support::navigate(&mut app, Navigate::OpenTitlePage(TitlePage::SavedGames));
         app.update();
         let changes = app.world().resource::<Changes>();
-        assert_eq!(changes.opening, settled.0 + 1);
-        assert_eq!(changes.ui, settled.1);
+        assert_eq!((changes.opening, changes.ui), settled);
         assert_eq!(
             app.world().resource::<OpeningPresentation>().menu_page,
             MenuPage::SavedGames

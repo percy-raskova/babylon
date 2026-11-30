@@ -1043,23 +1043,14 @@ impl Plugin for ObserverHistoryPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::navigation::{support, NavigationPlugin, NavigationSet, NavigationSnapshot};
+    use crate::navigation::{support, NavigationSet, NavigationSnapshot};
     use crate::observer::SessionPhase;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
     use babylon_persistence::production_observation::ProductionSite;
     use babylon_persistence::production_observation::ProductionSnapshot;
+    use bevy::tasks::TaskPool;
     use uuid::Uuid;
-
-    /// Adds the state tree to `app` when it lacks it and puts the app at `position`.
-    fn place_at(app: &mut App, position: NavigationSnapshot) {
-        if !app.is_plugin_added::<NavigationPlugin>() {
-            app.add_plugins(NavigationPlugin);
-        }
-        app.world_mut()
-            .run_schedule(bevy::state::state::StateTransition);
-        support::put_at(app, position);
-    }
 
     fn event(period: u64) -> ProductionEvent {
         ProductionEvent {
@@ -1135,7 +1126,7 @@ mod tests {
             .init_resource::<Time>()
             .add_systems(PreUpdate, focus_eligibility)
             .add_systems(Update, (input, paint_buttons_when_needed()).chain());
-        place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at(&mut app, NavigationSnapshot::in_game());
         // One frame lets the app settle in the live game before a test acts.
         app.update();
         let hint = app.world_mut().spawn((Text::new(""), HistoryHint)).id();
@@ -1392,6 +1383,7 @@ mod tests {
 
     #[test]
     fn the_history_read_starts_only_where_the_world_is_live() {
+        AsyncComputeTaskPool::get_or_init(TaskPool::default);
         for position in support::positions() {
             let mut app = delivery_app(1, 3);
             app.world_mut()
@@ -1413,20 +1405,35 @@ mod tests {
     #[test]
     fn a_history_control_is_admitted_to_focus_only_where_the_world_is_live() {
         for position in support::positions() {
-            let (mut app, _) = history_app(event(2));
+            let (mut app, hint) = history_app(event(2));
             let context = app.world().resource::<ObserverSession>().context();
             let button = spawn_button(
                 &mut app,
-                HistoryButton::Period { context, period: 2 },
+                HistoryButton::Period {
+                    context: context.clone(),
+                    period: 2,
+                },
                 Interaction::None,
             );
             app.world_mut()
                 .entity_mut(button)
                 .insert(ObserverFocusTarget::action(None));
+            // The hint is not a button: it takes the `history_open && world_live` arm.
+            app.world_mut()
+                .entity_mut(hint)
+                .insert(ObserverFocusTarget::reading(Some(context)));
             app.update();
             support::put_at(&mut app, position);
             app.update();
             app.update();
+            assert_eq!(
+                app.world()
+                    .get::<ObserverFocusTarget>(hint)
+                    .expect("the hint carries a focus target")
+                    .available,
+                position.world_live(),
+                "the hint admission at {position:?}"
+            );
             assert_eq!(
                 app.world()
                     .get::<ObserverFocusTarget>(button)

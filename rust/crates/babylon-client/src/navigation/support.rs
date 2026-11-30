@@ -53,30 +53,46 @@ pub(crate) fn continuable_session() -> ObserverSession {
     session
 }
 
-/// Every position the constructors of [`NavigationSnapshot`] give.
+/// Every position the tree can hold, each named by a constructor of [`NavigationSnapshot`].
 ///
-/// The warning, the introduction, the title on each of its five pages with nothing launching,
-/// the title's home page while a campaign starts, the comparison while a campaign starts, the
-/// live world with no popover and with each popover, the pause menu and in-game settings.
-/// Tests walk this list, so that a guard is proved at every position the tree holds.
+/// Seventeen in all: the warning, the introduction, each of the five title pages with each of
+/// the two launch modes (`BeginLaunch` has a row from every page), the live game with no
+/// popover and with each popover, the pause menu and in-game settings. Tests walk this list,
+/// so that a guard is proved at every position the tree holds.
 pub(crate) fn positions() -> Vec<NavigationSnapshot> {
-    let page = |page| NavigationSnapshot::title(page, Launch::Idle);
-    vec![
-        NavigationSnapshot::warning(),
-        NavigationSnapshot::intro(),
-        page(TitleMenu::Home),
-        page(TitleMenu::SavedGames),
-        page(TitleMenu::Campaigns),
-        page(TitleMenu::Settings),
-        page(TitleMenu::Comparison),
-        NavigationSnapshot::launching(),
-        NavigationSnapshot::title(TitleMenu::Comparison, Launch::Pending),
+    let mut all = vec![NavigationSnapshot::warning(), NavigationSnapshot::intro()];
+    for launch in [Launch::Idle, Launch::Pending] {
+        for page in [
+            TitleMenu::Home,
+            TitleMenu::SavedGames,
+            TitleMenu::Campaigns,
+            TitleMenu::Settings,
+            TitleMenu::Comparison,
+        ] {
+            all.push(NavigationSnapshot::title(page, launch));
+        }
+    }
+    all.extend([
         NavigationSnapshot::in_game(),
         NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
         NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
         NavigationSnapshot::pause_menu(),
         NavigationSnapshot::game_settings(),
-    ]
+    ]);
+    all
+}
+
+/// Adds the state tree to `app` when it lacks it and puts the app at `position`.
+///
+/// Beyond [`put_at`]: the plugin is added only if absent, and the app's initial state
+/// transitions run first, so the states exist and `put_at` moves the app through real
+/// transitions. It runs no frame, so the legacy mirror has not yet copied the tree back.
+pub(crate) fn place_at(app: &mut App, position: NavigationSnapshot) {
+    if !app.is_plugin_added::<NavigationPlugin>() {
+        app.add_plugins(NavigationPlugin);
+    }
+    app.world_mut().run_schedule(StateTransition);
+    put_at(app, position);
 }
 
 /// The position of the app now.

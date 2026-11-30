@@ -2119,7 +2119,7 @@ impl Plugin for DossierCardPlugin {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
+    use crate::navigation::{support, NavigationSnapshot};
     use crate::observer::Perspective;
     use crate::observer_ui::ObserverCommand;
     use crate::test_support::EnvVarGuard;
@@ -2130,16 +2130,6 @@ pub(crate) mod tests {
     use babylon_persistence::{ArchiveCitation, ArchiveSignal};
     use bevy::text::LineBreak;
     use uuid::Uuid;
-
-    /// Adds the state tree to `app` when it lacks it and puts the app at `position`.
-    pub(crate) fn place_at(app: &mut App, position: NavigationSnapshot) {
-        if !app.is_plugin_added::<NavigationPlugin>() {
-            app.add_plugins(NavigationPlugin);
-        }
-        app.world_mut()
-            .run_schedule(bevy::state::state::StateTransition);
-        support::put_at(app, position);
-    }
 
     fn subject(kind: ArchiveSubjectKind, id: &str) -> ArchivePageRef {
         ArchivePageRef::try_new(kind, id.into())
@@ -2274,7 +2264,7 @@ pub(crate) mod tests {
         })
         .add_systems(PreUpdate, focus_eligibility)
         .add_systems(Update, apply_page_requests.in_set(ArchiveEvidenceApplied));
-        place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at(&mut app, NavigationSnapshot::in_game());
         app.update();
         app.update();
         let entity = app
@@ -3287,7 +3277,7 @@ pub(crate) mod tests {
             .init_resource::<DossierPresentation>()
             .add_systems(Startup, spawn_dossier_card)
             .add_systems(Update, (repaint_dossier_card, polish_observer_card).chain());
-        place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at(&mut app, NavigationSnapshot::in_game());
         (app, font)
     }
 
@@ -3587,7 +3577,7 @@ pub(crate) mod tests {
             .add_systems(PreUpdate, focus_eligibility)
             .add_systems(Update, probe_wiki_requests)
             .add_systems(Update, (repaint_dossier_card, polish_observer_card).chain());
-        place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at(&mut app, NavigationSnapshot::in_game());
         app.finish();
         app.cleanup();
         app.update();

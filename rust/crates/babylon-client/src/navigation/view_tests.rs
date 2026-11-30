@@ -27,6 +27,21 @@ fn expected_answers() -> Vec<(At, bool, bool)> {
         (page(TitleMenu::Settings), false, false),
         (page(TitleMenu::Comparison), false, true),
         (
+            At::title(TitleMenu::SavedGames, Launch::Pending),
+            false,
+            false,
+        ),
+        (
+            At::title(TitleMenu::Campaigns, Launch::Pending),
+            false,
+            false,
+        ),
+        (
+            At::title(TitleMenu::Settings, Launch::Pending),
+            false,
+            false,
+        ),
+        (
             At::title(TitleMenu::Comparison, Launch::Pending),
             false,
             true,

@@ -1074,6 +1074,27 @@ mod tests {
             (page(TitleMenu::Comparison), false, false, true, "none"),
             (NavigationSnapshot::launching(), true, false, false, "none"),
             (
+                NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Pending),
+                true,
+                false,
+                false,
+                "none",
+            ),
+            (
+                NavigationSnapshot::title(TitleMenu::Campaigns, Launch::Pending),
+                true,
+                false,
+                false,
+                "none",
+            ),
+            (
+                NavigationSnapshot::title(TitleMenu::Settings, Launch::Pending),
+                true,
+                false,
+                false,
+                "none",
+            ),
+            (
                 NavigationSnapshot::title(TitleMenu::Comparison, Launch::Pending),
                 false,
                 false,

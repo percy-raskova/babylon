@@ -13,7 +13,6 @@ use crate::map::SelectedCounty;
 use crate::navigation::support;
 use crate::navigation::Launch;
 use crate::navigation::Navigate;
-use crate::navigation::NavigationPlugin;
 use crate::navigation::NavigationSet;
 use crate::navigation::NavigationSnapshot;
 use crate::navigation::PopoverKind;
@@ -42,18 +41,6 @@ use bevy::window::PrimaryWindow;
 use crate::ui::Interaction;
 use bevy::input_focus::FocusCause;
 use uuid::Uuid;
-
-/// Adds the state tree to `app` when it lacks it and puts the app at `position`.
-///
-/// The app's initial transitions run first, so `put_at` moves it through real transitions.
-fn place_at(app: &mut App, position: NavigationSnapshot) {
-    if !app.is_plugin_added::<NavigationPlugin>() {
-        app.add_plugins(NavigationPlugin);
-    }
-    app.world_mut()
-        .run_schedule(bevy::state::state::StateTransition);
-    support::put_at(app, position);
-}
 
 fn site(id: &str, suppliers: &[&str]) -> ProductionSite {
     ProductionSite {
@@ -766,7 +753,7 @@ fn flat_camera_projects_the_scene_and_plinths_inside_its_clip_volume() {
         .init_resource::<ObserverFrame>()
         .insert_resource(ObserverSession::new(CampaignId::from_uuid(Uuid::nil())))
         .add_systems(Update, view::paint_scene);
-    place_at(&mut app, NavigationSnapshot::in_game());
+    support::place_at(&mut app, NavigationSnapshot::in_game());
     let camera = app
         .world_mut()
         .spawn((
@@ -886,7 +873,7 @@ fn orbit_gesture(app: &mut App, window: Entity) {
 #[test]
 fn open_drawers_block_scene_gestures_without_replaying_them_on_close() {
     let (mut app, window) = orbit_app();
-    place_at(&mut app, NavigationSnapshot::in_game());
+    support::place_at(&mut app, NavigationSnapshot::in_game());
     for kind in [PopoverKind::TimeControls, PopoverKind::LensPicker] {
         support::put_at(&mut app, NavigationSnapshot::in_game_with_popover(kind));
         orbit_gesture(&mut app, window);
@@ -914,7 +901,7 @@ fn open_drawers_block_scene_gestures_without_replaying_them_on_close() {
 fn the_orbit_acts_only_where_the_world_is_live_with_no_popover() {
     for position in support::positions() {
         let (mut app, window) = orbit_app();
-        place_at(&mut app, position);
+        support::place_at(&mut app, position);
         orbit_gesture(&mut app, window);
         let moved = app.world().resource::<ProductionOrbit>().distance.to_bits()
             != ProductionOrbit::default().distance.to_bits();
@@ -1049,7 +1036,7 @@ fn deferred_organizer_evidence_preserves_world_before_render() {
         .add_message::<Navigate>()
         // This is a legal ordering of the original Update systems.
         .add_systems(Update, navigation::navigate.after(observer_ui::clear_ui_camera));
-    place_at(&mut app, NavigationSnapshot::in_game());
+    support::place_at(&mut app, NavigationSnapshot::in_game());
     app.world_mut().resource_mut::<ObserverSession>().playing = true;
     crate::organizer::ui::install_evidence_observer_for_test(&mut app);
     observer_ui::install_ui_camera_clear(&mut app);
@@ -1342,7 +1329,7 @@ fn unchanged_scene_does_not_dirty_camera_or_label_components() {
         Update,
         (view::paint_scene, view::paint_labels, count_changes).chain(),
     );
-    place_at(&mut app, NavigationSnapshot::in_game());
+    support::place_at(&mut app, NavigationSnapshot::in_game());
     app.world_mut().spawn((
         Camera::default(),
         Transform::default(),
@@ -1393,7 +1380,7 @@ fn scene_app(position: NavigationSnapshot) -> (App, Entity, Entity) {
     .init_resource::<ProductionOrbit>()
     .init_resource::<UiScale>()
     .add_systems(Update, (view::paint_scene, view::paint_labels).chain());
-    place_at(&mut app, position);
+    support::place_at(&mut app, position);
     app.world_mut().spawn((Window::default(), PrimaryWindow));
     app.world_mut().spawn((
         ProductionCamera,
@@ -1595,6 +1582,29 @@ fn a_pressed_control_acts_only_where_the_world_is_live() {
 }
 
 #[test]
+fn a_shortcut_key_acts_only_where_the_world_is_live() {
+    for position in support::positions() {
+        let mut app = dependency_navigation_app();
+        support::put_at(&mut app, position);
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyM);
+        app.update();
+        let maps = app
+            .world()
+            .resource::<Messages<ProductionCommand>>()
+            .iter_current_update_messages()
+            .filter(|command| matches!(command, ProductionCommand::Map))
+            .count();
+        assert_eq!(
+            maps,
+            usize::from(position.world_live()),
+            "the Map shortcut at {position:?}"
+        );
+    }
+}
+
+#[test]
 fn a_queued_command_is_applied_only_where_the_world_is_live() {
     for position in support::positions() {
         let mut app = dependency_navigation_app();
@@ -1701,7 +1711,7 @@ fn unstarted_dependency_navigation_app() -> App {
             .chain()
             .before(NavigationSet::AfterInstall),
     );
-    place_at(&mut app, NavigationSnapshot::in_game());
+    support::place_at(&mut app, NavigationSnapshot::in_game());
     app.world_mut()
         .spawn((Node::default(), ProductionDependencies));
     app

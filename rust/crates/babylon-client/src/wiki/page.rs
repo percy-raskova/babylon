@@ -1143,7 +1143,7 @@ impl Plugin for WikiPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
+    use crate::navigation::{support, NavigationSnapshot};
     use crate::test_support::HeadlessVisibilityPlugin;
     use crate::ui::dossier_card::DossierCampaignId;
     use babylon_persistence::archive_revision::{
@@ -1157,16 +1157,6 @@ mod tests {
     use bevy::tasks::TaskPool;
     use std::time::Duration;
     use uuid::Uuid;
-
-    /// Adds the state tree to `app` when it lacks it and puts the app at `position`.
-    fn place_at(app: &mut App, position: NavigationSnapshot) {
-        if !app.is_plugin_added::<NavigationPlugin>() {
-            app.add_plugins(NavigationPlugin);
-        }
-        app.world_mut()
-            .run_schedule(bevy::state::state::StateTransition);
-        support::put_at(app, position);
-    }
 
     const VIEW_LINE: &str = "full observer view · committed period 3";
     const MISSING_TEXT: &str =
@@ -1358,7 +1348,7 @@ mod tests {
             .init_resource::<WikiFetchState>()
             .init_resource::<InstalledWikiPage>()
             .add_systems(Update, drive_wiki_page);
-        place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at(&mut app, NavigationSnapshot::in_game());
         app.world_mut()
             .resource_mut::<WikiNavigation>()
             .open(target("7"));
@@ -1503,7 +1493,7 @@ mod tests {
             .add_message::<WikiPageRequested>()
             .add_systems(Startup, spawn_wiki_page)
             .add_systems(Update, repaint_wiki_page);
-        place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at(&mut app, NavigationSnapshot::in_game());
         app.world_mut()
             .resource_mut::<WikiNavigation>()
             .open(target("7"));
@@ -1631,7 +1621,7 @@ mod tests {
                     .chain(),
             )
             .add_observer(wiki_control_click);
-        place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at(&mut app, NavigationSnapshot::in_game());
         app
     }
 
@@ -1862,7 +1852,7 @@ mod tests {
             .init_resource::<WikiNavigation>()
             .init_resource::<InstalledWikiPage>()
             .add_systems(Update, drive_wiki_page);
-        place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at(&mut app, NavigationSnapshot::in_game());
         app.world_mut()
             .resource_mut::<WikiNavigation>()
             .open(target("7"));
@@ -1923,7 +1913,7 @@ mod tests {
                 .init_resource::<WikiFetchState>()
                 .init_resource::<InstalledWikiPage>()
                 .add_systems(Update, drive_wiki_page);
-            place_at(&mut app, position);
+            support::place_at(&mut app, position);
             app.world_mut()
                 .resource_mut::<WikiNavigation>()
                 .open(target("7"));

@@ -20,7 +20,9 @@ use crate::map_economy_lens::WorkforceMetric;
 use crate::map_economy_lens::{
     CountyLensReading, EconomyMetric, MapLens, MaterialLensKind, ScopeTransition,
 };
-use crate::navigation::{Navigation, NavigationSnapshot, Overlay, Popover, Screen, TitleMenu};
+use crate::navigation::{
+    Navigation, NavigationSnapshot, Overlay, Popover, PopoverKind, Screen, TitleMenu,
+};
 use crate::observer::ObserverSession;
 use crate::observer::Perspective;
 use crate::observer_audio::ObserverAudioSettings;
@@ -157,12 +159,8 @@ pub struct ObserverUiState {
     pub archive_open: bool,
     pub reduced_motion: bool,
     pub larger_interface: bool,
-    pub menu_open: bool,
-    pub splash_visible: bool,
     pub history_open: bool,
     pub stop_on_delivery: bool,
-    pub comparison_open: bool,
-    pub disclosure: Option<ObserverDisclosure>,
     pub evidence_open: bool,
     pub economic_details_open: bool,
 }
@@ -175,12 +173,8 @@ impl Default for ObserverUiState {
             archive_open: false,
             reduced_motion: false,
             larger_interface: false,
-            menu_open: true,
-            splash_visible: true,
             history_open: false,
             stop_on_delivery: false,
-            comparison_open: false,
-            disclosure: None,
             evidence_open: false,
             economic_details_open: false,
         }
@@ -189,12 +183,6 @@ impl Default for ObserverUiState {
 
 #[derive(Resource, Default)]
 pub struct ObserverViewport(pub Option<Rect>);
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ObserverDisclosure {
-    Time,
-    Lens,
-}
 
 /// Short, non-sensitive explanations for declined controls.
 #[derive(Resource, Default)]
@@ -252,7 +240,7 @@ pub enum ObserverCommand {
     MusicTrack,
     History,
     StopOnDelivery,
-    Disclosure(ObserverDisclosure),
+    Disclosure(PopoverKind),
     Evidence,
     EconomicDetails,
     Money,
@@ -270,7 +258,7 @@ struct ObserverButton {
 #[derive(Component)]
 struct ObserverButtonCaption(ObserverCommand);
 #[derive(Component)]
-struct ControlDrawer(ObserverDisclosure);
+struct ControlDrawer(PopoverKind);
 #[derive(Component)]
 struct HistoryControls;
 #[derive(Component)]
@@ -311,7 +299,7 @@ struct CircuitGuide;
 #[derive(Component)]
 pub struct ObserverMenu;
 /// One of the four columns the menu spawns. The home page has none: the title draws it.
-#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MenuColumn {
     /// The pause menu of a game.
     Game,
@@ -521,7 +509,7 @@ fn spawn_hud(commands: &mut Commands) {
                 button(
                     bar,
                     "Time +",
-                    ObserverCommand::Disclosure(ObserverDisclosure::Time),
+                    ObserverCommand::Disclosure(PopoverKind::TimeControls),
                 );
                 bar.spawn(Node {
                     width: px(12),
@@ -622,7 +610,7 @@ fn spawn_inspector(commands: &mut Commands) {
                     button(
                         detail,
                         "Choose a map lens",
-                        ObserverCommand::Disclosure(ObserverDisclosure::Lens),
+                        ObserverCommand::Disclosure(PopoverKind::LensPicker),
                     );
                 });
             button(
@@ -692,7 +680,7 @@ fn spawn_footer(commands: &mut Commands) {
                     button(
                         controls,
                         "Map lens +",
-                        ObserverCommand::Disclosure(ObserverDisclosure::Lens),
+                        ObserverCommand::Disclosure(PopoverKind::LensPicker),
                     );
                     button(controls, "< Good", ObserverCommand::CycleGood(true));
                     button(controls, "Good >", ObserverCommand::CycleGood(false));
@@ -710,17 +698,17 @@ fn spawn_footer(commands: &mut Commands) {
 }
 
 fn spawn_drawers(commands: &mut Commands) {
-    for disclosure in [ObserverDisclosure::Time, ObserverDisclosure::Lens] {
+    for disclosure in [PopoverKind::TimeControls, PopoverKind::LensPicker] {
         let node = Node {
             position_type: PositionType::Absolute,
             left: px(16),
             width: px(720),
-            top: if disclosure == ObserverDisclosure::Time {
+            top: if disclosure == PopoverKind::TimeControls {
                 px(112)
             } else {
                 Val::Auto
             },
-            bottom: if disclosure == ObserverDisclosure::Lens {
+            bottom: if disclosure == PopoverKind::LensPicker {
                 px(OBSERVER_PANEL_BOTTOM)
             } else {
                 Val::Auto
@@ -745,7 +733,7 @@ fn spawn_drawers(commands: &mut Commands) {
             .with_children(|panel| {
                 panel.spawn(row()).with_children(|bar| {
                     bar.spawn(label(
-                        if disclosure == ObserverDisclosure::Time {
+                        if disclosure == PopoverKind::TimeControls {
                             "CAMPAIGN TIME"
                         } else {
                             "MAP LENS"
@@ -759,7 +747,7 @@ fn spawn_drawers(commands: &mut Commands) {
                     });
                     button(bar, "Close", ObserverCommand::Disclosure(disclosure));
                 });
-                if disclosure == ObserverDisclosure::Time {
+                if disclosure == PopoverKind::TimeControls {
                     panel.spawn(block_label(
                         crate::observer_controls::period_advance_help(),
                         14.0,
@@ -1229,23 +1217,6 @@ fn menu_in_front(at: NavigationSnapshot) -> bool {
     !at.world_live() && !at.comparing()
 }
 
-/// The popover a disclosure names.
-fn popover_of(disclosure: ObserverDisclosure) -> Popover {
-    match disclosure {
-        ObserverDisclosure::Time => Popover::TimeControls,
-        ObserverDisclosure::Lens => Popover::LensPicker,
-    }
-}
-
-/// The disclosure a popover is, where it is one.
-fn disclosure_of(popover: Popover) -> Option<ObserverDisclosure> {
-    match popover {
-        Popover::TimeControls => Some(ObserverDisclosure::Time),
-        Popover::LensPicker => Some(ObserverDisclosure::Lens),
-        Popover::None => None,
-    }
-}
-
 /// The menu column a position shows; `None` where the title's home page or a cover shows none.
 ///
 /// The comparison page keeps the saved-games column it covers. The game shows its pause menu
@@ -1343,7 +1314,7 @@ fn button_visible(
         ObserverCommand::EconomicDetails | ObserverCommand::Archive => {
             map && !ui.archive_open && !ui.history_open
         }
-        ObserverCommand::Disclosure(ObserverDisclosure::Lens) => map_lenses,
+        ObserverCommand::Disclosure(PopoverKind::LensPicker) => map_lenses,
         _ => true,
     }
 }
@@ -1651,7 +1622,7 @@ fn paint_buttons(
             (ObserverCommand::MaterialLens(kind), MapLens::Material { kind: current, .. }) => {
                 kind == *current
             }
-            (ObserverCommand::Disclosure(value), _) => at.popover() == Some(popover_of(value)),
+            (ObserverCommand::Disclosure(value), _) => at.popover() == Some(Popover::from(value)),
             (ObserverCommand::History, _) => ui.history_open,
             (ObserverCommand::Archive, _) => ui.archive_open,
             (ObserverCommand::UiScale, _) => ui.larger_interface,
@@ -1743,8 +1714,8 @@ fn paint_view_controls(state: ShellControls, mut rows: DisclosureRows) {
     for (mut node, map, circuit, drawer, history, evidence) in &mut rows {
         let visible = if let Some(drawer) = drawer {
             // A popover exists only over the live world, so no menu or cover test is left.
-            position.popover() == Some(popover_of(drawer.0))
-                && (drawer.0 != ObserverDisclosure::Lens || map_lenses)
+            position.popover() == Some(Popover::from(drawer.0))
+                && (drawer.0 != PopoverKind::LensPicker || map_lenses)
         } else if map.is_some() {
             map_lenses
         } else if circuit.is_some() {
@@ -1896,7 +1867,7 @@ pub(crate) fn keyboard(
         commands.write(
             position
                 .popover()
-                .and_then(disclosure_of)
+                .and_then(PopoverKind::of)
                 .map_or(ObserverCommand::Menu, ObserverCommand::Disclosure),
         );
         return;
@@ -2488,7 +2459,10 @@ impl Plugin for ObserverShellPlugin {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use super::MenuColumn::{Campaigns, Game, SavedGames, Settings};
     use crate::navigation::{Launch, NavigationSnapshot, PopoverKind, TitleMenu};
+    use bevy::ecs::system::RunSystemOnce as _;
+    use bevy::prelude::Visibility::{Hidden, Visible};
     pub(crate) fn focus_clock(app: &mut App) -> Entity {
         let world = app.world_mut();
         let entity = world
@@ -2501,7 +2475,6 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn install_resource_header_fixture(app: &mut App, viewport: UVec2) -> Entity {
-        use bevy::ecs::system::RunSystemOnce as _;
         app.insert_resource(
             CountyAtlas::parse(include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
@@ -2539,7 +2512,6 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn install_world_report_fixture(app: &mut App, viewport: UVec2) {
-        use bevy::ecs::system::RunSystemOnce as _;
         install_resource_header_fixture(app, viewport);
         app.world_mut()
             .run_system_once(|mut commands: Commands| spawn_inspector(&mut commands))
@@ -3235,7 +3207,7 @@ pub(crate) mod tests {
 
     #[test]
     fn focused_drawer_space_only_activates_its_control() {
-        let command = ObserverCommand::Disclosure(ObserverDisclosure::Time);
+        let command = ObserverCommand::Disclosure(PopoverKind::TimeControls);
         let (mut app, window, _) = focused_shell(false, command);
         focus_key(&mut app, window, KeyCode::Space);
         assert_eq!(
@@ -3274,7 +3246,6 @@ pub(crate) mod tests {
 
     #[test]
     fn historical_full_observer_map_keeps_the_lens_row_and_money_keyboard_dispatch() {
-        use bevy::ecs::system::RunSystemOnce;
         let (mut app, window, _) = focused_shell(false, ObserverCommand::History);
         app.world_mut()
             .run_system_once(|mut commands: Commands| {
@@ -3341,7 +3312,6 @@ pub(crate) mod tests {
 
     #[test]
     fn road_layer_controls_are_discoverable_and_keyboard_owned() {
-        use bevy::ecs::system::RunSystemOnce;
         use bevy::input_focus::tab_navigation::TabIndex;
         let (mut app, window, _) = focused_shell(false, ObserverCommand::Relationships);
         app.world_mut()
@@ -3360,7 +3330,7 @@ pub(crate) mod tests {
             app.world_mut()
                 .query::<(&ControlDrawer, &Node)>()
                 .iter(app.world())
-                .find(|(drawer, _)| drawer.0 == ObserverDisclosure::Lens)
+                .find(|(drawer, _)| drawer.0 == PopoverKind::LensPicker)
                 .expect("the fixture holds the searched element")
                 .1
                 .display,
@@ -3723,7 +3693,7 @@ pub(crate) mod tests {
         for (drawer, node) in world.query::<(&ControlDrawer, &Node)>().iter(world) {
             assert_eq!(
                 node.display == Display::Flex,
-                drawer.0 == ObserverDisclosure::Lens
+                drawer.0 == PopoverKind::LensPicker
             );
         }
         // A modal menu suppresses an open drawer and its buttons as one subtree: opening the
@@ -4062,8 +4032,6 @@ pub(crate) mod tests {
     /// the home page shows its column; the comparison keeps the saved games under it, with the
     /// root hidden; the live world keeps the pause column displayed under a hidden root.
     fn menu_rows() -> Vec<MenuRow> {
-        use MenuColumn::{Campaigns, Game, SavedGames, Settings};
-        use Visibility::{Hidden, Visible};
         let mut rows = vec![
             menu_row("warning", NavigationSnapshot::warning(), Hidden, None, ""),
             menu_row("intro", NavigationSnapshot::intro(), Hidden, None, ""),
@@ -4149,7 +4117,6 @@ pub(crate) mod tests {
 
     #[test]
     fn the_menu_shows_its_root_column_and_heading_at_each_position() {
-        use bevy::ecs::system::RunSystemOnce as _;
         let rows = menu_rows();
         assert_eq!(
             rows.iter().map(|row| row.at).collect::<Vec<_>>(),
@@ -4380,7 +4347,6 @@ pub(crate) mod tests {
 
     #[test]
     fn each_drawer_shows_at_its_own_popover_alone() {
-        use bevy::ecs::system::RunSystemOnce as _;
         for at in crate::navigation::support::positions() {
             let mut app = App::new();
             app.add_plugins(MinimalPlugins)
@@ -4399,10 +4365,10 @@ pub(crate) mod tests {
             let world = app.world_mut();
             for (drawer, node) in world.query::<(&ControlDrawer, &Node)>().iter(world) {
                 let expected = match drawer.0 {
-                    ObserverDisclosure::Time => {
+                    PopoverKind::TimeControls => {
                         at == NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls)
                     }
-                    ObserverDisclosure::Lens => {
+                    PopoverKind::LensPicker => {
                         at == NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker)
                     }
                 };
@@ -4451,9 +4417,9 @@ pub(crate) mod tests {
             let expected = if at == NavigationSnapshot::in_game() {
                 vec![ObserverCommand::Menu]
             } else if at == NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls) {
-                vec![ObserverCommand::Disclosure(ObserverDisclosure::Time)]
+                vec![ObserverCommand::Disclosure(PopoverKind::TimeControls)]
             } else if at == NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker) {
-                vec![ObserverCommand::Disclosure(ObserverDisclosure::Lens)]
+                vec![ObserverCommand::Disclosure(PopoverKind::LensPicker)]
             } else {
                 Vec::new()
             };
@@ -4466,7 +4432,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_move_in_the_tree_repaints_the_drawers_with_no_other_change() {
-        use bevy::ecs::system::RunSystemOnce as _;
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .init_resource::<ObserverUiState>()
@@ -4488,7 +4453,7 @@ pub(crate) mod tests {
             world
                 .query::<(&ControlDrawer, &Node)>()
                 .iter(world)
-                .find(|(drawer, _)| drawer.0 == ObserverDisclosure::Time)
+                .find(|(drawer, _)| drawer.0 == PopoverKind::TimeControls)
                 .map(|(_, node)| node.display)
                 .expect("the time drawer")
         };

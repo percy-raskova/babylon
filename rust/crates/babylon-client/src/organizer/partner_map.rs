@@ -221,7 +221,6 @@ pub(super) fn paint(
     };
     if !(scope.session.is_changed()
         || scope.view.is_changed()
-        || scope.ui.is_changed()
         || scope.client.is_changed()
         || anchors.is_changed()
         || assets.is_changed())

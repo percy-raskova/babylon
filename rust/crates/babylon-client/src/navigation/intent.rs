@@ -43,6 +43,18 @@ impl From<PopoverKind> for Popover {
     }
 }
 
+impl PopoverKind {
+    /// The kind a popover is; `None` for the closed popover.
+    #[must_use]
+    pub const fn of(popover: Popover) -> Option<Self> {
+        match popover {
+            Popover::TimeControls => Some(Self::TimeControls),
+            Popover::LensPicker => Some(Self::LensPicker),
+            Popover::None => None,
+        }
+    }
+}
+
 /// One intent to move in the state tree.
 ///
 /// The reducer applies the intents of a frame in the order sent. An intent

@@ -5,7 +5,6 @@
 //! (rule UI-02 of `docs/agents/client-interface.md`).
 
 mod intent;
-mod legacy;
 mod plugin;
 mod reducer;
 mod snapshot;

@@ -25,10 +25,8 @@ use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionP
 
 use crate::observer_controls::ControlAvailability;
 
-use crate::navigation::{Navigate, Navigation, PopoverKind, Screen};
-use crate::observer_ui::{
-    ObserverCommand, ObserverDisclosure, ObserverFeedback, ObserverFrame, ObserverUiState,
-};
+use crate::navigation::{Navigate, Navigation, Screen};
+use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 
 use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
@@ -1294,10 +1292,7 @@ pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut
         ObserverCommand::History => toggle_history(state, ui, navigate, position),
         ObserverCommand::StopOnDelivery => ui.stop_on_delivery = !ui.stop_on_delivery,
         ObserverCommand::Disclosure(disclosure) => {
-            navigate.write(Navigate::TogglePopover(match disclosure {
-                ObserverDisclosure::Time => PopoverKind::TimeControls,
-                ObserverDisclosure::Lens => PopoverKind::LensPicker,
-            }));
+            navigate.write(Navigate::TogglePopover(disclosure));
         }
         ObserverCommand::Evidence => ui.evidence_open = !ui.evidence_open,
         _ => unreachable!("transport commands are applied before presentation dispatch"),

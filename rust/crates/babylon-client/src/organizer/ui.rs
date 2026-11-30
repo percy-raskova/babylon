@@ -1315,7 +1315,6 @@ pub(super) struct Scope<'w> {
     atlas: Option<Res<'w, crate::atlas::CountyAtlas>>,
     pub(super) client: Res<'w, OrganizerClient>,
     pub(super) session: Res<'w, ObserverSession>,
-    pub(super) ui: Res<'w, ObserverUiState>,
     pub(super) view: Res<'w, PrimaryView>,
     pub(super) position: Navigation<'w>,
 }

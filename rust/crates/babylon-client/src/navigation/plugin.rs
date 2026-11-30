@@ -6,7 +6,6 @@ use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 
 use super::intent::Navigate;
-use super::legacy;
 use super::reducer::{self, NavigationRefusals, NavigationSet};
 use super::state::{Comparing, Launch, Overlay, Popover, Screen, TitleMenu, WorldLive};
 use crate::observer_io::ObserverSet;
@@ -55,16 +54,10 @@ impl Plugin for NavigationPlugin {
 }
 
 impl NavigationPlugin {
-    /// One point of a frame: the reducer when an intent waits, then the legacy mirror.
-    ///
-    /// The mirror runs in the same set, after the reducer, with no run condition, so a system
-    /// ordered after the point sees the old fields that match the tree.
+    /// One point of a frame: the reducer, when an intent waits.
     fn point(set: NavigationSet) -> ScheduleConfigs<ScheduleSystem> {
-        (
-            reducer::reduce.run_if(common_conditions::on_message::<Navigate>),
-            legacy::mirror,
-        )
-            .chain()
+        reducer::reduce
+            .run_if(common_conditions::on_message::<Navigate>)
             .in_set(set)
     }
 }

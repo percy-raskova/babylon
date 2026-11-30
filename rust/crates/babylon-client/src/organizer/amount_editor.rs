@@ -229,7 +229,6 @@ fn paint(
 ) {
     if !(scope.client.is_changed()
         || scope.session.is_changed()
-        || scope.ui.is_changed()
         || scope.position.is_changed()
         || scope.view.is_changed()
         || focus.is_changed())

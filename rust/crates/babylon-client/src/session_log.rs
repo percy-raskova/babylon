@@ -9,16 +9,16 @@ use crate::atlas::CountyAtlas;
 use crate::campaign_browser::CampaignBrowserCommand;
 use crate::campaign_browser::ComparisonSection;
 use crate::map::SelectedCounty;
-use crate::navigation::{Navigation, NavigationSnapshot, Overlay, Popover, Screen, TitleMenu};
+use crate::navigation::{
+    Navigation, NavigationSnapshot, Overlay, Popover, PopoverKind, Screen, TitleMenu,
+};
 use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionPhase};
 use crate::observer_audio::ObserverAudioSettings;
 use crate::observer_io::ObserverSet;
 use crate::observer_map3d::ObserverMapCamera;
 use crate::observer_ui::NetworkSector;
 use crate::observer_ui::RoadLayer;
-use crate::observer_ui::{
-    ObserverCommand, ObserverDisclosure, ObserverFeedback, ObserverFrame, ObserverUiState,
-};
+use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 use crate::production::ProductionReadingSection;
 use crate::production::{PrimaryView, ProductionCamera, ProductionCommand, ProductionNavigation};
 use crate::ui::dossier_card::DossierFetchError;
@@ -123,8 +123,8 @@ fn observer_command_name(command: ObserverCommand) -> &'static str {
         ObserverCommand::MusicTrack => "music_track",
         ObserverCommand::History => "history",
         ObserverCommand::StopOnDelivery => "stop_on_delivery",
-        ObserverCommand::Disclosure(ObserverDisclosure::Time) => "time_controls",
-        ObserverCommand::Disclosure(ObserverDisclosure::Lens) => "lens_controls",
+        ObserverCommand::Disclosure(PopoverKind::TimeControls) => "time_controls",
+        ObserverCommand::Disclosure(PopoverKind::LensPicker) => "lens_controls",
         ObserverCommand::Evidence => "evidence",
         ObserverCommand::EconomicDetails => "economic_details",
         ObserverCommand::Money => "money_flows",

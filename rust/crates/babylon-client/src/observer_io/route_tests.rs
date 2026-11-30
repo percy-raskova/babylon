@@ -7,9 +7,7 @@ use crate::navigation::{
 };
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_controls::{self, ControlAvailability};
-use crate::observer_ui::{
-    NetworkSector, ObserverCommand, ObserverDisclosure, ObserverUiState, RoadLayer,
-};
+use crate::observer_ui::{NetworkSector, ObserverCommand, ObserverUiState, RoadLayer};
 use babylon_persistence::runtime_session::{
     RuntimeSessionRequest, RuntimeSessionResponse, RuntimeSessionScope, RuntimeSessionTarget,
     RUNTIME_SESSION_PROTOCOL_VERSION,
@@ -139,8 +137,8 @@ fn a_reopen_in_a_live_game_sends_no_navigation_intent() {
 #[test]
 fn the_disclosure_command_toggles_the_popover() {
     let (mut app, _requests) = tree_app(At::in_game());
-    let time = ObserverCommand::Disclosure(ObserverDisclosure::Time);
-    let lens = ObserverCommand::Disclosure(ObserverDisclosure::Lens);
+    let time = ObserverCommand::Disclosure(PopoverKind::TimeControls);
+    let lens = ObserverCommand::Disclosure(PopoverKind::LensPicker);
     tests::dispatch(&mut app, &[time]);
     assert_eq!(
         support::position(&app),
@@ -301,7 +299,7 @@ fn menu_disclosure_and_settings_commands_apply_without_transport() {
     tests::dispatch(
         &mut app,
         &[
-            ObserverCommand::Disclosure(ObserverDisclosure::Time),
+            ObserverCommand::Disclosure(PopoverKind::TimeControls),
             ObserverCommand::ReducedMotion,
             ObserverCommand::UiScale,
             ObserverCommand::Archive,
@@ -319,13 +317,13 @@ fn menu_disclosure_and_settings_commands_apply_without_transport() {
     assert!(app.world().resource::<ObserverSession>().playing);
     tests::dispatch(
         &mut app,
-        &[ObserverCommand::Disclosure(ObserverDisclosure::Time)],
+        &[ObserverCommand::Disclosure(PopoverKind::TimeControls)],
     );
     assert_eq!(support::position(&app), At::in_game());
     tests::dispatch(
         &mut app,
         &[
-            ObserverCommand::Disclosure(ObserverDisclosure::Lens),
+            ObserverCommand::Disclosure(PopoverKind::LensPicker),
             ObserverCommand::Menu,
         ],
     );

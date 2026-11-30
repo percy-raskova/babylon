@@ -23,30 +23,9 @@ use bevy::text::LineHeight;
 pub(crate) const PRODUCTION_DURATION: f32 = 9.0;
 const IMPACT: f32 = 6.5;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum OpeningStage {
-    #[default]
-    Warning,
-    Production,
-    Title,
-    Game,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum MenuPage {
-    #[default]
-    Home,
-    InGame,
-    SavedGames,
-    Campaigns,
-    Settings,
-}
-
+/// The introduction's clock: the seconds it has run. The position lives in the state tree.
 #[derive(Resource, Default)]
 pub(crate) struct OpeningPresentation {
-    pub stage: OpeningStage,
-    pub menu_page: MenuPage,
-    pub launch_pending: bool,
     pub elapsed: f32,
 }
 

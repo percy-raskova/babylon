@@ -177,6 +177,7 @@ impl Plugin for PauseMenuPlugin {
 #[cfg(test)]
 mod tests {
     use babylon_interface::kit::{DialogRoot, MenuList, MenuRow, RowUnavailable};
+    use bevy::ecs::system::RunSystemOnce;
     use bevy::input::keyboard::{Key, KeyboardInput};
     use bevy::input::ButtonState;
     use bevy::input_focus::tab_navigation::TabGroup;
@@ -187,8 +188,9 @@ mod tests {
     use crate::decision_surface::DeclaredSurface;
     use crate::kit_surface::support;
     use crate::navigation::support as navigation_support;
-    use crate::navigation::{Navigate, NavigationSnapshot, TitleMenu};
+    use crate::navigation::{Launch, Navigate, NavigationSnapshot, TitleMenu};
     use crate::observer::ObserverSession;
+    use crate::observer_controls::{self, ControlAvailability};
     use crate::observer_focus::{ObserverFocusPlugin, ObserverFocusPolicy, ObserverKeyboardClaim};
     use crate::observer_title;
     use crate::observer_ui::{ObserverCommand, ObserverMenu, ObserverUiState};
@@ -199,6 +201,10 @@ mod tests {
     /// How many times the world was handed the keys.
     #[derive(Resource, Default)]
     struct WorldKeys(u32);
+
+    /// The sources of the `RequestClose` triggers the kit sent.
+    #[derive(Resource, Default)]
+    struct CloseRequests(Vec<Entity>);
 
     /// How many `ObserverCommand::Menu` the keys and rows wrote.
     #[derive(Resource, Default)]
@@ -419,7 +425,19 @@ mod tests {
     fn one_escape_in_the_dialog_resumes_exactly_once() {
         let mut app = keys_app(navigation_support::continuable_session());
         assert!(focus(&app).is_some(), "the dialog holds the keyboard");
+        let dialog = app
+            .world_mut()
+            .query_filtered::<Entity, With<PauseDialog>>()
+            .single(app.world())
+            .expect("the pause menu has its dialog");
+        app.init_resource::<CloseRequests>().add_observer(
+            |close: On<RequestClose>, mut requests: ResMut<CloseRequests>| {
+                requests.0.push(close.source);
+            },
+        );
         press(&mut app, KeyCode::Escape, Key::Escape);
+        // Only the kit's path sends the request: the client's own Escape branch sends none.
+        assert_eq!(app.world().resource::<CloseRequests>().0, [dialog]);
         assert_eq!(app.world().resource::<MenuCommands>().0, 1);
         assert_eq!(
             navigation_support::position(&app),
@@ -433,6 +451,16 @@ mod tests {
         );
         assert_eq!(dialogs(&mut app), 0);
         assert_eq!(navigation_support::refusals(&app), 0);
+    }
+
+    #[test]
+    fn q_in_the_dialog_quits_the_game_once() {
+        let mut app = keys_app(navigation_support::continuable_session());
+        assert_eq!(dialogs(&mut app), 1);
+        press(&mut app, KeyCode::KeyQ, Key::Character("q".into()));
+        assert_eq!(sent(&mut app), vec![ObserverCommand::Quit]);
+        app.update();
+        assert_eq!(sent(&mut app), Vec::<ObserverCommand>::new());
     }
 
     #[test]
@@ -451,6 +479,7 @@ mod tests {
     #[test]
     fn a_failed_session_shows_its_sentence_and_keeps_main_menu_and_quit() {
         let mut app = app_at(failed_session(), NavigationSnapshot::pause_menu());
+        let context = app.world().resource::<ObserverSession>().context();
         let sentence = "Period acknowledgment was lost. Reopen the campaign.";
         assert_eq!(status(&mut app), sentence);
         assert_eq!(unavailable(&mut app), [true, false, false, false]);
@@ -471,6 +500,26 @@ mod tests {
             NavigationSnapshot::title_home()
         );
         assert_eq!(navigation_support::refusals(&app), 0);
+        // The way out of a failed session: the saved games page, the reopen control and the
+        // session itself are as the failure left them.
+        app.world_mut()
+            .run_system_once(|mut input: TitleInput| input.activate(TitleAction::LoadGame))
+            .expect("the activation runs");
+        app.update();
+        assert_eq!(
+            navigation_support::position(&app),
+            NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle)
+        );
+        assert_eq!(
+            observer_controls::availability(
+                ObserverCommand::ReopenCampaign,
+                app.world().resource::<ObserverSession>()
+            ),
+            ControlAvailability::Enabled
+        );
+        assert_eq!(sent(&mut app), Vec::<ObserverCommand>::new());
+        assert_eq!(app.world().resource::<ObserverSession>().context(), context);
+        assert!(app.world().resource::<ObserverSession>().advance_pending());
     }
 
     #[test]

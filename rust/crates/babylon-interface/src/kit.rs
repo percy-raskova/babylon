@@ -10,7 +10,7 @@ pub mod plate;
 pub mod plugin;
 pub mod ramp_rule;
 #[cfg(test)]
-mod test_support;
+pub(crate) mod test_support;
 pub mod well;
 
 pub use card::{Card, CardBody, CardNameplate, CardSlots};

@@ -5,5 +5,6 @@
 //! in [`theme`]; `theme/generated.rs` is generated from `tokens.json` by
 //! `tools/generate_interface_theme.py` and is never edited by hand.
 
+pub mod gallery;
 pub mod kit;
 pub mod theme;

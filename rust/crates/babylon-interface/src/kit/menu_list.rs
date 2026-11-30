@@ -18,7 +18,7 @@ use bevy::ui_widgets::{Activate, ActivateOnPress, Button};
 
 use crate::theme::{
     text, themed, ColorToken, InterfaceFonts, Theme, ThemedBackground, ThemedOutline, ThemedText,
-    TypeStyle, SPACE_12, SPACE_8, STROKE_FRAME,
+    TypeStyle, SPACE_12, SPACE_4, SPACE_8, STROKE_FRAME,
 };
 
 /// The marker of a menu list's root.
@@ -161,16 +161,6 @@ impl RowLook {
         }
     }
 
-    fn count_token(self) -> ColorToken {
-        if !self.available {
-            ColorToken::InkFaint
-        } else if self.selected {
-            ColorToken::OnGold
-        } else {
-            ColorToken::InkMuted
-        }
-    }
-
     fn label_style(self) -> TypeStyle {
         if self.selected {
             TypeStyle::BodySmStrong
@@ -217,7 +207,7 @@ fn wear(row: &mut EntityCommands, theme: Theme, look: RowLook) {
 /// available row triggers `Activate` on the row entity, as Enter and Space do
 /// from the keyboard. A row spans the full width of the list and is padded
 /// `SPACE_8` by `SPACE_12`. Its label is `BodySm`, and its count, if any, is
-/// `ReadoutSm` at the right. An unavailable row carries `RowUnavailable` and
+/// `ReadoutXs` at the right in the colour of the label. An unavailable row carries `RowUnavailable` and
 /// `InteractionDisabled`, which the kit keeps in step with `RowUnavailable`: it
 /// keeps its place, shows `ink-faint` text, and is
 /// never selected, hovered or activated.
@@ -243,7 +233,12 @@ pub fn menu_list(
             .spawn((
                 text::text(theme, fonts, TypeStyle::HudLabel, ColorToken::Gold, group),
                 Node {
-                    padding: UiRect::horizontal(Val::Px(SPACE_12)),
+                    padding: UiRect {
+                        left: Val::Px(SPACE_12),
+                        right: Val::Px(SPACE_12),
+                        top: Val::Px(SPACE_12),
+                        bottom: Val::Px(SPACE_4),
+                    },
                     ..Node::default()
                 },
                 Pickable::IGNORE,
@@ -316,8 +311,8 @@ fn spawn_row(
                 text::text(
                     &theme,
                     fonts,
-                    TypeStyle::ReadoutSm,
-                    look.count_token(),
+                    TypeStyle::ReadoutXs,
+                    look.label_token(),
                     &count.to_string(),
                 ),
                 Pickable::IGNORE,
@@ -640,8 +635,8 @@ pub(super) fn follow_menu_lists(
                 let (mut token, _) = texts
                     .get_mut(count)
                     .expect("a row's count lives as long as its row");
-                if token.0 != look.count_token() {
-                    token.0 = look.count_token();
+                if token.0 != look.label_token() {
+                    token.0 = look.label_token();
                 }
             }
         }
@@ -673,7 +668,7 @@ mod tests {
     use super::{MenuRow, MenuRowSpec, RowUnavailable};
     use crate::kit::test_support;
     use crate::theme::{
-        ColorToken, Theme, ThemedBackground, ThemedOutline, TypeStyle, SPACE_12, SPACE_8,
+        ColorToken, Theme, ThemedBackground, ThemedOutline, TypeStyle, SPACE_12, SPACE_4, SPACE_8,
         STROKE_FRAME,
     };
 
@@ -848,6 +843,20 @@ mod tests {
             TypeStyle::HudLabel,
             ColorToken::Gold,
         );
+        let label = app
+            .world()
+            .entity(slots.root)
+            .get::<Children>()
+            .expect("a list has children")[0];
+        assert_eq!(
+            test_support::node_of(app.world(), label).padding,
+            UiRect {
+                left: Val::Px(SPACE_12),
+                right: Val::Px(SPACE_12),
+                top: Val::Px(SPACE_12),
+                bottom: Val::Px(SPACE_4),
+            }
+        );
         let list_without_group = list_app(&MenuListSpec::new(vec![MenuRowSpec::new("Only")]));
         assert_eq!(
             test_support::child_count(list_without_group.0.world(), list_without_group.1.root),
@@ -892,14 +901,14 @@ mod tests {
             world,
             slots.rows[1],
             "3",
-            TypeStyle::ReadoutSm,
+            TypeStyle::ReadoutXs,
             ColorToken::OnGold,
         );
         assert!(outline_of(&app, slots.rows[1]).is_none());
     }
 
     #[test]
-    fn a_plain_row_is_ink_body_text_with_a_muted_count_and_no_fill_or_outline() {
+    fn a_plain_row_is_ink_body_text_with_an_ink_count_and_no_fill_or_outline() {
         let (app, slots) = list_app(&sample_spec());
         let world = app.world();
         test_support::assert_text(
@@ -913,8 +922,8 @@ mod tests {
             world,
             slots.rows[2],
             "12",
-            TypeStyle::ReadoutSm,
-            ColorToken::InkMuted,
+            TypeStyle::ReadoutXs,
+            ColorToken::Ink,
         );
         assert!(outline_of(&app, slots.rows[2]).is_none());
         assert_eq!(fill_of(&app, slots.rows[2]), None);
@@ -985,7 +994,7 @@ mod tests {
             world,
             slots.rows[3],
             "1",
-            TypeStyle::ReadoutSm,
+            TypeStyle::ReadoutXs,
             ColorToken::InkFaint,
         );
         assert!(!world.entity(slots.rows[2]).contains::<RowUnavailable>());

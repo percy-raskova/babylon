@@ -480,8 +480,7 @@ mod tests {
     use crate::kit::test_support;
     use crate::kit::{KeyHints, KeyKind, PartState};
     use crate::theme::{
-        ColorToken, Theme, ThemedBackground, TypeStyle, SIZE_INSPECTOR, SPACE_12, SPACE_8,
-        STROKE_HAIR,
+        ColorToken, Theme, ThemedBackground, TypeStyle, SIZE_DIALOG, SPACE_12, SPACE_8, STROKE_HAIR,
     };
 
     #[derive(Resource, Default)]
@@ -560,7 +559,7 @@ mod tests {
         MenuDialogSpec {
             title: "Pause",
             backdrop,
-            width: SIZE_INSPECTOR,
+            width: SIZE_DIALOG,
             list,
             hints: &HINTS,
         }
@@ -591,7 +590,7 @@ mod tests {
         StatementDialogSpec {
             title: "Notice",
             backdrop,
-            width: SIZE_INSPECTOR,
+            width: SIZE_DIALOG,
             heading: "Leave the game?",
             body: "Progress since the last save is lost.",
             safe_label: "Stay",
@@ -905,7 +904,7 @@ mod tests {
             .is_some_and(|group| group.modal));
         assert_eq!(
             test_support::node_of(world, slots.plate).width,
-            Val::Px(SIZE_INSPECTOR)
+            Val::Px(SIZE_DIALOG)
         );
         test_support::assert_text(
             world,

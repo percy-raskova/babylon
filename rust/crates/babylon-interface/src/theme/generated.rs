@@ -219,6 +219,9 @@ pub const SIZE_RAIL: f32 = 240.0;
 /// Width of a right rail: inspector, readings, history.
 pub const SIZE_INSPECTOR: f32 = 360.0;
 
+/// Width of a dialog's plate.
+pub const SIZE_DIALOG: f32 = 360.0;
+
 /// Height of a text field and of a readout window in a chrome bar.
 pub const SIZE_CONTROL: f32 = 32.0;
 
@@ -228,7 +231,7 @@ pub const SIZE_CHECK: f32 = 20.0;
 /// Height of a key.
 pub const SIZE_KEY: f32 = 36.0;
 
-/// Height of a card's nameplate bar.
+/// Height of a card's nameplate tab.
 pub const SIZE_NAMEPLATE: f32 = 28.0;
 
 /// Height of a plate's nameplate tab.
@@ -303,6 +306,8 @@ pub enum TypeStyle {
     CardHeading,
     /// Numbers in signal rows and HUD readouts.
     ReadoutSm,
+    /// The count at the right of a menu row.
+    ReadoutXs,
     /// Upper-case labels on chrome bars, tabs and keys.
     Nameplate,
     /// Upper-case section labels and field labels. Replaces the dossier card's hand-spaced S I G N A L S.
@@ -327,12 +332,13 @@ pub enum TypeStyle {
 
 impl TypeStyle {
     /// Every type style of the design system in file order.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::WikiTitle,
         Self::Readout,
         Self::GameTitle,
         Self::CardHeading,
         Self::ReadoutSm,
+        Self::ReadoutXs,
         Self::Nameplate,
         Self::HudLabel,
         Self::Body,
@@ -354,6 +360,7 @@ impl TypeStyle {
             Self::GameTitle => "game-title",
             Self::CardHeading => "card-heading",
             Self::ReadoutSm => "readout-sm",
+            Self::ReadoutXs => "readout-xs",
             Self::Nameplate => "nameplate",
             Self::HudLabel => "hud-label",
             Self::Body => "body",
@@ -409,6 +416,13 @@ impl TypeStyle {
                 line_height: 22.0,
                 weight: 600,
                 letter_spacing: 0.4,
+            },
+            Self::ReadoutXs => TypeSpec {
+                family: FontFamily::Display,
+                size: 15.0,
+                line_height: 20.0,
+                weight: 600,
+                letter_spacing: 0.6,
             },
             Self::Nameplate => TypeSpec {
                 family: FontFamily::Display,

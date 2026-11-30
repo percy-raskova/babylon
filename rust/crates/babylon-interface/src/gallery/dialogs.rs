@@ -15,7 +15,7 @@ use crate::kit::dialog;
 use crate::kit::{
     DialogBackdrop, DialogSeverity, MenuDialogSpec, MenuListSpec, MenuRowSpec, StatementDialogSpec,
 };
-use crate::theme::{text, ColorToken, InterfaceFonts, Theme, TypeStyle, SIZE_INSPECTOR};
+use crate::theme::{text, ColorToken, InterfaceFonts, Theme, TypeStyle, SIZE_DIALOG};
 
 /// Which of the two dialogs the page shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,7 +116,7 @@ fn spawn_dialog(
                 &MenuDialogSpec {
                     title: "Pause",
                     backdrop: DialogBackdrop::Scrim,
-                    width: SIZE_INSPECTOR,
+                    width: SIZE_DIALOG,
                     list: &rows,
                     hints: &MENU_HINTS,
                 },
@@ -132,7 +132,7 @@ fn spawn_dialog(
                 &StatementDialogSpec {
                     title: "Leave",
                     backdrop: DialogBackdrop::Scrim,
-                    width: SIZE_INSPECTOR,
+                    width: SIZE_DIALOG,
                     heading: "Discard unsaved changes?",
                     body: "Changes since the last save are lost when you leave.",
                     safe_label: STATEMENT_SAFE_LABEL,

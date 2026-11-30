@@ -59,7 +59,7 @@ exempt = ["organizer/qualification_wire.rs"]
 [measure.hand_built_nodes]
 rule = "UI-06"
 ceiling = 203
-enforced = false
+enforced = true
 
 [[allowance]]
 measure = "modal_guard_tokens"

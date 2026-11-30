@@ -32,8 +32,8 @@ A layer can use the layers below it. It cannot name a layer above it.
 
 The kit and the theme depend on Bevy only. They cannot name a game subject, a snapshot or the
 reader. Stage 1 created the `babylon-interface` crate, and a test in it fails when its manifest
-names another Babylon crate. `babylon-client` does not depend on the crate yet. Stage 2 adds the
-dependency. The `navigation` module does not exist yet. Stage 2 creates it.
+names another Babylon crate. `babylon-client` depends on the crate since stage 2 and installs it
+with `KitClientPlugin`. The state tree lives in `babylon-client/src/navigation/`.
 
 ## Rules
 
@@ -77,10 +77,11 @@ screen moves to the kit.
 **UI-06. Controls come from the kit.** Build a control or a frame from a kit widget. Kit widgets
 use Bevy's headless widgets, `Activate` observers, and the `Hovered` and `Pressed` components.
 Do not add a read of the deprecated `Interaction` component. The `Interaction` rule binds now in
-both crates. The kit rule binds now in `babylon-interface`. In `babylon-client` it binds from
-stage 2, which adds the kit to the client. Until stage 2 lands, give a new client control
-`ui::pressable()` and a button component that an existing handler reads, and the gate reports
-the count of hand-built `Node` trees.
+both crates. The kit rule binds now in `babylon-interface`. In `babylon-client` it binds for the
+title's home page and the pause menu, which are kit screens, and for each screen when it moves to
+the kit. A control on a screen that has not moved stays hand-built with `ui::pressable()` and a
+button component that an existing handler reads, and the gate counts the hand-built `Node` trees
+and holds the count at its ceiling.
 
 **UI-07. One loader pattern.** A read follows the wiki card contract in `wiki/card.rs`. Its key
 is one committed observation: the campaign, the subject, the period, the foundation, the tick
@@ -109,7 +110,8 @@ kit's `Theme` resource, and no other code writes it.
 ## Theme and kit
 
 Stage 1 created `rust/crates/babylon-interface`. Stage 2 gave it cut corners, a menu list and a
-dialog. No client screen uses it yet.
+dialog, and moved two client screens onto it: the title's home page and the pause menu. The
+section "A kit surface in the client" gives the rules for such a screen.
 
 **Tokens.** `tokens.json` in the crate is the repository's source for each colour, space, size,
 cut, stroke, shadow and type value. It carries the design system's token values.
@@ -172,7 +174,9 @@ give the root a parent: the kit panics. One dialog is open at a time, and the ki
 second. Each dialog of the game must therefore be a value of the `Overlay` state. The caller
 despawns the dialog. Put the state-scoped despawn marker on the root itself. Escape on a menu
 dialog triggers Bevy's `RequestClose` on the root. Escape on a statement dialog activates the
-safe key. The kit keeps keyboard focus inside the dialog while the dialog lives.
+safe key. The kit keeps keyboard focus inside the dialog while the dialog lives. A menu dialog
+has a status line under its list: the entity `MenuDialogSlots.status`, marked `DialogStatus`. The
+caller writes its `Text`, and its wrapper takes no room while the text is empty.
 
 **Gallery.** From `rust/`, `cargo run -p babylon-interface --example gallery` shows the kit in
 one window and needs no database. It has three pages: `parts`, `menus` and `dialogs`.
@@ -205,10 +209,42 @@ The kit also owes this work:
 
 The Director approved the look of the kit on 2026-11-29 with one condition: the cut-corner
 frame exists before a client screen takes the kit. Stage 2 built it. Bevy compiles the drawing
-pipeline of a gradient and of a sliced image when each is first used. A cut part is therefore
-blank for about half a second in a new window. The first client screen that shows a cut part
-must warm those pipelines before it shows. Add a part when a stage needs it, and add it to the
-gallery in the same change.
+pipeline of a gradient and of a sliced image when each is first used, so a cut part is blank for
+about half a second in a new window. The client warms those pipelines with a plate it spawns at
+start-up (see the next section). Add a part when a stage needs it, and add it to the gallery in
+the same change.
+
+## A kit surface in the client
+
+A kit surface is a screen or a dialog of the client that is built from the kit. The title's home
+page (`src/title_home.rs`) and the pause menu (`src/pause_menu.rs`) are kit surfaces. The client
+installs the kit with `KitClientPlugin` (`src/kit_surface/`), after `DefaultPlugins`. These rules
+bind a kit surface:
+
+- **Declaration.** The root of a kit tree carries `KitSurface(SurfaceId)`. One system gives every
+  `Text` and `ImageNode` under that root the `DeclaredSurface` that UI-10 requires. A kit part
+  never carries the client's declaration itself.
+- **Lifetime.** A kit surface is spawned on entering the state that shows it and carries
+  `DespawnOnExit` for that state (UI-04). The title's illustration is the exception: it stays
+  spawned and hides by state.
+- **Keyboard.** While a kit surface is the modal one, the client's focus policy names no modal
+  root. The kit's plate owns the Tab trap, and the kit's dialog keeps the keyboard. A page that is
+  not a dialog keeps the keyboard on its own list itself (`title_home::keep_focus_on_list`). After
+  a dialog, the pause menu remembers the control that had the keyboard when it opened from the
+  live game and gives it back on Resume. If there was none, or it is gone, the world has the keys.
+- **Order.** A system that writes `Theme`, `PartState`, `MenuListSelection` or `RowUnavailable`
+  runs before `InterfaceSystems::Follow`. The client orders `Follow` after `ObserverSet::Paint` and
+  `NavigationSet::AfterInstall`.
+- **One dialog.** A second `DialogRoot` panics, so every dialog belongs to one `Overlay` value.
+- **One selectable row.** A menu list needs one row that can be selected, so an action that must
+  stay possible, such as Quit, stays available.
+- **Activation.** Read which row was activated from the entity of the `Activate` trigger, never
+  from `MenuListSelection`. A row activates on press. The row machinery that the home page and
+  the pause menu share is in `src/observer_title.rs`: `TitleControlsPlugin`, `Standing`,
+  `status_sentence`, the `Activate` observer and the upkeep of each row's availability.
+- **Warm-up.** `KitClientPlugin` spawns a kit plate behind the warning screen at start-up, and it
+  leaves with the warning. The pipelines of a sliced frame, a shadow and a ramp are first used
+  there, before the title shows.
 
 ## The state tree
 
@@ -331,12 +367,12 @@ its Linear issue and reason.
 | `state_types_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `state_writes_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `modal_guard_tokens` | UI-03 | 0 | enforced | stays at 0 |
-| `hand_built_nodes` | UI-06 | 204 | reported | stage 2, then enforced |
+| `hand_built_nodes` | UI-06 | 203 | enforced | stages 3 to 6, as each screen takes the kit |
 
 A reported measure prints its count and does not fail. The stage that supplies its replacement
-turns it to enforced. `hand_built_nodes` stays reported after stage 1, because a client screen
-cannot use the kit until the client depends on the crate. Stage 2 adds the dependency and turns
-the measure to enforced. A lane that then adds a hand-built node needs an allowance row.
+turns it to enforced. Every measure is enforced now. `hand_built_nodes` was reported until stage
+2, because a client screen could not use the kit before the client depended on the crate. A lane
+that adds a hand-built node raises the count and needs an allowance row.
 
 The gate also scans `rust/crates/babylon-interface/src`. A colour literal outside `theme/`, a
 rounded corner and a deprecated `Interaction` name must each count zero there. The tool fixes
@@ -356,19 +392,29 @@ compares them with the design system before the next stage starts.
 | --- | --- |
 | 0 | This page, ADR350 and the gate |
 | 1 | Theme tokens in the repository, a generated theme, the first kit widgets and a gallery |
-| 2 | The cut-corner frame, menu list and dialog in the kit; the kit in the client; `Screen`, `TitleMenu`, `Overlay` and `Popover`; the title and pause menus on the kit; `WorldLive` replaces the repeated guard |
+| 2 | Delivered: the cut-corner frame, menu list and dialog in the kit; the kit in the client; `Screen`, `TitleMenu`, `Overlay` and `Popover`; the title's home page and the pause menu on the kit; `WorldLive` replaces the repeated guard; `hand_built_nodes` enforced |
 | 3 | `Workspace` and its rails; `Perspective` as a state |
 | 4 | `MapLayer` and `MoneyMode` |
 | 5 | One loader pattern and one subject identity |
 | 6 | Each screen on the kit: organizer, production, observer |
 
-Stage 1 added the crate and touched no existing screen. It did not add the crate to the client.
+Stage 1 added the crate and touched no existing screen.
 
-The Director ruled on 2026-11-29 that stage 2 starts now on this lane, and that stage 2 moves
-the title and pause menus onto the kit. Stage 2 adds the dependency and both plugins, and shows
-the kit beside the client's own plugins in the real window. Stage 2 changes 21 client files.
-The households-and-homes lane changes 5 of them. That lane resolves those files, and converts
-its own new flags and guards, when it merges.
+Stage 2 is delivered in three parts. Nothing of it is pushed or merged yet.
+
+- **The kit.** The cut-corner frames, drawn from tokens at run time, the plate, card, key and
+  chip, the menu list, the menu dialog with its status line and the statement dialog, `FirstFocus`,
+  and gallery pages with a scripted tour.
+- **The state tree.** `src/navigation/`, described in "The state tree".
+- **The kit in the client.** The client depends on the kit (`KitClientPlugin`, `KitSurface` and the
+  warm-up plate, in `src/kit_surface/`). The title's home page and the pause menu are kit
+  surfaces, and they share the row machinery in `src/observer_title.rs`. `hand_built_nodes` is
+  enforced at its count.
+
+Stage 2 did not move the rest. The settings, the saved games, the campaigns and the comparison
+pages and the in-game settings are still hand-built, and UI-04 and UI-06 bind each when it moves.
+The HUD and every workspace are untouched. The title keeps its illustration and its column at
+the right: the design's title lockup is not built.
 
 Stages 3 to 6 change files that lanes in flight also change. The Director has not ruled their
 order.

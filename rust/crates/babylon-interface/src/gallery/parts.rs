@@ -8,7 +8,7 @@ use super::shared;
 use crate::kit::{
     card, chip, hud_bar, key, key_hints, missing_state, plate, ramp_rule, view_badge, well,
 };
-use crate::kit::{CardSpec, KeyKind, PartState, PlateSpec};
+use crate::kit::{BodyPadding, CardSpec, KeyKind, PartState, PlateSpec};
 use crate::theme::{
     text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_12, SPACE_16, SPACE_24,
     SPACE_6,
@@ -137,6 +137,8 @@ fn card_plate(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> 
         PlateSpec {
             title: None,
             state: PartState::Neutral,
+            body: BodyPadding::Padded,
+            footer: false,
         },
     );
     let cards = shared::row(commands, SPACE_24);

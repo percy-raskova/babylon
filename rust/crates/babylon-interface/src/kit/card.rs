@@ -16,7 +16,9 @@ pub struct Card;
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
 pub struct CardNameplate;
 
-/// The padded body of a card; put content in it as children.
+/// The padded body of a card; put content in it as children. It is padded
+/// `SPACE_12` above and `SPACE_16` at the sides and below, as it follows the
+/// header row.
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
 pub struct CardBody;
 
@@ -97,7 +99,7 @@ pub fn card(
                 flex_direction: FlexDirection::Column,
                 flex_grow: 1.0,
                 row_gap: Val::Px(SPACE_12),
-                padding: UiRect::all(Val::Px(SPACE_16)),
+                padding: cut_part::padding_under_header(),
                 ..Node::default()
             },
         ))
@@ -346,7 +348,16 @@ mod tests {
             ColorToken::Gold,
         );
         let body = test_support::node_of(world, slots.body);
-        assert_eq!(body.padding, UiRect::all(Val::Px(SPACE_16)));
+        assert_eq!(
+            body.padding,
+            UiRect {
+                left: Val::Px(SPACE_16),
+                right: Val::Px(SPACE_16),
+                top: Val::Px(SPACE_12),
+                bottom: Val::Px(SPACE_16),
+            },
+            "the body follows the header row: 12 above, 16 at the sides and below"
+        );
         assert_eq!(body.row_gap, Val::Px(SPACE_12));
         assert_eq!(body.flex_direction, FlexDirection::Column);
     }

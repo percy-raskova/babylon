@@ -7,17 +7,17 @@ use bevy::input_focus::{AcquireFocus, FocusCause, FocusedInput, InputFocus, Inpu
 use bevy::picking::Pickable;
 use bevy::prelude::{
     AlignItems, ChildOf, Commands, Component, Entity, EntityEvent, FlexDirection, Has,
-    JustifyContent, Node, On, Query, ResMut, Val, With,
+    JustifyContent, Node, On, Query, ResMut, UiRect, Val, With,
 };
 use bevy::ui::GlobalZIndex;
 use bevy::ui_widgets::{Activate, RequestClose};
 
-use super::cut_part::{self, PartState};
+use super::cut_part::PartState;
 use super::first_focus::FirstFocus;
 use super::key::{self, KeyKind};
 use super::key_hints;
 use super::menu_list::{self, MenuListSlots, MenuListSpec};
-use super::plate::{self, PlateSlots, PlateSpec};
+use super::plate::{self, BodyPadding, PlateSlots, PlateSpec};
 use crate::theme::{
     text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_12, SPACE_16, SPACE_8,
 };
@@ -144,6 +144,7 @@ struct Shell {
     root: Entity,
     plate: PlateSlots,
     header_note: Entity,
+    footer: Entity,
 }
 
 /// Spawns the backdrop with one plate in its centre.
@@ -155,7 +156,12 @@ struct Shell {
 /// `GlobalZIndex` draws it, and picks it, above every other root. It keeps the
 /// default `Pickable`, so it takes the pointer.
 ///
-/// The plate's root owns a modal `TabGroup`: keyboard focus cannot leave it.
+/// The plate's root owns a modal `TabGroup`: keyboard focus cannot leave it. The
+/// plate has a footer, which holds the key hints.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the shell is built from the dialog's look, its size and its body"
+)]
 fn shell(
     commands: &mut Commands,
     theme: Theme,
@@ -164,6 +170,7 @@ fn shell(
     backdrop: DialogBackdrop,
     width: f32,
     state: PartState,
+    body: BodyPadding,
 ) -> Shell {
     let plate = plate::plate(
         commands,
@@ -172,11 +179,16 @@ fn shell(
         PlateSpec {
             title: Some(title),
             state,
+            body,
+            footer: true,
         },
     );
     let header_note = plate
         .header_end
         .expect("a dialog's plate is titled, so it has a header end");
+    let footer = plate
+        .footer
+        .expect("a dialog's plate asks for a footer, so it has one");
     commands
         .entity(plate.root)
         .insert(TabGroup::modal())
@@ -210,30 +222,20 @@ fn shell(
         root,
         plate,
         header_note,
+        footer,
     }
 }
 
-/// Adds the rule and the key hints to the end of a plate's body and returns
-/// the hints row. The plate's own rule is reused; the body pads its content, so
-/// the rule takes the padding back and spans the plate's inner width.
-fn end_with_hints(
+/// Puts the key hints in the plate's footer and returns the hints row.
+fn hints_in_footer(
     commands: &mut Commands,
     theme: Theme,
     fonts: &InterfaceFonts,
-    body: Entity,
+    footer: Entity,
     pairs: &[(&str, &str)],
 ) -> Entity {
-    let rule = cut_part::rule(commands, theme);
-    commands
-        .entity(rule)
-        .entry::<Node>()
-        .and_modify(|mut node| {
-            node.width = Val::Auto;
-            node.margin.left = Val::Px(-SPACE_16);
-            node.margin.right = Val::Px(-SPACE_16);
-        });
     let hints = key_hints::key_hints(commands, &theme, fonts, pairs);
-    commands.entity(body).add_children(&[rule, hints]);
+    commands.entity(footer).add_child(hints);
     hints
 }
 
@@ -262,11 +264,21 @@ pub fn menu_dialog(
         spec.backdrop,
         spec.width,
         PartState::Neutral,
+        BodyPadding::Flush,
     );
     let list = menu_list::menu_list(commands, theme, fonts, spec.list);
     commands.entity(list.root).insert(FirstFocus);
-    commands.entity(made.plate.body).add_child(list.root);
-    let hints = end_with_hints(commands, *theme, fonts, made.plate.body, spec.hints);
+    // The body is flush, so the list meets the plate's inner edge at the sides;
+    // this wrapper gives it `SPACE_8` above and below.
+    let around = commands
+        .spawn(Node {
+            padding: UiRect::vertical(Val::Px(SPACE_8)),
+            ..Node::default()
+        })
+        .add_child(list.root)
+        .id();
+    commands.entity(made.plate.body).add_child(around);
+    let hints = hints_in_footer(commands, *theme, fonts, made.footer, spec.hints);
     MenuDialogSlots {
         root: made.root,
         plate: made.plate.root,
@@ -304,6 +316,7 @@ pub fn statement_dialog(
         spec.backdrop,
         spec.width,
         state,
+        BodyPadding::Padded,
     );
     let heading = commands
         .spawn(text::text(
@@ -331,7 +344,7 @@ pub fn statement_dialog(
             flex_direction: FlexDirection::Row,
             justify_content: JustifyContent::FlexEnd,
             align_items: AlignItems::Center,
-            column_gap: Val::Px(SPACE_8),
+            column_gap: Val::Px(SPACE_16),
             ..Node::default()
         })
         .add_children(&[safe_key, wanted_key])
@@ -339,7 +352,7 @@ pub fn statement_dialog(
     commands
         .entity(made.plate.body)
         .add_children(&[heading, words, keys]);
-    let hints = end_with_hints(commands, *theme, fonts, made.plate.body, spec.hints);
+    let hints = hints_in_footer(commands, *theme, fonts, made.footer, spec.hints);
     commands.entity(made.root).insert(SafeKey(safe_key));
     StatementDialogSlots {
         root: made.root,
@@ -465,7 +478,7 @@ mod tests {
     use bevy::picking::Pickable;
     use bevy::prelude::{
         AlignItems, App, BackgroundColor, ChildOf, Children, Entity, InheritedVisibility,
-        JustifyContent, Node, On, Outline, ResMut, Resource, Text, Update, Val, With,
+        JustifyContent, Node, On, Outline, ResMut, Resource, Text, UiRect, Update, Val, With,
     };
     use bevy::ui::GlobalZIndex;
     use bevy::ui_widgets::{Activate, RequestClose};
@@ -480,7 +493,8 @@ mod tests {
     use crate::kit::test_support;
     use crate::kit::{KeyHints, KeyKind, PartState};
     use crate::theme::{
-        ColorToken, Theme, ThemedBackground, TypeStyle, SIZE_DIALOG, SPACE_12, SPACE_8, STROKE_HAIR,
+        ColorToken, Theme, ThemedBackground, TypeStyle, SIZE_DIALOG, SPACE_12, SPACE_16, SPACE_8,
+        STROKE_HAIR,
     };
 
     #[derive(Resource, Default)]
@@ -1096,35 +1110,45 @@ mod tests {
         );
     }
 
-    /// The body of the plate: the one child of the frame after the header and its rule.
-    fn body_of(app: &App, plate: Entity) -> Vec<Entity> {
+    /// What a plate's frame holds, in drawing order: the header row, its rule,
+    /// the body, the rule over the footer and the footer.
+    struct Inside {
+        body: Entity,
+        footer_rule: Entity,
+        footer: Entity,
+    }
+
+    fn inside_of(app: &App, plate: Entity) -> Inside {
         let world = app.world();
-        let frame = world
-            .entity(plate)
-            .get::<Children>()
-            .expect("the plate holds its shadow and frame")[1];
+        let frame = frame_of(app, plate);
         let inside = world
             .entity(frame)
             .get::<Children>()
-            .expect("the frame holds the header, the rule and the body");
-        let body = *inside.last().expect("the frame ends with the body");
-        world
-            .entity(body)
+            .expect("the frame holds the header, the rule, the body and the footer")
+            .to_vec();
+        assert_eq!(inside.len(), 5, "header, rule, body, rule, footer");
+        Inside {
+            body: inside[2],
+            footer_rule: inside[3],
+            footer: inside[4],
+        }
+    }
+
+    fn children_of(app: &App, entity: Entity) -> Vec<Entity> {
+        app.world()
+            .entity(entity)
             .get::<Children>()
-            .expect("the body has content")
+            .expect("the entity has children")
             .to_vec()
     }
 
-    #[test]
-    fn a_menu_dialog_ends_with_a_hair_rule_in_chrome_4_and_the_key_hints() {
-        let (mut app, _) = dialog_app();
-        let slots = open_menu(&mut app, DialogBackdrop::Scrim);
-        let content = body_of(&app, slots.plate);
-        assert_eq!(content.len(), 3);
-        assert_eq!(content[0], slots.list.root);
-        assert_eq!(content[2], slots.hints);
-        assert!(app.world().entity(slots.hints).contains::<KeyHints>());
-        let rule = app.world().entity(content[1]);
+    /// Asserts that the plate's footer is a hair rule in chrome-4 over a footer
+    /// that holds the key hints.
+    fn assert_hints_in_the_footer(app: &App, plate: Entity, hints: Entity) {
+        let inside = inside_of(app, plate);
+        assert!(app.world().entity(hints).contains::<KeyHints>());
+        assert_eq!(children_of(app, inside.footer), vec![hints]);
+        let rule = app.world().entity(inside.footer_rule);
         assert_eq!(
             rule.get::<ThemedBackground>(),
             Some(&ThemedBackground(ColorToken::Chrome4))
@@ -1136,64 +1160,106 @@ mod tests {
     }
 
     #[test]
-    fn a_statement_is_a_heading_text_two_keys_at_the_right_then_the_rule_and_hints() {
+    fn a_menu_dialog_is_a_flush_body_holding_the_list_in_a_wrapper_and_the_hints_in_the_footer() {
+        let (mut app, _) = dialog_app();
+        let slots = open_menu(&mut app, DialogBackdrop::Scrim);
+        let inside = inside_of(&app, slots.plate);
+        assert_eq!(
+            test_support::node_of(app.world(), inside.body).padding,
+            UiRect::ZERO,
+            "the body is flush"
+        );
+        let content = children_of(&app, inside.body);
+        assert_eq!(content.len(), 1);
+        assert_eq!(
+            test_support::node_of(app.world(), content[0]).padding,
+            UiRect::vertical(Val::Px(SPACE_8)),
+            "the list sits in a wrapper with SPACE_8 above and below"
+        );
+        assert_eq!(children_of(&app, content[0]), vec![slots.list.root]);
+        assert_hints_in_the_footer(&app, slots.plate, slots.hints);
+    }
+
+    #[test]
+    fn a_menu_dialog_has_no_negative_margin_anywhere() {
+        let (mut app, _) = dialog_app();
+        let slots = open_menu(&mut app, DialogBackdrop::Scrim);
+        let mut all = test_support::descendants(app.world(), slots.root);
+        all.push(slots.root);
+        for entity in all {
+            if let Some(node) = app.world().entity(entity).get::<Node>() {
+                for side in [
+                    node.margin.left,
+                    node.margin.right,
+                    node.margin.top,
+                    node.margin.bottom,
+                ] {
+                    assert!(
+                        !matches!(side, Val::Px(pixels) if pixels < 0.0),
+                        "{entity:?} has a negative margin"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_statement_is_a_heading_text_and_two_keys_at_the_right_over_a_footer_of_hints() {
         let (mut app, _) = dialog_app();
         let slots = open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
         let world = app.world();
-        let body_node = {
-            let content = body_of(&app, slots.plate);
-            assert_eq!(content.len(), 5);
-            content
-        };
-        let world_body = world;
-        let body = world_body
-            .entity(body_node[0])
-            .get::<ChildOf>()
-            .expect("the content is in the body")
-            .parent();
+        let inside = inside_of(&app, slots.plate);
+        let content = children_of(&app, inside.body);
+        assert_eq!(content.len(), 3, "the heading, the text and the keys row");
         test_support::assert_text(
-            world_body,
-            body,
+            world,
+            inside.body,
             "Leave the game?",
             TypeStyle::CardHeading,
             ColorToken::Ink,
         );
         test_support::assert_text(
-            world_body,
-            body,
+            world,
+            inside.body,
             "Progress since the last save is lost.",
             TypeStyle::Body,
             ColorToken::Ink,
         );
-        let keys = test_support::node_of(world_body, body_node[2]);
+        let keys = test_support::node_of(world, content[2]);
         assert_eq!(keys.justify_content, JustifyContent::FlexEnd);
-        assert_eq!(keys.column_gap, Val::Px(SPACE_8));
-        let in_row = world_body
-            .entity(body_node[2])
-            .get::<Children>()
-            .expect("the keys row holds the keys")
-            .to_vec();
-        assert_eq!(in_row, vec![slots.safe_key, slots.wanted_key]);
+        assert_eq!(keys.column_gap, Val::Px(SPACE_16));
         assert_eq!(
-            world_body.entity(slots.safe_key).get::<KeyKind>(),
+            children_of(&app, content[2]),
+            vec![slots.safe_key, slots.wanted_key]
+        );
+        assert_eq!(
+            world.entity(slots.safe_key).get::<KeyKind>(),
             Some(&KeyKind::Plain)
         );
         assert_eq!(
-            world_body.entity(slots.wanted_key).get::<KeyKind>(),
+            world.entity(slots.wanted_key).get::<KeyKind>(),
             Some(&KeyKind::Primary)
         );
         test_support::assert_text(
-            world_body,
+            world,
             slots.safe_key,
             "STAY",
             TypeStyle::Nameplate,
             ColorToken::Ink,
         );
-        assert_eq!(body_node[4], slots.hints);
+        let body = test_support::node_of(world, inside.body);
+        assert_eq!(body.row_gap, Val::Px(SPACE_12));
         assert_eq!(
-            test_support::node_of(world_body, body).row_gap,
-            Val::Px(SPACE_12)
+            body.padding,
+            UiRect {
+                left: Val::Px(SPACE_16),
+                right: Val::Px(SPACE_16),
+                top: Val::Px(SPACE_12),
+                bottom: Val::Px(SPACE_16),
+            },
+            "the body is padded 12 above and 16 at the sides and below"
         );
+        assert_hints_in_the_footer(&app, slots.plate, slots.hints);
     }
 
     #[test]

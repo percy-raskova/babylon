@@ -1,11 +1,11 @@
 //! The key hints.
 
 use bevy::prelude::{
-    AlignItems, ChildOf, Commands, Component, Entity, FlexDirection, Node, UiRect, Val,
+    AlignItems, ChildOf, Commands, Component, Entity, FlexDirection, FlexWrap, Node, UiRect, Val,
 };
 
 use crate::theme::{
-    text, themed, ColorToken, InterfaceFonts, Theme, ThemedBorder, TypeStyle, SPACE_16, SPACE_2,
+    text, themed, ColorToken, InterfaceFonts, Theme, ThemedBorder, TypeStyle, SPACE_2, SPACE_24,
     SPACE_6, SPACE_8, STROKE_FRAME,
 };
 
@@ -22,6 +22,10 @@ pub struct KeyHint;
 pub struct KeyCap;
 
 /// Spawns a row of `(key, caption)` pairs and returns its entity.
+///
+/// The row wraps whole pairs: a pair never shrinks, so a caption does not break
+/// inside a pair, and the row's gaps are `SPACE_24` between pairs and `SPACE_8`
+/// between lines. Inside a pair the key cap and its caption are `SPACE_6` apart.
 pub fn key_hints(
     commands: &mut Commands,
     theme: &Theme,
@@ -34,7 +38,9 @@ pub fn key_hints(
             Node {
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
-                column_gap: Val::Px(SPACE_16),
+                flex_wrap: FlexWrap::Wrap,
+                row_gap: Val::Px(SPACE_8),
+                column_gap: Val::Px(SPACE_24),
                 ..Node::default()
             },
         ))
@@ -46,7 +52,8 @@ pub fn key_hints(
                 Node {
                     flex_direction: FlexDirection::Row,
                     align_items: AlignItems::Center,
-                    column_gap: Val::Px(SPACE_8),
+                    flex_shrink: 0.0,
+                    column_gap: Val::Px(SPACE_6),
                     ..Node::default()
                 },
             ))
@@ -87,12 +94,15 @@ pub fn key_hints(
 
 #[cfg(test)]
 mod tests {
-    use bevy::prelude::Entity;
+    use bevy::prelude::{Entity, FlexWrap, UiRect, Val};
 
     use super::{KeyCap, KeyHint, KeyHints};
     use crate::kit::key_hints;
     use crate::kit::test_support;
-    use crate::theme::{ColorToken, ThemedBackground, ThemedBorder};
+    use crate::theme::{
+        ColorToken, ThemedBackground, ThemedBorder, TypeStyle, SPACE_2, SPACE_24, SPACE_6, SPACE_8,
+        STROKE_FRAME,
+    };
 
     #[test]
     fn each_pair_is_a_key_cap_and_a_caption() {
@@ -123,10 +133,6 @@ mod tests {
 
     #[test]
     fn key_hints_set_their_labels_and_spacing_as_specified() {
-        use bevy::prelude::{UiRect, Val};
-
-        use crate::theme::{TypeStyle, SPACE_16, SPACE_2, SPACE_6, STROKE_FRAME};
-
         let mut app = test_support::kit_app();
         let row = test_support::spawn_with(&mut app, |commands, theme, fonts| {
             key_hints::key_hints(commands, theme, fonts, &[("Esc", "Close")])
@@ -140,10 +146,19 @@ mod tests {
             TypeStyle::Caption,
             ColorToken::InkMuted,
         );
-        assert_eq!(
-            test_support::node_of(world, row).column_gap,
-            Val::Px(SPACE_16)
-        );
+        let row_node = test_support::node_of(world, row);
+        assert_eq!(row_node.flex_wrap, FlexWrap::Wrap);
+        assert_eq!(row_node.row_gap, Val::Px(SPACE_8));
+        assert_eq!(row_node.column_gap, Val::Px(SPACE_24));
+        let mut pairs = world.query::<(Entity, &KeyHint)>();
+        let pair = pairs
+            .iter(world)
+            .map(|(entity, _)| entity)
+            .next()
+            .expect("the row holds a pair");
+        let pair_node = test_support::node_of(world, pair);
+        assert!((pair_node.flex_shrink - 0.0).abs() < f32::EPSILON);
+        assert_eq!(pair_node.column_gap, Val::Px(SPACE_6));
         let mut caps = world.query::<(Entity, &KeyCap)>();
         let cap = caps.iter(world).map(|(entity, _)| entity).next();
         let cap = cap.map(|entity| test_support::node_of(world, entity));

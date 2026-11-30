@@ -14,8 +14,8 @@ use bevy::ui::FocusPolicy;
 
 use crate::theme::{
     cut_images, text, themed, ColorToken, CutFace, CutFrameSpec, CutShadowSpec, CutTabSpec,
-    InterfaceFonts, Theme, ThemedCutFrame, ThemedCutTab, ThemedText, TypeStyle, SPACE_12, SPACE_6,
-    STROKE_FRAME, STROKE_HAIR, STROKE_HEAVY,
+    InterfaceFonts, Theme, ThemedCutFrame, ThemedCutTab, ThemedText, TypeStyle, SPACE_12, SPACE_16,
+    SPACE_6, STROKE_FRAME, STROKE_HAIR, STROKE_HEAVY,
 };
 
 /// The state of a plate or a card: how its frame and its nameplate look. Change
@@ -88,6 +88,18 @@ const fn label_token(state: PartState) -> ColorToken {
 /// The frame node's border, which keeps the content inside the frame.
 fn frame_border(frame: CutFrameSpec) -> UiRect {
     UiRect::all(Val::Px(f32::from(frame.stroke())))
+}
+
+/// The padding of a part's body that follows a header row: `SPACE_12` above,
+/// `SPACE_16` at the sides and below. A body that is the part's first child is
+/// padded `SPACE_16` all round instead.
+pub(super) const fn padding_under_header() -> UiRect {
+    UiRect {
+        left: Val::Px(SPACE_16),
+        right: Val::Px(SPACE_16),
+        top: Val::Px(SPACE_12),
+        bottom: Val::Px(SPACE_16),
+    }
 }
 
 /// A hair rule in `chrome-4` across its parent.

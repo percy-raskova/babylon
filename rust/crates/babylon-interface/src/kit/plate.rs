@@ -3,16 +3,36 @@
 use bevy::prelude::{Commands, Component, Entity, FlexDirection, Node, UiRect, Val};
 
 use super::cut_part::{self, PartSizes, PartState};
-use crate::theme::{InterfaceFonts, Theme, CUT_LG, SHADOW_PLATE, SIZE_PLATE_NAMEPLATE, SPACE_16};
+use crate::theme::{
+    InterfaceFonts, Theme, CUT_LG, SHADOW_PLATE, SIZE_PLATE_NAMEPLATE, SPACE_16, SPACE_8,
+};
 
 /// A framed panel: a cut plate frame, a hard cut shadow and, with a title, a
 /// header row with a nameplate tab. Put content in its body.
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
 pub struct Plate;
 
-/// The padded body of a plate; put content in it as children.
+/// The body of a plate; put content in it as children.
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
 pub struct PlateBody;
+
+/// The footer row of a plate that asked for one; put content in it as children.
+#[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
+pub struct PlateFooter;
+
+/// How a plate's body is padded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BodyPadding {
+    /// `SPACE_12` above and `SPACE_16` at the sides and below when the plate has
+    /// a title, which puts a header row above the body; `SPACE_16` all round
+    /// when it has none.
+    Padded,
+    /// No padding: the content meets the frame's inner edge, and a caller adds
+    /// the space it wants with a wrapper (a menu list is flush at the sides).
+    /// Only a titled plate may be flush: without a header, the content would
+    /// enter the plate's cut corner.
+    Flush,
+}
 
 /// What a plate is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,6 +43,11 @@ pub struct PlateSpec<'a> {
     /// The state the plate starts in. Change it later by inserting a new
     /// [`PartState`] on the root.
     pub state: PartState,
+    /// How the body is padded.
+    pub body: BodyPadding,
+    /// Whether the plate has a footer row under a hair rule, inside the frame
+    /// after the body.
+    pub footer: bool,
 }
 
 /// The entities of a spawned plate.
@@ -35,15 +60,42 @@ pub struct PlateSlots {
     pub header_end: Option<Entity>,
     /// The body, where the caller adds content.
     pub body: Entity,
+    /// The footer row, when the plate asked for one: a column the full width of
+    /// the frame, padded `SPACE_8` by `SPACE_16`, so a wrapping row of key hints
+    /// fits it.
+    pub footer: Option<Entity>,
+}
+
+/// The padding of a body of `padding` under a header (`titled`) or without one.
+const fn body_padding(padding: BodyPadding, titled: bool) -> UiRect {
+    match (padding, titled) {
+        (BodyPadding::Flush, _) => UiRect::ZERO,
+        (BodyPadding::Padded, true) => cut_part::padding_under_header(),
+        (BodyPadding::Padded, false) => UiRect {
+            left: Val::Px(SPACE_16),
+            right: Val::Px(SPACE_16),
+            top: Val::Px(SPACE_16),
+            bottom: Val::Px(SPACE_16),
+        },
+    }
 }
 
 /// Spawns a plate and returns its slots; the caller adds children to the body.
+///
+/// # Panics
+///
+/// Panics when the spec has a flush body and no title: the content of a
+/// plate with no header would enter the cut corner.
 pub fn plate(
     commands: &mut Commands,
     theme: &Theme,
     fonts: &InterfaceFonts,
     spec: PlateSpec<'_>,
 ) -> PlateSlots {
+    assert!(
+        !(spec.body == BodyPadding::Flush && spec.title.is_none()),
+        "a plate with no title cannot have a flush body: its content would enter the cut corner"
+    );
     let shell = cut_part::spawn_shell(
         commands,
         *theme,
@@ -63,16 +115,32 @@ pub fn plate(
             Node {
                 flex_direction: FlexDirection::Column,
                 flex_grow: 1.0,
-                padding: UiRect::all(Val::Px(SPACE_16)),
+                padding: body_padding(spec.body, spec.title.is_some()),
                 ..Node::default()
             },
         ))
         .id();
     commands.entity(shell.frame).add_child(body);
+    let footer = spec.footer.then(|| {
+        let under = cut_part::rule(commands, *theme);
+        let row = commands
+            .spawn((
+                PlateFooter,
+                Node {
+                    flex_direction: FlexDirection::Column,
+                    padding: UiRect::axes(Val::Px(SPACE_16), Val::Px(SPACE_8)),
+                    ..Node::default()
+                },
+            ))
+            .id();
+        commands.entity(shell.frame).add_children(&[under, row]);
+        row
+    });
     PlateSlots {
         root: shell.root,
         header_end: shell.header_end,
         body,
+        footer,
     }
 }
 
@@ -83,14 +151,14 @@ mod tests {
         App, ChildOf, Children, Entity, FlexDirection, Node, PositionType, UiRect, Val, World,
     };
 
-    use super::{Plate, PlateBody, PlateSlots, PlateSpec};
+    use super::{BodyPadding, Plate, PlateBody, PlateFooter, PlateSlots, PlateSpec};
     use crate::kit::cut_part::{PartParts, PartState};
     use crate::kit::plate;
     use crate::kit::test_support;
     use crate::theme::{
         ColorToken, CutFace, CutFrameSpec, CutShadowSpec, CutTabSpec, ThemedBackground,
         ThemedCutFrame, ThemedCutShadow, ThemedCutTab, ThemedText, TypeStyle, CUT_LG, SHADOW_PLATE,
-        SIZE_PLATE_NAMEPLATE, SPACE_16, STROKE_FRAME, STROKE_HAIR, STROKE_HEAVY,
+        SIZE_PLATE_NAMEPLATE, SPACE_12, SPACE_16, SPACE_8, STROKE_FRAME, STROKE_HAIR, STROKE_HEAVY,
     };
 
     fn frame_for(state: PartState) -> CutFrameSpec {
@@ -109,8 +177,20 @@ mod tests {
     }
 
     fn spawn(app: &mut App, title: Option<&'static str>, state: PartState) -> PlateSlots {
+        spawn_spec(
+            app,
+            PlateSpec {
+                title,
+                state,
+                body: BodyPadding::Padded,
+                footer: false,
+            },
+        )
+    }
+
+    fn spawn_spec(app: &mut App, spec: PlateSpec<'static>) -> PlateSlots {
         test_support::spawn_with(app, |commands, theme, fonts| {
-            plate::plate(commands, theme, fonts, PlateSpec { title, state })
+            plate::plate(commands, theme, fonts, spec)
         })
     }
 
@@ -276,12 +356,107 @@ mod tests {
     }
 
     #[test]
-    fn the_body_is_a_column_padded_sixteen() {
+    fn a_padded_body_is_a_column_padded_sixteen_when_the_plate_has_no_title() {
         let mut app = test_support::kit_plugin_app();
         let slots = spawn(&mut app, None, PartState::Neutral);
         let body = test_support::node_of(app.world(), slots.body);
         assert_eq!(body.padding, UiRect::all(Val::Px(SPACE_16)));
         assert_eq!(body.flex_direction, FlexDirection::Column);
+    }
+
+    #[test]
+    fn a_padded_body_under_a_header_is_twelve_above_and_sixteen_at_the_sides_and_below() {
+        let mut app = test_support::kit_plugin_app();
+        let slots = spawn(&mut app, Some("Menu"), PartState::Neutral);
+        let body = test_support::node_of(app.world(), slots.body);
+        assert_eq!(
+            body.padding,
+            UiRect {
+                left: Val::Px(SPACE_16),
+                right: Val::Px(SPACE_16),
+                top: Val::Px(SPACE_12),
+                bottom: Val::Px(SPACE_16),
+            }
+        );
+    }
+
+    #[test]
+    fn a_flush_body_has_no_padding() {
+        let mut app = test_support::kit_plugin_app();
+        let slots = spawn_spec(
+            &mut app,
+            PlateSpec {
+                title: Some("Menu"),
+                state: PartState::Neutral,
+                body: BodyPadding::Flush,
+                footer: false,
+            },
+        );
+        let body = test_support::node_of(app.world(), slots.body);
+        assert_eq!(body.padding, UiRect::ZERO);
+        assert_eq!(body.flex_direction, FlexDirection::Column);
+    }
+
+    #[test]
+    #[should_panic(expected = "a plate with no title cannot have a flush body")]
+    fn a_flush_body_on_a_plate_with_no_title_panics() {
+        let mut app = test_support::kit_plugin_app();
+        spawn_spec(
+            &mut app,
+            PlateSpec {
+                title: None,
+                state: PartState::Neutral,
+                body: BodyPadding::Flush,
+                footer: false,
+            },
+        );
+    }
+
+    #[test]
+    fn a_plate_that_asks_for_a_footer_has_a_hair_rule_and_a_footer_after_the_body() {
+        let mut app = test_support::kit_plugin_app();
+        let slots = spawn_spec(
+            &mut app,
+            PlateSpec {
+                title: Some("Menu"),
+                state: PartState::Neutral,
+                body: BodyPadding::Padded,
+                footer: true,
+            },
+        );
+        let world = app.world();
+        let footer = slots.footer.expect("the plate asked for a footer");
+        assert!(world.entity(footer).contains::<PlateFooter>());
+        let inside = world
+            .entity(parts(world, slots.root).frame)
+            .get::<Children>()
+            .expect("the frame has children")
+            .to_vec();
+        assert_eq!(inside.len(), 5, "header, rule, body, rule, footer");
+        assert_eq!(inside[2], slots.body);
+        assert_eq!(inside[4], footer);
+        let rule = world.entity(inside[3]);
+        assert_eq!(
+            rule.get::<ThemedBackground>(),
+            Some(&ThemedBackground(ColorToken::Chrome4))
+        );
+        assert_eq!(
+            rule.get::<Node>().map(|node| node.height),
+            Some(Val::Px(STROKE_HAIR))
+        );
+        let node = test_support::node_of(world, footer);
+        assert_eq!(
+            node.padding,
+            UiRect::axes(Val::Px(SPACE_16), Val::Px(SPACE_8))
+        );
+        assert_eq!(node.flex_direction, FlexDirection::Column);
+    }
+
+    #[test]
+    fn a_plate_that_does_not_ask_for_a_footer_has_none() {
+        let mut app = test_support::kit_plugin_app();
+        let slots = spawn(&mut app, Some("Menu"), PartState::Neutral);
+        assert_eq!(slots.footer, None);
     }
 
     #[test]

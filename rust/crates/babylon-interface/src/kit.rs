@@ -37,7 +37,7 @@ pub use menu_list::{
     MenuList, MenuListSelection, MenuListSlots, MenuListSpec, MenuRow, MenuRowSpec, RowUnavailable,
 };
 pub use missing_state::MissingState;
-pub use plate::{Plate, PlateBody, PlateSlots, PlateSpec};
+pub use plate::{BodyPadding, Plate, PlateBody, PlateFooter, PlateSlots, PlateSpec};
 pub use plugin::KitPlugin;
 pub use ramp_rule::RampRule;
 pub use view_badge::ViewBadge;

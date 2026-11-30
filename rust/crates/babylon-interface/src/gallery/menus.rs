@@ -5,11 +5,12 @@ use bevy::prelude::{Commands, Entity, FlexDirection, Node, UiRect, Val};
 
 use super::shared;
 use crate::kit::{
-    card, key_hints, menu_list, plate, CardSpec, FirstFocus, MenuListSpec, MenuRowSpec, PartState,
-    PlateSpec,
+    card, key_hints, menu_list, plate, BodyPadding, CardSpec, FirstFocus, MenuListSpec,
+    MenuRowSpec, PartState, PlateSpec,
 };
 use crate::theme::{
-    text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle, SIZE_INSPECTOR, SPACE_24, SPACE_4,
+    text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle, SIZE_INSPECTOR, SPACE_12, SPACE_24,
+    SPACE_4,
 };
 
 /// The name of a state, as the page shows it.
@@ -35,6 +36,8 @@ fn state_plate(
         PlateSpec {
             title: Some(state_name(state)),
             state,
+            body: BodyPadding::Padded,
+            footer: false,
         },
     );
     let card_slots = card::card(
@@ -115,11 +118,22 @@ fn menu_plate(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> 
         PlateSpec {
             title: Some("Menu"),
             state: PartState::Neutral,
+            body: BodyPadding::Flush,
+            footer: false,
         },
     );
     let list = menu_list::menu_list(commands, &theme, fonts, &menu_spec());
     commands.entity(list.root).insert(FirstFocus);
-    commands.entity(slots.body).add_child(list.root);
+    // A flush body: the list meets the plate's edge at the sides and the top, with
+    // `SPACE_12` of room below it.
+    let below = commands
+        .spawn(Node {
+            padding: UiRect::bottom(Val::Px(SPACE_12)),
+            ..Node::default()
+        })
+        .add_child(list.root)
+        .id();
+    commands.entity(slots.body).add_child(below);
     commands
         .entity(slots.root)
         .entry::<Node>()
@@ -179,15 +193,16 @@ pub fn spawn(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> E
 mod tests {
     use bevy::input_focus::tab_navigation::TabGroup;
     use bevy::input_focus::{InputFocus, InputFocusVisible};
-    use bevy::prelude::{Entity, Text, With};
+    use bevy::prelude::{ChildOf, Entity, Text, UiRect, Val, With};
 
     use crate::gallery::test_support as gallery_support;
     use crate::gallery::{GalleryPage, PageRoot};
     use crate::kit::test_support;
     use crate::kit::{
-        Card, KeyHints, MenuList, MenuListSelection, MenuRow, PartState, Plate, RowUnavailable,
+        Card, KeyHints, MenuList, MenuListSelection, MenuRow, PartState, Plate, PlateBody,
+        RowUnavailable,
     };
-    use crate::theme::Theme;
+    use crate::theme::{Theme, SPACE_12};
 
     #[test]
     fn the_page_holds_a_plate_and_a_card_in_each_state_and_the_menu_in_both_themes() {
@@ -257,6 +272,33 @@ mod tests {
             .expect("the page holds a menu list");
         assert_eq!(app.world().resource::<InputFocus>().get(), Some(list));
         assert!(app.world().resource::<InputFocusVisible>().0);
+    }
+
+    #[test]
+    fn the_menu_plate_is_flush_with_the_list_in_a_wrapper_with_twelve_below() {
+        let mut app = gallery_support::page_app(Theme::play(), GalleryPage::Menus);
+        let mut lists = app.world_mut().query_filtered::<Entity, With<MenuList>>();
+        let list = lists
+            .iter(app.world())
+            .next()
+            .expect("the page holds a menu list");
+        let world = app.world();
+        let wrapper = world
+            .entity(list)
+            .get::<ChildOf>()
+            .expect("the list is in a wrapper")
+            .parent();
+        assert_eq!(
+            test_support::node_of(world, wrapper).padding,
+            UiRect::bottom(Val::Px(SPACE_12))
+        );
+        let body = world
+            .entity(wrapper)
+            .get::<ChildOf>()
+            .expect("the wrapper is in the body")
+            .parent();
+        assert!(world.entity(body).contains::<PlateBody>());
+        assert_eq!(test_support::node_of(world, body).padding, UiRect::ZERO);
     }
 
     #[test]

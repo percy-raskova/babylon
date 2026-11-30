@@ -226,11 +226,11 @@ Added on 2026-11-30, after Task 4. The plan did not foresee it.
 (`ui.is_changed()` and its like). Since Task 2 that signal comes from the legacy mirror, which
 writes the seven old fields after each move. Task 7 deletes the mirror. A system that reads the
 tree but still waits for the old resource to change would then never notice a move: a stale
-focus admission, a panel that stays painted under the pause menu. This task moves the signal to
-the tree while the mirror still exists, so the failure shows in tests, one system at a time.
+focus admission, a panel that stays painted under the pause menu. The signal moves to the tree
+while the mirror still exists.
 
-**Files**: `src/navigation/view.rs`, `src/navigation/view_tests.rs`, `src/navigation/legacy.rs`,
-and every file with a system, a run condition or a `SystemParam` method that uses change
+**Files**: `src/navigation/view.rs`, `src/navigation/view_tests.rs`, and every file whose reads
+Tasks 3 and 4 moved that has a system, a run condition or a `SystemParam` method using change
 detection on `ObserverUiState` or `OpeningPresentation`, with their tests.
 
 **Requirement**
@@ -239,22 +239,21 @@ detection on `ObserverUiState` or `OpeningPresentation`, with their tests.
   and on that system's first run. It is built from the change ticks of the five state resources
   the view holds, not from the computed states. A refused intent, an accepted intent that leaves
   the position where it was, and a frame with no intent do not report a change.
-- The mirror writes the seven old fields without raising change detection. From this task on, a
-  move of position does not mark `ObserverUiState` or `OpeningPresentation` changed. Their other
-  fields keep marking them changed through their own writers.
-- Every system, run condition and `SystemParam` method that uses change detection on one of the
-  two old resources, and whose result depends on the position, also asks the tree. This holds
-  for files whose reads have not moved yet: such a system gains a `Navigation` parameter for the
-  signal only, and its reads stay for Tasks 5 and 6.
-- Where a system keeps the old resource only for its change signal, the parameter goes and the
-  tree's signal replaces it.
+- In the files of Tasks 3 and 4: every system, run condition and `SystemParam` method that uses
+  change detection on one of the two old resources, and whose result depends on the position,
+  also asks the tree. Where it keeps the old resource only for its change signal, the parameter
+  goes and the tree's signal replaces it.
+- Tasks 5 and 6 do the same in their own files as they move the reads.
+- The mirror is not changed in this task. Silencing it is a test instrument here (see Tests) and
+  becomes permanent as the first step of Task 7.
 
 **Tests** (failing first): the signal after each kind of move, and its absence on a frame with no
-move, after a refused intent and after an accepted intent that moves nothing; the mirror's
-silence; then the whole client suite with the mirror silenced, where each failing test names a
-system that leaned on the mirror; and for each changed system that no failing test named, a test
-that settles at one position, moves to a position where the result differs, and asserts the
-result followed.
+move, after a refused intent and after an accepted intent that moves nothing. For the systems:
+with the mirror silenced in the working tree only (its writes bypass change detection), the
+tests of the files in scope show which systems leaned on the mirror; each such system gets a
+test that settles at one position, moves to a position where its result differs, and asserts
+the result followed; the signal then makes them pass, and the silencing is taken out again
+before the commit.
 
 **Verification**: the three Rust legs and the two repository checks.
 
@@ -305,6 +304,9 @@ every file that still names an old field, `rust/crates/babylon-client/interface_
 
 **Requirement**
 
+- First, in a commit of its own: the mirror writes the old fields without raising change
+  detection, the whole client suite runs, and every system that still leaned on the mirror's
+  signal asks the tree (`Navigation::is_changed()`, Task 4b). Then the deletion.
 - Delete the seven fields, `OpeningStage`, `MenuPage`, and the mirror. `OpeningPresentation`
   keeps what is not a mode (the intro's elapsed time), or goes if nothing is left.
 - `ObserverDisclosure` goes if `Popover` replaces every use; keep what the lens drawer needs

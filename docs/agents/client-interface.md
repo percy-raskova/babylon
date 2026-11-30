@@ -216,9 +216,10 @@ Screen                          replaces OpeningStage and splash_visible
 ├─ Warning
 ├─ Intro                        the Production stage, renamed
 ├─ Title
-│  └─ TitleMenu                 Home · SavedGames · Campaigns · Settings · Comparison
+│  ├─ TitleMenu                 Home · SavedGames · Campaigns · Settings · Comparison
+│  └─ Launch                    Idle · Pending; replaces launch_pending
 └─ InGame
-   ├─ Overlay                   None · PauseMenu · Settings · Comparison
+   ├─ Overlay                   None · PauseMenu · Settings
    │  └─ Popover                None · TimeControls · LensPicker (exists while Overlay is None)
    └─ Workspace                 replaces PrimaryView
       ├─ Map
@@ -238,12 +239,22 @@ Perspective                     FullObserver · PlayerKnowledge
 the eleven legal modes of the money map.
 
 Two derived states replace repeated conditions. `WorldLive` is `Screen::InGame` with
-`Overlay::None`. `Comparing` is the comparison page in either menu.
+`Overlay::None`. `Comparing` is the comparison page of the title menu.
+
+Stage 2 changed the drawn tree in two places, from the traced code. Starting a campaign is a
+mode of the title screen, so `Launch` is a sub-state of `Screen::Title`. No route in the
+interface reaches a comparison during a game, so `Overlay` has no comparison value.
+
+`Screen::Title` can hold a loaded campaign. The pause menu's "Main menu" and the "Observer
+campaigns" control go to the title and keep the world, and "Continue" returns to it. One
+`Navigate` message carries each intent to move in the tree, and one reducer in `navigation/`
+allows or refuses it.
 
 | Today | Becomes |
 | --- | --- |
 | `OpeningPresentation.stage`, `splash_visible` | `Screen` |
 | `menu_page`, `menu_open`, `comparison_open` | `TitleMenu` on the title screen, `Overlay` in a game |
+| `launch_pending` | `Launch` |
 | `disclosure` and its clears by hand | `Popover`, which a new overlay closes without code |
 | `PrimaryView` | `Workspace` |
 | `archive_open`, `history_open` | `MapRail` |

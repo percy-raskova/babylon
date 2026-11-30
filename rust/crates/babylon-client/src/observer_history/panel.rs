@@ -373,6 +373,7 @@ pub(crate) fn focus_eligibility(
     if !(session.is_changed()
         || frame.is_changed()
         || ui.is_changed()
+        || position.is_changed()
         || navigation.is_changed()
         || view.is_changed()
         || targets.iter_mut().any(|(target, _)| target.is_added()))
@@ -609,14 +610,14 @@ pub(crate) type ChangedHistoryButtons = (
 pub(crate) fn history_buttons_need_paint(
     session: Res<ObserverSession>,
     frame: Res<ObserverFrame>,
-    ui: Res<ObserverUiState>,
+    position: Navigation,
     history: Res<HistoryState>,
     changed_buttons: Query<(), ChangedHistoryButtons>,
     added_hints: Query<(), Added<HistoryHint>>,
 ) -> bool {
     session.is_changed()
         || frame.is_changed()
-        || ui.is_changed()
+        || position.is_changed()
         || history.is_changed()
         || !changed_buttons.is_empty()
         || !added_hints.is_empty()

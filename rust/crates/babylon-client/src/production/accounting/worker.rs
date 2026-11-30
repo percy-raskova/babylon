@@ -178,6 +178,7 @@ pub(in crate::production) fn update(
         || observation.state.is_changed()
         || primary.is_changed()
         || ui.is_changed()
+        || position.is_changed()
     {
         let selected = Selection::current(
             &observation,

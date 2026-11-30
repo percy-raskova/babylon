@@ -822,6 +822,7 @@ pub(crate) fn focus_eligibility(
         || observation.state.is_changed()
         || navigation.is_changed()
         || ui.is_changed()
+        || position.is_changed()
         // Paint installs the reading's new scope after this PreUpdate pass.
         // Admit that changed target on the following frame even if no control moved.
         || targets.iter_mut().any(|(target, _)| target.is_changed()))
@@ -1657,6 +1658,7 @@ pub(crate) fn paint_disclosure(
         && !observation.state.is_changed()
         && !view.is_changed()
         && !ui.is_changed()
+        && !position.is_changed()
     {
         return;
     }

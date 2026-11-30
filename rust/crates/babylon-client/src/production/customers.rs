@@ -312,6 +312,7 @@ pub(super) fn update(
         && !navigation.is_changed()
         && !view.is_changed()
         && !ui.is_changed()
+        && !position.is_changed()
     {
         return;
     }

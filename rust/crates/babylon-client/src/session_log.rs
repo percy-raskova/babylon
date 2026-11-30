@@ -341,6 +341,7 @@ fn log_presentation(
     if last.is_some()
         && !session.is_changed()
         && !ui.is_changed()
+        && !position.is_changed()
         && !frame.as_ref().is_some_and(DetectChanges::is_changed)
         && !view.as_ref().is_some_and(DetectChanges::is_changed)
         && !navigation.as_ref().is_some_and(DetectChanges::is_changed)
@@ -1169,6 +1170,24 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn the_log_prints_the_presentation_again_when_only_the_position_moves() {
+        let log = captured_at(NavigationSnapshot::in_game(), |app| {
+            support::put_at(app, NavigationSnapshot::pause_menu());
+        });
+        let lines: Vec<&str> = log
+            .lines()
+            .filter(|line| line.contains("observer presentation applied"))
+            .collect();
+        assert_eq!(
+            lines.len(),
+            2,
+            "one record before the move and one after: {log}"
+        );
+        assert!(lines[0].contains("menu=false"), "{}", lines[0]);
+        assert!(lines[1].contains("menu=true"), "{}", lines[1]);
     }
 
     #[test]

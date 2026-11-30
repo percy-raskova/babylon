@@ -755,6 +755,31 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_move_of_the_position_clears_the_hovered_node() {
+        let mut app = super::super::tests::road_layer_app();
+        *app.world_mut().resource_mut::<ObserverUiState>() = ObserverUiState::default();
+        support::put_at(&mut app, NavigationSnapshot::in_game());
+        for _ in 0..3 {
+            app.update();
+        }
+        let key = NodeKey::Site("hovered".into());
+        app.world_mut().resource_mut::<HoveredNode>().0 = Some(key.clone());
+        app.update();
+        assert_eq!(
+            app.world().resource::<HoveredNode>().0,
+            Some(key),
+            "a frame with no move keeps the hover"
+        );
+        support::put_at(&mut app, NavigationSnapshot::pause_menu());
+        app.update();
+        assert_eq!(
+            app.world().resource::<HoveredNode>().0,
+            None,
+            "a move of the position clears the hover"
+        );
+    }
+
     fn retail_fixture() -> (ObserverSession, ObserverFrame, CountyAnchors) {
         let (session, mut frame, anchors) = tests::fixture();
         let snapshot = frame

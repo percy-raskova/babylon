@@ -718,6 +718,7 @@ impl RelationshipObservation<'_> {
             || self.frame.is_changed()
             || self.navigation.is_changed()
             || self.ui.is_changed()
+            || self.position.is_changed()
             || self.session.is_changed()
             || self.view.is_changed()
             || self.selected.is_changed()

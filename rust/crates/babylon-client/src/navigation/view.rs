@@ -71,6 +71,22 @@ impl Navigation<'_> {
         self.comparing.is_some()
     }
 
+    /// Whether the position moved since the asking system last ran, and on its first run.
+    ///
+    /// True when any of the five state resources this view holds (the screen, the title page,
+    /// the launch mode, the overlay and the popover) changed to the asking system. The computed
+    /// states follow those five, so they add nothing. A refused intent, an accepted intent that
+    /// leaves the position where it was, and a frame with no intent do not change a state:
+    /// a transition writes a state only when its value differs.
+    #[must_use]
+    pub fn is_changed(&self) -> bool {
+        self.screen.is_changed()
+            || state_moved(self.title_page.as_ref())
+            || state_moved(self.launch.as_ref())
+            || state_moved(self.overlay.as_ref())
+            || state_moved(self.popover.as_ref())
+    }
+
     /// The position as a plain value.
     #[must_use]
     pub fn snapshot(&self) -> NavigationSnapshot {
@@ -82,4 +98,9 @@ impl Navigation<'_> {
             self.popover(),
         )
     }
+}
+
+/// Whether a sub-state that exists changed to the asking system; an absent one did not.
+fn state_moved<S: States>(state: Option<&Res<State<S>>>) -> bool {
+    state.is_some_and(DetectChanges::is_changed)
 }

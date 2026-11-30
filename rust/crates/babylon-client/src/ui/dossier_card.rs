@@ -1333,7 +1333,8 @@ fn focus_eligibility(
             .frame
             .as_ref()
             .is_some_and(DetectChanges::is_changed)
-        || context.ui.as_ref().is_some_and(DetectChanges::is_changed))
+        || context.ui.as_ref().is_some_and(DetectChanges::is_changed)
+        || context.position.is_changed())
     {
         return;
     }

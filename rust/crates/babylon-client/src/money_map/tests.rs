@@ -73,7 +73,7 @@ use crate::map::{CountyMapScope, SelectedCounty};
 use crate::map_economy_lens::MapLens;
 use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
 use crate::observer::{ObserverSession, Perspective};
-use crate::observer_focus::ObserverKeyboardActivate;
+use crate::observer_focus::{ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_io::tests as observer_io_tests;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
 use crate::production::PrimaryView;
@@ -1357,5 +1357,109 @@ fn household_receipt_opens_at_top_and_returns_to_its_scrolled_account() {
             .expect("kept selected account")
             .key,
         chosen
+    );
+}
+
+/// A control of the rail: the target of `interaction_fixture` with the parts `highlight` paints.
+fn rail_control(app: &mut App, entity: Entity) {
+    app.world_mut().entity_mut(entity).insert((
+        crate::ui::Interaction::None,
+        BorderColor::default(),
+        BackgroundColor::default(),
+        Node::default(),
+        ObserverFocusTarget::action(None),
+    ));
+}
+
+fn rail_control_available(app: &App, entity: Entity) -> bool {
+    app.world()
+        .get::<ObserverFocusTarget>(entity)
+        .expect("the rail control carries a focus target")
+        .available
+}
+
+#[test]
+fn a_rail_control_follows_the_position_with_no_other_change() {
+    let (mut app, entity, ..) = interaction_fixture();
+    rail_control(&mut app, entity);
+    app.add_systems(Update, super::rail::highlight);
+    app.update();
+    app.update();
+    assert!(rail_control_available(&app, entity), "live world");
+    support::put_at(&mut app, NavigationSnapshot::pause_menu());
+    app.update();
+    assert!(!rail_control_available(&app, entity), "pause menu");
+    support::put_at(&mut app, NavigationSnapshot::in_game());
+    app.update();
+    assert!(rail_control_available(&app, entity), "live world again");
+}
+
+fn diagram_headline_count(app: &mut App, headline: &str) -> usize {
+    app.world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .filter(|text| text.0.contains(headline))
+        .count()
+}
+
+#[test]
+fn the_sankey_follows_the_position_with_no_other_change() {
+    let (mut app, ..) = interaction_fixture();
+    app.world_mut().resource_mut::<MoneyView>().diagram = state::Diagram::Sankey;
+    app.init_resource::<Assets<Image>>()
+        .add_systems(Update, super::sankey::paint);
+    app.update();
+    app.update();
+    assert_eq!(
+        diagram_headline_count(&mut app, "· Period 1"),
+        1,
+        "live world"
+    );
+    support::put_at(&mut app, NavigationSnapshot::pause_menu());
+    app.update();
+    assert_eq!(
+        diagram_headline_count(&mut app, "· Period 1"),
+        0,
+        "pause menu"
+    );
+    support::put_at(&mut app, NavigationSnapshot::in_game());
+    app.update();
+    assert_eq!(
+        diagram_headline_count(&mut app, "· Period 1"),
+        1,
+        "live again"
+    );
+}
+
+#[test]
+fn the_freight_network_follows_the_position_with_no_other_change() {
+    let (mut app, ..) = interaction_fixture();
+    {
+        let mut view = app.world_mut().resource_mut::<MoneyView>();
+        view.diagram = state::Diagram::Sankey;
+        view.freight.enabled = true;
+        view.freight.origin = Some("26163".parse().expect("Wayne county"));
+    }
+    app.add_systems(Update, super::freight_plot::paint);
+    app.update();
+    app.update();
+    assert_eq!(
+        diagram_headline_count(&mut app, "Terminal network"),
+        1,
+        "live world"
+    );
+    support::put_at(&mut app, NavigationSnapshot::pause_menu());
+    app.update();
+    assert_eq!(
+        diagram_headline_count(&mut app, "Terminal network"),
+        0,
+        "pause menu"
+    );
+    support::put_at(&mut app, NavigationSnapshot::in_game());
+    app.update();
+    assert_eq!(
+        diagram_headline_count(&mut app, "Terminal network"),
+        1,
+        "live again"
     );
 }

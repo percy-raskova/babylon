@@ -4,7 +4,7 @@ use bevy::ecs::system::RunSystemOnce as _;
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 
-use super::intent::{Navigate, PopoverKind};
+use super::intent::{Navigate, PopoverKind, TitlePage};
 use super::plugin::NavigationPlugin;
 use super::snapshot::NavigationSnapshot as At;
 use super::state::{Comparing, Launch, Overlay, Popover, Screen, TitleMenu, WorldLive};
@@ -317,4 +317,174 @@ fn the_plugin_builds_beside_a_states_plugin_that_the_app_already_has() {
     app.add_plugins(StatesPlugin).add_plugins(NavigationPlugin);
     app.update();
     assert_eq!(support::position(&app), At::warning());
+}
+
+/// What `Navigation::is_changed` answered at each frame of a probe system.
+#[derive(Resource, Default)]
+struct Signals(Vec<bool>);
+
+fn record_signal(position: Navigation, mut signals: ResMut<Signals>) {
+    signals.0.push(position.is_changed());
+}
+
+/// A navigation app with a probe that records the signal each frame, at the paint point.
+fn probed_app() -> App {
+    let mut app = support::navigation_app();
+    app.init_resource::<Signals>()
+        .insert_resource(support::continuable_session())
+        .add_systems(Update, record_signal.in_set(ObserverSet::Paint));
+    app
+}
+
+/// Runs one frame and answers what the probe saw in it.
+fn frame_signal(app: &mut App) -> bool {
+    app.update();
+    *app.world()
+        .resource::<Signals>()
+        .0
+        .last()
+        .expect("the probe ran this frame")
+}
+
+/// Moves the app with a real intent and answers what the probe saw in that frame.
+///
+/// The app first settles for two frames, the second of which must be quiet, so the answer is the
+/// move's own and not left over from an earlier move or from the probe's first run.
+fn signal_of_move(app: &mut App, intent: Navigate) -> bool {
+    frame_signal(app);
+    assert!(!frame_signal(app), "the app settles before the move");
+    let before = support::refusals(app);
+    let moved_to = support::navigate(app, intent);
+    assert_eq!(
+        support::refusals(app),
+        before,
+        "{intent:?} was refused at {moved_to:?}"
+    );
+    *app.world()
+        .resource::<Signals>()
+        .0
+        .last()
+        .expect("probe ran")
+}
+
+#[test]
+fn the_signal_is_true_on_the_first_run_and_false_on_a_later_frame_with_no_intent() {
+    let mut app = probed_app();
+    assert!(frame_signal(&mut app), "the first run of a system");
+    assert!(!frame_signal(&mut app), "a frame with no intent");
+    assert!(!frame_signal(&mut app), "and another");
+}
+
+#[test]
+fn the_signal_is_true_after_a_screen_change() {
+    let mut app = probed_app();
+    assert!(signal_of_move(&mut app, Navigate::ContinueWarning));
+    assert!(
+        !frame_signal(&mut app),
+        "the move is over on the next frame"
+    );
+}
+
+#[test]
+fn the_signal_is_true_after_a_title_page_change() {
+    let mut app = probed_app();
+    support::put_at(&mut app, At::title_home());
+    assert!(signal_of_move(
+        &mut app,
+        Navigate::OpenTitlePage(TitlePage::Campaigns)
+    ));
+    assert!(signal_of_move(&mut app, Navigate::Back));
+}
+
+#[test]
+fn the_signal_is_true_after_the_launch_mode_changes() {
+    let mut app = probed_app();
+    support::put_at(&mut app, At::title_home());
+    assert!(signal_of_move(&mut app, Navigate::BeginLaunch));
+    assert!(signal_of_move(&mut app, Navigate::LaunchFailed));
+}
+
+#[test]
+fn the_signal_is_true_after_an_overlay_opens_and_closes() {
+    let mut app = probed_app();
+    support::put_at(&mut app, At::in_game());
+    assert!(signal_of_move(&mut app, Navigate::TogglePause));
+    assert_eq!(support::position(&app), At::pause_menu());
+    assert!(signal_of_move(&mut app, Navigate::OpenGameSettings));
+    assert!(signal_of_move(&mut app, Navigate::Back));
+    assert!(signal_of_move(&mut app, Navigate::TogglePause));
+    assert_eq!(support::position(&app), At::in_game());
+}
+
+#[test]
+fn the_signal_is_true_after_a_popover_opens_and_closes() {
+    let mut app = probed_app();
+    support::put_at(&mut app, At::in_game());
+    assert!(signal_of_move(
+        &mut app,
+        Navigate::TogglePopover(PopoverKind::TimeControls)
+    ));
+    assert!(signal_of_move(
+        &mut app,
+        Navigate::TogglePopover(PopoverKind::LensPicker)
+    ));
+    assert!(signal_of_move(&mut app, Navigate::ClosePopover));
+    assert_eq!(support::position(&app), At::in_game());
+}
+
+#[test]
+fn the_signal_is_true_when_the_game_is_left_for_the_title_and_when_the_title_is_left_for_the_game()
+{
+    let mut app = probed_app();
+    support::put_at(&mut app, At::pause_menu());
+    assert!(signal_of_move(&mut app, Navigate::MainMenu));
+    assert_eq!(support::position(&app), At::title_home());
+    assert!(signal_of_move(&mut app, Navigate::ContinueGame));
+    assert_eq!(support::position(&app), At::in_game());
+    assert!(signal_of_move(&mut app, Navigate::ObserverCampaigns));
+    assert!(signal_of_move(&mut app, Navigate::Back));
+    support::put_at(&mut app, At::launching());
+    assert!(signal_of_move(&mut app, Navigate::LaunchReady));
+    assert_eq!(support::position(&app), At::in_game());
+}
+
+#[test]
+fn the_signal_is_false_after_a_refused_intent() {
+    let mut app = probed_app();
+    assert!(!signal_is_stale_after(&mut app));
+    let before = support::refusals(&app);
+    support::navigate(&mut app, Navigate::FinishIntro);
+    assert_eq!(support::refusals(&app), before + 1, "the table refuses it");
+    assert!(!*app.world().resource::<Signals>().0.last().expect("ran"));
+}
+
+/// Settles the first-run signal and answers whether a further frame still signals.
+fn signal_is_stale_after(app: &mut App) -> bool {
+    frame_signal(app);
+    frame_signal(app)
+}
+
+#[test]
+fn the_signal_is_false_after_an_accepted_intent_that_leaves_the_position() {
+    let mut app = probed_app();
+    support::put_at(&mut app, At::title_home());
+    let before = support::refusals(&app);
+    assert!(!signal_is_stale_after(&mut app));
+    assert_eq!(
+        support::navigate(&mut app, Navigate::Quit),
+        At::title_home(),
+        "Quit on the title changes nothing"
+    );
+    assert_eq!(support::refusals(&app), before, "and is not refused");
+    assert!(!*app.world().resource::<Signals>().0.last().expect("ran"));
+
+    support::put_at(&mut app, At::in_game());
+    frame_signal(&mut app);
+    assert!(!frame_signal(&mut app));
+    assert_eq!(
+        support::navigate(&mut app, Navigate::ClosePopover),
+        At::in_game()
+    );
+    assert_eq!(support::refusals(&app), before, "ClosePopover is accepted");
+    assert!(!*app.world().resource::<Signals>().0.last().expect("ran"));
 }

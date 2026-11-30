@@ -439,7 +439,8 @@ fn repaint_wiki_page(
         || navigation.is_changed()
         || fetch.is_changed()
         || installed.is_changed()
-        || ui.as_ref().is_some_and(DetectChanges::is_changed))
+        || ui.as_ref().is_some_and(DetectChanges::is_changed)
+        || position.is_changed())
     {
         return;
     }
@@ -970,6 +971,7 @@ fn wiki_focus_eligibility(
         || fetch.is_changed()
         || installed.is_changed()
         || ui.as_ref().is_some_and(DetectChanges::is_changed)
+        || position.is_changed()
         || targets.iter_mut().any(|(target, _, _)| target.is_changed()))
     {
         return;
@@ -1143,7 +1145,7 @@ impl Plugin for WikiPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::navigation::{support, NavigationSnapshot};
+    use crate::navigation::{support, NavigationSnapshot, PopoverKind};
     use crate::test_support::HeadlessVisibilityPlugin;
     use crate::ui::dossier_card::DossierCampaignId;
     use babylon_persistence::archive_revision::{
@@ -1792,6 +1794,23 @@ mod tests {
             first_child(&app, title),
             painted,
             "a changed page repaints the zone"
+        );
+    }
+
+    #[test]
+    fn a_move_between_live_positions_repaints_the_zone() {
+        let mut app = painted_panel();
+        let title = zone_entity(&mut app, WikiZone::Title);
+        let painted = first_child(&app, title);
+        support::put_at(
+            &mut app,
+            NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+        );
+        app.update();
+        assert_ne!(
+            first_child(&app, title),
+            painted,
+            "a move of the position repaints a panel that stays shown"
         );
     }
 

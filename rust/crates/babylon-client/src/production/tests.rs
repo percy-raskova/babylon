@@ -2927,6 +2927,39 @@ fn accounts_keyboard_selection_shows_invalid_evidence_without_changing_the_ledge
 }
 
 #[test]
+fn the_accounts_reading_follows_the_position_with_no_other_change() {
+    let ReadingsFocusFixture { mut app, .. } = readings_focus_app();
+    app.init_resource::<AccountsView>().add_systems(
+        Update,
+        super::accounting::update
+            .after(navigation::navigate)
+            .before(view::paint_readings),
+    );
+    app.world_mut()
+        .resource_mut::<ProductionNavigation>()
+        .reading_section = ProductionReadingSection::Accounts;
+    app.update();
+    app.update();
+    assert!(
+        app.world()
+            .resource::<AccountsView>()
+            .text()
+            .contains("Invalid operating-site identity"),
+        "the live world selects the site's accounts"
+    );
+    support::put_at(&mut app, NavigationSnapshot::pause_menu());
+    app.update();
+    app.update();
+    assert!(
+        app.world()
+            .resource::<AccountsView>()
+            .text()
+            .contains("Choose an operating site"),
+        "the pause menu covers the reading, so nothing is selected"
+    );
+}
+
+#[test]
 fn readings_tab_order_reaches_the_text_after_controls_and_pages_its_scroll_ancestor() {
     use bevy::input_focus::InputFocus;
     let ReadingsFocusFixture {
@@ -3694,6 +3727,40 @@ fn retailer_receipt_immediately_refuses_a_period_without_an_admitted_cursor() {
             .text()
             .contains("SourceChanged"),
         "an unauthenticated source gives an immediate terminal reading"
+    );
+}
+
+#[test]
+fn the_household_receipt_request_follows_the_position_with_no_other_change() {
+    use super::customers::{self, Receipt};
+
+    let ReadingsFocusFixture { mut app, .. } = readings_focus_app();
+    open_retailer_with_unfulfilled_food(&mut app);
+    let principal = FinalDemandPrincipalId::from_bytes([0x17; 32]);
+    let (button, _) = food_button(app.world_mut(), principal);
+    app.world_mut()
+        .entity_mut(button)
+        .insert(Interaction::Pressed);
+    app.update();
+    app.update();
+    app.init_resource::<Receipt>()
+        .add_systems(Update, customers::update.after(navigation::navigate));
+    app.update();
+    app.update();
+    assert!(
+        app.world()
+            .resource::<Receipt>()
+            .text()
+            .contains("SourceChanged"),
+        "the live world reads the opened receipt"
+    );
+    support::put_at(&mut app, NavigationSnapshot::pause_menu());
+    app.update();
+    app.update();
+    assert_eq!(
+        app.world().resource::<Receipt>().text(),
+        "Reading the household receipt…",
+        "the pause menu covers the receipt, so no request stands"
     );
 }
 

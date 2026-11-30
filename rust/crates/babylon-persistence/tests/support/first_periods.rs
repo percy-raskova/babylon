@@ -40,6 +40,8 @@ struct Pair {
     /// The bound's row for the next period, if the close wrote one: hours asked and allowed, rows by limit.
     asked: Option<u128>,
     allowed: u128,
+    /// Hours the `Inputs` limit cut on the bound's rows (what `lines_of` adds to `cuts[2]`).
+    inputs: u128,
 }
 
 /// The sums of one line (a trade of one ownership).
@@ -60,6 +62,10 @@ struct Line {
     plan_gap: u128,
     above_offered: u128,
     offered_without_row: u128,
+    /// The `Inputs` cut at pairs that asked above what their people offered (a), and at pairs allowed under the
+    /// hours they used (b); a pair may count in both.
+    inputs_above_offered: u128,
+    inputs_under_used: u128,
 }
 
 /// What the plan's four bands read of one close.
@@ -123,6 +129,21 @@ fn money(micros: i128) -> String {
         "{sign}{}",
         fixed(micros.unsigned_abs(), 1_000_000_000_000, 3)
     )
+}
+
+/// The `Inputs` cut of one pair of a workplace and a labor unit, split two ways: (a) all of it where the hours asked
+/// are above the hours offered, else 0; (b) all of it where the hours allowed are under the hours used, else 0. The
+/// two are not parts of one whole: a pair may count in both.
+fn inputs_cut_parts(
+    offered: u128,
+    used: u128,
+    asked: u128,
+    allowed: u128,
+    inputs: u128,
+) -> (u128, u128) {
+    let above = if asked > offered { inputs } else { 0 };
+    let under = if allowed < used { inputs } else { 0 };
+    (above, under)
 }
 
 fn percent(part: u128, whole: u128) -> String {
@@ -252,6 +273,15 @@ fn household_flows(facts: &Facts, stepped: &BenchPeriod) -> Flows {
     flows
 }
 
+/// How many of the short markets at the counties' workplaces cleared above their quote.
+fn cleared_above_quote(facts: &Facts, stepped: &BenchPeriod) -> usize {
+    stepped
+        .market_clearings
+        .iter()
+        .filter(|c| facts.sites.contains_key(&c.site_id) && c.clearing_price > c.quote_price)
+        .count()
+}
+
 /// The short markets of the period: the sum of what each was paid above its posted price, by moment, for the
 /// sellers that are the counties' workplaces and for the others.
 fn short_markets(
@@ -335,6 +365,9 @@ fn lines_of(facts: &Facts, stepped: &BenchPeriod) -> Result<BTreeMap<LineKey, Li
         let pair = by_pair.entry((row.site_id, row.unit_id)).or_default();
         *pair.asked.get_or_insert(0) += u128::from(row.asked_hours);
         pair.allowed += u128::from(row.bound_hours);
+        if row.limit == HiringLimit::Inputs {
+            pair.inputs += u128::from(cut);
+        }
         cuts.entry((row.site_id, row.unit_id)).or_default()[at] += u128::from(cut);
         rows.entry((row.site_id, row.unit_id)).or_default()[at] += 1;
     }
@@ -367,6 +400,10 @@ fn lines_of(facts: &Facts, stepped: &BenchPeriod) -> Result<BTreeMap<LineKey, Li
                 line.allowed += pair.allowed;
                 line.plan_gap += pair.offered.saturating_sub(asked);
                 line.above_offered += asked.saturating_sub(pair.offered);
+                let (above, under) =
+                    inputs_cut_parts(pair.offered, pair.used, asked, pair.allowed, pair.inputs);
+                line.inputs_above_offered += above;
+                line.inputs_under_used += under;
             }
             None => line.offered_without_row += pair.offered,
         }
@@ -382,7 +419,7 @@ fn trade_line(period: u64, key: &LineKey, line: &Line) -> String {
     let owner = if key.1 { "public" } else { "private" };
     let gap_other = line.cut[4];
     format!(
-        "CLOSE {period} TRADE {} {owner}: {} workplaces; people (thousands) open {} close {} let go {}; hours (millions) offered {} planned {} used {}; bound for period {}: asked {} allowed {}; rows:cut by limit none {}:{} capacity {}:{} inputs {}:{} money {}:{} other {}:{}; GAP BY CAUSE (hours, millions) plan {} capacity {} inputs {} money {} other {} asked-above-offered {}; offered with no bound row {}",
+        "CLOSE {period} TRADE {} {owner}: {} workplaces; people (thousands) open {} close {} let go {}; hours (millions) offered {} planned {} used {}; bound for period {}: asked {} allowed {}; rows:cut by limit none {}:{} capacity {}:{} inputs {}:{} money {}:{} other {}:{}; GAP BY CAUSE (hours, millions) plan {} capacity {} inputs {} (of it at workplaces asking above what their people offered {}, at workplaces allowed under the hours they used {}) money {} other {} asked-above-offered {}; offered with no bound row {}",
         key.0,
         line.sites,
         people(line.open),
@@ -407,10 +444,39 @@ fn trade_line(period: u64, key: &LineKey, line: &Line) -> String {
         hours(line.plan_gap),
         hours(line.cut[1]),
         hours(line.cut[2]),
+        hours(line.inputs_above_offered),
+        hours(line.inputs_under_used),
         hours(line.cut[3]),
         hours(gap_other),
         hours(line.above_offered),
         hours(line.offered_without_row),
+    )
+}
+
+/// The hours the `Inputs` limit cut at the close, in all and by trade (both ownerships): `<h>/<a>/<b>` is the cut,
+/// (a) the part at workplaces asking above what their people offered, (b) at workplaces allowed under the hours they
+/// used. Printed, never asserted.
+fn inputs_cut_line(period: u64, lines: &BTreeMap<LineKey, Line>) -> String {
+    let mut by_trade: BTreeMap<&str, (u128, u128, u128)> = BTreeMap::new();
+    for ((trade, _), line) in lines {
+        let sums = by_trade.entry(trade.as_str()).or_default();
+        sums.0 += line.cut[2];
+        sums.1 += line.inputs_above_offered;
+        sums.2 += line.inputs_under_used;
+    }
+    let (mut cut, mut above, mut under) = (0_u128, 0_u128, 0_u128);
+    let mut trades = String::new();
+    for (trade, (h, a, b)) in &by_trade {
+        cut += h;
+        above += a;
+        under += b;
+        let _ = write!(trades, " {trade} {}/{}/{}", hours(*h), hours(*a), hours(*b));
+    }
+    format!(
+        "CLOSE {period} INPUTS CUT (hours, millions): in all {}; at workplaces asking above what their people offered {}; at workplaces allowed under the hours they used {}; by trade{trades}",
+        hours(cut),
+        hours(above),
+        hours(under),
     )
 }
 
@@ -488,6 +554,7 @@ pub fn close(
     let (at_work, let_go) = jobs_all(row)?;
     let flows = household_flows(facts, stepped);
     let (short, above, by_moment, elsewhere) = short_markets(facts, stepped);
+    let above_quote = cleared_above_quote(facts, stepped);
     let mut found = Close {
         at_work,
         bought: -flows.buying,
@@ -497,7 +564,7 @@ pub fn close(
         ..Close::default()
     };
     found.lines.push(format!(
-        "CLOSE {period} PERIOD: counties' people at work at the close (thousands) {} let go at it {}; households bought {} paid in wages {} in payouts {} in public transfers {} paid in tax {} other {} (millions of dollars); households' money at the open {} at the close {}; short markets at the counties' workplaces {short}, paid above posted prices {} micros (moments {by_moment:?}), at the other sellers {elsewhere} micros; freight lots of the state {} and of the aid book {}",
+        "CLOSE {period} PERIOD: counties' people at work at the close (thousands) {} let go at it {}; households bought {} paid in wages {} in payouts {} in public transfers {} paid in tax {} other {} (millions of dollars); households' money at the open {} at the close {}; short markets at the counties' workplaces {short} ({above_quote} of them cleared above their quote), paid above posted prices {} micros (moments {by_moment:?}), at the other sellers {elsewhere} micros; freight lots of the state {} and of the aid book {}",
         people(at_work),
         people(let_go),
         money(-flows.buying),
@@ -531,12 +598,13 @@ pub fn close(
     for trade in &facts.storable {
         found.lines.push(maker_line(facts, period, trade, stepped));
     }
+    found.lines.push(inputs_cut_line(period, &lines));
     Ok(found)
 }
 
 /// The text of the gap by cause for a reader of the print: where it is read from.
 pub fn header() -> String {
-    "FIRST-PERIODS tables: a line is read after the close it names. People leave one close after the cut that sets them free (staffing keeps the larger of this request and the last close's), so the gap of close k is read beside the people let go at close k + 1. Gap by cause, in hours: plan = hours offered in the period less hours asked, where that is above 0; capacity, inputs, money, other = the hours each limit of the bound cut; asked-above-offered = hours asked less hours offered, where that is above 0. Rows are the hiring bound's rows of the period k + 1 that close k wrote.".to_owned()
+    "FIRST-PERIODS tables: a line is read after the close it names. People leave one close after the cut that sets them free (staffing keeps the larger of this request and the last close's), so the gap of close k is read beside the people let go at close k + 1. Gap by cause, in hours: plan = hours offered in the period less hours asked, where that is above 0; capacity, inputs, money, other = the hours each limit of the bound cut; asked-above-offered = hours asked less hours offered, where that is above 0. Rows are the hiring bound's rows of the period k + 1 that close k wrote. The gap by cause and asked-above-offered are worked out for each pair of a workplace and a labor unit, and then summed: they equal the figures by workplace while a workplace has one labor unit. Of the hours the inputs limit cut, (a) is the cut at the pairs whose hours asked are above the hours their people offered, and (b) the cut at the pairs whose hours allowed are under the hours they used; a pair may count in both, so (a) and (b) are not parts of one whole. The period line counts every clearing at the counties' workplaces: each is a short market (demand at the quote above supply), and beside it how many cleared above their quote.".to_owned()
 }
 
 /// A band's line for the print: the figure and the band, in parts of a million.
@@ -562,4 +630,34 @@ pub fn short_line(close: &Close, label: &str) -> String {
         close.bought,
         close.above_posted_elsewhere,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inputs_cut_parts;
+
+    #[test]
+    fn the_inputs_cut_is_split_by_asked_and_used() {
+        let cases = [
+            ((100, 90, 120, 80, 40), (40, 40)),
+            ((100, 100, 90, 70, 20), (0, 20)),
+            ((50, 30, 60, 40, 20), (20, 0)),
+            // The row's limit is `Money`: nothing was cut by Inputs.
+            ((100, 80, 120, 110, 0), (0, 0)),
+            // Asked equals offered and allowed equals used: neither counts.
+            ((100, 90, 100, 90, 10), (0, 0)),
+        ];
+        let (mut above, mut under, mut inputs) = (0_u128, 0_u128, 0_u128);
+        for ((offered, used, asked, allowed, cut), expected) in cases {
+            let found = inputs_cut_parts(offered, used, asked, allowed, cut);
+            assert_eq!(
+                found, expected,
+                "offered {offered} used {used} asked {asked} allowed {allowed} inputs {cut}"
+            );
+            above += found.0;
+            under += found.1;
+            inputs += cut;
+        }
+        assert_eq!((above, under, inputs), (60, 60, 90));
+    }
 }

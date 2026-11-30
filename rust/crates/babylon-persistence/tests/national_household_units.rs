@@ -2999,7 +2999,7 @@ const SECOND_CLOSE_PUBLIC_LET_GO_CEILING_PPM: u128 = 10_000;
 /// million of what the counties' households paid for what they bought, all moments summed (R37). Built: 54,304, of
 /// it local services 28,342, utility 16,630, household goods 8,780 and restocking 553; the probe's table gave
 /// 36,900. The design's 1% (10,000) is not met and is not asserted; this is a guard against the spree's return,
-/// tightened when the three country services are closed (the stage 5 plan's Task 14f).
+/// tightened when the three country services are closed (the world outside's Task 13, decision 5).
 const DAY_ONE_SHORT_CEILING_PPM: u128 = 80_000;
 
 /// The rebuilt opening plays its first eight periods under the country's rules and the committed side file. No
@@ -3124,6 +3124,16 @@ fn assert_first_period_bands(closes: &[Close]) {
         u128::try_from(first.above_posted)
             .expect("a short market is never paid below its posted price"),
         u128::try_from(first.bought).expect("the households' buying is a net outflow"),
+    );
+    println!(
+        "{}",
+        first_periods::band_line(
+            "4 day one, short markets paid above posted prices of what households bought",
+            above,
+            bought,
+            DAY_ONE_SHORT_CEILING_PPM,
+            false
+        )
     );
     if !first_periods::at_most(above, bought, DAY_ONE_SHORT_CEILING_PPM) {
         misses.push(format!(
@@ -3751,7 +3761,7 @@ fn a_cash_table_that_does_not_fit_the_opening_is_refused_by_name() {
 
 /// The sha256 of the committed side file's text, as the census pins its text (`national_opening_census.rs`). The
 /// recorder writes the file; record it again, and this pin with it, whenever the numbers change.
-const DEMAND_TEXT_SHA256: &str = "747ef5a2a7f91e88979bff9ce276afbcda459c9ca04bcad8beaee4d7fc63b90f";
+const DEMAND_TEXT_SHA256: &str = "dd10e41201f73a7e453beff9234563e454900bb86d88a2e5af295cca50cceb4a";
 
 /// The committed side file's path, from the crate's manifest.
 fn side_file_path() -> PathBuf {

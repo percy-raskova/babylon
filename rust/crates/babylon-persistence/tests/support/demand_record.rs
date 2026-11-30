@@ -699,12 +699,20 @@ pub fn service_pace_lines(base: &EconomicOpening, paced: &EconomicOpening) -> Ve
         row.1 = row.1.max(ppm);
         row.2 += 1;
     }
-    found
-        .into_iter()
-        .map(|((key, area), (low, high, sites))| {
-            format!("PACE {key} {area}: units a batch against the country's {low} to {high} ppm over {sites} sites")
-        })
-        .collect()
+    let room = 1_000_000 + u128::from(ROOM_PPM);
+    let mut lines = Vec::new();
+    for ((key, area), (low, high, sites)) in found {
+        lines.push(format!(
+            "PACE {key} {area}: units a batch against the country's {low} to {high} ppm over {sites} sites"
+        ));
+        if area == "the country" {
+            let (bare_low, bare_high) = (low * 1_000_000 / room, high * 1_000_000 / room);
+            lines.push(format!(
+                "PACE WITHOUT ROOM {key} the country: {bare_low} to {bare_high} ppm (each figure times 1,000,000 over 1,000,000 + room_ppm {ROOM_PPM}, rounded down; the compiler's rounding up of the units a batch is still in it)"
+            ));
+        }
+    }
+    lines
 }
 
 /// Each place's shops' pace, from the blocks of their handling rows against the country's: the lowest and highest

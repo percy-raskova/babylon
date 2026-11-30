@@ -3,11 +3,14 @@ use babylon_material_circuit::{
     AccountId, CashAccount, FinalDemandPrincipalId, FundedShift, MonetaryBook,
     MonetaryBookSnapshot, MonetaryError, OrderId, OutboundOrderId, PurchaseEscrow, ShiftId, SiteId,
     MAX_DELIVERY_ORDERS, MAX_MATERIAL_CIRCUIT_ROWS, MAX_MATERIAL_ORDER_PRINCIPALS,
+    MAX_SERVICE_ORDERS,
 };
 
 const FAMILY: usize = MAX_MATERIAL_CIRCUIT_ROWS;
 const DELIVERY: usize = MAX_DELIVERY_ORDERS;
 const RETAIL: usize = MAX_MATERIAL_CIRCUIT_ROWS;
+/// The service ids of the fixture are `0..SERVICE`: the id `SERVICE` is the first one that is fresh.
+const SERVICE: usize = MAX_SERVICE_ORDERS;
 const COMBINED: usize = MAX_MATERIAL_ORDER_PRINCIPALS;
 
 fn identity(index: usize) -> [u8; 32] {
@@ -74,7 +77,7 @@ fn disjoint_purchase_principals_fill_the_combined_bound_without_losing_cash() {
         6
     );
     let mut excess = purchase(COMBINED - 1);
-    excess.order = OutboundOrderId::Service(OrderId::from_bytes(identity(2 * FAMILY)));
+    excess.order = OutboundOrderId::Service(OrderId::from_bytes(identity(SERVICE)));
     let unchanged = book.clone();
     assert_eq!(book.reserve_purchase(excess), Err(MonetaryError::RowLimit));
     assert_eq!(book, unchanged);

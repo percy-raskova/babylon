@@ -1,0 +1,471 @@
+ADR329_amendment_an_storms_and_dice:
+  status: accepted
+  date: '2026-11-28'
+  issue: PER-371
+  title: Amendment AN lets a storm draw inside a period and a single actor roll among its open acts, with odds from a recorded decision model
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-11-27, on storms, the option "Period by period": "Each
+      period draws its own weather inside the simulation. The player sees no
+      difference. It needs three of your decisions changed, and a branch of
+      the timeline may meet different weather."
+    - >-
+      Director, 2026-11-27, on storms, the option "Answer to the world": "A
+      storm's chance in a place may depend on that period's world: the
+      season, a warming climate, defenses built or neglected. Every branch of
+      one campaign still draws from the same seed."
+    - >-
+      Director, 2026-11-27, on actors: "Dice for actors (Recommended)"
+      (ADR328, D1 to D3).
+    - >-
+      Director, 2026-11-28, asked about the law: "Sign as Amendment AN
+      (Recommended)", whose text was: "One amendment for storms and dice,
+      Constitution v4.5.0, as you ruled on the 27th. It takes my three
+      remaining recommendations in the draft: a rolled choice is classed
+      "Designed" (the model and each aim are declared design choices); the
+      Standard's change is a new paragraph in its addendum, its July text
+      keeping every byte; every actor's menu has "wait", always open and
+      free. I then write it into the Constitution and the records. The
+      signature builds nothing by itself."
+    - >-
+      Director, 2026-11-28, asked about the design of dice for actors:
+      "Approve as written (Recommended)", whose text was: "It becomes the
+      authority the public agencies' design argues from, with your two
+      answers folded in. Nothing is built from it until the law changes are
+      signed, and the agencies are built after the pay fight's first part."
+    - >-
+      Director, 2026-11-28, asked about tempo: "A period slower
+      (Recommended)": "No further change to the law. After you strike, there
+      is one period in which the landlord, the sheriff or the school board
+      has not answered yet, and you can use it. It is judged in play and can
+      be changed later."
+    - >-
+      Director, 2026-11-28, asked about the City PD: "It may roll
+      (Recommended)": "Which open case the City PD visits becomes its first
+      rolled choice, inside the same budget, jurisdiction and knowledge
+      limits as today. It is the first state actor a player meets, so the
+      dice reach the screen there first. Without the model it visits the
+      case its own ranking puts first."
+    - Constitution Article VIII
+  partially_supersedes:
+    - ADR248 decisions 2, 3, 9, 10, 11 and 14 only, in the sentences named under superseded_sentences, and gains decision 15; its other decisions remain binding.
+    - ADR224 decision 4 only, which gains one sentence on actor-choice rows; the rest of the record remains binding.
+    - ADR240 only for the sentence on the fixed outer preimage, which gains the period's recorded decision-model answers and recorded absences.
+    - ADR093 only for "no LLM in the input path per ruling R4", at the one seam of an actor's recorded odds; the narrator-only duty remains binding.
+  context: |
+    Amendment AJ gave finite kernels to Mechanic rules only. It granted no
+    stochastic authority to ExternalEvent, and v1 had no
+    parallel-independence declaration. Article V let AI observe, retrieve
+    and narrate, and nothing more. The Game Design Standard said the LLM
+    never touches the input path. So both rulings of 27 November needed a
+    constitutional amendment under Article VIII.
+
+    The wording was drafted on 27 November in
+    docs/superpowers/specs/2026-11-27-dice-for-actors-and-storms-amendment-drafts.md,
+    which carries the storm wording of
+    docs/superpowers/specs/2026-11-27-storms-period-by-period-amendment-drafts.md
+    word for word. The design it serves is
+    docs/superpowers/specs/2026-11-27-dice-for-actors-design.md. The draft's
+    line numbers are at commit 81d569253. The texts it quotes are unchanged
+    at the commit this record was written against.
+
+    The Director signed the draft on 28 November with the options the lead
+    recommended, and answered two more questions, on tempo and on the City
+    PD.
+  decision: |
+    S1. THE SIGNATURE. One amendment, lettered AN, carries storms and
+        actors' dice. It advances the Constitution from v4.4.0 to v4.5.0.
+        The signature builds nothing by itself. The dice are built with the
+        public agencies, after the pay fight's first part.
+
+    S2. THE SEVEN ASSIGNMENTS of the draft's section 7.
+        1 (a). One amendment, AN.
+        2 (a). Version v4.5.0.
+        3 (a). An actor's choice rule whose masses come from a recorded
+               answer is classed Designed: the model and each aim are
+               declared design choices.
+        4 (a). The Standard's change is a new paragraph in its v4 addendum.
+               Its July text keeps every byte.
+        5 (a). The model reads the state as period N closed, the kernel
+               draws inside period N+1, and the act it writes is carried out
+               in N+2. Article III stays as it is.
+        6 (a). Waiting is always an act: every kind's menu has "wait",
+               always open and free.
+        7 (b). The City PD rolls among its own cases, with ADR291's bounds
+               unchanged.
+
+    S3. WHAT THE AMENDMENT PERMITS, and nothing more. First, a draw from
+        the campaign's seed inside a period, for storms only, whose chance
+        may answer to the world, whose outcomes may only destroy or burden,
+        with replay still exact. Second, for each single non-player actor,
+        one draw a period among the acts the game's rules open to it and
+        that it can afford. The odds of that draw may be read from a
+        recorded answer of a pinned decision model. Without a recorded
+        answer the actor takes the act its own ranking puts first. Replay
+        stays exact.
+
+    S4. THE CONSTITUTION. Amendment AJ, Article V and the header and footer
+        take the text of the draft's sections 1 and 2 word for word. A new
+        section, Amendment AN, states the problem, the changed law, the
+        affected commitments, the transition, the verification and the
+        version change, as Article VIII requires. Amendment AM keeps its
+        bytes.
+
+    S5. THE GAME DESIGN STANDARD. Its v4 addendum gains the paragraph
+        "Decision models" of the draft's section 3, before the addendum's
+        end marker. Section 5's line "Two voices, one truth" keeps its
+        bytes.
+
+    S6. THE COMPACT. AGENTS.md's line "AI can parse, retrieve, and narrate.
+        Only the engine judges mechanics." gains the same sentence as
+        Article V, as the draft's section 2 says it needs.
+
+    S7. THE DESIGN of dice for actors is approved as written. It is the
+        authority the public agencies' design argues from. The Director's
+        two answers of 28 November are folded in: the period of an act
+        (A5) and the City PD (section 8, call 1).
+
+    S8. TEMPO. No further change to the law. After a player strikes, there
+        is one period in which the landlord, the sheriff or the school board
+        has not answered yet, and the player can use it. It is judged in
+        play and can be changed later.
+
+    S9. THE CITY PD. Which open case the City PD visits becomes its first
+        rolled choice, inside the same budget, jurisdiction and knowledge
+        limits as today. It is the first state actor a player meets, so the
+        dice reach the screen there first. Without the model it visits the
+        case its own ranking puts first.
+  superseded_sentences:
+    - record: ADR248_finite_material_transition_kernels
+      place: decision 2 (exact mass)
+      text_in_the_record: >-
+        2. EXACT MASS. BSL adds non-storable Mass with canonical m literals at
+        nine-decimal precision and checked unsigned nanounit representation.
+        Mass is legal only in literals, constants, bindings, checked addition
+        and subtraction, branch masses, and the result of quantize-mass. It
+        has no field, metric, write, event-payload, comparison,
+        multiplication, division, fold, or implicit scalar conversion.
+        quantize-mass is the only dynamic conversion from a numeric
+        expression. It refuses negative, nonfinite, and overflowing input and
+        rounds to nearest nanounit with ties to even.
+      law_in_force: >-
+        The same, with one sentence added at the end: A recorded answer of a
+        decision model reaches a kernel only as an engine-written numeric
+        field of the actor's own node, and only through quantize-mass
+        (decision 15).
+    - record: ADR248_finite_material_transition_kernels
+      place: decision 3 (finite kernel form), its first sentence and its carrier-local sentence
+      text_in_the_record: >-
+        One Mechanic rule may contain one direct, nonnested choose effect.
+        [...] For a finite projection, the kernel Mechanic's branch and
+        sibling material writes are carrier-local: only update-node against
+        literal self is legal. Cross-node, edge, hyperedge, and graph-shape
+        writes require a joint carrier kernel and refuse V1 enumeration.
+      law_in_force: >-
+        One Mechanic rule, or one natural-hazard ExternalEvent rule under
+        decision 14, may contain one direct, nonnested choose effect. [...]
+        For a finite projection, the kernel Mechanic's branch and sibling
+        material writes are carrier-local: only update-node against literal
+        self is legal. An actor's choice kernel (decision 15) is
+        carrier-local in the same way with or without a projection.
+        Cross-node, edge, hyperedge, and graph-shape writes require a joint
+        carrier kernel and refuse V1 enumeration.
+    - record: ADR248_finite_material_transition_kernels
+      place: decision 9 (choice evidence)
+      text_in_the_record: >-
+        9. CHOICE EVIDENCE. ChoiceReceiptV1 remains distinct from
+        identity-free AuditReceipt. It records encounter ordinal; rule,
+        sample, and slot; stable carrier and ordered active elements;
+        enum-ordered exact masses and ticket intervals; draw ticket; selected
+        outcome; and allocation and instance digests. Both materially
+        changing and no-change outcomes produce a receipt. Receipt
+        observation cannot affect mechanics.
+      law_in_force: >-
+        The same, with one sentence added before the last: An actor's choice
+        receipt also records which acts were open, whether the masses came
+        from a recorded answer or from the actor's ranking, the model's
+        revision and weights digest, and the digest of the sheet the model
+        was shown.
+    - record: ADR248_finite_material_transition_kernels
+      place: decision 10 (V2 durability)
+      text_in_the_record: >-
+        TickPayloadV2 adds ordered choice receipts. CommittedTickEnvelopeV2
+        adds ChoiceReceipt as the sixth ordered family between Event and
+        Checkpoint.
+      law_in_force: >-
+        The decision as it stands, with one sentence added: The period's
+        recorded decision-model answers and recorded absences are an ordered
+        input family of the period, stored in the same envelope and bound by
+        TickContentHashV1 beside the accepted-action batch.
+    - record: ADR248_finite_material_transition_kernels
+      place: decision 11 (one-way activation)
+      text_in_the_record: >-
+        The live reader and writer are V2-only; no historical V1 decoder,
+        alias, adapter, or fallback exists.
+      law_in_force: >-
+        The decision as it stands, with one sentence added: The receipt facts
+        of decision 9 and the input family of decision 10 activate one way,
+        on the same terms.
+    - record: ADR248_finite_material_transition_kernels
+      place: decision 14
+      text_in_the_record: >-
+        14. NO IMPLIED INDEPENDENCE OR NEW STOCHASTIC ROLE. One shared cause
+        uses one joint kernel over its complete carrier. V1 has no tensor or
+        parallel-independence declaration. Recognizer, ExternalEvent, and
+        Intent remain deterministic. No universal sigmoid, empirical sampler,
+        alternate RNG, stochastic recognizer, stochastic shock, stochastic
+        intent, or authored terminal route is authorized.
+      law_in_force: >-
+        14. NO IMPLIED INDEPENDENCE OR NEW STOCHASTIC ROLE, BUT ONE FOR
+        NATURAL HAZARDS. One shared cause uses one joint kernel over its
+        complete carrier. V1 has no tensor declaration; its one
+        parallel-independence declaration is decision 15's, for actors'
+        choices. Recognizer and Intent remain deterministic. ExternalEvent
+        remains deterministic, except that an ExternalEvent of a declared
+        natural-hazard kind may hold one kernel under decisions 2 to 5 and 9:
+        its masses may read material state, and its branches carry only
+        governed destroying or burdening rows (ADR224 decision 4) or no
+        effect. No universal sigmoid, empirical sampler, alternate RNG,
+        stochastic recognizer, stochastic intent, authored terminal route, or
+        other stochastic shock is authorized.
+    - record: ADR248_finite_material_transition_kernels
+      place: decision 15 (new)
+      text_in_the_record: none; the record has fourteen decisions.
+      law_in_force: >-
+        15. ACTORS' CHOICES. An actor's choice is one kernel of a Mechanic
+        rule, local to the actor's own node. Its branches are the declared
+        acts of the actor's kind, in declaration order, and include one act
+        of doing nothing that is always open. Its one write is the act chosen
+        for the next period, by update-node on literal self. The Intent that
+        carries the act out stays deterministic and reads that write. An act
+        that the rules do not open this period, or that the actor cannot
+        afford, has mass zero. The masses of the open acts come either from a
+        recorded answer of a pinned decision model or, where the period
+        records no answer for that actor, from the actor's ranking: all mass
+        on the open act that ranks first by yield per unit spent toward its
+        stated aim (ADR184), ties broken by enum order. A recorded answer is
+        asked after the previous period closes, about the actor's sheet: what
+        that actor may know, written by a fixed form for its kind. It is
+        admitted before any rule runs, as engine-written numeric fields on
+        the actor's own node that no rule may write. An answer that does not
+        cover the open acts exactly, or gives them a zero total, refuses at
+        admission; it never falls back to the ranking. In one period the
+        choice kernels of different actors are independent given the state as
+        the previous period closed it. The loader refuses a choice kernel
+        whose masses or guards read a field that a rule of the same period
+        writes before it, or that another choice kernel writes. No other
+        kernel takes a mass from a decision model, and no modifier applies to
+        a recorded answer.
+    - record: ADR224_bsl_causal_composition_contract
+      place: decision 4
+      text_in_the_record: >-
+        ExternalEvent and Intent have no allowance rows. The production CI
+        sentinel requires exact set equality between each non-Mechanic
+        production rule's complete effect footprint and its
+        `GOVERNED_EFFECT_ALLOWANCES` rows, and it requires unique allowance
+        keys.
+      law_in_force: >-
+        ExternalEvent and Intent have no allowance rows. The production CI
+        sentinel requires exact set equality between each non-Mechanic
+        production rule's complete effect footprint and its
+        `GOVERNED_EFFECT_ALLOWANCES` rows, and it requires unique allowance
+        keys. A Mechanic rule that holds an actor's choice kernel (ADR248
+        decision 15) is held to the same exact set equality against one
+        actor-choice row, which names only the chosen-act field of its actor
+        kind.
+      note: >-
+        The draft records that "Intent have no allowance rows" is already
+        overtaken by the rows of ADR262, ADR291 and ADR301. This record does
+        not repair that restatement.
+    - record: ADR240_replay_action_tick_content_identity
+      place: the fixed outer preimage
+      text_in_the_record: >-
+        The fixed outer preimage binds `ReplaySessionIdV1`, resolve tick,
+        `ReplaySeed`, RNG V2, content and reference digests, prepared
+        mechanics, stable prior and result worlds, the ordered
+        accepted-action batch, and the exact tick payload.
+      law_in_force: >-
+        The fixed outer preimage binds `ReplaySessionIdV1`, resolve tick,
+        `ReplaySeed`, RNG V2, content and reference digests, prepared
+        mechanics, stable prior and result worlds, the ordered
+        accepted-action batch, the ordered recorded decision-model answers
+        and recorded absences, and the exact tick payload.
+    - record: ADR093_amendments_v_w_x
+      place: decision, Amendment V
+      text_in_the_record: no LLM in the input path per ruling R4
+      law_in_force: >-
+        Superseded for the one seam only: a pinned decision model may supply
+        the recorded odds of a single non-player actor's choice, as Article V
+        and Amendment AJ state and as the Game Design Standard's v4 addendum
+        says in its paragraph "Decision models". No other model touches the
+        input path.
+  stays_forbidden:
+    note: >-
+      The draft's section 8, word for word. Its line numbers are at commit
+      81d569253, before Amendment AN was written in.
+    items:
+      - >-
+        1. Dice for what groups of households do: who joins, pays, moves or
+        rises (ADR328 D2; AM, lines 415 to 426).
+      - >-
+        2. Dice for an actor whose node stands for many members: a household
+        group, a class, a particle, or "the landlords of a county" (section
+        6).
+      - >-
+        3. A model asked inside a period, or any model process taking part in
+        adjudication (Article V, lines 147 to 149).
+      - >-
+        4. A replay, restart or retry that asks the model again; an answer
+        recomputed and presented as the original (AJ as amended; decision
+        15).
+      - >-
+        5. An absent answer left unrecorded, or an invalid answer silently
+        replaced by the ranking (Article V, lines 138 to 140).
+      - >-
+        6. Generated text in the input path; narration in the tick hash; a
+        narrator that reads a sheet or an answer beyond the player's fog
+        (Standard, line 181; the addendum paragraph).
+      - >-
+        7. A mass from a model for anything but one non-player actor's
+        choice: no storms, sparks, recognizers, events, shocks, prices or
+        player acts by model ("No other kernel takes a mass from a model").
+      - >-
+        8. An act with positive mass that the rules did not open, or that the
+        actor cannot afford (decision 15).
+      - >-
+        9. A modifier on a recorded answer: a temperature, a sharpening, a
+        floor, a threshold, a tilt, or a renormalization after the fact (AM,
+        lines 425 to 426; note 32's D2, "conditions go in the domain or in
+        the arrow; they never go on the output", lines 459 to 460).
+      - >-
+        10. A second source of chance, or a draw outside the kernel's ticket
+        (AJ, lines 353 to 355; ADR248 decision 5).
+      - >-
+        11. One actor's choice reading another actor's draw, or a field
+        written earlier in the same period (decision 15's loader refusal).
+      - >-
+        12. Several actors asked together in one question (design rule A3),
+        or a model that keeps memory between questions (design, section 4:
+        "long memory lives in OBJECTS").
+      - >-
+        13. A sheet that shows an actor what it may not know: "hidden edges,
+        actors, attributes or undisclosed player intents" (ADR291, lines 31
+        to 32; Article V, lines 157 to 160 as amended).
+      - >-
+        14. A choice Mechanic that writes anything but its chosen-act field
+        (ADR224 decision 4 as amended).
+      - >-
+        15. A stochastic `Intent`; the act is carried out deterministically
+        (AJ, lines 352 to 353, kept).
+      - >-
+        16. Dice for one side only, state actors but not organizations or the
+        reverse: "Neither side gets a privileged mechanic"
+        (`ai/decisions/ADR184_capacity_belongs_to_organizations.yaml`, line
+        61).
+      - >-
+        17. Dice where a rule is already ruled for that actor: the County
+        Review's list (ADR301 R2); the firms' rules of 21 and 22 November;
+        skimming, which "is never a random roll"
+        (`docs/gameplay/2026-10-26-peacetime-economic-verbs-design.md`, lines
+        578 to 579).
+      - >-
+        18. A campaign that cannot be played without the weights (ADR096,
+        line 33, "Mute is always legal"; the addendum paragraph).
+      - >-
+        19. A remote service feeding a running game: the Metropole
+        "observes-never-adjudicates"
+        (`ai/decisions/ADR093_amendments_v_w_x.yaml`, lines 48 to 49).
+      - >-
+        20. Fed-trap offers drawn from "an independent random table"
+        (`docs/gameplay/2026-10-26-combat-design.md`, lines 320 to 321). A
+        menu built from the agency's own dossiers stays lawful.
+  alternatives_rejected:
+    - Two amendments, AN for storms and AO for actors' dice (section 7, 1 (b)).
+    - v4.5.0 and v4.6.0 for two amendments, or v5.0.0 (section 7, 2 (b) and (c)).
+    - The evidence class Calibrated, or a class that follows the menu and costs with the masses' source only in the receipt (section 7, 3 (b) and (c)).
+    - An edit of the Standard's line 181 in place (section 7, 4 (b)).
+    - A non-player act carried out in N+1, which needs Article III changed (section 7, 5 (b)).
+    - A menu with no act of doing nothing (section 7, 6 (b)).
+    - The City PD's selection taken as a rule already ruled, with no dice (section 7, 7 (a)).
+    - Reusing Amendment AL or v4.3.0.
+  affected_commitments:
+    - Amendment AM is unchanged. What households do in answer still follows from its construct (ADR328 D2).
+    - Article III is unchanged. Player and non-player actors still act through the same declared causal machinery.
+    - The Game Design Standard's July text keeps its bytes. Its v4 addendum gains the paragraph "Decision models".
+    - ADR093, ADR224, ADR240 and ADR248 keep their bytes. This record supersedes their named sentences only.
+    - ADR291's budget, jurisdiction and knowledge bounds for the City PD are unchanged.
+    - Rules already ruled for an actor stand and take no dice (ADR328 D1).
+  transition:
+    previous_constitution:
+      version: '4.4.0'
+      git_blob: f6ce1f8759330094fdb45eaaadd886e27561a122
+    new_constitution_version: '4.5.0'
+    amendment: AN
+    treatment: >-
+      No campaign format changes until the plan's activation; then the change
+      is one way, as ADR248 decision 11 has it. Historical records keep their
+      bytes. The signature builds nothing by itself.
+  verification: |
+    The Constitution header, footer and Amendment AN state v4.5.0. The live
+    pins of the Constitution version state v4.5.0, and the governance tests
+    pass. `mise run check:adr-catalog` passes with this record in the index.
+    The texts of Amendment AJ, Article V and the Standard's paragraph equal
+    the signed draft. Historical records keep their bytes.
+
+    When the dice and the storms are built, their tests must show these
+    facts. The same seed and the same records give the same history. The
+    model off gives a whole game on the ranking. Removing the model changes
+    odds, never what is possible. A recorded absence replays as the ranking.
+    An invalid answer refuses at admission. Reordering or adding an
+    unrelated actor's choice changes no other draw. No choice kernel reads
+    another's write. A storm's draw replays exactly from the seed, and its
+    branches only destroy or burden, or have no effect.
+  lead_readings_for_the_director_to_check:
+    - >-
+        The City PD, when it rolls, answers a period later than it does
+        today. S8 and S9 together give this: the model reads how period N
+        closed, the City PD's roll among its cases falls in N+1, and the
+        visit is carried out in N+2. ADR291 says the visit is "selected from
+        the agency's own cases and resolved in the next period", which still
+        holds from the roll to the visit. ADR291 also says "State and player
+        material effects enter the same next four-week period". For a
+        rolled choice that sentence no longer holds: the Director's answer
+        on tempo makes a rolled institution a period slower than the
+        player, and the question named the City PD's pace of today. Read
+        here as: the tempo answer governs a rolled choice, and ADR291's
+        budget, jurisdiction and knowledge bounds are unchanged. This record
+        does not list that sentence under partially_supersedes until the
+        Director confirms the reading.
+  open_questions:
+    - >-
+        ADR096 D4 gives the AI role "SELECT on Hoist projection views +
+        INSERT on narrator-prose and embedding tables ONLY". The process
+        that asks the decision model reads actors' sheets and writes
+        answers, which that role does not allow. It needs its own boundary
+        decision with the plan, as the signed draft says.
+    - >-
+        The storm draft's open points stay open until storms are planned:
+        whether a branch of the timeline keeps its replay session, the
+        words "drawn once" in the design of 21 November (A22), and whether
+        a storm may write without a projection.
+    - >-
+        ADR300, the record of Amendment AM, is still "proposed", and its
+        commit says AM must not merge to dev or main while it is. Amendment
+        AN's version stands on AM's. The Director's ratification of AM is
+        owed before this branch can merge.
+    - >-
+        Four documents restated the old law and are restated in the same
+        commit, each saying that nothing is built: NORTH_STAR.md,
+        docs/concepts/event-system.rst, docs/reference/bsl-language.rst and
+        ai/bsl-architecture-standard.md. The reference pages change again
+        when the forms are built.
+  related:
+    - ADR093_amendments_v_w_x
+    - ADR184_capacity_belongs_to_organizations
+    - ADR224_bsl_causal_composition_contract
+    - ADR240_replay_action_tick_content_identity
+    - ADR248_finite_material_transition_kernels
+    - ADR291_first_state_opponent_observation
+    - ADR300_amendment_am_no_imposed_functional_form
+    - ADR328_dice_for_actors_shared_custom_approved_agencies_framed

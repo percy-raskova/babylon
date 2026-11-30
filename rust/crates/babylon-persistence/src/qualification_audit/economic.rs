@@ -1,4 +1,5 @@
 //! Compact evidence from already authenticated receipts; never simulation authority.
+use crate::household_sellers::{self, SellerRowsError};
 use babylon_material_circuit::{
     AccountId, AidOutcome, CapitalContributionReceipt, CashTransferPurpose, DistributionReceipt,
     EquipmentWearReceipt, FinalDemandPrincipalId, GoodId, HouseholdConsumptionReceipt,
@@ -55,8 +56,9 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 type QuantityTotals = BTreeMap<(GoodId, UnitId), NativeQuantity>;
+/// A need's demand rows: one for each of its sellers.
 type DemandIndex<'a> =
-    BTreeMap<(FinalDemandPrincipalId, GoodId, UnitId), &'a HouseholdDemandReceipt>;
+    BTreeMap<(FinalDemandPrincipalId, GoodId, UnitId), Vec<&'a HouseholdDemandReceipt>>;
 type PaymentKey = (u8, u8, [u8; 32]);
 fn payment_key(purpose: MoneyTransferPurpose) -> Option<PaymentKey> {
     let (tag, order) = match purpose {
@@ -375,13 +377,24 @@ impl Audit {
         index: &PeriodIndex,
         quantities: &mut QuantityTotals,
     ) -> Result<DemandIndex<'a>> {
-        let mut demand = BTreeMap::new();
+        let mut demand = DemandIndex::new();
+        // A need with several rows is dealt over several sellers: its ids name the seller.
+        let mut counts = BTreeMap::<_, usize>::new();
         for row in rows {
+            *counts
+                .entry((row.principal_id, row.good_id, row.unit_id))
+                .or_default() += 1;
+        }
+        let mut sellers = BTreeSet::new();
+        for row in rows {
+            let key = (row.principal_id, row.good_id, row.unit_id);
             if row.period != tick
                 || row.order_id
-                    != babylon_material_circuit::recurring_household_order_id(
+                    != babylon_material_circuit::household_order_id(
                         tick,
-                        (row.principal_id, row.good_id, row.unit_id),
+                        key,
+                        row.retailer_site_id,
+                        counts.get(&key).is_some_and(|count| *count > 1),
                     )
                 || row.admitted_quantity > row.requested_quantity
                 || row.fulfilled_quantity > row.admitted_quantity
@@ -389,12 +402,10 @@ impl Audit {
             {
                 return Err(Refusal::Quantity);
             }
-            if demand
-                .insert((row.principal_id, row.good_id, row.unit_id), row)
-                .is_some()
-            {
+            if !sellers.insert((key, row.retailer_site_id)) {
                 return Err(Refusal::Duplicate);
             }
+            demand.entry(key).or_default().push(row);
             let order = OutboundOrderId::LocalFinalDemand(row.order_id);
             let reserve = MoneyLocation::PurchaseReserve(order);
             for (purpose, from, to, quantity) in [
@@ -448,29 +459,43 @@ impl Audit {
             let q = quantities.entry((row.good_id, row.unit_id)).or_default();
             add(&mut q.consumed, row.consumed_quantity)?;
             add(&mut q.unmet, row.unmet_quantity)?;
-            if let Some(d) = demand.get(&(row.principal_id, row.good_id, row.unit_id)) {
-                // Conservative lower bound: opening stock is consumed before purchases.
-                // Aid may also supply goods, so count only matching actual retail handoffs.
-                let actual = index
-                    .handoffs
-                    .get(&(
-                        d.order_id,
-                        d.principal_id,
-                        d.retailer_site_id,
-                        d.good_id,
-                        d.unit_id,
-                    ))
-                    .copied()
-                    .unwrap_or(0);
-                if actual != d.fulfilled_quantity {
-                    return Err(Refusal::Unit);
+            if let Some(rows) = demand.get(&(row.principal_id, row.good_id, row.unit_id)) {
+                // The need is the sum over its sellers; each row's handoffs must match its own fulfilled units.
+                let mut actual = 0;
+                for d in rows {
+                    let handed = index
+                        .handoffs
+                        .get(&(
+                            d.order_id,
+                            d.principal_id,
+                            d.retailer_site_id,
+                            d.good_id,
+                            d.unit_id,
+                        ))
+                        .copied()
+                        .unwrap_or(0);
+                    if handed != d.fulfilled_quantity {
+                        return Err(Refusal::Unit);
+                    }
+                    add(&mut actual, handed)?;
                 }
                 let aid = index
                     .aid
                     .get(&(row.principal_id, row.good_id, row.unit_id))
                     .copied()
                     .unwrap_or(0);
-                let preexisting = d.opening_stock.checked_add(aid).ok_or(Refusal::Overflow)?;
+                // The rows of a need agree on its opening stock (`totals` refuses rows that differ).
+                let need =
+                    household_sellers::totals(rows.iter().copied()).map_err(
+                        |error| match error {
+                            SellerRowsError::Arithmetic => Refusal::Overflow,
+                            _ => Refusal::Quantity,
+                        },
+                    )?;
+                let preexisting = need
+                    .opening_stock
+                    .checked_add(aid)
+                    .ok_or(Refusal::Overflow)?;
                 add(
                     &mut q.purchased_consumption_lower_bound,
                     row.consumed_quantity
@@ -1062,5 +1087,197 @@ impl Audit {
             .checked_add(self.installations.len())
             .ok_or(Refusal::Overflow)?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use babylon_kernel::currency::Currency;
+
+    const TICK: u64 = 3;
+
+    fn site(id: u8) -> SiteId {
+        SiteId::from_bytes([id; 32])
+    }
+    fn key() -> (FinalDemandPrincipalId, GoodId, UnitId) {
+        (
+            FinalDemandPrincipalId::from_bytes([1; 32]),
+            GoodId::from_bytes([7; 32]),
+            UnitId::from_bytes([8; 32]),
+        )
+    }
+    /// A receipt row of care for a need of 10 units, all of its part bought, with the id the engine writes.
+    fn row(seller: u8, part: u64, price: i128, shared: bool) -> HouseholdDemandReceipt {
+        let (principal_id, good_id, unit_id) = key();
+        HouseholdDemandReceipt {
+            period: TICK,
+            principal_id,
+            retailer_site_id: site(seller),
+            good_id,
+            unit_id,
+            order_id: babylon_material_circuit::household_order_id(
+                TICK,
+                key(),
+                site(seller),
+                shared,
+            ),
+            opening_stock: 0,
+            required_quantity: 10,
+            desired_quantity: 10,
+            requested_quantity: part,
+            admitted_quantity: part,
+            fulfilled_quantity: part,
+            expired_quantity: 0,
+            unit_price: Currency::from_micro_units(price),
+        }
+    }
+    /// The payments of the rows' orders and the handoffs of their fulfilled units.
+    fn index_of(rows: &[HouseholdDemandReceipt]) -> PeriodIndex {
+        let mut index = PeriodIndex::default();
+        for d in rows {
+            let order = OutboundOrderId::LocalFinalDemand(d.order_id);
+            let reserve = MoneyLocation::PurchaseReserve(order);
+            let value = |q: u64| i128::from(q) * d.unit_price.micro_units();
+            index.payments.insert(
+                (0, 1, d.order_id.as_bytes()),
+                PaymentTotal {
+                    from: MoneyLocation::Cash(AccountId::Household(d.principal_id)),
+                    to: reserve,
+                    amount: value(d.admitted_quantity),
+                },
+            );
+            index.payments.insert(
+                (1, 1, d.order_id.as_bytes()),
+                PaymentTotal {
+                    from: reserve,
+                    to: MoneyLocation::Cash(AccountId::Site(d.retailer_site_id)),
+                    amount: value(d.fulfilled_quantity),
+                },
+            );
+            index.handoffs.insert(
+                (
+                    d.order_id,
+                    d.principal_id,
+                    d.retailer_site_id,
+                    d.good_id,
+                    d.unit_id,
+                ),
+                d.fulfilled_quantity,
+            );
+        }
+        index
+    }
+    fn consumption(consumed: u64) -> HouseholdConsumptionReceipt {
+        let (principal_id, good_id, unit_id) = key();
+        HouseholdConsumptionReceipt {
+            period: TICK,
+            principal_id,
+            good_id,
+            unit_id,
+            required_quantity: 10,
+            available_quantity: 10,
+            consumed_quantity: consumed,
+            unmet_quantity: 10 - consumed,
+            closing_quantity: 10 - consumed,
+        }
+    }
+    fn care_rows(shared: bool) -> [HouseholdDemandReceipt; 2] {
+        [row(1, 6, 10_000_000, shared), row(2, 4, 12_500_000, shared)]
+    }
+
+    #[test]
+    fn two_rows_of_a_need_with_seller_ids_are_admitted_and_counted_ten_bought() {
+        let rows = care_rows(true);
+        let index = index_of(&rows);
+        let mut quantities = QuantityTotals::new();
+        let demand = Audit::household_orders(&rows, TICK, &index, &mut quantities)
+            .expect("two sellers of one need");
+        assert_eq!(demand[&key()].len(), 2);
+        assert_eq!(quantities[&(key().1, key().2)].purchased, 10);
+        Audit::household_consumption(&[consumption(10)], TICK, &index, &demand, &mut quantities)
+            .expect("each row's handoffs match its own fulfilled units");
+        let q = &quantities[&(key().1, key().2)];
+        assert_eq!((q.consumed, q.purchased_consumption_lower_bound), (10, 10));
+    }
+
+    #[test]
+    fn two_rows_of_a_need_with_the_one_row_id_are_refused() {
+        let rows = care_rows(false);
+        let index = index_of(&rows);
+        let mut quantities = QuantityTotals::new();
+        assert_eq!(
+            Audit::household_orders(&rows, TICK, &index, &mut quantities).err(),
+            Some(Refusal::Quantity)
+        );
+    }
+
+    #[test]
+    fn one_row_with_the_one_row_id_reads_as_before() {
+        let rows = [row(1, 10, 10_000_000, false)];
+        let index = index_of(&rows);
+        let mut quantities = QuantityTotals::new();
+        let demand = Audit::household_orders(&rows, TICK, &index, &mut quantities)
+            .expect("today's single row");
+        assert_eq!(demand[&key()].len(), 1);
+        assert_eq!(quantities[&(key().1, key().2)].purchased, 10);
+    }
+
+    #[test]
+    fn two_rows_of_a_need_at_one_seller_are_a_duplicate() {
+        let rows = [row(1, 5, 10_000_000, true), row(1, 5, 10_000_000, true)];
+        let index = index_of(&rows);
+        let mut quantities = QuantityTotals::new();
+        assert_eq!(
+            Audit::household_orders(&rows, TICK, &index, &mut quantities).err(),
+            Some(Refusal::Duplicate)
+        );
+    }
+
+    #[test]
+    fn a_handoff_that_differs_from_its_own_rows_fulfilled_units_is_refused() {
+        let rows = care_rows(true);
+        let mut index = index_of(&rows);
+        let mut quantities = QuantityTotals::new();
+        let demand = Audit::household_orders(&rows, TICK, &index, &mut quantities)
+            .expect("two sellers of one need");
+        // The first seller handed 5 of its 6: the rows' sum (9) is not the need's 10, and row by row it is wrong.
+        for (handoff, units) in &mut index.handoffs {
+            if handoff.2 == site(1) {
+                *units = 5;
+            }
+        }
+        assert_eq!(
+            Audit::household_consumption(
+                &[consumption(10)],
+                TICK,
+                &index,
+                &demand,
+                &mut quantities
+            )
+            .err(),
+            Some(Refusal::Unit)
+        );
+    }
+
+    #[test]
+    fn rows_of_a_need_that_disagree_on_its_opening_stock_are_refused() {
+        let mut rows = care_rows(true);
+        rows[1].opening_stock = 1;
+        let index = index_of(&rows);
+        let mut quantities = QuantityTotals::new();
+        let demand = Audit::household_orders(&rows, TICK, &index, &mut quantities)
+            .expect("the order ids and payments agree");
+        assert_eq!(
+            Audit::household_consumption(
+                &[consumption(10)],
+                TICK,
+                &index,
+                &demand,
+                &mut quantities
+            )
+            .err(),
+            Some(Refusal::Quantity)
+        );
     }
 }

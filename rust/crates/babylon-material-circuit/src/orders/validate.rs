@@ -1,0 +1,131 @@
+//! The check of the orders against the opening state, as a whole and before anything closes.
+
+use super::error::{OrderKind, PeriodOrderError};
+use super::model::PeriodOrders;
+use crate::{AccountId, CircuitAccounting, MaterialCatalog, MaterialCircuitState};
+use babylon_kernel::currency::Currency;
+use std::collections::BTreeMap;
+
+/// Whether every key of the rows is greater than the one before: sorted, and no key twice.
+fn increasing<T, K: Ord>(rows: &[T], key: impl Fn(&T) -> K) -> bool {
+    rows.windows(2).all(|pair| key(&pair[0]) < key(&pair[1]))
+}
+
+/// Every list strictly increasing by its key (the keys are those of `PeriodOrders`).
+///
+/// # Errors
+/// `NotCanonical` for a list out of its key order or a key twice.
+pub(crate) fn canonical(orders: &PeriodOrders) -> Result<(), PeriodOrderError> {
+    let held = increasing(&orders.rates, |r| (r.site_id, r.unit_id))
+        && increasing(&orders.withheld, |r| r.member_id)
+        && increasing(&orders.above_rolls, |r| r.member_id)
+        && increasing(&orders.floors, |r| r.pool_id)
+        && increasing(&orders.moves, |r| (r.host_pool, r.to_member, r.from_member))
+        && increasing(&orders.fund_payments, |r| (r.organization, r.household))
+        && increasing(&orders.wage_shares, |r| (r.payer, r.organization));
+    if held {
+        Ok(())
+    } else {
+        Err(PeriodOrderError::NotCanonical)
+    }
+}
+
+/// The first kind of order, in the order of the plan, that is not built and is asked for.
+fn first_not_built(orders: &PeriodOrders) -> Option<OrderKind> {
+    [
+        (!orders.rates.is_empty(), OrderKind::Rate),
+        (!orders.withheld.is_empty(), OrderKind::Withheld),
+        (!orders.above_rolls.is_empty(), OrderKind::AboveRolls),
+        (!orders.floors.is_empty(), OrderKind::Floor),
+        (!orders.moves.is_empty(), OrderKind::Staffing),
+    ]
+    .into_iter()
+    .find_map(|(asked, kind)| asked.then_some(kind))
+}
+
+/// Check the orders against the opening: nothing is changed, the first refusal is returned.
+///
+/// # Errors
+/// A `PeriodOrderError`, in the order of the plan's Task 1, Step 6.
+pub(crate) fn validate(
+    _catalog: &MaterialCatalog,
+    opening: &MaterialCircuitState,
+    orders: &PeriodOrders,
+) -> Result<(), PeriodOrderError> {
+    if orders.period != opening.period {
+        return Err(PeriodOrderError::WrongPeriod {
+            orders: orders.period,
+            opening: opening.period,
+        });
+    }
+    if orders.is_empty() {
+        return Ok(());
+    }
+    let CircuitAccounting::Monetary(economy) = &opening.accounting else {
+        return Err(PeriodOrderError::NotMonetary);
+    };
+    canonical(orders)?;
+    if let Some(kind) = first_not_built(orders) {
+        return Err(PeriodOrderError::NotBuilt(kind));
+    }
+    let household_known = |household| {
+        opening
+            .final_demand_principals
+            .iter()
+            .any(|principal| principal.id == household)
+    };
+    let mut ordered: BTreeMap<_, i128> = BTreeMap::new();
+    for payment in &orders.fund_payments {
+        if economy
+            .book
+            .cash(AccountId::Organization(payment.organization))
+            .is_err()
+        {
+            return Err(PeriodOrderError::UnknownOrganization(payment.organization));
+        }
+        if !household_known(payment.household) {
+            return Err(PeriodOrderError::UnknownHousehold(payment.household));
+        }
+        if payment.amount.micro_units() <= 0 {
+            return Err(PeriodOrderError::PaymentNotPositive);
+        }
+    }
+    for payment in &orders.fund_payments {
+        let sum = ordered.entry(payment.organization).or_insert(0);
+        *sum = sum
+            .checked_add(payment.amount.micro_units())
+            .ok_or(PeriodOrderError::Arithmetic)?;
+    }
+    for (organization, sum) in ordered {
+        let cash = economy
+            .book
+            .cash(AccountId::Organization(organization))
+            .map_err(|_| PeriodOrderError::UnknownOrganization(organization))?;
+        if sum > cash.micro_units() {
+            return Err(PeriodOrderError::FundShort {
+                organization,
+                cash,
+                ordered: Currency::from_micro_units(sum),
+            });
+        }
+    }
+    for share in &orders.wage_shares {
+        if !household_known(share.payer) {
+            return Err(PeriodOrderError::UnknownHousehold(share.payer));
+        }
+        if economy
+            .book
+            .cash(AccountId::Organization(share.organization))
+            .is_err()
+        {
+            return Err(PeriodOrderError::UnknownOrganization(share.organization));
+        }
+        if share.share_bps == 0 || share.share_bps > 10_000 {
+            return Err(PeriodOrderError::WageShareOutOfRange {
+                payer: share.payer,
+                share_bps: share.share_bps,
+            });
+        }
+    }
+    Ok(())
+}

@@ -4,7 +4,7 @@
 <!-- vale ste.NounClusters = NO -->
 <!-- vale Vale.Spelling = NO -->
 
-**Version 4.2.0**
+**Version 4.5.0**
 
 **Ratified:** 2026-08-22
 
@@ -78,6 +78,11 @@ alignment, historical path, or terminal pattern. Governed recognizers can name
 outcome patterns, but recognition only describes a world state. Recognition
 does not force that state to occur.
 
+No functional form — sigmoid included — may be imposed on mechanics;
+sigmoid-shaped behavior must emerge from P(revolution)/P(acquiescence)
+dynamics and the algebraic Lawverian operations. Amendment AM records this
+rule and states how it is applied.
+
 Player and non-player actors act through the same declared causal machinery.
 Actions must have an eligible actor, a target, and a cost or constraint. They
 must also give a preview of what the actor can know and a later receipt that
@@ -126,9 +131,9 @@ mechanic's response shape or dictate its result.
 Determinism establishes computational identity, not scientific truth. The
 engine must produce the same ordered events, state, and world hash from the
 same canonical input. That input includes the initial state, content, player
-and non-player intents, reference digests, and random seed. Nondeterminism,
-unchecked overflow, noncanonical serialization, and silent degradation are
-defects.
+and non-player intents, recorded decision-model answers and their recorded
+absences, reference digests, and random seed. Nondeterminism, unchecked
+overflow, noncanonical serialization, and silent degradation are defects.
 
 Required inputs that are absent or invalid must fail loudly. A subsystem must
 not silently skip its work, substitute a plausible default, or leave a
@@ -150,9 +155,12 @@ transaction acknowledges it. SQLite and pinned columnar artifacts remain
 reference-build inputs, never mutable campaign state.
 
 State is data, the engine is transformation, and clients are projections. AI
-can observe, retrieve knowledge allowed by fog, and narrate with citations. AI
-must not adjudicate mechanics or retrieve hidden ledger truth. A client can
-emit intent but must not mutate authoritative state directly.
+can observe, retrieve knowledge allowed by fog, and narrate with citations. A
+pinned decision model can also supply, between periods, the odds of one
+non-player actor's choice among the acts the rules open to it, from what that
+actor may know, as Amendment AJ states. AI must not adjudicate mechanics or
+retrieve hidden ledger truth. A client can emit intent but must not mutate
+authoritative state directly.
 
 The graph exposes native hyperedges. Amendment AG keeps attributed membership
 as a first-class, typed, hash-covered element. A native n-ary membership must
@@ -171,7 +179,9 @@ the finite material transition kernel
 bundles. A deterministic mechanic is the Dirac case. A kernel cannot range
 over event names, terminal routes, historical outcomes, or undeclared world
 mutations. Scheduled kernels compose through the same sequential causal order
-as deterministic mechanics. No declaration of parallel independence exists.
+as deterministic mechanics. One declaration of parallel independence exists:
+the choices of different actors in one period, given the state as the
+previous period closed it.
 
 Behavioral contracts must outlive any implementation. Canonical byte layouts,
 golden traces, schemas, property laws, replay checks, scenario tests, and
@@ -314,10 +324,11 @@ material effect bundles. It cannot distribute over events, victory or defeat,
 terminal routes, historical outcomes, or a hidden downstream result. A shared
 cause requires one joint kernel over its whole governed carrier. Babylon does
 not infer independence between separately authored quantities, and v1 adds no
-tensor or parallel-independence declaration. A kernel paired with a finite
-projection keeps all material writes carrier-local: it can update only its
-literal `self` node. A write to another node, an edge, a hyperedge, or graph
-shape requires a joint carrier kernel and is not exactly enumerable in v1.
+tensor declaration. It adds one parallel-independence declaration, for the
+choices of actors stated below. A kernel paired with a finite projection keeps
+all material writes carrier-local: it can update only its literal `self` node.
+A write to another node, an edge, a hyperedge, or graph shape requires a joint
+carrier kernel and is not exactly enumerable in v1.
 
 `Mass`, `Probability`, `Intensity`, and dialectical weight are distinct.
 `Mass` is exact allocation input for a finite kernel. `Probability` remains a
@@ -344,10 +355,37 @@ elements. A failed tick publishes no state, event, choice receipt, completed
 time, or identity. Event observation and receipt observation must not alter a
 material trajectory.
 
-AJ grants no stochastic authority to `Recognizer`, `ExternalEvent`, or
-`Intent`. It adds no universal sigmoid, empirical-distribution sampler,
-alternate RNG, arbitrary event forecast, or authored terminal branch. The
-kernel RNG remains a private realization seam. Exact language, ticket,
+An actor's choice is one kernel of a `Mechanic` rule, local to the actor's own
+node. Its branches are the declared acts of the actor's kind. Its one write is
+the act chosen for the next period, on its literal `self` node, with or
+without a projection. The `Intent` that carries the act out remains
+deterministic and reads that write. An act that the rules do not open to the
+actor this period, or that it cannot afford, has mass zero. The masses of the
+open acts may be read from a recorded answer of a pinned decision model: a
+model that returns probabilities over a given list and generates no text. It
+is asked between periods about what that actor may know. Its answer, or the
+recorded absence of one, is stored with the period as canonical input. A
+replay reads the record and never asks again. The answer becomes exact mass
+only through the one governed conversion, and the ticket draw is the kernel's
+own. Where the period records no answer, the choice is the Dirac case at the
+open act that the actor's own ranking puts first. The choice kernels of
+different actors in one period are declared independent given the state as the
+previous period closed it: each reads that state and its own record, and none
+reads another's draw. A common reading of that state is a shared condition,
+not a shared cause. An actor's choice receipt also records the open acts, the
+source of the masses, the model's revision and weights digest, and the digest
+of what the model was shown. No other kernel takes a mass from a model.
+
+AJ grants no stochastic authority to `Recognizer` or `Intent`. It grants
+`ExternalEvent` one, for natural hazards only. An `ExternalEvent` of a
+declared natural-hazard kind may realize one finite kernel in a period,
+through the governed replay key, the one ticket draw and the choice receipt
+that every finite-kernel choice uses. Its masses may read that period's
+material state. Its branches carry only destroying or burdening effects that
+governed allowance rows name, or no effect. Every other `ExternalEvent`
+remains deterministic. AJ adds no universal sigmoid, empirical-distribution
+sampler, alternate RNG, arbitrary event forecast, or authored terminal branch.
+The kernel RNG remains a private realization seam. Exact language, ticket,
 projection, receipt, persistence, and migration rules live in
 `ai/decisions/ADR248_finite_material_transition_kernels.yaml` and the governed
 BSL and determinism references.
@@ -380,10 +418,136 @@ AK advances the Constitution from v4.1.0 to v4.2.0. Its behavioral contract is
 `contracts/simulation_interval_v1.yaml`; its transition record is
 `ai/decisions/ADR257_four_week_simulation_interval.yaml`.
 
+### Amendment AM — No Imposed Functional Form
+
+On 2026-07-29 the Director ruled, as ruling (5) of
+`ai/decisions/ADR172_amendment_ae_refoundation_ratified.yaml`:
+
+> NO functional form — sigmoid included — may be IMPOSED on mechanics;
+> sigmoid-shaped behavior must EMERGE from P(revolution)/P(acquiescence)
+> dynamics and the algebraic Lawverian operations.
+
+The v4 text did not carry that sentence. Agent guidance carried a narrower
+form that named only a sigmoid and a fixed response curve. On 2026-11-19 the
+Director ruled that ruling (5) survives as written and directed that the
+Constitution be modified. Amendment AM adds the ruling to Article III in its
+own words, and states how the rule is applied.
+
+In this rule a functional form is a response shape that a designer
+stipulates: a curve, or a constant placed to set where or how steeply a
+response turns. Accounting identities, conservation, and the declared
+Designed quantities of Article IV, such as a price, a tax rate, a recipe, or
+the cost of an act, are not response shapes. Article IV stays in force. It
+already forbids historical data to silently set a mechanic's response shape.
+
+A response shape is lawful only as a result. ADR173 ruling (1) set the
+construct for the survival curve: the response of a class is the measure of
+its members whose wealth clears subsistence, and the steepness of the curve
+is the class's actual wealth dispersion. ADR175 ruling (1) extended that
+treatment to every confirmed imposed-form site. Amendment AM states the
+construct in general. A rule decides for one member of a population by
+comparing material amounts that the causal circuit holds for that member:
+what it has, what it needs, what it stands to gain or lose, and what an act
+costs it. The response of the population is the measure of its members that
+the rule admits. The shape of that response then follows from how those
+amounts are spread across the members.
+
+Three forms stay prohibited. A rule must not compare a member's amount with a
+constant placed to set where the response turns. A rule must not apply a
+comparison, a curve, or a shape parameter to the mean or another bare summary
+of a population. A rule must not carry a parameter whose only role is the
+steepness, midpoint, or curvature of a response. ADR176 ruling (17) already
+requires coarse carriers to hold dispersion, and it stays in force.
+
+Amendment AM settles one point that ruling (5) left open. A comparison of
+material amounts for one member is one of the algebraic operations from which
+a response can emerge. It is not an imposed form. This amendment adds no
+mathematical primitive.
+
+The compact in `AGENTS.md` and the restatement in `NORTH_STAR.md` take the
+ruling's wording. Article IV and Amendment AJ are unchanged. Historical
+records keep their bytes. The dispositions of ADR173 and the posture of
+ADR175 stand. The derivations that ADR175 requires for each family remain
+owed, and each is presented to the Director before it lands. No campaign
+format, state, or stored data changes.
+
+A design that claims an emergent response must show the rule for one member,
+the amounts that the rule compares, and the population that the rule is
+measured over. It must include a mutation test in which removing the
+dispersion changes the response. Review must refuse a rule that takes a
+prohibited form. The Constitution header and footer, the live pins of its
+version, and the governance tests state v4.4.0. This amendment records the
+law. It is not a report that existing rules were audited again.
+
+AM advances the Constitution from v4.2.0 to v4.4.0. Amendment AL and v4.3.0
+name a change that ADR289 repealed, and they are not reused. The transition
+record is `ai/decisions/ADR300_amendment_am_no_imposed_functional_form.yaml`.
+
+### Amendment AN — Storms and Dice for Actors
+
+On 2026-11-27 the Director made two rulings that Amendment AJ and Article V
+forbade. For storms the Director picked "Period by period" and "Answer to the
+world". For single non-player actors the Director picked "Dice for actors
+(Recommended)", recorded as ADR328, D1 to D3. Single non-player actors are
+predictable. The Director ruled dice for them, with odds from a pinned
+decision model, traced to the seed. On 2026-11-28 the Director signed both
+changes as one amendment.
+
+Amendment AN changes the text of Amendment AJ and three passages of Article V:
+the canonical input, what AI may do, and the declaration of parallel
+independence. It permits two things. First, a draw from the campaign's seed
+inside a period, for storms only, whose chance may answer to the world, whose
+outcomes may only destroy or burden, with replay still exact. Second, for each
+single non-player actor, one draw a period among the acts the game's rules
+open to it and that it can afford. The odds of that draw may be read from a
+recorded answer of a pinned decision model. Without a recorded answer the
+actor takes the act its own ranking puts first. Replay stays exact.
+
+The Director also assigned three points. A rolled choice is classed Designed:
+the model and each aim are declared design choices. Every actor's menu has
+"wait", always open and free. The model reads the state as period N closed,
+the kernel draws inside period N+1, and the act it writes is carried out in
+N+2, because Article III makes every material effect a next-period intent.
+
+Amendment AN permits no dice for what groups of households do, no model asked
+inside a period, no model asked again in a replay, and no generated text in
+the input path. An actor whose node stands for many members, such as a
+household group, a class, or a particle, takes no dice. No modifier applies to
+a recorded answer, and no other kernel takes a mass from a model. Every
+`Recognizer`, every `Intent`, and every `ExternalEvent` that is not of a
+declared natural-hazard kind remains deterministic. The transition record
+lists each thing that stays forbidden and the text that forbids it.
+
+Amendment AM is unchanged. What households do in answer still follows from its
+construct. Article III is unchanged. The Game Design Standard's July text
+keeps its bytes; its v4 addendum gains a paragraph on decision models. The
+compact in `AGENTS.md` takes the new sentence of Article V. ADR093, ADR224,
+ADR240, and ADR248 keep their bytes. The transition record supersedes their
+named sentences only and states the law in force.
+
+No campaign format changes until the plan's activation; then the change is one
+way, as ADR248 decision 11 has it. Historical records keep their bytes. The
+signature builds nothing by itself. The dice are built with the public
+agencies, after the pay fight's first part.
+
+Verification must show these facts. The same seed and the same records give
+the same history. The model off gives a whole game on the ranking. Removing
+the model changes odds, never what is possible. A recorded absence replays as
+the ranking. An invalid answer refuses at admission. Reordering or adding an
+unrelated actor's choice changes no other draw. No choice kernel reads
+another's write. A storm's draw replays exactly from the seed, and its
+branches only destroy or burden, or have no effect. The Constitution header
+and footer, the live pins of its version, and the governance tests state
+v4.5.0. This amendment records the law. It is not a report that anything was
+built.
+
+AN advances the Constitution from v4.4.0 to v4.5.0. The transition record is
+`ai/decisions/ADR329_amendment_an_storms_and_dice.yaml`.
+
 ---
 
-**Version:** 4.2.0
+**Version:** 4.5.0
 
 **Originally ratified:** 2026-01-30
 
-**Last amended:** 2026-09-06
+**Last amended:** 2026-11-28

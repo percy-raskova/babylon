@@ -77,9 +77,12 @@ impl CompanyBasisMovement {
         super::portion(basis, self.available, self.quantity)
     }
 }
+// Three of the sixteen general-bound parts are freight lots (a lot's dispatch, its loss and its
+// arrival each move a basis); those three take the freight lots' own bound.
 pub const MAX_COMPANY_BASIS_MOVEMENTS: usize = crate::MAX_INPUT_COEFFICIENTS
     + 3 * crate::MAX_SERVICE_RECEIPTS_PER_PERIOD
-    + 16 * crate::MAX_MATERIAL_CIRCUIT_ROWS;
+    + 13 * crate::MAX_MATERIAL_CIRCUIT_ROWS
+    + 3 * crate::MAX_FREIGHT_LOTS;
 
 impl ActiveCosts {
     pub(super) fn transfer(&mut self, movement: &CompanyBasisMovement) -> Result<()> {

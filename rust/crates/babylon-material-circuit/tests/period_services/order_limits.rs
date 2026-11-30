@@ -12,9 +12,9 @@ use babylon_material_circuit::PurchaseEscrow;
 use babylon_material_circuit::ServiceOrder;
 use babylon_material_circuit::StockCarryingValue;
 use babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES;
-use babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS;
+use babylon_material_circuit::MAX_SERVICE_ORDERS;
 
-const SERVICE_LIMIT: usize = 2 * MAX_MATERIAL_CIRCUIT_ROWS;
+const SERVICE_LIMIT: usize = MAX_SERVICE_ORDERS;
 const SERVICE_ORDER_BYTES: usize = 32 + 8 + 32 + 33 + 32 + 32 + 8;
 const SERVICE_ORDERS_START: usize =
     MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES.len() + 1 + 2 + 32 + 8 + 4 + 3 * (32 + 33 + 32 + 32);

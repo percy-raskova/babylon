@@ -85,7 +85,7 @@ impl HistoricalCostBook {
     pub fn from_snapshot(rows: HistoricalCostSnapshot) -> Result<Self> {
         if rows.accounts.len() > crate::MAX_MONETARY_ACCOUNTS
             || rows.stocks.len() > MAX_CARRYING_STOCKS
-            || rows.freight.len() > MAX_MATERIAL_CIRCUIT_ROWS
+            || rows.freight.len() > crate::MAX_FREIGHT_LOTS
             || rows.equity.len() > crate::MAX_OWNERSHIP_CLAIMS
             || rows.equipment.len() > 2 * MAX_MATERIAL_CIRCUIT_ROWS
         {
@@ -166,6 +166,39 @@ impl HistoricalCostBook {
             }
         }
         Ok(book)
+    }
+
+    /// An owner's capital paid into a workplace after the close: the owner's equity carrying amount and the
+    /// workplace's contributed capital, each up by `amount`; an equity row is made if there is none.
+    ///
+    /// # Errors
+    /// `ValuationInvariant` for a negative amount, an owner that is the workplace itself, or an account the book
+    /// does not hold; `Arithmetic` for a sum that does not fit.
+    pub(crate) fn add_contribution(
+        &mut self,
+        owner: AccountId,
+        issuer: SiteId,
+        amount: Currency,
+    ) -> Result<()> {
+        let site = AccountId::Site(issuer);
+        if amount.micro_units() < 0
+            || owner == site
+            || !self.accounts.contains_key(&owner)
+            || !self.accounts.contains_key(&site)
+        {
+            return Err(MaterialCircuitError::ValuationInvariant);
+        }
+        let equity = self
+            .equity
+            .entry((owner, issuer))
+            .or_insert_with(super::zero);
+        *equity = super::add(*equity, amount)?;
+        let capital = self
+            .accounts
+            .get_mut(&site)
+            .ok_or(MaterialCircuitError::ValuationInvariant)?;
+        capital.contributed_capital = super::add(capital.contributed_capital, amount)?;
+        Ok(())
     }
 
     #[must_use]
@@ -325,7 +358,7 @@ mod tests {
             Currency::from_micro_units(7),
         )
         .expect("the fixture stock account admits the credit");
-        assert_eq!(book.stocks.len(), 393_216);
+        assert_eq!(book.stocks.len(), 524_288);
         book.credit_stock(
             key(MAX_WORKING_CARRYING_STOCKS - 1),
             Currency::from_micro_units(3),

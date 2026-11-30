@@ -1,6 +1,6 @@
 meta:
-  version: 1.126.0
-  updated: '2026-11-29'
+  version: 1.127.0
+  updated: '2026-11-30'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
   # ADR NUMBER ALLOCATION (controller ruling 2026-07-21, v1.0.0 parallel lanes —
@@ -25,6 +25,11 @@ meta:
   # ADR160-169 = P26 international-trade lane block (101-trade-activation),
   # allocated by Director ruling 2026-07-27; ADR160 minted at its charter.
 decisions:
+  ADR338_the_big_pull_request_is_cut_and_merged:
+    title: Pull request 1074 is cut after the country's count and merged to dev; the work goes on in smaller pull requests
+    status: accepted
+    date: '2026-11-29'
+    file: ADR338_the_big_pull_request_is_cut_and_merged.yaml
   ADR337_a_fund_is_raised_among_the_people:
     title: What moves a household to give when an organization asks the people for money; a fund is raised, and how is not yet worked out
     status: accepted

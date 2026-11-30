@@ -584,13 +584,17 @@ fn stock_place(node: &LaborNode) -> Option<Place> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::doubled;
+    use crate::doubled::{self, Figures};
+    use crate::fight::{Employers, FightOpening, Line, OrganizationOpening};
+    use crate::ids::{self, OrganizationSlot};
     use crate::shocks::ShockBook;
+    use crate::Kind;
     use babylon_kernel::currency::Currency;
     use babylon_material_circuit::{
-        self as engine, AccountId, AgencyAttendanceInput, AgencyAttendanceOutcome,
+        self as engine, AccountId, AdjustmentRule, AgencyAttendanceInput, AgencyAttendanceOutcome,
         AgencyObservationFundingReceipt, CashTransferPurpose, FinalDemandPrincipalId,
-        MoneyLocation, MoneyTransferPurpose, OrganizationAccountId, ShiftId, UnitId,
+        FundPaymentOrder, MoneyLocation, MoneyTransferPurpose, OrganizationAccountId, PeriodOrders,
+        ShiftId, UnitId, WageShareOrder,
     };
     use std::error::Error;
 
@@ -788,5 +792,99 @@ mod tests {
             not_back.to_string(),
             format!("Period 5: {household:?}'s back is 10 micro-hours, its claims add up to 9")
         );
+    }
+
+    fn dollars(value: i128) -> Currency {
+        Currency::from_micro_units(value * 1_000_000)
+    }
+
+    /// Period 1 of a fight world closed with `orders` and folded: the shop A workers' hours.
+    fn shop_a_hours_with(orders: &PeriodOrders) -> Result<HouseholdHours, Box<dyn Error>> {
+        let rules = vec![AdjustmentRule::SeekingInPlace];
+        let world = World {
+            rules: rules.clone(),
+            ..World::scene()
+        }
+        .with_fight(FightOpening {
+            organizations: vec![OrganizationOpening {
+                line: Line::Yours,
+                fund: dollars(500),
+                members: vec![],
+            }],
+            employers: Employers::ByTheirCount,
+        });
+        let catalog = doubled::catalog_of(&world, &Figures::OPENING, &rules)?;
+        let state = doubled::opening_state_of(&world)?;
+        let (_, staffing) = doubled::staffing_of(&world)?;
+        let members = doubled::pool_members_of(&world)?;
+        let closed = engine::close_material_period_with_orders(&catalog, &state, None, orders)
+            .map_err(|error| format!("{error:?}"))?;
+        let placed = closed
+            .staff_in_places(&catalog, &staffing, &members, &doubled::places())
+            .map_err(|error| format!("{error:?}"))?;
+        let transition = closed
+            .finish_with_place_staffing(&catalog, &placed)
+            .map_err(|error| format!("{error:?}"))?;
+        let ledger = HoursLedger::open(&catalog, &state)?;
+        let (_, hours) = ledger.fold(&world, &catalog, &state, &transition)?;
+        let shop_a = Household::Workers(Workplace {
+            place: Place::A,
+            kind: Kind::Shop,
+        });
+        Ok(*hours
+            .household(shop_a)
+            .ok_or("the shop's workers have hours")?)
+    }
+
+    fn the_four_add_up(hours: &HouseholdHours) {
+        let claims = hours.claims;
+        assert_eq!(
+            claims.work + claims.owning + claims.support + claims.not_recorded,
+            hours.back_micro_hours
+        );
+    }
+
+    #[test]
+    fn a_fight_world_folds_its_payments() -> TestResult {
+        let shop_a = Household::Workers(Workplace {
+            place: Place::A,
+            kind: Kind::Shop,
+        });
+        let organization = ids::organization_account(OrganizationSlot::new(0)?);
+        let payment = FundPaymentOrder {
+            organization,
+            household: shop_a.principal(),
+            amount: dollars(100),
+        };
+        let paid = PeriodOrders {
+            fund_payments: vec![payment],
+            ..PeriodOrders::none(1)
+        };
+        let hours = shop_a_hours_with(&paid)?;
+        assert!(hours.claims.support > 0);
+        assert!(hours.claims.work > hours.claims.support);
+        assert_eq!(hours.claims.owning, 0);
+        assert_eq!(hours.claims.not_recorded, 0);
+        the_four_add_up(&hours);
+
+        let without = shop_a_hours_with(&PeriodOrders::none(1))?;
+        assert_eq!(without.claims.support, 0);
+
+        let shared = PeriodOrders {
+            fund_payments: vec![payment],
+            wage_shares: vec![WageShareOrder {
+                payer: shop_a.principal(),
+                organization,
+                share_bps: 1_000,
+            }],
+            ..PeriodOrders::none(1)
+        };
+        let hours = shop_a_hours_with(&shared)?;
+        assert!(hours.claims.support > 0);
+        assert!(hours.claims.work > hours.claims.support);
+        assert_eq!(hours.claims.owning, 0);
+        assert_eq!(hours.claims.not_recorded, 0);
+        the_four_add_up(&hours);
+        Ok(())
     }
 }

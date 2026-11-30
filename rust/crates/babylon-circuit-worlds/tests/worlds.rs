@@ -4,7 +4,7 @@
 use babylon_circuit_worlds::doubled::{self, Economy, Figures, OpeningPush, Pushed, Scale, World};
 use babylon_circuit_worlds::ids;
 use babylon_circuit_worlds::{
-    Household, Kind, Place, Places, Runner, Shock, ShockError, Workplace, WorldError,
+    Fight, Household, Kind, Place, Places, Runner, Shock, ShockError, Workplace, WorldError,
 };
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
@@ -32,6 +32,7 @@ fn world(economy: Economy, scale: Scale) -> World {
         scale,
         pushed: None,
         rules: Vec::new(),
+        fight: Fight::Absent,
     }
 }
 
@@ -41,6 +42,7 @@ fn pushed(economy: Economy, push: OpeningPush, places: Places) -> World {
         scale: Scale::Small,
         pushed: Some(Pushed { push, places }),
         rules: Vec::new(),
+        fight: Fight::Absent,
     }
 }
 

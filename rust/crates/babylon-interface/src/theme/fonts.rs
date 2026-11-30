@@ -63,16 +63,11 @@ impl InterfaceFonts {
     }
 }
 
-/// Embeds the faces and inserts [`InterfaceFonts`]. An app without the asset
-/// plugin gets default handles, so a headless app can still build text nodes.
-pub(super) fn install(app: &mut App) {
-    let loaded = load_embedded(app);
-    app.insert_resource(loaded.unwrap_or_default());
-}
-
-fn load_embedded(app: &App) -> Option<InterfaceFonts> {
-    let registry = app.world().get_resource::<EmbeddedAssetRegistry>()?;
-    let server = app.world().get_resource::<AssetServer>()?;
+/// Embeds the faces and inserts [`InterfaceFonts`]. Requires the asset plugin:
+/// a missing `EmbeddedAssetRegistry` or `AssetServer` stops the app here, as in
+/// the client's own `visual_assets/fonts.rs`.
+pub(super) fn install_embedded(app: &mut App) {
+    let registry = app.world().resource::<EmbeddedAssetRegistry>();
     for (name, bytes) in EMBEDDED_FONTS {
         registry.insert_asset(
             PathBuf::from(concat!(
@@ -84,10 +79,17 @@ fn load_embedded(app: &App) -> Option<InterfaceFonts> {
             bytes,
         );
     }
+    let server = app.world().resource::<AssetServer>();
     let load = |name: &str| server.load(format!("embedded://{EMBEDDED_DIR}/{name}"));
-    Some(InterfaceFonts {
+    let fonts = InterfaceFonts {
         display: load(DISPLAY_FILE),
         body: load(BODY_FILE),
         script: load(SCRIPT_FILE),
-    })
+    };
+    app.insert_resource(fonts);
+}
+
+/// Inserts [`InterfaceFonts`] with default handles and never touches assets.
+pub(super) fn install_headless(app: &mut App) {
+    app.insert_resource(InterfaceFonts::default());
 }

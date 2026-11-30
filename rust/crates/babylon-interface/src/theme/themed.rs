@@ -218,12 +218,14 @@ pub fn apply_theme(
 
 #[cfg(test)]
 mod tests {
-    use bevy::prelude::{App, BackgroundColor, BorderColor, Color, Entity, Update, Val, World};
-    use bevy::ui::BackgroundGradient;
+    use bevy::prelude::{
+        App, BackgroundColor, BorderColor, Color, Entity, Outline, TextColor, Update, Val, World,
+    };
+    use bevy::ui::{BackgroundGradient, BoxShadow, Gradient};
 
     use super::{
-        apply_theme, background, border, chrome_bar, chrome_bar_stops, ThemedBackground,
-        ThemedBorder,
+        apply_theme, background, border, chrome_bar, chrome_bar_stops, outline, shadow,
+        ThemedBackground, ThemedBorder, ThemedText,
     };
     use crate::theme::{ColorToken, Theme};
 
@@ -310,5 +312,159 @@ mod tests {
         );
         let (gradient, _): (BackgroundGradient, _) = chrome_bar(&theme, 28.0);
         assert_eq!(gradient.0.len(), 1);
+    }
+
+    const BAR_TOKENS: [ColorToken; 5] = [
+        ColorToken::Chrome1,
+        ColorToken::Chrome2,
+        ColorToken::Chrome4,
+        ColorToken::Chrome3,
+        ColorToken::Shadow,
+    ];
+
+    #[test]
+    fn chrome_bar_stop_colours_follow_the_band_order() {
+        let theme = Theme::play();
+        let stops = chrome_bar_stops(theme, 28.0);
+        for (band, token) in BAR_TOKENS.into_iter().enumerate() {
+            let expected = theme.color(token);
+            assert_eq!(stops[band * 2].color, expected, "band {band} start");
+            assert_eq!(stops[band * 2 + 1].color, expected, "band {band} end");
+        }
+    }
+
+    #[test]
+    fn a_shadow_is_hard_with_no_spread_and_no_blur() {
+        let theme = Theme::play();
+        let (painted, themed) = shadow(&theme, ColorToken::Shadow, 6.0);
+        let style = painted.0[0];
+        assert_eq!(style.x_offset, Val::Px(6.0));
+        assert_eq!(style.y_offset, Val::Px(6.0));
+        assert_eq!(style.spread_radius, Val::Px(0.0));
+        assert_eq!(style.blur_radius, Val::Px(0.0));
+        assert_eq!(style.color, theme.color(ColorToken::Shadow));
+        assert!((themed.offset - 6.0).abs() < f32::EPSILON);
+    }
+
+    fn first_gradient_colors(world: &World, entity: Entity) -> Vec<Color> {
+        let gradient = world.entity(entity).get::<BackgroundGradient>();
+        match gradient.and_then(|painted| painted.0.first()) {
+            Some(Gradient::Linear(linear)) => linear.stops.iter().map(|stop| stop.color).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_theme_switch_repaints_every_target() {
+        let play = Theme::play();
+        let mut app = painted_app(play);
+        let bevel = ThemedBorder::bevel(ColorToken::Chrome1, ColorToken::Chrome3);
+        let border_entity = app.world_mut().spawn(border(&play, bevel)).id();
+        let text_entity = app
+            .world_mut()
+            .spawn((
+                TextColor(play.color(ColorToken::Ink)),
+                ThemedText(ColorToken::Ink),
+            ))
+            .id();
+        let shadow_entity = app
+            .world_mut()
+            .spawn(shadow(&play, ColorToken::Shadow, 6.0))
+            .id();
+        let outline_entity = app
+            .world_mut()
+            .spawn(outline(&play, ColorToken::Gold, 2.0, 1.0))
+            .id();
+        let bar_entity = app.world_mut().spawn(chrome_bar(&play, 28.0)).id();
+        app.update();
+        *app.world_mut().resource_mut::<Theme>() = Theme::observer();
+        app.update();
+
+        let observer = Theme::observer();
+        let world = app.world();
+        let painted = world.entity(border_entity).get::<BorderColor>();
+        assert_eq!(
+            painted.map(|b| b.top),
+            Some(observer.color(ColorToken::Chrome1))
+        );
+        assert_eq!(
+            painted.map(|b| b.left),
+            Some(observer.color(ColorToken::Chrome1))
+        );
+        assert_eq!(
+            painted.map(|b| b.bottom),
+            Some(observer.color(ColorToken::Chrome3))
+        );
+        assert_eq!(
+            painted.map(|b| b.right),
+            Some(observer.color(ColorToken::Chrome3))
+        );
+        assert_eq!(
+            world.entity(text_entity).get::<TextColor>().map(|c| c.0),
+            Some(observer.color(ColorToken::Ink))
+        );
+        let shadow_style = world
+            .entity(shadow_entity)
+            .get::<BoxShadow>()
+            .map(|s| s.0[0]);
+        assert_eq!(
+            shadow_style.map(|s| s.color),
+            Some(observer.color(ColorToken::Shadow))
+        );
+        assert_eq!(shadow_style.map(|s| s.spread_radius), Some(Val::Px(0.0)));
+        assert_eq!(shadow_style.map(|s| s.blur_radius), Some(Val::Px(0.0)));
+        assert_eq!(
+            world
+                .entity(outline_entity)
+                .get::<Outline>()
+                .map(|o| o.color),
+            Some(observer.color(ColorToken::Gold))
+        );
+        let stops = first_gradient_colors(world, bar_entity);
+        assert_eq!(stops.len(), 10);
+        for (band, token) in BAR_TOKENS.into_iter().enumerate() {
+            assert_eq!(stops[band * 2], observer.color(token), "band {band}");
+        }
+        assert_ne!(
+            observer.color(ColorToken::Chrome2),
+            play.color(ColorToken::Chrome2)
+        );
+    }
+
+    #[test]
+    fn a_changed_themed_component_repaints_only_its_own_entity() {
+        let theme = Theme::play();
+        let mut app = painted_app(theme);
+        let changed = app
+            .world_mut()
+            .spawn(background(&theme, ColorToken::Plate))
+            .id();
+        let sibling = app
+            .world_mut()
+            .spawn(background(&theme, ColorToken::Plate))
+            .id();
+        app.update();
+        for entity in [changed, sibling] {
+            if let Some(mut painted) = app
+                .world_mut()
+                .entity_mut(entity)
+                .get_mut::<BackgroundColor>()
+            {
+                painted.0 = Color::NONE;
+            }
+        }
+        if let Some(mut themed) = app
+            .world_mut()
+            .entity_mut(changed)
+            .get_mut::<ThemedBackground>()
+        {
+            themed.0 = ColorToken::Gold;
+        }
+        app.update();
+        assert_eq!(
+            background_of(app.world(), changed),
+            theme.color(ColorToken::Gold)
+        );
+        assert_eq!(background_of(app.world(), sibling), Color::NONE);
     }
 }

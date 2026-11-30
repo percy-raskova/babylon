@@ -46,10 +46,48 @@ pub fn text(
 
 #[cfg(test)]
 mod tests {
-    use bevy::prelude::{Text, World};
+    use bevy::prelude::TextFont;
+    use bevy::prelude::{Text, TextColor, World};
+    use bevy::text::{FontSize, FontWeight, LetterSpacing, LineHeight};
 
     use super::text;
-    use crate::theme::{ColorToken, InterfaceFonts, Theme, TypeStyle};
+    use crate::theme::{ColorToken, InterfaceFonts, Theme, ThemedText, TypeStyle};
+
+    #[test]
+    fn a_text_node_carries_the_style_measures_and_its_token() {
+        let theme = Theme::play();
+        let spec = TypeStyle::Nameplate.spec();
+        let mut world = World::new();
+        let entity = world
+            .spawn(text(
+                &theme,
+                &InterfaceFonts::default(),
+                TypeStyle::Nameplate,
+                ColorToken::Gold,
+                "x",
+            ))
+            .id();
+        let node = world.entity(entity);
+        let font = node.get::<TextFont>();
+        assert_eq!(font.map(|f| f.font_size), Some(FontSize::Px(spec.size)));
+        assert_eq!(font.map(|f| f.weight), Some(FontWeight(spec.weight)));
+        assert_eq!(
+            node.get::<LetterSpacing>(),
+            Some(&LetterSpacing::Px(spec.letter_spacing))
+        );
+        assert_eq!(
+            node.get::<LineHeight>(),
+            Some(&LineHeight::Px(spec.line_height))
+        );
+        assert_eq!(
+            node.get::<ThemedText>(),
+            Some(&ThemedText(ColorToken::Gold))
+        );
+        assert_eq!(
+            node.get::<TextColor>().map(|c| c.0),
+            Some(theme.color(ColorToken::Gold))
+        );
+    }
 
     #[test]
     fn nameplate_hud_label_and_micro_are_upper_cased_but_body_is_not() {

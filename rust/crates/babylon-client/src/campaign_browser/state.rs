@@ -3680,7 +3680,16 @@ mod tests {
                     .chain()
                     .in_set(ObserverSet::Install),
             );
-        app.world_mut().spawn((Text::new(""), CatalogText));
+        app.world_mut().spawn((
+            Text::new(""),
+            CatalogText,
+            ObserverFocusTarget::reading(None),
+        ));
+        app.world_mut().spawn((
+            Text::new(""),
+            ComparisonText,
+            ObserverFocusTarget::reading(None),
+        ));
         app.world_mut().spawn((ComparisonPanel, Visibility::Hidden));
         for command in [
             CampaignBrowserCommand::Refresh,
@@ -3733,6 +3742,19 @@ mod tests {
                     _ => row.list,
                 };
                 assert_eq!(target.available, wants, "{:?} at {}", button.0, row.label);
+            }
+            // The reading targets follow the same pages: the list's and the comparison's.
+            for (target, catalog) in world
+                .query_filtered::<(&ObserverFocusTarget, Has<CatalogText>), Or<(With<CatalogText>, With<ComparisonText>)>>()
+                .iter(world)
+            {
+                let wants = if catalog { row.list } else { row.comparing };
+                assert_eq!(
+                    target.available,
+                    wants,
+                    "reading (list: {catalog}) at {}",
+                    row.label
+                );
             }
         }
     }

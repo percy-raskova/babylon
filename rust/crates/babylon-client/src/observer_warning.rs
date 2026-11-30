@@ -700,6 +700,16 @@ mod tests {
     #[test]
     fn the_warning_acts_at_the_warning_and_nowhere_else() {
         for (label, position, acts) in warning_rows() {
+            // A continue request that reaches the system acts only on the warning, and a request
+            // anywhere else is dropped without a refusal.
+            let (mut game, _) = app(1366, 768);
+            support::place_at(&mut game, position);
+            game.world_mut().write_message(ContinueWarning);
+            game.update();
+            let moved = support::position(&game) != position;
+            assert_eq!(moved, acts, "ContinueWarning at {label}");
+            assert_eq!(support::refusals(&game), 0, "ContinueWarning at {label}");
+
             // The keyboard: Q quits and Enter continues, only on the warning.
             let (mut game, window) = app(1366, 768);
             support::place_at(&mut game, position);

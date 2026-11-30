@@ -591,6 +591,7 @@ mod tests {
         .add_observer(focused_action)
         .add_systems(Startup, |mut commands: Commands| spawn_home(&mut commands));
         app.update();
+        let mut collected: Vec<ObserverCommand> = Vec::new();
         for (action, position) in [
             (
                 TitleAction::LoadGame,
@@ -612,6 +613,13 @@ mod tests {
         ] {
             support::put_at(&mut app, NavigationSnapshot::title_home());
             app.update();
+            // Collect the commands as they are written: how long a message survives depends
+            // on the wall clock, so the test must not read it frames later.
+            collected.extend(
+                app.world_mut()
+                    .resource_mut::<Messages<ObserverCommand>>()
+                    .drain(),
+            );
             let entity = app
                 .world_mut()
                 .query::<(Entity, &TitleAction)>()
@@ -623,16 +631,16 @@ mod tests {
                 context: None,
             });
             app.update();
+            collected.extend(
+                app.world_mut()
+                    .resource_mut::<Messages<ObserverCommand>>()
+                    .drain(),
+            );
             assert_eq!(support::position(&app), position);
             assert_eq!(support::refusals(&app), 0);
         }
-        let messages: Vec<_> = app
-            .world_mut()
-            .resource_mut::<Messages<ObserverCommand>>()
-            .drain()
-            .collect();
         assert_eq!(
-            messages,
+            collected,
             [
                 ObserverCommand::NewNationalCampaign,
                 ObserverCommand::NewOrganizerCampaign

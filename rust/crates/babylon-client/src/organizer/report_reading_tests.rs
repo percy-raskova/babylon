@@ -16,7 +16,6 @@ use crate::organizer::{OrganizerClient, OrganizerInspector};
 use crate::production::PrimaryView;
 use crate::wiki::nav::WikiPageRequested;
 use babylon_persistence::runtime_session::{OrganizerObservation, OrganizerReport};
-use bevy::ecs::message::{MessageCursor, Messages};
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 
@@ -522,9 +521,30 @@ fn the_report_view_offers_the_organization_wiki_way_in() {
     );
 }
 
+/// Every organization page request, copied in the frame that wrote it. How long a message
+/// survives depends on the wall clock, so the test reads this record and not the queue.
+#[derive(Resource, Default)]
+struct RecordedPageRequests(Vec<(String, String, Option<String>)>);
+
+fn record_page_requests(
+    mut requests: MessageReader<WikiPageRequested>,
+    mut recorded: ResMut<RecordedPageRequests>,
+) {
+    for request in requests.read() {
+        let subject = request.target.subject();
+        recorded.0.push((
+            subject.kind().as_str().to_owned(),
+            subject.id().to_string(),
+            request.target.label().map(str::to_owned),
+        ));
+    }
+}
+
 #[test]
 fn opening_the_organization_wiki_lands_on_the_collective_page() {
     let mut app = measured_report(UVec2::new(1366, 768), InterfaceSize::Standard);
+    app.init_resource::<RecordedPageRequests>()
+        .add_systems(Update, record_page_requests);
     let view = app
         .world()
         .resource::<OrganizerClient>()
@@ -536,15 +556,12 @@ fn opening_the_organization_wiki_lands_on_the_collective_page() {
     settle(&mut app);
     assert_eq!(*app.world().resource::<PrimaryView>(), PrimaryView::Map);
     assert!(app.world().resource::<ObserverUiState>().archive_open);
-    let messages = app.world().resource::<Messages<WikiPageRequested>>();
-    let mut cursor = MessageCursor::<WikiPageRequested>::default();
-    let requested: Vec<_> = cursor.read(messages).collect();
+    let requested = &app.world().resource::<RecordedPageRequests>().0;
     assert_eq!(requested.len(), 1, "one organization page request");
-    let target = requested[0].target.subject();
-    assert_eq!(target.kind().as_str(), "organization");
-    assert_eq!(target.id(), view.actor_id.to_string());
+    assert_eq!(requested[0].0, "organization");
+    assert_eq!(requested[0].1, view.actor_id.to_string());
     assert_eq!(
-        requested[0].target.label(),
+        requested[0].2.as_deref(),
         Some(view.organization_label.as_str())
     );
 }

@@ -1,79 +1,55 @@
-//! The gallery example's command line, its page and its input handling.
+//! The gallery example's window, its page and its input handling.
 
 use bevy::app::AppExit;
+use bevy::input_focus::InputFocus;
 use bevy::prelude::{
-    App, ButtonInput, Camera2d, Commands, DefaultPlugins, IntoScheduleConfigs, KeyCode,
-    MessageWriter, PluginGroup, Res, ResMut, Resource, Startup, Time, Update, Window, WindowPlugin,
+    App, ButtonInput, Camera2d, Commands, DefaultPlugins, Entity, IntoScheduleConfigs, KeyCode,
+    MessageWriter, PluginGroup, Query, Res, ResMut, Resource, Startup, Time, Update, Window,
+    WindowPlugin, With,
 };
 
-use babylon_interface::gallery;
-use babylon_interface::kit::KitPlugin;
+use babylon_interface::gallery::{
+    self, GalleryDialog, GalleryPage, GalleryPlugin, Options, PageRoot,
+};
+use babylon_interface::kit::{DialogRoot, KitPlugin};
 use babylon_interface::theme::{
     InterfaceFonts, InterfaceSystems, InterfaceThemePlugin, Theme, ThemeId,
 };
 
 use super::tour::TourPlugin;
 
-/// The command line of the example.
-pub struct Options {
-    /// The theme to start in.
-    pub theme: Theme,
-    /// Seconds after which the example quits by itself.
-    pub exit_after: Option<f32>,
-    /// Whether to run the scripted tour.
-    pub tour: bool,
-}
-
 /// Seconds after which the example quits, when the command line gave one.
 #[derive(Resource)]
 struct ExitAfter(Option<f32>);
 
-/// Reads the command line, or names what was wrong with it.
-pub fn parse_options(arguments: &[String]) -> Result<Options, String> {
-    let mut options = Options {
-        theme: Theme::play(),
-        exit_after: None,
-        tour: false,
-    };
-    let mut rest = arguments.iter();
-    while let Some(argument) = rest.next() {
-        if argument == "--tour" {
-            options.tour = true;
-            continue;
-        }
-        let value = rest.next().map(String::as_str);
-        match (argument.as_str(), value) {
-            ("--theme", Some("observer")) => options.theme = Theme::observer(),
-            ("--theme", Some("play")) => options.theme = Theme::play(),
-            ("--theme", _) => return Err("--theme needs play or observer".to_owned()),
-            ("--exit-after", value) => {
-                let seconds = value
-                    .and_then(|text| text.parse::<f32>().ok())
-                    .filter(|seconds| seconds.is_finite() && *seconds >= 0.0);
-                options.exit_after = Some(seconds.ok_or_else(|| {
-                    "--exit-after needs a finite number of seconds, zero or more".to_owned()
-                })?);
-            }
-            _ => return Err(format!("unknown argument {argument}")),
-        }
-    }
-    if options.tour && options.exit_after.is_some() {
-        return Err("--tour ends by itself: do not combine it with --exit-after".to_owned());
-    }
-    Ok(options)
-}
+/// The page the example opens.
+#[derive(Resource)]
+struct StartPage(GalleryPage);
 
-/// Adds the camera and the gallery page.
+/// Whether a tour runs. The tour owns the input: the page keys do nothing.
+#[derive(Resource)]
+struct TourRunning(bool);
+
+/// The keys that open a page, in the order of `GalleryPage::ALL`.
+const PAGE_KEYS: [KeyCode; 3] = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3];
+
+/// Adds the camera and the first page.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Bevy system parameters are taken by value"
 )]
-fn setup(mut commands: Commands, theme: Res<Theme>, fonts: Res<InterfaceFonts>) {
+fn setup(
+    mut commands: Commands,
+    theme: Res<Theme>,
+    fonts: Res<InterfaceFonts>,
+    start: Res<StartPage>,
+) {
     commands.spawn(Camera2d);
-    gallery::spawn(&mut commands, &theme, &fonts);
+    gallery::show(&mut commands, &theme, &fonts, start.0);
 }
 
-/// `T` switches the theme; `Escape` quits; the timer, when set, quits.
+/// `T` switches the theme; `Escape` quits unless a dialog is on screen, where
+/// it belongs to the dialog; the timer, when set, quits.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Bevy system parameters are taken by value"
@@ -82,6 +58,7 @@ fn handle_input(
     keys: Res<ButtonInput<KeyCode>>,
     time: Res<Time>,
     exit_after: Res<ExitAfter>,
+    dialogs: Query<(), With<DialogRoot>>,
     mut theme: ResMut<Theme>,
     mut exits: MessageWriter<AppExit>,
 ) {
@@ -94,8 +71,35 @@ fn handle_input(
     let timed_out = exit_after
         .0
         .is_some_and(|seconds| time.elapsed_secs() >= seconds);
-    if keys.just_pressed(KeyCode::Escape) || timed_out {
+    if (keys.just_pressed(KeyCode::Escape) && dialogs.is_empty()) || timed_out {
         exits.write(AppExit::Success);
+    }
+}
+
+/// `1`, `2` and `3` open a page; `D` swaps the dialog on the dialogs page.
+/// With a tour running the system does not run: the tour owns the input.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Bevy system parameters are taken by value"
+)]
+fn switch_page(
+    keys: Res<ButtonInput<KeyCode>>,
+    theme: Res<Theme>,
+    fonts: Res<InterfaceFonts>,
+    roots: Query<Entity, With<PageRoot>>,
+    shown: Query<(Entity, &GalleryDialog)>,
+    mut focus: ResMut<InputFocus>,
+    mut commands: Commands,
+) {
+    if keys.just_pressed(KeyCode::KeyD) {
+        gallery::swap_dialog(&mut commands, &theme, &fonts, &shown);
+    }
+    for (key, page) in PAGE_KEYS.into_iter().zip(GalleryPage::ALL) {
+        if keys.just_pressed(key) {
+            // The old page's focus goes with it.
+            focus.clear();
+            gallery::replace(&mut commands, &theme, &fonts, roots.iter(), page);
+        }
     }
 }
 
@@ -105,6 +109,8 @@ pub fn build_app(options: &Options) -> App {
     let mut app = App::new();
     app.insert_resource(options.theme)
         .insert_resource(ExitAfter(options.exit_after))
+        .insert_resource(StartPage(options.page))
+        .insert_resource(TourRunning(options.tour))
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
                 title: "Babylon interface gallery".into(),
@@ -114,11 +120,18 @@ pub fn build_app(options: &Options) -> App {
             }),
             ..WindowPlugin::default()
         }))
-        .add_plugins((InterfaceThemePlugin::default(), KitPlugin))
+        .add_plugins((InterfaceThemePlugin::default(), KitPlugin, GalleryPlugin))
         .add_systems(Startup, setup)
-        .add_systems(Update, handle_input.before(InterfaceSystems::Follow));
+        .add_systems(
+            Update,
+            (
+                handle_input,
+                switch_page.run_if(|tour: Res<TourRunning>| !tour.0),
+            )
+                .before(InterfaceSystems::Follow),
+        );
     if options.tour {
-        app.add_plugins(TourPlugin);
+        app.add_plugins(TourPlugin { page: options.page });
     }
     app
 }

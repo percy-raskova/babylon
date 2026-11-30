@@ -181,6 +181,8 @@ fn spawn_backdrop(commands: &mut Commands, assets: &VisualAssets) {
         });
 }
 
+/// Whether the session can carry on into the game: an admitted, ready campaign with no pending
+/// authority and no quit under way. Continue and Resume both need it.
 pub(crate) fn can_continue(session: &ObserverSession) -> bool {
     matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
         && session.foundation_digest.is_some()
@@ -190,6 +192,9 @@ pub(crate) fn can_continue(session: &ObserverSession) -> bool {
         && !session.quit_requested
 }
 
+/// Whether `action` can run now: Quit always; every other action not while a quit is requested;
+/// Continue and Resume only when the session can continue and no launch is pending; the two
+/// new-campaign actions only when no launch or lifecycle is pending and the command is enabled.
 pub(crate) fn action_enabled(
     action: TitleAction,
     position: &Navigation,

@@ -7,14 +7,14 @@
 use babylon_interface::kit::menu_list::{self, MenuListSpec, MenuRowSpec};
 use babylon_interface::kit::plate::{self, BodyPadding, PlateSpec};
 use babylon_interface::kit::{
-    key_hints, ramp_rule, FirstFocus, MenuList, MenuRow, PartState, RowUnavailable,
+    key_hints, ramp_rule, FirstFocus, MenuRow, PartState, RowUnavailable,
 };
 use babylon_interface::theme::{
     text, ColorToken, InterfaceFonts, Theme, TypeStyle, SIZE_DIALOG, SPACE_24, SPACE_8,
 };
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::tab_navigation::TabGroup;
-use bevy::input_focus::{FocusCause, InputFocus, InputFocusVisible};
+use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::state::state_scoped::DespawnOnExit;
 use bevy::ui_widgets::Activate;
@@ -61,6 +61,10 @@ const HINTS: [(&str, &str); 6] = [
 #[derive(Component)]
 struct HomeStatus;
 
+/// The home page's own menu list, which the page keeps the keyboard on.
+#[derive(Component)]
+struct HomeList;
+
 /// What decides whether a row can run: the position, the session and the running operation.
 #[derive(SystemParam)]
 struct Standing<'w> {
@@ -75,17 +79,16 @@ impl Standing<'_> {
         status_sentence(&self.position, &self.session, self.progress.as_deref())
     }
 
-    /// Why `action` cannot run now, or `None` when it can: the status sentence when there is
-    /// one, else a plain refusal.
-    fn refusal(&self, action: TitleAction) -> Option<String> {
+    /// Why `action` cannot run now, or `None` when it can: `sentence`, the status sentence of
+    /// this frame, when it has words, else a plain refusal.
+    fn refusal(&self, action: TitleAction, sentence: &str) -> Option<String> {
         if observer_title::action_enabled(action, &self.position, &self.session) {
             return None;
         }
-        let sentence = self.sentence();
         Some(if sentence.is_empty() {
             NOT_AVAILABLE.to_owned()
         } else {
-            sentence
+            sentence.to_owned()
         })
     }
 }
@@ -131,19 +134,20 @@ fn spawn_menu_plate(
     theme: Theme,
     fonts: &InterfaceFonts,
     standing: &Standing,
+    sentence: &str,
 ) -> Entity {
     let rows: Vec<MenuRowSpec> = ROWS
         .iter()
         .map(|(action, caption)| {
             let row = MenuRowSpec::new(caption);
-            match standing.refusal(*action) {
+            match standing.refusal(*action, sentence) {
                 Some(reason) => row.unavailable(&reason),
                 None => row,
             }
         })
         .collect();
     let list = menu_list::menu_list(commands, &theme, fonts, &MenuListSpec::new(rows));
-    commands.entity(list.root).insert(FirstFocus);
+    commands.entity(list.root).insert((FirstFocus, HomeList));
     for (row, (action, _)) in list.rows.iter().zip(ROWS) {
         commands.entity(*row).insert(action);
     }
@@ -217,7 +221,8 @@ fn spawn_home_page(
     fonts: Res<InterfaceFonts>,
     standing: Standing,
 ) {
-    let plate = spawn_menu_plate(&mut commands, *theme, &fonts, &standing);
+    let sentence = standing.sentence();
+    let plate = spawn_menu_plate(&mut commands, *theme, &fonts, &standing, &sentence);
     let title = commands
         .spawn(text::text(
             &theme,
@@ -254,7 +259,7 @@ fn spawn_home_page(
                 &fonts,
                 TypeStyle::BodySm,
                 ColorToken::InkMuted,
-                &standing.sentence(),
+                &sentence,
             ),
             Node {
                 margin: UiRect::top(Val::Px(SPACE_24)),
@@ -303,8 +308,9 @@ fn follow_availability(
     standing: Standing,
     rows: Query<(Entity, &TitleAction, Option<&RowUnavailable>), With<MenuRow>>,
 ) {
+    let sentence = standing.sentence();
     for (row, action, current) in &rows {
-        let wanted = standing.refusal(*action).map(RowUnavailable);
+        let wanted = standing.refusal(*action, &sentence).map(RowUnavailable);
         if current == wanted.as_ref() {
             continue;
         }
@@ -323,22 +329,20 @@ fn paint_status(standing: Standing, mut status: Query<&mut Text, With<HomeStatus
     }
 }
 
-/// Puts the keyboard back on the list when nothing holds it.
+/// Puts the keyboard back on the home page's list when nothing holds it.
 ///
 /// The page opens with the keyboard on its list (`FirstFocus`), but the client's own focus code
 /// clears focus when a modal menu closes in the frame after the page was built, and the page
 /// has no modal root of its own to restore it: the title has no world to hand the keys to.
-fn keep_focus_on_list(
-    lists: Query<Entity, (With<MenuList>, With<FirstFocus>)>,
-    mut focus: ResMut<InputFocus>,
-    mut visible: ResMut<InputFocusVisible>,
-) {
+/// Only the home page's own list takes the keyboard, and the system does nothing while the page
+/// does not exist. It leaves the focus ring alone: a click that cleared the focus does not
+/// bring the ring back.
+fn keep_focus_on_list(lists: Query<Entity, With<HomeList>>, mut focus: ResMut<InputFocus>) {
     if focus.get().is_some() {
         return;
     }
     if let Ok(list) = lists.single() {
         focus.set(list, FocusCause::Navigated);
-        visible.0 = true;
     }
 }
 
@@ -358,22 +362,19 @@ impl Plugin for TitleHomePlugin {
 
 #[cfg(test)]
 mod tests {
-    use babylon_interface::kit::{MenuList, MenuListSelection, MenuRow, RowUnavailable};
+    use babylon_interface::kit::{MenuList, MenuListSelection};
     use babylon_persistence::identity::CampaignId;
     use bevy::ecs::system::RunSystemOnce as _;
-    use bevy::input_focus::tab_navigation::TabGroup;
-    use bevy::input_focus::{InputFocus, InputFocusVisible};
-    use bevy::ui_widgets::Activate;
+    use bevy::input_focus::InputFocusVisible;
     use bevy::window::PrimaryWindow;
     use uuid::Uuid;
 
     use super::*;
-    use crate::decision_surface::{DeclaredSurface, SurfaceId};
+    use crate::decision_surface::DeclaredSurface;
     use crate::kit_surface::support;
     use crate::navigation::support as navigation_support;
-    use crate::navigation::{Navigate, NavigationSnapshot, TitleMenu, TitlePage};
+    use crate::navigation::{Navigate, NavigationSnapshot, TitlePage};
     use crate::observer_focus::{ObserverFocusPlugin, ObserverFocusPolicy, ObserverFocusTarget};
-    use crate::observer_title::{TitleAction, TitleMenuRoot};
     use crate::observer_ui::{ObserverCommand, ObserverFrame, ObserverMenu, ObserverUiState};
     use crate::production::PrimaryView;
 
@@ -712,6 +713,51 @@ mod tests {
         let fresh = list(&mut app);
         assert_eq!(focus_and_visible(&app), (Some(fresh), true));
         assert_eq!(navigation_support::refusals(&app), 0);
+    }
+
+    /// Spawns a second kit list that carries `FirstFocus`, then clears the keyboard and the ring
+    /// as a click on the illustration does.
+    fn another_list_and_no_focus(app: &mut App) -> Entity {
+        let other = app
+            .world_mut()
+            .run_system_once(
+                |mut commands: Commands, theme: Res<Theme>, fonts: Res<InterfaceFonts>| {
+                    let spec = MenuListSpec::new(vec![MenuRowSpec::new("Elsewhere")]);
+                    let list = menu_list::menu_list(&mut commands, &theme, &fonts, &spec);
+                    commands.entity(list.root).insert(FirstFocus);
+                    list.root
+                },
+            )
+            .expect("the list spawns");
+        app.world_mut().flush();
+        app.world_mut().resource_mut::<InputFocus>().clear();
+        app.world_mut().resource_mut::<InputFocusVisible>().0 = false;
+        other
+    }
+
+    #[test]
+    fn only_the_home_pages_own_list_gets_the_keyboard_back_and_the_ring_stays_off() {
+        let (mut app, _) = focus_app(
+            navigation_support::continuable_session(),
+            NavigationSnapshot::title_home(),
+        );
+        let home = list(&mut app);
+        let other = another_list_and_no_focus(&mut app);
+        assert_ne!(home, other);
+        app.update();
+        assert_eq!(focus_and_visible(&app), (Some(home), false));
+    }
+
+    #[test]
+    fn with_no_home_page_nothing_takes_the_keyboard() {
+        let (mut app, _) = focus_app(
+            navigation_support::continuable_session(),
+            NavigationSnapshot::pause_menu(),
+        );
+        assert_eq!(roots(&mut app).len(), 0);
+        another_list_and_no_focus(&mut app);
+        app.update();
+        assert_eq!(focus_and_visible(&app), (None, false));
     }
 
     #[test]

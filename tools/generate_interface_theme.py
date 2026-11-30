@@ -35,10 +35,37 @@ _RGBA = re.compile(
 _ALIAS = re.compile(r"^\{([a-z0-9-]+)\}$")
 _PIXELS = re.compile(r"^(\d+)px$")
 _EM = re.compile(r"^(\d+(?:\.\d+)?)em$")
-_SHADOW = re.compile(r"^(\d+)px \d+px 0 #[0-9a-fA-F]{6}$")
+_SHADOW = re.compile(r"^(\d+)px (\d+)px 0 (#[0-9a-fA-F]{6})$")
 _NAME = re.compile(r"^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$")
 
 Rgba = tuple[int, int, int, int]
+
+# What ``tokens.json`` holds today. Anything else is an error, never skipped.
+SECTIONS = frozenset(
+    {
+        "name",
+        "version",
+        "color",
+        "type",
+        "spacing",
+        "radius",
+        "shadow",
+        "cut",
+        "stroke",
+        "size",
+        "meta",
+    }
+)
+TOKEN_KEYS = frozenset({"name", "value", "usage"})
+LENGTH_SECTION_KEYS = frozenset({"tokens"})
+COLOR_SECTION_KEYS = frozenset({"themes", "tokens"})
+THEME_KEYS = frozenset({"id", "name"})
+TYPE_SECTION_KEYS = frozenset({"fonts", "families", "groups"})
+GROUP_KEYS = frozenset({"name", "family", "styles"})
+STYLE_KEYS = frozenset(
+    {"name", "fontSize", "lineHeight", "fontWeight", "letterSpacing", "sample", "usage"}
+)
+SHADOW_COLOR_NAME = "shadow"
 
 
 class TokenError(ValueError):
@@ -97,6 +124,14 @@ def _sequence(value: object, where: str) -> Sequence[object]:
     return value
 
 
+def _only_keys(entry: Mapping[str, object], allowed: frozenset[str], where: str) -> None:
+    unknown = sorted(set(entry) - allowed)
+    if unknown:
+        raise TokenError(
+            f"{where}: unknown key {unknown[0]!r}; the grammar allows {sorted(allowed)}"
+        )
+
+
 def _text(entry: Mapping[str, object], key: str, token: str) -> str:
     value = entry.get(key)
     if not isinstance(value, str):
@@ -139,16 +174,20 @@ def _color_forms(name: str, value: object) -> tuple[str, str]:
 
 def _parse_colors(section: object) -> tuple[ColorSpec, ...]:
     block = _mapping(section, "color")
-    themes = [
-        _mapping(t, "color.themes entry").get("id")
-        for t in _sequence(block.get("themes"), "color.themes")
+    _only_keys(block, COLOR_SECTION_KEYS, "color")
+    theme_entries = [
+        _mapping(t, "color.themes entry") for t in _sequence(block.get("themes"), "color.themes")
     ]
+    for theme_entry in theme_entries:
+        _only_keys(theme_entry, THEME_KEYS, "color.themes entry")
+    themes = [t.get("id") for t in theme_entries]
     if tuple(themes) != THEMES:
         raise TokenError(f"color.themes must list exactly {list(THEMES)}, found {themes}")
     specs: list[ColorSpec] = []
     for raw in _sequence(block.get("tokens"), "color.tokens"):
         entry = _mapping(raw, "color.tokens entry")
         name = _name(entry, "color.tokens entry")
+        _only_keys(entry, TOKEN_KEYS, f"token {name!r}")
         play, observer = _color_forms(name, entry.get("value"))
         specs.append(ColorSpec(name, _one_line(_text(entry, "usage", name)), play, observer))
     return tuple(specs)
@@ -161,22 +200,35 @@ def _parse_pixels(name: str, text: str) -> Decimal:
     return Decimal(match.group(1))
 
 
+def _shadow_offset(name: str, text: str, shadow_color: str) -> Decimal:
+    """The offset of a hard shadow: equal x and y, zero blur, the shadow colour."""
+    match = _SHADOW.match(text)
+    if not match:
+        raise TokenError(f"token {name!r}: shadow {text!r} must look like '4px 4px 0 #000000'")
+    x, y, color = match.groups()
+    if x != y:
+        raise TokenError(f"token {name!r}: shadow {text!r} must have equal x and y offsets")
+    if color.lower() != shadow_color.lower():
+        raise TokenError(
+            f"token {name!r}: shadow {text!r} must use the colour {shadow_color} "
+            f"of the {SHADOW_COLOR_NAME!r} colour token"
+        )
+    return Decimal(x)
+
+
 def _parse_lengths(
-    document: Mapping[str, object], section: str, *, shadow: bool = False
+    document: Mapping[str, object], section: str, *, shadow_color: str | None = None
 ) -> tuple[LengthSpec, ...]:
     block = _mapping(document.get(section), section)
+    _only_keys(block, LENGTH_SECTION_KEYS, section)
     specs: list[LengthSpec] = []
     for raw in _sequence(block.get("tokens"), f"{section}.tokens"):
         entry = _mapping(raw, f"{section}.tokens entry")
         name = _name(entry, f"{section}.tokens entry")
+        _only_keys(entry, TOKEN_KEYS, f"token {name!r}")
         text = _text(entry, "value", name)
-        if shadow:
-            match = _SHADOW.match(text)
-            if not match:
-                raise TokenError(
-                    f"token {name!r}: shadow {text!r} must look like '4px 4px 0 #000000'"
-                )
-            pixels = Decimal(match.group(1))
+        if shadow_color is not None:
+            pixels = _shadow_offset(name, text, shadow_color)
         else:
             pixels = _parse_pixels(name, text)
         specs.append(LengthSpec(name, _one_line(_text(entry, "usage", name)), pixels))
@@ -185,18 +237,24 @@ def _parse_lengths(
 
 def _parse_radius(document: Mapping[str, object]) -> None:
     block = _mapping(document.get("radius"), "radius")
-    names = [
-        _mapping(t, "radius.tokens entry").get("name")
-        for t in _sequence(block.get("tokens"), "radius.tokens")
+    _only_keys(block, LENGTH_SECTION_KEYS, "radius")
+    entries = [
+        _mapping(t, "radius.tokens entry") for t in _sequence(block.get("tokens"), "radius.tokens")
     ]
+    for entry in entries:
+        _only_keys(entry, TOKEN_KEYS, "radius.tokens entry")
+    names = [entry.get("name") for entry in entries]
     if names != ["radius-0"]:
         raise TokenError(f"radius.tokens must hold only 'radius-0', found {names}")
 
 
 def _parse_styles(section: object) -> tuple[StyleSpec, ...]:
     styles: list[StyleSpec] = []
-    for raw_group in _sequence(_mapping(section, "type").get("groups"), "type.groups"):
+    block = _mapping(section, "type")
+    _only_keys(block, TYPE_SECTION_KEYS, "type")
+    for raw_group in _sequence(block.get("groups"), "type.groups"):
         group = _mapping(raw_group, "type.groups entry")
+        _only_keys(group, GROUP_KEYS, "type.groups entry")
         family = group.get("family")
         if not isinstance(family, str) or family not in FAMILIES:
             raise TokenError(
@@ -205,6 +263,7 @@ def _parse_styles(section: object) -> tuple[StyleSpec, ...]:
         for raw in _sequence(group.get("styles"), "type group styles"):
             entry = _mapping(raw, "type style")
             name = _name(entry, "type style")
+            _only_keys(entry, STYLE_KEYS, f"type style {name!r}")
             weight = entry.get("fontWeight")
             if not isinstance(weight, int) or isinstance(weight, bool) or not 1 <= weight <= 1000:
                 raise TokenError(
@@ -238,14 +297,22 @@ def _parse_styles(section: object) -> tuple[StyleSpec, ...]:
 def parse_tokens(document: object) -> Tokens:
     """Check a token document against the grammar and return its typed form."""
     root = _mapping(document, "tokens file")
+    unknown = sorted(set(root) - SECTIONS)
+    if unknown:
+        raise TokenError(f"tokens file: unknown section {unknown[0]!r}; known: {sorted(SECTIONS)}")
     _parse_radius(root)
+    colors = _parse_colors(root.get("color"))
+    shadow_rgba = resolve_colors(colors).get(SHADOW_COLOR_NAME)
+    if shadow_rgba is None:
+        raise TokenError(f"colour token {SHADOW_COLOR_NAME!r} is missing; shadows use its colour")
+    r, g, b, _ = shadow_rgba[0]
     return Tokens(
-        colors=_parse_colors(root.get("color")),
+        colors=colors,
         spacing=_parse_lengths(root, "spacing"),
         sizes=_parse_lengths(root, "size"),
         cuts=_parse_lengths(root, "cut"),
         strokes=_parse_lengths(root, "stroke"),
-        shadows=_parse_lengths(root, "shadow", shadow=True),
+        shadows=_parse_lengths(root, "shadow", shadow_color=f"#{r:02x}{g:02x}{b:02x}"),
         styles=_parse_styles(root.get("type")),
     )
 
@@ -322,6 +389,15 @@ def _all_block(variants: Sequence[str]) -> list[str]:
     return lines
 
 
+def _plural_subject(doc: str) -> str:
+    """The doc sentence without its leading article, lower-cased: 'A colour token...' -> 'colour token...'."""
+    body = doc.rstrip(".")
+    article, _, rest = body.partition(" ")
+    if article not in ("A", "An"):
+        raise TokenError(f"enum doc {doc!r} must start with 'A' or 'An'")
+    return rest
+
+
 def _enum_block(enum: str, doc: str, items: Sequence[tuple[str, str, str]]) -> list[str]:
     """Lines for an enum with ``ALL`` and ``name``; items are (variant, name, usage)."""
     lines = [f"/// {doc}", "#[derive(Clone, Copy, Debug, PartialEq, Eq)]", f"pub enum {enum} {{"]
@@ -331,7 +407,7 @@ def _enum_block(enum: str, doc: str, items: Sequence[tuple[str, str, str]]) -> l
         "}",
         "",
         f"impl {enum} {{",
-        f"    /// Every {doc[0].lower()}{doc[1:].rstrip('.')} in file order.",
+        f"    /// Every {_plural_subject(doc)} in file order.",
     ]
     lines += _all_block([v for v, _, _ in items])
     lines += [

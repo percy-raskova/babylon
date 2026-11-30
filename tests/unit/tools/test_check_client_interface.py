@@ -14,6 +14,7 @@ sys.path.insert(0, str(TOOLS_DIR))
 import check_client_interface as gate  # type: ignore[import-not-found]  # noqa: E402
 
 SRC = "rust/crates/babylon-client/src"
+KIT = "rust/crates/babylon-interface/src"
 CEILINGS = "rust/crates/babylon-client/interface_gate.toml"
 
 POSITIVES: dict[str, list[str]] = {
@@ -210,6 +211,8 @@ def _repo(path: Path) -> None:
     (path / CEILINGS).write_text(_config_text(overrides={"hand_built_nodes": (1, True)}))
     (path / SRC).mkdir(parents=True)
     (path / SRC / "a.rs").write_text("fn f() { let n = Node { width: 1 }; }\n")
+    (path / KIT).mkdir(parents=True)
+    (path / KIT / "lib.rs").write_text("fn kit() {}\n")
     _git(path, "add", ".")
     _git(path, "commit", "-m", "initial")
 
@@ -351,9 +354,6 @@ def test_raised_ceiling_without_allowance_exits_one_through_main(
     assert "hand_built_nodes: ceiling rose from 1 to 2" in capsys.readouterr().err
 
 
-KIT = "rust/crates/babylon-interface/src"
-
-
 def _kit_run(
     tmp_path: Path, files: dict[str, str], capsys: pytest.CaptureFixture[str], *extra: str
 ) -> tuple[int, str, str]:
@@ -376,6 +376,7 @@ def test_kit_colour_literal_outside_theme_fails(
     )
     assert code == 1
     assert "colour_literals" in err and "babylon-interface" in err
+    assert "(UI-05)" in err
     assert "--list colour_literals --kit" in err
 
 
@@ -394,6 +395,7 @@ def test_kit_rounded_corner_fails(tmp_path: Path, capsys: pytest.CaptureFixture[
         tmp_path, {"kit/plate.rs": "fn f() { BorderRadius::all(Val::Px(4.0)); }\n"}, capsys
     )
     assert code == 1 and "rounded_corners" in err and "babylon-interface" in err
+    assert "(UI-05)" in err
 
 
 def test_kit_deprecated_interaction_fails(
@@ -403,6 +405,7 @@ def test_kit_deprecated_interaction_fails(
         tmp_path, {"kit/plate.rs": "fn f(i: DeprecatedInteraction) {}\n"}, capsys
     )
     assert code == 1 and "deprecated_interaction" in err and "babylon-interface" in err
+    assert "(UI-06)" in err
 
 
 def test_clean_kit_prints_three_lines_after_client_lines(
@@ -419,13 +422,50 @@ def test_clean_kit_prints_three_lines_after_client_lines(
     assert lines[11].startswith("rise check skipped")
 
 
-def test_missing_kit_root_is_skipped_not_an_error(
+def test_missing_kit_root_fails_and_names_the_path(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    code, out, _ = _kit_run(tmp_path, {}, capsys)
-    assert code == 0
-    assert "kit scan skipped: rust/crates/babylon-interface/src not found" in out
-    assert "kit colour_literals" not in out
+    _repo(tmp_path)
+    (tmp_path / KIT / "lib.rs").unlink()
+    (tmp_path / KIT).rmdir()
+    assert gate.main(["--root", str(tmp_path), "--base", "no/such-ref"]) == 1
+    err = capsys.readouterr().err
+    assert str(tmp_path / KIT) in err and "kit source root" in err
+
+
+def test_empty_kit_root_fails_and_names_the_path(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _repo(tmp_path)
+    (tmp_path / KIT / "lib.rs").unlink()
+    assert gate.main(["--root", str(tmp_path), "--base", "no/such-ref"]) == 1
+    assert str(tmp_path / KIT) in capsys.readouterr().err
+
+
+def test_kit_flag_without_list_is_a_usage_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _repo(tmp_path)
+    with pytest.raises(SystemExit) as raised:
+        gate.main(["--root", str(tmp_path), "--kit"])
+    assert raised.value.code == 2
+    assert "--kit" in capsys.readouterr().err
+
+
+def test_kit_theme_exemption_covers_colour_literals_only(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code, _, err = _kit_run(
+        tmp_path,
+        {
+            "theme/shape.rs": "fn f() { BorderRadius::all(Val::Px(4.0)); }\n"
+            "fn g(i: DeprecatedInteraction) {}\n"
+        },
+        capsys,
+    )
+    assert code == 1
+    assert "rounded_corners: count 1" in err
+    assert "deprecated_interaction: count 1" in err
 
 
 def test_list_kit_names_the_matching_line(

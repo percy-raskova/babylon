@@ -69,9 +69,9 @@ class MeasureConfig:
 
 # Fixed in the tool, not in the ceilings file: the kit crate allows none of these.
 KIT_MEASURES: tuple[MeasureConfig, ...] = (
-    MeasureConfig("colour_literals", "UI-01", 0, True, ("theme/",)),
-    MeasureConfig("rounded_corners", "UI-01", 0, True, ()),
-    MeasureConfig("deprecated_interaction", "UI-01", 0, True, ()),
+    MeasureConfig("colour_literals", "UI-05", 0, True, ("theme/",)),
+    MeasureConfig("rounded_corners", "UI-05", 0, True, ()),
+    MeasureConfig("deprecated_interaction", "UI-06", 0, True, ()),
 )
 
 
@@ -341,6 +341,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--list", dest="list_measure", metavar="MEASURE")
     parser.add_argument("--kit", action="store_true", help="with --list: list the kit crate")
     args = parser.parse_args(argv)
+    if args.kit and args.list_measure is None:
+        parser.error("--kit only works with --list MEASURE")
     root: Path = args.root
 
     try:
@@ -359,6 +361,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"source root not found or empty: {scan_root}", file=sys.stderr)
         return 1
     kit_sources = read_sources(root / KIT_ROOT)
+    if not kit_sources:
+        print(f"kit source root not found or empty: {root / KIT_ROOT}", file=sys.stderr)
+        return 1
     if args.list_measure is not None:
         measures = KIT_MEASURES if args.kit else config.measures
         listed = kit_sources if args.kit else sources
@@ -376,17 +381,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         state = "enforced" if measure.enforced else "reported"
         print(f"{measure.name}: {counts[measure.name]} (ceiling {measure.ceiling}, {state})")
     errors = list(check_counts(config, counts))
-    if kit_sources:
-        for measure in KIT_MEASURES:
-            count = len(find_matches(measure, kit_sources))
-            print(f"kit {measure.name}: {count} (must be 0)")
-            if count:
-                errors.append(
-                    f"babylon-interface {measure.name}: count {count} must be 0 ({measure.rule}); "
-                    f"run `--list {measure.name} --kit` to see each use and remove it"
-                )
-    else:
-        print(f"kit scan skipped: {KIT_ROOT} not found or empty")
+    for measure in KIT_MEASURES:
+        count = len(find_matches(measure, kit_sources))
+        print(f"kit {measure.name}: {count} (must be 0)")
+        if count:
+            errors.append(
+                f"babylon-interface {measure.name}: count {count} must be 0 ({measure.rule}); "
+                f"run `--list {measure.name} --kit` to see each use and remove it"
+            )
     base, skipped = load_base_config(root, args.base)
     if base is None:
         print(f"rise check skipped: {skipped}")

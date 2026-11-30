@@ -74,7 +74,7 @@ pub enum ColorToken {
 }
 
 impl ColorToken {
-    /// Every a colour token of the design system in file order.
+    /// Every colour token of the design system in file order.
     pub const ALL: [Self; 29] = [
         Self::Field,
         Self::Plate,
@@ -225,6 +225,15 @@ pub const SIZE_CONTROL: f32 = 32.0;
 /// Side of a checkbox and of a radio mark; also the default icon size.
 pub const SIZE_CHECK: f32 = 20.0;
 
+/// Height of a key.
+pub const SIZE_KEY: f32 = 36.0;
+
+/// Height of a card's nameplate bar.
+pub const SIZE_NAMEPLATE: f32 = 28.0;
+
+/// Least width of a card on a page.
+pub const SIZE_CARD_MIN: f32 = 320.0;
+
 /// Cut corner of chips, keys and tabs.
 pub const CUT_SM: f32 = 6.0;
 
@@ -312,7 +321,7 @@ pub enum TypeStyle {
 }
 
 impl TypeStyle {
-    /// Every a type style of the design system in file order.
+    /// Every type style of the design system in file order.
     pub const ALL: [Self; 14] = [
         Self::WikiTitle,
         Self::Readout,

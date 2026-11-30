@@ -52,10 +52,17 @@ exempt = ["navigation/"]
 
 [measure.modal_guard_tokens]
 rule = "UI-03"
-ceiling = 239
+ceiling = 91
 enforced = false
+exempt = ["organizer/qualification_wire.rs"]
 
 [measure.hand_built_nodes]
 rule = "UI-06"
 ceiling = 204
 enforced = false
+
+[[allowance]]
+measure = "modal_guard_tokens"
+exempt = "organizer/qualification_wire.rs"
+issue = "PER-372"
+reason = "The file is the wire contract of the control protocol: it alone names the state words that reviewed fixtures freeze."

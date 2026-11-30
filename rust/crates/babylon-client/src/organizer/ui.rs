@@ -31,13 +31,12 @@ use bevy::input_focus::{FocusedInput, InputFocus};
 use bevy::prelude::*;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
-use crate::navigation::{self, Navigate};
+use crate::navigation::{Navigate, Navigation, NavigationSnapshot};
 use crate::observer::ObserverSession;
 use crate::observer_focus::{
     ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate, ObserverKeyboardClaim,
 };
 use crate::observer_io::ObserverSet;
-use crate::observer_opening::OpeningPresentation;
 use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverCommand, ObserverFontRole, ObserverUiState};
 use crate::production::PrimaryView;
@@ -459,9 +458,7 @@ fn render_scene(
 ) {
     let primary = *scope.view == PrimaryView::Organizer
         && scope.session.organizer_enabled
-        && !scope.ui.menu_open
-        && !scope.ui.splash_visible
-        && !scope.ui.comparison_open
+        && scope.position.world_live()
         && (scope.client.inspector == OrganizerInspector::Closed
             || (scope.session.viewed_tick != scope.session.durable_tick
                 && !history_inspector_allowed(scope.client.inspector)));
@@ -1105,10 +1102,10 @@ pub(super) fn visible(
     action: OrganizerAction,
     client: &OrganizerClient,
     session: &ObserverSession,
-    ui: &ObserverUiState,
+    position: NavigationSnapshot,
     view: PrimaryView,
 ) -> bool {
-    if !session.organizer_enabled || ui.splash_visible || ui.menu_open || ui.comparison_open {
+    if !session.organizer_enabled || !position.world_live() {
         return false;
     }
     if matches!(action, OrganizerAction::Open) {
@@ -1320,6 +1317,7 @@ pub(super) struct Scope<'w> {
     pub(super) session: Res<'w, ObserverSession>,
     pub(super) ui: Res<'w, ObserverUiState>,
     pub(super) view: Res<'w, PrimaryView>,
+    pub(super) position: Navigation<'w>,
 }
 
 fn pointer_buttons(
@@ -1333,7 +1331,7 @@ fn pointer_buttons(
                 button.0,
                 &scope.client,
                 &scope.session,
-                &scope.ui,
+                scope.position.snapshot(),
                 *scope.view,
             )
         {
@@ -1358,7 +1356,7 @@ fn keyboard_button(
                 button.0,
                 &scope.client,
                 &scope.session,
-                &scope.ui,
+                scope.position.snapshot(),
                 *scope.view,
             )
         {
@@ -1390,15 +1388,13 @@ fn sync_targets(scope: Scope, mut targets: FocusTargets) {
                 button.0,
                 &scope.client,
                 &scope.session,
-                &scope.ui,
+                scope.position.snapshot(),
                 *scope.view,
             ) && enabled(button.0, &scope.client, &scope.session)
         } else {
             let inspector = matches!(text, Some(TextPart::InspectorBody | TextPart::Review));
             scope.session.organizer_enabled
-                && !scope.ui.menu_open
-                && !scope.ui.splash_visible
-                && !scope.ui.comparison_open
+                && scope.position.world_live()
                 && if notes.is_some() {
                     *scope.view == PrimaryView::Organizer
                         && scope.client.inspector == OrganizerInspector::Notes
@@ -1427,7 +1423,7 @@ pub(super) struct ActionState<'w> {
     pub(super) selected: ResMut<'w, crate::map::SelectedCounty>,
     pub(super) time: Res<'w, Time>,
     pub(super) navigate: MessageWriter<'w, Navigate>,
-    pub(super) opening: Option<Res<'w, OpeningPresentation>>,
+    pub(super) position: Navigation<'w>,
 }
 
 fn route_link(
@@ -1474,7 +1470,7 @@ fn action_available(action: OrganizerAction, state: &mut ActionState) -> bool {
         action,
         &state.client,
         &state.session,
-        &state.ui,
+        state.position.snapshot(),
         *state.view,
     ) {
         return false;
@@ -1569,13 +1565,13 @@ fn perform_action(
         selected,
         time,
         navigate,
-        opening,
+        position,
     } = state;
     match action {
         OrganizerAction::Follow(_) => unreachable!("dated links were routed above"),
         OrganizerAction::Open => {
             open_organizer(view, ui, client, focus, atlas, selected);
-            if navigation::popover_possible(ui, opening.as_deref()) {
+            if position.world_live() {
                 navigate.write(Navigate::ClosePopover);
             }
         }
@@ -1891,7 +1887,7 @@ fn unavailable_message(
 #[derive(SystemParam)]
 struct EvidenceShell<'w> {
     ui: ResMut<'w, ObserverUiState>,
-    opening: Option<Res<'w, OpeningPresentation>>,
+    position: Navigation<'w>,
     navigate: MessageWriter<'w, Navigate>,
 }
 
@@ -1907,7 +1903,7 @@ fn open_evidence(
         session.pause_playback();
         shell.ui.archive_open = false;
         shell.ui.history_open = false;
-        if navigation::popover_possible(&shell.ui, shell.opening.as_deref()) {
+        if shell.position.world_live() {
             shell.navigate.write(Navigate::ClosePopover);
         }
         client.return_focus = focus.get();
@@ -1920,14 +1916,12 @@ fn open_evidence(
 fn escape(
     keys: Res<ButtonInput<KeyCode>>,
     client: Res<OrganizerClient>,
-    ui: Res<ObserverUiState>,
+    position: Navigation,
     view: Res<PrimaryView>,
     mut claimed: ResMut<ObserverKeyboardClaim>,
     mut actions: MessageWriter<OrganizerAction>,
 ) {
-    if !ui.menu_open
-        && !ui.splash_visible
-        && !ui.comparison_open
+    if position.world_live()
         && *view == PrimaryView::Organizer
         && client.inspector != OrganizerInspector::Closed
         && keys.just_pressed(KeyCode::Escape)
@@ -2069,9 +2063,7 @@ struct Paint<'w, 's> {
 fn paint(scope: Scope, focus: Res<InputFocus>, mut paint: Paint) {
     let primary = *scope.view == PrimaryView::Organizer
         && scope.session.organizer_enabled
-        && !scope.ui.menu_open
-        && !scope.ui.splash_visible
-        && !scope.ui.comparison_open;
+        && scope.position.world_live();
     paint_layout(&scope, primary, &mut paint);
     if scope.client.is_changed()
         || scope.session.is_changed()
@@ -2260,7 +2252,7 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
                 button.0,
                 &scope.client,
                 &scope.session,
-                &scope.ui,
+                scope.position.snapshot(),
                 *scope.view,
             ) {
                 Display::Flex
@@ -2282,7 +2274,7 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
             button.0,
             &scope.client,
             &scope.session,
-            &scope.ui,
+            scope.position.snapshot(),
             *scope.view,
         ) && enabled(button.0, &scope.client, &scope.session);
         let selected = button_selected(button.0, &scope.client);
@@ -2320,7 +2312,7 @@ fn paint_button_markers(
             button.0,
             &scope.client,
             &scope.session,
-            &scope.ui,
+            scope.position.snapshot(),
             *scope.view,
         ) && enabled(button.0, &scope.client, &scope.session);
         let marker = match (available, *interaction == Interaction::Hovered) {
@@ -3739,8 +3731,6 @@ pub(crate) mod tests {
             .insert_resource(client)
             .insert_resource(session)
             .insert_resource(ObserverUiState {
-                menu_open: false,
-                splash_visible: false,
                 larger_interface: larger,
                 ..default()
             })
@@ -3758,8 +3748,10 @@ pub(crate) mod tests {
         board::install(&mut app);
         amount_editor::install(&mut app);
         report_view::install(&mut app);
+        app.add_plugins(crate::navigation::NavigationPlugin);
         app.finish();
         app.cleanup();
+        crate::navigation::support::place_at(&mut app, NavigationSnapshot::in_game());
         app.update();
         {
             let world = app.world_mut();
@@ -5072,11 +5064,7 @@ pub(crate) mod tests {
         .insert_resource(session)
         .insert_resource(client)
         .insert_resource(PrimaryView::Organizer)
-        .insert_resource(ObserverUiState {
-            menu_open: false,
-            splash_visible: false,
-            ..default()
-        })
+        .init_resource::<ObserverUiState>()
         .insert_resource(
             CountyAtlas::parse(include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
@@ -5097,6 +5085,7 @@ pub(crate) mod tests {
         )
         .add_observer(record_archive_request);
         install(&mut app);
+        crate::navigation::support::place_at(&mut app, NavigationSnapshot::in_game());
         let focus = app.world_mut().spawn_empty().id();
         app.world_mut()
             .resource_mut::<InputFocus>()
@@ -5200,6 +5189,7 @@ pub(crate) mod tests {
     }
 
     pub(super) fn press_named(app: &mut App, label: &str) {
+        let position = crate::navigation::support::position(app);
         let world = app.world_mut();
         let action = world
             .query::<(&ActionButton, &Children)>()
@@ -5220,7 +5210,7 @@ pub(crate) mod tests {
                 action,
                 world.resource::<OrganizerClient>(),
                 world.resource::<ObserverSession>(),
-                world.resource::<ObserverUiState>(),
+                position,
                 *world.resource::<PrimaryView>(),
             )
             && world.resource::<OrganizerClient>().inspector == OrganizerInspector::Closed

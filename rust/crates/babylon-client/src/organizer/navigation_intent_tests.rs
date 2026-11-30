@@ -2,14 +2,13 @@
 
 use super::tests;
 use super::{OrganizerAction, OrganizerEvidenceRequested};
-use crate::navigation::{support, NavigationPlugin, NavigationSnapshot, PopoverKind};
+use crate::navigation::{support, NavigationSnapshot, PopoverKind};
 use bevy::prelude::*;
 
 /// The organizer app with the state tree placed at `position`; the mirror has written the
 /// old fields.
 fn organizer_at(position: NavigationSnapshot) -> App {
     let (mut app, _, _) = tests::organizer_navigation();
-    app.add_plugins(NavigationPlugin);
     support::put_at(&mut app, position);
     app.update();
     app

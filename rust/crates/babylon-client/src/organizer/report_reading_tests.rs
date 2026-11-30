@@ -293,30 +293,18 @@ fn world_earned_report_summary_opens_the_ordinary_evidence_reader_and_hides_stal
     );
     let draft = app.world().resource::<OrganizerClient>().draft.clone();
     app.world_mut().resource_mut::<ObserverSession>().playing = true;
-    app.world_mut().trigger(OrganizerEvidenceRequested);
-    // The reader closes the lens picker. The intent goes to the table at the picker's position.
-    // The observer wrote it at once, and the messages of a frame expire, so read it before settling.
-    let sent: Vec<Navigate> = app
-        .world_mut()
-        .resource_mut::<Messages<Navigate>>()
-        .drain()
-        .collect();
-    settle(&mut app);
-    assert_eq!(sent, [Navigate::ClosePopover]);
-    let mut table = crate::navigation::support::navigation_app();
+    // The reader closes the lens picker: the real reducer takes the intent at the picker's position.
     crate::navigation::support::put_at(
-        &mut table,
+        &mut app,
         NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
     );
-    for intent in sent {
-        table.world_mut().write_message(intent);
-    }
-    table.update();
+    app.world_mut().trigger(OrganizerEvidenceRequested);
+    settle(&mut app);
     assert_eq!(
-        crate::navigation::support::position(&table),
+        crate::navigation::support::position(&app),
         NavigationSnapshot::in_game()
     );
-    assert_eq!(crate::navigation::support::refusals(&table), 0);
+    assert_eq!(crate::navigation::support::refusals(&app), 0);
     assert!(!app.world().resource::<ObserverSession>().playing);
     assert_eq!(
         app.world().resource::<OrganizerClient>().inspector,

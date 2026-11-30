@@ -447,13 +447,7 @@ fn overlay_contains(overlays: &OrganizerOverlays, point: Vec2) -> bool {
 
 #[cfg(test)]
 pub(crate) fn assert_paper_blocks_navigation(app: &mut App, point: Vec2) {
-    use crate::navigation::{Overlay, Popover, Screen};
     use bevy::ecs::system::RunSystemOnce as _;
-    // The organizer's test apps are built and finished without `NavigationPlugin`: hold them at
-    // the live world with the three states the position reads.
-    app.insert_resource(State::new(Screen::InGame))
-        .insert_resource(State::new(Overlay::None))
-        .insert_resource(State::new(Popover::None));
     app.init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<ButtonInput<KeyCode>>()
         .insert_resource(AccumulatedMouseMotion {
@@ -468,14 +462,7 @@ pub(crate) fn assert_paper_blocks_navigation(app: &mut App, point: Vec2) {
             ..default()
         })
         .insert_resource(MapOrbit::new(200.0));
-    {
-        let world = app.world_mut();
-        let mut windows = world.query_filtered::<&mut Window, With<PrimaryWindow>>();
-        windows
-            .single_mut(world)
-            .expect("native window")
-            .set_cursor_position(Some(point));
-    }
+    set_cursor(app, point);
     for button in [MouseButton::Right, MouseButton::Middle] {
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
@@ -486,6 +473,49 @@ pub(crate) fn assert_paper_blocks_navigation(app: &mut App, point: Vec2) {
         .run_system_once(navigate)
         .expect("ordinary camera input");
     assert_eq!(app.world().resource::<MapOrbit>().transform(), before);
+    // The control: the same gesture over a point the paper does not cover moves the camera, so
+    // the refusal above is the paper's and not an absent viewport or a position that blocks all.
+    let free = app
+        .world_mut()
+        .run_system_once(|input: NavigationInput| {
+            let window = input.windows.single().ok()?;
+            let rect = input.viewport.0?;
+            let scale = window.scale_factor();
+            let mut y = rect.min.y;
+            while y < rect.max.y {
+                let mut x = rect.min.x;
+                while x < rect.max.x {
+                    let point = Vec2::new(x, y);
+                    if !overlay_contains(&input.overlays, point * scale) {
+                        return Some(point);
+                    }
+                    x += 8.0;
+                }
+                y += 8.0;
+            }
+            None
+        })
+        .expect("the free point search runs")
+        .expect("the map has a point the paper does not cover");
+    set_cursor(app, free);
+    app.world_mut()
+        .run_system_once(navigate)
+        .expect("ordinary camera input");
+    assert_ne!(
+        app.world().resource::<MapOrbit>().transform(),
+        before,
+        "the same gesture must move the camera where no paper is"
+    );
+}
+
+#[cfg(test)]
+fn set_cursor(app: &mut App, point: Vec2) {
+    let world = app.world_mut();
+    let mut windows = world.query_filtered::<&mut Window, With<PrimaryWindow>>();
+    windows
+        .single_mut(world)
+        .expect("native window")
+        .set_cursor_position(Some(point));
 }
 
 #[derive(SystemParam)]

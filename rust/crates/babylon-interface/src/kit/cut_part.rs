@@ -105,6 +105,28 @@ pub(super) fn rule(commands: &mut Commands, theme: Theme) -> Entity {
         .id()
 }
 
+/// Spawns the cut shadow of a part with a cut of `cut` pixels: an absolutely
+/// placed node as large as the part's root, moved right and down by `length`.
+/// The pointer ignores it. The caller makes it the first child of the root, so
+/// the frame node draws over it.
+pub(super) fn spawn_shadow(commands: &mut Commands, cut: f32, length: f32) -> Entity {
+    commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(length),
+                top: Val::Px(length),
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                ..Node::default()
+            },
+            cut_images::shadow(CutShadowSpec::new(cut)),
+            Pickable::IGNORE,
+            FocusPolicy::Pass,
+        ))
+        .id()
+}
+
 /// The entities of a part's shell.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Shell {
@@ -130,21 +152,7 @@ pub(super) fn spawn_shell(
     title: Option<&str>,
 ) -> Shell {
     let frame_look = frame_spec(sizes.cut, state);
-    let shadow = commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(sizes.shadow),
-                top: Val::Px(sizes.shadow),
-                width: Val::Percent(100.0),
-                height: Val::Percent(100.0),
-                ..Node::default()
-            },
-            cut_images::shadow(CutShadowSpec::new(sizes.cut)),
-            Pickable::IGNORE,
-            FocusPolicy::Pass,
-        ))
-        .id();
+    let shadow = spawn_shadow(commands, sizes.cut, sizes.shadow);
     let frame = commands
         .spawn((
             Node {

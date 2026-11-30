@@ -165,11 +165,14 @@ struct Page<'w, 's> {
 impl Page<'_, '_> {
     /// The text a key shows.
     fn label_of(&self, key: Entity) -> String {
+        // The label is inside the key's frame node, the key's second child.
         self.children
             .get(key)
             .into_iter()
             .flatten()
-            .find_map(|child| self.texts.get(*child).ok())
+            .filter_map(|child| self.children.get(*child).ok())
+            .flatten()
+            .find_map(|grandchild| self.texts.get(*grandchild).ok())
             .map_or_else(String::new, |text| text.0.clone())
     }
 

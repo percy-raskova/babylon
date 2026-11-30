@@ -6,7 +6,7 @@ use bevy::input_focus::{InputDispatchPlugin, InputFocusPlugin};
 use bevy::prelude::{App, Plugin, Update};
 use bevy::ui_widgets::ButtonPlugin;
 
-use super::key;
+use super::{key, view_badge};
 
 /// Adds `plugin` unless the app already carries it: Bevy panics on a
 /// duplicate plugin, and `DefaultPlugins` already holds most of these.
@@ -34,6 +34,6 @@ impl Plugin for KitPlugin {
         add_if_missing(app, PointerFocusPlugin);
         add_if_missing(app, TabNavigationPlugin);
         add_if_missing(app, ButtonPlugin);
-        app.add_systems(Update, key::apply_key_looks);
+        app.add_systems(Update, (key::apply_key_looks, view_badge::follow_theme));
     }
 }

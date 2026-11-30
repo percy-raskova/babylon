@@ -11,7 +11,7 @@ use bevy::prelude::{
     ResMut, Resource, Startup, Time, Update, Window, WindowPlugin,
 };
 
-use babylon_interface::gallery::{self, GalleryPlugin};
+use babylon_interface::gallery;
 use babylon_interface::kit::KitPlugin;
 use babylon_interface::theme::{InterfaceFonts, InterfaceThemePlugin, Theme, ThemeId};
 
@@ -35,14 +35,18 @@ fn parse_options(arguments: &[String]) -> Result<Options, String> {
     };
     let mut rest = arguments.iter();
     while let Some(argument) = rest.next() {
-        match (argument.as_str(), rest.next().map(String::as_str)) {
+        let value = rest.next().map(String::as_str);
+        match (argument.as_str(), value) {
             ("--theme", Some("observer")) => options.theme = Theme::observer(),
             ("--theme", Some("play")) => options.theme = Theme::play(),
-            ("--exit-after", Some(seconds)) => {
-                let parsed = seconds
-                    .parse::<f32>()
-                    .map_err(|error| format!("--exit-after {seconds}: {error}"))?;
-                options.exit_after = Some(parsed);
+            ("--theme", _) => return Err("--theme needs play or observer".to_owned()),
+            ("--exit-after", value) => {
+                let seconds = value
+                    .and_then(|text| text.parse::<f32>().ok())
+                    .filter(|seconds| seconds.is_finite() && *seconds >= 0.0);
+                options.exit_after = Some(seconds.ok_or_else(|| {
+                    "--exit-after needs a finite number of seconds, zero or more".to_owned()
+                })?);
             }
             _ => return Err(format!("unknown argument {argument}")),
         }
@@ -108,7 +112,7 @@ fn main() {
             }),
             ..WindowPlugin::default()
         }))
-        .add_plugins((InterfaceThemePlugin::default(), KitPlugin, GalleryPlugin))
+        .add_plugins((InterfaceThemePlugin::default(), KitPlugin))
         .add_systems(Startup, setup)
         .add_systems(Update, handle_input)
         .run();

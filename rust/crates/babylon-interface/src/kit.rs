@@ -11,6 +11,7 @@ pub mod plugin;
 pub mod ramp_rule;
 #[cfg(test)]
 pub(crate) mod test_support;
+pub mod view_badge;
 pub mod well;
 
 pub use card::{Card, CardBody, CardNameplate, CardSlots};
@@ -22,4 +23,5 @@ pub use missing_state::MissingState;
 pub use plate::Plate;
 pub use plugin::KitPlugin;
 pub use ramp_rule::RampRule;
+pub use view_badge::ViewBadge;
 pub use well::Well;

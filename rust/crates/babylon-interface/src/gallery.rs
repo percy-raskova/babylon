@@ -1,57 +1,23 @@
 //! The gallery: one page that shows every kit widget.
 
-use bevy::ecs::change_detection::DetectChanges;
-use bevy::prelude::{
-    App, Commands, Component, Entity, FlexDirection, Node, Plugin, Query, Res, Text, UiRect,
-    Update, Val, With,
-};
+use bevy::prelude::{AlignItems, Commands, Component, Entity, FlexDirection, Node, UiRect, Val};
 use bevy::ui::InteractionDisabled;
 
 use crate::kit::KeyKind;
-use crate::kit::{card, chip, hud_bar, key, key_hints, missing_state, plate, ramp_rule, well};
+use crate::kit::{
+    card, chip, hud_bar, key, key_hints, missing_state, plate, ramp_rule, view_badge, well,
+};
 use crate::theme::{
-    text, themed, ColorToken, InterfaceFonts, Theme, ThemeId, ThemedBorder, TypeStyle, SPACE_12,
-    SPACE_16, SPACE_24, SPACE_4, SPACE_6, SPACE_8, STROKE_HAIR,
+    text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_12, SPACE_16, SPACE_24,
+    SPACE_6,
 };
 
 /// The least width of one card on the page, in pixels.
 const CARD_MIN_WIDTH: f32 = 320.0;
 
-/// The marker of the text inside the view badge.
+/// The row that holds the two cards of the plate.
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
-pub struct ViewBadgeText;
-
-/// Installs the system that keeps the view badge text in step with the theme.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct GalleryPlugin;
-
-impl Plugin for GalleryPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(Update, follow_theme_in_badge);
-    }
-}
-
-/// What the view badge reads in `theme`.
-const fn badge_label(theme: Theme) -> &'static str {
-    match theme.id() {
-        ThemeId::Play => "Known only",
-        ThemeId::Observer => "Full view",
-    }
-}
-
-/// Sets the badge text from the theme whenever the `Theme` resource changes.
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "Bevy system parameters are taken by value"
-)]
-fn follow_theme_in_badge(theme: Res<Theme>, mut badges: Query<&mut Text, With<ViewBadgeText>>) {
-    if !theme.is_changed() {
-        return;
-    }
-    for mut badge in &mut badges {
-        badge.0 = badge_label(*theme).to_uppercase();
-    }
-}
+pub struct CardRow;
 
 /// A node that lays its children out in a row with `gap` pixels between them.
 fn row(commands: &mut Commands, gap: f32) -> Entity {
@@ -64,33 +30,14 @@ fn row(commands: &mut Commands, gap: f32) -> Entity {
         .id()
 }
 
-/// Adds the view badge to the badge slot of the HUD bar.
-fn spawn_badge(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts, slot: Entity) {
-    let badge = commands
-        .spawn((
-            Node {
-                padding: UiRect::axes(Val::Px(SPACE_8), Val::Px(SPACE_4)),
-                border: UiRect::all(Val::Px(STROKE_HAIR)),
-                ..Node::default()
-            },
-            themed::border(&theme, ThemedBorder::all(ColorToken::Gold)),
-        ))
-        .with_child((
-            ViewBadgeText,
-            text::text(
-                &theme,
-                fonts,
-                TypeStyle::Micro,
-                ColorToken::Gold,
-                badge_label(theme),
-            ),
-        ))
-        .id();
-    commands.entity(slot).add_child(badge);
-}
-
 /// A wrapper that gives a card an even share of its row, at least 320 pixels.
 fn card_cell(commands: &mut Commands, card_root: Entity) -> Entity {
+    commands
+        .entity(card_root)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.flex_grow = 1.0;
+        });
     commands
         .spawn(Node {
             flex_direction: FlexDirection::Column,
@@ -189,6 +136,13 @@ fn committee_card(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts)
 fn card_plate(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> Entity {
     let plate_root = plate::plate(commands, &theme);
     let cards = row(commands, SPACE_24);
+    commands.entity(cards).insert(CardRow);
+    commands
+        .entity(cards)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.align_items = AlignItems::Stretch;
+        });
     let first = organizing_card(commands, theme, fonts);
     let second = committee_card(commands, theme, fonts);
     commands.entity(cards).add_children(&[first, second]);
@@ -256,7 +210,8 @@ pub fn spawn(commands: &mut Commands, theme: &Theme, fonts: &InterfaceFonts) -> 
         fonts,
         &["Babylon", "World", "Circuit", "Organize", "Archive"],
     );
-    spawn_badge(commands, *theme, fonts, bar.badge);
+    let badge = view_badge::view_badge(commands, theme, fonts);
+    commands.entity(bar.badge).add_child(badge);
     let body = commands
         .spawn(Node {
             flex_direction: FlexDirection::Column,
@@ -280,25 +235,21 @@ pub fn spawn(commands: &mut Commands, theme: &Theme, fonts: &InterfaceFonts) -> 
 #[cfg(test)]
 mod tests {
     use bevy::input::InputPlugin;
-    use bevy::prelude::{App, Component, Entity, Text, With};
+    use bevy::prelude::{AlignItems, App, Component, Entity, Node, Text, With};
     use bevy::ui::InteractionDisabled;
 
-    use super::{spawn, GalleryPlugin};
+    use super::{spawn, CardRow};
     use crate::kit::test_support;
     use crate::kit::{
-        Card, Chip, HudBar, Key, KeyHints, KitPlugin, MissingState, Plate, RampRule, Well,
+        Card, Chip, HudBar, Key, KeyHints, KitPlugin, MissingState, Plate, RampRule, ViewBadge,
+        Well,
     };
     use crate::theme::{InterfaceThemePlugin, Theme};
 
     fn gallery_app(theme: Theme) -> App {
         let mut app = App::new();
         app.insert_resource(theme);
-        app.add_plugins((
-            InputPlugin,
-            InterfaceThemePlugin::headless(),
-            KitPlugin,
-            GalleryPlugin,
-        ));
+        app.add_plugins((InputPlugin, InterfaceThemePlugin::headless(), KitPlugin));
         test_support::spawn_with(&mut app, |commands, theme, fonts| {
             spawn(commands, theme, fonts)
         });
@@ -332,19 +283,21 @@ mod tests {
             assert_eq!(count::<KeyHints>(&mut app), 1);
             assert_eq!(count::<Key>(&mut app), 6);
             assert_eq!(count::<InteractionDisabled>(&mut app), 3);
+            assert_eq!(count::<ViewBadge>(&mut app), 1);
             test_support::assert_every_node_square(&mut app);
         }
     }
 
     #[test]
-    fn the_badge_follows_the_theme() {
+    fn the_cards_stretch_to_one_height() {
         let mut app = gallery_app(Theme::play());
-        assert!(shown(&mut app).contains(&"KNOWN ONLY".to_owned()));
-        app.insert_resource(Theme::observer());
-        app.update();
-        let texts = shown(&mut app);
-        assert!(texts.contains(&"FULL VIEW".to_owned()));
-        assert!(!texts.contains(&"KNOWN ONLY".to_owned()));
+        let mut rows = app.world_mut().query_filtered::<&Node, With<CardRow>>();
+        let row = rows.iter(app.world()).next().cloned().unwrap_or_default();
+        assert_eq!(row.align_items, AlignItems::Stretch);
+        let mut cards = app.world_mut().query_filtered::<&Node, With<Card>>();
+        for node in cards.iter(app.world()) {
+            assert!((node.flex_grow - 1.0).abs() < f32::EPSILON);
+        }
     }
 
     #[test]

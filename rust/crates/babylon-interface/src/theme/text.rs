@@ -13,6 +13,17 @@ const fn is_upper_case(style: TypeStyle) -> bool {
     )
 }
 
+/// `string` as `style` shows it: upper-cased for `Nameplate`, `HudLabel` and
+/// `Micro`, unchanged otherwise. [`text`] uses this one rule.
+#[must_use]
+pub fn displayed(style: TypeStyle, string: &str) -> String {
+    if is_upper_case(style) {
+        string.to_uppercase()
+    } else {
+        string.to_owned()
+    }
+}
+
 /// A text node in `style` and the colour of `token`, painted for `theme`.
 /// `Nameplate`, `HudLabel` and `Micro` are upper-cased here.
 #[must_use]
@@ -24,11 +35,7 @@ pub fn text(
     string: &str,
 ) -> impl Bundle {
     let spec = style.spec();
-    let shown = if is_upper_case(style) {
-        string.to_uppercase()
-    } else {
-        string.to_owned()
-    };
+    let shown = displayed(style, string);
     (
         Text::new(shown),
         TextFont {

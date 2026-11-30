@@ -6,7 +6,7 @@
 //! shows exactly one dialog: a dismissed menu dialog becomes the statement, an
 //! answered statement becomes the menu, and the key `D` makes the same swap.
 
-use bevy::prelude::{App, Commands, Component, Entity, On, Plugin, Query, Res, With};
+use bevy::prelude::{App, Commands, Component, Entity, On, Plugin, Query, Res, Text, With};
 use bevy::ui_widgets::{Activate, RequestClose};
 
 use super::page::PageRoot;
@@ -67,6 +67,9 @@ const STATEMENT_HINTS: [(&str, &str); 3] = [
     ("Esc", STATEMENT_SAFE_LABEL),
 ];
 
+/// The sample sentence in the menu dialog's status line.
+pub const MENU_STATUS: &str = "Finishing the current period…";
+
 /// The rows of the menu dialog.
 fn menu_rows() -> MenuListSpec {
     MenuListSpec::new(vec![
@@ -122,6 +125,7 @@ fn spawn_dialog(
                 },
             );
             note(commands, theme, fonts, slots.header_note, "Choose one");
+            commands.entity(slots.status).insert(Text::new(MENU_STATUS));
             (slots.root, slots.plate)
         }
         DialogKind::Statement => {
@@ -231,7 +235,7 @@ impl Plugin for GalleryPlugin {
 
 #[cfg(test)]
 mod tests {
-    use bevy::prelude::{App, ChildOf, Entity, Text, With};
+    use bevy::prelude::{App, ChildOf, Display, Entity, Text, With};
     use bevy::ui_widgets::{Activate, RequestClose};
 
     use super::{DialogKind, GalleryDialog, StatementKey};
@@ -239,7 +243,8 @@ mod tests {
     use crate::gallery::{GalleryPage, PageRoot};
     use crate::kit::test_support;
     use crate::kit::{
-        Card, DialogRoot, Key, MenuList, MenuListSelection, MenuRow, Plate, RowUnavailable,
+        Card, DialogRoot, DialogStatus, Key, MenuList, MenuListSelection, MenuRow, Plate,
+        RowUnavailable,
     };
     use crate::theme::{ColorToken, Theme, ThemedBackground};
 
@@ -286,6 +291,22 @@ mod tests {
             );
             test_support::assert_every_node_square(&mut app);
         }
+    }
+
+    #[test]
+    fn the_gallery_menu_dialog_shows_a_status_sentence() {
+        let mut app = dialogs_app(Theme::play());
+        let mut statuses = app.world_mut().query::<(&Text, &ChildOf, &DialogStatus)>();
+        let found: Vec<(String, Entity)> = statuses
+            .iter(app.world())
+            .map(|(text, parent, _)| (text.0.clone(), parent.parent()))
+            .collect();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].0, super::MENU_STATUS);
+        assert_eq!(
+            test_support::node_of(app.world(), found[0].1).display,
+            Display::Flex
+        );
     }
 
     #[test]

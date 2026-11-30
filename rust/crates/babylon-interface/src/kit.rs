@@ -26,7 +26,7 @@ pub use card::{Card, CardBody, CardFooter, CardNameplate, CardSlots, CardSpec};
 pub use chip::Chip;
 pub use cut_part::PartState;
 pub use dialog::{
-    DialogBackdrop, DialogRoot, DialogSeverity, MenuDialogSlots, MenuDialogSpec,
+    DialogBackdrop, DialogRoot, DialogSeverity, DialogStatus, MenuDialogSlots, MenuDialogSpec,
     StatementDialogSlots, StatementDialogSpec,
 };
 pub use first_focus::FirstFocus;

@@ -64,6 +64,7 @@ impl Plugin for KitPlugin {
             Update,
             (
                 cut_part::follow_part_state,
+                dialog::follow_dialog_status,
                 key::apply_key_looks,
                 menu_list::follow_menu_lists,
                 view_badge::follow_theme,

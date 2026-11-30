@@ -11,7 +11,8 @@ use bevy::window::PrimaryWindow;
 
 use babylon_interface::gallery::{GalleryDialog, PageRoot, StatementKey};
 use babylon_interface::kit::{
-    DialogRoot, Key as KitKey, KeyKind, MenuList, MenuListSelection, MenuRow, RowUnavailable,
+    DialogRoot, DialogStatus, Key as KitKey, KeyKind, MenuList, MenuListSelection, MenuRow,
+    RowUnavailable,
 };
 use babylon_interface::theme::ThemedOutline;
 
@@ -83,6 +84,7 @@ pub struct Reader<'w, 's> {
     children: Query<'w, 's, &'static Children>,
     parents: Query<'w, 's, &'static ChildOf>,
     texts: Query<'w, 's, &'static Text>,
+    statuses: Query<'w, 's, &'static Text, With<DialogStatus>>,
     nodes: Query<'w, 's, (&'static ComputedNode, &'static UiGlobalTransform)>,
     state: Query<'w, 's, (&'static Hovered, Has<Pressed>, Has<ThemedOutline>)>,
     lists: Query<'w, 's, (Entity, &'static MenuListSelection), With<MenuList>>,
@@ -219,6 +221,11 @@ impl Reader<'_, '_> {
             .map_or((false, false), |(hovered, _, outline)| {
                 (hovered.get(), outline)
             })
+    }
+
+    /// The words of the menu dialog's status line, if the dialog has one.
+    pub fn status(&self) -> Option<String> {
+        self.statuses.iter().next().map(|text| text.0.clone())
     }
 
     /// The one menu list on the page, if there is one.

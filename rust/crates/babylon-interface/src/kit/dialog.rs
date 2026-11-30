@@ -6,8 +6,8 @@ use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::input_focus::{AcquireFocus, FocusCause, FocusedInput, InputFocus, InputFocusVisible};
 use bevy::picking::Pickable;
 use bevy::prelude::{
-    AlignItems, ChildOf, Commands, Component, Entity, EntityEvent, FlexDirection, Has,
-    JustifyContent, Node, On, Query, ResMut, UiRect, Val, With,
+    AlignItems, Changed, ChildOf, Commands, Component, Display, Entity, EntityEvent, FlexDirection,
+    Has, JustifyContent, Node, On, Query, ResMut, Text, UiRect, Val, With,
 };
 use bevy::ui::GlobalZIndex;
 use bevy::ui_widgets::{Activate, RequestClose};
@@ -104,9 +104,19 @@ pub struct MenuDialogSlots {
     pub header_note: Entity,
     /// The menu list.
     pub list: MenuListSlots,
+    /// The status line under the list: a text entity a caller writes its `Text` on.
+    /// While the text is empty its wrapper takes no room.
+    pub status: Entity,
     /// The key hints row.
     pub hints: Entity,
 }
+
+/// The marker of a menu dialog's status line, the text under the list.
+///
+/// A caller writes the line's `Text`. While it is empty the line's wrapper is
+/// `Display::None`; the kit follows the text in `InterfaceSystems::Follow`.
+#[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
+pub struct DialogStatus;
 
 /// The entities of a spawned statement dialog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -280,13 +290,37 @@ pub fn menu_dialog(
         })
         .add_child(list.root)
         .id();
-    commands.entity(made.plate.body).add_child(around);
+    // The status line: empty at first, so its wrapper takes no room until a
+    // caller writes words (see `follow_dialog_status`).
+    let status = commands
+        .spawn((
+            DialogStatus,
+            text::text(theme, fonts, TypeStyle::BodySm, ColorToken::InkMuted, ""),
+        ))
+        .id();
+    let under = commands
+        .spawn(Node {
+            display: Display::None,
+            padding: UiRect {
+                left: Val::Px(SPACE_16),
+                right: Val::Px(SPACE_16),
+                bottom: Val::Px(SPACE_8),
+                ..UiRect::ZERO
+            },
+            ..Node::default()
+        })
+        .add_child(status)
+        .id();
+    commands
+        .entity(made.plate.body)
+        .add_children(&[around, under]);
     let hints = hints_in_footer(commands, *theme, fonts, made.footer, spec.hints);
     MenuDialogSlots {
         root: made.root,
         plate: made.plate.root,
         header_note: made.header_note,
         list,
+        status,
         hints,
     }
 }
@@ -369,6 +403,30 @@ pub fn statement_dialog(
         safe_key,
         wanted_key,
         hints,
+    }
+}
+
+/// The filter of a status line whose words were written.
+type WrittenStatus = (With<DialogStatus>, Changed<Text>);
+
+/// Shows a status line's wrapper while the line has words and hides it, taking
+/// no room, while it is empty.
+pub(super) fn follow_dialog_status(
+    statuses: Query<(&Text, &ChildOf), WrittenStatus>,
+    mut wrappers: Query<&mut Node>,
+) {
+    for (words, parent) in &statuses {
+        let Ok(mut node) = wrappers.get_mut(parent.parent()) else {
+            continue;
+        };
+        let wanted = if words.0.is_empty() {
+            Display::None
+        } else {
+            Display::Flex
+        };
+        if node.display != wanted {
+            node.display = wanted;
+        }
     }
 }
 
@@ -485,15 +543,17 @@ mod tests {
     use bevy::picking::pointer::{Location, PointerButton, PointerId};
     use bevy::picking::Pickable;
     use bevy::prelude::{
-        AlignItems, App, BackgroundColor, ChildOf, Children, Entity, InheritedVisibility,
-        JustifyContent, Node, On, Outline, ResMut, Resource, Text, UiRect, Update, Val, With,
+        AlignItems, App, BackgroundColor, ChildOf, Children, Display, Entity, InheritedVisibility,
+        JustifyContent, Node, On, Outline, ResMut, Resource, Text, TextFont, UiRect, Update, Val,
+        With,
     };
+    use bevy::text::FontSize;
     use bevy::ui::GlobalZIndex;
     use bevy::ui_widgets::{Activate, RequestClose};
     use bevy::window::{PrimaryWindow, Window};
 
     use super::{
-        DialogBackdrop, DialogRoot, DialogSeverity, MenuDialogSlots, MenuDialogSpec,
+        DialogBackdrop, DialogRoot, DialogSeverity, DialogStatus, MenuDialogSlots, MenuDialogSpec,
         StatementDialogSlots, StatementDialogSpec,
     };
     use crate::kit::key;
@@ -502,8 +562,8 @@ mod tests {
     use crate::kit::test_support::JustPressedInUpdate;
     use crate::kit::{KeyHints, KeyKind, PartState};
     use crate::theme::{
-        ColorToken, Theme, ThemedBackground, TypeStyle, SIZE_DIALOG, SPACE_12, SPACE_16, SPACE_8,
-        STROKE_HAIR,
+        ColorToken, Theme, ThemedBackground, ThemedText, TypeStyle, SIZE_DIALOG, SPACE_12,
+        SPACE_16, SPACE_8, STROKE_HAIR,
     };
 
     #[derive(Resource, Default)]
@@ -1173,7 +1233,11 @@ mod tests {
             "the body is flush"
         );
         let content = children_of(&app, inside.body);
-        assert_eq!(content.len(), 1);
+        assert_eq!(
+            content.len(),
+            2,
+            "the list's wrapper, then the status line's"
+        );
         assert_eq!(
             test_support::node_of(app.world(), content[0]).padding,
             UiRect::vertical(Val::Px(SPACE_8)),
@@ -1181,6 +1245,74 @@ mod tests {
         );
         assert_eq!(children_of(&app, content[0]), vec![slots.list.root]);
         assert_hints_in_the_footer(&app, slots.plate, slots.hints);
+    }
+
+    /// The wrapper of the status line of `slots`.
+    fn status_wrapper(app: &App, slots: &MenuDialogSlots) -> Entity {
+        app.world()
+            .entity(slots.status)
+            .get::<ChildOf>()
+            .expect("the status text sits in a wrapper")
+            .parent()
+    }
+
+    fn write_status(app: &mut App, slots: &MenuDialogSlots, words: &str) {
+        app.world_mut()
+            .entity_mut(slots.status)
+            .insert(Text::new(words));
+        app.update();
+    }
+
+    #[test]
+    fn a_menu_dialog_has_an_empty_status_line_that_takes_no_room() {
+        let (mut app, _) = dialog_app();
+        let slots = open_menu(&mut app, DialogBackdrop::Scrim);
+        let wrapper = status_wrapper(&app, &slots);
+        assert_eq!(
+            test_support::node_of(app.world(), wrapper).display,
+            Display::None
+        );
+        let status = app.world().entity(slots.status);
+        assert!(status.contains::<DialogStatus>());
+        assert_eq!(status.get::<Text>().map(|text| text.0.as_str()), Some(""));
+        assert_eq!(
+            status.get::<TextFont>().map(|font| font.font_size),
+            Some(FontSize::Px(TypeStyle::BodySm.spec().size))
+        );
+        assert_eq!(
+            status.get::<ThemedText>(),
+            Some(&ThemedText(ColorToken::InkMuted))
+        );
+    }
+
+    #[test]
+    fn a_status_line_with_words_shows_under_the_list() {
+        let (mut app, _) = dialog_app();
+        let slots = open_menu(&mut app, DialogBackdrop::Scrim);
+        write_status(&mut app, &slots, "Finishing the current period…");
+        let wrapper = status_wrapper(&app, &slots);
+        let node = test_support::node_of(app.world(), wrapper);
+        assert_eq!(node.display, Display::Flex);
+        assert_eq!(node.padding.left, Val::Px(SPACE_16));
+        assert_eq!(node.padding.right, Val::Px(SPACE_16));
+        assert_eq!(node.padding.bottom, Val::Px(SPACE_8));
+        let inside = inside_of(&app, slots.plate);
+        let content = children_of(&app, inside.body);
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[1], wrapper, "after the list's wrapper");
+    }
+
+    #[test]
+    fn a_status_line_that_is_emptied_takes_no_room_again() {
+        let (mut app, _) = dialog_app();
+        let slots = open_menu(&mut app, DialogBackdrop::Scrim);
+        write_status(&mut app, &slots, "Finishing the current period…");
+        write_status(&mut app, &slots, "");
+        let wrapper = status_wrapper(&app, &slots);
+        assert_eq!(
+            test_support::node_of(app.world(), wrapper).display,
+            Display::None
+        );
     }
 
     #[test]

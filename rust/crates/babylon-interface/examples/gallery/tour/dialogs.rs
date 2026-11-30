@@ -28,9 +28,10 @@ fn menu_check(index: usize) -> Check {
             .map_or_else(|| "none".to_owned(), |row| reader.label_of(row));
         let on_list = reader.focused() == Some(list.root);
         let wanted = list.available.get(index).copied();
+        let status = reader.status().unwrap_or_default();
         Verdict {
             seen: format!(
-                "selected={label} focus-on-list={on_list} log={}",
+                "selected={label} focus-on-list={on_list} status={status:?} log={}",
                 since.len()
             ),
             ok: wanted.is_some() && list.selection == wanted && on_list && since.is_empty(),

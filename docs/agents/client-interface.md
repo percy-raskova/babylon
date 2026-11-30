@@ -109,7 +109,7 @@ Stage 1 created `rust/crates/babylon-interface`. No client screen uses it yet.
 cut, stroke, shadow and type value. It carries the design system's token values.
 `mise run interface:theme` writes `src/theme/generated.rs` from it, and
 `mise run check:interface-theme` fails when the two differ. Do not edit the generated file. The
-generator refuses a section, a key or a shadow form that it does not know.
+generator refuses a section, a token key, a style key or a shadow form that it does not know.
 
 Three size tokens are in this file and not yet in the design system's file: `size-key`,
 `size-nameplate` and `size-card-min`. The design system's notes give their values.
@@ -141,8 +141,10 @@ tab order and shows the focus ring, and it does not activate.
 **Gallery.** From `rust/`, `cargo run -p babylon-interface --example gallery` shows each widget
 in one window and needs no database. `--theme observer` opens the observer palette, and the `T`
 key changes the palette. `--tour` writes pointer and keyboard input inside the program and does
-not move the pointer of the desktop. It prints what each key showed at each step, and it exits
-with code 1 when a step does not show its look.
+not move the pointer of the desktop. At each step it prints the state that the key reports, and
+it exits with code 1 when a step does not report its state. The tour does not judge the
+picture: capture the window at each step to see the look. A script that runs the tour must
+find the `tour: passed` line and exit code 0.
 
 The kit does not have these parts of the design system yet:
 

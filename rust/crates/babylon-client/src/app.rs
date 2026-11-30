@@ -100,6 +100,8 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
             app.add_plugins(visual_assets::VisualAssetsPlugin)
                 .add_plugins(map::MapPlugin)
                 .add_plugins(ObserverFocusPlugin)
+                // The state tree comes first: the plugins that send or read it follow.
+                .add_plugins(crate::navigation::NavigationPlugin)
                 .add_plugins(ObserverShellPlugin)
                 .add_plugins(crate::observer_opening::OpeningPlugin)
                 .add_plugins(crate::observer_map3d::ObserverMap3dPlugin)

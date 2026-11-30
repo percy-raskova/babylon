@@ -5,11 +5,13 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::{KeyCode, KeyboardInput};
 use bevy::input::ButtonState;
 use bevy::input_focus::tab_navigation::TabGroup;
-use bevy::input_focus::{AutoFocus, FocusedInput, InputFocusVisible};
+use bevy::input_focus::{
+    AcquireFocus, AutoFocus, FocusCause, FocusedInput, InputFocus, InputFocusVisible,
+};
 use bevy::picking::Pickable;
 use bevy::prelude::{
-    AlignItems, Commands, Component, Entity, FlexDirection, JustifyContent, Node, On, PositionType,
-    Query, Val,
+    AlignItems, ChildOf, Commands, Component, Entity, EntityEvent, FlexDirection, Has,
+    JustifyContent, Node, On, Query, ResMut, Val, With,
 };
 use bevy::ui::GlobalZIndex;
 use bevy::ui_widgets::{Activate, RequestClose};
@@ -29,6 +31,12 @@ use crate::theme::{
 const DIALOG_Z: i32 = 1000;
 
 /// The marker of a dialog's root, the backdrop that covers the window.
+///
+/// One dialog at a time: the kit panics when more than one `DialogRoot` exists.
+/// The root is a UI root and never has a parent; the kit panics when it does.
+/// A caller ties the dialog's lifetime with a component on the root itself (for
+/// instance a state-scoped despawn marker), picks its camera with a component on
+/// the root itself, and never parents it.
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
 pub struct DialogRoot;
 
@@ -132,7 +140,7 @@ pub(super) struct SafeKey(Entity);
 #[derive(Clone, Copy, Component, Debug, Default)]
 #[require(AutoFocus)]
 #[component(on_add = show_opening_focus)]
-struct OpeningFocus;
+pub(super) struct OpeningFocus;
 
 fn show_opening_focus(mut world: DeferredWorld, _context: HookContext) {
     world.resource_mut::<InputFocusVisible>().0 = true;
@@ -157,10 +165,12 @@ struct Shell {
 
 /// Spawns the backdrop with one plate in its centre.
 ///
-/// The backdrop is absolute, from the top left corner, one viewport wide and
-/// high, with a `GlobalZIndex`: it fills the window and draws above the page
-/// wherever the caller parents it, as long as the parent does not move its
-/// origin. It keeps the default `Pickable`, so it takes the pointer.
+/// The backdrop is a UI root with no parent. Bevy lays a root out in an
+/// implicit viewport node that is 100% by 100% of the camera's target, with the
+/// root at its start corner, so a root of `Percent(100)` by `Percent(100)`
+/// covers the whole area UI is laid out in, with no absolute position. Its
+/// `GlobalZIndex` draws it, and picks it, above every other root. It keeps the
+/// default `Pickable`, so it takes the pointer.
 ///
 /// The plate's root owns a modal `TabGroup`: keyboard focus cannot leave it.
 fn shell(
@@ -201,11 +211,8 @@ fn shell(
         .spawn((
             DialogRoot,
             Node {
-                position_type: PositionType::Absolute,
-                left: Val::Px(0.0),
-                top: Val::Px(0.0),
-                width: Val::Vw(100.0),
-                height: Val::Vh(100.0),
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 ..Node::default()
@@ -248,7 +255,10 @@ fn end_with_hints(
 }
 
 /// Spawns a menu dialog: a backdrop over the window and, in its centre, a plate
-/// with a menu list and key hints.
+/// with a menu list and key hints. One dialog at a time.
+///
+/// The root is a UI root: never parent it. Tie its lifetime and pick its camera
+/// with components on the root itself.
 ///
 /// The caller spawns it and despawns its root; a despawn removes the backdrop,
 /// the plate and every child. The menu list has keyboard focus, shown, from the
@@ -285,6 +295,10 @@ pub fn menu_dialog(
 
 /// Spawns a statement dialog: a backdrop over the window and, in its centre, a
 /// plate with a heading, body text, a safe key and a wanted key, and key hints.
+/// One dialog at a time.
+///
+/// The root is a UI root: never parent it. Tie its lifetime and pick its camera
+/// with components on the root itself.
 ///
 /// The wanted key has keyboard focus, shown, from the moment of spawning. Escape,
 /// with keyboard focus anywhere in the dialog, activates the safe key exactly
@@ -360,10 +374,10 @@ pub fn statement_dialog(
 /// dialog sees it.
 pub(super) fn answer_escape(
     mut event: On<FocusedInput<KeyboardInput>>,
-    roots: Query<Option<&SafeKey>, bevy::prelude::With<DialogRoot>>,
+    roots: Query<Option<&SafeKey>, With<DialogRoot>>,
     mut commands: Commands,
 ) {
-    let root = event.focused_entity;
+    let root = event.event_target();
     let Ok(safe) = roots.get(root) else {
         return;
     };
@@ -381,16 +395,83 @@ pub(super) fn answer_escape(
     }
 }
 
+/// Keeps a click inside the dialog from clearing keyboard focus.
+///
+/// A click on a part that cannot take focus triggers `AcquireFocus`, which
+/// bubbles to the window and clears `InputFocus` there. The dialog's root stops
+/// the request when it reaches it, so the focus stays where it was. A click on
+/// a key or the list is stopped earlier, by the node's `TabIndex`.
+pub(super) fn stop_acquire_focus_at_dialog(
+    mut event: On<AcquireFocus>,
+    roots: Query<(), With<DialogRoot>>,
+) {
+    if roots.contains(event.event_target()) {
+        event.propagate(false);
+    }
+}
+
+/// Holds the dialog's rules while one is open, and keeps keyboard focus in it.
+///
+/// With no dialog it does nothing. With one, whenever `InputFocus` is none or an
+/// entity outside the dialog, it puts the focus back on the dialog's
+/// opening-focus entity and shows it. It checks the settled world, so a caller
+/// may despawn one dialog and spawn another in one command batch.
+///
+/// # Panics
+///
+/// Panics when more than one `DialogRoot` exists (one dialog at a time), when a
+/// root has a parent (it is a UI root), or when a dialog holds no
+/// opening-focus entity.
+pub(super) fn keep_focus_in_dialog(
+    roots: Query<(Entity, Has<ChildOf>), With<DialogRoot>>,
+    openers: Query<Entity, With<OpeningFocus>>,
+    parents: Query<&ChildOf>,
+    mut focus: ResMut<InputFocus>,
+    mut visible: ResMut<InputFocusVisible>,
+) {
+    let mut found = roots.iter();
+    let Some((root, parented)) = found.next() else {
+        return;
+    };
+    assert!(
+        found.next().is_none(),
+        "one dialog at a time: more than one DialogRoot exists"
+    );
+    assert!(
+        !parented,
+        "a dialog's root is a UI root and must not have a parent: {root:?} has one"
+    );
+    let inside = |entity: Entity| {
+        entity == root || parents.iter_ancestors(entity).any(|parent| parent == root)
+    };
+    if focus.get().is_some_and(inside) {
+        return;
+    }
+    let opener = openers
+        .iter()
+        .find(|entity| inside(*entity))
+        .expect("a dialog holds one entity that carries OpeningFocus");
+    focus.set(opener, FocusCause::Navigated);
+    visible.0 = true;
+}
+
 #[cfg(test)]
 mod tests {
+    use bevy::camera::NormalizedRenderTarget;
     use bevy::input::keyboard::{Key, KeyCode, KeyboardInput};
     use bevy::input::ButtonState;
     use bevy::input_focus::tab_navigation::{TabGroup, TabIndex};
-    use bevy::input_focus::{FocusedInput, InputFocus, InputFocusVisible};
+    use bevy::input_focus::{
+        AcquireFocus, FocusCause, FocusedInput, InputFocus, InputFocusVisible,
+    };
+    use bevy::math::Vec2;
+    use bevy::picking::backend::HitData;
+    use bevy::picking::events::{Pointer, PointerPress};
+    use bevy::picking::pointer::{Location, PointerButton, PointerId};
     use bevy::picking::Pickable;
     use bevy::prelude::{
         AlignItems, App, BackgroundColor, ChildOf, Children, Entity, InheritedVisibility,
-        JustifyContent, Node, On, Outline, PositionType, ResMut, Resource, Val, With,
+        JustifyContent, Node, On, Outline, ResMut, Resource, Text, Val, With,
     };
     use bevy::ui::GlobalZIndex;
     use bevy::ui_widgets::{Activate, RequestClose};
@@ -572,7 +653,7 @@ mod tests {
     }
 
     #[test]
-    fn the_backdrop_is_the_token_of_its_kind_and_fills_the_window_above_the_page() {
+    fn the_backdrop_is_the_token_of_its_kind_above_the_page_and_takes_the_pointer() {
         for (backdrop, token) in [
             (DialogBackdrop::Field, ColorToken::Field),
             (DialogBackdrop::Scrim, ColorToken::Scrim),
@@ -590,16 +671,189 @@ mod tests {
                 root.get::<BackgroundColor>().map(|c| c.0),
                 Some(world.resource::<Theme>().color(token))
             );
-            let node = test_support::node_of(world, slots.root);
-            assert_eq!(node.position_type, PositionType::Absolute);
-            assert_eq!(node.left, Val::Px(0.0));
-            assert_eq!(node.top, Val::Px(0.0));
-            assert_eq!(node.width, Val::Vw(100.0));
-            assert_eq!(node.height, Val::Vh(100.0));
             assert!(root.get::<GlobalZIndex>().is_some_and(|z| z.0 > 0));
             let pickable = root.get::<Pickable>().copied().unwrap_or_default();
             assert!(pickable.should_block_lower && pickable.is_hoverable);
         }
+    }
+
+    #[test]
+    fn the_root_of_each_dialog_is_a_ui_root_with_no_parent() {
+        let (mut app, _) = dialog_app();
+        let menu = open_menu(&mut app, DialogBackdrop::Scrim);
+        assert!(!app.world().entity(menu.root).contains::<ChildOf>());
+        let (mut app, _) = dialog_app();
+        let statement = open_statement(&mut app, DialogBackdrop::Field, DialogSeverity::Ordinary);
+        assert!(!app.world().entity(statement.root).contains::<ChildOf>());
+    }
+
+    #[test]
+    #[should_panic(expected = "must not have a parent")]
+    fn a_root_given_a_parent_makes_the_update_panic() {
+        let (mut app, outside) = dialog_app();
+        let slots = open_menu(&mut app, DialogBackdrop::Scrim);
+        app.world_mut().entity_mut(outside).add_child(slots.root);
+        app.update();
+    }
+
+    #[test]
+    #[should_panic(expected = "one dialog at a time")]
+    fn two_dialogs_make_the_update_panic() {
+        let (mut app, _) = dialog_app();
+        open_menu(&mut app, DialogBackdrop::Scrim);
+        open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
+    }
+
+    #[test]
+    fn a_dialog_spawned_in_the_batch_that_despawns_another_is_not_two_dialogs() {
+        let (mut app, _) = dialog_app();
+        let first = open_menu(&mut app, DialogBackdrop::Scrim);
+        app.world_mut().entity_mut(first.root).despawn();
+        let second = open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
+        assert_eq!(focus(&app), Some(second.wanted_key));
+    }
+
+    fn primary_window(app: &mut App) -> Entity {
+        app.world_mut()
+            .query_filtered::<Entity, With<PrimaryWindow>>()
+            .single(app.world())
+            .expect("the test app has one primary window")
+    }
+
+    /// Asks for focus on `entity`, as a click on it does.
+    fn acquire(app: &mut App, entity: Entity) {
+        let window = primary_window(app);
+        app.world_mut().trigger(AcquireFocus {
+            focused_entity: entity,
+            window,
+        });
+        app.update();
+    }
+
+    /// Presses the primary pointer button over `entity`: the kit's real
+    /// pointer-focus observer then asks for focus. No picking runs headless, so
+    /// the hit itself is given.
+    fn press_pointer(app: &mut App, entity: Entity) {
+        let camera = app.world_mut().spawn_empty().id();
+        let location = Location {
+            target: NormalizedRenderTarget::None {
+                width: 1,
+                height: 1,
+            },
+            position: Vec2::ZERO,
+        };
+        app.world_mut().trigger(PointerPress {
+            entity,
+            pointer: Pointer::new(PointerId::Mouse, location),
+            button: PointerButton::Primary,
+            hit: HitData::new(camera, 0.0, None, None),
+            count: 1,
+        });
+        app.update();
+    }
+
+    fn text_entity(app: &App, root: Entity, shown: &str) -> Entity {
+        test_support::descendants(app.world(), root)
+            .into_iter()
+            .find(|entity| {
+                app.world()
+                    .entity(*entity)
+                    .get::<Text>()
+                    .is_some_and(|text| text.0 == shown)
+            })
+            .expect("the dialog shows the text")
+    }
+
+    fn frame_of(app: &App, plate: Entity) -> Entity {
+        app.world()
+            .entity(plate)
+            .get::<Children>()
+            .expect("the plate holds its shadow and frame")[1]
+    }
+
+    /// Clicks that reach no focusable part, by each way of making them.
+    fn click_each_way(app: &mut App, parts: [Entity; 3], before: Option<Entity>) {
+        for part in parts {
+            acquire(app, part);
+            assert_eq!(focus(app), before, "AcquireFocus on {part:?}");
+            press_pointer(app, part);
+            assert_eq!(focus(app), before, "a press on {part:?}");
+        }
+    }
+
+    #[test]
+    fn a_click_on_a_plain_part_of_a_menu_dialog_keeps_focus_and_escape_is_still_answered() {
+        let (mut app, outside) = dialog_app();
+        let slots = open_menu(&mut app, DialogBackdrop::Scrim);
+        let frame = frame_of(&app, slots.plate);
+        let title = text_entity(&app, slots.plate, "PAUSE");
+        click_each_way(&mut app, [title, frame, slots.root], Some(slots.list.root));
+        press_key(&mut app, KeyCode::Escape, Key::Escape);
+        assert_eq!(app.world().resource::<Closes>().0, vec![slots.root]);
+        assert_eq!(app.world().resource::<EscapesAtWindow>().0, 0);
+        press_key(&mut app, KeyCode::Tab, Key::Tab);
+        let at = focus(&app).expect("focus stays on something");
+        assert_ne!(at, outside);
+        assert!(is_inside(&app, at, slots.root));
+    }
+
+    #[test]
+    fn a_click_on_a_plain_part_of_a_statement_keeps_focus_and_escape_is_still_answered() {
+        let (mut app, outside) = dialog_app();
+        let slots = open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
+        let frame = frame_of(&app, slots.plate);
+        let heading = text_entity(&app, slots.plate, "Leave the game?");
+        click_each_way(
+            &mut app,
+            [heading, frame, slots.root],
+            Some(slots.wanted_key),
+        );
+        press_key(&mut app, KeyCode::Escape, Key::Escape);
+        assert_eq!(
+            app.world().resource::<Activations>().0,
+            vec![slots.safe_key]
+        );
+        assert_eq!(app.world().resource::<EscapesAtWindow>().0, 0);
+        press_key(&mut app, KeyCode::Tab, Key::Tab);
+        let at = focus(&app).expect("focus stays on something");
+        assert_ne!(at, outside);
+        assert!(is_inside(&app, at, slots.root));
+    }
+
+    #[test]
+    fn a_click_on_a_key_still_focuses_that_key() {
+        let (mut app, _) = dialog_app();
+        let slots = open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
+        press_pointer(&mut app, slots.safe_key);
+        assert_eq!(focus(&app), Some(slots.safe_key));
+    }
+
+    #[test]
+    fn focus_cleared_while_a_dialog_is_open_returns_to_the_opening_entity_and_is_shown() {
+        let (mut app, _) = dialog_app();
+        let slots = open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
+        app.world_mut().resource_mut::<InputFocus>().clear();
+        app.world_mut().resource_mut::<InputFocusVisible>().0 = false;
+        app.update();
+        assert_eq!(focus(&app), Some(slots.wanted_key));
+        assert!(app.world().resource::<InputFocusVisible>().0);
+        let menu_app = dialog_app();
+        let (mut app, _) = menu_app;
+        let menu = open_menu(&mut app, DialogBackdrop::Scrim);
+        app.world_mut().resource_mut::<InputFocus>().clear();
+        app.update();
+        assert_eq!(focus(&app), Some(menu.list.root));
+    }
+
+    #[test]
+    fn focus_set_outside_while_a_dialog_is_open_returns_inside() {
+        let (mut app, outside) = dialog_app();
+        let slots = open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
+        app.world_mut()
+            .resource_mut::<InputFocus>()
+            .set(outside, FocusCause::Navigated);
+        app.update();
+        assert_eq!(focus(&app), Some(slots.wanted_key));
     }
 
     #[test]

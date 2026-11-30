@@ -8,7 +8,7 @@ use bevy::ui_widgets::ButtonPlugin;
 
 use crate::theme::{InterfaceSystems, InterfaceThemePlugin};
 
-use super::{cut_part, key, menu_list, view_badge};
+use super::{cut_part, dialog, key, menu_list, view_badge};
 
 /// Adds `plugin` unless the app already carries it: Bevy panics on a
 /// duplicate plugin, and `DefaultPlugins` already holds most of these.
@@ -49,6 +49,7 @@ impl Plugin for KitPlugin {
         add_if_missing(app, TabNavigationPlugin);
         add_if_missing(app, ButtonPlugin);
         app.add_observer(menu_list::walk_menu_list)
+            .add_observer(dialog::answer_escape)
             .add_observer(menu_list::select_activated_row)
             .add_observer(menu_list::disable_unavailable_row)
             .add_observer(menu_list::enable_available_row);

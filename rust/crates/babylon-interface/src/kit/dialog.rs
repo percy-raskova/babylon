@@ -1,0 +1,922 @@
+//! The dialog: one plate that must be answered.
+
+use bevy::ecs::lifecycle::HookContext;
+use bevy::ecs::world::DeferredWorld;
+use bevy::input::keyboard::{KeyCode, KeyboardInput};
+use bevy::input::ButtonState;
+use bevy::input_focus::tab_navigation::TabGroup;
+use bevy::input_focus::{AutoFocus, FocusedInput, InputFocusVisible};
+use bevy::picking::Pickable;
+use bevy::prelude::{
+    AlignItems, Commands, Component, Entity, FlexDirection, JustifyContent, Node, On, PositionType,
+    Query, Val,
+};
+use bevy::ui::GlobalZIndex;
+use bevy::ui_widgets::{Activate, RequestClose};
+
+use super::cut_part::{self, PartState};
+use super::key::{self, KeyKind};
+use super::key_hints;
+use super::menu_list::{self, MenuListSlots, MenuListSpec};
+use super::plate::{self, PlateSlots, PlateSpec};
+use crate::theme::{
+    text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_12, SPACE_16, SPACE_8,
+};
+
+/// The stacking order of a dialog's backdrop. A `GlobalZIndex` is taken
+/// against every node of the window whatever its parent, so the backdrop
+/// draws above, and is picked before, every page node that has none or a lower one.
+const DIALOG_Z: i32 = 1000;
+
+/// The marker of a dialog's root, the backdrop that covers the window.
+#[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
+pub struct DialogRoot;
+
+/// What a dialog's backdrop is painted with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DialogBackdrop {
+    /// `field`: before a campaign, where no world is live.
+    Field,
+    /// `scrim`: in a game, over the live world.
+    Scrim,
+}
+
+/// Whether a statement is critical.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DialogSeverity {
+    /// An ordinary plate.
+    Ordinary,
+    /// A critical plate.
+    Critical,
+}
+
+/// A menu dialog, as a caller describes it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MenuDialogSpec<'a> {
+    /// The plate's title.
+    pub title: &'a str,
+    /// What the backdrop is painted with.
+    pub backdrop: DialogBackdrop,
+    /// The plate's width in pixels, from a generated constant.
+    pub width: f32,
+    /// The menu list.
+    pub list: &'a MenuListSpec,
+    /// The key hints, as `(key, caption)` pairs.
+    pub hints: &'a [(&'a str, &'a str)],
+}
+
+/// A statement dialog, as a caller describes it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StatementDialogSpec<'a> {
+    /// The plate's title.
+    pub title: &'a str,
+    /// What the backdrop is painted with.
+    pub backdrop: DialogBackdrop,
+    /// The plate's width in pixels, from a generated constant.
+    pub width: f32,
+    /// The heading.
+    pub heading: &'a str,
+    /// The body text.
+    pub body: &'a str,
+    /// The safe key's label.
+    pub safe_label: &'a str,
+    /// The wanted key's label.
+    pub wanted_label: &'a str,
+    /// Whether the plate is critical.
+    pub severity: DialogSeverity,
+    /// The key hints, as `(key, caption)` pairs.
+    pub hints: &'a [(&'a str, &'a str)],
+}
+
+/// The entities of a spawned menu dialog.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MenuDialogSlots {
+    /// The backdrop, the dialog's root.
+    pub root: Entity,
+    /// The plate's root.
+    pub plate: Entity,
+    /// The right end of the plate's header row.
+    pub header_note: Entity,
+    /// The menu list.
+    pub list: MenuListSlots,
+    /// The key hints row.
+    pub hints: Entity,
+}
+
+/// The entities of a spawned statement dialog.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StatementDialogSlots {
+    /// The backdrop, the dialog's root.
+    pub root: Entity,
+    /// The plate's root.
+    pub plate: Entity,
+    /// The right end of the plate's header row.
+    pub header_note: Entity,
+    /// The safe key.
+    pub safe_key: Entity,
+    /// The wanted key.
+    pub wanted_key: Entity,
+    /// The key hints row.
+    pub hints: Entity,
+}
+
+/// The safe key of a statement dialog, kept on its root so Escape can activate it.
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+pub(super) struct SafeKey(Entity);
+
+/// Gives keyboard focus to the entity it is added to, and shows the focus.
+///
+/// `AutoFocus` sets `InputFocus` when it is added; this adds the focus
+/// indicator, which Bevy leaves to the navigation solution. Keyboard focus is
+/// what a dialog's own keys answer, so the opening shows it.
+#[derive(Clone, Copy, Component, Debug, Default)]
+#[require(AutoFocus)]
+#[component(on_add = show_opening_focus)]
+struct OpeningFocus;
+
+fn show_opening_focus(mut world: DeferredWorld, _context: HookContext) {
+    world.resource_mut::<InputFocusVisible>().0 = true;
+}
+
+impl DialogBackdrop {
+    /// The token the backdrop is painted with.
+    const fn token(self) -> ColorToken {
+        match self {
+            Self::Field => ColorToken::Field,
+            Self::Scrim => ColorToken::Scrim,
+        }
+    }
+}
+
+/// The backdrop and its plate, before the body is filled.
+struct Shell {
+    root: Entity,
+    plate: PlateSlots,
+    header_note: Entity,
+}
+
+/// Spawns the backdrop with one plate in its centre.
+///
+/// The backdrop is absolute, from the top left corner, one viewport wide and
+/// high, with a `GlobalZIndex`: it fills the window and draws above the page
+/// wherever the caller parents it, as long as the parent does not move its
+/// origin. It keeps the default `Pickable`, so it takes the pointer.
+///
+/// The plate's root owns a modal `TabGroup`: keyboard focus cannot leave it.
+fn shell(
+    commands: &mut Commands,
+    theme: Theme,
+    fonts: &InterfaceFonts,
+    title: &str,
+    backdrop: DialogBackdrop,
+    width: f32,
+    state: PartState,
+) -> Shell {
+    let plate = plate::plate(
+        commands,
+        &theme,
+        fonts,
+        PlateSpec {
+            title: Some(title),
+            state,
+        },
+    );
+    let header_note = plate
+        .header_end
+        .expect("a dialog's plate is titled, so it has a header end");
+    commands
+        .entity(plate.root)
+        .insert(TabGroup::modal())
+        .entry::<Node>()
+        .and_modify(move |mut node| {
+            node.width = Val::Px(width);
+        });
+    commands
+        .entity(plate.body)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.row_gap = Val::Px(SPACE_12);
+        });
+    let root = commands
+        .spawn((
+            DialogRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                top: Val::Px(0.0),
+                width: Val::Vw(100.0),
+                height: Val::Vh(100.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..Node::default()
+            },
+            themed::background(&theme, backdrop.token()),
+            GlobalZIndex(DIALOG_Z),
+            Pickable::default(),
+        ))
+        .add_child(plate.root)
+        .id();
+    Shell {
+        root,
+        plate,
+        header_note,
+    }
+}
+
+/// Adds the rule and the key hints to the end of a plate's body and returns
+/// the hints row. The plate's own rule is reused; the body pads its content, so
+/// the rule takes the padding back and spans the plate's inner width.
+fn end_with_hints(
+    commands: &mut Commands,
+    theme: Theme,
+    fonts: &InterfaceFonts,
+    body: Entity,
+    pairs: &[(&str, &str)],
+) -> Entity {
+    let rule = cut_part::rule(commands, theme);
+    commands
+        .entity(rule)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.width = Val::Auto;
+            node.margin.left = Val::Px(-SPACE_16);
+            node.margin.right = Val::Px(-SPACE_16);
+        });
+    let hints = key_hints::key_hints(commands, &theme, fonts, pairs);
+    commands.entity(body).add_children(&[rule, hints]);
+    hints
+}
+
+/// Spawns a menu dialog: a backdrop over the window and, in its centre, a plate
+/// with a menu list and key hints.
+///
+/// The caller spawns it and despawns its root; a despawn removes the backdrop,
+/// the plate and every child. The menu list has keyboard focus, shown, from the
+/// moment of spawning. Escape, with keyboard focus anywhere in the dialog,
+/// triggers Bevy's `RequestClose` on the root, with the root as its source; the
+/// caller observes it and decides.
+pub fn menu_dialog(
+    commands: &mut Commands,
+    theme: &Theme,
+    fonts: &InterfaceFonts,
+    spec: &MenuDialogSpec<'_>,
+) -> MenuDialogSlots {
+    let made = shell(
+        commands,
+        *theme,
+        fonts,
+        spec.title,
+        spec.backdrop,
+        spec.width,
+        PartState::Neutral,
+    );
+    let list = menu_list::menu_list(commands, theme, fonts, spec.list);
+    commands.entity(list.root).insert(OpeningFocus);
+    commands.entity(made.plate.body).add_child(list.root);
+    let hints = end_with_hints(commands, *theme, fonts, made.plate.body, spec.hints);
+    MenuDialogSlots {
+        root: made.root,
+        plate: made.plate.root,
+        header_note: made.header_note,
+        list,
+        hints,
+    }
+}
+
+/// Spawns a statement dialog: a backdrop over the window and, in its centre, a
+/// plate with a heading, body text, a safe key and a wanted key, and key hints.
+///
+/// The wanted key has keyboard focus, shown, from the moment of spawning. Escape,
+/// with keyboard focus anywhere in the dialog, activates the safe key exactly
+/// as a press on it would. A critical statement has a critical plate.
+pub fn statement_dialog(
+    commands: &mut Commands,
+    theme: &Theme,
+    fonts: &InterfaceFonts,
+    spec: &StatementDialogSpec<'_>,
+) -> StatementDialogSlots {
+    let state = match spec.severity {
+        DialogSeverity::Ordinary => PartState::Neutral,
+        DialogSeverity::Critical => PartState::Critical,
+    };
+    let made = shell(
+        commands,
+        *theme,
+        fonts,
+        spec.title,
+        spec.backdrop,
+        spec.width,
+        state,
+    );
+    let heading = commands
+        .spawn(text::text(
+            theme,
+            fonts,
+            TypeStyle::CardHeading,
+            ColorToken::Ink,
+            spec.heading,
+        ))
+        .id();
+    let words = commands
+        .spawn(text::text(
+            theme,
+            fonts,
+            TypeStyle::Body,
+            ColorToken::Ink,
+            spec.body,
+        ))
+        .id();
+    let safe_key = key::key(commands, theme, fonts, KeyKind::Plain, spec.safe_label);
+    let wanted_key = key::key(commands, theme, fonts, KeyKind::Primary, spec.wanted_label);
+    commands.entity(wanted_key).insert(OpeningFocus);
+    let keys = commands
+        .spawn(Node {
+            flex_direction: FlexDirection::Row,
+            justify_content: JustifyContent::FlexEnd,
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(SPACE_8),
+            ..Node::default()
+        })
+        .add_children(&[safe_key, wanted_key])
+        .id();
+    commands
+        .entity(made.plate.body)
+        .add_children(&[heading, words, keys]);
+    let hints = end_with_hints(commands, *theme, fonts, made.plate.body, spec.hints);
+    commands.entity(made.root).insert(SafeKey(safe_key));
+    StatementDialogSlots {
+        root: made.root,
+        plate: made.plate.root,
+        header_note: made.header_note,
+        safe_key,
+        wanted_key,
+        hints,
+    }
+}
+
+/// Handles Escape once, at the dialog's root, when keyboard focus is anywhere
+/// inside it: a statement activates its safe key, a menu dialog triggers
+/// `RequestClose` on its root. The key goes no further, so nothing outside the
+/// dialog sees it.
+pub(super) fn answer_escape(
+    mut event: On<FocusedInput<KeyboardInput>>,
+    roots: Query<Option<&SafeKey>, bevy::prelude::With<DialogRoot>>,
+    mut commands: Commands,
+) {
+    let root = event.focused_entity;
+    let Ok(safe) = roots.get(root) else {
+        return;
+    };
+    if event.input.key_code != KeyCode::Escape {
+        return;
+    }
+    let pressed = event.input.state == ButtonState::Pressed && !event.input.repeat;
+    event.propagate(false);
+    if !pressed {
+        return;
+    }
+    match safe {
+        Some(SafeKey(key)) => commands.trigger(Activate { entity: *key }),
+        None => commands.trigger(RequestClose { source: root }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::input::keyboard::{Key, KeyCode, KeyboardInput};
+    use bevy::input::ButtonState;
+    use bevy::input_focus::tab_navigation::{TabGroup, TabIndex};
+    use bevy::input_focus::{FocusedInput, InputFocus, InputFocusVisible};
+    use bevy::picking::Pickable;
+    use bevy::prelude::{
+        AlignItems, App, BackgroundColor, ChildOf, Children, Entity, InheritedVisibility,
+        JustifyContent, Node, On, Outline, PositionType, ResMut, Resource, Val, With,
+    };
+    use bevy::ui::GlobalZIndex;
+    use bevy::ui_widgets::{Activate, RequestClose};
+    use bevy::window::{PrimaryWindow, Window};
+
+    use super::{
+        DialogBackdrop, DialogRoot, DialogSeverity, MenuDialogSlots, MenuDialogSpec,
+        StatementDialogSlots, StatementDialogSpec,
+    };
+    use crate::kit::key;
+    use crate::kit::menu_list::{MenuListSelection, MenuListSpec, MenuRowSpec};
+    use crate::kit::test_support;
+    use crate::kit::{KeyHints, KeyKind, PartState};
+    use crate::theme::{
+        ColorToken, Theme, ThemedBackground, TypeStyle, SIZE_INSPECTOR, SPACE_12, SPACE_8,
+        STROKE_HAIR,
+    };
+
+    #[derive(Resource, Default)]
+    struct Activations(Vec<Entity>);
+
+    #[derive(Resource, Default)]
+    struct Closes(Vec<Entity>);
+
+    #[derive(Resource, Default)]
+    struct EscapesAtWindow(u32);
+
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "Bevy observer parameters are taken by value"
+    )]
+    fn record_activate(activate: On<Activate>, mut seen: ResMut<Activations>) {
+        seen.0.push(activate.entity);
+    }
+
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "Bevy observer parameters are taken by value"
+    )]
+    fn record_close(close: On<RequestClose>, mut seen: ResMut<Closes>) {
+        seen.0.push(close.source);
+    }
+
+    /// An app with the kit, a primary window, and a page holding one key
+    /// outside every dialog. Returns the app and that key.
+    fn dialog_app() -> (App, Entity) {
+        let mut app = test_support::kit_plugin_app();
+        let window = app
+            .world_mut()
+            .spawn((Window::default(), PrimaryWindow))
+            .id();
+        app.init_resource::<Activations>()
+            .init_resource::<Closes>()
+            .init_resource::<EscapesAtWindow>();
+        app.add_observer(record_activate);
+        app.add_observer(record_close);
+        app.world_mut().entity_mut(window).observe(
+            |event: On<FocusedInput<KeyboardInput>>, mut count: ResMut<EscapesAtWindow>| {
+                if event.input.key_code == KeyCode::Escape {
+                    count.0 += 1;
+                }
+            },
+        );
+        let page = app.world_mut().spawn(TabGroup::new(0)).id();
+        let outside = test_support::spawn_with(&mut app, |commands, theme, fonts| {
+            key::key(commands, theme, fonts, KeyKind::Plain, "Outside")
+        });
+        app.world_mut().entity_mut(page).add_child(outside);
+        app.world_mut()
+            .entity_mut(outside)
+            .insert(InheritedVisibility::VISIBLE);
+        (app, outside)
+    }
+
+    /// No visibility system runs in a headless app, and tab navigation skips a
+    /// hidden node, so mark every node of the dialog visible by hand.
+    fn show_all(app: &mut App, root: Entity) {
+        let mut all = test_support::descendants(app.world(), root);
+        all.push(root);
+        for entity in all {
+            app.world_mut()
+                .entity_mut(entity)
+                .insert(InheritedVisibility::VISIBLE);
+        }
+    }
+
+    const HINTS: [(&str, &str); 2] = [("Esc", "Back"), ("Enter", "Choose")];
+
+    fn menu_spec(list: &MenuListSpec, backdrop: DialogBackdrop) -> MenuDialogSpec<'_> {
+        MenuDialogSpec {
+            title: "Pause",
+            backdrop,
+            width: SIZE_INSPECTOR,
+            list,
+            hints: &HINTS,
+        }
+    }
+
+    fn list_spec() -> MenuListSpec {
+        MenuListSpec::new(vec![
+            MenuRowSpec::new("Resume"),
+            MenuRowSpec::new("Settings"),
+            MenuRowSpec::new("Quit"),
+        ])
+    }
+
+    fn open_menu(app: &mut App, backdrop: DialogBackdrop) -> MenuDialogSlots {
+        let list = list_spec();
+        let slots = test_support::spawn_with(app, |commands, theme, fonts| {
+            super::menu_dialog(commands, theme, fonts, &menu_spec(&list, backdrop))
+        });
+        show_all(app, slots.root);
+        app.update();
+        slots
+    }
+
+    fn statement_spec(
+        backdrop: DialogBackdrop,
+        severity: DialogSeverity,
+    ) -> StatementDialogSpec<'static> {
+        StatementDialogSpec {
+            title: "Notice",
+            backdrop,
+            width: SIZE_INSPECTOR,
+            heading: "Leave the game?",
+            body: "Progress since the last save is lost.",
+            safe_label: "Stay",
+            wanted_label: "Leave",
+            severity,
+            hints: &HINTS,
+        }
+    }
+
+    fn open_statement(
+        app: &mut App,
+        backdrop: DialogBackdrop,
+        severity: DialogSeverity,
+    ) -> StatementDialogSlots {
+        let slots = test_support::spawn_with(app, |commands, theme, fonts| {
+            super::statement_dialog(commands, theme, fonts, &statement_spec(backdrop, severity))
+        });
+        show_all(app, slots.root);
+        app.update();
+        slots
+    }
+
+    fn press_key(app: &mut App, key_code: KeyCode, logical_key: Key) {
+        let window = app
+            .world_mut()
+            .query_filtered::<Entity, With<PrimaryWindow>>()
+            .single(app.world())
+            .expect("the test app has one primary window");
+        app.world_mut().write_message(KeyboardInput {
+            key_code,
+            logical_key,
+            state: ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window,
+        });
+        app.update();
+    }
+
+    fn focus(app: &App) -> Option<Entity> {
+        app.world().resource::<InputFocus>().get()
+    }
+
+    fn is_inside(app: &App, entity: Entity, root: Entity) -> bool {
+        entity == root
+            || app
+                .world()
+                .entity(entity)
+                .get::<ChildOf>()
+                .is_some_and(|parent| is_inside(app, parent.parent(), root))
+    }
+
+    fn has_ring(app: &App, key: Entity) -> bool {
+        app.world().entity(key).contains::<Outline>()
+    }
+
+    #[test]
+    fn the_backdrop_is_the_token_of_its_kind_and_fills_the_window_above_the_page() {
+        for (backdrop, token) in [
+            (DialogBackdrop::Field, ColorToken::Field),
+            (DialogBackdrop::Scrim, ColorToken::Scrim),
+        ] {
+            let (mut app, _) = dialog_app();
+            let slots = open_menu(&mut app, backdrop);
+            let world = app.world();
+            let root = world.entity(slots.root);
+            assert!(root.contains::<DialogRoot>());
+            assert_eq!(
+                root.get::<ThemedBackground>(),
+                Some(&ThemedBackground(token))
+            );
+            assert_eq!(
+                root.get::<BackgroundColor>().map(|c| c.0),
+                Some(world.resource::<Theme>().color(token))
+            );
+            let node = test_support::node_of(world, slots.root);
+            assert_eq!(node.position_type, PositionType::Absolute);
+            assert_eq!(node.left, Val::Px(0.0));
+            assert_eq!(node.top, Val::Px(0.0));
+            assert_eq!(node.width, Val::Vw(100.0));
+            assert_eq!(node.height, Val::Vh(100.0));
+            assert!(root.get::<GlobalZIndex>().is_some_and(|z| z.0 > 0));
+            let pickable = root.get::<Pickable>().copied().unwrap_or_default();
+            assert!(pickable.should_block_lower && pickable.is_hoverable);
+        }
+    }
+
+    #[test]
+    fn the_plate_is_centred_in_the_backdrop_with_a_modal_tab_group_and_the_given_width() {
+        let (mut app, _) = dialog_app();
+        let slots = open_menu(&mut app, DialogBackdrop::Scrim);
+        let world = app.world();
+        let backdrop = test_support::node_of(world, slots.root);
+        assert_eq!(backdrop.justify_content, JustifyContent::Center);
+        assert_eq!(backdrop.align_items, AlignItems::Center);
+        assert_eq!(
+            world
+                .entity(slots.plate)
+                .get::<ChildOf>()
+                .map(ChildOf::parent),
+            Some(slots.root)
+        );
+        assert!(world
+            .entity(slots.plate)
+            .get::<TabGroup>()
+            .is_some_and(|group| group.modal));
+        assert_eq!(
+            test_support::node_of(world, slots.plate).width,
+            Val::Px(SIZE_INSPECTOR)
+        );
+        test_support::assert_text(
+            world,
+            slots.plate,
+            "PAUSE",
+            TypeStyle::Nameplate,
+            ColorToken::OnChrome,
+        );
+        assert!(world.entity(slots.header_note).contains::<Node>());
+    }
+
+    #[test]
+    fn the_menu_list_has_keyboard_focus_shown_after_the_first_update() {
+        let (mut app, _) = dialog_app();
+        let slots = open_menu(&mut app, DialogBackdrop::Scrim);
+        assert_eq!(focus(&app), Some(slots.list.root));
+        assert!(app.world().resource::<InputFocusVisible>().0);
+        assert_eq!(
+            app.world()
+                .entity(slots.list.root)
+                .get::<MenuListSelection>(),
+            Some(&MenuListSelection(Some(slots.list.rows[0])))
+        );
+    }
+
+    #[test]
+    fn the_wanted_key_has_keyboard_focus_and_its_ring_after_the_first_update() {
+        let (mut app, _) = dialog_app();
+        let slots = open_statement(&mut app, DialogBackdrop::Field, DialogSeverity::Ordinary);
+        assert_eq!(focus(&app), Some(slots.wanted_key));
+        assert!(has_ring(&app, slots.wanted_key));
+        assert!(!has_ring(&app, slots.safe_key));
+    }
+
+    #[test]
+    fn tab_never_leaves_a_menu_dialog() {
+        let (mut app, outside) = dialog_app();
+        let slots = open_menu(&mut app, DialogBackdrop::Scrim);
+        for _ in 0..4 {
+            press_key(&mut app, KeyCode::Tab, Key::Tab);
+            let at = focus(&app).expect("focus stays on something");
+            assert_ne!(at, outside);
+            assert!(is_inside(&app, at, slots.root));
+        }
+    }
+
+    #[test]
+    fn tab_cycles_the_two_keys_of_a_statement_and_never_reaches_the_outside() {
+        let (mut app, outside) = dialog_app();
+        let slots = open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
+        let mut seen = Vec::new();
+        for _ in 0..4 {
+            press_key(&mut app, KeyCode::Tab, Key::Tab);
+            let at = focus(&app).expect("focus stays on something");
+            assert_ne!(at, outside);
+            seen.push(at);
+        }
+        assert_eq!(
+            seen,
+            vec![
+                slots.safe_key,
+                slots.wanted_key,
+                slots.safe_key,
+                slots.wanted_key
+            ]
+        );
+    }
+
+    #[test]
+    fn escape_in_a_menu_dialog_asks_to_close_once_and_goes_no_further() {
+        let (mut app, _) = dialog_app();
+        let slots = open_menu(&mut app, DialogBackdrop::Scrim);
+        press_key(&mut app, KeyCode::Escape, Key::Escape);
+        assert_eq!(app.world().resource::<Closes>().0, vec![slots.root]);
+        assert_eq!(
+            app.world().resource::<Activations>().0,
+            Vec::<Entity>::new()
+        );
+        assert_eq!(app.world().resource::<EscapesAtWindow>().0, 0);
+        assert!(app.world().entities().contains(slots.root));
+    }
+
+    #[test]
+    fn escape_in_a_statement_activates_the_safe_key_like_a_press_and_goes_no_further() {
+        let (mut app, _) = dialog_app();
+        let slots = open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Critical);
+        press_key(&mut app, KeyCode::Escape, Key::Escape);
+        assert_eq!(
+            app.world().resource::<Activations>().0,
+            vec![slots.safe_key]
+        );
+        assert_eq!(app.world().resource::<Closes>().0, Vec::<Entity>::new());
+        assert_eq!(app.world().resource::<EscapesAtWindow>().0, 0);
+    }
+
+    #[test]
+    fn escape_from_the_safe_key_is_handled_once_too() {
+        let (mut app, _) = dialog_app();
+        let slots = open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
+        press_key(&mut app, KeyCode::Tab, Key::Tab);
+        assert_eq!(focus(&app), Some(slots.safe_key));
+        press_key(&mut app, KeyCode::Escape, Key::Escape);
+        assert_eq!(
+            app.world().resource::<Activations>().0,
+            vec![slots.safe_key]
+        );
+    }
+
+    #[test]
+    fn enter_on_the_wanted_key_activates_it_and_nothing_else() {
+        let (mut app, _) = dialog_app();
+        let slots = open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
+        press_key(&mut app, KeyCode::Enter, Key::Enter);
+        assert_eq!(
+            app.world().resource::<Activations>().0,
+            vec![slots.wanted_key]
+        );
+        assert_eq!(app.world().resource::<Closes>().0, Vec::<Entity>::new());
+    }
+
+    #[test]
+    fn enter_in_a_menu_dialog_activates_the_selected_row() {
+        let (mut app, _) = dialog_app();
+        let slots = open_menu(&mut app, DialogBackdrop::Scrim);
+        press_key(&mut app, KeyCode::Enter, Key::Enter);
+        assert_eq!(
+            app.world().resource::<Activations>().0,
+            vec![slots.list.rows[0]]
+        );
+    }
+
+    #[test]
+    fn a_critical_statement_has_a_critical_plate_and_an_ordinary_one_does_not() {
+        for (severity, state) in [
+            (DialogSeverity::Critical, PartState::Critical),
+            (DialogSeverity::Ordinary, PartState::Neutral),
+        ] {
+            let (mut app, _) = dialog_app();
+            let slots = open_statement(&mut app, DialogBackdrop::Scrim, severity);
+            assert_eq!(
+                app.world().entity(slots.plate).get::<PartState>(),
+                Some(&state)
+            );
+        }
+    }
+
+    #[test]
+    fn a_menu_dialog_plate_is_neutral() {
+        let (mut app, _) = dialog_app();
+        let slots = open_menu(&mut app, DialogBackdrop::Scrim);
+        assert_eq!(
+            app.world().entity(slots.plate).get::<PartState>(),
+            Some(&PartState::Neutral)
+        );
+    }
+
+    /// The body of the plate: the one child of the frame after the header and its rule.
+    fn body_of(app: &App, plate: Entity) -> Vec<Entity> {
+        let world = app.world();
+        let frame = world
+            .entity(plate)
+            .get::<Children>()
+            .expect("the plate holds its shadow and frame")[1];
+        let inside = world
+            .entity(frame)
+            .get::<Children>()
+            .expect("the frame holds the header, the rule and the body");
+        let body = *inside.last().expect("the frame ends with the body");
+        world
+            .entity(body)
+            .get::<Children>()
+            .expect("the body has content")
+            .to_vec()
+    }
+
+    #[test]
+    fn a_menu_dialog_ends_with_a_hair_rule_in_chrome_4_and_the_key_hints() {
+        let (mut app, _) = dialog_app();
+        let slots = open_menu(&mut app, DialogBackdrop::Scrim);
+        let content = body_of(&app, slots.plate);
+        assert_eq!(content.len(), 3);
+        assert_eq!(content[0], slots.list.root);
+        assert_eq!(content[2], slots.hints);
+        assert!(app.world().entity(slots.hints).contains::<KeyHints>());
+        let rule = app.world().entity(content[1]);
+        assert_eq!(
+            rule.get::<ThemedBackground>(),
+            Some(&ThemedBackground(ColorToken::Chrome4))
+        );
+        assert_eq!(
+            rule.get::<Node>().map(|node| node.height),
+            Some(Val::Px(STROKE_HAIR))
+        );
+    }
+
+    #[test]
+    fn a_statement_is_a_heading_text_two_keys_at_the_right_then_the_rule_and_hints() {
+        let (mut app, _) = dialog_app();
+        let slots = open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
+        let world = app.world();
+        let body_node = {
+            let content = body_of(&app, slots.plate);
+            assert_eq!(content.len(), 5);
+            content
+        };
+        let world_body = world;
+        let body = world_body
+            .entity(body_node[0])
+            .get::<ChildOf>()
+            .expect("the content is in the body")
+            .parent();
+        test_support::assert_text(
+            world_body,
+            body,
+            "Leave the game?",
+            TypeStyle::CardHeading,
+            ColorToken::Ink,
+        );
+        test_support::assert_text(
+            world_body,
+            body,
+            "Progress since the last save is lost.",
+            TypeStyle::Body,
+            ColorToken::Ink,
+        );
+        let keys = test_support::node_of(world_body, body_node[2]);
+        assert_eq!(keys.justify_content, JustifyContent::FlexEnd);
+        assert_eq!(keys.column_gap, Val::Px(SPACE_8));
+        let in_row = world_body
+            .entity(body_node[2])
+            .get::<Children>()
+            .expect("the keys row holds the keys")
+            .to_vec();
+        assert_eq!(in_row, vec![slots.safe_key, slots.wanted_key]);
+        assert_eq!(
+            world_body.entity(slots.safe_key).get::<KeyKind>(),
+            Some(&KeyKind::Plain)
+        );
+        assert_eq!(
+            world_body.entity(slots.wanted_key).get::<KeyKind>(),
+            Some(&KeyKind::Primary)
+        );
+        test_support::assert_text(
+            world_body,
+            slots.safe_key,
+            "STAY",
+            TypeStyle::Nameplate,
+            ColorToken::Ink,
+        );
+        assert_eq!(body_node[4], slots.hints);
+        assert_eq!(
+            test_support::node_of(world_body, body).row_gap,
+            Val::Px(SPACE_12)
+        );
+    }
+
+    #[test]
+    fn the_dialog_keys_carry_a_tab_index_and_no_tab_group_of_their_own() {
+        let (mut app, _) = dialog_app();
+        let slots = open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
+        for entity in [slots.safe_key, slots.wanted_key] {
+            let key = app.world().entity(entity);
+            assert!(key.contains::<TabIndex>());
+            assert!(!key.contains::<TabGroup>());
+        }
+    }
+
+    #[test]
+    fn despawning_the_root_removes_every_entity_and_tab_goes_back_to_the_page() {
+        let (mut app, outside) = dialog_app();
+        let slots = open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
+        let mut all = test_support::descendants(app.world(), slots.root);
+        all.push(slots.root);
+        assert!(all.len() > 10);
+        app.world_mut().entity_mut(slots.root).despawn();
+        app.update();
+        for entity in &all {
+            assert!(!app.world().entities().contains(*entity), "{entity:?}");
+        }
+        press_key(&mut app, KeyCode::Tab, Key::Tab);
+        assert_eq!(focus(&app), Some(outside));
+    }
+
+    #[test]
+    fn despawning_a_menu_dialog_removes_every_entity() {
+        let (mut app, _) = dialog_app();
+        let slots = open_menu(&mut app, DialogBackdrop::Field);
+        let mut all = test_support::descendants(app.world(), slots.root);
+        all.push(slots.root);
+        app.world_mut().entity_mut(slots.root).despawn();
+        app.update();
+        for entity in &all {
+            assert!(!app.world().entities().contains(*entity), "{entity:?}");
+        }
+    }
+}

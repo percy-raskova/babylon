@@ -7,6 +7,7 @@
 pub mod card;
 pub mod chip;
 mod cut_part;
+pub mod dialog;
 pub mod hud_bar;
 pub mod key;
 pub mod key_hints;
@@ -23,6 +24,10 @@ pub mod well;
 pub use card::{Card, CardBody, CardFooter, CardNameplate, CardSlots, CardSpec};
 pub use chip::Chip;
 pub use cut_part::PartState;
+pub use dialog::{
+    DialogBackdrop, DialogRoot, DialogSeverity, MenuDialogSlots, MenuDialogSpec,
+    StatementDialogSlots, StatementDialogSpec,
+};
 pub use hud_bar::{HudBar, HudBarSlots, ViewBadgeSlot};
 pub use key::{Key, KeyKind};
 pub use key_hints::{KeyCap, KeyHint, KeyHints};

@@ -57,6 +57,8 @@ mod shared_custom_count;
 mod shared_custom_rows;
 #[path = "support/supply_chain.rs"]
 mod supply_chain;
+#[path = "support/work_limits.rs"]
+mod work_limits;
 
 use country_bands::{Bands, Held};
 use country_bench::{BenchError, BenchPeriod, CountryBench, RuleSet};
@@ -67,6 +69,7 @@ use economy_health::{BenchReceipts, Census, Opening};
 use first_periods::{Close, Facts};
 use household_accounts::{AccountReading, AccountSpec, PeriodReading, Session, TopTenth};
 use supply_chain::{ChainSite, Names};
+use work_limits::{LimitFacts, RunOpen};
 
 /// The County Review's recorded campaign; no organizer commitment is made, so the run matches its
 /// `no-contact` line.
@@ -3014,11 +3017,20 @@ fn the_rebuilt_opening_closes_its_first_periods() {
         .expect("the bench opens");
     let bands = Bands::read(&catalog).expect("the bands of the opening are read");
     let facts = Facts::read(catalog.opening(), bench.catalog());
+    let limits = LimitFacts::read(catalog.opening(), bench.catalog());
     println!("{}", first_periods::header());
+    println!("{}", work_limits::header());
+    let mut nameplates = BTreeMap::new();
+    for line in
+        work_limits::opening_nameplate_lines(&facts, &limits, bench.state(), &mut nameplates)
+    {
+        println!("{line}");
+    }
     let mut rows: Vec<Value> = Vec::new();
     let mut closes: Vec<Close> = Vec::new();
     for period in 1..=8_u64 {
         let open = Opening::read(&census, bench.catalog(), bench.state());
+        let run_open = RunOpen::read(bench.state());
         let cash_open = facts.household_cash(bench.state());
         let stepped = bench.step().unwrap_or_else(|error| {
             panic!("period {period} of the rebuilt opening is refused: {error:?}")
@@ -3037,6 +3049,14 @@ fn the_rebuilt_opening_closes_its_first_periods() {
         let close = first_periods::close(&facts, &stepped, &row, cash, freight)
             .unwrap_or_else(|error| panic!("period {period}'s tables are refused: {error}"));
         for line in &close.lines {
+            println!("{line}");
+        }
+        let limit_lines =
+            work_limits::close(&facts, &limits, &run_open, &stepped, state, &mut nameplates)
+                .unwrap_or_else(|error| {
+                    panic!("period {period}'s work limits are refused: {error}")
+                });
+        for line in &limit_lines {
             println!("{line}");
         }
         closes.push(close);

@@ -218,6 +218,46 @@ output and takes their values from the snapshot.
 
 **Verification**: the three Rust legs and the two repository checks.
 
+### Task 4b: The tree has its own change signal
+
+Added on 2026-11-30, after Task 4. The plan did not foresee it.
+
+**Why**: many systems re-run only when `ObserverUiState` or `OpeningPresentation` changes
+(`ui.is_changed()` and its like). Since Task 2 that signal comes from the legacy mirror, which
+writes the seven old fields after each move. Task 7 deletes the mirror. A system that reads the
+tree but still waits for the old resource to change would then never notice a move: a stale
+focus admission, a panel that stays painted under the pause menu. This task moves the signal to
+the tree while the mirror still exists, so the failure shows in tests, one system at a time.
+
+**Files**: `src/navigation/view.rs`, `src/navigation/view_tests.rs`, `src/navigation/legacy.rs`,
+and every file with a system, a run condition or a `SystemParam` method that uses change
+detection on `ObserverUiState` or `OpeningPresentation`, with their tests.
+
+**Requirement**
+
+- `Navigation::is_changed()`: true when the position moved since the asking system last ran,
+  and on that system's first run. It is built from the change ticks of the five state resources
+  the view holds, not from the computed states. A refused intent, an accepted intent that leaves
+  the position where it was, and a frame with no intent do not report a change.
+- The mirror writes the seven old fields without raising change detection. From this task on, a
+  move of position does not mark `ObserverUiState` or `OpeningPresentation` changed. Their other
+  fields keep marking them changed through their own writers.
+- Every system, run condition and `SystemParam` method that uses change detection on one of the
+  two old resources, and whose result depends on the position, also asks the tree. This holds
+  for files whose reads have not moved yet: such a system gains a `Navigation` parameter for the
+  signal only, and its reads stay for Tasks 5 and 6.
+- Where a system keeps the old resource only for its change signal, the parameter goes and the
+  tree's signal replaces it.
+
+**Tests** (failing first): the signal after each kind of move, and its absence on a frame with no
+move, after a refused intent and after an accepted intent that moves nothing; the mirror's
+silence; then the whole client suite with the mirror silenced, where each failing test names a
+system that leaned on the mirror; and for each changed system that no failing test named, a test
+that settles at one position, moves to a position where the result differs, and asserts the
+result followed.
+
+**Verification**: the three Rust legs and the two repository checks.
+
 ### Task 5: The organizer reads the tree, and the wire is derived
 
 **Files**: `src/organizer/ui.rs`, `src/organizer/board.rs`, `src/organizer/qualification_input.rs`,

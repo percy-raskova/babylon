@@ -16,7 +16,7 @@ use crate::observer::{ObserverSession, SessionPhase};
 
 use crate::observer_io::ObserverSet;
 
-use crate::observer_opening::{OpeningPresentation, OpeningStage};
+use crate::navigation::{Navigation, Screen};
 
 use crate::observer_ui::ObserverCommand;
 use crate::organizer::ui::OrganizerFeedback;
@@ -83,14 +83,11 @@ pub(crate) struct ProductionFanfare;
 #[derive(Component)]
 pub(crate) struct EffectLifetime(Timer);
 
-pub(crate) fn desired_deck(
-    opening: Option<&OpeningPresentation>,
-    settings: &ObserverAudioSettings,
-) -> Option<MusicDeck> {
-    match opening.map(|opening| opening.stage) {
-        Some(OpeningStage::Warning | OpeningStage::Production) => None,
-        Some(OpeningStage::Title) => Some(MusicDeck::Title),
-        Some(OpeningStage::Game) | None => Some(MusicDeck::Gameplay(settings.track)),
+pub(crate) fn desired_deck(screen: Screen, settings: &ObserverAudioSettings) -> Option<MusicDeck> {
+    match screen {
+        Screen::Warning | Screen::Intro => None,
+        Screen::Title => Some(MusicDeck::Title),
+        Screen::InGame => Some(MusicDeck::Gameplay(settings.track)),
     }
 }
 
@@ -123,9 +120,9 @@ pub(crate) fn setup(
     mut commands: Commands,
     server: Res<AssetServer>,
     settings: Res<ObserverAudioSettings>,
-    opening: Option<Res<OpeningPresentation>>,
+    position: Navigation,
 ) {
-    if let Some(deck) = desired_deck(opening.as_deref(), &settings) {
+    if let Some(deck) = desired_deck(position.screen(), &settings) {
         start_music(&mut commands, &server, deck);
     }
     commands.insert_resource(AudioBank {
@@ -163,24 +160,24 @@ pub(crate) fn effect(
 
 pub(crate) fn opening_fanfare(
     mut commands: Commands,
-    opening: Option<Res<OpeningPresentation>>,
+    position: Navigation,
     bank: Res<AudioBank>,
     settings: Res<ObserverAudioSettings>,
     playing: Query<(Entity, Option<&AudioSink>), With<ProductionFanfare>>,
-    mut previous: Local<Option<OpeningStage>>,
+    mut previous: Local<Option<Screen>>,
 ) {
-    let stage = opening.as_ref().map(|opening| opening.stage);
-    if *previous == stage {
+    let screen = position.screen();
+    if *previous == Some(screen) {
         return;
     }
-    *previous = stage;
+    *previous = Some(screen);
     for (entity, sink) in &playing {
         if let Some(sink) = sink {
             sink.stop();
         }
         commands.entity(entity).despawn();
     }
-    if stage == Some(OpeningStage::Production) {
+    if screen == Screen::Intro {
         if let Some(entity) = effect(
             &mut commands,
             bank.production.clone(),
@@ -246,20 +243,16 @@ fn organizer_feedback(
     let _ = effect(&mut commands, cue.clone(), settings.effects_volume);
 }
 
-pub(crate) fn gameplay_audio(opening: Option<Res<OpeningPresentation>>) -> bool {
-    opening.is_none_or(|opening| opening.stage == OpeningStage::Game)
-}
-
 pub(crate) fn mix(
     time: Res<Time>,
     mut settings: ResMut<ObserverAudioSettings>,
-    opening: Option<Res<OpeningPresentation>>,
+    position: Navigation,
     mut decks: Query<(Entity, &MusicDeck, Option<&mut AudioSink>)>,
     mut effects: Query<(Entity, &mut EffectLifetime)>,
     server: Res<AssetServer>,
     mut commands: Commands,
 ) {
-    let mut desired = desired_deck(opening.as_deref(), &settings);
+    let mut desired = desired_deck(position.screen(), &settings);
     let mut active = false;
     for (entity, playing, sink) in &mut decks {
         let finished = matches!(playing, MusicDeck::Gameplay(_))
@@ -268,7 +261,7 @@ pub(crate) fn mix(
             // A manual Next wins if the old recording finishes in the same frame.
             if finished && Some(*playing) == desired {
                 settings.next_track();
-                desired = desired_deck(opening.as_deref(), &settings);
+                desired = desired_deck(position.screen(), &settings);
             }
             if let Some(sink) = sink {
                 sink.stop();
@@ -381,7 +374,11 @@ impl Plugin for ObserverAudioPlugin {
             .add_systems(Startup, setup)
             .add_systems(
                 Update,
-                (opening_fanfare, feedback.run_if(gameplay_audio), mix)
+                (
+                    opening_fanfare,
+                    feedback.run_if(in_state(Screen::InGame)),
+                    mix,
+                )
                     .chain()
                     .after(ObserverSet::Install),
             );
@@ -391,6 +388,10 @@ impl Plugin for ObserverAudioPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::navigation::{
+        support, Launch, NavigationPlugin, NavigationSnapshot as At, PopoverKind, TitleMenu,
+    };
+    use babylon_persistence::identity::CampaignId;
     use bevy::asset::{AssetApp, AssetPlugin};
     use bevy::audio::PlaybackMode;
     use bevy::ecs::system::RunSystemOnce;
@@ -398,21 +399,19 @@ mod tests {
     use rodio::Player;
     use rodio::Source;
     use std::time::Duration;
+    use uuid::Uuid;
 
     fn music_app() -> App {
-        music_app_with_opening(None)
+        music_app_at(At::in_game())
     }
 
-    fn music_app_with_opening(stage: Option<OpeningStage>) -> App {
+    fn music_app_at(position: At) -> App {
         let mut app = App::new();
-        if let Some(stage) = stage {
-            app.init_resource::<OpeningPresentation>();
-            app.world_mut().resource_mut::<OpeningPresentation>().stage = stage;
-        }
         app.add_plugins((
             MinimalPlugins,
             AssetPlugin::default(),
             crate::test_support::HeadlessVisibilityPlugin,
+            NavigationPlugin,
         ))
         .init_asset::<AudioSource>()
         .init_resource::<ObserverAudioSettings>()
@@ -420,6 +419,7 @@ mod tests {
         .add_systems(Update, (opening_fanfare, mix).chain());
         app.finish();
         app.cleanup();
+        support::place_at(&mut app, position);
         app.update();
         app
     }
@@ -533,7 +533,7 @@ mod tests {
 
     #[test]
     fn title_theme_boost_reaches_the_sink_and_mute_remains_silent() {
-        let mut app = music_app_with_opening(Some(OpeningStage::Title));
+        let mut app = music_app_at(At::title_home());
         let playing = app
             .world_mut()
             .query_filtered::<Entity, With<MusicDeck>>()
@@ -578,12 +578,12 @@ mod tests {
 
     #[test]
     fn title_loops_the_purge_then_game_starts_the_unchanged_playlist() {
-        let mut app = music_app_with_opening(Some(OpeningStage::Warning));
+        let mut app = music_app_at(At::warning());
         let mut decks = app
             .world_mut()
             .query::<(Entity, &MusicDeck, &PlaybackSettings, &AudioPlayer)>();
         assert_eq!(decks.iter(app.world()).count(), 0);
-        app.world_mut().resource_mut::<OpeningPresentation>().stage = OpeningStage::Title;
+        support::put_at(&mut app, At::title_home());
         app.update();
         let (title, deck, settings, player) = decks.single(app.world()).expect("title music");
         assert_eq!(*deck, MusicDeck::Title);
@@ -612,7 +612,7 @@ mod tests {
             app.world().resource::<ObserverAudioSettings>().track,
             DEFAULT_TRACK_INDEX
         );
-        app.world_mut().resource_mut::<OpeningPresentation>().stage = OpeningStage::Game;
+        support::put_at(&mut app, At::in_game());
         app.update();
         let (game, deck, settings, player) = decks.single(app.world()).expect("game music");
         assert_ne!(game, title);
@@ -631,8 +631,8 @@ mod tests {
 
     #[test]
     fn production_plays_one_fanfare_and_skip_stops_it_without_music_overlap() {
-        let mut app = music_app_with_opening(Some(OpeningStage::Warning));
-        app.world_mut().resource_mut::<OpeningPresentation>().stage = OpeningStage::Production;
+        let mut app = music_app_at(At::warning());
+        support::put_at(&mut app, At::intro());
         app.update();
         let mut fanfares = app
             .world_mut()
@@ -652,7 +652,7 @@ mod tests {
                 .0,
             fanfare
         );
-        app.world_mut().resource_mut::<OpeningPresentation>().stage = OpeningStage::Title;
+        support::put_at(&mut app, At::title_home());
         app.update();
         assert_eq!(fanfares.iter(app.world()).count(), 0);
         assert!(!app.world().entities().contains(fanfare));
@@ -661,11 +661,11 @@ mod tests {
 
     #[test]
     fn production_respects_effects_mute_and_does_not_retrigger_on_unmute() {
-        let mut app = music_app_with_opening(Some(OpeningStage::Warning));
+        let mut app = music_app_at(At::warning());
         app.world_mut()
             .resource_mut::<ObserverAudioSettings>()
             .effects_volume = 0.0;
-        app.world_mut().resource_mut::<OpeningPresentation>().stage = OpeningStage::Production;
+        support::put_at(&mut app, At::intro());
         app.update();
         let mut fanfares = app
             .world_mut()
@@ -676,5 +676,151 @@ mod tests {
             .effects_volume = 0.5;
         app.update();
         assert_eq!(fanfares.iter(app.world()).count(), 0);
+    }
+
+    /// One position, with what the audio does there, written by hand: the deck the mix wants,
+    /// whether the production fanfare plays, and whether a command makes a cue.
+    struct Row {
+        label: &'static str,
+        at: At,
+        deck: Option<MusicDeck>,
+        fanfare: bool,
+        cue: bool,
+    }
+
+    fn rows() -> Vec<Row> {
+        let title = |label, page, launch| Row {
+            label,
+            at: At::title(page, launch),
+            deck: Some(MusicDeck::Title),
+            fanfare: false,
+            cue: false,
+        };
+        let game = |label, at| Row {
+            label,
+            at,
+            deck: Some(MusicDeck::Gameplay(DEFAULT_TRACK_INDEX)),
+            fanfare: false,
+            cue: true,
+        };
+        vec![
+            Row {
+                label: "warning",
+                at: At::warning(),
+                deck: None,
+                fanfare: false,
+                cue: false,
+            },
+            Row {
+                label: "intro",
+                at: At::intro(),
+                deck: None,
+                fanfare: true,
+                cue: false,
+            },
+            title("title home", TitleMenu::Home, Launch::Idle),
+            title("title saved games", TitleMenu::SavedGames, Launch::Idle),
+            title("title campaigns", TitleMenu::Campaigns, Launch::Idle),
+            title("title settings", TitleMenu::Settings, Launch::Idle),
+            title("title comparison", TitleMenu::Comparison, Launch::Idle),
+            title("launching home", TitleMenu::Home, Launch::Pending),
+            title(
+                "launching saved games",
+                TitleMenu::SavedGames,
+                Launch::Pending,
+            ),
+            title("launching campaigns", TitleMenu::Campaigns, Launch::Pending),
+            title("launching settings", TitleMenu::Settings, Launch::Pending),
+            title(
+                "launching comparison",
+                TitleMenu::Comparison,
+                Launch::Pending,
+            ),
+            game("live game", At::in_game()),
+            game(
+                "time popover",
+                At::in_game_with_popover(PopoverKind::TimeControls),
+            ),
+            game(
+                "lens popover",
+                At::in_game_with_popover(PopoverKind::LensPicker),
+            ),
+            game("pause menu", At::pause_menu()),
+            game("game settings", At::game_settings()),
+        ]
+    }
+
+    #[test]
+    fn the_hand_written_table_names_every_position_once() {
+        let rows = rows();
+        let positions = support::positions();
+        assert_eq!(rows.len(), positions.len());
+        for position in positions {
+            assert_eq!(rows.iter().filter(|row| row.at == position).count(), 1);
+        }
+    }
+
+    #[test]
+    fn the_mix_wants_the_deck_of_the_screen_at_every_position() {
+        for row in rows() {
+            let mut app = music_app_at(row.at);
+            let decks: Vec<MusicDeck> = app
+                .world_mut()
+                .query::<&MusicDeck>()
+                .iter(app.world())
+                .copied()
+                .collect();
+            assert_eq!(
+                decks,
+                row.deck.into_iter().collect::<Vec<_>>(),
+                "{}",
+                row.label
+            );
+        }
+    }
+
+    #[test]
+    fn the_fanfare_plays_on_entering_the_introduction_only() {
+        for row in rows() {
+            let mut app = music_app_at(At::warning());
+            support::put_at(&mut app, row.at);
+            app.update();
+            let fanfares = app
+                .world_mut()
+                .query_filtered::<Entity, With<ProductionFanfare>>()
+                .iter(app.world())
+                .count();
+            assert_eq!(fanfares, usize::from(row.fanfare), "{}", row.label);
+        }
+    }
+
+    #[test]
+    fn a_command_makes_a_cue_only_in_a_game() {
+        for row in rows() {
+            let mut app = App::new();
+            app.add_plugins((
+                MinimalPlugins,
+                AssetPlugin::default(),
+                NavigationPlugin,
+                ObserverAudioPlugin,
+            ))
+            .init_asset::<AudioSource>()
+            .add_message::<ObserverCommand>()
+            .init_resource::<SelectedCounty>()
+            .insert_resource(ObserverSession::new(CampaignId::from_uuid(Uuid::nil())));
+            app.finish();
+            app.cleanup();
+            support::place_at(&mut app, row.at);
+            app.update();
+            app.world_mut().write_message(ObserverCommand::Perspective);
+            app.update();
+            let cues = app
+                .world_mut()
+                .query_filtered::<Entity, With<EffectLifetime>>()
+                .iter(app.world())
+                .filter(|entity| app.world().get::<ProductionFanfare>(*entity).is_none())
+                .count();
+            assert_eq!(cues, usize::from(row.cue), "{}", row.label);
+        }
     }
 }

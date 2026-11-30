@@ -7,10 +7,10 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
-use crate::navigation::{Navigate, NavigationSet};
+use crate::navigation::{Navigate, Navigation, NavigationSet, Screen};
 use crate::observer_focus::{ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_io::ObserverSet;
-use crate::observer_opening::{OpeningPresentation, OpeningStage};
+use crate::observer_opening::OpeningPresentation;
 use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverCommand, ObserverFontRole, ObserverUiState};
 use crate::ui;
@@ -173,14 +173,9 @@ fn action_button(parent: &mut ChildSpawnerCommands, action: WarningAction, capti
 
 fn request_action(
     action: WarningAction,
-    ui: &ObserverUiState,
-    opening: &OpeningPresentation,
     continues: &mut MessageWriter<ContinueWarning>,
     commands: &mut MessageWriter<ObserverCommand>,
 ) {
-    if !ui.splash_visible || opening.stage != OpeningStage::Warning {
-        return;
-    }
     match action {
         WarningAction::Continue => {
             continues.write(ContinueWarning);
@@ -193,53 +188,46 @@ fn request_action(
 fn pointer_action(
     event: On<PointerClick>,
     actions: Query<&WarningAction>,
-    ui: Res<ObserverUiState>,
+    position: Navigation,
     mut continues: MessageWriter<ContinueWarning>,
     mut commands: MessageWriter<ObserverCommand>,
-    opening: Res<OpeningPresentation>,
 ) {
     if event.button != bevy::picking::pointer::PointerButton::Primary {
         return;
     }
+    if position.screen() != Screen::Warning {
+        return;
+    }
     if let Ok(action) = actions.get(event.entity) {
-        request_action(*action, &ui, &opening, &mut continues, &mut commands);
+        request_action(*action, &mut continues, &mut commands);
     }
 }
 fn focused_action(
     event: On<ObserverKeyboardActivate>,
     actions: Query<&WarningAction>,
-    ui: Res<ObserverUiState>,
+    position: Navigation,
     mut continues: MessageWriter<ContinueWarning>,
     mut commands: MessageWriter<ObserverCommand>,
-    opening: Res<OpeningPresentation>,
 ) {
     if event.context.is_some() {
         return;
     }
+    if position.screen() != Screen::Warning {
+        return;
+    }
     if let Ok(action) = actions.get(event.entity) {
-        request_action(*action, &ui, &opening, &mut continues, &mut commands);
+        request_action(*action, &mut continues, &mut commands);
     }
 }
 fn keyboard(
     keys: Res<ButtonInput<KeyCode>>,
     focus: Option<Res<InputFocus>>,
     actions: Query<&WarningAction>,
-    ui: Res<ObserverUiState>,
     mut continues: MessageWriter<ContinueWarning>,
     mut commands: MessageWriter<ObserverCommand>,
-    opening: Res<OpeningPresentation>,
 ) {
-    if !ui.splash_visible || opening.stage != OpeningStage::Warning {
-        return;
-    }
     if keys.just_pressed(KeyCode::KeyQ) {
-        request_action(
-            WarningAction::Quit,
-            &ui,
-            &opening,
-            &mut continues,
-            &mut commands,
-        );
+        request_action(WarningAction::Quit, &mut continues, &mut commands);
     } else if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) {
         // A focused Quit button owns Enter through the normal focus dispatcher.
         let quit_focused = focus
@@ -248,13 +236,7 @@ fn keyboard(
             .and_then(|entity| actions.get(entity).ok())
             == Some(&WarningAction::Quit);
         if !quit_focused {
-            request_action(
-                WarningAction::Continue,
-                &ui,
-                &opening,
-                &mut continues,
-                &mut commands,
-            );
+            request_action(WarningAction::Continue, &mut continues, &mut commands);
         }
     }
 }
@@ -263,11 +245,10 @@ fn keyboard(
 /// applies it at `NavigationSet::AfterInput`, so this system runs in the input set.
 pub(crate) fn apply_continue(
     mut continues: MessageReader<ContinueWarning>,
-    ui: Res<ObserverUiState>,
-    opening: Res<OpeningPresentation>,
+    position: Navigation,
     mut navigate: MessageWriter<Navigate>,
 ) {
-    if continues.read().count() > 0 && ui.splash_visible && opening.stage == OpeningStage::Warning {
+    if continues.read().count() > 0 && position.screen() == Screen::Warning {
         navigate.write(Navigate::ContinueWarning);
     }
 }
@@ -279,24 +260,16 @@ type WarningFocusTargets<'w, 's> = Query<
     Or<(With<WarningAction>, With<WarningReading>)>,
 >;
 
-fn eligibility(
-    ui: Res<ObserverUiState>,
-    opening: Res<OpeningPresentation>,
-    mut targets: WarningFocusTargets,
-) {
-    let available = ui.splash_visible && opening.stage == OpeningStage::Warning;
+fn eligibility(position: Navigation, mut targets: WarningFocusTargets) {
+    let available = position.screen() == Screen::Warning;
     for mut target in &mut targets {
         if target.available != available {
             target.available = available;
         }
     }
 }
-fn visibility(
-    ui: Res<ObserverUiState>,
-    mut roots: Query<&mut Visibility, With<ObserverWarningRoot>>,
-    opening: Res<OpeningPresentation>,
-) {
-    let next = if ui.splash_visible && opening.stage == OpeningStage::Warning {
+fn visibility(position: Navigation, mut roots: Query<&mut Visibility, With<ObserverWarningRoot>>) {
+    let next = if position.screen() == Screen::Warning {
         Visibility::Visible
     } else {
         Visibility::Hidden
@@ -356,11 +329,14 @@ impl Plugin for ObserverWarningPlugin {
                 eligibility.in_set(ObserverFocusSystems::Eligibility),
             )
             // The dismissal sends its intent in the input phase, so the introduction is the
-            // position for every later system of the frame. The introduction keeps the splash
-            // flag, so gameplay stays closed through the install phase of this frame.
+            // position for every later system of the frame. The introduction is not the live
+            // world, so gameplay stays closed through the install phase of this frame.
             .add_systems(
                 Update,
-                (keyboard, apply_continue)
+                (
+                    keyboard.run_if(in_state(Screen::Warning)),
+                    apply_continue,
+                )
                     .chain()
                     .in_set(ObserverSet::Input),
             )
@@ -377,6 +353,7 @@ impl Plugin for ObserverWarningPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::navigation::{support, NavigationSnapshot};
     use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
     use bevy::input::{ButtonState, InputPlugin};
 
@@ -423,8 +400,10 @@ mod tests {
         )
         .add_systems(
             Update,
-            (|ui: Res<ObserverUiState>, mut trace: ResMut<InstallTrace>| {
-                trace.0.push(ui.splash_visible);
+            (|position: Navigation, mut trace: ResMut<InstallTrace>| {
+                trace
+                    .0
+                    .push(matches!(position.screen(), Screen::Warning | Screen::Intro));
             })
             .in_set(ObserverSet::Install),
         );
@@ -466,15 +445,10 @@ mod tests {
         let (mut app, window) = app(1366, 768);
         app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(60)));
         app.update();
-        assert!(app.world().resource::<ObserverUiState>().splash_visible);
+        assert_eq!(support::position(&app), NavigationSnapshot::warning());
         key(&mut app, window, KeyCode::Space);
-        assert!(app.world().resource::<ObserverUiState>().splash_visible);
+        assert_eq!(support::position(&app), NavigationSnapshot::warning());
         key(&mut app, window, KeyCode::Enter);
-        assert!(
-            app.world().resource::<ObserverUiState>().splash_visible,
-            "the production entrance must still block gameplay after the warning"
-        );
-        assert!(app.world().resource::<ObserverUiState>().menu_open);
         assert_eq!(
             crate::navigation::support::position(&app),
             crate::navigation::NavigationSnapshot::intro(),
@@ -513,13 +487,8 @@ mod tests {
             duration: Duration::ZERO,
             count: 1,
         });
-        assert!(app.world().resource::<ObserverUiState>().splash_visible);
+        assert_eq!(support::position(&app), NavigationSnapshot::warning());
         app.update();
-        assert!(app.world().resource::<ObserverUiState>().splash_visible);
-        assert_eq!(
-            app.world().resource::<OpeningPresentation>().stage,
-            OpeningStage::Production
-        );
         assert_eq!(app.world().resource::<InstallTrace>().0.last(), Some(&true));
         assert_eq!(
             crate::navigation::support::position(&app),
@@ -537,7 +506,7 @@ mod tests {
     fn quit_remains_available_and_does_not_acknowledge_the_warning() {
         let (mut app, window) = app(1366, 768);
         key(&mut app, window, KeyCode::KeyQ);
-        assert!(app.world().resource::<ObserverUiState>().splash_visible);
+        assert_eq!(support::position(&app), NavigationSnapshot::warning());
         let mut reader = app
             .world()
             .resource::<Messages<ObserverCommand>>()
@@ -559,18 +528,14 @@ mod tests {
             context: Some(session.context()),
         });
         app.update();
-        assert!(app.world().resource::<ObserverUiState>().splash_visible);
+        assert_eq!(support::position(&app), NavigationSnapshot::warning());
         app.world_mut().trigger(ObserverKeyboardActivate {
             entity,
             context: None,
         });
-        assert!(app.world().resource::<ObserverUiState>().splash_visible);
+        assert_eq!(support::position(&app), NavigationSnapshot::warning());
         app.update();
-        assert!(app.world().resource::<ObserverUiState>().splash_visible);
-        assert_eq!(
-            app.world().resource::<OpeningPresentation>().stage,
-            OpeningStage::Production
-        );
+        assert_eq!(support::position(&app), NavigationSnapshot::intro());
     }
 
     #[test]
@@ -604,6 +569,190 @@ mod tests {
                 assert_eq!(footer.flex_shrink.to_bits(), 0.0_f32.to_bits());
                 assert_ne!(footer.overflow, Overflow::scroll_y());
             }
+        }
+    }
+
+    use crate::navigation::PopoverKind;
+    use crate::navigation::{Launch, TitleMenu};
+    use NavigationSnapshot as At;
+
+    /// The seventeen positions, each with whether the warning shows there, written by hand.
+    fn warning_rows() -> Vec<(&'static str, At, bool)> {
+        vec![
+            ("warning", At::warning(), true),
+            ("intro", At::intro(), false),
+            (
+                "title home",
+                At::title(TitleMenu::Home, Launch::Idle),
+                false,
+            ),
+            (
+                "title saved games",
+                At::title(TitleMenu::SavedGames, Launch::Idle),
+                false,
+            ),
+            (
+                "title campaigns",
+                At::title(TitleMenu::Campaigns, Launch::Idle),
+                false,
+            ),
+            (
+                "title settings",
+                At::title(TitleMenu::Settings, Launch::Idle),
+                false,
+            ),
+            (
+                "title comparison",
+                At::title(TitleMenu::Comparison, Launch::Idle),
+                false,
+            ),
+            (
+                "launching home",
+                At::title(TitleMenu::Home, Launch::Pending),
+                false,
+            ),
+            (
+                "launching saved games",
+                At::title(TitleMenu::SavedGames, Launch::Pending),
+                false,
+            ),
+            (
+                "launching campaigns",
+                At::title(TitleMenu::Campaigns, Launch::Pending),
+                false,
+            ),
+            (
+                "launching settings",
+                At::title(TitleMenu::Settings, Launch::Pending),
+                false,
+            ),
+            (
+                "launching comparison",
+                At::title(TitleMenu::Comparison, Launch::Pending),
+                false,
+            ),
+            ("live game", At::in_game(), false),
+            (
+                "time popover",
+                At::in_game_with_popover(PopoverKind::TimeControls),
+                false,
+            ),
+            (
+                "lens popover",
+                At::in_game_with_popover(PopoverKind::LensPicker),
+                false,
+            ),
+            ("pause menu", At::pause_menu(), false),
+            ("game settings", At::game_settings(), false),
+        ]
+    }
+
+    #[test]
+    fn the_hand_written_table_names_every_position_once() {
+        let rows = warning_rows();
+        let positions = support::positions();
+        assert_eq!(rows.len(), positions.len());
+        for position in positions {
+            assert_eq!(
+                rows.iter().filter(|row| row.1 == position).count(),
+                1,
+                "{position:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_warning_root_and_its_controls_show_only_on_the_warning() {
+        for (label, position, shows) in warning_rows() {
+            let (mut app, _) = app(1366, 768);
+            support::place_at(&mut app, position);
+            app.update();
+            let world = app.world_mut();
+            let roots: Vec<Visibility> = world
+                .query_filtered::<&Visibility, With<ObserverWarningRoot>>()
+                .iter(world)
+                .copied()
+                .collect();
+            let expected = if shows {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            };
+            assert_eq!(roots, vec![expected], "root at {label}");
+            let available: Vec<bool> = world
+                .query::<&ObserverFocusTarget>()
+                .iter(world)
+                .map(|target| target.available)
+                .collect();
+            assert_ne!(available.len(), 0);
+            assert!(
+                available.iter().all(|target| *target == shows),
+                "focus targets at {label}"
+            );
+        }
+    }
+
+    fn sent<M: Message>(app: &App) -> usize {
+        let messages = app.world().resource::<Messages<M>>();
+        messages.get_cursor().read(messages).count()
+    }
+
+    #[test]
+    fn the_warning_acts_at_the_warning_and_nowhere_else() {
+        for (label, position, acts) in warning_rows() {
+            // The keyboard: Q quits and Enter continues, only on the warning.
+            let (mut game, window) = app(1366, 768);
+            support::place_at(&mut game, position);
+            key(&mut game, window, KeyCode::KeyQ);
+            let quits = sent::<ObserverCommand>(&game);
+            assert_eq!(quits, usize::from(acts), "Q at {label}");
+
+            let (mut game, window) = app(1366, 768);
+            support::place_at(&mut game, position);
+            key(&mut game, window, KeyCode::Enter);
+            let moved = support::position(&game) != position;
+            assert_eq!(moved, acts, "Enter at {label}");
+            assert_eq!(support::refusals(&game), 0, "Enter at {label}");
+
+            // The pointer and the focus route, on the Continue button.
+            let (mut game, _) = app(1366, 768);
+            support::place_at(&mut game, position);
+            let entity = button(&mut game, WarningAction::Continue);
+            game.world_mut().trigger(PointerClick {
+                entity,
+                pointer: Pointer::new(
+                    PointerId::Mouse,
+                    Location {
+                        target: bevy::camera::NormalizedRenderTarget::None {
+                            width: 0,
+                            height: 0,
+                        },
+                        position: Vec2::ZERO,
+                    },
+                ),
+                button: PointerButton::Primary,
+                hit: HitData::new(Entity::PLACEHOLDER, 0.0, None, None),
+                duration: Duration::ZERO,
+                count: 1,
+            });
+            assert_eq!(
+                sent::<ContinueWarning>(&game),
+                usize::from(acts),
+                "click at {label}"
+            );
+
+            let (mut game, _) = app(1366, 768);
+            support::place_at(&mut game, position);
+            let entity = button(&mut game, WarningAction::Continue);
+            game.world_mut().trigger(ObserverKeyboardActivate {
+                entity,
+                context: None,
+            });
+            assert_eq!(
+                sent::<ContinueWarning>(&game),
+                usize::from(acts),
+                "focus at {label}"
+            );
         }
     }
 }

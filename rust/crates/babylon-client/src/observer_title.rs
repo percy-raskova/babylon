@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
-use crate::navigation::{Navigate, TitlePage};
+use crate::navigation::{Launch, Navigate, Navigation, Overlay, Screen, TitleMenu, TitlePage};
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_controls;
 use crate::observer_controls::ControlAvailability;
@@ -14,10 +14,9 @@ use crate::observer_focus::{
     ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate, ObserverKeyboardClaim,
 };
 use crate::observer_io::ObserverSet;
-use crate::observer_opening::{MenuPage, OpeningPresentation, OpeningStage};
 use crate::observer_progress::OperationProgress;
 use crate::observer_theme as theme;
-use crate::observer_ui::{ObserverCommand, ObserverFontRole, ObserverUiState};
+use crate::observer_ui::{ObserverCommand, ObserverFontRole};
 use crate::ui;
 use crate::ui::Interaction;
 use crate::visual_assets::VisualAssets;
@@ -260,11 +259,8 @@ pub(crate) fn can_continue(session: &ObserverSession) -> bool {
         && !session.quit_requested
 }
 
-fn action_enabled(
-    action: TitleAction,
-    opening: &OpeningPresentation,
-    session: &ObserverSession,
-) -> bool {
+fn action_enabled(action: TitleAction, position: &Navigation, session: &ObserverSession) -> bool {
+    let launching = position.launch() == Some(Launch::Pending);
     if action == TitleAction::Quit {
         return true;
     }
@@ -272,16 +268,14 @@ fn action_enabled(
         return false;
     }
     match action {
-        TitleAction::Continue | TitleAction::Resume => {
-            !opening.launch_pending && can_continue(session)
-        }
+        TitleAction::Continue | TitleAction::Resume => !launching && can_continue(session),
         TitleAction::NewGame | TitleAction::MichiganControl => {
             let command = if action == TitleAction::MichiganControl {
                 ObserverCommand::NewOrganizerCampaign
             } else {
                 ObserverCommand::NewNationalCampaign
             };
-            !opening.launch_pending
+            !launching
                 && !session.lifecycle_pending()
                 && observer_controls::availability(command, session) == ControlAvailability::Enabled
         }
@@ -289,42 +283,35 @@ fn action_enabled(
     }
 }
 
-fn action_visible(
-    action: TitleAction,
-    opening: &OpeningPresentation,
-    ui: &ObserverUiState,
-) -> bool {
-    if !ui.menu_open || ui.splash_visible || ui.comparison_open {
-        return false;
-    }
+fn action_visible(action: TitleAction, position: &Navigation) -> bool {
+    let page = position.title_page();
+    let overlay = position.overlay();
     match action {
-        TitleAction::Home => match opening.stage {
-            OpeningStage::Title => opening.menu_page != MenuPage::Home,
-            OpeningStage::Game => opening.menu_page == MenuPage::Settings,
-            _ => false,
-        },
+        TitleAction::Home => {
+            matches!(
+                page,
+                Some(TitleMenu::SavedGames | TitleMenu::Campaigns | TitleMenu::Settings)
+            ) || overlay == Some(Overlay::Settings)
+        }
         TitleAction::Resume
         | TitleAction::GameSettings
         | TitleAction::MainMenu
-        | TitleAction::GameQuit => {
-            opening.stage == OpeningStage::Game && opening.menu_page == MenuPage::InGame
-        }
-        _ => opening.stage == OpeningStage::Title && opening.menu_page == MenuPage::Home,
+        | TitleAction::GameQuit => overlay == Some(Overlay::PauseMenu),
+        _ => page == Some(TitleMenu::Home),
     }
 }
 
 #[derive(SystemParam)]
 pub(crate) struct TitleInput<'w> {
-    opening: Res<'w, OpeningPresentation>,
+    position: Navigation<'w>,
     session: Res<'w, ObserverSession>,
-    ui: Res<'w, ObserverUiState>,
     commands: MessageWriter<'w, ObserverCommand>,
     navigate: MessageWriter<'w, Navigate>,
 }
 impl TitleInput<'_> {
     fn activate(&mut self, action: TitleAction) {
-        if !action_visible(action, &self.opening, &self.ui)
-            || !action_enabled(action, &self.opening, &self.session)
+        if !action_visible(action, &self.position)
+            || !action_enabled(action, &self.position, &self.session)
         {
             return;
         }
@@ -388,18 +375,23 @@ fn keyboard(
     claimed: Res<ObserverKeyboardClaim>,
     mut input: TitleInput,
 ) {
-    if !input.ui.menu_open || input.ui.comparison_open {
+    if input.position.comparing() || input.position.world_live() {
         return;
     }
+    let paused = input.position.overlay() == Some(Overlay::PauseMenu);
     if keys.just_pressed(KeyCode::Escape) && !claimed.claimed(KeyCode::Escape) {
-        if input.opening.stage == OpeningStage::Game && input.opening.menu_page == MenuPage::InGame
-        {
+        if paused {
             input.activate(TitleAction::Resume);
         } else {
             input.activate(TitleAction::Home);
         }
     }
-    if input.opening.menu_page == MenuPage::Home {
+    let home_keys = match input.position.screen() {
+        Screen::Warning | Screen::Intro => true,
+        Screen::Title => input.position.title_page() == Some(TitleMenu::Home),
+        Screen::InGame => false,
+    };
+    if home_keys {
         for (key, action) in [
             (KeyCode::KeyC, TitleAction::Continue),
             (KeyCode::KeyN, TitleAction::NewGame),
@@ -409,7 +401,7 @@ fn keyboard(
                 input.activate(action);
             }
         }
-    } else if input.opening.menu_page == MenuPage::InGame {
+    } else if paused {
         for (key, action) in [
             (KeyCode::KeyC, TitleAction::Resume),
             (KeyCode::KeyQ, TitleAction::GameQuit),
@@ -422,14 +414,13 @@ fn keyboard(
 }
 
 fn eligibility(
-    opening: Res<OpeningPresentation>,
+    position: Navigation,
     session: Res<ObserverSession>,
-    ui: Res<ObserverUiState>,
     mut targets: Query<(&TitleAction, &mut ObserverFocusTarget)>,
 ) {
     for (action, mut target) in &mut targets {
         let available =
-            action_visible(*action, &opening, &ui) && action_enabled(*action, &opening, &session);
+            action_visible(*action, &position) && action_enabled(*action, &position, &session);
         if target.available != available {
             target.available = available;
         }
@@ -440,10 +431,9 @@ type TitleRootFilter = Or<(With<TitleMenuRoot>, With<TitleBackdrop>)>;
 
 #[derive(SystemParam)]
 struct TitlePaint<'w> {
-    opening: Res<'w, OpeningPresentation>,
+    position: Navigation<'w>,
     progress: Option<Res<'w, OperationProgress>>,
     session: Res<'w, ObserverSession>,
-    ui: Res<'w, ObserverUiState>,
 }
 
 fn paint(
@@ -461,15 +451,14 @@ fn paint(
     mut status: Query<&mut Text, With<TitleStatus>>,
 ) {
     let TitlePaint {
-        opening,
+        position,
         progress,
         session,
-        ui,
     } = context;
-    let shown = opening.stage == OpeningStage::Title && ui.menu_open;
+    let on_title = position.screen() == Screen::Title && !position.comparing();
     for (mut visibility, home) in &mut roots {
         visibility.set_if_neq(
-            if shown && (!home || opening.menu_page == MenuPage::Home) && !ui.comparison_open {
+            if on_title && (!home || position.title_page() == Some(TitleMenu::Home)) {
                 Visibility::Visible
             } else {
                 Visibility::Hidden
@@ -477,12 +466,12 @@ fn paint(
         );
     }
     for (interaction, action, mut background, mut border, children, mut node) in &mut actions {
-        node.display = if action_visible(*action, &opening, &ui) {
+        node.display = if action_visible(*action, &position) {
             Display::Flex
         } else {
             Display::None
         };
-        let enabled = action_enabled(*action, &opening, &session);
+        let enabled = action_enabled(*action, &position, &session);
         let hovered = enabled && *interaction != Interaction::None;
         background.set_if_neq(BackgroundColor(if hovered {
             theme::PAPER.with_alpha(0.055)
@@ -508,7 +497,7 @@ fn paint(
     }
     let caption = if session.quit_requested {
         "Closing game…"
-    } else if opening.launch_pending {
+    } else if position.launch() == Some(Launch::Pending) {
         "Starting your game…"
     } else if matches!(session.phase, SessionPhase::Failed | SessionPhase::Closed) {
         session
@@ -564,8 +553,7 @@ fn layout(
 pub(crate) struct ObserverTitlePlugin;
 impl Plugin for ObserverTitlePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<OpeningPresentation>()
-            .add_systems(Startup, spawn_title)
+        app.add_systems(Startup, spawn_title)
             .add_observer(focused_action)
             .add_observer(continue_requested)
             .add_systems(
@@ -599,41 +587,30 @@ mod tests {
             crate::navigation::NavigationPlugin,
         ))
         .insert_resource(session)
-        .init_resource::<OpeningPresentation>()
-        .init_resource::<ObserverUiState>()
         .add_message::<ObserverCommand>()
         .add_observer(focused_action)
         .add_systems(Startup, |mut commands: Commands| spawn_home(&mut commands));
         app.update();
-        for (action, page, position) in [
+        for (action, position) in [
             (
                 TitleAction::LoadGame,
-                MenuPage::SavedGames,
                 NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle),
             ),
             (
                 TitleAction::Settings,
-                MenuPage::Settings,
                 NavigationSnapshot::title(TitleMenu::Settings, Launch::Idle),
             ),
             (
                 TitleAction::Campaigns,
-                MenuPage::Campaigns,
                 NavigationSnapshot::title(TitleMenu::Campaigns, Launch::Idle),
             ),
-            (
-                TitleAction::NewGame,
-                MenuPage::Home,
-                NavigationSnapshot::title_home(),
-            ),
+            (TitleAction::NewGame, NavigationSnapshot::title_home()),
             (
                 TitleAction::MichiganControl,
-                MenuPage::Home,
                 NavigationSnapshot::title_home(),
             ),
         ] {
             support::put_at(&mut app, NavigationSnapshot::title_home());
-            // The mirror writes the old fields in the next frame.
             app.update();
             let entity = app
                 .world_mut()
@@ -648,10 +625,6 @@ mod tests {
             app.update();
             assert_eq!(support::position(&app), position);
             assert_eq!(support::refusals(&app), 0);
-            assert_eq!(
-                app.world().resource::<OpeningPresentation>().menu_page,
-                page
-            );
         }
         let messages: Vec<_> = app
             .world_mut()
@@ -665,14 +638,19 @@ mod tests {
                 ObserverCommand::NewOrganizerCampaign
             ]
         );
-        assert!(app.world().resource::<ObserverUiState>().menu_open);
-        assert!(
-            !app.world().resource::<OpeningPresentation>().launch_pending,
+        assert_eq!(
+            support::position(&app),
+            NavigationSnapshot::title_home(),
             "only an accepted runtime queue may mark a launch pending"
         );
     }
 
     fn game_menu_app() -> App {
+        menu_app_at(NavigationSnapshot::pause_menu())
+    }
+
+    /// The menus' app, placed at `position`, with the title backdrop beside the title root.
+    fn menu_app_at(position: NavigationSnapshot) -> App {
         let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(1)));
         session.connected_fixture();
         session.ready(2, None);
@@ -685,8 +663,6 @@ mod tests {
             crate::navigation::NavigationPlugin,
         ))
         .insert_resource(session)
-        .init_resource::<OpeningPresentation>()
-        .init_resource::<ObserverUiState>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()
@@ -700,14 +676,14 @@ mod tests {
         )
         .add_systems(Startup, |mut commands: Commands| {
             spawn_home(&mut commands);
+            commands.spawn((TitleBackdrop, Visibility::Hidden));
             commands.spawn(Node::default()).with_children(|parent| {
                 spawn_game_menu(parent);
                 spawn_back_button(parent);
             });
         });
         app.update();
-        support::put_at(&mut app, NavigationSnapshot::pause_menu());
-        // The mirror writes the old fields in the next frame.
+        support::put_at(&mut app, position);
         app.update();
         app
     }
@@ -747,26 +723,14 @@ mod tests {
             }
         }
         activate(&mut app, TitleAction::Settings);
-        assert_eq!(
-            app.world().resource::<OpeningPresentation>().menu_page,
-            MenuPage::InGame
-        );
         assert_eq!(support::position(&app), NavigationSnapshot::pause_menu());
         activate(&mut app, TitleAction::GameSettings);
-        assert_eq!(
-            app.world().resource::<OpeningPresentation>().menu_page,
-            MenuPage::Settings
-        );
         assert_eq!(support::position(&app), NavigationSnapshot::game_settings());
         for expected_commands in [vec![], vec![ObserverCommand::Menu]] {
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
                 .press(KeyCode::Escape);
             app.update();
-            assert_eq!(
-                app.world().resource::<OpeningPresentation>().menu_page,
-                MenuPage::InGame
-            );
             assert_eq!(support::position(&app), NavigationSnapshot::pause_menu());
             assert_eq!(support::refusals(&app), 0);
             let commands: Vec<_> = app
@@ -780,10 +744,7 @@ mod tests {
                 .reset_all();
         }
         assert_eq!(app.world().resource::<ObserverSession>().context(), context);
-        assert_eq!(
-            app.world().resource::<OpeningPresentation>().stage,
-            OpeningStage::Game
-        );
+        assert_eq!(support::position(&app).screen(), Screen::InGame);
     }
 
     #[test]
@@ -795,7 +756,6 @@ mod tests {
             TitleMenu::Settings,
         ] {
             support::put_at(&mut app, NavigationSnapshot::title(page, Launch::Idle));
-            // The mirror writes the old fields in the next frame.
             app.update();
             activate(&mut app, TitleAction::Home);
             assert_eq!(
@@ -862,17 +822,13 @@ mod tests {
             context: None,
         });
         app.update();
-        assert_eq!(
-            app.world().resource::<OpeningPresentation>().stage,
-            OpeningStage::Title
-        );
         assert_eq!(support::position(&app), NavigationSnapshot::title_home());
         assert_eq!(support::refusals(&app), 0);
         activate(&mut app, TitleAction::LoadGame);
-        assert!(app
-            .world()
-            .resource::<OpeningPresentation>()
-            .saved_games_visible());
+        assert_eq!(
+            support::position(&app),
+            NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle)
+        );
         assert_eq!(
             observer_controls::availability(
                 ObserverCommand::ReopenCampaign,
@@ -905,5 +861,279 @@ mod tests {
         session.set_organizer_control_pending(false);
         session.quit_requested = true;
         assert!(!can_continue(&session));
+    }
+
+    use NavigationSnapshot as At;
+
+    /// A part of the title that shows at a position.
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum Shows {
+        Root,
+        Backdrop,
+        HomeButtons,
+        GameButtons,
+        Back,
+    }
+
+    /// A group of action buttons, with the part of the title whose visibility they follow.
+    type ActionGroup<'a> = (&'a str, &'a [TitleAction], Shows);
+
+    /// One position and what the title does there, written by hand. `keys` is what the keys
+    /// C, N and Q send there, in that order; `escape` is the position Escape leaves and what
+    /// it sends.
+    struct Row {
+        label: &'static str,
+        at: At,
+        shows: Vec<Shows>,
+        keys: [Vec<ObserverCommand>; 3],
+        escape: (At, Vec<ObserverCommand>),
+    }
+
+    fn row(label: &'static str, at: At) -> Row {
+        Row {
+            label,
+            at,
+            shows: vec![],
+            keys: [vec![], vec![], vec![]],
+            escape: (at, vec![]),
+        }
+    }
+
+    /// A title page: the backdrop shows; the back button shows off the home page.
+    fn page(label: &'static str, page: TitleMenu, launch: Launch) -> Row {
+        let at = At::title(page, launch);
+        let mut row = row(label, at);
+        if page != TitleMenu::Comparison {
+            row.shows.push(Shows::Backdrop);
+        }
+        match page {
+            TitleMenu::Home => {
+                row.shows.extend([Shows::Root, Shows::HomeButtons]);
+                row.keys = [
+                    if launch == Launch::Idle {
+                        vec![ObserverCommand::Menu]
+                    } else {
+                        vec![]
+                    },
+                    if launch == Launch::Idle {
+                        vec![ObserverCommand::NewNationalCampaign]
+                    } else {
+                        vec![]
+                    },
+                    vec![ObserverCommand::Quit],
+                ];
+            }
+            TitleMenu::SavedGames | TitleMenu::Campaigns | TitleMenu::Settings => {
+                row.shows.push(Shows::Back);
+                row.escape = (At::title(TitleMenu::Home, launch), vec![]);
+            }
+            TitleMenu::Comparison => {}
+        }
+        row
+    }
+
+    fn rows() -> Vec<Row> {
+        let mut pause = row("pause menu", At::pause_menu());
+        pause.shows.push(Shows::GameButtons);
+        pause.keys = [
+            vec![ObserverCommand::Menu],
+            vec![],
+            vec![ObserverCommand::Quit],
+        ];
+        pause.escape = (At::pause_menu(), vec![ObserverCommand::Menu]);
+        let mut settings = row("game settings", At::game_settings());
+        settings.shows.push(Shows::Back);
+        settings.escape = (At::pause_menu(), vec![]);
+        vec![
+            row("warning", At::warning()),
+            row("intro", At::intro()),
+            page("title home", TitleMenu::Home, Launch::Idle),
+            page("title saved games", TitleMenu::SavedGames, Launch::Idle),
+            page("title campaigns", TitleMenu::Campaigns, Launch::Idle),
+            page("title settings", TitleMenu::Settings, Launch::Idle),
+            page("title comparison", TitleMenu::Comparison, Launch::Idle),
+            page("launching home", TitleMenu::Home, Launch::Pending),
+            page(
+                "launching saved games",
+                TitleMenu::SavedGames,
+                Launch::Pending,
+            ),
+            page("launching campaigns", TitleMenu::Campaigns, Launch::Pending),
+            page("launching settings", TitleMenu::Settings, Launch::Pending),
+            page(
+                "launching comparison",
+                TitleMenu::Comparison,
+                Launch::Pending,
+            ),
+            row("live game", At::in_game()),
+            row(
+                "time popover",
+                At::in_game_with_popover(crate::navigation::PopoverKind::TimeControls),
+            ),
+            row(
+                "lens popover",
+                At::in_game_with_popover(crate::navigation::PopoverKind::LensPicker),
+            ),
+            pause,
+            settings,
+        ]
+    }
+
+    #[test]
+    fn the_hand_written_table_names_every_position_once() {
+        let rows = rows();
+        let positions = support::positions();
+        assert_eq!(rows.len(), positions.len());
+        for position in positions {
+            assert_eq!(rows.iter().filter(|row| row.at == position).count(), 1);
+        }
+    }
+
+    fn visibility_of<C: Component>(app: &mut App) -> Vec<Visibility> {
+        let world = app.world_mut();
+        world
+            .query_filtered::<&Visibility, With<C>>()
+            .iter(world)
+            .copied()
+            .collect()
+    }
+
+    fn shown(on: bool) -> Visibility {
+        if on {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        }
+    }
+
+    #[test]
+    fn the_title_roots_and_buttons_show_only_where_the_table_says() {
+        let groups: [ActionGroup; 3] = [
+            (
+                "home buttons",
+                &[
+                    TitleAction::Continue,
+                    TitleAction::NewGame,
+                    TitleAction::MichiganControl,
+                    TitleAction::LoadGame,
+                    TitleAction::Campaigns,
+                    TitleAction::Settings,
+                    TitleAction::Quit,
+                ],
+                Shows::HomeButtons,
+            ),
+            (
+                "game buttons",
+                &[
+                    TitleAction::Resume,
+                    TitleAction::GameSettings,
+                    TitleAction::MainMenu,
+                    TitleAction::GameQuit,
+                ],
+                Shows::GameButtons,
+            ),
+            ("back button", &[TitleAction::Home], Shows::Back),
+        ];
+        for row in rows() {
+            let mut app = menu_app_at(row.at);
+            assert_eq!(
+                visibility_of::<TitleMenuRoot>(&mut app),
+                vec![shown(row.shows.contains(&Shows::Root))],
+                "root at {}",
+                row.label
+            );
+            assert_eq!(
+                visibility_of::<TitleBackdrop>(&mut app),
+                vec![shown(row.shows.contains(&Shows::Backdrop))],
+                "backdrop at {}",
+                row.label
+            );
+            for (name, actions, expected) in groups {
+                for action in actions {
+                    let world = app.world_mut();
+                    let (display, target) = world
+                        .query::<(&Node, &TitleAction, &ObserverFocusTarget)>()
+                        .iter(world)
+                        .find_map(|(node, candidate, target)| {
+                            (candidate == action).then_some((node.display, target.available))
+                        })
+                        .expect("the fixture spawns the action");
+                    let wants = row.shows.contains(&expected);
+                    assert_eq!(display == Display::Flex, wants, "{name} at {}", row.label);
+                    assert_eq!(
+                        target,
+                        wants && action_enabled_fixture(*action, &row),
+                        "{name} focus at {}",
+                        row.label
+                    );
+                }
+            }
+        }
+    }
+
+    /// Whether the fixture's session lets `action` run at `row`: a launch under way disables
+    /// the actions that start one.
+    fn action_enabled_fixture(action: TitleAction, row: &Row) -> bool {
+        let launching = row.at.launch() == Some(Launch::Pending);
+        !(launching
+            && matches!(
+                action,
+                TitleAction::Continue | TitleAction::NewGame | TitleAction::MichiganControl
+            ))
+    }
+
+    fn sent_commands(app: &mut App) -> Vec<ObserverCommand> {
+        let sent = app
+            .world_mut()
+            .resource_mut::<Messages<ObserverCommand>>()
+            .drain()
+            .collect();
+        app.world_mut()
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .reset_all();
+        sent
+    }
+
+    #[test]
+    fn the_keys_act_only_where_the_table_says() {
+        for row in rows() {
+            for (index, key) in [KeyCode::KeyC, KeyCode::KeyN, KeyCode::KeyQ]
+                .into_iter()
+                .enumerate()
+            {
+                let mut app = menu_app_at(row.at);
+                sent_commands(&mut app);
+                app.world_mut()
+                    .resource_mut::<ButtonInput<KeyCode>>()
+                    .press(key);
+                app.update();
+                assert_eq!(
+                    sent_commands(&mut app),
+                    row.keys[index],
+                    "{key:?} at {}",
+                    row.label
+                );
+                assert_eq!(support::position(&app), row.at, "{key:?} at {}", row.label);
+            }
+            let mut app = menu_app_at(row.at);
+            sent_commands(&mut app);
+            app.world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .press(KeyCode::Escape);
+            app.update();
+            assert_eq!(
+                sent_commands(&mut app),
+                row.escape.1,
+                "Escape at {}",
+                row.label
+            );
+            assert_eq!(
+                support::position(&app),
+                row.escape.0,
+                "Escape at {}",
+                row.label
+            );
+            assert_eq!(support::refusals(&app), 0, "{}", row.label);
+        }
     }
 }

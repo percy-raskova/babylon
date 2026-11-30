@@ -14,8 +14,7 @@ use std::io::Write;
 
 use std::path::{Path, PathBuf};
 
-use crate::navigation::Navigate;
-use crate::observer_opening::OpeningPresentation;
+use crate::navigation::{Navigate, Navigation, TitleMenu};
 
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{
@@ -412,26 +411,24 @@ pub(crate) fn setup(mut commands: Commands, menu: Query<Entity, With<ObserverCam
         });
 }
 
+/// Whether the title shows the saved-games page, where the browser's list and buttons live.
+fn saved_games_page(position: &Navigation) -> bool {
+    position.title_page() == Some(TitleMenu::SavedGames)
+}
+
 pub(crate) fn input(
     buttons: Query<(&Interaction, &BrowserButton), Changed<Interaction>>,
     keyboard: Res<ButtonInput<KeyCode>>,
     claimed: Res<ObserverKeyboardClaim>,
-    ui: Res<ObserverUiState>,
+    position: Navigation,
     mut messages: MessageWriter<CampaignBrowserCommand>,
-    opening: Option<Res<OpeningPresentation>>,
 ) {
     for (interaction, button) in &buttons {
         if *interaction == Interaction::Pressed {
-            dispatch_button(button.0, &ui, &mut messages, opening.as_deref());
+            dispatch_button(button.0, &position, &mut messages);
         }
     }
-    if ui.menu_open
-        && !ui.splash_visible
-        && !ui.comparison_open
-        && opening
-            .as_deref()
-            .is_none_or(OpeningPresentation::saved_games_visible)
-    {
+    if saved_games_page(&position) {
         for (key, command) in [
             (KeyCode::ArrowLeft, CampaignBrowserCommand::Previous),
             (KeyCode::ArrowRight, CampaignBrowserCommand::Next),
@@ -439,39 +436,30 @@ pub(crate) fn input(
             (KeyCode::KeyX, CampaignBrowserCommand::Compare),
         ] {
             if keyboard.just_pressed(key) && !claimed.claimed(key) {
-                dispatch_button(command, &ui, &mut messages, opening.as_deref());
+                dispatch_button(command, &position, &mut messages);
             }
         }
     }
-    if ui.comparison_open && keyboard.just_pressed(KeyCode::Escape) {
+    if position.comparing() && keyboard.just_pressed(KeyCode::Escape) {
         messages.write(CampaignBrowserCommand::CloseComparison);
     }
 }
 
-pub(crate) fn button_visible(
-    command: CampaignBrowserCommand,
-    ui: &ObserverUiState,
-    opening: Option<&OpeningPresentation>,
-) -> bool {
-    !ui.splash_visible
-        && match command {
-            CampaignBrowserCommand::CloseComparison
-            | CampaignBrowserCommand::ComparisonSection(_) => ui.comparison_open,
-            _ => {
-                ui.menu_open
-                    && !ui.comparison_open
-                    && opening.is_none_or(OpeningPresentation::saved_games_visible)
-            }
+pub(crate) fn button_visible(command: CampaignBrowserCommand, position: &Navigation) -> bool {
+    match command {
+        CampaignBrowserCommand::CloseComparison | CampaignBrowserCommand::ComparisonSection(_) => {
+            position.comparing()
         }
+        _ => saved_games_page(position),
+    }
 }
 
 pub(crate) fn dispatch_button(
     command: CampaignBrowserCommand,
-    ui: &ObserverUiState,
+    position: &Navigation,
     messages: &mut MessageWriter<CampaignBrowserCommand>,
-    opening: Option<&OpeningPresentation>,
 ) {
-    if button_visible(command, ui, opening) {
+    if button_visible(command, position) {
         messages.write(command);
     }
 }
@@ -479,16 +467,15 @@ pub(crate) fn dispatch_button(
 pub(crate) fn keyboard_button(
     event: On<ObserverKeyboardActivate>,
     buttons: Query<(&BrowserButton, &ObserverFocusTarget)>,
-    ui: Res<ObserverUiState>,
+    position: Navigation,
     session: Res<ObserverSession>,
     mut messages: MessageWriter<CampaignBrowserCommand>,
-    opening: Option<Res<OpeningPresentation>>,
 ) {
     let Ok((button, target)) = buttons.get(event.entity) else {
         return;
     };
     if event.context == target.context && event.context.as_ref() == Some(&session.context()) {
-        dispatch_button(button.0, &ui, &mut messages, opening.as_deref());
+        dispatch_button(button.0, &position, &mut messages);
     }
 }
 
@@ -504,11 +491,10 @@ pub(crate) type BrowserFocusTargets<'w, 's> = Query<
 >;
 
 pub(crate) fn sync_focus_targets(
-    ui: Res<ObserverUiState>,
+    position: Navigation,
     session: Res<ObserverSession>,
     browser: Res<CampaignBrowserState>,
     mut targets: BrowserFocusTargets,
-    opening: Option<Res<OpeningPresentation>>,
 ) {
     let context = session.context();
     for (mut target, button, catalog, comparison) in &mut targets {
@@ -518,7 +504,7 @@ pub(crate) fn sync_focus_targets(
         let mut next = target.clone();
         next.context = Some(context.clone());
         next.available = if let Some(button) = button {
-            button_visible(button.0, &ui, opening.as_deref())
+            button_visible(button.0, &position)
                 && !session.quit_requested
                 && match button.0 {
                     CampaignBrowserCommand::CloseComparison
@@ -544,17 +530,10 @@ pub(crate) fn sync_focus_targets(
                             })
                     }
                 }
+        } else if comparison {
+            position.comparing()
         } else {
-            !ui.splash_visible
-                && if comparison {
-                    ui.comparison_open
-                } else {
-                    ui.menu_open
-                        && !ui.comparison_open
-                        && opening
-                            .as_deref()
-                            .is_none_or(OpeningPresentation::saved_games_visible)
-                }
+            saved_games_page(&position)
         };
         target.set_if_neq(next);
     }
@@ -601,9 +580,8 @@ pub(crate) fn commands(
     mut messages: MessageReader<CampaignBrowserCommand>,
     mut browser: ResMut<CampaignBrowserState>,
     mut session: ResMut<ObserverSession>,
-    ui: Res<ObserverUiState>,
+    position: Navigation,
     pipe: Option<Res<RuntimePipe>>,
-    opening: Option<Res<OpeningPresentation>>,
     mut navigate: MessageWriter<Navigate>,
 ) {
     for command in messages.read() {
@@ -612,7 +590,7 @@ pub(crate) fn commands(
                 .clone_into(&mut browser.status);
             continue;
         }
-        if !button_visible(*command, &ui, opening.as_deref()) {
+        if !button_visible(*command, &position) {
             continue;
         }
         match command {
@@ -731,9 +709,8 @@ pub(crate) fn open_selected_campaign(
 
 pub(crate) fn refresh_scope(
     session: Res<ObserverSession>,
-    ui: Res<ObserverUiState>,
+    position: Navigation,
     mut browser: ResMut<CampaignBrowserState>,
-    opening: Option<Res<OpeningPresentation>>,
     mut navigate: MessageWriter<Navigate>,
 ) {
     if session.quit_requested {
@@ -745,21 +722,16 @@ pub(crate) fn refresh_scope(
         // A context change closes the comparison that was open. The comparison page falls
         // through to the game, as the opening's `advance` did when this flag cleared with the
         // menu closed. The intent is sent only while the comparison shows.
-        if ui.comparison_open {
+        if position.comparing() {
             navigate.write(Navigate::ComparisonInvalidated);
         }
     }
-    let menu_open = ui.menu_open
-        && !ui.splash_visible
-        && !ui.comparison_open
-        && opening
-            .as_deref()
-            .is_none_or(OpeningPresentation::saved_games_visible);
-    if menu_open && !browser.menu_was_open {
+    let on_saved_games = saved_games_page(&position);
+    if on_saved_games && !browser.menu_was_open {
         request_catalog(&mut browser, &session);
     }
-    if browser.menu_was_open != menu_open {
-        browser.menu_was_open = menu_open;
+    if browser.menu_was_open != on_saved_games {
+        browser.menu_was_open = on_saved_games;
     }
 }
 
@@ -1093,7 +1065,7 @@ pub(crate) struct BrowserPaintScope {
 
 #[derive(SystemParam)]
 pub(crate) struct BrowserPaintInput<'w> {
-    opening: Option<Res<'w, OpeningPresentation>>,
+    position: Navigation<'w>,
     session: Res<'w, ObserverSession>,
     ui: Res<'w, ObserverUiState>,
     browser: Res<'w, CampaignBrowserState>,
@@ -1143,7 +1115,7 @@ pub(crate) fn paint(
     mut readings: Query<&mut ScrollPosition, With<ComparisonReadingBody>>,
 ) {
     let BrowserPaintInput {
-        opening,
+        position,
         session,
         ui,
         browser,
@@ -1156,14 +1128,8 @@ pub(crate) fn paint(
         .is_some_and(|context| session.accepts(context));
     let context = session.context();
     let context_changed = previous.context.as_ref() != Some(&context);
-    let catalog_visible = valid
-        && ui.menu_open
-        && !ui.splash_visible
-        && !ui.comparison_open
-        && opening
-            .as_deref()
-            .is_none_or(OpeningPresentation::saved_games_visible);
-    let comparison_visible = valid && ui.comparison_open && !ui.menu_open;
+    let catalog_visible = valid && saved_games_page(&position);
+    let comparison_visible = valid && position.comparing();
     let selected_site = navigation
         .as_ref()
         .and_then(|navigation| navigation.selected_site.as_deref());
@@ -1384,12 +1350,13 @@ mod tests {
     use super::*;
     use crate::map_economy_lens::MapLens;
     use crate::map_economy_lens::MaterialLensKind;
-    use crate::observer_opening::MenuPage;
-    use crate::observer_opening::OpeningStage;
+    use crate::navigation::support;
+    use crate::navigation::{Launch, NavigationSnapshot, PopoverKind, Screen};
     use crate::production::ProductionNavigation;
     use crate::test_support::EnvVarGuard;
     use babylon_persistence::production_observation::ProductionProcess;
     use babylon_persistence::production_observation::ProductionSite;
+    use bevy::ecs::system::RunSystemOnce;
     use bevy::tasks::TaskPoolBuilder;
     use bevy::text::FontCx;
     use bevy::ui::ui_surface::UiSurface;
@@ -1526,16 +1493,15 @@ mod tests {
                 Some(staffing_snapshot(campaign, tick, 6, 2, 0)),
                 None,
             ))
-            .insert_resource(ObserverUiState {
-                menu_open: false,
-                splash_visible: false,
-                comparison_open: true,
-                ..default()
-            })
+            .init_resource::<ObserverUiState>()
             .add_message::<CampaignBrowserCommand>()
             .add_message::<crate::navigation::Navigate>()
             .add_systems(Startup, setup)
             .add_systems(Update, (commands, paint).chain());
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
+        );
         let text = app.world_mut().spawn((Text::new(""), ComparisonText)).id();
         (app, text)
     }
@@ -2671,41 +2637,34 @@ mod tests {
                 }],
                 ..default()
             })
-            .insert_resource(ObserverUiState {
-                menu_open: true,
-                splash_visible: false,
-                ..default()
-            })
             .add_message::<CampaignBrowserCommand>()
             .add_message::<crate::navigation::Navigate>()
             .add_message::<AppExit>()
             .add_systems(Update, commands);
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle),
+        );
         if with_pipe {
             app.insert_resource(crate::observer_io::RuntimePipe::detached_fixture());
         }
         (app, selected)
     }
 
-    /// A catalog handoff app with the state tree placed at `position`. The reducer runs where
-    /// it runs in the plugin, and the legacy mirror has written the old fields.
-    fn tree_catalog_app(app: &mut App, position: crate::navigation::NavigationSnapshot) {
-        app.add_plugins(crate::navigation::NavigationPlugin)
-            .init_resource::<OpeningPresentation>();
-        app.update();
-        crate::navigation::support::put_at(app, position);
+    /// Places the app's state tree at `position` and runs a frame.
+    fn tree_catalog_app(app: &mut App, position: NavigationSnapshot) {
+        support::place_at(app, position);
         app.update();
     }
 
     #[test]
     fn comparison_returns_to_load_game_when_opened_from_the_title() {
-        use crate::navigation::{support, Launch, NavigationSnapshot, TitleMenu};
-
         let (mut app, _) = catalog_handoff_app(false);
         tree_catalog_app(
             &mut app,
             NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
         );
-        assert!(app.world().resource::<ObserverUiState>().comparison_open);
+        assert!(support::position(&app).comparing());
         app.world_mut()
             .write_message(CampaignBrowserCommand::CloseComparison);
         app.update();
@@ -2715,19 +2674,10 @@ mod tests {
             NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle)
         );
         assert_eq!(support::refusals(&app), 0);
-        let ui = app.world().resource::<ObserverUiState>();
-        assert!(!ui.comparison_open);
-        assert!(ui.menu_open);
-        assert!(app
-            .world()
-            .resource::<crate::observer_opening::OpeningPresentation>()
-            .saved_games_visible());
     }
 
     #[test]
     fn open_begins_a_launch_from_the_saved_games() {
-        use crate::navigation::{support, Launch, NavigationSnapshot, TitleMenu};
-
         let (mut app, _) = ready_catalog_handoff_app();
         tree_catalog_app(
             &mut app,
@@ -2741,13 +2691,10 @@ mod tests {
             NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Pending)
         );
         assert_eq!(support::refusals(&app), 0);
-        assert!(app.world().resource::<OpeningPresentation>().launch_pending);
     }
 
     #[test]
     fn compare_opens_the_comparison_over_the_saved_games() {
-        use crate::navigation::{support, Launch, NavigationSnapshot, TitleMenu};
-
         AsyncComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(1).build());
         let (mut app, _) = ready_catalog_handoff_app();
         tree_catalog_app(
@@ -2763,9 +2710,6 @@ mod tests {
             NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle)
         );
         assert_eq!(support::refusals(&app), 0);
-        let ui = app.world().resource::<ObserverUiState>();
-        assert!(ui.comparison_open);
-        assert!(!ui.menu_open);
     }
 
     #[test]
@@ -2855,6 +2799,10 @@ mod tests {
             .add_message::<CampaignBrowserCommand>()
             .add_message::<crate::navigation::Navigate>()
             .add_systems(PreUpdate, commands);
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle),
+        );
         app.world_mut()
             .resource_mut::<Messages<CampaignBrowserCommand>>()
             .write(CampaignBrowserCommand::Open);
@@ -2877,7 +2825,11 @@ mod tests {
             "Startup failure closed the recovery UI"
         );
         assert!(app.world().contains_resource::<RuntimePipe>());
-        assert!(app.world().resource::<ObserverUiState>().menu_open);
+        assert_eq!(
+            support::position(&app).title_page(),
+            Some(TitleMenu::SavedGames),
+            "Startup failure closed the recovery UI"
+        );
         let state = app.world().resource::<ObserverSession>();
         assert_eq!(state.phase, crate::observer::SessionPhase::Failed);
         assert_eq!(state.campaign, admitted_target);
@@ -2915,13 +2867,8 @@ mod tests {
     fn compare_after_open_keeps_the_title_visible_until_campaign_admission() {
         AsyncComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(1).build());
         let (mut app, _) = ready_catalog_handoff_app();
-        app.insert_resource(OpeningPresentation {
-            stage: OpeningStage::Title,
-            menu_page: MenuPage::SavedGames,
-            ..default()
-        })
-        .add_systems(PreUpdate, sync_focus_targets)
-        .add_systems(Update, paint_buttons.after(commands));
+        app.add_systems(PreUpdate, sync_focus_targets)
+            .add_systems(Update, paint_buttons.after(commands));
         let compare = app
             .world_mut()
             .spawn((
@@ -2949,9 +2896,12 @@ mod tests {
             .world()
             .resource::<ObserverSession>()
             .lifecycle_pending());
-        let ui = app.world().resource::<ObserverUiState>();
-        assert!(ui.menu_open, "Compare dismissed the title during Open");
-        assert!(!ui.comparison_open);
+        let position = support::position(&app);
+        assert_eq!(
+            (position.screen(), position.title_page()),
+            (Screen::Title, Some(TitleMenu::SavedGames)),
+            "Compare dismissed the title during Open"
+        );
         assert!(app
             .world()
             .resource::<CampaignBrowserState>()
@@ -3134,13 +3084,13 @@ mod tests {
         let original = session.context();
         let mut app = App::new();
         app.insert_resource(session)
-            .insert_resource(ObserverUiState {
-                splash_visible: false,
-                ..default()
-            })
             .add_message::<CampaignBrowserCommand>()
             .add_message::<crate::navigation::Navigate>()
             .add_observer(keyboard_button);
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle),
+        );
         let button = app
             .world_mut()
             .spawn((
@@ -3176,7 +3126,7 @@ mod tests {
             .get_mut::<ObserverFocusTarget>(button)
             .expect("the fixture world holds the addressed component")
             .context = Some(current.clone());
-        app.world_mut().resource_mut::<ObserverUiState>().menu_open = false;
+        support::put_at(&mut app, NavigationSnapshot::in_game());
         app.world_mut().trigger(ObserverKeyboardActivate {
             entity: button,
             context: Some(current),
@@ -3206,11 +3156,11 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(session)
             .insert_resource(browser)
-            .init_resource::<ObserverUiState>()
             .add_message::<CampaignBrowserCommand>()
             .add_message::<crate::navigation::Navigate>()
             .add_message::<AppExit>()
             .add_systems(Update, commands);
+        support::place_at(&mut app, NavigationSnapshot::warning());
         app.world_mut()
             .resource_mut::<Messages<CampaignBrowserCommand>>()
             .write_batch([CampaignBrowserCommand::Next, CampaignBrowserCommand::Open]);
@@ -3295,17 +3245,17 @@ mod tests {
             ..default()
         })
         .insert_resource(session)
-        .insert_resource(ObserverUiState {
-            menu_open: true,
-            splash_visible: false,
-            ..default()
-        })
+        .init_resource::<ObserverUiState>()
         .init_resource::<ObserverFrame>()
         .add_message::<CampaignBrowserCommand>()
         .add_message::<crate::navigation::Navigate>()
         .add_systems(
             Update,
             (commands, collect, paint, sync_focus_targets).chain(),
+        );
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle),
         );
         let text = app.world_mut().spawn((Text::new(""), CatalogText)).id();
         for command in [
@@ -3470,13 +3420,10 @@ mod tests {
             );
         tree_catalog_app(
             &mut app,
-            crate::navigation::NavigationSnapshot::title(
-                crate::navigation::TitleMenu::Comparison,
-                crate::navigation::Launch::Idle,
-            ),
+            NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
         );
         app.update();
-        assert!(app.world().resource::<ObserverUiState>().comparison_open);
+        assert!(support::position(&app).comparing());
         let browser = app.world().resource::<CampaignBrowserState>();
         assert!(browser.comparison_task.is_some());
         assert!(browser.comparison.is_none());
@@ -3486,13 +3433,9 @@ mod tests {
             .resource_mut::<ObserverSession>()
             .set_perspective(Perspective::PlayerKnowledge);
         app.update();
-        assert!(!app.world().resource::<ObserverUiState>().comparison_open);
         // The comparison closes into the game, as the opening's advance did after the flag cleared.
-        assert_eq!(
-            crate::navigation::support::position(&app),
-            crate::navigation::NavigationSnapshot::in_game()
-        );
-        assert_eq!(crate::navigation::support::refusals(&app), 0);
+        assert_eq!(support::position(&app), NavigationSnapshot::in_game());
+        assert_eq!(support::refusals(&app), 0);
         let browser = app.world().resource::<CampaignBrowserState>();
         assert!(browser.comparison_task.is_none());
         assert!(browser.comparison_target.is_none());
@@ -3578,5 +3521,400 @@ mod tests {
         other.resolve_tick = 1;
         other.visibility = ObserverVisibility::KnownPreview;
         assert!(!read(&other).contains("Wayne maintenance"));
+    }
+
+    /// One position and what the browser does there, written by hand: whether the saved-games
+    /// list shows, and whether the comparison shows.
+    struct Row {
+        label: &'static str,
+        at: NavigationSnapshot,
+        list: bool,
+        comparing: bool,
+    }
+
+    fn rows() -> Vec<Row> {
+        let at = NavigationSnapshot::title;
+        let row = |label, at, list, comparing| Row {
+            label,
+            at,
+            list,
+            comparing,
+        };
+        vec![
+            row("warning", NavigationSnapshot::warning(), false, false),
+            row("intro", NavigationSnapshot::intro(), false, false),
+            row(
+                "title home",
+                at(TitleMenu::Home, Launch::Idle),
+                false,
+                false,
+            ),
+            row(
+                "title saved games",
+                at(TitleMenu::SavedGames, Launch::Idle),
+                true,
+                false,
+            ),
+            row(
+                "title campaigns",
+                at(TitleMenu::Campaigns, Launch::Idle),
+                false,
+                false,
+            ),
+            row(
+                "title settings",
+                at(TitleMenu::Settings, Launch::Idle),
+                false,
+                false,
+            ),
+            row(
+                "title comparison",
+                at(TitleMenu::Comparison, Launch::Idle),
+                false,
+                true,
+            ),
+            row(
+                "launching home",
+                at(TitleMenu::Home, Launch::Pending),
+                false,
+                false,
+            ),
+            row(
+                "launching saved games",
+                at(TitleMenu::SavedGames, Launch::Pending),
+                true,
+                false,
+            ),
+            row(
+                "launching campaigns",
+                at(TitleMenu::Campaigns, Launch::Pending),
+                false,
+                false,
+            ),
+            row(
+                "launching settings",
+                at(TitleMenu::Settings, Launch::Pending),
+                false,
+                false,
+            ),
+            row(
+                "launching comparison",
+                at(TitleMenu::Comparison, Launch::Pending),
+                false,
+                true,
+            ),
+            row("live game", NavigationSnapshot::in_game(), false, false),
+            row(
+                "time popover",
+                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+                false,
+                false,
+            ),
+            row(
+                "lens popover",
+                NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+                false,
+                false,
+            ),
+            row("pause menu", NavigationSnapshot::pause_menu(), false, false),
+            row(
+                "game settings",
+                NavigationSnapshot::game_settings(),
+                false,
+                false,
+            ),
+        ]
+    }
+
+    #[test]
+    fn the_hand_written_table_names_every_position_once() {
+        let rows = rows();
+        let positions = support::positions();
+        assert_eq!(rows.len(), positions.len());
+        for position in positions {
+            assert_eq!(rows.iter().filter(|row| row.at == position).count(), 1);
+        }
+    }
+
+    fn two_campaigns() -> (CampaignBrowserState, ObserverSession, String) {
+        let session = {
+            let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(1)));
+            session.ready(3, None);
+            session
+        };
+        let entries: Vec<CampaignSummary> = [2_u128, 3]
+            .into_iter()
+            .map(|id| CampaignSummary {
+                id: Uuid::from_u128(id).to_string(),
+                preset: "standard".into(),
+                label: format!("Saved {id}"),
+                durable_tick: 3,
+            })
+            .collect();
+        let second = entries[1].id.clone();
+        let browser = CampaignBrowserState {
+            context: Some(session.context()),
+            selected: Some(entries[0].id.clone()),
+            catalog: entries,
+            ..default()
+        };
+        (browser, session, second)
+    }
+
+    fn browser_walk_app(position: NavigationSnapshot) -> (App, String) {
+        AsyncComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(1).build());
+        let (browser, session, second) = two_campaigns();
+        let mut app = App::new();
+        app.insert_resource(session)
+            .insert_resource(browser)
+            .init_resource::<ObserverUiState>()
+            .init_resource::<ObserverFrame>()
+            .init_resource::<ObserverKeyboardClaim>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .add_message::<CampaignBrowserCommand>()
+            .add_message::<crate::navigation::Navigate>()
+            .add_systems(PreUpdate, sync_focus_targets)
+            .add_systems(
+                Update,
+                (input, refresh_scope, commands, paint)
+                    .chain()
+                    .in_set(ObserverSet::Install),
+            );
+        app.world_mut().spawn((Text::new(""), CatalogText));
+        app.world_mut().spawn((ComparisonPanel, Visibility::Hidden));
+        for command in [
+            CampaignBrowserCommand::Refresh,
+            CampaignBrowserCommand::CloseComparison,
+            CampaignBrowserCommand::ComparisonSection(ComparisonSection::default()),
+        ] {
+            app.world_mut()
+                .spawn((BrowserButton(command), ObserverFocusTarget::action(None)));
+        }
+        support::place_at(&mut app, position);
+        (app, second)
+    }
+
+    #[test]
+    fn the_list_and_the_comparison_show_only_where_the_table_says() {
+        for row in rows() {
+            let (mut app, _) = browser_walk_app(row.at);
+            app.update();
+            let world = app.world_mut();
+            let catalog: Vec<String> = world
+                .query_filtered::<&Text, With<CatalogText>>()
+                .iter(world)
+                .map(|text| text.0.clone())
+                .collect();
+            assert_eq!(catalog.len(), 1);
+            assert_eq!(
+                !catalog[0].is_empty(),
+                row.list,
+                "list text at {}",
+                row.label
+            );
+            let panel: Vec<Visibility> = world
+                .query_filtered::<&Visibility, With<ComparisonPanel>>()
+                .iter(world)
+                .copied()
+                .collect();
+            let expected = if row.comparing {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            };
+            assert_eq!(panel, vec![expected], "comparison root at {}", row.label);
+            for (button, target) in world
+                .query::<(&BrowserButton, &ObserverFocusTarget)>()
+                .iter(world)
+            {
+                let wants = match button.0 {
+                    CampaignBrowserCommand::CloseComparison
+                    | CampaignBrowserCommand::ComparisonSection(_) => row.comparing,
+                    _ => row.list,
+                };
+                assert_eq!(target.available, wants, "{:?} at {}", button.0, row.label);
+            }
+        }
+    }
+
+    #[test]
+    fn the_commands_act_only_where_the_table_says() {
+        for row in rows() {
+            let (mut app, second) = browser_walk_app(row.at);
+            app.world_mut().write_message(CampaignBrowserCommand::Next);
+            app.world_mut()
+                .write_message(CampaignBrowserCommand::CloseComparison);
+            for _ in 0..3 {
+                app.update();
+            }
+            let selected = app
+                .world()
+                .resource::<CampaignBrowserState>()
+                .selected
+                .clone();
+            assert_eq!(
+                selected.as_deref() == Some(second.as_str()),
+                row.list,
+                "Next at {}",
+                row.label
+            );
+            let expected = if row.comparing {
+                NavigationSnapshot::title(
+                    TitleMenu::SavedGames,
+                    row.at.launch().expect("the comparison is on the title"),
+                )
+            } else {
+                row.at
+            };
+            assert_eq!(support::position(&app), expected, "Close at {}", row.label);
+            assert_eq!(support::refusals(&app), 0, "{}", row.label);
+        }
+    }
+
+    /// A key, how to recognise the command it sends, and whether it works on the list.
+    type Probe = (KeyCode, fn(&CampaignBrowserCommand) -> bool, bool);
+
+    #[test]
+    fn the_buttons_and_keys_send_only_where_the_table_says() {
+        let probes: [Probe; 4] = [
+            (
+                KeyCode::ArrowRight,
+                |command| matches!(command, CampaignBrowserCommand::Next),
+                true,
+            ),
+            (
+                KeyCode::Enter,
+                |command| matches!(command, CampaignBrowserCommand::Open),
+                true,
+            ),
+            (
+                KeyCode::KeyX,
+                |command| matches!(command, CampaignBrowserCommand::Compare),
+                true,
+            ),
+            (
+                KeyCode::Escape,
+                |command| matches!(command, CampaignBrowserCommand::CloseComparison),
+                false,
+            ),
+        ];
+        for row in rows() {
+            for (key, is_command, on_list) in probes {
+                let (mut app, _) = browser_walk_app(row.at);
+                app.world_mut()
+                    .resource_mut::<ButtonInput<KeyCode>>()
+                    .press(key);
+                app.world_mut()
+                    .run_system_once(input)
+                    .expect("the Bevy system completes one run");
+                let messages = app.world().resource::<Messages<CampaignBrowserCommand>>();
+                let sent = messages
+                    .get_cursor()
+                    .read(messages)
+                    .filter(|command| is_command(command))
+                    .count();
+                let expected = if on_list { row.list } else { row.comparing };
+                assert_eq!(sent, usize::from(expected), "{key:?} at {}", row.label);
+            }
+            let (mut app, _) = browser_walk_app(row.at);
+            app.world_mut().spawn((
+                BrowserButton(CampaignBrowserCommand::Previous),
+                Interaction::Pressed,
+            ));
+            app.world_mut().spawn((
+                BrowserButton(CampaignBrowserCommand::CloseComparison),
+                Interaction::Pressed,
+            ));
+            app.world_mut()
+                .run_system_once(input)
+                .expect("the Bevy system completes one run");
+            let messages = app.world().resource::<Messages<CampaignBrowserCommand>>();
+            let mut cursor = messages.get_cursor();
+            let sent: Vec<_> = cursor.read(messages).collect();
+            assert_eq!(
+                sent.iter()
+                    .filter(|command| matches!(command, CampaignBrowserCommand::Previous))
+                    .count(),
+                usize::from(row.list),
+                "pressed Previous at {}",
+                row.label
+            );
+            assert_eq!(
+                sent.iter()
+                    .filter(|command| matches!(command, CampaignBrowserCommand::CloseComparison))
+                    .count(),
+                usize::from(row.comparing),
+                "pressed Close at {}",
+                row.label
+            );
+        }
+    }
+
+    #[test]
+    fn the_scope_refresh_follows_the_list_and_closes_only_a_shown_comparison() {
+        for row in rows() {
+            let (mut app, _) = browser_walk_app(row.at);
+            app.update();
+            assert_eq!(
+                app.world().resource::<CampaignBrowserState>().menu_was_open,
+                row.list,
+                "{}",
+                row.label
+            );
+            app.world_mut()
+                .resource_mut::<ObserverSession>()
+                .set_perspective(Perspective::PlayerKnowledge);
+            for _ in 0..3 {
+                app.update();
+            }
+            let expected = if row.comparing {
+                NavigationSnapshot::in_game()
+            } else {
+                row.at
+            };
+            assert_eq!(support::position(&app), expected, "{}", row.label);
+            assert_eq!(support::refusals(&app), 0, "{}", row.label);
+        }
+    }
+
+    #[test]
+    fn the_painted_list_and_comparison_follow_a_move_of_the_position_after_settling() {
+        let list_text = |app: &mut App| -> bool {
+            let world = app.world_mut();
+            world
+                .query_filtered::<&Text, With<CatalogText>>()
+                .iter(world)
+                .any(|text| !text.0.is_empty())
+        };
+        let panel = |app: &mut App| -> Visibility {
+            let world = app.world_mut();
+            *world
+                .query_filtered::<&Visibility, With<ComparisonPanel>>()
+                .single(world)
+                .expect("one comparison root")
+        };
+        let saved = NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle);
+        let (mut app, _) = browser_walk_app(saved);
+        for _ in 0..3 {
+            app.update();
+        }
+        assert!(list_text(&mut app));
+        assert_eq!(panel(&mut app), Visibility::Hidden);
+        // Nothing but the position moves: the list closes, then the comparison opens.
+        support::put_at(&mut app, NavigationSnapshot::title_home());
+        app.update();
+        assert!(!list_text(&mut app));
+        assert_eq!(panel(&mut app), Visibility::Hidden);
+        support::put_at(
+            &mut app,
+            NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
+        );
+        app.update();
+        assert!(!list_text(&mut app));
+        assert_eq!(panel(&mut app), Visibility::Inherited);
+        support::put_at(&mut app, saved);
+        app.update();
+        assert!(list_text(&mut app));
+        assert_eq!(panel(&mut app), Visibility::Hidden);
     }
 }

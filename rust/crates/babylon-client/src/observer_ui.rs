@@ -2400,6 +2400,7 @@ impl Plugin for ObserverShellPlugin {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use crate::navigation::{Launch, NavigationSnapshot, PopoverKind, TitleMenu};
     pub(crate) fn focus_clock(app: &mut App) -> Entity {
         let world = app.world_mut();
         let entity = world
@@ -3032,6 +3033,7 @@ pub(crate) mod tests {
             InputPlugin,
             ObserverFocusPlugin,
             crate::campaign_browser::CampaignBrowserPlugin,
+            crate::navigation::NavigationPlugin,
         ))
         .insert_resource(session)
         .insert_resource(
@@ -3062,6 +3064,16 @@ pub(crate) mod tests {
             (keyboard, pointer_buttons).in_set(ObserverSet::Input),
         )
         .add_observer(keyboard_button);
+        // The campaign browser reads the state tree: the saved games show with the menu, and the
+        // live world carries the time drawer without it.
+        crate::navigation::support::place_at(
+            &mut app,
+            if menu_open {
+                NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle)
+            } else {
+                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls)
+            },
+        );
         let window = app
             .world_mut()
             .spawn((Window::default(), PrimaryWindow))
@@ -3155,6 +3167,7 @@ pub(crate) mod tests {
     fn dismissed_time_drawer_refuses_both_late_pointer_and_keyboard_requests() {
         let (mut app, _, target) = focused_shell(false, ObserverCommand::TogglePlay);
         app.world_mut().resource_mut::<ObserverUiState>().disclosure = None;
+        crate::navigation::support::put_at(&mut app, NavigationSnapshot::in_game());
         app.world_mut().trigger(ObserverKeyboardActivate {
             entity: target,
             context: None,
@@ -3190,6 +3203,7 @@ pub(crate) mod tests {
         session.durable_tick = 5;
         let historical = crate::observer_io::tests::snapshot_with_event(&session, "delivery", 4);
         app.world_mut().resource_mut::<ObserverUiState>().disclosure = None;
+        crate::navigation::support::put_at(&mut app, NavigationSnapshot::in_game());
         app.add_systems(Update, paint_view_controls);
         app.update();
         let row = app
@@ -3217,6 +3231,10 @@ pub(crate) mod tests {
             .expect("the drawer offers Money");
         app.world_mut().resource_mut::<ObserverUiState>().disclosure =
             Some(ObserverDisclosure::Lens);
+        crate::navigation::support::put_at(
+            &mut app,
+            NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+        );
         app.update();
         app.update();
         app.world_mut()
@@ -3250,6 +3268,10 @@ pub(crate) mod tests {
             .expect("the Bevy system completes one run");
         app.world_mut().resource_mut::<ObserverUiState>().disclosure =
             Some(ObserverDisclosure::Lens);
+        crate::navigation::support::put_at(
+            &mut app,
+            NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+        );
         // The minimal shell disables Paint. Run the real drawer painter so
         // focus admission sees the same displayed ancestry as the native UI.
         app.add_systems(Update, paint_view_controls);
@@ -3636,6 +3658,20 @@ pub(crate) mod tests {
             .all(|node| node.display == Display::None));
     }
 
+    /// The tree position that holds three of the old flags, for the tests that set them.
+    fn position_of_flags(
+        menu_open: bool,
+        splash_visible: bool,
+        comparison_open: bool,
+    ) -> NavigationSnapshot {
+        match (menu_open, splash_visible, comparison_open) {
+            (true, false, false) => NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle),
+            (false, false, false) => NavigationSnapshot::in_game(),
+            (true, true, false) => NavigationSnapshot::warning(),
+            _ => NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
+        }
+    }
+
     #[test]
     fn comparison_and_perspective_shortcuts_dispatch_independently_across_input_systems() {
         use crate::campaign_browser::{CampaignBrowserCommand, CampaignBrowserPlugin};
@@ -3651,6 +3687,7 @@ pub(crate) mod tests {
             MinimalPlugins,
             InputPlugin,
             CampaignBrowserPlugin,
+            crate::navigation::NavigationPlugin,
             crate::test_support::HeadlessVisibilityPlugin,
         ))
         .insert_resource(atlas)
@@ -3678,6 +3715,10 @@ pub(crate) mod tests {
                 comparison_open,
                 ..default()
             };
+            crate::navigation::support::place_at(
+                &mut app,
+                position_of_flags(menu_open, splash_visible, comparison_open),
+            );
             for key_code in [KeyCode::KeyK, KeyCode::KeyX] {
                 app.world_mut()
                     .resource_mut::<Messages<KeyboardInput>>()

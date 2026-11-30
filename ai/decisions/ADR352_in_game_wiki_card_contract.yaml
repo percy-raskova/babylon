@@ -1,4 +1,4 @@
-ADR300_in_game_wiki_card_contract:
+ADR352_in_game_wiki_card_contract:
   status: accepted
   date: '2026-11-28'
   title: The in-game wiki extends Archive pages with typed composed cards
@@ -12,6 +12,10 @@ ADR300_in_game_wiki_card_contract:
     reader, and the observer economy readers already supply committed,
     frame-bound economy reads. A second page system beside the Archive would
     duplicate page identity, fog and citation machinery.
+
+    The wiki lane minted this record as ADR300. The households lane minted its
+    amendment AM as ADR300 too. The Director ruled on 2026-11-29 that this record
+    takes ADR352, and the client interface lane renumbered it.
   decision: |
     Keep one page system. A wiki page is the retained Archive dossier page
     for its subject, plus an ordered list of typed cards under it. One card

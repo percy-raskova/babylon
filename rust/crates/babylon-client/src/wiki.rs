@@ -1,4 +1,4 @@
-//! The in-game wiki: Archive pages composed of typed cards (ADR300).
+//! The in-game wiki: Archive pages composed of typed cards (ADR352).
 //!
 //! Wiki pages extend the Archive page model. The page header is the retained
 //! Archive dossier for the subject, and the body is an ordered list of cards

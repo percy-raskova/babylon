@@ -13,8 +13,10 @@ ADR351_campaign_workspace_in_database:
       The design-system work session asked the question and relayed the answer to this lane to
       record. This record rests on that relay.
     - >-
-      The Director has not ruled who writes the workspace. The proposals below are the agent's and
-      are not ruled.
+      The Director ruled on 2026-11-29 who writes the workspace. Asked to choose between a
+      save-workspace command over the pipe and a narrow database role for the client, the Director
+      chose "Engine command". The agent asked the question in this lane's session.
+    - The proposals below are the agent's and are not ruled.
   context: |
     ADR350 gives the client one state tree. It does not say which part of that
     tree survives when the player closes a campaign and opens it again.
@@ -44,16 +46,19 @@ ADR351_campaign_workspace_in_database:
     The player's workspace in a campaign is saved in the database: the last
     page, the bookmarks and the watchlist.
 
-    This record adds no table, no database role and no write path. Those wait
-    for the ruling on who writes the workspace. Bookmarks and the last page
-    need storage that does not exist yet. Do not put them in the jump list or
-    the breadcrumb trail to avoid a new table.
+    The engine process writes it. The client sends a save-workspace command
+    over the runtime pipe, as it sends its other intent. The client gets no
+    database write and no new database role, so Rust keeps the only write to
+    game-managed PostgreSQL. Nothing saves while no engine is connected.
+
+    This record adds no table and no command yet. Stage 3 of ADR350 is the
+    first stage that needs them. Bookmarks and the last page need storage that
+    does not exist yet. Do not put them in the jump list or the breadcrumb
+    trail to avoid a new table.
   open_questions: |
-    Who writes the workspace. Two forms exist. One is a third, narrow database
-    role that can write only these metadata tables, so that saving works with
-    no live engine connection. The other is a save-workspace command over the
-    runtime pipe, so that the client keeps no write of its own. The Director
-    rules this.
+    What the player sees when the workspace cannot save because no engine is
+    connected. The table that holds bookmarks and the last page. Both belong
+    to the stage 3 design.
   proposals: |
     The agent proposes these. None is ruled.
 
@@ -73,13 +78,14 @@ ADR351_campaign_workspace_in_database:
       lists at stage 5, where the text entity identity of the lists becomes the
       one subject identity.
   consequences: |
-    A campaign can reopen where the player left it once a writer exists.
+    A campaign can reopen where the player left it once the command exists.
 
-    Until the writer is ruled, the three tables stay unused by the client, and
-    a change that adds a table, a role or a write for the workspace is out of
-    scope.
+    The client stays without a database write. A workspace change made while
+    no engine is connected is not saved.
+
+    Until stage 3, the three tables stay unused by the client.
   verification: |
-    When a writer exists: close a campaign with a page, a bookmark and a
+    When the command exists: close a campaign with a page, a bookmark and a
     watchlist entry, reopen it, and read all three back. Reopen a campaign
     saved in the full view as a play campaign and show that no full-view
     subject appears. Show that the world hash is equal with and without a

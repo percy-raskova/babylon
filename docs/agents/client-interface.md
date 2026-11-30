@@ -13,7 +13,7 @@ The game world does not live in Bevy. The Rust engine and PostgreSQL own it. The
 committed periods and holds each read as a snapshot in a resource. Entities and components are
 drawn things only. Player intent leaves the client as a typed command message. This shape stays.
 
-The in-game wiki (`src/wiki/`, ADR300) is the first part of the client built to one contract. A
+The in-game wiki (`src/wiki/`, ADR352) is the first part of the client built to one contract. A
 wiki page is the Archive dossier page for a subject and an ordered list of typed cards. Rules
 UI-07, UI-08 and UI-09 take their form from that card contract.
 
@@ -32,8 +32,8 @@ A layer can use the layers below it. It cannot name a layer above it.
 
 The kit and the theme depend on Bevy only. They cannot name a game subject, a snapshot or the
 reader. Stage 1 created the `babylon-interface` crate, and a test in it fails when its manifest
-names another Babylon crate. `babylon-client` does not depend on the crate yet. The `navigation`
-module does not exist yet. Stage 2 creates it.
+names another Babylon crate. `babylon-client` does not depend on the crate yet. Stage 2 adds the
+dependency. The `navigation` module does not exist yet. Stage 2 creates it.
 
 ## Rules
 
@@ -72,8 +72,8 @@ screen moves to the kit.
 **UI-06. Controls come from the kit.** Build a control or a frame from a kit widget. Kit widgets
 use Bevy's headless widgets, `Activate` observers, and the `Hovered` and `Pressed` components.
 Do not add a read of the deprecated `Interaction` component. The `Interaction` rule binds now in
-both crates. The kit rule binds now in `babylon-interface`. In `babylon-client` it binds when the
-client depends on the kit, and no stage has done that yet. Until then, give a new client control
+both crates. The kit rule binds now in `babylon-interface`. In `babylon-client` it binds from
+stage 2, which adds the kit to the client. Until stage 2 lands, give a new client control
 `ui::pressable()` and a button component that an existing handler reads, and the gate reports
 the count of hand-built `Node` trees.
 
@@ -94,9 +94,9 @@ dossier. Binds at stage 5 for the other screens.
 **UI-09. Perspective is a state.** The page states which view it shows. A play campaign opens
 in the known-only view. An observer campaign opens in the full view. A full-view value never
 appears on a known-only page. At the reader, the view is `ObserverVisibility`, and a wiki card
-request carries it and cites it. Binds now for a wiki card. The state binds at stage 3. From
-that stage the state also sets the kit's `Theme` resource, because the view badge reads the
-theme.
+request carries it and cites it. Binds now for a wiki card. The state binds at stage 3. The
+Director ruled on 2026-11-29 that the view sets the palette. From stage 3 the state sets the
+kit's `Theme` resource, and no other code writes it.
 
 **UI-10. A screen answers a decision question.** Register each screen in
 `crate::decision_surface` and state its question, as the constitution requires. Binds now.
@@ -111,8 +111,9 @@ cut, stroke, shadow and type value. It carries the design system's token values.
 `mise run check:interface-theme` fails when the two differ. Do not edit the generated file. The
 generator refuses a section, a token key, a style key or a shadow form that it does not know.
 
-Three size tokens are in this file and not yet in the design system's file: `size-key`,
-`size-nameplate` and `size-card-min`. The design system's notes give their values.
+The Director ruled on 2026-11-29 that this file leads the design system. Change a token here
+first, then update the design system from it. Three size tokens are here and not yet in the
+design system's file: `size-key`, `size-nameplate` and `size-card-min`.
 
 **Theme.** The `Theme` resource holds the play palette or the observer palette. A widget names a
 `ColorToken` in a themed component, and the painting systems paint the entity when the theme or
@@ -153,8 +154,10 @@ The kit does not have these parts of the design system yet:
 - Input: text input, checkbox, radio and slider.
 - Bars: context strip and phase readout.
 
-The kit draws square corners until the cut-corner part exists. Add a part when a stage needs
-it, and add it to the gallery in the same change.
+The Director approved the look of the kit on 2026-11-29 with one condition: the cut-corner
+frame exists before a client screen takes the kit. Stage 2 builds it first. Until then the kit
+draws square corners. Add a part when a stage needs it, and add it to the gallery in the same
+change.
 
 ## The state tree
 
@@ -213,9 +216,10 @@ the two expand toggles of the economy panel.
 ## Saved workspace
 
 The Director ruled on 2026-11-29 that the player's workspace in a campaign is saved in the
-database: the last page, the bookmarks and the watchlist. ADR351 records the ruling. Who writes
-the workspace is not ruled. Do not add a table, a database role or a write path for it until
-that ruling.
+database: the last page, the bookmarks and the watchlist. The Director also ruled who writes
+it: the client sends a save-workspace command over the pipe, and the engine process writes it.
+The client gets no database write and no new database role. Nothing saves while no engine is
+connected. ADR351 records both rulings. Stage 3 is the first stage that needs the command.
 
 `babylon_meta.watchlist` exists. `babylon_meta.jumplist` and `babylon_meta.breadcrumb` exist
 too; they hold the Archive's navigation history. `babylon-persistence` has typed reads and
@@ -246,11 +250,12 @@ its Linear issue and reason.
 | `state_types_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `state_writes_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `modal_guard_tokens` | UI-03 | 239 | reported | stage 2, then enforced |
-| `hand_built_nodes` | UI-06 | 204 | reported | when the client depends on the kit, then enforced |
+| `hand_built_nodes` | UI-06 | 204 | reported | stage 2, then enforced |
 
 A reported measure prints its count and does not fail. The stage that supplies its replacement
 turns it to enforced. `hand_built_nodes` stays reported after stage 1, because a client screen
-cannot use the kit until the client depends on the crate.
+cannot use the kit until the client depends on the crate. Stage 2 adds the dependency and turns
+the measure to enforced. A lane that then adds a hand-built node needs an allowance row.
 
 The gate also scans `rust/crates/babylon-interface/src`. A colour literal outside `theme/`, a
 rounded corner and a deprecated `Interaction` name must each count zero there. The tool fixes
@@ -270,13 +275,19 @@ compares them with the design system before the next stage starts.
 | --- | --- |
 | 0 | This page, ADR350 and the gate |
 | 1 | Theme tokens in the repository, a generated theme, the first kit widgets and a gallery |
-| 2 | `Screen`, `TitleMenu`, `Overlay` and `Popover`; `WorldLive` replaces the repeated guard |
+| 2 | The cut-corner frame, menu list and dialog in the kit; the kit in the client; `Screen`, `TitleMenu`, `Overlay` and `Popover`; the title and pause menus on the kit; `WorldLive` replaces the repeated guard |
 | 3 | `Workspace` and its rails; `Perspective` as a state |
 | 4 | `MapLayer` and `MoneyMode` |
 | 5 | One loader pattern and one subject identity |
 | 6 | Each screen on the kit: organizer, production, observer |
 
 Stage 1 added the crate and touched no existing screen. It did not add the crate to the client.
-The first stage that builds a client screen from the kit adds the dependency and both plugins.
-That stage shows the kit beside the client's own plugins in the real window. Stages 2 to 6
-change files that lanes in flight also change. The Director rules their order against those merges.
+
+The Director ruled on 2026-11-29 that stage 2 starts now on this lane, and that stage 2 moves
+the title and pause menus onto the kit. Stage 2 adds the dependency and both plugins, and shows
+the kit beside the client's own plugins in the real window. Stage 2 changes 21 client files.
+The households-and-homes lane changes 5 of them. That lane resolves those files, and converts
+its own new flags and guards, when it merges.
+
+Stages 3 to 6 change files that lanes in flight also change. The Director has not ruled their
+order.

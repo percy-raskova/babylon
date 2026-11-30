@@ -1,4 +1,4 @@
-//! The in-game wiki card contract (ADR300): one typed view per card.
+//! The in-game wiki card contract (ADR352): one typed view per card.
 //!
 //! A card is one subject, one decision question, one typed read against an
 //! existing reader capability, one pure composition function, and a citation
@@ -122,7 +122,7 @@ mod tests {
     use super::*;
     use uuid::Uuid;
 
-    /// The business page ships with these cards, in this order (ADR300).
+    /// The business page ships with these cards, in this order (ADR352).
     const WORKPLACE_CARDS: [&str; 11] = [
         "business-identity",
         "business-balance-sheet",

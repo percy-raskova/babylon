@@ -11,7 +11,14 @@ ADR350_client_interface_architecture:
     - >-
       The agent designed the layers, the state tree and the gate from the traced code under that
       direction. The Director did not rule each state name.
-    - The Director rules the order of stages 2 to 6 against the lanes in flight.
+    - >-
+      The Director ruled on 2026-11-29, in answer to the agent's questions. Stage 2 starts now on
+      this lane ("Stage 2 now"), and the households-and-homes lane resolves the shared files at its
+      merge. Stage 2 moves the title and pause menus onto the kit. The look of the kit is approved,
+      and the cut-corner frame comes before a client screen takes the kit. The repository's token
+      file leads the design system. The view sets the palette. On hover the gold key's frame takes
+      the ink colour.
+    - The Director has not ruled the order of stages 3 to 6 against the lanes in flight.
   context: |
     An audit of the client on dev at 56483608e traced every mode. The client has
     about 94,000 lines in 141 files and 19 plugins. It keeps the right boundary:
@@ -40,7 +47,7 @@ ADR350_client_interface_architecture:
     Each fault came from a correct local change that had no structure to join.
     A rule in prose did not stop the next change from repeating it.
 
-    The in-game wiki lane (ADR300, merged into this lane at 5702fcec6) is the
+    The in-game wiki lane (ADR352, merged into this lane at 5702fcec6) is the
     exception. It builds each card to one contract: one subject, one decision
     question, one typed read at one committed observation, one pure
     composition, and a citation. It also adds a fourth hand-written loader
@@ -72,13 +79,15 @@ ADR350_client_interface_architecture:
        view. Its result is rows, missing with a reason, or refused with a
        reason, and never an invented value.
     7. A play campaign opens in the known-only view and an observer campaign in
-       the full view, as the 28 November 2026 wiki ruling requires.
+       the full view, as the 28 November 2026 wiki ruling requires. The
+       Perspective state sets the kit's palette, and no other code writes it.
     8. A gate counts eight measures in the production source of the client.
        rust/crates/babylon-client/interface_gate.toml holds a ceiling for each.
        An enforced count must equal its ceiling, so a ceiling only goes down. A
        measure whose replacement does not exist yet is reported and not
        enforced: the modal guard until WorldLive, and hand-built nodes until
-       the client depends on the kit. In the babylon-interface crate the gate
+       the client depends on the kit, which stage 2 brings. In the
+       babylon-interface crate the gate
        holds colour literals outside the theme, rounded corners and the
        deprecated interaction names at zero.
     9. A ceiling can rise, and a measure can gain an exempt path, only through
@@ -88,7 +97,8 @@ ADR350_client_interface_architecture:
        homes lane adds two colour literals and records one row at its merge.
     10. Migration runs in seven stages, 0 to 6. Stage 0 is this record, the
         specification and the gate. Stage 1 adds the crate and changes no
-        existing screen.
+        existing screen. Stage 2 adds the kit to the client and moves the title
+        and pause menus onto it.
   alternatives: |
     Rules in prose only. The audit shows that prose did not hold: the Design
     Bible and the palette existed while the literals and flags grew.
@@ -120,7 +130,12 @@ ADR350_client_interface_architecture:
     such spellings, and the expressions now count them. A stage replaces a
     count with a type when the type exists.
 
-    Stages 2 to 6 conflict with lanes in flight until the Director orders them.
+    Stage 2 changes 5 client files that the households-and-homes lane also
+    changes. That lane resolves them at its merge. Stages 3 to 6 conflict with
+    lanes in flight until the Director orders them.
+
+    From stage 2 the count of hand-built nodes is enforced, so a lane that adds
+    one records an allowance row.
   verification: |
     mise run check:client-interface passes on dev at the recorded ceilings and
     runs in check:static and at commit. Its unit tests prove that a count above
@@ -130,7 +145,7 @@ ADR350_client_interface_architecture:
     Each later stage shows its screens in the real window, compares them with
     the design system, and names every legal transition in a state test.
   related:
-    - ADR300_in_game_wiki_card_contract
+    - ADR352_in_game_wiki_card_contract
     - ADR351_campaign_workspace_in_database
     - ADR186_bevy_cutover_amendment_af
     - ADR256_same_window_campaign_lifecycle

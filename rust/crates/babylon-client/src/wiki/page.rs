@@ -40,7 +40,7 @@ use crate::wiki::workplace::{self, WorkplaceSiteBinding};
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
 
-/// The one surface this view renders (ADR300).
+/// The one surface this view renders (ADR352).
 const WIKI_SURFACE: SurfaceId = SurfaceId::ArchiveWiki;
 
 /// The honest line when the registry serves no card for the page's kind.

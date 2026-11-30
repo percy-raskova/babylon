@@ -931,7 +931,7 @@ fn set_chips(
     }
 }
 
-/// Focused activation of the wiki way-in opens its page (ADR300).
+/// Focused activation of the wiki way-in opens its page (ADR352).
 fn wiki_way_in_activate(
     event: On<ObserverKeyboardActivate>,
     nodes: Query<&WikiWayInNode>,

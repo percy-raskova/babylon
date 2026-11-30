@@ -1,5 +1,6 @@
 //! The gallery's pages: which there are, how to open one, how to leave it.
 
+use std::error::Error;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 
 use bevy::prelude::{Commands, Component, Entity};
@@ -33,7 +34,7 @@ impl Display for UnknownPage {
     }
 }
 
-impl std::error::Error for UnknownPage {}
+impl Error for UnknownPage {}
 
 impl GalleryPage {
     /// Every page, in the order of the keys `1`, `2` and `3`.

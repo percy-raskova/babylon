@@ -51,20 +51,20 @@ fn stays_inside_check() -> Check {
     })
 }
 
-/// A step that presses a plain part of the dialog or its backdrop: keyboard focus
-/// must stay inside the dialog and the log must gain no line. It prints the text
-/// of the plate's title, the part the pointer was moved to.
-fn press_check() -> Check {
-    Box::new(|reader, since| {
+/// A step that presses a plain part of the dialog or its backdrop: the press
+/// must have been delivered to `wanted` (see `Reader::pressed`), keyboard focus
+/// must stay inside the dialog and the log must gain no line.
+fn press_check(wanted: &'static str) -> Check {
+    Box::new(move |reader, since| {
         let focused = reader.focused();
         let inside = focused.is_some_and(|entity| reader.inside_dialog(entity));
-        let title = reader.plate_title_text().unwrap_or_default();
+        let pressed = reader.pressed();
         Verdict {
             seen: format!(
-                "focus-in-dialog={inside} log={} plate-title={title}",
+                "focus-in-dialog={inside} log={} pressed={pressed}",
                 since.len()
             ),
-            ok: inside && since.is_empty(),
+            ok: inside && since.is_empty() && pressed == wanted,
         }
     })
 }
@@ -157,12 +157,12 @@ pub fn steps(reader: &Reader) -> Vec<Step> {
         Step {
             name: "press-plate".to_owned(),
             ops: press_ops(Some(Target::PlateTitle)),
-            check: press_check(),
+            check: press_check("title"),
         },
         Step {
             name: "press-backdrop".to_owned(),
             ops: press_ops(None),
-            check: press_check(),
+            check: press_check("backdrop"),
         },
         Step {
             name: "dismiss".to_owned(),

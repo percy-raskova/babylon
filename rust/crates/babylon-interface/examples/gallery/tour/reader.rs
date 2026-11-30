@@ -4,7 +4,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::input_focus::InputFocus;
 use bevy::picking::hover::Hovered;
 use bevy::prelude::{
-    ChildOf, Children, ComputedNode, Entity, Has, Query, Res, Text, Vec2, Window, With,
+    ChildOf, Children, ComputedNode, Entity, Has, Query, Res, Resource, Text, Vec2, Window, With,
 };
 use bevy::ui::{InteractionDisabled, Pressed, UiGlobalTransform};
 use bevy::window::PrimaryWindow;
@@ -14,6 +14,12 @@ use babylon_interface::kit::{
     DialogRoot, Key as KitKey, KeyKind, MenuList, MenuListSelection, MenuRow, RowUnavailable,
 };
 use babylon_interface::theme::ThemedOutline;
+
+/// The entities each pointer press was first delivered to since the running
+/// step began, before it bubbled. Picking delivers one press to every entity
+/// under the pointer, so a step reads the whole set.
+#[derive(Default, Resource)]
+pub struct Presses(pub Vec<Entity>);
 
 /// Where the tour presses: a thing on the page that has no fixed entity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -86,6 +92,7 @@ pub struct Reader<'w, 's> {
     roots: Query<'w, 's, &'static ComputedNode, With<PageRoot>>,
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     focus: Res<'w, InputFocus>,
+    presses: Res<'w, Presses>,
 }
 
 impl Reader<'_, '_> {
@@ -155,11 +162,31 @@ impl Reader<'_, '_> {
         }
     }
 
-    /// The text of the title of the dialog's plate.
-    pub fn plate_title_text(&self) -> Option<String> {
-        let (_, dialog) = self.dialog()?;
-        let title = self.first_text_under(dialog.plate)?;
-        self.texts.get(title).ok().map(|text| text.0.clone())
+    /// Where the presses of the running step landed: `title` when they reached
+    /// the plate's title text or a part that holds it and never the backdrop,
+    /// `backdrop` when they reached the dialog's root and nothing in the plate,
+    /// `other` for any other press, `none` when no press was delivered.
+    pub fn pressed(&self) -> &'static str {
+        let Some((root, dialog)) = self.dialog() else {
+            return "none";
+        };
+        let hits = &self.presses.0;
+        if hits.is_empty() {
+            return "none";
+        }
+        let title = self.first_text_under(dialog.plate);
+        let holds_title = |hit: Entity| {
+            title.is_some_and(|title| {
+                title == hit || self.parents.iter_ancestors(title).any(|up| up == hit)
+            })
+        };
+        if hits.iter().all(|hit| *hit == root) {
+            "backdrop"
+        } else if !hits.contains(&root) && hits.iter().any(|hit| holds_title(*hit)) {
+            "title"
+        } else {
+            "other"
+        }
     }
 
     /// The first text node under `entity`, depth first.

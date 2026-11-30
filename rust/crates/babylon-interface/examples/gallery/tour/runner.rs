@@ -4,13 +4,14 @@ use std::io::Write;
 use std::num::NonZero;
 
 use bevy::app::AppExit;
+use bevy::picking::events::PointerPress;
 use bevy::prelude::{App, MessageWriter, On, Plugin, Res, ResMut, Resource, Time, Update};
 use bevy::ui_widgets::{Activate, RequestClose};
 
 use babylon_interface::gallery::GalleryPage;
 
 use super::outbox::Outbox;
-use super::reader::Reader;
+use super::reader::{Presses, Reader};
 use super::script::{Op, Step};
 use super::{dialogs, menus, parts};
 
@@ -67,6 +68,8 @@ impl Plugin for TourPlugin {
         })
         .add_observer(record_activation)
         .add_observer(record_dismissal)
+        .add_observer(record_press)
+        .init_resource::<Presses>()
         .add_systems(Update, drive);
     }
 }
@@ -87,6 +90,18 @@ fn record_activation(activate: On<Activate>, reader: Reader, mut tour: ResMut<To
     println!("tour: activated {label}");
     flush();
     tour.log.push(format!("activated {label}"));
+}
+
+/// Records the entity a pointer press was first delivered to, once for a step.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Bevy observer parameters are taken by value"
+)]
+fn record_press(press: On<PointerPress>, mut presses: ResMut<Presses>) {
+    let target = press.original_event_target();
+    if !presses.0.contains(&target) {
+        presses.0.push(target);
+    }
 }
 
 /// Prints and records every `RequestClose` a dialog sends.
@@ -171,7 +186,7 @@ fn drive(
             }
             Start::Ready(steps) => {
                 tour.steps = steps;
-                begin_step(&mut tour);
+                begin_step(&mut tour, &mut outbox);
             }
         }
     }
@@ -186,10 +201,11 @@ fn drive(
         return;
     }
     tour.current += 1;
-    begin_step(&mut tour);
+    begin_step(&mut tour, &mut outbox);
 }
 
-fn begin_step(tour: &mut Tour) {
+fn begin_step(tour: &mut Tour, outbox: &mut Outbox) {
+    outbox.forget_presses();
     tour.elapsed = 0.0;
     tour.written = 0;
     tour.log_at_start = tour.log.len();

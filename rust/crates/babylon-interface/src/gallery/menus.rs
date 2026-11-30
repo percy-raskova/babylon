@@ -7,7 +7,9 @@ use super::shared;
 use crate::kit::{
     card, key_hints, menu_list, plate, CardSpec, MenuListSpec, MenuRowSpec, PartState, PlateSpec,
 };
-use crate::theme::{text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_24, SPACE_4};
+use crate::theme::{
+    text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle, SIZE_INSPECTOR, SPACE_24, SPACE_4,
+};
 
 /// The name of a state, as the page shows it.
 const fn state_name(state: PartState) -> &'static str {
@@ -120,7 +122,7 @@ fn menu_plate(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> 
         .entity(slots.root)
         .entry::<Node>()
         .and_modify(|mut node| {
-            node.width = Val::Percent(40.0);
+            node.width = Val::Px(SIZE_INSPECTOR);
         });
     slots.root
 }

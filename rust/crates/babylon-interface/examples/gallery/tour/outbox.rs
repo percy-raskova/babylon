@@ -8,7 +8,7 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::{Commands, Entity, MessageWriter, MouseButton, Query, Vec2, With, World};
 use bevy::window::{CursorMoved, PrimaryWindow, WindowEvent};
 
-use super::reader::Reader;
+use super::reader::{Presses, Reader};
 use super::script::Op;
 
 /// A pointer position that lies over no key and no row: the window's top left
@@ -25,6 +25,13 @@ pub struct Outbox<'w, 's> {
 }
 
 impl Outbox<'_, '_> {
+    /// Forgets the presses of the step that ended.
+    pub fn forget_presses(&mut self) {
+        self.commands.queue(|world: &mut World| {
+            world.resource_mut::<Presses>().0.clear();
+        });
+    }
+
     /// Writes one op, or says why it could not.
     pub fn write(&mut self, op: Op, reader: &Reader) -> Result<(), String> {
         let window = self

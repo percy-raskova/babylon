@@ -6,7 +6,7 @@
 //! shows exactly one dialog: a dismissed menu dialog becomes the statement, an
 //! answered statement becomes the menu, and the key `D` makes the same swap.
 
-use bevy::prelude::{App, Commands, Component, Entity, On, Plugin, Query, Res};
+use bevy::prelude::{App, Commands, Component, Entity, On, Plugin, Query, Res, With};
 use bevy::ui_widgets::{Activate, RequestClose};
 
 use super::page::PageRoot;
@@ -208,7 +208,7 @@ fn swap_on_close(
 )]
 fn swap_on_answer(
     activate: On<Activate>,
-    answers: Query<(), bevy::prelude::With<StatementKey>>,
+    answers: Query<(), With<StatementKey>>,
     shown: Query<(Entity, &GalleryDialog)>,
     theme: Res<Theme>,
     fonts: Res<InterfaceFonts>,

@@ -103,7 +103,8 @@ kit's `Theme` resource, and no other code writes it.
 
 ## Theme and kit
 
-Stage 1 created `rust/crates/babylon-interface`. No client screen uses it yet.
+Stage 1 created `rust/crates/babylon-interface`. Stage 2 gave it cut corners, a menu list and a
+dialog. No client screen uses it yet.
 
 **Tokens.** `tokens.json` in the crate is the repository's source for each colour, space, size,
 cut, stroke, shadow and type value. It carries the design system's token values.
@@ -112,8 +113,10 @@ cut, stroke, shadow and type value. It carries the design system's token values.
 generator refuses a section, a token key, a style key or a shadow form that it does not know.
 
 The Director ruled on 2026-11-29 that this file leads the design system. Change a token here
-first, then update the design system from it. Three size tokens are here and not yet in the
-design system's file: `size-key`, `size-nameplate` and `size-card-min`.
+first, then update the design system from it. Seven tokens are here and not yet in the design
+system's file. Five are sizes: `size-key`, `size-nameplate`, `size-plate-nameplate`,
+`size-card-min` and `size-dialog`. Two are type styles: `body-sm-strong` and `readout-xs`. The
+gold key's hover frame takes the ink colour here, and the design system owes the same change.
 
 **Theme.** The `Theme` resource holds the play palette or the observer palette. A widget names a
 `ColorToken` in a themed component, and the painting systems paint the entity when the theme or
@@ -123,7 +126,8 @@ embeds its fonts.
 The public set `InterfaceSystems` orders the systems in `Update`. `Follow` holds each system
 that changes a token or a text from state, such as the look of a key. `Paint` holds the painting
 systems and runs after it. A system that writes the `Theme` resource runs before
-`InterfaceSystems::Follow`.
+`InterfaceSystems::Follow`. So does a system that writes `PartState`, `MenuListSelection` or
+`RowUnavailable`. A later writer is painted one frame late.
 
 The view badge takes its words from the theme: KNOWN ONLY in the play palette and FULL VIEW in
 the observer palette. From stage 3 the `Perspective` state sets the `Theme` resource, and no
@@ -131,33 +135,75 @@ other code writes it (UI-09). Until then only the gallery writes it.
 
 **Kit.** A widget is a function that spawns its entities and returns the root or its named
 slots. These widgets exist: plate, card, well, HUD bar, view badge, chip, key, key hints,
-missing state and ramp rule. The key uses Bevy's headless button and has five looks: rest,
-hover, pressed, focus and disabled. Add `InterfaceThemePlugin` and then `KitPlugin`, after
-`DefaultPlugins`.
+missing state, ramp rule, menu list, menu dialog and statement dialog. The key uses Bevy's
+headless button and has five looks: rest, hover, pressed, focus and disabled. Add
+`InterfaceThemePlugin` and then `KitPlugin`, after `DefaultPlugins`. The kit reads
+`ButtonInput<KeyCode>`, so Bevy's input plugin must be present.
 
-A widget carries a `TabIndex` only. The page root, or the plate of an overlay, owns the
+A widget carries a `TabIndex` only. The page root, or the plate of a dialog, owns the
 `TabGroup`. A key outside a tab group cannot take keyboard focus. A disabled key stays in the
-tab order and shows the focus ring, and it does not activate.
+tab order and shows the focus ring, and it does not activate. `FirstFocus` marks the one entity
+of a page or a dialog that holds keyboard focus when it opens.
 
-**Gallery.** From `rust/`, `cargo run -p babylon-interface --example gallery` shows each widget
-in one window and needs no database. `--theme observer` opens the observer palette, and the `T`
-key changes the palette. `--tour` writes pointer and keyboard input inside the program and does
-not move the pointer of the desktop. At each step it prints the state that the key reports, and
-it exits with code 1 when a step does not report its state. The tour does not judge the
-picture: capture the window at each step to see the look. A script that runs the tour must
-find the `tour: passed` line and exit code 0.
+**Cut parts.** The plate, the card, the key and the chip have cut corners. The kit draws each
+frame, tab and shadow from the tokens at run time as a nine-sliced image. The crate ships no
+image file for them. `PartState` on the root of a plate or a card sets its frame and tab:
+neutral, selected or critical. A plate takes a body padding, `Padded` or `Flush`, and can have
+a footer. A flush body needs a title, and the kit panics without one.
+
+**Menu list.** `MenuListSelection` on the list root is the one selection. `RowUnavailable` on a
+row is the one switch for its availability. Do not write `InteractionDisabled` on a row: the
+kit panics when the two differ. The list root is one tab stop and takes Up, Down, Home, End,
+Enter and Space. A row sends Bevy's `Activate` on Enter, on Space or on a press. `Activate`
+does not bubble. Put your own component on each row, observe `Activate`, and read the entity of
+the event.
+
+A key that the list or a dialog handles goes no further. The kit stops its focused-input event
+and clears the key from the just-pressed set of `ButtonInput<KeyCode>` for that frame. A reader
+of `pressed()` or of the raw key messages still sees the key.
+
+**Dialog.** A dialog is a UI root with no parent, and its backdrop covers the window. Do not
+give the root a parent: the kit panics. One dialog is open at a time, and the kit panics on a
+second. Each dialog of the game must therefore be a value of the `Overlay` state. The caller
+despawns the dialog. Put the state-scoped despawn marker on the root itself. Escape on a menu
+dialog triggers Bevy's `RequestClose` on the root. Escape on a statement dialog activates the
+safe key. The kit keeps keyboard focus inside the dialog while the dialog lives.
+
+**Gallery.** From `rust/`, `cargo run -p babylon-interface --example gallery` shows the kit in
+one window and needs no database. It has three pages: `parts`, `menus` and `dialogs`.
+`--page <name>` opens a page, and the keys `1`, `2` and `3` change the page. On `dialogs` the
+`D` key changes between the menu dialog and the statement dialog. `--theme observer` opens the
+observer palette, and the `T` key changes the palette.
+
+`--tour` runs the tour of the opened page. The tour writes pointer and keyboard input inside
+the program and does not move the pointer of the desktop. It first prints the size of the
+page's content and the size of the window, and it fails when the content does not fit. At each
+step it prints the state that the real components report, and it exits with code 1 when a step
+does not report its state. The tour does not judge the picture: capture the window at each step
+to see the look. A script that runs a tour must find the `tour: passed` line and exit code 0.
 
 The kit does not have these parts of the design system yet:
 
-- Structure: cut corners, frame, tabs, menu list, dialog, popover, scroll area and inspector.
+- Structure: frame, tabs, popover, scroll area and inspector.
 - Data: data table, gauge, signal row, wiki link and load states.
 - Input: text input, checkbox, radio and slider.
 - Bars: context strip and phase readout.
+- Marks: icons. An unavailable row has no absent mark, and a critical tab has no warning mark.
+
+The kit also owes this work:
+
+- Accessibility. No part sets a role or a name. Bevy does not re-export `accesskit`, and the
+  dependency fence of the crate allows Bevy only.
+- A list whose rows come and go. A selected row that is despawned panics. The label and the
+  count of a row cannot change after the spawn.
+- More than one dialog at a time.
 
 The Director approved the look of the kit on 2026-11-29 with one condition: the cut-corner
-frame exists before a client screen takes the kit. Stage 2 builds it first. Until then the kit
-draws square corners. Add a part when a stage needs it, and add it to the gallery in the same
-change.
+frame exists before a client screen takes the kit. Stage 2 built it. Bevy compiles the drawing
+pipeline of a gradient and of a sliced image when each is first used. A cut part is therefore
+blank for about half a second in a new window. The first client screen that shows a cut part
+must warm those pipelines before it shows. Add a part when a stage needs it, and add it to the
+gallery in the same change.
 
 ## The state tree
 

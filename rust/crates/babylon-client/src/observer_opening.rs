@@ -11,6 +11,7 @@ use bevy::window::PrimaryWindow;
 use std::path::{Path, PathBuf};
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::navigation::{Navigate, NavigationSet};
 use crate::observer::ObserverSession;
 use crate::observer_focus::{ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_io::ObserverSet;
@@ -50,18 +51,6 @@ pub(crate) struct OpeningPresentation {
 }
 
 impl OpeningPresentation {
-    pub(crate) fn begin_production(&mut self) {
-        self.stage = OpeningStage::Production;
-        self.elapsed = 0.0;
-    }
-
-    fn show_title(&mut self, ui: &mut ObserverUiState) {
-        self.stage = OpeningStage::Title;
-        self.menu_page = MenuPage::Home;
-        ui.splash_visible = false;
-        ui.menu_open = true;
-    }
-
     pub(crate) fn saved_games_visible(&self) -> bool {
         self.stage == OpeningStage::Title && self.menu_page == MenuPage::SavedGames
     }
@@ -283,12 +272,16 @@ fn keyboard(
     }
 }
 
+/// Moves the opening on: the introduction ends on a skip or its timer, and a launch ends when
+/// the runtime answers. Each outcome is an intent to the state tree. The reducer applies it
+/// at `NavigationSet::AfterInstall`, so this system runs before that point.
 pub(crate) fn advance(
     time: Res<Time>,
     mut opening: ResMut<OpeningPresentation>,
-    mut ui: ResMut<ObserverUiState>,
+    ui: Res<ObserverUiState>,
     mut skips: MessageReader<ProductionSkip>,
     session: Option<Res<ObserverSession>>,
+    mut navigate: MessageWriter<Navigate>,
 ) {
     if let Some(session) = session {
         if opening.launch_pending {
@@ -299,31 +292,23 @@ pub(crate) fn advance(
                 || session.runtime_disconnected()
                 || session.quit_requested
             {
-                opening.launch_pending = false;
+                navigate.write(Navigate::LaunchFailed);
             } else if !ui.splash_visible && crate::observer_title::can_continue(&session) {
-                ui.menu_open = false;
-                opening.launch_pending = false;
+                navigate.write(Navigate::LaunchReady);
             }
         }
     }
     let skipped = skips.read().count() > 0;
-    match opening.stage {
-        OpeningStage::Production => {
-            opening.elapsed += time.delta_secs();
-            let duration = if ui.reduced_motion {
-                3.0
-            } else {
-                PRODUCTION_DURATION
-            };
-            if skipped || opening.elapsed >= duration {
-                opening.show_title(&mut ui);
-            }
+    if opening.stage == OpeningStage::Production {
+        opening.elapsed += time.delta_secs();
+        let duration = if ui.reduced_motion {
+            3.0
+        } else {
+            PRODUCTION_DURATION
+        };
+        if skipped || opening.elapsed >= duration {
+            navigate.write(Navigate::FinishIntro);
         }
-        OpeningStage::Title if !ui.menu_open && !ui.comparison_open => {
-            opening.stage = OpeningStage::Game;
-            opening.menu_page = MenuPage::InGame;
-        }
-        _ => {}
     }
 }
 
@@ -488,13 +473,20 @@ impl Plugin for OpeningPlugin {
                 eligibility.in_set(ObserverFocusSystems::Eligibility),
             )
             .add_systems(Update, keyboard.in_set(ObserverSet::Input))
+            // `advance` sends its intents before the reducer's last point of the frame, and
+            // `animate` paints the position that point leaves.
             .add_systems(
                 Update,
-                (advance, animate)
-                    .chain()
-                    .after(ObserverSet::Install)
-                    .after(crate::observer_warning::apply_continue)
-                    .before(ObserverSet::Paint),
+                (
+                    advance
+                        .after(ObserverSet::Install)
+                        .after(crate::observer_warning::apply_continue)
+                        .before(NavigationSet::AfterInstall),
+                    animate
+                        .after(NavigationSet::AfterInstall)
+                        .before(ObserverSet::Paint),
+                )
+                    .chain(),
             );
     }
 }
@@ -504,7 +496,6 @@ mod tests {
     use super::*;
     use crate::observer::ObserverSession;
     use babylon_persistence::identity::CampaignId;
-    use bevy::ecs::system::RunSystemOnce;
     use uuid::Uuid;
 
     #[test]
@@ -547,12 +538,38 @@ mod tests {
         assert!(compiled.contains("fn fragment"));
     }
 
-    #[test]
-    fn recovery_launch_waits_for_the_new_campaign_after_a_previous_failure() {
-        let mut world = World::new();
+    /// The app of the opening's routes: the state tree, `advance` where the plugin puts it, and
+    /// the resources `advance` reads.
+    fn opening_app() -> App {
+        use crate::navigation::NavigationSet;
+
+        let mut app = crate::navigation::support::navigation_app();
+        app.insert_resource(Time::<()>::default())
+            .init_resource::<OpeningPresentation>()
+            .init_resource::<ObserverUiState>()
+            .add_message::<ProductionSkip>()
+            .add_message::<ObserverCommand>()
+            .add_systems(
+                Update,
+                advance
+                    .after(ObserverSet::Install)
+                    .before(NavigationSet::AfterInstall),
+            );
+        app
+    }
+
+    fn failed_session() -> ObserverSession {
         let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(1)));
         session.connected_fixture();
-        session.fail("Previous campaign refused".into());
+        session.fail("Campaign refused".into());
+        session
+    }
+
+    #[test]
+    fn recovery_launch_waits_for_the_new_campaign_after_a_previous_failure() {
+        use crate::navigation::{support, NavigationSnapshot};
+
+        let mut session = failed_session();
         session
             .queue_campaign(
                 babylon_persistence::runtime_session::RuntimeSessionTarget::Open {
@@ -560,89 +577,103 @@ mod tests {
                 },
             )
             .expect("the fixture call `queue_campaign` succeeds for the authored inputs");
-        world.insert_resource(session);
-        world.insert_resource(Time::<()>::default());
-        world.insert_resource(OpeningPresentation {
-            stage: OpeningStage::Title,
-            launch_pending: true,
-            ..default()
-        });
-        world.insert_resource(ObserverUiState {
-            splash_visible: false,
-            ..default()
-        });
-        world.init_resource::<Messages<ProductionSkip>>();
-        world
-            .run_system_once(advance)
-            .expect("the Bevy system completes one run");
-        assert!(world.resource::<OpeningPresentation>().launch_pending);
-        assert!(world.resource::<ObserverUiState>().menu_open);
+        let mut app = opening_app();
+        app.insert_resource(session);
+        support::put_at(&mut app, NavigationSnapshot::launching());
+        app.update();
+        assert_eq!(support::position(&app), NavigationSnapshot::launching());
+        assert!(app.world().resource::<OpeningPresentation>().launch_pending);
+        assert!(app.world().resource::<ObserverUiState>().menu_open);
+        assert_eq!(support::refusals(&app), 0);
     }
 
     #[test]
     fn production_skip_opens_title_without_emitting_gameplay_commands() {
-        let mut world = World::new();
-        world.insert_resource(Time::<()>::default());
-        world.insert_resource(OpeningPresentation {
-            stage: OpeningStage::Production,
-            ..default()
-        });
-        world.insert_resource(ObserverUiState::default());
-        world.init_resource::<Messages<ProductionSkip>>();
-        world.init_resource::<Messages<ObserverCommand>>();
-        world.write_message(ProductionSkip);
-        world
-            .run_system_once(advance)
-            .expect("the Bevy system completes one run");
+        use crate::navigation::{support, NavigationSnapshot};
+
+        let mut app = opening_app();
+        support::put_at(&mut app, NavigationSnapshot::intro());
+        app.world_mut().write_message(ProductionSkip);
+        app.update();
+        assert_eq!(support::position(&app), NavigationSnapshot::title_home());
+        assert_eq!(support::refusals(&app), 0);
         assert_eq!(
-            world.resource::<OpeningPresentation>().stage,
+            app.world().resource::<OpeningPresentation>().stage,
             OpeningStage::Title
         );
-        assert!(!world.resource::<ObserverUiState>().splash_visible);
-        assert!(world.resource::<ObserverUiState>().menu_open);
-        assert!(world.resource::<Messages<ObserverCommand>>().is_empty());
+        assert!(!app.world().resource::<ObserverUiState>().splash_visible);
+        assert!(app.world().resource::<ObserverUiState>().menu_open);
+        assert!(app
+            .world()
+            .resource::<Messages<ObserverCommand>>()
+            .is_empty());
     }
 
     #[test]
-    fn escape_menu_keeps_game_stage_after_explicit_entry() {
-        let mut world = World::new();
-        world.insert_resource(Time::<()>::default());
-        world.insert_resource(OpeningPresentation {
-            stage: OpeningStage::Title,
-            ..default()
-        });
-        world.insert_resource(ObserverUiState {
-            splash_visible: false,
-            ..default()
-        });
-        world.init_resource::<Messages<ProductionSkip>>();
-        world
-            .run_system_once(advance)
-            .expect("the Bevy system completes one run");
+    fn the_production_timer_opens_the_title() {
+        use crate::navigation::{support, NavigationSnapshot};
+
+        let mut app = opening_app();
+        support::put_at(&mut app, NavigationSnapshot::intro());
+        app.update();
+        assert_eq!(support::position(&app), NavigationSnapshot::intro());
+        app.world_mut()
+            .resource_mut::<OpeningPresentation>()
+            .elapsed = PRODUCTION_DURATION;
+        app.update();
+        assert_eq!(support::position(&app), NavigationSnapshot::title_home());
+        assert_eq!(support::refusals(&app), 0);
+    }
+
+    #[test]
+    fn a_finished_launch_enters_the_game() {
+        use crate::navigation::{support, NavigationSnapshot};
+
+        let mut app = opening_app();
+        app.insert_resource(support::continuable_session());
+        support::put_at(&mut app, NavigationSnapshot::launching());
+        app.update();
+        assert_eq!(support::position(&app), NavigationSnapshot::in_game());
+        assert_eq!(support::refusals(&app), 0);
+        let opening = app.world().resource::<OpeningPresentation>();
+        assert_eq!(opening.stage, OpeningStage::Game);
+        assert!(!opening.launch_pending);
+        assert!(!app.world().resource::<ObserverUiState>().menu_open);
+    }
+
+    #[test]
+    fn a_failed_or_closed_or_quit_launch_returns_the_title_to_idle() {
+        use crate::navigation::{support, NavigationSnapshot};
+
+        let mut quitting = support::continuable_session();
+        quitting.quit_requested = true;
+        for session in [failed_session(), quitting] {
+            let mut app = opening_app();
+            app.insert_resource(session);
+            support::put_at(&mut app, NavigationSnapshot::launching());
+            app.update();
+            assert_eq!(support::position(&app), NavigationSnapshot::title_home());
+            assert_eq!(support::refusals(&app), 0);
+            assert!(!app.world().resource::<OpeningPresentation>().launch_pending);
+        }
+    }
+
+    #[test]
+    fn a_game_menu_does_not_return_to_the_title_screen() {
+        use crate::navigation::{support, Navigate, NavigationSnapshot};
+
+        let mut app = opening_app();
+        app.insert_resource(support::continuable_session());
+        support::put_at(&mut app, NavigationSnapshot::in_game());
+        app.update();
         assert_eq!(
-            world.resource::<OpeningPresentation>().stage,
-            OpeningStage::Title
-        );
-        world.resource_mut::<ObserverUiState>().menu_open = false;
-        world
-            .run_system_once(advance)
-            .expect("the Bevy system completes one run");
-        assert_eq!(
-            world.resource::<OpeningPresentation>().stage,
+            app.world().resource::<OpeningPresentation>().stage,
             OpeningStage::Game
         );
-        world.resource_mut::<ObserverUiState>().menu_open = true;
-        world
-            .run_system_once(advance)
-            .expect("the Bevy system completes one run");
-        assert_eq!(
-            world.resource::<OpeningPresentation>().stage,
-            OpeningStage::Game,
-            "opening the campaign menu must not return to the title screen"
-        );
-        assert_eq!(
-            world.resource::<OpeningPresentation>().menu_page,
-            MenuPage::InGame
-        );
+        support::navigate(&mut app, Navigate::TogglePause);
+        let opening = app.world().resource::<OpeningPresentation>();
+        assert_eq!(opening.stage, OpeningStage::Game);
+        assert_eq!(opening.menu_page, MenuPage::InGame);
+        assert_eq!(support::position(&app), NavigationSnapshot::pause_menu());
     }
 }

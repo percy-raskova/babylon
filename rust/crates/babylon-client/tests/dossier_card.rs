@@ -102,6 +102,7 @@ fn new_app() -> (ReaderDsnGuard, App) {
 /// The observer uses the shared shell's real layout and an immutable frame.
 /// A headless window supplies its size.
 fn new_observer_app(window_size: (u32, u32)) -> (ReaderDsnGuard, App) {
+    use babylon_client::navigation::Navigate;
     use babylon_client::observer::ObserverSession;
     use babylon_client::observer_io::ObserverSet;
     use babylon_client::observer_ui::{ObserverShellPlugin, ObserverUiState};
@@ -133,6 +134,8 @@ fn new_observer_app(window_size: (u32, u32)) -> (ReaderDsnGuard, App) {
     .init_resource::<PrimaryView>()
     .init_resource::<ProductionNavigation>()
     .add_message::<ProductionCommand>()
+    // The shell sends intents; this app has no reducer to apply them.
+    .add_message::<Navigate>()
     .add_plugins((
         babylon_client::map::MapPlugin,
         ObserverShellPlugin,

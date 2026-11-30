@@ -9,6 +9,7 @@ use bevy::prelude::*;
 
 use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
+use crate::navigation::Navigate;
 use crate::observer::ObserverSession;
 use crate::observer_focus::ObserverFocusWorld;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
@@ -51,13 +52,14 @@ impl ProductionNavigation {
         site: &str,
         principal: FinalDemandPrincipalId,
         ui: &mut ObserverUiState,
+        intents: &mut MessageWriter<Navigate>,
     ) {
         self.select_site(site);
         self.details_open = true;
         self.reading_section = ProductionReadingSection::Flow;
         self.household = Some(principal);
         ui.archive_open = false;
-        ui.disclosure = None;
+        intents.write(Navigate::ClosePopover);
         ui.history_open = false;
     }
 
@@ -343,6 +345,7 @@ pub(crate) fn readings_panel_visible(
 pub(crate) struct NavigationScene<'w> {
     atlas: Res<'w, CountyAtlas>,
     selected: ResMut<'w, SelectedCounty>,
+    intents: MessageWriter<'w, Navigate>,
 }
 
 impl NavigationScene<'_> {
@@ -395,14 +398,14 @@ pub(crate) fn navigate(
                 sync_county = true;
                 *view = PrimaryView::Production;
                 ui.state.archive_open = false;
-                ui.state.disclosure = None;
+                scene.intents.write(Navigate::ClosePopover);
                 if let Some(county) = scene.selected.0.and_then(|index| scene.atlas.county(index)) {
                     navigation.open_county(county.fips, snapshot);
                 }
             }
             ProductionCommand::Map => {
                 *view = PrimaryView::Map;
-                ui.state.disclosure = None;
+                scene.intents.write(Navigate::ClosePopover);
             }
             ProductionCommand::Flat => {
                 navigation.flat = !navigation.flat;
@@ -421,7 +424,12 @@ pub(crate) fn navigate(
             ProductionCommand::ResidentReceipt {
                 site_id, principal, ..
             } => {
-                navigation.open_resident_receipt(site_id, *principal, &mut ui.state);
+                navigation.open_resident_receipt(
+                    site_id,
+                    *principal,
+                    &mut ui.state,
+                    &mut scene.intents,
+                );
                 *view = PrimaryView::Production;
                 sync_county = true;
             }
@@ -439,7 +447,7 @@ pub(crate) fn navigate(
                 if sync_county {
                     *view = PrimaryView::Production;
                     ui.state.archive_open = false;
-                    ui.state.disclosure = None;
+                    scene.intents.write(Navigate::ClosePopover);
                 }
             }
             ProductionCommand::Select { site_id: id, .. }
@@ -452,7 +460,7 @@ pub(crate) fn navigate(
                     PrimaryView::Production
                 };
                 ui.state.archive_open = false;
-                ui.state.disclosure = None;
+                scene.intents.write(Navigate::ClosePopover);
             }
         }
         if matches!(event, ProductionCommand::Open | ProductionCommand::Map) {

@@ -10,11 +10,14 @@ use super::view::{
 use super::{navigation, readings};
 use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
+use crate::navigation::Navigate;
+use crate::navigation::NavigationSet;
 use crate::observer::ObserverSession;
 use crate::observer::Perspective;
 use crate::observer_focus::{
     ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate, ObserverKeyboardClaim,
 };
+use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverFeedback, ObserverFrame, ObserverUiState, ObserverViewport};
 use crate::production_brief;
 use crate::production_brief::DependencyDirection;
@@ -1008,6 +1011,7 @@ fn deferred_organizer_evidence_preserves_world_before_render() {
         .init_resource::<ObserverFeedback>()
         .insert_resource(ObserverUiState { menu_open: false, splash_visible: false, ..default() })
         .add_message::<ProductionCommand>()
+        .add_message::<Navigate>()
         // This is a legal ordering of the original Update systems.
         .add_systems(Update, navigation::navigate.after(observer_ui::clear_ui_camera));
     app.world_mut().resource_mut::<ObserverSession>().playing = true;
@@ -1046,6 +1050,26 @@ fn deferred_organizer_evidence_preserves_world_before_render() {
             .clear_color,
         ClearColorConfig::None
     ));
+}
+
+fn assert_popover_closed(app: &App) {
+    assert_eq!(
+        crate::navigation::support::position(app),
+        crate::navigation::NavigationSnapshot::in_game(),
+        "Map closes the popover"
+    );
+    assert_eq!(app.world().resource::<ObserverUiState>().disclosure, None);
+}
+
+/// The world is live with the time controls open: Map closes them.
+fn place_live_world_with_time_controls(app: &mut App) {
+    crate::navigation::support::put_at(
+        app,
+        crate::navigation::NavigationSnapshot::in_game_with_popover(
+            crate::navigation::PopoverKind::TimeControls,
+        ),
+    );
+    app.update();
 }
 
 #[test]
@@ -1096,20 +1120,30 @@ fn map_and_flat_controls_preserve_the_county_selected_on_geography() {
     })
     .insert_resource(SelectedCounty(Some(macomb)))
     .init_resource::<ObserverFeedback>()
-    .insert_resource(ObserverUiState {
-        menu_open: false,
-        splash_visible: false,
-        ..default()
-    })
+    .init_resource::<ObserverUiState>()
+    .add_plugins(crate::navigation::NavigationPlugin)
     .add_message::<ProductionCommand>()
-    .add_systems(Update, navigation::navigate);
+    .add_message::<Navigate>()
+    .add_systems(
+        Update,
+        navigation::navigate
+            .after(ObserverSet::Install)
+            .before(NavigationSet::AfterInstall),
+    );
+    app.update();
+    place_live_world_with_time_controls(&mut app);
     for command in [ProductionCommand::Map, ProductionCommand::Flat] {
+        let closes = matches!(command, ProductionCommand::Map);
         app.world_mut()
             .resource_mut::<Messages<ProductionCommand>>()
             .write(command);
         app.update();
         assert_eq!(app.world().resource::<SelectedCounty>().0, Some(macomb));
         assert_eq!(*app.world().resource::<PrimaryView>(), PrimaryView::Map);
+        if closes {
+            assert_popover_closed(&app);
+        }
+        assert_eq!(crate::navigation::support::refusals(&app), 0);
     }
     assert!(app.world().resource::<ProductionNavigation>().flat);
     app.world_mut()
@@ -1342,6 +1376,7 @@ fn unstarted_dependency_navigation_app() -> App {
     .init_resource::<ButtonInput<KeyCode>>()
     .init_resource::<ObserverFeedback>()
     .add_message::<ProductionCommand>()
+    .add_message::<Navigate>()
     .add_systems(
         Update,
         (
@@ -1352,7 +1387,8 @@ fn unstarted_dependency_navigation_app() -> App {
             view::rebuild_dependencies,
             view::rebuild_county_cohorts,
         )
-            .chain(),
+            .chain()
+            .before(NavigationSet::AfterInstall),
     );
     app.world_mut().resource_mut::<ObserverUiState>().menu_open = false;
     app.world_mut()
@@ -1779,9 +1815,11 @@ fn scoped_back_and_display_preferences_survive_refresh_without_blocking_recovery
 
 #[test]
 fn accepted_navigation_closes_drawers_but_display_toggles_keep_them() {
+    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot, PopoverKind};
     use crate::observer_ui::ObserverDisclosure;
 
     let mut app = dependency_navigation_app();
+    app.add_plugins(NavigationPlugin);
     app.world_mut()
         .resource_mut::<ProductionNavigation>()
         .selected_site = Some("b".into());
@@ -1795,8 +1833,16 @@ fn accepted_navigation_closes_drawers_but_display_toggles_keep_them() {
         },
         ProductionCommand::Back,
     ] {
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure =
-            Some(ObserverDisclosure::Lens);
+        // The world is live with the lens picker open.
+        support::put_at(
+            &mut app,
+            NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+        );
+        app.update();
+        assert_eq!(
+            app.world().resource::<ObserverUiState>().disclosure,
+            Some(ObserverDisclosure::Lens)
+        );
         app.world_mut()
             .resource_mut::<Messages<ProductionCommand>>()
             .write(command);
@@ -1806,10 +1852,14 @@ fn accepted_navigation_closes_drawers_but_display_toggles_keep_them() {
             .resource::<ObserverUiState>()
             .disclosure
             .is_none());
+        assert_eq!(support::refusals(&app), 0);
     }
     for command in [ProductionCommand::Flat, ProductionCommand::Details] {
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure =
-            Some(ObserverDisclosure::Time);
+        support::put_at(
+            &mut app,
+            NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+        );
+        app.update();
         app.world_mut()
             .resource_mut::<Messages<ProductionCommand>>()
             .write(command);
@@ -1818,6 +1868,7 @@ fn accepted_navigation_closes_drawers_but_display_toggles_keep_them() {
             app.world().resource::<ObserverUiState>().disclosure,
             Some(ObserverDisclosure::Time)
         );
+        assert_eq!(support::refusals(&app), 0);
     }
     assert!(app.world().resource::<ProductionNavigation>().details_open);
     assert_eq!(

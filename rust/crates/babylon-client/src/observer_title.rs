@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::navigation::{Navigate, TitlePage};
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_controls;
 use crate::observer_controls::ControlAvailability;
@@ -314,10 +315,11 @@ fn action_visible(
 
 #[derive(SystemParam)]
 pub(crate) struct TitleInput<'w> {
-    opening: ResMut<'w, OpeningPresentation>,
+    opening: Res<'w, OpeningPresentation>,
     session: Res<'w, ObserverSession>,
     ui: Res<'w, ObserverUiState>,
     commands: MessageWriter<'w, ObserverCommand>,
+    navigate: MessageWriter<'w, Navigate>,
 }
 impl TitleInput<'_> {
     fn activate(&mut self, action: TitleAction) {
@@ -336,24 +338,29 @@ impl TitleInput<'_> {
             TitleAction::MichiganControl => {
                 self.commands.write(ObserverCommand::NewOrganizerCampaign);
             }
-            TitleAction::LoadGame => self.opening.menu_page = MenuPage::SavedGames,
-            TitleAction::Campaigns => self.opening.menu_page = MenuPage::Campaigns,
-            TitleAction::Settings | TitleAction::GameSettings => {
-                self.opening.menu_page = MenuPage::Settings;
+            TitleAction::LoadGame => {
+                self.navigate
+                    .write(Navigate::OpenTitlePage(TitlePage::SavedGames));
+            }
+            TitleAction::Campaigns => {
+                self.navigate
+                    .write(Navigate::OpenTitlePage(TitlePage::Campaigns));
+            }
+            TitleAction::Settings => {
+                self.navigate
+                    .write(Navigate::OpenTitlePage(TitlePage::Settings));
+            }
+            TitleAction::GameSettings => {
+                self.navigate.write(Navigate::OpenGameSettings);
             }
             TitleAction::MainMenu => {
-                self.opening.stage = OpeningStage::Title;
-                self.opening.menu_page = MenuPage::Home;
+                self.navigate.write(Navigate::MainMenu);
             }
             TitleAction::Quit | TitleAction::GameQuit => {
                 self.commands.write(ObserverCommand::Quit);
             }
             TitleAction::Home => {
-                self.opening.menu_page = if self.opening.stage == OpeningStage::Game {
-                    MenuPage::InGame
-                } else {
-                    MenuPage::Home
-                };
+                self.navigate.write(Navigate::Back);
             }
         }
     }
@@ -573,6 +580,8 @@ impl Plugin for ObserverTitlePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::navigation::NavigationSet;
+    use crate::navigation::{support, Launch, NavigationSnapshot, TitleMenu};
     use babylon_persistence::identity::CampaignId;
     use uuid::Uuid;
 
@@ -587,30 +596,45 @@ mod tests {
         app.add_plugins((
             MinimalPlugins,
             crate::test_support::HeadlessVisibilityPlugin,
+            crate::navigation::NavigationPlugin,
         ))
         .insert_resource(session)
-        .insert_resource(OpeningPresentation {
-            stage: OpeningStage::Title,
-            ..default()
-        })
-        .insert_resource(ObserverUiState {
-            splash_visible: false,
-            ..default()
-        })
+        .init_resource::<OpeningPresentation>()
+        .init_resource::<ObserverUiState>()
         .add_message::<ObserverCommand>()
         .add_observer(focused_action)
         .add_systems(Startup, |mut commands: Commands| spawn_home(&mut commands));
         app.update();
-        for (action, page) in [
-            (TitleAction::LoadGame, MenuPage::SavedGames),
-            (TitleAction::Settings, MenuPage::Settings),
-            (TitleAction::Campaigns, MenuPage::Campaigns),
-            (TitleAction::NewGame, MenuPage::Home),
-            (TitleAction::MichiganControl, MenuPage::Home),
+        for (action, page, position) in [
+            (
+                TitleAction::LoadGame,
+                MenuPage::SavedGames,
+                NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle),
+            ),
+            (
+                TitleAction::Settings,
+                MenuPage::Settings,
+                NavigationSnapshot::title(TitleMenu::Settings, Launch::Idle),
+            ),
+            (
+                TitleAction::Campaigns,
+                MenuPage::Campaigns,
+                NavigationSnapshot::title(TitleMenu::Campaigns, Launch::Idle),
+            ),
+            (
+                TitleAction::NewGame,
+                MenuPage::Home,
+                NavigationSnapshot::title_home(),
+            ),
+            (
+                TitleAction::MichiganControl,
+                MenuPage::Home,
+                NavigationSnapshot::title_home(),
+            ),
         ] {
-            app.world_mut()
-                .resource_mut::<OpeningPresentation>()
-                .menu_page = MenuPage::Home;
+            support::put_at(&mut app, NavigationSnapshot::title_home());
+            // The mirror writes the old fields in the next frame.
+            app.update();
             let entity = app
                 .world_mut()
                 .query::<(Entity, &TitleAction)>()
@@ -621,6 +645,9 @@ mod tests {
                 entity,
                 context: None,
             });
+            app.update();
+            assert_eq!(support::position(&app), position);
+            assert_eq!(support::refusals(&app), 0);
             assert_eq!(
                 app.world().resource::<OpeningPresentation>().menu_page,
                 page
@@ -655,22 +682,22 @@ mod tests {
         app.add_plugins((
             MinimalPlugins,
             crate::test_support::HeadlessVisibilityPlugin,
+            crate::navigation::NavigationPlugin,
         ))
         .insert_resource(session)
-        .insert_resource(OpeningPresentation {
-            stage: OpeningStage::Game,
-            menu_page: MenuPage::InGame,
-            ..default()
-        })
-        .insert_resource(ObserverUiState {
-            splash_visible: false,
-            ..default()
-        })
+        .init_resource::<OpeningPresentation>()
+        .init_resource::<ObserverUiState>()
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ObserverKeyboardClaim>()
         .add_message::<ObserverCommand>()
         .add_observer(focused_action)
-        .add_systems(Update, (keyboard, eligibility, paint).chain())
+        .add_systems(Update, keyboard.in_set(ObserverSet::Input))
+        .add_systems(
+            Update,
+            (eligibility, paint)
+                .chain()
+                .after(NavigationSet::AfterInput),
+        )
         .add_systems(Startup, |mut commands: Commands| {
             spawn_home(&mut commands);
             commands.spawn(Node::default()).with_children(|parent| {
@@ -678,6 +705,9 @@ mod tests {
                 spawn_back_button(parent);
             });
         });
+        app.update();
+        support::put_at(&mut app, NavigationSnapshot::pause_menu());
+        // The mirror writes the old fields in the next frame.
         app.update();
         app
     }
@@ -693,6 +723,8 @@ mod tests {
             entity,
             context: None,
         });
+        // The reducer applies the intent in the next frame.
+        app.update();
     }
 
     #[test]
@@ -719,11 +751,13 @@ mod tests {
             app.world().resource::<OpeningPresentation>().menu_page,
             MenuPage::InGame
         );
+        assert_eq!(support::position(&app), NavigationSnapshot::pause_menu());
         activate(&mut app, TitleAction::GameSettings);
         assert_eq!(
             app.world().resource::<OpeningPresentation>().menu_page,
             MenuPage::Settings
         );
+        assert_eq!(support::position(&app), NavigationSnapshot::game_settings());
         for expected_commands in [vec![], vec![ObserverCommand::Menu]] {
             app.world_mut()
                 .resource_mut::<ButtonInput<KeyCode>>()
@@ -733,6 +767,8 @@ mod tests {
                 app.world().resource::<OpeningPresentation>().menu_page,
                 MenuPage::InGame
             );
+            assert_eq!(support::position(&app), NavigationSnapshot::pause_menu());
+            assert_eq!(support::refusals(&app), 0);
             let commands: Vec<_> = app
                 .world_mut()
                 .resource_mut::<Messages<ObserverCommand>>()
@@ -748,6 +784,31 @@ mod tests {
             app.world().resource::<OpeningPresentation>().stage,
             OpeningStage::Game
         );
+    }
+
+    #[test]
+    fn back_returns_each_title_page_to_home_and_game_settings_to_the_pause_menu() {
+        let mut app = game_menu_app();
+        for page in [
+            TitleMenu::SavedGames,
+            TitleMenu::Campaigns,
+            TitleMenu::Settings,
+        ] {
+            support::put_at(&mut app, NavigationSnapshot::title(page, Launch::Idle));
+            // The mirror writes the old fields in the next frame.
+            app.update();
+            activate(&mut app, TitleAction::Home);
+            assert_eq!(
+                support::position(&app),
+                NavigationSnapshot::title_home(),
+                "Back from {page:?}"
+            );
+        }
+        support::put_at(&mut app, NavigationSnapshot::game_settings());
+        app.update();
+        activate(&mut app, TitleAction::Home);
+        assert_eq!(support::position(&app), NavigationSnapshot::pause_menu());
+        assert_eq!(support::refusals(&app), 0);
     }
 
     fn failed_game_menu() -> App {
@@ -800,10 +861,13 @@ mod tests {
             entity: main_menu,
             context: None,
         });
+        app.update();
         assert_eq!(
             app.world().resource::<OpeningPresentation>().stage,
             OpeningStage::Title
         );
+        assert_eq!(support::position(&app), NavigationSnapshot::title_home());
+        assert_eq!(support::refusals(&app), 0);
         activate(&mut app, TitleAction::LoadGame);
         assert!(app
             .world()

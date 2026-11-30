@@ -7,6 +7,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::navigation::{Navigate, NavigationSet};
 use crate::observer_focus::{ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_io::ObserverSet;
 use crate::observer_opening::{OpeningPresentation, OpeningStage};
@@ -258,13 +259,16 @@ fn keyboard(
     }
 }
 
+/// Turns a "Continue" of the warning into the intent that opens the introduction. The reducer
+/// applies it at `NavigationSet::AfterInput`, so this system runs in the input set.
 pub(crate) fn apply_continue(
     mut continues: MessageReader<ContinueWarning>,
     ui: Res<ObserverUiState>,
-    mut opening: ResMut<OpeningPresentation>,
+    opening: Res<OpeningPresentation>,
+    mut navigate: MessageWriter<Navigate>,
 ) {
     if continues.read().count() > 0 && ui.splash_visible && opening.stage == OpeningStage::Warning {
-        opening.begin_production();
+        navigate.write(Navigate::ContinueWarning);
     }
 }
 
@@ -351,13 +355,20 @@ impl Plugin for ObserverWarningPlugin {
                 PreUpdate,
                 eligibility.in_set(ObserverFocusSystems::Eligibility),
             )
-            .add_systems(Update, keyboard.in_set(ObserverSet::Input))
-            // Keep the warning closed to gameplay for this entire input/commit frame.
+            // The dismissal sends its intent in the input phase, so the introduction is the
+            // position for every later system of the frame. The introduction keeps the splash
+            // flag, so gameplay stays closed through the install phase of this frame.
             .add_systems(
                 Update,
-                (apply_continue, visibility, layout, paint_buttons)
+                (keyboard, apply_continue)
                     .chain()
-                    .after(ObserverSet::Install)
+                    .in_set(ObserverSet::Input),
+            )
+            .add_systems(
+                Update,
+                (visibility, layout, paint_buttons)
+                    .chain()
+                    .after(NavigationSet::AfterInstall)
                     .before(ObserverSet::Paint),
             );
     }
@@ -395,6 +406,7 @@ mod tests {
         app.add_plugins((
             MinimalPlugins,
             InputPlugin,
+            crate::navigation::NavigationPlugin,
             ObserverWarningPlugin,
             crate::test_support::HeadlessVisibilityPlugin,
         ))
@@ -464,6 +476,12 @@ mod tests {
         );
         assert!(app.world().resource::<ObserverUiState>().menu_open);
         assert_eq!(
+            crate::navigation::support::position(&app),
+            crate::navigation::NavigationSnapshot::intro(),
+            "Enter on the warning opens the introduction"
+        );
+        assert_eq!(crate::navigation::support::refusals(&app), 0);
+        assert_eq!(
             app.world().resource::<InstallTrace>().0.last(),
             Some(&true),
             "the dismissal frame must stay blocked through playback/install"
@@ -503,6 +521,12 @@ mod tests {
             OpeningStage::Production
         );
         assert_eq!(app.world().resource::<InstallTrace>().0.last(), Some(&true));
+        assert_eq!(
+            crate::navigation::support::position(&app),
+            crate::navigation::NavigationSnapshot::intro(),
+            "a click on Continue opens the introduction"
+        );
+        assert_eq!(crate::navigation::support::refusals(&app), 0);
         assert!(app
             .world()
             .resource::<Messages<ObserverCommand>>()

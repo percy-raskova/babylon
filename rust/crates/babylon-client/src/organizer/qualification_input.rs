@@ -2551,6 +2551,7 @@ mod tests {
     use super::*;
     use crate::atlas::CountyAtlas;
     use crate::map::SelectedCounty;
+    use crate::navigation::Navigate;
     use crate::observer_focus::{ObserverKeyboardActivate, ObserverKeyboardClaim};
     use crate::observer_opening::ProductionSkip;
     use crate::observer_ui::ObserverFeedback;
@@ -2806,7 +2807,8 @@ mod tests {
                 .insert_resource(session)
                 .insert_resource(client)
                 .insert_resource(PrimaryView::Organizer)
-                .add_message::<OrganizerAction>();
+                .add_message::<OrganizerAction>()
+                .add_message::<Navigate>();
             app.world_mut().resource_mut::<ObserverUiState>().menu_open = false;
             let (_peer, inputs, _outputs) = amount_control_transport(&mut app, 8);
             app.world_mut().resource_mut::<OpeningPresentation>().stage = OpeningStage::Game;
@@ -2888,6 +2890,7 @@ mod tests {
             })
             .init_resource::<OpeningPresentation>()
             .add_message::<OrganizerAction>()
+            .add_message::<Navigate>()
             .add_message::<ObserverCommand>()
             .add_message::<ContinueWarning>();
         let entity = app.world_mut().spawn((window, PrimaryWindow)).id();
@@ -3500,6 +3503,7 @@ mod tests {
                 })
                 .init_resource::<OpeningPresentation>()
                 .add_message::<OrganizerAction>()
+                .add_message::<Navigate>()
                 .add_message::<ObserverCommand>()
                 .add_message::<ContinueWarning>();
             let (socket, _peer) = UnixStream::pair().expect("fixture sockets");
@@ -3695,19 +3699,22 @@ mod tests {
     }
 
     fn opening_handlers(app: &mut App) {
-        app.add_systems(
-            Update,
-            crate::observer_warning::apply_continue
-                .after(ObserverSet::Install)
-                .before(ObserverSet::Paint),
-        )
-        .add_systems(
-            Update,
-            crate::observer_opening::advance
-                .after(ObserverSet::Install)
-                .after(crate::observer_warning::apply_continue)
-                .before(ObserverSet::Paint),
-        );
+        use crate::navigation::{NavigationPlugin, NavigationSet};
+
+        // The plugin's wiring: the dismissal sends in the input phase, `advance` sends before the
+        // reducer's last point of the frame, and the reducer and the legacy mirror follow.
+        app.add_plugins(NavigationPlugin)
+            .add_systems(
+                Update,
+                crate::observer_warning::apply_continue.in_set(ObserverSet::Input),
+            )
+            .add_systems(
+                Update,
+                crate::observer_opening::advance
+                    .after(ObserverSet::Install)
+                    .after(crate::observer_warning::apply_continue)
+                    .before(NavigationSet::AfterInstall),
+            );
     }
 
     fn configure_relationships_scenario(app: &mut App, scenario: &str) {
@@ -3860,6 +3867,7 @@ mod tests {
                 .insert_resource(PrimaryView::Map)
                 .init_resource::<OpeningPresentation>()
                 .add_message::<OrganizerAction>()
+                .add_message::<Navigate>()
                 .add_message::<ObserverCommand>()
                 .add_message::<ContinueWarning>()
                 .configure_sets(
@@ -4321,6 +4329,7 @@ mod tests {
             .init_resource::<ObserverKeyboardClaim>()
             .init_resource::<OpeningPresentation>()
             .add_message::<ObserverCommand>()
+            .add_message::<Navigate>()
             .add_message::<ContinueWarning>();
             ui::install(&mut app);
             let (socket, _peer) = UnixStream::pair().expect("fixture sockets");
@@ -4389,6 +4398,7 @@ mod tests {
             .init_resource::<OpeningPresentation>()
             .init_resource::<PrimaryView>()
             .add_message::<OrganizerAction>()
+            .add_message::<Navigate>()
             .add_message::<ContinueWarning>()
             .add_message::<ProductionSkip>()
             .add_observer(crate::observer_title::continue_requested)
@@ -4833,7 +4843,8 @@ mod tests {
         app.world_mut().resource_mut::<ObserverUiState>().menu_open = false;
         app.init_resource::<OrganizerClient>()
             .init_resource::<PrimaryView>()
-            .add_message::<OrganizerAction>();
+            .add_message::<OrganizerAction>()
+            .add_message::<Navigate>();
         let (_peer, inputs, _outputs) = amount_control_transport(&mut app, 4);
         app.world_mut()
             .resource_mut::<Time>()
@@ -4989,7 +5000,8 @@ mod tests {
         }
         app.init_resource::<OrganizerClient>()
             .init_resource::<PrimaryView>()
-            .add_message::<OrganizerAction>();
+            .add_message::<OrganizerAction>()
+            .add_message::<Navigate>();
     }
 
     #[test]
@@ -5136,6 +5148,7 @@ mod tests {
             .init_resource::<OpeningPresentation>()
             .init_resource::<PrimaryView>()
             .add_message::<OrganizerAction>()
+            .add_message::<Navigate>()
             .add_message::<ContinueWarning>()
             .configure_sets(
                 Update,

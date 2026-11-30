@@ -31,6 +31,7 @@ use bevy::input_focus::{FocusedInput, InputFocus};
 use bevy::prelude::*;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::navigation::Navigate;
 use crate::observer::ObserverSession;
 use crate::observer_focus::{
     ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate, ObserverKeyboardClaim,
@@ -1424,6 +1425,7 @@ pub(super) struct ActionState<'w> {
     pub(super) atlas: Res<'w, crate::atlas::CountyAtlas>,
     pub(super) selected: ResMut<'w, crate::map::SelectedCounty>,
     pub(super) time: Res<'w, Time>,
+    pub(super) navigate: MessageWriter<'w, Navigate>,
 }
 
 fn route_link(
@@ -1564,10 +1566,11 @@ fn perform_action(
         atlas,
         selected,
         time,
+        navigate,
     } = state;
     match action {
         OrganizerAction::Follow(_) => unreachable!("dated links were routed above"),
-        OrganizerAction::Open => open_organizer(view, ui, client, focus, atlas, selected),
+        OrganizerAction::Open => open_organizer(view, ui, client, focus, atlas, selected, navigate),
         OrganizerAction::SetSceneMode(mode) => client.scene_mode = mode,
         OrganizerAction::SelectSubject(subject) => {
             select_subject(subject, client, atlas, selected, session, commands);
@@ -1710,12 +1713,13 @@ fn open_organizer(
     focus: &mut InputFocus,
     atlas: &crate::atlas::CountyAtlas,
     selected: &mut crate::map::SelectedCounty,
+    navigate: &mut MessageWriter<Navigate>,
 ) {
     *view = PrimaryView::Organizer;
     selected.0 = atlas.index_of_fips("26163");
     ui.archive_open = false;
     ui.history_open = false;
-    ui.disclosure = None;
+    navigate.write(Navigate::ClosePopover);
     if let Some(entity) = client.return_focus.take() {
         focus.set(entity, FocusCause::Navigated);
     }
@@ -1884,12 +1888,13 @@ fn open_evidence(
     focus: Res<InputFocus>,
     mut session: ResMut<ObserverSession>,
     mut ui: ResMut<ObserverUiState>,
+    mut navigate: MessageWriter<Navigate>,
 ) {
     if session.organizer_enabled {
         session.pause_playback();
         ui.archive_open = false;
         ui.history_open = false;
-        ui.disclosure = None;
+        navigate.write(Navigate::ClosePopover);
         client.return_focus = focus.get();
         client.inspector = OrganizerInspector::Evidence;
         client.open_evidence_reports(session.viewed_tick);
@@ -2376,7 +2381,7 @@ pub(super) fn install(app: &mut App) {
 
 #[cfg(test)]
 pub(crate) fn install_evidence_observer_for_test(app: &mut App) {
-    app.add_observer(open_evidence);
+    app.add_message::<Navigate>().add_observer(open_evidence);
 }
 
 #[cfg(test)]
@@ -3725,6 +3730,7 @@ pub(crate) mod tests {
                 ..default()
             })
             .insert_resource(PrimaryView::Organizer)
+            .add_message::<crate::navigation::Navigate>()
             .init_resource::<InputFocus>()
             .add_systems(Startup, spawn)
             .init_resource::<RenderedScene>()
@@ -5069,6 +5075,7 @@ pub(crate) mod tests {
         .init_resource::<ObserverKeyboardClaim>()
         .init_resource::<ArchiveRequests>()
         .add_message::<ObserverCommand>()
+        .add_message::<crate::navigation::Navigate>()
         .add_systems(
             Update,
             crate::observer_ui::keyboard.before(ObserverSet::Input),

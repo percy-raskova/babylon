@@ -4,6 +4,7 @@ use super::accounting::AccountsView;
 use super::customers::{CustomerControl, Receipt};
 use super::source_codes::{self, Codes};
 use super::{accounting, customers, navigation, orders};
+use crate::navigation::NavigationSet;
 use babylon_material_circuit::FinalDemandPrincipalId;
 
 use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
@@ -2037,6 +2038,7 @@ impl Plugin for ProductionPlugin {
             .add_systems(Update, (inputs, orbit_input).in_set(ObserverSet::Input))
             .add_systems(
                 Update,
+                // `navigate` sends intents, so the group runs before the reducer's last point.
                 (
                     navigation::invalidate_navigation,
                     navigation::navigate,
@@ -2045,7 +2047,7 @@ impl Plugin for ProductionPlugin {
                 )
                     .chain()
                     .after(ObserverSet::Install)
-                    .before(ObserverSet::Paint),
+                    .before(NavigationSet::AfterInstall),
             )
             .add_systems(PostUpdate, reset_inspector_scroll.before(UiSystems::Layout))
             .add_systems(

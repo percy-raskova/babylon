@@ -6,6 +6,9 @@ use super::{
 };
 use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
+use crate::navigation::Navigate;
+use crate::navigation::NavigationSnapshot;
+use crate::navigation::PopoverKind;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverCommand, ObserverFrame, ObserverUiState};
@@ -160,6 +163,7 @@ fn measured_report(viewport: UVec2, size: InterfaceSize) -> App {
         );
     crate::observer_ui::tests::install_resource_header_fixture(&mut app, viewport);
     app.add_message::<OrganizerAction>()
+        .add_message::<Navigate>()
         .add_message::<WikiPageRequested>()
         .add_message::<ObserverCommand>()
         .add_systems(Update, super::actions.in_set(ObserverSet::Input))
@@ -290,7 +294,29 @@ fn world_earned_report_summary_opens_the_ordinary_evidence_reader_and_hides_stal
     let draft = app.world().resource::<OrganizerClient>().draft.clone();
     app.world_mut().resource_mut::<ObserverSession>().playing = true;
     app.world_mut().trigger(OrganizerEvidenceRequested);
+    // The reader closes the lens picker. The intent goes to the table at the picker's position.
+    // The observer wrote it at once, and the messages of a frame expire, so read it before settling.
+    let sent: Vec<Navigate> = app
+        .world_mut()
+        .resource_mut::<Messages<Navigate>>()
+        .drain()
+        .collect();
     settle(&mut app);
+    assert_eq!(sent, [Navigate::ClosePopover]);
+    let mut table = crate::navigation::support::navigation_app();
+    crate::navigation::support::put_at(
+        &mut table,
+        NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+    );
+    for intent in sent {
+        table.world_mut().write_message(intent);
+    }
+    table.update();
+    assert_eq!(
+        crate::navigation::support::position(&table),
+        NavigationSnapshot::in_game()
+    );
+    assert_eq!(crate::navigation::support::refusals(&table), 0);
     assert!(!app.world().resource::<ObserverSession>().playing);
     assert_eq!(
         app.world().resource::<OrganizerClient>().inspector,

@@ -157,6 +157,10 @@ pub(super) fn decide(
             }
             _ => None,
         },
+        Navigate::ComparisonInvalidated => match (screen, page) {
+            (Screen::Title, Some(TitleMenu::Comparison)) => Some(Move::screen(Screen::InGame)),
+            _ => None,
+        },
         Navigate::Quit => match screen {
             Screen::InGame => Some(Move::overlay(Overlay::PauseMenu)),
             Screen::Warning | Screen::Intro | Screen::Title => Some(Move::stay()),

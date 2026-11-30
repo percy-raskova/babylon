@@ -151,6 +151,12 @@ fn game_rows() -> Vec<Row> {
             At::title(TitleMenu::Comparison, Launch::Idle),
         ),
         row(
+            "ComparisonInvalidated",
+            At::title(TitleMenu::Comparison, Launch::Idle),
+            Navigate::ComparisonInvalidated,
+            At::in_game(),
+        ),
+        row(
             "Quit from the world",
             At::in_game(),
             Navigate::Quit,
@@ -256,6 +262,8 @@ fn refused_cases() -> Vec<(Navigate, At)> {
         (Navigate::ObserverCampaigns, At::title_home()),
         (Navigate::Compare, At::title_home()),
         (Navigate::Compare, At::in_game()),
+        (Navigate::ComparisonInvalidated, saved),
+        (Navigate::ComparisonInvalidated, At::in_game()),
         (
             Navigate::TogglePopover(PopoverKind::LensPicker),
             At::pause_menu(),

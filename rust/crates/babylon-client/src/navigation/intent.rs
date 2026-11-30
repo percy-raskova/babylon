@@ -77,6 +77,14 @@ pub enum Navigate {
     ObserverCampaigns,
     /// Open the comparison from the saved games.
     Compare,
+    /// The comparison closes because the session's context changed under it (a campaign,
+    /// perspective, committed period or generation). The title enters the game.
+    ///
+    /// This keeps today's fall-through: the comparison page cleared its flag and left the menu
+    /// closed, so the opening's `advance` entered the game whether or not the session could
+    /// continue. It is not a transition the plan's table listed; the controller has reported
+    /// it as a finding. Send it only while the comparison page shows.
+    ComparisonInvalidated,
     /// Quit: the game shows its pause menu. Elsewhere it changes nothing.
     Quit,
     /// Open this popover over the live world, or close it when it is already open.

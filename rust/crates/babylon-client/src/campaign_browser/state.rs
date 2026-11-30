@@ -14,6 +14,7 @@ use std::io::Write;
 
 use std::path::{Path, PathBuf};
 
+use crate::navigation::Navigate;
 use crate::observer_opening::OpeningPresentation;
 
 use babylon_persistence::identity::CampaignId;
@@ -50,7 +51,6 @@ use crate::observer_theme as theme;
 
 use crate::map_economy_lens::MapLens;
 use crate::observer_controls;
-use crate::observer_opening::OpeningStage;
 use crate::observer_ui::{
     ObserverCampaignCatalog, ObserverCommand, ObserverFontRole, ObserverFrame, ObserverUiState,
 };
@@ -159,7 +159,7 @@ impl CampaignBrowserState {
         self.status.clear();
     }
 
-    fn invalidate(&mut self, context: ObservationContext, ui: &mut ObserverUiState) {
+    fn invalidate(&mut self, context: ObservationContext) {
         if self
             .context
             .as_ref()
@@ -174,7 +174,6 @@ impl CampaignBrowserState {
         self.comparison = None;
         self.comparison_target = None;
         self.comparison_section = ComparisonSection::default();
-        ui.comparison_open = false;
         self.menu_was_open = false;
         self.status.clear();
     }
@@ -602,9 +601,10 @@ pub(crate) fn commands(
     mut messages: MessageReader<CampaignBrowserCommand>,
     mut browser: ResMut<CampaignBrowserState>,
     mut session: ResMut<ObserverSession>,
-    mut ui: ResMut<ObserverUiState>,
+    ui: Res<ObserverUiState>,
     pipe: Option<Res<RuntimePipe>>,
-    mut opening: Option<ResMut<OpeningPresentation>>,
+    opening: Option<Res<OpeningPresentation>>,
+    mut navigate: MessageWriter<Navigate>,
 ) {
     for command in messages.read() {
         if session.quit_requested {
@@ -621,9 +621,7 @@ pub(crate) fn commands(
             }
             CampaignBrowserCommand::Open => {
                 if open_selected_campaign(&mut browser, &mut session, pipe.as_deref()) {
-                    if let Some(opening) = &mut opening {
-                        opening.launch_pending = true;
-                    }
+                    navigate.write(Navigate::BeginLaunch);
                 }
             }
             CampaignBrowserCommand::Compare => {
@@ -665,7 +663,7 @@ pub(crate) fn commands(
                 browser.comparison_target = Some(target);
                 browser.comparison = None;
                 browser.comparison_section = ComparisonSection::default();
-                ui.comparison_open = true;
+                navigate.write(Navigate::Compare);
                 browser.comparison_task = Some((
                     scope,
                     AsyncComputeTaskPool::get().spawn(async move {
@@ -675,16 +673,9 @@ pub(crate) fn commands(
                     }),
                 ));
                 browser.status = "Loading the other campaign's committed period...".into();
-                ui.menu_open = false;
             }
             CampaignBrowserCommand::CloseComparison => {
-                ui.comparison_open = false;
-                if opening
-                    .as_ref()
-                    .is_some_and(|opening| opening.stage == OpeningStage::Title)
-                {
-                    ui.menu_open = true;
-                }
+                navigate.write(Navigate::Back);
                 browser.comparison_task = None;
                 browser.comparison = None;
                 browser.comparison_target = None;
@@ -740,16 +731,23 @@ pub(crate) fn open_selected_campaign(
 
 pub(crate) fn refresh_scope(
     session: Res<ObserverSession>,
-    mut ui: ResMut<ObserverUiState>,
+    ui: Res<ObserverUiState>,
     mut browser: ResMut<CampaignBrowserState>,
     opening: Option<Res<OpeningPresentation>>,
+    mut navigate: MessageWriter<Navigate>,
 ) {
     if session.quit_requested {
         return;
     }
     let context = session.context();
     if browser.context.as_ref() != Some(&context) {
-        browser.invalidate(context, &mut ui);
+        browser.invalidate(context);
+        // A context change closes the comparison that was open. The comparison page falls
+        // through to the game, as the opening's `advance` did when this flag cleared with the
+        // menu closed. The intent is sent only while the comparison shows.
+        if ui.comparison_open {
+            navigate.write(Navigate::ComparisonInvalidated);
+        }
     }
     let menu_open = ui.menu_open
         && !ui.splash_visible
@@ -1535,6 +1533,7 @@ mod tests {
                 ..default()
             })
             .add_message::<CampaignBrowserCommand>()
+            .add_message::<crate::navigation::Navigate>()
             .add_systems(Startup, setup)
             .add_systems(Update, (commands, paint).chain());
         let text = app.world_mut().spawn((Text::new(""), ComparisonText)).id();
@@ -2678,6 +2677,7 @@ mod tests {
                 ..default()
             })
             .add_message::<CampaignBrowserCommand>()
+            .add_message::<crate::navigation::Navigate>()
             .add_message::<AppExit>()
             .add_systems(Update, commands);
         if with_pipe {
@@ -2686,22 +2686,35 @@ mod tests {
         (app, selected)
     }
 
+    /// A catalog handoff app with the state tree placed at `position`. The reducer runs where
+    /// it runs in the plugin, and the legacy mirror has written the old fields.
+    fn tree_catalog_app(app: &mut App, position: crate::navigation::NavigationSnapshot) {
+        app.add_plugins(crate::navigation::NavigationPlugin)
+            .init_resource::<OpeningPresentation>();
+        app.update();
+        crate::navigation::support::put_at(app, position);
+        app.update();
+    }
+
     #[test]
     fn comparison_returns_to_load_game_when_opened_from_the_title() {
+        use crate::navigation::{support, Launch, NavigationSnapshot, TitleMenu};
+
         let (mut app, _) = catalog_handoff_app(false);
-        app.insert_resource(crate::observer_opening::OpeningPresentation {
-            stage: OpeningStage::Title,
-            menu_page: MenuPage::SavedGames,
-            ..default()
-        });
-        {
-            let mut ui = app.world_mut().resource_mut::<ObserverUiState>();
-            ui.menu_open = false;
-            ui.comparison_open = true;
-        }
+        tree_catalog_app(
+            &mut app,
+            NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
+        );
+        assert!(app.world().resource::<ObserverUiState>().comparison_open);
         app.world_mut()
             .write_message(CampaignBrowserCommand::CloseComparison);
         app.update();
+        app.update();
+        assert_eq!(
+            support::position(&app),
+            NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle)
+        );
+        assert_eq!(support::refusals(&app), 0);
         let ui = app.world().resource::<ObserverUiState>();
         assert!(!ui.comparison_open);
         assert!(ui.menu_open);
@@ -2709,6 +2722,50 @@ mod tests {
             .world()
             .resource::<crate::observer_opening::OpeningPresentation>()
             .saved_games_visible());
+    }
+
+    #[test]
+    fn open_begins_a_launch_from_the_saved_games() {
+        use crate::navigation::{support, Launch, NavigationSnapshot, TitleMenu};
+
+        let (mut app, _) = ready_catalog_handoff_app();
+        tree_catalog_app(
+            &mut app,
+            NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle),
+        );
+        app.world_mut().write_message(CampaignBrowserCommand::Open);
+        app.update();
+        app.update();
+        assert_eq!(
+            support::position(&app),
+            NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Pending)
+        );
+        assert_eq!(support::refusals(&app), 0);
+        assert!(app.world().resource::<OpeningPresentation>().launch_pending);
+    }
+
+    #[test]
+    fn compare_opens_the_comparison_over_the_saved_games() {
+        use crate::navigation::{support, Launch, NavigationSnapshot, TitleMenu};
+
+        AsyncComputeTaskPool::get_or_init(|| TaskPoolBuilder::new().num_threads(1).build());
+        let (mut app, _) = ready_catalog_handoff_app();
+        tree_catalog_app(
+            &mut app,
+            NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle),
+        );
+        app.world_mut()
+            .write_message(CampaignBrowserCommand::Compare);
+        app.update();
+        app.update();
+        assert_eq!(
+            support::position(&app),
+            NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle)
+        );
+        assert_eq!(support::refusals(&app), 0);
+        let ui = app.world().resource::<ObserverUiState>();
+        assert!(ui.comparison_open);
+        assert!(!ui.menu_open);
     }
 
     #[test]
@@ -2796,6 +2853,7 @@ mod tests {
         app.insert_resource(ObserverSession::new(campaign))
             .insert_resource(browser)
             .add_message::<CampaignBrowserCommand>()
+            .add_message::<crate::navigation::Navigate>()
             .add_systems(PreUpdate, commands);
         app.world_mut()
             .resource_mut::<Messages<CampaignBrowserCommand>>()
@@ -3081,6 +3139,7 @@ mod tests {
                 ..default()
             })
             .add_message::<CampaignBrowserCommand>()
+            .add_message::<crate::navigation::Navigate>()
             .add_observer(keyboard_button);
         let button = app
             .world_mut()
@@ -3149,6 +3208,7 @@ mod tests {
             .insert_resource(browser)
             .init_resource::<ObserverUiState>()
             .add_message::<CampaignBrowserCommand>()
+            .add_message::<crate::navigation::Navigate>()
             .add_message::<AppExit>()
             .add_systems(Update, commands);
         app.world_mut()
@@ -3170,7 +3230,7 @@ mod tests {
             .expect("the authored campaign parses");
         let mut session = ObserverSession::new(first);
         let mut browser = CampaignBrowserState::default();
-        browser.invalidate(session.context(), &mut ObserverUiState::default());
+        browser.invalidate(session.context());
         browser.comparison_target = Some(other);
         let scope = BrowserScope {
             active: session.context(),
@@ -3242,6 +3302,7 @@ mod tests {
         })
         .init_resource::<ObserverFrame>()
         .add_message::<CampaignBrowserCommand>()
+        .add_message::<crate::navigation::Navigate>()
         .add_systems(
             Update,
             (commands, collect, paint, sync_focus_targets).chain(),
@@ -3303,8 +3364,8 @@ mod tests {
             .viewed_tick = 3;
         let context = app.world().resource::<ObserverSession>().context();
         app.world_mut()
-            .resource_scope(|world, mut browser: Mut<CampaignBrowserState>| {
-                browser.invalidate(context, &mut world.resource_mut::<ObserverUiState>());
+            .resource_scope(|_, mut browser: Mut<CampaignBrowserState>| {
+                browser.invalidate(context);
             });
         app.update();
         assert_eq!(
@@ -3399,15 +3460,21 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(session)
             .insert_resource(browser)
-            .insert_resource(ObserverUiState {
-                menu_open: false,
-                splash_visible: false,
-                comparison_open: true,
-                ..default()
-            })
+            .init_resource::<ObserverUiState>()
             .init_resource::<Changes>()
-            .add_systems(Update, (refresh_scope, collect, record_changes).chain());
-        app.update();
+            .add_systems(
+                Update,
+                (refresh_scope, collect, record_changes)
+                    .chain()
+                    .in_set(ObserverSet::Install),
+            );
+        tree_catalog_app(
+            &mut app,
+            crate::navigation::NavigationSnapshot::title(
+                crate::navigation::TitleMenu::Comparison,
+                crate::navigation::Launch::Idle,
+            ),
+        );
         app.update();
         assert!(app.world().resource::<ObserverUiState>().comparison_open);
         let browser = app.world().resource::<CampaignBrowserState>();
@@ -3420,6 +3487,12 @@ mod tests {
             .set_perspective(Perspective::PlayerKnowledge);
         app.update();
         assert!(!app.world().resource::<ObserverUiState>().comparison_open);
+        // The comparison closes into the game, as the opening's advance did after the flag cleared.
+        assert_eq!(
+            crate::navigation::support::position(&app),
+            crate::navigation::NavigationSnapshot::in_game()
+        );
+        assert_eq!(crate::navigation::support::refusals(&app), 0);
         let browser = app.world().resource::<CampaignBrowserState>();
         assert!(browser.comparison_task.is_none());
         assert!(browser.comparison_target.is_none());

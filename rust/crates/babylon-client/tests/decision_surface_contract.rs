@@ -6,6 +6,7 @@ use babylon_client::decision_surface::{
     DecisionSurfaceContract, DecisionSurfaceRole, DeclaredSurface, SurfaceAction, SurfaceId,
     SHIPPED_SURFACE_MANIFEST,
 };
+use babylon_client::navigation::Navigate;
 use babylon_client::observer_audio::ObserverAudioSettings;
 use bevy::asset::AssetPlugin;
 use bevy::image::ImagePlugin;
@@ -75,6 +76,8 @@ fn observer_app() -> App {
         production: Some(production_observation()),
     });
     app.add_plugins(babylon_client::visual_assets::VisualAssetsPlugin)
+        // The plugins below send intents; this app has no reducer to apply them.
+        .add_message::<Navigate>()
         .add_plugins(babylon_client::map::MapPlugin)
         .add_plugins(babylon_client::observer_ui::ObserverShellPlugin)
         .add_plugins(babylon_client::observer_map3d::ObserverMap3dPlugin)

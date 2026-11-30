@@ -54,7 +54,7 @@ use bevy::prelude::*;
 pub(crate) mod tests {
     use super::*;
     use crate::map_economy_lens::EconomyMetric;
-    use crate::navigation::Navigate;
+    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
     use crate::observer_audio::ObserverAudioSettings;
     use crate::observer_progress::OperationProgress;
     use babylon_persistence::identity::CampaignId;
@@ -75,6 +75,14 @@ pub(crate) mod tests {
         replies
     }
 
+    /// Gives the app the state tree at `position` when it has none yet. The systems of the
+    /// runtime read the tree, and an app that already has one keeps its own position.
+    pub(crate) fn ensure_tree(app: &mut App, position: NavigationSnapshot) {
+        if !app.is_plugin_added::<NavigationPlugin>() {
+            support::place_at(app, position);
+        }
+    }
+
     pub(crate) fn install_status_pipe(
         app: &mut App,
     ) -> (
@@ -88,8 +96,8 @@ pub(crate) mod tests {
             responses: Mutex::new(responses),
         })
         .init_resource::<DossierRefresh>()
-        .add_message::<Navigate>()
         .add_systems(Update, runtime::receive.in_set(ObserverSet::Receive));
+        ensure_tree(app, NavigationSnapshot::in_game());
         (request_rx, replies)
     }
 
@@ -264,8 +272,8 @@ pub(crate) mod tests {
                 })
                 .init_resource::<DossierRefresh>()
                 .init_resource::<Time<Real>>()
-                .add_message::<Navigate>()
                 .add_systems(Update, runtime::receive);
+            support::place_at(&mut app, NavigationSnapshot::in_game());
             replies
                 .send(Ok(RuntimeSessionResponse::OrganizerStatus {
                     scope,
@@ -294,8 +302,8 @@ pub(crate) mod tests {
         .init_resource::<ObserverAudioSettings>()
         .init_resource::<ObserverFeedback>()
         .add_systems(Update, runtime::handle_commands.in_set(ObserverSet::Input))
-        .add_message::<Navigate>()
         .add_systems(Update, runtime::receive.in_set(ObserverSet::Receive));
+        ensure_tree(app, NavigationSnapshot::in_game());
         (receiver, replies)
     }
 
@@ -588,10 +596,7 @@ pub(crate) mod tests {
                 requests,
                 responses: Mutex::new(responses),
             })
-            .insert_resource(ObserverUiState {
-                splash_visible: false,
-                ..default()
-            })
+            .init_resource::<ObserverUiState>()
             .init_resource::<ObserverFrame>()
             .init_resource::<DossierRefresh>()
             .init_resource::<UiScale>()
@@ -601,7 +606,6 @@ pub(crate) mod tests {
             .init_resource::<Time<Real>>()
             .init_resource::<ShutdownProgress>()
             .add_message::<ObserverCommand>()
-            .add_message::<Navigate>()
             .add_message::<AppExit>()
             .add_systems(
                 Update,
@@ -613,6 +617,8 @@ pub(crate) mod tests {
                     .chain()
                     .in_set(ObserverSet::Receive),
             );
+        // The menu is in front of the world, as the first-run defaults of the old flags had it.
+        support::place_at(&mut app, NavigationSnapshot::pause_menu());
         (app, receiver)
     }
 
@@ -620,6 +626,7 @@ pub(crate) mod tests {
         app.init_resource::<PlaybackClock>()
             .add_systems(Update, runtime::playback.in_set(ObserverSet::Install))
             .configure_sets(Update, (ObserverSet::Receive, ObserverSet::Install).chain());
+        ensure_tree(app, NavigationSnapshot::in_game());
     }
 
     pub(crate) fn dispatch(app: &mut App, commands: &[ObserverCommand]) {
@@ -646,7 +653,6 @@ pub(crate) mod tests {
         app.world_mut().resource_mut::<RuntimePipe>().responses = Mutex::new(receiver);
         app.init_resource::<PlaybackClock>()
             .init_resource::<OperationProgress>()
-            .add_message::<Navigate>()
             .add_systems(Update, runtime::receive.before(runtime::handle_commands));
         (app, requests, responses)
     }
@@ -781,9 +787,7 @@ pub(crate) mod tests {
         );
         assert_eq!(app.world().resource::<ObserverSession>().durable_tick, 3);
         assert!(requests.try_recv().is_err());
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .splash_visible = true;
+        support::put_at(&mut app, NavigationSnapshot::warning());
         dispatch(&mut app, &[ObserverCommand::EconomicDetails]);
         assert!(
             app.world()
@@ -923,7 +927,11 @@ pub(crate) mod tests {
             "Startup failure closed the recovery UI"
         );
         assert!(app.world().contains_resource::<RuntimePipe>());
-        assert!(app.world().resource::<ObserverUiState>().menu_open);
+        assert_eq!(
+            support::position(&app),
+            NavigationSnapshot::pause_menu(),
+            "the menu stays in front of the world"
+        );
         let state = app.world().resource::<ObserverSession>();
         assert_eq!(state.phase, SessionPhase::Failed);
         assert_eq!(state.campaign, admitted_target);
@@ -956,9 +964,7 @@ pub(crate) mod tests {
     #[test]
     fn opening_warning_refuses_queued_gameplay_commands_but_allows_quit() {
         let (mut app, requests) = command_app();
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .splash_visible = true;
+        support::put_at(&mut app, NavigationSnapshot::warning());
         dispatch(
             &mut app,
             &[
@@ -986,9 +992,7 @@ pub(crate) mod tests {
     #[test]
     fn opening_warning_pauses_scheduled_playback_without_sending_an_advance() {
         let (mut app, requests) = command_app();
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .splash_visible = true;
+        support::put_at(&mut app, NavigationSnapshot::warning());
         assert!(app
             .world_mut()
             .resource_mut::<ObserverSession>()

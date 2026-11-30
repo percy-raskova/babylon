@@ -52,7 +52,7 @@ exempt = ["navigation/"]
 
 [measure.modal_guard_tokens]
 rule = "UI-03"
-ceiling = 91
+ceiling = 12
 enforced = false
 exempt = ["organizer/qualification_wire.rs"]
 

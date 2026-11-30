@@ -3,11 +3,10 @@
 use super::tests;
 use crate::map_economy_lens::{EconomyMetric, MaterialLensKind, WorkforceMetric};
 use crate::navigation::{
-    support, Launch, Navigate, NavigationPlugin, NavigationSnapshot as At, PopoverKind, TitleMenu,
+    support, Launch, Navigate, NavigationSnapshot as At, PopoverKind, TitleMenu,
 };
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_controls::{self, ControlAvailability};
-use crate::observer_opening::{MenuPage, OpeningPresentation, OpeningStage};
 use crate::observer_ui::{
     NetworkSector, ObserverCommand, ObserverDisclosure, ObserverUiState, RoadLayer,
 };
@@ -19,12 +18,9 @@ use bevy::prelude::*;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use uuid::Uuid;
 
-/// A `command_app` with the state tree at `position`. The legacy mirror has written the old
-/// fields, which the commands still read.
+/// A `command_app` with the state tree at `position`.
 fn tree_app(position: At) -> (App, Receiver<RuntimeSessionRequest>) {
     let (mut app, requests) = tests::command_app();
-    app.add_plugins(NavigationPlugin)
-        .init_resource::<OpeningPresentation>();
     app.update();
     support::put_at(&mut app, position);
     app.update();
@@ -83,10 +79,6 @@ fn observer_campaigns_leaves_the_game_for_the_campaigns_page() {
         At::title(TitleMenu::Campaigns, Launch::Idle)
     );
     assert_no_refusal(&app);
-    let opening = app.world().resource::<OpeningPresentation>();
-    assert_eq!(opening.stage, OpeningStage::Title);
-    assert_eq!(opening.menu_page, MenuPage::Campaigns);
-    assert!(app.world().resource::<ObserverUiState>().menu_open);
     assert!(requests.try_recv().is_err());
 }
 
@@ -98,8 +90,6 @@ fn the_menu_command_opens_and_closes_the_pause_menu_and_continues_from_the_title
     tests::dispatch(&mut app, &[ObserverCommand::Menu]);
     assert_eq!(support::position(&app), At::in_game());
     support::put_at(&mut app, At::title_home());
-    // The mirror writes the old fields, which the command reads, in the next frame.
-    app.update();
     tests::dispatch(&mut app, &[ObserverCommand::Menu]);
     assert_eq!(support::position(&app), At::in_game());
     assert_no_refusal(&app);
@@ -128,7 +118,6 @@ fn a_new_campaign_command_begins_a_launch_on_the_title() {
     tests::dispatch(&mut app, &[ObserverCommand::NewNationalCampaign]);
     assert_eq!(support::position(&app), At::launching());
     assert_no_refusal(&app);
-    assert!(app.world().resource::<OpeningPresentation>().launch_pending);
 }
 
 /// The control protocol's reopen can queue a campaign in a live game. `Launch` belongs to the
@@ -157,10 +146,6 @@ fn the_disclosure_command_toggles_the_popover() {
         support::position(&app),
         At::in_game_with_popover(PopoverKind::TimeControls)
     );
-    assert_eq!(
-        app.world().resource::<ObserverUiState>().disclosure,
-        Some(ObserverDisclosure::Time)
-    );
     tests::dispatch(&mut app, &[lens]);
     assert_eq!(
         support::position(&app),
@@ -168,7 +153,6 @@ fn the_disclosure_command_toggles_the_popover() {
     );
     tests::dispatch(&mut app, &[lens]);
     assert_eq!(support::position(&app), At::in_game());
-    assert_eq!(app.world().resource::<ObserverUiState>().disclosure, None);
     assert_no_refusal(&app);
 }
 
@@ -229,8 +213,6 @@ fn a_campaign_switch_closes_the_comparison_and_enters_the_game() {
         (At::title_home(), At::title_home()),
     ] {
         let (mut app, requests, responses) = tests::quit_app();
-        app.add_plugins(NavigationPlugin)
-            .init_resource::<OpeningPresentation>();
         let campaign = app.world().resource::<ObserverSession>().campaign;
         let mut session = ObserverSession::new(campaign);
         session
@@ -256,7 +238,6 @@ fn opening_history_takes_the_subject_rail_from_archive_without_requesting_a_peri
     let ui = app.world().resource::<ObserverUiState>();
     assert!(ui.history_open);
     assert!(!ui.archive_open);
-    assert!(ui.disclosure.is_none());
     assert_eq!(support::position(&app), At::in_game());
     assert_no_refusal(&app);
     assert_eq!(app.world().resource::<ObserverSession>().durable_tick, 3);
@@ -274,10 +255,10 @@ fn network_observer_campaign_route_preserves_the_organizer_world_and_authority()
         state.campaign
     };
     tests::dispatch(&mut app, &[ObserverCommand::ObserverCampaigns]);
-    let opening = app.world().resource::<OpeningPresentation>();
-    assert_eq!(opening.stage, OpeningStage::Title);
-    assert_eq!(opening.menu_page, MenuPage::Campaigns);
-    assert!(app.world().resource::<ObserverUiState>().menu_open);
+    assert_eq!(
+        support::position(&app),
+        At::title(TitleMenu::Campaigns, Launch::Idle)
+    );
     let state = app.world().resource::<ObserverSession>();
     assert_eq!(
         state.campaign, campaign,
@@ -304,9 +285,9 @@ fn network_observer_campaign_route_preserves_the_organizer_world_and_authority()
     support::navigate(&mut app, Navigate::Back);
     app.update();
     tests::dispatch(&mut app, &[ObserverCommand::Menu]);
-    assert_eq!(support::position(&app), At::in_game());
-    assert!(
-        !app.world().resource::<ObserverUiState>().menu_open,
+    assert_eq!(
+        support::position(&app),
+        At::in_game(),
         "Continue returns to the preserved organizer"
     );
     assert_eq!(app.world().resource::<ObserverSession>().campaign, campaign);
@@ -328,8 +309,11 @@ fn menu_disclosure_and_settings_commands_apply_without_transport() {
             ObserverCommand::Evidence,
         ],
     );
+    assert_eq!(
+        support::position(&app),
+        At::in_game_with_popover(PopoverKind::TimeControls)
+    );
     let ui = app.world().resource::<ObserverUiState>();
-    assert_eq!(ui.disclosure, Some(ObserverDisclosure::Time));
     assert!(ui.reduced_motion && ui.archive_open && ui.stop_on_delivery && ui.evidence_open);
     assert!(ui.larger_interface);
     assert!(app.world().resource::<ObserverSession>().playing);
@@ -337,7 +321,7 @@ fn menu_disclosure_and_settings_commands_apply_without_transport() {
         &mut app,
         &[ObserverCommand::Disclosure(ObserverDisclosure::Time)],
     );
-    assert_eq!(app.world().resource::<ObserverUiState>().disclosure, None);
+    assert_eq!(support::position(&app), At::in_game());
     tests::dispatch(
         &mut app,
         &[
@@ -345,11 +329,91 @@ fn menu_disclosure_and_settings_commands_apply_without_transport() {
             ObserverCommand::Menu,
         ],
     );
-    let ui = app.world().resource::<ObserverUiState>();
-    assert!(ui.menu_open);
-    assert_eq!(ui.disclosure, None);
     assert_eq!(support::position(&app), At::pause_menu());
     assert_no_refusal(&app);
     assert!(!app.world().resource::<ObserverSession>().playing);
     assert!(matches!(receiver.try_recv(), Err(TryRecvError::Empty)));
+}
+
+/// One position of the command gate: whether an ordinary command and `Quit` get past it.
+struct GateRow {
+    label: &'static str,
+    at: At,
+    ordinary: bool,
+    quit: bool,
+}
+
+fn gate(label: &'static str, at: At, ordinary: bool, quit: bool) -> GateRow {
+    GateRow {
+        label,
+        at,
+        ordinary,
+        quit,
+    }
+}
+
+/// The seventeen positions with what the old gate did there: the warning and the introduction
+/// let only `Quit` pass, the comparison page lets nothing pass, every other position lets both.
+fn gate_rows() -> Vec<GateRow> {
+    let mut rows = vec![
+        gate("warning", At::warning(), false, true),
+        gate("intro", At::intro(), false, true),
+    ];
+    for (launch, tag) in [(Launch::Idle, "idle"), (Launch::Pending, "launching")] {
+        rows.extend([
+            gate(tag, At::title(TitleMenu::Home, launch), true, true),
+            gate(tag, At::title(TitleMenu::SavedGames, launch), true, true),
+            gate(tag, At::title(TitleMenu::Campaigns, launch), true, true),
+            gate(tag, At::title(TitleMenu::Settings, launch), true, true),
+            gate(tag, At::title(TitleMenu::Comparison, launch), false, false),
+        ]);
+    }
+    rows.extend([
+        gate("live game", At::in_game(), true, true),
+        gate(
+            "time popover",
+            At::in_game_with_popover(PopoverKind::TimeControls),
+            true,
+            true,
+        ),
+        gate(
+            "lens popover",
+            At::in_game_with_popover(PopoverKind::LensPicker),
+            true,
+            true,
+        ),
+        gate("pause menu", At::pause_menu(), true, true),
+        gate("game settings", At::game_settings(), true, true),
+    ]);
+    rows
+}
+
+#[test]
+fn the_command_gate_drops_what_the_old_gate_dropped_at_each_position() {
+    let rows = gate_rows();
+    assert_eq!(
+        rows.iter().map(|row| row.at).collect::<Vec<_>>(),
+        support::positions(),
+        "the table walks the seventeen positions in order"
+    );
+    for row in rows {
+        let (mut app, _requests) = tree_app(row.at);
+        tests::dispatch(&mut app, &[ObserverCommand::ReducedMotion]);
+        assert_eq!(
+            app.world().resource::<ObserverUiState>().reduced_motion,
+            row.ordinary,
+            "an ordinary command at {} {:?}",
+            row.label,
+            row.at
+        );
+        let (mut app, _requests) = tree_app(row.at);
+        tests::dispatch(&mut app, &[ObserverCommand::Quit]);
+        assert_eq!(
+            app.world().resource::<ObserverSession>().quit_requested,
+            row.quit,
+            "Quit at {} {:?}",
+            row.label,
+            row.at
+        );
+    }
 }

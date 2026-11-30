@@ -112,23 +112,6 @@ impl LegacyValues {
     }
 }
 
-/// Whether a popover can be open: the game shows its live world, with no overlay over it.
-///
-/// Every sender of `Navigate::ClosePopover` that is not already inside a live-world guard asks
-/// this before it sends, so a click under an overlay or on the title never adds a refusal. It
-/// reads the old mode fields, which the mirror keeps true. A move that leaves this position
-/// closes the popover with no intent. This function goes with the old fields in Task 7 and
-/// becomes a read of `Navigation::world_live`.
-pub(crate) fn popover_possible(
-    ui: &ObserverUiState,
-    opening: Option<&OpeningPresentation>,
-) -> bool {
-    !ui.menu_open
-        && !ui.splash_visible
-        && !ui.comparison_open
-        && opening.is_none_or(|opening| opening.stage == OpeningStage::Game)
-}
-
 /// Copies the tree into the seven old fields, writing a field only when its value differs.
 ///
 /// A field that is already right is not written, so change detection on both resources fires

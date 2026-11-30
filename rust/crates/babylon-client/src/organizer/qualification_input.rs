@@ -3668,22 +3668,22 @@ mod tests {
     }
 
     fn opening_handlers(app: &mut App) {
-        use crate::navigation::{NavigationPlugin, NavigationSet};
+        use crate::navigation::NavigationSet;
 
         // The plugin's wiring: the dismissal sends in the input phase, `advance` sends before the
         // reducer's last point of the frame, and the reducer and the legacy mirror follow.
-        app.add_plugins(NavigationPlugin)
-            .add_systems(
-                Update,
-                crate::observer_warning::apply_continue.in_set(ObserverSet::Input),
-            )
-            .add_systems(
-                Update,
-                crate::observer_opening::advance
-                    .after(ObserverSet::Install)
-                    .after(crate::observer_warning::apply_continue)
-                    .before(NavigationSet::AfterInstall),
-            );
+        support::place_at(app, NavigationSnapshot::warning());
+        app.add_systems(
+            Update,
+            crate::observer_warning::apply_continue.in_set(ObserverSet::Input),
+        )
+        .add_systems(
+            Update,
+            crate::observer_opening::advance
+                .after(ObserverSet::Install)
+                .after(crate::observer_warning::apply_continue)
+                .before(NavigationSet::AfterInstall),
+        );
     }
 
     fn configure_relationships_scenario(app: &mut App, scenario: &str) {

@@ -21,7 +21,6 @@ mod tests;
 mod view_tests;
 
 pub use intent::{Navigate, PopoverKind, TitlePage};
-pub(crate) use legacy::popover_possible;
 pub use plugin::NavigationPlugin;
 pub use reducer::{NavigationRefusals, NavigationSet, Refusal};
 pub use snapshot::NavigationSnapshot;

@@ -1002,9 +1002,10 @@ ADR350 sets the interface structure inside this boundary, and
 ``docs/agents/client-interface.md`` is its governed specification. The
 specification orders six layers: screens, navigation, read models, kit, theme
 and reads. It places every screen and mode in one Bevy state tree, and it gives
-the theme every colour and size. The client does not have that tree, the kit or
-the ``babylon-interface`` crate yet. The specification states which rules bind
-now and which wait for a migration stage.
+the theme every colour and size. The ``babylon-interface`` crate holds the theme
+and the first kit widgets. The client does not have that tree yet, and it does
+not use the crate yet. The specification states which rules bind now and which
+wait for a migration stage.
 
 ``mise run check:client-interface`` counts the old patterns in the client
 source against ceilings in ``rust/crates/babylon-client/interface_gate.toml``.

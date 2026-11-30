@@ -39,6 +39,7 @@ mise run check:static                 # Retained static contracts, lint, types, 
 mise run check:client-interface        # Client interface gate (ADR350): ceilings on old patterns
 mise run check:interface-theme        # Generated interface theme matches tokens.json
 mise run interface:theme              # Regenerate the interface theme constants
+cd rust && cargo run -p babylon-interface --example gallery  # Kit gallery window, no database
 mise run check                        # Static checks, governance, and Python unit tests
 mise run test:q -- tests/unit/PATH.py # One Python test file
 mise run rust:test:q -- -p CRATE       # Scoped native tests with reports

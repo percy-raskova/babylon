@@ -5,7 +5,7 @@ ADR350 records the decision and the reasoning. `tools/check_client_interface.py`
 rules that can be measured, through `mise run check:client-interface`.
 
 Read this page before you add a screen, a mode, a panel, a control, a colour or a database read
-to `rust/crates/babylon-client`.
+to `rust/crates/babylon-client`, or a widget or a token to `rust/crates/babylon-interface`.
 
 ## What the client is
 
@@ -31,8 +31,9 @@ A layer can use the layers below it. It cannot name a layer above it.
 | Reads | `babylon-persistence` reader | Authenticated reads of committed periods |
 
 The kit and the theme depend on Bevy only. They cannot name a game subject, a snapshot or the
-reader. The `babylon-interface` crate and the `navigation` module do not exist yet. Stage 1 and
-stage 2 below create them.
+reader. Stage 1 created the `babylon-interface` crate, and a test in it fails when its manifest
+names another Babylon crate. `babylon-client` does not depend on the crate yet. The `navigation`
+module does not exist yet. Stage 2 creates it.
 
 ## Rules
 
@@ -61,15 +62,20 @@ the state that shows it. A heavy scene, such as the map, hides by state and stay
 Binds at stage 2 for each state as it lands.
 
 **UI-05. The theme owns the look.** Colour, size, space, type style and stroke come from theme
-tokens. Two parts bind now. Do not write a colour literal outside `palette.rs` and
-`observer_theme.rs`, which are the theme until stage 1. Do not round a corner: the design has no
-radius. Size, space, type style and stroke bind at stage 1, which supplies their tokens.
+tokens. In `babylon-interface` this binds now: a widget takes each value from `theme`, and the
+gate holds colour literals outside `theme/` and rounded corners at zero. In `babylon-client` two
+parts bind now. Do not write a colour literal outside `palette.rs` and `observer_theme.rs`,
+which stay the client's colours until a screen moves to the kit. Do not round a corner: the
+design has no radius. Size, space, type style and stroke bind for a client screen when that
+screen moves to the kit.
 
 **UI-06. Controls come from the kit.** Build a control or a frame from a kit widget. Kit widgets
 use Bevy's headless widgets, `Activate` observers, and the `Hovered` and `Pressed` components.
-Do not add a read of the deprecated `Interaction` component. The `Interaction` rule binds now:
-give a new control `ui::pressable()` and a button component that an existing handler reads.
-The kit rule binds at stage 1; until then the gate reports the count of hand-built `Node` trees.
+Do not add a read of the deprecated `Interaction` component. The `Interaction` rule binds now in
+both crates. The kit rule binds now in `babylon-interface`. In `babylon-client` it binds when the
+client depends on the kit, and no stage has done that yet. Until then, give a new client control
+`ui::pressable()` and a button component that an existing handler reads, and the gate reports
+the count of hand-built `Node` trees.
 
 **UI-07. One loader pattern.** A read follows the wiki card contract in `wiki/card.rs`. Its key
 is one committed observation: the campaign, the subject, the period, the foundation, the tick
@@ -92,6 +98,39 @@ request carries it and cites it. Binds now for a wiki card. The state binds at s
 
 **UI-10. A screen answers a decision question.** Register each screen in
 `crate::decision_surface` and state its question, as the constitution requires. Binds now.
+
+## Theme and kit
+
+Stage 1 created `rust/crates/babylon-interface`. No client screen uses it yet.
+
+**Tokens.** `tokens.json` in the crate is the repository's source for each colour, space, size,
+cut, stroke, shadow and type value. It carries the design system's token values.
+`mise run interface:theme` writes `src/theme/generated.rs` from it, and
+`mise run check:interface-theme` fails when the two differ. Do not edit the generated file.
+
+**Theme.** The `Theme` resource holds the play palette or the observer palette. A widget names a
+`ColorToken` in a themed component, and one system paints the entity when the theme or the
+component changes. A widget builds text with `text::text` from a `TypeStyle`. The crate embeds
+its fonts.
+
+**Kit.** A widget is a function that spawns its entities and returns the root or its named
+slots. These widgets exist: plate, card, well, HUD bar, view badge, chip, key, key hints,
+missing state and ramp rule. The key uses Bevy's headless button and has five looks: rest,
+hover, pressed, focus and disabled. `InterfaceThemePlugin` and `KitPlugin` register the systems.
+
+**Gallery.** From `rust/`, `cargo run -p babylon-interface --example gallery` shows each widget
+in one window and needs no database. `--theme observer` opens the observer palette, and the `T`
+key changes the palette.
+
+The kit does not have these parts of the design system yet:
+
+- Structure: cut corners, frame, tabs, menu list, dialog, popover, scroll area and inspector.
+- Data: data table, gauge, signal row, wiki link and load states.
+- Input: text input, checkbox, radio and slider.
+- Bars: context strip and phase readout.
+
+The kit draws square corners until the cut-corner part exists. Add a part when a stage needs
+it, and add it to the gallery in the same change.
 
 ## The state tree
 
@@ -183,10 +222,16 @@ its Linear issue and reason.
 | `state_types_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `state_writes_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `modal_guard_tokens` | UI-03 | 239 | reported | stage 2, then enforced |
-| `hand_built_nodes` | UI-06 | 204 | reported | stage 1, then enforced |
+| `hand_built_nodes` | UI-06 | 204 | reported | when the client depends on the kit, then enforced |
 
 A reported measure prints its count and does not fail. The stage that supplies its replacement
-turns it to enforced.
+turns it to enforced. `hand_built_nodes` stays reported after stage 1, because a client screen
+cannot use the kit until the client depends on the crate.
+
+The gate also scans `rust/crates/babylon-interface/src`. A colour literal outside `theme/`, a
+rounded corner and a deprecated `Interaction` name must each count zero there. The tool fixes
+these at zero, so no ceiling and no allowance row applies. `--list <measure> --kit` prints the
+counted lines.
 
 Each measure counts spellings in text. `python3 tools/check_client_interface.py --list <measure>`
 prints every counted line. A spelling that the expressions do not know passes the gate and still
@@ -207,5 +252,7 @@ compares them with the design system before the next stage starts.
 | 5 | One loader pattern and one subject identity |
 | 6 | Each screen on the kit: organizer, production, observer |
 
-Stage 1 adds a crate and touches no existing screen. Stages 2 to 6 change files that lanes in
-flight also change. The Director rules their order against those merges.
+Stage 1 added the crate and touched no existing screen. It did not add the crate to the client.
+The first stage that builds a client screen from the kit adds the dependency and both plugins.
+That stage shows the kit beside the client's own plugins in the real window. Stages 2 to 6
+change files that lanes in flight also change. The Director rules their order against those merges.

@@ -78,7 +78,9 @@ ADR350_client_interface_architecture:
        An enforced count must equal its ceiling, so a ceiling only goes down. A
        measure whose replacement does not exist yet is reported and not
        enforced: the modal guard until WorldLive, and hand-built nodes until
-       the kit.
+       the client depends on the kit. In the babylon-interface crate the gate
+       holds colour literals outside the theme, rounded corners and the
+       deprecated interaction names at zero.
     9. A ceiling can rise, and a measure can gain an exempt path, only through
        an allowance row that names a Linear issue and a reason. An allowance
        is a recorded debt. The ceilings are the counts on this lane with the
@@ -108,8 +110,10 @@ ADR350_client_interface_architecture:
     corner, a deprecated interaction name, or a state type or state change
     outside navigation.
 
-    The specification names a crate and a module that do not exist yet. It
-    states which rules bind now and which wait for a stage.
+    The specification names a navigation module that does not exist yet.
+    Stage 1 created the crate that it names, and the client does not depend on
+    that crate yet. The specification states which rules bind now and which
+    wait for a stage.
 
     The gate counts patterns in text. It is a proxy: a spelling that its
     expressions do not know passes. The whole-branch review of this lane found

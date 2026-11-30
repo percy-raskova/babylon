@@ -1,5 +1,6 @@
 //! The gallery: one page that shows every kit widget.
 
+use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::prelude::{AlignItems, Commands, Component, Entity, FlexDirection, Node, UiRect, Val};
 use bevy::ui::InteractionDisabled;
 
@@ -11,9 +12,6 @@ use crate::theme::{
     text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_12, SPACE_16, SPACE_24,
     SPACE_6,
 };
-
-/// The least width of one card on the page, in pixels.
-const CARD_MIN_WIDTH: f32 = 320.0;
 
 /// The row that holds the two cards of the plate.
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
@@ -30,7 +28,8 @@ fn row(commands: &mut Commands, gap: f32) -> Entity {
         .id()
 }
 
-/// A wrapper that gives a card an even share of its row, at least 320 pixels.
+/// A wrapper that gives a card an even share of its row; the card keeps its own
+/// least width.
 fn card_cell(commands: &mut Commands, card_root: Entity) -> Entity {
     commands
         .entity(card_root)
@@ -43,7 +42,6 @@ fn card_cell(commands: &mut Commands, card_root: Entity) -> Entity {
             flex_direction: FlexDirection::Column,
             flex_grow: 1.0,
             flex_basis: Val::Px(0.0),
-            min_width: Val::Px(CARD_MIN_WIDTH),
             ..Node::default()
         })
         .add_child(card_root)
@@ -192,6 +190,7 @@ fn footer(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> Enti
 }
 
 /// Spawns the whole gallery page and returns its root, the full-window ground.
+/// The ground owns the page's `TabGroup`, so the keys can take keyboard focus.
 pub fn spawn(commands: &mut Commands, theme: &Theme, fonts: &InterfaceFonts) -> Entity {
     let ground = commands
         .spawn((
@@ -201,6 +200,7 @@ pub fn spawn(commands: &mut Commands, theme: &Theme, fonts: &InterfaceFonts) -> 
                 flex_direction: FlexDirection::Column,
                 ..Node::default()
             },
+            TabGroup::new(0),
             themed::background(theme, ColorToken::Field),
         ))
         .id();
@@ -235,7 +235,8 @@ pub fn spawn(commands: &mut Commands, theme: &Theme, fonts: &InterfaceFonts) -> 
 #[cfg(test)]
 mod tests {
     use bevy::input::InputPlugin;
-    use bevy::prelude::{AlignItems, App, Component, Entity, Node, Text, With};
+    use bevy::input_focus::tab_navigation::TabGroup;
+    use bevy::prelude::{AlignItems, App, ChildOf, Component, Entity, Node, Text, With, World};
     use bevy::ui::InteractionDisabled;
 
     use super::{spawn, CardRow};
@@ -285,6 +286,35 @@ mod tests {
             assert_eq!(count::<InteractionDisabled>(&mut app), 3);
             assert_eq!(count::<ViewBadge>(&mut app), 1);
             test_support::assert_every_node_square(&mut app);
+        }
+    }
+
+    /// Whether `entity` or one of its ancestors carries a tab group.
+    fn under_a_tab_group(world: &World, entity: Entity) -> bool {
+        world.entity(entity).contains::<TabGroup>()
+            || world
+                .entity(entity)
+                .get::<ChildOf>()
+                .is_some_and(|child_of| under_a_tab_group(world, child_of.parent()))
+    }
+
+    #[test]
+    fn the_page_root_owns_one_tab_group_and_every_key_sits_under_it() {
+        let mut app = gallery_app(Theme::play());
+        let mut roots = app
+            .world_mut()
+            .query_filtered::<(Entity, Option<&ChildOf>), With<TabGroup>>();
+        let found: Vec<(Entity, bool)> = roots
+            .iter(app.world())
+            .map(|(entity, parent)| (entity, parent.is_some()))
+            .collect();
+        assert_eq!(found.len(), 1);
+        assert!(!found[0].1, "the tab group belongs to the page root");
+        let mut keys = app.world_mut().query_filtered::<Entity, With<Key>>();
+        let keys: Vec<Entity> = keys.iter(app.world()).collect();
+        assert_eq!(keys.len(), 6);
+        for key in keys {
+            assert!(under_a_tab_group(app.world(), key));
         }
     }
 

@@ -255,7 +255,8 @@ mod tests {
     };
     use bevy::picking::hover::Hovered;
     use bevy::prelude::{
-        App, BorderColor, BoxShadow, Entity, On, Outline, ResMut, Resource, UiRect, Val,
+        App, BorderColor, BoxShadow, Color, Entity, On, Outline, ResMut, Resource, TextColor,
+        UiRect, Val,
     };
     use bevy::ui::{BackgroundGradient, InteractionDisabled, Pressed, UiTransform, Val2};
     use bevy::ui_widgets::{Activate, Button, ButtonPlugin};
@@ -266,7 +267,7 @@ mod tests {
     use crate::kit::{Key as KeyMarker, KeyKind, KitPlugin};
     use crate::theme::{
         ChromeBar, ColorToken, Theme, ThemedBackground, ThemedBorder, ThemedOutline, ThemedShadow,
-        TypeStyle, SHADOW_KEY, SPACE_16, SPACE_2, STROKE_FRAME, STROKE_HEAVY,
+        ThemedText, TypeStyle, SHADOW_KEY, SPACE_16, SPACE_2, STROKE_FRAME, STROKE_HEAVY,
     };
 
     const HEIGHT: f32 = 36.0;
@@ -506,6 +507,39 @@ mod tests {
         app.world_mut().insert_resource(InputFocusVisible(false));
         app.update();
         assert!(!app.world().entity(key).contains::<ThemedOutline>());
+    }
+
+    /// The label's themed token and its painted colour.
+    fn label_of(app: &App, key: Entity) -> (Option<ColorToken>, Option<Color>) {
+        let world = app.world();
+        let label = test_support::descendants(world, key)
+            .into_iter()
+            .find(|e| world.entity(*e).contains::<ThemedText>());
+        let entity = label.map(|e| world.entity(e));
+        (
+            entity.and_then(|e| e.get::<ThemedText>().map(|t| t.0)),
+            entity.and_then(|e| e.get::<TextColor>().map(|c| c.0)),
+        )
+    }
+
+    #[test]
+    fn one_update_after_a_state_change_paints_the_new_label_colour() {
+        let mut app = key_app();
+        let key = spawn_key(&mut app, KeyKind::Plain);
+        let theme = *app.world().resource::<Theme>();
+        let (rest_token, _) = label_of(&app, key);
+        app.world_mut().entity_mut(key).insert(InteractionDisabled);
+        app.update();
+        let (token, painted) = label_of(&app, key);
+        assert_ne!(token, rest_token);
+        assert_eq!(painted, token.map(|t| theme.color(t)));
+        app.world_mut()
+            .entity_mut(key)
+            .remove::<InteractionDisabled>();
+        app.update();
+        let (token, painted) = label_of(&app, key);
+        assert_eq!(token, rest_token);
+        assert_eq!(painted, token.map(|t| theme.color(t)));
     }
 
     #[test]

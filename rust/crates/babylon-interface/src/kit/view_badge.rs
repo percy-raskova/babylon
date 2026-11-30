@@ -96,7 +96,9 @@ pub(super) fn follow_theme(
 #[cfg(test)]
 mod tests {
     use bevy::input::InputPlugin;
-    use bevy::prelude::{App, Node, Text, UiRect, Val};
+    use bevy::prelude::{
+        App, BackgroundColor, BorderColor, Entity, Node, Text, TextColor, UiRect, Val,
+    };
 
     use super::ViewBadge;
     use crate::kit::test_support;
@@ -192,5 +194,57 @@ mod tests {
         assert_form(
             &mut app, badge, OBSERVER.0, OBSERVER.1, OBSERVER.2, OBSERVER.3,
         );
+    }
+
+    /// Asserts the painted colours of the badge (not its themed tokens).
+    fn assert_painted(
+        app: &App,
+        badge: Entity,
+        theme: Theme,
+        label: ColorToken,
+        fill: ColorToken,
+        line: ColorToken,
+    ) {
+        let world = app.world();
+        let root = world.entity(badge);
+        assert_eq!(
+            root.get::<BackgroundColor>().map(|c| c.0),
+            Some(theme.color(fill))
+        );
+        assert_eq!(
+            root.get::<BorderColor>()
+                .map(|b| (b.top, b.right, b.bottom, b.left)),
+            Some((
+                theme.color(line),
+                theme.color(line),
+                theme.color(line),
+                theme.color(line)
+            ))
+        );
+        let labels = test_support::descendants(world, badge);
+        let painted = labels
+            .iter()
+            .find_map(|e| world.entity(*e).get::<TextColor>());
+        assert_eq!(painted.map(|c| c.0), Some(theme.color(label)));
+    }
+
+    #[test]
+    fn one_update_after_a_switch_paints_the_new_form_in_the_new_palette() {
+        let mut app = badge_app(Theme::play());
+        let badge = test_support::spawn_with(&mut app, view_badge::view_badge);
+        app.update();
+        app.insert_resource(Theme::observer());
+        app.update();
+        assert_painted(
+            &app,
+            badge,
+            Theme::observer(),
+            OBSERVER.1,
+            OBSERVER.2,
+            OBSERVER.3,
+        );
+        app.insert_resource(Theme::play());
+        app.update();
+        assert_painted(&app, badge, Theme::play(), PLAY.1, PLAY.2, PLAY.3);
     }
 }

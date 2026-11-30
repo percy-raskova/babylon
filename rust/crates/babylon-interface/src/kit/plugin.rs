@@ -3,8 +3,10 @@
 use bevy::input_focus::pointer_focus::PointerFocusPlugin;
 use bevy::input_focus::tab_navigation::TabNavigationPlugin;
 use bevy::input_focus::{InputDispatchPlugin, InputFocusPlugin};
-use bevy::prelude::{App, Plugin, Update};
+use bevy::prelude::{App, IntoScheduleConfigs, Plugin, Update};
 use bevy::ui_widgets::ButtonPlugin;
+
+use crate::theme::themed;
 
 use super::{key, view_badge};
 
@@ -34,6 +36,9 @@ impl Plugin for KitPlugin {
         add_if_missing(app, PointerFocusPlugin);
         add_if_missing(app, TabNavigationPlugin);
         add_if_missing(app, ButtonPlugin);
-        app.add_systems(Update, (key::apply_key_looks, view_badge::follow_theme));
+        app.add_systems(
+            Update,
+            (key::apply_key_looks, view_badge::follow_theme).before(themed::apply_theme),
+        );
     }
 }

@@ -95,8 +95,10 @@ and this record. It is committed with this plan and is no task.
 
 ## Global Constraints
 
-- Work only in `/media/user/dev-ssd/worktrees/households-homes/babylon`, branch `codex/households-and-homes`.
-  Start every shell command with `cd` to it (or its `rust/`). Never push. No `.env`, no `uv.lock`.
+- Work only in `/media/user/dev-ssd/worktrees/households-homes/babylon`, on the branch your orders name. The
+  branch `codex/households-and-homes` was merged to dev on 30 November; since then each pull request has a
+  branch of its own off dev (ADR338). Start every shell command with `cd` to the checkout (or its `rust/`).
+  Never push, and never switch, create or merge a branch. No `.env`, no `uv.lock`.
 - One cargo, mise or test process of yours at a time. Never pass `-j`. Only `mise exec -- cargo ...` and `mise
   run ...`. Since 29 November this checkout builds in a folder of its own (host policy v15, ADR336): a build in
   another checkout no longer empties this one's cache. The two share 8 processors and 20 GB of memory, so a

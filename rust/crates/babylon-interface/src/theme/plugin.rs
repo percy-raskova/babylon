@@ -1,6 +1,6 @@
 //! The plugin that installs the theme, the fonts and the painting system.
 
-use bevy::prelude::{App, Plugin, Update};
+use bevy::prelude::{App, IntoScheduleConfigs, Plugin, SystemSet, Update};
 
 use super::{fonts, themed, Theme};
 
@@ -12,6 +12,20 @@ enum FontMode {
     Embedded,
     /// Use default handles; no asset plugin is needed.
     Headless,
+}
+
+/// The sets that order the interface's systems in `Update`.
+///
+/// `Follow` runs before `Paint`. A system that writes the [`Theme`] resource
+/// runs before `InterfaceSystems::Follow`, so the whole interface follows the
+/// new theme in the same frame.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, SystemSet)]
+pub enum InterfaceSystems {
+    /// Systems that change themed tokens or text from state: a key's look, a
+    /// badge's form. They set tokens; they do not paint.
+    Follow,
+    /// The systems that paint themed tokens into Bevy's own components.
+    Paint,
 }
 
 /// Installs the theme, the fonts and the system that paints themed nodes.
@@ -47,7 +61,14 @@ impl Plugin for InterfaceThemePlugin {
             FontMode::Embedded => fonts::install_embedded(app),
             FontMode::Headless => fonts::install_headless(app),
         }
-        app.add_systems(Update, (themed::apply_theme, themed::apply_ramp));
+        app.configure_sets(
+            Update,
+            InterfaceSystems::Follow.before(InterfaceSystems::Paint),
+        );
+        app.add_systems(
+            Update,
+            (themed::apply_theme, themed::apply_ramp).in_set(InterfaceSystems::Paint),
+        );
     }
 }
 

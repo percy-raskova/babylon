@@ -12,14 +12,9 @@ use bevy::ui_widgets::Button;
 
 use crate::theme::{
     text, themed, ChromeBar, ColorToken, InterfaceFonts, Theme, ThemedBackground, ThemedBorder,
-    ThemedOutline, ThemedShadow, ThemedText, TypeStyle, SHADOW_KEY, SPACE_16, SPACE_2,
+    ThemedOutline, ThemedShadow, ThemedText, TypeStyle, SHADOW_KEY, SIZE_KEY, SPACE_16, SPACE_2,
     STROKE_FRAME, STROKE_HEAVY,
 };
-
-/// The height of every key, in pixels: the height of the chrome bar that is a
-/// `Chrome` key's face. `SIZE_CONTROL` is the height of a text field, so it is
-/// not used here; all three kinds share this height so a row of keys aligns.
-const KEY_HEIGHT: f32 = 36.0;
 
 /// The marker of a key.
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
@@ -41,7 +36,7 @@ pub enum KeyKind {
 enum Face {
     /// A flat fill of one token.
     Fill(ColorToken),
-    /// A chrome bar as high as the key.
+    /// A chrome bar as high as the key, its bands inset by the key's frame.
     Bar,
 }
 
@@ -86,7 +81,7 @@ fn look_for(kind: KeyKind, state: KeyState) -> Look {
             border: ThemedBorder::all(ColorToken::Chrome4),
             label: ColorToken::InkFaint,
             shadow: false,
-            outline: false,
+            outline: state.focused,
             pushed: false,
         };
     }
@@ -125,7 +120,7 @@ fn wear(key: &mut EntityCommands, theme: Theme, look: Look) {
     )>();
     match look.face {
         Face::Fill(token) => key.insert(themed::background(&theme, token)),
-        Face::Bar => key.insert(themed::chrome_bar(&theme, KEY_HEIGHT)),
+        Face::Bar => key.insert(themed::chrome_bar(&theme, SIZE_KEY, STROKE_FRAME)),
     };
     key.insert((
         themed::border(&theme, look.border),
@@ -153,9 +148,12 @@ fn wear(key: &mut EntityCommands, theme: Theme, look: Look) {
 ///
 /// The key is Bevy's headless `Button`: it sends `Activate` on a pointer click
 /// and on Enter or Space, and sends nothing while it is disabled. It carries
-/// `Hovered` and a `TabIndex` so that hover and keyboard focus reach it. A
-/// pressed key moves by a visual translation, so the layout around it never
-/// shifts.
+/// `Hovered` and a `TabIndex`. Keyboard focus reaches it only when an ancestor
+/// carries a `TabGroup`: the page root or an overlay's plate owns the group and
+/// the key never does, so a key outside a tab group cannot take keyboard focus.
+/// A disabled key stays in the tab order and shows its focus ring, but never
+/// activates. A pressed key moves by a visual translation, so the layout around
+/// it never shifts.
 pub fn key(
     commands: &mut Commands,
     theme: &Theme,
@@ -171,7 +169,7 @@ pub fn key(
         Hovered::default(),
         TabIndex(0),
         Node {
-            height: Val::Px(KEY_HEIGHT),
+            height: Val::Px(SIZE_KEY),
             padding: UiRect::horizontal(Val::Px(SPACE_16)),
             border: UiRect::all(Val::Px(STROKE_FRAME)),
             align_items: AlignItems::Center,
@@ -249,28 +247,26 @@ mod tests {
     use bevy::input::keyboard::{Key, KeyCode, KeyboardInput};
     use bevy::input::{ButtonState, InputPlugin};
     use bevy::input_focus::pointer_focus::PointerFocusPlugin;
-    use bevy::input_focus::tab_navigation::TabIndex;
+    use bevy::input_focus::tab_navigation::{TabGroup, TabIndex};
     use bevy::input_focus::{
         FocusedInput, InputDispatchPlugin, InputFocus, InputFocusPlugin, InputFocusVisible,
     };
     use bevy::picking::hover::Hovered;
     use bevy::prelude::{
-        App, BorderColor, BoxShadow, Color, Entity, On, Outline, ResMut, Resource, TextColor,
-        UiRect, Val,
+        App, BackgroundColor, BorderColor, BoxShadow, Bundle, Color, Entity, InheritedVisibility,
+        On, Outline, ResMut, Resource, TextColor, UiRect, Val, With,
     };
     use bevy::ui::{BackgroundGradient, InteractionDisabled, Pressed, UiTransform, Val2};
     use bevy::ui_widgets::{Activate, Button, ButtonPlugin};
-    use bevy::window::Window;
+    use bevy::window::{PrimaryWindow, Window};
 
     use crate::kit::key;
     use crate::kit::test_support;
     use crate::kit::{Key as KeyMarker, KeyKind, KitPlugin};
     use crate::theme::{
         ChromeBar, ColorToken, Theme, ThemedBackground, ThemedBorder, ThemedOutline, ThemedShadow,
-        ThemedText, TypeStyle, SHADOW_KEY, SPACE_16, SPACE_2, STROKE_FRAME, STROKE_HEAVY,
+        ThemedText, TypeStyle, SHADOW_KEY, SIZE_KEY, SPACE_16, SPACE_2, STROKE_FRAME, STROKE_HEAVY,
     };
-
-    const HEIGHT: f32 = 36.0;
 
     fn key_app() -> App {
         let mut app = test_support::kit_app();
@@ -312,6 +308,58 @@ mod tests {
 
     fn border_of(app: &App, key: Entity) -> Option<ThemedBorder> {
         app.world().entity(key).get::<ThemedBorder>().copied()
+    }
+
+    /// An app with a primary window, a root (a `TabGroup`, or nothing) and two
+    /// keys under it.
+    /// The window exists before the first update, so tab navigation's start-up
+    /// system finds it.
+    fn tab_app(root: impl Bundle) -> (App, Entity, [Entity; 2]) {
+        let mut app = key_app();
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        let root = app.world_mut().spawn(root).id();
+        let first = test_support::spawn_with(&mut app, |commands, theme, fonts| {
+            key::key(commands, theme, fonts, KeyKind::Plain, "First")
+        });
+        let second = test_support::spawn_with(&mut app, |commands, theme, fonts| {
+            key::key(commands, theme, fonts, KeyKind::Plain, "Second")
+        });
+        app.world_mut()
+            .entity_mut(root)
+            .add_children(&[first, second]);
+        // No visibility system runs in a headless app, and tab navigation skips
+        // a hidden node, so mark the keys visible by hand.
+        for key in [first, second] {
+            app.world_mut()
+                .entity_mut(key)
+                .insert(InheritedVisibility::VISIBLE);
+        }
+        app.update();
+        (app, root, [first, second])
+    }
+
+    /// Writes a key press as a window message: the real input path, from the
+    /// message to the focus dispatch to the window's tab observer.
+    fn press_key(app: &mut App, key_code: KeyCode, logical_key: Key) {
+        let window = app
+            .world_mut()
+            .query_filtered::<Entity, With<PrimaryWindow>>()
+            .single(app.world())
+            .expect("the test app has one primary window");
+        app.world_mut().write_message(KeyboardInput {
+            key_code,
+            logical_key,
+            state: ButtonState::Pressed,
+            text: None,
+            repeat: false,
+            window,
+        });
+        app.update();
+    }
+
+    fn has_ring(app: &App, key: Entity) -> bool {
+        let entity = app.world().entity(key);
+        entity.contains::<ThemedOutline>() && entity.contains::<Outline>()
     }
 
     fn set_hover(app: &mut App, key: Entity, hover: Hovered) {
@@ -377,7 +425,7 @@ mod tests {
         assert!(has_bar(&app, key));
         assert_eq!(
             app.world().entity(key).get::<ChromeBar>(),
-            Some(&ChromeBar { height: HEIGHT })
+            Some(&ChromeBar::new(SIZE_KEY, STROKE_FRAME))
         );
         assert_eq!(background_of(&app, key), None);
         assert_eq!(border_of(&app, key), Some(bevel()));
@@ -397,7 +445,7 @@ mod tests {
         for kind in [KeyKind::Plain, KeyKind::Primary, KeyKind::Chrome] {
             let key = spawn_key(&mut app, kind);
             let node = test_support::node_of(app.world(), key);
-            assert_eq!(node.height, Val::Px(HEIGHT), "{kind:?}");
+            assert_eq!(node.height, Val::Px(SIZE_KEY), "{kind:?}");
             assert_eq!(node.border, UiRect::all(Val::Px(STROKE_FRAME)), "{kind:?}");
             assert_eq!(node.padding.left, Val::Px(SPACE_16), "{kind:?}");
         }
@@ -523,6 +571,40 @@ mod tests {
     }
 
     #[test]
+    fn tab_moves_focus_to_the_first_key_then_the_second_and_paints_the_ring() {
+        let (mut app, _, [first, second]) = tab_app(TabGroup::new(0));
+        press_key(&mut app, KeyCode::Tab, Key::Tab);
+        app.update();
+        assert_eq!(app.world().resource::<InputFocus>().get(), Some(first));
+        assert!(app.world().resource::<InputFocusVisible>().0);
+        assert!(has_ring(&app, first));
+        assert!(!has_ring(&app, second));
+        let gold = app.world().resource::<Theme>().color(ColorToken::Gold);
+        assert_eq!(
+            app.world().entity(first).get::<Outline>().map(|o| o.color),
+            Some(gold)
+        );
+        press_key(&mut app, KeyCode::Tab, Key::Tab);
+        app.update();
+        assert_eq!(app.world().resource::<InputFocus>().get(), Some(second));
+        assert!(has_ring(&app, second));
+        assert!(!has_ring(&app, first));
+    }
+
+    #[test]
+    fn a_key_outside_a_tab_group_takes_no_keyboard_focus() {
+        let (mut app, _, [first, second]) = tab_app(());
+        press_key(&mut app, KeyCode::Tab, Key::Tab);
+        app.update();
+        let focus = app.world().resource::<InputFocus>().get();
+        assert_ne!(focus, Some(first));
+        assert_ne!(focus, Some(second));
+        assert!(!app.world().resource::<InputFocusVisible>().0);
+        assert!(!has_ring(&app, first));
+        assert!(!has_ring(&app, second));
+    }
+
+    #[test]
     fn one_update_after_a_state_change_paints_the_new_label_colour() {
         let mut app = key_app();
         let key = spawn_key(&mut app, KeyKind::Plain);
@@ -578,7 +660,7 @@ mod tests {
     }
 
     #[test]
-    fn a_disabled_key_ignores_hover_press_and_focus() {
+    fn a_disabled_key_ignores_hover_and_press_but_shows_keyboard_focus() {
         let mut app = key_app();
         let key = spawn_key(&mut app, KeyKind::Chrome);
         app.world_mut()
@@ -592,7 +674,7 @@ mod tests {
             border_of(&app, key),
             Some(ThemedBorder::all(ColorToken::Chrome4))
         );
-        assert!(!app.world().entity(key).contains::<ThemedOutline>());
+        assert!(has_ring(&app, key));
         assert_eq!(
             app.world()
                 .entity(key)
@@ -600,6 +682,56 @@ mod tests {
                 .map(|t| t.translation),
             Some(Val2::ZERO)
         );
+        app.world_mut().insert_resource(InputFocus::default());
+        app.update();
+        assert!(!has_ring(&app, key));
+    }
+
+    #[test]
+    fn a_disabled_key_stays_in_the_tab_order_and_shows_the_ring_when_tab_lands_on_it() {
+        let (mut app, _, [first, second]) = tab_app(TabGroup::new(0));
+        app.world_mut()
+            .entity_mut(first)
+            .insert(InteractionDisabled);
+        press_key(&mut app, KeyCode::Tab, Key::Tab);
+        app.update();
+        assert_eq!(app.world().resource::<InputFocus>().get(), Some(first));
+        assert!(has_ring(&app, first));
+        assert_eq!(
+            border_of(&app, first),
+            Some(ThemedBorder::all(ColorToken::Chrome4))
+        );
+        assert!(!has_ring(&app, second));
+    }
+
+    #[test]
+    fn a_theme_switch_while_hovered_paints_the_hovered_look_in_the_new_palette() {
+        let mut app = key_app();
+        let key = spawn_key(&mut app, KeyKind::Plain);
+        set_hover(&mut app, key, Hovered(true));
+        *app.world_mut().resource_mut::<Theme>() = Theme::observer();
+        app.update();
+        let observer = Theme::observer();
+        assert_eq!(border_of(&app, key), Some(gold_frame()));
+        let painted = app.world().entity(key).get::<BorderColor>().copied();
+        assert_eq!(
+            painted.map(|b| b.top),
+            Some(observer.color(ColorToken::Gold))
+        );
+        assert_eq!(
+            painted.map(|b| b.left),
+            Some(observer.color(ColorToken::Gold))
+        );
+        assert_eq!(
+            app.world()
+                .entity(key)
+                .get::<BackgroundColor>()
+                .map(|c| c.0),
+            Some(observer.color(ColorToken::PlateRaised))
+        );
+        let (token, label) = label_of(&app, key);
+        assert_eq!(token, Some(ColorToken::Ink));
+        assert_eq!(label, Some(observer.color(ColorToken::Ink)));
     }
 
     #[derive(Resource, Default)]

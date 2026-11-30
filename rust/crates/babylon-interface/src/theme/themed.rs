@@ -10,10 +10,12 @@ use super::{ColorToken, Theme};
 
 /// The background colour of a node, as a token.
 #[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+#[require(BackgroundColor)]
 pub struct ThemedBackground(pub ColorToken);
 
 /// The border colour of a node, one token for each side.
 #[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+#[require(BorderColor)]
 pub struct ThemedBorder {
     /// The top side.
     pub top: ColorToken,
@@ -51,10 +53,12 @@ impl ThemedBorder {
 
 /// The colour of a text node, as a token.
 #[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+#[require(TextColor)]
 pub struct ThemedText(pub ColorToken);
 
 /// A hard shadow: no blur and no spread, `offset` pixels down and right.
 #[derive(Clone, Copy, Component, Debug, PartialEq)]
+#[require(BoxShadow)]
 pub struct ThemedShadow {
     /// The shadow colour.
     pub token: ColorToken,
@@ -64,35 +68,87 @@ pub struct ThemedShadow {
 
 /// The colour of a node's outline, as a token.
 #[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+#[require(Outline)]
 pub struct ThemedOutline(pub ColorToken);
 
-/// A chrome bar of `height` pixels, painted as five hard bands.
+/// The least height the bands of a chrome bar need: the 2 pixel top band, the
+/// 6 pixels of the three lower bands and the 2 pixel foot line.
+const CHROME_BAR_LEAST_HEIGHT: f32 = 8.0;
+
+/// A chrome bar painted as five hard bands.
+///
+/// The bar is `height` pixels tall. Bevy draws a gradient over the node's whole
+/// rectangle, under its border, so a node with a frame sets `inset` to the
+/// frame's width: the bands are laid out as if the bar were `height - 2 * inset`
+/// tall and began `inset` pixels below the node's top.
 #[derive(Clone, Copy, Component, Debug, PartialEq)]
+#[require(BackgroundGradient)]
 pub struct ChromeBar {
-    /// The bar's height in pixels.
-    pub height: f32,
+    height: f32,
+    inset: f32,
+}
+
+impl ChromeBar {
+    /// A bar of `height` pixels with its bands inset by `inset` pixels on the
+    /// top and the bottom.
+    ///
+    /// # Panics
+    ///
+    /// Panics when `inset` is negative, or when `height` or `inset` is not
+    /// finite, or when `height - 2 * inset` is below the least height the five
+    /// bands need (8 pixels): a smaller bar would invert the band stops.
+    #[must_use]
+    pub fn new(height: f32, inset: f32) -> Self {
+        assert!(
+            height.is_finite() && inset.is_finite() && inset >= 0.0,
+            "a chrome bar needs a finite height and a finite, non-negative inset: \
+             height {height}, inset {inset}"
+        );
+        assert!(
+            height - 2.0 * inset >= CHROME_BAR_LEAST_HEIGHT,
+            "a chrome bar needs at least {CHROME_BAR_LEAST_HEIGHT} pixels for its five bands, \
+             after the inset: height {height}, inset {inset}"
+        );
+        Self { height, inset }
+    }
+
+    /// The bar's height in pixels, the node's whole height.
+    #[must_use]
+    pub const fn height(&self) -> f32 {
+        self.height
+    }
+
+    /// How far the bands are inset from the top and the bottom of the node.
+    #[must_use]
+    pub const fn inset(&self) -> f32 {
+        self.inset
+    }
 }
 
 /// A rule of five equal hard bands, `Crimson` to `Gold`, painted from the
 /// theme's [`Theme::ramp_bands`].
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
+#[require(BackgroundGradient)]
 pub struct ThemedRamp;
 
 /// The pixel rows of a chrome bar, top to bottom: each band's token and the
-/// pixel where it starts and ends. A hard band is two stops at one pixel.
-fn chrome_bands(height: f32) -> [(ColorToken, f32, f32); 5] {
+/// pixel where it starts and ends, measured from the node's top. A hard band is
+/// two stops at one pixel.
+fn chrome_bands(bar: ChromeBar) -> [(ColorToken, f32, f32); 5] {
+    let top = bar.inset;
+    let height = bar.height - 2.0 * bar.inset;
     [
-        (ColorToken::Chrome1, 0.0, 2.0),
-        (ColorToken::Chrome2, 2.0, height - 6.0),
-        (ColorToken::Chrome4, height - 6.0, height - 5.0),
-        (ColorToken::Chrome3, height - 5.0, height - 2.0),
-        (ColorToken::Shadow, height - 2.0, height),
+        (ColorToken::Chrome1, top, top + 2.0),
+        (ColorToken::Chrome2, top + 2.0, top + height - 6.0),
+        (ColorToken::Chrome4, top + height - 6.0, top + height - 5.0),
+        (ColorToken::Chrome3, top + height - 5.0, top + height - 2.0),
+        (ColorToken::Shadow, top + height - 2.0, top + height),
     ]
 }
 
 /// The gradient stops of a chrome bar: two stops for each band.
-pub(super) fn chrome_bar_stops(theme: Theme, height: f32) -> Vec<ColorStop> {
-    chrome_bands(height)
+pub(super) fn chrome_bar_stops(theme: Theme, bar: ChromeBar) -> Vec<ColorStop> {
+    chrome_bands(bar)
         .into_iter()
         .flat_map(|(token, start, end)| {
             let color = theme.color(token);
@@ -104,8 +160,8 @@ pub(super) fn chrome_bar_stops(theme: Theme, height: f32) -> Vec<ColorStop> {
         .collect()
 }
 
-fn chrome_bar_gradient(theme: Theme, height: f32) -> BackgroundGradient {
-    LinearGradient::to_bottom(chrome_bar_stops(theme, height)).into()
+fn chrome_bar_gradient(theme: Theme, bar: ChromeBar) -> BackgroundGradient {
+    LinearGradient::to_bottom(chrome_bar_stops(theme, bar)).into()
 }
 
 /// Five equal hard bands: each band is two stops at one percentage.
@@ -184,10 +240,16 @@ pub fn outline(
     )
 }
 
-/// A chrome bar of `height` pixels painted for `theme`, with its component.
+/// A chrome bar of `height` pixels, its bands inset by `inset` pixels, painted
+/// for `theme`, with its component.
+///
+/// # Panics
+///
+/// Panics when the height cannot hold the five bands; see [`ChromeBar::new`].
 #[must_use]
-pub fn chrome_bar(theme: &Theme, height: f32) -> (BackgroundGradient, ChromeBar) {
-    (chrome_bar_gradient(*theme, height), ChromeBar { height })
+pub fn chrome_bar(theme: &Theme, height: f32, inset: f32) -> (BackgroundGradient, ChromeBar) {
+    let bar = ChromeBar::new(height, inset);
+    (chrome_bar_gradient(*theme, bar), bar)
 }
 
 /// A ramp rule painted for `theme`, with its themed component.
@@ -201,7 +263,10 @@ pub fn ramp(theme: &Theme) -> (BackgroundGradient, ThemedRamp) {
     clippy::needless_pass_by_value,
     reason = "Bevy system parameters are taken by value"
 )]
-pub fn apply_ramp(theme: Res<Theme>, mut ramps: Query<(Ref<ThemedRamp>, &mut BackgroundGradient)>) {
+pub(crate) fn apply_ramp(
+    theme: Res<Theme>,
+    mut ramps: Query<(Ref<ThemedRamp>, &mut BackgroundGradient)>,
+) {
     let changed = theme.is_changed();
     for (themed, mut painted) in &mut ramps {
         if changed || themed.is_changed() {
@@ -216,7 +281,7 @@ pub fn apply_ramp(theme: Res<Theme>, mut ramps: Query<(Ref<ThemedRamp>, &mut Bac
     clippy::needless_pass_by_value,
     reason = "Bevy system parameters are taken by value"
 )]
-pub fn apply_theme(
+pub(crate) fn apply_theme(
     theme: Res<Theme>,
     mut backgrounds: Query<(Ref<ThemedBackground>, &mut BackgroundColor)>,
     mut borders: Query<(Ref<ThemedBorder>, &mut BorderColor)>,
@@ -253,7 +318,7 @@ pub fn apply_theme(
     }
     for (themed, mut painted) in &mut bars {
         if changed || themed.is_changed() {
-            *painted = chrome_bar_gradient(*theme, themed.height);
+            *painted = chrome_bar_gradient(*theme, *themed);
         }
     }
 }
@@ -266,7 +331,7 @@ mod tests {
     use bevy::ui::{BackgroundGradient, BoxShadow, Gradient};
 
     use super::{
-        apply_theme, background, border, chrome_bar, chrome_bar_stops, outline, shadow,
+        apply_theme, background, border, chrome_bar, chrome_bar_stops, outline, shadow, ChromeBar,
         ThemedBackground, ThemedBorder, ThemedText,
     };
     use crate::theme::{ColorToken, Theme};
@@ -341,7 +406,7 @@ mod tests {
     #[test]
     fn a_28px_chrome_bar_has_hard_bands_at_the_specified_pixels() {
         let theme = Theme::play();
-        let points: Vec<f32> = chrome_bar_stops(theme, 28.0)
+        let points: Vec<f32> = chrome_bar_stops(theme, ChromeBar::new(28.0, 0.0))
             .iter()
             .map(|stop| match stop.point {
                 Val::Px(px) => px,
@@ -352,7 +417,7 @@ mod tests {
             points,
             [0.0, 2.0, 2.0, 22.0, 22.0, 23.0, 23.0, 26.0, 26.0, 28.0]
         );
-        let (gradient, _): (BackgroundGradient, _) = chrome_bar(&theme, 28.0);
+        let (gradient, _): (BackgroundGradient, _) = chrome_bar(&theme, 28.0, 0.0);
         assert_eq!(gradient.0.len(), 1);
     }
 
@@ -367,7 +432,7 @@ mod tests {
     #[test]
     fn chrome_bar_stop_colours_follow_the_band_order() {
         let theme = Theme::play();
-        let stops = chrome_bar_stops(theme, 28.0);
+        let stops = chrome_bar_stops(theme, ChromeBar::new(28.0, 0.0));
         for (band, token) in BAR_TOKENS.into_iter().enumerate() {
             let expected = theme.color(token);
             assert_eq!(stops[band * 2].color, expected, "band {band} start");
@@ -411,13 +476,13 @@ mod tests {
             .id();
         let shadow_entity = app
             .world_mut()
-            .spawn(shadow(&play, ColorToken::Shadow, 6.0))
+            .spawn(shadow(&play, ColorToken::Plate, 6.0))
             .id();
         let outline_entity = app
             .world_mut()
             .spawn(outline(&play, ColorToken::Gold, 2.0, 1.0))
             .id();
-        let bar_entity = app.world_mut().spawn(chrome_bar(&play, 28.0)).id();
+        let bar_entity = app.world_mut().spawn(chrome_bar(&play, 28.0, 0.0)).id();
         app.update();
         *app.world_mut().resource_mut::<Theme>() = Theme::observer();
         app.update();
@@ -451,7 +516,11 @@ mod tests {
             .map(|s| s.0[0]);
         assert_eq!(
             shadow_style.map(|s| s.color),
-            Some(observer.color(ColorToken::Shadow))
+            Some(observer.color(ColorToken::Plate))
+        );
+        assert_ne!(
+            shadow_style.map(|s| s.color),
+            Some(play.color(ColorToken::Plate))
         );
         assert_eq!(shadow_style.map(|s| s.spread_radius), Some(Val::Px(0.0)));
         assert_eq!(shadow_style.map(|s| s.blur_radius), Some(Val::Px(0.0)));
@@ -508,5 +577,130 @@ mod tests {
             theme.color(ColorToken::Gold)
         );
         assert_eq!(background_of(app.world(), sibling), Color::NONE);
+    }
+
+    use crate::theme::{InterfaceThemePlugin, ThemedOutline, ThemedRamp, ThemedShadow};
+
+    fn stop_points(bar: ChromeBar) -> Vec<f32> {
+        chrome_bar_stops(Theme::play(), bar)
+            .iter()
+            .map(|stop| match stop.point {
+                Val::Px(px) => px,
+                other => panic!("stop is not in pixels: {other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_key_sized_bar_lays_its_bands_inside_the_two_pixel_frame() {
+        assert_eq!(
+            stop_points(ChromeBar::new(36.0, 2.0)),
+            [2.0, 4.0, 4.0, 28.0, 28.0, 29.0, 29.0, 32.0, 32.0, 34.0]
+        );
+    }
+
+    #[test]
+    fn the_hud_bar_and_the_nameplate_keep_their_unframed_stops() {
+        assert_eq!(
+            stop_points(ChromeBar::new(48.0, 0.0)),
+            [0.0, 2.0, 2.0, 42.0, 42.0, 43.0, 43.0, 46.0, 46.0, 48.0]
+        );
+        assert_eq!(
+            stop_points(ChromeBar::new(28.0, 0.0)),
+            [0.0, 2.0, 2.0, 22.0, 22.0, 23.0, 23.0, 26.0, 26.0, 28.0]
+        );
+    }
+
+    #[test]
+    fn a_bar_exactly_as_tall_as_its_bands_need_is_allowed() {
+        let bar = ChromeBar::new(8.0, 0.0);
+        assert!((bar.height() - 8.0).abs() < f32::EPSILON);
+        assert!(bar.inset().abs() < f32::EPSILON);
+    }
+
+    #[test]
+    #[should_panic(expected = "a chrome bar needs at least 8 pixels")]
+    fn a_bar_too_short_for_its_bands_panics() {
+        let _ = ChromeBar::new(7.0, 0.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "a chrome bar needs at least 8 pixels")]
+    fn an_inset_that_leaves_too_little_for_the_bands_panics() {
+        let _ = ChromeBar::new(36.0, 14.5);
+    }
+
+    #[test]
+    #[should_panic(expected = "finite, non-negative inset")]
+    fn a_negative_inset_panics() {
+        let _ = ChromeBar::new(36.0, -1.0);
+    }
+
+    #[test]
+    #[should_panic(expected = "finite height")]
+    fn a_height_that_is_not_a_number_panics() {
+        let _ = ChromeBar::new(f32::NAN, 0.0);
+    }
+
+    fn plugin_app() -> App {
+        let mut app = App::new();
+        app.add_plugins(InterfaceThemePlugin::headless());
+        app
+    }
+
+    #[test]
+    fn each_themed_component_spawned_alone_is_painted_after_one_update() {
+        let theme = Theme::play();
+        let mut app = plugin_app();
+        let background = app
+            .world_mut()
+            .spawn(ThemedBackground(ColorToken::Gold))
+            .id();
+        let border_entity = app
+            .world_mut()
+            .spawn(ThemedBorder::all(ColorToken::Gold))
+            .id();
+        let text = app.world_mut().spawn(ThemedText(ColorToken::Gold)).id();
+        let shadow_entity = app
+            .world_mut()
+            .spawn(ThemedShadow {
+                token: ColorToken::Gold,
+                offset: 4.0,
+            })
+            .id();
+        let outline_entity = app.world_mut().spawn(ThemedOutline(ColorToken::Gold)).id();
+        let bar = app.world_mut().spawn(ChromeBar::new(28.0, 0.0)).id();
+        let ramp_entity = app.world_mut().spawn(ThemedRamp).id();
+        app.update();
+        let gold = theme.color(ColorToken::Gold);
+        let world = app.world();
+        assert_eq!(background_of(world, background), gold);
+        assert_eq!(
+            world
+                .entity(border_entity)
+                .get::<BorderColor>()
+                .map(|b| b.top),
+            Some(gold)
+        );
+        assert_eq!(
+            world.entity(text).get::<TextColor>().map(|c| c.0),
+            Some(gold)
+        );
+        assert_eq!(
+            world
+                .entity(shadow_entity)
+                .get::<BoxShadow>()
+                .map(|s| (s.0[0].color, s.0[0].x_offset)),
+            Some((gold, Val::Px(4.0)))
+        );
+        assert_eq!(
+            world
+                .entity(outline_entity)
+                .get::<Outline>()
+                .map(|o| o.color),
+            Some(gold)
+        );
+        assert_eq!(first_gradient_colors(world, bar).len(), 10);
+        assert_eq!(first_gradient_colors(world, ramp_entity).len(), 10);
     }
 }

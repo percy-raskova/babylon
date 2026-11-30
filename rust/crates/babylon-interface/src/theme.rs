@@ -10,7 +10,7 @@ pub mod themed;
 pub use fonts::InterfaceFonts;
 pub use generated::*;
 pub use palette::Theme;
-pub use plugin::InterfaceThemePlugin;
+pub use plugin::{InterfaceSystems, InterfaceThemePlugin};
 pub use themed::{
     ChromeBar, ThemedBackground, ThemedBorder, ThemedOutline, ThemedRamp, ThemedShadow, ThemedText,
 };

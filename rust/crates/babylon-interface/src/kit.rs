@@ -1,4 +1,8 @@
 //! The kit: the interface's widgets, each built from the theme.
+//!
+//! Keyboard focus follows one rule: a widget carries a `TabIndex` only, and the
+//! page root or an overlay's plate owns the `TabGroup`. A key outside a tab
+//! group cannot take keyboard focus.
 
 pub mod card;
 pub mod chip;

@@ -42,7 +42,7 @@ pub fn hud_bar(
                 padding: UiRect::horizontal(Val::Px(SPACE_16)),
                 ..Node::default()
             },
-            themed::chrome_bar(theme, SIZE_HUD),
+            themed::chrome_bar(theme, SIZE_HUD, 0.0),
         ))
         .id();
     for label in labels {
@@ -86,7 +86,10 @@ mod tests {
         let world = app.world();
         let root = world.entity(slots.root);
         assert!(root.contains::<HudBar>());
-        assert_eq!(root.get::<ChromeBar>().map(|b| b.height), Some(SIZE_HUD));
+        assert_eq!(
+            root.get::<ChromeBar>(),
+            Some(&ChromeBar::new(SIZE_HUD, 0.0))
+        );
         assert_eq!(
             root.get::<Node>().map(|n| n.height),
             Some(Val::Px(SIZE_HUD))

@@ -5,7 +5,7 @@ use bevy::prelude::{
 };
 
 use bevy::prelude::TextFont;
-use bevy::text::{FontSize, LetterSpacing, LineHeight};
+use bevy::text::{FontSize, FontSource, FontWeight, LetterSpacing, LineHeight};
 
 use crate::theme::{
     ColorToken, InterfaceFonts, InterfaceThemePlugin, Theme, ThemedText, TypeStyle,
@@ -80,7 +80,8 @@ pub fn descendants(world: &World, entity: Entity) -> Vec<Entity> {
 }
 
 /// Asserts that a descendant of `root` shows `shown` in `style` and `token`.
-/// The style is checked by size, line height and letter spacing.
+/// The style is checked by font family and weight, size, line height and
+/// letter spacing.
 pub fn assert_text(world: &World, root: Entity, shown: &str, style: TypeStyle, token: ColorToken) {
     let spec = style.spec();
     let node = descendants(world, root).into_iter().find(|entity| {
@@ -94,10 +95,17 @@ pub fn assert_text(world: &World, root: Entity, shown: &str, style: TypeStyle, t
     };
     let entity = world.entity(node);
     assert_eq!(entity.get::<ThemedText>(), Some(&ThemedText(token)));
+    let font = entity.get::<TextFont>();
     assert_eq!(
-        entity.get::<TextFont>().map(|font| font.font_size),
+        font.map(|font| font.font_size),
         Some(FontSize::Px(spec.size))
     );
+    let fonts = world.resource::<InterfaceFonts>();
+    assert_eq!(
+        font.map(|font| font.font.clone()),
+        Some(FontSource::Handle(fonts.handle(spec.family)))
+    );
+    assert_eq!(font.map(|font| font.weight), Some(FontWeight(spec.weight)));
     assert_eq!(
         entity.get::<LineHeight>(),
         Some(&LineHeight::Px(spec.line_height))

@@ -15,7 +15,7 @@ pub struct ViewBadge;
 
 /// The label inside a view badge.
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
-pub struct ViewBadgeLabel;
+pub(crate) struct ViewBadgeLabel;
 
 /// What the badge looks like in one theme.
 struct Form {
@@ -117,7 +117,7 @@ mod tests {
 
     fn assert_form(
         app: &mut App,
-        badge: bevy::prelude::Entity,
+        badge: Entity,
         words: &str,
         label: ColorToken,
         fill: ColorToken,

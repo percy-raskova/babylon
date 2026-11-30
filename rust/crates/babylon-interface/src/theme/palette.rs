@@ -44,6 +44,11 @@ impl Theme {
 
     /// The five bands of the ramp rule, `Crimson` to `Gold`: the two ends are
     /// the tokens and the three between are their fixed quarter mixes.
+    ///
+    /// # Panics
+    ///
+    /// Never in practice: a mix of two bytes with weights that sum to four is
+    /// at most 255, so the conversion back to a byte cannot fail.
     #[must_use]
     pub fn ramp_bands(&self) -> [Color; 5] {
         let from = ColorToken::Crimson.rgba(self.id);
@@ -54,7 +59,8 @@ impl Theme {
                     + u16::from(to[channel]) * quarters
                     + 2)
                     / 4;
-                u8::try_from(mixed).unwrap_or(u8::MAX)
+                u8::try_from(mixed)
+                    .expect("a mix of two bytes with weights summing to 4 never exceeds 255")
             });
             Color::srgba_u8(red, green, blue, alpha)
         })
@@ -73,7 +79,8 @@ mod tests {
         let channel = |index: usize| {
             let mixed =
                 (u16::from(from[index]) * (4 - quarters) + u16::from(to[index]) * quarters + 2) / 4;
-            u8::try_from(mixed).unwrap_or(u8::MAX)
+            u8::try_from(mixed)
+                .expect("a mix of two bytes with weights summing to 4 never exceeds 255")
         };
         Color::srgba_u8(channel(0), channel(1), channel(2), channel(3))
     }
@@ -93,7 +100,7 @@ mod tests {
             }
             let midpoint: [u8; 4] = std::array::from_fn(|channel| {
                 u8::try_from((u16::from(from[channel]) + u16::from(to[channel])).div_ceil(2))
-                    .unwrap_or(u8::MAX)
+                    .expect("the midpoint of two bytes never exceeds 255")
             });
             let [red, green, blue, alpha] = midpoint;
             assert_eq!(bands[2], Color::srgba_u8(red, green, blue, alpha));

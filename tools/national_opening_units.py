@@ -486,16 +486,20 @@ def _recipes(
 
 
 def _import_bps(o: Opening, settings: Settings, economy: Economy) -> dict[str, int]:
-    """Decision 8: a good's share is `half_up(10_000 x import_cover)`; a crossing service's is
-    the solve's `service_import_bps`; above 10,000 is `import_coverage`."""
+    """Decision 8: a good's share is `half_up(10_000 x home_share)`, its share bought abroad of
+    what home buyers use (Task 14p, decision 4; a good with no such share is `import_coverage`,
+    never 0); a crossing service's is the solve's `service_import_bps`; above 10,000 is
+    `import_coverage`."""
     q = o.quantities
     trade_of = _trade_of(economy)
     out: dict[str, int] = {}
     for product in sorted(settings.crossing):
         trade = trade_of[product]
         if product in economy.storable:
+            if trade not in o.home_share:
+                raise _fail("import_coverage", product)
             # Rounding rule: basis points, half up.
-            value = half_up(BASIS * q.import_cover.get(trade, _ZERO))
+            value = half_up(BASIS * o.home_share[trade])
         else:
             value = q.service_import_bps.get(trade, 0)
         if value > BASIS:

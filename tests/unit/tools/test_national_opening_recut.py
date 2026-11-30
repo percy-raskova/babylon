@@ -268,6 +268,18 @@ def test_only_the_ruled_settings_pass() -> None:
     r.check_ruled(replace(base, margin_halvings=41))
 
 
+def test_machine_trade_is_a_ruled_choice() -> None:
+    """Task 14p, decision 5: machines netted of exports is a choice the builder holds and the
+    metadata names with its ruling."""
+    import make_national_opening_numbers as mk  # type: ignore[import-not-found]  # noqa: PLC0415
+
+    assert r.Settings().machine_trade == "net_of_exports"
+    assert "machine_trade" in r.CHOICE_FIELDS
+    with pytest.raises(ReferenceBuildError, match=r"^setting_not_ruled: machine_trade$"):
+        r.check_ruled(replace(r.Settings(), machine_trade="gross"))  # type: ignore[arg-type]
+    assert "one maker of machines a process" in mk.RULINGS["machine_trade"]
+
+
 def _census_text() -> str:
     return gzip.decompress(CENSUS.read_bytes()).decode("utf-8")
 

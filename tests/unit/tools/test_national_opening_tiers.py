@@ -499,6 +499,9 @@ def two_places() -> tuple[r.Census, s.Opening, u.Written]:
     census = hand_census((one, two), trades)
     o = hand_opening(
         operating_income={FOOD_T: F(100), HS_T: F(60)},
+        # Task 10's `PO` of these trades (test_place_money_sums_to_the_nation works it out):
+        # `place_incomes` holds the parts' public-owned incomes to it (Task 14p, decision 3).
+        public_owned_income=F(60) * 10 / 40 + F(1, 5),
         tax_rate=F(1, 5),
     )
     return census, o, hand_written()
@@ -528,7 +531,7 @@ def test_place_money_sums_to_the_nation() -> None:
     # trade's payroll (mu 1/5 x (6 - 20 x 10 / 40) = 1/5), which is Task 10's `PO`.
     assert sum((i.public_owned for i in incomes.values()), F(0)) == F(60) * 10 / 40 + F(1, 5)
     assert sum((i.public_owned for i in incomes.values()), F(0)) == s.public_owned_income(
-        o.operating_income, o.prices.margins, census.trades
+        o.operating_income, o.prices.margins, census.trades, o.quantities.unpaid_labor
     )
     plain = F(100) * 60 / 100 + F(60) * 10 / 40  # place 01001's share of OI with no margin term
     first = incomes["01001"]
@@ -550,6 +553,64 @@ def test_place_money_sums_to_the_nation() -> None:
     assert 0 <= nation - money <= len(accts)
     # Wayne-style detail: one account is one place and key.
     assert len({(a.place, a.key) for a in accts}) == len(accts)
+
+
+def test_the_parts_incomes_sum_to_the_nation_s() -> None:
+    """Task 14p, decision 3: one trade, OI 1,000 of which U 700. Part a: 10 employees, payroll
+    $32,000, 4 of them public with $12,800; part b: no employee, 5 owners whose unpaid work is
+    $19,200. The owners' pay is in part b, and the parts sum to the nation exactly."""
+    place_trade = r.PlaceTrade
+    a = hand_place(
+        "01001", {}, 20_000_000, {HS_T: place_trade(10, 32_000 * M, 4, 12_800 * M, 0, 0, 0)}
+    )
+    b = hand_place("01003", {}, 20_000_000, {HS_T: place_trade(0, 0, 0, 0, 5, 0, 19_200 * M)})
+    trades = {
+        HS_T: hand_trade(
+            employee_persons=10,
+            working_owner_persons=5,
+            payroll_micros=32_000 * M,
+            public_employee_persons=4,
+            public_payroll_micros=12_800 * M,
+            unpaid_work_micros=19_200 * M,
+        )
+    }
+    census = hand_census((a, b), trades)
+    oi = {HS_T: F(1000)}
+    unpaid = {HS_T: F(700)}
+
+    def opening_at(mu: Fraction) -> s.Opening:
+        base = hand_opening(operating_income=oi)
+        prices = replace(base.prices, margins={HS_T: mu})
+        po = s.public_owned_income(oi, {HS_T: mu}, trades, unpaid)
+        quantities = replace(
+            base.quantities, unpaid_labor={**base.quantities.unpaid_labor, **unpaid}
+        )
+        return replace(base, prices=prices, quantities=quantities, public_owned_income=po)
+
+    plain = opening_at(F(0))
+    assert plain.public_owned_income == 80  # 300 x 4 / 15
+    assert t.part_trade_income(plain, census, a, HS_T) == (F(200), F(80))
+    assert t.part_trade_income(plain, census, b, HS_T) == (F(800), F(0))
+    incomes = t.place_incomes(plain, census)
+    assert (incomes["01001"].private, incomes["01001"].public_owned) == (F(120), F(80))
+    assert (incomes["01003"].private, incomes["01003"].public_owned) == (F(800), F(0))
+    margin = opening_at(F(1, 10))
+    assert margin.public_owned_income == F(-16, 3)
+    assert t.part_trade_income(margin, census, a, HS_T) == (F(-40, 3), F(-16, 3))
+    assert t.part_trade_income(margin, census, b, HS_T) == (F(3040, 3), F(0))
+    incomes = t.place_incomes(margin, census)
+    assert sum((i.private + i.public_owned for i in incomes.values()), F(0)) == 1000
+    # A sum that does not hold is refused.
+    with pytest.raises(ReferenceBuildError, match=r"^parts_income_sum: public_owned$"):
+        t.place_incomes(replace(margin, public_owned_income=F(0)), census)
+    # A trade without unpaid work: the parts give today's figures exactly.
+    census2, o2, _ = two_places()
+    one = census2.places[0]
+    today = F(100) * 60 / 100 + F(1, 10) * (36 - F(50) * 60 / 100)
+    assert t.part_trade_income(o2, census2, one, FOOD_T) == (today, F(0))
+    today_hs = F(60) * 10 / 40 + F(1, 5) * (8 - F(20) * 10 / 40)
+    today_hs_public = F(60) * 4 / 40 + F(1, 5) * (3 - F(20) * 4 / 40)
+    assert t.part_trade_income(o2, census2, one, HS_T) == (today_hs, today_hs_public)
 
 
 # ---- own prices -----------------------------------------------------------------------
@@ -651,7 +712,8 @@ def test_a_part_s_body_follows_its_incomes() -> None:
         PUB_T: hand_trade(employee_persons=5, payroll_micros=50 * M, public_employee_persons=5),
     }
     census = hand_census((place,), trades)
-    o = hand_opening(operating_income={FOOD_T: F(70)}, tax_rate=F(1, 4))
+    # Task 10's `PO` of this trade, 70 x 4 / 7: `place_incomes` holds the parts to it (Task 14p).
+    o = hand_opening(operating_income={FOOD_T: F(70)}, public_owned_income=F(40), tax_rate=F(1, 4))
     settings = replace(r.Settings(), public_fee_micros=0)
     bodies = t.place_bodies(o, census, hand_written(), settings, ECON)
     taxes, payout, payments = bodies.taxes["01009"]

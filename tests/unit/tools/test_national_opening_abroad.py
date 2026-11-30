@@ -214,6 +214,41 @@ def food_hs_hours(mpp: int, persons: int = 100) -> Fraction:
     return f_food * FOOD_HOURS + y_hs * HS_HOURS + f_food * FOOD_HOURS
 
 
+def test_a_region_s_machine_makers_keep_up_their_own() -> None:
+    """Task 14p, decision 6: in the regions' model the capital trade's own machines serve
+    `SOLE_MAKER_LIFE` times the batches of `machine_life_batches`; every other trade's as today."""
+    economy = replace(
+        FOOD_HS,
+        trades=("food", "hs", "cap", "shop"),
+        product={"food": "food", "hs": "household_services", "cap": "equipment"},
+        storable=frozenset({"food", "equipment"}),
+        capital_trade="cap",
+    )
+    w = replace(
+        hand_written(
+            {
+                "food": product("food", 1_000_000, "storable", (1, 10)),
+                "household_services": product("household_services", 2_000_000, "service"),
+                "equipment": product("equipment", 9_000_000, "storable"),
+            },
+            {
+                "food": recipe("food", 10, 1, {"household_services": 1}),
+                "hs": recipe("hs", 5, 1, {}),
+                "cap": recipe("cap", 1, 50, {}),
+            },
+        ),
+        workers_per_machine={"food": 4, "cap": 4},
+    )
+    model = ab._model(w, FOOD_HS_TIERS, FOOD_HS_SETTINGS, economy)
+    hpp = FOOD_HS_SETTINGS.work_hours_per_person
+    food_life = u.machine_life_batches(hpp, 4, 100, 1)
+    cap_life = u.machine_life_batches(hpp, 4, 100, 50)
+    assert ab.SOLE_MAKER_LIFE == 1_000
+    assert model.a["equipment"]["food"] == F(1, 10 * food_life)
+    assert model.a["equipment"]["equipment"] == F(1, 1 * cap_life * 1_000)
+    assert "household_services" not in model.a["equipment"]
+
+
 def test_a_region_s_workers_are_needed() -> None:
     abroad = {"r1": region("r1", 100, 40, 5)}
     o = hand_opening(("food", "hs", "shop"), {}, {}, {})

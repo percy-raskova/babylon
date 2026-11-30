@@ -337,6 +337,7 @@ def hand_opening(**more: Any) -> s.Opening:
         "bands": {},
         "kept": F(0),
         "balances": {},
+        "home_share": {FOOD: F(2345, 10_000), EXT: F(1, 10), CAP: F(4104, 10_000)},
         "tier_quantities": {
             "food": F(28 * 280),
             "utility": F(28 * 75),
@@ -464,6 +465,11 @@ def test_a_crossing_service_s_share_is_over_its_business_buyers() -> None:
     bad = replace(o, quantities=replace(o.quantities, service_import_bps={BS: 10_001}))
     with pytest.raises(ReferenceBuildError, match=r"^import_coverage: business_services"):
         hand_written(bad)
+    # Task 14p, decision 4: a stored good is written at its share of home use, and a stored good
+    # with no such share is refused, never written as 0.
+    lacking = replace(o, home_share={FOOD: F(2345, 10_000), CAP: F(4104, 10_000)})
+    with pytest.raises(ReferenceBuildError, match=r"^import_coverage: resources"):
+        hand_written(lacking)
 
 
 def test_the_kinds_follow_the_stages() -> None:
@@ -655,10 +661,13 @@ def test_the_import_shares_written_meet_the_accounts(committed: Any) -> None:
         if product == "business_services":
             assert abs(F(bps, 10_000) - q.imports[trade] / q.business_demand[trade]) <= F(1, 10_000)
             continue
-        cover = q.import_cover[trade]
-        # import_bps x foreign weight / total weight = IMP: the weights' ratio is IMP / cover.
-        implied = F(bps, 10_000) * cut.import_share[trade] / cover
-        assert abs(implied - cut.import_share[trade]) <= F(1, 10_000), product
+        # Task 14p, decision 4: the share written is the accounts' imports over home use, the
+        # output and imports less exports (the imports of equipment netted of its exports).
+        share = o.home_share[trade]
+        assert abs(F(bps, 10_000) - share) <= F(1, 10_000), product
+        assert bps == r.half_up(10_000 * share), product
+        x, m, exported = q.output[trade], q.imports[trade], o.exports.get(trade, F(0))
+        assert share * (x + m - exported) == q.import_cover[trade] * (x + m), product
     print(w.import_bps, settings.crossing == frozenset(w.import_bps))  # noqa: T201
 
 

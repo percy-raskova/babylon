@@ -63,7 +63,7 @@ fn members(value: &Value) -> impl Iterator<Item = (&String, &Value)> {
 
 /// The handling lines of consumer goods in the rebuilt text, with the grams line that fixes them to it.
 const CONSUMER_GOODS_HANDLING: &str =
-    "grams_per_unit = 40\nhandling_hours = 5\nhandling_units = 52\n";
+    "grams_per_unit = 38\nhandling_hours = 5\nhandling_units = 52\n";
 
 /// The text with `old` replaced by `new`; `old` must be in it exactly once.
 fn replace_once(text: &str, old: &str, new: &str) -> String {
@@ -98,7 +98,7 @@ fn the_census_scenario_makes_three_edits() {
     // The rebuilt text has its own handling row on consumer goods, which the census scenario keeps.
     assert_eq!((handling.hours, handling.units), (5, 52));
     // A text with neither handling line gets both, one hour and one unit.
-    let bare = replace_once(SCENARIO, CONSUMER_GOODS_HANDLING, "grams_per_unit = 40\n");
+    let bare = replace_once(SCENARIO, CONSUMER_GOODS_HANDLING, "grams_per_unit = 38\n");
     let bare_policy = NationalGamePolicy::parse(&opening_census::census_scenario(&bare))
         .expect("the census scenario admits");
     let added = bare_policy.commodities["consumer_goods"]
@@ -119,7 +119,7 @@ fn the_census_scenario_replaces_what_the_text_has() {
             "country_services = [\n  \"housing\",\n]\n",
         ),
         CONSUMER_GOODS_HANDLING,
-        "grams_per_unit = 40\nhandling_hours = 2\nhandling_units = 3\n",
+        "grams_per_unit = 38\nhandling_hours = 2\nhandling_units = 3\n",
     ) + "\n[[household_wants]]\ngood = \"leisure\"\ntier = \"comfort\"\nbasis = \"persons\"\nunits_per_basis = 9\n";
     let text = opening_census::census_scenario(&own);
     let policy = NationalGamePolicy::parse(&text).expect("the census scenario admits");
@@ -144,7 +144,7 @@ fn the_census_scenario_adds_only_the_handling_line_the_text_lacks() {
     let own = replace_once(
         SCENARIO,
         CONSUMER_GOODS_HANDLING,
-        "grams_per_unit = 40\nhandling_units = 3\n",
+        "grams_per_unit = 38\nhandling_units = 3\n",
     );
     let text = opening_census::census_scenario(&own);
     let policy = NationalGamePolicy::parse(&text).expect("the census scenario admits");

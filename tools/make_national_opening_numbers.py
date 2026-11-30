@@ -42,7 +42,6 @@ from national_opening_recut import (
     Census,
     Economy,
     HouseholdKey,
-    Place,
     Recut,
     Settings,
     check_ruled,
@@ -61,6 +60,7 @@ from national_opening_tiers import (
     Tiers,
     buy,
     households_buy,
+    part_trade_income,
     place_incomes,
     service_shares,
     shape_of,
@@ -83,7 +83,11 @@ BUILDER_SOURCES: Final[tuple[Path, ...]] = (
     ROOT / "tools/national_opening_abroad.py",
     ROOT / "tools/make_national_opening_numbers.py",
 )
-# The compiler's bound on a policy of schema 8 (`admission.rs` `parse`, raised by Task 1b, E4).
+# The builder's own bound on the defines it writes, not the compiler's. Under schema 8 the compiler
+# admits up to 1,048,576 bytes (`MAX_POLICY_BYTES_SCHEMA_8`, `policy/game.rs`) for the defines JOINED
+# to the side files beside them (`opening-custom.toml`, and later the cards and hours files). This
+# bound keeps the defines to a quarter of that, so the side files keep the rest. Nothing here checks
+# the joined total: the compiler refuses it as `Bounds`.
 POLICY_BOUND: Final = 262_144
 REGENERATE: Final = (
     "UV_PROJECT_ENVIRONMENT=.venv mise exec -- uv run --frozen python "
@@ -143,6 +147,10 @@ RULINGS: Final[Mapping[str, str]] = {
     "place_body": "26 November, ruling 4 (V1 with V2 road (b), K4, K5): every place opens even",
     "country_services": "26 November, ruling 5 (V9, K2, D5)",
     "shop_import_saving": "26 November, ruling 6 (V10, D6): households, in the price",
+    "machine_trade": (
+        "27 November, the lead's call for the Director to check: departs from O11 for this one "
+        "product, because the engine admits one maker of machines a process"
+    ),
 }
 
 _LABEL_OF: Final[Mapping[str, str]] = {str(key): BUDGET_LABEL[key] for key in HOUSEHOLD_KEYS}
@@ -706,34 +714,6 @@ def _setting(value: object) -> object:
     return value
 
 
-def _trade_oi(o: Opening, census: Census, place: Place, trade: str) -> tuple[Fraction, Fraction]:
-    """A part's operating income of one trade and its public-owned part (the rule of
-    `place_incomes`, for one trade)."""
-    site = census.trades[trade]
-    row = place.trades[trade]
-    mu = o.prices.margins.get(trade, _ZERO)
-    if site.employee_persons <= 0 or trade not in o.operating_income:
-        return _ZERO, _ZERO
-    of = site.employee_persons
-    value = o.operating_income[trade]
-    total = (
-        value * Fraction(row.employee_persons, of)
-        + mu
-        * (row.payroll_micros - Fraction(site.payroll_micros * row.employee_persons, of))
-        / MICROS
-    )
-    public = (
-        value * Fraction(row.public_employee_persons, of)
-        + mu
-        * (
-            row.public_payroll_micros
-            - Fraction(site.payroll_micros * row.public_employee_persons, of)
-        )
-        / MICROS
-    )
-    return total, public
-
-
 def _claims(o: Opening, census: Census, w: Written) -> dict[str, Any]:
     """The two designed cross-border claims, which the solve leaves out (`financial.rs`
     `foreign_claim`): `cross_border_ownership_bps` of Wayne's private consumer goods plants to
@@ -745,7 +725,7 @@ def _claims(o: Opening, census: Census, w: Written) -> dict[str, Any]:
         "cross_border_ownership_bps": 2000,
     }
     if wayne is not None:
-        total, public = _trade_oi(o, census, wayne, "consumer_goods")
+        total, public = part_trade_income(o, census, wayne, "consumer_goods")
         claim["wayne_private_plants_operating_income_dollars"] = fr(total - public)
         claim["wayne_to_japan_dollars"] = fr((total - public) * 2000 / BASIS)
     return claim
@@ -759,11 +739,6 @@ def _trades(o: Opening, census: Census, w: Written, cut: Recut, economy: Economy
         count = census.trades[trade]
         recipe = w.recipes[trade]
         product = economy.product[trade]
-        share = (
-            Fraction(count.public_employee_persons, count.employee_persons)
-            if count.employee_persons > 0
-            else _ZERO
-        )
         income = o.operating_income.get(trade, _ZERO)
         firms = sum(
             (
@@ -798,7 +773,8 @@ def _trades(o: Opening, census: Census, w: Written, cut: Recut, economy: Economy
                 "working_owners": count.working_owner_persons,
             },
             "public_bodies_take": fr(public_takes),
-            "public_owned_part": fr(income * share),
+            # Task 14p, decision 7: the solve's own rule (decision 2), margin term included.
+            "public_owned_part": fr(o.public_owned_by_trade.get(trade, _ZERO)),
             "recipe_cost_exact_micros": fr(recipe.exact_cost_micros),
             "recipe_cost_rounded_micros": fr(recipe.rounded_cost_micros),
             "recipe_cost_error": fr(
@@ -976,6 +952,10 @@ def metadata(
         "jobs_at_own_prices": _jobs_meta(jobs_own),
         "keys": _by_key(t, bought),
         "machines": {
+            # Task 14p, decision 5: the accounts' own volumes before machines are netted, in the
+            # solve's unit of `trades.<trade>.output`.
+            "accounts_exports": fr(o.quantities.accounts_machine_exports),
+            "accounts_imports": fr(o.quantities.accounts_machine_imports),
             "cost_against_equipment": fr(
                 w.machines_worn * w.machine_price_micros / MICROS / o.prices.equipment
             ),

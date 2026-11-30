@@ -52,6 +52,10 @@ DEPENDENCY: Final = "dependency"
 # `UsDependency::m49` in wire order: the compiler admits a dependency's place by these codes.
 DEPENDENCY_CODES: Final[tuple[str, ...]] = ("016", "316", "580", "630", "581", "850")
 POOLED_EXTERNAL: Final = "pooled-external"  # `HouseholdBudgetKey::PooledExternal`'s label
+# A place's one maker of machines keeps up its own (Task 14c, decision 3; Task 14p, decision 6): its
+# own machines serve this many times the batches of `machine_life_batches`, a life no game reaches.
+# The compiler's private constant of the same name (`opening/equipment.rs`, `SOLE_MAKER_LIFE`).
+SOLE_MAKER_LIFE: Final = 1_000
 # The region's households are one account of a non-residence key (household needs included).
 _KEY: Final[HouseholdKey] = "earning_lower_paid_half"
 _ZERO: Final = Fraction(0)
@@ -170,6 +174,9 @@ def _model(w: Written, t: Tiers, settings: Settings, economy: Economy) -> _Model
             life = machine_life_batches(
                 hpp, workers, w.machine_life_periods, recipe.labor_hours_per_batch
             )
+            if trade == economy.capital_trade:
+                # The region's one maker of machines keeps up its own (Task 14p, decision 6).
+                life *= SOLE_MAKER_LIFE
             a[equipment][j] = a[equipment].get(j, _ZERO) + Fraction(1, n * life)
     size = len(products)
     identity_minus_a = [
@@ -515,6 +522,7 @@ __all__ = [
     "DEPENDENCY_CODES",
     "POOLED_EXTERNAL",
     "SHARE_GRID",
+    "SOLE_MAKER_LIFE",
     "RegionOpening",
     "function_weights",
     "regions",

@@ -100,6 +100,9 @@ _CENSUS_KEY: Final[Mapping[str, HouseholdKey]] = MappingProxyType(
 BenefitRule = Literal["each_account_own"]
 PlaceBody = Literal["every_place_even"]
 ShopImportSaving = Literal["households"]
+# Machines netted of exports (Task 14p, decision 5): the country buys abroad what the accounts say it
+# bought less what they say it sold, and sells no machine abroad.
+MachineTrade = Literal["net_of_exports"]
 
 
 @dataclass(frozen=True)
@@ -196,6 +199,9 @@ class Settings:
     country_services: frozenset[str] = frozenset({"business_services", "leisure", "utility"})
     # 6. Who gets what the shop saves on imports (ruling 6: V10, D6).
     shop_import_saving: ShopImportSaving = "households"
+    # 7. Machines bought abroad net of the accounts' exports (the lead's call of 27 November for the
+    # Director to check): the engine admits one maker of machines a process.
+    machine_trade: MachineTrade = "net_of_exports"
     # The design's figures, never solved.
     tier_sizes: tuple[Fraction, Fraction, Fraction] = (
         Fraction(2, 5),
@@ -225,6 +231,7 @@ CHOICE_FIELDS: Final[tuple[str, ...]] = (
     "place_body",
     "country_services",
     "shop_import_saving",
+    "machine_trade",
 )
 
 

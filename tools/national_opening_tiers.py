@@ -310,42 +310,92 @@ class _Income:
     public_owned: Fraction  # the part's public-owned operating income
 
 
+def part_trade_income(
+    o: Opening, census: Census, place: Place, trade: str
+) -> tuple[Fraction, Fraction]:
+    """A part's operating income of one trade and its public-owned part (decision 1; Task 14p,
+    decision 3), dollars a period. The margin term compares the part's wages with the trade's
+    wage `wexact[j]` over every hour at work.
+
+    For a trade with unpaid work (`unpaid_work_micros > 0`), `U` the trade's unpaid labor:
+    `OI_c = (OI - U) at_work_c / at_work + U unpaid_c / unpaid + mu (payroll_c + unpaid_c -
+    (payroll + unpaid) at_work_c / at_work)`, the owners' pay in the part where they work; its
+    public-owned part `(OI - U) pub_emp_c / at_work + mu (pub_payroll_c - (payroll + unpaid)
+    pub_emp_c / at_work)`. For a trade with none, today's rule over employees: `OI emp_c / emp +
+    mu (payroll_c - payroll emp_c / emp)` and `OI pub_emp_c / emp + mu (pub_payroll_c - payroll
+    pub_emp_c / emp)`. A trade with no employee or no operating income gives nothing."""
+    site = census.trades[trade]
+    if site.employee_persons <= 0 or trade not in o.operating_income:
+        return _ZERO, _ZERO
+    row = place.trades[trade]
+    mu = o.prices.margins.get(trade, _ZERO)
+    value = o.operating_income[trade]
+    if site.unpaid_work_micros > 0:
+        at_work = site.employee_persons + site.working_owner_persons + site.unpaid_family_persons
+        at_work_c = row.employee_persons + row.working_owner_persons + row.unpaid_family_persons
+        unpaid = o.quantities.unpaid_labor[trade]
+        product = value - unpaid
+        paid = site.payroll_micros + site.unpaid_work_micros
+        total = (
+            product * Fraction(at_work_c, at_work)
+            + unpaid * Fraction(row.unpaid_work_micros, site.unpaid_work_micros)
+            + mu
+            * (row.payroll_micros + row.unpaid_work_micros - Fraction(paid * at_work_c, at_work))
+            / MICROS
+        )
+        public = (
+            product * Fraction(row.public_employee_persons, at_work)
+            + mu
+            * (row.public_payroll_micros - Fraction(paid * row.public_employee_persons, at_work))
+            / MICROS
+        )
+        return total, public
+    of = site.employee_persons
+    total = (
+        value * Fraction(row.employee_persons, of)
+        + mu
+        * (row.payroll_micros - Fraction(site.payroll_micros * row.employee_persons, of))
+        / MICROS
+    )
+    public = (
+        value * Fraction(row.public_employee_persons, of)
+        + mu
+        * (
+            row.public_payroll_micros
+            - Fraction(site.payroll_micros * row.public_employee_persons, of)
+        )
+        / MICROS
+    )
+    return total, public
+
+
 def place_incomes(o: Opening, census: Census) -> dict[str, _Income]:
-    """Each part's incomes at the exact solve (decision 1): `OI_c = sum_j (OI[j] emp_c,j / emp_j +
-    mu[j] (payroll_c,j - wexact[j] x 160 x emp_c,j))`, with `wexact x 160 x emp_c = payroll_j x
-    emp_c / emp_j`; its public-owned part `PO_c` by the same rule over public employee persons
-    (`OI[j] pub_emp_c,j / emp_j`), with the TRADE's wage `wexact[j]` as the reference of its margin
-    term (`mu[j] (pub_payroll_c,j - wexact[j] x 160 x pub_emp_c,j)`, the trade's payroll x
-    pub_emp_c / emp_j), so that `sum PO_c` is Task 10's `PO` (`public_owned_income`); its private
-    part is the rest. Both sum over parts to the nation's."""
+    """Each part's incomes at the exact solve (decision 1): the sum over the trades of
+    `part_trade_income`; its private part is the rest. The parts' public-owned incomes must sum to
+    the solve's `PO` (`public_owned_income`) and their operating incomes to the nation's, exactly,
+    else `parts_income_sum: public_owned` or `parts_income_sum: operating_income`."""
     out: dict[str, _Income] = {}
+    total_sum = _ZERO
+    public_sum = _ZERO
     for place in census.places:
         total = _ZERO
         public = _ZERO
-        for trade, value in sorted(o.operating_income.items()):
-            site = census.trades[trade]
-            if site.employee_persons <= 0:
-                continue
-            mu = o.prices.margins.get(trade, _ZERO)
-            row = place.trades[trade]
-            of = site.employee_persons
-            total += value * Fraction(row.employee_persons, of)
-            total += (
-                mu
-                * (row.payroll_micros - Fraction(site.payroll_micros * row.employee_persons, of))
-                / MICROS
-            )
-            public += value * Fraction(row.public_employee_persons, of)
-            public += (
-                mu
-                * (
-                    row.public_payroll_micros
-                    - Fraction(site.payroll_micros * row.public_employee_persons, of)
-                )
-                / MICROS
-            )
+        for trade in sorted(o.operating_income):
+            part_total, part_public = part_trade_income(o, census, place, trade)
+            total += part_total
+            public += part_public
+        total_sum += total
+        public_sum += public
         wages = sum((Fraction(c.wage_income_micros, MICROS) for c in place.keys.values()), _ZERO)
         out[place.label] = _Income(wages=wages, private=total - public, public_owned=public)
+    if public_sum != o.public_owned_income:
+        raise _fail("parts_income_sum", "public_owned")
+    nation = sum(
+        (v for j, v in o.operating_income.items() if census.trades[j].employee_persons > 0),
+        _ZERO,
+    )
+    if total_sum != nation:
+        raise _fail("parts_income_sum", "operating_income")
     return out
 
 

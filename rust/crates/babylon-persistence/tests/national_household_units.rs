@@ -3562,11 +3562,12 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 
 /// The rebuilt country read with the switch alone (no demand row): Task 12's opening as Task 13 compiles it. The foundation digest covers the compiled opening and its state; the catalog digest covers the
 /// sources. Both were taken at the commit before Task 13 (81d4f9323) and held at the commit after it; Task 14 writes
-/// the table and may move the foundation's once.
+/// the table and may move the foundation's once. Stage 5's Task 14p moved both once, with the defines the builder
+/// wrote again (the side file `SHARED_ONLY_SIDE` joins them).
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "10d2da1f49f907e479b2faf6e44be0f1bb1606ed6d3ea35fdbfebb16dfb01a72";
+    "501323a68c713edb2c41c232c727dc77a9418e13ed536a32bce6b5f0e8694dc5";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "6e75384ad8565a1efda2ed6fb49461c7338f5f9453aea401f9ba63752e349081";
+    "342b36394b0cc291ea31234aa45c2098cc4eee1dd3c6a732294ada134cc18197";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

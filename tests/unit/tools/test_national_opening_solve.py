@@ -400,7 +400,10 @@ def test_the_public_provider_s_surplus_is_its_operating_income() -> None:
     assert o.operating_income[PUB] == extra
     others = {j: v for j, v in o.operating_income.items() if j != PUB}
     mu = {j: o.prices.margins[j] for j in PRIVATE5}
-    assert o.public_owned_income == s.public_owned_income(others, mu, census.trades) + extra
+    assert (
+        o.public_owned_income
+        == s.public_owned_income(others, mu, census.trades, q.unpaid_labor) + extra
+    )
     wages = sum((F(c.payroll_micros, 10**6) for c in census.trades.values()), F(0))
     oi_total = sum(o.operating_income.values(), F(0))
     assert o.tax_rate * (wages + oi_total - o.public_owned_income) == (
@@ -425,7 +428,7 @@ def test_a_shop_good_s_own_price_is_what_its_shop_pays() -> None:
     )
     o = run(q, census_of(places))
     p, mu = o.prices.prices, o.prices.margins
-    cover = q.import_cover[FOOD]
+    cover = o.home_share[FOOD]
     p_r = p[FOOD] + (q.wages_abroad["r1"][FOOD] - q.wage[FOOD]) * q.hours_per_dollar[FOOD] * (
         1 + mu[FOOD]
     )
@@ -522,13 +525,173 @@ def test_public_owned_income_counts_the_public_wages_over_the_trade_s_share() ->
     )
     shop = count_of(SHOP, employee_persons=50, public_employee_persons=10)
     # 1000 x 20/100 + 1/4 x (1500 - 10000 x 20/100) = 200 - 125 = 75; no margin, no second term.
-    assert s.public_owned_income({FOOD: F(1000)}, {FOOD: F(1, 4)}, {FOOD: private}) == 75
+    assert s.public_owned_income({FOOD: F(1000)}, {FOOD: F(1, 4)}, {FOOD: private}, {}) == 75
     assert (
         s.public_owned_income(
-            {FOOD: F(1000), SHOP: F(300)}, {FOOD: F(1, 4)}, {FOOD: private, SHOP: shop}
+            {FOOD: F(1000), SHOP: F(300)}, {FOOD: F(1, 4)}, {FOOD: private, SHOP: shop}, {}
         )
         == 75 + 60
     )
+
+
+def test_a_trade_s_wage_counts_every_hour_at_work() -> None:
+    """Task 14p, decision 1: 10 employees at $20 an hour (payroll $32,000) and 5 owners whose
+    unpaid work is $24 an hour ($19,200): the wage is every hour at work at its site's wage."""
+    settings = replace(r.Settings(), periods_per_year=1000, crossing=frozenset())
+    economy = economy_of((FOOD,), {FOOD: "food"}, capital_trade=FOOD)
+
+    def world(owners: int, unpaid: int) -> s.Quantities:
+        cut = r.Recut(
+            inputs={},
+            households={},
+            exports={},
+            equipment=F(0),
+            import_share={FOOD: F(0)},
+            domestic_output={FOOD: F(1000)},
+            accounts_payroll={FOOD: F(1)},
+            accounts_jobs={FOOD: 10 + owners},
+            accounts_margin={FOOD: F(1, 10)},
+            moved={},
+            dropped={},
+        )
+        count = r.TradeCount(10, owners, 0, 32_000 * 10**6, 10, 1, 0, 0, 0, unpaid)
+        census = r.Census(
+            trades={FOOD: count},
+            households={},
+            places=(),
+            abroad={},
+            firm_assignment={},
+            retail_assignment={},
+            crossing_force={},
+            workers_per_machine={},
+            sha256="",
+        )
+        return s.quantities(cut, census, settings, economy)
+
+    q = world(5, 19_200 * 10**6)
+    # floor((32,000 + 19,200) x 10^6 / (15 x 160)) = floor(320 x 10^6 / 15) micros.
+    assert q.wage[FOOD] == F(21_333_333, 10**6)
+    assert q.unpaid_labor[FOOD] == F(21_333_333, 10**6) * 2_400 - 32_000
+    assert q.unpaid_labor[FOOD] == F(191_999_992, 10_000)
+    # With no owner the wage is today's.
+    assert world(0, 0).wage[FOOD] == 20
+
+
+def test_a_public_workplace_earns_none_of_the_owners_pay() -> None:
+    """Task 14p, decision 2: 60 employees (20 public), 40 owners, OI 1,000 of which U 700, mu 0:
+    the public part is 300 x 20 / 100, not 1,000 x 20 / 60."""
+    trade = count_of(
+        HS,
+        employee_persons=60,
+        working_owner_persons=40,
+        public_employee_persons=20,
+        public_payroll_micros=6_000 * 10**6,
+        payroll_micros=18_000 * 10**6,
+        unpaid_work_micros=12_000 * 10**6,
+    )
+    by_trade = s.public_owned_by_trade({HS: F(1000)}, {}, {HS: trade}, {HS: F(700)})
+    assert by_trade == {HS: F(60)}
+    assert s.public_owned_income({HS: F(1000)}, {}, {HS: trade}, {HS: F(700)}) == 60
+    # The margin term compares the public payroll with the trade's wage over every hour at work:
+    # 60 + 1/10 x (6,000 - 30,000 x 20 / 100).
+    assert s.public_owned_income({HS: F(1000)}, {HS: F(1, 10)}, {HS: trade}, {HS: F(700)}) == 60
+    with pytest.raises(ReferenceBuildError, match=r"^public_owned_income: household_services$"):
+        s.public_owned_income({HS: F(1000)}, {}, {HS: trade}, {})
+    with pytest.raises(ReferenceBuildError, match=r"^negative_operating_income: household_"):
+        s.public_owned_income({HS: F(600)}, {}, {HS: trade}, {HS: F(700)})
+    # A trade with no unpaid work keeps today's rule to the last digit, whatever `unpaid` holds.
+    plain = count_of(FOOD, public_employee_persons=3, public_payroll_micros=600 * 10**6)
+    today = F(1000) * 3 / 10 + F(1, 4) * (600 - F(plain.payroll_micros, 10**6) * 3 / 10)
+    assert s.public_owned_income({FOOD: F(1000)}, {FOOD: F(1, 4)}, {FOOD: plain}, {}) == today
+    assert (
+        s.public_owned_income({FOOD: F(1000)}, {FOOD: F(1, 4)}, {FOOD: plain}, {FOOD: F(5)})
+        == today
+    )
+
+
+def test_a_good_s_share_is_of_home_use() -> None:
+    """Task 14p, decision 4: output 80, imports 20, exports 25, every buyer importing (cover =
+    IMP = 20 / 100): the share is the imports over home use, 20 / 75."""
+    share = s.home_share_of(F(20, 100), F(80), F(20), F(25))
+    assert share == F(20, 75)
+    assert r.half_up(10_000 * share) == 2_667
+    assert r.half_up(10_000 * F(20, 100)) == 2_000  # the old rule's figure
+    with pytest.raises(ReferenceBuildError, match=r"^import_coverage"):
+        s.home_share_of(F(20, 100), F(80), F(20), F(100))
+    # The solve's own price of that good at a seller abroad blends at 20/75.
+    q = world_q()
+    o = run(q, one_place())
+    p, mu = o.prices.prices, o.prices.margins
+    seller = r.Seller(20 * 10**6, "r1")
+    rho = o.markup
+    p_r = p[FOOD] + (q.wages_abroad["r1"][FOOD] - q.wage[FOOD]) * q.hours_per_dollar[FOOD] * (
+        1 + mu[FOOD]
+    )
+    charge = rho * p[FOOD] * 20 / q.wage[SHOP]
+    blended = s._own_price(FOOD, seller, p, mu, q, SMALL, rho, {FOOD: share})
+    assert blended == p[FOOD] * (1 - share) + p_r * share + charge
+    # The opening holds each stored good's share of home use.
+    x, m, exported = q.output[FOOD], q.imports[FOOD], o.exports[FOOD]
+    assert o.home_share[FOOD] == q.import_cover[FOOD] * (x + m) / (x + m - exported)
+
+
+def _machines_world(exports: int) -> tuple[r.Recut, r.Census, r.Settings, r.Economy]:
+    """Output 60 of machines, the accounts' imports 40 (IMP = 0.4) and exports `exports`; every
+    buyer of machines imports (the census assigns its whole force abroad)."""
+    economy = economy_of((FOOD, CAP), {FOOD: "food", CAP: "equipment"})
+    settings = replace(
+        r.Settings(),
+        periods_per_year=1000,
+        work_hours_per_person=1,
+        crossing=frozenset({"equipment"}),
+    )
+    cut = r.Recut(
+        inputs={},
+        households={},
+        exports={CAP: F(exports)},
+        equipment=F(0),
+        import_share={FOOD: F(0), CAP: F(2, 5)},
+        domestic_output={FOOD: F(100), CAP: F(60)},
+        accounts_payroll={FOOD: F(1), CAP: F(1)},
+        accounts_jobs={FOOD: 10, CAP: 10},
+        accounts_margin={FOOD: F(1, 10), CAP: F(1, 10)},
+        moved={},
+        dropped={},
+    )
+
+    def count(machines: int) -> r.TradeCount:
+        return r.TradeCount(10, 0, 0, 10**9, 10, 1, machines, 0, 0, 0)
+
+    region = lambda key: r.Region(key, 1, 1, 1, 1, {FOOD: 10**6, CAP: 10**6})  # noqa: E731
+    census = r.Census(
+        trades={FOOD: count(10), CAP: count(5)},
+        households={},
+        places=(),
+        abroad={"r1": region("r1")},
+        firm_assignment={("equipment", "r1", FOOD): 10, ("equipment", "r1", CAP): 10},
+        retail_assignment={},
+        crossing_force={},
+        workers_per_machine={},
+        sha256="",
+    )
+    return cut, census, settings, economy
+
+
+def test_machines_are_netted() -> None:
+    """Task 14p, decision 5: the country buys abroad what it bought less what it sold."""
+    cut, census, settings, economy = _machines_world(15)
+    q = s.quantities(cut, census, settings, economy)
+    assert q.output[CAP] == 60
+    assert q.imports[CAP] == 25  # 60 x 0.4 / 0.6 - 15
+    assert q.export_share.get(CAP, F(0)) == 0
+    assert q.accounts_machine_exports == 15
+    assert q.accounts_machine_imports == 40
+    assert q.import_cover[CAP] == F(25, 85)
+    share = s.home_share_of(q.import_cover[CAP], q.output[CAP], q.imports[CAP], F(0))
+    assert r.half_up(10_000 * share) == 2_941
+    cut, census, settings, economy = _machines_world(45)
+    with pytest.raises(ReferenceBuildError, match=r"^machines_netted: equipment$"):
+        s.quantities(cut, census, settings, economy)
 
 
 def _wear_world() -> tuple[s.Quantities, r.Settings, r.Economy]:

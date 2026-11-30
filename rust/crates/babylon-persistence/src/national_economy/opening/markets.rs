@@ -1308,11 +1308,14 @@ fn moved(price: &GamePrice, opening: Currency) -> Result<GamePrice> {
     })
 }
 
-/// The opening's national wage of a trade: `floor(payroll / (employee persons x hours))` over its domestic
-/// sites, the figure the builder solves with (the census's `payroll_micros_per_period`).
+/// The opening's national wage of a trade: `floor(sum of employed x hours x the site's wage / sum of employed x
+/// hours)` over its domestic sites. Every hour at work counts at its site's wage, the hours of working owners
+/// and unpaid family too (every domestic site has its wage, an owner-run one as well), because every hour at
+/// work makes product. It is the figure the builder solves with: the census's payroll and unpaid work over its
+/// persons at work (`payroll_micros_per_period` and `unpaid_work_micros_per_period`).
 ///
 /// # Errors
-/// `Policy` for a trade with no employee at home; `Arithmetic` on overflow.
+/// `Policy` for a trade with no one at work at home; `Arithmetic` on overflow.
 pub(super) fn opening_national_wage(
     builder: &Builder<'_>,
     trade: EconomicFunction,
@@ -1324,8 +1327,7 @@ pub(super) fn opening_national_wage(
         .values()
         .filter(|a| a.function == trade && matches!(a.location, EconomicLocation::County(_)))
     {
-        let site_hours =
-            super::quantity(actor.employee_persons, builder.policy.work_hours_per_person)?;
+        let site_hours = super::quantity(actor.employed, builder.policy.work_hours_per_person)?;
         payroll = payroll
             .checked_add(super::amount(site_hours, actor.wage)?.micro_units())
             .ok_or(NationalOpeningError::Arithmetic)?;
@@ -1940,9 +1942,9 @@ mod foreign_share_controls {
         );
         assert_eq!(
             foreign_share_bps(&policy, canada, "business_services"),
-            Ok(1_440)
+            Ok(1_597)
         );
-        assert_eq!(foreign_share_bps(&policy, wayne(), "food"), Ok(1_102));
+        assert_eq!(foreign_share_bps(&policy, wayne(), "food"), Ok(1_194));
         let fixture = NationalGamePolicy::parse(&uncrossed_text()).expect("the text admits");
         assert_eq!(
             foreign_share_bps(&fixture, wayne(), "business_services"),

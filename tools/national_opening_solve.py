@@ -55,6 +55,11 @@ def _fail(code: str, what: str = "") -> ReferenceBuildError:
     return ReferenceBuildError(f"{code}: {what}" if what else code)
 
 
+def _at_work(count: TradeCount) -> int:
+    """A trade's persons at work: its employees, working owners and unpaid family."""
+    return count.employee_persons + count.working_owner_persons + count.unpaid_family_persons
+
+
 def _private(economy: Economy) -> list[str]:
     """The trades with a price: every trade with a product but public provision."""
     return [t for t in economy.trades if t in economy.product and t != economy.public_trade]
@@ -98,6 +103,11 @@ class Quantities:
     business_demand: Mapping[str, Fraction]
     service_import_bps: Mapping[str, int]
     wages_abroad: Mapping[str, Mapping[str, Fraction]]
+    # The accounts' own volumes of machines, before they are netted (Task 14p, decision 5), in the
+    # unit of `output`: exports `xs x x` and imports `x x IMP / (1 - IMP)`, half up. 0 when the
+    # capital trade does not cross.
+    accounts_machine_exports: Fraction = _ZERO
+    accounts_machine_imports: Fraction = _ZERO
 
 
 def _imports_of_goods(
@@ -203,19 +213,23 @@ def quantities(
     recut: Recut, census: Census, settings: Settings, economy: Economy = TWELVE
 ) -> Quantities:
     """The quantities of the opening (decisions 1 to 3): hours and wages from the census,
-    output and coefficients from the re-cut, imports and who sells them."""
+    output and coefficients from the re-cut, imports and who sells them.
+
+    A trade's wage counts every hour at work at its site's wage (Task 14p, decision 1): the
+    payroll and the unpaid work of its working owners and unpaid family over its persons at work.
+    Machines are netted of the accounts' exports where the capital trade crosses (decision 5)."""
     hpp = settings.work_hours_per_person
     hours: dict[str, int] = {}
     wage: dict[str, Fraction] = {}
     unpaid: dict[str, Fraction] = {}
     for j in economy.trades:
         count = census.trades[j]
-        at_work = count.employee_persons + count.working_owner_persons + count.unpaid_family_persons
+        at_work = _at_work(count)
         if count.employee_persons <= 0 or recut.accounts_jobs[j] <= 0:
             raise _fail("quantities_empty", j)
         hours[j] = at_work * hpp
         # Rounding rule: the wage is the integer floor of micros an hour (the compiler's).
-        wage_micros = count.payroll_micros // (count.employee_persons * hpp)
+        wage_micros = (count.payroll_micros + count.unpaid_work_micros) // (at_work * hpp)
         wage[j] = Fraction(wage_micros, MICROS)
         unpaid[j] = wage[j] * hours[j] - Fraction(count.payroll_micros, MICROS)
     output: dict[str, Fraction] = {}
@@ -246,6 +260,21 @@ def quantities(
     for t in crossing_trades:
         # Rounding rule: imports a period, half up.
         imports[t] = Fraction(half_up(output[t] * imp[t] / (1 - imp[t])))
+    capital = economy.capital_trade
+    machine_exports = _ZERO
+    machine_imports = _ZERO
+    netted = capital in crossing_trades and settings.machine_trade == "net_of_exports"
+    if netted:
+        # Decision 5: the engine admits one maker of machines a process, so no region buys
+        # machines from the country; the country buys abroad what it bought less what it sold.
+        machine_exports = xs.get(capital, _ZERO) * output[capital]
+        machine_imports = imports[capital]
+        # Rounding rule: imports a period, half up.
+        net = half_up(output[capital] * imp[capital] / (1 - imp[capital]) - machine_exports)
+        if net < 0:
+            raise _fail("machines_netted", economy.product[capital])
+        imports[capital] = Fraction(net)
+        xs[capital] = _ZERO
     final: dict[str, Fraction] = {}
     for i in economy.trades:
         if i not in economy.product:
@@ -263,13 +292,17 @@ def quantities(
     cover: dict[str, Fraction] = {}
     demand: dict[str, Fraction] = {}
     bps: dict[str, int] = {}
-    # The coefficients and hours are on their grids: the weights read them as held.
+    # The coefficients and hours are on their grids: the weights read them as held. Netted
+    # machines' cover follows the netted volume (decision 5).
+    share_on_grid = dict(imp)
+    if netted:
+        share_on_grid[capital] = imports[capital] / (output[capital] + imports[capital])
     recut_on_grid = Recut(
         inputs=recut.inputs,
         households=recut.households,
         exports=recut.exports,
         equipment=recut.equipment,
-        import_share=imp,
+        import_share=share_on_grid,
         domestic_output=recut.domestic_output,
         accounts_payroll=recut.accounts_payroll,
         accounts_jobs=recut.accounts_jobs,
@@ -338,6 +371,8 @@ def quantities(
         business_demand=demand,
         service_import_bps=bps,
         wages_abroad=wages_abroad,
+        accounts_machine_exports=machine_exports,
+        accounts_machine_imports=machine_imports,
     )
 
 
@@ -545,6 +580,26 @@ class Opening:
     posted: Mapping[str, Fraction] = field(default_factory=dict)
     tier_quantities: Mapping[str, Fraction] = field(default_factory=dict)
     ben_by_account: Mapping[tuple[str, HouseholdKey], Fraction] = field(default_factory=dict)
+    # Task 14p, decision 4: each stored good's share bought abroad of what home buyers use, by
+    # TRADE; decision 2: each trade's public-owned income, by TRADE.
+    home_share: Mapping[str, Fraction] = field(default_factory=dict)
+    public_owned_by_trade: Mapping[str, Fraction] = field(default_factory=dict)
+
+
+def home_share_of(
+    cover: Fraction, output: Fraction, imports: Fraction, exports: Fraction
+) -> Fraction:
+    """A good's share bought abroad of its home use (Task 14p, decision 4): `cover x (x + m) /
+    (x + m - X)`, the accounts' imports over what home buyers use, since the compiler applies the
+    written share to what home buyers require. A home use of 0 or less, or a share above 1, is
+    `import_coverage`."""
+    home_use = output + imports - exports
+    if home_use <= 0:
+        raise _fail("import_coverage")
+    share = cover * (output + imports) / home_use
+    if share > 1:
+        raise _fail("import_coverage")
+    return share
 
 
 def _own_price(
@@ -555,8 +610,11 @@ def _own_price(
     q: Quantities,
     economy: Economy,
     rho: Fraction,
+    home_share: Mapping[str, Fraction],
 ) -> Fraction:
-    """An account's own price of a need at its seller's wage (decision 10)."""
+    """An account's own price of a need at its seller's wage (decision 10). A shop good at a seller
+    abroad blends at its share of home use (Task 14p, decision 4), as the compiler blends at the
+    written share."""
     p = o_p[trade]
     shop = economy.shop_trade
     if economy.product[trade] in economy.shop_goods and shop is not None:
@@ -566,7 +624,7 @@ def _own_price(
         charge = rho * p * w / q.wage[shop]
         if seller.abroad is None:
             return p + charge
-        cover = q.import_cover.get(trade, _ZERO)
+        cover = home_share.get(trade, _ZERO)
         p_r = _region_price(q, o_p, mu, trade, seller.abroad)
         return p * (1 - cover) + p_r * cover + charge
     if seller is None:
@@ -677,6 +735,7 @@ def _account_cost(
     economy: Economy,
     rho: Fraction,
     fee: Fraction,
+    home_share: Mapping[str, Fraction],
 ) -> Fraction:
     """`c1own`: the account's tier 1 a person at its own sellers' prices, plus the fee."""
     trade_of = _trade_of(economy)
@@ -684,7 +743,7 @@ def _account_cost(
 
     def price(product: str) -> Fraction:
         seller = place.sellers[key].get(product)
-        return _own_price(trade_of[product], seller, o_p, mu, q, economy, rho)
+        return _own_price(trade_of[product], seller, o_p, mu, q, economy, rho, home_share)
 
     person_cost = sum((n.t1q[x] * price(x) for x in economy.person_needs), _ZERO)
     household_cost = _ZERO
@@ -721,24 +780,55 @@ def grant_wear(
     return equipment * machines / in_use
 
 
-def public_owned_income(
-    oi: Mapping[str, Fraction], mu: Mapping[str, Fraction], trades: Mapping[str, TradeCount]
-) -> Fraction:
-    """`PO`: each trade's operating income over its public employees' share of persons, plus the
-    margin on the public payroll above that share of the trade's payroll (decision 8). A trade
-    with no margin (the shop, public provision) has no second term. Payrolls in dollars."""
-    total = _ZERO
+def public_owned_by_trade(
+    oi: Mapping[str, Fraction],
+    mu: Mapping[str, Fraction],
+    trades: Mapping[str, TradeCount],
+    unpaid: Mapping[str, Fraction],
+) -> dict[str, Fraction]:
+    """Each trade's public-owned income (decision 8; Task 14p, decision 2). A public workplace
+    earns its share of the trade's product by its hours and none of the owners' imputed pay.
+
+    For a trade with unpaid work (`unpaid_work_micros > 0`): `(OI - U) x public employees /
+    persons at work + mu x (public payroll - (payroll + unpaid work) x public employees / persons
+    at work)`, `U` the trade's `unpaid` (missing: `public_owned_income: <trade>`; `OI - U` below 0:
+    `negative_operating_income: <trade>`). For a trade with none, the operating income over the
+    public employees' share of employees plus the margin on the public payroll above that share of
+    the trade's payroll. A trade with no margin (the shop, public provision) has no second term.
+    Payrolls in dollars."""
+    out: dict[str, Fraction] = {}
     for j, value in oi.items():
         site = trades[j]
         if site.employee_persons <= 0:
             continue
-        share = Fraction(site.public_employee_persons, site.employee_persons)
-        total += value * share
+        public = Fraction(site.public_payroll_micros, MICROS)
+        if site.unpaid_work_micros > 0:
+            if j not in unpaid:
+                raise _fail("public_owned_income", j)
+            product = value - unpaid[j]
+            if product < 0:
+                raise _fail("negative_operating_income", j)
+            share = Fraction(site.public_employee_persons, _at_work(site))
+            paid = Fraction(site.payroll_micros + site.unpaid_work_micros, MICROS)
+            owned = product * share
+        else:
+            share = Fraction(site.public_employee_persons, site.employee_persons)
+            paid = Fraction(site.payroll_micros, MICROS)
+            owned = value * share
         if j in mu:
-            payroll = Fraction(site.payroll_micros, MICROS)
-            public = Fraction(site.public_payroll_micros, MICROS)
-            total += mu[j] * (public - payroll * share)
-    return total
+            owned += mu[j] * (public - paid * share)
+        out[j] = owned
+    return out
+
+
+def public_owned_income(
+    oi: Mapping[str, Fraction],
+    mu: Mapping[str, Fraction],
+    trades: Mapping[str, TradeCount],
+    unpaid: Mapping[str, Fraction],
+) -> Fraction:
+    """`PO`: the sum of `public_owned_by_trade`."""
+    return sum(public_owned_by_trade(oi, mu, trades, unpaid).values(), _ZERO)
 
 
 def opening(
@@ -755,6 +845,18 @@ def opening(
     p, mu = prices.prices, prices.margins
     private = _private(economy)
     tr = _trade(q, p, mu, settings, economy)
+    # Task 14p, decision 4: each stored good's share bought abroad of what home buyers use.
+    home_share: dict[str, Fraction] = {}
+    for i, cover in sorted(q.import_cover.items()):
+        product = economy.product[i]
+        if product not in economy.storable:
+            continue
+        try:
+            home_share[i] = home_share_of(
+                cover, q.output[i], q.imports[i], tr.exports.get(i, _ZERO)
+            )
+        except ReferenceBuildError:
+            raise _fail("import_coverage", product) from None
     nm = sum(q.machines.get(t, 0) for t in economy.trades)
     wear = {
         t: prices.equipment * q.machines[t] / nm
@@ -789,7 +891,7 @@ def opening(
             count = place.keys[key]
             if count.persons <= 0:
                 continue
-            c1 = _account_cost(place, key, needs, p, mu, q, economy, rho, fee)
+            c1 = _account_cost(place, key, needs, p, mu, q, economy, rho, fee, home_share)
             own_cost[(place.label, key)] = c1
             paid = count.persons if key != _RESIDENCE else count.persons - count.employed
             if paid <= 0:
@@ -821,7 +923,10 @@ def opening(
         if value < 0:
             raise _fail("negative_operating_income", pub)
         oi[pub] = value
-    po = public_owned_income(oi, {j: mu[j] for j in private if j != shop}, census.trades)
+    po_by_trade = public_owned_by_trade(
+        oi, {j: mu[j] for j in private if j != shop}, census.trades, q.unpaid_labor
+    )
+    po = sum(po_by_trade.values(), _ZERO)
     wages = sum((Fraction(c.payroll_micros, MICROS) for c in census.trades.values()), _ZERO)
     oi_total = sum(oi.values(), _ZERO)
     persons = needs.persons
@@ -901,6 +1006,8 @@ def opening(
         posted=needs.posted,
         tier_quantities=needs.t1q,
         ben_by_account=ben_by_account,
+        home_share=home_share,
+        public_owned_by_trade=po_by_trade,
     )
 
 
@@ -1011,8 +1118,11 @@ __all__ = [
     "Opening",
     "Prices",
     "Quantities",
+    "home_share_of",
     "largest_with_nothing_kept",
     "opening",
+    "public_owned_by_trade",
+    "public_owned_income",
     "quantities",
     "solve",
     "solve_prices",

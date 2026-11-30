@@ -400,7 +400,11 @@ def _plural_subject(doc: str) -> str:
 
 def _enum_block(enum: str, doc: str, items: Sequence[tuple[str, str, str]]) -> list[str]:
     """Lines for an enum with ``ALL`` and ``name``; items are (variant, name, usage)."""
-    lines = [f"/// {doc}", "#[derive(Clone, Copy, Debug, PartialEq, Eq)]", f"pub enum {enum} {{"]
+    lines = [
+        f"/// {doc}",
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]",
+        f"pub enum {enum} {{",
+    ]
     for variant, _, usage in items:
         lines += [f"    /// {usage}", f"    {variant},"]
     lines += [
@@ -525,7 +529,7 @@ def render_theme(tokens: Tokens) -> str:
         "// Do not edit: change tokens.json and run `mise run interface:theme`.",
         "",
         "/// A colour theme.",
-        "#[derive(Clone, Copy, Debug, PartialEq, Eq)]",
+        "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]",
         "pub enum ThemeId {",
         "    /// The player's view: known facts only.",
         "    Play,",

@@ -2,7 +2,7 @@
 // Do not edit: change tokens.json and run `mise run interface:theme`.
 
 /// A colour theme.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ThemeId {
     /// The player's view: known facts only.
     Play,
@@ -11,7 +11,7 @@ pub enum ThemeId {
 }
 
 /// A colour token of the design system.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ColorToken {
     /// Dead space behind every plate and the page ground. Play: `palette::FIELD`. Observer: `observer_theme::INK`.
     Field,
@@ -288,7 +288,7 @@ pub struct TypeSpec {
 }
 
 /// A type style of the design system.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TypeStyle {
     /// The subject name on a wiki page masthead. One per page.
     WikiTitle,

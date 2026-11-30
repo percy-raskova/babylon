@@ -1,7 +1,10 @@
 //! The plugin that installs the theme, the fonts and the painting system.
 
+use bevy::asset::Assets;
+use bevy::image::Image;
 use bevy::prelude::{App, IntoScheduleConfigs, Plugin, SystemSet, Update};
 
+use super::cut_images::{self, CutImages};
 use super::{fonts, themed, Theme};
 
 /// Where the plugin gets its fonts.
@@ -65,9 +68,27 @@ impl Plugin for InterfaceThemePlugin {
             Update,
             InterfaceSystems::Follow.before(InterfaceSystems::Paint),
         );
+        app.init_resource::<CutImages>();
+        match self.fonts {
+            // The game's form runs beside the default plugins, whose image
+            // plugin owns `Assets<Image>`; a missing one stops here.
+            FontMode::Embedded => {
+                app.world().resource::<Assets<Image>>();
+            }
+            // With no asset plugin, `Assets<Image>` is a plain resource with its
+            // own handle provider, so the painting system can add images.
+            FontMode::Headless => {
+                app.init_resource::<Assets<Image>>();
+            }
+        }
         app.add_systems(
             Update,
-            (themed::apply_theme, themed::apply_ramp).in_set(InterfaceSystems::Paint),
+            (
+                themed::apply_theme,
+                themed::apply_ramp,
+                cut_images::apply_cut_images,
+            )
+                .in_set(InterfaceSystems::Paint),
         );
     }
 }

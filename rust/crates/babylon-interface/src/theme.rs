@@ -1,5 +1,7 @@
 //! The design tokens as Rust constants.
 
+mod cut_frame;
+pub mod cut_images;
 mod fonts;
 mod generated;
 mod palette;
@@ -7,6 +9,10 @@ mod plugin;
 pub mod text;
 pub mod themed;
 
+pub use cut_frame::{
+    draw_frame, draw_shadow, CutFace, CutFrameSpec, CutImage, CutImageError, CutShadowSpec,
+};
+pub use cut_images::{CutImages, ThemedCutFrame, ThemedCutShadow};
 pub use fonts::InterfaceFonts;
 pub use generated::*;
 pub use palette::Theme;

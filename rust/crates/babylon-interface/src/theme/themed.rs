@@ -134,9 +134,13 @@ pub struct ThemedRamp;
 /// The pixel rows of a chrome bar, top to bottom: each band's token and the
 /// pixel where it starts and ends, measured from the node's top. A hard band is
 /// two stops at one pixel.
-fn chrome_bands(bar: ChromeBar) -> [(ColorToken, f32, f32); 5] {
-    let top = bar.inset;
-    let height = bar.height - 2.0 * bar.inset;
+///
+/// This is the one band rule. The gradient bar and the chrome face of a cut
+/// frame both call it, so the two cannot differ. The bands are laid out as if
+/// the bar were `height - 2 * inset` tall and began `inset` below the top.
+pub(super) fn chrome_bands(height: f32, inset: f32) -> [(ColorToken, f32, f32); 5] {
+    let top = inset;
+    let height = height - 2.0 * inset;
     [
         (ColorToken::Chrome1, top, top + 2.0),
         (ColorToken::Chrome2, top + 2.0, top + height - 6.0),
@@ -148,7 +152,7 @@ fn chrome_bands(bar: ChromeBar) -> [(ColorToken, f32, f32); 5] {
 
 /// The gradient stops of a chrome bar: two stops for each band.
 pub(super) fn chrome_bar_stops(theme: Theme, bar: ChromeBar) -> Vec<ColorStop> {
-    chrome_bands(bar)
+    chrome_bands(bar.height, bar.inset)
         .into_iter()
         .flat_map(|(token, start, end)| {
             let color = theme.color(token);

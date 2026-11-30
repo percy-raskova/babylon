@@ -73,7 +73,8 @@ struct KeyState {
     focused: bool,
 }
 
-/// The look of a key of `kind` in `state`.
+/// The look of a key of `kind` in `state`. Hover and press frame the key in
+/// gold, or in ink on the primary key's gold face.
 fn look_for(kind: KeyKind, state: KeyState) -> Look {
     if state.engagement == Engagement::Disabled {
         return Look {
@@ -92,10 +93,16 @@ fn look_for(kind: KeyKind, state: KeyState) -> Look {
     };
     let pressed = state.engagement == Engagement::Pressed;
     let framed = pressed || state.engagement == Engagement::Hovered;
+    // A gold frame would vanish into the gold face, so the primary key frames in ink.
+    let frame = if kind == KeyKind::Primary {
+        ColorToken::Ink
+    } else {
+        ColorToken::Gold
+    };
     Look {
         face,
         border: if framed {
-            ThemedBorder::all(ColorToken::Gold)
+            ThemedBorder::all(frame)
         } else {
             ThemedBorder::bevel(ColorToken::Chrome1, ColorToken::Chrome3)
         },
@@ -152,7 +159,8 @@ fn wear(key: &mut EntityCommands, theme: Theme, look: Look) {
 /// carries a `TabGroup`: the page root or an overlay's plate owns the group and
 /// the key never does, so a key outside a tab group cannot take keyboard focus.
 /// A disabled key stays in the tab order and shows its focus ring, but never
-/// activates. A pressed key moves by a visual translation, so the layout around
+/// activates. A hovered or pressed key wears a gold frame, except the primary
+/// key, whose gold face would hide it: that frame is ink. A pressed key moves by a visual translation, so the layout around
 /// it never shifts.
 pub fn key(
     commands: &mut Commands,
@@ -288,6 +296,10 @@ mod tests {
 
     fn gold_frame() -> ThemedBorder {
         ThemedBorder::all(ColorToken::Gold)
+    }
+
+    fn ink_frame() -> ThemedBorder {
+        ThemedBorder::all(ColorToken::Ink)
     }
 
     fn background_of(app: &App, key: Entity) -> Option<ColorToken> {
@@ -474,6 +486,38 @@ mod tests {
     }
 
     #[test]
+    fn hover_gives_the_gold_key_an_ink_frame_and_the_other_kinds_a_gold_one() {
+        let mut app = key_app();
+        for (kind, frame) in [
+            (KeyKind::Primary, ink_frame()),
+            (KeyKind::Plain, gold_frame()),
+            (KeyKind::Chrome, gold_frame()),
+        ] {
+            let key = spawn_key(&mut app, kind);
+            set_hover(&mut app, key, Hovered(true));
+            assert_eq!(border_of(&app, key), Some(frame), "{kind:?}");
+            set_hover(&mut app, key, Hovered(false));
+            assert_eq!(border_of(&app, key), Some(bevel()), "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn the_painted_ink_frame_of_a_hovered_gold_key_is_the_themes_ink_in_both_themes() {
+        for theme in [Theme::play(), Theme::observer()] {
+            let mut app = key_app();
+            *app.world_mut().resource_mut::<Theme>() = theme;
+            let key = spawn_key(&mut app, KeyKind::Primary);
+            set_hover(&mut app, key, Hovered(true));
+            let ink = theme.color(ColorToken::Ink);
+            let painted = app.world().entity(key).get::<BorderColor>().copied();
+            assert_eq!(painted.map(|b| b.top), Some(ink));
+            assert_eq!(painted.map(|b| b.right), Some(ink));
+            assert_eq!(painted.map(|b| b.bottom), Some(ink));
+            assert_eq!(painted.map(|b| b.left), Some(ink));
+        }
+    }
+
+    #[test]
     fn the_painted_border_follows_the_themed_border() {
         let mut app = key_app();
         let key = spawn_key(&mut app, KeyKind::Plain);
@@ -491,7 +535,7 @@ mod tests {
         let rest_node = test_support::node_of(app.world(), key);
         app.world_mut().entity_mut(key).insert(Pressed);
         app.update();
-        assert_eq!(border_of(&app, key), Some(gold_frame()));
+        assert_eq!(border_of(&app, key), Some(ink_frame()));
         assert_eq!(shadow_of(&app, key), None);
         assert!(!app.world().entity(key).contains::<BoxShadow>());
         assert_eq!(background_of(&app, key), Some(ColorToken::Gold));

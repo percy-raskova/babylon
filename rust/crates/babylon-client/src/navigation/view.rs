@@ -59,6 +59,12 @@ impl Navigation<'_> {
         self.world_live.is_some()
     }
 
+    /// Whether the world is live with no popover over it: the position `in_game()` names.
+    #[must_use]
+    pub fn world_clear(&self) -> bool {
+        self.snapshot().world_clear()
+    }
+
     /// Whether the title shows the comparison page.
     #[must_use]
     pub fn comparing(&self) -> bool {

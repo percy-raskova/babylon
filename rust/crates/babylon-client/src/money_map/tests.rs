@@ -65,10 +65,13 @@ fn payment_locations_name_foreign_and_dependency_markets() {
     assert_eq!(rail::location(None, atlas), "Location unreported");
 }
 
-use super::state::{Action, Connection, ConnectionKey, MoneyView, Page, Scope, Status, Target};
+use super::state::{
+    Action, Connection, ConnectionKey, MoneyView, Observation, Page, Scope, Status, Target,
+};
 use crate::atlas::CountyAtlas;
 use crate::map::{CountyMapScope, SelectedCounty};
 use crate::map_economy_lens::MapLens;
+use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_focus::ObserverKeyboardActivate;
 use crate::observer_io::tests as observer_io_tests;
@@ -76,6 +79,7 @@ use crate::observer_ui::{ObserverFrame, ObserverUiState};
 use crate::production::PrimaryView;
 use babylon_persistence::identity::CampaignId;
 use bevy::a11y::AccessibilityNode;
+use bevy::ecs::system::RunSystemOnce as _;
 use bevy::picking::backend::HitData;
 use bevy::picking::pointer::{Location, PointerButton, PointerId};
 use bevy::prelude::*;
@@ -115,8 +119,6 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
         .init_resource::<PrimaryView>()
         .insert_resource(ObserverUiState {
             lens: MapLens::Money,
-            menu_open: false,
-            splash_visible: false,
             ..default()
         })
         .insert_resource(MoneyView {
@@ -124,7 +126,9 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
             rows,
             status: Status::Ready,
             ..default()
-        });
+        })
+        .add_plugins(NavigationPlugin);
+    support::put_at(&mut app, NavigationSnapshot::in_game());
     let entity = app
         .world_mut()
         .spawn(Target {
@@ -136,6 +140,36 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
         .observe(state::keyboard)
         .id();
     (app, entity, scope, chosen)
+}
+
+#[test]
+fn the_money_map_is_interactive_only_in_a_live_world_with_no_popover() {
+    for position in crate::observer_map3d::scene::projection_fixture::covered_positions()
+        .into_iter()
+        .chain([NavigationSnapshot::in_game()])
+    {
+        let (mut app, ..) = interaction_fixture();
+        support::put_at(&mut app, position);
+        let interactive = app
+            .world_mut()
+            .run_system_once(|observation: Observation| observation.interactive())
+            .expect("the observation reads the fixture");
+        assert_eq!(
+            interactive,
+            position == NavigationSnapshot::in_game(),
+            "money map at {position:?}"
+        );
+    }
+    let (mut app, ..) = interaction_fixture();
+    app.world_mut()
+        .resource_mut::<ObserverUiState>()
+        .history_open = true;
+    assert!(
+        !app.world_mut()
+            .run_system_once(|observation: Observation| observation.interactive())
+            .expect("the observation reads the fixture"),
+        "the history drawer still covers the live world"
+    );
 }
 
 #[test]

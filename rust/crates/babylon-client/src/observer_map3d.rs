@@ -16,6 +16,7 @@ use bevy::window::PrimaryWindow;
 use crate::atlas::CountyAtlas;
 use crate::map::{HoveredCounty, SelectedCounty};
 use crate::map_economy_lens::MapLens;
+use crate::navigation::Navigation;
 use crate::observer::ObserverSession;
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
@@ -222,6 +223,10 @@ fn county_prism(
     (body, outline)
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "Bevy injects each independent resource the observer reads"
+)]
 fn hover_county(
     over: On<PointerOver>,
     overlays: OrganizerOverlays,
@@ -229,18 +234,15 @@ fn hover_county(
     counties: Query<&CountySlab>,
     view: Res<PrimaryView>,
     ui: Res<ObserverUiState>,
+    navigation: Navigation,
     mut hovered: ResMut<HoveredCounty>,
 ) {
-    if !matches!(*view, PrimaryView::Map | PrimaryView::Organizer)
-        || ui.menu_open
-        || ui.splash_visible
-        || ui.comparison_open
-    {
+    if !matches!(*view, PrimaryView::Map | PrimaryView::Organizer) || !navigation.world_live() {
         return;
     }
     if *view == PrimaryView::Organizer
         && (ui.history_open
-            || ui.disclosure.is_some()
+            || !navigation.world_clear()
             || windows.single().is_ok_and(|window| {
                 overlay_contains(&overlays, over.pointer.position * window.scale_factor())
             }))
@@ -269,14 +271,12 @@ fn select_county(
     click: On<PointerClick>,
     counties: Query<&CountySlab>,
     view: Res<PrimaryView>,
-    ui: Res<ObserverUiState>,
+    navigation: Navigation,
     mut selected: ResMut<SelectedCounty>,
 ) {
     if click.button != PointerButton::Primary
         || *view != PrimaryView::Map
-        || ui.menu_open
-        || ui.splash_visible
-        || ui.comparison_open
+        || !navigation.world_live()
     {
         return;
     }
@@ -389,16 +389,14 @@ fn legend_rect(world: Rect, measured: Vec2) -> Option<Rect> {
 fn place_legend(
     view: Res<PrimaryView>,
     ui: Res<ObserverUiState>,
+    navigation: Navigation,
     viewport: Res<ObserverViewport>,
     scale: Res<UiScale>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut legends: Query<(&ComputedNode, &mut Node, &mut Visibility), With<MapLegend>>,
 ) {
     let active = *view == PrimaryView::Map
-        && !ui.menu_open
-        && !ui.splash_visible
-        && !ui.comparison_open
-        && ui.disclosure.is_none()
+        && navigation.world_clear()
         && !matches!(ui.lens, MapLens::Money | MapLens::Relationships);
     for (computed, mut node, mut visibility) in &mut legends {
         let placement = viewport
@@ -449,7 +447,13 @@ fn overlay_contains(overlays: &OrganizerOverlays, point: Vec2) -> bool {
 
 #[cfg(test)]
 pub(crate) fn assert_paper_blocks_navigation(app: &mut App, point: Vec2) {
+    use crate::navigation::{Overlay, Popover, Screen};
     use bevy::ecs::system::RunSystemOnce as _;
+    // The organizer's test apps are built and finished without `NavigationPlugin`: hold them at
+    // the live world with the three states the position reads.
+    app.insert_resource(State::new(Screen::InGame))
+        .insert_resource(State::new(Overlay::None))
+        .insert_resource(State::new(Popover::None));
     app.init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<ButtonInput<KeyCode>>()
         .insert_resource(AccumulatedMouseMotion {
@@ -492,6 +496,7 @@ struct NavigationInput<'w, 's> {
     money: Option<Res<'w, MoneyView>>,
     viewport: Res<'w, ObserverViewport>,
     ui: Res<'w, ObserverUiState>,
+    position: Navigation<'w>,
     view: Res<'w, PrimaryView>,
     mouse: Res<'w, ButtonInput<MouseButton>>,
     keys: Res<'w, ButtonInput<KeyCode>>,
@@ -520,10 +525,7 @@ fn navigate(
         && input.ui.lens == MapLens::Money
         && input.money.as_deref().is_some_and(MoneyView::shows_sankey))
         || !matches!(*input.view, PrimaryView::Map | PrimaryView::Organizer)
-        || input.ui.menu_open
-        || input.ui.splash_visible
-        || input.ui.comparison_open
-        || input.ui.disclosure.is_some()
+        || !input.position.world_clear()
         || (*input.view == PrimaryView::Organizer
             && (input.ui.history_open
                 || input
@@ -858,8 +860,8 @@ mod tests {
     use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
 
     use crate::map_economy_lens::EconomyMetric;
+    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot, PopoverKind};
     use crate::observer_layout::{HistoryDrawerState, ObserverLayout};
-    use crate::observer_ui::ObserverDisclosure;
     use babylon_persistence::identity::CampaignId;
     use bevy::asset::AssetPlugin;
     use bevy::ecs::system::RunSystemOnce;
@@ -884,11 +886,8 @@ mod tests {
             16,
         )))
         .insert_resource(PrimaryView::Map)
-        .insert_resource(ObserverUiState {
-            menu_open: false,
-            splash_visible: false,
-            ..default()
-        })
+        .init_resource::<ObserverUiState>()
+        .add_plugins(NavigationPlugin)
         .insert_resource(ObserverViewport(Some(Rect::from_corners(
             Vec2::ZERO,
             Vec2::splat(500.0),
@@ -899,6 +898,7 @@ mod tests {
         })
         .insert_resource(MapOrbit::new(200.0))
         .add_systems(Update, navigate);
+        support::put_at(&mut app, NavigationSnapshot::in_game());
         let mut window = Window::default();
         window.set_cursor_position(Some(Vec2::splat(100.0)));
         let window = app.world_mut().spawn((window, PrimaryWindow)).id();
@@ -1079,12 +1079,14 @@ mod tests {
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .clear();
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure =
-            Some(ObserverDisclosure::Time);
+        support::put_at(
+            &mut app,
+            NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+        );
         app.world_mut()
             .run_system(navigate)
             .expect("drawer opens midgesture");
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure = None;
+        support::put_at(&mut app, NavigationSnapshot::in_game());
         app.world_mut().run_system(navigate).expect("drawer closes");
         assert_eq!(app.world().resource::<MapOrbit>().transform(), started);
     }
@@ -1119,14 +1121,14 @@ mod tests {
         ))
         .insert_resource(PrimaryView::Map)
         .insert_resource(ObserverUiState {
-            splash_visible: false,
-            menu_open: false,
             lens: MapLens::Qcew(EconomyMetric::Employment),
             ..default()
         })
+        .add_plugins(NavigationPlugin)
         .init_resource::<ObserverViewport>()
         .init_resource::<UiScale>()
         .add_systems(Update, place_legend);
+        support::put_at(&mut app, NavigationSnapshot::in_game());
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         let legend = app
             .world_mut()
@@ -1200,8 +1202,10 @@ mod tests {
             Visibility::Hidden
         );
         *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Map;
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure =
-            Some(ObserverDisclosure::Lens);
+        support::put_at(
+            &mut app,
+            NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+        );
         app.update();
         assert_eq!(
             *app.world()
@@ -1209,6 +1213,60 @@ mod tests {
                 .expect("the fixture world holds the addressed component"),
             Visibility::Hidden
         );
+    }
+
+    fn positions_with_the_world_covered() -> [NavigationSnapshot; 8] {
+        scene::projection_fixture::covered_positions()
+    }
+
+    #[test]
+    fn legend_is_placed_only_in_a_live_world_with_no_popover() {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            crate::test_support::HeadlessVisibilityPlugin,
+        ))
+        .insert_resource(PrimaryView::Map)
+        .insert_resource(ObserverUiState {
+            lens: MapLens::Qcew(EconomyMetric::Employment),
+            ..default()
+        })
+        .add_plugins(NavigationPlugin)
+        .insert_resource(ObserverViewport(Some(Rect::new(16.0, 100.0, 620.0, 300.0))))
+        .insert_resource(UiScale(1.0))
+        .add_systems(Update, place_legend);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        let legend = app
+            .world_mut()
+            .spawn((
+                MapLegend,
+                ComputedNode {
+                    size: Vec2::new(500.0, 36.0),
+                    ..default()
+                },
+                Node::default(),
+                Visibility::Hidden,
+            ))
+            .id();
+        for position in positions_with_the_world_covered()
+            .into_iter()
+            .chain([NavigationSnapshot::in_game()])
+        {
+            support::put_at(&mut app, position);
+            app.update();
+            let expected = if position == NavigationSnapshot::in_game() {
+                Visibility::Visible
+            } else {
+                Visibility::Hidden
+            };
+            assert_eq!(
+                *app.world()
+                    .get::<Visibility>(legend)
+                    .expect("the legend keeps its visibility"),
+                expected,
+                "legend at {position:?}"
+            );
+        }
     }
 
     #[test]
@@ -1291,17 +1349,56 @@ mod tests {
 
     #[test]
     fn open_drawers_block_raw_orbit_and_wheel_until_closed() {
+        let mut app = orbit_app();
+        let original = app.world().resource::<MapOrbit>().transform();
+        let distance = app.world().resource::<MapOrbit>().distance.to_bits();
+        for drawer in [PopoverKind::TimeControls, PopoverKind::LensPicker] {
+            support::put_at(&mut app, NavigationSnapshot::in_game_with_popover(drawer));
+            app.update();
+            assert_eq!(app.world().resource::<MapOrbit>().transform(), original);
+            assert_eq!(
+                app.world().resource::<MapOrbit>().distance.to_bits(),
+                distance
+            );
+        }
+        support::put_at(&mut app, NavigationSnapshot::in_game());
+        app.update();
+        assert_ne!(app.world().resource::<MapOrbit>().transform(), original);
+        assert_ne!(
+            app.world().resource::<MapOrbit>().distance.to_bits(),
+            distance
+        );
+    }
+
+    #[test]
+    fn the_camera_moves_only_in_a_live_world_with_no_popover() {
+        for position in positions_with_the_world_covered() {
+            let mut app = orbit_app();
+            let original = app.world().resource::<MapOrbit>().transform();
+            support::put_at(&mut app, position);
+            app.update();
+            assert_eq!(
+                app.world().resource::<MapOrbit>().transform(),
+                original,
+                "camera at {position:?}"
+            );
+        }
+        let mut app = orbit_app();
+        let original = app.world().resource::<MapOrbit>().transform();
+        app.update();
+        assert_ne!(app.world().resource::<MapOrbit>().transform(), original);
+    }
+
+    /// A map at the live world with the right button held and the cursor over it.
+    fn orbit_app() -> App {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
             crate::test_support::HeadlessVisibilityPlugin,
         ))
         .insert_resource(PrimaryView::Map)
-        .insert_resource(ObserverUiState {
-            menu_open: false,
-            splash_visible: false,
-            ..default()
-        })
+        .init_resource::<ObserverUiState>()
+        .add_plugins(NavigationPlugin)
         .insert_resource(ObserverViewport(Some(Rect::from_corners(
             Vec2::ZERO,
             Vec2::splat(500.0),
@@ -1321,30 +1418,14 @@ mod tests {
             delta: Vec2::Y,
         })
         .add_systems(Update, navigate);
+        support::put_at(&mut app, NavigationSnapshot::in_game());
         let mut window = Window::default();
         window.set_cursor_position(Some(Vec2::splat(100.0)));
         app.world_mut().spawn((window, PrimaryWindow));
         app.world_mut()
             .resource_mut::<ButtonInput<MouseButton>>()
             .press(MouseButton::Right);
-        let original = app.world().resource::<MapOrbit>().transform();
-        let distance = app.world().resource::<MapOrbit>().distance.to_bits();
-        for drawer in [ObserverDisclosure::Time, ObserverDisclosure::Lens] {
-            app.world_mut().resource_mut::<ObserverUiState>().disclosure = Some(drawer);
-            app.update();
-            assert_eq!(app.world().resource::<MapOrbit>().transform(), original);
-            assert_eq!(
-                app.world().resource::<MapOrbit>().distance.to_bits(),
-                distance
-            );
-        }
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure = None;
-        app.update();
-        assert_ne!(app.world().resource::<MapOrbit>().transform(), original);
-        assert_ne!(
-            app.world().resource::<MapOrbit>().distance.to_bits(),
-            distance
-        );
+        app
     }
 
     #[test]
@@ -1358,7 +1439,8 @@ mod tests {
         ));
         app.init_resource::<SelectedCounty>();
         app.init_resource::<PrimaryView>();
-        app.init_resource::<ObserverUiState>();
+        app.init_resource::<ObserverUiState>()
+            .add_plugins(NavigationPlugin);
         let entity = app
             .world_mut()
             .spawn(CountySlab {
@@ -1385,36 +1467,100 @@ mod tests {
             duration: Duration::ZERO,
             count: 1,
         };
-        app.world_mut().trigger(click());
-        assert_eq!(app.world().resource::<SelectedCounty>().0, None);
-        app.world_mut().resource_mut::<ObserverUiState>().menu_open = false;
-        app.world_mut().trigger(click());
-        assert_eq!(
-            app.world().resource::<SelectedCounty>().0,
-            None,
-            "splash blocks the world"
-        );
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .splash_visible = false;
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .comparison_open = true;
-        app.world_mut().trigger(click());
-        assert_eq!(
-            app.world().resource::<SelectedCounty>().0,
-            None,
-            "comparison blocks the world"
-        );
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .comparison_open = false;
-        app.world_mut().trigger(click());
-        assert_eq!(app.world().resource::<SelectedCounty>().0, Some(42));
+        for position in positions_with_the_world_covered()
+            .into_iter()
+            .filter(|position| !position.world_live())
+        {
+            support::put_at(&mut app, position);
+            app.world_mut().trigger(click());
+            assert_eq!(
+                app.world().resource::<SelectedCounty>().0,
+                None,
+                "{position:?} blocks the world"
+            );
+        }
+        for position in [
+            NavigationSnapshot::in_game(),
+            NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+        ] {
+            support::put_at(&mut app, position);
+            app.world_mut().resource_mut::<SelectedCounty>().0 = None;
+            app.world_mut().trigger(click());
+            assert_eq!(
+                app.world().resource::<SelectedCounty>().0,
+                Some(42),
+                "{position:?} leaves the world live"
+            );
+        }
         app.world_mut().resource_mut::<SelectedCounty>().0 = None;
         *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Production;
         app.world_mut().trigger(click());
         assert_eq!(app.world().resource::<SelectedCounty>().0, None);
+    }
+
+    #[test]
+    fn hovering_a_county_follows_the_live_world_and_the_organizer_popover() {
+        use bevy::picking::backend::HitData;
+        use bevy::picking::pointer::{Location, PointerId};
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            crate::test_support::HeadlessVisibilityPlugin,
+        ));
+        app.init_resource::<HoveredCounty>()
+            .init_resource::<ObserverUiState>()
+            .insert_resource(PrimaryView::Map)
+            .add_plugins(NavigationPlugin);
+        let entity = app
+            .world_mut()
+            .spawn(CountySlab {
+                atlas_index: 42,
+                fips: "26163".into(),
+                outline: Handle::default(),
+            })
+            .observe(hover_county)
+            .id();
+        let over = || PointerOver {
+            entity,
+            pointer: Pointer::new(
+                PointerId::Mouse,
+                Location {
+                    target: bevy::camera::NormalizedRenderTarget::None {
+                        width: 0,
+                        height: 0,
+                    },
+                    position: Vec2::ZERO,
+                },
+            ),
+            hit: HitData::new(Entity::PLACEHOLDER, 1.0, Some(Vec3::ZERO), Some(Vec3::Y)),
+        };
+        for (view, position, hovered) in [
+            (PrimaryView::Map, NavigationSnapshot::warning(), false),
+            (PrimaryView::Map, NavigationSnapshot::title_home(), false),
+            (PrimaryView::Map, NavigationSnapshot::pause_menu(), false),
+            (PrimaryView::Map, NavigationSnapshot::in_game(), true),
+            (
+                PrimaryView::Map,
+                NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+                true,
+            ),
+            (PrimaryView::Organizer, NavigationSnapshot::in_game(), true),
+            (
+                PrimaryView::Organizer,
+                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+                false,
+            ),
+        ] {
+            support::put_at(&mut app, position);
+            *app.world_mut().resource_mut::<PrimaryView>() = view;
+            app.world_mut().resource_mut::<HoveredCounty>().0 = None;
+            app.world_mut().trigger(over());
+            assert_eq!(
+                app.world().resource::<HoveredCounty>().0,
+                hovered.then_some(42),
+                "{view:?} hover at {position:?}"
+            );
+        }
     }
 
     #[test]

@@ -11,6 +11,7 @@ use super::{freight, freight_plot, freight_rail, geometry, rail, sankey};
 use crate::atlas::CountyAtlas;
 use crate::map::{CountyMapScope, MapScopeSet, SelectedCounty};
 use crate::map_economy_lens::MapLens;
+use crate::navigation::Navigation;
 use crate::observer::{ObservationContext, ObserverSession, Perspective};
 use crate::observer_focus::ObserverKeyboardActivate;
 use crate::observer_io::ObserverSet;
@@ -224,6 +225,7 @@ pub(super) struct Observation<'w> {
     pub(super) frame: Res<'w, ObserverFrame>,
     pub(super) primary: Res<'w, PrimaryView>,
     pub(super) ui: Res<'w, ObserverUiState>,
+    pub(super) position: Navigation<'w>,
     pub(super) atlas: Res<'w, CountyAtlas>,
     pub(super) selected: Res<'w, SelectedCounty>,
     pub(super) counties: Res<'w, CountyMapScope>,
@@ -239,11 +241,8 @@ impl Observation<'_> {
 
     pub(super) fn interactive(&self) -> bool {
         self.active()
-            && !self.ui.menu_open
-            && !self.ui.splash_visible
-            && !self.ui.comparison_open
+            && self.position.world_clear()
             && !self.ui.archive_open
-            && self.ui.disclosure.is_none()
             && !self.ui.history_open
     }
 

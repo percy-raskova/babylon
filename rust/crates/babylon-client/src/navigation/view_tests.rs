@@ -93,6 +93,28 @@ fn a_sub_state_exists_only_under_its_parent_value() {
     }
 }
 
+#[test]
+fn the_world_is_clear_only_at_the_live_world_with_no_popover() {
+    for (target, ..) in positions() {
+        assert_eq!(
+            target.world_clear(),
+            target == At::in_game(),
+            "snapshot world_clear at {target:?}"
+        );
+        let mut app = support::navigation_app();
+        support::put_at(&mut app, target);
+        let read = app
+            .world_mut()
+            .run_system_once(|navigation: Navigation| navigation.world_clear())
+            .expect("the view reads the states");
+        assert_eq!(
+            read,
+            target == At::in_game(),
+            "view world_clear at {target:?}"
+        );
+    }
+}
+
 fn read_navigation(navigation: Navigation) -> (At, bool, bool) {
     assert_eq!(navigation.screen(), navigation.snapshot().screen());
     assert_eq!(navigation.title_page(), navigation.snapshot().title_page());

@@ -5,6 +5,7 @@ use babylon_persistence::identity::CampaignId;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
+use crate::navigation::Navigation;
 use crate::observer::{ObserverSession, Perspective, SessionPhase};
 use crate::observer_map3d::money_map::MoneyView;
 use crate::observer_ui::{ObserverUiState, ObserverViewport};
@@ -193,6 +194,7 @@ fn sample_frames(
     organizer: Option<Res<OrganizerClient>>,
     session: Res<ObserverSession>,
     ui: Res<ObserverUiState>,
+    position: Navigation,
     viewport: Res<ObserverViewport>,
     scale: Res<UiScale>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -200,13 +202,7 @@ fn sample_frames(
 ) {
     let scope = windows.single().ok().and_then(|window| {
         let rect = viewport.0?;
-        if !window.focused
-            || ui.menu_open
-            || ui.splash_visible
-            || ui.comparison_open
-            || ui.disclosure.is_some()
-            || rect.width() <= 0.0
-            || rect.height() <= 0.0
+        if !window.focused || !position.world_clear() || rect.width() <= 0.0 || rect.height() <= 0.0
         {
             return None;
         }
@@ -281,6 +277,7 @@ impl Plugin for ObserverPerformancePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::navigation::{support, NavigationSnapshot, PopoverKind};
     use uuid::Uuid;
 
     fn scope(mode: RenderMode) -> SamplingScope {
@@ -381,5 +378,45 @@ mod tests {
         sampler.observe(Some(scope), 3.0, SessionPhase::Advancing);
         assert_eq!(sampler.intervals[0].to_bits(), 3.0_f64.to_bits());
         assert_eq!(sampler.phases[phase_index(SessionPhase::Advancing)], 1);
+    }
+
+    /// Runs the real sampler one frame at `position` and says whether it holds a scope to measure.
+    fn samples_at(position: NavigationSnapshot) -> bool {
+        let mut app = support::navigation_app();
+        support::put_at(&mut app, position);
+        app.init_resource::<Time<Real>>()
+            .init_resource::<FrameSampler>()
+            .init_resource::<ObserverUiState>()
+            .init_resource::<ProductionNavigation>()
+            .insert_resource(UiScale(1.0))
+            .insert_resource(PrimaryView::Map)
+            .insert_resource(ObserverViewport(Some(Rect::new(0.0, 0.0, 400.0, 300.0))))
+            .insert_resource(ObserverSession::new(CampaignId::from_uuid(Uuid::nil())))
+            .add_systems(Last, sample_frames);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.update();
+        app.world().resource::<FrameSampler>().scope.is_some()
+    }
+
+    #[test]
+    fn frames_are_sampled_only_in_a_live_world_with_no_popover() {
+        for (position, samples) in [
+            (NavigationSnapshot::warning(), false),
+            (NavigationSnapshot::intro(), false),
+            (NavigationSnapshot::title_home(), false),
+            (NavigationSnapshot::pause_menu(), false),
+            (NavigationSnapshot::game_settings(), false),
+            (
+                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+                false,
+            ),
+            (
+                NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+                false,
+            ),
+            (NavigationSnapshot::in_game(), true),
+        ] {
+            assert_eq!(samples_at(position), samples, "sampling at {position:?}");
+        }
     }
 }

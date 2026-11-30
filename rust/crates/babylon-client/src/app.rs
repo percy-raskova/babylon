@@ -13,6 +13,7 @@ use bevy::window::{MonitorSelection, PrimaryWindow, WindowCloseRequested, Window
 
 use crate::cli::CliCommand;
 use crate::dossier::HeadlessInvocation;
+use crate::kit_surface::KitClientPlugin;
 use crate::observer::ObserverSession;
 use crate::observer_focus::ObserverFocusPlugin;
 use crate::observer_io::qualification::NativeAudit;
@@ -97,7 +98,8 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
             // subscriber, so the startup line stays after add_plugins. The
             // line stays static: no parse-channel value is logged.
             log::info!("babylon-client starting (durable observer)");
-            app.add_plugins(visual_assets::VisualAssetsPlugin)
+            app.add_plugins(KitClientPlugin::default())
+                .add_plugins(visual_assets::VisualAssetsPlugin)
                 .add_plugins(map::MapPlugin)
                 .add_plugins(ObserverFocusPlugin)
                 // The state tree comes first: the plugins that send or read it follow.
@@ -234,6 +236,7 @@ mod tests {
     use super::*;
     use crate::cli::CliCommand;
     use crate::test_support::EnvVarGuard;
+    use babylon_interface::theme::Theme;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::runtime_session::RuntimeSessionTarget;
     use uuid::Uuid;
@@ -309,6 +312,17 @@ mod tests {
             "a refused command exits non-zero, got {exit:?}"
         );
     }
+
+    #[test]
+    fn the_headless_client_has_no_kit() {
+        let app = build_app(AppMode::Headless {
+            command: CliCommand::TickStatus,
+            campaign_id: CampaignId::from_uuid(Uuid::nil()),
+        })
+        .expect("headless mode needs no initial lifecycle target");
+        assert!(app.world().get_resource::<Theme>().is_none());
+    }
+
     fn resize_camera_app() -> (App, Entity, [Entity; 2]) {
         use bevy::asset::{AssetEvent, Assets};
         use bevy::camera::Viewport;

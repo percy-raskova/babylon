@@ -32,6 +32,8 @@ dynamic_linking = ["bevy/dynamic_linking"]
 bevy = { workspace = true }
 babylon-kernel = { path = "../babylon-kernel" }
 babylon-material-circuit = { path = "../babylon-material-circuit" }
+# The interface kit: theme tokens and the cut parts a screen is built from.
+babylon-interface = { path = "../babylon-interface" }
 # Archive commands use the confined fog-safe reader. The explicit economy
 # status command uses the separately provisioned full-observer reader, as does
 # the window's full-observer view. Neither receives a writer capability.

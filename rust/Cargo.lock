@@ -476,6 +476,7 @@ version = "0.1.0"
 dependencies = [
  "babylon-bsl",
  "babylon-graph",
+ "babylon-interface",
  "babylon-kernel",
  "babylon-material-circuit",
  "babylon-persistence",

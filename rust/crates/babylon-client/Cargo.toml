@@ -29,27 +29,7 @@ path = "src/main.rs"
 dynamic_linking = ["bevy/dynamic_linking"]
 
 [dependencies]
-# Preserve Bevy 0.18's 2d/3d/ui/audio defaults without Bevy's optional texture
-# codecs: `3d` expands to `3d_api`, whose `ktx2`/`smaa_luts`/`tonemapping_luts`
-# and `zstd_rust` members are what pull a zstd backend into bevy_image. The
-# client ships no .ktx2 texture and uses neither SMAA nor a LUT tonemapper (both
-# Camera3d spawns declare `Tonemapping` explicitly), so those features stay off
-# and bevy_image resolves no zstd/ruzstd crate at all. Bevy 0.20's `2d`
-# aggregate no longer carries `ui` or `audio`; both are named here.
-bevy = { version = "0.20.0", default-features = false, features = [
-    "2d",
-    "audio",
-    "bevy_anti_alias",
-    "bevy_gltf",
-    "bevy_light",
-    "bevy_mikktspace",
-    "bevy_pbr",
-    "gltf_animation",
-    "morph",
-    "morph_animation",
-    "ui",
-    "webp",
-] }
+bevy = { workspace = true }
 babylon-kernel = { path = "../babylon-kernel" }
 babylon-material-circuit = { path = "../babylon-material-circuit" }
 # Archive commands use the confined fog-safe reader. The explicit economy

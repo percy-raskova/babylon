@@ -515,6 +515,9 @@ dependencies = [
 [[package]]
 name = "babylon-interface"
 version = "0.1.0"
+dependencies = [
+ "bevy",
+]
 
 [[package]]
 name = "babylon-kernel"

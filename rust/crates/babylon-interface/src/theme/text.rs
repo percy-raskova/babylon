@@ -1,0 +1,75 @@
+//! Text nodes built from a type style.
+
+use bevy::prelude::{Bundle, Text, TextColor, TextFont};
+use bevy::text::{FontSize, FontSource, FontWeight, LetterSpacing, LineHeight};
+
+use super::{ColorToken, InterfaceFonts, Theme, ThemedText, TypeStyle};
+
+/// Whether a style is set in upper case.
+const fn is_upper_case(style: TypeStyle) -> bool {
+    matches!(
+        style,
+        TypeStyle::Nameplate | TypeStyle::HudLabel | TypeStyle::Micro
+    )
+}
+
+/// A text node in `style` and the colour of `token`, painted for `theme`.
+/// `Nameplate`, `HudLabel` and `Micro` are upper-cased here.
+#[must_use]
+pub fn text(
+    theme: &Theme,
+    fonts: &InterfaceFonts,
+    style: TypeStyle,
+    token: ColorToken,
+    string: &str,
+) -> impl Bundle {
+    let spec = style.spec();
+    let shown = if is_upper_case(style) {
+        string.to_uppercase()
+    } else {
+        string.to_owned()
+    };
+    (
+        Text::new(shown),
+        TextFont {
+            font: FontSource::Handle(fonts.handle(spec.family)),
+            font_size: FontSize::Px(spec.size),
+            weight: FontWeight(spec.weight),
+            ..TextFont::default()
+        },
+        LineHeight::Px(spec.line_height),
+        LetterSpacing::Px(spec.letter_spacing),
+        TextColor(theme.color(token)),
+        ThemedText(token),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::prelude::{Text, World};
+
+    use super::text;
+    use crate::theme::{ColorToken, InterfaceFonts, Theme, TypeStyle};
+
+    #[test]
+    fn nameplate_hud_label_and_micro_are_upper_cased_but_body_is_not() {
+        let theme = Theme::play();
+        let fonts = InterfaceFonts::default();
+        let mut world = World::new();
+        for (style, expected) in [
+            (TypeStyle::Nameplate, "PLATE ONE"),
+            (TypeStyle::HudLabel, "PLATE ONE"),
+            (TypeStyle::Micro, "PLATE ONE"),
+            (TypeStyle::Body, "Plate One"),
+        ] {
+            let entity = world
+                .spawn(text(&theme, &fonts, style, ColorToken::Ink, "Plate One"))
+                .id();
+            let shown = world
+                .entity(entity)
+                .get::<Text>()
+                .map(|text| text.0.clone());
+            assert_eq!(shown.as_deref(), Some(expected));
+        }
+    }
+}

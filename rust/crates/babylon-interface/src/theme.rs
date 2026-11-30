@@ -1,8 +1,19 @@
 //! The design tokens as Rust constants.
 
+mod fonts;
 mod generated;
+mod palette;
+mod plugin;
+pub mod text;
+pub mod themed;
 
+pub use fonts::InterfaceFonts;
 pub use generated::*;
+pub use palette::Theme;
+pub use plugin::InterfaceThemePlugin;
+pub use themed::{
+    ChromeBar, ThemedBackground, ThemedBorder, ThemedOutline, ThemedShadow, ThemedText,
+};
 
 #[cfg(test)]
 mod tests {

@@ -260,7 +260,9 @@ impl Plugin for TitleHomePlugin {
 
 #[cfg(test)]
 mod tests {
-    use babylon_interface::kit::{MenuList, MenuListSelection, MenuRow, RowUnavailable};
+    use babylon_interface::kit::{
+        DialogRoot, MenuList, MenuListSelection, MenuRow, RowUnavailable,
+    };
     use babylon_persistence::identity::CampaignId;
     use bevy::ecs::system::RunSystemOnce as _;
     use bevy::input_focus::InputFocusVisible;
@@ -278,6 +280,7 @@ mod tests {
     use crate::observer_progress::OperationProgress;
     use crate::observer_title;
     use crate::observer_ui::{ObserverCommand, ObserverFrame, ObserverMenu, ObserverUiState};
+    use crate::pause_menu::PauseMenuPlugin;
     use crate::production::PrimaryView;
 
     const CAPTIONS: [&str; 7] = [
@@ -614,6 +617,61 @@ mod tests {
         assert_eq!(roots(&mut app).len(), 1, "one fresh page");
         let fresh = list(&mut app);
         assert_eq!(focus_and_visible(&app), (Some(fresh), true));
+        assert_eq!(navigation_support::refusals(&app), 0);
+    }
+
+    /// Whether `entity` is the root of a dialog or lies inside one.
+    fn inside_a_dialog(app: &App, entity: Entity) -> bool {
+        let world = app.world();
+        let mut at = Some(entity);
+        while let Some(current) = at {
+            if world.get::<DialogRoot>(current).is_some() {
+                return true;
+            }
+            at = world.get::<ChildOf>(current).map(ChildOf::parent);
+        }
+        false
+    }
+
+    fn dialog_roots(app: &mut App) -> usize {
+        let world = app.world_mut();
+        world
+            .query_filtered::<(), With<DialogRoot>>()
+            .iter(world)
+            .count()
+    }
+
+    #[test]
+    fn both_kit_surfaces_hand_the_keyboard_on_through_the_game_the_pause_and_the_title() {
+        let (mut app, _menu_target) = focus_app(
+            navigation_support::continuable_session(),
+            NavigationSnapshot::in_game(),
+        );
+        app.add_plugins(PauseMenuPlugin);
+        app.update();
+        assert_eq!(dialog_roots(&mut app), 0, "the live game has no dialog");
+        for intent in [Navigate::TogglePause, Navigate::OpenGameSettings] {
+            navigation_support::navigate(&mut app, intent);
+            app.update();
+            app.update();
+        }
+        assert_eq!(dialog_roots(&mut app), 0, "the settings have no dialog");
+        navigation_support::navigate(&mut app, Navigate::Back);
+        app.update();
+        app.update();
+        assert_eq!(dialog_roots(&mut app), 1, "one dialog at the pause menu");
+        let held = app.world().resource::<InputFocus>().get();
+        assert!(
+            held.is_some_and(|entity| inside_a_dialog(&app, entity)),
+            "the keyboard is inside the dialog, not on {held:?}"
+        );
+        navigation_support::navigate(&mut app, Navigate::MainMenu);
+        app.update();
+        app.update();
+        assert_eq!(dialog_roots(&mut app), 0, "no dialog at the title");
+        assert_eq!(roots(&mut app).len(), 1, "one home page");
+        let list = list(&mut app);
+        assert_eq!(focus_and_visible(&app).0, Some(list));
         assert_eq!(navigation_support::refusals(&app), 0);
     }
 

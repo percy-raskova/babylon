@@ -10,7 +10,7 @@
 //! it before the pause and hands it back when the game goes live again.
 
 use babylon_interface::kit::dialog::{self, DialogBackdrop, MenuDialogSpec};
-use babylon_interface::kit::{DialogStatus, MenuListSpec, MenuRowSpec};
+use babylon_interface::kit::{MenuListSpec, MenuRowSpec};
 use babylon_interface::theme::{InterfaceFonts, Theme, SIZE_DIALOG};
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
@@ -47,6 +47,10 @@ const HINTS: [(&str, &str); 5] = [
 /// The root of the pause dialog.
 #[derive(Component)]
 struct PauseDialog;
+
+/// The status line of the pause dialog: the only `DialogStatus` this module paints.
+#[derive(Component)]
+struct PauseStatus;
 
 /// The entity that had the keyboard when the pause menu opened, if any.
 #[derive(Resource, Default)]
@@ -116,7 +120,7 @@ fn spawn_dialog(
     }
     commands
         .entity(slots.status)
-        .insert(Text::new(sentence.as_str()));
+        .insert((PauseStatus, Text::new(sentence.as_str())));
     // A dialog's root is a UI root. It takes no camera component: a root with none is drawn by
     // the camera that carries `IsDefaultUiCamera`, the client's own UI camera.
     commands.entity(slots.root).insert((
@@ -138,7 +142,7 @@ fn close_requested(
 }
 
 /// Writes the status sentence under the list.
-fn paint_status(standing: Standing, mut status: Query<&mut Text, With<DialogStatus>>) {
+fn paint_status(standing: Standing, mut status: Query<&mut Text, With<PauseStatus>>) {
     let sentence = standing.sentence();
     for mut text in &mut status {
         text.set_if_neq(Text::new(sentence.as_str()));
@@ -176,7 +180,7 @@ impl Plugin for PauseMenuPlugin {
 
 #[cfg(test)]
 mod tests {
-    use babylon_interface::kit::{DialogRoot, MenuList, MenuRow, RowUnavailable};
+    use babylon_interface::kit::{DialogRoot, DialogStatus, MenuList, MenuRow, RowUnavailable};
     use bevy::ecs::system::RunSystemOnce;
     use bevy::input::keyboard::{Key, KeyboardInput};
     use bevy::input::ButtonState;
@@ -361,6 +365,39 @@ mod tests {
             walker.update();
             assert_eq!(dialogs(&mut walker), expected, "walked to {at:?}");
         }
+    }
+
+    #[test]
+    fn a_status_line_outside_the_pause_dialog_is_left_alone() {
+        let mut app = app_at(
+            navigation_support::continuable_session(),
+            NavigationSnapshot::in_game(),
+        );
+        let other = app
+            .world_mut()
+            .spawn((DialogStatus, Text::new("other")))
+            .id();
+        app.update();
+        assert_eq!(
+            app.world().get::<Text>(other).map(|text| text.0.as_str()),
+            Some("other")
+        );
+        // At the pause menu the dialog's own status line is still painted (also pinned by
+        // `a_failed_session_shows_its_sentence_and_keeps_main_menu_and_quit`).
+        navigation_support::put_at(&mut app, NavigationSnapshot::pause_menu());
+        app.update();
+        assert_eq!(
+            app.world().get::<Text>(other).map(|text| text.0.as_str()),
+            Some("other")
+        );
+        let own: Vec<String> = app
+            .world_mut()
+            .query_filtered::<(Entity, &Text), With<DialogStatus>>()
+            .iter(app.world())
+            .filter(|(entity, _)| *entity != other)
+            .map(|(_, text)| text.0.clone())
+            .collect();
+        assert_eq!(own, [String::new()], "the dialog's own line is painted");
     }
 
     #[test]

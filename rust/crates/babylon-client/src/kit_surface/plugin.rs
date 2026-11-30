@@ -1,7 +1,7 @@
 //! The plugin that installs the kit in the client, and the start-up warm-up plate.
 
 use babylon_interface::kit::plate::{self, BodyPadding, PlateSpec};
-use babylon_interface::kit::{KitPlugin, PartState};
+use babylon_interface::kit::{ramp_rule, KitPlugin, PartState};
 use babylon_interface::theme::{InterfaceFonts, InterfaceSystems, InterfaceThemePlugin, Theme};
 use bevy::prelude::{
     App, Commands, GlobalZIndex, IntoScheduleConfigs, Node, Plugin, PositionType, Res, Startup,
@@ -22,8 +22,9 @@ const WARM_UP_TITLE: &str = "Warm-up";
 /// `KitClientPlugin::default()` is the game's form: it goes after `DefaultPlugins` and
 /// before the shell's plugins. [`KitClientPlugin::headless`] is for tests with no asset
 /// plugin. At start-up it spawns one small titled plate below every other root, so the
-/// pipelines of a sliced frame, a shadow and a ramp are warm before the first screen
-/// that shows a cut part; it leaves with the warning screen.
+/// pipelines of a sliced frame, a shadow and a gradient are warm before the first screen
+/// that shows a cut part; it leaves with the warning screen. The plate holds a sliced frame,
+/// a cut shadow, a nameplate tab and, in its body, a ramp rule (a gradient).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct KitClientPlugin {
     theme: InterfaceThemePlugin,
@@ -31,6 +32,7 @@ pub struct KitClientPlugin {
 
 impl KitClientPlugin {
     /// The form for tests: the theme in its headless form, with no asset plugin.
+    #[cfg(test)]
     #[must_use]
     pub const fn headless() -> Self {
         Self {
@@ -52,6 +54,7 @@ impl Plugin for KitClientPlugin {
             Update,
             declare::declare_kit_trees
                 .after(NavigationSet::AfterInstall)
+                .after(ObserverSet::Paint)
                 .before(InterfaceSystems::Follow),
         );
         app.add_systems(Startup, spawn_warm_up);
@@ -71,6 +74,8 @@ fn spawn_warm_up(mut commands: Commands, theme: Res<Theme>, fonts: Res<Interface
             footer: false,
         },
     );
+    let rule = ramp_rule::ramp_rule(&mut commands, &theme);
+    commands.entity(slots.body).add_child(rule);
     commands
         .entity(slots.root)
         .entry::<Node>()
@@ -88,8 +93,8 @@ fn spawn_warm_up(mut commands: Commands, theme: Res<Theme>, fonts: Res<Interface
 
 #[cfg(test)]
 mod tests {
-    use babylon_interface::kit::Plate;
-    use bevy::prelude::{Entity, GlobalZIndex, Text, With};
+    use babylon_interface::kit::{Plate, RampRule};
+    use bevy::prelude::{App, Entity, GlobalZIndex, Text, With};
 
     use crate::decision_surface::{DeclaredSurface, SurfaceId};
     use crate::kit_surface::support;
@@ -111,6 +116,13 @@ mod tests {
             app.world().entity(root).get::<GlobalZIndex>(),
             Some(&GlobalZIndex(-1))
         );
+        let ramps = |app: &mut App| {
+            app.world_mut()
+                .query_filtered::<Entity, With<RampRule>>()
+                .iter(app.world())
+                .count()
+        };
+        assert_eq!(ramps(&mut app), 1, "one ramp rule in the warm-up plate");
         let titles = app
             .world_mut()
             .query_filtered::<&DeclaredSurface, With<Text>>()
@@ -125,5 +137,6 @@ mod tests {
 
         navigation_support::put_at(&mut app, NavigationSnapshot::intro());
         assert!(app.world().get_entity(root).is_err(), "gone on the intro");
+        assert_eq!(ramps(&mut app), 0, "no ramp rule on the intro");
     }
 }

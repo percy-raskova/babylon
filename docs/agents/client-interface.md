@@ -94,7 +94,9 @@ dossier. Binds at stage 5 for the other screens.
 **UI-09. Perspective is a state.** The page states which view it shows. A play campaign opens
 in the known-only view. An observer campaign opens in the full view. A full-view value never
 appears on a known-only page. At the reader, the view is `ObserverVisibility`, and a wiki card
-request carries it and cites it. Binds now for a wiki card. The state binds at stage 3.
+request carries it and cites it. Binds now for a wiki card. The state binds at stage 3. From
+that stage the state also sets the kit's `Theme` resource, because the view badge reads the
+theme.
 
 **UI-10. A screen answers a decision question.** Register each screen in
 `crate::decision_surface` and state its question, as the constitution requires. Binds now.
@@ -106,21 +108,41 @@ Stage 1 created `rust/crates/babylon-interface`. No client screen uses it yet.
 **Tokens.** `tokens.json` in the crate is the repository's source for each colour, space, size,
 cut, stroke, shadow and type value. It carries the design system's token values.
 `mise run interface:theme` writes `src/theme/generated.rs` from it, and
-`mise run check:interface-theme` fails when the two differ. Do not edit the generated file.
+`mise run check:interface-theme` fails when the two differ. Do not edit the generated file. The
+generator refuses a section, a key or a shadow form that it does not know.
+
+Three size tokens are in this file and not yet in the design system's file: `size-key`,
+`size-nameplate` and `size-card-min`. The design system's notes give their values.
 
 **Theme.** The `Theme` resource holds the play palette or the observer palette. A widget names a
-`ColorToken` in a themed component, and one system paints the entity when the theme or the
-component changes. A widget builds text with `text::text` from a `TypeStyle`. The crate embeds
-its fonts.
+`ColorToken` in a themed component, and the painting systems paint the entity when the theme or
+the component changes. A widget builds text with `text::text` from a `TypeStyle`. The crate
+embeds its fonts.
+
+The public set `InterfaceSystems` orders the systems in `Update`. `Follow` holds each system
+that changes a token or a text from state, such as the look of a key. `Paint` holds the painting
+systems and runs after it. A system that writes the `Theme` resource runs before
+`InterfaceSystems::Follow`.
+
+The view badge takes its words from the theme: KNOWN ONLY in the play palette and FULL VIEW in
+the observer palette. From stage 3 the `Perspective` state sets the `Theme` resource, and no
+other code writes it (UI-09). Until then only the gallery writes it.
 
 **Kit.** A widget is a function that spawns its entities and returns the root or its named
 slots. These widgets exist: plate, card, well, HUD bar, view badge, chip, key, key hints,
 missing state and ramp rule. The key uses Bevy's headless button and has five looks: rest,
-hover, pressed, focus and disabled. `InterfaceThemePlugin` and `KitPlugin` register the systems.
+hover, pressed, focus and disabled. Add `InterfaceThemePlugin` and then `KitPlugin`, after
+`DefaultPlugins`.
+
+A widget carries a `TabIndex` only. The page root, or the plate of an overlay, owns the
+`TabGroup`. A key outside a tab group cannot take keyboard focus. A disabled key stays in the
+tab order and shows the focus ring, and it does not activate.
 
 **Gallery.** From `rust/`, `cargo run -p babylon-interface --example gallery` shows each widget
 in one window and needs no database. `--theme observer` opens the observer palette, and the `T`
-key changes the palette.
+key changes the palette. `--tour` writes pointer and keyboard input inside the program and does
+not move the pointer of the desktop. It prints what each key showed at each step, and it exits
+with code 1 when a step does not show its look.
 
 The kit does not have these parts of the design system yet:
 
@@ -230,8 +252,8 @@ cannot use the kit until the client depends on the crate.
 
 The gate also scans `rust/crates/babylon-interface/src`. A colour literal outside `theme/`, a
 rounded corner and a deprecated `Interaction` name must each count zero there. The tool fixes
-these at zero, so no ceiling and no allowance row applies. `--list <measure> --kit` prints the
-counted lines.
+these at zero, so no ceiling and no allowance row applies. A missing kit root fails the gate.
+`--list <measure> --kit` prints the counted lines.
 
 Each measure counts spellings in text. `python3 tools/check_client_interface.py --list <measure>`
 prints every counted line. A spelling that the expressions do not know passes the gate and still

@@ -12,7 +12,7 @@ pub use generated::*;
 pub use palette::Theme;
 pub use plugin::InterfaceThemePlugin;
 pub use themed::{
-    ChromeBar, ThemedBackground, ThemedBorder, ThemedOutline, ThemedShadow, ThemedText,
+    ChromeBar, ThemedBackground, ThemedBorder, ThemedOutline, ThemedRamp, ThemedShadow, ThemedText,
 };
 
 #[cfg(test)]

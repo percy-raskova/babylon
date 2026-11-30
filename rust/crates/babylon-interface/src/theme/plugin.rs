@@ -47,7 +47,7 @@ impl Plugin for InterfaceThemePlugin {
             FontMode::Embedded => fonts::install_embedded(app),
             FontMode::Headless => fonts::install_headless(app),
         }
-        app.add_systems(Update, themed::apply_theme);
+        app.add_systems(Update, (themed::apply_theme, themed::apply_ramp));
     }
 }
 

@@ -73,6 +73,11 @@ pub struct ChromeBar {
     pub height: f32,
 }
 
+/// A rule of five equal hard bands, `Crimson` to `Gold`, painted from the
+/// theme's [`Theme::ramp_bands`].
+#[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
+pub struct ThemedRamp;
+
 /// The pixel rows of a chrome bar, top to bottom: each band's token and the
 /// pixel where it starts and ends. A hard band is two stops at one pixel.
 fn chrome_bands(height: f32) -> [(ColorToken, f32, f32); 5] {
@@ -101,6 +106,23 @@ pub(super) fn chrome_bar_stops(theme: Theme, height: f32) -> Vec<ColorStop> {
 
 fn chrome_bar_gradient(theme: Theme, height: f32) -> BackgroundGradient {
     LinearGradient::to_bottom(chrome_bar_stops(theme, height)).into()
+}
+
+/// Five equal hard bands: each band is two stops at one percentage.
+fn ramp_gradient(theme: Theme) -> BackgroundGradient {
+    let stops: Vec<ColorStop> = theme
+        .ramp_bands()
+        .into_iter()
+        .zip(0_u8..)
+        .flat_map(|(color, band)| {
+            let start = f32::from(band) * 20.0;
+            [
+                ColorStop::percent(color, start),
+                ColorStop::percent(color, start + 20.0),
+            ]
+        })
+        .collect();
+    LinearGradient::to_right(stops).into()
 }
 
 fn border_color(theme: Theme, border: ThemedBorder) -> BorderColor {
@@ -166,6 +188,26 @@ pub fn outline(
 #[must_use]
 pub fn chrome_bar(theme: &Theme, height: f32) -> (BackgroundGradient, ChromeBar) {
     (chrome_bar_gradient(*theme, height), ChromeBar { height })
+}
+
+/// A ramp rule painted for `theme`, with its themed component.
+#[must_use]
+pub fn ramp(theme: &Theme) -> (BackgroundGradient, ThemedRamp) {
+    (ramp_gradient(*theme), ThemedRamp)
+}
+
+/// Repaints every ramp rule when it was added or the [`Theme`] resource changes.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Bevy system parameters are taken by value"
+)]
+pub fn apply_ramp(theme: Res<Theme>, mut ramps: Query<(Ref<ThemedRamp>, &mut BackgroundGradient)>) {
+    let changed = theme.is_changed();
+    for (themed, mut painted) in &mut ramps {
+        if changed || themed.is_changed() {
+            *painted = ramp_gradient(*theme);
+        }
+    }
 }
 
 /// Paints every themed entity whose themed component was added or changed,

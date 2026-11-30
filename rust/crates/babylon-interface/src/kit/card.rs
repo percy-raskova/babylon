@@ -1,0 +1,173 @@
+//! The card.
+
+use bevy::prelude::{AlignItems, Commands, Component, Entity, FlexDirection, Node, UiRect, Val};
+
+use super::plate;
+use crate::theme::{
+    text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle, SHADOW_CARD, SPACE_12, SPACE_16,
+    STROKE_FRAME,
+};
+
+/// The height of a card's nameplate bar, in pixels.
+const NAMEPLATE_HEIGHT: f32 = 28.0;
+
+/// A framed card: a nameplate bar over a padded body.
+#[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
+pub struct Card;
+
+/// The chrome bar at the top of a card, which carries its title.
+#[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
+pub struct CardNameplate;
+
+/// The padded body of a card; put content in it as children.
+#[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
+pub struct CardBody;
+
+/// The entities of a spawned card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CardSlots {
+    /// The card itself.
+    pub root: Entity,
+    /// The nameplate bar.
+    pub nameplate: Entity,
+    /// The body, where the caller adds content after the optional question.
+    pub body: Entity,
+}
+
+/// Spawns a card titled `title`. A `question` becomes the first line of the
+/// body, in the caption style and gold.
+pub fn card(
+    commands: &mut Commands,
+    theme: &Theme,
+    fonts: &InterfaceFonts,
+    title: &str,
+    question: Option<&str>,
+) -> CardSlots {
+    let root = commands
+        .spawn((
+            Card,
+            Node {
+                flex_direction: FlexDirection::Column,
+                border: UiRect::all(Val::Px(STROKE_FRAME)),
+                ..Node::default()
+            },
+            plate::plate_frame(*theme, SHADOW_CARD),
+        ))
+        .id();
+    let nameplate = commands
+        .spawn((
+            CardNameplate,
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Px(NAMEPLATE_HEIGHT),
+                align_items: AlignItems::Center,
+                padding: UiRect::horizontal(Val::Px(SPACE_12)),
+                ..Node::default()
+            },
+            themed::chrome_bar(theme, NAMEPLATE_HEIGHT),
+        ))
+        .with_child(text::text(
+            theme,
+            fonts,
+            TypeStyle::Nameplate,
+            ColorToken::OnChrome,
+            title,
+        ))
+        .id();
+    let body = commands
+        .spawn((
+            CardBody,
+            Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(SPACE_12),
+                padding: UiRect::all(Val::Px(SPACE_16)),
+                ..Node::default()
+            },
+        ))
+        .id();
+    if let Some(question) = question {
+        commands.entity(body).with_child(text::text(
+            theme,
+            fonts,
+            TypeStyle::Caption,
+            ColorToken::Gold,
+            question,
+        ));
+    }
+    commands.entity(root).add_children(&[nameplate, body]);
+    CardSlots {
+        root,
+        nameplate,
+        body,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::prelude::Entity;
+
+    use super::{Card, CardBody, CardNameplate};
+    use crate::kit::card;
+    use crate::kit::test_support;
+    use crate::theme::{
+        ChromeBar, ColorToken, Theme, ThemedBackground, ThemedBorder, ThemedShadow, SHADOW_CARD,
+    };
+
+    #[test]
+    fn a_card_has_a_nameplate_bar_a_body_and_an_optional_question() {
+        let mut app = test_support::kit_app();
+        let slots = test_support::spawn_with(&mut app, |commands, theme, fonts| {
+            card::card(commands, theme, fonts, "Signals", Some("Who pays?"))
+        });
+        let bare = test_support::spawn_with(&mut app, |commands, theme, fonts| {
+            card::card(commands, theme, fonts, "Signals", None)
+        });
+        let world = app.world();
+        let root = world.entity(slots.root);
+        assert!(root.contains::<Card>());
+        assert_eq!(
+            root.get::<ThemedBackground>(),
+            Some(&ThemedBackground(ColorToken::Plate))
+        );
+        assert_eq!(
+            root.get::<ThemedBorder>(),
+            Some(&ThemedBorder::bevel(
+                ColorToken::Chrome2,
+                ColorToken::Chrome4
+            ))
+        );
+        assert_eq!(
+            root.get::<ThemedShadow>().map(|s| s.offset),
+            Some(SHADOW_CARD)
+        );
+        assert_eq!(test_support::child_count(world, slots.root), 2);
+        assert!(world.entity(slots.body).contains::<CardBody>());
+        assert_eq!(test_support::child_count(world, slots.body), 1);
+        assert_eq!(test_support::child_count(world, bare.body), 0);
+        let bar: Entity = slots.nameplate;
+        assert!(world.entity(bar).contains::<CardNameplate>());
+        assert_eq!(
+            world.entity(bar).get::<ChromeBar>().map(|b| b.height),
+            Some(28.0)
+        );
+        assert_eq!(test_support::child_count(world, bar), 1);
+        test_support::assert_every_node_square(&mut app);
+    }
+
+    #[test]
+    fn a_theme_switch_repaints_the_nameplate_label() {
+        let mut app = test_support::kit_app();
+        test_support::spawn_with(&mut app, |commands, theme, fonts| {
+            card::card(commands, theme, fonts, "Signals", None)
+        });
+        app.update();
+        let play = Theme::play().color(ColorToken::OnChrome);
+        assert_eq!(test_support::text_color_of(&mut app, "SIGNALS"), Some(play));
+        *app.world_mut().resource_mut::<Theme>() = Theme::observer();
+        app.update();
+        assert_eq!(
+            test_support::text_color_of(&mut app, "SIGNALS"),
+            Some(Theme::observer().color(ColorToken::OnChrome))
+        );
+    }
+}

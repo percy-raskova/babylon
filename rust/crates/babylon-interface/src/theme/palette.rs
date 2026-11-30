@@ -4,6 +4,10 @@ use bevy::prelude::{Color, Resource};
 
 use super::{ColorToken, ThemeId};
 
+/// How far each ramp band lies from `Crimson` toward `Gold`, in quarters: the
+/// three middle bands are the fixed mixes at one, two and three quarters.
+const RAMP_BAND_QUARTERS: [u16; 5] = [0, 1, 2, 3, 4];
+
 /// The active colour theme of the interface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Resource)]
 pub struct Theme {
@@ -36,5 +40,40 @@ impl Theme {
     pub fn color(&self, token: ColorToken) -> Color {
         let [red, green, blue, alpha] = token.rgba(self.id);
         Color::srgba_u8(red, green, blue, alpha)
+    }
+
+    /// The five bands of the ramp rule, `Crimson` to `Gold`: the two ends are
+    /// the tokens and the three between are their fixed quarter mixes.
+    #[must_use]
+    pub fn ramp_bands(&self) -> [Color; 5] {
+        let from = ColorToken::Crimson.rgba(self.id);
+        let to = ColorToken::Gold.rgba(self.id);
+        RAMP_BAND_QUARTERS.map(|quarters| {
+            let [red, green, blue, alpha]: [u8; 4] = std::array::from_fn(|channel| {
+                let mixed = (u16::from(from[channel]) * (4 - quarters)
+                    + u16::from(to[channel]) * quarters
+                    + 2)
+                    / 4;
+                u8::try_from(mixed).unwrap_or(u8::MAX)
+            });
+            Color::srgba_u8(red, green, blue, alpha)
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ColorToken, Theme};
+
+    #[test]
+    fn the_ramp_runs_from_crimson_to_gold_in_quarter_mixes() {
+        for theme in [Theme::play(), Theme::observer()] {
+            let bands = theme.ramp_bands();
+            assert_eq!(bands[0], theme.color(ColorToken::Crimson));
+            assert_eq!(bands[4], theme.color(ColorToken::Gold));
+            for pair in bands.windows(2) {
+                assert_ne!(pair[0], pair[1]);
+            }
+        }
     }
 }

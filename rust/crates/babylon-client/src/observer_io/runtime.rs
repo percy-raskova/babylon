@@ -25,7 +25,7 @@ use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionP
 
 use crate::observer_controls::ControlAvailability;
 
-use crate::navigation::{Navigate, PopoverKind};
+use crate::navigation::{self, Navigate, PopoverKind};
 use crate::observer_ui::{
     ObserverCommand, ObserverDisclosure, ObserverFeedback, ObserverFrame, ObserverUiState,
 };
@@ -1095,6 +1095,7 @@ pub(crate) fn queue_menu_campaign(command: ObserverCommand, context: &mut Comman
         pipe,
         feedback,
         time,
+        opening,
         navigate,
         ..
     } = context;
@@ -1122,9 +1123,12 @@ pub(crate) fn queue_menu_campaign(command: ObserverCommand, context: &mut Comman
     };
     if let Err(error) = state.queue_campaign(target) {
         state.fail(error);
-    } else {
-        // The title gives the launch its pending mode. A request made in a game, which only the
-        // control protocol's reopen can make, is refused by the reducer and counted.
+    } else if opening
+        .as_deref()
+        .is_some_and(|opening| opening.stage == OpeningStage::Title)
+    {
+        // `Launch` is a state of the title alone. A reopen queued in a game, which only the
+        // control protocol can make, sends no intent.
         navigate.write(Navigate::BeginLaunch);
     }
 }
@@ -1172,24 +1176,13 @@ fn show_road_layer(ui: &mut ObserverUiState, layer: RoadLayer) {
     }
 }
 
-/// Whether a popover can be open: the game shows its live world, with no overlay over it.
-///
-/// The old mode fields answer, and the legacy mirror keeps them true. A move that leaves this
-/// position closes the popover with no intent, so only a move that stays here asks to close it.
-fn popover_possible(ui: &ObserverUiState, opening: Option<&OpeningPresentation>) -> bool {
-    !ui.menu_open
-        && !ui.splash_visible
-        && !ui.comparison_open
-        && opening.is_none_or(|opening| opening.stage == OpeningStage::Game)
-}
-
 /// Closes the popover where one can be open. Elsewhere no popover exists, so nothing is sent.
 fn close_popover(
     navigate: &mut MessageWriter<Navigate>,
     ui: &ObserverUiState,
     opening: Option<&OpeningPresentation>,
 ) {
-    if popover_possible(ui, opening) {
+    if navigation::popover_possible(ui, opening) {
         navigate.write(Navigate::ClosePopover);
     }
 }

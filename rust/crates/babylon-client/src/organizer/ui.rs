@@ -31,12 +31,13 @@ use bevy::input_focus::{FocusedInput, InputFocus};
 use bevy::prelude::*;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
-use crate::navigation::Navigate;
+use crate::navigation::{self, Navigate};
 use crate::observer::ObserverSession;
 use crate::observer_focus::{
     ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate, ObserverKeyboardClaim,
 };
 use crate::observer_io::ObserverSet;
+use crate::observer_opening::OpeningPresentation;
 use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverCommand, ObserverFontRole, ObserverUiState};
 use crate::production::PrimaryView;
@@ -1426,6 +1427,7 @@ pub(super) struct ActionState<'w> {
     pub(super) selected: ResMut<'w, crate::map::SelectedCounty>,
     pub(super) time: Res<'w, Time>,
     pub(super) navigate: MessageWriter<'w, Navigate>,
+    pub(super) opening: Option<Res<'w, OpeningPresentation>>,
 }
 
 fn route_link(
@@ -1567,10 +1569,16 @@ fn perform_action(
         selected,
         time,
         navigate,
+        opening,
     } = state;
     match action {
         OrganizerAction::Follow(_) => unreachable!("dated links were routed above"),
-        OrganizerAction::Open => open_organizer(view, ui, client, focus, atlas, selected, navigate),
+        OrganizerAction::Open => {
+            open_organizer(view, ui, client, focus, atlas, selected);
+            if navigation::popover_possible(ui, opening.as_deref()) {
+                navigate.write(Navigate::ClosePopover);
+            }
+        }
         OrganizerAction::SetSceneMode(mode) => client.scene_mode = mode,
         OrganizerAction::SelectSubject(subject) => {
             select_subject(subject, client, atlas, selected, session, commands);
@@ -1713,13 +1721,11 @@ fn open_organizer(
     focus: &mut InputFocus,
     atlas: &crate::atlas::CountyAtlas,
     selected: &mut crate::map::SelectedCounty,
-    navigate: &mut MessageWriter<Navigate>,
 ) {
     *view = PrimaryView::Organizer;
     selected.0 = atlas.index_of_fips("26163");
     ui.archive_open = false;
     ui.history_open = false;
-    navigate.write(Navigate::ClosePopover);
     if let Some(entity) = client.return_focus.take() {
         focus.set(entity, FocusCause::Navigated);
     }
@@ -1881,20 +1887,29 @@ fn unavailable_message(
     }
 }
 
+/// The shell state that opening the evidence reader changes.
+#[derive(SystemParam)]
+struct EvidenceShell<'w> {
+    ui: ResMut<'w, ObserverUiState>,
+    opening: Option<Res<'w, OpeningPresentation>>,
+    navigate: MessageWriter<'w, Navigate>,
+}
+
 fn open_evidence(
     _event: On<OrganizerEvidenceRequested>,
     mut client: ResMut<OrganizerClient>,
     mut view: ResMut<PrimaryView>,
     focus: Res<InputFocus>,
     mut session: ResMut<ObserverSession>,
-    mut ui: ResMut<ObserverUiState>,
-    mut navigate: MessageWriter<Navigate>,
+    mut shell: EvidenceShell,
 ) {
     if session.organizer_enabled {
         session.pause_playback();
-        ui.archive_open = false;
-        ui.history_open = false;
-        navigate.write(Navigate::ClosePopover);
+        shell.ui.archive_open = false;
+        shell.ui.history_open = false;
+        if navigation::popover_possible(&shell.ui, shell.opening.as_deref()) {
+            shell.navigate.write(Navigate::ClosePopover);
+        }
         client.return_focus = focus.get();
         client.inspector = OrganizerInspector::Evidence;
         client.open_evidence_reports(session.viewed_tick);
@@ -4987,7 +5002,7 @@ pub(crate) mod tests {
         requests.0.push(event.target);
     }
 
-    fn organizer_navigation() -> (App, Entity, OrganizerDraft) {
+    pub(super) fn organizer_navigation() -> (App, Entity, OrganizerDraft) {
         let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(927)));
         session.phase = SessionPhase::Ready;
         session.organizer_enabled = true;
@@ -6702,3 +6717,7 @@ pub(crate) mod tests {
 #[cfg(test)]
 #[path = "reading_pause_tests.rs"]
 mod reading_pause_tests;
+
+#[cfg(test)]
+#[path = "navigation_intent_tests.rs"]
+mod navigation_intent_tests;

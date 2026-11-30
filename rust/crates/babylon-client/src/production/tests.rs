@@ -1052,6 +1052,27 @@ fn deferred_organizer_evidence_preserves_world_before_render() {
     ));
 }
 
+/// The world is live with the lens picker open, and the real plugin applies the intents.
+fn place_live_world_with_lens_picker(app: &mut App) {
+    app.add_plugins(crate::navigation::NavigationPlugin);
+    crate::navigation::support::put_at(
+        app,
+        crate::navigation::NavigationSnapshot::in_game_with_popover(
+            crate::navigation::PopoverKind::LensPicker,
+        ),
+    );
+    app.update();
+}
+
+fn assert_popover_closed_without_refusal(app: &App) {
+    assert_eq!(
+        crate::navigation::support::position(app),
+        crate::navigation::NavigationSnapshot::in_game(),
+        "the resident receipt closes the popover"
+    );
+    assert_eq!(crate::navigation::support::refusals(app), 0);
+}
+
 fn assert_popover_closed(app: &App) {
     assert_eq!(
         crate::navigation::support::position(app),
@@ -3438,10 +3459,12 @@ fn resident_food_receipt_selects_the_exact_household_and_retailer_from_the_count
         })
         .expect("spawn the real production control");
     app.update();
+    place_live_world_with_lens_picker(&mut app);
     app.world_mut()
         .resource_mut::<InputFocus>()
         .set(button, FocusCause::Navigated);
     readings_key(&mut app, window, KeyCode::Enter);
+    assert_popover_closed_without_refusal(&app);
     let navigation = app.world().resource::<ProductionNavigation>();
     assert_eq!(
         *app.world().resource::<PrimaryView>(),

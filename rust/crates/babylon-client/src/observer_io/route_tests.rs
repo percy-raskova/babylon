@@ -1,15 +1,16 @@
 //! The runtime commands that move the state tree, each sent the way the player sends it.
 
 use super::tests;
-use crate::map_economy_lens::EconomyMetric;
+use crate::map_economy_lens::{EconomyMetric, MaterialLensKind, WorkforceMetric};
 use crate::navigation::{
-    support, Launch, Navigate, NavigationPlugin, NavigationRefusals, NavigationSnapshot as At,
-    PopoverKind, TitleMenu,
+    support, Launch, Navigate, NavigationPlugin, NavigationSnapshot as At, PopoverKind, TitleMenu,
 };
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_controls::{self, ControlAvailability};
 use crate::observer_opening::{MenuPage, OpeningPresentation, OpeningStage};
-use crate::observer_ui::{ObserverCommand, ObserverDisclosure, ObserverUiState};
+use crate::observer_ui::{
+    NetworkSector, ObserverCommand, ObserverDisclosure, ObserverUiState, RoadLayer,
+};
 use babylon_persistence::runtime_session::{
     RuntimeSessionRequest, RuntimeSessionResponse, RuntimeSessionScope, RuntimeSessionTarget,
     RUNTIME_SESSION_PROTOCOL_VERSION,
@@ -130,17 +131,19 @@ fn a_new_campaign_command_begins_a_launch_on_the_title() {
     assert!(app.world().resource::<OpeningPresentation>().launch_pending);
 }
 
-/// The control protocol's reopen can start a launch in a game; the table has no row for it.
+/// The control protocol's reopen can queue a campaign in a live game. `Launch` belongs to the
+/// title alone, so the game sends no intent and the reducer refuses nothing.
 #[test]
-fn a_reopen_in_a_game_asks_for_a_launch_that_the_table_refuses() {
+fn a_reopen_in_a_live_game_sends_no_navigation_intent() {
     let (mut app, _requests) = tree_app(At::in_game());
     tests::dispatch(&mut app, &[ObserverCommand::ReopenCampaign]);
     assert_eq!(support::position(&app), At::in_game());
-    let refusals = app.world().resource::<NavigationRefusals>();
-    assert_eq!(refusals.count(), 1);
-    assert_eq!(
-        refusals.last().map(|refusal| refusal.intent),
-        Some(Navigate::BeginLaunch)
+    assert_no_refusal(&app);
+    assert!(
+        app.world()
+            .resource::<ObserverSession>()
+            .lifecycle_pending(),
+        "the reopen itself was queued"
     );
 }
 
@@ -176,6 +179,11 @@ fn presentation_commands_close_the_popover_over_the_live_world() {
         ObserverCommand::Relationships,
         ObserverCommand::Lens(EconomyMetric::Employment),
         ObserverCommand::History,
+        ObserverCommand::RoadLayer(RoadLayer::SelectedPaths),
+        ObserverCommand::NetworkSector(NetworkSector::Mining),
+        ObserverCommand::Workforce(WorkforceMetric::Employed),
+        ObserverCommand::MaterialLens(MaterialLensKind::OnHand),
+        ObserverCommand::Perspective,
     ] {
         let (mut app, _requests) = tree_app(At::in_game_with_popover(PopoverKind::TimeControls));
         tests::dispatch(&mut app, &[command]);

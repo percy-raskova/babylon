@@ -4,8 +4,9 @@ use std::collections::HashMap;
 
 use bevy::asset::{Assets, Handle, RenderAssetUsages};
 use bevy::ecs::change_detection::DetectChanges;
+use bevy::ecs::lifecycle::Insert;
 use bevy::image::{Image, ImageSampler};
-use bevy::prelude::{Component, ImageNode, Query, Ref, Res, ResMut, Resource, Without};
+use bevy::prelude::{Component, ImageNode, On, Query, Ref, Res, ResMut, Resource, Without};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::{BorderRect, SliceScaleMode, TextureSlicer};
 use bevy::ui::widget::NodeImageMode;
@@ -13,8 +14,9 @@ use bevy::ui::widget::NodeImageMode;
 use super::cut_frame::{self, CutImage, CutShadowSpec};
 use super::{CutFrameSpec, Theme, ThemeId};
 
-/// A cut frame, as a spec. A system paints it as a nine-sliced image on the
-/// node's [`ImageNode`], and repaints it when the spec or the [`Theme`] changes.
+/// A cut frame, as a spec, painted as a nine-sliced image on the node's
+/// [`ImageNode`]. An observer paints it when the component is inserted; a system
+/// repaints it when the spec changes in place or the [`Theme`] changes.
 #[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
 #[require(ImageNode)]
 pub struct ThemedCutFrame(pub CutFrameSpec);
@@ -107,7 +109,7 @@ fn sliced(border: u16) -> NodeImageMode {
 }
 
 /// The image node of a cut frame, sliced for its spec. Its image is the
-/// default one until [`apply_cut_images`] paints it, in the first update.
+/// default one until [`paint_frame`] runs, at insertion.
 fn frame_node(spec: CutFrameSpec) -> ImageNode {
     ImageNode {
         image_mode: sliced(spec.border()),
@@ -123,23 +125,124 @@ fn shadow_node(spec: CutShadowSpec) -> ImageNode {
     }
 }
 
-/// A cut frame for `spec`, with its component. The image node carries the
-/// spec's slice border at once; the system fills in the image in the first
-/// update, because the pixels need the image assets.
+/// A cut frame for `spec`, with its component.
+///
+/// The image node carries the spec's slice border at once. The image is
+/// painted when the component is inserted, by an observer the theme plugin
+/// registers, so the node has its pixels before the next update. A spec changed
+/// in place, or a [`Theme`] change, is painted by [`apply_cut_images`] in
+/// `InterfaceSystems::Paint`.
 #[must_use]
 pub fn frame(spec: CutFrameSpec) -> (ImageNode, ThemedCutFrame) {
     (frame_node(spec), ThemedCutFrame(spec))
 }
 
-/// A cut shadow for `spec`, with its component; see [`frame`].
+/// A cut shadow for `spec`, with its component; painted as [`frame`] is.
 #[must_use]
 pub fn shadow(spec: CutShadowSpec) -> (ImageNode, ThemedCutShadow) {
     (shadow_node(spec), ThemedCutShadow(spec))
 }
 
-/// Paints every cut frame and cut shadow whose component was added or changed,
-/// and every one when the [`Theme`] resource changes. A missing image is drawn
-/// first.
+/// Sets `node` to the cached image of `spec` in `theme`, sliced for the spec,
+/// drawing the image first when it is missing. The observer and the painting
+/// system both call this, so they cannot differ.
+fn paint_frame(
+    theme: ThemeId,
+    cache: &mut CutImages,
+    images: &mut Assets<Image>,
+    spec: CutFrameSpec,
+    node: &mut ImageNode,
+) {
+    node.image = cache.handle(images, CutImageKey::Frame(spec), theme);
+    node.image_mode = sliced(spec.border());
+}
+
+/// [`paint_frame`] for a cut shadow.
+fn paint_shadow(
+    theme: ThemeId,
+    cache: &mut CutImages,
+    images: &mut Assets<Image>,
+    spec: CutShadowSpec,
+    node: &mut ImageNode,
+) {
+    node.image = cache.handle(images, CutImageKey::Shadow(spec), theme);
+    node.image_mode = sliced(spec.border());
+}
+
+/// The resources an insertion observer paints from. A missing one is a wrong
+/// plugin order: the theme plugin must be added before a cut part is inserted.
+type PaintResources<'a> = (
+    Option<Res<'a, Theme>>,
+    Option<ResMut<'a, CutImages>>,
+    Option<ResMut<'a, Assets<Image>>>,
+);
+
+/// Paints a cut frame the moment its component is inserted, including an
+/// insertion over an existing component with a new spec.
+///
+/// # Panics
+///
+/// Panics when the [`Theme`], the [`CutImages`] cache or `Assets<Image>` is
+/// missing, or when the entity has no [`ImageNode`].
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Bevy observer parameters are taken by value"
+)]
+pub(crate) fn paint_frame_on_insert(
+    event: On<Insert<ThemedCutFrame>>,
+    (theme, cache, images): PaintResources,
+    mut frames: Query<(&ThemedCutFrame, &mut ImageNode)>,
+) {
+    let (theme, mut cache, mut images) = loaded(theme, cache, images);
+    let (themed, mut node) = frames
+        .get_mut(event.entity)
+        .expect("a cut frame requires an ImageNode, so the inserted entity has both");
+    paint_frame(theme.id(), &mut cache, &mut images, themed.0, &mut node);
+}
+
+/// [`paint_frame_on_insert`] for a cut shadow.
+///
+/// # Panics
+///
+/// Panics as [`paint_frame_on_insert`] does.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Bevy observer parameters are taken by value"
+)]
+pub(crate) fn paint_shadow_on_insert(
+    event: On<Insert<ThemedCutShadow>>,
+    (theme, cache, images): PaintResources,
+    mut shadows: Query<(&ThemedCutShadow, &mut ImageNode)>,
+) {
+    let (theme, mut cache, mut images) = loaded(theme, cache, images);
+    let (themed, mut node) = shadows
+        .get_mut(event.entity)
+        .expect("a cut shadow requires an ImageNode, so the inserted entity has both");
+    paint_shadow(theme.id(), &mut cache, &mut images, themed.0, &mut node);
+}
+
+/// The three resources, or a stop naming the wrong plugin order.
+fn loaded<'a>(
+    theme: Option<Res<'a, Theme>>,
+    cache: Option<ResMut<'a, CutImages>>,
+    images: Option<ResMut<'a, Assets<Image>>>,
+) -> (
+    Res<'a, Theme>,
+    ResMut<'a, CutImages>,
+    ResMut<'a, Assets<Image>>,
+) {
+    match (theme, cache, images) {
+        (Some(theme), Some(cache), Some(images)) => (theme, cache, images),
+        _ => panic!(
+            "a cut part was inserted before InterfaceThemePlugin: the Theme, the CutImages \
+             cache and Assets<Image> must exist, so add the plugin first"
+        ),
+    }
+}
+
+/// Paints every cut frame and cut shadow whose component was changed in place,
+/// and every one when the [`Theme`] resource changes. Insertion is painted by
+/// the observers; this system covers the two cases they do not see.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Bevy system parameters are taken by value"
@@ -154,14 +257,12 @@ pub(crate) fn apply_cut_images(
     let changed = theme.is_changed();
     for (themed, mut node) in &mut frames {
         if changed || themed.is_changed() {
-            node.image = cache.handle(&mut images, CutImageKey::Frame(themed.0), theme.id());
-            node.image_mode = sliced(themed.0.border());
+            paint_frame(theme.id(), &mut cache, &mut images, themed.0, &mut node);
         }
     }
     for (themed, mut node) in &mut shadows {
         if changed || themed.is_changed() {
-            node.image = cache.handle(&mut images, CutImageKey::Shadow(themed.0), theme.id());
-            node.image_mode = sliced(themed.0.border());
+            paint_shadow(theme.id(), &mut cache, &mut images, themed.0, &mut node);
         }
     }
 }
@@ -240,6 +341,54 @@ mod tests {
         assert_eq!(
             image_bytes(&app, &node),
             cut_frame::draw_shadow(spec, ThemeId::Play).into_rgba()
+        );
+    }
+
+    #[test]
+    fn a_frame_is_painted_at_insertion_with_no_update() {
+        let mut app = plugin_app();
+        let spec = key_spec();
+        let entity = app.world_mut().spawn(frame(spec)).id();
+        let node = node_of(&app, entity);
+        let expected = cut_frame::draw_frame(spec, ThemeId::Play).expect("a fill face fits");
+        assert_eq!(image_bytes(&app, &node), expected.into_rgba());
+        match node.image_mode {
+            NodeImageMode::Sliced(slicer) => {
+                assert_eq!(slicer.border, BorderRect::all(f32::from(spec.border())));
+            }
+            other => panic!("the frame is not sliced: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_shadow_is_painted_at_insertion_with_no_update() {
+        let mut app = plugin_app();
+        let spec = CutShadowSpec::new(CUT_SM);
+        let entity = app.world_mut().spawn(shadow(spec)).id();
+        assert_eq!(
+            image_bytes(&app, &node_of(&app, entity)),
+            cut_frame::draw_shadow(spec, ThemeId::Play).into_rgba()
+        );
+    }
+
+    #[test]
+    fn inserting_another_spec_on_the_same_entity_repaints_at_once() {
+        let mut app = plugin_app();
+        let entity = app.world_mut().spawn(frame(key_spec())).id();
+        let other = CutFrameSpec::new(
+            CUT_SM,
+            STROKE_FRAME,
+            ColorToken::Gold,
+            ColorToken::Crimson,
+            CutFace::Fill(ColorToken::Plate),
+        );
+        app.world_mut()
+            .entity_mut(entity)
+            .insert(ThemedCutFrame(other));
+        let expected = cut_frame::draw_frame(other, ThemeId::Play).expect("a fill face fits");
+        assert_eq!(
+            image_bytes(&app, &node_of(&app, entity)),
+            expected.into_rgba()
         );
     }
 

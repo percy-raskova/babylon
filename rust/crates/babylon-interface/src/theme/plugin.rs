@@ -81,6 +81,8 @@ impl Plugin for InterfaceThemePlugin {
                 app.init_resource::<Assets<Image>>();
             }
         }
+        app.add_observer(cut_images::paint_frame_on_insert)
+            .add_observer(cut_images::paint_shadow_on_insert);
         app.add_systems(
             Update,
             (

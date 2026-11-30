@@ -4,8 +4,8 @@
 use crate::WorldError;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    CorridorId, FinalDemandPrincipalId, GoodId, ProcessId, PublicAccountId, RouteId, SiteId,
-    StaffingMemberId, StaffingPoolId, UnitId,
+    CorridorId, FinalDemandPrincipalId, GoodId, OrganizationAccountId, ProcessId, PublicAccountId,
+    RouteId, SiteId, StaffingMemberId, StaffingPoolId, UnitId,
 };
 
 /// One of the two places of the doubled world.
@@ -336,6 +336,43 @@ pub const fn treasury() -> PublicAccountId {
 #[must_use]
 pub const fn fund() -> PublicAccountId {
     PublicAccountId::from_bytes(bytes(31))
+}
+
+/// The slot of an organization account: 0 to 87, so that its byte (40 + slot) stays below 128 as every identity
+/// byte of this world does (`byte`, 71-78).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct OrganizationSlot(u8);
+
+/// The first identity byte of an organization account.
+const ORGANIZATION_FIRST_BYTE: u8 = 40;
+/// The slots an organization account can have: bytes 40 to 127.
+const ORGANIZATION_SLOTS: usize = 88;
+
+impl OrganizationSlot {
+    /// The slot of the `index`th organization account.
+    ///
+    /// # Errors
+    /// `WorldError::TooManyOrganizations` for an index above 87.
+    pub fn new(index: usize) -> Result<Self, WorldError> {
+        if index >= ORGANIZATION_SLOTS {
+            return Err(WorldError::TooManyOrganizations);
+        }
+        u8::try_from(index)
+            .map(Self)
+            .map_err(|_| WorldError::TooManyOrganizations)
+    }
+
+    /// The index the slot was made from.
+    #[must_use]
+    pub const fn index(self) -> usize {
+        self.0 as usize
+    }
+}
+
+/// An organization's account: 32 copies of byte 40 + slot.
+#[must_use]
+pub const fn organization_account(slot: OrganizationSlot) -> OrganizationAccountId {
+    OrganizationAccountId::from_bytes(bytes(ORGANIZATION_FIRST_BYTE + slot.0))
 }
 
 /// The unit of every good.

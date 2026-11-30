@@ -6,6 +6,7 @@
 
 pub mod doubled;
 pub mod error;
+pub mod fight;
 pub mod ids;
 pub mod runner;
 pub mod shocks;
@@ -13,6 +14,7 @@ pub mod shocks;
 pub use babylon_recorded_labor::{Claim, ClaimError, ClaimHours};
 pub use doubled::{Economy, OpeningPush, Pushed, Scale, World};
 pub use error::WorldError;
+pub use fight::{Employers, Fight, FightOpening, OrganizationOpening};
 pub use ids::{
     corridor, fund, goods_unit, hours_unit, location, route, treasury, Good, Household, Kind,
     Place, Workplace,

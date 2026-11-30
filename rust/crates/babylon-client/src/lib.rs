@@ -36,6 +36,7 @@ mod site_financial_statements;
 pub mod tessellate;
 #[cfg(test)]
 mod test_support;
+pub(crate) mod title_home;
 pub mod ui;
 pub mod visual_assets;
 pub mod wiki;

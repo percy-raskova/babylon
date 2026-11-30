@@ -36,7 +36,6 @@ use crate::observer_layout::{HistoryDrawerState, ObserverLayout, ObserverRegion}
 use crate::observer_opening::ProductionRoot;
 use crate::observer_progress::OperationProgress;
 use crate::observer_theme as theme;
-use crate::observer_title::TitleMenuRoot;
 use crate::observer_warning::ObserverWarningRoot;
 use crate::organizer::ui::OrganizerAction;
 use crate::organizer::ui::OrganizerInspectorRoot;
@@ -1381,7 +1380,6 @@ struct ShellControls<'w, 's> {
     frame: Res<'w, ObserverFrame>,
     position: Navigation<'w>,
     productions: Query<'w, 's, Entity, With<ProductionRoot>>,
-    titles: Query<'w, 's, Entity, With<TitleMenuRoot>>,
 }
 
 impl ShellControls<'_, '_> {
@@ -1423,8 +1421,9 @@ fn sync_focus_policy(
         } else if at.comparing() {
             comparisons.single().ok()
         } else if menu_in_front(at) {
+            // The home page's plate owns its keys; the client names no modal root for it.
             if at.title_page() == Some(TitleMenu::Home) {
-                state.titles.single().ok()
+                None
             } else {
                 menus.single().ok()
             }

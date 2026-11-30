@@ -86,7 +86,7 @@ pub(crate) fn positions() -> Vec<NavigationSnapshot> {
 ///
 /// Beyond [`put_at`]: the plugin is added only if absent, and the app's initial state
 /// transitions run first, so the states exist and `put_at` moves the app through real
-/// transitions. It runs no frame, so the legacy mirror has not yet copied the tree back.
+/// transitions. It runs no frame.
 pub(crate) fn place_at(app: &mut App, position: NavigationSnapshot) {
     if !app.is_plugin_added::<NavigationPlugin>() {
         app.add_plugins(NavigationPlugin);

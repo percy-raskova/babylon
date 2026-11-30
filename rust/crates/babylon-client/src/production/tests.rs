@@ -3115,7 +3115,7 @@ fn shared_freight_reading_enters_tab_order_and_pages_its_scroll_ancestor() {
         period
     );
     support::put_at(&mut app, NavigationSnapshot::pause_menu());
-    // The tree moved outside a frame: one frame mirrors it, the next admits focus again.
+    // The tree moved outside a frame: the frames that follow admit focus again.
     app.update();
     app.update();
     assert!(

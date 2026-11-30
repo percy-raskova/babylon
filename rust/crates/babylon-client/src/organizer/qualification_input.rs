@@ -3671,7 +3671,7 @@ mod tests {
         use crate::navigation::NavigationSet;
 
         // The plugin's wiring: the dismissal sends in the input phase, `advance` sends before the
-        // reducer's last point of the frame, and the reducer and the legacy mirror follow.
+        // reducer's last point of the frame, and the reducer follows.
         support::place_at(app, NavigationSnapshot::warning());
         app.add_systems(
             Update,

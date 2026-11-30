@@ -5,8 +5,7 @@ use super::{OrganizerAction, OrganizerEvidenceRequested};
 use crate::navigation::{support, NavigationSnapshot, PopoverKind};
 use bevy::prelude::*;
 
-/// The organizer app with the state tree placed at `position`; the mirror has written the
-/// old fields.
+/// The organizer app with the state tree placed at `position`.
 fn organizer_at(position: NavigationSnapshot) -> App {
     let (mut app, _, _) = tests::organizer_navigation();
     support::put_at(&mut app, position);

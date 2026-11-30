@@ -10,9 +10,8 @@ use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::{Navigate, Navigation, NavigationSet, Screen};
 use crate::observer_focus::{ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_io::ObserverSet;
-use crate::observer_opening::OpeningPresentation;
 use crate::observer_theme as theme;
-use crate::observer_ui::{ObserverCommand, ObserverFontRole, ObserverUiState};
+use crate::observer_ui::{ObserverCommand, ObserverFontRole};
 use crate::ui;
 use crate::ui::Interaction;
 use bevy::text::LineBreak;
@@ -317,9 +316,7 @@ fn paint_buttons(
 pub(crate) struct ObserverWarningPlugin;
 impl Plugin for ObserverWarningPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<ObserverUiState>()
-            .init_resource::<OpeningPresentation>()
-            .init_resource::<UiScale>()
+        app.init_resource::<UiScale>()
             .add_message::<ContinueWarning>()
             .add_message::<ObserverCommand>()
             .add_observer(focused_action)

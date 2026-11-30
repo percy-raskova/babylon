@@ -50,16 +50,21 @@ payload with such a name all count: pass the enum value. A mode under another na
 
 **UI-02. One module changes state.** State types live in `navigation/`. Only its reducer changes
 a state, through `NextState` or `set_state`. A screen sends a command message and the reducer
-decides the transition. Binds now. Stage 2 creates `navigation/` and its reducer. Before stage 2,
-do not add a Bevy state anywhere.
+decides the transition. Binds now. Stage 2 created `navigation/` and its reducer.
 
 **UI-03. Input reads a derived state.** A system that must not run under a menu, splash or
-comparison runs in the derived `WorldLive` state. Binds at stage 2. Until then, use the existing
-guard on `menu_open`, `splash_visible` and `comparison_open`; the gate reports its count.
+comparison acts only in the derived `WorldLive` state. Binds now. A system with no change
+detection, no `Local`, no message reader and no removal reader takes
+`run_if(in_state(WorldLive))`. Any other system, and an observer, keeps the guard in its body
+and reads `Navigation::world_live()`: a system that does not run does not advance its change
+ticks, and its first run after the menu would see every change made under it. The old flags
+`menu_open`, `splash_visible` and `comparison_open` are deleted. The gate holds their names at
+zero outside `organizer/qualification_wire.rs`, which writes them as wire words.
 
 **UI-04. An entity leaves with its state.** A menu, panel or dialog carries `DespawnOnExit` for
 the state that shows it. A heavy scene, such as the map, hides by state and stays spawned.
-Binds at stage 2 for each state as it lands.
+Binds for each surface when it moves to the kit. The menus, the warning and the intro that
+stage 2 left hand-built still hide by state and stay spawned.
 
 **UI-05. The theme owns the look.** Colour, size, space, type style and stroke come from theme
 tokens. In `babylon-interface` this binds now: a widget takes each value from `theme`, and the
@@ -250,6 +255,25 @@ campaigns" control go to the title and keep the world, and "Continue" returns to
 `Navigate` message carries each intent to move in the tree, and one reducer in `navigation/`
 allows or refuses it.
 
+How the tree works in code:
+
+- `Navigate` is the one message that asks for a move. The table of allowed moves is
+  `navigation/table.rs`. The reducer refuses any other move and counts the refusal.
+- The reducer runs at three points of `Update`: `NavigationSet::AfterInput`, `AfterReceive` and
+  `AfterInstall`, each after the `ObserverSet` of that name. Order a system that sends an intent
+  before one of these points. An intent sent after `AfterInstall` applies in the next frame.
+- A system reads the position through the `Navigation` system parameter, and a pure function
+  takes a `NavigationSnapshot`. `Navigation::is_changed()` is the change signal: a system that
+  repaints only on a change, and whose output depends on the position, asks it.
+- `organizer/qualification_wire.rs` derives the control protocol's state words from a snapshot.
+  No other production file names those words.
+- A comparison that closes because the session's context changed under it enters the game
+  (`Navigate::ComparisonInvalidated`), whether or not the session can continue. The old flags
+  did the same by a fall-through. The Director has not ruled on it.
+
+The first four rows of this table are done. `OpeningPresentation` now holds only the intro's
+clock, and `PopoverKind` replaced `ObserverDisclosure`.
+
 | Today | Becomes |
 | --- | --- |
 | `OpeningPresentation.stage`, `splash_visible` | `Screen` |
@@ -302,11 +326,11 @@ its Linear issue and reason.
 | --- | --- | --- | --- | --- |
 | `colour_literals` | UI-05 | 26 | enforced | stages 2 to 6, as each screen takes theme tokens |
 | `rounded_corners` | UI-05 | 6 | enforced | stage 6 |
-| `mode_flags` | UI-01 | 26 | enforced | stages 2 to 4 |
+| `mode_flags` | UI-01 | 23 | enforced | stages 3 to 4 |
 | `deprecated_interaction` | UI-06 | 90 | enforced | stage 6 |
 | `state_types_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `state_writes_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
-| `modal_guard_tokens` | UI-03 | 239 | reported | stage 2, then enforced |
+| `modal_guard_tokens` | UI-03 | 0 | enforced | stays at 0 |
 | `hand_built_nodes` | UI-06 | 204 | reported | stage 2, then enforced |
 
 A reported measure prints its count and does not fail. The stage that supplies its replacement

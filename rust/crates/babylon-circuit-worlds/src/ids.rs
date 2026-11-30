@@ -343,9 +343,11 @@ pub const fn fund() -> PublicAccountId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct OrganizationSlot(u8);
 
-/// The first identity byte of an organization account.
+/// The first identity byte of an organization account. Designed (the pay fight's plan, Part One, Task 2): a
+/// slot's byte is this plus the slot.
 const ORGANIZATION_FIRST_BYTE: u8 = 40;
-/// The slots an organization account can have: bytes 40 to 127.
+/// The slots an organization account can have: bytes 40 to 127. Derived: every identity byte of this world stays
+/// below 128, so 128 less the first byte.
 const ORGANIZATION_SLOTS: usize = 88;
 
 impl OrganizationSlot {

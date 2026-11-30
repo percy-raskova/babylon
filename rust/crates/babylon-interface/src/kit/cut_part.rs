@@ -21,6 +21,9 @@ use crate::theme::{
 /// The state of a plate or a card: how its frame and its nameplate look. Change
 /// it by inserting the new value on the part's root; `KitPlugin` gives the part
 /// its new look in the same update.
+///
+/// A system that writes it runs before `InterfaceSystems::Follow`
+/// (`.before(InterfaceSystems::Follow)`), or the part is painted one frame late.
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
 pub enum PartState {
     /// At rest: a `STROKE_FRAME` steel frame and a chrome nameplate tab.

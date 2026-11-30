@@ -66,9 +66,10 @@ pub struct PlateSlots {
     pub footer: Option<Entity>,
 }
 
-/// The padding of a body of `padding` under a header (`titled`) or without one.
-const fn body_padding(padding: BodyPadding, titled: bool) -> UiRect {
-    match (padding, titled) {
+/// The padding of the body of `spec`: none when flush, else under a header when
+/// the plate has a title.
+const fn body_padding(spec: PlateSpec<'_>) -> UiRect {
+    match (spec.body, spec.title.is_some()) {
         (BodyPadding::Flush, _) => UiRect::ZERO,
         (BodyPadding::Padded, true) => cut_part::padding_under_header(),
         (BodyPadding::Padded, false) => UiRect {
@@ -115,7 +116,7 @@ pub fn plate(
             Node {
                 flex_direction: FlexDirection::Column,
                 flex_grow: 1.0,
-                padding: body_padding(spec.body, spec.title.is_some()),
+                padding: body_padding(spec),
                 ..Node::default()
             },
         ))

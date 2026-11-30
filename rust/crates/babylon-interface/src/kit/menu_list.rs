@@ -40,6 +40,9 @@ pub struct MenuRow;
 /// not the selected one and is unavailable, or `None` over a selected available
 /// row, has a bug: the follow system panics with a message that names the list
 /// and the row. A change of availability is not a bug: see `RowUnavailable`.
+///
+/// A system that writes it runs before `InterfaceSystems::Follow`
+/// (`.before(InterfaceSystems::Follow)`), or the rows are painted one frame late.
 #[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
 pub struct MenuListSelection(pub Option<Entity>);
 
@@ -52,6 +55,9 @@ pub struct MenuListSelection(pub Option<Entity>);
 /// list, shows `ink-faint` text, and cannot be selected or activated. When the
 /// selected row becomes unavailable the selection moves to the nearest available
 /// row below it, else the nearest above it, else the list has no selection.
+///
+/// A system that inserts or removes it runs before `InterfaceSystems::Follow`
+/// (`.before(InterfaceSystems::Follow)`), or the row is painted one frame late.
 #[derive(Clone, Component, Debug, PartialEq, Eq)]
 pub struct RowUnavailable(pub String);
 
@@ -195,6 +201,15 @@ fn wear(row: &mut EntityCommands, theme: Theme, look: RowLook) {
 }
 
 /// Spawns a menu list and returns its root and its rows.
+///
+/// Which row was activated: a row sends Bevy's `Activate` on its own entity, and
+/// `Activate` does not bubble, so a caller observes the rows (an observer on
+/// each entity of `slots.rows`) or one global `On<Activate>` observer that
+/// finds its own component on the row it reads. Read the event's entity inside
+/// the observer, never `MenuListSelection`: the kit's observer that selects the
+/// activated row runs in an unspecified order against the caller's. A row
+/// activates on press (a pointer press, not a click), and a key activates on a
+/// click.
 ///
 /// The list is a column that spans the full width of its parent and adds no
 /// padding around its rows. Its children are the group label, when there is
@@ -667,6 +682,7 @@ mod tests {
     use super::{MenuList, MenuListSelection, MenuListSlots, MenuListSpec};
     use super::{MenuRow, MenuRowSpec, RowUnavailable};
     use crate::kit::test_support;
+    use crate::kit::test_support::JustPressedInUpdate;
     use crate::theme::{
         ColorToken, Theme, ThemedBackground, ThemedOutline, TypeStyle, SPACE_12, SPACE_4, SPACE_8,
         STROKE_FRAME,
@@ -1390,7 +1406,7 @@ mod tests {
     /// `ButtonInput`'s just-pressed codes, and an observer on the page, the
     /// list's ancestor, that records the focused input that bubbled up to it.
     fn watch_keys(app: &mut App, slots: &MenuListSlots) {
-        app.init_resource::<test_support::JustPressedInUpdate>()
+        app.init_resource::<JustPressedInUpdate>()
             .init_resource::<SeenAtThePage>();
         app.add_systems(Update, test_support::record_just_pressed);
         let page = app
@@ -1407,10 +1423,7 @@ mod tests {
     }
 
     fn just_pressed(app: &App) -> Vec<KeyCode> {
-        app.world()
-            .resource::<test_support::JustPressedInUpdate>()
-            .0
-            .clone()
+        app.world().resource::<JustPressedInUpdate>().0.clone()
     }
 
     #[test]

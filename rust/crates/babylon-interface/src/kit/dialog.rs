@@ -242,14 +242,17 @@ fn hints_in_footer(
 /// Spawns a menu dialog: a backdrop over the window and, in its centre, a plate
 /// with a menu list and key hints. One dialog at a time.
 ///
-/// The root is a UI root: never parent it. Tie its lifetime and pick its camera
-/// with components on the root itself.
+/// The root is a UI root: never parent it. The caller owns its lifetime: the kit
+/// never despawns a dialog, and a despawn of the root removes the backdrop, the
+/// plate and every child. The caller ties the lifetime with a component on the
+/// root itself (a state-scoped despawn marker, say), and picks its camera the
+/// same way.
 ///
-/// The caller spawns it and despawns its root; a despawn removes the backdrop,
-/// the plate and every child. The menu list has keyboard focus, shown, from the
-/// moment of spawning. Escape, with keyboard focus anywhere in the dialog,
+/// The menu list has keyboard focus, shown, from the moment of spawning (it
+/// carries `FirstFocus`). Escape, with keyboard focus anywhere in the dialog,
 /// triggers Bevy's `RequestClose` on the root, with the root as its source; the
-/// caller observes it and decides.
+/// caller observes it and decides, and despawns the root when it closes the
+/// dialog. Which row was activated: see `menu_list::menu_list`.
 pub fn menu_dialog(
     commands: &mut Commands,
     theme: &Theme,
@@ -292,12 +295,17 @@ pub fn menu_dialog(
 /// plate with a heading, body text, a safe key and a wanted key, and key hints.
 /// One dialog at a time.
 ///
-/// The root is a UI root: never parent it. Tie its lifetime and pick its camera
-/// with components on the root itself.
+/// The root is a UI root: never parent it. The caller owns its lifetime: the kit
+/// never despawns a dialog, and a despawn of the root removes the backdrop, the
+/// plate and every child. The caller ties the lifetime with a component on the
+/// root itself (a state-scoped despawn marker, say), and picks its camera the
+/// same way.
 ///
-/// The wanted key has keyboard focus, shown, from the moment of spawning. Escape,
-/// with keyboard focus anywhere in the dialog, activates the safe key exactly
-/// as a press on it would. A critical statement has a critical plate.
+/// The wanted key has keyboard focus, shown, from the moment of spawning (it
+/// carries `FirstFocus`). Escape, with keyboard focus anywhere in the dialog,
+/// activates the safe key exactly as a press on it would. The caller observes
+/// `Activate` on `safe_key` and `wanted_key` and despawns the root when the
+/// dialog is answered. A critical statement has a critical plate.
 pub fn statement_dialog(
     commands: &mut Commands,
     theme: &Theme,
@@ -491,6 +499,7 @@ mod tests {
     use crate::kit::key;
     use crate::kit::menu_list::{MenuListSelection, MenuListSpec, MenuRowSpec};
     use crate::kit::test_support;
+    use crate::kit::test_support::JustPressedInUpdate;
     use crate::kit::{KeyHints, KeyKind, PartState};
     use crate::theme::{
         ColorToken, Theme, ThemedBackground, TypeStyle, SIZE_DIALOG, SPACE_12, SPACE_16, SPACE_8,
@@ -533,7 +542,7 @@ mod tests {
         app.init_resource::<Activations>()
             .init_resource::<Closes>()
             .init_resource::<EscapesAtWindow>()
-            .init_resource::<test_support::JustPressedInUpdate>();
+            .init_resource::<JustPressedInUpdate>();
         app.add_systems(Update, test_support::record_just_pressed);
         app.add_observer(record_activate);
         app.add_observer(record_close);
@@ -1020,18 +1029,14 @@ mod tests {
         open_menu(&mut app, DialogBackdrop::Scrim);
         press_key(&mut app, KeyCode::Escape, Key::Escape);
         assert_eq!(
-            app.world()
-                .resource::<test_support::JustPressedInUpdate>()
-                .0,
+            app.world().resource::<JustPressedInUpdate>().0,
             Vec::<KeyCode>::new()
         );
         let (mut app, _) = dialog_app();
         open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
         press_key(&mut app, KeyCode::Escape, Key::Escape);
         assert_eq!(
-            app.world()
-                .resource::<test_support::JustPressedInUpdate>()
-                .0,
+            app.world().resource::<JustPressedInUpdate>().0,
             Vec::<KeyCode>::new()
         );
     }
@@ -1042,9 +1047,7 @@ mod tests {
         open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
         press_key(&mut app, KeyCode::Tab, Key::Tab);
         assert_eq!(
-            app.world()
-                .resource::<test_support::JustPressedInUpdate>()
-                .0,
+            app.world().resource::<JustPressedInUpdate>().0,
             vec![KeyCode::Tab]
         );
     }

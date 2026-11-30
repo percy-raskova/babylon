@@ -41,8 +41,8 @@ Each rule states when it binds. A rule that waits for a stage gives the interim 
 
 **UI-01. A mode is a state.** Which screen, menu page, overlay, workspace, rail or map mode is
 showing is a Bevy state: `States`, `SubStates` or `ComputedStates`. Do not add a boolean whose
-name ends in `open`, `visible`, `expanded`, `shown`, `hidden` or `collapsed`. Binds now. Before
-stage 2, add a value to the existing enum for that choice in place of a flag.
+name ends in `open`, `visible`, `expanded`, `shown`, `hidden` or `collapsed`. Binds now. Add a
+value to the existing enum for that choice in place of a flag.
 
 The gate reads names, so it is a proxy. A struct field, a function parameter and a command
 payload with such a name all count: pass the enum value. A mode under another name, such as
@@ -222,14 +222,16 @@ installs the kit with `KitClientPlugin` (`src/kit_surface/`), after `DefaultPlug
 bind a kit surface:
 
 - **Declaration.** The root of a kit tree carries `KitSurface(SurfaceId)`. One system gives every
-  `Text` and `ImageNode` under that root the `DeclaredSurface` that UI-10 requires. A kit part
+  `Text` and `ImageNode` under that root that declares none the `DeclaredSurface` that UI-10
+  requires. A kit part
   never carries the client's declaration itself.
 - **Lifetime.** A kit surface is spawned on entering the state that shows it and carries
   `DespawnOnExit` for that state (UI-04). The title's illustration is the exception: it stays
   spawned and hides by state.
 - **Keyboard.** While a kit surface is the modal one, the client's focus policy names no modal
   root. The kit's plate owns the Tab trap, and the kit's dialog keeps the keyboard. A page that is
-  not a dialog keeps the keyboard on its own list itself (`title_home::keep_focus_on_list`). After
+  not a dialog keeps the keyboard on its own list itself, when nothing holds the keyboard
+  (`title_home::keep_focus_on_list`). After
   a dialog, the pause menu remembers the control that had the keyboard when it opened from the
   live game and gives it back on Resume. If there was none, or it is gone, the world has the keys.
 - **Order.** A system that writes `Theme`, `PartState`, `MenuListSelection` or `RowUnavailable`
@@ -243,8 +245,9 @@ bind a kit surface:
   the pause menu share is in `src/observer_title.rs`: `TitleControlsPlugin`, `Standing`,
   `status_sentence`, the `Activate` observer and the upkeep of each row's availability.
 - **Warm-up.** `KitClientPlugin` spawns a kit plate behind the warning screen at start-up, and it
-  leaves with the warning. The pipelines of a sliced frame, a shadow and a ramp are first used
-  there, before the title shows.
+  leaves with the warning. The plate holds a sliced frame, a cut shadow, a nameplate tab and
+  a ramp rule, so the pipelines of a sliced image and of a gradient are first used there, before
+  the title shows.
 
 ## The state tree
 
@@ -360,7 +363,7 @@ its Linear issue and reason.
 
 | Measure | Rule | Ceiling | State | Falls at |
 | --- | --- | --- | --- | --- |
-| `colour_literals` | UI-05 | 26 | enforced | stages 2 to 6, as each screen takes theme tokens |
+| `colour_literals` | UI-05 | 26 | enforced | stages 3 to 6, as each screen takes theme tokens |
 | `rounded_corners` | UI-05 | 6 | enforced | stage 6 |
 | `mode_flags` | UI-01 | 23 | enforced | stages 3 to 4 |
 | `deprecated_interaction` | UI-06 | 90 | enforced | stage 6 |
@@ -400,7 +403,7 @@ compares them with the design system before the next stage starts.
 
 Stage 1 added the crate and touched no existing screen.
 
-Stage 2 is delivered in three parts. Nothing of it is pushed or merged yet.
+Stage 2 is delivered in three parts.
 
 - **The kit.** The cut-corner frames, drawn from tokens at run time, the plate, card, key and
   chip, the menu list, the menu dialog with its status line and the statement dialog, `FirstFocus`,
@@ -415,6 +418,9 @@ Stage 2 did not move the rest. The settings, the saved games, the campaigns and 
 pages and the in-game settings are still hand-built, and UI-04 and UI-06 bind each when it moves.
 The HUD and every workspace are untouched. The title keeps its illustration and its column at
 the right: the design's title lockup is not built.
+
+Stage 2 changes files that the households-and-homes lane also changes. That lane resolves those
+files, and converts its own new flags and guards to the state tree, when it merges.
 
 Stages 3 to 6 change files that lanes in flight also change. The Director has not ruled their
 order.

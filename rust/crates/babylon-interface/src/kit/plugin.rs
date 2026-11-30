@@ -49,7 +49,9 @@ impl Plugin for KitPlugin {
         add_if_missing(app, TabNavigationPlugin);
         add_if_missing(app, ButtonPlugin);
         app.add_observer(menu_list::walk_menu_list)
-            .add_observer(menu_list::select_activated_row);
+            .add_observer(menu_list::select_activated_row)
+            .add_observer(menu_list::disable_unavailable_row)
+            .add_observer(menu_list::enable_available_row);
         app.add_systems(
             Update,
             (

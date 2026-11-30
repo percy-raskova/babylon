@@ -8,8 +8,9 @@ use bevy::input_focus::FocusedInput;
 use bevy::picking::hover::Hovered;
 use bevy::picking::Pickable;
 use bevy::prelude::{
-    AlignItems, BackgroundColor, ChildOf, Children, Commands, Component, Entity, EntityCommands,
-    FlexDirection, Has, JustifyContent, Node, On, Outline, Query, Res, TextFont, UiRect, Val, With,
+    Add, AlignItems, BackgroundColor, ChildOf, Children, Commands, Component, Entity,
+    EntityCommands, FlexDirection, Has, JustifyContent, Node, On, Outline, Query, Remove, Res,
+    TextFont, UiRect, Val, With,
 };
 use bevy::text::FontWeight;
 use bevy::ui::{FocusPolicy, InteractionDisabled};
@@ -24,7 +25,8 @@ use crate::theme::{
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
 pub struct MenuList;
 
-/// The marker of one row of a menu list.
+/// The marker of one row of a menu list. A row's availability is the presence of
+/// its `RowUnavailable`; see there.
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
 pub struct MenuRow;
 
@@ -34,14 +36,22 @@ pub struct MenuRow;
 /// a caller writes it to set the selection. A follow system gives every row its
 /// look from it. `None` is valid only for a list with no available row.
 ///
-/// A caller that writes a row that is not an available row of this list, or
-/// `None` while the list has an available row, has a bug: the follow system
-/// panics with a message that names the list and the row.
+/// A caller that writes an entity that is not a row of this list, a row that was
+/// not the selected one and is unavailable, or `None` over a selected available
+/// row, has a bug: the follow system panics with a message that names the list
+/// and the row. A change of availability is not a bug: see `RowUnavailable`.
 #[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
 pub struct MenuListSelection(pub Option<Entity>);
 
-/// Why a row is unavailable. A row that carries it also carries
-/// `InteractionDisabled`; it stays in the list and cannot be selected or activated.
+/// Why a row is unavailable, and the one switch of a row's availability.
+///
+/// A caller inserts it to make a row unavailable and removes it to make the row
+/// available again. The kit keeps Bevy's `InteractionDisabled` on the row in
+/// step with it (observers on its insertion and removal), so a caller never
+/// writes `InteractionDisabled` on a menu row. An unavailable row stays in the
+/// list, shows `ink-faint` text, and cannot be selected or activated. When the
+/// selected row becomes unavailable the selection moves to the nearest available
+/// row below it, else the nearest above it, else the list has no selection.
 #[derive(Clone, Component, Debug, PartialEq, Eq)]
 pub struct RowUnavailable(pub String);
 
@@ -208,7 +218,8 @@ fn wear(row: &mut EntityCommands, theme: Theme, look: RowLook) {
 /// from the keyboard. A row spans the full width of the list and is padded
 /// `SPACE_8` by `SPACE_12`. Its label is `BodySm`, and its count, if any, is
 /// `ReadoutSm` at the right. An unavailable row carries `RowUnavailable` and
-/// `InteractionDisabled`: it keeps its place, shows `ink-faint` text, and is
+/// `InteractionDisabled`, which the kit keeps in step with `RowUnavailable`: it
+/// keeps its place, shows `ink-faint` text, and is
 /// never selected, hovered or activated.
 ///
 /// The first available row is selected at spawn. While the list has keyboard
@@ -334,7 +345,7 @@ fn spawn_row(
     ));
     wear(&mut entity, theme, look);
     if let Some(reason) = &row.unavailable {
-        entity.insert((RowUnavailable(reason.clone()), InteractionDisabled));
+        entity.insert(RowUnavailable(reason.clone()));
     }
     entity.add_child(label);
     if let Some(count) = count {
@@ -352,7 +363,7 @@ fn spawn_row(
 pub(super) fn walk_menu_list(
     mut event: On<FocusedInput<KeyboardInput>>,
     mut lists: Query<(&Children, &mut MenuListSelection), With<MenuList>>,
-    rows: Query<Has<InteractionDisabled>, With<MenuRow>>,
+    rows: Query<Has<RowUnavailable>, With<MenuRow>>,
     mut commands: Commands,
 ) {
     let Ok((children, mut selection)) = lists.get_mut(event.focused_entity) else {
@@ -405,7 +416,7 @@ pub(super) fn walk_menu_list(
 )]
 pub(super) fn select_activated_row(
     activate: On<Activate>,
-    rows: Query<(&ChildOf, Has<InteractionDisabled>), With<MenuRow>>,
+    rows: Query<(&ChildOf, Has<RowUnavailable>), With<MenuRow>>,
     mut lists: Query<&mut MenuListSelection, With<MenuList>>,
 ) {
     let Ok((parent, disabled)) = rows.get(activate.entity) else {
@@ -422,19 +433,35 @@ pub(super) fn select_activated_row(
 /// What the follow system reads from a row.
 type RowItem = (
     &'static Hovered,
-    Has<InteractionDisabled>,
+    Has<RowUnavailable>,
     &'static WornRowLook,
     &'static RowParts,
 );
 
-/// Checks a list's selection against its rows and returns the row that must be
-/// selected.
+/// The row nearest to `at` that is available: below it first, then above it.
+fn nearest_available(ordered: &[(Entity, bool, bool)], at: usize) -> Option<Entity> {
+    ordered[at + 1..]
+        .iter()
+        .chain(ordered[..at].iter().rev())
+        .find(|(_, unavailable, _)| !unavailable)
+        .map(|(row, _, _)| *row)
+}
+
+/// Resolves a list's selection against its rows and returns the row that must
+/// be selected.
+///
+/// A row's worn look is the memory of what was true last update: the row that
+/// wore the selected look is the row that was selected. A selected row that
+/// became unavailable, or a list that had no available row and gained one, is an
+/// ordinary change and resolves to a new selection. Anything else that is not an
+/// available row of the list is a caller's bug.
 ///
 /// # Panics
 ///
-/// Panics when the selection names an entity that is not an available row of
-/// the list, or is `None` while the list has an available row.
-fn checked_selection(
+/// Panics when the selection names an entity that is not a row of the list,
+/// names an unavailable row that was not the selected one, or is `None` over a
+/// selected row that is still available. The message names the list and the row.
+fn resolve_selection(
     root: Entity,
     name: &ListName,
     selection: MenuListSelection,
@@ -442,30 +469,60 @@ fn checked_selection(
     rows: &Query<RowItem, With<MenuRow>>,
 ) -> Option<Entity> {
     let list = &name.0;
+    let ordered: Vec<(Entity, bool, bool)> = children
+        .iter()
+        .copied()
+        .filter_map(|child| {
+            rows.get(child)
+                .ok()
+                .map(|(_, unavailable, worn, _)| (child, unavailable, worn.0.selected))
+        })
+        .collect();
+    let previous = ordered.iter().position(|(_, _, selected)| *selected);
     let Some(row) = selection.0 else {
-        let has_available = children
-            .iter()
-            .copied()
-            .any(|child| rows.get(child).is_ok_and(|(_, disabled, _, _)| !disabled));
-        assert!(
-            !has_available,
-            "menu list \"{list}\" ({root:?}) has an available row but no selection"
-        );
-        return None;
+        let first = ordered.iter().find(|(_, unavailable, _)| !unavailable)?;
+        return match previous {
+            None => Some(first.0),
+            Some(at) if ordered[at].1 => nearest_available(&ordered, at),
+            Some(_) => {
+                panic!("menu list \"{list}\" ({root:?}) has an available row but no selection")
+            }
+        };
     };
-    let Ok((_, disabled, _, parts)) = rows.get(row) else {
+    let Some(at) = ordered.iter().position(|(entity, _, _)| *entity == row) else {
         panic!("{row:?} is not a row of menu list \"{list}\" ({root:?}) and cannot be selected");
     };
+    if !ordered[at].1 {
+        return Some(row);
+    }
     assert!(
-        children.contains(&row),
-        "{row:?} is not a row of menu list \"{list}\" ({root:?}) and cannot be selected"
-    );
-    assert!(
-        !disabled,
+        previous == Some(at),
         "menu list \"{list}\" ({root:?}): row \"{}\" ({row:?}) is unavailable and cannot be selected",
-        parts.name
+        rows.get(row).map_or("", |(_, _, _, parts)| parts.name.as_str())
     );
-    Some(row)
+    nearest_available(&ordered, at)
+}
+
+/// Marks a row that gained `RowUnavailable` as disabled for Bevy's button.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Bevy observer parameters are taken by value"
+)]
+pub(super) fn disable_unavailable_row(added: On<Add<RowUnavailable>>, mut commands: Commands) {
+    commands
+        .entity(added.entity)
+        .try_insert(InteractionDisabled);
+}
+
+/// Lifts the disabled mark from a row that lost `RowUnavailable`.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Bevy observer parameters are taken by value"
+)]
+pub(super) fn enable_available_row(removed: On<Remove<RowUnavailable>>, mut commands: Commands) {
+    commands
+        .entity(removed.entity)
+        .try_remove::<InteractionDisabled>();
 }
 
 /// Gives every row its look from its list's selection and its own hover and
@@ -484,12 +541,13 @@ fn checked_selection(
 pub(super) fn follow_menu_lists(
     mut commands: Commands,
     theme: Res<Theme>,
-    lists: Query<(Entity, &ListName, &MenuListSelection, &Children), With<MenuList>>,
+    mut lists: Query<(Entity, &ListName, &mut MenuListSelection, &Children), With<MenuList>>,
     rows: Query<RowItem, With<MenuRow>>,
     mut texts: Query<(&mut ThemedText, &mut TextFont)>,
 ) {
-    for (root, name, selection, children) in &lists {
-        let selected = checked_selection(root, name, *selection, children, &rows);
+    for (root, name, mut selection, children) in &mut lists {
+        let selected = resolve_selection(root, name, *selection, children, &rows);
+        selection.set_if_neq(MenuListSelection(selected));
         for row in children.iter().copied() {
             let Ok((hovered, disabled, worn, parts)) = rows.get(row) else {
                 continue;
@@ -1094,16 +1152,6 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "is unavailable and cannot be selected")]
-    fn a_row_that_becomes_unavailable_under_the_selection_fails_loudly() {
-        let (mut app, slots) = list_app(&sample_spec());
-        app.world_mut()
-            .entity_mut(slots.rows[1])
-            .insert(InteractionDisabled);
-        app.update();
-    }
-
-    #[test]
     fn a_hovered_unselected_row_loses_its_outline_when_it_is_selected_by_the_caller() {
         let (mut app, slots) = list_app(&sample_spec());
         set_hover(&mut app, slots.rows[2], true);
@@ -1113,5 +1161,127 @@ mod tests {
         app.update();
         assert!(outline_of(&app, slots.rows[2]).is_none());
         assert_eq!(fill_of(&app, slots.rows[2]), Some(ColorToken::Gold));
+    }
+
+    /// Makes the row at `index` unavailable through `RowUnavailable` alone.
+    fn make_unavailable(app: &mut App, slots: &MenuListSlots, index: usize) {
+        app.world_mut()
+            .entity_mut(slots.rows[index])
+            .insert(RowUnavailable("Closed".to_owned()));
+        app.update();
+    }
+
+    /// Makes the row at `index` available through removing `RowUnavailable`.
+    fn make_available(app: &mut App, slots: &MenuListSlots, index: usize) {
+        app.world_mut()
+            .entity_mut(slots.rows[index])
+            .remove::<RowUnavailable>();
+        app.update();
+    }
+
+    #[test]
+    fn the_selected_row_becoming_unavailable_moves_the_selection_below_in_the_same_update() {
+        let (mut app, slots) = list_app(&sample_spec());
+        make_unavailable(&mut app, &slots, 1);
+        assert_eq!(selection(&app, &slots), Some(slots.rows[2]));
+        assert_eq!(fill_of(&app, slots.rows[2]), Some(ColorToken::Gold));
+        assert_eq!(fill_of(&app, slots.rows[1]), None);
+        test_support::assert_text(
+            app.world(),
+            slots.rows[1],
+            "Alpha",
+            TypeStyle::BodySm,
+            ColorToken::InkFaint,
+        );
+    }
+
+    #[test]
+    fn with_nothing_below_the_selection_moves_above() {
+        let (mut app, slots) = list_app(&sample_spec());
+        press_row(&mut app, slots.rows[4]);
+        make_unavailable(&mut app, &slots, 4);
+        assert_eq!(selection(&app, &slots), Some(slots.rows[2]));
+        assert_eq!(fill_of(&app, slots.rows[2]), Some(ColorToken::Gold));
+    }
+
+    #[test]
+    fn with_no_row_left_there_is_no_selection_and_nothing_panics() {
+        let spec = MenuListSpec::new(vec![MenuRowSpec::new("One"), MenuRowSpec::new("Two")]);
+        let (mut app, slots) = list_app(&spec);
+        make_unavailable(&mut app, &slots, 0);
+        assert_eq!(selection(&app, &slots), Some(slots.rows[1]));
+        make_unavailable(&mut app, &slots, 1);
+        assert_eq!(selection(&app, &slots), None);
+        assert_eq!(fill_of(&app, slots.rows[1]), None);
+        app.update();
+    }
+
+    #[test]
+    fn a_list_with_no_available_row_selects_the_first_one_that_becomes_available() {
+        let spec = MenuListSpec::new(vec![
+            MenuRowSpec::new("One").unavailable("Closed"),
+            MenuRowSpec::new("Two").unavailable("Closed"),
+            MenuRowSpec::new("Three").unavailable("Closed"),
+        ]);
+        let (mut app, slots) = list_app(&spec);
+        make_available(&mut app, &slots, 1);
+        assert_eq!(selection(&app, &slots), Some(slots.rows[1]));
+        assert_eq!(fill_of(&app, slots.rows[1]), Some(ColorToken::Gold));
+    }
+
+    #[test]
+    fn row_unavailable_alone_switches_the_disabled_state_the_look_keys_and_activation() {
+        let (mut app, slots) = list_app(&sample_spec());
+        make_unavailable(&mut app, &slots, 2);
+        let row = app.world().entity(slots.rows[2]);
+        assert!(row.contains::<InteractionDisabled>());
+        test_support::assert_text(
+            app.world(),
+            slots.rows[2],
+            "Beta",
+            TypeStyle::BodySm,
+            ColorToken::InkFaint,
+        );
+        focus_list(&mut app, &slots);
+        press_key(&mut app, KeyCode::ArrowDown, Key::ArrowDown);
+        assert_eq!(selection(&app, &slots), Some(slots.rows[4]));
+        press_row(&mut app, slots.rows[2]);
+        assert_eq!(selection(&app, &slots), Some(slots.rows[4]));
+        assert_eq!(activations(&app).len(), 0);
+        make_available(&mut app, &slots, 2);
+        assert!(!app
+            .world()
+            .entity(slots.rows[2])
+            .contains::<InteractionDisabled>());
+        test_support::assert_text(
+            app.world(),
+            slots.rows[2],
+            "Beta",
+            TypeStyle::BodySm,
+            ColorToken::Ink,
+        );
+        press_key(&mut app, KeyCode::ArrowUp, Key::ArrowUp);
+        assert_eq!(selection(&app, &slots), Some(slots.rows[2]));
+        press_row(&mut app, slots.rows[2]);
+        assert_eq!(activations(&app), vec![slots.rows[2]]);
+    }
+
+    #[test]
+    #[should_panic(expected = "has an available row but no selection")]
+    fn writing_none_over_a_selected_available_row_still_fails_loudly() {
+        let (mut app, slots) = list_app(&sample_spec());
+        app.world_mut()
+            .entity_mut(slots.root)
+            .insert(MenuListSelection(None));
+        app.update();
+    }
+
+    #[test]
+    fn a_press_on_a_row_gives_the_list_keyboard_focus_so_the_keys_then_walk_it() {
+        let (mut app, slots) = list_app(&sample_spec());
+        press_row(&mut app, slots.rows[2]);
+        assert_eq!(app.world().resource::<InputFocus>().get(), Some(slots.root));
+        press_key(&mut app, KeyCode::ArrowDown, Key::ArrowDown);
+        assert_eq!(selection(&app, &slots), Some(slots.rows[4]));
     }
 }

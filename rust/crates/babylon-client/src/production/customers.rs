@@ -6,6 +6,7 @@ use super::{
 };
 use crate::atlas::CountyAtlas;
 use crate::cli;
+use crate::navigation::{Navigation, NavigationSnapshot};
 use crate::observer::ObservationContext;
 use crate::observer_io::ObservationCache;
 use crate::observer_map3d::money_map::household::{self, HouseholdRead};
@@ -272,6 +273,7 @@ fn request(
     navigation: &ProductionNavigation,
     view: PrimaryView,
     ui: &ObserverUiState,
+    position: NavigationSnapshot,
 ) -> Option<HouseholdRead> {
     let principal = navigation.household?;
     if !accounting::authorized(&observation.state)
@@ -282,7 +284,7 @@ fn request(
     let frame = observation.frame.for_session(&observation.state)?;
     let snapshot = frame.production.as_ref()?;
     let site = navigation.selected_site.as_ref()?;
-    if !navigation::readings_panel_visible(view, navigation, ui, Some(snapshot))
+    if !navigation::readings_panel_visible(view, navigation, ui, position, Some(snapshot))
         || !served(snapshot, site, principal, frame.resolve_tick)
     {
         return None;
@@ -301,6 +303,7 @@ pub(super) fn update(
     navigation: Res<ProductionNavigation>,
     view: Res<PrimaryView>,
     ui: Res<ObserverUiState>,
+    position: Navigation,
     (cache, atlas): (Option<Res<ObservationCache>>, Res<CountyAtlas>),
     mut receipt: ResMut<Receipt>,
 ) {
@@ -312,7 +315,7 @@ pub(super) fn update(
     {
         return;
     }
-    let current = request(&observation, &navigation, *view, &ui);
+    let current = request(&observation, &navigation, *view, &ui, position.snapshot());
     if receipt.request != current {
         receipt.text = current.as_ref().map(|key| {
             let result = key.read(cache.as_deref(), &observation.state, &observation.frame);

@@ -1215,7 +1215,7 @@ mod tests {
         );
     }
 
-    fn positions_with_the_world_covered() -> [NavigationSnapshot; 8] {
+    fn positions_with_the_world_covered() -> Vec<NavigationSnapshot> {
         scene::projection_fixture::covered_positions()
     }
 

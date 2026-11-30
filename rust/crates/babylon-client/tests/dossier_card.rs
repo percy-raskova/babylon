@@ -77,6 +77,21 @@ impl Drop for ReaderDsnGuard {
     }
 }
 
+/// The player reaches the live world through the warning, the introduction and a launch.
+fn open_the_live_world(app: &mut App) {
+    use babylon_client::navigation::Navigate;
+
+    for intent in [
+        Navigate::ContinueWarning,
+        Navigate::FinishIntro,
+        Navigate::BeginLaunch,
+        Navigate::LaunchReady,
+    ] {
+        app.world_mut().write_message(intent);
+        app.update();
+    }
+}
+
 fn new_app() -> (ReaderDsnGuard, App) {
     // Determinism contract: this harness never has an Archive reader. A
     // developer's shell may export `BABYLON_READER_DSN` for the live foci;
@@ -87,6 +102,8 @@ fn new_app() -> (ReaderDsnGuard, App) {
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()));
     app.add_plugins(babylon_client::map::MapPlugin);
+    // The card reads where the player is: the live world.
+    app.add_plugins(babylon_client::navigation::NavigationPlugin);
     app.add_plugins(DossierCardPlugin);
     let campaign = CampaignId::from_uuid(Uuid::nil());
     let mut session = babylon_client::observer::ObserverSession::new(campaign);
@@ -96,13 +113,14 @@ fn new_app() -> (ReaderDsnGuard, App) {
     install_observer_frame(&mut app);
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     app.update(); // Startup
+    open_the_live_world(&mut app);
     (dsn_guard, app)
 }
 
 /// The observer uses the shared shell's real layout and an immutable frame.
 /// A headless window supplies its size.
 fn new_observer_app(window_size: (u32, u32)) -> (ReaderDsnGuard, App) {
-    use babylon_client::navigation::Navigate;
+    use babylon_client::navigation::NavigationPlugin;
     use babylon_client::observer::ObserverSession;
     use babylon_client::observer_io::ObserverSet;
     use babylon_client::observer_ui::{ObserverShellPlugin, ObserverUiState};
@@ -123,19 +141,15 @@ fn new_observer_app(window_size: (u32, u32)) -> (ReaderDsnGuard, App) {
     ))
     .insert_resource(session)
     .insert_resource(DossierCampaignId(campaign))
-    .insert_resource(ObserverUiState {
-        menu_open: false,
-        splash_visible: false,
-        ..default()
-    })
+    .init_resource::<ObserverUiState>()
     .init_resource::<UiScale>()
     .init_resource::<HoverMap>()
     .init_resource::<ObserverAudioSettings>()
     .init_resource::<PrimaryView>()
     .init_resource::<ProductionNavigation>()
     .add_message::<ProductionCommand>()
-    // The shell sends intents; this app has no reducer to apply them.
-    .add_message::<Navigate>()
+    // The shell sends intents and the cards read where the player is: the tree applies them.
+    .add_plugins(NavigationPlugin)
     .add_plugins((
         babylon_client::map::MapPlugin,
         ObserverShellPlugin,
@@ -164,6 +178,7 @@ fn new_observer_app(window_size: (u32, u32)) -> (ReaderDsnGuard, App) {
     app.finish();
     app.cleanup();
     app.update();
+    open_the_live_world(&mut app);
     (dsn_guard, app)
 }
 
@@ -1080,8 +1095,8 @@ fn assert_observer_archive_geometry(app: &mut App, root: Entity) {
 }
 
 fn assert_historical_observer_archive(app: &mut App, root: Entity) {
+    use babylon_client::navigation::{Navigate, TitlePage};
     use babylon_client::observer::ObserverSession;
-    use babylon_client::observer_ui::ObserverUiState;
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .inspect_tick(10);
@@ -1160,11 +1175,18 @@ fn assert_historical_observer_archive(app: &mut App, root: Entity) {
     );
     assert!(zone_text(app, DossierZone::Signals).contains("710000 jobs"));
     assert!(!zone_text(app, DossierZone::Signals).contains("728576 jobs"));
-    for modal in [0, 1, 2] {
-        let mut ui = app.world_mut().resource_mut::<ObserverUiState>();
-        ui.menu_open = modal == 0;
-        ui.splash_visible = modal == 1;
-        ui.comparison_open = modal == 2;
+    // The pause menu, then the title, then the comparison cover the card in turn.
+    for intents in [
+        vec![Navigate::TogglePause],
+        vec![Navigate::MainMenu],
+        vec![
+            Navigate::OpenTitlePage(TitlePage::SavedGames),
+            Navigate::Compare,
+        ],
+    ] {
+        for intent in intents {
+            app.world_mut().write_message(intent);
+        }
         app.update();
         assert_eq!(
             *app.world()

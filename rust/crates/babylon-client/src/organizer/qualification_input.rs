@@ -2552,6 +2552,7 @@ mod tests {
     use crate::atlas::CountyAtlas;
     use crate::map::SelectedCounty;
     use crate::navigation::Navigate;
+    use crate::navigation::NavigationSnapshot;
     use crate::observer_focus::{ObserverKeyboardActivate, ObserverKeyboardClaim};
     use crate::observer_opening::ProductionSkip;
     use crate::observer_ui::ObserverFeedback;
@@ -5286,6 +5287,10 @@ mod tests {
         assert_eq!(ui::tests::draft_debug(&app), draft);
     }
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the test drives the whole shell evidence path in one place"
+    )]
     fn organizer_shell_evidence_opens_real_report_and_preserves_subject_and_draft() {
         use babylon_persistence::runtime_session::{OrganizerObservation, OrganizerReport};
         let (mut app, _, draft) = ui::tests::dossier_navigation_fixture();
@@ -5299,7 +5304,12 @@ mod tests {
                 crate::production::navigation::navigate
                     .after(ObserverSet::Install)
                     .before(ObserverSet::Paint),
-            );
+            )
+            // The navigation system reads where the player is: the live world.
+            .add_plugins(crate::navigation::NavigationPlugin);
+        app.world_mut()
+            .run_schedule(bevy::state::state::StateTransition);
+        crate::navigation::support::put_at(&mut app, NavigationSnapshot::in_game());
         let (_runtime_requests, _runtime_responses) =
             crate::observer_io::tests::install_pending_command_fixture(&mut app);
         *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Map;

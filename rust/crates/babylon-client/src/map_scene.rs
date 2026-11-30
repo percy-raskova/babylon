@@ -507,22 +507,16 @@ mod tests {
 #[cfg(test)]
 pub(super) mod projection_fixture {
     use super::ObserverMapCamera;
-    use crate::navigation::{Launch, NavigationSnapshot, PopoverKind, TitleMenu};
+    use crate::navigation::NavigationSnapshot;
     use bevy::camera::{ComputedCameraValues, RenderTargetInfo};
     use bevy::prelude::*;
 
     /// Every position where the world is not live with no popover over it.
-    pub(in super::super) fn covered_positions() -> [NavigationSnapshot; 8] {
-        [
-            NavigationSnapshot::warning(),
-            NavigationSnapshot::intro(),
-            NavigationSnapshot::title_home(),
-            NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
-            NavigationSnapshot::pause_menu(),
-            NavigationSnapshot::game_settings(),
-            NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
-            NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
-        ]
+    pub(in super::super) fn covered_positions() -> Vec<NavigationSnapshot> {
+        crate::navigation::support::positions()
+            .into_iter()
+            .filter(|position| !position.world_clear())
+            .collect()
     }
 
     /// The viewport the camera projects into.

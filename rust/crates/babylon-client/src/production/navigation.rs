@@ -9,7 +9,7 @@ use bevy::prelude::*;
 
 use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
-use crate::navigation::Navigate;
+use crate::navigation::{Navigate, Navigation, NavigationSnapshot};
 use crate::observer::ObserverSession;
 use crate::observer_focus::ObserverFocusWorld;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
@@ -329,6 +329,7 @@ pub(crate) fn readings_panel_visible(
     view: PrimaryView,
     navigation: &ProductionNavigation,
     ui: &ObserverUiState,
+    position: NavigationSnapshot,
     snapshot: Option<&ProductionSnapshot>,
 ) -> bool {
     view == PrimaryView::Production
@@ -336,9 +337,7 @@ pub(crate) fn readings_panel_visible(
         && !ui.history_open
         && ProductionControlAvailability::for_snapshot(snapshot, navigation).scene
         && !ui.archive_open
-        && !ui.menu_open
-        && !ui.comparison_open
-        && !ui.splash_visible
+        && position.world_live()
 }
 
 #[derive(SystemParam)]
@@ -346,6 +345,7 @@ pub(crate) struct NavigationScene<'w> {
     atlas: Res<'w, CountyAtlas>,
     selected: ResMut<'w, SelectedCounty>,
     intents: MessageWriter<'w, Navigate>,
+    position: Navigation<'w>,
 }
 
 impl NavigationScene<'_> {
@@ -377,7 +377,7 @@ pub(crate) fn navigate(
         .for_session(&observation.state)
         .and_then(|frame| frame.production.as_ref());
     for event in events.read() {
-        if ui.state.menu_open || ui.state.splash_visible || ui.state.comparison_open {
+        if !scene.position.world_live() {
             continue;
         }
         if observation.state.organizer_enabled && matches!(event, ProductionCommand::Open) {

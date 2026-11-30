@@ -19,6 +19,7 @@ use crate::atlas::CountyAtlas;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::dossier;
 use crate::map::SelectedCounty;
+use crate::navigation::{Navigation, NavigationSnapshot};
 use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_focus::{
     FocusTree, ObserverFocusPolicy, ObserverFocusSystems, ObserverFocusTarget,
@@ -983,13 +984,13 @@ struct DossierReadContext<'w> {
     projection: Res<'w, ActiveCountyDossier>,
     fetch: Res<'w, DossierFetchState>,
     ui: Option<Res<'w, ObserverUiState>>,
+    position: Navigation<'w>,
 }
 impl DossierReadContext<'_> {
     fn visible(&self) -> bool {
         self.identity.selected.0.is_some()
-            && self.ui.as_ref().is_none_or(|ui| {
-                ui.archive_open && !ui.menu_open && !ui.splash_visible && !ui.comparison_open
-            })
+            && self.position.world_live()
+            && self.ui.as_ref().is_none_or(|ui| ui.archive_open)
     }
     fn admits(&self, control: &DossierControl, view: &DossierPageView) -> bool {
         admitted_control(
@@ -998,6 +999,7 @@ impl DossierReadContext<'_> {
             &self.projection,
             &self.fetch,
             self.ui.as_deref(),
+            self.position.snapshot(),
             view,
         )
     }
@@ -1009,12 +1011,12 @@ fn admitted_control(
     projection: &ActiveCountyDossier,
     fetch: &DossierFetchState,
     ui: Option<&ObserverUiState>,
+    position: NavigationSnapshot,
     view: &DossierPageView,
 ) -> bool {
     if identity.selected.0.is_none()
-        || ui.is_some_and(|ui| {
-            !ui.archive_open || ui.menu_open || ui.splash_visible || ui.comparison_open
-        })
+        || !position.world_live()
+        || ui.is_some_and(|ui| !ui.archive_open)
     {
         return false;
     }
@@ -1443,6 +1445,7 @@ fn sync_organizer_return(
     mut origin: ResMut<OrganizerArchiveOrigin>,
     session: Option<Res<ObserverSession>>,
     ui: Option<Res<ObserverUiState>>,
+    position: Navigation,
     mut requests: MessageReader<ObserverCommand>,
     mut navigation: Query<&mut Node, With<OrganizerArchiveReturn>>,
 ) {
@@ -1457,10 +1460,7 @@ fn sync_organizer_return(
     if generic_archive || !retains_origin {
         origin.0 = None;
     }
-    let visible = origin.0.is_some()
-        && ui
-            .as_ref()
-            .is_some_and(|ui| !ui.menu_open && !ui.splash_visible && !ui.comparison_open);
+    let visible = origin.0.is_some() && position.world_live();
     for mut node in &mut navigation {
         let display = if visible {
             Display::Flex
@@ -1478,6 +1478,7 @@ fn apply_page_requests(
     identity: DossierReadIdentity,
     outputs: DossierWriteState,
     ui: Option<Res<ObserverUiState>>,
+    position: Navigation,
     mut refusal: DossierRefusal,
     mut receipt: Option<ResMut<ArchiveEvidenceReceipt>>,
 ) {
@@ -1495,6 +1496,7 @@ fn apply_page_requests(
             &projection,
             &state,
             ui.as_deref(),
+            position.snapshot(),
             &view,
         );
         if let DossierControl::OpenDetails(scope, sequence) = control {
@@ -2117,6 +2119,7 @@ impl Plugin for DossierCardPlugin {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
     use crate::observer::Perspective;
     use crate::observer_ui::ObserverCommand;
     use crate::test_support::EnvVarGuard;
@@ -2127,6 +2130,16 @@ pub(crate) mod tests {
     use babylon_persistence::{ArchiveCitation, ArchiveSignal};
     use bevy::text::LineBreak;
     use uuid::Uuid;
+
+    /// Adds the state tree to `app` when it lacks it and puts the app at `position`.
+    pub(crate) fn place_at(app: &mut App, position: NavigationSnapshot) {
+        if !app.is_plugin_added::<NavigationPlugin>() {
+            app.add_plugins(NavigationPlugin);
+        }
+        app.world_mut()
+            .run_schedule(bevy::state::state::StateTransition);
+        support::put_at(app, position);
+    }
 
     fn subject(kind: ArchiveSubjectKind, id: &str) -> ArchivePageRef {
         ArchivePageRef::try_new(kind, id.into())
@@ -2243,8 +2256,6 @@ pub(crate) mod tests {
         .insert_resource(DossierCampaignId(campaign))
         .insert_resource(ObserverUiState {
             archive_open: true,
-            menu_open: false,
-            splash_visible: false,
             ..default()
         })
         .insert_resource(ActiveCountyDossier(Some(installed)))
@@ -2263,6 +2274,7 @@ pub(crate) mod tests {
         })
         .add_systems(PreUpdate, focus_eligibility)
         .add_systems(Update, apply_page_requests.in_set(ArchiveEvidenceApplied));
+        place_at(&mut app, NavigationSnapshot::in_game());
         app.update();
         app.update();
         let entity = app
@@ -2467,6 +2479,130 @@ pub(crate) mod tests {
         );
         assert!(app.world().resource::<ActiveCountyDossier>().0.is_none());
         assert_eq!(app.world().resource::<ObserverSession>().viewed_tick, 1);
+    }
+
+    #[test]
+    fn a_keyboard_activated_chip_acts_only_where_the_world_is_live() {
+        for position in support::positions() {
+            let (mut app, entity, request) = chip_app();
+            support::put_at(&mut app, position);
+            app.world_mut().trigger(ObserverKeyboardActivate {
+                entity,
+                context: request.scope.observer.clone(),
+            });
+            app.update();
+            let live = position.world_live();
+            assert_eq!(
+                matches!(
+                    app.world().resource::<DossierPageView>(),
+                    DossierPageView::Subject(_)
+                ),
+                live,
+                "the chip opened its page at {position:?}"
+            );
+            assert_eq!(
+                app.world().resource::<ObserverFeedback>().message.is_some(),
+                !live,
+                "the refusal at {position:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_queued_page_request_is_applied_only_where_the_world_is_live() {
+        for position in support::positions() {
+            let (mut app, entity, _) = chip_app();
+            let control = app
+                .world()
+                .get::<PlaceChipNode>(entity)
+                .expect("the chip carries its control")
+                .control
+                .clone();
+            support::put_at(&mut app, position);
+            app.world_mut().write_message(control);
+            app.update();
+            assert_eq!(
+                matches!(
+                    app.world().resource::<DossierPageView>(),
+                    DossierPageView::Subject(_)
+                ),
+                position.world_live(),
+                "the queued request at {position:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_chip_is_admitted_to_focus_only_where_the_world_is_live() {
+        for position in support::positions() {
+            let (mut app, entity, _) = chip_app();
+            support::put_at(&mut app, position);
+            app.update();
+            app.update();
+            assert_eq!(
+                app.world()
+                    .get::<ObserverFocusTarget>(entity)
+                    .expect("the chip carries a focus target")
+                    .available,
+                position.world_live(),
+                "the focus admission at {position:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_card_shows_only_where_the_world_is_live() {
+        for position in support::positions() {
+            let (mut app, _font) = subject_card_app();
+            app.finish();
+            app.cleanup();
+            app.update();
+            app.update();
+            support::put_at(&mut app, position);
+            app.update();
+            app.update();
+            let world = app.world_mut();
+            let shown = world
+                .query_filtered::<&Visibility, With<DossierCardRoot>>()
+                .single(world)
+                .expect("the fixture holds exactly one card")
+                == Visibility::Visible;
+            assert_eq!(shown, position.world_live(), "the card at {position:?}");
+        }
+    }
+
+    #[test]
+    fn the_decision_return_shows_only_where_the_world_is_live() {
+        use bevy::ecs::system::RunSystemOnce;
+        for position in support::positions() {
+            let (mut app, _, _) = chip_app();
+            let campaign = app.world().resource::<ObserverSession>().campaign;
+            app.world_mut()
+                .resource_mut::<ObserverSession>()
+                .organizer_enabled = true;
+            app.insert_resource(OrganizerArchiveOrigin(Some(campaign)))
+                .add_message::<ObserverCommand>()
+                .add_systems(Update, sync_organizer_return);
+            app.world_mut()
+                .run_system_once(spawn_dossier_card)
+                .expect("the Bevy system completes one run");
+            let navigation = app
+                .world_mut()
+                .query_filtered::<Entity, With<OrganizerArchiveReturn>>()
+                .single(app.world())
+                .expect("the fixture holds exactly one matching row");
+            support::put_at(&mut app, position);
+            app.update();
+            assert_eq!(
+                app.world()
+                    .get::<Node>(navigation)
+                    .expect("the return control is a node")
+                    .display
+                    == Display::Flex,
+                position.world_live(),
+                "the decision return at {position:?}"
+            );
+        }
     }
 
     #[test]
@@ -3114,8 +3250,8 @@ pub(crate) mod tests {
         );
     }
 
-    #[test]
-    fn archive_control_labels_have_real_font_layout_in_card() {
+    /// The subject card with its systems, before the app starts; the app is in a live game.
+    fn subject_card_app() -> (App, Handle<Font>) {
         let campaign = CampaignId::from_uuid(Uuid::nil());
         let mut session = ObserverSession::new(campaign);
         session.ready(1, Some("a".repeat(64)));
@@ -3142,8 +3278,6 @@ pub(crate) mod tests {
             .insert_resource(DossierCampaignId(campaign))
             .insert_resource(ObserverUiState {
                 archive_open: true,
-                menu_open: false,
-                splash_visible: false,
                 ..default()
             })
             .insert_resource(ActiveCountyDossier(Some(installed)))
@@ -3153,6 +3287,13 @@ pub(crate) mod tests {
             .init_resource::<DossierPresentation>()
             .add_systems(Startup, spawn_dossier_card)
             .add_systems(Update, (repaint_dossier_card, polish_observer_card).chain());
+        place_at(&mut app, NavigationSnapshot::in_game());
+        (app, font)
+    }
+
+    #[test]
+    fn archive_control_labels_have_real_font_layout_in_card() {
+        let (mut app, font) = subject_card_app();
         app.finish();
         app.cleanup();
         app.update();
@@ -3432,8 +3573,6 @@ pub(crate) mod tests {
             .insert_resource(DossierCampaignId(campaign))
             .insert_resource(ObserverUiState {
                 archive_open: true,
-                menu_open: false,
-                splash_visible: false,
                 ..default()
             })
             .insert_resource(ActiveCountyDossier(Some(installed)))
@@ -3448,6 +3587,7 @@ pub(crate) mod tests {
             .add_systems(PreUpdate, focus_eligibility)
             .add_systems(Update, probe_wiki_requests)
             .add_systems(Update, (repaint_dossier_card, polish_observer_card).chain());
+        place_at(&mut app, NavigationSnapshot::in_game());
         app.finish();
         app.cleanup();
         app.update();

@@ -10,8 +10,15 @@ use super::view::{
 use super::{navigation, readings};
 use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
+use crate::navigation::support;
+use crate::navigation::Launch;
 use crate::navigation::Navigate;
+use crate::navigation::NavigationPlugin;
 use crate::navigation::NavigationSet;
+use crate::navigation::NavigationSnapshot;
+use crate::navigation::PopoverKind;
+use crate::navigation::TitleMenu;
+use crate::observer::ObservationContext;
 use crate::observer::ObserverSession;
 use crate::observer::Perspective;
 use crate::observer_focus::{
@@ -35,6 +42,18 @@ use bevy::window::PrimaryWindow;
 use crate::ui::Interaction;
 use bevy::input_focus::FocusCause;
 use uuid::Uuid;
+
+/// Adds the state tree to `app` when it lacks it and puts the app at `position`.
+///
+/// The app's initial transitions run first, so `put_at` moves it through real transitions.
+fn place_at(app: &mut App, position: NavigationSnapshot) {
+    if !app.is_plugin_added::<NavigationPlugin>() {
+        app.add_plugins(NavigationPlugin);
+    }
+    app.world_mut()
+        .run_schedule(bevy::state::state::StateTransition);
+    support::put_at(app, position);
+}
 
 fn site(id: &str, suppliers: &[&str]) -> ProductionSite {
     ProductionSite {
@@ -747,6 +766,7 @@ fn flat_camera_projects_the_scene_and_plinths_inside_its_clip_volume() {
         .init_resource::<ObserverFrame>()
         .insert_resource(ObserverSession::new(CampaignId::from_uuid(Uuid::nil())))
         .add_systems(Update, view::paint_scene);
+    place_at(&mut app, NavigationSnapshot::in_game());
     let camera = app
         .world_mut()
         .spawn((
@@ -816,11 +836,9 @@ fn labels_remain_inside_the_scene_when_history_reduces_a_small_window() {
     .is_none());
 }
 
-#[test]
-fn open_drawers_block_scene_gestures_without_replaying_them_on_close() {
-    use crate::observer_ui::ObserverDisclosure;
-    use bevy::input::mouse::{MouseMotion, MouseScrollUnit, MouseWheel};
-    use bevy::input::touch::TouchPhase;
+/// A window, a viewport and `orbit_input`, with the right button held.
+fn orbit_app() -> (App, Entity) {
+    use bevy::input::mouse::{MouseMotion, MouseWheel};
 
     let mut app = App::new();
     let mut window = Window::default();
@@ -831,11 +849,6 @@ fn open_drawers_block_scene_gestures_without_replaying_them_on_close() {
         crate::test_support::HeadlessVisibilityPlugin,
     ))
     .insert_resource(PrimaryView::Production)
-    .insert_resource(ObserverUiState {
-        menu_open: false,
-        splash_visible: false,
-        ..default()
-    })
     .insert_resource(ObserverViewport(Some(Rect::new(0.0, 0.0, 200.0, 200.0))))
     .init_resource::<ProductionOrbit>()
     .init_resource::<ButtonInput<MouseButton>>()
@@ -845,36 +858,19 @@ fn open_drawers_block_scene_gestures_without_replaying_them_on_close() {
     app.world_mut()
         .resource_mut::<ButtonInput<MouseButton>>()
         .press(MouseButton::Right);
-    for disclosure in [ObserverDisclosure::Time, ObserverDisclosure::Lens] {
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure = Some(disclosure);
-        app.world_mut()
-            .resource_mut::<Messages<MouseMotion>>()
-            .write(MouseMotion {
-                delta: Vec2::new(10.0, 5.0),
-            });
-        app.world_mut()
-            .resource_mut::<Messages<MouseWheel>>()
-            .write(MouseWheel {
-                unit: MouseScrollUnit::Line,
-                x: 0.0,
-                y: 1.0,
-                window,
-                phase: TouchPhase::Moved,
-            });
-        app.update();
-        let orbit = app.world().resource::<ProductionOrbit>();
-        assert_eq!(orbit.yaw.to_bits(), 0.0_f32.to_bits());
-        assert_eq!(
-            orbit.distance.to_bits(),
-            ProductionOrbit::default().distance.to_bits()
-        );
-    }
-    app.world_mut().resource_mut::<ObserverUiState>().disclosure = None;
-    app.update();
-    assert_eq!(
-        app.world().resource::<ProductionOrbit>().distance.to_bits(),
-        ProductionOrbit::default().distance.to_bits()
-    );
+    (app, window)
+}
+
+/// Drags and scrolls once over the viewport, then runs a frame.
+fn orbit_gesture(app: &mut App, window: Entity) {
+    use bevy::input::mouse::{MouseMotion, MouseScrollUnit, MouseWheel};
+    use bevy::input::touch::TouchPhase;
+
+    app.world_mut()
+        .resource_mut::<Messages<MouseMotion>>()
+        .write(MouseMotion {
+            delta: Vec2::new(10.0, 5.0),
+        });
     app.world_mut()
         .resource_mut::<Messages<MouseWheel>>()
         .write(MouseWheel {
@@ -885,10 +881,49 @@ fn open_drawers_block_scene_gestures_without_replaying_them_on_close() {
             phase: TouchPhase::Moved,
         });
     app.update();
+}
+
+#[test]
+fn open_drawers_block_scene_gestures_without_replaying_them_on_close() {
+    let (mut app, window) = orbit_app();
+    place_at(&mut app, NavigationSnapshot::in_game());
+    for kind in [PopoverKind::TimeControls, PopoverKind::LensPicker] {
+        support::put_at(&mut app, NavigationSnapshot::in_game_with_popover(kind));
+        orbit_gesture(&mut app, window);
+        let orbit = app.world().resource::<ProductionOrbit>();
+        assert_eq!(orbit.yaw.to_bits(), 0.0_f32.to_bits());
+        assert_eq!(
+            orbit.distance.to_bits(),
+            ProductionOrbit::default().distance.to_bits()
+        );
+    }
+    support::put_at(&mut app, NavigationSnapshot::in_game());
+    app.update();
+    assert_eq!(
+        app.world().resource::<ProductionOrbit>().distance.to_bits(),
+        ProductionOrbit::default().distance.to_bits()
+    );
+    orbit_gesture(&mut app, window);
     assert_eq!(
         app.world().resource::<ProductionOrbit>().distance.to_bits(),
         (ProductionOrbit::default().distance - 65.0).to_bits()
     );
+}
+
+#[test]
+fn the_orbit_acts_only_where_the_world_is_live_with_no_popover() {
+    for position in support::positions() {
+        let (mut app, window) = orbit_app();
+        place_at(&mut app, position);
+        orbit_gesture(&mut app, window);
+        let moved = app.world().resource::<ProductionOrbit>().distance.to_bits()
+            != ProductionOrbit::default().distance.to_bits();
+        assert_eq!(
+            moved,
+            position.world_clear(),
+            "the orbit gesture at {position:?}"
+        );
+    }
 }
 
 #[test]
@@ -1009,11 +1044,12 @@ fn deferred_organizer_evidence_preserves_world_before_render() {
         .init_resource::<SelectedCounty>()
         .init_resource::<InputFocus>()
         .init_resource::<ObserverFeedback>()
-        .insert_resource(ObserverUiState { menu_open: false, splash_visible: false, ..default() })
+        .init_resource::<ObserverUiState>()
         .add_message::<ProductionCommand>()
         .add_message::<Navigate>()
         // This is a legal ordering of the original Update systems.
         .add_systems(Update, navigation::navigate.after(observer_ui::clear_ui_camera));
+    place_at(&mut app, NavigationSnapshot::in_game());
     app.world_mut().resource_mut::<ObserverSession>().playing = true;
     crate::organizer::ui::install_evidence_observer_for_test(&mut app);
     observer_ui::install_ui_camera_clear(&mut app);
@@ -1054,7 +1090,6 @@ fn deferred_organizer_evidence_preserves_world_before_render() {
 
 /// The world is live with the lens picker open, and the real plugin applies the intents.
 fn place_live_world_with_lens_picker(app: &mut App) {
-    app.add_plugins(crate::navigation::NavigationPlugin);
     crate::navigation::support::put_at(
         app,
         crate::navigation::NavigationSnapshot::in_game_with_popover(
@@ -1079,7 +1114,6 @@ fn assert_popover_closed(app: &App) {
         crate::navigation::NavigationSnapshot::in_game(),
         "Map closes the popover"
     );
-    assert_eq!(app.world().resource::<ObserverUiState>().disclosure, None);
 }
 
 /// The world is live with the time controls open: Map closes them.
@@ -1308,6 +1342,7 @@ fn unchanged_scene_does_not_dirty_camera_or_label_components() {
         Update,
         (view::paint_scene, view::paint_labels, count_changes).chain(),
     );
+    place_at(&mut app, NavigationSnapshot::in_game());
     app.world_mut().spawn((
         Camera::default(),
         Transform::default(),
@@ -1340,6 +1375,160 @@ fn unchanged_scene_does_not_dirty_camera_or_label_components() {
     assert_eq!(app.world().resource::<ChangedCounts>().0, [0; 4]);
 }
 
+/// A production app with a panel and one placeable label, at `position`.
+fn scene_app(position: NavigationSnapshot) -> (App, Entity, Entity) {
+    use bevy::camera::{ComputedCameraValues, RenderTargetInfo};
+
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        crate::test_support::HeadlessVisibilityPlugin,
+    ))
+    .insert_resource(ObserverSession::new(CampaignId::from_uuid(Uuid::nil())))
+    .insert_resource(PrimaryView::Production)
+    .insert_resource(ObserverViewport(Some(Rect::new(0.0, 0.0, 1000.0, 800.0))))
+    .init_resource::<ProductionNavigation>()
+    .init_resource::<ObserverFrame>()
+    .init_resource::<ObserverUiState>()
+    .init_resource::<ProductionOrbit>()
+    .init_resource::<UiScale>()
+    .add_systems(Update, (view::paint_scene, view::paint_labels).chain());
+    place_at(&mut app, position);
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    app.world_mut().spawn((
+        ProductionCamera,
+        Camera {
+            computed: ComputedCameraValues {
+                clip_from_view: bevy::math::proj::perspective(
+                    std::f32::consts::FRAC_PI_4,
+                    1.25,
+                    0.1,
+                    5000.0,
+                ),
+                target_info: Some(RenderTargetInfo {
+                    physical_size: UVec2::new(1000, 800),
+                    scale_factor: 1.0,
+                }),
+                ..default()
+            },
+            ..default()
+        },
+        Transform::from_xyz(0.0, 0.0, 5.0),
+        Projection::Perspective(PerspectiveProjection::default()),
+    ));
+    let panel = app
+        .world_mut()
+        .spawn((ProductionPanel, Visibility::Hidden, Node::default()))
+        .id();
+    let leader = app
+        .world_mut()
+        .spawn((
+            ProductionLeader,
+            Node::default(),
+            UiTransform::IDENTITY,
+            Visibility::Hidden,
+        ))
+        .id();
+    let label = app
+        .world_mut()
+        .spawn((
+            ProductionLabel {
+                anchor: Vec3::ZERO,
+                site_id: "a".into(),
+                selected: false,
+                leader,
+            },
+            Node::default(),
+            ComputedNode {
+                size: Vec2::new(80.0, 20.0),
+                ..default()
+            },
+            Visibility::Hidden,
+        ))
+        .id();
+    (app, panel, label)
+}
+
+#[test]
+fn the_scene_and_its_labels_show_only_where_the_world_is_live() {
+    for position in support::positions() {
+        let (mut app, panel, label) = scene_app(position);
+        app.update();
+        let shown = |entity| {
+            *app.world()
+                .get::<Visibility>(entity)
+                .expect("the fixture entity carries a visibility")
+                == Visibility::Visible
+        };
+        assert_eq!(
+            shown(panel),
+            position.world_live(),
+            "the production panel at {position:?}"
+        );
+        assert_eq!(
+            shown(label),
+            position.world_live(),
+            "the site label at {position:?}"
+        );
+    }
+}
+
+#[test]
+fn the_readings_group_shows_only_where_the_world_is_live() {
+    for position in support::positions() {
+        let mut app = production_panel_app();
+        send_command(&mut app, ProductionCommand::Open);
+        send_command(&mut app, ProductionCommand::Details);
+        support::put_at(&mut app, position);
+        app.update();
+        app.update();
+        let world = app.world_mut();
+        let detail = world
+            .query_filtered::<Entity, With<ProductionDetailGroup>>()
+            .single(world)
+            .expect("one inspector");
+        let display = world
+            .get::<Node>(detail)
+            .expect("the inspector is a node")
+            .display;
+        assert_eq!(
+            display == Display::Flex,
+            position.world_live(),
+            "the readings group at {position:?}"
+        );
+    }
+}
+
+#[test]
+fn a_control_is_admitted_to_focus_only_where_the_world_is_live() {
+    for position in support::positions() {
+        let mut app = dependency_navigation_app();
+        app.add_systems(PreUpdate, view::focus_eligibility);
+        app.world_mut()
+            .resource_mut::<ProductionNavigation>()
+            .selected_site = Some("b".into());
+        app.update();
+        app.update();
+        support::put_at(&mut app, position);
+        app.update();
+        app.update();
+        let world = app.world_mut();
+        let admitted = world
+            .query::<(&ProductionButton, &ObserverFocusTarget)>()
+            .iter(world)
+            .filter(|(button, _)| matches!(&button.0, ProductionCommand::Select { .. }))
+            .map(|(_, target)| target.available)
+            .collect::<Vec<_>>();
+        assert!(!admitted.is_empty(), "the dependency controls exist");
+        assert!(
+            admitted
+                .iter()
+                .all(|available| *available == position.world_live()),
+            "the focus admission at {position:?}: {admitted:?}"
+        );
+    }
+}
+
 fn press_site(app: &mut App, id: &str) {
     let world = app.world_mut();
     let entity = world
@@ -1351,6 +1540,107 @@ fn press_site(app: &mut App, id: &str) {
         })
         .expect("a visible dependency button");
     world.entity_mut(entity).insert(Interaction::Pressed);
+}
+
+/// The `Select` commands the controls wrote this frame.
+fn selects_written(app: &App) -> usize {
+    app.world()
+        .resource::<Messages<ProductionCommand>>()
+        .iter_current_update_messages()
+        .filter(|command| matches!(command, ProductionCommand::Select { .. }))
+        .count()
+}
+
+/// The control that selects site `id`, with the context it was built for.
+fn site_control(app: &mut App, id: &str) -> (Entity, Option<ObservationContext>) {
+    let world = app.world_mut();
+    world
+        .query::<(Entity, &ProductionButton)>()
+        .iter(world)
+        .find_map(|(entity, button)| match &button.0 {
+            ProductionCommand::Select { site_id, .. } if site_id == id => {
+                Some((entity, view::production_command_context(&button.0).cloned()))
+            }
+            _ => None,
+        })
+        .expect("a visible dependency button")
+}
+
+#[test]
+fn a_pressed_control_acts_only_where_the_world_is_live() {
+    for position in support::positions() {
+        let mut app = dependency_navigation_app();
+        app.world_mut()
+            .resource_mut::<ProductionNavigation>()
+            .selected_site = Some("b".into());
+        app.update();
+        support::put_at(&mut app, position);
+        press_site(&mut app, "a");
+        app.update();
+        let live = position.world_live();
+        assert_eq!(
+            selects_written(&app),
+            usize::from(live),
+            "the pressed control wrote a command at {position:?}"
+        );
+        assert_eq!(
+            app.world()
+                .resource::<ProductionNavigation>()
+                .selected_site
+                .as_deref(),
+            Some(if live { "a" } else { "b" }),
+            "the selection at {position:?}"
+        );
+    }
+}
+
+#[test]
+fn a_queued_command_is_applied_only_where_the_world_is_live() {
+    for position in support::positions() {
+        let mut app = dependency_navigation_app();
+        app.world_mut()
+            .resource_mut::<ProductionNavigation>()
+            .selected_site = Some("b".into());
+        app.update();
+        support::put_at(&mut app, position);
+        let context = app.world().resource::<ObserverSession>().context();
+        send_command(
+            &mut app,
+            ProductionCommand::Select {
+                site_id: "a".into(),
+                context,
+            },
+        );
+        assert_eq!(
+            app.world()
+                .resource::<ProductionNavigation>()
+                .selected_site
+                .as_deref(),
+            Some(if position.world_live() { "a" } else { "b" }),
+            "the queued selection at {position:?}"
+        );
+    }
+}
+
+#[test]
+fn a_keyboard_activated_control_acts_only_where_the_world_is_live() {
+    for position in support::positions() {
+        let mut app = dependency_navigation_app();
+        app.add_observer(view::keyboard_activate);
+        app.world_mut()
+            .resource_mut::<ProductionNavigation>()
+            .selected_site = Some("b".into());
+        app.update();
+        support::put_at(&mut app, position);
+        let (entity, context) = site_control(&mut app, "a");
+        app.world_mut()
+            .trigger(ObserverKeyboardActivate { entity, context });
+        assert_eq!(
+            selects_written(&app),
+            usize::from(position.world_live()),
+            "the activated control wrote a command at {position:?}"
+        );
+    }
 }
 
 fn dependency_navigation_app() -> App {
@@ -1411,10 +1701,7 @@ fn unstarted_dependency_navigation_app() -> App {
             .chain()
             .before(NavigationSet::AfterInstall),
     );
-    app.world_mut().resource_mut::<ObserverUiState>().menu_open = false;
-    app.world_mut()
-        .resource_mut::<ObserverUiState>()
-        .splash_visible = false;
+    place_at(&mut app, NavigationSnapshot::in_game());
     app.world_mut()
         .spawn((Node::default(), ProductionDependencies));
     app
@@ -1557,6 +1844,28 @@ fn production_context_yields_its_rail_to_readings_and_returns_after_close() {
     );
 }
 
+/// The pause menu, the title, the comparison, the warning and in-game settings hide the readings.
+fn assert_readings_hidden_where_covered(app: &mut App, detail: Entity) {
+    for covered in [
+        NavigationSnapshot::pause_menu(),
+        NavigationSnapshot::title_home(),
+        NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
+        NavigationSnapshot::warning(),
+        NavigationSnapshot::game_settings(),
+    ] {
+        support::put_at(app, covered);
+        app.update();
+        assert_eq!(
+            app.world()
+                .get::<Node>(detail)
+                .expect("the fixture world holds the addressed component")
+                .display,
+            Display::None,
+            "readings at {covered:?}"
+        );
+    }
+}
+
 #[test]
 fn expanded_readings_use_the_side_panel_and_yield_to_modal_views() {
     use crate::observer_layout::{HistoryDrawerState, ObserverLayout, ObserverRegion};
@@ -1615,28 +1924,23 @@ fn expanded_readings_use_the_side_panel_and_yield_to_modal_views() {
             .display,
         Display::Flex
     );
-    for modal in 0..4 {
-        {
-            let mut ui = app.world_mut().resource_mut::<ObserverUiState>();
-            ui.menu_open = modal == 0;
-            ui.archive_open = modal == 1;
-            ui.comparison_open = modal == 2;
-            ui.splash_visible = modal == 3;
-        }
-        app.update();
-        assert_eq!(
-            app.world()
-                .get::<Node>(detail)
-                .expect("the fixture world holds the addressed component")
-                .display,
-            Display::None
-        );
-    }
-    *app.world_mut().resource_mut::<ObserverUiState>() = ObserverUiState {
-        menu_open: false,
-        splash_visible: false,
-        ..default()
-    };
+    assert_readings_hidden_where_covered(&mut app, detail);
+    support::put_at(&mut app, NavigationSnapshot::in_game());
+    app.world_mut()
+        .resource_mut::<ObserverUiState>()
+        .archive_open = true;
+    app.update();
+    assert_eq!(
+        app.world()
+            .get::<Node>(detail)
+            .expect("the fixture world holds the addressed component")
+            .display,
+        Display::None,
+        "the Archive covers the readings"
+    );
+    app.world_mut()
+        .resource_mut::<ObserverUiState>()
+        .archive_open = false;
     app.update();
     assert_eq!(
         app.world()
@@ -1836,11 +2140,7 @@ fn scoped_back_and_display_preferences_survive_refresh_without_blocking_recovery
 
 #[test]
 fn accepted_navigation_closes_drawers_but_display_toggles_keep_them() {
-    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot, PopoverKind};
-    use crate::observer_ui::ObserverDisclosure;
-
     let mut app = dependency_navigation_app();
-    app.add_plugins(NavigationPlugin);
     app.world_mut()
         .resource_mut::<ProductionNavigation>()
         .selected_site = Some("b".into());
@@ -1861,18 +2161,14 @@ fn accepted_navigation_closes_drawers_but_display_toggles_keep_them() {
         );
         app.update();
         assert_eq!(
-            app.world().resource::<ObserverUiState>().disclosure,
-            Some(ObserverDisclosure::Lens)
+            support::position(&app),
+            NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker)
         );
         app.world_mut()
             .resource_mut::<Messages<ProductionCommand>>()
             .write(command);
         app.update();
-        assert!(app
-            .world()
-            .resource::<ObserverUiState>()
-            .disclosure
-            .is_none());
+        assert_eq!(support::position(&app), NavigationSnapshot::in_game());
         assert_eq!(support::refusals(&app), 0);
     }
     for command in [ProductionCommand::Flat, ProductionCommand::Details] {
@@ -1886,8 +2182,8 @@ fn accepted_navigation_closes_drawers_but_display_toggles_keep_them() {
             .write(command);
         app.update();
         assert_eq!(
-            app.world().resource::<ObserverUiState>().disclosure,
-            Some(ObserverDisclosure::Time)
+            support::position(&app),
+            NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls)
         );
         assert_eq!(support::refusals(&app), 0);
     }
@@ -2775,7 +3071,9 @@ fn shared_freight_reading_enters_tab_order_and_pages_its_scroll_ancestor() {
         app.world().resource::<ObserverSession>().viewed_tick,
         period
     );
-    app.world_mut().resource_mut::<ObserverUiState>().menu_open = true;
+    support::put_at(&mut app, NavigationSnapshot::pause_menu());
+    // The tree moved outside a frame: one frame mirrors it, the next admits focus again.
+    app.update();
     app.update();
     assert!(
         !app.world()
@@ -2888,9 +3186,10 @@ fn native_dependency_navigation_preserves_back_and_rejects_late_contexts() {
         .selected_site = Some("b".into());
     app.update();
 
-    app.world_mut()
-        .resource_mut::<ObserverUiState>()
-        .comparison_open = true;
+    support::put_at(
+        &mut app,
+        NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
+    );
     press_site(&mut app, "a");
     app.update();
     assert_eq!(
@@ -2900,9 +3199,7 @@ fn native_dependency_navigation_preserves_back_and_rejects_late_contexts() {
             .as_deref(),
         Some("b")
     );
-    app.world_mut()
-        .resource_mut::<ObserverUiState>()
-        .comparison_open = false;
+    support::put_at(&mut app, NavigationSnapshot::in_game());
     app.update();
     assert_eq!(
         app.world()

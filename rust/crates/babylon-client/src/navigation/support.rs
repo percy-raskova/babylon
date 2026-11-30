@@ -10,9 +10,11 @@ use bevy::state::state::StateTransition;
 use uuid::Uuid;
 
 use super::intent::Navigate;
+use super::intent::PopoverKind;
 use super::plugin::NavigationPlugin;
 use super::reducer::NavigationRefusals;
 use super::snapshot::NavigationSnapshot;
+use super::state::{Launch, TitleMenu};
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 
@@ -49,6 +51,32 @@ pub(crate) fn continuable_session() -> ObserverSession {
         "the fixture session installs its own context"
     );
     session
+}
+
+/// Every position the constructors of [`NavigationSnapshot`] give.
+///
+/// The warning, the introduction, the title on each of its five pages with nothing launching,
+/// the title's home page while a campaign starts, the comparison while a campaign starts, the
+/// live world with no popover and with each popover, the pause menu and in-game settings.
+/// Tests walk this list, so that a guard is proved at every position the tree holds.
+pub(crate) fn positions() -> Vec<NavigationSnapshot> {
+    let page = |page| NavigationSnapshot::title(page, Launch::Idle);
+    vec![
+        NavigationSnapshot::warning(),
+        NavigationSnapshot::intro(),
+        page(TitleMenu::Home),
+        page(TitleMenu::SavedGames),
+        page(TitleMenu::Campaigns),
+        page(TitleMenu::Settings),
+        page(TitleMenu::Comparison),
+        NavigationSnapshot::launching(),
+        NavigationSnapshot::title(TitleMenu::Comparison, Launch::Pending),
+        NavigationSnapshot::in_game(),
+        NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+        NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+        NavigationSnapshot::pause_menu(),
+        NavigationSnapshot::game_settings(),
+    ]
 }
 
 /// The position of the app now.

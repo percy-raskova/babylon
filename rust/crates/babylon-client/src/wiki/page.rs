@@ -26,6 +26,7 @@ use bevy::text::LineBreak;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::dossier;
+use crate::navigation::{Navigation, NavigationSnapshot};
 use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_focus::{ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_io::ObserverSet;
@@ -291,8 +292,9 @@ fn drive_wiki_page(
     mut fetch: ResMut<WikiFetchState>,
     installed: Res<InstalledWikiPage>,
     ui: Option<Res<ObserverUiState>>,
+    position: Navigation,
 ) {
-    if !page_conditions_open(ui.as_deref()) {
+    if !page_conditions_open(position.snapshot(), ui.as_deref()) {
         return;
     }
     let Some(target) = navigation.current().cloned() else {
@@ -416,11 +418,12 @@ fn repaint_wiki_page(
     fetch: Res<WikiFetchState>,
     installed: Res<InstalledWikiPage>,
     ui: Option<Res<ObserverUiState>>,
+    position: Navigation,
     zones: Query<(Entity, &WikiZone)>,
     mut panels: Query<&mut Node, With<WikiPlacesPanel>>,
     mut roots: Query<&mut Visibility, With<WikiPageRoot>>,
 ) {
-    let visible = page_visible(&navigation, ui.as_deref());
+    let visible = page_visible(&navigation, position.snapshot(), ui.as_deref());
     let Ok(mut root) = roots.single_mut() else {
         return;
     };
@@ -953,6 +956,7 @@ fn wiki_focus_eligibility(
     fetch: Res<WikiFetchState>,
     installed: Res<InstalledWikiPage>,
     ui: Option<Res<ObserverUiState>>,
+    position: Navigation,
     mut targets: Query<
         (
             &mut ObserverFocusTarget,
@@ -970,7 +974,7 @@ fn wiki_focus_eligibility(
     {
         return;
     }
-    let visible = page_visible(&navigation, ui.as_deref());
+    let visible = page_visible(&navigation, position.snapshot(), ui.as_deref());
     let links = current_page_links(&navigation, &installed);
     for (mut target, control, link) in &mut targets {
         let mut next = target.clone();
@@ -1091,15 +1095,17 @@ fn spawn_wiki_page(mut commands: Commands) {
 
 /// Whether the shell's page conditions allow the panel to show at all.
 #[must_use]
-fn page_conditions_open(ui: Option<&ObserverUiState>) -> bool {
-    ui.is_none_or(|ui| {
-        ui.archive_open && !ui.menu_open && !ui.splash_visible && !ui.comparison_open
-    })
+fn page_conditions_open(position: NavigationSnapshot, ui: Option<&ObserverUiState>) -> bool {
+    position.world_live() && ui.is_none_or(|ui| ui.archive_open)
 }
 
 /// The page panel's visibility policy.
-fn page_visible(navigation: &WikiNavigation, ui: Option<&ObserverUiState>) -> bool {
-    navigation.current().is_some() && page_conditions_open(ui)
+fn page_visible(
+    navigation: &WikiNavigation,
+    position: NavigationSnapshot,
+    ui: Option<&ObserverUiState>,
+) -> bool {
+    navigation.current().is_some() && page_conditions_open(position, ui)
 }
 
 /// Wires the wiki page view into an `App`.
@@ -1137,6 +1143,7 @@ impl Plugin for WikiPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
     use crate::test_support::HeadlessVisibilityPlugin;
     use crate::ui::dossier_card::DossierCampaignId;
     use babylon_persistence::archive_revision::{
@@ -1150,6 +1157,16 @@ mod tests {
     use bevy::tasks::TaskPool;
     use std::time::Duration;
     use uuid::Uuid;
+
+    /// Adds the state tree to `app` when it lacks it and puts the app at `position`.
+    fn place_at(app: &mut App, position: NavigationSnapshot) {
+        if !app.is_plugin_added::<NavigationPlugin>() {
+            app.add_plugins(NavigationPlugin);
+        }
+        app.world_mut()
+            .run_schedule(bevy::state::state::StateTransition);
+        support::put_at(app, position);
+    }
 
     const VIEW_LINE: &str = "full observer view · committed period 3";
     const MISSING_TEXT: &str =
@@ -1341,6 +1358,7 @@ mod tests {
             .init_resource::<WikiFetchState>()
             .init_resource::<InstalledWikiPage>()
             .add_systems(Update, drive_wiki_page);
+        place_at(&mut app, NavigationSnapshot::in_game());
         app.world_mut()
             .resource_mut::<WikiNavigation>()
             .open(target("7"));
@@ -1485,6 +1503,7 @@ mod tests {
             .add_message::<WikiPageRequested>()
             .add_systems(Startup, spawn_wiki_page)
             .add_systems(Update, repaint_wiki_page);
+        place_at(&mut app, NavigationSnapshot::in_game());
         app.world_mut()
             .resource_mut::<WikiNavigation>()
             .open(target("7"));
@@ -1573,8 +1592,6 @@ mod tests {
     fn open_ui() -> ObserverUiState {
         ObserverUiState {
             archive_open: true,
-            menu_open: false,
-            splash_visible: false,
             ..default()
         }
     }
@@ -1614,6 +1631,7 @@ mod tests {
                     .chain(),
             )
             .add_observer(wiki_control_click);
+        place_at(&mut app, NavigationSnapshot::in_game());
         app
     }
 
@@ -1814,7 +1832,7 @@ mod tests {
         let mut app = panel_app(open_ui(), navigation, None);
         app.update();
 
-        app.world_mut().resource_mut::<ObserverUiState>().menu_open = true;
+        support::put_at(&mut app, NavigationSnapshot::pause_menu());
         app.update();
         let mut navigation = app.world_mut().resource_mut::<WikiNavigation>();
         assert_eq!(
@@ -1838,14 +1856,13 @@ mod tests {
             .insert_resource(DossierCampaignId(campaign_id()))
             .insert_resource(ObserverUiState {
                 archive_open: false,
-                menu_open: false,
-                splash_visible: false,
                 ..default()
             })
             .init_resource::<WikiFetchState>()
             .init_resource::<WikiNavigation>()
             .init_resource::<InstalledWikiPage>()
             .add_systems(Update, drive_wiki_page);
+        place_at(&mut app, NavigationSnapshot::in_game());
         app.world_mut()
             .resource_mut::<WikiNavigation>()
             .open(target("7"));
@@ -1857,5 +1874,68 @@ mod tests {
             ),
             "a hidden panel starts no page read"
         );
+    }
+
+    #[test]
+    fn the_panel_shows_and_admits_its_rows_only_where_the_world_is_live() {
+        for position in support::positions() {
+            let mut app = painted_panel();
+            let root = {
+                let world = app.world_mut();
+                world
+                    .query_filtered::<Entity, With<WikiPageRoot>>()
+                    .single(world)
+                    .expect("the fixture holds one page panel")
+            };
+            support::put_at(&mut app, position);
+            app.update();
+            app.update();
+            // A repaint rebuilds the rows, so the rows are found again.
+            let close = control_entity(&mut app, &WikiControl::Close);
+            let known = link_entity(&mut app, "2622000");
+            let live = position.world_live();
+            assert_eq!(
+                *app.world()
+                    .get::<Visibility>(root)
+                    .expect("the panel carries a visibility")
+                    == Visibility::Visible,
+                live,
+                "the panel at {position:?}"
+            );
+            assert_eq!(available(&app, close), live, "close at {position:?}");
+            assert_eq!(available(&app, known), live, "a link at {position:?}");
+            assert!(
+                app.world().resource::<WikiNavigation>().current().is_some(),
+                "a covered panel keeps its page at {position:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_page_read_starts_only_where_the_world_is_live() {
+        for position in support::positions() {
+            let mut app = App::new();
+            app.add_plugins((MinimalPlugins, HeadlessVisibilityPlugin))
+                .insert_resource(session())
+                .insert_resource(frame())
+                .insert_resource(DossierCampaignId(campaign_id()))
+                .init_resource::<WikiNavigation>()
+                .init_resource::<WikiFetchState>()
+                .init_resource::<InstalledWikiPage>()
+                .add_systems(Update, drive_wiki_page);
+            place_at(&mut app, position);
+            app.world_mut()
+                .resource_mut::<WikiNavigation>()
+                .open(target("7"));
+            app.update();
+            assert_eq!(
+                matches!(
+                    app.world().resource::<WikiFetchState>(),
+                    WikiFetchState::InFlight { .. }
+                ),
+                position.world_live(),
+                "the page read at {position:?}"
+            );
+        }
     }
 }

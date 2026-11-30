@@ -12,8 +12,10 @@ use super::support;
 use super::view::Navigation;
 use crate::observer_io::ObserverSet;
 
-/// Every position the tree holds that a constructor names, with the computed answers there.
-fn positions() -> Vec<(At, bool, bool)> {
+/// The computed answers (`WorldLive`, `Comparing`) the tree gives at each position.
+///
+/// The table is written by hand. A position of [`support::positions`] that it lacks is a failure.
+fn expected_answers() -> Vec<(At, bool, bool)> {
     let page = |page| At::title(page, Launch::Idle);
     vec![
         (At::warning(), false, false),
@@ -43,6 +45,20 @@ fn positions() -> Vec<(At, bool, bool)> {
         (At::pause_menu(), false, false),
         (At::game_settings(), false, false),
     ]
+}
+
+/// Every position the constructors give, with the computed answers there.
+fn positions() -> Vec<(At, bool, bool)> {
+    let expected = expected_answers();
+    support::positions()
+        .into_iter()
+        .map(|position| {
+            *expected
+                .iter()
+                .find(|(known, ..)| *known == position)
+                .unwrap_or_else(|| panic!("the table of answers lacks {position:?}"))
+        })
+        .collect()
 }
 
 #[test]

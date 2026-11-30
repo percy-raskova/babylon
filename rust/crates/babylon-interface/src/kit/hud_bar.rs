@@ -95,4 +95,33 @@ mod tests {
         assert!(world.entity(slots.badge).contains::<ViewBadgeSlot>());
         test_support::assert_every_node_square(&mut app);
     }
+
+    #[test]
+    fn a_hud_bar_sets_its_labels_and_spacing_as_specified() {
+        use bevy::prelude::{FlexDirection, UiRect, Val};
+
+        use crate::theme::{ColorToken, TypeStyle, SPACE_16};
+
+        let mut app = test_support::kit_app();
+        let slots = test_support::spawn_with(&mut app, |commands, theme, fonts| {
+            hud_bar::hud_bar(commands, theme, fonts, &["Period 4", "Michigan"])
+        });
+        let world = app.world();
+        for shown in ["PERIOD 4", "MICHIGAN"] {
+            test_support::assert_text(
+                world,
+                slots.root,
+                shown,
+                TypeStyle::HudLabel,
+                ColorToken::OnChrome,
+            );
+        }
+        let node = test_support::node_of(world, slots.root);
+        assert_eq!(node.padding, UiRect::horizontal(Val::Px(SPACE_16)));
+        assert_eq!(node.column_gap, Val::Px(SPACE_16));
+        assert_eq!(node.width, Val::Percent(100.0));
+        assert_eq!(node.flex_direction, FlexDirection::Row);
+        let badge = test_support::node_of(world, slots.badge);
+        assert_eq!(badge.margin, UiRect::left(Val::Auto));
+    }
 }

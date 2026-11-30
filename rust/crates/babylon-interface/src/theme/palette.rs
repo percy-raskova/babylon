@@ -63,7 +63,42 @@ impl Theme {
 
 #[cfg(test)]
 mod tests {
+    use bevy::prelude::Color;
+
     use super::{ColorToken, Theme};
+
+    /// The expected mix at `quarters` of the way from `from` to `to`, per
+    /// channel: `(from * (4 - q) + to * q + 2) / 4`, rounded half up.
+    fn quarter_mix(from: [u8; 4], to: [u8; 4], quarters: u16) -> Color {
+        let channel = |index: usize| {
+            let mixed =
+                (u16::from(from[index]) * (4 - quarters) + u16::from(to[index]) * quarters + 2) / 4;
+            u8::try_from(mixed).unwrap_or(u8::MAX)
+        };
+        Color::srgba_u8(channel(0), channel(1), channel(2), channel(3))
+    }
+
+    #[test]
+    fn the_middle_bands_are_the_exact_quarter_mixes_of_the_token_bytes() {
+        for theme in [Theme::play(), Theme::observer()] {
+            let from = ColorToken::Crimson.rgba(theme.id());
+            let to = ColorToken::Gold.rgba(theme.id());
+            let bands = theme.ramp_bands();
+            for quarters in 1_u16..=3 {
+                assert_eq!(
+                    bands[usize::from(quarters)],
+                    quarter_mix(from, to, quarters),
+                    "band {quarters}"
+                );
+            }
+            let midpoint: [u8; 4] = std::array::from_fn(|channel| {
+                u8::try_from((u16::from(from[channel]) + u16::from(to[channel])).div_ceil(2))
+                    .unwrap_or(u8::MAX)
+            });
+            let [red, green, blue, alpha] = midpoint;
+            assert_eq!(bands[2], Color::srgba_u8(red, green, blue, alpha));
+        }
+    }
 
     #[test]
     fn the_ramp_runs_from_crimson_to_gold_in_quarter_mixes() {

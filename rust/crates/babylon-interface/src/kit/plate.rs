@@ -83,4 +83,19 @@ mod tests {
         assert_eq!(test_support::child_count(app.world(), entity), 0);
         test_support::assert_every_node_square(&mut app);
     }
+
+    #[test]
+    fn a_plate_pads_sixteen_borders_two_and_lays_out_in_a_column() {
+        use bevy::prelude::{FlexDirection, UiRect, Val};
+
+        use crate::theme::{SPACE_16, STROKE_FRAME};
+
+        let mut app = test_support::kit_app();
+        let entity =
+            test_support::spawn_with(&mut app, |commands, theme, _| plate::plate(commands, theme));
+        let node = test_support::node_of(app.world(), entity);
+        assert_eq!(node.padding, UiRect::all(Val::Px(SPACE_16)));
+        assert_eq!(node.border, UiRect::all(Val::Px(STROKE_FRAME)));
+        assert_eq!(node.flex_direction, FlexDirection::Column);
+    }
 }

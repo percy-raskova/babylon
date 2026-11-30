@@ -65,4 +65,31 @@ mod tests {
         assert_eq!(test_support::child_count(app.world(), entity), 1);
         test_support::assert_every_node_square(&mut app);
     }
+
+    #[test]
+    fn a_chip_sets_its_label_and_spacing_as_specified() {
+        use bevy::prelude::{UiRect, Val};
+
+        use crate::theme::{TypeStyle, SPACE_4, SPACE_8, STROKE_HAIR};
+
+        let mut app = test_support::kit_app();
+        let entity = test_support::spawn_with(&mut app, |commands, theme, fonts| {
+            chip::chip(commands, theme, fonts, "sealed")
+        });
+        let world = app.world();
+        test_support::assert_text(world, entity, "SEALED", TypeStyle::Micro, ColorToken::Ink);
+        let node = test_support::node_of(world, entity);
+        assert_eq!(
+            node.padding,
+            UiRect::axes(Val::Px(SPACE_8), Val::Px(SPACE_4))
+        );
+        assert_eq!(node.border, UiRect::all(Val::Px(STROKE_HAIR)));
+        assert_eq!(
+            world.entity(entity).get::<ThemedShadow>(),
+            Some(&ThemedShadow {
+                token: ColorToken::Shadow,
+                offset: SHADOW_KEY
+            })
+        );
+    }
 }

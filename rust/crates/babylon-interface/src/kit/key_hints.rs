@@ -120,4 +120,40 @@ mod tests {
         }
         test_support::assert_every_node_square(&mut app);
     }
+
+    #[test]
+    fn key_hints_set_their_labels_and_spacing_as_specified() {
+        use bevy::prelude::{UiRect, Val};
+
+        use crate::theme::{TypeStyle, SPACE_16, SPACE_2, SPACE_6, STROKE_FRAME};
+
+        let mut app = test_support::kit_app();
+        let row = test_support::spawn_with(&mut app, |commands, theme, fonts| {
+            key_hints::key_hints(commands, theme, fonts, &[("Esc", "Close")])
+        });
+        let world = app.world_mut();
+        test_support::assert_text(world, row, "ESC", TypeStyle::Micro, ColorToken::Ink);
+        test_support::assert_text(
+            world,
+            row,
+            "Close",
+            TypeStyle::Caption,
+            ColorToken::InkMuted,
+        );
+        assert_eq!(
+            test_support::node_of(world, row).column_gap,
+            Val::Px(SPACE_16)
+        );
+        let mut caps = world.query::<(Entity, &KeyCap)>();
+        let cap = caps.iter(world).map(|(entity, _)| entity).next();
+        let cap = cap.map(|entity| test_support::node_of(world, entity));
+        assert_eq!(
+            cap.as_ref().map(|node| node.padding),
+            Some(UiRect::axes(Val::Px(SPACE_6), Val::Px(SPACE_2)))
+        );
+        assert_eq!(
+            cap.as_ref().map(|node| node.border),
+            Some(UiRect::all(Val::Px(STROKE_FRAME)))
+        );
+    }
 }

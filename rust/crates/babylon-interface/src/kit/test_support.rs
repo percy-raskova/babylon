@@ -4,7 +4,12 @@ use bevy::prelude::{
     App, BorderRadius, Children, Color, Commands, Entity, Node, Text, TextColor, World,
 };
 
-use crate::theme::{InterfaceFonts, InterfaceThemePlugin, Theme};
+use bevy::prelude::TextFont;
+use bevy::text::{FontSize, LetterSpacing, LineHeight};
+
+use crate::theme::{
+    ColorToken, InterfaceFonts, InterfaceThemePlugin, Theme, ThemedText, TypeStyle,
+};
 
 /// An app with the theme plugin in its headless form.
 pub fn kit_app() -> App {
@@ -51,4 +56,54 @@ pub fn text_color_of(app: &mut App, shown: &str) -> Option<Color> {
         .iter(app.world())
         .find(|(text, _)| text.0 == shown)
         .map(|(_, color)| color.0)
+}
+
+/// A copy of an entity's layout node.
+pub fn node_of(world: &World, entity: Entity) -> Node {
+    world
+        .entity(entity)
+        .get::<Node>()
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Every descendant of an entity, depth first.
+pub fn descendants(world: &World, entity: Entity) -> Vec<Entity> {
+    let mut found = Vec::new();
+    if let Some(children) = world.entity(entity).get::<Children>() {
+        for &child in children {
+            found.push(child);
+            found.extend(descendants(world, child));
+        }
+    }
+    found
+}
+
+/// Asserts that a descendant of `root` shows `shown` in `style` and `token`.
+/// The style is checked by size, line height and letter spacing.
+pub fn assert_text(world: &World, root: Entity, shown: &str, style: TypeStyle, token: ColorToken) {
+    let spec = style.spec();
+    let node = descendants(world, root).into_iter().find(|entity| {
+        world
+            .entity(*entity)
+            .get::<Text>()
+            .is_some_and(|text| text.0 == shown)
+    });
+    let Some(node) = node else {
+        panic!("no text {shown:?} under the widget");
+    };
+    let entity = world.entity(node);
+    assert_eq!(entity.get::<ThemedText>(), Some(&ThemedText(token)));
+    assert_eq!(
+        entity.get::<TextFont>().map(|font| font.font_size),
+        Some(FontSize::Px(spec.size))
+    );
+    assert_eq!(
+        entity.get::<LineHeight>(),
+        Some(&LineHeight::Px(spec.line_height))
+    );
+    assert_eq!(
+        entity.get::<LetterSpacing>(),
+        Some(&LetterSpacing::Px(spec.letter_spacing))
+    );
 }

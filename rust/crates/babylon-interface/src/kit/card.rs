@@ -170,4 +170,41 @@ mod tests {
             Some(Theme::observer().color(ColorToken::OnChrome))
         );
     }
+
+    #[test]
+    fn a_card_sets_its_text_and_spacing_as_specified() {
+        use bevy::prelude::{FlexDirection, UiRect, Val};
+
+        use crate::theme::{TypeStyle, SPACE_12, SPACE_16, STROKE_FRAME};
+
+        let mut app = test_support::kit_app();
+        let slots = test_support::spawn_with(&mut app, |commands, theme, fonts| {
+            card::card(commands, theme, fonts, "Signals", Some("Who pays?"))
+        });
+        let world = app.world();
+        test_support::assert_text(
+            world,
+            slots.nameplate,
+            "SIGNALS",
+            TypeStyle::Nameplate,
+            ColorToken::OnChrome,
+        );
+        test_support::assert_text(
+            world,
+            slots.body,
+            "Who pays?",
+            TypeStyle::Caption,
+            ColorToken::Gold,
+        );
+        let root = test_support::node_of(world, slots.root);
+        assert_eq!(root.border, UiRect::all(Val::Px(STROKE_FRAME)));
+        assert_eq!(root.flex_direction, FlexDirection::Column);
+        let body = test_support::node_of(world, slots.body);
+        assert_eq!(body.padding, UiRect::all(Val::Px(SPACE_16)));
+        assert_eq!(body.row_gap, Val::Px(SPACE_12));
+        assert_eq!(body.flex_direction, FlexDirection::Column);
+        let bar = test_support::node_of(world, slots.nameplate);
+        assert_eq!(bar.height, Val::Px(28.0));
+        assert_eq!(bar.width, Val::Percent(100.0));
+    }
 }

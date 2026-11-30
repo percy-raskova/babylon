@@ -73,4 +73,35 @@ mod tests {
         assert_eq!(test_support::child_count(app.world(), entity), 2);
         test_support::assert_every_node_square(&mut app);
     }
+
+    #[test]
+    fn a_missing_state_sets_both_lines_in_faint_ink_with_a_two_pixel_frame() {
+        use bevy::prelude::{UiRect, Val};
+
+        use crate::theme::{TypeStyle, SPACE_12, SPACE_4, STROKE_FRAME};
+
+        let mut app = test_support::kit_app();
+        let entity = test_support::spawn_with(&mut app, |commands, theme, fonts| {
+            missing_state::missing_state(commands, theme, fonts, "Not yet observed", "No row")
+        });
+        let world = app.world();
+        test_support::assert_text(
+            world,
+            entity,
+            "NOT YET OBSERVED",
+            TypeStyle::HudLabel,
+            ColorToken::InkFaint,
+        );
+        test_support::assert_text(
+            world,
+            entity,
+            "No row",
+            TypeStyle::BodySm,
+            ColorToken::InkFaint,
+        );
+        let node = test_support::node_of(world, entity);
+        assert_eq!(node.border, UiRect::all(Val::Px(STROKE_FRAME)));
+        assert_eq!(node.padding, UiRect::all(Val::Px(SPACE_12)));
+        assert_eq!(node.row_gap, Val::Px(SPACE_4));
+    }
 }

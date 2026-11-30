@@ -89,14 +89,7 @@ pub fn steps(reader: &Reader) -> Vec<Step> {
         check: list_check(want),
     };
     vec![
-        row(
-            "rest",
-            [(0.0, Op::MoveOff), (0.0, Op::ClearFocus)]
-                .into_iter()
-                .chain(script::tap(0.1, KeyCode::Tab))
-                .collect(),
-            at_rest,
-        ),
+        row("rest", vec![(0.0, Op::MoveOff)], at_rest),
         row(
             "list-down",
             script::tap(0.1, KeyCode::ArrowDown),

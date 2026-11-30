@@ -80,13 +80,14 @@ pub fn parse_options(arguments: &[String]) -> Result<Options, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_options, usage, Options};
+    use super::Options;
+    use crate::gallery::options;
     use crate::gallery::GalleryPage;
     use crate::theme::ThemeId;
 
     fn parse(arguments: &[&str]) -> Result<Options, String> {
         let owned: Vec<String> = arguments.iter().map(|text| (*text).to_owned()).collect();
-        parse_options(&owned)
+        options::parse_options(&owned)
     }
 
     #[test]
@@ -145,7 +146,7 @@ mod tests {
 
     #[test]
     fn the_usage_lists_every_page() {
-        let text = usage();
+        let text = options::usage();
         for page in GalleryPage::ALL {
             assert!(text.contains(page.name()), "{text}");
         }

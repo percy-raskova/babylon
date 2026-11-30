@@ -8,6 +8,7 @@ pub mod card;
 pub mod chip;
 mod cut_part;
 pub mod dialog;
+pub mod first_focus;
 pub mod hud_bar;
 pub mod key;
 pub mod key_hints;
@@ -28,6 +29,7 @@ pub use dialog::{
     DialogBackdrop, DialogRoot, DialogSeverity, MenuDialogSlots, MenuDialogSpec,
     StatementDialogSlots, StatementDialogSpec,
 };
+pub use first_focus::FirstFocus;
 pub use hud_bar::{HudBar, HudBarSlots, ViewBadgeSlot};
 pub use key::{Key, KeyKind};
 pub use key_hints::{KeyCap, KeyHint, KeyHints};

@@ -149,7 +149,7 @@ mod tests {
     use crate::kit::test_support;
     use crate::theme::{
         ColorToken, CutFace, CutFrameSpec, CutShadowSpec, CutTabSpec, Theme, ThemedBackground,
-        ThemedCutFrame, ThemedCutShadow, ThemedCutTab, ThemedText, TypeStyle, CUT_MD,
+        ThemedCutFrame, ThemedCutShadow, ThemedCutTab, ThemedText, TypeStyle, CUT_MD, SHADOW_CARD,
         SIZE_CARD_MIN, SIZE_NAMEPLATE, SPACE_12, SPACE_16, STROKE_FRAME, STROKE_HAIR, STROKE_HEAVY,
     };
 
@@ -370,8 +370,8 @@ mod tests {
         );
         assert_eq!(shadow.get::<Pickable>(), Some(&Pickable::IGNORE));
         let node = shadow.get::<Node>().expect("the shadow is a node");
-        assert_eq!(node.left, Val::Px(crate::theme::SHADOW_CARD));
-        assert_eq!(node.top, Val::Px(crate::theme::SHADOW_CARD));
+        assert_eq!(node.left, Val::Px(SHADOW_CARD));
+        assert_eq!(node.top, Val::Px(SHADOW_CARD));
     }
 
     #[test]

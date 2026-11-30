@@ -54,11 +54,16 @@ impl Plugin for KitPlugin {
             .add_observer(menu_list::select_activated_row)
             .add_observer(menu_list::disable_unavailable_row)
             .add_observer(menu_list::enable_available_row);
+        // The keeper writes `InputFocus` and `InputFocusVisible`, which the follow
+        // systems read: it runs before them, so a restored focus shows in the same update.
+        app.add_systems(
+            Update,
+            dialog::keep_focus_in_dialog.before(InterfaceSystems::Follow),
+        );
         app.add_systems(
             Update,
             (
                 cut_part::follow_part_state,
-                dialog::keep_focus_in_dialog,
                 key::apply_key_looks,
                 menu_list::follow_menu_lists,
                 view_badge::follow_theme,

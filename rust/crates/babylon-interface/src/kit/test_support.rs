@@ -1,14 +1,17 @@
 //! Helpers shared by the kit's widget tests.
 
+use bevy::input::keyboard::KeyCode;
+use bevy::input::{ButtonInput, InputPlugin};
 use bevy::prelude::{
-    App, BorderRadius, Children, Color, Commands, Entity, Node, Text, TextColor, World,
+    App, BackgroundColor, BorderColor, BorderRadius, BoxShadow, Children, Color, Commands, Entity,
+    Node, Res, ResMut, Resource, Text, TextColor, TextFont, World,
 };
-
-use bevy::prelude::TextFont;
 use bevy::text::{FontSize, FontSource, FontWeight, LetterSpacing, LineHeight};
 
+use crate::kit::KitPlugin;
 use crate::theme::{
-    ColorToken, InterfaceFonts, InterfaceThemePlugin, Theme, ThemedText, TypeStyle,
+    ColorToken, InterfaceFonts, InterfaceThemePlugin, Theme, ThemedBackground, ThemedBorder,
+    ThemedShadow, ThemedText, TypeStyle,
 };
 
 /// An app with the theme plugin in its headless form.
@@ -22,11 +25,7 @@ pub fn kit_app() -> App {
 /// run.
 pub fn kit_plugin_app() -> App {
     let mut app = App::new();
-    app.add_plugins((
-        bevy::input::InputPlugin,
-        InterfaceThemePlugin::headless(),
-        crate::kit::KitPlugin,
-    ));
+    app.add_plugins((InputPlugin, InterfaceThemePlugin::headless(), KitPlugin));
     app
 }
 
@@ -59,18 +58,15 @@ pub fn child_count(world: &World, entity: Entity) -> usize {
 /// defaults are what "none" means.
 pub fn assert_no_paint_of_its_own(world: &World, entity: Entity) {
     let node = world.entity(entity);
-    assert!(!node.contains::<crate::theme::ThemedBackground>());
-    assert!(!node.contains::<crate::theme::ThemedBorder>());
-    assert!(!node.contains::<crate::theme::ThemedShadow>());
+    assert!(!node.contains::<ThemedBackground>());
+    assert!(!node.contains::<ThemedBorder>());
+    assert!(!node.contains::<ThemedShadow>());
     assert_eq!(
-        node.get::<bevy::prelude::BackgroundColor>(),
-        Some(&bevy::prelude::BackgroundColor::default())
+        node.get::<BackgroundColor>(),
+        Some(&BackgroundColor::default())
     );
-    assert_eq!(
-        node.get::<bevy::prelude::BorderColor>(),
-        Some(&bevy::prelude::BorderColor::default())
-    );
-    assert!(!node.contains::<bevy::prelude::BoxShadow>());
+    assert_eq!(node.get::<BorderColor>(), Some(&BorderColor::default()));
+    assert!(!node.contains::<BoxShadow>());
 }
 
 /// Asserts that no spawned node has a rounded corner.
@@ -146,4 +142,18 @@ pub fn assert_text(world: &World, root: Entity, shown: &str, style: TypeStyle, t
         entity.get::<LetterSpacing>(),
         Some(&LetterSpacing::Px(spec.letter_spacing))
     );
+}
+
+/// The key codes `ButtonInput` reported as just pressed in the last `Update`.
+#[derive(Resource, Default)]
+pub struct JustPressedInUpdate(pub Vec<KeyCode>);
+
+/// An `Update` system that records what a reader of `ButtonInput` sees: add it,
+/// and `JustPressedInUpdate`, to a test app.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Bevy system parameters are taken by value"
+)]
+pub fn record_just_pressed(keys: Res<ButtonInput<KeyCode>>, mut seen: ResMut<JustPressedInUpdate>) {
+    seen.0 = keys.get_just_pressed().copied().collect();
 }

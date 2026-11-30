@@ -389,7 +389,8 @@ mod tests {
     use bevy::ui::VisualBox;
 
     use super::cut_frame;
-    use super::{frame, shadow, tab, CutImages, ThemedCutFrame, ThemedCutShadow, ThemedCutTab};
+    use super::{CutImages, ThemedCutFrame, ThemedCutShadow, ThemedCutTab};
+    use crate::theme::cut_images;
     use crate::theme::{
         ColorToken, CutFace, CutFrameSpec, CutShadowSpec, CutTabSpec, InterfaceThemePlugin, Theme,
         ThemeId, CUT_SM, STROKE_FRAME,
@@ -461,7 +462,7 @@ mod tests {
     fn a_frame_is_painted_at_insertion_with_no_update() {
         let mut app = plugin_app();
         let spec = key_spec();
-        let entity = app.world_mut().spawn(frame(spec)).id();
+        let entity = app.world_mut().spawn(cut_images::frame(spec)).id();
         let node = node_of(&app, entity);
         let expected = cut_frame::draw_frame(spec, ThemeId::Play).expect("a fill face fits");
         assert_eq!(image_bytes(&app, &node), expected.into_rgba());
@@ -477,7 +478,7 @@ mod tests {
     fn a_shadow_is_painted_at_insertion_with_no_update() {
         let mut app = plugin_app();
         let spec = CutShadowSpec::new(CUT_SM);
-        let entity = app.world_mut().spawn(shadow(spec)).id();
+        let entity = app.world_mut().spawn(cut_images::shadow(spec)).id();
         assert_eq!(
             image_bytes(&app, &node_of(&app, entity)),
             cut_frame::draw_shadow(spec, ThemeId::Play).into_rgba()
@@ -487,7 +488,7 @@ mod tests {
     #[test]
     fn inserting_another_spec_on_the_same_entity_repaints_at_once() {
         let mut app = plugin_app();
-        let entity = app.world_mut().spawn(frame(key_spec())).id();
+        let entity = app.world_mut().spawn(cut_images::frame(key_spec())).id();
         let other = CutFrameSpec::new(
             CUT_SM,
             STROKE_FRAME,
@@ -508,8 +509,8 @@ mod tests {
     #[test]
     fn equal_specs_share_one_image_handle() {
         let mut app = plugin_app();
-        let first = app.world_mut().spawn(frame(key_spec())).id();
-        let second = app.world_mut().spawn(frame(key_spec())).id();
+        let first = app.world_mut().spawn(cut_images::frame(key_spec())).id();
+        let second = app.world_mut().spawn(cut_images::frame(key_spec())).id();
         app.update();
         assert_eq!(node_of(&app, first).image, node_of(&app, second).image);
         assert_eq!(app.world().resource::<CutImages>().len(), 1);
@@ -518,10 +519,10 @@ mod tests {
     #[test]
     fn a_theme_switch_gives_the_other_palettes_pixels() {
         let mut app = plugin_app();
-        let framed = app.world_mut().spawn(frame(key_spec())).id();
+        let framed = app.world_mut().spawn(cut_images::frame(key_spec())).id();
         let shadowed = app
             .world_mut()
-            .spawn(shadow(CutShadowSpec::new(CUT_SM)))
+            .spawn(cut_images::shadow(CutShadowSpec::new(CUT_SM)))
             .id();
         app.update();
         let play_frame = node_of(&app, framed).image;
@@ -549,7 +550,7 @@ mod tests {
     fn a_tab_is_painted_at_insertion_and_sliced_sideways_only() {
         let mut app = plugin_app();
         let spec = tab_spec();
-        let entity = app.world_mut().spawn(tab(spec)).id();
+        let entity = app.world_mut().spawn(cut_images::tab(spec)).id();
         let node = node_of(&app, entity);
         assert_eq!(
             image_bytes(&app, &node),
@@ -567,7 +568,7 @@ mod tests {
     #[test]
     fn a_tab_changed_in_place_and_a_theme_switch_repaint_in_one_update() {
         let mut app = plugin_app();
-        let entity = app.world_mut().spawn(tab(tab_spec())).id();
+        let entity = app.world_mut().spawn(cut_images::tab(tab_spec())).id();
         app.update();
         let critical = CutTabSpec::new(28.0, 8.0, CutFace::Fill(ColorToken::CrimsonDeep));
         app.world_mut()
@@ -591,12 +592,12 @@ mod tests {
     #[test]
     fn every_cut_image_is_drawn_in_the_border_box_from_insertion_on() {
         let mut app = plugin_app();
-        let framed = app.world_mut().spawn(frame(key_spec())).id();
+        let framed = app.world_mut().spawn(cut_images::frame(key_spec())).id();
         let shadowed = app
             .world_mut()
-            .spawn(shadow(CutShadowSpec::new(CUT_SM)))
+            .spawn(cut_images::shadow(CutShadowSpec::new(CUT_SM)))
             .id();
-        let tabbed = app.world_mut().spawn(tab(tab_spec())).id();
+        let tabbed = app.world_mut().spawn(cut_images::tab(tab_spec())).id();
         let alone_frame = app.world_mut().spawn(ThemedCutFrame(key_spec())).id();
         let alone_shadow = app
             .world_mut()

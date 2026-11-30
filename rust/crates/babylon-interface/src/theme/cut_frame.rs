@@ -5,6 +5,7 @@
 //! one-pixel stretch band. It is pure: it takes a spec and a theme id and
 //! returns bytes, with no Bevy world and no asset.
 
+use std::error::Error;
 use std::fmt::{Display, Error as FormatError, Formatter};
 
 use super::{themed, ColorToken, ThemeId, STROKE_HEAVY};
@@ -268,7 +269,7 @@ impl Display for CutImageError {
     }
 }
 
-impl std::error::Error for CutImageError {}
+impl Error for CutImageError {}
 
 /// The theme's bytes for a token.
 fn token_bytes(token: ColorToken, theme: ThemeId) -> [u8; 4] {
@@ -559,12 +560,12 @@ pub fn draw_tab(spec: CutTabSpec, theme: ThemeId) -> CutImage {
 
 #[cfg(test)]
 mod tests {
-    use bevy::prelude::Color;
+    use bevy::prelude::{Color, Val};
 
     use super::{
-        draw_frame, draw_shadow, draw_tab, CutFace, CutFrameSpec, CutImage, CutImageError,
-        CutShadowSpec, CutSlice, CutTabSpec,
+        CutFace, CutFrameSpec, CutImage, CutImageError, CutShadowSpec, CutSlice, CutTabSpec,
     };
+    use crate::theme::cut_frame;
     use crate::theme::{
         themed, ChromeBar, ColorToken, Theme, ThemeId, CUT_LG, CUT_MD, CUT_SM, STROKE_FRAME,
         STROKE_HEAVY,
@@ -603,7 +604,7 @@ mod tests {
     }
 
     fn drawn(spec: CutFrameSpec, theme: ThemeId) -> CutImage {
-        draw_frame(spec, theme).expect("the spec's bands fit its border")
+        cut_frame::draw_frame(spec, theme).expect("the spec's bands fit its border")
     }
 
     #[test]
@@ -727,9 +728,7 @@ mod tests {
                 let expected = stops
                     .chunks(2)
                     .find_map(|pair| {
-                        let (bevy::prelude::Val::Px(start), bevy::prelude::Val::Px(end)) =
-                            (pair[0].point, pair[1].point)
-                        else {
+                        let (Val::Px(start), Val::Px(end)) = (pair[0].point, pair[1].point) else {
                             return None;
                         };
                         (start <= f32::from(row) && f32::from(row) < end).then_some(pair[0].color)
@@ -779,7 +778,8 @@ mod tests {
         for spec in [plate(), key_fill()] {
             for theme in THEMES {
                 let frame = drawn(spec, theme);
-                let shade = draw_shadow(CutShadowSpec::new(f32::from(spec.cut())), theme);
+                let shade =
+                    cut_frame::draw_shadow(CutShadowSpec::new(f32::from(spec.cut())), theme);
                 assert_eq!(shade.width(), frame.width());
                 assert_eq!(shade.border(), frame.border());
                 let colour = ColorToken::Shadow.rgba(theme);
@@ -803,8 +803,8 @@ mod tests {
             ColorToken::Chrome3,
             CutFace::Chrome,
         );
-        let error =
-            draw_frame(spec, ThemeId::Play).expect_err("the bands cannot fit a border of 5");
+        let error = cut_frame::draw_frame(spec, ThemeId::Play)
+            .expect_err("the bands cannot fit a border of 5");
         assert_eq!(
             error,
             CutImageError::ChromeBandsDoNotFit {
@@ -840,7 +840,7 @@ mod tests {
     #[test]
     fn a_tab_image_is_the_left_piece_one_stretch_column_and_the_diagonal_piece() {
         let spec = CutTabSpec::new(28.0, 9.0, CutFace::Chrome);
-        let image = draw_tab(spec, ThemeId::Play);
+        let image = cut_frame::draw_tab(spec, ThemeId::Play);
         assert_eq!(image.width(), 9 + 1 + 28);
         assert_eq!(image.height(), 28);
         assert_eq!(
@@ -861,7 +861,7 @@ mod tests {
             CutTabSpec::new(28.0, 9.0, CutFace::Chrome),
             CutTabSpec::new(32.0, 14.0, CutFace::Fill(ColorToken::CrimsonDeep)),
         ] {
-            let image = draw_tab(spec, ThemeId::Play);
+            let image = cut_frame::draw_tab(spec, ThemeId::Play);
             let width = image.width();
             for y in 0..image.height() {
                 for x in 0..width {
@@ -881,7 +881,7 @@ mod tests {
     fn a_critical_tab_is_all_crimson_deep() {
         for theme in THEMES {
             let spec = CutTabSpec::new(28.0, 9.0, CutFace::Fill(ColorToken::CrimsonDeep));
-            let image = draw_tab(spec, theme);
+            let image = cut_frame::draw_tab(spec, theme);
             for y in 0..image.height() {
                 for x in 0..image.width() {
                     let pixel = image.pixel(x, y);
@@ -902,15 +902,15 @@ mod tests {
                 Theme::observer()
             };
             for height in [28.0_f32, 32.0] {
-                let image = draw_tab(CutTabSpec::new(height, 9.0, CutFace::Chrome), theme_id);
+                let image =
+                    cut_frame::draw_tab(CutTabSpec::new(height, 9.0, CutFace::Chrome), theme_id);
                 let stops = themed::chrome_bar_stops(theme, ChromeBar::new(height, 0.0));
                 let column = image.border();
                 for row in 0..image.height() {
                     let expected = stops
                         .chunks(2)
                         .find_map(|pair| {
-                            let (bevy::prelude::Val::Px(start), bevy::prelude::Val::Px(end)) =
-                                (pair[0].point, pair[1].point)
+                            let (Val::Px(start), Val::Px(end)) = (pair[0].point, pair[1].point)
                             else {
                                 return None;
                             };
@@ -948,7 +948,7 @@ mod tests {
         for theme in THEMES {
             let part = drawn(frame, theme);
             let tab_spec = CutTabSpec::nested_in(frame, height, face);
-            let tab = draw_tab(tab_spec, theme);
+            let tab = cut_frame::draw_tab(tab_spec, theme);
             let stroke = frame.stroke();
             let stretch = tab_spec.cut();
             let face_colour = ColorToken::Plate.rgba(theme);

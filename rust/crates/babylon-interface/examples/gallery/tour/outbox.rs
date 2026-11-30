@@ -86,7 +86,8 @@ impl Outbox<'_, '_> {
     }
 }
 
-/// The logical key of a key code the tour writes.
+/// The logical key of a key code the tour writes. It panics on a code no tour uses,
+/// so a new tour key is mapped on purpose.
 fn logical_key(code: KeyCode) -> Key {
     match code {
         KeyCode::Tab => Key::Tab,
@@ -94,6 +95,7 @@ fn logical_key(code: KeyCode) -> Key {
         KeyCode::ArrowDown => Key::ArrowDown,
         KeyCode::Home => Key::Home,
         KeyCode::End => Key::End,
-        _ => Key::Enter,
+        KeyCode::Enter => Key::Enter,
+        other => panic!("the tour writes no logical key for {other:?}: map it in logical_key"),
     }
 }

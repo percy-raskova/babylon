@@ -311,8 +311,8 @@ mod tests {
     use bevy::picking::hover::Hovered;
     use bevy::picking::Pickable;
     use bevy::prelude::{
-        App, Assets, Bundle, Children, Color, Entity, Image, ImageNode, InheritedVisibility, On,
-        Outline, PositionType, ResMut, Resource, TextColor, UiRect, Val, Visibility, With,
+        App, Assets, Bundle, Children, Color, Entity, Image, ImageNode, InheritedVisibility, Node,
+        On, Outline, PositionType, ResMut, Resource, TextColor, UiRect, Val, Visibility, With,
     };
     use bevy::ui::{InteractionDisabled, Pressed, UiTransform, Val2};
     use bevy::ui_widgets::{Activate, Button, ButtonPlugin};
@@ -514,7 +514,7 @@ mod tests {
             shadow.get::<ThemedCutShadow>(),
             Some(&ThemedCutShadow(CutShadowSpec::new(CUT_SM)))
         );
-        let node = shadow.get::<bevy::prelude::Node>().expect("a shadow node");
+        let node = shadow.get::<Node>().expect("a shadow node");
         assert_eq!(node.position_type, PositionType::Absolute);
         assert_eq!(node.left, Val::Px(SHADOW_KEY));
         assert_eq!(node.top, Val::Px(SHADOW_KEY));

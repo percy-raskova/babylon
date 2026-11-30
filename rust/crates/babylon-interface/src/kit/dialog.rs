@@ -1,13 +1,9 @@
 //! The dialog: one plate that must be answered.
 
-use bevy::ecs::lifecycle::HookContext;
-use bevy::ecs::world::DeferredWorld;
 use bevy::input::keyboard::{KeyCode, KeyboardInput};
-use bevy::input::ButtonState;
+use bevy::input::{ButtonInput, ButtonState};
 use bevy::input_focus::tab_navigation::TabGroup;
-use bevy::input_focus::{
-    AcquireFocus, AutoFocus, FocusCause, FocusedInput, InputFocus, InputFocusVisible,
-};
+use bevy::input_focus::{AcquireFocus, FocusCause, FocusedInput, InputFocus, InputFocusVisible};
 use bevy::picking::Pickable;
 use bevy::prelude::{
     AlignItems, ChildOf, Commands, Component, Entity, EntityEvent, FlexDirection, Has,
@@ -17,6 +13,7 @@ use bevy::ui::GlobalZIndex;
 use bevy::ui_widgets::{Activate, RequestClose};
 
 use super::cut_part::{self, PartState};
+use super::first_focus::FirstFocus;
 use super::key::{self, KeyKind};
 use super::key_hints;
 use super::menu_list::{self, MenuListSlots, MenuListSpec};
@@ -131,20 +128,6 @@ pub struct StatementDialogSlots {
 /// The safe key of a statement dialog, kept on its root so Escape can activate it.
 #[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
 pub(super) struct SafeKey(Entity);
-
-/// Gives keyboard focus to the entity it is added to, and shows the focus.
-///
-/// `AutoFocus` sets `InputFocus` when it is added; this adds the focus
-/// indicator, which Bevy leaves to the navigation solution. Keyboard focus is
-/// what a dialog's own keys answer, so the opening shows it.
-#[derive(Clone, Copy, Component, Debug, Default)]
-#[require(AutoFocus)]
-#[component(on_add = show_opening_focus)]
-pub(super) struct OpeningFocus;
-
-fn show_opening_focus(mut world: DeferredWorld, _context: HookContext) {
-    world.resource_mut::<InputFocusVisible>().0 = true;
-}
 
 impl DialogBackdrop {
     /// The token the backdrop is painted with.
@@ -281,7 +264,7 @@ pub fn menu_dialog(
         PartState::Neutral,
     );
     let list = menu_list::menu_list(commands, theme, fonts, spec.list);
-    commands.entity(list.root).insert(OpeningFocus);
+    commands.entity(list.root).insert(FirstFocus);
     commands.entity(made.plate.body).add_child(list.root);
     let hints = end_with_hints(commands, *theme, fonts, made.plate.body, spec.hints);
     MenuDialogSlots {
@@ -342,7 +325,7 @@ pub fn statement_dialog(
         .id();
     let safe_key = key::key(commands, theme, fonts, KeyKind::Plain, spec.safe_label);
     let wanted_key = key::key(commands, theme, fonts, KeyKind::Primary, spec.wanted_label);
-    commands.entity(wanted_key).insert(OpeningFocus);
+    commands.entity(wanted_key).insert(FirstFocus);
     let keys = commands
         .spawn(Node {
             flex_direction: FlexDirection::Row,
@@ -370,10 +353,18 @@ pub fn statement_dialog(
 
 /// Handles Escape once, at the dialog's root, when keyboard focus is anywhere
 /// inside it: a statement activates its safe key, a menu dialog triggers
-/// `RequestClose` on its root. The key goes no further, so nothing outside the
-/// dialog sees it.
+/// `RequestClose` on its root.
+///
+/// The Escape stops bubbling at the root, so no observer above the dialog sees
+/// it, and on a press its `just_pressed` state in `ButtonInput<KeyCode>` is
+/// cleared, so a system that reads `ButtonInput` in `Update` does not see it in
+/// that frame. This is possible because Bevy dispatches a focused input in
+/// `PreUpdate`, after the input systems that fill `ButtonInput`. Not stopped:
+/// `ButtonInput::pressed` for Escape, `ButtonInput<Key>` (the logical key), and
+/// a reader of the raw `KeyboardInput` messages.
 pub(super) fn answer_escape(
     mut event: On<FocusedInput<KeyboardInput>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
     roots: Query<Option<&SafeKey>, With<DialogRoot>>,
     mut commands: Commands,
 ) {
@@ -386,6 +377,9 @@ pub(super) fn answer_escape(
     }
     let pressed = event.input.state == ButtonState::Pressed && !event.input.repeat;
     event.propagate(false);
+    if event.input.state == ButtonState::Pressed {
+        keys.clear_just_pressed(KeyCode::Escape);
+    }
     if !pressed {
         return;
     }
@@ -414,17 +408,17 @@ pub(super) fn stop_acquire_focus_at_dialog(
 ///
 /// With no dialog it does nothing. With one, whenever `InputFocus` is none or an
 /// entity outside the dialog, it puts the focus back on the dialog's
-/// opening-focus entity and shows it. It checks the settled world, so a caller
+/// first-focus entity and shows it. It checks the settled world, so a caller
 /// may despawn one dialog and spawn another in one command batch.
 ///
 /// # Panics
 ///
 /// Panics when more than one `DialogRoot` exists (one dialog at a time), when a
 /// root has a parent (it is a UI root), or when a dialog holds no
-/// opening-focus entity.
+/// first-focus entity.
 pub(super) fn keep_focus_in_dialog(
     roots: Query<(Entity, Has<ChildOf>), With<DialogRoot>>,
-    openers: Query<Entity, With<OpeningFocus>>,
+    openers: Query<Entity, With<FirstFocus>>,
     parents: Query<&ChildOf>,
     mut focus: ResMut<InputFocus>,
     mut visible: ResMut<InputFocusVisible>,
@@ -450,7 +444,7 @@ pub(super) fn keep_focus_in_dialog(
     let opener = openers
         .iter()
         .find(|entity| inside(*entity))
-        .expect("a dialog holds one entity that carries OpeningFocus");
+        .expect("a dialog holds one entity that carries FirstFocus");
     focus.set(opener, FocusCause::Navigated);
     visible.0 = true;
 }
@@ -471,7 +465,7 @@ mod tests {
     use bevy::picking::Pickable;
     use bevy::prelude::{
         AlignItems, App, BackgroundColor, ChildOf, Children, Entity, InheritedVisibility,
-        JustifyContent, Node, On, Outline, ResMut, Resource, Text, Val, With,
+        JustifyContent, Node, On, Outline, ResMut, Resource, Text, Update, Val, With,
     };
     use bevy::ui::GlobalZIndex;
     use bevy::ui_widgets::{Activate, RequestClose};
@@ -525,7 +519,9 @@ mod tests {
             .id();
         app.init_resource::<Activations>()
             .init_resource::<Closes>()
-            .init_resource::<EscapesAtWindow>();
+            .init_resource::<EscapesAtWindow>()
+            .init_resource::<test_support::JustPressedInUpdate>();
+        app.add_systems(Update, test_support::record_just_pressed);
         app.add_observer(record_activate);
         app.add_observer(record_close);
         app.world_mut().entity_mut(window).observe(
@@ -720,19 +716,20 @@ mod tests {
             .expect("the test app has one primary window")
     }
 
-    /// Asks for focus on `entity`, as a click on it does.
+    /// Asks for focus on `entity`, as a click on it does. It runs the observers
+    /// and no system: the caller reads the focus before any update.
     fn acquire(app: &mut App, entity: Entity) {
         let window = primary_window(app);
         app.world_mut().trigger(AcquireFocus {
             focused_entity: entity,
             window,
         });
-        app.update();
     }
 
     /// Presses the primary pointer button over `entity`: the kit's real
     /// pointer-focus observer then asks for focus. No picking runs headless, so
-    /// the hit itself is given.
+    /// the hit itself is given. It runs the observers and no system: the caller
+    /// reads the focus before any update.
     fn press_pointer(app: &mut App, entity: Entity) {
         let camera = app.world_mut().spawn_empty().id();
         let location = Location {
@@ -749,7 +746,8 @@ mod tests {
             hit: HitData::new(camera, 0.0, None, None),
             count: 1,
         });
-        app.update();
+        // The press observer asks for focus through a command: apply it, and run no system.
+        app.world_mut().flush();
     }
 
     fn text_entity(app: &App, root: Entity, shown: &str) -> Entity {
@@ -771,13 +769,28 @@ mod tests {
             .expect("the plate holds its shadow and frame")[1]
     }
 
-    /// Clicks that reach no focusable part, by each way of making them.
+    /// Clicks that reach no focusable part, by each way of making them. The
+    /// focus is read right after each trigger, before any system runs, so the
+    /// dialog's focus keeper cannot hide a click that cleared it, and again after
+    /// an update.
     fn click_each_way(app: &mut App, parts: [Entity; 3], before: Option<Entity>) {
         for part in parts {
             acquire(app, part);
-            assert_eq!(focus(app), before, "AcquireFocus on {part:?}");
+            assert_eq!(
+                focus(app),
+                before,
+                "AcquireFocus on {part:?}, before any update"
+            );
+            app.update();
+            assert_eq!(
+                focus(app),
+                before,
+                "AcquireFocus on {part:?}, after an update"
+            );
             press_pointer(app, part);
-            assert_eq!(focus(app), before, "a press on {part:?}");
+            assert_eq!(focus(app), before, "a press on {part:?}, before any update");
+            app.update();
+            assert_eq!(focus(app), before, "a press on {part:?}, after an update");
         }
     }
 
@@ -803,11 +816,11 @@ mod tests {
         let slots = open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
         let frame = frame_of(&app, slots.plate);
         let heading = text_entity(&app, slots.plate, "Leave the game?");
-        click_each_way(
-            &mut app,
-            [heading, frame, slots.root],
-            Some(slots.wanted_key),
-        );
+        // The wanted key is the opener the keeper would put focus back on, so
+        // start from the safe key: only the click's own handling can keep it there.
+        press_key(&mut app, KeyCode::Tab, Key::Tab);
+        assert_eq!(focus(&app), Some(slots.safe_key));
+        click_each_way(&mut app, [heading, frame, slots.root], Some(slots.safe_key));
         press_key(&mut app, KeyCode::Escape, Key::Escape);
         assert_eq!(
             app.world().resource::<Activations>().0,
@@ -843,6 +856,21 @@ mod tests {
         app.world_mut().resource_mut::<InputFocus>().clear();
         app.update();
         assert_eq!(focus(&app), Some(menu.list.root));
+    }
+
+    #[test]
+    fn a_focus_restored_to_a_key_shows_its_ring_in_the_same_update() {
+        let (mut app, _) = dialog_app();
+        let slots = open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
+        assert!(has_ring(&app, slots.wanted_key));
+        app.world_mut().resource_mut::<InputFocus>().clear();
+        app.world_mut().resource_mut::<InputFocusVisible>().0 = false;
+        app.update();
+        assert_eq!(focus(&app), Some(slots.wanted_key));
+        assert!(
+            has_ring(&app, slots.wanted_key),
+            "the keeper restored the focus, and the key looks must read it in the same update"
+        );
     }
 
     #[test]
@@ -971,6 +999,41 @@ mod tests {
         );
         assert_eq!(app.world().resource::<Closes>().0, Vec::<Entity>::new());
         assert_eq!(app.world().resource::<EscapesAtWindow>().0, 0);
+    }
+
+    #[test]
+    fn an_escape_the_dialog_answers_is_not_just_pressed_in_update() {
+        let (mut app, _) = dialog_app();
+        open_menu(&mut app, DialogBackdrop::Scrim);
+        press_key(&mut app, KeyCode::Escape, Key::Escape);
+        assert_eq!(
+            app.world()
+                .resource::<test_support::JustPressedInUpdate>()
+                .0,
+            Vec::<KeyCode>::new()
+        );
+        let (mut app, _) = dialog_app();
+        open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
+        press_key(&mut app, KeyCode::Escape, Key::Escape);
+        assert_eq!(
+            app.world()
+                .resource::<test_support::JustPressedInUpdate>()
+                .0,
+            Vec::<KeyCode>::new()
+        );
+    }
+
+    #[test]
+    fn a_key_the_dialog_does_not_answer_is_still_just_pressed_in_update() {
+        let (mut app, _) = dialog_app();
+        open_statement(&mut app, DialogBackdrop::Scrim, DialogSeverity::Ordinary);
+        press_key(&mut app, KeyCode::Tab, Key::Tab);
+        assert_eq!(
+            app.world()
+                .resource::<test_support::JustPressedInUpdate>()
+                .0,
+            vec![KeyCode::Tab]
+        );
     }
 
     #[test]

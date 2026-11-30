@@ -334,16 +334,14 @@ mod tests {
     };
     use bevy::ui::{BackgroundGradient, BoxShadow, Gradient};
 
-    use super::{
-        apply_theme, background, border, chrome_bar, chrome_bar_stops, outline, shadow, ChromeBar,
-        ThemedBackground, ThemedBorder, ThemedText,
-    };
+    use super::{ChromeBar, ThemedBackground, ThemedBorder, ThemedText};
+    use crate::theme::themed;
     use crate::theme::{ColorToken, Theme};
 
     fn painted_app(theme: Theme) -> App {
         let mut app = App::new();
         app.insert_resource(theme);
-        app.add_systems(Update, apply_theme);
+        app.add_systems(Update, themed::apply_theme);
         app
     }
 
@@ -379,7 +377,7 @@ mod tests {
         let mut app = painted_app(play);
         let ids: Vec<Entity> = tokens
             .into_iter()
-            .map(|token| app.world_mut().spawn(background(&play, token)).id())
+            .map(|token| app.world_mut().spawn(themed::background(&play, token)).id())
             .collect();
         app.update();
         *app.world_mut().resource_mut::<Theme>() = Theme::observer();
@@ -402,7 +400,7 @@ mod tests {
         assert_eq!(themed.bottom, ColorToken::Chrome3);
         assert_eq!(themed.right, ColorToken::Chrome3);
         let theme = Theme::play();
-        let (painted, _): (BorderColor, _) = border(&theme, themed);
+        let (painted, _): (BorderColor, _) = themed::border(&theme, themed);
         assert_eq!(painted.top, theme.color(ColorToken::Chrome1));
         assert_eq!(painted.right, theme.color(ColorToken::Chrome3));
     }
@@ -410,7 +408,7 @@ mod tests {
     #[test]
     fn a_28px_chrome_bar_has_hard_bands_at_the_specified_pixels() {
         let theme = Theme::play();
-        let points: Vec<f32> = chrome_bar_stops(theme, ChromeBar::new(28.0, 0.0))
+        let points: Vec<f32> = themed::chrome_bar_stops(theme, ChromeBar::new(28.0, 0.0))
             .iter()
             .map(|stop| match stop.point {
                 Val::Px(px) => px,
@@ -421,7 +419,7 @@ mod tests {
             points,
             [0.0, 2.0, 2.0, 22.0, 22.0, 23.0, 23.0, 26.0, 26.0, 28.0]
         );
-        let (gradient, _): (BackgroundGradient, _) = chrome_bar(&theme, 28.0, 0.0);
+        let (gradient, _): (BackgroundGradient, _) = themed::chrome_bar(&theme, 28.0, 0.0);
         assert_eq!(gradient.0.len(), 1);
     }
 
@@ -436,7 +434,7 @@ mod tests {
     #[test]
     fn chrome_bar_stop_colours_follow_the_band_order() {
         let theme = Theme::play();
-        let stops = chrome_bar_stops(theme, ChromeBar::new(28.0, 0.0));
+        let stops = themed::chrome_bar_stops(theme, ChromeBar::new(28.0, 0.0));
         for (band, token) in BAR_TOKENS.into_iter().enumerate() {
             let expected = theme.color(token);
             assert_eq!(stops[band * 2].color, expected, "band {band} start");
@@ -447,7 +445,7 @@ mod tests {
     #[test]
     fn a_shadow_is_hard_with_no_spread_and_no_blur() {
         let theme = Theme::play();
-        let (painted, themed) = shadow(&theme, ColorToken::Shadow, 6.0);
+        let (painted, themed) = themed::shadow(&theme, ColorToken::Shadow, 6.0);
         let style = painted.0[0];
         assert_eq!(style.x_offset, Val::Px(6.0));
         assert_eq!(style.y_offset, Val::Px(6.0));
@@ -470,7 +468,7 @@ mod tests {
         let play = Theme::play();
         let mut app = painted_app(play);
         let bevel = ThemedBorder::bevel(ColorToken::Chrome1, ColorToken::Chrome3);
-        let border_entity = app.world_mut().spawn(border(&play, bevel)).id();
+        let border_entity = app.world_mut().spawn(themed::border(&play, bevel)).id();
         let text_entity = app
             .world_mut()
             .spawn((
@@ -480,13 +478,16 @@ mod tests {
             .id();
         let shadow_entity = app
             .world_mut()
-            .spawn(shadow(&play, ColorToken::Plate, 6.0))
+            .spawn(themed::shadow(&play, ColorToken::Plate, 6.0))
             .id();
         let outline_entity = app
             .world_mut()
-            .spawn(outline(&play, ColorToken::Gold, 2.0, 1.0))
+            .spawn(themed::outline(&play, ColorToken::Gold, 2.0, 1.0))
             .id();
-        let bar_entity = app.world_mut().spawn(chrome_bar(&play, 28.0, 0.0)).id();
+        let bar_entity = app
+            .world_mut()
+            .spawn(themed::chrome_bar(&play, 28.0, 0.0))
+            .id();
         app.update();
         *app.world_mut().resource_mut::<Theme>() = Theme::observer();
         app.update();
@@ -552,11 +553,11 @@ mod tests {
         let mut app = painted_app(theme);
         let changed = app
             .world_mut()
-            .spawn(background(&theme, ColorToken::Plate))
+            .spawn(themed::background(&theme, ColorToken::Plate))
             .id();
         let sibling = app
             .world_mut()
-            .spawn(background(&theme, ColorToken::Plate))
+            .spawn(themed::background(&theme, ColorToken::Plate))
             .id();
         app.update();
         for entity in [changed, sibling] {
@@ -586,7 +587,7 @@ mod tests {
     use crate::theme::{InterfaceThemePlugin, ThemedOutline, ThemedRamp, ThemedShadow};
 
     fn stop_points(bar: ChromeBar) -> Vec<f32> {
-        chrome_bar_stops(Theme::play(), bar)
+        themed::chrome_bar_stops(Theme::play(), bar)
             .iter()
             .map(|stop| match stop.point {
                 Val::Px(px) => px,

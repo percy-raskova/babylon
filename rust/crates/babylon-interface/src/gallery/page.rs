@@ -113,7 +113,8 @@ pub fn replace(
 mod tests {
     use bevy::prelude::{App, Entity, With};
 
-    use super::{replace, GalleryPage, PageRoot};
+    use super::{GalleryPage, PageRoot};
+    use crate::gallery::page;
     use crate::gallery::test_support;
     use crate::kit::test_support as kit_support;
     use crate::kit::DialogRoot;
@@ -158,7 +159,7 @@ mod tests {
             .iter(app.world())
             .collect();
         kit_support::spawn_with(app, |commands, theme, fonts| {
-            replace(commands, theme, fonts, current, page);
+            page::replace(commands, theme, fonts, current, page);
         });
         app.update();
     }

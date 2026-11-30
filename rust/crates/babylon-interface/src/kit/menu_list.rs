@@ -2,7 +2,7 @@
 
 use bevy::ecs::change_detection::DetectChangesMut;
 use bevy::input::keyboard::{KeyCode, KeyboardInput};
-use bevy::input::ButtonState;
+use bevy::input::{ButtonInput, ButtonState};
 use bevy::input_focus::tab_navigation::TabIndex;
 use bevy::input_focus::FocusedInput;
 use bevy::picking::hover::Hovered;
@@ -10,7 +10,7 @@ use bevy::picking::Pickable;
 use bevy::prelude::{
     Add, AlignItems, BackgroundColor, ChildOf, Children, Commands, Component, Entity,
     EntityCommands, FlexDirection, Has, JustifyContent, Node, On, Outline, Query, Remove, Res,
-    TextFont, UiRect, Val, With,
+    ResMut, TextFont, UiRect, Val, With,
 };
 use bevy::text::FontWeight;
 use bevy::ui::{FocusPolicy, InteractionDisabled};
@@ -358,10 +358,20 @@ fn spawn_row(
 /// End, and activates the selected row with Enter and Space.
 ///
 /// The list is the focused entity, so a key that arrives while another widget
-/// has focus does nothing here. A handled key stops propagating. A list with no
-/// available row has no selection, and every key leaves it alone.
+/// has focus does nothing here. A list with no available row has no selection,
+/// and every key leaves it alone.
+///
+/// A handled key (Up, Down, Home, End, Enter, Space, pressed) is stopped from
+/// bubbling to the list's ancestors, and its `just_pressed` state in
+/// `ButtonInput<KeyCode>` is cleared, so a system that reads `ButtonInput` in
+/// `Update` does not see the key in the frame it was handled. This is possible
+/// because Bevy dispatches a focused input in `PreUpdate`, after the input
+/// systems that fill `ButtonInput`. Not stopped: `ButtonInput::pressed` for the
+/// key, `ButtonInput<Key>` (the logical key), and a reader of the raw
+/// `KeyboardInput` messages.
 pub(super) fn walk_menu_list(
     mut event: On<FocusedInput<KeyboardInput>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
     mut lists: Query<(&Children, &mut MenuListSelection), With<MenuList>>,
     rows: Query<Has<RowUnavailable>, With<MenuRow>>,
     mut commands: Commands,
@@ -394,6 +404,7 @@ pub(super) fn walk_menu_list(
         KeyCode::End => last,
         KeyCode::Enter | KeyCode::Space => {
             event.propagate(false);
+            keys.clear_just_pressed(key_code);
             if !repeat {
                 commands.trigger(Activate {
                     entity: available[current],
@@ -404,6 +415,7 @@ pub(super) fn walk_menu_list(
         _ => return,
     };
     event.propagate(false);
+    keys.clear_just_pressed(key_code);
     selection.set_if_neq(MenuListSelection(Some(available[target])));
 }
 
@@ -436,6 +448,7 @@ type RowItem = (
     Has<RowUnavailable>,
     &'static WornRowLook,
     &'static RowParts,
+    Has<InteractionDisabled>,
 );
 
 /// The row nearest to `at` that is available: below it first, then above it.
@@ -475,7 +488,7 @@ fn resolve_selection(
         .filter_map(|child| {
             rows.get(child)
                 .ok()
-                .map(|(_, unavailable, worn, _)| (child, unavailable, worn.0.selected))
+                .map(|(_, unavailable, worn, _, _)| (child, unavailable, worn.0.selected))
         })
         .collect();
     let previous = ordered.iter().position(|(_, _, selected)| *selected);
@@ -498,31 +511,79 @@ fn resolve_selection(
     assert!(
         previous == Some(at),
         "menu list \"{list}\" ({root:?}): row \"{}\" ({row:?}) is unavailable and cannot be selected",
-        rows.get(row).map_or("", |(_, _, _, parts)| parts.name.as_str())
+        rows.get(row).map_or("", |(_, _, _, parts, _)| parts.name.as_str())
     );
     nearest_available(&ordered, at)
 }
 
-/// Marks a row that gained `RowUnavailable` as disabled for Bevy's button.
+/// Marks a row that gained `RowUnavailable` as disabled for Bevy's button. An
+/// entity that is not a `MenuRow` is left alone.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Bevy observer parameters are taken by value"
 )]
-pub(super) fn disable_unavailable_row(added: On<Add<RowUnavailable>>, mut commands: Commands) {
+pub(super) fn disable_unavailable_row(
+    added: On<Add<RowUnavailable>>,
+    rows: Query<(), With<MenuRow>>,
+    mut commands: Commands,
+) {
+    if !rows.contains(added.entity) {
+        return;
+    }
     commands
         .entity(added.entity)
         .try_insert(InteractionDisabled);
 }
 
-/// Lifts the disabled mark from a row that lost `RowUnavailable`.
+/// Lifts the disabled mark from a row that lost `RowUnavailable`. An entity that
+/// is not a `MenuRow` is left alone.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Bevy observer parameters are taken by value"
 )]
-pub(super) fn enable_available_row(removed: On<Remove<RowUnavailable>>, mut commands: Commands) {
+pub(super) fn enable_available_row(
+    removed: On<Remove<RowUnavailable>>,
+    rows: Query<(), With<MenuRow>>,
+    mut commands: Commands,
+) {
+    if !rows.contains(removed.entity) {
+        return;
+    }
     commands
         .entity(removed.entity)
         .try_remove::<InteractionDisabled>();
+}
+
+/// Checks that every row of a list is disabled for Bevy's button exactly when
+/// it carries `RowUnavailable`: the kit keeps the two in step, so a difference
+/// means a caller wrote `InteractionDisabled` on a row, or removed it.
+///
+/// # Panics
+///
+/// Panics, naming the list and the row, on the first row where the two differ.
+fn check_availability_is_one_switch(
+    root: Entity,
+    name: &ListName,
+    children: &Children,
+    rows: &Query<RowItem, With<MenuRow>>,
+) {
+    for row in children.iter().copied() {
+        let Ok((_, unavailable, _, parts, disabled)) = rows.get(row) else {
+            continue;
+        };
+        assert!(
+            unavailable == disabled,
+            "menu list \"{}\" ({root:?}): row \"{}\" ({row:?}) {}: make a row unavailable \
+             with RowUnavailable alone and never write InteractionDisabled on it",
+            name.0,
+            parts.name,
+            if disabled {
+                "carries InteractionDisabled without RowUnavailable"
+            } else {
+                "carries RowUnavailable without InteractionDisabled"
+            }
+        );
+    }
 }
 
 /// Gives every row its look from its list's selection and its own hover and
@@ -532,8 +593,10 @@ pub(super) fn enable_available_row(removed: On<Remove<RowUnavailable>>, mut comm
 /// # Panics
 ///
 /// Panics when a list's selection names an entity that is not an available row
-/// of that list, or is `None` while the list has an available row. The message
-/// names the list and the row.
+/// of that list, or is `None` while the list has an available row, and when a row
+/// carries `InteractionDisabled` without `RowUnavailable` or the other way round
+/// (a row is made unavailable through `RowUnavailable` alone). The message names
+/// the list and the row.
 #[expect(
     clippy::needless_pass_by_value,
     reason = "Bevy system parameters are taken by value"
@@ -546,10 +609,11 @@ pub(super) fn follow_menu_lists(
     mut texts: Query<(&mut ThemedText, &mut TextFont)>,
 ) {
     for (root, name, mut selection, children) in &mut lists {
+        check_availability_is_one_switch(root, name, children, &rows);
         let selected = resolve_selection(root, name, *selection, children, &rows);
         selection.set_if_neq(MenuListSelection(selected));
         for row in children.iter().copied() {
-            let Ok((hovered, disabled, worn, parts)) = rows.get(row) else {
+            let Ok((hovered, disabled, worn, parts, _)) = rows.get(row) else {
                 continue;
             };
             let is_selected = selected == Some(row);
@@ -590,15 +654,15 @@ mod tests {
     use bevy::input::keyboard::{Key, KeyCode, KeyboardInput};
     use bevy::input::ButtonState;
     use bevy::input_focus::tab_navigation::{TabGroup, TabIndex};
-    use bevy::input_focus::{InputFocus, InputFocusVisible};
+    use bevy::input_focus::{FocusedInput, InputFocus, InputFocusVisible};
     use bevy::math::Vec2;
     use bevy::picking::backend::HitData;
     use bevy::picking::events::{Pointer, PointerPress};
     use bevy::picking::hover::Hovered;
     use bevy::picking::pointer::{Location, PointerButton, PointerId};
     use bevy::prelude::{
-        App, BackgroundColor, Entity, InheritedVisibility, Node, On, Outline, ResMut, Resource,
-        TextColor, TextFont, Val, With,
+        App, BackgroundColor, ChildOf, Children, Entity, InheritedVisibility, Node, On, Outline,
+        ResMut, Resource, TextColor, TextFont, UiRect, Update, Val, With,
     };
     use bevy::text::FontWeight;
     use bevy::ui::InteractionDisabled;
@@ -623,6 +687,10 @@ mod tests {
     fn record(activate: On<Activate>, mut seen: ResMut<Activations>) {
         seen.0.push(activate.entity);
     }
+
+    /// How many keyboard inputs reached the page that holds the list.
+    #[derive(Resource, Default)]
+    struct SeenAtThePage(Vec<KeyCode>);
 
     /// The rows of the sample list: an unavailable first row, two available
     /// rows with counts, an unavailable row and a last available row.
@@ -748,7 +816,7 @@ mod tests {
         assert!(!root.contains::<ThemedOutline>());
         let node = test_support::node_of(app.world(), slots.root);
         assert_eq!(node.width, Val::Percent(100.0));
-        assert_eq!(node.padding, bevy::prelude::UiRect::DEFAULT);
+        assert_eq!(node.padding, UiRect::DEFAULT);
         assert_eq!(slots.rows.len(), 5);
         assert_eq!(
             test_support::child_count(app.world(), slots.root),
@@ -764,7 +832,7 @@ mod tests {
             assert_eq!(node.width, Val::Percent(100.0));
             assert_eq!(
                 node.padding,
-                bevy::prelude::UiRect::axes(Val::Px(SPACE_12), Val::Px(SPACE_8))
+                UiRect::axes(Val::Px(SPACE_12), Val::Px(SPACE_8))
             );
         }
         test_support::assert_every_node_square(&mut app);
@@ -983,7 +1051,7 @@ mod tests {
         let weight = app
             .world()
             .entity(slots.rows[1])
-            .get::<bevy::prelude::Children>()
+            .get::<Children>()
             .and_then(|children| app.world().entity(children[0]).get::<TextFont>())
             .map(|font| font.weight);
         assert_eq!(weight, Some(FontWeight(400)));
@@ -1078,7 +1146,7 @@ mod tests {
         let on_gold = app
             .world()
             .entity(slots.rows[1])
-            .get::<bevy::prelude::Children>()
+            .get::<Children>()
             .and_then(|children| app.world().entity(children[0]).get::<TextColor>())
             .map(|color| color.0);
         assert_eq!(on_gold, Some(observer.color(ColorToken::OnGold)));
@@ -1264,6 +1332,128 @@ mod tests {
         assert_eq!(selection(&app, &slots), Some(slots.rows[2]));
         press_row(&mut app, slots.rows[2]);
         assert_eq!(activations(&app), vec![slots.rows[2]]);
+    }
+
+    #[test]
+    #[should_panic(expected = "row \"Beta\"")]
+    fn a_row_given_interaction_disabled_by_hand_makes_the_update_panic_naming_the_row() {
+        let (mut app, slots) = list_app(&sample_spec());
+        app.world_mut()
+            .entity_mut(slots.rows[2])
+            .insert(InteractionDisabled);
+        app.update();
+    }
+
+    #[test]
+    #[should_panic(expected = "menu list \"Contents\"")]
+    fn a_row_that_lost_interaction_disabled_under_row_unavailable_makes_the_update_panic() {
+        let (mut app, slots) = list_app(&sample_spec());
+        app.world_mut()
+            .entity_mut(slots.rows[1])
+            .insert(RowUnavailable("Closed".to_owned()));
+        app.world_mut()
+            .entity_mut(slots.rows[1])
+            .remove::<InteractionDisabled>();
+        app.update();
+    }
+
+    #[test]
+    fn an_entity_that_is_not_a_row_given_row_unavailable_gets_no_interaction_disabled() {
+        let (mut app, _) = list_app(&sample_spec());
+        let other = app
+            .world_mut()
+            .spawn(RowUnavailable("Not a row".to_owned()))
+            .id();
+        app.update();
+        assert!(!app.world().entity(other).contains::<InteractionDisabled>());
+    }
+
+    #[test]
+    fn a_row_spawned_unavailable_is_disabled() {
+        let (app, slots) = list_app(&sample_spec());
+        assert!(app
+            .world()
+            .entity(slots.rows[0])
+            .contains::<InteractionDisabled>());
+    }
+
+    /// Adds the readers of a handled key: a system in `Update` that records
+    /// `ButtonInput`'s just-pressed codes, and an observer on the page, the
+    /// list's ancestor, that records the focused input that bubbled up to it.
+    fn watch_keys(app: &mut App, slots: &MenuListSlots) {
+        app.init_resource::<test_support::JustPressedInUpdate>()
+            .init_resource::<SeenAtThePage>();
+        app.add_systems(Update, test_support::record_just_pressed);
+        let page = app
+            .world()
+            .entity(slots.root)
+            .get::<ChildOf>()
+            .expect("the list is on a page")
+            .parent();
+        app.world_mut().entity_mut(page).observe(
+            |event: On<FocusedInput<KeyboardInput>>, mut seen: ResMut<SeenAtThePage>| {
+                seen.0.push(event.input.key_code);
+            },
+        );
+    }
+
+    fn just_pressed(app: &App) -> Vec<KeyCode> {
+        app.world()
+            .resource::<test_support::JustPressedInUpdate>()
+            .0
+            .clone()
+    }
+
+    #[test]
+    fn a_key_the_list_handles_is_not_just_pressed_in_update_and_does_not_bubble() {
+        let (mut app, slots) = list_app(&sample_spec());
+        watch_keys(&mut app, &slots);
+        focus_list(&mut app, &slots);
+        assert_eq!(just_pressed(&app), vec![KeyCode::Tab]);
+        for (code, logical) in [
+            (KeyCode::ArrowDown, Key::ArrowDown),
+            (KeyCode::ArrowUp, Key::ArrowUp),
+            (KeyCode::End, Key::End),
+            (KeyCode::Home, Key::Home),
+            (KeyCode::Enter, Key::Enter),
+            (KeyCode::Space, Key::Space),
+        ] {
+            press_key(&mut app, code, logical);
+            assert_eq!(just_pressed(&app), Vec::<KeyCode>::new(), "{code:?}");
+        }
+        assert_eq!(
+            app.world().resource::<SeenAtThePage>().0,
+            Vec::<KeyCode>::new(),
+            "no handled key reached the page above the list"
+        );
+    }
+
+    #[test]
+    fn a_key_the_list_does_not_handle_stays_just_pressed_in_update_and_bubbles() {
+        let (mut app, slots) = list_app(&sample_spec());
+        watch_keys(&mut app, &slots);
+        focus_list(&mut app, &slots);
+        for (code, logical) in [
+            (KeyCode::Escape, Key::Escape),
+            (KeyCode::KeyA, Key::Character("a".into())),
+        ] {
+            press_key(&mut app, code, logical);
+            assert_eq!(just_pressed(&app), vec![code]);
+        }
+        assert_eq!(
+            app.world().resource::<SeenAtThePage>().0,
+            vec![KeyCode::Escape, KeyCode::KeyA]
+        );
+    }
+
+    #[test]
+    fn a_key_on_a_list_with_no_available_row_is_left_alone() {
+        let spec = MenuListSpec::new(vec![MenuRowSpec::new("One").unavailable("Closed")]);
+        let (mut app, slots) = list_app(&spec);
+        watch_keys(&mut app, &slots);
+        focus_list(&mut app, &slots);
+        press_key(&mut app, KeyCode::ArrowDown, Key::ArrowDown);
+        assert_eq!(just_pressed(&app), vec![KeyCode::ArrowDown]);
     }
 
     #[test]

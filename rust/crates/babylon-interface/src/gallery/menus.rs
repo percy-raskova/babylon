@@ -5,7 +5,8 @@ use bevy::prelude::{Commands, Entity, FlexDirection, Node, UiRect, Val};
 
 use super::shared;
 use crate::kit::{
-    card, key_hints, menu_list, plate, CardSpec, MenuListSpec, MenuRowSpec, PartState, PlateSpec,
+    card, key_hints, menu_list, plate, CardSpec, FirstFocus, MenuListSpec, MenuRowSpec, PartState,
+    PlateSpec,
 };
 use crate::theme::{
     text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle, SIZE_INSPECTOR, SPACE_24, SPACE_4,
@@ -117,6 +118,7 @@ fn menu_plate(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> 
         },
     );
     let list = menu_list::menu_list(commands, &theme, fonts, &menu_spec());
+    commands.entity(list.root).insert(FirstFocus);
     commands.entity(slots.body).add_child(list.root);
     commands
         .entity(slots.root)
@@ -134,7 +136,6 @@ fn hints(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> Entit
         &theme,
         fonts,
         &[
-            ("Tab", "Focus the list"),
             ("Up Down", "Choose"),
             ("Enter", "Open"),
             ("1 2 3", "Switch page"),
@@ -150,7 +151,8 @@ fn hints(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> Entit
 }
 
 /// Spawns the `menus` page and returns its root, the full-window ground. The
-/// ground owns the page's `TabGroup`, so the menu list can take keyboard focus.
+/// ground owns the page's `TabGroup`, so the menu list, which carries `FirstFocus`,
+/// holds keyboard focus when the page opens.
 pub fn spawn(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> Entity {
     let ground = commands
         .spawn((
@@ -176,7 +178,8 @@ pub fn spawn(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> E
 #[cfg(test)]
 mod tests {
     use bevy::input_focus::tab_navigation::TabGroup;
-    use bevy::prelude::{Text, With};
+    use bevy::input_focus::{InputFocus, InputFocusVisible};
+    use bevy::prelude::{Entity, Text, With};
 
     use crate::gallery::test_support as gallery_support;
     use crate::gallery::{GalleryPage, PageRoot};
@@ -242,6 +245,18 @@ mod tests {
             .collect();
         found.sort();
         assert_eq!(found, vec!["No saved game yet", "None installed"]);
+    }
+
+    #[test]
+    fn the_menu_list_holds_keyboard_focus_when_the_page_opens() {
+        let mut app = gallery_support::page_app(Theme::play(), GalleryPage::Menus);
+        let mut lists = app.world_mut().query_filtered::<Entity, With<MenuList>>();
+        let list = lists
+            .iter(app.world())
+            .next()
+            .expect("the page holds a menu list");
+        assert_eq!(app.world().resource::<InputFocus>().get(), Some(list));
+        assert!(app.world().resource::<InputFocusVisible>().0);
     }
 
     #[test]

@@ -16,7 +16,9 @@ mod viewer;
 
 use std::process;
 
-fn main() {
+use bevy::app::AppExit;
+
+fn main() -> AppExit {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let options = match viewer::parse_options(&arguments) {
         Ok(options) => options,
@@ -26,5 +28,5 @@ fn main() {
             process::exit(2);
         }
     };
-    viewer::build_app(&options).run();
+    viewer::build_app(&options).run()
 }

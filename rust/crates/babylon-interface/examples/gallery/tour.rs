@@ -31,6 +31,8 @@ use babylon_interface::theme::ThemedOutline;
 
 /// How long each step is held, in seconds.
 const STEP_SECONDS: f32 = 1.2;
+/// How long the page may take to lay out before the tour fails, in seconds.
+const LAYOUT_SECONDS: f32 = 10.0;
 /// How long a key stays down before its release, in seconds.
 const KEY_DOWN_SECONDS: f32 = 0.15;
 /// Seconds between two Tab presses of one step.
@@ -352,9 +354,10 @@ fn build_steps(order: &[(Entity, KeyKind, bool)]) -> Vec<Step> {
     });
     // Focus sits on the second key; each Tab moves it one place along the row.
     let mut walk = Vec::new();
-    for tab in 1..disabled_at {
-        let gap = f32::from(u8::try_from(tab).unwrap_or(u8::MAX));
-        walk.extend(tap(0.1 + TAB_GAP_SECONDS * (gap - 1.0), KeyCode::Tab));
+    let mut at = 0.1;
+    for _ in 1..disabled_at {
+        walk.extend(tap(at, KeyCode::Tab));
+        at += TAB_GAP_SECONDS;
     }
     steps.push(Step {
         name: "focus-disabled".to_owned(),
@@ -409,6 +412,13 @@ fn drive(
                 .iter()
                 .any(|(key, _, _)| page.centre_of(*key).is_none())
         {
+            if time.elapsed_secs() >= LAYOUT_SECONDS {
+                println!(
+                    "tour: FAILED layout the page did not lay out in {LAYOUT_SECONDS} seconds"
+                );
+                flush();
+                exits.write(AppExit::error());
+            }
             return;
         }
         tour.steps = build_steps(&order);

@@ -2,13 +2,17 @@
 
 use bevy::app::AppExit;
 use bevy::prelude::{
-    App, ButtonInput, Camera2d, Commands, DefaultPlugins, KeyCode, MessageWriter, PluginGroup, Res,
-    ResMut, Resource, Startup, Time, Update, Window, WindowPlugin,
+    App, ButtonInput, Camera2d, Commands, DefaultPlugins, IntoScheduleConfigs, KeyCode,
+    MessageWriter, PluginGroup, Res, ResMut, Resource, Startup, Time, Update, Window, WindowPlugin,
 };
 
 use babylon_interface::gallery;
 use babylon_interface::kit::KitPlugin;
-use babylon_interface::theme::{InterfaceFonts, InterfaceThemePlugin, Theme, ThemeId};
+use babylon_interface::theme::{
+    InterfaceFonts, InterfaceSystems, InterfaceThemePlugin, Theme, ThemeId,
+};
+
+use super::tour::TourPlugin;
 
 /// The command line of the example.
 pub struct Options {
@@ -112,9 +116,9 @@ pub fn build_app(options: &Options) -> App {
         }))
         .add_plugins((InterfaceThemePlugin::default(), KitPlugin))
         .add_systems(Startup, setup)
-        .add_systems(Update, handle_input);
+        .add_systems(Update, handle_input.before(InterfaceSystems::Follow));
     if options.tour {
-        app.add_plugins(super::tour::TourPlugin);
+        app.add_plugins(TourPlugin);
     }
     app
 }

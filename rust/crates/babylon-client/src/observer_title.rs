@@ -16,11 +16,12 @@ use crate::observer_io::ObserverSet;
 use crate::observer_progress::OperationProgress;
 use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverCommand, ObserverFontRole};
-use crate::title_home;
 use crate::ui;
 use crate::ui::Interaction;
 use crate::visual_assets::VisualAssets;
+use babylon_interface::kit::{MenuRow, RowUnavailable};
 use bevy::picking::pointer::PointerButton;
+use bevy::ui_widgets::Activate;
 
 /// The root of the title's home page column, which `title_home` spawns.
 #[derive(Component)]
@@ -30,11 +31,9 @@ struct TitleBackdrop;
 #[derive(Component)]
 struct TitleArt;
 #[derive(Component)]
-struct TitleStatus;
-#[derive(Component)]
 struct TitleActionCaption;
 
-/// What a title control does. A row of the home page, the back button and the game menu's buttons
+/// What a title control does. A row of the home page, a row of the pause dialog and the back button
 /// each carry one; [`TitleInput::activate`] carries it out.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TitleAction {
@@ -115,18 +114,6 @@ pub(crate) fn spawn_back_button(parent: &mut ChildSpawnerCommands) {
     action_button(parent, TitleAction::Home, "‹  Back");
 }
 
-pub(crate) fn spawn_game_menu(parent: &mut ChildSpawnerCommands) {
-    for (action, caption) in [
-        (TitleAction::Resume, "Resume campaign [Esc]"),
-        (TitleAction::GameSettings, "Settings"),
-        (TitleAction::MainMenu, "Main menu"),
-        (TitleAction::GameQuit, "Quit game"),
-    ] {
-        action_button(parent, action, caption);
-    }
-    parent.spawn((label("", 14.0, ObserverFontRole::Body), TitleStatus));
-}
-
 fn spawn_title(mut commands: Commands, assets: Res<VisualAssets>) {
     spawn_backdrop(&mut commands, &assets);
 }
@@ -192,7 +179,8 @@ pub(crate) fn can_continue(session: &ObserverSession) -> bool {
         && !session.quit_requested
 }
 
-/// Whether `action` can run now: Quit always; every other action not while a quit is requested;
+/// Whether `action` can run now: Quit and Quit game always (a kit list needs one row it can
+/// select while a quit is under way); every other action not while a quit is requested;
 /// Continue and Resume only when the session can continue and no launch is pending; the two
 /// new-campaign actions only when no launch or lifecycle is pending and the command is enabled.
 pub(crate) fn action_enabled(
@@ -201,7 +189,7 @@ pub(crate) fn action_enabled(
     session: &ObserverSession,
 ) -> bool {
     let launching = position.launch() == Some(Launch::Pending);
-    if action == TitleAction::Quit {
+    if matches!(action, TitleAction::Quit | TitleAction::GameQuit) {
         return true;
     }
     if session.quit_requested {
@@ -293,6 +281,122 @@ impl TitleInput<'_> {
         }
     }
 }
+/// The reason a row gives when the status sentence is empty.
+const NOT_AVAILABLE: &str = "Not available now";
+
+/// What decides whether a row can run: the position, the session and the running operation.
+#[derive(SystemParam)]
+pub(crate) struct Standing<'w> {
+    position: Navigation<'w>,
+    session: Res<'w, ObserverSession>,
+    progress: Option<Res<'w, OperationProgress>>,
+}
+
+impl Standing<'_> {
+    /// The sentence a page shows for the state of the game.
+    pub(crate) fn sentence(&self) -> String {
+        status_sentence(&self.position, &self.session, self.progress.as_deref())
+    }
+
+    /// Why `action` cannot run now, or `None` when it can: `sentence`, the status sentence of
+    /// this frame, when it has words, else a plain refusal.
+    pub(crate) fn refusal(&self, action: TitleAction, sentence: &str) -> Option<String> {
+        if action_enabled(action, &self.position, &self.session) {
+            return None;
+        }
+        Some(if sentence.is_empty() {
+            NOT_AVAILABLE.to_owned()
+        } else {
+            sentence.to_owned()
+        })
+    }
+}
+
+/// The sentence under the title's controls: why the game is waiting, or nothing.
+///
+/// The home page and the pause dialog show it under their lists. A caption from the running
+/// operation wins over the session's own state.
+pub(crate) fn status_sentence(
+    position: &Navigation,
+    session: &ObserverSession,
+    progress: Option<&OperationProgress>,
+) -> String {
+    let caption = if session.quit_requested {
+        "Closing game…"
+    } else if position.launch() == Some(Launch::Pending) {
+        "Starting your game…"
+    } else if matches!(session.phase, SessionPhase::Failed | SessionPhase::Closed) {
+        session
+            .error
+            .as_deref()
+            .unwrap_or("Campaign unavailable. Load a saved game or start a new one.")
+    } else if session.advance_pending() {
+        "Finishing the current period…"
+    } else if session.lifecycle_pending()
+        || matches!(
+            session.phase,
+            SessionPhase::Connecting | SessionPhase::Loading
+        )
+    {
+        "Opening campaign…"
+    } else {
+        ""
+    };
+    progress
+        .and_then(OperationProgress::caption)
+        .unwrap_or_else(|| caption.to_owned())
+}
+
+/// Carries out the action of the kit row an `Activate` reached.
+fn row_activated(
+    activate: On<Activate>,
+    rows: Query<&TitleAction, With<MenuRow>>,
+    mut input: TitleInput,
+) {
+    if let Ok(action) = rows.get(activate.entity) {
+        input.activate(*action);
+    }
+}
+
+/// Keeps each kit row's `RowUnavailable` in step with whether its action can run.
+fn follow_availability(
+    mut commands: Commands,
+    standing: Standing,
+    rows: Query<(Entity, &TitleAction, Option<&RowUnavailable>), With<MenuRow>>,
+) {
+    let sentence = standing.sentence();
+    for (row, action, current) in &rows {
+        let wanted = standing.refusal(*action, &sentence).map(RowUnavailable);
+        if current == wanted.as_ref() {
+            continue;
+        }
+        match wanted {
+            Some(reason) => commands.entity(row).insert(reason),
+            None => commands.entity(row).remove::<RowUnavailable>(),
+        };
+    }
+}
+
+/// Installs what the kit pages of the title and the pause menu share: the observer that carries
+/// out a row's action and the upkeep of the rows' availability.
+pub(crate) struct TitleControlsPlugin;
+
+impl TitleControlsPlugin {
+    /// Installs the plugin once, however many pages ask for it.
+    pub(crate) fn ensure(app: &mut App) {
+        if !app.is_plugin_added::<Self>() {
+            app.add_plugins(Self);
+        }
+    }
+}
+
+impl Plugin for TitleControlsPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_observer(row_activated)
+            .add_systems(Update, follow_availability.in_set(ObserverSet::Paint));
+    }
+}
+
 fn pointer_action(event: On<PointerClick>, actions: Query<&TitleAction>, mut input: TitleInput) {
     if event.button == PointerButton::Primary {
         if let Ok(action) = actions.get(event.entity) {
@@ -311,7 +415,8 @@ fn focused_action(
         }
     }
 }
-fn keyboard(
+/// Carries out the title's keys: Escape, and C, N and Q where each acts.
+pub(crate) fn keyboard(
     keys: Res<ButtonInput<KeyCode>>,
     claimed: Res<ObserverKeyboardClaim>,
     mut input: TitleInput,
@@ -371,7 +476,6 @@ fn eligibility(
 #[derive(SystemParam)]
 struct TitlePaint<'w> {
     position: Navigation<'w>,
-    progress: Option<Res<'w, OperationProgress>>,
     session: Res<'w, ObserverSession>,
 }
 
@@ -387,13 +491,8 @@ fn paint(
         &mut Node,
     )>,
     mut captions: Query<&mut TextColor, With<TitleActionCaption>>,
-    mut status: Query<&mut Text, With<TitleStatus>>,
 ) {
-    let TitlePaint {
-        position,
-        progress,
-        session,
-    } = context;
+    let TitlePaint { position, session } = context;
     let on_title = position.screen() == Screen::Title && !position.comparing();
     for mut visibility in &mut backdrops {
         visibility.set_if_neq(if on_title {
@@ -431,10 +530,6 @@ fn paint(
                 }));
             }
         }
-    }
-    let sentence = title_home::status_sentence(&position, &session, progress.as_deref());
-    for mut text in &mut status {
-        text.set_if_neq(Text::new(sentence.as_str()));
     }
 }
 
@@ -518,7 +613,6 @@ mod tests {
         .add_systems(Startup, |mut commands: Commands| {
             commands.spawn((TitleBackdrop, Visibility::Hidden));
             commands.spawn(Node::default()).with_children(|parent| {
-                spawn_game_menu(parent);
                 spawn_back_button(parent);
             });
         });
@@ -526,21 +620,6 @@ mod tests {
         support::put_at(&mut app, position);
         app.update();
         app
-    }
-
-    fn activate(app: &mut App, action: TitleAction) {
-        let entity = app
-            .world_mut()
-            .query::<(Entity, &TitleAction)>()
-            .iter(app.world())
-            .find_map(|(entity, candidate)| (*candidate == action).then_some(entity))
-            .expect("the fixture yields the searched value");
-        app.world_mut().trigger(ObserverKeyboardActivate {
-            entity,
-            context: None,
-        });
-        // The reducer applies the intent in the next frame.
-        app.update();
     }
 
     /// Carry out `action` as a key or a row would, then run the frame that applies its intent.
@@ -558,7 +637,7 @@ mod tests {
         // The home page's actions do nothing under the pause menu.
         send(&mut app, TitleAction::Settings);
         assert_eq!(support::position(&app), NavigationSnapshot::pause_menu());
-        activate(&mut app, TitleAction::GameSettings);
+        send(&mut app, TitleAction::GameSettings);
         assert_eq!(support::position(&app), NavigationSnapshot::game_settings());
         for expected_commands in [vec![], vec![ObserverCommand::Menu]] {
             app.world_mut()
@@ -591,7 +670,7 @@ mod tests {
         ] {
             support::put_at(&mut app, NavigationSnapshot::title(page, Launch::Idle));
             app.update();
-            activate(&mut app, TitleAction::Home);
+            send(&mut app, TitleAction::Home);
             assert_eq!(
                 support::position(&app),
                 NavigationSnapshot::title_home(),
@@ -600,82 +679,9 @@ mod tests {
         }
         support::put_at(&mut app, NavigationSnapshot::game_settings());
         app.update();
-        activate(&mut app, TitleAction::Home);
+        send(&mut app, TitleAction::Home);
         assert_eq!(support::position(&app), NavigationSnapshot::pause_menu());
         assert_eq!(support::refusals(&app), 0);
-    }
-
-    fn failed_game_menu() -> App {
-        let mut app = game_menu_app();
-        let mut session = app.world_mut().resource_mut::<ObserverSession>();
-        assert!(session.begin_advance().is_some());
-        session.fail("Period acknowledgment was lost. Reopen the campaign.".into());
-        app.update();
-        app
-    }
-
-    #[test]
-    fn game_menu_recovery_retains_failure_explanation_while_advance_is_pending() {
-        let mut app = failed_game_menu();
-        assert!(app.world().resource::<ObserverSession>().advance_pending());
-        for text in app
-            .world_mut()
-            .query_filtered::<&Text, With<TitleStatus>>()
-            .iter(app.world())
-        {
-            assert_eq!(
-                text.0,
-                "Period acknowledgment was lost. Reopen the campaign."
-            );
-        }
-    }
-
-    #[test]
-    fn game_menu_recovery_can_reach_existing_load_and_reopen() {
-        let mut app = failed_game_menu();
-        let context = app.world().resource::<ObserverSession>().context();
-        activate(&mut app, TitleAction::Resume);
-        assert!(app
-            .world()
-            .resource::<Messages<ObserverCommand>>()
-            .is_empty());
-        let main_menu = app
-            .world_mut()
-            .query::<(&Text, &ChildOf)>()
-            .iter(app.world())
-            .find_map(|(text, parent)| (text.0 == "Main menu").then_some(parent.parent()))
-            .expect("a failed campaign needs an explicit path to the existing recovery menu");
-        assert!(
-            app.world()
-                .get::<ObserverFocusTarget>(main_menu)
-                .expect("the fixture world holds the addressed component")
-                .available
-        );
-        app.world_mut().trigger(ObserverKeyboardActivate {
-            entity: main_menu,
-            context: None,
-        });
-        app.update();
-        assert_eq!(support::position(&app), NavigationSnapshot::title_home());
-        assert_eq!(support::refusals(&app), 0);
-        send(&mut app, TitleAction::LoadGame);
-        assert_eq!(
-            support::position(&app),
-            NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle)
-        );
-        assert_eq!(
-            observer_controls::availability(
-                ObserverCommand::ReopenCampaign,
-                app.world().resource::<ObserverSession>()
-            ),
-            ControlAvailability::Enabled
-        );
-        assert!(app
-            .world()
-            .resource::<Messages<ObserverCommand>>()
-            .is_empty());
-        assert_eq!(app.world().resource::<ObserverSession>().context(), context);
-        assert!(app.world().resource::<ObserverSession>().advance_pending());
     }
 
     #[test]
@@ -703,7 +709,6 @@ mod tests {
     #[derive(Clone, Copy, PartialEq, Eq)]
     enum Shows {
         Backdrop,
-        GameButtons,
         Back,
     }
 
@@ -765,7 +770,6 @@ mod tests {
 
     fn rows() -> Vec<Row> {
         let mut pause = row("pause menu", At::pause_menu());
-        pause.shows.push(Shows::GameButtons);
         pause.keys = [
             vec![ObserverCommand::Menu],
             vec![],
@@ -839,19 +843,7 @@ mod tests {
 
     #[test]
     fn the_title_roots_and_buttons_show_only_where_the_table_says() {
-        let groups: [ActionGroup; 2] = [
-            (
-                "game buttons",
-                &[
-                    TitleAction::Resume,
-                    TitleAction::GameSettings,
-                    TitleAction::MainMenu,
-                    TitleAction::GameQuit,
-                ],
-                Shows::GameButtons,
-            ),
-            ("back button", &[TitleAction::Home], Shows::Back),
-        ];
+        let groups: [ActionGroup; 1] = [("back button", &[TitleAction::Home], Shows::Back)];
         for row in rows() {
             let mut app = menu_app_at(row.at);
             assert_eq!(

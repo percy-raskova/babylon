@@ -31,6 +31,7 @@ pub mod observer_ui;
 pub(crate) mod observer_warning;
 pub mod organizer;
 pub mod palette;
+pub(crate) mod pause_menu;
 pub mod session_log;
 mod site_financial_statements;
 pub mod tessellate;

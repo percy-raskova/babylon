@@ -106,6 +106,7 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
                 .add_plugins(crate::navigation::NavigationPlugin)
                 .add_plugins(ObserverShellPlugin)
                 .add_plugins(crate::title_home::TitleHomePlugin)
+                .add_plugins(crate::pause_menu::PauseMenuPlugin)
                 .add_plugins(crate::observer_opening::OpeningPlugin)
                 .add_plugins(crate::observer_map3d::ObserverMap3dPlugin)
                 .add_plugins(ObserverIoPlugin)

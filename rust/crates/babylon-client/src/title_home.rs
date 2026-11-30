@@ -6,29 +6,20 @@
 
 use babylon_interface::kit::menu_list::{self, MenuListSpec, MenuRowSpec};
 use babylon_interface::kit::plate::{self, BodyPadding, PlateSpec};
-use babylon_interface::kit::{
-    key_hints, ramp_rule, FirstFocus, MenuRow, PartState, RowUnavailable,
-};
+use babylon_interface::kit::{key_hints, ramp_rule, FirstFocus, PartState};
 use babylon_interface::theme::{
     text, ColorToken, InterfaceFonts, Theme, TypeStyle, SIZE_DIALOG, SPACE_24, SPACE_8,
 };
-use bevy::ecs::system::SystemParam;
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
 use bevy::state::state_scoped::DespawnOnExit;
-use bevy::ui_widgets::Activate;
 
 use crate::decision_surface::SurfaceId;
 use crate::kit_surface::KitSurface;
-use crate::navigation::{Launch, Navigation, TitleMenu};
-use crate::observer::{ObserverSession, SessionPhase};
+use crate::navigation::TitleMenu;
 use crate::observer_io::ObserverSet;
-use crate::observer_progress::OperationProgress;
-use crate::observer_title::{self, TitleAction, TitleInput, TitleMenuRoot};
-
-/// The reason a row gives when the status sentence is empty.
-const NOT_AVAILABLE: &str = "Not available now";
+use crate::observer_title::{Standing, TitleAction, TitleControlsPlugin, TitleMenuRoot};
 
 /// What the plate's footer says.
 const SAVED_AUTOMATICALLY: &str = "Completed periods are saved automatically.";
@@ -64,69 +55,6 @@ struct HomeStatus;
 /// The home page's own menu list, which the page keeps the keyboard on.
 #[derive(Component)]
 struct HomeList;
-
-/// What decides whether a row can run: the position, the session and the running operation.
-#[derive(SystemParam)]
-struct Standing<'w> {
-    position: Navigation<'w>,
-    session: Res<'w, ObserverSession>,
-    progress: Option<Res<'w, OperationProgress>>,
-}
-
-impl Standing<'_> {
-    /// The sentence the page shows under its plate.
-    fn sentence(&self) -> String {
-        status_sentence(&self.position, &self.session, self.progress.as_deref())
-    }
-
-    /// Why `action` cannot run now, or `None` when it can: `sentence`, the status sentence of
-    /// this frame, when it has words, else a plain refusal.
-    fn refusal(&self, action: TitleAction, sentence: &str) -> Option<String> {
-        if observer_title::action_enabled(action, &self.position, &self.session) {
-            return None;
-        }
-        Some(if sentence.is_empty() {
-            NOT_AVAILABLE.to_owned()
-        } else {
-            sentence.to_owned()
-        })
-    }
-}
-
-/// The sentence under the title's controls: why the game is waiting, or nothing.
-///
-/// The home page shows it under its plate, and the game menu shows the same sentence. A caption
-/// from the running operation wins over the session's own state.
-pub(crate) fn status_sentence(
-    position: &Navigation,
-    session: &ObserverSession,
-    progress: Option<&OperationProgress>,
-) -> String {
-    let caption = if session.quit_requested {
-        "Closing game…"
-    } else if position.launch() == Some(Launch::Pending) {
-        "Starting your game…"
-    } else if matches!(session.phase, SessionPhase::Failed | SessionPhase::Closed) {
-        session
-            .error
-            .as_deref()
-            .unwrap_or("Campaign unavailable. Load a saved game or start a new one.")
-    } else if session.advance_pending() {
-        "Finishing the current period…"
-    } else if session.lifecycle_pending()
-        || matches!(
-            session.phase,
-            SessionPhase::Connecting | SessionPhase::Loading
-        )
-    {
-        "Opening campaign…"
-    } else {
-        ""
-    };
-    progress
-        .and_then(OperationProgress::caption)
-        .unwrap_or_else(|| caption.to_owned())
-}
 
 /// Spawns the plate with the list of rows and returns its root.
 fn spawn_menu_plate(
@@ -291,36 +219,6 @@ fn spawn_home_page(
     spawn_hints(&mut commands, *theme, &fonts);
 }
 
-/// Carries out the action of the row an `Activate` reached.
-fn row_activated(
-    activate: On<Activate>,
-    rows: Query<&TitleAction, With<MenuRow>>,
-    mut input: TitleInput,
-) {
-    if let Ok(action) = rows.get(activate.entity) {
-        input.activate(*action);
-    }
-}
-
-/// Keeps each row's `RowUnavailable` in step with whether its action can run.
-fn follow_availability(
-    mut commands: Commands,
-    standing: Standing,
-    rows: Query<(Entity, &TitleAction, Option<&RowUnavailable>), With<MenuRow>>,
-) {
-    let sentence = standing.sentence();
-    for (row, action, current) in &rows {
-        let wanted = standing.refusal(*action, &sentence).map(RowUnavailable);
-        if current == wanted.as_ref() {
-            continue;
-        }
-        match wanted {
-            Some(reason) => commands.entity(row).insert(reason),
-            None => commands.entity(row).remove::<RowUnavailable>(),
-        };
-    }
-}
-
 /// Writes the status sentence under the plate.
 fn paint_status(standing: Standing, mut status: Query<&mut Text, With<HomeStatus>>) {
     let sentence = standing.sentence();
@@ -351,21 +249,22 @@ pub(crate) struct TitleHomePlugin;
 
 impl Plugin for TitleHomePlugin {
     fn build(&self, app: &mut App) {
+        TitleControlsPlugin::ensure(app);
         app.add_systems(OnEnter(TitleMenu::Home), spawn_home_page)
-            .add_observer(row_activated)
             .add_systems(
                 Update,
-                (keep_focus_on_list, follow_availability, paint_status).in_set(ObserverSet::Paint),
+                (keep_focus_on_list, paint_status).in_set(ObserverSet::Paint),
             );
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use babylon_interface::kit::{MenuList, MenuListSelection};
+    use babylon_interface::kit::{MenuList, MenuListSelection, MenuRow, RowUnavailable};
     use babylon_persistence::identity::CampaignId;
     use bevy::ecs::system::RunSystemOnce as _;
     use bevy::input_focus::InputFocusVisible;
+    use bevy::ui_widgets::Activate;
     use bevy::window::PrimaryWindow;
     use uuid::Uuid;
 
@@ -373,8 +272,11 @@ mod tests {
     use crate::decision_surface::DeclaredSurface;
     use crate::kit_surface::support;
     use crate::navigation::support as navigation_support;
-    use crate::navigation::{Navigate, NavigationSnapshot, TitlePage};
+    use crate::navigation::{Launch, Navigate, Navigation, NavigationSnapshot, TitlePage};
+    use crate::observer::{ObserverSession, SessionPhase};
     use crate::observer_focus::{ObserverFocusPlugin, ObserverFocusPolicy, ObserverFocusTarget};
+    use crate::observer_progress::OperationProgress;
+    use crate::observer_title;
     use crate::observer_ui::{ObserverCommand, ObserverFrame, ObserverMenu, ObserverUiState};
     use crate::production::PrimaryView;
 
@@ -907,7 +809,7 @@ mod tests {
             let found = app
                 .world_mut()
                 .run_system_once(move |position: Navigation, session: Res<ObserverSession>| {
-                    status_sentence(&position, &session, Some(&progress))
+                    observer_title::status_sentence(&position, &session, Some(&progress))
                 })
                 .expect("the system runs");
             assert_eq!(found, expected, "{name}");

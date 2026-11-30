@@ -297,11 +297,10 @@ struct CircuitGuide;
 
 #[derive(Component)]
 pub struct ObserverMenu;
-/// One of the four columns the menu spawns. The home page has none: the title draws it.
+/// One of the three columns the menu spawns. The home page and the pause menu have none: the
+/// title and the pause dialog draw them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum MenuColumn {
-    /// The pause menu of a game.
-    Game,
     /// The saved games.
     SavedGames,
     /// The observer campaigns.
@@ -912,9 +911,6 @@ fn spawn_menu(commands: &mut Commands) {
             crate::observer_title::spawn_back_button(panel);
             panel.spawn((block_label("CAMPAIGNS", 32.0, theme::PAPER), MenuHeading));
             panel
-                .spawn((menu_column(), MenuSection(MenuColumn::Game)))
-                .with_children(crate::observer_title::spawn_game_menu);
-            panel
                 .spawn((menu_column(), MenuSection(MenuColumn::SavedGames)))
                 .with_children(menu_saved_games);
             panel
@@ -1218,8 +1214,8 @@ fn menu_in_front(at: NavigationSnapshot) -> bool {
 
 /// The menu column a position shows; `None` where the title's home page or a cover shows none.
 ///
-/// The comparison page keeps the saved-games column it covers. The game shows its pause menu
-/// column everywhere but under the in-game settings, which have their own.
+/// The comparison page keeps the saved-games column it covers. The game shows a column only
+/// under the in-game settings: the pause menu is a dialog of its own.
 fn menu_column_at(at: NavigationSnapshot) -> Option<MenuColumn> {
     match at.screen() {
         Screen::Warning | Screen::Intro => None,
@@ -1229,11 +1225,7 @@ fn menu_column_at(at: NavigationSnapshot) -> Option<MenuColumn> {
             Some(TitleMenu::Settings) => Some(MenuColumn::Settings),
             Some(TitleMenu::Home) | None => None,
         },
-        Screen::InGame => Some(if at.overlay() == Some(Overlay::Settings) {
-            MenuColumn::Settings
-        } else {
-            MenuColumn::Game
-        }),
+        Screen::InGame => (at.overlay() == Some(Overlay::Settings)).then_some(MenuColumn::Settings),
     }
 }
 
@@ -1260,7 +1252,6 @@ fn menu_presentation(at: NavigationSnapshot) -> MenuPresentation {
         column,
         caption: match column {
             None => "",
-            Some(MenuColumn::Game) => "CAMPAIGN MENU",
             Some(MenuColumn::SavedGames) => "LOAD GAME",
             Some(MenuColumn::Campaigns) => "OBSERVER CAMPAIGNS",
             Some(MenuColumn::Settings) => "SETTINGS",
@@ -1421,8 +1412,10 @@ fn sync_focus_policy(
         } else if at.comparing() {
             comparisons.single().ok()
         } else if menu_in_front(at) {
-            // The home page's plate owns its keys; the client names no modal root for it.
-            if at.title_page() == Some(TitleMenu::Home) {
+            // The home page's plate and the pause dialog own their keys; the client names no
+            // modal root for them.
+            if at.title_page() == Some(TitleMenu::Home) || at.overlay() == Some(Overlay::PauseMenu)
+            {
                 None
             } else {
                 menus.single().ok()
@@ -2458,7 +2451,7 @@ impl Plugin for ObserverShellPlugin {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use super::MenuColumn::{Campaigns, Game, SavedGames, Settings};
+    use super::MenuColumn::{Campaigns, SavedGames, Settings};
     use crate::navigation::{Launch, NavigationSnapshot, PopoverKind, TitleMenu};
     use bevy::ecs::system::RunSystemOnce as _;
     use bevy::prelude::Visibility::{Hidden, Visible};
@@ -4029,7 +4022,7 @@ pub(crate) mod tests {
 
     /// The seventeen positions in the order of `support::positions`. A title page that is not
     /// the home page shows its column; the comparison keeps the saved games under it, with the
-    /// root hidden; the live world keeps the pause column displayed under a hidden root.
+    /// root hidden; the live world and the pause menu show no column.
     fn menu_rows() -> Vec<MenuRow> {
         let mut rows = vec![
             menu_row("warning", NavigationSnapshot::warning(), Hidden, None, ""),
@@ -4075,33 +4068,27 @@ pub(crate) mod tests {
             ]);
         }
         rows.extend([
-            menu_row(
-                "live game",
-                NavigationSnapshot::in_game(),
-                Hidden,
-                Some(Game),
-                "CAMPAIGN MENU",
-            ),
+            menu_row("live game", NavigationSnapshot::in_game(), Hidden, None, ""),
             menu_row(
                 "time popover",
                 NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
                 Hidden,
-                Some(Game),
-                "CAMPAIGN MENU",
+                None,
+                "",
             ),
             menu_row(
                 "lens popover",
                 NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
                 Hidden,
-                Some(Game),
-                "CAMPAIGN MENU",
+                None,
+                "",
             ),
             menu_row(
                 "pause menu",
                 NavigationSnapshot::pause_menu(),
-                Visible,
-                Some(Game),
-                "CAMPAIGN MENU",
+                Hidden,
+                None,
+                "",
             ),
             menu_row(
                 "game settings",
@@ -4165,6 +4152,18 @@ pub(crate) mod tests {
                 .expect("one heading");
             assert_eq!(caption.0, row.caption, "the heading at {}", row.label);
         }
+    }
+
+    #[test]
+    fn the_shell_menu_does_not_show_at_the_pause_menu() {
+        assert_eq!(
+            menu_presentation(NavigationSnapshot::pause_menu()),
+            MenuPresentation {
+                root: Hidden,
+                column: None,
+                caption: "",
+            }
+        );
     }
 
     /// One position and which buttons the shell lets through there, typed by hand: a settings

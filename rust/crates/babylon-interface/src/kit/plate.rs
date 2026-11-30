@@ -1,101 +1,316 @@
 //! The plate.
 
-use bevy::prelude::{Bundle, Commands, Component, Entity, FlexDirection, Node, UiRect, Val};
+use bevy::prelude::{Commands, Component, Entity, FlexDirection, Node, UiRect, Val};
 
-use crate::theme::{themed, ColorToken, Theme, ThemedBorder, SHADOW_PLATE, SPACE_16, STROKE_FRAME};
+use super::cut_part::{self, PartSizes, PartState};
+use crate::theme::{InterfaceFonts, Theme, CUT_LG, SHADOW_PLATE, SIZE_PLATE_NAMEPLATE, SPACE_16};
 
-/// A framed panel: plate fill, steel bevel and a hard shadow. Put content in
-/// it as children of the returned entity.
+/// A framed panel: a cut plate frame, a hard cut shadow and, with a title, a
+/// header row with a nameplate tab. Put content in its body.
 #[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
 pub struct Plate;
 
-/// The plate look without layout: plate fill, bevel `Chrome2` over `Chrome4`
-/// and a hard shadow of `shadow_offset` pixels.
-pub(super) fn plate_frame(theme: Theme, shadow_offset: f32) -> impl Bundle {
-    (
-        themed::background(&theme, ColorToken::Plate),
-        themed::border(
-            &theme,
-            ThemedBorder::bevel(ColorToken::Chrome2, ColorToken::Chrome4),
-        ),
-        themed::shadow(&theme, ColorToken::Shadow, shadow_offset),
-    )
+/// The padded body of a plate; put content in it as children.
+#[derive(Clone, Copy, Component, Debug, Default, PartialEq, Eq)]
+pub struct PlateBody;
+
+/// What a plate is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlateSpec<'a> {
+    /// The title in the nameplate tab. A plate with no title has no header row
+    /// and no rule.
+    pub title: Option<&'a str>,
+    /// The state the plate starts in. Change it later by inserting a new
+    /// [`PartState`] on the root.
+    pub state: PartState,
 }
 
-/// Spawns an empty plate and returns its entity; the caller adds children.
-pub fn plate(commands: &mut Commands, theme: &Theme) -> Entity {
-    commands
+/// The entities of a spawned plate.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlateSlots {
+    /// The plate itself: the wrapper that carries [`Plate`] and its state.
+    pub root: Entity,
+    /// The right end of the header row, present only with a title; put a note
+    /// or chips in it.
+    pub header_end: Option<Entity>,
+    /// The body, where the caller adds content.
+    pub body: Entity,
+}
+
+/// Spawns a plate and returns its slots; the caller adds children to the body.
+pub fn plate(
+    commands: &mut Commands,
+    theme: &Theme,
+    fonts: &InterfaceFonts,
+    spec: PlateSpec<'_>,
+) -> PlateSlots {
+    let shell = cut_part::spawn_shell(
+        commands,
+        *theme,
+        fonts,
+        PartSizes {
+            cut: CUT_LG,
+            shadow: SHADOW_PLATE,
+            tab: SIZE_PLATE_NAMEPLATE,
+        },
+        spec.state,
+        spec.title,
+    );
+    commands.entity(shell.root).insert(Plate);
+    let body = commands
         .spawn((
-            Plate,
+            PlateBody,
             Node {
                 flex_direction: FlexDirection::Column,
+                flex_grow: 1.0,
                 padding: UiRect::all(Val::Px(SPACE_16)),
-                border: UiRect::all(Val::Px(STROKE_FRAME)),
                 ..Node::default()
             },
-            plate_frame(*theme, SHADOW_PLATE),
         ))
-        .id()
+        .id();
+    commands.entity(shell.frame).add_child(body);
+    PlateSlots {
+        root: shell.root,
+        header_end: shell.header_end,
+        body,
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use bevy::prelude::{BackgroundColor, BoxShadow};
+    use bevy::picking::Pickable;
+    use bevy::prelude::{
+        App, ChildOf, Children, Entity, FlexDirection, Node, PositionType, UiRect, Val, World,
+    };
 
-    use super::Plate;
+    use super::{Plate, PlateBody, PlateSlots, PlateSpec};
+    use crate::kit::cut_part::{PartParts, PartState};
     use crate::kit::plate;
     use crate::kit::test_support;
     use crate::theme::{
-        ColorToken, Theme, ThemedBackground, ThemedBorder, ThemedShadow, SHADOW_PLATE,
+        ColorToken, CutFace, CutFrameSpec, CutShadowSpec, CutTabSpec, ThemedBackground,
+        ThemedCutFrame, ThemedCutShadow, ThemedCutTab, ThemedText, TypeStyle, CUT_LG, SHADOW_PLATE,
+        SIZE_PLATE_NAMEPLATE, SPACE_16, STROKE_FRAME, STROKE_HAIR, STROKE_HEAVY,
     };
 
+    fn frame_for(state: PartState) -> CutFrameSpec {
+        let (stroke, first, second) = match state {
+            PartState::Neutral => (STROKE_FRAME, ColorToken::Chrome2, ColorToken::Chrome4),
+            PartState::Selected => (STROKE_HEAVY, ColorToken::Gold, ColorToken::Gold),
+            PartState::Critical => (STROKE_HEAVY, ColorToken::Crimson, ColorToken::Crimson),
+        };
+        CutFrameSpec::new(
+            CUT_LG,
+            stroke,
+            first,
+            second,
+            CutFace::Fill(ColorToken::Plate),
+        )
+    }
+
+    fn spawn(app: &mut App, title: Option<&'static str>, state: PartState) -> PlateSlots {
+        test_support::spawn_with(app, |commands, theme, fonts| {
+            plate::plate(commands, theme, fonts, PlateSpec { title, state })
+        })
+    }
+
+    fn parts(world: &World, root: Entity) -> PartParts {
+        *world
+            .entity(root)
+            .get::<PartParts>()
+            .expect("a plate root carries its parts")
+    }
+
     #[test]
-    fn a_plate_carries_its_marker_fill_bevel_and_hard_shadow() {
-        let mut app = test_support::kit_app();
-        let entity =
-            test_support::spawn_with(&mut app, |commands, theme, _| plate::plate(commands, theme));
-        let node = app.world().entity(entity);
-        assert!(node.contains::<Plate>());
-        assert_eq!(
-            node.get::<ThemedBackground>(),
-            Some(&ThemedBackground(ColorToken::Plate))
-        );
-        assert_eq!(
-            node.get::<BackgroundColor>().map(|c| c.0),
-            Some(Theme::play().color(ColorToken::Plate))
-        );
-        assert_eq!(
-            node.get::<ThemedBorder>(),
-            Some(&ThemedBorder::bevel(
-                ColorToken::Chrome2,
-                ColorToken::Chrome4
-            ))
-        );
-        let shadow = node.get::<ThemedShadow>().copied();
-        assert_eq!(
-            shadow,
-            Some(ThemedShadow {
-                token: ColorToken::Shadow,
-                offset: SHADOW_PLATE
-            })
-        );
-        assert!(node.contains::<BoxShadow>());
-        assert_eq!(test_support::child_count(app.world(), entity), 0);
+    fn a_plate_has_its_marker_its_state_and_no_paint_of_its_own() {
+        let mut app = test_support::kit_plugin_app();
+        let slots = spawn(&mut app, None, PartState::Neutral);
+        let world = app.world();
+        let root = world.entity(slots.root);
+        assert!(root.contains::<Plate>());
+        assert_eq!(root.get::<PartState>(), Some(&PartState::Neutral));
+        let frame = parts(world, slots.root).frame;
+        for entity in [slots.root, frame] {
+            test_support::assert_no_paint_of_its_own(world, entity);
+        }
+        assert!(world.entity(slots.body).contains::<PlateBody>());
         test_support::assert_every_node_square(&mut app);
     }
 
     #[test]
-    fn a_plate_pads_sixteen_borders_two_and_lays_out_in_a_column() {
-        use bevy::prelude::{FlexDirection, UiRect, Val};
+    fn the_frame_of_each_state_is_the_specified_cut_frame() {
+        for state in [PartState::Neutral, PartState::Selected, PartState::Critical] {
+            let mut app = test_support::kit_plugin_app();
+            let slots = spawn(&mut app, Some("Menu"), state);
+            let frame = parts(app.world(), slots.root).frame;
+            assert_eq!(
+                app.world().entity(frame).get::<ThemedCutFrame>(),
+                Some(&ThemedCutFrame(frame_for(state))),
+                "{state:?}"
+            );
+        }
+    }
 
-        use crate::theme::{SPACE_16, STROKE_FRAME};
+    #[test]
+    fn a_state_change_gives_the_new_look_after_one_update() {
+        let mut app = test_support::kit_plugin_app();
+        let slots = spawn(&mut app, Some("Menu"), PartState::Neutral);
+        app.update();
+        app.world_mut()
+            .entity_mut(slots.root)
+            .insert(PartState::Critical);
+        app.update();
+        let world = app.world();
+        let found = parts(world, slots.root);
+        let frame = world.entity(found.frame);
+        assert_eq!(
+            frame.get::<ThemedCutFrame>(),
+            Some(&ThemedCutFrame(frame_for(PartState::Critical)))
+        );
+        assert_eq!(
+            frame.get::<Node>().map(|node| node.border),
+            Some(UiRect::all(Val::Px(STROKE_HEAVY)))
+        );
+        let tab = found.tab.expect("a titled plate has a tab");
+        assert_eq!(
+            world.entity(tab).get::<ThemedCutTab>(),
+            Some(&ThemedCutTab(CutTabSpec::nested_in(
+                frame_for(PartState::Critical),
+                SIZE_PLATE_NAMEPLATE,
+                CutFace::Fill(ColorToken::CrimsonDeep)
+            )))
+        );
+        let label = found.label.expect("a titled plate has a label");
+        assert_eq!(
+            world.entity(label).get::<ThemedText>(),
+            Some(&ThemedText(ColorToken::Ink))
+        );
+        app.world_mut()
+            .entity_mut(slots.root)
+            .insert(PartState::Neutral);
+        app.update();
+        assert_eq!(
+            app.world()
+                .entity(found.frame)
+                .get::<ThemedCutFrame>()
+                .map(|themed| themed.0),
+            Some(frame_for(PartState::Neutral))
+        );
+    }
 
-        let mut app = test_support::kit_app();
-        let entity =
-            test_support::spawn_with(&mut app, |commands, theme, _| plate::plate(commands, theme));
-        let node = test_support::node_of(app.world(), entity);
-        assert_eq!(node.padding, UiRect::all(Val::Px(SPACE_16)));
-        assert_eq!(node.border, UiRect::all(Val::Px(STROKE_FRAME)));
-        assert_eq!(node.flex_direction, FlexDirection::Column);
+    #[test]
+    fn a_titled_plate_has_a_nameplate_tab_a_header_end_and_a_hair_rule() {
+        let mut app = test_support::kit_plugin_app();
+        let slots = spawn(&mut app, Some("Menu"), PartState::Neutral);
+        let world = app.world();
+        let found = parts(world, slots.root);
+        let tab = found.tab.expect("a titled plate has a tab");
+        assert_eq!(
+            world.entity(tab).get::<ThemedCutTab>(),
+            Some(&ThemedCutTab(CutTabSpec::nested_in(
+                frame_for(PartState::Neutral),
+                SIZE_PLATE_NAMEPLATE,
+                CutFace::Chrome
+            )))
+        );
+        let tab_node = test_support::node_of(world, tab);
+        assert_eq!(tab_node.height, Val::Px(SIZE_PLATE_NAMEPLATE));
+        test_support::assert_text(
+            world,
+            tab,
+            "MENU",
+            TypeStyle::Nameplate,
+            ColorToken::OnChrome,
+        );
+        let end = slots.header_end.expect("a titled plate has a header end");
+        let header = world
+            .entity(end)
+            .get::<ChildOf>()
+            .expect("the header end is in the header row")
+            .parent();
+        assert_eq!(
+            world.entity(tab).get::<ChildOf>().map(ChildOf::parent),
+            Some(header)
+        );
+        let header_node = test_support::node_of(world, header);
+        assert_eq!(header_node.flex_direction, FlexDirection::Row);
+        // The rule follows the header row, then the body, inside the frame.
+        let inside: Vec<Entity> = world
+            .entity(found.frame)
+            .get::<Children>()
+            .expect("the frame holds the header, the rule and the body")
+            .to_vec();
+        assert_eq!(inside.len(), 3);
+        assert_eq!(inside[0], header);
+        assert_eq!(inside[2], slots.body);
+        let rule = world.entity(inside[1]);
+        assert_eq!(
+            rule.get::<ThemedBackground>(),
+            Some(&ThemedBackground(ColorToken::Chrome4))
+        );
+        assert_eq!(
+            rule.get::<Node>().map(|node| node.height),
+            Some(Val::Px(STROKE_HAIR))
+        );
+        assert_eq!(
+            rule.get::<Node>().map(|node| node.width),
+            Some(Val::Percent(100.0))
+        );
+    }
+
+    #[test]
+    fn a_plate_with_no_title_has_no_header_no_tab_and_no_rule() {
+        let mut app = test_support::kit_plugin_app();
+        let slots = spawn(&mut app, None, PartState::Neutral);
+        assert_eq!(slots.header_end, None);
+        let world = app.world();
+        let found = parts(world, slots.root);
+        assert_eq!(found.tab, None);
+        assert_eq!(found.label, None);
+        let inside: Vec<Entity> = world
+            .entity(found.frame)
+            .get::<Children>()
+            .expect("the frame holds the body")
+            .to_vec();
+        assert_eq!(inside, vec![slots.body]);
+    }
+
+    #[test]
+    fn the_body_is_a_column_padded_sixteen() {
+        let mut app = test_support::kit_plugin_app();
+        let slots = spawn(&mut app, None, PartState::Neutral);
+        let body = test_support::node_of(app.world(), slots.body);
+        assert_eq!(body.padding, UiRect::all(Val::Px(SPACE_16)));
+        assert_eq!(body.flex_direction, FlexDirection::Column);
+    }
+
+    #[test]
+    fn the_shadow_is_a_cut_shadow_behind_the_frame_that_the_pointer_ignores() {
+        let mut app = test_support::kit_plugin_app();
+        let slots = spawn(&mut app, Some("Menu"), PartState::Neutral);
+        let world = app.world();
+        let found = parts(world, slots.root);
+        let children: Vec<Entity> = world
+            .entity(slots.root)
+            .get::<Children>()
+            .expect("the root holds the shadow and the frame")
+            .to_vec();
+        assert_eq!(children.len(), 2);
+        assert_eq!(
+            children[1], found.frame,
+            "the frame is drawn after the shadow"
+        );
+        let shadow = world.entity(children[0]);
+        assert_eq!(
+            shadow.get::<ThemedCutShadow>(),
+            Some(&ThemedCutShadow(CutShadowSpec::new(CUT_LG)))
+        );
+        assert_eq!(shadow.get::<Pickable>(), Some(&Pickable::IGNORE));
+        let node = shadow.get::<Node>().expect("the shadow is a node");
+        assert_eq!(node.position_type, PositionType::Absolute);
+        assert_eq!(node.left, Val::Px(SHADOW_PLATE));
+        assert_eq!(node.top, Val::Px(SHADOW_PLATE));
+        assert_eq!(node.width, Val::Percent(100.0));
+        assert_eq!(node.height, Val::Percent(100.0));
     }
 }

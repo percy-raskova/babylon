@@ -231,6 +231,9 @@ pub const SIZE_KEY: f32 = 36.0;
 /// Height of a card's nameplate bar.
 pub const SIZE_NAMEPLATE: f32 = 28.0;
 
+/// Height of a plate's nameplate tab.
+pub const SIZE_PLATE_NAMEPLATE: f32 = 32.0;
+
 /// Least width of a card on a page.
 pub const SIZE_CARD_MIN: f32 = 320.0;
 

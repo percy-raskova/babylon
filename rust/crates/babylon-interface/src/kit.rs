@@ -6,6 +6,7 @@
 
 pub mod card;
 pub mod chip;
+mod cut_part;
 pub mod hud_bar;
 pub mod key;
 pub mod key_hints;
@@ -18,13 +19,14 @@ pub(crate) mod test_support;
 pub mod view_badge;
 pub mod well;
 
-pub use card::{Card, CardBody, CardNameplate, CardSlots};
+pub use card::{Card, CardBody, CardFooter, CardNameplate, CardSlots, CardSpec};
 pub use chip::Chip;
+pub use cut_part::PartState;
 pub use hud_bar::{HudBar, HudBarSlots, ViewBadgeSlot};
 pub use key::{Key, KeyKind};
 pub use key_hints::{KeyCap, KeyHint, KeyHints};
 pub use missing_state::MissingState;
-pub use plate::Plate;
+pub use plate::{Plate, PlateBody, PlateSlots, PlateSpec};
 pub use plugin::KitPlugin;
 pub use ramp_rule::RampRule;
 pub use view_badge::ViewBadge;

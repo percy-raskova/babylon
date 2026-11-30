@@ -10,9 +10,10 @@ pub mod text;
 pub mod themed;
 
 pub use cut_frame::{
-    draw_frame, draw_shadow, CutFace, CutFrameSpec, CutImage, CutImageError, CutShadowSpec,
+    draw_frame, draw_shadow, draw_tab, CutFace, CutFrameSpec, CutImage, CutImageError,
+    CutShadowSpec, CutSlice, CutTabSpec,
 };
-pub use cut_images::{CutImages, ThemedCutFrame, ThemedCutShadow};
+pub use cut_images::{CutImages, ThemedCutFrame, ThemedCutShadow, ThemedCutTab};
 pub use fonts::InterfaceFonts;
 pub use generated::*;
 pub use palette::Theme;

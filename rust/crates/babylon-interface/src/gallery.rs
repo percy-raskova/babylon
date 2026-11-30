@@ -4,10 +4,10 @@ use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::prelude::{AlignItems, Commands, Component, Entity, FlexDirection, Node, UiRect, Val};
 use bevy::ui::InteractionDisabled;
 
-use crate::kit::KeyKind;
 use crate::kit::{
     card, chip, hud_bar, key, key_hints, missing_state, plate, ramp_rule, view_badge, well,
 };
+use crate::kit::{CardSpec, KeyKind, PartState, PlateSpec};
 use crate::theme::{
     text, themed, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_12, SPACE_16, SPACE_24,
     SPACE_6,
@@ -54,8 +54,12 @@ fn organizing_card(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts
         commands,
         &theme,
         fonts,
-        "Wayne Organizing Collective",
-        Some("Who knows this county?"),
+        CardSpec {
+            title: "Wayne Organizing Collective",
+            question: Some("Who knows this county?"),
+            state: PartState::Neutral,
+            footer: false,
+        },
     );
     let line = commands
         .spawn(text::text(
@@ -99,8 +103,12 @@ fn committee_card(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts)
         commands,
         &theme,
         fonts,
-        "Workplace Committee",
-        Some("What is true here?"),
+        CardSpec {
+            title: "Workplace Committee",
+            question: Some("What is true here?"),
+            state: PartState::Neutral,
+            footer: false,
+        },
     );
     let limits = well::well(commands, &theme);
     for shown in [
@@ -132,7 +140,15 @@ fn committee_card(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts)
 
 /// Row 1: a plate that holds the two cards.
 fn card_plate(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> Entity {
-    let plate_root = plate::plate(commands, &theme);
+    let slots = plate::plate(
+        commands,
+        &theme,
+        fonts,
+        PlateSpec {
+            title: None,
+            state: PartState::Neutral,
+        },
+    );
     let cards = row(commands, SPACE_24);
     commands.entity(cards).insert(CardRow);
     commands
@@ -144,8 +160,110 @@ fn card_plate(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> 
     let first = organizing_card(commands, theme, fonts);
     let second = committee_card(commands, theme, fonts);
     commands.entity(cards).add_children(&[first, second]);
-    commands.entity(plate_root).add_child(cards);
-    plate_root
+    commands.entity(slots.body).add_child(cards);
+    slots.root
+}
+
+/// The name of a state, as the states plate shows it.
+const fn state_name(state: PartState) -> &'static str {
+    match state {
+        PartState::Neutral => "Neutral",
+        PartState::Selected => "Selected",
+        PartState::Critical => "Critical",
+    }
+}
+
+/// A plate in `state` that holds a card in the same state, with a footer.
+fn state_plate(
+    commands: &mut Commands,
+    theme: Theme,
+    fonts: &InterfaceFonts,
+    state: PartState,
+) -> Entity {
+    let slots = plate::plate(
+        commands,
+        &theme,
+        fonts,
+        PlateSpec {
+            title: Some(state_name(state)),
+            state,
+        },
+    );
+    let card_slots = card::card(
+        commands,
+        &theme,
+        fonts,
+        CardSpec {
+            title: state_name(state),
+            question: None,
+            state,
+            footer: true,
+        },
+    );
+    let line = commands
+        .spawn(text::text(
+            &theme,
+            fonts,
+            TypeStyle::BodySm,
+            ColorToken::InkMuted,
+            "The frame and the tab follow the state.",
+        ))
+        .id();
+    commands.entity(card_slots.body).add_child(line);
+    let foot = commands
+        .spawn(text::text(
+            &theme,
+            fonts,
+            TypeStyle::Micro,
+            ColorToken::InkFaint,
+            "Read at period 8",
+        ))
+        .id();
+    commands
+        .entity(card_slots.footer.expect("the card asked for a footer"))
+        .add_child(foot);
+    commands.entity(slots.body).add_child(card_slots.root);
+    commands
+        .entity(slots.root)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.flex_grow = 1.0;
+            node.flex_basis = Val::Px(0.0);
+        });
+    slots.root
+}
+
+/// Row 2: a titled plate that shows a plate and a card in each of the three
+/// states.
+fn states_plate(commands: &mut Commands, theme: Theme, fonts: &InterfaceFonts) -> Entity {
+    let slots = plate::plate(
+        commands,
+        &theme,
+        fonts,
+        PlateSpec {
+            title: Some("States"),
+            state: PartState::Neutral,
+        },
+    );
+    let note = commands
+        .spawn(text::text(
+            &theme,
+            fonts,
+            TypeStyle::Micro,
+            ColorToken::InkFaint,
+            "Neutral, selected, critical",
+        ))
+        .id();
+    commands
+        .entity(slots.header_end.expect("a titled plate has a header end"))
+        .add_child(note);
+    let states = row(commands, SPACE_24);
+    for state in [PartState::Neutral, PartState::Selected, PartState::Critical] {
+        let one = state_plate(commands, theme, fonts, state);
+        commands.entity(states).add_child(one);
+    }
+    commands.entity(slots.body).add_child(states);
+    slots.root
 }
 
 /// Row 3: the three key kinds at rest, then the same three disabled.
@@ -222,12 +340,13 @@ pub fn spawn(commands: &mut Commands, theme: &Theme, fonts: &InterfaceFonts) -> 
         })
         .id();
     let cards = card_plate(commands, *theme, fonts);
+    let states = states_plate(commands, *theme, fonts);
     let rule = ramp_rule::ramp_rule(commands, theme);
     let keys = key_row(commands, *theme, fonts);
     let hints = footer(commands, *theme, fonts);
     commands
         .entity(body)
-        .add_children(&[cards, rule, keys, hints]);
+        .add_children(&[cards, states, rule, keys, hints]);
     commands.entity(ground).add_children(&[bar.root, body]);
     ground
 }
@@ -275,8 +394,8 @@ mod tests {
         for theme in [Theme::play(), Theme::observer()] {
             let mut app = gallery_app(theme);
             assert_eq!(count::<HudBar>(&mut app), 1);
-            assert_eq!(count::<Plate>(&mut app), 1);
-            assert_eq!(count::<Card>(&mut app), 2);
+            assert_eq!(count::<Plate>(&mut app), 5);
+            assert_eq!(count::<Card>(&mut app), 5);
             assert_eq!(count::<Well>(&mut app), 1);
             assert_eq!(count::<Chip>(&mut app), 3);
             assert_eq!(count::<MissingState>(&mut app), 1);
@@ -324,9 +443,23 @@ mod tests {
         let mut rows = app.world_mut().query_filtered::<&Node, With<CardRow>>();
         let row = rows.iter(app.world()).next().cloned().unwrap_or_default();
         assert_eq!(row.align_items, AlignItems::Stretch);
-        let mut cards = app.world_mut().query_filtered::<&Node, With<Card>>();
-        for node in cards.iter(app.world()) {
-            assert!((node.flex_grow - 1.0).abs() < f32::EPSILON);
+        let mut row_cards = Vec::new();
+        let mut cards = app
+            .world_mut()
+            .query_filtered::<(Entity, &Node, &ChildOf), With<Card>>();
+        for (entity, node, cell) in cards.iter(app.world()) {
+            let in_the_row = app
+                .world()
+                .entity(cell.parent())
+                .get::<ChildOf>()
+                .is_some_and(|row_of| app.world().entity(row_of.parent()).contains::<CardRow>());
+            if in_the_row {
+                row_cards.push((entity, node.flex_grow));
+            }
+        }
+        assert_eq!(row_cards.len(), 2);
+        for (_, grow) in row_cards {
+            assert!((grow - 1.0).abs() < f32::EPSILON);
         }
     }
 

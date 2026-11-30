@@ -6,12 +6,13 @@ use bevy::asset::{Assets, Handle, RenderAssetUsages};
 use bevy::ecs::change_detection::DetectChanges;
 use bevy::ecs::lifecycle::Insert;
 use bevy::image::{Image, ImageSampler};
+use bevy::math::Vec2;
 use bevy::prelude::{Component, ImageNode, On, Query, Ref, Res, ResMut, Resource, Without};
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::{BorderRect, SliceScaleMode, TextureSlicer};
 use bevy::ui::widget::NodeImageMode;
 
-use super::cut_frame::{self, CutImage, CutShadowSpec};
+use super::cut_frame::{self, CutImage, CutShadowSpec, CutSlice, CutTabSpec};
 use super::{CutFrameSpec, Theme, ThemeId};
 
 /// A cut frame, as a spec, painted as a nine-sliced image on the node's
@@ -28,11 +29,20 @@ pub struct ThemedCutFrame(pub CutFrameSpec);
 #[require(ImageNode)]
 pub struct ThemedCutShadow(pub CutShadowSpec);
 
+/// A cut tab, as a spec, painted as an image on the node's [`ImageNode`]: a
+/// chrome or flat tab with a cut top-left corner and a diagonal right end. The
+/// node must be exactly as high as the spec, so the image is stretched sideways
+/// only. Painted as [`ThemedCutFrame`] is.
+#[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
+#[require(ImageNode)]
+pub struct ThemedCutTab(pub CutTabSpec);
+
 /// What an image in the cache is drawn from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum CutImageKey {
     Frame(CutFrameSpec),
     Shadow(CutShadowSpec),
+    Tab(CutTabSpec),
 }
 
 /// One image handle for each distinct spec and palette.
@@ -78,6 +88,7 @@ fn draw(key: CutImageKey, theme: ThemeId) -> CutImage {
         CutImageKey::Frame(spec) => cut_frame::draw_frame(spec, theme)
             .unwrap_or_else(|error| panic!("cannot draw the cut frame {spec:?}: {error}")),
         CutImageKey::Shadow(spec) => cut_frame::draw_shadow(spec, theme),
+        CutImageKey::Tab(spec) => cut_frame::draw_tab(spec, theme),
     }
 }
 
@@ -100,8 +111,21 @@ fn bevy_image(drawn: &CutImage) -> Image {
 
 /// The nine-slice mode with `border` pixels on every side.
 fn sliced(border: u16) -> NodeImageMode {
+    sliced_sides(CutSlice {
+        left: border,
+        right: border,
+        top: border,
+        bottom: border,
+    })
+}
+
+/// The nine-slice mode with the given border on each side.
+fn sliced_sides(slice: CutSlice) -> NodeImageMode {
     NodeImageMode::Sliced(TextureSlicer {
-        border: BorderRect::all(f32::from(border)),
+        border: BorderRect {
+            min_inset: Vec2::new(f32::from(slice.left), f32::from(slice.top)),
+            max_inset: Vec2::new(f32::from(slice.right), f32::from(slice.bottom)),
+        },
         center_scale_mode: SliceScaleMode::Stretch,
         sides_scale_mode: SliceScaleMode::Stretch,
         max_corner_scale: 1.0,
@@ -125,6 +149,14 @@ fn shadow_node(spec: CutShadowSpec) -> ImageNode {
     }
 }
 
+/// The image node of a cut tab, sliced sideways for its spec.
+fn tab_node(spec: CutTabSpec) -> ImageNode {
+    ImageNode {
+        image_mode: sliced_sides(spec.slice()),
+        ..ImageNode::default()
+    }
+}
+
 /// A cut frame for `spec`, with its component.
 ///
 /// The image node carries the spec's slice border at once. The image is
@@ -141,6 +173,13 @@ pub fn frame(spec: CutFrameSpec) -> (ImageNode, ThemedCutFrame) {
 #[must_use]
 pub fn shadow(spec: CutShadowSpec) -> (ImageNode, ThemedCutShadow) {
     (shadow_node(spec), ThemedCutShadow(spec))
+}
+
+/// A cut tab for `spec`, with its component; painted as [`frame`] is. The node
+/// that carries it must be `spec.height()` pixels high.
+#[must_use]
+pub fn tab(spec: CutTabSpec) -> (ImageNode, ThemedCutTab) {
+    (tab_node(spec), ThemedCutTab(spec))
 }
 
 /// Sets `node` to the cached image of `spec` in `theme`, sliced for the spec,
@@ -167,6 +206,18 @@ fn paint_shadow(
 ) {
     node.image = cache.handle(images, CutImageKey::Shadow(spec), theme);
     node.image_mode = sliced(spec.border());
+}
+
+/// [`paint_frame`] for a cut tab.
+fn paint_tab(
+    theme: ThemeId,
+    cache: &mut CutImages,
+    images: &mut Assets<Image>,
+    spec: CutTabSpec,
+    node: &mut ImageNode,
+) {
+    node.image = cache.handle(images, CutImageKey::Tab(spec), theme);
+    node.image_mode = sliced_sides(spec.slice());
 }
 
 /// The resources an insertion observer paints from. A missing one is a wrong
@@ -221,6 +272,27 @@ pub(crate) fn paint_shadow_on_insert(
     paint_shadow(theme.id(), &mut cache, &mut images, themed.0, &mut node);
 }
 
+/// [`paint_frame_on_insert`] for a cut tab.
+///
+/// # Panics
+///
+/// Panics as [`paint_frame_on_insert`] does.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Bevy observer parameters are taken by value"
+)]
+pub(crate) fn paint_tab_on_insert(
+    event: On<Insert<ThemedCutTab>>,
+    (theme, cache, images): PaintResources,
+    mut tabs: Query<(&ThemedCutTab, &mut ImageNode)>,
+) {
+    let (theme, mut cache, mut images) = loaded(theme, cache, images);
+    let (themed, mut node) = tabs
+        .get_mut(event.entity)
+        .expect("a cut tab requires an ImageNode, so the inserted entity has both");
+    paint_tab(theme.id(), &mut cache, &mut images, themed.0, &mut node);
+}
+
 /// The three resources, or a stop naming the wrong plugin order.
 fn loaded<'a>(
     theme: Option<Res<'a, Theme>>,
@@ -240,7 +312,31 @@ fn loaded<'a>(
     }
 }
 
-/// Paints every cut frame and cut shadow whose component was changed in place,
+/// The cut frames, which are not shadows or tabs.
+type FramesOnly<'w, 's> = Query<
+    'w,
+    's,
+    (Ref<'static, ThemedCutFrame>, &'static mut ImageNode),
+    (Without<ThemedCutShadow>, Without<ThemedCutTab>),
+>;
+
+/// The cut shadows, which are not frames or tabs.
+type ShadowsOnly<'w, 's> = Query<
+    'w,
+    's,
+    (Ref<'static, ThemedCutShadow>, &'static mut ImageNode),
+    (Without<ThemedCutFrame>, Without<ThemedCutTab>),
+>;
+
+/// The cut tabs, which are not frames or shadows.
+type TabsOnly<'w, 's> = Query<
+    'w,
+    's,
+    (Ref<'static, ThemedCutTab>, &'static mut ImageNode),
+    (Without<ThemedCutFrame>, Without<ThemedCutShadow>),
+>;
+
+/// Paints every cut frame, cut shadow and cut tab whose component was changed in place,
 /// and every one when the [`Theme`] resource changes. Insertion is painted by
 /// the observers; this system covers the two cases they do not see.
 #[expect(
@@ -251,8 +347,9 @@ pub(crate) fn apply_cut_images(
     theme: Res<Theme>,
     mut cache: ResMut<CutImages>,
     mut images: ResMut<Assets<Image>>,
-    mut frames: Query<(Ref<ThemedCutFrame>, &mut ImageNode), Without<ThemedCutShadow>>,
-    mut shadows: Query<(Ref<ThemedCutShadow>, &mut ImageNode), Without<ThemedCutFrame>>,
+    mut frames: FramesOnly,
+    mut shadows: ShadowsOnly,
+    mut tabs: TabsOnly,
 ) {
     let changed = theme.is_changed();
     for (themed, mut node) in &mut frames {
@@ -265,21 +362,27 @@ pub(crate) fn apply_cut_images(
             paint_shadow(theme.id(), &mut cache, &mut images, themed.0, &mut node);
         }
     }
+    for (themed, mut node) in &mut tabs {
+        if changed || themed.is_changed() {
+            paint_tab(theme.id(), &mut cache, &mut images, themed.0, &mut node);
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use bevy::asset::Assets;
     use bevy::image::Image;
+    use bevy::math::Vec2;
     use bevy::prelude::{App, Entity, ImageNode};
     use bevy::sprite::BorderRect;
     use bevy::ui::widget::NodeImageMode;
 
     use super::cut_frame;
-    use super::{frame, shadow, CutImages, ThemedCutFrame, ThemedCutShadow};
+    use super::{frame, shadow, tab, CutImages, ThemedCutFrame, ThemedCutShadow, ThemedCutTab};
     use crate::theme::{
-        ColorToken, CutFace, CutFrameSpec, CutShadowSpec, InterfaceThemePlugin, Theme, ThemeId,
-        CUT_SM, STROKE_FRAME,
+        ColorToken, CutFace, CutFrameSpec, CutShadowSpec, CutTabSpec, InterfaceThemePlugin, Theme,
+        ThemeId, CUT_SM, STROKE_FRAME,
     };
 
     fn key_spec() -> CutFrameSpec {
@@ -425,6 +528,53 @@ mod tests {
         assert_eq!(
             image_bytes(&app, &node_of(&app, shadowed)),
             cut_frame::draw_shadow(CutShadowSpec::new(CUT_SM), ThemeId::Observer).into_rgba()
+        );
+    }
+
+    fn tab_spec() -> CutTabSpec {
+        CutTabSpec::new(28.0, 9.0, CutFace::Chrome)
+    }
+
+    #[test]
+    fn a_tab_is_painted_at_insertion_and_sliced_sideways_only() {
+        let mut app = plugin_app();
+        let spec = tab_spec();
+        let entity = app.world_mut().spawn(tab(spec)).id();
+        let node = node_of(&app, entity);
+        assert_eq!(
+            image_bytes(&app, &node),
+            cut_frame::draw_tab(spec, ThemeId::Play).into_rgba()
+        );
+        match node.image_mode {
+            NodeImageMode::Sliced(slicer) => {
+                assert_eq!(slicer.border.min_inset, Vec2::new(9.0, 0.0));
+                assert_eq!(slicer.border.max_inset, Vec2::new(28.0, 0.0));
+            }
+            other => panic!("the tab is not sliced: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_tab_changed_in_place_and_a_theme_switch_repaint_in_one_update() {
+        let mut app = plugin_app();
+        let entity = app.world_mut().spawn(tab(tab_spec())).id();
+        app.update();
+        let critical = CutTabSpec::new(28.0, 8.0, CutFace::Fill(ColorToken::CrimsonDeep));
+        app.world_mut()
+            .entity_mut(entity)
+            .get_mut::<ThemedCutTab>()
+            .expect("the tab has its component")
+            .0 = critical;
+        app.update();
+        assert_eq!(
+            image_bytes(&app, &node_of(&app, entity)),
+            cut_frame::draw_tab(critical, ThemeId::Play).into_rgba()
+        );
+        *app.world_mut().resource_mut::<Theme>() = Theme::observer();
+        app.update();
+        assert_eq!(
+            image_bytes(&app, &node_of(&app, entity)),
+            cut_frame::draw_tab(critical, ThemeId::Observer).into_rgba()
         );
     }
 }

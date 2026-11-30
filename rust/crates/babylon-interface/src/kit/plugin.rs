@@ -8,7 +8,7 @@ use bevy::ui_widgets::ButtonPlugin;
 
 use crate::theme::{InterfaceSystems, InterfaceThemePlugin};
 
-use super::{key, view_badge};
+use super::{cut_part, key, view_badge};
 
 /// Adds `plugin` unless the app already carries it: Bevy panics on a
 /// duplicate plugin, and `DefaultPlugins` already holds most of these.
@@ -18,7 +18,7 @@ fn add_if_missing<P: Plugin>(app: &mut App, plugin: P) {
     }
 }
 
-/// Installs what the kit's interactive widgets need, then the kit's two systems.
+/// Installs what the kit's interactive widgets need, then the kit's follow systems.
 ///
 /// Add it after `DefaultPlugins` (or, in a test, the plugins that stand for it)
 /// and after [`InterfaceThemePlugin`]: its systems read the `Theme` resource and
@@ -50,7 +50,12 @@ impl Plugin for KitPlugin {
         add_if_missing(app, ButtonPlugin);
         app.add_systems(
             Update,
-            (key::apply_key_looks, view_badge::follow_theme).in_set(InterfaceSystems::Follow),
+            (
+                cut_part::follow_part_state,
+                key::apply_key_looks,
+                view_badge::follow_theme,
+            )
+                .in_set(InterfaceSystems::Follow),
         );
     }
 }

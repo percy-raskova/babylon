@@ -18,6 +18,18 @@ pub fn kit_app() -> App {
     app
 }
 
+/// An app with the theme plugin and the kit plugin, so the kit's Follow systems
+/// run.
+pub fn kit_plugin_app() -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        bevy::input::InputPlugin,
+        InterfaceThemePlugin::headless(),
+        crate::kit::KitPlugin,
+    ));
+    app
+}
+
 /// Runs `build` with commands, the theme and the fonts, then applies the commands.
 pub fn spawn_with<R>(
     app: &mut App,
@@ -39,6 +51,26 @@ pub fn child_count(world: &World, entity: Entity) -> usize {
         .entity(entity)
         .get::<Children>()
         .map_or(0, |children| children.len())
+}
+
+/// Asserts that a cut part's node carries no paint of its own: no themed
+/// background, border or shadow, a transparent background, a default border colour
+/// and no box shadow. Bevy's `Node` requires the two colour components, so their
+/// defaults are what "none" means.
+pub fn assert_no_paint_of_its_own(world: &World, entity: Entity) {
+    let node = world.entity(entity);
+    assert!(!node.contains::<crate::theme::ThemedBackground>());
+    assert!(!node.contains::<crate::theme::ThemedBorder>());
+    assert!(!node.contains::<crate::theme::ThemedShadow>());
+    assert_eq!(
+        node.get::<bevy::prelude::BackgroundColor>(),
+        Some(&bevy::prelude::BackgroundColor::default())
+    );
+    assert_eq!(
+        node.get::<bevy::prelude::BorderColor>(),
+        Some(&bevy::prelude::BorderColor::default())
+    );
+    assert!(!node.contains::<bevy::prelude::BoxShadow>());
 }
 
 /// Asserts that no spawned node has a rounded corner.

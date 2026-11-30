@@ -1,4 +1,5 @@
-//! Cut frames and cut shadows as nine-sliced images, painted from tokens.
+//! Cut frames, cut shadows and cut tabs as nine-sliced images, painted from
+//! tokens. Each is drawn over the border box of its node, not the content box.
 
 use std::collections::HashMap;
 
@@ -11,12 +12,13 @@ use bevy::prelude::{Component, ImageNode, On, Query, Ref, Res, ResMut, Resource,
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use bevy::sprite::{BorderRect, SliceScaleMode, TextureSlicer};
 use bevy::ui::widget::NodeImageMode;
+use bevy::ui::VisualBox;
 
 use super::cut_frame::{self, CutImage, CutShadowSpec, CutSlice, CutTabSpec};
 use super::{CutFrameSpec, Theme, ThemeId};
 
 /// A cut frame, as a spec, painted as a nine-sliced image on the node's
-/// [`ImageNode`]. An observer paints it when the component is inserted; a system
+/// [`ImageNode`], drawn over the node's border box. An observer paints it when the component is inserted; a system
 /// repaints it when the spec changes in place or the [`Theme`] changes.
 #[derive(Clone, Copy, Component, Debug, PartialEq, Eq)]
 #[require(ImageNode)]
@@ -109,6 +111,22 @@ fn bevy_image(drawn: &CutImage) -> Image {
     image
 }
 
+/// Sets how a cut image is drawn on `node`: nine-sliced with `mode`, over the
+/// node's border box. Bevy draws an image in the content box by default, which
+/// would inset it by the node's padding and border. Every cut image is set
+/// here, at construction and at every paint.
+fn place(node: &mut ImageNode, mode: NodeImageMode) {
+    node.image_mode = mode;
+    node.visual_box = VisualBox::BorderBox;
+}
+
+/// An image node that draws a cut image with `mode` over its whole node.
+fn cut_node(mode: NodeImageMode) -> ImageNode {
+    let mut node = ImageNode::default();
+    place(&mut node, mode);
+    node
+}
+
 /// The nine-slice mode with `border` pixels on every side.
 fn sliced(border: u16) -> NodeImageMode {
     sliced_sides(CutSlice {
@@ -135,26 +153,17 @@ fn sliced_sides(slice: CutSlice) -> NodeImageMode {
 /// The image node of a cut frame, sliced for its spec. Its image is the
 /// default one until [`paint_frame`] runs, at insertion.
 fn frame_node(spec: CutFrameSpec) -> ImageNode {
-    ImageNode {
-        image_mode: sliced(spec.border()),
-        ..ImageNode::default()
-    }
+    cut_node(sliced(spec.border()))
 }
 
 /// The image node of a cut shadow, sliced for its spec.
 fn shadow_node(spec: CutShadowSpec) -> ImageNode {
-    ImageNode {
-        image_mode: sliced(spec.border()),
-        ..ImageNode::default()
-    }
+    cut_node(sliced(spec.border()))
 }
 
 /// The image node of a cut tab, sliced sideways for its spec.
 fn tab_node(spec: CutTabSpec) -> ImageNode {
-    ImageNode {
-        image_mode: sliced_sides(spec.slice()),
-        ..ImageNode::default()
-    }
+    cut_node(sliced_sides(spec.slice()))
 }
 
 /// A cut frame for `spec`, with its component.
@@ -193,7 +202,7 @@ fn paint_frame(
     node: &mut ImageNode,
 ) {
     node.image = cache.handle(images, CutImageKey::Frame(spec), theme);
-    node.image_mode = sliced(spec.border());
+    place(node, sliced(spec.border()));
 }
 
 /// [`paint_frame`] for a cut shadow.
@@ -205,7 +214,7 @@ fn paint_shadow(
     node: &mut ImageNode,
 ) {
     node.image = cache.handle(images, CutImageKey::Shadow(spec), theme);
-    node.image_mode = sliced(spec.border());
+    place(node, sliced(spec.border()));
 }
 
 /// [`paint_frame`] for a cut tab.
@@ -217,7 +226,7 @@ fn paint_tab(
     node: &mut ImageNode,
 ) {
     node.image = cache.handle(images, CutImageKey::Tab(spec), theme);
-    node.image_mode = sliced_sides(spec.slice());
+    place(node, sliced_sides(spec.slice()));
 }
 
 /// The resources an insertion observer paints from. A missing one is a wrong
@@ -377,6 +386,7 @@ mod tests {
     use bevy::prelude::{App, Entity, ImageNode};
     use bevy::sprite::BorderRect;
     use bevy::ui::widget::NodeImageMode;
+    use bevy::ui::VisualBox;
 
     use super::cut_frame;
     use super::{frame, shadow, tab, CutImages, ThemedCutFrame, ThemedCutShadow, ThemedCutTab};
@@ -576,5 +586,58 @@ mod tests {
             image_bytes(&app, &node_of(&app, entity)),
             cut_frame::draw_tab(critical, ThemeId::Observer).into_rgba()
         );
+    }
+
+    #[test]
+    fn every_cut_image_is_drawn_in_the_border_box_from_insertion_on() {
+        let mut app = plugin_app();
+        let framed = app.world_mut().spawn(frame(key_spec())).id();
+        let shadowed = app
+            .world_mut()
+            .spawn(shadow(CutShadowSpec::new(CUT_SM)))
+            .id();
+        let tabbed = app.world_mut().spawn(tab(tab_spec())).id();
+        let alone_frame = app.world_mut().spawn(ThemedCutFrame(key_spec())).id();
+        let alone_shadow = app
+            .world_mut()
+            .spawn(ThemedCutShadow(CutShadowSpec::new(CUT_SM)))
+            .id();
+        let alone_tab = app.world_mut().spawn(ThemedCutTab(tab_spec())).id();
+        let all = [
+            framed,
+            shadowed,
+            tabbed,
+            alone_frame,
+            alone_shadow,
+            alone_tab,
+        ];
+        let boxes = |app: &App| -> Vec<VisualBox> {
+            all.iter()
+                .map(|entity| node_of(app, *entity).visual_box)
+                .collect()
+        };
+        assert_eq!(boxes(&app), vec![VisualBox::BorderBox; 6], "at insertion");
+        app.update();
+        *app.world_mut().resource_mut::<Theme>() = Theme::observer();
+        app.update();
+        assert_eq!(boxes(&app), vec![VisualBox::BorderBox; 6], "theme switch");
+        app.world_mut()
+            .entity_mut(framed)
+            .get_mut::<ThemedCutFrame>()
+            .expect("the frame has its component")
+            .0 = CutFrameSpec::new(
+            CUT_SM,
+            STROKE_FRAME,
+            ColorToken::Gold,
+            ColorToken::Gold,
+            CutFace::Fill(ColorToken::Plate),
+        );
+        app.world_mut()
+            .entity_mut(tabbed)
+            .get_mut::<ThemedCutTab>()
+            .expect("the tab has its component")
+            .0 = CutTabSpec::new(28.0, 8.0, CutFace::Fill(ColorToken::CrimsonDeep));
+        app.update();
+        assert_eq!(boxes(&app), vec![VisualBox::BorderBox; 6], "spec change");
     }
 }

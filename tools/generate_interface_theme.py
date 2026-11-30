@@ -505,6 +505,10 @@ def _render_styles(tokens: Tokens) -> list[str]:
         "",
         "    /// The measurements of the style.",
         "    #[must_use]",
+        "    #[expect(",
+        "        clippy::too_many_lines,",
+        '        reason = "one match arm for each type style of the design system"',
+        "    )]",
         "    pub const fn spec(self) -> TypeSpec {",
         "        match self {",
     ]

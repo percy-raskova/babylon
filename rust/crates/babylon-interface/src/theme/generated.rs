@@ -313,6 +313,8 @@ pub enum TypeStyle {
     BodyStrong,
     /// Signal rows, table cells, menu items. The client's most used size.
     BodySm,
+    /// The selected row of a menu list.
+    BodySmStrong,
     /// The line under the game title, upper case. The client sets it at 21px in the body face; the tracking is new in this system.
     GameSubtitle,
     /// The decision question under a title; help text.
@@ -325,7 +327,7 @@ pub enum TypeStyle {
 
 impl TypeStyle {
     /// Every type style of the design system in file order.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::WikiTitle,
         Self::Readout,
         Self::GameTitle,
@@ -336,6 +338,7 @@ impl TypeStyle {
         Self::Body,
         Self::BodyStrong,
         Self::BodySm,
+        Self::BodySmStrong,
         Self::GameSubtitle,
         Self::Caption,
         Self::Micro,
@@ -356,6 +359,7 @@ impl TypeStyle {
             Self::Body => "body",
             Self::BodyStrong => "body-strong",
             Self::BodySm => "body-sm",
+            Self::BodySmStrong => "body-sm-strong",
             Self::GameSubtitle => "game-subtitle",
             Self::Caption => "caption",
             Self::Micro => "micro",
@@ -365,6 +369,10 @@ impl TypeStyle {
 
     /// The measurements of the style.
     #[must_use]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one match arm for each type style of the design system"
+    )]
     pub const fn spec(self) -> TypeSpec {
         match self {
             Self::WikiTitle => TypeSpec {
@@ -435,6 +443,13 @@ impl TypeStyle {
                 size: 14.0,
                 line_height: 20.0,
                 weight: 400,
+                letter_spacing: 0.0,
+            },
+            Self::BodySmStrong => TypeSpec {
+                family: FontFamily::Body,
+                size: 14.0,
+                line_height: 20.0,
+                weight: 700,
                 letter_spacing: 0.0,
             },
             Self::GameSubtitle => TypeSpec {

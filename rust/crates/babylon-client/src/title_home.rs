@@ -192,7 +192,9 @@ fn spawn_home_page(
                 &status_line,
             ),
             Node {
-                margin: UiRect::top(Val::Px(SPACE_24)),
+                // Eight rows leave little room above the key hints at the smallest window:
+                // the status sentence sits close under the plate so the two never overlap.
+                margin: UiRect::top(Val::Px(SPACE_8)),
                 max_width: Val::Px(SIZE_DIALOG),
                 flex_shrink: 0.0,
                 ..default()

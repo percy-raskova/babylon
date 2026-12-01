@@ -151,6 +151,7 @@ fn spawn_home_page(
     standing: Standing,
 ) {
     let sentence = standing.sentence();
+    let status_line = standing.status_line();
     let plate = spawn_menu_plate(&mut commands, *theme, &fonts, &standing, &sentence);
     let title = commands
         .spawn(text::text(
@@ -188,7 +189,7 @@ fn spawn_home_page(
                 &fonts,
                 TypeStyle::BodySm,
                 ColorToken::InkMuted,
-                &sentence,
+                &status_line,
             ),
             Node {
                 margin: UiRect::top(Val::Px(SPACE_24)),
@@ -222,7 +223,7 @@ fn spawn_home_page(
 
 /// Writes the status sentence under the plate.
 fn paint_status(standing: Standing, mut status: Query<&mut Text, With<HomeStatus>>) {
-    let sentence = standing.sentence();
+    let sentence = standing.status_line();
     for mut text in &mut status {
         text.set_if_neq(Text::new(sentence.as_str()));
     }

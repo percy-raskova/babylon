@@ -1,5 +1,5 @@
 meta:
-  version: 1.127.0
+  version: 1.128.0
   updated: '2026-11-30'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
@@ -25,8 +25,8 @@ meta:
   # ADR160-169 = P26 international-trade lane block (101-trade-activation),
   # allocated by Director ruling 2026-07-27; ADR160 minted at its charter.
   # ADR350-359 = client interface architecture lane block (PER-372), claimed
-  # 2026-11-29 at its charter (ADR350). The households-and-homes lane holds
-  # ADR300-336 unmerged and still mints upward, so this lane starts clear of it.
+  # 2026-11-29 at its charter (ADR350). The client interface lane claims the block 350 to 359;
+  # numbers below it are taken on dev.
   # RENUMBER 2026-11-29 (Director ruling): two lanes minted ADR300. The in-game
   # wiki card contract, here through the merge of feat/in-game-wiki-foundations,
   # is now ADR352 in this block. Amendment AM keeps ADR300 on

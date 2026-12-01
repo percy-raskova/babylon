@@ -356,10 +356,16 @@ pub(crate) struct Standing<'w> {
 }
 
 impl Standing<'_> {
-    /// The sentence a page shows for the state of the game. When the game has nothing to say, the
-    /// home page says why the small world could not start.
+    /// The sentence a page shows for the state of the game.
     pub(crate) fn sentence(&self) -> String {
-        let sentence = status_sentence(&self.position, &self.session, self.progress.as_deref());
+        status_sentence(&self.position, &self.session, self.progress.as_deref())
+    }
+
+    /// The home page's status line: the status sentence, or why the small world could not start
+    /// when that sentence is empty and the title shows its home page. A row's reason never
+    /// takes the second.
+    pub(crate) fn status_line(&self) -> String {
+        let sentence = self.sentence();
         if !sentence.is_empty() || self.position.title_page() != Some(TitleMenu::Home) {
             return sentence;
         }
@@ -700,7 +706,7 @@ mod tests {
         let failure = "The test economy could not start: no such file";
         let sentence = |app: &mut App| {
             app.world_mut()
-                .run_system_once(|standing: Standing| standing.sentence())
+                .run_system_once(|standing: Standing| standing.status_line())
                 .expect("the sentence is read")
         };
         let mut home = menu_app_at(NavigationSnapshot::title_home());
@@ -716,6 +722,30 @@ mod tests {
             failure: Some(failure.to_owned()),
         });
         assert_eq!(sentence(&mut paused), "");
+    }
+
+    #[test]
+    fn a_failed_small_world_start_is_no_rows_reason() {
+        let failure = "The test economy could not start: no such file";
+        let mut app = menu_app_at(NavigationSnapshot::title_home());
+        app.world_mut()
+            .resource_mut::<ObserverSession>()
+            .foundation_digest = None;
+        app.insert_resource(SmallWorldProcess {
+            child: None,
+            failure: Some(failure.to_owned()),
+        });
+        let (reason, line) = app
+            .world_mut()
+            .run_system_once(|standing: Standing| {
+                (
+                    standing.refusal(TitleAction::Continue, &standing.sentence()),
+                    standing.status_line(),
+                )
+            })
+            .expect("the sentences are read");
+        assert_eq!(reason.as_deref(), Some(NOT_AVAILABLE));
+        assert_eq!(line, failure);
     }
 
     #[test]

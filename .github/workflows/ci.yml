@@ -109,7 +109,7 @@ jobs:
             --component rustfmt --component clippy --no-self-update
 
       - name: Install Rust test reporter
-        uses: taiki-e/install-action@4cef1412cce204788f482e778a0b9187f9626a29 # v2.87.21
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
         with:
           tool: cargo-nextest@0.9.143,cargo-deny@0.20.2
           fallback: none
@@ -188,7 +188,7 @@ jobs:
 
       - name: Upload causal comparison evidence
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: causal-comparison-${{ github.sha }}
           path: reports/test-results/causal/
@@ -197,7 +197,7 @@ jobs:
 
       - name: Upload Rust test reports
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: rust-test-results-${{ github.sha }}
           path: reports/test-results/rust/
@@ -375,7 +375,7 @@ jobs:
 
       - name: Upload test results + coverage
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: unit-ci-results
           path: reports/test-results/unit-ci/

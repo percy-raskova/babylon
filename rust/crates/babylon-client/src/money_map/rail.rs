@@ -754,6 +754,7 @@ pub(super) fn highlight(
             && !interaction.is_changed()
             && !node.is_added()
             && !obs.ui.is_changed()
+            && !obs.position.is_changed()
         {
             continue;
         }

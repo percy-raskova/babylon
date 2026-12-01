@@ -1,0 +1,80 @@
+# Client interface gate ceilings (ADR350, PER-372).
+# Specification: docs/agents/client-interface.md, section "The gate".
+#
+# Rule 1: lower a ceiling in the same commit that lowers the count.
+# Rule 2: raise a ceiling, or add an exempt path, only with an [[allowance]] row
+#         that names its Linear issue and reason, in the same commit:
+#
+#   [[allowance]]
+#   measure = "colour_literals"
+#   amount = 2
+#   issue = "PER-123"
+#   reason = "One sentence that says why the count had to rise."
+#
+#   [[allowance]]
+#   measure = "colour_literals"
+#   exempt = "theme/"
+#   issue = "PER-123"
+#   reason = "One sentence that says why this path is exempt."
+
+[measure.colour_literals]
+rule = "UI-05"
+ceiling = 28
+enforced = true
+exempt = ["palette.rs", "observer_theme.rs"]
+
+[measure.rounded_corners]
+rule = "UI-05"
+ceiling = 6
+enforced = true
+
+[measure.mode_flags]
+rule = "UI-01"
+ceiling = 23
+enforced = true
+
+[measure.deprecated_interaction]
+rule = "UI-06"
+ceiling = 90
+enforced = true
+
+[measure.state_types_outside_navigation]
+rule = "UI-02"
+ceiling = 0
+enforced = true
+exempt = ["navigation/"]
+
+[measure.state_writes_outside_navigation]
+rule = "UI-02"
+ceiling = 0
+enforced = true
+exempt = ["navigation/"]
+
+[measure.modal_guard_tokens]
+rule = "UI-03"
+ceiling = 0
+enforced = true
+exempt = ["organizer/qualification_wire.rs"]
+
+[measure.hand_built_nodes]
+rule = "UI-06"
+ceiling = 258
+enforced = true
+
+[[allowance]]
+measure = "modal_guard_tokens"
+exempt = "organizer/qualification_wire.rs"
+issue = "PER-372"
+reason = "The file is the wire contract of the control protocol: it alone names the state words that reviewed fixtures freeze."
+
+[[allowance]]
+measure = "colour_literals"
+amount = 2
+issue = "PER-371"
+reason = "The two trades the consumer-goods work added take their own colours in money_map/grouping.rs."
+
+[[allowance]]
+measure = "hand_built_nodes"
+amount = 55
+issue = "PER-371"
+reason = "The small world's hand-built panel, controls and rules in small_world/panel.rs, small_world/controls.rs and small_world/rules.rs wait for a later stage to move onto the kit."

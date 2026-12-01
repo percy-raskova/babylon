@@ -8,6 +8,7 @@ use super::{
 };
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::map::SelectedCounty;
+use crate::navigation::Navigation;
 use crate::observer::ObserverSession;
 use crate::observer_focus::{ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_map3d::symbols::GeographicSymbol;
@@ -105,12 +106,13 @@ struct FacilityInput<'w> {
     frame: Res<'w, ObserverFrame>,
     view: Res<'w, PrimaryView>,
     ui: Res<'w, ObserverUiState>,
+    position: Navigation<'w>,
     anchors: Res<'w, CountyAnchors>,
 }
 
 impl FacilityInput<'_> {
     fn choose(&mut self, target: &Selection) {
-        if !super::usable(&self.ui, *self.view)
+        if !super::usable(&self.ui, &self.position, *self.view)
             || !self.session.accepts(&target.context)
             || target.scope != self.selected.0
             || super::super::disclosed_snapshot(&self.frame, &self.session).is_none()
@@ -350,12 +352,14 @@ pub(super) fn spawn(
 
 #[cfg(test)]
 mod tests {
-    use super::super::{EconomyNode, HoveredNode, NetworkScope};
+    use super::super::{EconomyNode, HoveredNode, NetworkScope, NodeKey};
     use super::*;
     use crate::map::SelectedCounty;
     use crate::map_economy_lens::{EconomyMetric, MapLens};
+    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
     use crate::observer::{ObserverSession, Perspective};
     use crate::observer_map3d::relationships::tests as relationships_fixture;
+    use crate::observer_map3d::scene::projection_fixture;
     use crate::observer_ui::ObserverUiState;
     use crate::production::{PrimaryView, ProductionNavigation};
     use std::collections::BTreeSet;
@@ -399,13 +403,11 @@ mod tests {
             .insert_resource(frame)
             .insert_resource(anchors)
             .insert_resource(PrimaryView::Map)
-            .insert_resource(ObserverUiState {
-                menu_open: false,
-                splash_visible: false,
-                ..default()
-            })
+            .init_resource::<ObserverUiState>()
+            .add_plugins(NavigationPlugin)
             .add_systems(Startup, super::super::setup_network)
             .add_systems(Update, super::super::rebuild_network);
+        support::put_at(&mut app, NavigationSnapshot::in_game());
         app.finish();
         app.cleanup();
         app.update();
@@ -561,8 +563,7 @@ mod tests {
         use bevy::picking::pointer::{Location, PointerId};
         use std::time::Duration;
         let (mut app, entity) = counterpart_food_scene();
-        let world = app.world_mut();
-        world.trigger(PointerClick {
+        let click = || PointerClick {
             entity,
             pointer: Pointer::new(
                 PointerId::Mouse,
@@ -578,7 +579,20 @@ mod tests {
             hit: HitData::new(Entity::PLACEHOLDER, 1.0, Some(Vec3::ZERO), Some(Vec3::Y)),
             duration: Duration::ZERO,
             count: 1,
-        });
+        };
+        let before = app.world().resource::<SelectedCounty>().0;
+        for position in projection_fixture::covered_positions() {
+            support::put_at(&mut app, position);
+            app.world_mut().trigger(click());
+            assert_eq!(
+                app.world().resource::<SelectedCounty>().0,
+                before,
+                "a click at {position:?} selects nothing"
+            );
+        }
+        support::put_at(&mut app, NavigationSnapshot::in_game());
+        let world = app.world_mut();
+        world.trigger(click());
         app.update();
         let world = app.world_mut();
         assert_eq!(world.resource::<SelectedCounty>().0, Some(2));
@@ -595,6 +609,80 @@ mod tests {
             "{copy}"
         );
         assert!(!copy.contains("c3c3c3c3"), "{copy}");
+    }
+
+    #[test]
+    fn economy_nodes_hover_and_focus_only_in_a_live_world_with_no_popover() {
+        use bevy::camera::NormalizedRenderTarget;
+        use bevy::picking::backend::HitData;
+        use bevy::picking::pointer::{Location, PointerId};
+        use std::time::Duration;
+        let (mut app, context) = mixed_county_scene();
+        app.add_message::<ProductionCommand>();
+        let node = app
+            .world_mut()
+            .spawn(EconomyNode {
+                context,
+                node: NetworkNode {
+                    key: NodeKey::Site("hovered".into()),
+                    symbols: Vec::new(),
+                    site_id: "hovered".into(),
+                    county: "26163".into(),
+                    sector: NetworkSector::default(),
+                    position: Vec3::ZERO,
+                    caption: "Hovered".into(),
+                },
+            })
+            .observe(super::super::hover_node)
+            .observe(super::super::select_node)
+            .id();
+        let pointer = || {
+            Pointer::new(
+                PointerId::Mouse,
+                Location {
+                    target: NormalizedRenderTarget::None {
+                        width: 0,
+                        height: 0,
+                    },
+                    position: Vec2::ZERO,
+                },
+            )
+        };
+        let hit = || HitData::new(Entity::PLACEHOLDER, 1.0, Some(Vec3::ZERO), Some(Vec3::Y));
+        for position in projection_fixture::covered_positions()
+            .into_iter()
+            .chain([NavigationSnapshot::in_game()])
+        {
+            let live = position == NavigationSnapshot::in_game();
+            support::put_at(&mut app, position);
+            app.world_mut().resource_mut::<HoveredNode>().0 = None;
+            app.world_mut()
+                .resource_mut::<Messages<ProductionCommand>>()
+                .clear();
+            app.world_mut().trigger(PointerOver {
+                entity: node,
+                pointer: pointer(),
+                hit: hit(),
+            });
+            app.world_mut().trigger(PointerClick {
+                entity: node,
+                pointer: pointer(),
+                button: PointerButton::Primary,
+                hit: hit(),
+                duration: Duration::ZERO,
+                count: 1,
+            });
+            assert_eq!(
+                app.world().resource::<HoveredNode>().0.is_some(),
+                live,
+                "hover at {position:?}"
+            );
+            assert_eq!(
+                app.world().resource::<Messages<ProductionCommand>>().len(),
+                usize::from(live),
+                "focus command at {position:?}"
+            );
+        }
     }
 
     #[test]

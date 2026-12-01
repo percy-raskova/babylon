@@ -4,6 +4,7 @@ use super::accounting::AccountsView;
 use super::customers::{CustomerControl, Receipt};
 use super::source_codes::{self, Codes};
 use super::{accounting, customers, navigation, orders};
+use crate::navigation::{Navigation, NavigationSet, NavigationSnapshot};
 use babylon_material_circuit::FinalDemandPrincipalId;
 
 use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
@@ -609,19 +610,14 @@ pub(crate) fn readings_contents(panel: &mut ChildSpawnerCommands) {
 
 pub(crate) fn orbit_input(
     view: Res<PrimaryView>,
-    ui: Res<ObserverUiState>,
+    position: Navigation,
     viewport: Res<ObserverViewport>,
     mut pointer: ProductionPointer,
     mut orbit: ResMut<ProductionOrbit>,
 ) {
     let delta: Vec2 = pointer.motion.read().map(|event| event.delta).sum();
     let scroll: f32 = pointer.wheel.read().map(|event| event.y).sum();
-    if *view != PrimaryView::Production
-        || ui.menu_open
-        || ui.splash_visible
-        || ui.comparison_open
-        || ui.disclosure.is_some()
-    {
+    if *view != PrimaryView::Production || !position.world_clear() {
         return;
     }
     if !pointer
@@ -665,10 +661,11 @@ pub(crate) fn inputs(
     mut ui: ProductionUi,
     view: Res<PrimaryView>,
     context: ProductionInputContext,
+    position: Navigation,
     buttons: Query<(&Interaction, &ProductionButton), Changed<Interaction>>,
     mut events: MessageWriter<ProductionCommand>,
 ) {
-    if ui.state.menu_open || ui.state.splash_visible || ui.state.comparison_open {
+    if !position.world_live() {
         return;
     }
     let ProductionInputContext {
@@ -680,7 +677,14 @@ pub(crate) fn inputs(
     } = context;
     for (interaction, button) in &buttons {
         if *interaction == Interaction::Pressed {
-            queue_production_button(&button.0, &observation, &navigation, &mut ui, &mut events);
+            queue_production_button(
+                &button.0,
+                &observation,
+                &navigation,
+                position.snapshot(),
+                &mut ui,
+                &mut events,
+            );
         }
     }
     if claim
@@ -749,10 +753,11 @@ pub(crate) fn queue_production_button(
     command: &ProductionCommand,
     observation: &ProductionObservation,
     navigation: &ProductionNavigation,
+    position: NavigationSnapshot,
     ui: &mut ProductionUi,
     events: &mut MessageWriter<ProductionCommand>,
 ) {
-    if ui.state.menu_open || ui.state.splash_visible || ui.state.comparison_open {
+    if !position.world_live() {
         return;
     }
     let snapshot = observation
@@ -772,6 +777,7 @@ pub(crate) fn keyboard_activate(
     buttons: Query<&ProductionButton>,
     observation: ProductionObservation,
     navigation: Res<ProductionNavigation>,
+    position: Navigation,
     mut ui: ProductionUi,
     mut events: MessageWriter<ProductionCommand>,
 ) {
@@ -785,7 +791,14 @@ pub(crate) fn keyboard_activate(
         );
         return;
     }
-    queue_production_button(&button.0, &observation, &navigation, &mut ui, &mut events);
+    queue_production_button(
+        &button.0,
+        &observation,
+        &navigation,
+        position.snapshot(),
+        &mut ui,
+        &mut events,
+    );
 }
 
 pub(crate) type ProductionFocusOwners = Or<(
@@ -799,6 +812,7 @@ pub(crate) fn focus_eligibility(
     observation: ProductionObservation,
     navigation: Res<ProductionNavigation>,
     ui: Res<ObserverUiState>,
+    position: Navigation,
     mut targets: Query<
         (&mut ObserverFocusTarget, Option<&ProductionButton>),
         ProductionFocusOwners,
@@ -808,6 +822,7 @@ pub(crate) fn focus_eligibility(
         || observation.state.is_changed()
         || navigation.is_changed()
         || ui.is_changed()
+        || position.is_changed()
         // Paint installs the reading's new scope after this PreUpdate pass.
         // Admit that changed target on the following frame even if no control moved.
         || targets.iter_mut().any(|(target, _)| target.is_changed()))
@@ -837,7 +852,7 @@ pub(crate) fn focus_eligibility(
         };
         let mut next = target.clone();
         next.context = context;
-        next.available = admitted && !ui.menu_open && !ui.splash_visible && !ui.comparison_open;
+        next.available = admitted && position.world_live();
         target.set_if_neq(next);
     }
 }
@@ -1624,11 +1639,16 @@ pub(crate) fn rebuild_county_cohorts(
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "`paint_disclosure` declares each Bevy parameter explicitly"
+)]
 pub(crate) fn paint_disclosure(
     navigation: Res<ProductionNavigation>,
     observation: ProductionObservation,
     view: Res<PrimaryView>,
     ui: Res<ObserverUiState>,
+    position: Navigation,
     mut groups: Query<&mut Node, (With<ProductionDetailGroup>, Without<ProductionButton>)>,
     mut controls: Query<(&ProductionButton, &mut Node), Without<ProductionDetailGroup>>,
     mut labels: Query<&mut Text, With<ProductionDisclosureLabel>>,
@@ -1638,6 +1658,7 @@ pub(crate) fn paint_disclosure(
         && !observation.state.is_changed()
         && !view.is_changed()
         && !ui.is_changed()
+        && !position.is_changed()
     {
         return;
     }
@@ -1654,7 +1675,13 @@ pub(crate) fn paint_disclosure(
         }
     }
     for mut node in &mut groups {
-        let next = if navigation::readings_panel_visible(*view, &navigation, &ui, snapshot) {
+        let next = if navigation::readings_panel_visible(
+            *view,
+            &navigation,
+            &ui,
+            position.snapshot(),
+            snapshot,
+        ) {
             Display::Flex
         } else {
             Display::None
@@ -1726,10 +1753,15 @@ pub(crate) fn paint_buttons(
     }
 }
 
+#[allow(
+    clippy::too_many_arguments,
+    reason = "`paint_scene` declares each Bevy parameter explicitly"
+)]
 pub(crate) fn paint_scene(
     view: Res<PrimaryView>,
     navigation: Res<ProductionNavigation>,
     ui: Res<ObserverUiState>,
+    position: Navigation,
     orbit: Res<ProductionOrbit>,
     viewport: Res<ObserverViewport>,
     scene: ProductionScene,
@@ -1745,8 +1777,9 @@ pub(crate) fn paint_scene(
         .frame
         .for_session(&observation.state)
         .and_then(|frame| frame.production.as_ref());
-    let readings = navigation::readings_panel_visible(*view, &navigation, &ui, snapshot);
-    let blocked = ui.menu_open || ui.splash_visible || ui.comparison_open;
+    let readings =
+        navigation::readings_panel_visible(*view, &navigation, &ui, position.snapshot(), snapshot);
+    let blocked = !position.world_live();
     for (mut panel, _) in &mut panels {
         panel.set_if_neq(
             if visible && !readings && !ui.archive_open && !ui.history_open && !blocked {
@@ -1805,7 +1838,7 @@ pub(crate) fn paint_scene(
 
 pub(crate) fn paint_labels(
     view: Res<PrimaryView>,
-    ui: Res<ObserverUiState>,
+    position: Navigation,
     viewport: Res<ObserverViewport>,
     scale: Res<UiScale>,
     scene: ProductionLabels,
@@ -1816,10 +1849,7 @@ pub(crate) fn paint_labels(
         mut labels,
         mut leaders,
     } = scene;
-    let visible = *view == PrimaryView::Production
-        && !ui.menu_open
-        && !ui.splash_visible
-        && !ui.comparison_open;
+    let visible = *view == PrimaryView::Production && position.world_live();
     let mut order: Vec<_> = labels
         .iter()
         .map(|(entity, label, ..)| (entity, !label.selected, label.site_id.clone()))
@@ -2037,6 +2067,7 @@ impl Plugin for ProductionPlugin {
             .add_systems(Update, (inputs, orbit_input).in_set(ObserverSet::Input))
             .add_systems(
                 Update,
+                // `navigate` sends intents, so the group runs before the reducer's last point.
                 (
                     navigation::invalidate_navigation,
                     navigation::navigate,
@@ -2045,7 +2076,7 @@ impl Plugin for ProductionPlugin {
                 )
                     .chain()
                     .after(ObserverSet::Install)
-                    .before(ObserverSet::Paint),
+                    .before(NavigationSet::AfterInstall),
             )
             .add_systems(PostUpdate, reset_inspector_scroll.before(UiSystems::Layout))
             .add_systems(

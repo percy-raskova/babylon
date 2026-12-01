@@ -1,0 +1,426 @@
+# Client Interface Architecture
+
+This page is the governed specification for the Bevy client's interface structure (PER-372).
+ADR350 records the decision and the reasoning. `tools/check_client_interface.py` enforces the
+rules that can be measured, through `mise run check:client-interface`.
+
+Read this page before you add a screen, a mode, a panel, a control, a colour or a database read
+to `rust/crates/babylon-client`, or a widget or a token to `rust/crates/babylon-interface`.
+
+## What the client is
+
+The game world does not live in Bevy. The Rust engine and PostgreSQL own it. The client reads
+committed periods and holds each read as a snapshot in a resource. Entities and components are
+drawn things only. Player intent leaves the client as a typed command message. This shape stays.
+
+The in-game wiki (`src/wiki/`, ADR352) is the first part of the client built to one contract. A
+wiki page is the Archive dossier page for a subject and an ordered list of typed cards. Rules
+UI-07, UI-08 and UI-09 take their form from that card contract.
+
+## Layers
+
+A layer can use the layers below it. It cannot name a layer above it.
+
+| Layer | Home | Owns |
+| --- | --- | --- |
+| Screens | `babylon-client`, one plugin for each workspace | Layout of one workspace from kit widgets |
+| Navigation | `babylon-client/src/navigation/` | The state tree and the one reducer that changes it |
+| Read models | `babylon-client` resources and wiki cards | Snapshots of committed periods, one loader pattern |
+| Kit | `babylon-interface` crate, `kit` module | Widgets: frame, plate, key, tabs, list, card, dialog |
+| Theme | `babylon-interface` crate, `theme` module | Colour, size, space, type and stroke tokens |
+| Reads | `babylon-persistence` reader | Authenticated reads of committed periods |
+
+The kit and the theme depend on Bevy only. They cannot name a game subject, a snapshot or the
+reader. Stage 1 created the `babylon-interface` crate, and a test in it fails when its manifest
+names another Babylon crate. `babylon-client` depends on the crate since stage 2 and installs it
+with `KitClientPlugin`. The state tree lives in `babylon-client/src/navigation/`.
+
+## Rules
+
+Each rule states when it binds. A rule that waits for a stage gives the interim instruction.
+
+**UI-01. A mode is a state.** Which screen, menu page, overlay, workspace, rail or map mode is
+showing is a Bevy state: `States`, `SubStates` or `ComputedStates`. Do not add a boolean whose
+name ends in `open`, `visible`, `expanded`, `shown`, `hidden` or `collapsed`. Binds now. Add a
+value to the existing enum for that choice in place of a flag.
+
+The gate reads names, so it is a proxy. A struct field, a function parameter and a command
+payload with such a name all count: pass the enum value. A mode under another name, such as
+`enabled: bool` or an `Option`, passes the gate and still breaks this rule.
+
+**UI-02. One module changes state.** State types live in `navigation/`. Only its reducer changes
+a state, through `NextState` or `set_state`. A screen sends a command message and the reducer
+decides the transition. Binds now. Stage 2 created `navigation/` and its reducer.
+
+**UI-03. Input reads a derived state.** A system that must not run under a menu, splash or
+comparison acts only in the derived `WorldLive` state. Binds now. A system with no change
+detection, no `Local`, no message reader and no removal reader takes
+`run_if(in_state(WorldLive))`. Any other system, and an observer, keeps the guard in its body
+and reads `Navigation::world_live()`: a system that does not run does not advance its change
+ticks, and its first run after the menu would see every change made under it. The old flags
+`menu_open`, `splash_visible` and `comparison_open` are deleted. The gate holds their names at
+zero outside `organizer/qualification_wire.rs`, which writes them as wire words.
+
+**UI-04. An entity leaves with its state.** A menu, panel or dialog carries `DespawnOnExit` for
+the state that shows it. A heavy scene, such as the map, hides by state and stays spawned.
+Binds for each surface when it moves to the kit. The menus, the warning and the intro that
+stage 2 left hand-built still hide by state and stay spawned.
+
+**UI-05. The theme owns the look.** Colour, size, space, type style and stroke come from theme
+tokens. In `babylon-interface` this binds now: a widget takes each value from `theme`, and the
+gate holds colour literals outside `theme/` and rounded corners at zero. In `babylon-client` two
+parts bind now. Do not write a colour literal outside `palette.rs` and `observer_theme.rs`,
+which stay the client's colours until a screen moves to the kit. Do not round a corner: the
+design has no radius. Size, space, type style and stroke bind for a client screen when that
+screen moves to the kit.
+
+**UI-06. Controls come from the kit.** Build a control or a frame from a kit widget. Kit widgets
+use Bevy's headless widgets, `Activate` observers, and the `Hovered` and `Pressed` components.
+Do not add a read of the deprecated `Interaction` component. The `Interaction` rule binds now in
+both crates. The kit rule binds now in `babylon-interface`. In `babylon-client` it binds for the
+title's home page and the pause menu, which are kit screens, and for each screen when it moves to
+the kit. A control on a screen that has not moved stays hand-built with `ui::pressable()` and a
+button component that an existing handler reads, and the gate counts the hand-built `Node` trees
+and holds the count at its ceiling.
+
+**UI-07. One loader pattern.** A read follows the wiki card contract in `wiki/card.rs`. Its key
+is one committed observation: the campaign, the subject, the period, the foundation, the tick
+identity and the view (`CardRequest`). Its result is rows, or missing with the reason, or refused
+with the named refusal (`CardOutcome`). It never shows an invented value, a default or a zero.
+One status type holds idle, in flight and failed, as `WikiFetchState` does. Binds now for a wiki
+card: add one file under `wiki/cards/`, its module line and one registry line. Binds at stage 5
+for the other loaders, which then take this form. Until then, do not add a status enum.
+
+**UI-08. One subject identity.** The identity of a game subject is `ArchivePageRef` from
+`babylon-persistence`: a subject kind and an id. The wiki and the Archive dossier use it now.
+Each drawn thing that stands for a game subject carries it, and one resource holds the current
+selection. Do not add a subject or selection type for one screen. Binds now for the wiki and the
+dossier. Binds at stage 5 for the other screens.
+
+**UI-09. Perspective is a state.** The page states which view it shows. A play campaign opens
+in the known-only view. An observer campaign opens in the full view. A full-view value never
+appears on a known-only page. At the reader, the view is `ObserverVisibility`, and a wiki card
+request carries it and cites it. Binds now for a wiki card. The state binds at stage 3. The
+Director ruled on 2026-11-29 that the view sets the palette. From stage 3 the state sets the
+kit's `Theme` resource, and no other code writes it.
+
+**UI-10. A screen answers a decision question.** Register each screen in
+`crate::decision_surface` and state its question, as the constitution requires. Binds now.
+
+## Theme and kit
+
+Stage 1 created `rust/crates/babylon-interface`. Stage 2 gave it cut corners, a menu list and a
+dialog, and moved two client screens onto it: the title's home page and the pause menu. The
+section "A kit surface in the client" gives the rules for such a screen.
+
+**Tokens.** `tokens.json` in the crate is the repository's source for each colour, space, size,
+cut, stroke, shadow and type value. It carries the design system's token values.
+`mise run interface:theme` writes `src/theme/generated.rs` from it, and
+`mise run check:interface-theme` fails when the two differ. Do not edit the generated file. The
+generator refuses a section, a token key, a style key or a shadow form that it does not know.
+
+The Director ruled on 2026-11-29 that this file leads the design system. Change a token here
+first, then update the design system from it. Seven tokens are here and not yet in the design
+system's file. Five are sizes: `size-key`, `size-nameplate`, `size-plate-nameplate`,
+`size-card-min` and `size-dialog`. Two are type styles: `body-sm-strong` and `readout-xs`. The
+gold key's hover frame takes the ink colour here, and the design system owes the same change.
+
+**Theme.** The `Theme` resource holds the play palette or the observer palette. A widget names a
+`ColorToken` in a themed component, and the painting systems paint the entity when the theme or
+the component changes. A widget builds text with `text::text` from a `TypeStyle`. The crate
+embeds its fonts.
+
+The public set `InterfaceSystems` orders the systems in `Update`. `Follow` holds each system
+that changes a token or a text from state, such as the look of a key. `Paint` holds the painting
+systems and runs after it. A system that writes the `Theme` resource runs before
+`InterfaceSystems::Follow`. So does a system that writes `PartState`, `MenuListSelection` or
+`RowUnavailable`. A later writer is painted one frame late.
+
+The view badge takes its words from the theme: KNOWN ONLY in the play palette and FULL VIEW in
+the observer palette. From stage 3 the `Perspective` state sets the `Theme` resource, and no
+other code writes it (UI-09). Until then only the gallery writes it.
+
+**Kit.** A widget is a function that spawns its entities and returns the root or its named
+slots. These widgets exist: plate, card, well, HUD bar, view badge, chip, key, key hints,
+missing state, ramp rule, menu list, menu dialog and statement dialog. The key uses Bevy's
+headless button and has five looks: rest, hover, pressed, focus and disabled. Add
+`InterfaceThemePlugin` and then `KitPlugin`, after `DefaultPlugins`. The kit reads
+`ButtonInput<KeyCode>`, so Bevy's input plugin must be present.
+
+A widget carries a `TabIndex` only. The page root, or the plate of a dialog, owns the
+`TabGroup`. A key outside a tab group cannot take keyboard focus. A disabled key stays in the
+tab order and shows the focus ring, and it does not activate. `FirstFocus` marks the one entity
+of a page or a dialog that holds keyboard focus when it opens.
+
+**Cut parts.** The plate, the card, the key and the chip have cut corners. The kit draws each
+frame, tab and shadow from the tokens at run time as a nine-sliced image. The crate ships no
+image file for them. `PartState` on the root of a plate or a card sets its frame and tab:
+neutral, selected or critical. A plate takes a body padding, `Padded` or `Flush`, and can have
+a footer. A flush body needs a title, and the kit panics without one.
+
+**Menu list.** `MenuListSelection` on the list root is the one selection. `RowUnavailable` on a
+row is the one switch for its availability. Do not write `InteractionDisabled` on a row: the
+kit panics when the two differ. The list root is one tab stop and takes Up, Down, Home, End,
+Enter and Space. A row sends Bevy's `Activate` on Enter, on Space or on a press. `Activate`
+does not bubble. Put your own component on each row, observe `Activate`, and read the entity of
+the event.
+
+A key that the list or a dialog handles goes no further. The kit stops its focused-input event
+and clears the key from the just-pressed set of `ButtonInput<KeyCode>` for that frame. A reader
+of `pressed()` or of the raw key messages still sees the key.
+
+**Dialog.** A dialog is a UI root with no parent, and its backdrop covers the window. Do not
+give the root a parent: the kit panics. One dialog is open at a time, and the kit panics on a
+second. Each dialog of the game must therefore be a value of the `Overlay` state. The caller
+despawns the dialog. Put the state-scoped despawn marker on the root itself. Escape on a menu
+dialog triggers Bevy's `RequestClose` on the root. Escape on a statement dialog activates the
+safe key. The kit keeps keyboard focus inside the dialog while the dialog lives. A menu dialog
+has a status line under its list: the entity `MenuDialogSlots.status`, marked `DialogStatus`. The
+caller writes its `Text`, and its wrapper takes no room while the text is empty.
+
+**Gallery.** From `rust/`, `cargo run -p babylon-interface --example gallery` shows the kit in
+one window and needs no database. It has three pages: `parts`, `menus` and `dialogs`.
+`--page <name>` opens a page, and the keys `1`, `2` and `3` change the page. On `dialogs` the
+`D` key changes between the menu dialog and the statement dialog. `--theme observer` opens the
+observer palette, and the `T` key changes the palette.
+
+`--tour` runs the tour of the opened page. The tour writes pointer and keyboard input inside
+the program and does not move the pointer of the desktop. It first prints the size of the
+page's content and the size of the window, and it fails when the content does not fit. At each
+step it prints the state that the real components report, and it exits with code 1 when a step
+does not report its state. The tour does not judge the picture: capture the window at each step
+to see the look. A script that runs a tour must find the `tour: passed` line and exit code 0.
+
+The kit does not have these parts of the design system yet:
+
+- Structure: frame, tabs, popover, scroll area and inspector.
+- Data: data table, gauge, signal row, wiki link and load states.
+- Input: text input, checkbox, radio and slider.
+- Bars: context strip and phase readout.
+- Marks: icons. An unavailable row has no absent mark, and a critical tab has no warning mark.
+
+The kit also owes this work:
+
+- Accessibility. No part sets a role or a name. Bevy does not re-export `accesskit`, and the
+  dependency fence of the crate allows Bevy only.
+- A list whose rows come and go. A selected row that is despawned panics. The label and the
+  count of a row cannot change after the spawn.
+- More than one dialog at a time.
+
+The Director approved the look of the kit on 2026-11-29 with one condition: the cut-corner
+frame exists before a client screen takes the kit. Stage 2 built it. Bevy compiles the drawing
+pipeline of a gradient and of a sliced image when each is first used, so a cut part is blank for
+about half a second in a new window. The client warms those pipelines with a plate it spawns at
+start-up (see the next section). Add a part when a stage needs it, and add it to the gallery in
+the same change.
+
+## A kit surface in the client
+
+A kit surface is a screen or a dialog of the client that is built from the kit. The title's home
+page (`src/title_home.rs`) and the pause menu (`src/pause_menu.rs`) are kit surfaces. The client
+installs the kit with `KitClientPlugin` (`src/kit_surface/`), after `DefaultPlugins`. These rules
+bind a kit surface:
+
+- **Declaration.** The root of a kit tree carries `KitSurface(SurfaceId)`. One system gives every
+  `Text` and `ImageNode` under that root that declares none the `DeclaredSurface` that UI-10
+  requires. A kit part
+  never carries the client's declaration itself.
+- **Lifetime.** A kit surface is spawned on entering the state that shows it and carries
+  `DespawnOnExit` for that state (UI-04). The title's illustration is the exception: it stays
+  spawned and hides by state.
+- **Keyboard.** While a kit surface is the modal one, the client's focus policy names no modal
+  root. The kit's plate owns the Tab trap, and the kit's dialog keeps the keyboard. A page that is
+  not a dialog keeps the keyboard on its own list itself, when nothing holds the keyboard
+  (`title_home::keep_focus_on_list`). After
+  a dialog, the pause menu remembers the control that had the keyboard when it opened from the
+  live game and gives it back on Resume. If there was none, or it is gone, the world has the keys.
+- **Order.** A system that writes `Theme`, `PartState`, `MenuListSelection` or `RowUnavailable`
+  runs before `InterfaceSystems::Follow`. The client orders `Follow` after `ObserverSet::Paint` and
+  `NavigationSet::AfterInstall`.
+- **One dialog.** A second `DialogRoot` panics, so every dialog belongs to one `Overlay` value.
+- **One selectable row.** A menu list needs one row that can be selected, so an action that must
+  stay possible, such as Quit, stays available.
+- **Activation.** Read which row was activated from the entity of the `Activate` trigger, never
+  from `MenuListSelection`. A row activates on press. The row machinery that the home page and
+  the pause menu share is in `src/observer_title.rs`: `TitleControlsPlugin`, `Standing`,
+  `status_sentence`, the `Activate` observer and the upkeep of each row's availability.
+- **Warm-up.** `KitClientPlugin` spawns a kit plate behind the warning screen at start-up, and it
+  leaves with the warning. The plate holds a sliced frame, a cut shadow, a nameplate tab and
+  a ramp rule, so the pipelines of a sliced image and of a gradient are first used there, before
+  the title shows.
+
+## The state tree
+
+The agent designed this tree from the traced code on `dev` at `56483608e` and the in-game wiki
+lane at `5702fcec6`. A stage can change a name when the code shows a better one. Change this
+page in the same commit.
+
+```text
+Screen                          replaces OpeningStage and splash_visible
+├─ Warning
+├─ Intro                        the Production stage, renamed
+├─ Title
+│  ├─ TitleMenu                 Home · SavedGames · Campaigns · Settings · Comparison
+│  └─ Launch                    Idle · Pending; replaces launch_pending
+└─ InGame
+   ├─ Overlay                   None · PauseMenu · Settings
+   │  └─ Popover                None · TimeControls · LensPicker (exists while Overlay is None)
+   └─ Workspace                 replaces PrimaryView
+      ├─ Map
+      │  ├─ MapRail             Inspector · Dossier · History
+      │  └─ MapLayer            Relationships · Money · Readings
+      │     └─ MoneyMode        Unscoped · Flow · Freight · CountyAccounts · Company
+      ├─ Production
+      │  └─ ProductionRail      Closed · Readings · History
+      ├─ Organizer
+      │  └─ OrganizerInspector  the nine existing values
+      └─ Archive                the in-game wiki page; its page stack stays in WikiNavigation
+Perspective                     FullObserver · PlayerKnowledge
+```
+
+`MoneyMode` values carry their choice: `Flow` holds money or labour, and map or Sankey.
+`Freight` holds map or network. `Company` holds parent, consolidated or investment. These are
+the eleven legal modes of the money map.
+
+Two derived states replace repeated conditions. `WorldLive` is `Screen::InGame` with
+`Overlay::None`. `Comparing` is the comparison page of the title menu.
+
+Stage 2 changed the drawn tree in two places, from the traced code. Starting a campaign is a
+mode of the title screen, so `Launch` is a sub-state of `Screen::Title`. No route in the
+interface reaches a comparison during a game, so `Overlay` has no comparison value.
+
+`Screen::Title` can hold a loaded campaign. The pause menu's "Main menu" and the "Observer
+campaigns" control go to the title and keep the world, and "Continue" returns to it. One
+`Navigate` message carries each intent to move in the tree, and one reducer in `navigation/`
+allows or refuses it.
+
+How the tree works in code:
+
+- `Navigate` is the one message that asks for a move. The table of allowed moves is
+  `navigation/table.rs`. The reducer refuses any other move and counts the refusal.
+- The reducer runs at three points of `Update`: `NavigationSet::AfterInput`, `AfterReceive` and
+  `AfterInstall`, each after the `ObserverSet` of that name. Order a system that sends an intent
+  before one of these points. An intent sent after `AfterInstall` applies in the next frame.
+- A system reads the position through the `Navigation` system parameter, and a pure function
+  takes a `NavigationSnapshot`. `Navigation::is_changed()` is the change signal: a system that
+  repaints only on a change, and whose output depends on the position, asks it.
+- `organizer/qualification_wire.rs` derives the control protocol's state words from a snapshot.
+  No other production file names those words.
+- A comparison that closes because the session's context changed under it enters the game
+  (`Navigate::ComparisonInvalidated`), whether or not the session can continue. The old flags
+  did the same by a fall-through. The Director has not ruled on it.
+
+The first four rows of this table are done. `OpeningPresentation` now holds only the intro's
+clock, and `PopoverKind` replaced `ObserverDisclosure`.
+
+| Today | Becomes |
+| --- | --- |
+| `OpeningPresentation.stage`, `splash_visible` | `Screen` |
+| `menu_page`, `menu_open`, `comparison_open` | `TitleMenu` on the title screen, `Overlay` in a game |
+| `launch_pending` | `Launch` |
+| `disclosure` and its clears by hand | `Popover`, which a new overlay closes without code |
+| `PrimaryView` | `Workspace` |
+| `archive_open`, `history_open` | `MapRail` |
+| `ProductionNavigation.details_open` | `ProductionRail` |
+| `OrganizerInspector` resource | sub-state of `Workspace::Organizer` |
+| `MapLens` variants | `MapLayer`; the metric, kind and good stay in a resource |
+| `MoneyView` freight, books, company, diagram and measure flags | `MoneyMode` |
+| `Perspective` session field | `Perspective` state |
+| `WikiNavigation.current` with `archive_open` | `Workspace::Archive`; today a panel over the map |
+| `WikiFetchState` and the other loader status types | the one status type of UI-07 |
+
+These stay resources: `SessionPhase`, which one module already writes; lens settings; the road
+layer and network sector; preferences; page numbers; the wiki's back and forward page stack; and
+the two expand toggles of the economy panel.
+
+## Saved workspace
+
+The Director ruled on 2026-11-29 that the player's workspace in a campaign is saved in the
+database: the last page, the bookmarks and the watchlist. The Director also ruled who writes
+it: the client sends a save-workspace command over the pipe, and the engine process writes it.
+The client gets no database write and no new database role. Nothing saves while no engine is
+connected. ADR351 records both rulings. Stage 3 is the first stage that needs the command.
+
+`babylon_meta.watchlist` exists. `babylon_meta.jumplist` and `babylon_meta.breadcrumb` exist
+too; they hold the Archive's navigation history. `babylon-persistence` has typed reads and
+replaces for all three, and no client code calls them yet. No table holds bookmarks, the open
+page, the workspace or a rail.
+
+These points are proposed and not ruled. Save only what sits under `Workspace`, the current
+subject, the three lists and the open wiki page. Never save an overlay, a menu, a popover, the
+comparison or `SessionPhase`. Restore is a request that the navigation reducer can refuse, and it checks the
+known-only reader first (UI-09). Preferences for one machine go in a local file under the
+personal state directory, where the client already saves which campaign to continue.
+
+## The gate
+
+`mise run check:client-interface` counts each measure in the production source of
+`rust/crates/babylon-client/src`. `rust/crates/babylon-client/interface_gate.toml` holds the
+ceilings. An enforced count must equal its ceiling. A count above the ceiling fails. A count
+below the ceiling fails until the same commit lowers the ceiling, so each ceiling only goes down.
+A ceiling can rise, and a measure can gain an exempt path, only with an allowance row that names
+its Linear issue and reason.
+
+| Measure | Rule | Ceiling | State | Falls at |
+| --- | --- | --- | --- | --- |
+| `colour_literals` | UI-05 | 28 | enforced | stages 3 to 6, as each screen takes theme tokens |
+| `rounded_corners` | UI-05 | 6 | enforced | stage 6 |
+| `mode_flags` | UI-01 | 23 | enforced | stages 3 to 4 |
+| `deprecated_interaction` | UI-06 | 90 | enforced | stage 6 |
+| `state_types_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
+| `state_writes_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
+| `modal_guard_tokens` | UI-03 | 0 | enforced | stays at 0 |
+| `hand_built_nodes` | UI-06 | 258 | enforced | stages 3 to 6, as each screen takes the kit |
+
+A reported measure prints its count and does not fail. The stage that supplies its replacement
+turns it to enforced. Every measure is enforced now. `hand_built_nodes` was reported until stage
+2, because a client screen could not use the kit before the client depended on the crate. A lane
+that adds a hand-built node raises the count and needs an allowance row.
+
+The gate also scans `rust/crates/babylon-interface/src`. A colour literal outside `theme/`, a
+rounded corner and a deprecated `Interaction` name must each count zero there. The tool fixes
+these at zero, so no ceiling and no allowance row applies. A missing kit root fails the gate.
+`--list <measure> --kit` prints the counted lines.
+
+Each measure counts spellings in text. `python3 tools/check_client_interface.py --list <measure>`
+prints every counted line. A spelling that the expressions do not know passes the gate and still
+breaks the rule. Add the spelling to the tool when you find one.
+
+## Stages
+
+Each stage is its own delivery under PER-372. A stage shows its screens in the real window and
+compares them with the design system before the next stage starts.
+
+| Stage | Delivery |
+| --- | --- |
+| 0 | This page, ADR350 and the gate |
+| 1 | Theme tokens in the repository, a generated theme, the first kit widgets and a gallery |
+| 2 | Delivered: the cut-corner frame, menu list and dialog in the kit; the kit in the client; `Screen`, `TitleMenu`, `Overlay` and `Popover`; the title's home page and the pause menu on the kit; `WorldLive` replaces the repeated guard; `hand_built_nodes` enforced |
+| 3 | `Workspace` and its rails; `Perspective` as a state |
+| 4 | `MapLayer` and `MoneyMode` |
+| 5 | One loader pattern and one subject identity |
+| 6 | Each screen on the kit: organizer, production, observer |
+
+Stage 1 added the crate and touched no existing screen.
+
+Stage 2 is delivered in three parts.
+
+- **The kit.** The cut-corner frames, drawn from tokens at run time, the plate, card, key and
+  chip, the menu list, the menu dialog with its status line and the statement dialog, `FirstFocus`,
+  and gallery pages with a scripted tour.
+- **The state tree.** `src/navigation/`, described in "The state tree".
+- **The kit in the client.** The client depends on the kit (`KitClientPlugin`, `KitSurface` and the
+  warm-up plate, in `src/kit_surface/`). The title's home page and the pause menu are kit
+  surfaces, and they share the row machinery in `src/observer_title.rs`. `hand_built_nodes` is
+  enforced at its count.
+
+Stage 2 did not move the rest. The settings, the saved games, the campaigns and the comparison
+pages and the in-game settings are still hand-built, and UI-04 and UI-06 bind each when it moves.
+The HUD and every workspace are untouched. The title keeps its illustration and its column at
+the right: the design's title lockup is not built.
+
+A lane that merges after stage 2 converts its own new flags and guards to the state tree, and
+records an allowance row for each hand-built node or colour literal it adds.
+
+Stages 3 to 6 change files that lanes in flight also change. The Director has not ruled their
+order.

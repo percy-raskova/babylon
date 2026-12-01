@@ -10,6 +10,10 @@ mod lifecycle_tests;
 #[path = "observer_io/read_owner_tests.rs"]
 mod read_owner_tests;
 
+#[cfg(test)]
+#[path = "observer_io/route_tests.rs"]
+mod route_tests;
+
 #[path = "observer_io/runtime.rs"]
 mod runtime;
 
@@ -50,9 +54,9 @@ use bevy::prelude::*;
 pub(crate) mod tests {
     use super::*;
     use crate::map_economy_lens::EconomyMetric;
+    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
     use crate::observer_audio::ObserverAudioSettings;
     use crate::observer_progress::OperationProgress;
-    use crate::observer_ui::ObserverDisclosure;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::runtime_session::OrganizerAllocation;
     use babylon_persistence::runtime_session::OrganizerSnapshot;
@@ -71,6 +75,14 @@ pub(crate) mod tests {
         replies
     }
 
+    /// Gives the app the state tree at `position` when it has none yet. The systems of the
+    /// runtime read the tree, and an app that already has one keeps its own position.
+    pub(crate) fn ensure_tree(app: &mut App, position: NavigationSnapshot) {
+        if !app.is_plugin_added::<NavigationPlugin>() {
+            support::place_at(app, position);
+        }
+    }
+
     pub(crate) fn install_status_pipe(
         app: &mut App,
     ) -> (
@@ -85,6 +97,7 @@ pub(crate) mod tests {
         })
         .init_resource::<DossierRefresh>()
         .add_systems(Update, runtime::receive.in_set(ObserverSet::Receive));
+        ensure_tree(app, NavigationSnapshot::in_game());
         (request_rx, replies)
     }
 
@@ -260,6 +273,7 @@ pub(crate) mod tests {
                 .init_resource::<DossierRefresh>()
                 .init_resource::<Time<Real>>()
                 .add_systems(Update, runtime::receive);
+            support::place_at(&mut app, NavigationSnapshot::in_game());
             replies
                 .send(Ok(RuntimeSessionResponse::OrganizerStatus {
                     scope,
@@ -289,6 +303,7 @@ pub(crate) mod tests {
         .init_resource::<ObserverFeedback>()
         .add_systems(Update, runtime::handle_commands.in_set(ObserverSet::Input))
         .add_systems(Update, runtime::receive.in_set(ObserverSet::Receive));
+        ensure_tree(app, NavigationSnapshot::in_game());
         (receiver, replies)
     }
 
@@ -581,10 +596,7 @@ pub(crate) mod tests {
                 requests,
                 responses: Mutex::new(responses),
             })
-            .insert_resource(ObserverUiState {
-                splash_visible: false,
-                ..default()
-            })
+            .init_resource::<ObserverUiState>()
             .init_resource::<ObserverFrame>()
             .init_resource::<DossierRefresh>()
             .init_resource::<UiScale>()
@@ -605,6 +617,8 @@ pub(crate) mod tests {
                     .chain()
                     .in_set(ObserverSet::Receive),
             );
+        // The menu is in front of the world, as the first-run defaults of the old flags had it.
+        support::place_at(&mut app, NavigationSnapshot::pause_menu());
         (app, receiver)
     }
 
@@ -612,6 +626,7 @@ pub(crate) mod tests {
         app.init_resource::<PlaybackClock>()
             .add_systems(Update, runtime::playback.in_set(ObserverSet::Install))
             .configure_sets(Update, (ObserverSet::Receive, ObserverSet::Install).chain());
+        ensure_tree(app, NavigationSnapshot::in_game());
     }
 
     pub(crate) fn dispatch(app: &mut App, commands: &[ObserverCommand]) {
@@ -695,23 +710,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn opening_history_takes_the_subject_rail_from_archive_without_requesting_a_period() {
-        let (mut app, requests) = command_app();
-        {
-            let mut ui = app.world_mut().resource_mut::<ObserverUiState>();
-            ui.archive_open = true;
-            ui.disclosure = Some(ObserverDisclosure::Time);
-        }
-        dispatch(&mut app, &[ObserverCommand::History]);
-        let ui = app.world().resource::<ObserverUiState>();
-        assert!(ui.history_open);
-        assert!(!ui.archive_open);
-        assert!(ui.disclosure.is_none());
-        assert_eq!(app.world().resource::<ObserverSession>().durable_tick, 3);
-        assert!(requests.try_recv().is_err());
-    }
-
-    #[test]
     fn road_layer_commands_are_read_only_and_require_an_inspectable_full_observation() {
         use crate::observer_ui::RoadLayer;
         let (mut app, receiver) = command_app();
@@ -789,9 +787,7 @@ pub(crate) mod tests {
         );
         assert_eq!(app.world().resource::<ObserverSession>().durable_tick, 3);
         assert!(requests.try_recv().is_err());
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .splash_visible = true;
+        support::put_at(&mut app, NavigationSnapshot::warning());
         dispatch(&mut app, &[ObserverCommand::EconomicDetails]);
         assert!(
             app.world()
@@ -931,7 +927,11 @@ pub(crate) mod tests {
             "Startup failure closed the recovery UI"
         );
         assert!(app.world().contains_resource::<RuntimePipe>());
-        assert!(app.world().resource::<ObserverUiState>().menu_open);
+        assert_eq!(
+            support::position(&app),
+            NavigationSnapshot::pause_menu(),
+            "the menu stays in front of the world"
+        );
         let state = app.world().resource::<ObserverSession>();
         assert_eq!(state.phase, SessionPhase::Failed);
         assert_eq!(state.campaign, admitted_target);
@@ -964,9 +964,7 @@ pub(crate) mod tests {
     #[test]
     fn opening_warning_refuses_queued_gameplay_commands_but_allows_quit() {
         let (mut app, requests) = command_app();
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .splash_visible = true;
+        support::put_at(&mut app, NavigationSnapshot::warning());
         dispatch(
             &mut app,
             &[
@@ -994,9 +992,7 @@ pub(crate) mod tests {
     #[test]
     fn opening_warning_pauses_scheduled_playback_without_sending_an_advance() {
         let (mut app, requests) = command_app();
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .splash_visible = true;
+        support::put_at(&mut app, NavigationSnapshot::warning());
         assert!(app
             .world_mut()
             .resource_mut::<ObserverSession>()
@@ -1848,98 +1844,6 @@ pub(crate) mod tests {
         assert!(!app.world().resource::<ObserverUiState>().history_open);
         assert!(app.world().resource::<ObserverSession>().advance_pending());
         assert!(app.world().resource::<ObserverFeedback>().message.is_none());
-        assert!(matches!(
-            receiver.try_recv(),
-            Err(mpsc::TryRecvError::Empty)
-        ));
-    }
-
-    #[test]
-    fn network_observer_campaign_route_preserves_the_organizer_world_and_authority() {
-        use crate::observer_opening::{MenuPage, OpeningPresentation, OpeningStage};
-        let (mut app, requests) = command_app();
-        app.insert_resource(OpeningPresentation {
-            stage: OpeningStage::Game,
-            ..default()
-        });
-        let campaign = {
-            let mut state = app.world_mut().resource_mut::<ObserverSession>();
-            state.organizer_enabled = true;
-            state.perspective = Perspective::PlayerKnowledge;
-            state.playing = true;
-            state.campaign
-        };
-        dispatch(&mut app, &[ObserverCommand::ObserverCampaigns]);
-        let opening = app.world().resource::<OpeningPresentation>();
-        assert_eq!(opening.stage, OpeningStage::Title);
-        assert_eq!(opening.menu_page, MenuPage::Campaigns);
-        assert!(app.world().resource::<ObserverUiState>().menu_open);
-        let state = app.world().resource::<ObserverSession>();
-        assert_eq!(
-            state.campaign, campaign,
-            "chooser cannot replace the current saved world"
-        );
-        assert_eq!(state.durable_tick, 3);
-        assert_eq!(state.perspective, Perspective::PlayerKnowledge);
-        assert!(!state.playing);
-        assert!(
-            matches!(
-                availability(
-                    ObserverCommand::RoadLayer(crate::observer_ui::RoadLayer::EconomyNetwork),
-                    state
-                ),
-                ControlAvailability::Disabled(_)
-            ),
-            "navigation cannot bypass the restricted network"
-        );
-        assert!(
-            requests.try_recv().is_err(),
-            "opening the chooser does not start a campaign"
-        );
-        dispatch(&mut app, &[ObserverCommand::Menu]);
-        assert!(
-            !app.world().resource::<ObserverUiState>().menu_open,
-            "Continue returns to the preserved organizer"
-        );
-        assert_eq!(app.world().resource::<ObserverSession>().campaign, campaign);
-    }
-
-    #[test]
-    fn menu_disclosure_and_settings_commands_apply_without_transport() {
-        let (mut app, receiver) = command_app();
-        app.world_mut().resource_mut::<ObserverSession>().playing = true;
-        dispatch(
-            &mut app,
-            &[
-                ObserverCommand::Disclosure(ObserverDisclosure::Time),
-                ObserverCommand::ReducedMotion,
-                ObserverCommand::UiScale,
-                ObserverCommand::Archive,
-                ObserverCommand::StopOnDelivery,
-                ObserverCommand::Evidence,
-            ],
-        );
-        let ui = app.world().resource::<ObserverUiState>();
-        assert_eq!(ui.disclosure, Some(ObserverDisclosure::Time));
-        assert!(ui.reduced_motion && ui.archive_open && ui.stop_on_delivery && ui.evidence_open);
-        assert!(ui.larger_interface);
-        assert!(app.world().resource::<ObserverSession>().playing);
-        dispatch(
-            &mut app,
-            &[ObserverCommand::Disclosure(ObserverDisclosure::Time)],
-        );
-        assert_eq!(app.world().resource::<ObserverUiState>().disclosure, None);
-        dispatch(
-            &mut app,
-            &[
-                ObserverCommand::Disclosure(ObserverDisclosure::Lens),
-                ObserverCommand::Menu,
-            ],
-        );
-        let ui = app.world().resource::<ObserverUiState>();
-        assert!(!ui.menu_open);
-        assert_eq!(ui.disclosure, None);
-        assert!(!app.world().resource::<ObserverSession>().playing);
         assert!(matches!(
             receiver.try_recv(),
             Err(mpsc::TryRecvError::Empty)

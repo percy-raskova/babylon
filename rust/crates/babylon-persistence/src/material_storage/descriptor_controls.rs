@@ -16,11 +16,30 @@ fn fixture() -> (OpeningRegister, IdentityEntry, IdentityEntry) {
     let opening = OpeningRegister::from_opening(session.material())
         .expect("the opening register admits its sections");
     let need = &session.catalog().household_needs[0];
+    let babylon_material_circuit::CircuitAccounting::Monetary(economy) =
+        &session.material().state().accounting
+    else {
+        panic!("the fixture is monetary");
+    };
+    let seller = economy
+        .recurring
+        .as_ref()
+        .expect("the fixture has recurring rows")
+        .household_purchases
+        .iter()
+        .find(|p| {
+            (p.principal_id, p.good_id, p.unit_id)
+                == (need.principal_id, need.good_id, need.unit_id)
+        })
+        .expect("the first need has a purchase row")
+        .retailer_site_id;
     let make = |period| IdentityEntry {
         kind: K::Order,
-        bytes: babylon_material_circuit::recurring_household_order_id(
+        bytes: babylon_material_circuit::household_order_id(
             period,
             (need.principal_id, need.good_id, need.unit_id),
+            seller,
+            false,
         )
         .as_bytes(),
     };

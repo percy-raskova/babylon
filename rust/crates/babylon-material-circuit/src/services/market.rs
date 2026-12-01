@@ -6,9 +6,12 @@ use super::ServiceMarketReceipt;
 use super::ServicePerformanceReceipt;
 use super::ServicePriceDecision;
 use super::UnitId;
+use crate::adjustment::{self, AdjustmentRule, RestingPriceReceipt};
+use crate::clearing::{MarketMoment, MarketTable};
 use crate::MaterialCatalog;
+use crate::ProductionDemandPolicy;
 use crate::SiteId;
-use crate::{CircuitAccounting, PricePolicy, ServiceOrder};
+use crate::{CircuitAccounting, CommodityKind, PricePolicy, ServiceOrder, ServiceStage};
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
 
@@ -78,10 +81,27 @@ fn sum(
 pub(super) fn update(
     catalog: &MaterialCatalog,
     state: &mut MaterialCircuitState,
-    performance: &[ServicePerformanceReceipt],
+    closed: (
+        &[ServicePerformanceReceipt],
+        &MarketTable,
+        &BTreeMap<MarketKey, u64>,
+    ),
     markets: &mut [ServiceMarketReceipt],
     next_period: u64,
+    rests: &mut Vec<RestingPriceReceipt>,
 ) -> Result<()> {
+    let (performance, priced, owed) = closed;
+    // The providers that rest at this close, read before the offers are borrowed for their quotes.
+    let resting = adjustment::resting_among(
+        catalog,
+        state,
+        markets.iter().map(|market| {
+            let key = (market.site_id, market.good_id, market.unit_id);
+            (key, priced.offered(key.0, key.1, key.2))
+        }),
+    );
+    let closing = state.period;
+    let staffed = staffed_plans(catalog, state, markets, next_period)?;
     let CircuitAccounting::Monetary(e) = &mut state.accounting else {
         return Ok(());
     };
@@ -126,31 +146,194 @@ pub(super) fn update(
                 n.checked_add(o.quantity)
                     .ok_or(MaterialCircuitError::Arithmetic)
             })?;
-        market.planned_quantity = market.requested_quantity.max(future);
-        r.production
-            .binary_search_by_key(&market.process_id, |p| p.process_id)
-            .ok()
-            .map(|i| &mut r.production[i])
-            .ok_or(MaterialCircuitError::ProcessInvariant)?
-            .planned_batches = market.planned_quantity.div_ceil(
-            catalog
-                .process_outputs
-                .binary_search_by_key(&market.process_id, |o| o.process_id)
-                .ok()
-                .map(|i| &catalog.process_outputs[i])
-                .ok_or(MaterialCircuitError::ProcessInvariant)?
-                .quantity_per_batch,
-        );
-        let (price, reason) = quote(market, &offer.pricing)?;
+        market.planned_quantity = planned_quantity(
+            catalog,
+            (market, key),
+            (priced, owed.get(&key).copied().unwrap_or(0)),
+            future,
+        )?
+        .max(staffed.get(&key).copied().unwrap_or(0));
+        set_planned_batches(catalog, &mut r.production, market)?;
+        let priced_out = priced.priced_out(market.site_id, market.good_id, market.unit_id) > 0;
+        let (price, reason) = if resting.contains(&key) {
+            rests.push(RestingPriceReceipt {
+                period: closing,
+                site_id: key.0,
+                good_id: key.1,
+                unit_id: key.2,
+                price: market.old_price,
+            });
+            (market.old_price, ServicePriceDecision::Hold)
+        } else {
+            quote(market, &offer.pricing, priced_out)?
+        };
         offer.unit_price = price;
         market.next_price = price;
         market.reason = reason;
     }
     Ok(())
 }
+/// Sets the batches the process plans for the next period: the units the market plans, over the units a batch
+/// makes, rounded up.
+fn set_planned_batches(
+    catalog: &MaterialCatalog,
+    production: &mut [ProductionDemandPolicy],
+    market: &ServiceMarketReceipt,
+) -> Result<()> {
+    let per_batch = crate::production::process_output(catalog, market.process_id)
+        .ok_or(MaterialCircuitError::ProcessInvariant)?
+        .quantity_per_batch;
+    production
+        .binary_search_by_key(&market.process_id, |p| p.process_id)
+        .ok()
+        .map(|i| &mut production[i])
+        .ok_or(MaterialCircuitError::ProcessInvariant)?
+        .planned_batches = market.planned_quantity.div_ceil(per_batch);
+    Ok(())
+}
+/// What the people of each public provider can make in the next period, by product: where the market policy asks
+/// for the bound on hiring (ADR327, S4; ADR325, N3), a public provider keeps the staff the data gives it, so it
+/// plans `floor(hours / labor hours a batch) x units a batch`, with `hours` what its members offered in the
+/// closing period at the workplace (the hours of every member at a site and labor unit count for the public
+/// plan, as `sites_with_hours` counts them), capped by the batches its capacity runs in the next. A process with no labor
+/// coefficient, or a product that is no public provision, has no row.
+fn staffed_plans(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    markets: &[ServiceMarketReceipt],
+    next_period: u64,
+) -> Result<BTreeMap<MarketKey, u64>> {
+    let mut plans = BTreeMap::new();
+    let asks = catalog.market_clearing.as_ref().is_some_and(|policy| {
+        adjustment::asks(&policy.adjustments, AdjustmentRule::HiringWithinMeans)
+    });
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Ok(plans);
+    };
+    if !asks {
+        return Ok(plans);
+    }
+    let public: Vec<_> = markets
+        .iter()
+        .filter(|market| adjustment::is_shared_service(catalog, market.good_id, market.unit_id))
+        .collect();
+    if public.is_empty() {
+        return Ok(plans);
+    }
+    let mut offered: BTreeMap<_, u64> = BTreeMap::new();
+    for row in economy
+        .member_labor
+        .iter()
+        .filter(|row| row.period == state.period)
+    {
+        let hours = offered.entry(row.member_id).or_insert(0);
+        *hours = hours
+            .checked_add(row.available_hours)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    let mut hours: BTreeMap<(SiteId, UnitId), u64> = BTreeMap::new();
+    for terms in &economy.employment {
+        let Some(&given) = offered.get(&terms.member_id) else {
+            continue;
+        };
+        let at = hours.entry((terms.site_id, terms.unit_id)).or_insert(0);
+        *at = at
+            .checked_add(given)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    for market in public {
+        if let Some(units) = people_can_make(catalog, state, market, &hours, next_period)? {
+            plans.insert((market.site_id, market.good_id, market.unit_id), units);
+        }
+    }
+    Ok(plans)
+}
+
+/// The units one public provider's people can make: the batches its hours cover at each labor unit its process
+/// uses (the fewest), capped by the batches its capacity runs in `next_period`, at the units a batch makes. `None`
+/// where the process asks for no labor.
+fn people_can_make(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    market: &ServiceMarketReceipt,
+    hours: &BTreeMap<(SiteId, UnitId), u64>,
+    next_period: u64,
+) -> Result<Option<u64>> {
+    let mut per_batch: BTreeMap<UnitId, u64> = BTreeMap::new();
+    for row in catalog
+        .labor_coefficients
+        .iter()
+        .filter(|row| row.process_id == market.process_id)
+    {
+        let sum = per_batch.entry(row.unit_id).or_insert(0);
+        *sum = sum
+            .checked_add(row.quantity_per_batch)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    let mut batches: Option<u64> = None;
+    for (unit, labor) in per_batch.into_iter().filter(|&(_, labor)| labor > 0) {
+        let given = hours.get(&(market.site_id, unit)).copied().unwrap_or(0);
+        let covered = given / labor;
+        batches = Some(batches.map_or(covered, |most| most.min(covered)));
+    }
+    let Some(batches) = batches else {
+        return Ok(None);
+    };
+    let capacity = crate::capacity::process_available(
+        catalog,
+        state,
+        market.process_id,
+        market.site_id,
+        next_period,
+    )?;
+    let per_batch_units = crate::production::process_output(catalog, market.process_id)
+        .map(|out| out.quantity_per_batch)
+        .ok_or(MaterialCircuitError::ProcessInvariant)?;
+    batches
+        .min(capacity)
+        .checked_mul(per_batch_units)
+        .map(Some)
+        .ok_or(MaterialCircuitError::Arithmetic)
+}
+/// The quantity a provider plans for the next period. Without a market policy, and for a product
+/// left out of the order of paying, it is what was asked, or what is funded for the next period if
+/// that is more. With a policy it is what the buyers could pay for at the posted price in this
+/// period's market, with what was funded for the period before the stage, or what is funded for the
+/// next period if that is more (P14).
+fn planned_quantity(
+    catalog: &MaterialCatalog,
+    market: (&ServiceMarketReceipt, MarketKey),
+    books: (&MarketTable, u64),
+    future: u64,
+) -> Result<u64> {
+    let (row, key) = market;
+    let (priced, owed) = books;
+    let asked = row.requested_quantity.max(future);
+    let Some(policy) = &catalog.market_clearing else {
+        return Ok(asked);
+    };
+    if policy.place(key.1, key.2).is_none() {
+        return Ok(asked);
+    }
+    let moment = match super::kind(catalog, key.1, key.2)? {
+        CommodityKind::PeriodService {
+            stage: ServiceStage::UtilityProvision,
+        } => MarketMoment::Utility,
+        CommodityKind::PeriodService { .. } => MarketMoment::LocalService,
+        CommodityKind::Storable { .. } => return Err(MaterialCircuitError::ServiceInvariant),
+    };
+    let funded = priced
+        .demand_at_quote(moment, key.0, key.1, key.2)
+        .unwrap_or(0);
+    let wanted = owed
+        .checked_add(funded)
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    Ok(wanted.max(future))
+}
 fn quote(
     row: &ServiceMarketReceipt,
     policy: &PricePolicy,
+    priced_out: bool,
 ) -> Result<(Currency, ServicePriceDecision)> {
     let PricePolicy::ServiceResponsive {
         minimum,
@@ -171,6 +354,8 @@ fn quote(
         .ok_or(MaterialCircuitError::Arithmetic)?;
     let reason = if row.admitted_quantity > row.performed_quantity {
         ServicePriceDecision::FundedUnmet
+    } else if priced_out {
+        ServicePriceDecision::PricedOut
     } else if row.performed_quantity > 0 && row.direct_cost.micro_units() > receipts_value {
         ServicePriceDecision::CostPressure
     } else if row.performed_quantity < row.available_capacity
@@ -181,14 +366,14 @@ fn quote(
         ServicePriceDecision::Hold
     };
     let price = match reason {
-        ServicePriceDecision::FundedUnmet | ServicePriceDecision::CostPressure => {
-            Currency::from_micro_units(
-                row.old_price
-                    .micro_units()
-                    .saturating_add(step.micro_units())
-                    .min(maximum.micro_units()),
-            )
-        }
+        ServicePriceDecision::FundedUnmet
+        | ServicePriceDecision::PricedOut
+        | ServicePriceDecision::CostPressure => Currency::from_micro_units(
+            row.old_price
+                .micro_units()
+                .saturating_add(step.micro_units())
+                .min(maximum.micro_units()),
+        ),
         ServicePriceDecision::SpareCapacity => Currency::from_micro_units(
             row.old_price
                 .micro_units()

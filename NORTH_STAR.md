@@ -1,7 +1,7 @@
 # North Star
 
 This page explains the live game direction. It does not make law.
-[`CONSTITUTION.md`](CONSTITUTION.md) v4.2.0 governs Babylon. ADR221 records how
+[`CONSTITUTION.md`](CONSTITUTION.md) v4.5.0 governs Babylon. ADR221 records how
 the prior constitution moved into v4 without a rewrite of history.
 [`ai/mantras.yaml`](ai/mantras.yaml) carries the same orientation as structured
 data for repository tools.
@@ -175,7 +175,10 @@ general system has seven parts:
 - a delayed decision cycle
 
 The engine judges. The client shows. AI can parse, retrieve, and narrate, but AI
-does not judge mechanics.
+does not judge mechanics. A pinned decision model can also supply, between
+periods, the odds of one non-player actor's choice among the acts the rules
+open to it, from what that actor may know, as Amendment AJ states. That is
+signed law (Amendment AN) and is not built yet.
 
 ## Live path and planned cycle
 
@@ -268,7 +271,7 @@ The formal surface stays closed. The dialectic, constructor families, level
 lattices, adjunctions, and boundary operator supply the licensed algebra. BSL
 expresses that algebra and does not create a new mathematical primitive.
 
-No game rule can impose a sigmoid or other fixed response curve. The world
+No game rule can impose a functional form, sigmoid included. The world
 population and the licensed operations must produce curve shapes.
 
 ## Political-economy circuit

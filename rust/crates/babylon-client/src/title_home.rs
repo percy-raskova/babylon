@@ -25,13 +25,14 @@ use crate::observer_title::{Standing, TitleAction, TitleControlsPlugin, TitleMen
 const SAVED_AUTOMATICALLY: &str = "Completed periods are saved automatically.";
 
 /// The rows of the home page, in order, each with the action it carries.
-const ROWS: [(TitleAction, &str); 7] = [
+const ROWS: [(TitleAction, &str); 8] = [
     (TitleAction::Continue, "Continue"),
     (
         TitleAction::NewGame,
         "New Game · Wayne in the national world",
     ),
     (TitleAction::MichiganControl, "Michigan · organizer control"),
+    (TitleAction::SmallWorld, "A test economy · the small world"),
     (TitleAction::LoadGame, "Load Game"),
     (TitleAction::Campaigns, "Observer Campaigns"),
     (TitleAction::Settings, "Settings"),
@@ -278,15 +279,16 @@ mod tests {
     use crate::observer::{ObserverSession, SessionPhase};
     use crate::observer_focus::{ObserverFocusPlugin, ObserverFocusPolicy, ObserverFocusTarget};
     use crate::observer_progress::OperationProgress;
-    use crate::observer_title;
+    use crate::observer_title::{self, OpenSmallWorld};
     use crate::observer_ui::{ObserverCommand, ObserverFrame, ObserverMenu, ObserverUiState};
     use crate::pause_menu::PauseMenuPlugin;
     use crate::production::PrimaryView;
 
-    const CAPTIONS: [&str; 7] = [
+    const CAPTIONS: [&str; 8] = [
         "Continue",
         "New Game · Wayne in the national world",
         "Michigan · organizer control",
+        "A test economy · the small world",
         "Load Game",
         "Observer Campaigns",
         "Settings",
@@ -421,7 +423,7 @@ mod tests {
     }
 
     #[test]
-    fn the_page_lists_seven_rows_in_todays_order_with_todays_captions() {
+    fn the_page_lists_eight_rows_in_todays_order_with_todays_captions() {
         let mut app = app_at(
             navigation_support::continuable_session(),
             NavigationSnapshot::title_home(),
@@ -445,6 +447,7 @@ mod tests {
                 TitleAction::Continue,
                 TitleAction::NewGame,
                 TitleAction::MichiganControl,
+                TitleAction::SmallWorld,
                 TitleAction::LoadGame,
                 TitleAction::Campaigns,
                 TitleAction::Settings,
@@ -455,7 +458,7 @@ mod tests {
 
     #[test]
     fn each_row_sends_what_its_action_sent() {
-        let table: [(&str, Vec<ObserverCommand>, NavigationSnapshot); 7] = [
+        let table: [(&str, Vec<ObserverCommand>, NavigationSnapshot); 8] = [
             (
                 "Continue",
                 vec![ObserverCommand::Menu],
@@ -469,6 +472,11 @@ mod tests {
             (
                 "Michigan · organizer control",
                 vec![ObserverCommand::NewOrganizerCampaign],
+                NavigationSnapshot::title_home(),
+            ),
+            (
+                "A test economy · the small world",
+                vec![],
                 NavigationSnapshot::title_home(),
             ),
             (
@@ -506,47 +514,69 @@ mod tests {
         }
     }
 
+    /// Opens of the small world, counted by the test's observer.
+    #[derive(Resource, Default)]
+    struct SmallWorldOpened(u32);
+
+    #[test]
+    fn the_small_world_row_opens_it_once_and_sends_no_command() {
+        let mut app = app_at(
+            navigation_support::continuable_session(),
+            NavigationSnapshot::title_home(),
+        );
+        app.init_resource::<SmallWorldOpened>().add_observer(
+            |_event: On<OpenSmallWorld>, mut opened: ResMut<SmallWorldOpened>| {
+                opened.0 += 1;
+            },
+        );
+        let row = row_named(&mut app, "A test economy · the small world");
+        app.world_mut().trigger(Activate { entity: row });
+        app.update();
+        assert_eq!(app.world().resource::<SmallWorldOpened>().0, 1);
+        assert_eq!(sent(&mut app), vec![]);
+    }
+
     #[test]
     fn rows_follow_the_session() {
         let mut quitting = navigation_support::continuable_session();
         quitting.quit_requested = true;
-        // Which of the seven rows are unavailable, in the page's order.
+        // Which of the eight rows are unavailable, in the page's order.
         let mut unadmitted = navigation_support::continuable_session();
         unadmitted.foundation_digest = None;
-        let table: [(&str, ObserverSession, NavigationSnapshot, [bool; 7], &str); 5] = [
+        let table: [(&str, ObserverSession, NavigationSnapshot, [bool; 8], &str); 5] = [
             (
                 "no campaign yet",
                 fresh_session(),
                 NavigationSnapshot::title_home(),
-                [true, false, false, false, false, false, false],
+                [true, false, false, false, false, false, false, false],
                 "Opening campaign…",
             ),
             (
                 "a campaign nothing admitted",
                 unadmitted,
                 NavigationSnapshot::title_home(),
-                [true, false, false, false, false, false, false],
+                [true, false, false, false, false, false, false, false],
                 "Not available now",
             ),
             (
                 "a campaign that can continue",
                 navigation_support::continuable_session(),
                 NavigationSnapshot::title_home(),
-                [false; 7],
+                [false; 8],
                 "",
             ),
             (
                 "a launch pending",
                 navigation_support::continuable_session(),
                 NavigationSnapshot::launching(),
-                [true, true, true, false, false, false, false],
+                [true, true, true, false, false, false, false, false],
                 "Starting your game…",
             ),
             (
                 "quit requested",
                 quitting,
                 NavigationSnapshot::title_home(),
-                [true, true, true, true, true, true, false],
+                [true, true, true, true, true, true, true, false],
                 "Closing game…",
             ),
         ];
@@ -733,7 +763,7 @@ mod tests {
         assert_eq!(focus_and_visible(&app), (Some(list_before), true));
         assert_eq!(
             unavailable(&mut app),
-            [true, true, true, false, false, false, false]
+            [true, true, true, false, false, false, false, false]
         );
         let at = navigation_support::navigate(&mut app, Navigate::LaunchFailed);
         assert_eq!(at, NavigationSnapshot::title_home());
@@ -742,7 +772,7 @@ mod tests {
         assert_eq!(roots(&mut app), page, "the page was not rebuilt");
         assert_eq!(list(&mut app), list_before);
         assert_eq!(focus_and_visible(&app), (Some(list_before), true));
-        assert_eq!(unavailable(&mut app), [false; 7]);
+        assert_eq!(unavailable(&mut app), [false; 8]);
     }
 
     #[test]

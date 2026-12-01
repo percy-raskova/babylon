@@ -7,6 +7,7 @@ use super::{HouseholdNeedChange, ProductionHouseholdKind};
 use babylon_material_circuit::AccountId;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::MaterialCatalog;
+use babylon_material_circuit::SiteId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -69,11 +70,14 @@ pub(crate) fn project_with_labels(
         .iter()
         .map(|r| (r.id, r.location))
         .collect();
-    let policies: BTreeMap<_, _> = r
-        .household_purchases
-        .iter()
-        .map(|r| ((r.principal_id, r.good_id, r.unit_id), r))
-        .collect();
+    // One row a seller: the providers of an account's service are each of its policy rows' sellers.
+    let mut policies = BTreeMap::<PurchaseKey, Vec<SiteId>>::new();
+    for p in &r.household_purchases {
+        policies
+            .entry((p.principal_id, p.good_id, p.unit_id))
+            .or_default()
+            .push(p.retailer_site_id);
+    }
     let completed: BTreeMap<_, _> = receipt
         .into_iter()
         .flat_map(|r| &r.household_services)
@@ -93,12 +97,12 @@ pub(crate) fn project_with_labels(
         let location = *principals
             .get(&key.0)
             .ok_or(ProductionProjectionError::State)?;
-        let policy = policies.get(&key).ok_or(ProductionProjectionError::State)?;
+        let providers = policies.get(&key).ok_or(ProductionProjectionError::State)?;
         let (good, unit) = labels(key.1, key.2).ok_or(ProductionProjectionError::Content)?;
         let mut purchases = purchases.remove(&key).unwrap_or_default();
-        purchases
-            .3
-            .insert(super::digest_hex(&policy.retailer_site_id.as_bytes()));
+        for provider in providers {
+            purchases.3.insert(super::digest_hex(&provider.as_bytes()));
+        }
         let population_basis = receipt
             .map(|r| HouseholdNeedChange::for_receipt(r, need))
             .transpose()?

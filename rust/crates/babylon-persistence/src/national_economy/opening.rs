@@ -3,6 +3,12 @@
 
 mod actors;
 
+mod cash;
+
+mod custom;
+
+mod dealing;
+
 pub mod aid;
 pub mod claimant;
 
@@ -10,14 +16,20 @@ mod equipment;
 
 mod external;
 
-mod financial;
+pub(super) mod financial;
+
+mod fund;
 
 mod household_time;
 mod lifecycle;
 
 mod markets;
 
+mod pace;
+
 mod routes;
+
+mod targets;
 
 mod templates;
 
@@ -26,11 +38,12 @@ mod build;
 
 mod detail;
 
-pub(super) use build::FUNCTIONS;
 use build::{amount, quantity, sum_amount, ActorContext, Builder, Result};
 pub use build::{
     build_national_opening, NationalOpening, NationalOpeningError, NationalOpeningPolicy,
 };
+pub use dealing::{crossing_region, crossing_regions};
+pub use fund::fund_account;
 
 #[cfg(test)]
 mod grain_controls;

@@ -19,7 +19,7 @@
 
 [measure.colour_literals]
 rule = "UI-05"
-ceiling = 26
+ceiling = 28
 enforced = true
 exempt = ["palette.rs", "observer_theme.rs"]
 
@@ -58,7 +58,7 @@ exempt = ["organizer/qualification_wire.rs"]
 
 [measure.hand_built_nodes]
 rule = "UI-06"
-ceiling = 203
+ceiling = 258
 enforced = true
 
 [[allowance]]
@@ -66,3 +66,15 @@ measure = "modal_guard_tokens"
 exempt = "organizer/qualification_wire.rs"
 issue = "PER-372"
 reason = "The file is the wire contract of the control protocol: it alone names the state words that reviewed fixtures freeze."
+
+[[allowance]]
+measure = "colour_literals"
+amount = 2
+issue = "PER-371"
+reason = "The two trades the consumer-goods work added take their own colours in money_map/grouping.rs."
+
+[[allowance]]
+measure = "hand_built_nodes"
+amount = 55
+issue = "PER-371"
+reason = "The small world's hand-built panel, controls and rules in small_world/panel.rs, small_world/controls.rs and small_world/rules.rs wait for a later stage to move onto the kit."

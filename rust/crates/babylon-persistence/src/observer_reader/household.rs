@@ -5,6 +5,7 @@ use crate::economic_catalog::{
 };
 use crate::economic_content::EconomicContentAdmission;
 use crate::economic_flows::{self, Settlement};
+use crate::household_sellers;
 use crate::identity::CampaignId;
 use crate::michigan_economy;
 use crate::money_journal::MoneyEndpoint;
@@ -483,18 +484,17 @@ fn provisions(
         .map(|r| {
             let name = label(r.good_id, r.unit_id)?;
             let key = (id, r.good_id, r.unit_id);
-            let k = rows
-                .household_demand
-                .binary_search_by_key(&key, |d| (d.principal_id, d.good_id, d.unit_id))
-                .map_err(|_| ObserverEconomyError::InvalidProjection)?;
-            let demand = &rows.household_demand[k];
-            if demand.required_quantity != r.required_quantity {
+            // One row a seller: the need is the sum over its sellers, shown at the largest part's seller.
+            let demand =
+                household_sellers::totals(household_sellers::rows_of(&rows.household_demand, key))
+                    .map_err(|_| ObserverEconomyError::InvalidProjection)?;
+            if demand.required != r.required_quantity {
                 return Err(ObserverEconomyError::InvalidProjection);
             }
             let retailer = opening
                 .sites
                 .iter()
-                .find(|s| s.site_id == demand.retailer_site_id)
+                .find(|s| s.site_id == demand.seller)
                 .ok_or(ObserverEconomyError::InvalidProjection)?;
             // Inbound aid can reach the pantry between period open and order admission.
             let stock = stocks
@@ -504,14 +504,14 @@ fn provisions(
                 retailer_site_id: michigan_economy::digest_hex(&retailer.site_id.as_bytes()),
                 retailer_name: retailer.label.clone(),
                 opening_stock: stocks[stock].quantity,
-                requested: demand.requested_quantity,
-                admitted: demand.admitted_quantity,
-                expired: demand.expired_quantity,
+                requested: demand.requested,
+                admitted: demand.admitted,
+                expired: demand.expired,
                 closing_stock: r.closing_quantity,
                 good: name.key.clone(),
                 unit: name.unit_label.clone(),
                 required: r.required_quantity,
-                purchased: demand.fulfilled_quantity,
+                purchased: demand.fulfilled,
                 consumed: r.consumed_quantity,
                 unmet: r.unmet_quantity,
             })

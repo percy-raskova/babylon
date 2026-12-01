@@ -2,7 +2,9 @@
 
 use super::PricePolicy;
 use super::RecurringEconomy;
-use crate::HouseholdCohort;
+use crate::{
+    FinalDemandPrincipalId, GoodId, HouseholdCohort, HouseholdPurchasePolicy, HouseholdWant, UnitId,
+};
 
 use crate::{
     AccountId, CircuitAccounting, MaterialCircuitError, MaterialCircuitState, MerchantRole,
@@ -21,7 +23,7 @@ pub(crate) fn canonicalize(rows: &mut RecurringEconomy) {
     rows.household_stocks
         .sort_by_key(|r| (r.principal_id, r.good_id, r.unit_id));
     rows.household_purchases
-        .sort_by_key(|r| (r.principal_id, r.good_id, r.unit_id));
+        .sort_by_key(|r| (r.principal_id, r.good_id, r.unit_id, r.retailer_site_id));
     rows.offers
         .sort_by_key(|r| (r.site_id, r.good_id, r.unit_id));
     rows.replenishment
@@ -70,6 +72,103 @@ fn admitted_counts(state: &MaterialCircuitState, row: &HouseholdCohort) -> bool 
                 .is_some_and(|book| book.position(row.principal_id).is_some()))
 }
 
+fn catalog_wants(catalog: &MaterialCatalog) -> &[HouseholdWant] {
+    catalog
+        .market_clearing
+        .as_ref()
+        .map_or(&[][..], |policy| policy.household_wants.as_slice())
+}
+
+fn want_keys(wants: &[HouseholdWant]) -> BTreeSet<(FinalDemandPrincipalId, GoodId, UnitId)> {
+    wants
+        .iter()
+        .map(|want| (want.principal_id, want.good_id, want.unit_id))
+        .collect()
+}
+
+/// Every need and want has a cohort and a quantity this period.
+fn check_quantities(
+    catalog: &MaterialCatalog,
+    wants: &[HouseholdWant],
+    households: &BTreeMap<FinalDemandPrincipalId, &HouseholdCohort>,
+) -> Result<()> {
+    for need in &catalog.household_needs {
+        let cohort = households
+            .get(&need.principal_id)
+            .ok_or(MaterialCircuitError::FinalDemandInvariant)?;
+        need.required_quantity(cohort)?;
+    }
+    for want in wants {
+        let cohort = households
+            .get(&want.principal_id)
+            .ok_or(MaterialCircuitError::FinalDemandInvariant)?;
+        want.quantity(cohort)?;
+    }
+    Ok(())
+}
+
+type PurchaseKey = (FinalDemandPrincipalId, GoodId, UnitId);
+
+/// A key with one purchase row has no share rows. A key with several has exactly one share row for each of
+/// its rows, and its rows agree on `target_closing_stock`, `maximum_purchase` and `enabled`. No share row
+/// belongs to a key that is not bought.
+fn check_purchase_shares(
+    catalog: &MaterialCatalog,
+    purchases: &[HouseholdPurchasePolicy],
+) -> Result<()> {
+    let mut keys: BTreeMap<PurchaseKey, Vec<&HouseholdPurchasePolicy>> = BTreeMap::new();
+    for row in purchases {
+        keys.entry((row.principal_id, row.good_id, row.unit_id))
+            .or_default()
+            .push(row);
+    }
+    let Some(policy) = &catalog.market_clearing else {
+        return if keys.values().all(|rows| rows.len() == 1) {
+            Ok(())
+        } else {
+            Err(MaterialCircuitError::DuplicateRow)
+        };
+    };
+    let mut dealt = 0_usize;
+    for (&(principal, good, unit), rows) in &keys {
+        let shares = policy.shares_of(principal, good, unit);
+        if rows.len() == 1 {
+            if !shares.is_empty() {
+                return Err(MaterialCircuitError::FinalDemandInvariant);
+            }
+            continue;
+        }
+        let mut sellers: Vec<_> = rows.iter().map(|row| row.retailer_site_id).collect();
+        sellers.sort_unstable();
+        let first = rows[0];
+        if shares.iter().map(|row| row.seller_site_id).ne(sellers)
+            || rows.iter().any(|row| {
+                row.target_closing_stock != first.target_closing_stock
+                    || row.maximum_purchase != first.maximum_purchase
+                    || row.enabled != first.enabled
+            })
+        {
+            return Err(MaterialCircuitError::FinalDemandInvariant);
+        }
+        dealt += shares.len();
+    }
+    if dealt != policy.household_shares.len() {
+        return Err(MaterialCircuitError::FinalDemandInvariant);
+    }
+    Ok(())
+}
+
+/// The keys bought. Two rows of one key are two sellers, admitted only where the key has its share rows.
+fn purchase_key_set(rows: &[HouseholdPurchasePolicy]) -> Result<BTreeSet<PurchaseKey>> {
+    let sellers = unique(rows, |r| {
+        (r.principal_id, r.good_id, r.unit_id, r.retailer_site_id)
+    })?;
+    Ok(sellers
+        .into_iter()
+        .map(|key| (key.0, key.1, key.2))
+        .collect())
+}
+
 pub(crate) fn validate_households(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
@@ -97,17 +196,20 @@ pub(crate) fn validate_households(
     let need_keys = unique(&catalog.household_needs, |r| {
         (r.principal_id, r.good_id, r.unit_id)
     })?;
-    let purchase_keys = unique(&rows.household_purchases, |r| {
-        (r.principal_id, r.good_id, r.unit_id)
-    })?;
+    let purchase_keys = purchase_key_set(&rows.household_purchases)?;
+    check_purchase_shares(catalog, &rows.household_purchases)?;
     let stored_need_keys: BTreeSet<_> = need_keys
         .iter()
         .filter(|key| !crate::services::is_service(catalog, key.1, key.2))
         .copied()
         .collect();
+    let wants = catalog_wants(catalog);
+    let want_keys = want_keys(wants);
+    let bought_keys: BTreeSet<_> = need_keys.union(&want_keys).copied().collect();
     if stock_keys != stored_need_keys
-        || purchase_keys != need_keys
+        || purchase_keys != bought_keys
         || need_keys.iter().map(|key| key.0).collect::<BTreeSet<_>>() != household_ids
+        || want_keys.iter().any(|key| !household_ids.contains(&key.0))
     {
         return Err(MaterialCircuitError::FinalDemandInvariant);
     }
@@ -117,12 +219,7 @@ pub(crate) fn validate_households(
     }) {
         return Err(MaterialCircuitError::FinalDemandInvariant);
     }
-    for need in &catalog.household_needs {
-        let cohort = households
-            .get(&need.principal_id)
-            .ok_or(MaterialCircuitError::FinalDemandInvariant)?;
-        need.required_quantity(cohort)?;
-    }
+    check_quantities(catalog, wants, &households)?;
     let offers: BTreeSet<_> = rows
         .offers
         .iter()
@@ -152,6 +249,12 @@ pub(crate) fn validate_households(
                 return Err(MaterialCircuitError::ServiceInvariant);
             }
             continue;
+        }
+        if policy.target_closing_stock != 0
+            && !need_keys.contains(&(policy.principal_id, policy.good_id, policy.unit_id))
+        {
+            // A want is used at its purchase: it has no pantry and so no stock target.
+            return Err(MaterialCircuitError::FinalDemandInvariant);
         }
         let merchant = merchants
             .get(&policy.retailer_site_id)
@@ -189,6 +292,15 @@ pub(crate) fn validate_offers(catalog: &MaterialCatalog, rows: &RecurringEconomy
             || !goods.contains(&(offer.good_id, offer.unit_id))
         {
             return Err(MaterialCircuitError::PurchaseInvariant);
+        }
+        if matches!(offer.pricing, PricePolicy::Fixed)
+            && catalog
+                .market_clearing
+                .as_ref()
+                .is_some_and(|policy| policy.place(offer.good_id, offer.unit_id).is_some())
+        {
+            // A product that clears by price has no seller with a fixed price (P12).
+            return Err(MaterialCircuitError::MarketClearingInvariant);
         }
         if let PricePolicy::Responsive {
             minimum,

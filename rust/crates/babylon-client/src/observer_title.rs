@@ -22,6 +22,8 @@ use crate::visual_assets::VisualAssets;
 use babylon_interface::kit::{MenuRow, RowUnavailable};
 use bevy::picking::pointer::PointerButton;
 use bevy::ui_widgets::Activate;
+use std::path::Path;
+use std::process::{Child, Command, Stdio};
 
 /// The root of the title's home page column, which `title_home` spawns.
 #[derive(Component)]
@@ -43,6 +45,8 @@ pub(crate) enum TitleAction {
     NewGame,
     /// Start the organizer campaign in Michigan.
     MichiganControl,
+    /// Open the small test economy as its own process.
+    SmallWorld,
     /// Open the saved games.
     LoadGame,
     /// Open the observer campaigns.
@@ -66,6 +70,62 @@ pub(crate) enum TitleAction {
 /// Activate the ordinary Continue control from an explicitly enabled harness.
 #[derive(Event)]
 pub(crate) struct ContinueTitle;
+
+/// Start the small test economy as its own process: it has no campaign, pipe or database.
+#[derive(Event, Clone, Copy, Debug)]
+pub(crate) struct OpenSmallWorld;
+
+/// The small world's process while it runs, and why one could not start.
+#[derive(Resource, Default)]
+pub(crate) struct SmallWorldProcess {
+    child: Option<Child>,
+    failure: Option<String>,
+}
+
+/// The client's own executable with `--small-world` and no standard streams.
+pub(crate) fn small_world_command(exe: &Path) -> Command {
+    let mut command = Command::new(exe);
+    command
+        .arg("--small-world")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    command
+}
+
+fn open_small_world(_event: On<OpenSmallWorld>, mut process: ResMut<SmallWorldProcess>) {
+    if process
+        .child
+        .as_mut()
+        .is_some_and(|child| matches!(child.try_wait(), Ok(None)))
+    {
+        return;
+    }
+    match std::env::current_exe().and_then(|exe| small_world_command(&exe).spawn()) {
+        Ok(child) => {
+            process.child = Some(child);
+            process.failure = None;
+        }
+        Err(error) => {
+            process.child = None;
+            process.failure = Some(format!("The test economy could not start: {error}"));
+        }
+    }
+}
+
+fn reap_small_world(mut process: ResMut<SmallWorldProcess>) {
+    let Some(child) = process.child.as_mut() else {
+        return;
+    };
+    match child.try_wait() {
+        Ok(None) => {}
+        Ok(Some(_)) => process.child = None,
+        Err(error) => {
+            process.child = None;
+            process.failure = Some(format!("The test economy could not start: {error}"));
+        }
+    }
+}
 
 pub(crate) fn continue_requested(_event: On<ContinueTitle>, mut input: TitleInput) {
     input.activate(TitleAction::Continue);
@@ -230,13 +290,14 @@ fn action_visible(action: TitleAction, position: &Navigation) -> bool {
 }
 
 #[derive(SystemParam)]
-pub(crate) struct TitleInput<'w> {
+pub(crate) struct TitleInput<'w, 's> {
     position: Navigation<'w>,
     session: Res<'w, ObserverSession>,
     commands: MessageWriter<'w, ObserverCommand>,
     navigate: MessageWriter<'w, Navigate>,
+    world: Commands<'w, 's>,
 }
-impl TitleInput<'_> {
+impl TitleInput<'_, '_> {
     /// Carry out `action` when the position shows it and the session allows it; else do nothing.
     pub(crate) fn activate(&mut self, action: TitleAction) {
         if !action_visible(action, &self.position)
@@ -254,6 +315,7 @@ impl TitleInput<'_> {
             TitleAction::MichiganControl => {
                 self.commands.write(ObserverCommand::NewOrganizerCampaign);
             }
+            TitleAction::SmallWorld => self.world.trigger(OpenSmallWorld),
             TitleAction::LoadGame => {
                 self.navigate
                     .write(Navigate::OpenTitlePage(TitlePage::SavedGames));
@@ -290,12 +352,22 @@ pub(crate) struct Standing<'w> {
     position: Navigation<'w>,
     session: Res<'w, ObserverSession>,
     progress: Option<Res<'w, OperationProgress>>,
+    small_world: Option<Res<'w, SmallWorldProcess>>,
 }
 
 impl Standing<'_> {
-    /// The sentence a page shows for the state of the game.
+    /// The sentence a page shows for the state of the game. When the game has nothing to say, the
+    /// home page says why the small world could not start.
     pub(crate) fn sentence(&self) -> String {
-        status_sentence(&self.position, &self.session, self.progress.as_deref())
+        let sentence = status_sentence(&self.position, &self.session, self.progress.as_deref());
+        if !sentence.is_empty() || self.position.title_page() != Some(TitleMenu::Home) {
+            return sentence;
+        }
+        self.small_world
+            .as_deref()
+            .and_then(|process| process.failure.as_deref())
+            .unwrap_or_default()
+            .to_owned()
     }
 
     /// Why `action` cannot run now, or `None` when it can: `sentence`, the status sentence of
@@ -560,14 +632,19 @@ fn layout(
 pub(crate) struct ObserverTitlePlugin;
 impl Plugin for ObserverTitlePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Startup, spawn_title)
+        app.init_resource::<SmallWorldProcess>()
+            .add_systems(Startup, spawn_title)
             .add_observer(focused_action)
+            .add_observer(open_small_world)
             .add_observer(continue_requested)
             .add_systems(
                 PreUpdate,
                 eligibility.in_set(ObserverFocusSystems::Eligibility),
             )
-            .add_systems(Update, keyboard.in_set(ObserverSet::Input))
+            .add_systems(
+                Update,
+                (keyboard, reap_small_world).in_set(ObserverSet::Input),
+            )
             .add_systems(Update, (paint, layout).in_set(ObserverSet::Paint));
     }
 }
@@ -583,6 +660,70 @@ mod tests {
 
     fn game_menu_app() -> App {
         menu_app_at(NavigationSnapshot::pause_menu())
+    }
+
+    /// Opens of the small world, counted by the test's observer.
+    #[derive(Resource, Default)]
+    struct SmallWorldOpened(u32);
+
+    #[test]
+    fn the_small_world_action_opens_it_once_and_sends_no_command() {
+        let mut app = menu_app_at(NavigationSnapshot::title_home());
+        app.init_resource::<SmallWorldOpened>().add_observer(
+            |_event: On<OpenSmallWorld>, mut opened: ResMut<SmallWorldOpened>| {
+                opened.0 += 1;
+            },
+        );
+        send(&mut app, TitleAction::SmallWorld);
+        assert_eq!(app.world().resource::<SmallWorldOpened>().0, 1);
+        assert!(app
+            .world()
+            .resource::<Messages<ObserverCommand>>()
+            .is_empty());
+        assert_eq!(support::position(&app), NavigationSnapshot::title_home());
+    }
+
+    #[test]
+    fn the_small_world_action_belongs_to_the_home_page_alone() {
+        let mut app = game_menu_app();
+        app.init_resource::<SmallWorldOpened>().add_observer(
+            |_event: On<OpenSmallWorld>, mut opened: ResMut<SmallWorldOpened>| {
+                opened.0 += 1;
+            },
+        );
+        send(&mut app, TitleAction::SmallWorld);
+        assert_eq!(app.world().resource::<SmallWorldOpened>().0, 0);
+    }
+
+    #[test]
+    fn a_failed_small_world_start_is_said_on_the_home_page_alone() {
+        let failure = "The test economy could not start: no such file";
+        let sentence = |app: &mut App| {
+            app.world_mut()
+                .run_system_once(|standing: Standing| standing.sentence())
+                .expect("the sentence is read")
+        };
+        let mut home = menu_app_at(NavigationSnapshot::title_home());
+        assert_eq!(sentence(&mut home), "");
+        home.insert_resource(SmallWorldProcess {
+            child: None,
+            failure: Some(failure.to_owned()),
+        });
+        assert_eq!(sentence(&mut home), failure);
+        let mut paused = game_menu_app();
+        paused.insert_resource(SmallWorldProcess {
+            child: None,
+            failure: Some(failure.to_owned()),
+        });
+        assert_eq!(sentence(&mut paused), "");
+    }
+
+    #[test]
+    fn the_small_world_starts_as_its_own_process() {
+        let command = small_world_command(Path::new("/x/b"));
+        assert_eq!(command.get_program(), "/x/b");
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(args, ["--small-world"]);
     }
 
     /// The menus' app, placed at `position`, with the title backdrop beside the title root.

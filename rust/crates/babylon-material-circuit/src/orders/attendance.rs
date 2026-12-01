@@ -1,0 +1,59 @@
+//! What the orders change in the funded attendance: the hours each member offers and the least hours a plan pays.
+
+use crate::{MaterialCircuitError, SiteId, StaffingMemberId, UnitId};
+use std::collections::BTreeMap;
+
+/// `floor(capacity * share_bps / 10_000)`, in u128. Designed (PF2, call 8): whole hours, rounded down.
+///
+/// # Errors
+/// `Arithmetic` when the result does not fit.
+pub(crate) fn withheld_hours(capacity: u64, share_bps: u16) -> Result<u64, MaterialCircuitError> {
+    let hours = u128::from(capacity)
+        .checked_mul(u128::from(share_bps))
+        .ok_or(MaterialCircuitError::Arithmetic)?
+        / 10_000;
+    u64::try_from(hours).map_err(|_| MaterialCircuitError::Arithmetic)
+}
+
+/// What the orders of the period ask of the attendance close.
+pub(crate) struct OrderedHours {
+    withheld_bps: BTreeMap<StaffingMemberId, u16>,
+    above: BTreeMap<StaffingMemberId, u64>,
+    paid_floor: BTreeMap<(SiteId, UnitId), u64>,
+}
+
+impl OrderedHours {
+    /// No order: every member offers its capacity and no plan has a floor.
+    pub(crate) const fn none() -> Self {
+        Self {
+            withheld_bps: BTreeMap::new(),
+            above: BTreeMap::new(),
+            paid_floor: BTreeMap::new(),
+        }
+    }
+
+    /// `capacity - withheld_hours(capacity, bps) + above` of the member.
+    ///
+    /// # Errors
+    /// `Arithmetic` on overflow.
+    pub(crate) fn offered(
+        &self,
+        member: StaffingMemberId,
+        capacity: u64,
+    ) -> Result<u64, MaterialCircuitError> {
+        let withheld = match self.withheld_bps.get(&member) {
+            Some(bps) => withheld_hours(capacity, *bps)?,
+            None => 0,
+        };
+        let above = self.above.get(&member).copied().unwrap_or(0);
+        capacity
+            .checked_sub(withheld)
+            .and_then(|kept| kept.checked_add(above))
+            .ok_or(MaterialCircuitError::Arithmetic)
+    }
+
+    /// The least hours the `(site, unit)` plans to pay this period; 0 when no floor.
+    pub(crate) fn paid_floor(&self, site: SiteId, unit: UnitId) -> u64 {
+        self.paid_floor.get(&(site, unit)).copied().unwrap_or(0)
+    }
+}

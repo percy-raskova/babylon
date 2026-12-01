@@ -139,6 +139,8 @@ fn witnessed(app: &mut App, action: Action) -> bool {
                 amount_handled: None,
                 resize_armed: false,
                 presentation_started: Instant::now(),
+                roster_key: None,
+                roster_page: s.client.roster_page,
             };
             qualification_input::presentation_applied(&pending, &s)
         })

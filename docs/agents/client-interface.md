@@ -363,14 +363,14 @@ its Linear issue and reason.
 
 | Measure | Rule | Ceiling | State | Falls at |
 | --- | --- | --- | --- | --- |
-| `colour_literals` | UI-05 | 26 | enforced | stages 3 to 6, as each screen takes theme tokens |
+| `colour_literals` | UI-05 | 28 | enforced | stages 3 to 6, as each screen takes theme tokens |
 | `rounded_corners` | UI-05 | 6 | enforced | stage 6 |
 | `mode_flags` | UI-01 | 23 | enforced | stages 3 to 4 |
 | `deprecated_interaction` | UI-06 | 90 | enforced | stage 6 |
 | `state_types_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `state_writes_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `modal_guard_tokens` | UI-03 | 0 | enforced | stays at 0 |
-| `hand_built_nodes` | UI-06 | 203 | enforced | stages 3 to 6, as each screen takes the kit |
+| `hand_built_nodes` | UI-06 | 258 | enforced | stages 3 to 6, as each screen takes the kit |
 
 A reported measure prints its count and does not fail. The stage that supplies its replacement
 turns it to enforced. Every measure is enforced now. `hand_built_nodes` was reported until stage
@@ -419,8 +419,8 @@ pages and the in-game settings are still hand-built, and UI-04 and UI-06 bind ea
 The HUD and every workspace are untouched. The title keeps its illustration and its column at
 the right: the design's title lockup is not built.
 
-Stage 2 changes files that the households-and-homes lane also changes. That lane resolves those
-files, and converts its own new flags and guards to the state tree, when it merges.
+A lane that merges after stage 2 converts its own new flags and guards to the state tree, and
+records an allowance row for each hand-built node or colour literal it adds.
 
 Stages 3 to 6 change files that lanes in flight also change. The Director has not ruled their
 order.

@@ -24,6 +24,8 @@ DEVTOOLS_TASKS_TOML = REPOSITORY_ROOT / ".mise" / "tasks" / "devtools.toml"
 HOSTED_STATIC_TASKS = [
     "check:hygiene",
     "check:dynamic-linking-fence",
+    "check:client-interface",
+    "check:interface-theme",
     "lint:check",
     "format:check",
     "typecheck",
@@ -35,6 +37,7 @@ PEDANTIC_RUST_PACKAGES = [
     "babylon-client",
     "babylon-evidence",
     "babylon-graph",
+    "babylon-interface",
     "babylon-kernel",
     "babylon-ls",
     "babylon-material-circuit",

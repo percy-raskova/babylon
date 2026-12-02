@@ -566,17 +566,35 @@ impl Drop for ReaderEnvGuard {
     }
 }
 
+/// Walks the navigation tree from the opening to the live world, where the card fetches.
+fn open_the_live_world(app: &mut App) {
+    use babylon_client::navigation::Navigate;
+
+    for intent in [
+        Navigate::ContinueWarning,
+        Navigate::FinishIntro,
+        Navigate::BeginLaunch,
+        Navigate::LaunchReady,
+    ] {
+        app.world_mut().write_message(intent);
+        app.update();
+    }
+}
+
 fn held_county_app(target: &ReaderTarget) -> App {
     let campaign = target.campaign_id;
     let mut app = App::new();
     app.add_plugins((MinimalPlugins, AssetPlugin::default()));
     app.add_plugins(babylon_client::map::MapPlugin);
+    // The card reads where the player is: the live world.
+    app.add_plugins(babylon_client::navigation::NavigationPlugin);
     app.add_plugins(DossierCardPlugin);
     app.insert_resource(DossierCampaignId(campaign));
     app.insert_resource(babylon_client::observer::ObserverSession::new(campaign));
     install_held_observation(&mut app, target, 2);
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     app.update();
+    open_the_live_world(&mut app);
     let index = app
         .world()
         .resource::<CountyAtlas>()

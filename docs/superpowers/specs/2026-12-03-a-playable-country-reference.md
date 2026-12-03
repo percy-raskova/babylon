@@ -132,23 +132,23 @@ Blockade, occupation and damage wait until after the demo (**Welcomed**).
 
 ## 4. Milestone 4, cut into pieces
 
-The cut is **Proposed**. "Needs" lists hard dependencies. Existing issues are
-named where they cover the piece.
+The cut is **Proposed**. "Needs" lists hard dependencies. PER-381 to PER-389
+were filed for this cut, in Backlog under milestone 4.
 
-| # | Piece | Needs | Covers | Existing issue |
+| # | Piece | Needs | Covers | Issue |
 |---|---|---|---|---|
-| M4.1 | Start the campaign from the v1 start on the national world; count 260 periods; stop and return the world state. | M1 | D1 to D3, T1 | none |
-| M4.2 | God mode as one global debug setting, outside the tick hash; event pages show rankings, odds and formulas. | M4.3 | D9, T7 | PER-45 is the post-v1 dashboard, not this |
-| M4.3 | One event schema for every actor, with causes and the DAG check. | none | D6, D7, T3, T5 | none (ADR340 records the ruling) |
-| M4.4 | Hex adjacency in Rust: res-7 neighbours loaded with the spatial reference. | none | T4 | none |
+| M4.1 | Start the campaign from the v1 start on the national world; count 260 periods; stop and return the world state. | M1 | D1 to D3, T1 | PER-382 |
+| M4.2 | God mode as one global debug setting, outside the tick hash; event pages show rankings, odds and formulas. | M4.3 | D9, T7 | PER-383 (PER-45 is the post-v1 dashboard, not this) |
+| M4.3 | One event schema for every actor, with causes and the DAG check. | none | D6, D7, T3, T5 | PER-381 |
+| M4.4 | Hex adjacency in Rust: res-7 neighbours loaded with the spatial reference. | none | T4 | PER-384 |
 | M4.5 | Player verbs: investigate, organize, agitate, mutual aid. | M4.3, M4.4 (agitate), costs ruling | D5, T3 | PER-26, PER-56, PER-58 |
 | M4.6 | Strike as a player act on the pay fight's resolver. | Milestone 3 | D5, T3, T4 | PER-371 |
-| M4.7 | Non-player acts: capital strike by a business; State repression at the best-connected. | M4.3 | D6, T3 | PER-355 (part) |
-| M4.8 | The node schema and the doctrine tree (about 12 nodes). | Doctrine model ruling, M4.3 | D8, T6 | PER-359 (part) |
-| M4.9 | The State tree (6 nodes) on budget and perceived threat. | PER-380, perceived-threat ruling, M4.8's schema | D8, T6 | none |
-| M4.10 | Capital techniques: two per industry, adopted from realized surplus. | M1, PER-379 ruling, M4.8's schema | D8, T6 | PER-338 (part) |
+| M4.7 | Non-player acts: capital strike by a business; State repression at the best-connected. | M4.3 | D6, T3 | PER-385 (PER-355 is wider) |
+| M4.8 | The node schema and the doctrine tree (about 12 nodes). | Doctrine model ruling, M4.3 | D8, T6 | PER-386 |
+| M4.9 | The State tree (6 nodes) on budget and perceived threat. | PER-380, perceived-threat ruling, M4.8's schema | D8, T6 | PER-387 |
+| M4.10 | Capital techniques: two per industry, adopted from realized surplus. | M1, PER-379 ruling, M4.8's schema | D8, T6 | PER-388 (related: PER-338) |
 | M4.11 | Households and population groups on the national world. | M1 | D4, D6 | PER-369, PER-366 |
-| M4.12 | The acceptance harness: T1, T2, T8 as commands; T9 as a playtest script. | M4.1 | T1, T2, T8, T9 | none |
+| M4.12 | The acceptance harness: T1, T2, T8 as commands; T9 as a playtest script. | M4.1 | T1, T2, T8, T9 | PER-389 |
 
 Interface stage 3 (milestone 2) is where the 3x3 is shown. M4.5 to M4.7 need it
 for T9, not for T3.

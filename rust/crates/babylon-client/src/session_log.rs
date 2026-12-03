@@ -264,7 +264,7 @@ struct PresentationSnapshot {
     network_sector: NetworkSector,
     perspective: Perspective,
     lens: String,
-    view: Option<Workspace>,
+    view: Workspace,
     flat: bool,
     details: bool,
     reading_section: ProductionReadingSection,
@@ -378,7 +378,8 @@ fn log_presentation(
         network_layer: ui.road_layer,
         network_sector: ui.network_sector,
         lens: ui.lens.label_for_log(snapshot),
-        view: position.workspace(),
+        // Outside a game the log names the map, as it did when the view was a resource.
+        view: position.workspace().unwrap_or_default(),
         flat: navigation
             .as_ref()
             .is_some_and(|navigation| navigation.flat),
@@ -616,12 +617,12 @@ fn log_camera(
     if !position.world_live() {
         return;
     }
-    let view = position.workspace();
+    let view = position.workspace().unwrap_or_default();
     for (camera, transform, projection, map, production) in &cameras {
         if !camera.is_active
             || !matches!(
                 (view, map.is_some(), production.is_some()),
-                (Some(Workspace::Map), true, _) | (Some(Workspace::Production), _, true)
+                (Workspace::Map, true, _) | (Workspace::Production, _, true)
             )
         {
             continue;

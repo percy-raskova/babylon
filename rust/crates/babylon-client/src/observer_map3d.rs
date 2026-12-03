@@ -847,10 +847,9 @@ fn sync_camera(
     let Ok((mut camera, mut transform, mut projection)) = cameras.single_mut() else {
         return;
     };
-    let active = matches!(
-        view.workspace(),
-        Some(Workspace::Map | Workspace::Organizer)
-    );
+    // Only the production view has another camera. Outside a game no workspace exists and
+    // the map stays drawn: the comparison page shows the world around its panel.
+    let active = view.workspace() != Some(Workspace::Production);
     if camera.is_active != active {
         camera.is_active = active;
     }

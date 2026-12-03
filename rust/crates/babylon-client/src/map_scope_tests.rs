@@ -278,3 +278,35 @@ fn organizer_camera_frames_admitted_wayne_and_restores_map_orbit() {
     app.update();
     assert!(*app.world().resource::<MapOrbit>() == previous);
 }
+
+#[test]
+fn the_map_camera_stays_on_behind_the_comparison_page() {
+    use crate::navigation::{Launch, NavigationSnapshot, TitleMenu};
+    use crate::observer_ui::ObserverViewport;
+    use bevy::window::PrimaryWindow;
+    let mut app = scene(vec!["26163".into()]);
+    app.insert_resource(ObserverViewport(Some(Rect::from_corners(
+        Vec2::ZERO,
+        Vec2::new(900.0, 600.0),
+    ))))
+    .add_systems(Update, super::sync_camera);
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    let active = |app: &mut App| {
+        let world = app.world_mut();
+        let mut cameras = world.query_filtered::<&Camera, With<ObserverMapCamera>>();
+        cameras.single(world).expect("map camera entity").is_active
+    };
+    // The comparison page has no cover, so the world shows around its panel.
+    support::place_at(
+        &mut app,
+        NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
+    );
+    app.update();
+    assert!(active(&mut app), "the map is drawn behind the comparison");
+    support::open(&mut app, Place::PRODUCTION);
+    app.update();
+    assert!(!active(&mut app), "the production view has its own camera");
+    support::show(&mut app, Place::MAP);
+    app.update();
+    assert!(active(&mut app));
+}

@@ -276,7 +276,7 @@ fn rebuild_network(
         }
         commands.entity(entity).despawn();
     }
-    if observation.position.workspace() != Some(Workspace::Map)
+    if !observation.position.draws_map()
         || matches!(observation.ui.lens, MapLens::Money)
         || observation.ui.road_layer != RoadLayer::EconomyNetwork
     {
@@ -732,11 +732,10 @@ mod tests {
         app.world_mut().resource_mut::<HoveredNode>().0 = Some(key);
         app.update();
         let world = app.world_mut();
-        // Outside a game the map has no network, so no legend exists to show.
-        let legend = world
+        let legend = *world
             .query_filtered::<&Visibility, With<NetworkLegend>>()
             .single(world)
-            .map_or(Visibility::Hidden, |visibility| *visibility);
+            .expect("the network legend");
         let shown = world
             .query_filtered::<&Visibility, With<EconomyLabel>>()
             .iter(world)

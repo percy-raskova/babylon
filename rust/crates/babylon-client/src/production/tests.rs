@@ -1034,8 +1034,14 @@ fn deferred_organizer_evidence_preserves_world_before_render() {
         .init_resource::<ObserverUiState>()
         .add_message::<ProductionCommand>()
         .add_message::<Navigate>()
-        // This is a legal ordering of the original Update systems.
-        .add_systems(Update, navigation::navigate.after(observer_ui::clear_ui_camera));
+        // This is a legal ordering of the original Update systems. The handler sends an
+        // intent, so it runs before the reducer's last point, as in the client.
+        .add_systems(
+            Update,
+            navigation::navigate
+                .after(observer_ui::clear_ui_camera)
+                .before(NavigationSet::AfterInstall),
+        );
     support::place_at_keeping_place(&mut app, NavigationSnapshot::in_game());
     app.world_mut().resource_mut::<ObserverSession>().playing = true;
     crate::organizer::ui::install_evidence_observer_for_test(&mut app);
@@ -1051,16 +1057,6 @@ fn deferred_organizer_evidence_preserves_world_before_render() {
         ))
         .id();
     app.world_mut().write_message(ProductionCommand::Open);
-    app.update();
-    assert!(matches!(
-        app.world()
-            .get::<Camera>(camera)
-            .expect("UI camera")
-            .clear_color,
-        ClearColorConfig::None
-    ));
-    // This order runs the handler after the reducer's last point, so the intent to show the
-    // organizer's workspace is applied by the next frame.
     app.update();
     assert!(
         !app.world().resource::<ObserverSession>().playing,

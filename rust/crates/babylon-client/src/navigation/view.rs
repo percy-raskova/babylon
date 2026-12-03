@@ -78,6 +78,13 @@ impl Navigation<'_> {
         self.workspace.as_ref().map(|state| *state.get())
     }
 
+    /// Whether the map's scene is built: on the map, and outside a game, where no workspace
+    /// exists and the comparison page shows the world around its panel.
+    #[must_use]
+    pub fn draws_map(&self) -> bool {
+        matches!(self.workspace(), None | Some(Workspace::Map))
+    }
+
     /// The rail of the map; `None` off the map.
     #[must_use]
     pub fn map_rail(&self) -> Option<MapRail> {

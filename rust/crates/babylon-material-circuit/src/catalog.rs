@@ -610,6 +610,10 @@ mod tests {
             household_wants: vec![],
             plans_from_spare_money: false,
             service_inputs_from_the_market: false,
+            equipment_from_free_cash: false,
+            equipment_from_any_maker: false,
+            inputs_follow_labour: false,
+            equipment_paid_at_delivery: false,
             restock_by_shares: false,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
@@ -1346,6 +1350,59 @@ mod tests {
         assert_eq!(bytes[head..head + 2], 14_u16.to_be_bytes());
         assert_eq!(bytes[head + 2..head + 4], 8_u16.to_be_bytes());
         assert_eq!(&bytes[head + 2..], &spare_bytes[head..]);
+    }
+
+    /// The four flags of PER-379 with the version each writes.
+    fn equipment_and_growth_flags() -> [(fn(&mut crate::MarketClearingPolicy), u16); 4] {
+        [
+            (|policy| policy.equipment_from_free_cash = true, 15),
+            (|policy| policy.equipment_from_any_maker = true, 16),
+            (|policy| policy.inputs_follow_labour = true, 17),
+            (|policy| policy.equipment_paid_at_delivery = true, 18),
+        ]
+    }
+
+    #[test]
+    fn each_equipment_and_growth_flag_writes_its_version_before_the_bytes_without_it() {
+        let mut quiet = base();
+        quiet.market_clearing = Some(policy(&[1, 2]));
+        let plain = MaterialCatalog::try_new(quiet.clone()).expect("valid");
+        let plain_bytes = crate::wire::catalog_bytes(&plain).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        let mut digests = vec![plain.catalog_digest()];
+        for (set, version) in equipment_and_growth_flags() {
+            let mut asking = quiet.clone();
+            set(asking.market_clearing.as_mut().expect("a market policy"));
+            let asking = MaterialCatalog::try_new(asking).expect("valid");
+            let bytes = crate::wire::catalog_bytes(&asking).expect("bytes");
+            assert_eq!(bytes[head..head + 2], version.to_be_bytes());
+            assert_eq!(&bytes[head + 2..], &plain_bytes[head..]);
+            digests.push(asking.catalog_digest());
+        }
+        digests.sort_unstable();
+        digests.dedup();
+        assert_eq!(digests.len(), 5, "no flag and each flag give five digests");
+    }
+
+    #[test]
+    fn the_equipment_and_growth_versions_follow_fourteen_in_rising_order() {
+        let mut quiet = base();
+        quiet.market_clearing = Some(policy(&[1, 2]));
+        let spare = asking_spare_money(quiet);
+        let mut all = asking_market_inputs(spare.clone());
+        for (set, _) in equipment_and_growth_flags() {
+            set(all.market_clearing.as_mut().expect("a market policy"));
+        }
+        let spare = MaterialCatalog::try_new(spare).expect("valid");
+        let all = MaterialCatalog::try_new(all).expect("valid");
+        let spare_bytes = crate::wire::catalog_bytes(&spare).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&all).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        for (slot, version) in [14_u16, 15, 16, 17, 18, 8].into_iter().enumerate() {
+            let at = head + 2 * slot;
+            assert_eq!(bytes[at..at + 2], version.to_be_bytes());
+        }
+        assert_eq!(&bytes[head + 10..], &spare_bytes[head..]);
     }
 
     #[test]

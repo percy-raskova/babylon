@@ -33,6 +33,7 @@ pub(crate) mod observer_warning;
 pub mod organizer;
 pub mod palette;
 pub(crate) mod pause_menu;
+pub(crate) mod perspective_theme;
 pub mod session_log;
 mod site_financial_statements;
 pub mod small_world;

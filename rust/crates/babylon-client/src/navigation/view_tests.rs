@@ -57,6 +57,7 @@ fn expected_answers() -> Vec<(At, bool, bool)> {
             true,
             false,
         ),
+        (At::interface_tour(), true, false),
         (At::pause_menu(), false, false),
         (At::game_settings(), false, false),
     ]

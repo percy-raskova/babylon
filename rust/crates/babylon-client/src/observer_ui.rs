@@ -37,6 +37,7 @@ use crate::observer_opening::ProductionRoot;
 use crate::observer_progress::OperationProgress;
 use crate::observer_theme as theme;
 use crate::observer_warning::ObserverWarningRoot;
+use crate::organizer::interface_tour::TourRoot;
 use crate::organizer::ui::OrganizerAction;
 use crate::organizer::ui::OrganizerInspectorRoot;
 use crate::organizer::OrganizerClient;
@@ -47,6 +48,8 @@ use crate::production::ProductionCommand;
 use crate::ui;
 use crate::ui::dossier_card::{ActiveCountyDossier, DossierFetchState, DossierRefresh};
 use crate::ui::Interaction;
+use crate::visit_history::position::NavigationFocus;
+use crate::visit_history::position::ReadingRegion;
 use crate::visual_assets::ObserverFonts;
 use babylon_persistence::observer_reader::ObserverVisibility;
 use babylon_persistence::production_observation::ProductionSnapshot;
@@ -136,7 +139,7 @@ impl NetworkSector {
             Self::Agriculture => "Agriculture / forestry",
             Self::Mining => "Extraction",
             Self::Manufacturing => "Manufacturing",
-            Self::Production => "Goods / service producers",
+            Self::Production => "Commodity / service producers",
             Self::Maintenance => "Maintenance",
             Self::Wholesale => "Wholesale",
             Self::Retail => "Retail",
@@ -415,7 +418,7 @@ fn scoped_button(
                     _ => Val::Auto,
                 },
                 justify_content: JustifyContent::Center,
-                padding: UiRect::axes(px(12), px(8)),
+                padding: UiRect::axes(px(12), px(6)),
                 border: match command {
                     ObserverCommand::TogglePlay | ObserverCommand::Step => UiRect {
                         left: px(1),
@@ -433,12 +436,18 @@ fn scoped_button(
             BackgroundColor(theme::PANEL),
             BorderColor::all(theme::GRAY),
             ObserverButton { command, in_menu },
+            NavigationFocus::Observer(command),
             DeclaredSurface::new(SurfaceId::ObserverShell),
         ))
         .with_child((
             label(text, 15.0, theme::PAPER),
             ObserverButtonCaption(command),
-        ));
+        ))
+        .insert(Name::new(if matches!(command, ObserverCommand::Step) {
+            "wayne.advance"
+        } else {
+            "observer.action"
+        }));
 }
 
 fn row() -> Node {
@@ -463,7 +472,7 @@ fn spawn_hud(commands: &mut Commands) {
                 left: px(16),
                 right: px(16),
                 top: px(8),
-                height: px(88),
+                height: px(98),
                 padding: UiRect::axes(px(8), px(2)),
                 flex_direction: FlexDirection::Column,
                 row_gap: px(0),
@@ -478,32 +487,39 @@ fn spawn_hud(commands: &mut Commands) {
         .with_children(|hud| {
             hud.spawn(Node {
                 width: percent(100),
-                height: px(48),
+                height: px(34),
                 flex_shrink: 0.0,
                 ..row()
             })
             .with_children(|bar| {
+                crate::visit_history::spawn(bar);
                 bar.spawn(role_label(
                     "BABYLON",
                     26.0,
                     theme::PAPER,
                     ObserverFontRole::Display,
+                ))
+                .insert((
+                    crate::organizer::processing_feedback::IdleHeading,
+                    Node::default(),
                 ));
                 bar.spawn((
-                    label("Opening campaign", 16.0, theme::PAPER),
+                    label("Opening campaign", 13.0, theme::PAPER),
                     Node {
                         width: px(160),
                         flex_shrink: 0.0,
                         ..default()
                     },
+                    crate::organizer::processing_feedback::IdleHeading,
                     ObserverText::Clock,
                     ObserverFocusTarget::reading(None),
                 ));
+                crate::organizer::processing_feedback::spawn(bar);
                 bar.spawn(Node {
                     flex_grow: 1.0,
                     ..default()
-                });
-                button(bar, "Advance period", ObserverCommand::Step);
+                })
+                .insert(crate::organizer::processing_feedback::IdleHeading);
                 button(
                     bar,
                     "Time +",
@@ -517,30 +533,44 @@ fn spawn_hud(commands: &mut Commands) {
                     crate::production::button(bar, "Circuit [P]", ProductionCommand::Open);
                 bar.commands().entity(circuit).insert(CircuitNavigation);
                 crate::production::button(bar, "World [M]", ProductionCommand::Map);
-                crate::organizer::ui::button(bar, "Organize", OrganizerAction::Open);
                 button(bar, "Menu [Esc]", ObserverCommand::Menu);
+                button(bar, "Advance one period", ObserverCommand::Step);
             });
             hud.spawn(Node {
                 width: percent(100),
-                height: px(32),
+                height: px(60),
                 flex_shrink: 0.0,
                 ..row()
             })
-            .with_children(|bar| {
-                bar.spawn((
-                    label("", 13.0, theme::PAPER),
-                    ObserverText::CampaignMeans,
-                    Node {
-                        flex_grow: 1.0,
-                        flex_basis: px(0),
-                        min_width: px(0),
-                        ..default()
-                    },
-                ));
-                bar.spawn((label("", 14.0, theme::YELLOW), ObserverText::Status));
-                bar.spawn((label("", 13.0, theme::GRAY), ObserverText::Identity));
-            });
+            .with_children(spawn_hud_readings);
         });
+}
+
+fn spawn_hud_readings(bar: &mut ChildSpawnerCommands) {
+    let resources = crate::organizer::resource_hud::spawn(bar);
+    bar.commands().entity(resources).insert((
+        ObserverText::CampaignMeans,
+        Node {
+            flex_grow: 1.0,
+            flex_basis: px(0),
+            height: px(60),
+            column_gap: px(8),
+            min_width: px(0),
+            ..default()
+        },
+    ));
+    bar.spawn((
+        label("", 12.0, theme::YELLOW),
+        ObserverText::Status,
+        Node {
+            width: px(190),
+            max_width: px(190),
+            min_width: px(0),
+            flex_shrink: 0.0,
+            ..default()
+        },
+    ));
+    bar.spawn((label("", 13.0, theme::GRAY), ObserverText::Identity));
 }
 
 fn spawn_inspector(commands: &mut Commands) {
@@ -560,6 +590,7 @@ fn spawn_inspector(commands: &mut Commands) {
             BorderColor::all(theme::GRAY.with_alpha(0.35)),
             ZIndex(6),
             ObserverInspector,
+            ReadingRegion::ObserverInspector,
             TabGroup::new(10),
             DeclaredSurface::new(SurfaceId::ObserverShell),
         ))
@@ -680,8 +711,8 @@ fn spawn_footer(commands: &mut Commands) {
                         "Map lens +",
                         ObserverCommand::Disclosure(PopoverKind::LensPicker),
                     );
-                    button(controls, "< Good", ObserverCommand::CycleGood(true));
-                    button(controls, "Good >", ObserverCommand::CycleGood(false));
+                    button(controls, "< Commodity", ObserverCommand::CycleGood(true));
+                    button(controls, "Commodity >", ObserverCommand::CycleGood(false));
                     controls.spawn((label("", 12.0, theme::PAPER), ObserverText::Legend));
                 });
             bar.spawn((
@@ -1072,6 +1103,7 @@ fn menu_settings(panel: &mut ChildSpawnerCommands) {
         scoped_button(panel, title, command, true);
     }
     panel.spawn((block_label("", 13.0, theme::YELLOW), ObserverText::Audio));
+    crate::organizer::interface_tour::settings_button(panel);
     scoped_button(
         panel,
         "Verification details +",
@@ -1335,14 +1367,16 @@ fn dispatch_button(
     commands: &mut MessageWriter<ObserverCommand>,
 ) {
     let at = state.position.snapshot();
-    if button_visible(
-        button,
-        at,
-        &state.ui,
-        &state.session,
-        *state.view,
-        state.lens_row_visibility(),
-    ) && menu_scope_visible(button, at)
+    if !at.touring()
+        && button_visible(
+            button,
+            at,
+            &state.ui,
+            &state.session,
+            *state.view,
+            state.lens_row_visibility(),
+        )
+        && menu_scope_visible(button, at)
     {
         // The canonical observer command handler still admits or refuses the request.
         commands.write(button.command);
@@ -1371,6 +1405,7 @@ struct ShellControls<'w, 's> {
     frame: Res<'w, ObserverFrame>,
     position: Navigation<'w>,
     productions: Query<'w, 's, Entity, With<ProductionRoot>>,
+    tours: Query<'w, 's, Entity, With<TourRoot>>,
 }
 
 impl ShellControls<'_, '_> {
@@ -1420,6 +1455,8 @@ fn sync_focus_policy(
             } else {
                 menus.single().ok()
             }
+        } else if at.touring() {
+            state.tours.single().ok()
         } else if *state.view == PrimaryView::Organizer
             && organizer
                 .as_ref()
@@ -1453,18 +1490,20 @@ fn sync_focus_targets(
     for (mut target, button, reading) in &mut targets {
         let mut next = target.clone();
         if let Some(button) = button {
-            next.available = button_visible(
-                *button,
-                at,
-                &state.ui,
-                &state.session,
-                *state.view,
-                map_lenses,
-            ) && menu_scope_visible(*button, at)
+            next.available = !at.touring()
+                && button_visible(
+                    *button,
+                    at,
+                    &state.ui,
+                    &state.session,
+                    *state.view,
+                    map_lenses,
+                )
+                && menu_scope_visible(*button, at)
                 && observer_controls::availability(button.command, &state.session)
                     == ControlAvailability::Enabled;
         } else if let Some(reading) = reading {
-            let scope_visible = !covered_by_splash(at) && !at.comparing();
+            let scope_visible = !covered_by_splash(at) && !at.comparing() && !at.touring();
             next.available = scope_visible
                 && match reading {
                     // Past the scope test the menu is in front exactly when the world is not live.
@@ -1621,18 +1660,23 @@ fn paint_buttons(
             _ => false,
         };
         let enabled = active_scope && available == ControlAvailability::Enabled;
+        let accent = if matches!(button.command, ObserverCommand::Step) {
+            theme::YELLOW
+        } else {
+            theme::GRAY
+        };
         let next = match interaction {
             _ if !enabled => theme::INK,
-            Interaction::Pressed => theme::RED.with_alpha(0.5),
-            Interaction::Hovered => theme::YELLOW.with_alpha(0.25),
-            Interaction::None if selected => theme::YELLOW.with_alpha(0.2),
+            Interaction::Pressed => accent.with_alpha(0.5),
+            Interaction::Hovered => accent.with_alpha(0.25),
+            Interaction::None if selected => accent.with_alpha(0.2),
             Interaction::None => theme::PANEL,
         };
         background.set_if_neq(BackgroundColor(next));
         border.set_if_neq(BorderColor::all(if !enabled {
             theme::GRAY.with_alpha(0.3)
-        } else if selected {
-            theme::YELLOW
+        } else if selected || matches!(button.command, ObserverCommand::Step) {
+            accent
         } else {
             theme::GRAY
         }));
@@ -1842,7 +1886,7 @@ pub(crate) fn keyboard(
         scope,
         mut selected,
     } = context;
-    if covered_by_splash(position.snapshot()) || position.comparing() {
+    if covered_by_splash(position.snapshot()) || position.comparing() || position.touring() {
         return;
     }
     // Past the cover and comparison test the menu is in front exactly when the world is not live.
@@ -1888,6 +1932,7 @@ pub(crate) fn keyboard(
     }
     world_shortcuts(&keys, &mut commands);
     if *view == PrimaryView::Map
+        && !claimed.claimed(KeyCode::ArrowLeft)
         && (keys.just_pressed(KeyCode::ArrowLeft) || keys.just_pressed(KeyCode::ArrowRight))
     {
         if let Some(next) = scope
@@ -1953,7 +1998,10 @@ fn county_developments(snapshot: Option<&ObserverEconomySnapshot>, county: &str)
         .map(|event| event.description.as_str())
         .collect();
     if developments.is_empty() {
-        return format!("Period {}: no production developments are disclosed for this county in this observation. This does not establish that nothing changed. Open History or the cited Archive.", snapshot.resolve_tick);
+        return format!(
+            "Period {}: no production developments are disclosed for this county in this observation. This does not establish that nothing changed. Open History or the cited Archive.",
+            snapshot.resolve_tick
+        );
     }
     let mut text = format!("Period {} · reported developments", snapshot.resolve_tick);
     for description in developments.iter().take(4) {
@@ -2081,7 +2129,7 @@ fn lens_source(selected: &MapLens, lens: &MapLensProjection) -> String {
                 MapLens::Money => "Each ribbon joins the recorded origin and destination. A county anchor represents the account location or catchment hub.".into(),
                 MapLens::Relationships => "County geography anchors aggregate owners. Solid lines follow captured physical roads; dashed lines identify schematic supply relations. County terminals do not locate factories.".into(),
                 MapLens::Qcew(_) => "OBSERVED | BLS QCEW | 2024 annual\nJobs are annual averages; weekly wages are means. Monetary values are dollars, not physical output.".into(),
-                MapLens::Material {kind, ..} => format!("{}\n{}\nZero is a measured account; unavailable and unmodeled counties have no numeric reading.", lens.evidence, match kind {MaterialLensKind::ProducedThisPeriod => "Output in the selected period; foundation has no production receipt.",MaterialLensKind::OnHand => "Stock held at the end of the selected period. Goods remain with the disclosed owner until transfer or final-demand fulfillment.",MaterialLensKind::InboundInTransit => "Actual lots destined for disclosed accounts at this hub, counted once. This is not traffic passing through the county."}),
+                MapLens::Material {kind, ..} => format!("{}\n{}\nZero is a measured account; unavailable and unmodeled counties have no numeric reading.", lens.evidence, match kind {MaterialLensKind::ProducedThisPeriod => "Output in the selected period; foundation has no production receipt.",MaterialLensKind::OnHand => "Stock held at the end of the selected period. Commodities remain with the disclosed owner until transfer or final-demand fulfillment.",MaterialLensKind::InboundInTransit => "Actual lots destined for disclosed accounts at this hub, counted once. This is not traffic passing through the county."}),
             }
 }
 
@@ -2143,12 +2191,7 @@ fn repaint(
         }
         let value = match kind {
             ObserverText::Clock => turn.period.clone(),
-            ObserverText::CampaignMeans => if state.organizer_enabled {
-                organizer.as_deref().map_or_else(
-                    || "Collective cash unavailable · Organizer-hours unavailable · Shared household time unavailable".into(),
-                    |client| crate::organizer::workspace_copy::resource_masthead(client, &state),
-                )
-            } else { String::new() },
+            ObserverText::CampaignMeans => continue,
             ObserverText::Identity if state.organizer_enabled => String::new(),
             ObserverText::Identity => format!("{} | {}", state.perspective.label(), archive_status),
             ObserverText::Status => status_with_organizer_message(&turn.status, organizer.as_deref(), &state),
@@ -2464,6 +2507,15 @@ pub(crate) mod tests {
             .expect("actual period reading");
         crate::observer_focus::install_outline_fixture(app, entity);
         entity
+    }
+
+    pub(crate) fn resource_header_status(app: &mut App) -> Entity {
+        let world = app.world_mut();
+        world
+            .query::<(Entity, &ObserverText)>()
+            .iter(world)
+            .find_map(|(entity, kind)| matches!(kind, ObserverText::Status).then_some(entity))
+            .expect("the actual shared header includes the complete period status")
     }
 
     pub(crate) fn install_resource_header_fixture(app: &mut App, viewport: UVec2) -> Entity {
@@ -4020,7 +4072,7 @@ pub(crate) mod tests {
         }
     }
 
-    /// The seventeen positions in the order of `support::positions`. A title page that is not
+    /// The eighteen positions in the order of `support::positions`. A title page that is not
     /// the home page shows its column; the comparison keeps the saved games under it, with the
     /// root hidden; the live world and the pause menu show no column.
     fn menu_rows() -> Vec<MenuRow> {
@@ -4079,6 +4131,13 @@ pub(crate) mod tests {
             menu_row(
                 "lens popover",
                 NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+                Hidden,
+                None,
+                "",
+            ),
+            menu_row(
+                "interface tour",
+                NavigationSnapshot::interface_tour(),
                 Hidden,
                 None,
                 "",
@@ -4249,6 +4308,13 @@ pub(crate) mod tests {
                 NONE,
                 [true, false, true],
             ),
+            // The tour shows the world's controls; the shell admits none of them while it is up.
+            button_row(
+                "interface tour",
+                NavigationSnapshot::interface_tour(),
+                NONE,
+                [true, false, false],
+            ),
             button_row("pause menu", NavigationSnapshot::pause_menu(), NONE, NONE),
             button_row(
                 "game settings",
@@ -4329,6 +4395,7 @@ pub(crate) mod tests {
                 NavigationSnapshot::in_game(),
                 NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
                 NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+                NavigationSnapshot::interface_tour(),
             ]
             .contains(&at);
             assert_eq!(

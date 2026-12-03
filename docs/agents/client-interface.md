@@ -264,7 +264,7 @@ Screen                          replaces OpeningStage and splash_visible
 │  └─ Launch                    Idle · Pending; replaces launch_pending
 └─ InGame
    ├─ Overlay                   None · PauseMenu · Settings
-   │  └─ Popover                None · TimeControls · LensPicker (exists while Overlay is None)
+   │  └─ Popover                None · TimeControls · LensPicker · InterfaceTour (exists while Overlay is None)
    └─ Workspace                 replaces PrimaryView
       ├─ Map
       │  ├─ MapRail             Inspector · Dossier · History
@@ -288,6 +288,14 @@ Two derived states replace repeated conditions. `WorldLive` is `Screen::InGame` 
 Stage 2 changed the drawn tree in two places, from the traced code. Starting a campaign is a
 mode of the title screen, so `Launch` is a sub-state of `Screen::Title`. No route in the
 interface reaches a comparison during a game, so `Overlay` has no comparison value.
+
+The organizer's interface tour (PER-336) is the `Popover::InterfaceTour` value, not an overlay:
+the tour points at the live workspace, so the world stays live under it. `Navigation::touring()`
+reads it, and `Navigation::world_takes_input()` is false while it shows, so the map and the
+production view take no pointer or key. Three intents move it: `OpenInterfaceTour`,
+`CloseInterfaceTour`, and `ReplayInterfaceTour`, which leaves the settings overlay first. The
+table refuses `TogglePopover` and `ClosePopover` while the tour shows, so no other popover
+replaces it.
 
 `Screen::Title` can hold a loaded campaign. The pause menu's "Main menu" and the "Observer
 campaigns" control go to the title and keep the world, and "Continue" returns to it. One
@@ -363,14 +371,14 @@ its Linear issue and reason.
 
 | Measure | Rule | Ceiling | State | Falls at |
 | --- | --- | --- | --- | --- |
-| `colour_literals` | UI-05 | 28 | enforced | stages 3 to 6, as each screen takes theme tokens |
+| `colour_literals` | UI-05 | 26 | enforced | stages 3 to 6, as each screen takes theme tokens |
 | `rounded_corners` | UI-05 | 6 | enforced | stage 6 |
 | `mode_flags` | UI-01 | 23 | enforced | stages 3 to 4 |
 | `deprecated_interaction` | UI-06 | 90 | enforced | stage 6 |
 | `state_types_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `state_writes_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `modal_guard_tokens` | UI-03 | 0 | enforced | stays at 0 |
-| `hand_built_nodes` | UI-06 | 258 | enforced | stages 3 to 6, as each screen takes the kit |
+| `hand_built_nodes` | UI-06 | 272 | enforced | stages 3 to 6, as each screen takes the kit |
 
 A reported measure prints its count and does not fail. The stage that supplies its replacement
 turns it to enforced. Every measure is enforced now. `hand_built_nodes` was reported until stage

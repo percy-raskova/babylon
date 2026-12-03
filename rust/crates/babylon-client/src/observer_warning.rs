@@ -573,7 +573,7 @@ mod tests {
     use crate::navigation::{Launch, TitleMenu};
     use NavigationSnapshot as At;
 
-    /// The seventeen positions, each with whether the warning shows there, written by hand.
+    /// The eighteen positions, each with whether the warning shows there, written by hand.
     fn warning_rows() -> Vec<(&'static str, At, bool)> {
         vec![
             ("warning", At::warning(), true),
@@ -639,6 +639,7 @@ mod tests {
                 At::in_game_with_popover(PopoverKind::LensPicker),
                 false,
             ),
+            ("interface tour", At::interface_tour(), false),
             ("pause menu", At::pause_menu(), false),
             ("game settings", At::game_settings(), false),
         ]

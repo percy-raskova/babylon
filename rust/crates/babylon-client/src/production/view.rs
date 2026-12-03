@@ -5,6 +5,9 @@ use super::customers::{CustomerControl, Receipt};
 use super::source_codes::{self, Codes};
 use super::{accounting, customers, navigation, orders};
 use crate::navigation::{Navigation, NavigationSet, NavigationSnapshot};
+use crate::visit_history::position::NavigationFocus;
+use crate::visit_history::position::ProductionFocus;
+use crate::visit_history::position::ReadingRegion;
 use babylon_material_circuit::FinalDemandPrincipalId;
 
 use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
@@ -324,6 +327,7 @@ pub(crate) fn button_node(command: ProductionCommand) -> impl Bundle {
     let context = production_command_context(&command).cloned();
     (
         ui::pressable(),
+        NavigationFocus::Production(ProductionFocus::from_command(&command)),
         ProductionButton(command),
         ObserverFocusTarget::action(context),
         Node {
@@ -410,6 +414,7 @@ pub(crate) fn setup_panel(commands: &mut Commands) {
             ZIndex(7),
             Visibility::Hidden,
             ProductionPanel,
+            ReadingRegion::ProductionPanel,
             TabGroup::new(10),
             ObserverRegion::Context,
             DeclaredSurface::new(SurfaceId::ObserverProduction),
@@ -507,6 +512,30 @@ pub(crate) fn setup_readings_panel(commands: &mut Commands) {
         .with_children(readings_contents);
 }
 
+fn reading_tabs(panel: &mut ChildSpawnerCommands) {
+    panel
+        .spawn(Node {
+            column_gap: px(4),
+            row_gap: px(4),
+            flex_wrap: FlexWrap::Wrap,
+            flex_shrink: 0.0,
+            ..default()
+        })
+        .with_children(|tabs| {
+            for section in [
+                ProductionReadingSection::Flow,
+                ProductionReadingSection::Orders,
+                ProductionReadingSection::Freight,
+                ProductionReadingSection::Work,
+                ProductionReadingSection::Sources,
+                ProductionReadingSection::Accounts,
+                ProductionReadingSection::Investment,
+            ] {
+                button(tabs, section.label(), ProductionCommand::Reading(section));
+            }
+        });
+}
+
 pub(crate) fn readings_contents(panel: &mut ChildSpawnerCommands) {
     panel
         .spawn(Node {
@@ -538,30 +567,13 @@ pub(crate) fn readings_contents(panel: &mut ChildSpawnerCommands) {
             ..default()
         },
     ));
-    panel
-        .spawn(Node {
-            column_gap: px(4),
-            row_gap: px(4),
-            flex_wrap: FlexWrap::Wrap,
-            flex_shrink: 0.0,
-            ..default()
-        })
-        .with_children(|tabs| {
-            for section in [
-                ProductionReadingSection::Flow,
-                ProductionReadingSection::Orders,
-                ProductionReadingSection::Freight,
-                ProductionReadingSection::Work,
-                ProductionReadingSection::Sources,
-                ProductionReadingSection::Accounts,
-                ProductionReadingSection::Investment,
-            ] {
-                button(tabs, section.label(), ProductionCommand::Reading(section));
-            }
-        });
+    reading_tabs(panel);
     panel
         .spawn((
             ProductionReadingBody,
+            ReadingRegion::ProductionReading,
+            NavigationFocus::Reading(ReadingRegion::ProductionReading),
+            ObserverFocusTarget::reading(None),
             Node {
                 flex_direction: FlexDirection::Column,
                 row_gap: px(12),
@@ -665,7 +677,7 @@ pub(crate) fn inputs(
     buttons: Query<(&Interaction, &ProductionButton), Changed<Interaction>>,
     mut events: MessageWriter<ProductionCommand>,
 ) {
-    if !position.world_live() {
+    if !position.world_takes_input() {
         return;
     }
     let ProductionInputContext {
@@ -757,7 +769,7 @@ pub(crate) fn queue_production_button(
     ui: &mut ProductionUi,
     events: &mut MessageWriter<ProductionCommand>,
 ) {
-    if !position.world_live() {
+    if !position.world_takes_input() {
         return;
     }
     let snapshot = observation

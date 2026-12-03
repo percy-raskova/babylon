@@ -55,9 +55,9 @@ pub(crate) fn continuable_session() -> ObserverSession {
 
 /// Every position the tree can hold, each named by a constructor of [`NavigationSnapshot`].
 ///
-/// Seventeen in all: the warning, the introduction, each of the five title pages with each of
+/// Eighteen in all: the warning, the introduction, each of the five title pages with each of
 /// the two launch modes (`BeginLaunch` has a row from every page), the live game with no
-/// popover and with each popover, the pause menu and in-game settings. Tests walk this list,
+/// popover, with each popover and under the interface tour, the pause menu and in-game settings. Tests walk this list,
 /// so that a guard is proved at every position the tree holds.
 pub(crate) fn positions() -> Vec<NavigationSnapshot> {
     let mut all = vec![NavigationSnapshot::warning(), NavigationSnapshot::intro()];
@@ -76,6 +76,7 @@ pub(crate) fn positions() -> Vec<NavigationSnapshot> {
         NavigationSnapshot::in_game(),
         NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
         NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+        NavigationSnapshot::interface_tour(),
         NavigationSnapshot::pause_menu(),
         NavigationSnapshot::game_settings(),
     ]);

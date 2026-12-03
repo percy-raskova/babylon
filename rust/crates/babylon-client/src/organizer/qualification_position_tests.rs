@@ -17,8 +17,14 @@ use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use std::time::Instant;
 
-/// The live game and the two popovers over it: the world is live.
-const LIVE: &[&str] = &["live game", "time popover", "lens popover"];
+/// The live game and the popovers over it: the world is live. The interface tour (PER-336)
+/// never gated the control protocol, so its position answers as the live game does.
+const LIVE: &[&str] = &[
+    "live game",
+    "time popover",
+    "lens popover",
+    "interface tour",
+];
 
 /// A name for each position, in the order of `support::positions()`.
 pub(super) fn label(position: NavigationSnapshot) -> String {
@@ -43,6 +49,7 @@ pub(super) fn label(position: NavigationSnapshot) -> String {
             (Some(Overlay::Settings), _) => "game settings",
             (_, Some(Popover::TimeControls)) => "time popover",
             (_, Some(Popover::LensPicker)) => "lens popover",
+            (_, Some(Popover::InterfaceTour)) => "interface tour",
             _ => "live game",
         },
     };
@@ -319,6 +326,7 @@ fn the_completion_witnesses_read_the_position() {
             "live game",
             "time popover",
             "lens popover",
+            "interface tour",
         ],
         |position| witnessed(&mut ready_at(position), Action::ContinueTitle),
     );

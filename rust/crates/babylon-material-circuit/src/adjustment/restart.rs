@@ -1642,6 +1642,7 @@ mod tests {
                     paying_order: vec![(good(), unit())],
                     household_wants: vec![],
                     plans_from_spare_money: false,
+                    plans_through_the_chain: false,
                     restock_by_shares: false,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

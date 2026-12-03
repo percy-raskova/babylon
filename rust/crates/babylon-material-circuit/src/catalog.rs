@@ -609,6 +609,7 @@ mod tests {
             paying_order: order.iter().map(|&n| (good(n), unit(n))).collect(),
             household_wants: vec![],
             plans_from_spare_money: false,
+            plans_through_the_chain: false,
             restock_by_shares: false,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
@@ -1322,6 +1323,56 @@ mod tests {
             3,
         )])))
         .expect("valid");
+        assert_ne!(plain.catalog_digest(), asking.catalog_digest());
+    }
+
+    fn asking_the_chain(mut definition: MaterialCatalogDefinition) -> MaterialCatalogDefinition {
+        definition
+            .market_clearing
+            .as_mut()
+            .expect("a market policy")
+            .plans_through_the_chain = true;
+        definition
+    }
+
+    #[test]
+    fn chain_writes_version_thirteen_before_the_bytes_without_it() {
+        let mut quiet = base();
+        quiet.market_clearing = Some(policy(&[1, 2]));
+        let asking = asking_the_chain(quiet.clone());
+        let plain = MaterialCatalog::try_new(quiet).expect("valid");
+        let asking = MaterialCatalog::try_new(asking).expect("valid");
+        let plain_bytes = crate::wire::catalog_bytes(&plain).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&asking).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 13_u16.to_be_bytes());
+        assert_eq!(&bytes[head + 2..], &plain_bytes[head..]);
+    }
+
+    #[test]
+    fn chain_and_spare_money_write_thirteen_then_eight() {
+        let mut quiet = base();
+        quiet.market_clearing = Some(policy(&[1, 2]));
+        let spare = asking_spare_money(quiet);
+        let both = asking_the_chain(spare.clone());
+        let spare_bytes = crate::wire::catalog_bytes(&spare).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&both).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 13_u16.to_be_bytes());
+        assert_eq!(bytes[head + 2..head + 4], 8_u16.to_be_bytes());
+        assert_eq!(&bytes[head + 2..], &spare_bytes[head..]);
+    }
+
+    #[test]
+    fn chain_changes_the_digest() {
+        let mut quiet = base();
+        quiet.market_clearing = Some(policy(&[1, 2]));
+        let plain = MaterialCatalog::try_new(quiet.clone()).expect("valid");
+        let asking = MaterialCatalog::try_new(asking_the_chain(quiet)).expect("valid");
+        assert_ne!(plain.catalog_digest(), asking.catalog_digest());
+        let rows = || vec![want(9, WantTier::Comfort, 2, 3)];
+        let plain = MaterialCatalog::try_new(with_wants(rows())).expect("valid");
+        let asking = MaterialCatalog::try_new(asking_the_chain(with_wants(rows()))).expect("valid");
         assert_ne!(plain.catalog_digest(), asking.catalog_digest());
     }
 

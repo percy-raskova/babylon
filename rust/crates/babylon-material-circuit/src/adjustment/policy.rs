@@ -183,6 +183,7 @@ pub(in crate::adjustment) mod fixture {
                 paying_order: order.iter().map(|&n| (good(n), unit(n))).collect(),
                 household_wants: vec![],
                 plans_from_spare_money: false,
+                plans_through_the_chain: false,
                 restock_by_shares: false,
                 household_shares: Vec::new(),
                 seller_reaches: Vec::new(),

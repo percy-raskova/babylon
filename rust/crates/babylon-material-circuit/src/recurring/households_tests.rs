@@ -709,6 +709,7 @@ fn opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
         });
     catalog.market_clearing = Some(crate::MarketClearingPolicy {
         plans_from_spare_money: false,
+        plans_through_the_chain: false,
         restock_by_shares: false,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
@@ -819,6 +820,7 @@ fn opening_with_two_rows() -> (MaterialCatalog, MaterialCircuitState) {
         });
     catalog.market_clearing = Some(crate::MarketClearingPolicy {
         plans_from_spare_money: false,
+        plans_through_the_chain: false,
         restock_by_shares: false,
         adjustments: Vec::new(),
         household_shares: [(s(), 6), (second, 4)]

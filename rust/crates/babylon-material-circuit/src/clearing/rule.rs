@@ -19,6 +19,10 @@ pub struct MarketClearingPolicy {
     /// Rule A6 (ADR314): a workplace with more money than one period of what it pays out plans for
     /// what was asked of it, as far as that money carries. `false` keeps today's plans and bytes.
     pub plans_from_spare_money: bool,
+    /// Rule A5 (ADR314): at the close each business orders what its new plan needs of the services it
+    /// buys, and each service in the order of paying plans for those orders, until the plans rest.
+    /// `false` keeps today's plans and bytes.
+    pub plans_through_the_chain: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

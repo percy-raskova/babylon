@@ -606,6 +606,7 @@ impl World {
         MaterialCatalogDefinition {
             market_clearing: self.market.then(|| MarketClearingPolicy {
                 plans_from_spare_money: self.spare_money,
+                plans_through_the_chain: false,
                 restock_by_shares: false,
                 household_shares,
                 seller_reaches,

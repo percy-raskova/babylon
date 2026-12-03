@@ -41,6 +41,10 @@ const WANT_SCALE_CATALOG_SCHEMA_VERSION: u16 = 11;
 /// want scales' tail): the count of share rows and each row, then the count of reach rows and each row.
 const SHARED_CUSTOM_CATALOG_SCHEMA_VERSION: u16 = 12;
 
+/// A market policy that plans through the chain writes this version right after the domain bytes, before every
+/// other version, then every byte the same catalog writes without it.
+const CHAIN_CATALOG_SCHEMA_VERSION: u16 = 13;
+
 fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
     catalog
         .market_clearing
@@ -278,12 +282,20 @@ fn append_policy(out: &mut Vec<u8>, policy: &CapacitySupply) -> Result<(), Mater
 ///
 /// # Errors
 /// Returns the first row-bound refusal.
-/// The versions of the tails written right after the domain bytes: handling blocks (10), want scales (11), then
-/// shares (12). Each says whether its tail follows the body.
+/// The versions written right after the domain bytes: plans through the chain (13), which has no tail, then the
+/// versions of the tails: handling blocks (10), want scales (11), then shares (12). Each of the three says whether
+/// its tail follows the body.
 fn append_tail_versions(
     out: &mut Vec<u8>,
     catalog: &MaterialCatalogDefinition,
 ) -> (bool, bool, bool) {
+    if catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.plans_through_the_chain)
+    {
+        out.extend_from_slice(&CHAIN_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
     let blocks = catalog
         .handling_coefficients
         .iter()

@@ -34,7 +34,7 @@ macro_rules! scoped_info {
             campaign = %$session.campaign.as_uuid(),
             viewed_period = $session.viewed_tick,
             durable_period = $session.durable_tick,
-            perspective = $session.perspective.label(),
+            perspective = $session.context().perspective.label(),
             generation = $session.generation,
             $($fields)*)
     };
@@ -352,7 +352,7 @@ fn log_presentation(
         return;
     }
     let snapshot = frame.as_ref().and_then(|frame| frame.for_session(&session));
-    let site = if session.perspective == Perspective::FullObserver {
+    let site = if session.context().perspective == Perspective::FullObserver {
         snapshot
             .and_then(|snapshot| snapshot.production.as_ref())
             .and_then(|production| {
@@ -374,7 +374,7 @@ fn log_presentation(
     });
     let words = mode_words(position.snapshot());
     let next = PresentationSnapshot {
-        perspective: session.perspective,
+        perspective: session.context().perspective,
         network_layer: ui.road_layer,
         network_sector: ui.network_sector,
         lens: ui.lens.label_for_log(snapshot),
@@ -633,7 +633,7 @@ fn log_camera(
         };
         bevy::log::debug!(target: "session", campaign = %session.campaign.as_uuid(),
             viewed_period = session.viewed_tick, durable_period = session.durable_tick,
-            perspective = session.perspective.label(), generation = session.generation,
+            perspective = session.context().perspective.label(), generation = session.generation,
             view = ?view, projection = pose.kind, lens = pose.lens, aspect_or_width = pose.aspect_or_width,
             position = ?pose.position.to_array(), rotation = ?pose.rotation.to_array(),
             settled, "observer camera checkpoint");

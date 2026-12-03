@@ -1541,7 +1541,7 @@ mod tests {
         assert!(ObserverFrame(Some(snapshot.clone()), None)
             .for_session(&session)
             .is_none());
-        session.perspective = Perspective::PlayerKnowledge;
+        session.key_view(Perspective::PlayerKnowledge);
         assert!(ObserverFrame(Some(snapshot.clone()), None)
             .for_session(&session)
             .is_some());

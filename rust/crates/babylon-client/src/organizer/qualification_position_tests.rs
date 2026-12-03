@@ -60,7 +60,7 @@ pub(super) fn label(position: NavigationSnapshot) -> String {
 fn proof_fixture() -> (OrganizerClient, ObserverSession) {
     use babylon_persistence::runtime_session::{OrganizerBodySource, RuntimeSessionRequest};
     let (mut client, mut session) = crate::organizer::tests::ready();
-    session.perspective = Perspective::PlayerKnowledge;
+    session.key_view(Perspective::PlayerKnowledge);
     session.content_hash = Some("04".repeat(32));
     session.world_hash = Some("05".repeat(32));
     let (_, _, _, mut snapshot) = crate::organizer::tests::status_fixture();

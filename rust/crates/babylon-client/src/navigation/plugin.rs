@@ -1,6 +1,6 @@
 //! `NavigationPlugin`: registers the states, the message and the reducer.
 
-use bevy::ecs::schedule::{common_conditions, ScheduleConfigs};
+use bevy::ecs::schedule::ScheduleConfigs;
 use bevy::ecs::system::ScheduleSystem;
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
@@ -8,8 +8,8 @@ use bevy::state::app::StatesPlugin;
 use super::intent::Navigate;
 use super::reducer::{self, NavigationRefusals, NavigationSet};
 use super::state::{
-    Comparing, Launch, MapRail, OrganizerInspector, Overlay, Popover, ProductionRail, Screen,
-    TitleMenu, Workspace, WorldLive,
+    Comparing, Launch, MapRail, OrganizerInspector, Overlay, Perspective, Popover, ProductionRail,
+    Screen, TitleMenu, Workspace, WorldLive,
 };
 use crate::observer_io::ObserverSet;
 
@@ -27,6 +27,7 @@ impl Plugin for NavigationPlugin {
             app.add_plugins(StatesPlugin);
         }
         app.init_state::<Screen>()
+            .init_state::<Perspective>()
             .add_sub_state::<TitleMenu>()
             .add_sub_state::<Launch>()
             .add_sub_state::<Overlay>()
@@ -61,10 +62,9 @@ impl Plugin for NavigationPlugin {
 }
 
 impl NavigationPlugin {
-    /// One point of a frame: the reducer, when an intent waits.
+    /// One point of a frame: the reducer, when an intent waits or the view must follow the
+    /// session.
     fn point(set: NavigationSet) -> ScheduleConfigs<ScheduleSystem> {
-        reducer::reduce
-            .run_if(common_conditions::on_message::<Navigate>)
-            .in_set(set)
+        reducer::reduce.run_if(reducer::due).in_set(set)
     }
 }

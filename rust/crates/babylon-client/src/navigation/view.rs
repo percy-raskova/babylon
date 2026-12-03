@@ -6,8 +6,8 @@ use bevy::prelude::*;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
 use super::state::{
-    Comparing, Launch, MapRail, OrganizerInspector, Overlay, Popover, ProductionRail, Screen,
-    TitleMenu, Workspace, WorldLive,
+    Comparing, Launch, MapRail, OrganizerInspector, Overlay, Perspective, Popover, ProductionRail,
+    Screen, TitleMenu, Workspace, WorldLive,
 };
 
 /// A system parameter that answers where the player is. It cannot change the position.
@@ -28,6 +28,7 @@ pub struct Navigation<'w> {
     organizer_inspector: Option<Res<'w, State<OrganizerInspector>>>,
     world_live: Option<Res<'w, State<WorldLive>>>,
     comparing: Option<Res<'w, State<Comparing>>>,
+    perspective: Res<'w, State<Perspective>>,
 }
 
 impl Navigation<'_> {
@@ -35,6 +36,12 @@ impl Navigation<'_> {
     #[must_use]
     pub fn screen(&self) -> Screen {
         *self.screen.get()
+    }
+
+    /// The view of the campaign. It holds on every screen.
+    #[must_use]
+    pub fn perspective(&self) -> Perspective {
+        *self.perspective.get()
     }
 
     /// The title page; `None` off the title.
@@ -135,8 +142,9 @@ impl Navigation<'_> {
 
     /// Whether the position moved since the asking system last ran, and on its first run.
     ///
-    /// True when any of the nine state resources this view holds (the screen, the title page,
-    /// the launch mode, the overlay, the popover, the workspace and its three rails) changed to
+    /// True when any of the ten state resources this view holds (the screen, the title page,
+    /// the launch mode, the overlay, the popover, the workspace, its three rails and the view
+    /// of the campaign) changed to
     /// the asking system. The computed
     /// states follow those five, so they add nothing. A refused intent, an accepted intent that
     /// leaves the position where it was, and a frame with no intent do not change a state:
@@ -152,6 +160,7 @@ impl Navigation<'_> {
             || state_moved(self.map_rail.as_ref())
             || state_moved(self.production_rail.as_ref())
             || state_moved(self.organizer_inspector.as_ref())
+            || self.perspective.is_changed()
     }
 
     /// The position as a plain value.

@@ -242,7 +242,7 @@ fn sample_frames(
             },
             campaign: session.campaign,
             viewed_period: session.viewed_tick,
-            perspective: session.perspective,
+            perspective: position.perspective(),
             window_pixels: UVec2::new(window.physical_width(), window.physical_height()),
             viewport_origin: (rect.min * window.scale_factor()).as_uvec2(),
             viewport_pixels: (rect.size() * window.scale_factor()).as_uvec2(),

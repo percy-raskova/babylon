@@ -113,4 +113,7 @@ pub enum Navigate {
     /// Be in this workspace with this rail. Only a game allows it. Entering a workspace
     /// another way gives its rail the default.
     Show(Place),
+    /// The player switches to the other view. The reducer re-keys the session, which pauses
+    /// playback and invalidates its reads, and the `Perspective` state follows in that step.
+    SwitchPerspective,
 }

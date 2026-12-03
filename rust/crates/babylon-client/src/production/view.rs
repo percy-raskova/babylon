@@ -884,7 +884,7 @@ pub(crate) fn reset_inspector_scroll(
 ) {
     let scope = InspectorScrollScope {
         campaign: state.campaign,
-        perspective: state.perspective,
+        perspective: state.context().perspective,
         site: navigation.selected_site.clone(),
         section: navigation.reading_section,
         household: navigation.household,

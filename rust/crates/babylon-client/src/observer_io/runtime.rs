@@ -184,7 +184,7 @@ impl ObservationCacheKey {
         Self {
             campaign: session.campaign,
             epoch: session.runtime_scope().map(|scope| scope.epoch),
-            perspective: session.perspective,
+            perspective: session.context().perspective,
             foundation: session.foundation_digest.clone(),
             qualification: qualification.map(NativeAudit::key),
         }
@@ -216,7 +216,7 @@ impl ObservationCache {
         tick_hash: [u8; 32],
     ) -> Result<&ObserverMaterialCursor, ObserverEconomyError> {
         if session.organizer_enabled
-            || session.perspective != Perspective::FullObserver
+            || session.context().perspective != Perspective::FullObserver
             || request.perspective != Perspective::FullObserver
         {
             return Err(ObserverEconomyError::Authority);
@@ -1086,11 +1086,8 @@ pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandConte
             }
         }
         ObserverCommand::Perspective => {
-            let perspective = match state.perspective {
-                Perspective::FullObserver => Perspective::PlayerKnowledge,
-                Perspective::PlayerKnowledge => Perspective::FullObserver,
-            };
-            state.set_perspective(perspective);
+            // The reducer re-keys the session to the other view at its next point.
+            navigate.write(Navigate::SwitchPerspective);
             close_popover(navigate, position);
             ui.evidence_open = false;
             refresh.bump();
@@ -1938,7 +1935,7 @@ mod proof_tests {
     fn known_preview_read_disposition_survives_actual_error_and_stale_collection() {
         for stale in [false, true] {
             qualification::with_source_fixture(|audit, mut session, _status| {
-                session.perspective = Perspective::PlayerKnowledge;
+                session.key_view(Perspective::PlayerKnowledge);
                 let context = session.context();
                 let result = read_frame(
                     Err(ObserverEconomyError::MissingDsn),
@@ -2162,7 +2159,7 @@ mod proof_tests {
                     "perspective" => {
                         app.world_mut()
                             .resource_mut::<ObserverSession>()
-                            .perspective = Perspective::FullObserver;
+                            .key_view(Perspective::FullObserver);
                     }
                     "private_refusal" => {}
                     _ => unreachable!(),

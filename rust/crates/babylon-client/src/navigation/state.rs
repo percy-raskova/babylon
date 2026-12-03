@@ -146,6 +146,39 @@ pub enum OrganizerInspector {
     FoodRun,
 }
 
+/// The view of a campaign: which of the two read capabilities the page shows.
+///
+/// It is a root state, so it holds on every screen. The session keys its reads to a view, and
+/// the reducer brings this state into line with that key at each of its points.
+#[derive(States, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Perspective {
+    /// Everything the observer product can read.
+    #[default]
+    FullObserver,
+    /// Only what the player knows.
+    PlayerKnowledge,
+}
+
+impl Perspective {
+    /// The words the interface shows for the view.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::FullObserver => "FULL OBSERVER",
+            Self::PlayerKnowledge => "PLAYER KNOWLEDGE",
+        }
+    }
+
+    /// The other view.
+    #[must_use]
+    pub const fn other(self) -> Self {
+        match self {
+            Self::FullObserver => Self::PlayerKnowledge,
+            Self::PlayerKnowledge => Self::FullObserver,
+        }
+    }
+}
+
 /// Computed: the game world is live, with no overlay over it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct WorldLive;

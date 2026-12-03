@@ -977,7 +977,7 @@ pub(crate) mod tests {
         assert!(!state.playing);
         assert!(!state.advance_pending());
         assert_eq!(state.durable_tick, 3);
-        assert_eq!(state.perspective, Perspective::FullObserver);
+        assert_eq!(state.context().perspective, Perspective::FullObserver);
         assert!(requests.try_recv().is_err());
         dispatch(&mut app, &[ObserverCommand::Quit]);
         assert!(app.world().resource::<ObserverSession>().quit_requested);

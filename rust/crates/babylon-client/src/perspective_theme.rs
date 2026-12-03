@@ -4,30 +4,24 @@
 //! palette in the known-only view. Every screen outside a game keeps the play palette.
 
 use babylon_interface::theme::Theme;
-use bevy::prelude::{Res, ResMut};
+use bevy::prelude::ResMut;
 
-use crate::navigation::{Navigation, Screen};
-use crate::observer::{ObserverSession, Perspective};
+use crate::navigation::{Navigation, Perspective, Screen};
 
-/// The palette of a screen in a view. `None` is a world with no session, which has no view.
+/// The palette of a screen in a view.
 #[must_use]
-pub(crate) const fn palette(screen: Screen, view: Option<Perspective>) -> Theme {
+pub(crate) const fn palette(screen: Screen, view: Perspective) -> Theme {
     match (screen, view) {
-        (Screen::InGame, Some(Perspective::FullObserver)) => Theme::observer(),
-        (Screen::InGame, Some(Perspective::PlayerKnowledge) | None)
+        (Screen::InGame, Perspective::FullObserver) => Theme::observer(),
+        (Screen::InGame, Perspective::PlayerKnowledge)
         | (Screen::Warning | Screen::Intro | Screen::Title, _) => Theme::play(),
     }
 }
 
 /// Writes the palette of the screen and the view. It runs before `InterfaceSystems::Follow`,
 /// so the interface is painted in the palette in the frame it changes.
-pub(crate) fn follow_view(
-    position: Navigation,
-    session: Option<Res<ObserverSession>>,
-    mut theme: ResMut<Theme>,
-) {
-    let view = session.map(|session| session.perspective);
-    let next = palette(position.screen(), view);
+pub(crate) fn follow_view(position: Navigation, mut theme: ResMut<Theme>) {
+    let next = palette(position.screen(), position.perspective());
     if *theme != next {
         *theme = next;
     }
@@ -35,9 +29,6 @@ pub(crate) fn follow_view(
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
-    use std::path::{Path, PathBuf};
-
     use babylon_interface::kit::DialogRoot;
     use babylon_interface::theme::{Theme, ThemedBackground};
     use bevy::prelude::{App, BackgroundColor, Children, Entity, With};
@@ -46,8 +37,8 @@ mod tests {
     use super::palette;
     use crate::kit_surface::support;
     use crate::navigation::support as navigation_support;
+    use crate::navigation::Perspective;
     use crate::navigation::{Navigate, NavigationSnapshot, Screen};
-    use crate::observer::Perspective;
     use crate::observer_ui::ObserverCommand;
     use crate::pause_menu::PauseMenuPlugin;
 
@@ -56,7 +47,7 @@ mod tests {
     fn app_in(view: Perspective) -> App {
         let mut app = support::kit_app();
         let mut session = navigation_support::continuable_session();
-        session.perspective = view;
+        session.key_view(view);
         app.insert_resource(session)
             .add_message::<ObserverCommand>()
             .add_plugins(PauseMenuPlugin);
@@ -81,18 +72,22 @@ mod tests {
                     expected,
                     "{view:?} at {position:?}"
                 );
-                assert_eq!(palette(position.screen(), Some(view)), expected);
+                assert_eq!(palette(position.screen(), view), expected);
             }
         }
     }
 
     #[test]
-    fn a_world_with_no_session_keeps_the_play_palette() {
+    fn the_palette_follows_the_state_with_no_session() {
         let mut app = support::kit_app();
-        for position in navigation_support::positions() {
-            navigation_support::put_at(&mut app, position);
+        navigation_support::put_at(&mut app, NavigationSnapshot::in_game());
+        for (view, expected) in [
+            (Perspective::PlayerKnowledge, Theme::play()),
+            (Perspective::FullObserver, Theme::observer()),
+        ] {
+            navigation_support::view(&mut app, view);
             app.update();
-            assert_eq!(*app.world().resource::<Theme>(), Theme::play());
+            assert_eq!(*app.world().resource::<Theme>(), expected);
         }
     }
 
@@ -143,38 +138,17 @@ mod tests {
         }
     }
 
-    fn sources(directory: &Path, found: &mut Vec<PathBuf>) {
-        for entry in fs::read_dir(directory).expect("the source directory reads") {
-            let path = entry.expect("the entry reads").path();
-            if path.is_dir() {
-                sources(&path, found);
-            } else if path.extension().is_some_and(|extension| extension == "rs") {
-                found.push(path);
-            }
-        }
-    }
-
     #[test]
     fn no_other_production_code_writes_the_theme() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-        let mut files = Vec::new();
-        sources(&root, &mut files);
-        assert!(files.len() > 100, "the walk found the client's sources");
         let forms = [
             "ResMut<Theme>",
             "ResMut<'w, Theme>",
             "resource_mut::<Theme>",
             "insert_resource(Theme",
         ];
-        let writers: Vec<PathBuf> = files
-            .into_iter()
-            .filter(|path| {
-                let text = fs::read_to_string(path).expect("the source reads");
-                // A file's unit tests follow its production code.
-                let production = text.split("#[cfg(test)]").next().unwrap_or_default();
-                forms.iter().any(|form| production.contains(form))
-            })
-            .collect();
-        assert_eq!(writers, [root.join("perspective_theme.rs")]);
+        assert_eq!(
+            navigation_support::production_files_with(&forms),
+            ["perspective_theme.rs"]
+        );
     }
 }

@@ -222,7 +222,7 @@ fn investment_requires_the_current_full_observer_request_and_runtime_epoch() {
         Some(ObserverEconomyError::Authority)
     );
     session.organizer_enabled = false;
-    session.perspective = Perspective::PlayerKnowledge;
+    session.key_view(Perspective::PlayerKnowledge);
     assert_eq!(
         cache
             .full_cursor_for_frame(&session, &frame, &session.context(), foundation, tick_hash)

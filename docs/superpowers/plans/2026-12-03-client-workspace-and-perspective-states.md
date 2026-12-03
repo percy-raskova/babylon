@@ -143,10 +143,10 @@ say where the organizer's History goes. The choices:
 
 Each choice reaches the `mode_flags` ceiling of 17.
 
-## Open question: who changes the view when a campaign is admitted
+## Decision: who changes the view when a campaign is admitted
 
-Found at the start of Task 5. It stops Task 5. Task 6 is built: its system reads the view
-from the session field until the state exists.
+Found at the start of Task 5 and decided on 2026-12-03 by the coordinator, not by the
+Director: choice A. The Director can overrule it.
 
 Task 5 says every change of the view is a `Navigate::SetPerspective` intent, and the reducer
 pauses playback and invalidates the session in the step that changes the state. That holds
@@ -182,6 +182,26 @@ The choices:
   listed above, and that code must be reordered or re-keyed. This is the plan as written.
 - **C.** As B, and the reducer gains a way to apply a change of the view at once from inside
   `receive`. No other state has one.
+
+**Decided: A.** The reason: it is how the state is wired and changes nothing the player
+sees, and B or C re-key about 500 call sites for no gain in behaviour. As built:
+
+- `Perspective` is a root state in `navigation/state.rs`. `Navigation::perspective()` reads
+  it, and `Navigation::is_changed()` covers it.
+- The session's field is private to `observer/`. `ObservationContext.perspective` stays the
+  key of a read.
+- `Navigate::SwitchPerspective` is the player's switch. It names no view, so two switches in
+  one frame apply in order. The reducer calls `ObserverSession::set_perspective`.
+- `reducer::follow_session` is the one place that writes the state. Every reducer point ends
+  there, and a point runs when the state differs from the session's view, with or without an
+  intent.
+- Tests: `observer_io/lifecycle_tests.rs` proves the state holds the session's view after the
+  reducer's point for the player's switch and for each of the three changes the session
+  makes. `navigation/perspective_tests.rs` names the production files that call
+  `set_perspective` and the files that read the key through `context().perspective`.
+- Twelve files read the key. They ask whether data, a route or a log line belongs to the
+  session's reads. The view control's caption, the identity line, the lens row, the money
+  map and the palette read the state.
 
 ## Changes the player sees
 
@@ -291,15 +311,15 @@ position. `mode_flags` and its ceiling fall from 23 to 17 in this commit.
 
 ### Task 5: Perspective is a state
 
-**Files**: `navigation/`, `perspective_tests.rs`, `observer/session.rs`,
-`observer_io/runtime.rs`, `observer_io.rs`, and the files that read `session.perspective`.
+**Files**: `navigation/`, `navigation/perspective_tests.rs`, `observer/session.rs`,
+`observer_io/runtime.rs`, `observer_io/lifecycle_tests.rs`, and the files that read the view.
 
-**Requirement** (D5): the root state and `Navigate::SetPerspective`. The reducer pauses
-playback and invalidates the session in the step that changes the state (fact 6).
-`ObservationContext.perspective` stays: it is the key of a read, not a mode. The session field
-goes. **Tests** (failing first): the row; a play campaign opens known-only and an observer
-campaign opens full; a change pauses and invalidates once; a request made in one view is
-refused as stale after the change, as today.
+**Requirement** (D5, and the decision above): the root state and
+`Navigate::SwitchPerspective`. The reducer re-keys the session, which pauses playback and
+invalidates its reads (fact 6), and the state follows the session at every reducer point.
+The session keeps the view as a private part of its read key. **Tests** (failing first): the
+row; the state holds the session's view after each change; a change pauses and invalidates
+once; a request made in one view is refused as stale after the change, as today.
 
 ### Task 6: The view sets the palette
 

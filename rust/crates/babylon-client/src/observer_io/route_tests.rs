@@ -248,7 +248,7 @@ fn network_observer_campaign_route_preserves_the_organizer_world_and_authority()
     let campaign = {
         let mut state = app.world_mut().resource_mut::<ObserverSession>();
         state.organizer_enabled = true;
-        state.perspective = Perspective::PlayerKnowledge;
+        state.key_view(Perspective::PlayerKnowledge);
         state.playing = true;
         state.campaign
     };
@@ -263,7 +263,7 @@ fn network_observer_campaign_route_preserves_the_organizer_world_and_authority()
         "chooser cannot replace the current saved world"
     );
     assert_eq!(state.durable_tick, 3);
-    assert_eq!(state.perspective, Perspective::PlayerKnowledge);
+    assert_eq!(state.context().perspective, Perspective::PlayerKnowledge);
     assert!(!state.playing);
     assert!(
         matches!(

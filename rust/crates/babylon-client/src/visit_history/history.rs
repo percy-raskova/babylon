@@ -116,7 +116,7 @@ impl NavigationHistory {
     pub(crate) fn reconcile(&mut self, session: &ObserverSession) -> bool {
         let scope = NavigationScope {
             campaign: session.campaign,
-            perspective: session.perspective,
+            perspective: session.context().perspective,
             epoch: session.lifecycle_epoch(),
         };
         if self.scope == Some(scope) && session.organizer_enabled {

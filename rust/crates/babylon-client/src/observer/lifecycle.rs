@@ -244,7 +244,7 @@ impl ObserverSession {
                 ..
             }
         ) {
-            self.perspective = Perspective::FullObserver;
+            self.view = Perspective::FullObserver;
         }
         self.lifecycle.switching = None;
         self.foundation_digest = Some(foundation_digest);

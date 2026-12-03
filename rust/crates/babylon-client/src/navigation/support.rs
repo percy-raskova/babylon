@@ -3,6 +3,9 @@
 //! Tests of other modules call these. They live in `navigation/`, so they may
 //! write a `NextState` where the rest of the client may not.
 
+use std::fs;
+use std::path::Path;
+
 use babylon_persistence::identity::CampaignId;
 use bevy::prelude::*;
 use bevy::state::state::FreelyMutableState;
@@ -13,9 +16,11 @@ use super::intent::Navigate;
 use super::intent::PopoverKind;
 use super::place::Place;
 use super::plugin::NavigationPlugin;
-use super::reducer::NavigationRefusals;
+use super::reducer::{self, NavigationRefusals};
 use super::snapshot::NavigationSnapshot;
-use super::state::{Launch, MapRail, OrganizerInspector, ProductionRail, TitleMenu, Workspace};
+use super::state::{
+    Launch, MapRail, OrganizerInspector, Perspective, ProductionRail, TitleMenu, Workspace,
+};
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 
@@ -163,6 +168,8 @@ pub(crate) fn put_at(app: &mut App, target: NavigationSnapshot) {
     world.run_schedule(StateTransition);
     set_next(world, target.popover());
     world.run_schedule(StateTransition);
+    // A fixture keys its session before it places the app; the state follows as in a frame.
+    reducer::follow_session(world);
     assert_eq!(
         position(app),
         target,
@@ -202,6 +209,28 @@ pub(crate) fn open(app: &mut App, place: Place) {
     }
 }
 
+/// The view of the app now.
+pub(crate) fn perspective(app: &App) -> Perspective {
+    *app.world().resource::<State<Perspective>>().get()
+}
+
+/// Puts the app in `view`, with the state tree added when the app lacks it.
+///
+/// It keys the session to the view with no pause and no invalidation, when the app has a
+/// session, and moves the state. It runs no frame.
+pub(crate) fn view(app: &mut App, view: Perspective) {
+    if !app.is_plugin_added::<NavigationPlugin>() {
+        app.add_plugins(NavigationPlugin);
+    }
+    let world = app.world_mut();
+    world.run_schedule(StateTransition);
+    if let Some(mut session) = world.get_resource_mut::<ObserverSession>() {
+        session.key_view(view);
+    }
+    set_next(world, Some(view));
+    world.run_schedule(StateTransition);
+}
+
 /// The workspace of a world; `None` outside a game.
 pub(crate) fn workspace_in(world: &World) -> Option<Workspace> {
     NavigationSnapshot::read(world).workspace()
@@ -217,4 +246,59 @@ pub(crate) fn navigate(app: &mut App, intent: Navigate) -> NavigationSnapshot {
 /// How many intents the reducer has refused so far.
 pub(crate) fn refusals(app: &App) -> u64 {
     app.world().resource::<NavigationRefusals>().count()
+}
+
+/// The text of a source file before its inline test module, which is the last item of a file.
+fn production_part(text: &str) -> &str {
+    let mut end = text.len();
+    for (at, _) in text.match_indices("#[cfg(test)]\n") {
+        let item = text[at..].lines().nth(1).unwrap_or_default();
+        let item = item.trim_start_matches("pub(crate) ");
+        let item = item.trim_start_matches("pub(super) ");
+        if item.starts_with("mod ") && item.ends_with('{') {
+            end = at;
+            break;
+        }
+    }
+    &text[..end]
+}
+
+/// The production text of every source file of the client: each file under `src` up to its
+/// inline test module, with its path from `src`. Files that hold only tests are left out.
+pub(crate) fn production_sources() -> Vec<(String, String)> {
+    fn walk(directory: &Path, root: &Path, found: &mut Vec<(String, String)>) {
+        for entry in fs::read_dir(directory).expect("the source directory reads") {
+            let path = entry.expect("the entry reads").path();
+            if path.is_dir() {
+                walk(&path, root, found);
+            } else if path.extension().is_some_and(|extension| extension == "rs") {
+                let name = path
+                    .strip_prefix(root)
+                    .expect("the file is under the root")
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                if name.ends_with("tests.rs") || name.ends_with("support.rs") {
+                    continue;
+                }
+                let text = fs::read_to_string(&path).expect("the source reads");
+                found.push((name, production_part(&text).to_owned()));
+            }
+        }
+    }
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut found = Vec::new();
+    walk(&root, &root, &mut found);
+    assert!(found.len() > 100, "the walk found the client's sources");
+    found
+}
+
+/// The files of [`production_sources`] whose production text holds any of `forms`, sorted.
+pub(crate) fn production_files_with(forms: &[&str]) -> Vec<String> {
+    let mut files: Vec<String> = production_sources()
+        .into_iter()
+        .filter(|(_, text)| forms.iter().any(|form| text.contains(form)))
+        .map(|(name, _)| name)
+        .collect();
+    files.sort();
+    files
 }

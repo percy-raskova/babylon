@@ -16,7 +16,7 @@ use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task};
 
 pub(in crate::production) fn authorized(state: &ObserverSession) -> bool {
-    state.perspective == Perspective::FullObserver && !state.organizer_enabled
+    state.context().perspective == Perspective::FullObserver && !state.organizer_enabled
 }
 
 #[derive(Default, PartialEq, Eq)]

@@ -82,7 +82,7 @@ impl ObserverFrame {
             frame.campaign_id == session.campaign.as_uuid().to_string()
                 && frame.resolve_tick == session.viewed_tick
                 && matches!(
-                    (session.perspective, frame.visibility),
+                    (session.context().perspective, frame.visibility),
                     (Perspective::FullObserver, ObserverVisibility::FullObserver)
                         | (
                             Perspective::PlayerKnowledge,
@@ -1416,7 +1416,7 @@ impl ShellControls<'_, '_> {
             && self.position.world_live()
             && (self.session.viewed_tick == self.session.durable_tick
                 || (self.session.viewed_tick < self.session.durable_tick
-                    && self.session.perspective == Perspective::FullObserver
+                    && self.position.perspective() == Perspective::FullObserver
                     && !self.session.organizer_enabled
                     && self.frame.for_session(&self.session).is_some()))
         {
@@ -1571,6 +1571,7 @@ struct ButtonPaint<'w, 's> {
 fn caption(
     command: ObserverCommand,
     state: &ObserverSession,
+    view: Perspective,
     ui: &ObserverUiState,
 ) -> Option<String> {
     Some(match command {
@@ -1601,7 +1602,7 @@ fn caption(
         ObserverCommand::History => {
             format!("History {} [H]", if ui.history_open { "-" } else { "+" })
         }
-        ObserverCommand::Perspective => state.perspective.label().to_owned(),
+        ObserverCommand::Perspective => view.label().to_owned(),
         ObserverCommand::EconomicDetails => format!(
             "Economic readings {}",
             if ui.economic_details_open { "-" } else { "+" }
@@ -1684,7 +1685,7 @@ fn paint_buttons(
     }
     for (marker, mut text, mut color) in &mut paint.captions {
         if state.is_changed() || ui.is_changed() || text.is_added() {
-            if let Some(value) = caption(marker.0, &state, &ui) {
+            if let Some(value) = caption(marker.0, &state, position.perspective(), &ui) {
                 text.set_if_neq(Text::new(value));
             }
         }
@@ -2189,7 +2190,7 @@ fn repaint(
             ObserverText::Clock => turn.period.clone(),
             ObserverText::CampaignMeans => continue,
             ObserverText::Identity if state.organizer_enabled => String::new(),
-            ObserverText::Identity => format!("{} | {}", state.perspective.label(), archive_status),
+            ObserverText::Identity => format!("{} | {}", position.perspective().label(), archive_status),
             ObserverText::Status => status_with_organizer_message(&turn.status, organizer.as_deref(), &state),
             ObserverText::Legend => match &ui.lens {
                 MapLens::Money | MapLens::Relationships => String::new(),
@@ -2404,7 +2405,7 @@ fn reconcile_lens(
 ) {
     let scope = (
         session.campaign,
-        session.perspective,
+        session.context().perspective,
         session.organizer_enabled,
     );
     let changed = previous_scope.as_ref() != Some(&scope);
@@ -2412,7 +2413,7 @@ fn reconcile_lens(
         return;
     }
     let mut lens = if changed
-        && session.perspective == Perspective::FullObserver
+        && session.context().perspective == Perspective::FullObserver
         && !session.organizer_enabled
     {
         MapLens::Money

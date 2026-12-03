@@ -23,6 +23,8 @@ pub(super) struct Move {
     pub(super) overlay: Option<Overlay>,
     pub(super) popover: Option<Popover>,
     pub(super) place: Option<Place>,
+    /// Whether the session is keyed to the other view.
+    pub(super) switch_view: bool,
 }
 
 /// What the table asks of the session.
@@ -44,6 +46,7 @@ impl Move {
             overlay: None,
             popover: None,
             place: None,
+            switch_view: false,
         }
     }
 
@@ -198,6 +201,11 @@ pub(super) fn decide(
             Screen::InGame => Some(Move::overlay(Overlay::PauseMenu)),
             Screen::Warning | Screen::Intro | Screen::Title => Some(Move::stay()),
         },
+        // The view is a root state: the switch is allowed at every position.
+        Navigate::SwitchPerspective => Some(Move {
+            switch_view: true,
+            ..Move::stay()
+        }),
         Navigate::Show(place) => match screen {
             Screen::InGame => Some(Move::place(place)),
             Screen::Warning | Screen::Intro | Screen::Title => None,

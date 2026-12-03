@@ -146,7 +146,7 @@ fn campaign_switch_installs_known_geography_and_preserves_admitted_wayne_selecti
     {
         let mut session = app.world_mut().resource_mut::<ObserverSession>();
         session.campaign = campaign;
-        session.perspective = Perspective::PlayerKnowledge;
+        session.key_view(Perspective::PlayerKnowledge);
     }
     let mut frame = observation(
         campaign,

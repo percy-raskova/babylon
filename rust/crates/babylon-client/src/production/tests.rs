@@ -965,7 +965,7 @@ fn inspector_scroll_resets_for_subject_or_capability_but_survives_tick_refresh()
             1 => {
                 app.world_mut()
                     .resource_mut::<ObserverSession>()
-                    .perspective = Perspective::PlayerKnowledge;
+                    .key_view(Perspective::PlayerKnowledge);
             }
             2 => {
                 app.world_mut().resource_mut::<ObserverSession>().campaign =
@@ -3323,7 +3323,7 @@ fn native_dependency_navigation_preserves_back_and_rejects_late_contexts() {
     );
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::PlayerKnowledge;
+        .key_view(Perspective::PlayerKnowledge);
     app.update();
     assert!(app
         .world()

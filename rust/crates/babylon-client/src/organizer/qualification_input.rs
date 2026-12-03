@@ -31,7 +31,7 @@ use super::{qualification_wire, ui, workspace, OrganizerClient, OrganizerInspect
 use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
 use crate::navigation::{Launch, Navigation, NavigationSnapshot, Screen, TitleMenu, Workspace};
-use crate::observer::{ObservationContext, ObserverSession, SessionPhase};
+use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionPhase};
 use crate::observer_controls::ControlAvailability;
 use crate::observer_io::qualification::NativeAudit;
 use crate::observer_io::{ObserverSet, RuntimePipe};
@@ -880,7 +880,7 @@ fn state(
         "primary_view":qualification_wire::primary_view(position, session),
         "inspector":format!("{:?}",client.inspector),
         "playing":session.playing,"periods_per_second":session.periods_per_second,
-        "perspective":format!("{:?}",session.perspective),"world_hash":session.world_hash,
+        "perspective":format!("{:?}",session.context().perspective),"world_hash":session.world_hash,
         "selected_report_id":client.selected_evidence_id(session.viewed_tick).map(crate::dossier::hex_bytes),
         "selected_report_observed_period":client.selected_evidence_id(session.viewed_tick).and_then(|id| client.lawful_evidence(id, session.viewed_tick)).map(|report| report.observed_period),
         "selected_report_acquired_period":client.selected_evidence_id(session.viewed_tick).and_then(|id| client.lawful_evidence(id, session.viewed_tick)).map(|report| report.acquired_period),
@@ -935,7 +935,7 @@ fn period_proof_available(
     view: Option<Workspace>,
 ) -> bool {
     matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
-        && session.perspective == crate::observer::Perspective::PlayerKnowledge
+        && session.context().perspective == Perspective::PlayerKnowledge
         && !session.playing
         && !session.advance_pending()
         && !session.lifecycle_pending()
@@ -2071,7 +2071,7 @@ fn outcome(pending: &Pending, s: &Situation) -> Option<Result<&'static str, &'st
     }
     if action == Action::Pause {
         if s.session.campaign != pending.context.campaign
-            || s.session.perspective != pending.context.perspective
+            || s.session.context().perspective != pending.context.perspective
             || s.session.foundation_digest != pending.foundation
             || s.session.durable_tick < pending.input.expected_tick
             || s.session.generation < pending.context.generation
@@ -2783,7 +2783,7 @@ mod tests {
             "period",
         ] {
             let (mut client, mut session) = crate::organizer::tests::ready();
-            session.perspective = crate::observer::Perspective::PlayerKnowledge;
+            session.key_view(crate::observer::Perspective::PlayerKnowledge);
             session.content_hash = Some("04".repeat(32));
             session.world_hash = Some("05".repeat(32));
             let (_, _, _, mut snapshot) = crate::organizer::tests::status_fixture();
@@ -2806,7 +2806,7 @@ mod tests {
             match fault {
                 "none" => {}
                 "playing" => session.playing = true,
-                "perspective" => session.perspective = crate::observer::Perspective::FullObserver,
+                "perspective" => session.key_view(crate::observer::Perspective::FullObserver),
                 "viewed" => session.viewed_tick = 2,
                 "status_due" => client.status_due = true,
                 "body" => client.body_context = None,
@@ -2833,7 +2833,7 @@ mod tests {
     fn qualification_bounded_play_marks_only_its_actual_paused_enqueue_for_early_readiness() {
         use babylon_persistence::runtime_session::OrganizerBodySource;
         crate::observer_io::qualification::with_source_fixture(|audit, mut session, mut status| {
-            session.perspective = crate::observer::Perspective::PlayerKnowledge;
+            session.key_view(crate::observer::Perspective::PlayerKnowledge);
             status.body_scope.campaign_id = *session.campaign.as_uuid().as_bytes();
             status.body_scope.source = Some(OrganizerBodySource::Foundation {
                 foundation_digest: [0x0a; 32],
@@ -4160,7 +4160,6 @@ mod tests {
     }
 
     fn competing_amount_input(race: Interference) {
-        use crate::observer::Perspective;
         use bevy::ecs::system::RunSystemOnce;
         use bevy::input_focus::FocusCause;
         let (mut app, window) = super::ui::tests::allocation_opening();
@@ -4201,10 +4200,7 @@ mod tests {
         }
         if race == Interference::ChangedContext {
             let mut session = app.world_mut().resource_mut::<ObserverSession>();
-            let other = match session.perspective {
-                Perspective::FullObserver => Perspective::PlayerKnowledge,
-                Perspective::PlayerKnowledge => Perspective::FullObserver,
-            };
+            let other = session.context().perspective.other();
             session.set_perspective(other);
         }
         press_focused_home(&mut app, window);

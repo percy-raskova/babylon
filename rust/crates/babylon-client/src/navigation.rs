@@ -14,6 +14,8 @@ mod table;
 mod view;
 
 #[cfg(test)]
+mod perspective_tests;
+#[cfg(test)]
 pub(crate) mod support;
 #[cfg(test)]
 mod tests;
@@ -28,7 +30,7 @@ pub use plugin::NavigationPlugin;
 pub use reducer::{NavigationRefusals, NavigationSet, Refusal};
 pub use snapshot::NavigationSnapshot;
 pub use state::{
-    Comparing, Launch, MapRail, OrganizerInspector, Overlay, Popover, ProductionRail, Screen,
-    TitleMenu, Workspace, WorldLive,
+    Comparing, Launch, MapRail, OrganizerInspector, Overlay, Perspective, Popover, ProductionRail,
+    Screen, TitleMenu, Workspace, WorldLive,
 };
 pub use view::Navigation;

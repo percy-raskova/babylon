@@ -556,7 +556,11 @@ pub(super) fn invalidate_navigation(
     mut navigation: ResMut<ProductionNavigation>,
     mut scope: Local<Option<(CampaignId, Perspective, Option<u64>)>>,
 ) {
-    let current = (state.campaign, state.perspective, state.lifecycle_epoch());
+    let current = (
+        state.campaign,
+        state.context().perspective,
+        state.lifecycle_epoch(),
+    );
     if scope.as_ref() != Some(&current) {
         navigation.selected_site = None;
         navigation.selected_process = None;

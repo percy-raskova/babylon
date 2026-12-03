@@ -43,6 +43,18 @@ fn add<K: Ord>(map: &mut BTreeMap<K, u64>, key: K, value: u64) -> Result<()> {
         .ok_or(MaterialCircuitError::Arithmetic)?;
     Ok(())
 }
+/// The machines a plan aims to hold: `ceil(planned / batches_per_unit)`, or the replacement target where that is
+/// more; capped at the policy's most machines unless `without_ceiling`.
+fn aim(without_ceiling: bool, planned: u64, batches_per_unit: u64, p: &InvestmentPolicy) -> u64 {
+    let wanted = planned
+        .div_ceil(batches_per_unit)
+        .max(p.replacement_target_units);
+    if without_ceiling {
+        wanted
+    } else {
+        wanted.min(p.maximum_installed_units)
+    }
+}
 struct Evidence {
     period: u64,
     stock: InventoryLedger,
@@ -59,8 +71,15 @@ struct Evidence {
     /// The makers a buyer may choose, where any maker with stock may fill an order (PER-379); else none, and
     /// the order goes to the maker of the policy.
     makers: Option<Makers>,
+    /// Whether the policy's most machines is not read (PER-379): the plan and the replacement target set the aim.
+    without_ceiling: bool,
 }
 impl Evidence {
+    /// The machines a process aims to hold: those its plan needs, or its replacement target where that is more,
+    /// and no more than the policy's most machines unless the market policy sets that ceiling aside.
+    fn target(&self, planned: u64, batches_per_unit: u64, p: &InvestmentPolicy) -> u64 {
+        aim(self.without_ceiling, planned, batches_per_unit, p)
+    }
     fn new(
         catalog: &MaterialCatalog,
         state: &MaterialCircuitState,
@@ -106,6 +125,10 @@ impl Evidence {
                 BTreeMap::new()
             },
             makers: None,
+            without_ceiling: catalog
+                .market_clearing
+                .as_ref()
+                .is_some_and(|policy| policy.equipment_without_opening_ceiling),
         };
         if super::makers::asked_for(catalog) {
             result.makers = Some(Makers::read(catalog, state, content, &result.offers)?);
@@ -151,10 +174,7 @@ impl Evidence {
             .plans
             .get(&p.process_id)
             .map_or(0, |r| r.planned_batches);
-        let target = planned
-            .div_ceil(d.batches_per_unit_per_period)
-            .max(p.replacement_target_units)
-            .min(p.maximum_installed_units);
+        let target = self.target(planned, d.batches_per_unit_per_period, p);
         let need = target.saturating_sub(used);
         let stock = self.stock.entry(key).or_default();
         let on_hand = (*stock).min(need);
@@ -205,10 +225,7 @@ fn decision(
         .replacement_target_units
         .saturating_sub(position.total)
         .min(p.maximum_purchase_per_period);
-    let target = planned
-        .div_ceil(d.batches_per_unit_per_period)
-        .max(p.replacement_target_units)
-        .min(p.maximum_installed_units);
+    let target = evidence.target(planned, d.batches_per_unit_per_period, p);
     let requested = target
         .saturating_sub(
             position
@@ -355,4 +372,41 @@ pub(crate) fn invest(
     }
     state.orders.sort_by_key(|o| o.order_id);
     Ok(receipts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::aim;
+    use crate::{InvestmentPolicy, ProcessId, SiteId};
+    use babylon_kernel::currency::Currency;
+
+    /// A policy that replaces up to two machines and was written with two as the most.
+    fn policy() -> InvestmentPolicy {
+        InvestmentPolicy {
+            process_id: ProcessId::from_bytes([1; 32]),
+            supplier_site_id: SiteId::from_bytes([2; 32]),
+            replacement_target_units: 2,
+            maximum_installed_units: 2,
+            maximum_purchase_per_period: 1,
+            expansion_earnings_fraction_bps: 10_000,
+            cash_floor: Currency::from_micro_units(0),
+        }
+    }
+
+    #[test]
+    fn the_ceiling_caps_the_aim_of_a_plan_past_it() {
+        // Seven batches at two a machine need four machines.
+        assert_eq!(aim(false, 7, 2, &policy()), 2);
+    }
+
+    #[test]
+    fn without_the_ceiling_the_plan_sets_the_aim() {
+        assert_eq!(aim(true, 7, 2, &policy()), 4);
+    }
+
+    #[test]
+    fn a_small_plan_aims_at_the_replacement_target_either_way() {
+        assert_eq!(aim(false, 1, 2, &policy()), 2);
+        assert_eq!(aim(true, 1, 2, &policy()), 2);
+    }
 }

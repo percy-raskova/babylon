@@ -614,6 +614,7 @@ mod tests {
             equipment_from_any_maker: false,
             inputs_follow_labour: false,
             equipment_paid_at_delivery: false,
+            equipment_without_opening_ceiling: false,
             restock_by_shares: false,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
@@ -1355,13 +1356,14 @@ mod tests {
     /// Sets one flag of a market policy.
     type SetFlag = fn(&mut crate::MarketClearingPolicy);
 
-    /// The four flags of PER-379 with the version each writes.
-    fn equipment_and_growth_flags() -> [(SetFlag, u16); 4] {
+    /// The five flags of PER-379 with the version each writes.
+    fn equipment_and_growth_flags() -> [(SetFlag, u16); 5] {
         [
             (|policy| policy.equipment_from_free_cash = true, 15),
             (|policy| policy.equipment_from_any_maker = true, 16),
             (|policy| policy.inputs_follow_labour = true, 17),
             (|policy| policy.equipment_paid_at_delivery = true, 18),
+            (|policy| policy.equipment_without_opening_ceiling = true, 19),
         ]
     }
 
@@ -1384,7 +1386,7 @@ mod tests {
         }
         digests.sort_unstable();
         digests.dedup();
-        assert_eq!(digests.len(), 5, "no flag and each flag give five digests");
+        assert_eq!(digests.len(), 6, "no flag and each flag give six digests");
     }
 
     #[test]
@@ -1401,11 +1403,11 @@ mod tests {
         let spare_bytes = crate::wire::catalog_bytes(&spare).expect("bytes");
         let bytes = crate::wire::catalog_bytes(&all).expect("bytes");
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
-        for (slot, version) in [14_u16, 15, 16, 17, 18, 8].into_iter().enumerate() {
+        for (slot, version) in [14_u16, 15, 16, 17, 18, 19, 8].into_iter().enumerate() {
             let at = head + 2 * slot;
             assert_eq!(bytes[at..at + 2], version.to_be_bytes());
         }
-        assert_eq!(&bytes[head + 10..], &spare_bytes[head..]);
+        assert_eq!(&bytes[head + 12..], &spare_bytes[head..]);
     }
 
     #[test]

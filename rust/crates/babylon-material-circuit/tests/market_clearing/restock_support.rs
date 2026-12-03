@@ -280,6 +280,7 @@ impl Restock {
                     equipment_from_any_maker: false,
                     inputs_follow_labour: self.follow_labour,
                     equipment_paid_at_delivery: false,
+                    equipment_without_opening_ceiling: false,
                     restock_by_shares: self.by_shares,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

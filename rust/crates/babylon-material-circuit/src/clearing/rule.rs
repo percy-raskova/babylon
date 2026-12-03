@@ -44,6 +44,10 @@ pub struct MarketClearingPolicy {
     /// sends are funded when they are sent, as far as the buyer's cash pays. `false` keeps the reserve at the
     /// order and bytes.
     pub equipment_paid_at_delivery: bool,
+    /// Equipment without the opening's ceiling (PER-379, growth): the machines a business aims to hold are those
+    /// its standing plan needs, or its replacement target where that is more; the policy's
+    /// `maximum_installed_units` is not read. `false` keeps the ceiling and bytes.
+    pub equipment_without_opening_ceiling: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

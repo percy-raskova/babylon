@@ -193,6 +193,7 @@ fn market_clearing(world: &World, rules: &[AdjustmentRule]) -> MarketClearingPol
         equipment_from_any_maker: false,
         inputs_follow_labour: false,
         equipment_paid_at_delivery: false,
+        equipment_without_opening_ceiling: false,
         restock_by_shares: false,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),

@@ -3153,7 +3153,12 @@ fn count_closes(set: RuleSet, periods: u64) -> Vec<CountedClose> {
     let bands = Bands::read(&catalog).expect("the bands of the opening are read");
     let facts = Facts::read(catalog.opening(), bench.catalog());
     let circuit = CircuitFacts::read(catalog.opening(), bench.catalog());
-    let equipment_facts = EquipmentFacts::read(bench.catalog());
+    let mut equipment_facts = EquipmentFacts::read(bench.catalog());
+    println!(
+        "COUNT {} OPEN: machines installed {}",
+        set.name(),
+        EquipmentFacts::installed(bench.state()),
+    );
     let mut counted = Vec::new();
     for period in 1..=periods {
         let open = Opening::read(&census, bench.catalog(), bench.state());
@@ -3322,7 +3327,8 @@ fn count_parts_beside_the_mend(parts: Parts) {
 }
 
 /// One run of the count under `COUNT_PARTS`, a list of the numbers of the rules asked for ("" for the mend
-/// alone, "3" for the cash rule, "1,3" for two, "5" for equipment without the opening's ceiling), for `COUNT_PERIODS` periods (13 when absent). It asserts what
+/// alone, "3" for the cash rule, "1,3" for two, "5" for equipment without the opening's ceiling,
+/// "6" for equipment from realized surplus), for `COUNT_PERIODS` periods (13 when absent). It asserts what
 /// `count_closes` asserts and that the money total of every close is equal.
 #[test]
 #[ignore = "one run of the rebuilt country under the mend and the rules COUNT_PARTS names"]
@@ -3340,7 +3346,8 @@ fn the_mended_country_counts_the_parts_asked_for() {
             "3" => Parts::FREE_CASH,
             "4" => Parts::FOLLOW_LABOUR,
             "5" => Parts::NO_CEILING,
-            other => panic!("COUNT_PARTS names {other}, which is not one of 1, 2, 3, 4 and 5"),
+            "6" => Parts::FROM_SURPLUS,
+            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 6"),
         });
     }
     let periods = std::env::var("COUNT_PERIODS").map_or(13, |text| {

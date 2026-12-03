@@ -156,6 +156,28 @@ below).
   flag asks for more machines only where a plan the market set stands above the equipment; in the country that
   moved the count by about a tenth of one percent.
 
+**Accumulation (branch `feature/PER-379-accumulation`).**
+
+- *The purchase limit goes with the ceiling (version 19).* Under `equipment_without_opening_ceiling`
+  `maximum_purchase_per_period` is not read either: it is an opening figure, and only the equipment decision
+  read it. The full stack at close 13: 118,052.9 thousand at work (118,266.5 with the limit).
+- *Equipment from realized surplus (`equipment_from_realized_surplus`, version 20).* A process whose plan is
+  some batches and no fewer than its installed cohorts run, and whose output on hand above its accepted orders
+  is within its buffer (`output_stock`, `accepted_output_orders` and `output_buffer`, as the investment
+  receipt already carries them), aims at `floor(surplus / price)` machines more than its plan needs. Surplus
+  is the site's net income of the closed period as its income statement books it
+  (`IncomeStatement::net_income`), shared among the site's processes in the order of the policies. Price is
+  the cheapest posted to the buyer. No field is stored.
+- *The installation had to follow.* The installation decision aims at the plan's machines too, so a machine
+  bought past the plan would never be installed. Under the same flag, at a site that posts no price for a
+  machine, the units held that no decision asks for raise the target of the site's first process at its bound.
+  The persistence projection admits a target above the plan's under the flag only.
+- *Measured.* Thirteen periods on the full stack: 117,889.7 thousand at work at close 13 with the flag,
+  118,052.9 without. About 1,100 of 7,642 buying processes stand at their bound with output sold at a close;
+  about 750 of them have free cash of one machine and about 35 an earnings budget of one. The earnings
+  budget (retained earnings and the period's net income less distributions, times the policy's share) is
+  what holds the order: 56 processes ordered past their plan in thirteen closes.
+
 ### Part 2: the buyer's money leaves circulation at delivery (built last)
 
 **Ruling.** The buyer's money leaves circulation at delivery, not at order. Instalments that the maker spends

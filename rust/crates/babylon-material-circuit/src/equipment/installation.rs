@@ -48,6 +48,7 @@ fn material_requirements(
     rows
 }
 fn start_projects(
+    catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
     content: &ProductiveEquipment,
     position: &mut EquipmentPosition,
@@ -62,6 +63,9 @@ fn start_projects(
         .iter()
         .map(|p| super::choice::decision(state, content, position, p))
         .collect::<Result<Vec<_>>>()?;
+    if super::surplus::asked_for(catalog) {
+        super::surplus::install_held(state, content, position, eligible, &mut decisions)?;
+    }
     for (policy, decision) in content.installation_policies.iter().zip(&mut decisions) {
         let (binding, d) = content.definition(policy.process_id)?;
         let materials = material_requirements(content, d);
@@ -163,6 +167,7 @@ pub(crate) fn install(
     let mut eligible = super::choice::eligible_inventory(state)?;
     let mut inventory = inventory::take_inventory(state);
     let admission = start_projects(
+        catalog,
         state,
         content,
         &mut position,

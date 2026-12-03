@@ -116,7 +116,18 @@ pub(in crate::production_projection) fn validate(
     let definitions = Definitions::new(equipment)?;
     let mut assets = asset_book(prior)?;
     let mut cohorts = wear::reconcile(prior, position, receipt, &definitions, &mut assets)?;
-    decisions::validate(prior, position, equipment, receipt, &definitions, &cohorts)?;
+    decisions::validate(
+        prior,
+        position,
+        equipment,
+        receipt,
+        catalog
+            .market_clearing
+            .as_ref()
+            .is_some_and(|policy| policy.equipment_from_realized_surplus),
+        &definitions,
+        &cohorts,
+    )?;
     let (pending, facts) = installation::reconcile(
         prior,
         position,

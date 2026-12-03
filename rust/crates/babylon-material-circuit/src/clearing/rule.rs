@@ -47,8 +47,13 @@ pub struct MarketClearingPolicy {
     pub equipment_paid_at_delivery: bool,
     /// Equipment without the opening's ceiling (PER-379, growth): the machines a business aims to hold are those
     /// its standing plan needs, or its replacement target where that is more; the policy's
-    /// `maximum_installed_units` is not read. `false` keeps the ceiling and bytes.
+    /// `maximum_installed_units` and `maximum_purchase_per_period` are not read. `false` keeps both and bytes.
     pub equipment_without_opening_ceiling: bool,
+    /// Equipment from realized surplus (PER-379, accumulation): a process whose standing plan stands at what
+    /// its installed equipment runs, and whose output on hand above its accepted orders is within its buffer,
+    /// aims at as many machines more as its site's net income of the closed period pays for; and a site that
+    /// does not sell a machine installs the units of it that it holds. `false` keeps the plan's aim and bytes.
+    pub equipment_from_realized_surplus: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

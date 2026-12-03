@@ -187,6 +187,18 @@ impl CostClose {
         }
         Ok(())
     }
+    /// A site's net income of the period as its statement books it: its sales less its consumed costs, with
+    /// its other incomes and less its taxes and other outlays. Never under zero.
+    pub(crate) fn period_surplus(&self, site: SiteId) -> Result<Currency> {
+        let Some(a) = &self.active else {
+            return Ok(super::zero());
+        };
+        Ok(a.income
+            .get(&AccountId::Site(site))
+            .ok_or(MaterialCircuitError::ValuationInvariant)?
+            .net_income()?
+            .max(super::zero()))
+    }
     pub(crate) fn investment_earnings(&self, site: SiteId) -> Result<Currency> {
         let Some(a) = &self.active else {
             return Ok(super::zero());

@@ -6,8 +6,8 @@ use super::country_bench::BenchPeriod;
 use super::economy_health;
 use super::money_circuit;
 use babylon_material_circuit::{
-    GoodId, MaterialCatalog, MaterialCircuitState, OrderId, OutboundOrderId, ProcessId, SiteId,
-    UnitId,
+    GoodId, InstallationTarget, MaterialCatalog, MaterialCircuitState, OrderId, OutboundOrderId,
+    ProcessId, SiteId, UnitId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -17,6 +17,13 @@ pub struct EquipmentFacts {
     makers: BTreeSet<(SiteId, GoodId, UnitId)>,
     /// The most machines each buying process may hold (`maximum_installed_units`, sized at the opening).
     most_installed: BTreeMap<ProcessId, u64>,
+    /// By buying process, the batches a machine runs in a period and the machines its policy replaces up to.
+    buying: BTreeMap<ProcessId, (u64, u64)>,
+    /// By installing process, the batches a machine runs and the machines its policy installs whatever the
+    /// plan; none for a policy of a fixed target.
+    installing: BTreeMap<ProcessId, (u64, u64)>,
+    /// The processes that have ordered past their plan's need at any close so far.
+    ordered_past: BTreeSet<ProcessId>,
 }
 
 /// The equipment figures of one close.
@@ -38,6 +45,20 @@ pub struct EquipmentClose {
     /// Buying processes whose installed machines are at or above the most their policy lets them hold, and
     /// all buying processes.
     pub at_most_installed: (usize, usize),
+    /// Machines installed, and machines in installation.
+    pub installed_units: (u128, u128),
+    /// Buying processes whose plan is some batches and no fewer than their machines' nameplate runs, and whose
+    /// output on hand above accepted orders is within the buffer, as the investment receipts give them. The
+    /// engine reads the service a cohort has left as well, which a receipt does not carry.
+    pub at_bound_and_sold: usize,
+    /// Of them, those whose earnings budget pays for one machine at the price of their order's maker, and
+    /// those whose free cash does.
+    pub of_them_with_means: (usize, usize),
+    /// Buying processes admitted units that take what they hold and have coming past what their plan needs:
+    /// at this close, and at any close so far.
+    pub ordered_past_plan: (usize, usize),
+    /// Installing processes whose target stood above their plan's, and the units they started.
+    pub installed_past_plan: (usize, u128),
 }
 
 impl EquipmentFacts {
@@ -69,15 +90,54 @@ impl EquipmentFacts {
                     .collect()
             })
             .unwrap_or_default();
+        let mut per_unit = BTreeMap::<ProcessId, u64>::new();
+        let (mut buying, mut installing) = (BTreeMap::new(), BTreeMap::new());
+        if let Some(content) = catalog.equipment_content() {
+            for binding in &content.bindings {
+                if let Some(definition) = content
+                    .definitions
+                    .iter()
+                    .find(|row| row.id == binding.definition_id)
+                {
+                    per_unit.insert(binding.process_id, definition.batches_per_unit_per_period);
+                }
+            }
+            for row in &content.investment_policies {
+                if let Some(&batches) = per_unit.get(&row.process_id) {
+                    buying.insert(row.process_id, (batches, row.replacement_target_units));
+                }
+            }
+            for row in &content.installation_policies {
+                if let (Some(&batches), InstallationTarget::ProductionPlan { replacement_units }) =
+                    (per_unit.get(&row.process_id), row.target)
+                {
+                    installing.insert(row.process_id, (batches, replacement_units));
+                }
+            }
+        }
         Self {
             goods,
             makers,
             most_installed,
+            buying,
+            installing,
+            ordered_past: BTreeSet::new(),
         }
     }
 
+    /// The machines installed in a state.
+    pub fn installed(state: &MaterialCircuitState) -> u128 {
+        state
+            .capacity_reservations
+            .equipment
+            .cohorts
+            .iter()
+            .map(|cohort| u128::from(cohort.units))
+            .sum()
+    }
+
     /// The figures of the close just stepped.
-    pub fn close(&self, state: &MaterialCircuitState, stepped: &BenchPeriod) -> EquipmentClose {
+    pub fn close(&mut self, state: &MaterialCircuitState, stepped: &BenchPeriod) -> EquipmentClose {
         let orders: BTreeSet<OrderId> = state
             .orders
             .iter()
@@ -93,6 +153,20 @@ impl EquipmentFacts {
             stock_units: 0,
             admitted_units: 0,
             at_most_installed: (0, self.most_installed.len()),
+            installed_units: (
+                Self::installed(state),
+                state
+                    .capacity_reservations
+                    .equipment
+                    .pending
+                    .iter()
+                    .map(|row| u128::from(row.units))
+                    .sum(),
+            ),
+            at_bound_and_sold: 0,
+            of_them_with_means: (0, 0),
+            ordered_past_plan: (0, 0),
+            installed_past_plan: (0, 0),
         };
         let mut installed = BTreeMap::<ProcessId, u64>::new();
         for cohort in &state.capacity_reservations.equipment.cohorts {
@@ -139,10 +213,54 @@ impl EquipmentFacts {
                 close.stock_units += u128::from(row.quantity);
             }
         }
+        self.decisions(&mut close, stepped);
+        close
+    }
+
+    /// What the period's investment and installation decisions add to the figures.
+    fn decisions(&mut self, close: &mut EquipmentClose, stepped: &BenchPeriod) {
         for receipt in &stepped.receipts.investment {
             close.admitted_units += u128::from(receipt.admitted_units);
+            let Some(&(batches, replaced)) = self.buying.get(&receipt.process_id) else {
+                continue;
+            };
+            let plan = receipt.captured_plan_batches;
+            if plan > 0
+                && plan >= receipt.installed_units.saturating_mul(batches)
+                && receipt
+                    .output_stock
+                    .saturating_sub(receipt.accepted_output_orders)
+                    <= receipt.output_buffer
+            {
+                close.at_bound_and_sold += 1;
+                close.of_them_with_means.0 +=
+                    usize::from(receipt.earnings_budget >= receipt.unit_price);
+                close.of_them_with_means.1 += usize::from(receipt.free_cash >= receipt.unit_price);
+            }
+            let held = receipt.installed_units
+                + receipt.pending_units
+                + receipt.on_hand_units
+                + receipt.outstanding_inbound_units;
+            if receipt.admitted_units > 0
+                && held + receipt.admitted_units > plan.div_ceil(batches).max(replaced)
+            {
+                close.ordered_past_plan.0 += 1;
+                self.ordered_past.insert(receipt.process_id);
+            }
         }
-        close
+        close.ordered_past_plan.1 = self.ordered_past.len();
+        for decision in &stepped.receipts.installation_decisions {
+            if let Some(&(batches, replaced)) = self.installing.get(&decision.process_id) {
+                let plans = decision
+                    .captured_plan_batches
+                    .div_ceil(batches)
+                    .max(replaced);
+                if decision.target_units > plans {
+                    close.installed_past_plan.0 += 1;
+                    close.installed_past_plan.1 += u128::from(decision.started_units);
+                }
+            }
+        }
     }
 }
 
@@ -150,7 +268,7 @@ impl EquipmentClose {
     /// One line of the count's print.
     pub fn line(&self) -> String {
         format!(
-            "purchase reserve {} and of it on equipment orders {} (thousand millions of dollars); equipment units admitted {}, waiting unsent {} on {} orders, sent {}, in the makers' stock {}; buying processes at the most machines they may hold {} of {}",
+            "purchase reserve {} and of it on equipment orders {} (thousand millions of dollars); equipment units admitted {}, waiting unsent {} on {} orders, sent {}, in the makers' stock {}; buying processes at the most machines they may hold {} of {}; machines installed {} and in installation {}; buying processes at their bound with output sold {} and of them with an earnings budget of one machine {} and with free cash of one {}; ordering past their plan's need {} at this close and {} so far; installing past their plan's need {}, starting {} units",
             money_circuit::bn(self.reserve),
             money_circuit::bn(self.equipment_reserve),
             self.admitted_units,
@@ -160,6 +278,15 @@ impl EquipmentClose {
             self.stock_units,
             self.at_most_installed.0,
             self.at_most_installed.1,
+            self.installed_units.0,
+            self.installed_units.1,
+            self.at_bound_and_sold,
+            self.of_them_with_means.0,
+            self.of_them_with_means.1,
+            self.ordered_past_plan.0,
+            self.ordered_past_plan.1,
+            self.installed_past_plan.0,
+            self.installed_past_plan.1,
         )
     }
 }

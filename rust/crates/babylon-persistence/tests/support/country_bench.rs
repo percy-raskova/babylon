@@ -63,6 +63,8 @@ impl Parts {
     pub const FOLLOW_LABOUR: Self = Self(8);
     /// The opening's most machines is not read (asked as "5").
     pub const NO_CEILING: Self = Self(16);
+    /// A process at its bound that sold what it made aims past its plan (asked as "6").
+    pub const FROM_SURPLUS: Self = Self(32);
 
     /// Both sets of rules.
     pub const fn and(self, other: Self) -> Self {
@@ -74,9 +76,10 @@ impl Parts {
         self.0 & other.0 == other.0
     }
 
-    /// The set's name: the parts by number, in rising order, then whether the ceiling is set aside.
+    /// The set's name: the parts by number, in rising order, then whether the ceiling is set aside, then whether
+    /// surplus buys machines.
     const fn name(self) -> &'static str {
-        const NAMES: [&str; 32] = [
+        const NAMES: [&str; 64] = [
             "country-mended",
             "country-mended-part-1",
             "country-mended-part-2",
@@ -109,8 +112,40 @@ impl Parts {
             "country-mended-parts-1-3-4-no-ceiling",
             "country-mended-parts-2-3-4-no-ceiling",
             "country-mended-parts-1-2-3-4-no-ceiling",
+            "country-mended-surplus",
+            "country-mended-part-1-surplus",
+            "country-mended-part-2-surplus",
+            "country-mended-parts-1-2-surplus",
+            "country-mended-part-3-surplus",
+            "country-mended-parts-1-3-surplus",
+            "country-mended-parts-2-3-surplus",
+            "country-mended-parts-1-2-3-surplus",
+            "country-mended-part-4-surplus",
+            "country-mended-parts-1-4-surplus",
+            "country-mended-parts-2-4-surplus",
+            "country-mended-parts-1-2-4-surplus",
+            "country-mended-parts-3-4-surplus",
+            "country-mended-parts-1-3-4-surplus",
+            "country-mended-parts-2-3-4-surplus",
+            "country-mended-parts-1-2-3-4-surplus",
+            "country-mended-no-ceiling-surplus",
+            "country-mended-part-1-no-ceiling-surplus",
+            "country-mended-part-2-no-ceiling-surplus",
+            "country-mended-parts-1-2-no-ceiling-surplus",
+            "country-mended-part-3-no-ceiling-surplus",
+            "country-mended-parts-1-3-no-ceiling-surplus",
+            "country-mended-parts-2-3-no-ceiling-surplus",
+            "country-mended-parts-1-2-3-no-ceiling-surplus",
+            "country-mended-part-4-no-ceiling-surplus",
+            "country-mended-parts-1-4-no-ceiling-surplus",
+            "country-mended-parts-2-4-no-ceiling-surplus",
+            "country-mended-parts-1-2-4-no-ceiling-surplus",
+            "country-mended-parts-3-4-no-ceiling-surplus",
+            "country-mended-parts-1-3-4-no-ceiling-surplus",
+            "country-mended-parts-2-3-4-no-ceiling-surplus",
+            "country-mended-parts-1-2-3-4-no-ceiling-surplus",
         ];
-        NAMES[(self.0 & 31) as usize]
+        NAMES[(self.0 & 63) as usize]
     }
 }
 

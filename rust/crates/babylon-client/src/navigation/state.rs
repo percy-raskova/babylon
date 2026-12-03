@@ -144,6 +144,9 @@ pub enum OrganizerInspector {
     CountySession,
     /// The food run.
     FoodRun,
+    /// The history of committed periods, which the board's Trends button opens. It is not a
+    /// reading: it shows in the shell's History region and the board under it takes input.
+    History,
 }
 
 /// The view of a campaign: which of the two read capabilities the page shows.
@@ -168,6 +171,25 @@ impl Workspace {
             Self::Organizer
         } else {
             Self::Map
+        }
+    }
+}
+
+impl OrganizerInspector {
+    /// Whether a reading is open over the board: any value but [`Self::Closed`] and
+    /// [`Self::History`].
+    #[must_use]
+    pub const fn is_reading(self) -> bool {
+        !matches!(self, Self::Closed | Self::History)
+    }
+
+    /// The reading open over the board; [`Self::Closed`] while History shows.
+    #[must_use]
+    pub const fn reading(self) -> Self {
+        if self.is_reading() {
+            self
+        } else {
+            Self::Closed
         }
     }
 }

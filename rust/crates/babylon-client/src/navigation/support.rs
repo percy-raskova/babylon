@@ -90,8 +90,8 @@ pub(crate) fn positions() -> Vec<NavigationSnapshot> {
     all
 }
 
-/// The places of a game that tests walk: each workspace with its rail closed and with two
-/// other values of its rail.
+/// The places of a game that tests walk: each workspace with its rail closed, with History
+/// and with one or two other values of its rail.
 pub(crate) fn places() -> Vec<Place> {
     vec![
         Place::MAP,
@@ -103,6 +103,7 @@ pub(crate) fn places() -> Vec<Place> {
         Place::ORGANIZER,
         Place::Organizer(OrganizerInspector::Evidence),
         Place::Organizer(OrganizerInspector::FoodRun),
+        Place::Organizer(OrganizerInspector::History),
     ]
 }
 
@@ -207,6 +208,50 @@ pub(crate) fn open(app: &mut App, place: Place) {
     } else {
         put_at(app, NavigationSnapshot::in_game_at(place));
     }
+}
+
+/// The place of the game the app is in. An app outside a game, or one with no state tree,
+/// gives the map: `open` then puts it in the live game.
+fn game_place(app: &App) -> Place {
+    if app.is_plugin_added::<NavigationPlugin>() {
+        position(app).place().unwrap_or(Place::MAP)
+    } else {
+        Place::MAP
+    }
+}
+
+/// Opens History in the workspace the app is in, as [`open`] does a place.
+pub(crate) fn open_history(app: &mut App) {
+    let place = game_place(app).with_history();
+    open(app, place);
+}
+
+/// Closes History where it shows and keeps the rest of the position.
+pub(crate) fn close_history(app: &mut App) {
+    let place = game_place(app).without_history();
+    open(app, place);
+}
+
+/// Opens the Archive dossier on the map, as [`open`] does a place.
+pub(crate) fn open_dossier(app: &mut App) {
+    open(app, Place::Map(MapRail::Dossier));
+}
+
+/// Closes the Archive dossier where it shows and keeps the rest of the position.
+pub(crate) fn close_dossier(app: &mut App) {
+    let place = game_place(app).without_dossier();
+    open(app, place);
+}
+
+/// Opens the readings in the production view, as [`open`] does a place.
+pub(crate) fn open_readings(app: &mut App) {
+    open(app, Place::Production(ProductionRail::Readings));
+}
+
+/// Closes the readings where they show and keeps the rest of the position.
+pub(crate) fn close_readings(app: &mut App) {
+    let place = game_place(app).without_readings();
+    open(app, place);
 }
 
 /// The view of the app now.

@@ -233,7 +233,6 @@ fn hover_county(
     overlays: OrganizerOverlays,
     windows: Query<&Window, With<PrimaryWindow>>,
     counties: Query<&CountySlab>,
-    ui: Res<ObserverUiState>,
     navigation: Navigation,
     mut hovered: ResMut<HoveredCounty>,
 ) {
@@ -245,7 +244,7 @@ fn hover_county(
         return;
     }
     if navigation.workspace() == Some(Workspace::Organizer)
-        && (ui.history_open
+        && (navigation.shows_history()
             || !navigation.world_clear()
             || windows.single().is_ok_and(|window| {
                 overlay_contains(&overlays, over.pointer.position * window.scale_factor())
@@ -588,7 +587,7 @@ fn navigate(
         )
         || !input.position.world_clear()
         || (input.position.workspace() == Some(Workspace::Organizer)
-            && (input.ui.history_open || input.position.inspector() != OrganizerInspector::Closed))
+            && input.position.inspector() != OrganizerInspector::Closed)
     {
         *drag = OrganizerDrag::default();
         return;
@@ -1264,9 +1263,11 @@ mod tests {
                         Rect::from_corners(layout.world.min * scale, layout.world.max * scale);
                     app.world_mut().resource_mut::<ObserverViewport>().0 = Some(world);
                     app.world_mut().resource_mut::<UiScale>().0 = scale;
-                    app.world_mut()
-                        .resource_mut::<ObserverUiState>()
-                        .history_open = history_open;
+                    if history_open {
+                        support::open_history(&mut app);
+                    } else {
+                        support::close_history(&mut app);
+                    }
                     let measured = Vec2::new(500.0, 36.0) * scale;
                     app.world_mut()
                         .get_mut::<ComputedNode>(legend)

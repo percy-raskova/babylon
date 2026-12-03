@@ -451,9 +451,7 @@ fn replay_from_archive_uses_shared_home_and_keeps_back_origin_and_draft() {
     press(&mut app, TourControl::Skip);
     let draft = app.world().resource::<OrganizerClient>().draft.clone();
     support::show(&mut app, Place::entering(Workspace::Map));
-    app.world_mut()
-        .resource_mut::<ObserverUiState>()
-        .archive_open = true;
+    support::open_dossier(&mut app);
     app.update();
     support::put_at_keeping_place(&mut app, NavigationSnapshot::game_settings());
     app.update();
@@ -484,7 +482,7 @@ fn replay_from_archive_uses_shared_home_and_keeps_back_origin_and_draft() {
         support::position(&app).workspace(),
         Some(Workspace::Organizer)
     );
-    assert!(!app.world().resource::<ObserverUiState>().archive_open);
+    assert!(!support::position(&app).shows_dossier());
     assert!(touring(&app));
     assert_eq!(app.world().resource::<InterfaceTour>().step, Some(0));
     assert_eq!(app.world().resource::<OrganizerClient>().draft, draft);
@@ -492,7 +490,7 @@ fn replay_from_archive_uses_shared_home_and_keeps_back_origin_and_draft() {
     app.world_mut().write_message(NavigationAction::Back);
     app.update();
     assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
-    assert!(app.world().resource::<ObserverUiState>().archive_open);
+    assert!(support::position(&app).shows_dossier());
     assert_eq!(app.world().resource::<OrganizerClient>().draft, draft);
     assert!(requests.try_recv().is_err());
     cleanup(&app);

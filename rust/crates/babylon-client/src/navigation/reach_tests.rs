@@ -26,8 +26,9 @@ fn closing_the_inspector_keeps_another_workspace_and_opening_one_enters_the_orga
     for place in support::places() {
         let mut reach = Reach::at(Some(place));
         reach.inspect(OrganizerInspector::Closed);
+        // History is not a reading: it is closed with `close_history`.
         let expected = match place {
-            Place::Organizer(_) => Place::ORGANIZER,
+            Place::Organizer(inspector) if inspector.is_reading() => Place::ORGANIZER,
             other => other,
         };
         assert_eq!(reach.place(), Some(expected), "closing at {place:?}");

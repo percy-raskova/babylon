@@ -22,7 +22,7 @@ use crate::map_economy_lens::{
 };
 use crate::navigation::Workspace;
 use crate::navigation::{
-    Navigation, NavigationSnapshot, Overlay, Popover, PopoverKind, Screen, TitleMenu,
+    Navigation, NavigationSnapshot, Overlay, Place, Popover, PopoverKind, Screen, TitleMenu,
 };
 use crate::observer::ObserverSession;
 use crate::observer::Perspective;
@@ -158,10 +158,8 @@ pub struct ObserverUiState {
     pub lens: MapLens,
     pub road_layer: RoadLayer,
     pub network_sector: NetworkSector,
-    pub archive_open: bool,
     pub reduced_motion: bool,
     pub larger_interface: bool,
-    pub history_open: bool,
     pub stop_on_delivery: bool,
     pub evidence_open: bool,
     pub economic_details_open: bool,
@@ -172,10 +170,8 @@ impl Default for ObserverUiState {
             lens: MapLens::Relationships,
             road_layer: RoadLayer::default(),
             network_sector: NetworkSector::default(),
-            archive_open: false,
             reduced_motion: false,
             larger_interface: false,
-            history_open: false,
             stop_on_delivery: false,
             evidence_open: false,
             economic_details_open: false,
@@ -1329,13 +1325,13 @@ fn button_visible(
         }
         ObserverCommand::CycleGood(_) => map_lenses && matches!(ui.lens, MapLens::Material { .. }),
         ObserverCommand::PreviousPeriod | ObserverCommand::NextPeriod | ObserverCommand::Live => {
-            ui.history_open
+            at.shows_history()
                 || session.viewed_tick < session.durable_tick
                 || (view == Some(Workspace::Organizer)
                     && at.popover() == Some(Popover::TimeControls))
         }
         ObserverCommand::EconomicDetails | ObserverCommand::Archive => {
-            map && !ui.archive_open && !ui.history_open
+            map && !at.shows_dossier() && !at.shows_history()
         }
         ObserverCommand::Disclosure(PopoverKind::LensPicker) => map_lenses,
         _ => true,
@@ -1411,8 +1407,8 @@ struct ShellControls<'w, 's> {
 impl ShellControls<'_, '_> {
     fn lens_row_visibility(&self) -> Visibility {
         if self.position.workspace() == Some(Workspace::Map)
-            && !self.ui.history_open
-            && !self.ui.archive_open
+            && !self.position.shows_history()
+            && !self.position.shows_dossier()
             && self.position.world_live()
             && (self.session.viewed_tick == self.session.durable_tick
                 || (self.session.viewed_tick < self.session.durable_tick
@@ -1457,7 +1453,7 @@ fn sync_focus_policy(
         } else if at.touring() {
             state.tours.single().ok()
         } else if state.position.workspace() == Some(Workspace::Organizer)
-            && state.position.inspector() != OrganizerInspector::Closed
+            && state.position.inspector().is_reading()
         {
             organizer_inspectors.single().ok()
         } else {
@@ -1510,8 +1506,7 @@ fn sync_focus_targets(
                         state.ui.evidence_open && menu_column_at(at) == Some(MenuColumn::Settings)
                     }
                     ObserverText::Production | ObserverText::Measures => {
-                        inspector_visibility(&state.ui, at, state.position.workspace())
-                            == Visibility::Visible
+                        inspector_visibility(at) == Visibility::Visible
                             && (!matches!(reading, ObserverText::Measures)
                                 || state.ui.economic_details_open)
                             && state.frame.for_session(&state.session).is_some()
@@ -1569,6 +1564,7 @@ fn caption(
     command: ObserverCommand,
     state: &ObserverSession,
     view: Perspective,
+    at: NavigationSnapshot,
     ui: &ObserverUiState,
 ) -> Option<String> {
     Some(match command {
@@ -1597,7 +1593,7 @@ fn caption(
             if ui.stop_on_delivery { "ON" } else { "OFF" }
         ),
         ObserverCommand::History => {
-            format!("History {} [H]", if ui.history_open { "-" } else { "+" })
+            format!("History {} [H]", if at.shows_history() { "-" } else { "+" })
         }
         ObserverCommand::Perspective => view.label().to_owned(),
         ObserverCommand::EconomicDetails => format!(
@@ -1653,8 +1649,8 @@ fn paint_buttons(
                 kind == *current
             }
             (ObserverCommand::Disclosure(value), _) => at.popover() == Some(Popover::from(value)),
-            (ObserverCommand::History, _) => ui.history_open,
-            (ObserverCommand::Archive, _) => ui.archive_open,
+            (ObserverCommand::History, _) => at.shows_history(),
+            (ObserverCommand::Archive, _) => at.shows_dossier(),
             (ObserverCommand::UiScale, _) => ui.larger_interface,
             _ => false,
         };
@@ -1681,8 +1677,8 @@ fn paint_buttons(
         }));
     }
     for (marker, mut text, mut color) in &mut paint.captions {
-        if state.is_changed() || ui.is_changed() || text.is_added() {
-            if let Some(value) = caption(marker.0, &state, position.perspective(), &ui) {
+        if state.is_changed() || ui.is_changed() || position.is_changed() || text.is_added() {
+            if let Some(value) = caption(marker.0, &state, position.perspective(), at, &ui) {
                 text.set_if_neq(Text::new(value));
             }
         }
@@ -1754,10 +1750,10 @@ fn paint_view_controls(state: ShellControls, mut rows: DisclosureRows) {
             map_lenses
         } else if circuit.is_some() {
             position.workspace() == Some(Workspace::Production)
-                && !ui.history_open
+                && !position.shows_history()
                 && session.viewed_tick == session.durable_tick
         } else if history.is_some() {
-            ui.history_open || session.viewed_tick < session.durable_tick
+            position.shows_history() || session.viewed_tick < session.durable_tick
         } else {
             evidence.is_some() && ui.evidence_open
         };
@@ -1887,7 +1883,7 @@ pub(crate) fn keyboard(
     let world_live = position.world_live();
     if world_live
         && position.workspace() == Some(Workspace::Organizer)
-        && position.inspector() != OrganizerInspector::Closed
+        && position.inspector().is_reading()
     {
         return;
     }
@@ -2218,11 +2214,7 @@ fn repaint(
         text.set_if_neq(Text::new(value));
     }
     for mut visibility in &mut inspectors {
-        visibility.set_if_neq(inspector_visibility(
-            &ui,
-            position.snapshot(),
-            position.workspace(),
-        ));
+        visibility.set_if_neq(inspector_visibility(position.snapshot()));
     }
 }
 
@@ -2283,13 +2275,9 @@ pub(crate) fn install_ui_camera_clear(app: &mut App) {
     app.add_systems(PostUpdate, clear_ui_camera);
 }
 
-fn inspector_visibility(
-    ui: &ObserverUiState,
-    at: NavigationSnapshot,
-    view: Option<Workspace>,
-) -> Visibility {
+fn inspector_visibility(at: NavigationSnapshot) -> Visibility {
     // A menu, a cover or the comparison page is in front of every position but the live world.
-    if ui.archive_open || ui.history_open || !at.world_live() || view != Some(Workspace::Map) {
+    if at.place() != Some(Place::MAP) || !at.world_live() {
         Visibility::Hidden
     } else {
         Visibility::Visible
@@ -2361,7 +2349,7 @@ fn fit_viewport(
     let layout = ObserverLayout::new(
         Vec2::new(window.width(), window.height()),
         scale.0,
-        if ui.history_open {
+        if view.position.shows_history() {
             HistoryDrawerState::Open
         } else {
             HistoryDrawerState::Closed
@@ -2511,8 +2499,7 @@ impl Plugin for ObserverShellPlugin {
 pub(crate) mod tests {
     use super::MenuColumn::{Campaigns, SavedGames, Settings};
     use crate::navigation::support;
-    use crate::navigation::Place;
-    use crate::navigation::{Launch, NavigationSnapshot, PopoverKind, TitleMenu};
+    use crate::navigation::{Launch, MapRail, NavigationSnapshot, Place, PopoverKind, TitleMenu};
     use bevy::ecs::system::RunSystemOnce as _;
     use bevy::prelude::Visibility::{Hidden, Visible};
     pub(crate) fn focus_clock(app: &mut App) -> Entity {
@@ -3071,20 +3058,13 @@ pub(crate) mod tests {
             Uuid::from_u128(1),
         ));
         for yielding in 0..3 {
-            let at = if yielding == 0 {
-                NavigationSnapshot::warning()
-            } else {
-                NavigationSnapshot::in_game()
+            let at = match yielding {
+                0 => NavigationSnapshot::warning(),
+                1 => NavigationSnapshot::in_game_at(Place::Map(MapRail::Dossier)),
+                _ => NavigationSnapshot::in_game_at(Place::Map(MapRail::History)),
             };
-            let ui = ObserverUiState {
-                archive_open: yielding == 1,
-                history_open: yielding == 2,
-                ..default()
-            };
-            assert_eq!(
-                inspector_visibility(&ui, at, Some(Workspace::Map)),
-                Visibility::Hidden
-            );
+            let ui = ObserverUiState::default();
+            assert_eq!(inspector_visibility(at), Visibility::Hidden);
             assert!(!button_visible(
                 ObserverButton {
                     command: ObserverCommand::EconomicDetails,
@@ -3392,9 +3372,7 @@ pub(crate) mod tests {
                 .collect::<Vec<_>>(),
             [ObserverCommand::Money]
         );
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .history_open = true;
+        support::open_history(&mut app);
         app.update();
         assert_eq!(
             app.world().get::<Node>(row).expect("lens row").display,
@@ -4440,7 +4418,6 @@ pub(crate) mod tests {
 
     #[test]
     fn the_inspector_shows_over_the_live_world_alone() {
-        let ui = ObserverUiState::default();
         for at in crate::navigation::support::positions() {
             let live = [
                 NavigationSnapshot::in_game(),
@@ -4450,7 +4427,7 @@ pub(crate) mod tests {
             ]
             .contains(&at);
             assert_eq!(
-                inspector_visibility(&ui, at, Some(Workspace::Map)),
+                inspector_visibility(at),
                 if live {
                     Visibility::Visible
                 } else {

@@ -121,6 +121,24 @@ impl Navigation<'_> {
         self.organizer_inspector().unwrap_or_default()
     }
 
+    /// Whether History shows, in the rail of any workspace.
+    #[must_use]
+    pub fn shows_history(&self) -> bool {
+        self.place().is_some_and(Place::shows_history)
+    }
+
+    /// Whether the Archive dossier shows on the map.
+    #[must_use]
+    pub fn shows_dossier(&self) -> bool {
+        self.map_rail() == Some(MapRail::Dossier)
+    }
+
+    /// Whether the readings of a site show in the production view.
+    #[must_use]
+    pub fn shows_readings(&self) -> bool {
+        self.production_rail() == Some(ProductionRail::Readings)
+    }
+
     /// Whether the world is live: in a game with no overlay.
     #[must_use]
     pub fn world_live(&self) -> bool {

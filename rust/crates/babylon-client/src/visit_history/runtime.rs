@@ -50,8 +50,9 @@ impl Capture<'_, '_> {
                     .and_then(|index| self.atlas.county(index))
                     .map(|county| county.fips.into()),
                 organizer: (self.at.workspace() == Some(Workspace::Organizer)).then(|| {
+                    // History is the route's own panel, not a reading of the organizer's route.
                     self.organizer
-                        .navigation_route(self.session.viewed_tick, self.at.inspector())
+                        .navigation_route(self.session.viewed_tick, self.at.inspector().reading())
                 }),
                 production: self
                     .production
@@ -61,14 +62,14 @@ impl Capture<'_, '_> {
                             || (self.at.workspace() == Some(Workspace::Map)
                                 && navigation.selected_site.is_some())
                     })
-                    .map(|navigation| navigation.navigation_route()),
-                archive: if self.ui.archive_open {
+                    .map(|navigation| navigation.navigation_route(self.at.shows_readings())),
+                archive: if self.at.shows_dossier() {
                     ArchiveVisit::Open(self.archive.capture())
                 } else {
                     ArchiveVisit::Closed
                 },
                 popover: self.at.popover().and_then(PopoverKind::of),
-                history: Panel::showing(self.ui.history_open),
+                history: Panel::showing(self.at.shows_history()),
                 evidence: Panel::showing(self.ui.evidence_open),
                 economic_details: Panel::showing(self.ui.economic_details_open),
             },
@@ -161,6 +162,16 @@ impl Tree<'_> {
     }
 }
 
+/// The place a visit falls back to when it cannot be restored. History stays as the visit
+/// had it.
+fn fallback(place: Place, visit: &Visit) -> Place {
+    if visit.route.history.is_open() {
+        place.with_history()
+    } else {
+        place
+    }
+}
+
 impl Owners<'_> {
     /// Says `message` where the player will read it: in the organizer's workspace when
     /// `workspace` is that one, and in the shell's feedback line.
@@ -175,27 +186,20 @@ impl Owners<'_> {
 
     fn close_detail(&mut self, reach: &mut Reach) -> bool {
         if self.tree.position.workspace() == Some(Workspace::Organizer)
-            && self.tree.position.inspector() != OrganizerInspector::Closed
+            && self.tree.position.inspector().is_reading()
         {
             self.client.close_navigation_detail(reach, &mut self.focus);
         } else if self.tree.popover().is_some() {
             self.tree.restore_popover(None);
-        } else if self.ui.archive_open && self.details.close_top() {
-        } else if self
-            .production
-            .as_ref()
-            .is_some_and(|navigation| navigation.details_open)
-            && self.tree.position.workspace() == Some(Workspace::Production)
-        {
-            if let Some(navigation) = self.production.as_deref_mut() {
-                navigation.details_open = false;
-            }
+        } else if self.tree.position.shows_dossier() && self.details.close_top() {
+        } else if self.production.is_some() && self.tree.position.shows_readings() {
+            reach.close_readings();
         } else if self.ui.economic_details_open {
             self.ui.economic_details_open = false;
         } else if self.ui.evidence_open {
             self.ui.evidence_open = false;
-        } else if self.ui.history_open {
-            self.ui.history_open = false;
+        } else if self.tree.position.shows_history() {
+            reach.close_history();
         } else {
             return false;
         }
@@ -206,22 +210,24 @@ impl Owners<'_> {
         self.tree.position.workspace() == Some(Workspace::Organizer)
             && self.session.viewed_tick == self.session.durable_tick
             && self.tree.position.inspector() == OrganizerInspector::Closed
-            && !self.ui.archive_open
-            && !self.ui.history_open
             && self.tree.popover().is_none()
             && !self.ui.evidence_open
             && !self.ui.economic_details_open
     }
 
     /// Restores a visit. `reach` takes the workspace of the visit, with its rail closed,
-    /// and then what the routes of the visit open in it.
+    /// and then what the routes of the visit open in it. A visit holds one rail.
     fn restore(&mut self, visit: &Visit, reach: &mut Reach) -> bool {
         if let Some(workspace) = visit.route.primary {
             reach.show(Place::entering(workspace));
         }
-        self.ui.archive_open = matches!(visit.route.archive, ArchiveVisit::Open(_));
+        if matches!(visit.route.archive, ArchiveVisit::Open(_)) {
+            reach.open_dossier();
+        }
         self.tree.restore_popover(visit.route.popover);
-        self.ui.history_open = visit.route.history.is_open();
+        if visit.route.history.is_open() {
+            reach.open_history();
+        }
         self.ui.evidence_open = visit.route.evidence.is_open();
         self.ui.economic_details_open = visit.route.economic_details.is_open();
         self.ui.lens.clone_from(&visit.lens);
@@ -233,8 +239,7 @@ impl Owners<'_> {
             .as_deref()
             .and_then(|county| self.atlas.index_of_fips(county));
         if visit.route.county.is_some() && self.selected.0.is_none() {
-            self.ui.archive_open = false;
-            reach.show(Place::MAP);
+            reach.show(fallback(Place::MAP, visit));
             self.status(
                 Some(Workspace::Map),
                 "That county is unavailable. Returned to World.",
@@ -242,8 +247,7 @@ impl Owners<'_> {
             return true;
         }
         let Some(period) = visit.route.period.resolve(&self.session) else {
-            self.ui.archive_open = false;
-            reach.show(Place::ORGANIZER);
+            reach.show(fallback(Place::ORGANIZER, visit));
             self.client.organizing_home(reach);
             self.status(
                 Some(Workspace::Organizer),
@@ -257,8 +261,7 @@ impl Owners<'_> {
                 self.session.phase,
                 SessionPhase::Failed | SessionPhase::Closed
             ) {
-                self.ui.archive_open = false;
-                reach.show(Place::ORGANIZER);
+                reach.show(fallback(Place::ORGANIZER, visit));
                 self.client.organizing_home(reach);
                 self.status(Some(Workspace::Organizer), "The previous period is unavailable until the campaign connection is reconciled.");
                 return true;
@@ -296,7 +299,9 @@ impl Owners<'_> {
             if snapshot.is_none() && self.session.phase == SessionPhase::Loading {
                 return false;
             }
-            if let Some(message) = navigation.restore_navigation(route, snapshot, &self.session) {
+            if let Some(message) =
+                navigation.restore_navigation(route, snapshot, &self.session, reach)
+            {
                 self.status(visit.route.primary, message);
             }
         }

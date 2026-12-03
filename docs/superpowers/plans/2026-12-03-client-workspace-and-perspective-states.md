@@ -215,6 +215,16 @@ sees, and B or C re-key about 500 call sites for no gain in behaviour. As built:
   workspace with every rail closed.
 - In the organizer's workspace Trends and an inspector do not show together (R4). Opening one
   closes the other, and Back closes the one that is open.
+- The Archive command acts only on the map (D2: the dossier is a rail of `Workspace::Map`).
+  Before, the `I` key in the production view showed the county dossier over it and hid the
+  readings; now it does nothing there. The Archive button was already offered only on the map.
+  The plan and the rulings do not name this case: the other choice is that the command enters
+  the map with the dossier. It is one branch in `observer_io/runtime.rs`.
+- An inspector opened in the organizer's workspace while Trends shows closes Trends, and
+  closing the inspector does not bring Trends back (R4).
+- A wiki page that is open when the player leaves the map's dossier is closed, as before. A
+  visit to the title now leaves the dossier too (R2), so the page is closed when the game is
+  entered again.
 - In a game the kit surfaces take the palette of the view (D6, R3): the pause menu of a game in
   the full view shows the observer palette.
 - Behind the comparison page the world is drawn as the workspace the campaign opens in (R2):

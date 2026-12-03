@@ -6,6 +6,7 @@ mod support;
 use babylon_client::atlas::CountyAtlas;
 use babylon_client::decision_surface::{DeclaredSurface, SurfaceId};
 use babylon_client::map::SelectedCounty;
+use babylon_client::navigation::{MapRail, Navigate, Place};
 use babylon_client::palette;
 use babylon_client::ui::dossier_card::{
     ActiveCountyDossier, DossierCampaignId, DossierCardPlugin, DossierCardRoot, DossierFetchError,
@@ -100,6 +101,10 @@ fn new_app() -> (ReaderDsnGuard, App) {
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     app.update(); // Startup
     support::open_the_live_world(&mut app);
+    // The card is the map's Archive dossier.
+    app.world_mut()
+        .write_message(Navigate::Show(Place::Map(MapRail::Dossier)));
+    app.update();
     (dsn_guard, app)
 }
 
@@ -1009,6 +1014,13 @@ fn laid_out_rect(app: &App, entity: Entity) -> Rect {
     Rect::new(left, top, left + width, top + height)
 }
 
+/// The rail of the map; `None` off the map.
+fn map_rail(app: &App) -> Option<MapRail> {
+    app.world()
+        .get_resource::<State<MapRail>>()
+        .map(|rail| *rail.get())
+}
+
 fn assert_observer_archive_geometry(app: &mut App, root: Entity) {
     use babylon_client::observer_ui::ObserverViewport;
 
@@ -1026,11 +1038,8 @@ fn assert_observer_archive_geometry(app: &mut App, root: Entity) {
     let world = Rect::from_corners(world.min / scale, world.max / scale);
     let context_entity = root_containing_text(app, "Read the cited Archive [I]");
     // The unique Trends [H] control paints its current History caption.
-    let history_caption = if app
-        .world()
-        .resource::<babylon_client::observer_ui::ObserverUiState>()
-        .history_open
-    {
+    let rail = map_rail(app);
+    let history_caption = if rail == Some(MapRail::History) {
         "History - [H]"
     } else {
         "History + [H]"
@@ -1044,17 +1053,14 @@ fn assert_observer_archive_geometry(app: &mut App, root: Entity) {
         archive, context,
         "Archive replaces the selected-subject rail"
     );
-    let ui = app
-        .world()
-        .resource::<babylon_client::observer_ui::ObserverUiState>();
     assert_eq!(
         *app.world()
             .get::<Visibility>(context_entity)
             .expect("context visibility"),
-        if ui.archive_open || ui.history_open {
-            Visibility::Hidden
-        } else {
+        if rail == Some(MapRail::Inspector) {
             Visibility::Visible
+        } else {
+            Visibility::Hidden
         },
         "the shared rail must expose only its admitted panel",
     );
@@ -1184,8 +1190,6 @@ fn assert_historical_observer_archive(app: &mut App, root: Entity) {
 
 #[test]
 fn observer_archive_layout_and_exact_historical_unavailability_are_explicit() {
-    use babylon_client::observer_ui::ObserverUiState;
-
     for size in [(1366, 768), (1920, 1080)] {
         let (_dsn_guard, mut app) = new_observer_app(size);
         seize_card(&mut app, fixture_projection());
@@ -1205,8 +1209,7 @@ fn observer_archive_layout_and_exact_historical_unavailability_are_explicit() {
         );
         assert_observer_archive_geometry(&mut app, root);
         app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .history_open = true;
+            .write_message(Navigate::Show(Place::Map(MapRail::History)));
         app.update();
         let log = root_containing_text(&mut app, "COMMITTED DEVELOPMENTS");
         assert_eq!(laid_out_rect(&app, log), laid_out_rect(&app, root));
@@ -1217,9 +1220,7 @@ fn observer_archive_layout_and_exact_historical_unavailability_are_explicit() {
             Visibility::Visible
         );
         assert_observer_archive_geometry(&mut app, root);
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .history_open = false;
+        app.world_mut().write_message(Navigate::Show(Place::MAP));
         app.update();
         assert_eq!(
             *app.world()
@@ -1228,8 +1229,7 @@ fn observer_archive_layout_and_exact_historical_unavailability_are_explicit() {
             Visibility::Hidden
         );
         app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .archive_open = true;
+            .write_message(Navigate::Show(Place::Map(MapRail::Dossier)));
         app.update();
         assert_eq!(
             *app.world()

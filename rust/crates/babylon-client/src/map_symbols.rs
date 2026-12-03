@@ -4,7 +4,7 @@ use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::Navigation;
 use crate::navigation::Workspace;
 use crate::observer_theme as theme;
-use crate::observer_ui::{ObserverUiState, ObserverViewport};
+use crate::observer_ui::ObserverViewport;
 use crate::visual_assets::{MapSymbol, VisualAssets};
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::{EntityCommands, SystemParam};
@@ -146,7 +146,6 @@ type LeaderNodes<'w, 's> = Query<
 
 #[derive(SystemParam)]
 pub(super) struct SymbolViewport<'w, 's> {
-    ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
     viewport: Res<'w, ObserverViewport>,
     scale: Res<'w, UiScale>,
@@ -171,8 +170,8 @@ pub(super) fn place(
         scene.position.workspace(),
         Some(Workspace::Map | Workspace::Organizer)
     ) && scene.position.world_clear()
-        && !scene.ui.archive_open
-        && !scene.ui.history_open;
+        && !scene.position.shows_dossier()
+        && !scene.position.shows_history();
     let camera = scene
         .camera
         .single()
@@ -283,6 +282,7 @@ mod tests {
     use super::*;
     use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
     use crate::observer_map3d::scene::projection_fixture;
+    use crate::observer_ui::ObserverUiState;
 
     #[test]
     fn county_symbols_are_seated_only_in_a_live_world_with_no_popover() {
@@ -333,9 +333,7 @@ mod tests {
                 "county symbol at {position:?}"
             );
         }
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .archive_open = true;
+        support::open_dossier(&mut app);
         app.update();
         assert_eq!(
             seated(&app),

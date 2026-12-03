@@ -383,9 +383,7 @@ fn log_presentation(
         flat: navigation
             .as_ref()
             .is_some_and(|navigation| navigation.flat),
-        details: navigation
-            .as_ref()
-            .is_some_and(|navigation| navigation.details_open),
+        details: position.shows_readings(),
         reading_section: navigation
             .as_ref()
             .map(|navigation| navigation.reading_section)
@@ -395,10 +393,10 @@ fn log_presentation(
         economic_details: ui.economic_details_open,
         site,
         county,
-        archive: ui.archive_open,
+        archive: position.shows_dossier(),
         menu: words.menu,
         splash: words.splash,
-        history: ui.history_open,
+        history: position.shows_history(),
         comparison: words.comparison,
         reduced_motion: ui.reduced_motion,
         stop_on_delivery: ui.stop_on_delivery,
@@ -643,7 +641,9 @@ fn log_camera(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::navigation::{support, Launch, NavigationPlugin, PopoverKind, TitleMenu};
+    use crate::navigation::{
+        support, Launch, MapRail, NavigationPlugin, Place, PopoverKind, TitleMenu,
+    };
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
     use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
@@ -869,27 +869,27 @@ mod tests {
             session.periods_per_second = 2.0;
             app.update();
             let mut ui = app.world_mut().resource_mut::<ObserverUiState>();
-            ui.history_open = true;
             ui.reduced_motion = true;
             ui.stop_on_delivery = true;
             ui.evidence_open = true;
-            // A popover and the comparison cannot both be up, so the log meets each in turn.
+            // One rail shows at a time, and a popover and the comparison cannot both be up,
+            // so the log meets History, the readings and the comparison in turn.
             support::put_at(
                 app,
-                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls)
+                    .at(Place::Map(MapRail::History)),
             );
+            app.update();
+            app.world_mut()
+                .resource_mut::<ProductionNavigation>()
+                .reading_section = ProductionReadingSection::Freight;
+            support::open_readings(app);
             app.update();
             support::put_at(
                 app,
                 NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
             );
             app.update();
-            app.world_mut()
-                .resource_mut::<ProductionNavigation>()
-                .details_open = true;
-            app.world_mut()
-                .resource_mut::<ProductionNavigation>()
-                .reading_section = ProductionReadingSection::Freight;
             app.world_mut().resource_mut::<UiScale>().0 = 1.15;
             let mut audio = app.world_mut().resource_mut::<ObserverAudioSettings>();
             audio.track = 1;

@@ -85,6 +85,44 @@ fn a_place_holds_one_rail_and_the_position_answers_only_for_its_workspace() {
 }
 
 #[test]
+fn a_place_shows_one_rail_and_history_belongs_to_each_workspace() {
+    for place in support::places() {
+        let shown = [
+            place.shows_history(),
+            place.shows_dossier(),
+            place.shows_readings(),
+        ];
+        assert!(
+            shown.iter().filter(|shows| **shows).count() <= 1,
+            "{place:?} shows one rail"
+        );
+        let history = place.with_history();
+        assert!(history.shows_history(), "{place:?}");
+        assert_eq!(history.workspace(), place.workspace(), "{place:?}");
+        assert_eq!(
+            history.without_history(),
+            Place::entering(place.workspace()),
+            "closing History at {place:?} closes the rail"
+        );
+        // Closing a rail that does not show keeps the place.
+        if !place.shows_history() {
+            assert_eq!(place.without_history(), place);
+        }
+        if !place.shows_dossier() {
+            assert_eq!(place.without_dossier(), place);
+        }
+        if !place.shows_readings() {
+            assert_eq!(place.without_readings(), place);
+        }
+    }
+    assert_eq!(Place::Map(MapRail::Dossier).without_dossier(), Place::MAP);
+    assert_eq!(
+        Place::Production(ProductionRail::Readings).without_readings(),
+        Place::PRODUCTION
+    );
+}
+
+#[test]
 fn a_rail_is_forgotten_when_its_workspace_is_left() {
     for (open, elsewhere, closed) in [
         (Place::Map(MapRail::History), Place::PRODUCTION, Place::MAP),

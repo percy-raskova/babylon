@@ -460,7 +460,6 @@ pub(crate) struct CampaignReset<'w> {
     dossier: Option<ResMut<'w, ActiveCountyDossier>>,
     fetch: Option<ResMut<'w, DossierFetchState>>,
     view: Option<ResMut<'w, DossierPageView>>,
-    ui: Option<ResMut<'w, ObserverUiState>>,
     qualification: Option<ResMut<'w, NativeAudit>>,
     navigate: MessageWriter<'w, Navigate>,
     position: Navigation<'w>,
@@ -701,10 +700,6 @@ pub(crate) fn admit_campaign(
         }
         reset.organizer()?.admitted(*state.campaign.as_uuid());
         reset.show(Place::ORGANIZER);
-        if let Some(ui) = &mut reset.ui {
-            ui.archive_open = false;
-            ui.history_open = false;
-        }
     }
     if let Some(audit) = &mut reset.qualification {
         audit.reopened_ready(state, request_id)?;
@@ -936,6 +931,9 @@ pub(crate) fn handle_commands(
     mut navigation: Option<ResMut<NavigationHistory>>,
     mut organizer: Option<ResMut<OrganizerClient>>,
 ) {
+    // The reducer applies an intent after this system, so the commands of one frame follow
+    // the place in this value.
+    let mut reach = Reach::from(&context.position);
     for (command, message_id) in commands.read_with_id() {
         let command = *command;
         if matches!(context.position.screen(), Screen::Warning | Screen::Intro) {
@@ -1003,12 +1001,11 @@ pub(crate) fn handle_commands(
         ) {
             if let Some(organizer) = organizer.as_deref_mut() {
                 // A change of period closes a review the organizer has open.
-                let mut reach = Reach::from(&context.position);
                 organizer.navigation_context_changed(&mut reach);
-                reach.ask(&mut context.navigate);
             }
         }
-        apply_command(command, &mut context);
+        apply_command(command, &mut context, &mut reach);
+        reach.ask(&mut context.navigate);
         if matches!(
             command,
             ObserverCommand::PreviousPeriod
@@ -1035,7 +1032,11 @@ pub(crate) fn handle_commands(
     }
 }
 
-pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandContext) {
+pub(crate) fn apply_command(
+    command: ObserverCommand,
+    context: &mut CommandContext,
+    reach: &mut Reach,
+) {
     let CommandContext {
         qualification,
         state,
@@ -1109,7 +1110,7 @@ pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandConte
         {
             queue_menu_campaign(command, context);
         }
-        _ => apply_presentation_command(command, context),
+        _ => apply_presentation_command(command, context, reach),
     }
 }
 
@@ -1206,13 +1207,15 @@ fn close_popover(navigate: &mut MessageWriter<Navigate>, position: &Navigation) 
 
 fn toggle_history(
     state: &mut ObserverSession,
-    ui: &mut ObserverUiState,
+    reach: &mut Reach,
     navigate: &mut MessageWriter<Navigate>,
     position: &Navigation,
 ) {
-    ui.history_open = !ui.history_open;
-    if ui.history_open {
-        ui.archive_open = false;
+    if reach.shows_history() {
+        reach.close_history();
+    } else {
+        // History takes the place of the rail that shows, in any workspace.
+        reach.open_history();
         close_popover(navigate, position);
         state.pause_playback();
     }
@@ -1228,7 +1231,11 @@ fn toggle_menu(navigate: &mut MessageWriter<Navigate>, position: &Navigation) {
     });
 }
 
-pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut CommandContext) {
+pub(crate) fn apply_presentation_command(
+    command: ObserverCommand,
+    context: &mut CommandContext,
+    reach: &mut Reach,
+) {
     let CommandContext {
         state,
         ui,
@@ -1288,7 +1295,14 @@ pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut
             };
             ui.lens.cycle_good(frame.for_session(state), direction);
         }
-        ObserverCommand::Archive => ui.archive_open = !ui.archive_open,
+        ObserverCommand::Archive => {
+            // The dossier is a rail of the map: the command does nothing in another workspace.
+            if reach.shows_dossier() {
+                reach.close_dossier();
+            } else {
+                reach.open_dossier();
+            }
+        }
         ObserverCommand::Menu => {
             // The command gate has dropped every command on the warning, the intro and the
             // comparison page, so the menu covers the world exactly when the world is not live.
@@ -1317,7 +1331,7 @@ pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut
             }
         }
         ObserverCommand::MusicTrack => audio.next_track(),
-        ObserverCommand::History => toggle_history(state, ui, navigate, position),
+        ObserverCommand::History => toggle_history(state, reach, navigate, position),
         ObserverCommand::StopOnDelivery => ui.stop_on_delivery = !ui.stop_on_delivery,
         ObserverCommand::Disclosure(disclosure) => {
             navigate.write(Navigate::TogglePopover(disclosure));

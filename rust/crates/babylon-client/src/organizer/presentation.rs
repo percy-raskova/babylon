@@ -1445,7 +1445,7 @@ pub(super) fn inspector(
         | OrganizerInspector::FoodRun => super::county::inspector(client, open, period),
         OrganizerInspector::Practices => ("All practices".into(), String::new()),
         OrganizerInspector::Review => ("Review the ruling".into(), String::new()),
-        OrganizerInspector::Closed => (String::new(), String::new()),
+        OrganizerInspector::Closed | OrganizerInspector::History => (String::new(), String::new()),
         OrganizerInspector::Notes => ("Personal notes".into(), String::new()),
         OrganizerInspector::Evidence => evidence_inspector(client, view, period),
         OrganizerInspector::Relationships => {

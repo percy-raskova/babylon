@@ -43,6 +43,66 @@ impl Place {
         }
     }
 
+    /// Whether History shows: each workspace has it as a value of its rail.
+    #[must_use]
+    pub const fn shows_history(self) -> bool {
+        matches!(
+            self,
+            Self::Map(MapRail::History)
+                | Self::Production(ProductionRail::History)
+                | Self::Organizer(OrganizerInspector::History)
+        )
+    }
+
+    /// Whether the Archive dossier shows. Only the map has it.
+    #[must_use]
+    pub const fn shows_dossier(self) -> bool {
+        matches!(self, Self::Map(MapRail::Dossier))
+    }
+
+    /// Whether the readings of a site show. Only the production view has them.
+    #[must_use]
+    pub const fn shows_readings(self) -> bool {
+        matches!(self, Self::Production(ProductionRail::Readings))
+    }
+
+    /// This workspace with History in its rail.
+    #[must_use]
+    pub const fn with_history(self) -> Self {
+        match self {
+            Self::Map(_) => Self::Map(MapRail::History),
+            Self::Production(_) => Self::Production(ProductionRail::History),
+            Self::Organizer(_) => Self::Organizer(OrganizerInspector::History),
+        }
+    }
+
+    /// This place with its rail closed when the rail `shows`, and this place otherwise.
+    const fn closed_when(self, shows: bool) -> Self {
+        if shows {
+            Self::entering(self.workspace())
+        } else {
+            self
+        }
+    }
+
+    /// This place with History closed. Another rail stays.
+    #[must_use]
+    pub const fn without_history(self) -> Self {
+        self.closed_when(self.shows_history())
+    }
+
+    /// This place with the Archive dossier closed. Another rail stays.
+    #[must_use]
+    pub const fn without_dossier(self) -> Self {
+        self.closed_when(self.shows_dossier())
+    }
+
+    /// This place with the readings closed. Another rail stays.
+    #[must_use]
+    pub const fn without_readings(self) -> Self {
+        self.closed_when(self.shows_readings())
+    }
+
     /// Joins the answers that the states hold. `None` outside a game.
     ///
     /// # Panics

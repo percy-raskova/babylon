@@ -108,7 +108,6 @@ fn admitted(app: &mut App, action: Action) -> bool {
                 action,
                 &s.session,
                 &s.client,
-                &s.ui,
                 s.position.snapshot(),
                 s.position.workspace(),
                 true,
@@ -212,9 +211,10 @@ fn the_play_and_view_controls_admit_only_a_live_world() {
         if action == Action::OpenArchiveEvidence {
             assert_table("OpenArchiveEvidence", LIVE, |position| {
                 let mut app = ready_at(position);
-                app.world_mut()
-                    .resource_mut::<ObserverUiState>()
-                    .archive_open = true;
+                // Only a game has the dossier's rail.
+                if position.place().is_some() {
+                    support::open_dossier(&mut app);
+                }
                 admitted(&mut app, action)
             });
         } else {

@@ -2,10 +2,8 @@
 use super::{
     accounting, navigation, ProductionNavigation, ProductionObservation, ProductionReadingSection,
 };
-use crate::navigation::Workspace;
 use crate::navigation::{Navigation, NavigationSnapshot};
 use crate::observer_io::ObservationCache;
-use crate::observer_ui::ObserverUiState;
 use babylon_material_circuit::SiteId;
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::observer_reader::{ObserverEconomyError, ObserverEconomyReader};
@@ -23,8 +21,6 @@ impl Selection {
     fn current(
         observed: &ProductionObservation,
         navigation: &ProductionNavigation,
-        view: Option<Workspace>,
-        ui: &ObserverUiState,
         position: NavigationSnapshot,
     ) -> Option<Self> {
         if navigation.reading_section != ProductionReadingSection::Sources
@@ -35,7 +31,7 @@ impl Selection {
         let frame = observed.frame.for_session(&observed.state)?;
         let snapshot = frame.production.as_ref()?;
         let site = navigation.selected_site.as_deref()?;
-        if !navigation::readings_panel_visible(view, navigation, ui, position, Some(snapshot))
+        if !navigation::readings_panel_visible(navigation, position, Some(snapshot))
             || !snapshot
                 .national_observed_contexts
                 .iter()
@@ -73,18 +69,11 @@ impl Codes {
 pub(super) fn update(
     observed: ProductionObservation,
     navigation: Res<ProductionNavigation>,
-    ui: Res<ObserverUiState>,
     position: Navigation,
     cache: Option<Res<ObservationCache>>,
     mut codes: ResMut<Codes>,
 ) {
-    let selection = Selection::current(
-        &observed,
-        &navigation,
-        position.workspace(),
-        &ui,
-        position.snapshot(),
-    );
+    let selection = Selection::current(&observed, &navigation, position.snapshot());
     if codes.selected != selection {
         codes.selected = selection;
         codes.text = None;

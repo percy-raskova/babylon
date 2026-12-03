@@ -15,7 +15,7 @@ use crate::navigation::PopoverKind;
 use crate::navigation::Workspace;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
-use crate::observer_ui::{ObserverCommand, ObserverFrame, ObserverUiState};
+use crate::observer_ui::{ObserverCommand, ObserverFrame};
 use crate::organizer::{OrganizerClient, OrganizerInspector};
 use crate::visit_history::NavigationAction;
 use crate::visit_history::NavigationButton;
@@ -575,7 +575,7 @@ fn opening_the_organization_wiki_lands_on_the_collective_page() {
         .write_message(OrganizerAction::OpenOrganizationWiki);
     settle(&mut app);
     assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
-    assert!(app.world().resource::<ObserverUiState>().archive_open);
+    assert!(support::position(&app).shows_dossier());
     let requested = &app.world().resource::<RecordedPageRequests>().0;
     assert_eq!(requested.len(), 1, "one organization page request");
     assert_eq!(requested[0].0, "organization");

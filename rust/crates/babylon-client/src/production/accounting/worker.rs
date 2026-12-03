@@ -2,7 +2,6 @@
 use super::reading::{Reading, Scope};
 use crate::cli;
 use crate::company_investment::{self, ProcessLabel, Subject};
-use crate::navigation::Workspace;
 use crate::navigation::{Navigation, NavigationSnapshot};
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_io::ObservationCache;
@@ -32,8 +31,6 @@ impl Selection {
     fn current(
         observation: &ProductionObservation,
         navigation: &ProductionNavigation,
-        primary: Option<Workspace>,
-        ui: &ObserverUiState,
         position: NavigationSnapshot,
     ) -> Self {
         if !matches!(
@@ -45,7 +42,7 @@ impl Selection {
         }
         let frame = observation.frame.for_session(&observation.state);
         let snapshot = frame.and_then(|frame| frame.production.as_ref());
-        if !navigation::readings_panel_visible(primary, navigation, ui, position, snapshot) {
+        if !navigation::readings_panel_visible(navigation, position, snapshot) {
             return Self::Inactive;
         }
         let Some((frame, snapshot)) = frame.zip(snapshot) else {
@@ -180,13 +177,7 @@ pub(in crate::production) fn update(
         || ui.is_changed()
         || position.is_changed()
     {
-        let selected = Selection::current(
-            &observation,
-            &navigation,
-            position.workspace(),
-            &ui,
-            position.snapshot(),
-        );
+        let selected = Selection::current(&observation, &navigation, position.snapshot());
         if view.selection != selected {
             view.select(selected);
             loader.retry_at = 0.0;

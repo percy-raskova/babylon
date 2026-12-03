@@ -11,7 +11,7 @@ use crate::observer::ObserverSession;
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_focus::{ObserverFocusPolicy, ObserverKeyboardActivate};
 use crate::observer_io::ObserverSet;
-use crate::observer_ui::{ObserverFeedback, ObserverUiState};
+use crate::observer_ui::ObserverFeedback;
 use crate::organizer::OrganizerClient;
 use crate::ui::dossier_navigation as navigation;
 use crate::ui::dossier_navigation::{ArchiveNavigation, ArchiveRoute};
@@ -222,7 +222,7 @@ fn shared_back_closes_one_archive_detail_level_and_home_cancels_a_pending_read()
         "Home cancels unfinished Archive restoration"
     );
     assert!(
-        !app.world().resource::<ObserverUiState>().archive_open,
+        !support::position(&app).shows_dossier(),
         "Home closes the Archive"
     );
     assert_eq!(

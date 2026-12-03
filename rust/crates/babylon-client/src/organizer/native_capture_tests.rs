@@ -32,7 +32,7 @@ use crate::atlas::CountyAtlas;
 use crate::campaign_browser::CampaignBrowserPlugin;
 use crate::map::MapPlugin;
 use crate::map_economy_lens::MapLens;
-use crate::navigation::{support, NavigationSnapshot, Overlay, Popover};
+use crate::navigation::{support, MapRail, NavigationSnapshot, Overlay, Popover};
 use crate::observer::ObserverSession;
 use crate::observer_focus::{
     FocusTree, ObserverFocusPlugin, ObserverFocusPolicy, ObserverFocusTarget,
@@ -653,7 +653,9 @@ fn execute_step(world: &mut World, step: Step) {
         }
         Step::Archive(expected) => {
             assert_eq!(
-                world.resource::<ObserverUiState>().archive_open,
+                world
+                    .get_resource::<State<MapRail>>()
+                    .is_some_and(|rail| *rail.get() == MapRail::Dossier),
                 expected,
                 "real Archive/Home handlers toggle the archive overlay"
             );

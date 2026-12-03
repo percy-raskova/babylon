@@ -159,9 +159,7 @@ fn the_money_map_is_interactive_only_in_a_live_world_with_no_popover() {
         );
     }
     let (mut app, ..) = interaction_fixture();
-    app.world_mut()
-        .resource_mut::<ObserverUiState>()
-        .history_open = true;
+    support::open_history(&mut app);
     assert!(
         !app.world_mut()
             .run_system_once(|observation: Observation| observation.interactive())

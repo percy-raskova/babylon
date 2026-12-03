@@ -6,7 +6,7 @@ use babylon_persistence::identity::CampaignId;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::navigation::Navigation;
+use crate::navigation::{Navigation, Place};
 use crate::observer::{ObserverSession, Perspective, SessionPhase};
 use crate::observer_map3d::money_map::MoneyView;
 use crate::observer_ui::{ObserverUiState, ObserverViewport};
@@ -81,10 +81,6 @@ impl RenderMode {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 // Independent presentation controls define the scope of comparable samples.
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "the struct mirrors the authored flag schema"
-)]
 struct SamplingScope {
     mode: RenderMode,
     campaign: CampaignId,
@@ -94,9 +90,8 @@ struct SamplingScope {
     viewport_origin: UVec2,
     viewport_pixels: UVec2,
     ui_scale_bits: u32,
-    history_open: bool,
-    archive_open: bool,
-    details_open: bool,
+    /// The workspace and its rail: the log's `history`, `archive` and `details` words.
+    place: Place,
     reduced_motion: bool,
     playing: bool,
 }
@@ -215,7 +210,10 @@ fn sample_frames(
         Some(SamplingScope {
             mode: match (position.workspace()?, navigation.flat) {
                 (Workspace::Organizer, _) => match position.inspector() {
-                    OrganizerInspector::Closed => RenderMode::OrganizerDecision,
+                    // History shows over the decision board.
+                    OrganizerInspector::Closed | OrganizerInspector::History => {
+                        RenderMode::OrganizerDecision
+                    }
                     OrganizerInspector::Evidence => RenderMode::OrganizerEvidence,
                     OrganizerInspector::Relationships => RenderMode::OrganizerRelationships,
                     OrganizerInspector::Direction => RenderMode::OrganizerDirection,
@@ -242,9 +240,7 @@ fn sample_frames(
             viewport_origin: (rect.min * window.scale_factor()).as_uvec2(),
             viewport_pixels: (rect.size() * window.scale_factor()).as_uvec2(),
             ui_scale_bits: scale.0.to_bits(),
-            history_open: ui.history_open,
-            archive_open: ui.archive_open,
-            details_open: navigation.details_open,
+            place: position.place()?,
             reduced_motion: ui.reduced_motion,
             playing: session.playing,
         })
@@ -264,7 +260,7 @@ fn sample_frames(
         scope.mode.label(), scope.viewed_period, perspective,
         scope.window_pixels.x, scope.window_pixels.y,
         scope.viewport_pixels.x, scope.viewport_pixels.y, scope.viewport_origin.x, scope.viewport_origin.y,
-        f32::from_bits(scope.ui_scale_bits), scope.history_open, scope.archive_open, scope.details_open, scope.reduced_motion, scope.playing,
+        f32::from_bits(scope.ui_scale_bits), scope.place.shows_history(), scope.place.shows_dossier(), scope.place.shows_readings(), scope.reduced_motion, scope.playing,
         SAMPLE_COUNT, report.elapsed_seconds, report.median_ms, report.p95_ms, report.fps,
         report.phases[0], report.phases[1], report.phases[2], report.phases[3],
         report.phases[4], report.phases[5], report.phases[6],
@@ -284,7 +280,7 @@ impl Plugin for ObserverPerformancePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::navigation::{support, NavigationSnapshot, PopoverKind};
+    use crate::navigation::{support, NavigationSnapshot, PopoverKind, ProductionRail};
     use uuid::Uuid;
 
     fn scope(mode: RenderMode) -> SamplingScope {
@@ -297,9 +293,7 @@ mod tests {
             viewport_origin: UVec2::new(16, 96),
             viewport_pixels: UVec2::new(949, 282),
             ui_scale_bits: 1.0_f32.to_bits(),
-            history_open: true,
-            archive_open: false,
-            details_open: false,
+            place: Place::Production(ProductionRail::History),
             reduced_motion: false,
             playing: false,
         }
@@ -367,7 +361,7 @@ mod tests {
         current.perspective = Perspective::PlayerKnowledge;
         settle(&mut sampler, current);
         sampler.observe(Some(current), 0.010, SessionPhase::Ready);
-        current.details_open = true;
+        current.place = Place::Production(ProductionRail::Readings);
         settle(&mut sampler, current);
     }
 

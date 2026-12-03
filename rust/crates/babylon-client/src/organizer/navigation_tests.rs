@@ -1,6 +1,7 @@
 //! Shared navigation regressions through native organizer and production handlers.
 
 use crate::navigation::support;
+use crate::navigation::Place;
 use crate::navigation::Workspace;
 use crate::observer::Perspective;
 use crate::observer_focus::ObserverFocusPolicy;
@@ -13,7 +14,7 @@ use ui::OrganizerAction;
 
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
-use crate::observer_ui::{ObserverFeedback, ObserverFrame};
+use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame};
 use crate::production::{ProductionCommand, ProductionNavigation};
 use crate::ui::dossier_card::DossierRefresh;
 use crate::visit_history::{self, NavigationAction, NavigationButton, NavigationHistory};
@@ -148,6 +149,55 @@ fn evidence_back_closes_the_top_panel_before_returning_to_world() {
         Some(Workspace::Map),
         "the next Back consumes the prior screen visit"
     );
+}
+
+/// Opens or closes Trends as the board's button does: with the shell's History command.
+fn trends(app: &mut App) {
+    crate::observer_io::tests::dispatch(app, &[ObserverCommand::History]);
+    // The focus policy follows the position in the next frame's eligibility pass.
+    app.update();
+}
+
+fn inspect(app: &mut App, inspector: OrganizerInspector) {
+    app.world_mut()
+        .write_message(OrganizerAction::Inspect(inspector));
+    app.update();
+}
+
+#[test]
+fn trends_and_an_inspector_do_not_show_together_and_back_closes_the_one_that_is_open() {
+    let mut app = app();
+    // The shell's command handler, so the History command of the Trends button acts.
+    let _pipe = crate::observer_io::tests::install_pending_command_fixture(&mut app);
+    let place = |app: &App| support::position(app).place();
+    assert_eq!(place(&app), Some(Place::ORGANIZER));
+
+    trends(&mut app);
+    let history = Place::Organizer(OrganizerInspector::History);
+    assert_eq!(place(&app), Some(history), "Trends opens in the organizer");
+    assert!(support::position(&app).shows_history());
+
+    inspect(&mut app, OrganizerInspector::Notes);
+    let notes = Place::Organizer(OrganizerInspector::Notes);
+    assert_eq!(place(&app), Some(notes), "an inspector closes Trends");
+    assert!(!support::position(&app).shows_history());
+
+    trends(&mut app);
+    assert_eq!(place(&app), Some(history), "Trends closes the inspector");
+    assert!(!support::position(&app).inspector().is_reading());
+
+    press(&mut app, NavigationAction::Back);
+    assert_eq!(place(&app), Some(Place::ORGANIZER), "Back closes Trends");
+
+    inspect(&mut app, OrganizerInspector::Notes);
+    assert_eq!(place(&app), Some(notes));
+    press(&mut app, NavigationAction::Back);
+    assert_eq!(
+        place(&app),
+        Some(Place::ORGANIZER),
+        "Back closes the inspector"
+    );
+    assert_eq!(support::refusals(&app), 0);
 }
 
 #[test]

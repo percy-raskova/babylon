@@ -40,7 +40,7 @@ pub(super) fn rebuild_rows(
     let mut panel = commands.entity(root);
     panel.despawn_related::<Children>();
     if primary.workspace() != Some(Workspace::Production)
-        || !navigation.details_open
+        || !primary.shows_readings()
         || navigation.reading_section != ProductionReadingSection::Orders
         || !accounting::authorized(&observation.state)
     {

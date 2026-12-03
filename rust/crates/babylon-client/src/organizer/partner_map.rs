@@ -230,7 +230,7 @@ pub(super) fn paint(
     let mut markers = Vec::new();
     if scope.view.scene(scope.session.organizer_enabled) == Workspace::Organizer
         && scope.session.organizer_enabled
-        && scope.position.inspector() == OrganizerInspector::Closed
+        && !scope.position.inspector().is_reading()
         && scope.client.scene_mode == OrganizerSceneMode::Places
     {
         markers.extend(hearing_marker(&scope, &anchors));

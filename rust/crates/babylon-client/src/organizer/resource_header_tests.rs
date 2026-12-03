@@ -360,7 +360,6 @@ fn actual_processing_caption_and_rightmost_advance_fit_both_header_sizes() {
 
 #[test]
 fn shared_status_help_and_disabled_reasons_keep_readable_glyphs_in_the_header() {
-    use crate::observer_ui::ObserverUiState;
     for (viewport, size, scale) in [
         (UVec2::new(1366, 768), InterfaceSize::Standard, 1.0),
         (UVec2::new(1366, 768), InterfaceSize::Larger, 1.15),
@@ -380,9 +379,9 @@ fn shared_status_help_and_disabled_reasons_keep_readable_glyphs_in_the_header() 
                     &mut app,
                     Place::entering(view.expect("the case names a workspace")),
                 );
-                app.world_mut()
-                    .resource_mut::<ObserverUiState>()
-                    .archive_open = archive;
+                if archive {
+                    support::open_dossier(&mut app);
+                }
                 for _ in 0..4 {
                     app.update();
                 }

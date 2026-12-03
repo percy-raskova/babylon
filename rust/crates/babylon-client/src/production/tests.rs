@@ -18,6 +18,7 @@ use crate::navigation::NavigationSnapshot;
 use crate::navigation::Place;
 use crate::navigation::Popover;
 use crate::navigation::PopoverKind;
+use crate::navigation::ProductionRail;
 use crate::navigation::TitleMenu;
 use crate::navigation::Workspace;
 use crate::observer::ObservationContext;
@@ -1091,10 +1092,12 @@ fn place_live_world_with_lens_picker(app: &mut App) {
 }
 
 fn assert_popover_closed_without_refusal(app: &App) {
-    // The receipt opens in the production view; the popover is closed there.
+    // The receipt opens in the readings of the production view; the popover is closed there.
     assert_eq!(
         crate::navigation::support::position(app),
-        crate::navigation::NavigationSnapshot::in_game_at(Place::PRODUCTION),
+        crate::navigation::NavigationSnapshot::in_game_at(Place::Production(
+            ProductionRail::Readings
+        )),
         "the resident receipt closes the popover"
     );
     assert_eq!(crate::navigation::support::refusals(app), 0);
@@ -1792,7 +1795,7 @@ fn county_selection_keeps_readings_closed_until_a_cohort_is_chosen() {
         },
     );
     send_command(&mut app, ProductionCommand::Details);
-    assert!(app.world().resource::<ProductionNavigation>().details_open);
+    assert!(support::position(&app).shows_readings());
     send_command(&mut app, ProductionCommand::Map);
     let macomb = {
         let atlas = app.world().resource::<CountyAtlas>();
@@ -1810,7 +1813,7 @@ fn county_selection_keeps_readings_closed_until_a_cohort_is_chosen() {
     app.update();
     send_command(&mut app, ProductionCommand::Open);
     assert!(app.world().resource::<ProductionNavigation>().county_open);
-    assert!(!app.world().resource::<ProductionNavigation>().details_open);
+    assert!(!support::position(&app).shows_readings());
     assert_eq!(
         control_display(&mut app, &ProductionCommand::Details),
         Display::None
@@ -1820,7 +1823,7 @@ fn county_selection_keeps_readings_closed_until_a_cohort_is_chosen() {
         ProductionCommand::Reading(ProductionReadingSection::Flow),
     ] {
         send_command(&mut app, command);
-        assert!(!app.world().resource::<ProductionNavigation>().details_open);
+        assert!(!support::position(&app).shows_readings());
         assert!(app.world().resource::<ObserverFeedback>().message.is_some());
     }
     send_command(
@@ -1831,7 +1834,7 @@ fn county_selection_keeps_readings_closed_until_a_cohort_is_chosen() {
         },
     );
     send_command(&mut app, ProductionCommand::Details);
-    assert!(app.world().resource::<ProductionNavigation>().details_open);
+    assert!(support::position(&app).shows_readings());
 }
 
 #[test]
@@ -1839,7 +1842,7 @@ fn production_context_yields_its_rail_to_readings_and_returns_after_close() {
     let mut app = production_panel_app();
     app.init_resource::<ProductionOrbit>()
         .init_resource::<ObserverViewport>()
-        .add_systems(Update, view::paint_scene.after(navigation::navigate));
+        .add_systems(Update, view::paint_scene.after(NavigationSet::AfterInstall));
     send_command(&mut app, ProductionCommand::Open);
     let world = app.world_mut();
     let subject = world
@@ -1884,7 +1887,8 @@ fn assert_readings_hidden_where_covered(app: &mut App, detail: Entity) {
         NavigationSnapshot::warning(),
         NavigationSnapshot::game_settings(),
     ] {
-        support::put_at(app, covered.at(Place::PRODUCTION));
+        // The readings are open under each cover, so the cover is what hides them.
+        support::put_at(app, covered.at(Place::Production(ProductionRail::Readings)));
         app.update();
         assert_eq!(
             app.world()
@@ -1930,11 +1934,9 @@ fn expanded_readings_use_the_side_panel_and_yield_to_modal_views() {
             .display,
         Display::Flex
     );
-    // History owns this same rail while open; closing it restores the
-    // current subject's existing reading preference without recreating it.
-    app.world_mut()
-        .resource_mut::<ObserverUiState>()
-        .history_open = true;
+    // History takes this same rail: one rail shows at a time (D3), so closing History
+    // leaves the rail closed and the readings are asked for again.
+    support::open_history(&mut app);
     app.update();
     assert_eq!(
         app.world()
@@ -1943,11 +1945,17 @@ fn expanded_readings_use_the_side_panel_and_yield_to_modal_views() {
             .display,
         Display::None
     );
-    assert!(app.world().resource::<ProductionNavigation>().details_open);
-    app.world_mut()
-        .resource_mut::<ObserverUiState>()
-        .history_open = false;
+    assert!(!support::position(&app).shows_readings());
+    support::close_history(&mut app);
     app.update();
+    assert_eq!(
+        app.world()
+            .get::<Node>(detail)
+            .expect("the fixture world holds the addressed component")
+            .display,
+        Display::None
+    );
+    send_command(&mut app, ProductionCommand::Details);
     assert_eq!(
         app.world()
             .get::<Node>(detail)
@@ -1956,11 +1964,11 @@ fn expanded_readings_use_the_side_panel_and_yield_to_modal_views() {
         Display::Flex
     );
     assert_readings_hidden_where_covered(&mut app, detail);
-    // The walk above left the game, and a game entered anew is on the map.
-    support::put_at(&mut app, NavigationSnapshot::in_game_at(Place::PRODUCTION));
-    app.world_mut()
-        .resource_mut::<ObserverUiState>()
-        .archive_open = true;
+    // The walk above left the game, and a game entered anew is on the map. The dossier is a
+    // rail of the map, so the Archive leaves the production view and its readings.
+    let readings = NavigationSnapshot::in_game_at(Place::Production(ProductionRail::Readings));
+    support::put_at(&mut app, readings);
+    support::open_dossier(&mut app);
     app.update();
     assert_eq!(
         app.world()
@@ -1970,9 +1978,7 @@ fn expanded_readings_use_the_side_panel_and_yield_to_modal_views() {
         Display::None,
         "the Archive covers the readings"
     );
-    app.world_mut()
-        .resource_mut::<ObserverUiState>()
-        .archive_open = false;
+    support::put_at(&mut app, readings);
     app.update();
     assert_eq!(
         app.world()
@@ -2064,7 +2070,7 @@ fn undisclosed_scene_hides_controls_and_explains_keyboard_refusals() {
             );
         }
         assert!(!app.world().resource::<ProductionNavigation>().flat);
-        assert!(!app.world().resource::<ProductionNavigation>().details_open);
+        assert!(!support::position(&app).shows_readings());
     }
 }
 
@@ -2104,8 +2110,8 @@ fn scoped_back_and_display_preferences_survive_refresh_without_blocking_recovery
         let mut navigation = app.world_mut().resource_mut::<ProductionNavigation>();
         navigation.selected_site = Some("b".into());
         navigation.flat = true;
-        navigation.details_open = true;
     }
+    support::open_readings(&mut app);
     send_command(
         &mut app,
         ProductionCommand::Select {
@@ -2123,9 +2129,9 @@ fn scoped_back_and_display_preferences_survive_refresh_without_blocking_recovery
         control_display(&mut app, &ProductionCommand::Details),
         Display::None
     );
-    assert!(app.world().resource::<ProductionNavigation>().details_open);
+    assert!(support::position(&app).shows_readings());
     send_command(&mut app, ProductionCommand::Details);
-    assert!(!app.world().resource::<ProductionNavigation>().details_open);
+    assert!(!support::position(&app).shows_readings());
     send_command(&mut app, ProductionCommand::Map);
     assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
     app.world_mut().resource_mut::<ObserverFrame>().0 = full;
@@ -2161,7 +2167,7 @@ fn scoped_back_and_display_preferences_survive_refresh_without_blocking_recovery
     app.update();
     let navigation = app.world().resource::<ProductionNavigation>();
     assert!(navigation.flat);
-    assert!(!navigation.details_open);
+    assert!(!support::position(&app).shows_readings());
     assert_eq!(navigation.history.len(), 0);
     assert!(navigation.selected_site.is_none());
     assert_eq!(
@@ -2205,7 +2211,14 @@ fn accepted_navigation_closes_drawers_but_display_toggles_keep_them() {
         );
         assert_eq!(support::refusals(&app), 0);
     }
-    for command in [ProductionCommand::Flat, ProductionCommand::Details] {
+    // The display toggle keeps the rail, and the readings toggle opens its own.
+    for (command, place) in [
+        (ProductionCommand::Flat, Place::PRODUCTION),
+        (
+            ProductionCommand::Details,
+            Place::Production(ProductionRail::Readings),
+        ),
+    ] {
         support::put_at_keeping_place(
             &mut app,
             NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
@@ -2217,12 +2230,11 @@ fn accepted_navigation_closes_drawers_but_display_toggles_keep_them() {
         app.update();
         assert_eq!(
             support::position(&app),
-            NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls)
-                .at(Place::PRODUCTION)
+            NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls).at(place)
         );
         assert_eq!(support::refusals(&app), 0);
     }
-    assert!(app.world().resource::<ProductionNavigation>().details_open);
+    assert!(support::position(&app).shows_readings());
     assert_eq!(
         app.world()
             .resource::<ProductionNavigation>()
@@ -2245,7 +2257,7 @@ fn exact_readings_are_collapsed_until_requested_and_clear_with_capability() {
         Update,
         (view::paint_readings, view::paint_disclosure)
             .chain()
-            .after(navigation::navigate),
+            .after(NavigationSet::AfterInstall),
     );
     app.world_mut()
         .resource_mut::<ProductionNavigation>()
@@ -2275,7 +2287,7 @@ fn exact_readings_are_collapsed_until_requested_and_clear_with_capability() {
         .resource_mut::<Messages<ProductionCommand>>()
         .write(ProductionCommand::Details);
     app.update();
-    assert!(app.world().resource::<ProductionNavigation>().details_open);
+    assert!(support::position(&app).shows_readings());
     assert_eq!(
         app.world()
             .get::<Node>(group)
@@ -2286,13 +2298,13 @@ fn exact_readings_are_collapsed_until_requested_and_clear_with_capability() {
     assert!(panel_text::<ProductionDetails>(&mut app).contains("INPUTS / ON HAND"));
     press_site(&mut app, "a");
     app.update();
-    assert!(app.world().resource::<ProductionNavigation>().details_open);
+    assert!(support::position(&app).shows_readings());
     assert!(panel_text::<ProductionBrief>(&mut app).starts_with("Cohort a"));
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .set_perspective(Perspective::PlayerKnowledge);
     app.update();
-    assert!(!app.world().resource::<ProductionNavigation>().details_open);
+    assert!(!support::position(&app).shows_readings());
     assert_eq!(
         app.world()
             .get::<Node>(group)
@@ -2313,7 +2325,10 @@ fn shared_freight_participant_buttons_navigate_and_expire_with_observation_scope
     app.world_mut()
         .run_system_once(|mut commands: Commands| view::setup_readings_panel(&mut commands))
         .expect("the Bevy system completes one run");
-    app.add_systems(Update, view::paint_readings.after(navigation::navigate));
+    app.add_systems(
+        Update,
+        view::paint_readings.after(NavigationSet::AfterInstall),
+    );
     app.world_mut()
         .resource_mut::<ObserverFrame>()
         .0
@@ -2772,7 +2787,7 @@ fn readings_focus_app() -> ReadingsFocusFixture {
             Update,
             (view::paint_readings, view::paint_disclosure)
                 .chain()
-                .after(navigation::navigate),
+                .after(NavigationSet::AfterInstall),
         );
     let window = app
         .world_mut()
@@ -2789,8 +2804,8 @@ fn readings_focus_app() -> ReadingsFocusFixture {
     {
         let mut navigation = app.world_mut().resource_mut::<ProductionNavigation>();
         navigation.selected_site = Some("b".into());
-        navigation.details_open = true;
     }
+    support::open_readings(&mut app);
     app.world_mut()
         .run_system_once(|mut commands: Commands| view::setup_readings_panel(&mut commands))
         .expect("the Bevy system completes one run");
@@ -2924,7 +2939,7 @@ fn accounts_keyboard_selection_shows_invalid_evidence_without_changing_the_ledge
     app.init_resource::<AccountsView>().add_systems(
         Update,
         super::accounting::update
-            .after(navigation::navigate)
+            .after(NavigationSet::AfterInstall)
             .before(view::paint_readings),
     );
     let period = app.world().resource::<ObserverSession>().viewed_tick;
@@ -2957,7 +2972,7 @@ fn the_accounts_reading_follows_the_position_with_no_other_change() {
     app.init_resource::<AccountsView>().add_systems(
         Update,
         super::accounting::update
-            .after(navigation::navigate)
+            .after(NavigationSet::AfterInstall)
             .before(view::paint_readings),
     );
     app.world_mut()
@@ -3058,7 +3073,7 @@ fn readings_tab_order_reaches_the_text_after_controls_and_pages_its_scroll_ances
         app.world().resource::<ObserverSession>().viewed_tick,
         period
     );
-    assert!(app.world().resource::<ProductionNavigation>().details_open);
+    assert!(support::position(&app).shows_readings());
     readings_key(&mut app, window, KeyCode::Tab);
     assert_eq!(app.world().resource::<InputFocus>().get(), Some(flat));
     readings_key(&mut app, window, KeyCode::Tab);
@@ -3085,8 +3100,8 @@ fn shared_freight_reading_enters_tab_order_and_pages_its_scroll_ancestor() {
     {
         let mut navigation = app.world_mut().resource_mut::<ProductionNavigation>();
         navigation.selected_site = Some("panels".into());
-        navigation.details_open = false;
     }
+    support::close_readings(&mut app);
     let body = app
         .world_mut()
         .query_filtered::<Entity, With<ProductionDependencies>>()
@@ -3559,7 +3574,10 @@ fn production_labels_and_inspector_show_actual_function_and_preserve_source_code
     app.world_mut()
         .run_system_once(|mut commands: Commands| view::setup_readings_panel(&mut commands))
         .expect("readings panel");
-    app.add_systems(Update, view::paint_readings.after(navigation::navigate));
+    app.add_systems(
+        Update,
+        view::paint_readings.after(NavigationSet::AfterInstall),
+    );
     send_command(
         &mut app,
         ProductionCommand::Select {
@@ -3665,7 +3683,7 @@ fn household_receipt_opens_from_zero_purchase_and_returns_to_its_retailer() {
     readings_key(&mut app, window, KeyCode::Backspace);
     let nav = app.world().resource::<ProductionNavigation>();
     assert_eq!(nav.selected_site.as_ref(), Some(&retailer));
-    assert!(nav.details_open && nav.household.is_none());
+    assert!(support::position(&app).shows_readings() && nav.household.is_none());
     let label = focused_customer_label(&app);
     app.world_mut()
         .resource_mut::<ObserverFrame>()
@@ -3769,7 +3787,7 @@ fn the_household_receipt_request_follows_the_position_with_no_other_change() {
     app.update();
     app.update();
     app.init_resource::<Receipt>()
-        .add_systems(Update, customers::update.after(navigation::navigate));
+        .add_systems(Update, customers::update.after(NavigationSet::AfterInstall));
     app.update();
     app.update();
     assert!(
@@ -3833,12 +3851,8 @@ fn resident_food_receipt_selects_the_exact_household_and_retailer_from_the_count
         .index_of_fips(county)
         .expect("resident county");
     app.world_mut().insert_resource(SelectedCounty(Some(index)));
-    app.world_mut()
-        .resource_mut::<ProductionNavigation>()
-        .details_open = false;
-    app.world_mut()
-        .resource_mut::<ObserverUiState>()
-        .history_open = true;
+    support::close_readings(&mut app);
+    support::open_history(&mut app);
     let open = ProductionCommand::ResidentReceipt {
         county: county.to_owned(),
         site_id: retailer.clone(),
@@ -3871,8 +3885,8 @@ fn resident_food_receipt_selects_the_exact_household_and_retailer_from_the_count
     );
     assert_eq!(navigation.household, Some(principal));
     assert_eq!(navigation.selected_site.as_deref(), Some(retailer.as_str()));
-    assert!(navigation.details_open);
-    assert!(!app.world().resource::<ObserverUiState>().history_open);
+    assert!(support::position(&app).shows_readings());
+    assert!(!support::position(&app).shows_history());
     assert_eq!(navigation.reading_section, ProductionReadingSection::Flow);
     assert_map_receipt_controls(&mut app, window, body);
 
@@ -3917,7 +3931,7 @@ fn open_retailer_with_unfulfilled_food(app: &mut App) -> String {
     use babylon_persistence::CompletedHouseholdBalance;
     app.add_systems(
         Update,
-        super::customers::rebuild_rows.after(navigation::navigate),
+        super::customers::rebuild_rows.after(NavigationSet::AfterInstall),
     );
     let context = app.world().resource::<ObserverSession>().context();
     let mut snapshot = crate::production_freight::tests::aid_fixture();

@@ -7,8 +7,8 @@
 use super::evidence::EvidenceMode;
 use super::scene::OrganizerSubject;
 use super::ui::{ActionState, OrganizerAction, OrganizerArchiveRequested, OrganizerArchiveTarget};
-use super::{OrganizerClient, OrganizerInspector};
-use crate::navigation::{Place, Reach};
+use super::OrganizerClient;
+use crate::navigation::{MapRail, Place, Reach};
 use crate::wiki::nav::{WikiPageRequested, WikiPageTarget};
 use babylon_persistence::ArchiveSubjectKind;
 use bevy::prelude::*;
@@ -44,7 +44,6 @@ pub(super) fn open_archive(
     let ActionState {
         client,
         session,
-        ui,
         focus,
         atlas,
         selected,
@@ -69,15 +68,12 @@ pub(super) fn open_archive(
         }
         _ => OrganizerArchiveTarget::Workplace,
     };
-    if reach.inspector() == OrganizerInspector::Closed {
+    if !reach.inspector().is_reading() {
         client.return_focus = focus.get();
     }
     selected.0 = atlas.index_of_fips("26163");
     commands.trigger(OrganizerArchiveRequested { target });
-    reach.inspect(OrganizerInspector::Closed);
-    reach.show(Place::MAP);
-    ui.archive_open = true;
-    ui.history_open = false;
+    reach.show(Place::Map(MapRail::Dossier));
     true
 }
 
@@ -94,7 +90,6 @@ pub(super) fn open_organization_wiki(
 ) -> bool {
     let ActionState {
         client,
-        ui,
         focus,
         atlas,
         selected,
@@ -113,7 +108,7 @@ pub(super) fn open_organization_wiki(
     let Some(wiki) = wiki.as_mut() else {
         return false;
     };
-    if reach.inspector() == OrganizerInspector::Closed {
+    if !reach.inspector().is_reading() {
         client.return_focus = focus.get();
     }
     selected.0 = atlas.index_of_fips("26163");
@@ -121,9 +116,6 @@ pub(super) fn open_organization_wiki(
         target: OrganizerArchiveTarget::Collective,
     });
     wiki.write(WikiPageRequested { target });
-    reach.inspect(OrganizerInspector::Closed);
-    reach.show(Place::MAP);
-    ui.archive_open = true;
-    ui.history_open = false;
+    reach.show(Place::Map(MapRail::Dossier));
     true
 }

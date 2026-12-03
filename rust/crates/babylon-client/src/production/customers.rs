@@ -150,7 +150,7 @@ pub(super) fn rebuild_rows(
         .filter(|_| {
             view.workspace() == Some(Workspace::Production)
                 && snapshot.is_some()
-                && navigation.details_open
+                && view.shows_readings()
                 && navigation.reading_section == ProductionReadingSection::Flow
         })
         .map(|site| CustomerScope {
@@ -272,8 +272,6 @@ impl Receipt {
 fn request(
     observation: &ProductionObservation,
     navigation: &ProductionNavigation,
-    view: Option<Workspace>,
-    ui: &ObserverUiState,
     position: NavigationSnapshot,
 ) -> Option<HouseholdRead> {
     let principal = navigation.household?;
@@ -285,7 +283,7 @@ fn request(
     let frame = observation.frame.for_session(&observation.state)?;
     let snapshot = frame.production.as_ref()?;
     let site = navigation.selected_site.as_ref()?;
-    if !navigation::readings_panel_visible(view, navigation, ui, position, Some(snapshot))
+    if !navigation::readings_panel_visible(navigation, position, Some(snapshot))
         || !served(snapshot, site, principal, frame.resolve_tick)
     {
         return None;
@@ -316,13 +314,7 @@ pub(super) fn update(
     {
         return;
     }
-    let current = request(
-        &observation,
-        &navigation,
-        position.workspace(),
-        &ui,
-        position.snapshot(),
-    );
+    let current = request(&observation, &navigation, position.snapshot());
     if receipt.request != current {
         receipt.text = current.as_ref().map(|key| {
             let result = key.read(cache.as_deref(), &observation.state, &observation.frame);

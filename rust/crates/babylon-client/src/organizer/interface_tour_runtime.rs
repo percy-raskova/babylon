@@ -18,7 +18,6 @@ use crate::observer_focus::{
     ObserverKeyboardActivate, ObserverKeyboardClaim,
 };
 use crate::observer_io::ObserverSet;
-use crate::observer_ui::ObserverUiState;
 use crate::organizer::{workspace, OrganizerClient, OrganizerInspector};
 use crate::visit_history::position::PendingPosition;
 use crate::visit_history::NavigationAction;
@@ -91,7 +90,6 @@ impl InterfaceTour {
 struct TourScope<'w> {
     session: ResMut<'w, ObserverSession>,
     client: Res<'w, OrganizerClient>,
-    ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
     navigate: MessageWriter<'w, Navigate>,
 }
@@ -131,8 +129,6 @@ impl TourScope<'_> {
                 self.position.popover(),
                 Some(Popover::None | Popover::InterfaceTour)
             )
-            && !self.ui.archive_open
-            && !self.ui.history_open
             && self.position.inspector() == OrganizerInspector::Closed
     }
 }

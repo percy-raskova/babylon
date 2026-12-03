@@ -878,7 +878,7 @@ fn state(
         "choice":client.choice(),"reviewed_command":client.reviewed_command,"preview":client.preview,
         "commitment":client.commitment,"quit_requested":session.quit_requested,
         "primary_view":qualification_wire::primary_view(position, session),
-        "inspector":format!("{:?}",position.inspector()),
+        "inspector":qualification_wire::inspector(position),
         "playing":session.playing,"periods_per_second":session.periods_per_second,
         "perspective":format!("{:?}",session.context().perspective),"world_hash":session.world_hash,
         "selected_report_id":client.selected_evidence_id(session.viewed_tick).map(crate::dossier::hex_bytes),
@@ -956,7 +956,6 @@ fn available(
     action: Action,
     session: &ObserverSession,
     client: &OrganizerClient,
-    ui: &ObserverUiState,
     position: NavigationSnapshot,
     view: Option<Workspace>,
     pipe: bool,
@@ -996,7 +995,7 @@ fn available(
         Action::AwaitPeriodProof => period_proof_available(session, client, position, view),
         Action::ArmOnePlayAdvance => pipe && position.world_live(),
         Action::OpenArchiveEvidence => {
-            ui.archive_open
+            position.shows_dossier()
                 && position.world_live()
                 && matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
                 && !session.playing
@@ -1141,7 +1140,6 @@ impl Situation<'_, '_> {
                 input.action,
                 &self.session,
                 &self.client,
-                &self.ui,
                 self.position.snapshot(),
                 self.position.workspace(),
                 self.pipe.is_some(),
@@ -1205,8 +1203,9 @@ impl Situation<'_, '_> {
             .navigation
             .as_ref()
             .and_then(|nav| nav.selected_site.as_ref()));
-        result["production_details_open"] =
-            json!(self.navigation.as_ref().is_some_and(|nav| nav.details_open));
+        result["production_details_open"] = json!(qualification_wire::production_details_open(
+            self.position.snapshot()
+        ));
         result["production_reading"] = json!(self
             .navigation
             .as_ref()
@@ -1240,6 +1239,7 @@ impl Situation<'_, '_> {
             snapshot,
             navigation,
             &self.session,
+            self.position.shows_readings(),
         )
     }
 
@@ -1280,8 +1280,6 @@ impl Situation<'_, '_> {
         let mut capture = json!({
             "state": self.state(),
             "playing": self.session.playing,
-            "archive_open": self.ui.archive_open,
-            "history_open": self.ui.history_open,
             "organizer_view": self.client.view,
             "organizer_status_refusal": self.client.status_refusal(&self.session),
             "city_pd_encounters": self.client.city_pd_encounters,
@@ -1289,6 +1287,7 @@ impl Situation<'_, '_> {
             "selected_subject": format!("{:?}", self.client.selected_subject),
         });
         qualification_wire::insert_comparison_word(&mut capture, self.position.snapshot());
+        qualification_wire::insert_rail_words(&mut capture, self.position.snapshot());
         capture
     }
 }
@@ -1383,7 +1382,6 @@ fn flush_reply(
                 Action::AwaitPeriodProof,
                 &situation.session,
                 &situation.client,
-                &situation.ui,
                 situation.position.snapshot(),
                 situation.position.workspace(),
                 situation.pipe.is_some(),
@@ -2001,7 +1999,6 @@ fn period_proof_outcome(
             Action::AwaitPeriodProof,
             &s.session,
             &s.client,
-            &s.ui,
             s.position.snapshot(),
             s.position.workspace(),
             s.pipe.is_some(),
@@ -2136,7 +2133,7 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
         }
         Some(OrganizerAction::FocusAmount(field)) => s.focused_amount() == Some(field),
         Some(OrganizerAction::DraftFromReport) => {
-            s.position.inspector() == OrganizerInspector::Closed
+            !s.position.inspector().is_reading()
                 && s.client.draft.as_ref().is_some_and(|d| {
                     d.selected_reference
                         .is_some_and(|id| d.references.contains(&id))
@@ -2153,7 +2150,7 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
             OrganizerAction::ArchiveReport
             | OrganizerAction::ArchiveWorkplace
             | OrganizerAction::ArchiveOrganization,
-        ) => s.position.workspace() == Some(Workspace::Map) && s.ui.archive_open,
+        ) => s.position.workspace() == Some(Workspace::Map) && s.position.shows_dossier(),
         Some(OrganizerAction::Open) => s.position.workspace() == Some(Workspace::Organizer),
         Some(OrganizerAction::Inspect(inspector)) => s.position.inspector() == inspector,
         Some(OrganizerAction::SetSceneMode(mode)) => s.client.scene_mode == mode,
@@ -2169,9 +2166,7 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
             pending.expected_evidence.is_some()
                 && s.client.selected_evidence_id(s.session.viewed_tick) == pending.expected_evidence
         }
-        Some(OrganizerAction::CloseInspector) => {
-            s.position.inspector() == OrganizerInspector::Closed
-        }
+        Some(OrganizerAction::CloseInspector) => !s.position.inspector().is_reading(),
         _ => match action {
             Action::Play => s.session.playing,
             Action::Speed => true,
@@ -2181,7 +2176,7 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
             }
             Action::Circuit => s.position.workspace() == Some(Workspace::Production),
             Action::Flow => s.navigation.as_ref().is_some_and(|nav| {
-                nav.details_open && nav.reading_section == ProductionReadingSection::Flow
+                s.position.shows_readings() && nav.reading_section == ProductionReadingSection::Flow
             }),
             Action::SelectFirstCountyCohort => {
                 s.production_command(action)
@@ -2804,7 +2799,6 @@ mod tests {
             client
                 .status(request_id, snapshot, &mut session)
                 .expect("actual admitted status");
-            let ui = ObserverUiState::default();
             match fault {
                 "none" => {}
                 "playing" => session.playing = true,
@@ -2820,7 +2814,6 @@ mod tests {
                     Action::AwaitPeriodProof,
                     &session,
                     &client,
-                    &ui,
                     NavigationSnapshot::in_game(),
                     Some(Workspace::Organizer),
                     true
@@ -3462,9 +3455,7 @@ mod tests {
                 app.world_mut().resource_mut::<ObserverSession>().playing = true;
             }
             if scenario == "presentation_changed" {
-                app.world_mut()
-                    .resource_mut::<ObserverUiState>()
-                    .archive_open = true;
+                support::open_dossier(app);
             }
             if scenario == "status_refusal_changed" {
                 app.world_mut()

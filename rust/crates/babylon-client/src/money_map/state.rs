@@ -242,8 +242,8 @@ impl Observation<'_> {
     pub(super) fn interactive(&self) -> bool {
         self.active()
             && self.position.world_clear()
-            && !self.ui.archive_open
-            && !self.ui.history_open
+            && !self.position.shows_dossier()
+            && !self.position.shows_history()
     }
 
     pub(super) fn followable_county(&self, key: &ConnectionKey) -> Option<usize> {

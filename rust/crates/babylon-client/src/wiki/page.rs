@@ -26,7 +26,7 @@ use bevy::text::LineBreak;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::dossier;
-use crate::navigation::{Navigation, NavigationSnapshot};
+use crate::navigation::{Navigation, NavigationSnapshot, Place};
 use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_focus::{ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_io::ObserverSet;
@@ -291,10 +291,9 @@ fn drive_wiki_page(
     navigation: Res<WikiNavigation>,
     mut fetch: ResMut<WikiFetchState>,
     installed: Res<InstalledWikiPage>,
-    ui: Option<Res<ObserverUiState>>,
     position: Navigation,
 ) {
-    if !page_conditions_open(position.snapshot(), ui.as_deref()) {
+    if !page_conditions_open(position.snapshot()) {
         return;
     }
     let Some(target) = navigation.current().cloned() else {
@@ -330,11 +329,9 @@ fn drive_wiki_page(
 /// page never reappears over another subject's dossier when the shell
 /// returns. The menu, splash, and comparison overlays merely hide the panel;
 /// they keep the page and its history to re-show afterwards.
-fn close_hidden_wiki_page(
-    mut navigation: ResMut<WikiNavigation>,
-    ui: Option<Res<ObserverUiState>>,
-) {
-    if navigation.current().is_none() || ui.as_deref().is_none_or(|ui| ui.archive_open) {
+fn close_hidden_wiki_page(mut navigation: ResMut<WikiNavigation>, position: Navigation) {
+    // Outside a game no rail exists: the page is hidden there, not closed.
+    if navigation.current().is_none() || position.place().is_none_or(Place::shows_dossier) {
         return;
     }
     navigation.close();
@@ -423,7 +420,7 @@ fn repaint_wiki_page(
     mut panels: Query<&mut Node, With<WikiPlacesPanel>>,
     mut roots: Query<&mut Visibility, With<WikiPageRoot>>,
 ) {
-    let visible = page_visible(&navigation, position.snapshot(), ui.as_deref());
+    let visible = page_visible(&navigation, position.snapshot());
     let Ok(mut root) = roots.single_mut() else {
         return;
     };
@@ -976,7 +973,7 @@ fn wiki_focus_eligibility(
     {
         return;
     }
-    let visible = page_visible(&navigation, position.snapshot(), ui.as_deref());
+    let visible = page_visible(&navigation, position.snapshot());
     let links = current_page_links(&navigation, &installed);
     for (mut target, control, link) in &mut targets {
         let mut next = target.clone();
@@ -1097,17 +1094,13 @@ fn spawn_wiki_page(mut commands: Commands) {
 
 /// Whether the shell's page conditions allow the panel to show at all.
 #[must_use]
-fn page_conditions_open(position: NavigationSnapshot, ui: Option<&ObserverUiState>) -> bool {
-    position.world_live() && ui.is_none_or(|ui| ui.archive_open)
+fn page_conditions_open(position: NavigationSnapshot) -> bool {
+    position.world_live() && position.shows_dossier()
 }
 
 /// The page panel's visibility policy.
-fn page_visible(
-    navigation: &WikiNavigation,
-    position: NavigationSnapshot,
-    ui: Option<&ObserverUiState>,
-) -> bool {
-    navigation.current().is_some() && page_conditions_open(position, ui)
+fn page_visible(navigation: &WikiNavigation, position: NavigationSnapshot) -> bool {
+    navigation.current().is_some() && page_conditions_open(position)
 }
 
 /// Wires the wiki page view into an `App`.
@@ -1145,7 +1138,7 @@ impl Plugin for WikiPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::navigation::{support, NavigationSnapshot, PopoverKind};
+    use crate::navigation::{support, MapRail, NavigationSnapshot, PopoverKind};
     use crate::test_support::HeadlessVisibilityPlugin;
     use crate::ui::dossier_card::DossierCampaignId;
     use babylon_persistence::archive_revision::{
@@ -1350,7 +1343,10 @@ mod tests {
             .init_resource::<WikiFetchState>()
             .init_resource::<InstalledWikiPage>()
             .add_systems(Update, drive_wiki_page);
-        support::place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::Map(MapRail::Dossier)),
+        );
         app.world_mut()
             .resource_mut::<WikiNavigation>()
             .open(target("7"));
@@ -1495,7 +1491,10 @@ mod tests {
             .add_message::<WikiPageRequested>()
             .add_systems(Startup, spawn_wiki_page)
             .add_systems(Update, repaint_wiki_page);
-        support::place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::Map(MapRail::Dossier)),
+        );
         app.world_mut()
             .resource_mut::<WikiNavigation>()
             .open(target("7"));
@@ -1581,13 +1580,6 @@ mod tests {
             .expect("the authored fixture satisfies the constructor invariants")
     }
 
-    fn open_ui() -> ObserverUiState {
-        ObserverUiState {
-            archive_open: true,
-            ..default()
-        }
-    }
-
     fn open_navigation() -> WikiNavigation {
         let mut navigation = WikiNavigation::default();
         navigation.open(target("7"));
@@ -1623,13 +1615,17 @@ mod tests {
                     .chain(),
             )
             .add_observer(wiki_control_click);
-        support::place_at(&mut app, NavigationSnapshot::in_game());
+        // The page shows with the Archive dossier.
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::Map(MapRail::Dossier)),
+        );
         app
     }
 
     fn painted_panel() -> App {
         let mut app = panel_app(
-            open_ui(),
+            ObserverUiState::default(),
             open_navigation(),
             Some(installed_read(subject("7"))),
         );
@@ -1719,9 +1715,7 @@ mod tests {
             "the unknown chip stays on screen"
         );
 
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .archive_open = false;
+        support::close_dossier(&mut app);
         app.update();
         assert!(!available(&app, close), "a closed panel admits nothing");
         assert!(!available(&app, known));
@@ -1802,7 +1796,7 @@ mod tests {
         let mut app = painted_panel();
         let title = zone_entity(&mut app, WikiZone::Title);
         let painted = first_child(&app, title);
-        support::put_at(
+        support::put_at_keeping_place(
             &mut app,
             NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
         );
@@ -1816,16 +1810,14 @@ mod tests {
 
     #[test]
     fn leaving_the_archive_closes_an_open_page_so_it_never_reappears() {
-        let mut app = panel_app(open_ui(), open_navigation(), None);
+        let mut app = panel_app(ObserverUiState::default(), open_navigation(), None);
         app.update();
         assert!(
             app.world().resource::<WikiNavigation>().current().is_some(),
             "the page stays open while the Archive shows"
         );
 
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .archive_open = false;
+        support::close_dossier(&mut app);
         app.update();
         assert_eq!(
             app.world().resource::<WikiNavigation>().current(),
@@ -1838,10 +1830,10 @@ mod tests {
     fn opening_the_menu_hides_the_archive_page_without_closing_it() {
         let mut navigation = open_navigation();
         navigation.open(target("9"));
-        let mut app = panel_app(open_ui(), navigation, None);
+        let mut app = panel_app(ObserverUiState::default(), navigation, None);
         app.update();
 
-        support::put_at(&mut app, NavigationSnapshot::pause_menu());
+        support::put_at_keeping_place(&mut app, NavigationSnapshot::pause_menu());
         app.update();
         let mut navigation = app.world_mut().resource_mut::<WikiNavigation>();
         assert_eq!(
@@ -1863,10 +1855,7 @@ mod tests {
             .insert_resource(session())
             .insert_resource(frame())
             .insert_resource(DossierCampaignId(campaign_id()))
-            .insert_resource(ObserverUiState {
-                archive_open: false,
-                ..default()
-            })
+            .init_resource::<ObserverUiState>()
             .init_resource::<WikiFetchState>()
             .init_resource::<WikiNavigation>()
             .init_resource::<InstalledWikiPage>()
@@ -1896,7 +1885,7 @@ mod tests {
                     .single(world)
                     .expect("the fixture holds one page panel")
             };
-            support::put_at(&mut app, position);
+            support::put_at_keeping_place(&mut app, position);
             app.update();
             app.update();
             // A repaint rebuilds the rows, so the rows are found again.
@@ -1932,7 +1921,7 @@ mod tests {
                 .init_resource::<WikiFetchState>()
                 .init_resource::<InstalledWikiPage>()
                 .add_systems(Update, drive_wiki_page);
-            support::place_at(&mut app, position);
+            support::place_at(&mut app, position.at(Place::Map(MapRail::Dossier)));
             app.world_mut()
                 .resource_mut::<WikiNavigation>()
                 .open(target("7"));

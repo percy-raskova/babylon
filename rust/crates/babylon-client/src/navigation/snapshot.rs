@@ -270,6 +270,24 @@ impl NavigationSnapshot {
         }
     }
 
+    /// Whether History shows, in the rail of any workspace.
+    #[must_use]
+    pub const fn shows_history(self) -> bool {
+        matches!(self.place, Some(place) if place.shows_history())
+    }
+
+    /// Whether the Archive dossier shows on the map.
+    #[must_use]
+    pub const fn shows_dossier(self) -> bool {
+        matches!(self.place, Some(place) if place.shows_dossier())
+    }
+
+    /// Whether the readings of a site show in the production view.
+    #[must_use]
+    pub const fn shows_readings(self) -> bool {
+        matches!(self.place, Some(place) if place.shows_readings())
+    }
+
     /// Whether the world is live: in a game with no overlay.
     #[must_use]
     pub fn world_live(self) -> bool {

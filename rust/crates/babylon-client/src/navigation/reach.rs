@@ -4,7 +4,7 @@ use bevy::prelude::MessageWriter;
 
 use super::intent::Navigate;
 use super::place::Place;
-use super::state::{OrganizerInspector, Workspace};
+use super::state::{MapRail, OrganizerInspector, ProductionRail, Workspace};
 use super::view::Navigation;
 
 /// The place the handlers of one system have reached in a frame.
@@ -66,15 +66,97 @@ impl Reach {
         }
     }
 
-    /// Opens this inspector in the organizer's workspace, or closes the open one.
+    /// Opens this inspector in the organizer's workspace, or closes the open reading.
     ///
-    /// Closing does nothing outside the organizer's workspace, where no inspector is open.
+    /// Closing does nothing outside the organizer's workspace, where no reading is open, and
+    /// nothing while History shows there: History is closed with [`Self::close_history`].
     /// Opening one from another workspace of a game enters the organizer's.
     pub const fn inspect(&mut self, inspector: OrganizerInspector) {
         match (self.place, inspector) {
             (None, _)
-            | (Some(Place::Map(_) | Place::Production(_)), OrganizerInspector::Closed) => {}
+            | (
+                Some(
+                    Place::Map(_)
+                    | Place::Production(_)
+                    | Place::Organizer(OrganizerInspector::History),
+                ),
+                OrganizerInspector::Closed,
+            ) => {}
             (Some(_), inspector) => self.place = Some(Place::Organizer(inspector)),
+        }
+    }
+
+    /// Enters this workspace with its rail closed. In the workspace already, the rail stays.
+    pub const fn enter(&mut self, workspace: Workspace) {
+        if let Some(place) = self.place {
+            if !matches!(
+                (place.workspace(), workspace),
+                (Workspace::Map, Workspace::Map)
+                    | (Workspace::Production, Workspace::Production)
+                    | (Workspace::Organizer, Workspace::Organizer)
+            ) {
+                self.place = Some(Place::entering(workspace));
+            }
+        }
+    }
+
+    /// Whether History shows in the workspace reached.
+    #[must_use]
+    pub const fn shows_history(&self) -> bool {
+        matches!(self.place, Some(place) if place.shows_history())
+    }
+
+    /// Whether the Archive dossier shows.
+    #[must_use]
+    pub const fn shows_dossier(&self) -> bool {
+        matches!(self.place, Some(place) if place.shows_dossier())
+    }
+
+    /// Whether the readings of a site show.
+    #[must_use]
+    pub const fn shows_readings(&self) -> bool {
+        matches!(self.place, Some(place) if place.shows_readings())
+    }
+
+    /// Opens History in the workspace reached. It takes the place of the rail open there.
+    pub const fn open_history(&mut self) {
+        if let Some(place) = self.place {
+            self.place = Some(place.with_history());
+        }
+    }
+
+    /// Closes History. Another rail stays.
+    pub const fn close_history(&mut self) {
+        if let Some(place) = self.place {
+            self.place = Some(place.without_history());
+        }
+    }
+
+    /// Opens the Archive dossier on the map. It does nothing in another workspace.
+    pub const fn open_dossier(&mut self) {
+        if let Some(Place::Map(_)) = self.place {
+            self.place = Some(Place::Map(MapRail::Dossier));
+        }
+    }
+
+    /// Closes the Archive dossier. Another rail stays.
+    pub const fn close_dossier(&mut self) {
+        if let Some(place) = self.place {
+            self.place = Some(place.without_dossier());
+        }
+    }
+
+    /// Opens the readings in the production view. It does nothing in another workspace.
+    pub const fn open_readings(&mut self) {
+        if let Some(Place::Production(_)) = self.place {
+            self.place = Some(Place::Production(ProductionRail::Readings));
+        }
+    }
+
+    /// Closes the readings. Another rail stays.
+    pub const fn close_readings(&mut self) {
+        if let Some(place) = self.place {
+            self.place = Some(place.without_readings());
         }
     }
 

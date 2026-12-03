@@ -1,0 +1,109 @@
+ADR339_material_circuit_as_composable_phases:
+  status: proposed
+  date: '2026-12-03'
+  title: BSL presents the material circuit as a composite of typed phases over conserved places
+  evidence_class: Designed
+  authority: |
+    Proposed for the Director's ruling (PER-377). The Director asked on
+    2026-12-03 that the economy be tied into BSL in a Lawverian way, after
+    F. William Lawvere, and marked the gap "FIX THIS". This record proposes
+    the form. It changes no engine rule and no world hash. On 2026-12-03 the
+    Director chose the Petri-net form, with this record written now and code
+    after the PER-370 repair lands.
+  context: |
+    BSL sees the whole economy as one rule, `material/period`, whose body is
+    the zero-argument builtin `(material-cycle)`
+    (`content/scenarios/national/material-cycle.bsl`). The period's
+    composition lives only in Rust, in `close_material_period` and its
+    helpers (`babylon-material-circuit/src/transition/state.rs`). BSL cannot
+    name, type, order or replace any part of it.
+
+    The live Rust holds no adjunction, opposition or Galois-connection
+    structure. ADR051's Lawverian layer and THE_FORMALISM Part V described
+    the Python engine removed at `p27-python-freeze`. The value-form
+    adjunction of that layer, `money = hours x tau`, was an isomorphism, the
+    degenerate case of an adjunction, and paid no rent under S-31.
+
+    The material circuit is nevertheless already exact and conservative in
+    substance. Stocks of goods at a site, cash in an account and hours of a
+    workforce are finite whole quantities. Every transition (a batch, a
+    payment, a hand-over, a payroll, a freight stage) moves those quantities
+    and refuses any posting that creates or destroys them, outside the
+    declared sources and sinks (production, consumption, wear, births and
+    deaths).
+  decision: |
+    Present the material circuit as a Petri net and expose its period as a
+    composite of named, typed phases.
+
+    1. Places. A place is one conserved quantity at one holder: a product in
+       a unit at a site or household, cash in an account, the hours of a
+       workforce, an equipment cohort. Places are the existing keyed rows of
+       `MaterialCircuitState`; no new state is added.
+
+    2. Transitions. A transition is an existing engine step with its input
+       and output places and the integer weights it moves. A recipe batch, a
+       payment, a hand-over and a payroll accrual are transitions. Sources
+       and sinks are transitions with an empty side, declared by kind.
+
+    3. Phases. The period is the sequential composite of these phases, in
+       today's order: freight due; payroll funding; household goods sale;
+       production; household reproduction; collections; dispatch and
+       restock; household finance; company payouts; investment; next plans
+       and adjustment rules; accounting; lifecycle. Each phase is a BSL
+       operation with a declared footprint, the set of place kinds it may
+       read and write. `material/period` becomes the composite of the
+       phases and must give byte-identical state, receipts and world hash.
+
+    4. Laws. A conservation law is a P-invariant: an integer weighting y of
+       the places with y^T C = 0, where C is the incidence matrix of the
+       period's non-source, non-sink transitions. Money conservation is the
+       invariant that weights every cash place 1 and every other place 0;
+       each product's stock conservation is the invariant that weights that
+       product's places 1. The engine computes the period's incidence from
+       its receipts and checks each declared invariant, in exact integers.
+       A hand-written conservation check that agrees with an invariant is
+       then a derived test, not a separate rule.
+
+    Category theory supplies the vocabulary and the composition law, not new
+    mechanics: a Petri net presents a free symmetric monoidal category whose
+    morphisms are its firing sequences, and open nets compose by gluing on
+    shared places. Vol II's circuit M - C ... P ... C' - M' is then a literal
+    composite of phase morphisms.
+
+    BSL's finite kernels (Amendment AJ) are unchanged. A kernel K : C ->
+    D_f(Delta) is a Kleisli arrow of the finite distribution monad, which
+    Lawvere introduced in 1962; the company portfolio rule remains the
+    economy's only stochastic phase.
+  alternatives: |
+    Rebuild ADR051's adjunction layer in Rust. Rejected: the value-form map
+    was an isomorphism, and the opposition registry measured quantities that
+    the live engine does not produce. It would be decoration.
+
+    Leave `(material-cycle)` opaque and document the phases in prose.
+    Rejected: BSL could still not name, compose or replace a phase, and the
+    conservation checks would stay hand-written.
+
+    Move the mechanics themselves into BSL. Rejected: the exact
+    allocation, freight and clearing algorithms belong in Rust, and BSL
+    cannot add a mathematical primitive.
+  consequences: |
+    Open question for the Director: whether a phase footprint over place
+    kinds is a new mathematical primitive in BSL, or a typing of the
+    existing causal-contract footprints. This record reads it as the latter
+    and asks for that ruling before code.
+
+    Code waits until the PER-370 repair lands, because the phases are carved
+    out of the transition that repair is changing.
+
+    THE_FORMALISM Part V stays unchanged as a historical record. A later
+    edition can restate the value calculus against these phases.
+  verification:
+    - Replay of the shipped national world under the phase composite gives
+      the same world hash, period by period, as under `(material-cycle)`.
+    - A property test fires random admissible transition sequences on small
+      catalogs and checks every declared P-invariant exactly.
+    - A test computes the incidence matrix of a closed period from its
+      receipts and finds money and every product conserved, outside
+      declared sources and sinks.
+    - Each phase's declared footprint is checked against the places its
+      receipts actually touched; an undeclared write is refused.

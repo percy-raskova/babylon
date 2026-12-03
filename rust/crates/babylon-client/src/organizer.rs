@@ -41,11 +41,12 @@ pub(crate) mod ui;
 #[path = "organizer/client.rs"]
 mod client;
 
+pub(crate) use crate::navigation::OrganizerInspector;
 #[cfg(test)]
 use client::transport;
 pub use client::OrganizerPlugin;
 use client::RequestKind;
-pub(crate) use client::{report_reading, OrganizerClient, OrganizerInspector, StatusDisposition};
+pub(crate) use client::{report_reading, OrganizerClient, StatusDisposition};
 
 #[cfg(test)]
 use crate::observer::{ObserverSession, SessionPhase};
@@ -1095,21 +1096,24 @@ pub(crate) mod tests {
             valid_through_period: 5,
             source_product_id: Some([6; 32]),
         });
-        client.inspector = OrganizerInspector::Evidence;
-        let (_, held) = presentation::inspector(&client, 2);
+        let (_, held) = presentation::inspector(&client, OrganizerInspector::Evidence, 2);
         assert!(!held.contains("999"));
-        let (_, current) = presentation::inspector(&client, 3);
+        let (_, current) = presentation::inspector(&client, OrganizerInspector::Evidence, 3);
         assert!(current.contains("999 kg"));
         assert!(current.contains("Received period 3"));
         assert!(current.contains("HISTORICAL REPORT"));
-        client.inspector = OrganizerInspector::Relationships;
-        let (_, held_relationships) = presentation::inspector(&client, 2);
+        let (_, held_relationships) =
+            presentation::inspector(&client, OrganizerInspector::Relationships, 2);
         assert!(
             held_relationships.contains("CURRENT COMMUNICATION AGREEMENTS · committed period 3")
         );
         assert!(held_relationships.contains("Held history is period 2"));
         assert!(held_relationships.contains("periods 3"));
-        assert!(presentation::inspector(&client, 3).1.contains("periods 3"));
+        assert!(
+            presentation::inspector(&client, OrganizerInspector::Relationships, 3)
+                .1
+                .contains("periods 3")
+        );
     }
     #[test]
     fn completed_status_keeps_the_final_observation_load_and_then_closes_decisions() {

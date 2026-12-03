@@ -1,0 +1,127 @@
+//! `Place`: a workspace with its rail, as one value.
+
+use super::state::{MapRail, OrganizerInspector, ProductionRail, Workspace};
+
+/// Where the player is inside the game: one workspace and the rail open in it.
+///
+/// A rail belongs to its workspace, so a place cannot name the rail of another one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Place {
+    /// The map with this rail.
+    Map(MapRail),
+    /// The production view with this rail.
+    Production(ProductionRail),
+    /// The organizer's workspace with this inspector.
+    Organizer(OrganizerInspector),
+}
+
+impl Place {
+    /// The map with its inspector: where a campaign that is not the organizer's opens.
+    pub const MAP: Self = Self::Map(MapRail::Inspector);
+    /// The production view with no rail.
+    pub const PRODUCTION: Self = Self::Production(ProductionRail::Closed);
+    /// The organizer's workspace with no inspector: where an organizer campaign opens.
+    pub const ORGANIZER: Self = Self::Organizer(OrganizerInspector::Closed);
+
+    /// The workspace of this place.
+    #[must_use]
+    pub const fn workspace(self) -> Workspace {
+        match self {
+            Self::Map(_) => Workspace::Map,
+            Self::Production(_) => Workspace::Production,
+            Self::Organizer(_) => Workspace::Organizer,
+        }
+    }
+
+    /// The workspace with the rail it has when it is entered.
+    #[must_use]
+    pub const fn entering(workspace: Workspace) -> Self {
+        match workspace {
+            Workspace::Map => Self::MAP,
+            Workspace::Production => Self::PRODUCTION,
+            Workspace::Organizer => Self::ORGANIZER,
+        }
+    }
+
+    /// Whether History shows: each workspace has it as a value of its rail.
+    #[must_use]
+    pub const fn shows_history(self) -> bool {
+        matches!(
+            self,
+            Self::Map(MapRail::History)
+                | Self::Production(ProductionRail::History)
+                | Self::Organizer(OrganizerInspector::History)
+        )
+    }
+
+    /// Whether the Archive dossier shows. Only the map has it.
+    #[must_use]
+    pub const fn shows_dossier(self) -> bool {
+        matches!(self, Self::Map(MapRail::Dossier))
+    }
+
+    /// Whether the readings of a site show. Only the production view has them.
+    #[must_use]
+    pub const fn shows_readings(self) -> bool {
+        matches!(self, Self::Production(ProductionRail::Readings))
+    }
+
+    /// This workspace with History in its rail.
+    #[must_use]
+    pub const fn with_history(self) -> Self {
+        match self {
+            Self::Map(_) => Self::Map(MapRail::History),
+            Self::Production(_) => Self::Production(ProductionRail::History),
+            Self::Organizer(_) => Self::Organizer(OrganizerInspector::History),
+        }
+    }
+
+    /// This place with its rail closed when the rail `shows`, and this place otherwise.
+    const fn closed_when(self, shows: bool) -> Self {
+        if shows {
+            Self::entering(self.workspace())
+        } else {
+            self
+        }
+    }
+
+    /// This place with History closed. Another rail stays.
+    #[must_use]
+    pub const fn without_history(self) -> Self {
+        self.closed_when(self.shows_history())
+    }
+
+    /// This place with the Archive dossier closed. Another rail stays.
+    #[must_use]
+    pub const fn without_dossier(self) -> Self {
+        self.closed_when(self.shows_dossier())
+    }
+
+    /// This place with the readings closed. Another rail stays.
+    #[must_use]
+    pub const fn without_readings(self) -> Self {
+        self.closed_when(self.shows_readings())
+    }
+
+    /// Joins the answers that the states hold. `None` outside a game.
+    ///
+    /// # Panics
+    /// Panics when a workspace exists without its rail: the tree cannot hold that.
+    #[must_use]
+    pub(super) fn from_states(
+        workspace: Option<Workspace>,
+        map_rail: Option<MapRail>,
+        production_rail: Option<ProductionRail>,
+        inspector: Option<OrganizerInspector>,
+    ) -> Option<Self> {
+        Some(match workspace? {
+            Workspace::Map => Self::Map(map_rail.expect("the map has its rail")),
+            Workspace::Production => {
+                Self::Production(production_rail.expect("the production view has its rail"))
+            }
+            Workspace::Organizer => {
+                Self::Organizer(inspector.expect("the organizer's workspace has its inspector"))
+            }
+        })
+    }
+}

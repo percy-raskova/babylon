@@ -3,7 +3,7 @@
 use super::tests;
 use crate::map_economy_lens::{EconomyMetric, MaterialLensKind, WorkforceMetric};
 use crate::navigation::{
-    support, Launch, Navigate, NavigationSnapshot as At, PopoverKind, TitleMenu,
+    support, Launch, MapRail, Navigate, NavigationSnapshot as At, Place, PopoverKind, TitleMenu,
 };
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_controls::{self, ControlAvailability};
@@ -169,9 +169,15 @@ fn presentation_commands_close_the_popover_over_the_live_world() {
     ] {
         let (mut app, _requests) = tree_app(At::in_game_with_popover(PopoverKind::TimeControls));
         tests::dispatch(&mut app, &[command]);
+        // History opens in the rail of the map.
+        let place = if command == ObserverCommand::History {
+            Place::Map(MapRail::History)
+        } else {
+            Place::MAP
+        };
         assert_eq!(
             support::position(&app),
-            At::in_game(),
+            At::in_game_at(place),
             "{command:?} left the popover open"
         );
         assert_no_refusal(&app);
@@ -184,7 +190,7 @@ fn archive_leaves_the_popover_open() {
     tests::dispatch(&mut app, &[ObserverCommand::Archive]);
     assert_eq!(
         support::position(&app),
-        At::in_game_with_popover(PopoverKind::TimeControls)
+        At::in_game_with_popover(PopoverKind::TimeControls).at(Place::Map(MapRail::Dossier))
     );
 }
 
@@ -229,14 +235,14 @@ fn a_campaign_switch_closes_the_comparison_and_enters_the_game() {
 #[test]
 fn opening_history_takes_the_subject_rail_from_archive_without_requesting_a_period() {
     let (mut app, requests) = tree_app(At::in_game_with_popover(PopoverKind::TimeControls));
-    app.world_mut()
-        .resource_mut::<ObserverUiState>()
-        .archive_open = true;
+    support::open_dossier(&mut app);
     tests::dispatch(&mut app, &[ObserverCommand::History]);
-    let ui = app.world().resource::<ObserverUiState>();
-    assert!(ui.history_open);
-    assert!(!ui.archive_open);
-    assert_eq!(support::position(&app), At::in_game());
+    assert!(support::position(&app).shows_history());
+    assert!(!support::position(&app).shows_dossier());
+    assert_eq!(
+        support::position(&app),
+        At::in_game_at(Place::Map(MapRail::History))
+    );
     assert_no_refusal(&app);
     assert_eq!(app.world().resource::<ObserverSession>().durable_tick, 3);
     assert!(requests.try_recv().is_err());
@@ -248,7 +254,7 @@ fn network_observer_campaign_route_preserves_the_organizer_world_and_authority()
     let campaign = {
         let mut state = app.world_mut().resource_mut::<ObserverSession>();
         state.organizer_enabled = true;
-        state.perspective = Perspective::PlayerKnowledge;
+        state.key_view(Perspective::PlayerKnowledge);
         state.playing = true;
         state.campaign
     };
@@ -263,7 +269,7 @@ fn network_observer_campaign_route_preserves_the_organizer_world_and_authority()
         "chooser cannot replace the current saved world"
     );
     assert_eq!(state.durable_tick, 3);
-    assert_eq!(state.perspective, Perspective::PlayerKnowledge);
+    assert_eq!(state.context().perspective, Perspective::PlayerKnowledge);
     assert!(!state.playing);
     assert!(
         matches!(
@@ -285,11 +291,84 @@ fn network_observer_campaign_route_preserves_the_organizer_world_and_authority()
     tests::dispatch(&mut app, &[ObserverCommand::Menu]);
     assert_eq!(
         support::position(&app),
-        At::in_game(),
+        At::in_game_at(Place::ORGANIZER),
         "Continue returns to the preserved organizer"
     );
     assert_eq!(app.world().resource::<ObserverSession>().campaign, campaign);
     assert_no_refusal(&app);
+}
+
+#[test]
+fn opening_the_archive_takes_the_rail_from_history() {
+    let (mut app, _requests) = tree_app(At::in_game_at(Place::Map(MapRail::History)));
+    tests::dispatch(&mut app, &[ObserverCommand::Archive]);
+    assert_eq!(
+        support::position(&app),
+        At::in_game_at(Place::Map(MapRail::Dossier))
+    );
+    tests::dispatch(&mut app, &[ObserverCommand::Archive]);
+    assert_eq!(support::position(&app), At::in_game());
+    assert_no_refusal(&app);
+}
+
+#[test]
+fn history_and_archive_in_one_frame_leave_the_rail_of_the_last_command() {
+    let (mut app, _requests) = tree_app(At::in_game());
+    tests::dispatch(
+        &mut app,
+        &[ObserverCommand::History, ObserverCommand::Archive],
+    );
+    assert_eq!(
+        support::position(&app),
+        At::in_game_at(Place::Map(MapRail::Dossier))
+    );
+    tests::dispatch(
+        &mut app,
+        &[ObserverCommand::Archive, ObserverCommand::History],
+    );
+    assert_eq!(
+        support::position(&app),
+        At::in_game_at(Place::Map(MapRail::History))
+    );
+    assert_no_refusal(&app);
+}
+
+#[test]
+fn history_opens_and_closes_in_the_rail_of_each_workspace() {
+    for place in support::places() {
+        let (mut app, _requests) = tree_app(At::in_game_at(place));
+        tests::dispatch(&mut app, &[ObserverCommand::History]);
+        let toggled = if place.shows_history() {
+            place.without_history()
+        } else {
+            place.with_history()
+        };
+        assert_eq!(
+            support::position(&app),
+            At::in_game_at(toggled),
+            "History at {place:?}"
+        );
+        assert_no_refusal(&app);
+    }
+}
+
+#[test]
+fn the_archive_command_acts_only_on_the_map() {
+    for place in support::places() {
+        let (mut app, _requests) = tree_app(At::in_game_at(place));
+        tests::dispatch(&mut app, &[ObserverCommand::Archive]);
+        let expected = match place {
+            Place::Map(MapRail::Dossier) => Place::MAP,
+            Place::Map(_) => Place::Map(MapRail::Dossier),
+            other => other,
+        };
+        assert_eq!(
+            support::position(&app),
+            At::in_game_at(expected),
+            "Archive at {place:?}"
+        );
+        assert_no_refusal(&app);
+    }
 }
 
 #[test]
@@ -309,17 +388,18 @@ fn menu_disclosure_and_settings_commands_apply_without_transport() {
     );
     assert_eq!(
         support::position(&app),
-        At::in_game_with_popover(PopoverKind::TimeControls)
+        At::in_game_with_popover(PopoverKind::TimeControls).at(Place::Map(MapRail::Dossier))
     );
     let ui = app.world().resource::<ObserverUiState>();
-    assert!(ui.reduced_motion && ui.archive_open && ui.stop_on_delivery && ui.evidence_open);
+    assert!(ui.reduced_motion && ui.stop_on_delivery && ui.evidence_open);
     assert!(ui.larger_interface);
     assert!(app.world().resource::<ObserverSession>().playing);
     tests::dispatch(
         &mut app,
         &[ObserverCommand::Disclosure(PopoverKind::TimeControls)],
     );
-    assert_eq!(support::position(&app), At::in_game());
+    let dossier = Place::Map(MapRail::Dossier);
+    assert_eq!(support::position(&app), At::in_game_at(dossier));
     tests::dispatch(
         &mut app,
         &[
@@ -327,7 +407,7 @@ fn menu_disclosure_and_settings_commands_apply_without_transport() {
             ObserverCommand::Menu,
         ],
     );
-    assert_eq!(support::position(&app), At::pause_menu());
+    assert_eq!(support::position(&app), At::pause_menu().at(dossier));
     assert_no_refusal(&app);
     assert!(!app.world().resource::<ObserverSession>().playing);
     assert!(matches!(receiver.try_recv(), Err(TryRecvError::Empty)));

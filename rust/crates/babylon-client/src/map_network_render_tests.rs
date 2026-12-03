@@ -3,7 +3,6 @@
 use super::NetworkProjection;
 use crate::navigation::{support, NavigationSnapshot};
 use crate::observer_ui::{NetworkSector, ObserverUiState};
-use crate::production::PrimaryView;
 use bevy::prelude::*;
 use bevy::text::TextLayoutInfo;
 
@@ -30,7 +29,6 @@ fn rendered_unavailable_network_notice_fits_above_its_divider_at_all_native_fits
         }
         app.init_asset::<Image>()
             .init_asset::<TextureAtlasLayout>()
-            .insert_resource(PrimaryView::Map)
             .insert_resource(super::super::tests::fixture().0)
             .insert_resource(ObserverUiState {
                 larger_interface: larger,

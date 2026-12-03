@@ -7,8 +7,8 @@
 use super::evidence::EvidenceMode;
 use super::scene::OrganizerSubject;
 use super::ui::{ActionState, OrganizerAction, OrganizerArchiveRequested, OrganizerArchiveTarget};
-use super::{OrganizerClient, OrganizerInspector};
-use crate::production::PrimaryView;
+use super::OrganizerClient;
+use crate::navigation::{MapRail, Place, Reach};
 use crate::wiki::nav::{WikiPageRequested, WikiPageTarget};
 use babylon_persistence::ArchiveSubjectKind;
 use bevy::prelude::*;
@@ -38,13 +38,12 @@ pub(super) fn report_archive_target(
 pub(super) fn open_archive(
     action: OrganizerAction,
     state: &mut ActionState,
+    reach: &mut Reach,
     commands: &mut Commands,
 ) -> bool {
     let ActionState {
         client,
         session,
-        ui,
-        view,
         focus,
         atlas,
         selected,
@@ -69,15 +68,12 @@ pub(super) fn open_archive(
         }
         _ => OrganizerArchiveTarget::Workplace,
     };
-    if client.inspector == OrganizerInspector::Closed {
+    if !reach.inspector().is_reading() {
         client.return_focus = focus.get();
     }
     selected.0 = atlas.index_of_fips("26163");
     commands.trigger(OrganizerArchiveRequested { target });
-    client.inspector = OrganizerInspector::Closed;
-    **view = PrimaryView::Map;
-    ui.archive_open = true;
-    ui.history_open = false;
+    reach.show(Place::Map(MapRail::Dossier));
     true
 }
 
@@ -88,13 +84,12 @@ pub(super) fn open_archive(
 /// the way-in refuses rather than half-opening.
 pub(super) fn open_organization_wiki(
     state: &mut ActionState,
+    reach: &mut Reach,
     commands: &mut Commands,
     wiki: &mut Option<MessageWriter<WikiPageRequested>>,
 ) -> bool {
     let ActionState {
         client,
-        ui,
-        view,
         focus,
         atlas,
         selected,
@@ -113,7 +108,7 @@ pub(super) fn open_organization_wiki(
     let Some(wiki) = wiki.as_mut() else {
         return false;
     };
-    if client.inspector == OrganizerInspector::Closed {
+    if !reach.inspector().is_reading() {
         client.return_focus = focus.get();
     }
     selected.0 = atlas.index_of_fips("26163");
@@ -121,9 +116,6 @@ pub(super) fn open_organization_wiki(
         target: OrganizerArchiveTarget::Collective,
     });
     wiki.write(WikiPageRequested { target });
-    client.inspector = OrganizerInspector::Closed;
-    **view = PrimaryView::Map;
-    ui.archive_open = true;
-    ui.history_open = false;
+    reach.show(Place::Map(MapRail::Dossier));
     true
 }

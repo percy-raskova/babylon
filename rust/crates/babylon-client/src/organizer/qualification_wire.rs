@@ -1,15 +1,17 @@
 //! The wire contract of the control protocol: the state words of its replies.
 //!
-//! An outside tool drives the client through a JSON pipe, and its replies carry five words
-//! about where the player is: `opening_stage`, `menu_page`, `menu_open`, `splash_visible` and
-//! `comparison_open`. Reviewed fixtures freeze those words, and the tool that reads them is not
-//! part of this crate. This file is the only place that names them. It derives each word from
+//! An outside tool drives the client through a JSON pipe, and its replies carry ten words
+//! about where the player is: `opening_stage`, `menu_page`, `menu_open`, `splash_visible`,
+//! `comparison_open`, `primary_view`, `inspector`, `archive_open`, `history_open` and
+//! `production_details_open`. Reviewed fixtures freeze those words, and the tool that reads
+//! them is not part of this crate. This file is the only place that names them. It derives each word from
 //! the navigation tree, so a change to the tree cannot change a word without a test here
 //! failing.
 
 use serde_json::{json, Value};
 
-use crate::navigation::{NavigationSnapshot, Overlay, Screen, TitleMenu};
+use crate::navigation::{NavigationSnapshot, Overlay, Screen, TitleMenu, Workspace};
+use crate::observer::ObserverSession;
 
 /// Writes `opening_stage`, `menu_page`, `menu_open` and `splash_visible` into the reply's
 /// `state` object.
@@ -25,9 +27,46 @@ pub(super) fn insert_state_words(state: &mut Value, position: NavigationSnapshot
     state["splash_visible"] = json!(matches!(position.screen(), Screen::Warning | Screen::Intro));
 }
 
+/// The `primary_view` word: the workspace of the game.
+///
+/// Outside a game no workspace exists. The word is then the workspace the campaign opens in,
+/// which is the one the game shows when it is entered: the organizer's for an organizer
+/// campaign and the map for any other.
+pub(super) fn primary_view(
+    position: NavigationSnapshot,
+    session: &ObserverSession,
+) -> &'static str {
+    let opening = Workspace::opening(session.organizer_enabled);
+    match position.workspace().unwrap_or(opening) {
+        Workspace::Map => "Map",
+        Workspace::Production => "Production",
+        Workspace::Organizer => "Organizer",
+    }
+}
+
 /// Writes `comparison_open` into the capture reply.
 pub(super) fn insert_comparison_word(capture: &mut Value, position: NavigationSnapshot) {
     capture["comparison_open"] = json!(position.comparing());
+}
+
+/// Writes `archive_open` and `history_open` into the capture reply: whether the Archive
+/// dossier shows on the map, and whether History shows in the rail of any workspace.
+pub(super) fn insert_rail_words(capture: &mut Value, position: NavigationSnapshot) {
+    capture["archive_open"] = json!(position.shows_dossier());
+    capture["history_open"] = json!(position.shows_history());
+}
+
+/// The `production_details_open` word: whether the readings of a site show.
+pub(super) fn production_details_open(position: NavigationSnapshot) -> bool {
+    position.shows_readings()
+}
+
+/// The `inspector` word: the reading open over the organizer's board.
+///
+/// History in the organizer's workspace is the `history_open` word. The client sent
+/// `"Closed"` here while it kept History in a field of its own, and it still does.
+pub(super) fn inspector(position: NavigationSnapshot) -> String {
+    format!("{:?}", position.inspector().reading())
 }
 
 fn opening_stage(position: NavigationSnapshot) -> &'static str {
@@ -118,5 +157,52 @@ mod tests {
                 "position {position:?}"
             );
         }
+    }
+
+    /// The four words of each place: `inspector`, `archive_open`, `history_open` and
+    /// `production_details_open`, in the order of `support::places()`. Each place sets at
+    /// most one of the three flags, because one rail shows at a time.
+    const RAIL_WORDS: [(&str, bool, bool, bool); 10] = [
+        ("Closed", false, false, false),
+        ("Closed", true, false, false),
+        ("Closed", false, true, false),
+        ("Closed", false, false, false),
+        ("Closed", false, false, true),
+        ("Closed", false, true, false),
+        ("Closed", false, false, false),
+        ("Evidence", false, false, false),
+        ("FoodRun", false, false, false),
+        ("Closed", false, true, false),
+    ];
+
+    #[test]
+    fn each_place_gives_the_words_the_three_flags_and_the_inspector_gave() {
+        let places = support::places();
+        assert_eq!(places.len(), RAIL_WORDS.len());
+        for (place, (reading, archive, history, details)) in places.into_iter().zip(RAIL_WORDS) {
+            let position = NavigationSnapshot::in_game_at(place);
+            let mut capture = json!({});
+            insert_rail_words(&mut capture, position);
+            assert_eq!(
+                (
+                    inspector(position).as_str(),
+                    capture["archive_open"].as_bool(),
+                    capture["history_open"].as_bool(),
+                    production_details_open(position),
+                ),
+                (reading, Some(archive), Some(history), details),
+                "place {place:?}"
+            );
+        }
+        // Outside a game no rail exists, and every word is closed.
+        let title = NavigationSnapshot::title_home();
+        let mut capture = json!({});
+        insert_rail_words(&mut capture, title);
+        assert_eq!(
+            capture,
+            json!({"archive_open": false, "history_open": false})
+        );
+        assert_eq!(inspector(title), "Closed");
+        assert!(!production_details_open(title));
     }
 }

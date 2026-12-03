@@ -20,7 +20,6 @@ use crate::observer_io::qualification::NativeAudit;
 use crate::observer_io::ObserverIoPlugin;
 use crate::observer_ui::ObserverShellPlugin;
 use crate::organizer::qualification_input::Transport;
-use crate::production::PrimaryView;
 use crate::{logging, map, session_log, ui, visual_assets};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::runtime_session::RuntimeSessionTarget;
@@ -126,7 +125,6 @@ pub fn build_app(mode: AppMode) -> Result<App, String> {
                 .add_plugins(ui::dossier_card::DossierCardPlugin)
                 .add_plugins(crate::wiki::page::WikiPlugin)
                 .add_plugins(session_log::SessionLogPlugin)
-                .insert_resource(PrimaryView::Map)
                 .insert_resource(session)
                 .insert_resource(ui::dossier_card::DossierCampaignId(campaign_id))
                 .insert_resource(ClearColor(crate::observer_theme::INK))

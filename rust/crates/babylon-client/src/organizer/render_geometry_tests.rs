@@ -4,13 +4,15 @@ use super::super::board::DecisionDeck;
 use super::super::scene::OrganizerSubject;
 use super::SceneDetail;
 use super::TextPart;
+use crate::navigation::support;
+use crate::navigation::Place;
 use bevy::prelude::*;
 
 use super::super::board::{ChoicePair, ComparisonCard};
 use super::super::OrganizerClient;
 use super::{tests, SceneRoot};
+use crate::navigation::Workspace;
 use crate::observer_ui::{ObserverFontRole, ObserverViewport};
-use crate::production::PrimaryView;
 
 const FITS: [(UVec2, bool, f32); 4] = [
     (UVec2::new(1366, 768), false, 1.0),
@@ -171,7 +173,7 @@ fn rendered_choices_expose_both_actual_terms_at_all_native_fits() {
 fn rendered_focused_period_stays_clear_of_resources_at_all_native_fits() {
     for (viewport, larger, scale) in FITS {
         let (mut app, means) = measured(viewport, larger, false);
-        *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Map;
+        support::show(&mut app, Place::entering(Workspace::Map));
         let clock = crate::observer_ui::tests::focus_clock(&mut app);
         for _ in 0..4 {
             app.update();

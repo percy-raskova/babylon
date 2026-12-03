@@ -10,6 +10,7 @@ use bevy::ui::UiSystems;
 use bevy::window::PrimaryWindow;
 
 use super::{preferences, view};
+use crate::navigation::Workspace;
 use crate::navigation::{Navigate, Navigation, Overlay, Popover};
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_focus::{
@@ -17,9 +18,7 @@ use crate::observer_focus::{
     ObserverKeyboardActivate, ObserverKeyboardClaim,
 };
 use crate::observer_io::ObserverSet;
-use crate::observer_ui::ObserverUiState;
 use crate::organizer::{workspace, OrganizerClient, OrganizerInspector};
-use crate::production::PrimaryView;
 use crate::visit_history::position::PendingPosition;
 use crate::visit_history::NavigationAction;
 use preferences::Outcome;
@@ -91,8 +90,6 @@ impl InterfaceTour {
 struct TourScope<'w> {
     session: ResMut<'w, ObserverSession>,
     client: Res<'w, OrganizerClient>,
-    ui: Res<'w, ObserverUiState>,
-    primary: Res<'w, PrimaryView>,
     position: Navigation<'w>,
     navigate: MessageWriter<'w, Navigate>,
 }
@@ -126,15 +123,13 @@ impl TourScope<'_> {
     }
 
     fn unobstructed(&self) -> bool {
-        *self.primary == PrimaryView::Organizer
+        self.position.workspace() == Some(Workspace::Organizer)
             && self.position.world_live()
             && matches!(
                 self.position.popover(),
                 Some(Popover::None | Popover::InterfaceTour)
             )
-            && !self.ui.archive_open
-            && !self.ui.history_open
-            && self.client.inspector == OrganizerInspector::Closed
+            && self.position.inspector() == OrganizerInspector::Closed
     }
 }
 

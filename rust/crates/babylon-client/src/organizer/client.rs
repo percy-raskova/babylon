@@ -32,24 +32,6 @@ use evidence::EvidenceInspection;
 use std::collections::BTreeSet;
 use uuid::Uuid;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum OrganizerInspector {
-    #[default]
-    Closed,
-    Evidence,
-    Relationships,
-    Direction,
-    Receipts,
-    Notes,
-    Review,
-    Practices,
-    Hearing,
-    CountyLedger,
-    CountyRoster,
-    CountySession,
-    FoodRun,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RequestKind {
     Status,
@@ -288,7 +270,6 @@ pub(crate) struct OrganizerClient {
     /// The roster's page, reset when the roster's period changes.
     pub(super) roster_page: usize,
     pub city_pd_encounters: Vec<CityPdEncounter>,
-    pub inspector: OrganizerInspector,
     pub scene_mode: OrganizerSceneMode,
     pub selected_subject: Option<OrganizerSubject>,
     pub message: String,

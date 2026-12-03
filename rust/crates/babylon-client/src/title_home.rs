@@ -285,7 +285,6 @@ mod tests {
     use crate::observer_title::{self, OpenSmallWorld};
     use crate::observer_ui::{ObserverCommand, ObserverFrame, ObserverMenu, ObserverUiState};
     use crate::pause_menu::PauseMenuPlugin;
-    use crate::production::PrimaryView;
 
     const CAPTIONS: [&str; 8] = [
         "Continue",
@@ -325,7 +324,6 @@ mod tests {
         let mut app = support::kit_app();
         app.add_plugins(ObserverFocusPlugin)
             .insert_resource(session)
-            .insert_resource(PrimaryView::Map)
             .init_resource::<ObserverUiState>()
             .init_resource::<ObserverFrame>()
             .add_message::<ObserverCommand>()

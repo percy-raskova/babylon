@@ -7,4 +7,5 @@ mod lifecycle;
 #[path = "observer/session.rs"]
 mod session;
 
-pub use session::{ObservationContext, ObserverSession, Perspective, SessionPhase};
+pub use crate::navigation::Perspective;
+pub use session::{ObservationContext, ObserverSession, SessionPhase};

@@ -13,6 +13,7 @@ use super::declare::{self, KitSurface};
 use crate::decision_surface::SurfaceId;
 use crate::navigation::{NavigationSet, Screen};
 use crate::observer_io::ObserverSet;
+use crate::perspective_theme;
 
 /// The title in the warm-up plate. The warning screen covers it, so no player reads it.
 const WARM_UP_TITLE: &str = "Warm-up";
@@ -55,6 +56,12 @@ impl Plugin for KitClientPlugin {
             declare::declare_kit_trees
                 .after(NavigationSet::AfterInstall)
                 .after(ObserverSet::Paint)
+                .before(InterfaceSystems::Follow),
+        );
+        app.add_systems(
+            Update,
+            perspective_theme::follow_view
+                .after(NavigationSet::AfterInstall)
                 .before(InterfaceSystems::Follow),
         );
         app.add_systems(Startup, spawn_warm_up);

@@ -461,7 +461,7 @@ fn repaired_positive_absent_leg_blocks_review_and_zero_unselected_leg_allows_it(
             absent,
             client.message
         );
-        assert_ne!(client.inspector, OrganizerInspector::Review);
+        assert_ne!(support::position(&app).inspector(), OrganizerInspector::Review);
         assert!(client.outbox.is_none());
         replace_digit(&mut app, window, absent, "0");
         ordinary(&mut app, OrganizerAction::Review);

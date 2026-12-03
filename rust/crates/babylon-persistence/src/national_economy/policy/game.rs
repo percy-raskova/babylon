@@ -85,6 +85,9 @@ pub struct NationalGamePolicy {
     /// The side file's table of shared custom (`opening-custom.toml`): `Some` only under schema 8 and only when
     /// the side file is joined to the defines.
     pub opening_custom: Option<OpeningCustom>,
+    /// The makers of machines a home process that buys at home gets a supply way to (`[equipment_ways]`,
+    /// PER-379): `Some` only under schema 8 and only where the scenario sets it; else the dealt maker alone.
+    pub equipment_ways: Option<u8>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
 }

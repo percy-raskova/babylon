@@ -1,4 +1,5 @@
 //! Designed opening instruments with finite use, real sourcing and installation.
+use super::ways::Ways;
 use super::{dealing, markets, routes, ActorContext, Builder, NationalOpeningError, Result};
 use crate::economic_catalog::CatalogCapacity;
 use crate::national_economy::{GameMachines, GameProcurement};
@@ -65,6 +66,7 @@ pub(super) fn wire(
         preferences,
         abroad: &abroad,
         machines: machines.as_ref(),
+        ways: Ways::of(builder),
     };
     let actors: Vec<_> = builder.actors.values().cloned().collect();
     let ages = machine_ages(processes_with_machines(builder, &actors)?)?;
@@ -150,6 +152,7 @@ pub(super) fn opening_batches(
         preferences,
         abroad: &abroad,
         machines: None,
+        ways: None,
     };
     let mut found = BTreeMap::new();
     for actor in &actors {
@@ -190,6 +193,8 @@ struct Sourcing<'a, 'n> {
     abroad: &'a BTreeSet<ProcessId>,
     /// Under schema 8, the maker each home process that buys its machines at home was dealt.
     machines: Option<&'a BTreeMap<SiteId, SiteId>>,
+    /// The further makers such a process gets a way to, where the scenario sets them (PER-379).
+    ways: Option<Ways>,
 }
 
 /// Under schema 8, deals the home processes that buy their machines at home one maker each (the engine's rule),
@@ -865,6 +870,7 @@ fn choose_maker(
         preferences,
         abroad,
         machines,
+        ..
     } = sourcing;
     let process = actor.process_id.ok_or(NationalOpeningError::Identity)?;
     let good = builder.commodity("equipment")?.clone();
@@ -948,23 +954,44 @@ fn policies(
     let Some((supplier, cap)) = choose_maker(builder, actor, starts, sourcing)? else {
         return Ok(());
     };
-    let from = builder.actors[&supplier].location;
-    builder
-        .opening
-        .logistics
-        .supplier_routes
-        .push(SupplierRoute {
-            buyer_site_id: actor.site_id,
-            supplier_site_id: supplier,
-            good_id: good.good_id,
-            unit_id: good.unit_id,
-            route_id: routes::route_id(from, actor.location, cargo),
-            transport_kind: if from == actor.location {
-                SupplierTransport::Local
-            } else {
-                SupplierTransport::Staged
-            },
-        });
+    let mut makers = vec![supplier];
+    let was_dealt = sourcing
+        .machines
+        .is_some_and(|dealt| dealt.get(&actor.site_id) == Some(&supplier))
+        && matches!(actor.location, EconomicLocation::County(_))
+        && !sourcing.abroad.contains(&process);
+    if let (true, Some(ways)) = (was_dealt, sourcing.ways.as_mut()) {
+        let locations = sourcing
+            .providers
+            .get(&(good.good_id, good.unit_id))
+            .ok_or(NationalOpeningError::MissingObservation)?;
+        makers.extend(ways.beside(
+            builder,
+            sourcing.network,
+            (locations, cargo),
+            actor,
+            supplier,
+        )?);
+    }
+    for maker in makers {
+        let from = builder.actors[&maker].location;
+        builder
+            .opening
+            .logistics
+            .supplier_routes
+            .push(SupplierRoute {
+                buyer_site_id: actor.site_id,
+                supplier_site_id: maker,
+                good_id: good.good_id,
+                unit_id: good.unit_id,
+                route_id: routes::route_id(from, actor.location, cargo),
+                transport_kind: if from == actor.location {
+                    SupplierTransport::Local
+                } else {
+                    SupplierTransport::Staged
+                },
+            });
+    }
     equipment.investment_policies.push(InvestmentPolicy {
         process_id: process,
         supplier_site_id: supplier,

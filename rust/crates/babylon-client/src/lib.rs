@@ -10,6 +10,7 @@ pub mod app;
 pub mod atlas;
 pub mod cli;
 mod company_investment;
+mod county_palette;
 pub mod decision_surface;
 pub mod dossier;
 mod economy_status;
@@ -40,6 +41,7 @@ pub mod tessellate;
 mod test_support;
 pub(crate) mod title_home;
 pub mod ui;
+pub(crate) mod visit_history;
 pub mod visual_assets;
 pub mod wiki;
 

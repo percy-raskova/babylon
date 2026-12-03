@@ -65,6 +65,18 @@ impl Navigation<'_> {
         self.snapshot().world_clear()
     }
 
+    /// Whether the interface tour stands over the live world.
+    #[must_use]
+    pub fn touring(&self) -> bool {
+        self.snapshot().touring()
+    }
+
+    /// Whether the live world takes the player's input: live, and not under the interface tour.
+    #[must_use]
+    pub fn world_takes_input(&self) -> bool {
+        self.snapshot().world_takes_input()
+    }
+
     /// Whether the title shows the comparison page.
     #[must_use]
     pub fn comparing(&self) -> bool {

@@ -66,9 +66,10 @@ mod tests {
 
     /// The five words the client sent at each position, in the order of `support::positions()`:
     /// the warning, the introduction, the five title pages idle and then launching, the live
-    /// game, the two popovers, the pause menu and in-game settings. The words were taken from
-    /// the code that read the seven old fields, before it was deleted.
-    const WORDS: [(&str, &str, bool, bool, bool); 17] = [
+    /// game, the two popovers, the interface tour, the pause menu and in-game settings. The
+    /// words were taken from the code that read the seven old fields, before it was deleted. The
+    /// interface tour gives the words of the live game: it never set one of the five.
+    const WORDS: [(&str, &str, bool, bool, bool); 18] = [
         ("Warning", "Home", true, true, false),
         ("Production", "Home", true, true, false),
         ("Title", "Home", true, false, false),
@@ -81,6 +82,7 @@ mod tests {
         ("Title", "Campaigns", true, false, false),
         ("Title", "Settings", true, false, false),
         ("Title", "SavedGames", false, false, true),
+        ("Game", "InGame", false, false, false),
         ("Game", "InGame", false, false, false),
         ("Game", "InGame", false, false, false),
         ("Game", "InGame", false, false, false),

@@ -378,9 +378,8 @@ fn merchant_handling_reading_uses_exact_kilograms_without_changing_work_hours() 
     }];
     let reading = readings::describe_work(&snapshot.sites[1], &snapshot);
     assert!(reading.contains("Period 1: 160.001 kg handled · 3 / 8 labor-hours used / needed"));
-    assert!(
-        reading.contains("Handling moves existing goods; it does not create productive output.")
-    );
+    assert!(reading
+        .contains("Handling moves existing commodities; it does not create productive output."));
     assert!(!readings::describe_work(&snapshot.sites[0], &snapshot).contains("MERCHANT HANDLING"));
 }
 
@@ -1553,6 +1552,7 @@ fn site_control(app: &mut App, id: &str) -> (Entity, Option<ObservationContext>)
         .expect("a visible dependency button")
 }
 
+/// The interface tour shows the live world and lets no input through to it.
 #[test]
 fn a_pressed_control_acts_only_where_the_world_is_live() {
     for position in support::positions() {
@@ -1564,7 +1564,7 @@ fn a_pressed_control_acts_only_where_the_world_is_live() {
         support::put_at(&mut app, position);
         press_site(&mut app, "a");
         app.update();
-        let live = position.world_live();
+        let live = position.world_takes_input();
         assert_eq!(
             selects_written(&app),
             usize::from(live),
@@ -1581,6 +1581,7 @@ fn a_pressed_control_acts_only_where_the_world_is_live() {
     }
 }
 
+/// The interface tour shows the live world and lets no input through to it.
 #[test]
 fn a_shortcut_key_acts_only_where_the_world_is_live() {
     for position in support::positions() {
@@ -1598,12 +1599,13 @@ fn a_shortcut_key_acts_only_where_the_world_is_live() {
             .count();
         assert_eq!(
             maps,
-            usize::from(position.world_live()),
+            usize::from(position.world_takes_input()),
             "the Map shortcut at {position:?}"
         );
     }
 }
 
+/// The interface tour shows the live world and lets no input through to it.
 #[test]
 fn a_queued_command_is_applied_only_where_the_world_is_live() {
     for position in support::positions() {
@@ -1626,12 +1628,17 @@ fn a_queued_command_is_applied_only_where_the_world_is_live() {
                 .resource::<ProductionNavigation>()
                 .selected_site
                 .as_deref(),
-            Some(if position.world_live() { "a" } else { "b" }),
+            Some(if position.world_takes_input() {
+                "a"
+            } else {
+                "b"
+            }),
             "the queued selection at {position:?}"
         );
     }
 }
 
+/// The interface tour shows the live world and lets no input through to it.
 #[test]
 fn a_keyboard_activated_control_acts_only_where_the_world_is_live() {
     for position in support::positions() {
@@ -1647,7 +1654,7 @@ fn a_keyboard_activated_control_acts_only_where_the_world_is_live() {
             .trigger(ObserverKeyboardActivate { entity, context });
         assert_eq!(
             selects_written(&app),
-            usize::from(position.world_live()),
+            usize::from(position.world_takes_input()),
             "the activated control wrote a command at {position:?}"
         );
     }

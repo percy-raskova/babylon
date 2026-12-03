@@ -19,7 +19,7 @@
 
 [measure.colour_literals]
 rule = "UI-05"
-ceiling = 28
+ceiling = 26
 enforced = true
 exempt = ["palette.rs", "observer_theme.rs"]
 
@@ -58,7 +58,7 @@ exempt = ["organizer/qualification_wire.rs"]
 
 [measure.hand_built_nodes]
 rule = "UI-06"
-ceiling = 258
+ceiling = 272
 enforced = true
 
 [[allowance]]
@@ -78,3 +78,9 @@ measure = "hand_built_nodes"
 amount = 55
 issue = "PER-371"
 reason = "The small world's hand-built panel, controls and rules in small_world/panel.rs, small_world/controls.rs and small_world/rules.rs wait for a later stage to move onto the kit."
+
+[[allowance]]
+measure = "hand_built_nodes"
+amount = 14
+issue = "PER-336"
+reason = "The usability work's interface tour, resource strip, processing notice and Back and Home controls are hand-built in organizer/ and visit_history/ and wait for a later stage to move onto the kit."

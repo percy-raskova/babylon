@@ -745,6 +745,7 @@ mod tests {
                 "lens popover",
                 At::in_game_with_popover(PopoverKind::LensPicker),
             ),
+            game("interface tour", At::interface_tour()),
             game("pause menu", At::pause_menu()),
             game("game settings", At::game_settings()),
         ]

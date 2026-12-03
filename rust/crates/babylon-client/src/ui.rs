@@ -2,6 +2,7 @@
 
 pub mod dossier_card;
 pub mod dossier_compose;
+pub(crate) mod dossier_navigation;
 
 mod pressable;
 
@@ -15,3 +16,5 @@ mod pressable;
 /// equivalent for the hover/press painting these systems do.
 pub(crate) use bevy::ui::DeprecatedInteraction as Interaction;
 pub(crate) use pressable::pressable;
+#[cfg(test)]
+pub(crate) use pressable::primary_click;

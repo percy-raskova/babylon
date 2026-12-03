@@ -120,14 +120,23 @@ fn aid_cards_show_what_each_partner_shared_before_choosing_a_gift() {
         OrganizerAction::Choose(OrganizerChoice::RemoteAid),
     );
     assert!(panel_has_visible_text(&mut app, false,
-        "Cook Independent Solidarity Partners · freight · delay and loss possible\nP0 pantry report · 0 parcels on hand, 4 needed\n1 parcel + $0.00"));
+        "Partner: Cook Independent Solidarity Partners\nP0 pantry report · 0 parcels on hand, 4 needed\nTiming: P1 · freight · delay and loss possible"));
+    // The card states its cost in a span of its own, beside the title.
+    let world = app.world_mut();
+    assert!(
+        world
+            .query::<&TextSpan>()
+            .iter(world)
+            .any(|span| span.0.starts_with("1 parcel + $0.00")),
+        "the selected aid card states its parcels and cash"
+    );
 
     let (local, remote) = install_dated_food_reports(&mut app);
     app.update();
     assert!(panel_has_visible_text(&mut app, false,
-        "Wayne Local Aid Partners · local handoff\nP2 food report (received P3) · ate 0 of 4 parcels needed"));
+        "Partner: Wayne Local Aid Partners\nP2 food report (received P3) · ate 0 of 4 parcels needed\nTiming: P4 · local handoff"));
     assert!(panel_has_visible_text(&mut app, false,
-        "Cook Independent Solidarity Partners · freight · delay and loss possible\nP3 food report · ate 4 of 4 parcels needed"));
+        "Partner: Cook Independent Solidarity Partners\nP3 food report · ate 4 of 4 parcels needed\nTiming: P4 · freight · delay and loss possible"));
 
     let mut client = app.world_mut().resource_mut::<OrganizerClient>();
     let view = client.view.as_mut().expect("admitted view");
@@ -153,7 +162,7 @@ fn aid_cards_show_what_each_partner_shared_before_choosing_a_gift() {
     }
     app.update();
     assert!(panel_has_visible_text(&mut app, false,
-        "Cook Independent Solidarity Partners · freight · delay and loss possible\nNo food report available."));
+        "Partner: Cook Independent Solidarity Partners\nNo food report available.\nTiming: P4 · freight · delay and loss possible"));
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .viewed_tick = 1;
@@ -237,7 +246,7 @@ fn aid_cards_wait_for_current_terms_after_advancing_past_the_installed_view() {
     assert!(panel_has_visible_text(
         &mut app,
         true,
-        "Recipient: Wayne Local Aid Partners\nP2 food report"
+        "Partner: Wayne Local Aid Partners\nP2 food report"
     ));
 
     let mut session = app.world_mut().resource_mut::<ObserverSession>();
@@ -247,7 +256,7 @@ fn aid_cards_wait_for_current_terms_after_advancing_past_the_installed_view() {
     assert!(!panel_has_visible_text(
         &mut app,
         true,
-        "Recipient: Wayne Local Aid Partners"
+        "Partner: Wayne Local Aid Partners"
     ));
     assert!(panel_has_visible_text(
         &mut app,

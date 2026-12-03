@@ -6,6 +6,7 @@ use serde_json::Value;
 use crate::observer::Perspective;
 #[cfg(test)]
 use babylon_persistence::ArchiveEvidenceClass;
+mod action_style;
 mod amount_editor;
 mod archive_nav;
 mod draft;
@@ -13,9 +14,11 @@ mod draft;
 mod county;
 mod developments;
 mod editor;
+pub(crate) mod interface_tour;
 
 mod evidence;
 mod hearing;
+pub(crate) mod navigation;
 
 mod partner_copy;
 mod presentation;
@@ -23,6 +26,8 @@ mod presentation;
 mod scene;
 
 mod board;
+pub(crate) mod processing_feedback;
+pub(crate) mod resource_hud;
 mod workspace;
 pub(crate) use board::Overlay as OrganizerOverlay;
 pub(crate) use ui::SceneRoot as OrganizerSceneRegion;

@@ -313,6 +313,7 @@ fn mode_words(position: NavigationSnapshot) -> ModeWords {
         disclosure: match position.popover() {
             Some(Popover::TimeControls) => "time",
             Some(Popover::LensPicker) => "lens",
+            Some(Popover::InterfaceTour) => "tour",
             Some(Popover::None) | None => "none",
         },
     }
@@ -1116,6 +1117,13 @@ mod tests {
                 false,
                 false,
                 "lens",
+            ),
+            (
+                NavigationSnapshot::interface_tour(),
+                false,
+                false,
+                false,
+                "tour",
             ),
             (NavigationSnapshot::pause_menu(), true, false, false, "none"),
             (

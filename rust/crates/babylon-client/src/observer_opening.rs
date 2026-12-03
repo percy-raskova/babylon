@@ -735,6 +735,7 @@ mod tests {
                 false,
                 false,
             ),
+            row("interface tour", At::interface_tour(), false, false),
             row("pause menu", At::pause_menu(), false, false),
             row("game settings", At::game_settings(), false, false),
         ]

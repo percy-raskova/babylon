@@ -92,6 +92,8 @@ pub(crate) struct MarketTable {
     by_product: BTreeMap<Product, Vec<usize>>,
     /// The same, for its goods markets only (`HouseholdGoods` and `Restocking`).
     goods_by_product: BTreeMap<Product, Vec<usize>>,
+    /// What the business buyers of a market could pay for at the posted price (rule A5).
+    business: BTreeMap<MarketKey, u64>,
 }
 
 impl MarketTable {
@@ -272,6 +274,38 @@ impl MarketTable {
     ) -> Option<u64> {
         self.row(moment, site, good, unit)
             .and_then(|row| row.demand)
+    }
+
+    /// Record what the business buyers of one market could pay for at the posted price (rule A5).
+    ///
+    /// # Errors
+    /// `MarketClearingInvariant` for a second record of one market: each is priced once a period.
+    pub(crate) fn record_business(
+        &mut self,
+        moment: MarketMoment,
+        seller: (SiteId, GoodId, UnitId),
+        quantity: u64,
+    ) -> Result<(), MaterialCircuitError> {
+        let key = (moment, seller.0, seller.1, seller.2);
+        if self.business.insert(key, quantity).is_some() {
+            return Err(MaterialCircuitError::MarketClearingInvariant);
+        }
+        Ok(())
+    }
+
+    /// What this market's business buyers could pay for at the posted price; 0 when nothing was
+    /// recorded.
+    pub(crate) fn business_at_quote(
+        &self,
+        moment: MarketMoment,
+        site: SiteId,
+        good: GoodId,
+        unit: UnitId,
+    ) -> u64 {
+        self.business
+            .get(&(moment, site, good, unit))
+            .copied()
+            .unwrap_or(0)
     }
 
     /// What goods buyers were priced out of, by seller and product, for the seller's next plan.

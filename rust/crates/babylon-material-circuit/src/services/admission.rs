@@ -697,6 +697,19 @@ fn price_stage_market(
         &outcome,
         Vec::new(),
     )?;
+    if super::chain::asks(catalog) {
+        // Rule A5: what the market's business bidders could pay for at the posted price, each alone.
+        let mut business = 0_u64;
+        for (&index, bid) in bidders.iter().zip(&bids) {
+            if matches!(members[index].buyer, AccountId::Site(_)) {
+                let alone = clearing::clear_market(u64::MAX, posted, std::slice::from_ref(bid))?;
+                business = business
+                    .checked_add(alone.demand_at_quote)
+                    .ok_or(MaterialCircuitError::Arithmetic)?;
+            }
+        }
+        markets.record_business(moment, (first.provider, first.good, first.unit), business)?;
+    }
     let mut quantities = vec![0; members.len()];
     for (&index, &quantity) in bidders.iter().zip(&outcome.quantities) {
         quantities[index] = quantity;

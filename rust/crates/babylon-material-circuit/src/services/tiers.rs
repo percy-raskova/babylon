@@ -282,6 +282,20 @@ pub(super) fn price_market<'a>(
         .collect::<Result<Vec<_>>>()?;
     let (price, quantities) =
         clear_seats((state, moment, first), &seats, &reachable, supply, markets)?;
+    if supply.is_some() && super::chain::asks(books.0) {
+        // Rule A5: what the market's business seats could pay for at the posted price.
+        let mut business = 0_u64;
+        for (buyer, could) in buyers.iter().zip(&reachable) {
+            if matches!(buyer.account, AccountId::Site(_)) {
+                for &quantity in could {
+                    business = business
+                        .checked_add(quantity)
+                        .ok_or(MaterialCircuitError::Arithmetic)?;
+                }
+            }
+        }
+        markets.record_business(moment, (first.provider, first.good, first.unit), business)?;
+    }
     let mut taken = vec![];
     for (i, buyer) in buyers.iter().enumerate() {
         let bought = paired(&seats[i].orders, &quantities[i]);

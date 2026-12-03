@@ -3,19 +3,23 @@
 //! closed, and each service in the order of paying plans from those orders. The plans are made again
 //! from the plans before until a pass changes nothing, a bounded number of times.
 
+use super::market;
+use super::requirements;
 use super::Result;
+use super::{ServiceInputPolicy, ServiceMarketReceipt};
+use crate::clearing::{MarketClearingPolicy, MarketTable};
 use crate::recurring::firms::StockKey;
 use crate::recurring::spare_money;
-use crate::{MaterialCircuitError, SiteId};
+use crate::{
+    AccountId, CircuitAccounting, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
+    ProcessId, SiteId,
+};
 use babylon_kernel::currency::Currency;
+use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
 
 /// One more pass than there are service stages: the plans of the last stage are final after one
 /// pass, those of each stage before it one pass later, and one more pass confirms the rest.
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "Task 4 calls them from the close")
-)]
 pub(crate) const CHAIN_PASSES: usize = 3;
 
 /// What households could pay for at the posted price: what every buyer could, less the business
@@ -23,10 +27,6 @@ pub(crate) const CHAIN_PASSES: usize = 3;
 ///
 /// # Errors
 /// `ServiceInvariant` when the business part is larger.
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "Task 4 calls them from the close")
-)]
 pub(crate) fn households_part(payable: Option<u64>, business: u64) -> Result<u64> {
     payable
         .unwrap_or(0)
@@ -39,10 +39,6 @@ pub(crate) fn households_part(payable: Option<u64>, business: u64) -> Result<u64
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "Task 4 calls them from the close")
-)]
 pub(crate) fn chained_plan(owed: u64, households: u64, orders: u64, future: u64) -> Result<u64> {
     owed.checked_add(households)
         .and_then(|sum| sum.checked_add(orders))
@@ -52,10 +48,6 @@ pub(crate) fn chained_plan(owed: u64, households: u64, orders: u64, future: u64)
 
 /// One order a business places at the close for the next period.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "Task 4 calls them from the close")
-)]
 pub(crate) struct ChainOrder {
     pub(crate) buyer: SiteId,
     /// The product's place in the order of paying.
@@ -74,10 +66,6 @@ pub(crate) struct ChainOrder {
 ///
 /// # Errors
 /// `MonetaryInvariant` for a buyer missing from `cash` or a negative price; `Arithmetic` on overflow.
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "Task 4 calls them from the close")
-)]
 pub(crate) fn orders_from_purses(
     orders: &[ChainOrder],
     cash: &BTreeMap<SiteId, i128>,
@@ -122,10 +110,6 @@ pub(crate) fn orders_from_purses(
 ///
 /// # Errors
 /// `ServiceInvariant` when the plans have not rested at the bound; the first error of `pass`.
-#[cfg_attr(
-    not(test),
-    allow(dead_code, reason = "Task 4 calls them from the close")
-)]
 pub(crate) fn rest<P: PartialEq>(
     bound: usize,
     first: P,
@@ -140,6 +124,224 @@ pub(crate) fn rest<P: PartialEq>(
         plans = next;
     }
     Err(MaterialCircuitError::ServiceInvariant)
+}
+
+/// Whether the catalog's market policy asks for rule A5.
+pub(crate) fn asks(catalog: &MaterialCatalog) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.plans_through_the_chain)
+}
+
+/// What no pass changes of one placed service market.
+struct FixedRow {
+    process: ProcessId,
+    /// The units one batch of the process makes; above 0.
+    per_batch: u64,
+    owed: u64,
+    households: u64,
+    future: u64,
+    /// The price posted in the period that closed.
+    price: Currency,
+}
+
+/// What every pass reads: the placed markets, the batches the state plans, the business buyers of the placed
+/// markets with each product's place, and each buyer's cash at the close.
+struct Chain<'a> {
+    catalog: &'a MaterialCatalog,
+    rows: BTreeMap<StockKey, FixedRow>,
+    batches: BTreeMap<ProcessId, u64>,
+    buyers: Vec<(&'a ServiceInputPolicy, usize)>,
+    cash: BTreeMap<SiteId, i128>,
+}
+
+/// The placed service markets of the close, each with what no pass changes.
+fn fixed_rows(
+    catalog: &MaterialCatalog,
+    policy: &MarketClearingPolicy,
+    books: (&MarketTable, &BTreeMap<StockKey, u64>),
+    markets: &[ServiceMarketReceipt],
+    future: &BTreeMap<StockKey, u64>,
+) -> Result<BTreeMap<StockKey, FixedRow>> {
+    let (priced, owed) = books;
+    let mut rows = BTreeMap::new();
+    for row in markets {
+        let key = (row.site_id, row.good_id, row.unit_id);
+        if policy.place(key.1, key.2).is_none() {
+            continue;
+        }
+        let moment = market::moment_of(catalog, key)?;
+        let per_batch = crate::production::process_output(catalog, row.process_id)
+            .map(|output| output.quantity_per_batch)
+            .filter(|&units| units > 0)
+            .ok_or(MaterialCircuitError::ProcessInvariant)?;
+        rows.insert(
+            key,
+            FixedRow {
+                process: row.process_id,
+                per_batch,
+                owed: owed.get(&key).copied().unwrap_or(0),
+                households: households_part(
+                    priced.demand_at_quote(moment, key.0, key.1, key.2),
+                    priced.business_at_quote(moment, key.0, key.1, key.2),
+                )?,
+                future: future.get(&key).copied().unwrap_or(0),
+                price: row.old_price,
+            },
+        );
+    }
+    Ok(rows)
+}
+
+impl<'a> Chain<'a> {
+    /// `None` when the accounting is not monetary or has no recurring economy.
+    fn read(
+        catalog: &'a MaterialCatalog,
+        policy: &MarketClearingPolicy,
+        state: &MaterialCircuitState,
+        books: (&MarketTable, &BTreeMap<StockKey, u64>),
+        markets: &[ServiceMarketReceipt],
+        next_period: u64,
+    ) -> Result<Option<Self>> {
+        let CircuitAccounting::Monetary(economy) = &state.accounting else {
+            return Ok(None);
+        };
+        let Some(recurring) = &economy.recurring else {
+            return Ok(None);
+        };
+        let future = market::future_quantities(state, next_period)?;
+        let rows = fixed_rows(catalog, policy, books, markets, &future)?;
+        let mut buyers = Vec::new();
+        let mut cash = BTreeMap::new();
+        for input in &catalog.service_inputs {
+            let provider = (input.provider_site_id, input.good_id, input.unit_id);
+            let Some(place) = policy.place(input.good_id, input.unit_id) else {
+                continue;
+            };
+            if !rows.contains_key(&provider) {
+                continue;
+            }
+            buyers.push((input, place));
+            if let Entry::Vacant(purse) = cash.entry(input.buyer_site_id) {
+                let held = economy.book.cash(AccountId::Site(input.buyer_site_id))?;
+                purse.insert(held.micro_units());
+            }
+        }
+        Ok(Some(Self {
+            catalog,
+            rows,
+            batches: recurring
+                .production
+                .iter()
+                .map(|row| (row.process_id, row.planned_batches))
+                .collect(),
+            buyers,
+            cash,
+        }))
+    }
+
+    /// One pass: the plans of every placed market from the plans of the pass before.
+    fn pass(&self, plans: &BTreeMap<StockKey, u64>) -> Result<BTreeMap<StockKey, u64>> {
+        let mut batches = self.batches.clone();
+        for (key, row) in &self.rows {
+            let planned = plans.get(key).copied().unwrap_or(0);
+            batches.insert(row.process, planned.div_ceil(row.per_batch));
+        }
+        let needs = requirements::required_inputs(
+            self.catalog,
+            &requirements::requirements_from(self.catalog, &batches)?,
+        )?;
+        let mut orders = Vec::with_capacity(self.buyers.len());
+        for &(input, place) in &self.buyers {
+            let provider = (input.provider_site_id, input.good_id, input.unit_id);
+            let price = self
+                .rows
+                .get(&provider)
+                .map(|row| row.price)
+                .ok_or(MaterialCircuitError::ServiceInvariant)?;
+            orders.push(ChainOrder {
+                buyer: input.buyer_site_id,
+                place,
+                provider,
+                need: needs
+                    .get(&(input.buyer_site_id, provider.0, provider.1, provider.2))
+                    .copied()
+                    .unwrap_or(0),
+                price,
+                floor: input.cash_floor,
+            });
+        }
+        let ordered = orders_from_purses(&orders, &self.cash)?;
+        self.rows
+            .iter()
+            .map(|(key, row)| {
+                let orders = ordered.get(key).copied().unwrap_or(0);
+                Ok((
+                    *key,
+                    chained_plan(row.owed, row.households, orders, row.future)?,
+                ))
+            })
+            .collect()
+    }
+}
+
+/// Write each rested plan to its receipt and its process's batches.
+fn write(
+    catalog: &MaterialCatalog,
+    state: &mut MaterialCircuitState,
+    markets: &mut [ServiceMarketReceipt],
+    rested: &BTreeMap<StockKey, u64>,
+) -> Result<()> {
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        return Ok(());
+    };
+    let Some(recurring) = &mut economy.recurring else {
+        return Ok(());
+    };
+    for row in markets {
+        if let Some(&planned) = rested.get(&(row.site_id, row.good_id, row.unit_id)) {
+            row.planned_quantity = planned;
+            market::set_planned_batches(catalog, &mut recurring.production, row)?;
+        }
+    }
+    Ok(())
+}
+
+/// Rule A5 at the close, after the makers of goods have planned. Writes each placed service's
+/// receipt `planned_quantity` and state `planned_batches`; returns the passes made, 0 when the
+/// catalog has no market policy, the accounting is not monetary or it has no recurring economy.
+///
+/// # Errors
+/// `ServiceInvariant` when the plans have not rested at the bound or a market's business part
+/// exceeds what was payable; `Arithmetic` on overflow.
+pub(crate) fn plan(
+    catalog: &MaterialCatalog,
+    state: &mut MaterialCircuitState,
+    books: (&MarketTable, &BTreeMap<StockKey, u64>),
+    markets: &mut [ServiceMarketReceipt],
+    next_period: u64,
+) -> Result<usize> {
+    let Some(policy) = &catalog.market_clearing else {
+        return Ok(0);
+    };
+    let Some(chain) = Chain::read(catalog, policy, state, books, markets, next_period)? else {
+        return Ok(0);
+    };
+    // Pass zero is today's plan (P14), already written by the service close.
+    let first: BTreeMap<StockKey, u64> = markets
+        .iter()
+        .map(|row| {
+            (
+                (row.site_id, row.good_id, row.unit_id),
+                row.planned_quantity,
+            )
+        })
+        .filter(|(key, _)| chain.rows.contains_key(key))
+        .collect();
+    let (rested, passes) = rest(CHAIN_PASSES, first, |plans| chain.pass(plans))?;
+    write(catalog, state, markets, &rested)?;
+    Ok(passes)
 }
 
 #[cfg(test)]

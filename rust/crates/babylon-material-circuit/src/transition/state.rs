@@ -84,7 +84,6 @@ use crate::ProcurementReceipt;
 use crate::ProductionPlanReceipt;
 use crate::ProductionReceipt;
 use crate::RouteStageCapacity;
-use crate::ServicePerformanceReceipt;
 use crate::ServiceStage;
 use crate::StaffingMemberReceipt;
 use crate::StaffingPlace;
@@ -1332,11 +1331,13 @@ pub(crate) fn dispatch_and_replenish(
     Ok((outbound, procurement))
 }
 
-/// What the closed period did that the next plans read: its maintenance and the performance of its services.
-#[derive(Clone, Copy)]
-pub(crate) struct ClosedWork<'a> {
-    pub(crate) maintenance: Option<&'a MaintenanceReceipt>,
-    pub(crate) performance: &'a [ServicePerformanceReceipt],
+/// What the close's planning reads besides the state, and the service close it may plan again (rule A5). The
+/// performance of the closed period's services is read from the service close.
+pub(crate) struct Asked<'a> {
+    pub(crate) demand: &'a [HouseholdDemandReceipt],
+    pub(crate) markets: &'a MarketTable,
+    pub(crate) procurement: &'a [ProcurementReceipt],
+    pub(crate) services: &'a mut ServiceClose,
 }
 
 pub(crate) struct NextPlans {
@@ -1353,16 +1354,24 @@ pub(crate) fn next_plans(
     context: MaterialContext<'_>,
     dispatches: &[RoutedDispatchReceipt],
     outbound: &OutboundReceipts,
-    closed: ClosedWork<'_>,
+    maintenance: Option<&MaintenanceReceipt>,
     next_period: u64,
-    wanted: Wanted<'_>,
+    asked: Asked<'_>,
     costs: &CostClose,
 ) -> Result<NextPlans, MaterialCircuitError> {
-    let ClosedWork {
-        maintenance,
-        performance,
-    } = closed;
+    let Asked {
+        demand,
+        markets,
+        procurement,
+        services,
+    } = asked;
     let MaterialContext { catalog, state } = context;
+    let wanted = Wanted {
+        demand,
+        markets,
+        services: &services.markets,
+        procurement,
+    };
     let sold = (
         &outbound.local_transfers[..],
         &outbound.local_fulfillments[..],
@@ -1386,6 +1395,17 @@ pub(crate) fn next_plans(
         &gains,
         next_period,
     )?;
+    if crate::services::chain::asks(catalog) {
+        // Rule A5: the placed services plan again from the orders of their business buyers' new plans.
+        services.plan_through_the_chain(catalog, state, markets, next_period)?;
+    }
+    // The service receipts now hold the chained plans, where the catalog asks.
+    let wanted = Wanted {
+        demand,
+        markets,
+        services: &services.markets,
+        procurement,
+    };
     crate::recurring::firms::plan_attendance(
         MaterialContext {
             catalog,
@@ -1409,7 +1429,7 @@ pub(crate) fn next_plans(
         Some(crate::adjustment::bound_hiring(
             catalog,
             state,
-            performance,
+            &services.performance,
             maintenance,
             next_period,
         )?)
@@ -2059,16 +2079,13 @@ fn close_with_rules(
         },
         &close.dispatches,
         &close.outbound,
-        ClosedWork {
-            maintenance: close.funded.production.maintenance.as_ref(),
-            performance: &close.funded.services.performance,
-        },
+        close.funded.production.maintenance.as_ref(),
         next_period,
-        Wanted {
+        Asked {
             demand: &close.funded.household_demand,
             markets: &close.funded.markets,
-            services: &close.funded.services.markets,
             procurement: &close.procurement,
+            services: &mut close.funded.services,
         },
         &close.costs,
     )?;

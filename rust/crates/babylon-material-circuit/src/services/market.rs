@@ -173,9 +173,44 @@ pub(super) fn update(
     }
     Ok(())
 }
+/// What is already funded of each provider's product for `next_period`, by market: the orders the state
+/// carries for it. Rule A5 reads it; `update` keeps its own lazy sum, which keeps the first refusal.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn future_quantities(
+    state: &MaterialCircuitState,
+    next_period: u64,
+) -> Result<BTreeMap<MarketKey, u64>> {
+    let mut future = BTreeMap::<MarketKey, u64>::new();
+    for order in &state.service_orders {
+        if order.performance_period == next_period {
+            let total = future
+                .entry((order.provider_site_id, order.good_id, order.unit_id))
+                .or_insert(0);
+            *total = total
+                .checked_add(order.quantity)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+    }
+    Ok(future)
+}
+/// The moment at which a service's market is priced: the utility's stage or the local services'.
+///
+/// # Errors
+/// `ServiceInvariant` for a storable product.
+pub(super) fn moment_of(catalog: &MaterialCatalog, key: MarketKey) -> Result<MarketMoment> {
+    match super::kind(catalog, key.1, key.2)? {
+        CommodityKind::PeriodService {
+            stage: ServiceStage::UtilityProvision,
+        } => Ok(MarketMoment::Utility),
+        CommodityKind::PeriodService { .. } => Ok(MarketMoment::LocalService),
+        CommodityKind::Storable { .. } => Err(MaterialCircuitError::ServiceInvariant),
+    }
+}
 /// Sets the batches the process plans for the next period: the units the market plans, over the units a batch
 /// makes, rounded up.
-fn set_planned_batches(
+pub(super) fn set_planned_batches(
     catalog: &MaterialCatalog,
     production: &mut [ProductionDemandPolicy],
     market: &ServiceMarketReceipt,
@@ -315,13 +350,7 @@ fn planned_quantity(
     if policy.place(key.1, key.2).is_none() {
         return Ok(asked);
     }
-    let moment = match super::kind(catalog, key.1, key.2)? {
-        CommodityKind::PeriodService {
-            stage: ServiceStage::UtilityProvision,
-        } => MarketMoment::Utility,
-        CommodityKind::PeriodService { .. } => MarketMoment::LocalService,
-        CommodityKind::Storable { .. } => return Err(MaterialCircuitError::ServiceInvariant),
-    };
+    let moment = moment_of(catalog, key)?;
     let funded = priced
         .demand_at_quote(moment, key.0, key.1, key.2)
         .unwrap_or(0);

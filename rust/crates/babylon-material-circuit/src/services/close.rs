@@ -588,6 +588,25 @@ impl ServiceClose {
             &mut self.rests,
         )
     }
+    /// Rule A5: plan the placed services again from their business buyers' orders, after the makers of
+    /// goods have planned. Called only when the catalog asks.
+    pub(crate) fn plan_through_the_chain(
+        &mut self,
+        catalog: &MaterialCatalog,
+        state: &mut MaterialCircuitState,
+        priced: &MarketTable,
+        next_period: u64,
+    ) -> Result<()> {
+        let owed = super::admission::owed_quantities(&self.performance, &self.requests)?;
+        super::chain::plan(
+            catalog,
+            state,
+            (priced, &owed),
+            &mut self.markets,
+            next_period,
+        )?;
+        Ok(())
+    }
 }
 
 /// What the stage's providers could produce from these batches, by product.

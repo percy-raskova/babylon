@@ -196,6 +196,12 @@ pub(crate) struct World {
     /// Rule A6 on the market policy: a workplace with spare money plans for what was asked of it.
     /// Set with `with_spare_money`, which also sets `market`.
     pub spare_money: bool,
+    /// Rule A5 on the market policy: plans through the chain. Set with `with_chain`, which also
+    /// sets `market`.
+    pub chain: bool,
+    /// The farm's process takes one care a batch, bought from the clinic. Set with
+    /// `with_farm_buying_care`; no pinned world sets it.
+    pub farm_buys_care: bool,
     /// How many periods a run lasts: `PERIODS` unless a test asks for a longer look.
     pub periods: u64,
     /// A second clinic in the place and each account's care shared between the two. Set with `two_clinics`.
@@ -220,6 +226,8 @@ impl World {
             market: false,
             tiers: false,
             spare_money: false,
+            chain: false,
+            farm_buys_care: false,
             periods: PERIODS,
             second_clinic: None,
         }
@@ -464,6 +472,21 @@ impl World {
         self
     }
 
+    /// Rule A5 on the market policy; sets `market` too.
+    pub(crate) fn with_chain(mut self) -> Self {
+        self.market = true;
+        self.chain = true;
+        self
+    }
+
+    /// The farm's process takes one care a batch, bought from the clinic under a service input
+    /// policy capped at twice the opening need, with its service connection in the opening state.
+    /// Used by one test only; no pinned world sets it.
+    pub(crate) fn with_farm_buying_care(mut self) -> Self {
+        self.farm_buys_care = true;
+        self
+    }
+
     /// The same world, run for `periods` periods. The catalog's horizon follows it.
     pub(crate) fn for_periods(mut self, periods: u64) -> Self {
         self.periods = periods;
@@ -606,7 +629,7 @@ impl World {
         MaterialCatalogDefinition {
             market_clearing: self.market.then(|| MarketClearingPolicy {
                 plans_from_spare_money: self.spare_money,
-                plans_through_the_chain: false,
+                plans_through_the_chain: self.chain,
                 restock_by_shares: false,
                 household_shares,
                 seller_reaches,
@@ -634,12 +657,13 @@ impl World {
                     quantity_per_batch,
                 })
                 .collect(),
-            input_coefficients: [(FARM, FARM_BATCH_INPUT)]
+            input_coefficients: [(FARM, POWER, FARM_BATCH_INPUT)]
                 .into_iter()
-                .chain(clinics.iter().map(|&clinic| (clinic, 1)))
-                .map(|(s, quantity_per_batch)| InputOutputCoefficient {
+                .chain(self.farm_buys_care.then_some((FARM, CARE, 1)))
+                .chain(clinics.iter().map(|&clinic| (clinic, POWER, 1)))
+                .map(|(s, g, quantity_per_batch)| InputOutputCoefficient {
                     process_id: process(s),
-                    good_id: good(POWER),
+                    good_id: good(g),
                     unit_id: units(),
                     quantity_per_batch,
                 })
@@ -683,13 +707,14 @@ impl World {
             aid_mandates: vec![],
             household_time_policy: vec![],
             // The caps are twice the opening requirement, so they never bind in these runs.
-            service_inputs: [(FARM, farm_utility)]
+            service_inputs: [(FARM, UTILITY, POWER, farm_utility)]
                 .into_iter()
-                .chain(clinics.iter().map(|&site| (site, clinic)))
-                .map(|(s, quantity)| ServiceInputPolicy {
+                .chain(self.farm_buys_care.then_some((FARM, CLINIC, CARE, farm)))
+                .chain(clinics.iter().map(|&site| (site, UTILITY, POWER, clinic)))
+                .map(|(s, provider, g, quantity)| ServiceInputPolicy {
                     buyer_site_id: site(s),
-                    provider_site_id: site(UTILITY),
-                    good_id: good(POWER),
+                    provider_site_id: site(provider),
+                    good_id: good(g),
                     unit_id: units(),
                     quantity_per_period: 2 * quantity,
                     maximum_purchase: 2 * quantity,
@@ -1172,6 +1197,14 @@ impl World {
                 provider_site_id: site(UTILITY),
                 buyer: AccountId::Site(site(buyer)),
                 good_id: good(POWER),
+                unit_id: units(),
+            });
+        }
+        if self.farm_buys_care {
+            rows.push(ServiceConnection {
+                provider_site_id: site(CLINIC),
+                buyer: AccountId::Site(site(FARM)),
+                good_id: good(CARE),
                 unit_id: units(),
             });
         }
@@ -1798,6 +1831,10 @@ pub(crate) fn describe(name: &str, rows: &[Snapshot]) -> String {
         }
     }
     text
+}
+
+pub(crate) fn process_of(index: usize) -> ProcessId {
+    process(index)
 }
 
 pub(crate) fn good_of(index: usize) -> GoodId {

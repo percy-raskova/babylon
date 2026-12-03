@@ -1,6 +1,8 @@
 //! Current Archive dossier proofs with immutable observer frames and real Bevy
 //! resources, messages, and pointer events. No in-process simulation is installed.
 
+mod support;
+
 use babylon_client::atlas::CountyAtlas;
 use babylon_client::decision_surface::{DeclaredSurface, SurfaceId};
 use babylon_client::map::SelectedCounty;
@@ -77,21 +79,6 @@ impl Drop for ReaderDsnGuard {
     }
 }
 
-/// The player reaches the live world through the warning, the introduction and a launch.
-fn open_the_live_world(app: &mut App) {
-    use babylon_client::navigation::Navigate;
-
-    for intent in [
-        Navigate::ContinueWarning,
-        Navigate::FinishIntro,
-        Navigate::BeginLaunch,
-        Navigate::LaunchReady,
-    ] {
-        app.world_mut().write_message(intent);
-        app.update();
-    }
-}
-
 fn new_app() -> (ReaderDsnGuard, App) {
     // Determinism contract: this harness never has an Archive reader. A
     // developer's shell may export `BABYLON_READER_DSN` for the live foci;
@@ -113,7 +100,7 @@ fn new_app() -> (ReaderDsnGuard, App) {
     install_observer_frame(&mut app);
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     app.update(); // Startup
-    open_the_live_world(&mut app);
+    support::open_the_live_world(&mut app);
     (dsn_guard, app)
 }
 
@@ -178,7 +165,7 @@ fn new_observer_app(window_size: (u32, u32)) -> (ReaderDsnGuard, App) {
     app.finish();
     app.cleanup();
     app.update();
-    open_the_live_world(&mut app);
+    support::open_the_live_world(&mut app);
     (dsn_guard, app)
 }
 

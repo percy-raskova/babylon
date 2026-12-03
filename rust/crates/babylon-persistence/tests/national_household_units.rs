@@ -72,7 +72,7 @@ use first_periods::{Close, Facts};
 use household_accounts::{AccountReading, AccountSpec, PeriodReading, Session, TopTenth};
 use money_circuit::{Carried, CircuitFacts, CircuitOpen};
 use supply_chain::{ChainSite, Names};
-use work_limits::{LimitFacts, RunOpen};
+use work_limits::{Customers, LimitFacts, RunOpen};
 
 /// The County Review's recorded campaign; no organizer commitment is made, so the run matches its
 /// `no-contact` line.
@@ -3033,6 +3033,7 @@ fn the_rebuilt_opening_closes_its_first_periods() {
     {
         println!("{line}");
     }
+    let mut customers = Customers::default();
     let mut rows: Vec<Value> = Vec::new();
     let mut closes: Vec<Close> = Vec::new();
     for period in 1..=8_u64 {
@@ -3059,11 +3060,16 @@ fn the_rebuilt_opening_closes_its_first_periods() {
         for line in &close.lines {
             println!("{line}");
         }
-        let limit_lines =
-            work_limits::close(&facts, &limits, &run_open, &stepped, state, &mut nameplates)
-                .unwrap_or_else(|error| {
-                    panic!("period {period}'s work limits are refused: {error}")
-                });
+        let limit_lines = work_limits::close(
+            &facts,
+            &limits,
+            &run_open,
+            &stepped,
+            state,
+            &mut nameplates,
+            &mut customers,
+        )
+        .unwrap_or_else(|error| panic!("period {period}'s work limits are refused: {error}"));
         for line in &limit_lines {
             println!("{line}");
         }
@@ -3078,6 +3084,7 @@ fn the_rebuilt_opening_closes_its_first_periods() {
         closes.push(close);
         rows.push(row);
     }
+    println!("{}", work_limits::customers_total_line(&customers));
     assert_money_totals_equal(&json!({ "periods": rows }));
     assert_eq!(rows.len(), 8);
     assert_first_period_bands(&closes);

@@ -2,6 +2,7 @@
 
 use super::tests;
 use super::{ActionButton, DetailControls, OrganizerAction, TextPart};
+use crate::navigation::{support, Place};
 use crate::observer::ObserverSession;
 use crate::observer_theme as theme;
 use crate::organizer::{OrganizerClient, OrganizerInspector};
@@ -43,7 +44,7 @@ fn all_practices_expands_only_selected_details_and_keeps_unavailable_choices_ine
         "the available choice updates only the personal draft"
     );
     assert_eq!(
-        client.inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Closed,
         "selection returns to the decision and its amount controls"
     );
@@ -299,8 +300,8 @@ fn practice_costs_and_details_keep_contrast_in_selected_hover_and_pressed_states
             {
                 let mut client = app.world_mut().resource_mut::<OrganizerClient>();
                 client.draft.as_mut().expect("personal draft").choice = selected;
-                client.inspector = OrganizerInspector::Practices;
             }
+            support::show(&mut app, Place::Organizer(OrganizerInspector::Practices));
             assert!(
                 super::enabled(
                     OrganizerAction::Choose(choice),

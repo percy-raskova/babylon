@@ -24,7 +24,7 @@ use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::{grouped, ObserverFrame, ObserverUiState, ObserverViewport};
-use crate::organizer::{OrganizerClient, OrganizerInspector, OrganizerOverlay};
+use crate::organizer::{OrganizerInspector, OrganizerOverlay};
 
 #[path = "money_map.rs"]
 pub(crate) mod money_map;
@@ -552,7 +552,6 @@ pub(crate) fn install_pointer_navigation_fixture(app: &mut App) -> Entity {
 struct NavigationInput<'w, 's> {
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
     overlays: OrganizerOverlays<'w, 's>,
-    organizer: Option<Res<'w, OrganizerClient>>,
     money: Option<Res<'w, MoneyView>>,
     viewport: Res<'w, ObserverViewport>,
     ui: Res<'w, ObserverUiState>,
@@ -589,11 +588,7 @@ fn navigate(
         )
         || !input.position.world_clear()
         || (input.position.workspace() == Some(Workspace::Organizer)
-            && (input.ui.history_open
-                || input
-                    .organizer
-                    .as_ref()
-                    .is_some_and(|client| client.inspector != OrganizerInspector::Closed)))
+            && (input.ui.history_open || input.position.inspector() != OrganizerInspector::Closed))
     {
         *drag = OrganizerDrag::default();
         return;

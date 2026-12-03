@@ -7,6 +7,7 @@
 mod intent;
 mod place;
 mod plugin;
+mod reach;
 mod reducer;
 mod snapshot;
 mod state;
@@ -15,6 +16,8 @@ mod view;
 
 #[cfg(test)]
 mod perspective_tests;
+#[cfg(test)]
+mod reach_tests;
 #[cfg(test)]
 pub(crate) mod support;
 #[cfg(test)]
@@ -27,6 +30,7 @@ mod workspace_tests;
 pub use intent::{Navigate, PopoverKind, TitlePage};
 pub use place::Place;
 pub use plugin::NavigationPlugin;
+pub use reach::Reach;
 pub use reducer::{NavigationRefusals, NavigationSet, Refusal};
 pub use snapshot::NavigationSnapshot;
 pub use state::{

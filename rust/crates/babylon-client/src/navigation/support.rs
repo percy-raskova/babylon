@@ -236,6 +236,11 @@ pub(crate) fn workspace_in(world: &World) -> Option<Workspace> {
     NavigationSnapshot::read(world).workspace()
 }
 
+/// The organizer's inspector of a world; closed outside the organizer's workspace.
+pub(crate) fn inspector_in(world: &World) -> OrganizerInspector {
+    NavigationSnapshot::read(world).inspector()
+}
+
 /// Sends the intent, runs one frame so the reducer applies it, and returns the position.
 pub(crate) fn navigate(app: &mut App, intent: Navigate) -> NavigationSnapshot {
     app.world_mut().write_message(intent);

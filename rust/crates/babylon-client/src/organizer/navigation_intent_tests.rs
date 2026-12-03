@@ -3,7 +3,7 @@
 use super::tests;
 use super::{OrganizerAction, OrganizerEvidenceRequested};
 use crate::navigation::Place;
-use crate::navigation::{support, NavigationSnapshot, PopoverKind};
+use crate::navigation::{support, NavigationSnapshot, OrganizerInspector, PopoverKind};
 use bevy::prelude::*;
 
 /// The organizer app with the state tree placed at `position`.
@@ -47,7 +47,7 @@ fn the_evidence_reader_closes_the_popover_in_a_live_game_and_sends_nothing_elsew
     app.update();
     assert_eq!(
         support::position(&app),
-        NavigationSnapshot::in_game_at(Place::ORGANIZER)
+        NavigationSnapshot::in_game_at(Place::Organizer(OrganizerInspector::Evidence))
     );
     assert_eq!(support::refusals(&app), 0);
 
@@ -60,7 +60,10 @@ fn the_evidence_reader_closes_the_popover_in_a_live_game_and_sends_nothing_elsew
         app.world_mut().trigger(OrganizerEvidenceRequested);
         app.update();
         // In a game the reader shows in the organizer's workspace; the title has no workspace.
-        assert_eq!(support::position(&app), position.at(Place::ORGANIZER));
+        assert_eq!(
+            support::position(&app),
+            position.at(Place::Organizer(OrganizerInspector::Evidence))
+        );
         assert_eq!(
             support::refusals(&app),
             0,

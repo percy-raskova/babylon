@@ -10,7 +10,6 @@ use crate::navigation::Navigation;
 use crate::observer::{ObserverSession, Perspective, SessionPhase};
 use crate::observer_map3d::money_map::MoneyView;
 use crate::observer_ui::{ObserverUiState, ObserverViewport};
-use crate::organizer::OrganizerClient;
 use crate::organizer::OrganizerInspector;
 use crate::production::ProductionNavigation;
 
@@ -199,7 +198,6 @@ fn sample_frames(
     time: Res<Time<Real>>,
     money: Option<Res<MoneyView>>,
     navigation: Res<ProductionNavigation>,
-    organizer: Option<Res<OrganizerClient>>,
     session: Res<ObserverSession>,
     ui: Res<ObserverUiState>,
     position: Navigation,
@@ -216,10 +214,7 @@ fn sample_frames(
         }
         Some(SamplingScope {
             mode: match (position.workspace()?, navigation.flat) {
-                (Workspace::Organizer, _) => match organizer
-                    .as_ref()
-                    .map_or(OrganizerInspector::Closed, |client| client.inspector)
-                {
+                (Workspace::Organizer, _) => match position.inspector() {
                     OrganizerInspector::Closed => RenderMode::OrganizerDecision,
                     OrganizerInspector::Evidence => RenderMode::OrganizerEvidence,
                     OrganizerInspector::Relationships => RenderMode::OrganizerRelationships,

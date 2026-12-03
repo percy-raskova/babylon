@@ -26,7 +26,7 @@ use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionP
 
 use crate::observer_controls::ControlAvailability;
 
-use crate::navigation::{Navigate, Navigation, Place, Screen};
+use crate::navigation::{Navigate, Navigation, Place, Reach, Screen};
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 
 use crate::atlas::CountyAtlas;
@@ -1002,7 +1002,10 @@ pub(crate) fn handle_commands(
             ObserverCommand::PreviousPeriod | ObserverCommand::NextPeriod | ObserverCommand::Live
         ) {
             if let Some(organizer) = organizer.as_deref_mut() {
-                organizer.navigation_context_changed();
+                // A change of period closes a review the organizer has open.
+                let mut reach = Reach::from(&context.position);
+                organizer.navigation_context_changed(&mut reach);
+                reach.ask(&mut context.navigate);
             }
         }
         apply_command(command, &mut context);

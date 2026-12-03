@@ -657,7 +657,7 @@ fn paint_history_links(
     regions: Query<Entity, With<HistoryLinks>>,
     mut cache: Local<Vec<(String, DatedLink)>>,
 ) {
-    if scope.client.inspector != OrganizerInspector::Receipts
+    if scope.position.inspector() != OrganizerInspector::Receipts
         || !(scope.client.is_changed() || scope.session.is_changed())
     {
         return;

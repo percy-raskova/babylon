@@ -1432,7 +1432,6 @@ fn sync_focus_policy(
     menus: Query<Entity, With<ObserverMenu>>,
     warnings: Query<Entity, With<ObserverWarningRoot>>,
     comparisons: Query<Entity, With<ComparisonPanel>>,
-    organizer: Option<Res<OrganizerClient>>,
     organizer_inspectors: Query<Entity, With<OrganizerInspectorRoot>>,
     mut policy: ResMut<ObserverFocusPolicy>,
 ) {
@@ -1458,9 +1457,7 @@ fn sync_focus_policy(
         } else if at.touring() {
             state.tours.single().ok()
         } else if state.position.workspace() == Some(Workspace::Organizer)
-            && organizer
-                .as_ref()
-                .is_some_and(|client| client.inspector != OrganizerInspector::Closed)
+            && state.position.inspector() != OrganizerInspector::Closed
         {
             organizer_inspectors.single().ok()
         } else {
@@ -1865,7 +1862,6 @@ fn world_shortcuts(keys: &ButtonInput<KeyCode>, commands: &mut MessageWriter<Obs
 #[derive(SystemParam)]
 pub(crate) struct KeyboardContext<'w> {
     position: Navigation<'w>,
-    organizer: Option<Res<'w, OrganizerClient>>,
     keys: Res<'w, ButtonInput<KeyCode>>,
     claimed: Res<'w, ObserverKeyboardClaim>,
     scope: Option<Res<'w, CountyMapScope>>,
@@ -1879,7 +1875,6 @@ pub(crate) fn keyboard(
 ) {
     let KeyboardContext {
         position,
-        organizer,
         keys,
         claimed,
         scope,
@@ -1892,9 +1887,7 @@ pub(crate) fn keyboard(
     let world_live = position.world_live();
     if world_live
         && position.workspace() == Some(Workspace::Organizer)
-        && organizer
-            .as_ref()
-            .is_some_and(|client| client.inspector != OrganizerInspector::Closed)
+        && position.inspector() != OrganizerInspector::Closed
     {
         return;
     }

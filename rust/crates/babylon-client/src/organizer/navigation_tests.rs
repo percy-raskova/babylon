@@ -127,13 +127,13 @@ fn evidence_back_closes_the_top_panel_before_returning_to_world() {
     app.world_mut().write_message(ProductionCommand::Open);
     app.update();
     assert_eq!(
-        app.world().resource::<OrganizerClient>().inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Evidence,
         "organizer campaigns use earned evidence"
     );
     press(&mut app, NavigationAction::Back);
     assert_eq!(
-        app.world().resource::<OrganizerClient>().inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Closed,
         "Back closes only the topmost detail first"
     );
@@ -401,7 +401,7 @@ fn draft_edits_and_refused_review_do_not_create_navigation_history() {
     app.world_mut().write_message(OrganizerAction::Review);
     app.update();
     assert_eq!(
-        app.world().resource::<OrganizerClient>().inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Closed,
         "the unsupported review is refused"
     );
@@ -569,7 +569,7 @@ fn alt_left_uses_history_but_text_editor_arrow_and_backspace_remain_edits() {
     key(&mut editor, window, KeyCode::ArrowLeft);
     key(&mut editor, window, KeyCode::Backspace);
     assert_eq!(
-        editor.world().resource::<OrganizerClient>().inspector,
+        support::position(&editor).inspector(),
         OrganizerInspector::Notes,
         "text-editor keys do not leave the Notes panel"
     );

@@ -1425,19 +1425,24 @@ fn evidence_inspector(
     (title, text)
 }
 
-pub(super) fn inspector(client: &OrganizerClient, period: u64) -> (String, String) {
+/// The title and body of the inspector `open` for the period.
+pub(super) fn inspector(
+    client: &OrganizerClient,
+    open: OrganizerInspector,
+    period: u64,
+) -> (String, String) {
     let Some(view) = &client.view else {
         return (
             "Organization".into(),
             "Awaiting the lawful campaign situation.".into(),
         );
     };
-    match client.inspector {
+    match open {
         OrganizerInspector::Hearing => ("Wayne representation hearing".into(), String::new()),
         OrganizerInspector::CountyLedger
         | OrganizerInspector::CountyRoster
         | OrganizerInspector::CountySession
-        | OrganizerInspector::FoodRun => super::county::inspector(client, period),
+        | OrganizerInspector::FoodRun => super::county::inspector(client, open, period),
         OrganizerInspector::Practices => ("All practices".into(), String::new()),
         OrganizerInspector::Review => ("Review the ruling".into(), String::new()),
         OrganizerInspector::Closed => (String::new(), String::new()),
@@ -1625,10 +1630,9 @@ mod tests {
         view.total_observation_count = 200;
         let client = OrganizerClient {
             view: Some(view.clone()),
-            inspector: OrganizerInspector::Receipts,
             ..OrganizerClient::default()
         };
-        let (_, text) = inspector(&client, 1);
+        let (_, text) = inspector(&client, OrganizerInspector::Receipts, 1);
         assert!(!text.contains("325"));
         assert!(text.contains("as-of total is unavailable"));
         assert!(text.contains("Open Our practice Archive"));
@@ -1651,10 +1655,12 @@ mod tests {
         );
         let without_totals = OrganizerClient {
             view: Some(no_current_totals),
-            inspector: OrganizerInspector::Receipts,
             ..OrganizerClient::default()
         };
-        assert_eq!(text, inspector(&without_totals, 1).1);
+        assert_eq!(
+            text,
+            inspector(&without_totals, OrganizerInspector::Receipts, 1).1
+        );
     }
 
     #[test]
@@ -1662,7 +1668,6 @@ mod tests {
         use babylon_persistence::runtime_session::{OrganizerAidKind, OrganizerAidPending};
         let client = OrganizerClient {
             view: Some(view()),
-            inspector: OrganizerInspector::Receipts,
             pending_aid: vec![OrganizerAidPending {
                 allocation: babylon_persistence::runtime_session::OrganizerAllocation::Aid {
                     food_quantity: 4,
@@ -1683,17 +1688,17 @@ mod tests {
             }],
             ..OrganizerClient::default()
         };
-        let (_, earlier) = inspector(&client, 1);
+        let (_, earlier) = inspector(&client, OrganizerInspector::Receipts, 1);
         assert!(!earlier.contains("Pending remote solidarity"));
         assert!(!earlier.contains("Scheduled dispatch"));
-        let (_, admitted) = inspector(&client, 2);
+        let (_, admitted) = inspector(&client, OrganizerInspector::Receipts, 2);
         assert!(!admitted.contains("Pending remote solidarity"));
         assert!(!admitted.contains("Scheduled dispatch"));
         assert!(!admitted.contains("Surviving delivery awaits actual arrival"));
-        let (_, dispatched) = inspector(&client, 3);
+        let (_, dispatched) = inspector(&client, OrganizerInspector::Receipts, 3);
         assert!(!dispatched.contains("Pending remote solidarity"));
         assert!(!dispatched.contains("Surviving delivery awaits actual arrival"));
-        let (_, live) = inspector(&client, 5);
+        let (_, live) = inspector(&client, OrganizerInspector::Receipts, 5);
         assert!(live.contains("Pending remote solidarity: original admission 2; dispatch 3"));
         assert!(!dispatched.contains("Scheduled dispatch"));
         assert!(!dispatched.contains("Granted "));
@@ -1769,7 +1774,6 @@ mod tests {
         };
         OrganizerClient {
             view: Some(view),
-            inspector: OrganizerInspector::Receipts,
             aid_resolutions: vec![row],
             ..OrganizerClient::default()
         }
@@ -1887,7 +1891,7 @@ mod tests {
         row.practice.partner_actor_id = None;
         row.practice.hours_spent = 0;
         row.practice.time_use.clear();
-        let (_, text) = inspector(&client, 5);
+        let (_, text) = inspector(&client, OrganizerInspector::Receipts, 5);
         assert!(text.contains("Cash at dispatch P3: $37.00"), "{text}");
         assert!(
             text.contains("Freight loss in P5: 1")
@@ -1932,7 +1936,7 @@ mod tests {
     #[test]
     fn local_aid_history_separates_postings_from_coordination_and_preserves_gift_privacy() {
         let client = aid_history_client();
-        let (_, local) = inspector(&client, 3);
+        let (_, local) = inspector(&client, OrganizerInspector::Receipts, 3);
         assert!(
             local.contains("Local: original admission 2; dispatch 3; actual resolution 3."),
             "{local}"
@@ -1980,7 +1984,7 @@ mod tests {
         row.support.material_postings.payer_cash_granted_micros = 0;
         row.support.cash_status = OrganizerAidCashStatus::Unfunded;
         row.pending.dispatch_support = row.support.clone();
-        let (_, dispatched) = inspector(&client, 3);
+        let (_, dispatched) = inspector(&client, OrganizerInspector::Receipts, 3);
         assert!(
             dispatched.contains("Surviving freight remains pending"),
             "{dispatched}"
@@ -2000,7 +2004,7 @@ mod tests {
     #[test]
     fn routed_food_only_arrival_history_has_no_cash_or_new_dispatch_fulfillment() {
         let client = aid_arrival_client();
-        let (_, arrival) = inspector(&client, 5);
+        let (_, arrival) = inspector(&client, OrganizerInspector::Receipts, 5);
         assert!(
             arrival.contains("Remote: original admission 2; dispatch 3; actual resolution 5."),
             "{arrival}"
@@ -2039,7 +2043,7 @@ mod tests {
         row.support.material_postings.fulfillment_hours = 0;
         row.pending.dispatch_support = row.support.clone();
         row.pending.response = Some(row.practice.clone());
-        let (_, text) = inspector(&client, 3);
+        let (_, text) = inspector(&client, OrganizerInspector::Receipts, 3);
         assert!(
             text.contains("Terminal food failure; no food grant"),
             "{text}"
@@ -2072,7 +2076,7 @@ mod tests {
         row.practice.time_use.clear();
         row.practice.partner_actor_id = None;
         row.practice.partner_response = OrganizerPartnerResponse::NotRequested;
-        let (_, text) = inspector(&client, 3);
+        let (_, text) = inspector(&client, OrganizerInspector::Receipts, 3);
         assert!(text.contains("Granted 1 units"), "{text}");
         assert!(!text.contains("consumption credit"), "{text}");
         assert!(
@@ -2085,14 +2089,14 @@ mod tests {
     #[test]
     fn aid_history_filters_current_snapshot_rows_without_reconstructing_older_postings() {
         let client = aid_history_client();
-        let (_, before) = inspector(&client, 2);
+        let (_, before) = inspector(&client, OrganizerInspector::Receipts, 2);
         assert!(!before.contains("Granted 4 units"), "{before}");
         assert!(!before.contains("Actual material postings"), "{before}");
 
         // A later Ready snapshot carries only its actual current support row.
         // Historical inspection must not reconstruct its earlier dispatch costs.
         let client = aid_arrival_client();
-        let (_, historical) = inspector(&client, 4);
+        let (_, historical) = inspector(&client, OrganizerInspector::Receipts, 4);
         assert!(!historical.contains("actual resolution 5"), "{historical}");
         assert!(
             !historical.contains("Actual material postings"),
@@ -2900,11 +2904,10 @@ mod tests {
         }];
         let mut client = OrganizerClient {
             view: Some(view),
-            inspector: OrganizerInspector::Relationships,
             ..OrganizerClient::default()
         };
         // It was valid in held period 2, but this DTO describes committed period 5.
-        let (_, expired) = inspector(&client, 2);
+        let (_, expired) = inspector(&client, OrganizerInspector::Relationships, 2);
         assert!(expired.contains("CURRENT COMMUNICATION AGREEMENTS · committed period 5"));
         assert!(expired.contains("Held history is period 2"));
         assert!(expired.contains("OUTSIDE CURRENT PERIOD"));
@@ -2919,7 +2922,7 @@ mod tests {
         agreement.valid_from_period = 4;
         agreement.valid_through_period = 6;
         agreement.source_product_id = Some([7; 32]);
-        let (_, renewed) = inspector(&client, 2);
+        let (_, renewed) = inspector(&client, OrganizerInspector::Relationships, 2);
         assert!(renewed.contains("IN SCOPE AT CURRENT PERIOD"));
         assert!(renewed.contains("periods 4–6"));
         assert!(renewed.contains("current committed period"));

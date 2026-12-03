@@ -878,7 +878,7 @@ fn state(
         "choice":client.choice(),"reviewed_command":client.reviewed_command,"preview":client.preview,
         "commitment":client.commitment,"quit_requested":session.quit_requested,
         "primary_view":qualification_wire::primary_view(position, session),
-        "inspector":format!("{:?}",client.inspector),
+        "inspector":format!("{:?}",position.inspector()),
         "playing":session.playing,"periods_per_second":session.periods_per_second,
         "perspective":format!("{:?}",session.context().perspective),"world_hash":session.world_hash,
         "selected_report_id":client.selected_evidence_id(session.viewed_tick).map(crate::dossier::hex_bytes),
@@ -2136,14 +2136,14 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
         }
         Some(OrganizerAction::FocusAmount(field)) => s.focused_amount() == Some(field),
         Some(OrganizerAction::DraftFromReport) => {
-            s.client.inspector == OrganizerInspector::Closed
+            s.position.inspector() == OrganizerInspector::Closed
                 && s.client.draft.as_ref().is_some_and(|d| {
                     d.selected_reference
                         .is_some_and(|id| d.references.contains(&id))
                 })
         }
         Some(OrganizerAction::InspectSubjectEvidence) => {
-            s.client.inspector == OrganizerInspector::Evidence
+            s.position.inspector() == OrganizerInspector::Evidence
                 && matches!(
                     s.client.evidence.mode,
                     super::evidence::EvidenceMode::Subject(_)
@@ -2155,12 +2155,12 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
             | OrganizerAction::ArchiveOrganization,
         ) => s.position.workspace() == Some(Workspace::Map) && s.ui.archive_open,
         Some(OrganizerAction::Open) => s.position.workspace() == Some(Workspace::Organizer),
-        Some(OrganizerAction::Inspect(inspector)) => s.client.inspector == inspector,
+        Some(OrganizerAction::Inspect(inspector)) => s.position.inspector() == inspector,
         Some(OrganizerAction::SetSceneMode(mode)) => s.client.scene_mode == mode,
         Some(OrganizerAction::SelectSubject(subject)) => s.client.selected_subject == Some(subject),
         Some(OrganizerAction::Follow(link)) => match link.destination {
             Destination::Detail(DispatchDestination::Report(id)) => {
-                s.client.inspector == OrganizerInspector::Evidence
+                s.position.inspector() == OrganizerInspector::Evidence
                     && s.client.selected_evidence_id(s.session.viewed_tick) == Some(id)
             }
             _ => false,
@@ -2169,13 +2169,15 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
             pending.expected_evidence.is_some()
                 && s.client.selected_evidence_id(s.session.viewed_tick) == pending.expected_evidence
         }
-        Some(OrganizerAction::CloseInspector) => s.client.inspector == OrganizerInspector::Closed,
+        Some(OrganizerAction::CloseInspector) => {
+            s.position.inspector() == OrganizerInspector::Closed
+        }
         _ => match action {
             Action::Play => s.session.playing,
             Action::Speed => true,
             Action::World => s.position.workspace() == Some(Workspace::Map),
             Action::Circuit if s.session.organizer_enabled => {
-                s.client.inspector == OrganizerInspector::Evidence
+                s.position.inspector() == OrganizerInspector::Evidence
             }
             Action::Circuit => s.position.workspace() == Some(Workspace::Production),
             Action::Flow => s.navigation.as_ref().is_some_and(|nav| {
@@ -3867,7 +3869,7 @@ mod tests {
             if scenario == "ready" {
                 assert_eq!(reply["event"], "applied", "{reply}");
                 assert_eq!(
-                    app.world().resource::<OrganizerClient>().inspector,
+                    support::position(&app).inspector(),
                     OrganizerInspector::Relationships
                 );
             } else {
@@ -3876,7 +3878,7 @@ mod tests {
                     "{scenario}: {reply}"
                 );
                 assert_eq!(
-                    app.world().resource::<OrganizerClient>().inspector,
+                    support::position(&app).inspector(),
                     OrganizerInspector::Closed
                 );
             }
@@ -4455,7 +4457,7 @@ mod tests {
                 .write_message(OrganizerAction::Inspect(OrganizerInspector::Practices));
             app.update();
             assert_eq!(
-                app.world().resource::<OrganizerClient>().inspector,
+                support::position(&app).inspector(),
                 OrganizerInspector::Practices
             );
             let mut input = pending(
@@ -5468,7 +5470,7 @@ mod tests {
             Some(Workspace::Organizer)
         );
         assert_eq!(
-            app.world().resource::<OrganizerClient>().inspector,
+            support::position(&app).inspector(),
             OrganizerInspector::Evidence
         );
         assert_eq!(reply["state"]["selected_report_id"], "1f".repeat(32));
@@ -5484,7 +5486,7 @@ mod tests {
             .write_message(OrganizerAction::CloseInspector);
         app.update();
         assert_eq!(
-            app.world().resource::<OrganizerClient>().inspector,
+            support::position(&app).inspector(),
             OrganizerInspector::Closed
         );
         assert_eq!(

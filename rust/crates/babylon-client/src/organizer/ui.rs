@@ -36,7 +36,7 @@ use bevy::prelude::*;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::Workspace;
-use crate::navigation::{Navigate, Navigation, NavigationSnapshot, Place};
+use crate::navigation::{Navigate, Navigation, NavigationSnapshot, Place, Reach};
 use crate::observer::ObserverSession;
 use crate::observer_focus::{
     ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate, ObserverKeyboardClaim,
@@ -486,9 +486,9 @@ fn render_scene(
     let primary = scope.view.workspace() == Some(Workspace::Organizer)
         && scope.session.organizer_enabled
         && scope.position.world_live()
-        && (scope.client.inspector == OrganizerInspector::Closed
+        && (scope.position.inspector() == OrganizerInspector::Closed
             || (scope.session.viewed_tick != scope.session.durable_tick
-                && !history_inspector_allowed(scope.client.inspector)));
+                && !history_inspector_allowed(scope.position.inspector())));
     for mut root in &mut roots {
         let mut next = root.clone();
         next.display = if primary {
@@ -1108,9 +1108,10 @@ fn spawn_notes(body: &mut ChildSpawnerCommands) {
 fn choice_visible(
     choice: OrganizerChoice,
     client: &OrganizerClient,
+    open: OrganizerInspector,
     session: &ObserverSession,
 ) -> bool {
-    match client.inspector {
+    match open {
         OrganizerInspector::Practices => !matches!(choice, OrganizerChoice::InviteToHearing(_)),
         OrganizerInspector::Hearing => {
             matches!(choice, OrganizerChoice::InviteToHearing(_))
@@ -1147,10 +1148,11 @@ pub(super) fn visible(
     if !session.organizer_enabled || !position.world_live() {
         return false;
     }
+    let open = position.inspector();
     if matches!(action, OrganizerAction::Open) {
-        return client.inspector == OrganizerInspector::Closed;
+        return open == OrganizerInspector::Closed;
     }
-    if let Some(shown) = super::county::control_visible(action, client) {
+    if let Some(shown) = super::county::control_visible(action, client, open) {
         return view == Some(Workspace::Organizer) && shown;
     }
     if session.viewed_tick != session.durable_tick
@@ -1169,56 +1171,53 @@ pub(super) fn visible(
     if let OrganizerAction::Follow(link) = action {
         return view == Some(Workspace::Organizer)
             && matches!(
-                client.inspector,
+                open,
                 OrganizerInspector::Closed | OrganizerInspector::Receipts
             )
             && link.current(session);
     }
     if let OrganizerAction::FocusAmount(field) = action {
         return view == Some(Workspace::Organizer)
-            && client.inspector == OrganizerInspector::Closed
+            && open == OrganizerInspector::Closed
             && field.applies(client.choice())
             && session.viewed_tick == session.durable_tick;
     }
     if action == OrganizerAction::Inspect(OrganizerInspector::Hearing) {
         return view == Some(Workspace::Organizer)
-            && client.inspector == OrganizerInspector::Closed
+            && open == OrganizerInspector::Closed
             && super::hearing::has_entry(client, session);
     }
     if action == OrganizerAction::DraftFromReport {
         return view == Some(Workspace::Organizer)
-            && client.inspector == OrganizerInspector::Evidence
+            && open == OrganizerInspector::Evidence
             && client.report_aid_choice(session).is_some();
     }
     if action == OrganizerAction::PreparePartnerOffer {
         return view == Some(Workspace::Organizer)
-            && client.inspector == OrganizerInspector::Closed
+            && open == OrganizerInspector::Closed
             && session.viewed_tick == session.durable_tick
             && client.selected_aid_partner(session).is_some();
     }
     if matches!(action, OrganizerAction::Confirm) {
-        return view == Some(Workspace::Organizer)
-            && client.inspector == OrganizerInspector::Review;
+        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Review;
     }
     if let OrganizerAction::Choose(choice) = action {
-        return view == Some(Workspace::Organizer) && choice_visible(choice, client, session);
+        return view == Some(Workspace::Organizer) && choice_visible(choice, client, open, session);
     }
     if matches!(action, OrganizerAction::OpenReferences) {
-        return view == Some(Workspace::Organizer) && client.inspector == OrganizerInspector::Notes;
+        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Notes;
     }
     if matches!(action, OrganizerAction::Refresh) {
-        return view == Some(Workspace::Organizer)
-            && client.inspector == OrganizerInspector::Direction;
+        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Direction;
     }
     if matches!(action, OrganizerAction::ArchiveReport) {
-        return client.inspector == OrganizerInspector::Evidence;
+        return open == OrganizerInspector::Evidence;
     }
     if matches!(
         action,
         OrganizerAction::ArchiveWorkplace | OrganizerAction::ArchiveSelection
     ) {
-        return view == Some(Workspace::Organizer)
-            || client.inspector != OrganizerInspector::Closed;
+        return view == Some(Workspace::Organizer) || open != OrganizerInspector::Closed;
     }
     if matches!(
         action,
@@ -1227,8 +1226,7 @@ pub(super) fn visible(
             | OrganizerAction::KeepEvidence
             | OrganizerAction::RemoveReference
     ) {
-        return view == Some(Workspace::Organizer)
-            && client.inspector == OrganizerInspector::Evidence;
+        return view == Some(Workspace::Organizer) && open == OrganizerInspector::Evidence;
     }
     if matches!(
         action,
@@ -1236,9 +1234,9 @@ pub(super) fn visible(
             | OrganizerAction::ArchiveOrganization
             | OrganizerAction::OpenOrganizationWiki
     ) {
-        return client.inspector != OrganizerInspector::Closed;
+        return open != OrganizerInspector::Closed;
     }
-    view == Some(Workspace::Organizer) && client.inspector == OrganizerInspector::Closed
+    view == Some(Workspace::Organizer) && open == OrganizerInspector::Closed
 }
 
 fn link_enabled(link: DatedLink, client: &OrganizerClient, session: &ObserverSession) -> bool {
@@ -1445,15 +1443,15 @@ fn sync_targets(scope: Scope, mut targets: FocusTargets) {
                 && scope.position.world_live()
                 && if notes.is_some() {
                     scope.view.workspace() == Some(Workspace::Organizer)
-                        && scope.client.inspector == OrganizerInspector::Notes
+                        && scope.position.inspector() == OrganizerInspector::Notes
                 } else if inspector {
                     !matches!(
-                        scope.client.inspector,
+                        scope.position.inspector(),
                         OrganizerInspector::Closed | OrganizerInspector::Notes
                     )
                 } else {
                     scope.view.workspace() == Some(Workspace::Organizer)
-                        && scope.client.inspector == OrganizerInspector::Closed
+                        && scope.position.inspector() == OrganizerInspector::Closed
                 }
         };
         next.available &= !scope.position.touring();
@@ -1516,17 +1514,14 @@ fn feedback(action: OrganizerAction) -> Option<OrganizerFeedback> {
     }
 }
 
-fn action_available(action: OrganizerAction, state: &mut ActionState) -> bool {
+fn action_available(action: OrganizerAction, state: &mut ActionState, reach: Reach) -> bool {
     if state.position.touring() {
         return false;
     }
-    if !visible(
-        action,
-        &state.client,
-        &state.session,
-        state.position.snapshot(),
-        state.position.workspace(),
-    ) {
+    // An earlier action of this frame may have moved the place.
+    let snapshot = state.position.snapshot();
+    let at = reach.place().map_or(snapshot, |place| snapshot.at(place));
+    if !visible(action, &state.client, &state.session, at, reach.workspace()) {
         return false;
     }
     if enabled(action, &state.client, &state.session) {
@@ -1568,8 +1563,9 @@ fn actions(
     mut wiki: Option<MessageWriter<WikiPageRequested>>,
     mut qualification: Option<ResMut<HandlerReceipt>>,
 ) {
+    let mut reach = Reach::from(&state.position);
     for (&action, message_id) in events.read_with_id() {
-        if !action_available(action, &mut state) {
+        if !action_available(action, &mut state, reach) {
             if let Some(receipt) = qualification.as_deref_mut() {
                 receipt.organizer_finished(message_id, false, &state.client);
             }
@@ -1585,14 +1581,17 @@ fn actions(
         if let Some(cue) = feedback(action) {
             commands.trigger(cue);
         }
-        if !perform_action(
+        let performed = perform_action(
             action,
             &mut state,
+            &mut reach,
             &fields,
             &mut commands,
             &mut observer_commands,
             &mut wiki,
-        ) {
+        );
+        reach.ask(&mut state.navigate);
+        if !performed {
             continue;
         }
         if let Some(receipt) = qualification.as_deref_mut() {
@@ -1630,6 +1629,7 @@ fn record_navigation(action: OrganizerAction, navigation: &mut NavigationHistory
 fn perform_action(
     action: OrganizerAction,
     state: &mut ActionState,
+    reach: &mut Reach,
     fields: &Query<(Entity, &AmountField)>,
     commands: &mut Commands,
     observer_commands: &mut MessageWriter<ObserverCommand>,
@@ -1650,7 +1650,7 @@ fn perform_action(
     match action {
         OrganizerAction::Follow(_) => unreachable!("dated links were routed above"),
         OrganizerAction::Open => {
-            open_organizer(navigate, ui, client, focus, atlas, selected);
+            open_organizer(reach, ui, client, focus, atlas, selected);
             if position.world_live() {
                 navigate.write(Navigate::ClosePopover);
             }
@@ -1671,16 +1671,16 @@ fn perform_action(
         OrganizerAction::PreparePartnerOffer => {
             if let Some(partner) = client.selected_aid_partner(session) {
                 let choice = partner_map::choice(partner.kind);
-                choose_approach(client, focus, time.elapsed_secs_f64(), choice);
+                choose_approach(client, reach, focus, time.elapsed_secs_f64(), choice);
             }
         }
         OrganizerAction::Choose(choice) => {
-            choose_approach(client, focus, time.elapsed_secs_f64(), choice);
+            choose_approach(client, reach, focus, time.elapsed_secs_f64(), choice);
         }
         OrganizerAction::RosterPage(_) | OrganizerAction::ChooseRosterSlot(_) => {
             let now = time.elapsed_secs_f64();
             return super::county::perform_control(action, client, |client, choice| {
-                choose_approach(client, focus, now, choice);
+                choose_approach(client, reach, focus, now, choice);
             });
         }
         OrganizerAction::FocusAmount(field) => {
@@ -1689,14 +1689,14 @@ fn perform_action(
             }
         }
         OrganizerAction::DraftFromReport => {
-            return draft_from_report(client, session, focus, time.elapsed_secs_f64());
+            return draft_from_report(client, session, reach, focus, time.elapsed_secs_f64());
         }
         OrganizerAction::Review => {
-            return review_approach(client, session, focus);
+            return review_approach(client, session, reach, focus);
         }
         OrganizerAction::Confirm => {
             confirm_approach(client, session);
-            close_inspector(client, focus);
+            close_inspector(client, reach, focus);
         }
         OrganizerAction::Advance => {
             observer_commands.write(ObserverCommand::Step);
@@ -1707,7 +1707,7 @@ fn perform_action(
         OrganizerAction::Inspect(_)
         | OrganizerAction::InspectSubjectEvidence
         | OrganizerAction::OpenReferences => {
-            return perform_inspection(action, client, session, focus);
+            return perform_inspection(action, client, session, reach, focus);
         }
         OrganizerAction::PreviousEvidence
         | OrganizerAction::NextEvidence
@@ -1719,13 +1719,13 @@ fn perform_action(
         | OrganizerAction::ArchiveOrganization
         | OrganizerAction::ArchiveReport
         | OrganizerAction::ArchiveSelection => {
-            return archive_nav::open_archive(action, state, commands);
+            return archive_nav::open_archive(action, state, reach, commands);
         }
         OrganizerAction::OpenOrganizationWiki => {
-            return archive_nav::open_organization_wiki(state, commands, wiki);
+            return archive_nav::open_organization_wiki(state, reach, commands, wiki);
         }
         OrganizerAction::CloseInspector => {
-            close_inspector(client, focus);
+            close_inspector(client, reach, focus);
         }
     }
     true
@@ -1736,24 +1736,25 @@ fn perform_inspection(
     action: OrganizerAction,
     client: &mut OrganizerClient,
     session: &ObserverSession,
+    reach: &mut Reach,
     focus: &InputFocus,
 ) -> bool {
     match action {
         OrganizerAction::Inspect(inspector) => {
-            inspect(client, focus, inspector, session.viewed_tick);
+            inspect(client, reach, focus, inspector, session.viewed_tick);
         }
         OrganizerAction::InspectSubjectEvidence => {
             if !client.open_selected_subject_reports(session.viewed_tick) {
                 return false;
             }
             client.return_focus = focus.get();
-            client.inspector = OrganizerInspector::Evidence;
+            reach.inspect(OrganizerInspector::Evidence);
         }
         OrganizerAction::OpenReferences => {
-            if client.inspector == OrganizerInspector::Closed {
+            if reach.inspector() == OrganizerInspector::Closed {
                 client.return_focus = focus.get();
             }
-            client.inspector = OrganizerInspector::Evidence;
+            reach.inspect(OrganizerInspector::Evidence);
             client.open_saved_references();
         }
         _ => unreachable!("only inspection actions are routed here"),
@@ -1763,14 +1764,15 @@ fn perform_inspection(
 
 fn inspect(
     client: &mut OrganizerClient,
+    reach: &mut Reach,
     focus: &InputFocus,
     inspector: OrganizerInspector,
     period: u64,
 ) {
-    if client.inspector == OrganizerInspector::Closed {
+    if reach.inspector() == OrganizerInspector::Closed {
         client.return_focus = focus.get();
     }
-    client.inspector = inspector;
+    reach.inspect(inspector);
     if inspector == OrganizerInspector::Evidence {
         client.open_evidence_reports(period);
     }
@@ -1779,6 +1781,7 @@ fn inspect(
 fn draft_from_report(
     client: &mut OrganizerClient,
     session: &ObserverSession,
+    reach: &mut Reach,
     focus: &mut InputFocus,
     now: f64,
 ) -> bool {
@@ -1797,8 +1800,8 @@ fn draft_from_report(
     if let Some(draft) = client.draft.as_mut() {
         draft.selected_reference = Some(id);
     }
-    close_inspector(client, focus);
-    choose_approach(client, focus, now, choice);
+    close_inspector(client, reach, focus);
+    choose_approach(client, reach, focus, now, choice);
     if client.message.is_empty() {
         client.message = "Report cited in your draft. Adjust the amounts before review.".into();
     } else {
@@ -1807,22 +1810,22 @@ fn draft_from_report(
     true
 }
 
-fn close_inspector(client: &mut OrganizerClient, focus: &mut InputFocus) {
-    client.inspector = OrganizerInspector::Closed;
+fn close_inspector(client: &mut OrganizerClient, reach: &mut Reach, focus: &mut InputFocus) {
+    reach.inspect(OrganizerInspector::Closed);
     if let Some(entity) = client.return_focus.take() {
         focus.set(entity, FocusCause::Navigated);
     }
 }
 
 fn open_organizer(
-    navigate: &mut MessageWriter<Navigate>,
+    reach: &mut Reach,
     ui: &mut ObserverUiState,
     client: &mut OrganizerClient,
     focus: &mut InputFocus,
     atlas: &crate::atlas::CountyAtlas,
     selected: &mut crate::map::SelectedCounty,
 ) {
-    navigate.write(Navigate::Show(Place::ORGANIZER));
+    reach.show(Place::ORGANIZER);
     selected.0 = atlas.index_of_fips("26163");
     ui.archive_open = false;
     ui.history_open = false;
@@ -1855,6 +1858,7 @@ fn select_subject(
 
 fn choose_approach(
     client: &mut OrganizerClient,
+    reach: &mut Reach,
     focus: &mut InputFocus,
     now: f64,
     choice: OrganizerChoice,
@@ -1866,13 +1870,13 @@ fn choose_approach(
     client.dirty(now);
     client.message = amount_editor::reconcile(client).err().unwrap_or_default();
     if matches!(
-        client.inspector,
+        reach.inspector(),
         OrganizerInspector::Direction
             | OrganizerInspector::Practices
             | OrganizerInspector::Hearing
             | OrganizerInspector::CountyRoster
     ) {
-        client.inspector = OrganizerInspector::Closed;
+        reach.inspect(OrganizerInspector::Closed);
         if let Some(entity) = client.return_focus.take() {
             focus.set(entity, FocusCause::Navigated);
         }
@@ -1882,6 +1886,7 @@ fn choose_approach(
 fn review_approach(
     client: &mut OrganizerClient,
     session: &mut ObserverSession,
+    reach: &mut Reach,
     focus: &InputFocus,
 ) -> bool {
     if let Err(reason) = amount_editor::reconcile(client) {
@@ -1894,7 +1899,7 @@ fn review_approach(
     };
     client.queue(session, RequestKind::Preview, Some(command));
     client.return_focus = focus.get();
-    client.inspector = OrganizerInspector::Review;
+    reach.inspect(OrganizerInspector::Review);
     client.message =
         "Checking the next-period commitment against current authority and time…".into();
     true
@@ -1956,12 +1961,11 @@ fn open_evidence(
             shell.navigate.write(Navigate::ClosePopover);
         }
         client.return_focus = focus.get();
-        client.inspector = OrganizerInspector::Evidence;
-        client.open_evidence_reports(session.viewed_tick);
         // Only a game has a workspace. From the title, an organizer campaign opens in its own.
-        if shell.position.place().is_some() {
-            shell.navigate.write(Navigate::Show(Place::ORGANIZER));
-        }
+        let mut reach = Reach::from(&shell.position);
+        reach.inspect(OrganizerInspector::Evidence);
+        reach.ask(&mut shell.navigate);
+        client.open_evidence_reports(session.viewed_tick);
         if let Some(navigation) = navigation.as_deref_mut() {
             navigation.accepted();
         }
@@ -1970,14 +1974,13 @@ fn open_evidence(
 
 fn escape(
     keys: Res<ButtonInput<KeyCode>>,
-    client: Res<OrganizerClient>,
     position: Navigation,
     mut claimed: ResMut<ObserverKeyboardClaim>,
     mut actions: MessageWriter<OrganizerAction>,
 ) {
     if position.world_live()
         && position.workspace() == Some(Workspace::Organizer)
-        && client.inspector != OrganizerInspector::Closed
+        && position.inspector() != OrganizerInspector::Closed
         && keys.just_pressed(KeyCode::Escape)
     {
         claimed.claim(KeyCode::Escape);
@@ -2146,7 +2149,7 @@ fn paint(scope: Scope, focus: Res<InputFocus>, mut paint: Paint) {
 
 fn paint_layout(scope: &Scope, primary: bool, paint: &mut Paint) {
     for (details, mut node) in &mut paint.detail_controls {
-        let display = if primary && scope.client.inspector == details.0 {
+        let display = if primary && scope.position.inspector() == details.0 {
             Display::Flex
         } else {
             Display::None
@@ -2156,7 +2159,7 @@ fn paint_layout(scope: &Scope, primary: bool, paint: &mut Paint) {
         }
     }
     for mut node in &mut paint.roots {
-        let next = if primary && scope.client.inspector == OrganizerInspector::Closed {
+        let next = if primary && scope.position.inspector() == OrganizerInspector::Closed {
             Display::Flex
         } else {
             Display::None
@@ -2168,8 +2171,8 @@ fn paint_layout(scope: &Scope, primary: bool, paint: &mut Paint) {
     for mut node in &mut paint.inspectors {
         let next = if primary
             && (scope.session.viewed_tick == scope.session.durable_tick
-                || history_inspector_allowed(scope.client.inspector))
-            && scope.client.inspector != OrganizerInspector::Closed
+                || history_inspector_allowed(scope.position.inspector()))
+            && scope.position.inspector() != OrganizerInspector::Closed
         {
             Display::Flex
         } else {
@@ -2182,8 +2185,8 @@ fn paint_layout(scope: &Scope, primary: bool, paint: &mut Paint) {
     for mut node in &mut paint.shields {
         let next = if primary
             && (scope.session.viewed_tick == scope.session.durable_tick
-                || history_inspector_allowed(scope.client.inspector))
-            && scope.client.inspector != OrganizerInspector::Closed
+                || history_inspector_allowed(scope.position.inspector()))
+            && scope.position.inspector() != OrganizerInspector::Closed
         {
             Display::Flex
         } else {
@@ -2195,10 +2198,14 @@ fn paint_layout(scope: &Scope, primary: bool, paint: &mut Paint) {
     }
 }
 
-fn inspector_text(client: &OrganizerClient, session: &ObserverSession) -> (String, String) {
+fn inspector_text(
+    client: &OrganizerClient,
+    open: OrganizerInspector,
+    session: &ObserverSession,
+) -> (String, String) {
     let (inspector_title, mut inspector_body) =
-        presentation::inspector(client, session.viewed_tick);
-    if client.inspector == OrganizerInspector::Hearing {
+        presentation::inspector(client, open, session.viewed_tick);
+    if open == OrganizerInspector::Hearing {
         let historical = session.viewed_tick != session.durable_tick;
         inspector_body = client.view.as_ref().map_or_else(String::new, |view| {
             if super::hearing::has_entry(client, session) {
@@ -2208,7 +2215,7 @@ fn inspector_text(client: &OrganizerClient, session: &ObserverSession) -> (Strin
             }
         });
     }
-    if client.inspector == OrganizerInspector::Relationships {
+    if open == OrganizerInspector::Relationships {
         if let Some((OrganizerBodyDisclosure::Partial(part), body_scope)) = client.body_for(session)
         {
             if body_scope.period == session.viewed_tick {
@@ -2259,7 +2266,8 @@ fn approach_text(
 fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
     let historical = scope.session.viewed_tick != scope.session.durable_tick;
     let complete = scope.session.phase == SessionPhase::Complete;
-    let (inspector_title, inspector_body) = inspector_text(&scope.client, &scope.session);
+    let (inspector_title, inspector_body) =
+        inspector_text(&scope.client, scope.position.inspector(), &scope.session);
     let note_focused = focus
         .get()
         .is_some_and(|entity| paint.notes.contains(entity));
@@ -2269,7 +2277,7 @@ fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
         FocusState::Unfocused
     };
     let comparison = workspace::comparison(&scope.client, &scope.session);
-    let roster = super::county::roster_lines(&scope.client);
+    let roster = super::county::roster_lines(&scope.client, scope.position.inspector());
     for (part, mut text) in &mut paint.texts {
         let value = match part {
             TextPart::Title => scope.client.view.as_ref().map_or_else(|| "Wayne Organizing Collective".into(), |view| view.organization_label.clone()),
@@ -2482,17 +2490,21 @@ fn normalize_history_inspector(
     session: Res<ObserverSession>,
     mut client: ResMut<OrganizerClient>,
     mut focus: ResMut<InputFocus>,
+    position: Navigation,
+    mut navigate: MessageWriter<Navigate>,
 ) {
+    let mut reach = Reach::from(&position);
     if session.viewed_tick != session.durable_tick
         && matches!(
-            client.inspector,
+            reach.inspector(),
             OrganizerInspector::Relationships
                 | OrganizerInspector::Direction
                 | OrganizerInspector::Review
                 | OrganizerInspector::Practices
         )
     {
-        client.inspector = OrganizerInspector::Closed;
+        reach.inspect(OrganizerInspector::Closed);
+        reach.ask(&mut navigate);
         if let Some(entity) = client.return_focus.take() {
             focus.set(entity, FocusCause::Navigated);
         }
@@ -2888,7 +2900,7 @@ pub(crate) mod tests {
         app.update();
         press_named(&mut app, "Inspect selected evidence");
         assert_eq!(
-            app.world().resource::<OrganizerClient>().inspector,
+            support::position(&app).inspector(),
             OrganizerInspector::Evidence
         );
         assert_eq!(
@@ -3217,11 +3229,11 @@ pub(crate) mod tests {
                     {
                         let mut client = app.world_mut().resource_mut::<OrganizerClient>();
                         client.view.as_mut().expect("view").period = 3;
-                        client.inspector = initial;
                         client.return_focus = Some(original_focus);
                         client.selected_subject = Some(OrganizerSubject::Collective(90));
                         client.scene_mode = OrganizerSceneMode::Relationships;
                     }
+                    support::show(&mut app, Place::Organizer(initial));
                     app.init_resource::<ObserverFocusPolicy>();
                     crate::observer_ui::install_shell_focus_policy(&mut app);
                     app.update();
@@ -3234,7 +3246,7 @@ pub(crate) mod tests {
                     app.update();
                     app.update();
                     assert_eq!(
-                        app.world().resource::<OrganizerClient>().inspector,
+                        support::position(&app).inspector(),
                         OrganizerInspector::Closed
                     );
                     assert!(app
@@ -3283,7 +3295,7 @@ pub(crate) mod tests {
                     }
                     app.update();
                     let client = app.world().resource::<OrganizerClient>();
-                    assert_eq!(client.inspector, target);
+                    assert_eq!(support::position(&app).inspector(), target);
                     assert_eq!(client.draft.as_ref(), Some(&draft));
                     assert_eq!(
                         client.selected_subject,
@@ -4783,7 +4795,7 @@ pub(crate) mod tests {
                 .is_ok(),
             "measured Relationships stage"
         );
-        app.world_mut().resource_mut::<OrganizerClient>().inspector = OrganizerInspector::Review;
+        support::show(app, Place::Organizer(OrganizerInspector::Review));
         app.update();
         let confirm = {
             let world = app.world_mut();
@@ -5450,7 +5462,7 @@ pub(crate) mod tests {
                 position,
                 support::workspace_in(world),
             )
-            && world.resource::<OrganizerClient>().inspector == OrganizerInspector::Closed
+            && support::inspector_in(world) == OrganizerInspector::Closed
             && world.resource::<ObserverSession>().viewed_tick
                 == world.resource::<ObserverSession>().durable_tick
         {
@@ -5674,7 +5686,10 @@ pub(crate) mod tests {
             .run_system_once(crate::observer_ui::keyboard)
             .expect("the Bevy system completes one run");
         let client = app.world().resource::<OrganizerClient>();
-        assert_eq!(client.inspector, OrganizerInspector::Closed);
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Closed
+        );
         assert_eq!(client.draft.as_ref(), Some(&draft));
         assert!(client.outbox.is_none());
         assert_eq!(app.world().resource::<InputFocus>().get(), Some(focus));
@@ -6219,16 +6234,13 @@ pub(crate) mod tests {
                 .write_message(OrganizerAction::CloseInspector);
             app.update();
             assert_eq!(
-                app.world().resource::<OrganizerClient>().inspector,
+                support::position(app).inspector(),
                 OrganizerInspector::Closed
             );
             app.world_mut()
                 .write_message(OrganizerAction::Inspect(inspector));
             app.update();
-            assert_eq!(
-                app.world().resource::<OrganizerClient>().inspector,
-                inspector
-            );
+            assert_eq!(support::position(app).inspector(), inspector);
             let expected = if inspector == OrganizerInspector::Relationships {
                 "CURRENT COMMUNICATION AGREEMENTS"
             } else {
@@ -6349,7 +6361,10 @@ pub(crate) mod tests {
         typing_key(&mut app, window, KeyCode::KeyP, "p");
         assert!(!app.world().resource::<ObserverSession>().playing);
         let client = app.world().resource::<OrganizerClient>();
-        assert_eq!(client.inspector, OrganizerInspector::Evidence);
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Evidence
+        );
         assert_eq!(client.return_focus, Some(focus));
         assert_eq!(client.draft.as_ref(), Some(&draft));
         assert!(
@@ -6369,7 +6384,10 @@ pub(crate) mod tests {
             .write_message(OrganizerAction::CloseInspector);
         app.update();
         let client = app.world().resource::<OrganizerClient>();
-        assert_eq!(client.inspector, OrganizerInspector::Closed);
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Closed
+        );
         assert_eq!(client.draft.as_ref(), Some(&draft));
         assert_eq!(app.world().resource::<InputFocus>().get(), Some(focus));
     }
@@ -6436,7 +6454,10 @@ pub(crate) mod tests {
             .expect("dispatch target") = Interaction::Pressed;
         app.update();
         let client = app.world().resource::<OrganizerClient>();
-        assert_eq!(client.inspector, OrganizerInspector::Evidence);
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Evidence
+        );
         assert!(!app.world().resource::<ObserverSession>().playing);
         assert_eq!(client.selected_evidence_id(3), Some([3; 32]));
         assert_eq!(client.draft, draft);
@@ -6454,7 +6475,10 @@ pub(crate) mod tests {
         app.world_mut().resource_mut::<ObserverSession>().playing = true;
         app.update();
         let client = app.world().resource::<OrganizerClient>();
-        assert_eq!(client.inspector, OrganizerInspector::Closed);
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Closed
+        );
         assert_eq!(client.draft, draft);
         assert!(client.outbox.is_none());
         assert!(
@@ -6484,7 +6508,7 @@ pub(crate) mod tests {
         let command = app
             .world_mut()
             .resource_scope(|world, mut client: Mut<OrganizerClient>| {
-                assert_eq!(client.inspector, OrganizerInspector::Review);
+                assert_eq!(support::inspector_in(world), OrganizerInspector::Review);
                 let Some(RuntimeSessionRequest::PreviewOrganizer {
                     request_id,
                     command,
@@ -6518,7 +6542,10 @@ pub(crate) mod tests {
         assert!(
             matches!(&client.outbox, Some(RuntimeSessionRequest::SubmitOrganizer { command: submitted, .. }) if *submitted == command)
         );
-        assert_eq!(client.inspector, OrganizerInspector::Closed);
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Closed
+        );
         assert!(!app.world().resource::<ObserverSession>().advance_pending());
     }
 
@@ -6532,10 +6559,7 @@ pub(crate) mod tests {
         assert_eq!(app.world().resource::<OrganizerClient>().draft, draft);
         press_named(&mut app, "All practices");
         let world = app.world_mut();
-        assert_eq!(
-            world.resource::<OrganizerClient>().inspector,
-            OrganizerInspector::Practices
-        );
+        assert_eq!(support::inspector_in(world), OrganizerInspector::Practices);
         let mut shown = Vec::new();
         for (button, parent) in world.query::<(&ActionButton, &ChildOf)>().iter(world) {
             if let OrganizerAction::Choose(choice) = button.0 {
@@ -6553,7 +6577,7 @@ pub(crate) mod tests {
             press_named(&mut app, label);
             let client = app.world().resource::<OrganizerClient>();
             assert_eq!(
-                client.inspector,
+                support::position(&app).inspector(),
                 OrganizerInspector::Practices,
                 "missing material terms keep {label} unavailable"
             );
@@ -6570,7 +6594,7 @@ pub(crate) mod tests {
         let client = app.world().resource::<OrganizerClient>();
         assert_eq!(client.choice(), inquiry);
         assert_eq!(
-            client.inspector,
+            support::position(&app).inspector(),
             OrganizerInspector::Closed,
             "selection returns to the decision and its amount controls"
         );
@@ -6664,7 +6688,10 @@ pub(crate) mod tests {
         typing_key(&mut app, window, KeyCode::KeyP, "p");
         typing_key(&mut app, window, KeyCode::KeyI, "i");
         let client = app.world().resource::<OrganizerClient>();
-        assert_eq!(client.inspector, OrganizerInspector::Notes);
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Notes
+        );
         assert_eq!(
             support::position(&app).workspace(),
             Some(Workspace::Organizer)

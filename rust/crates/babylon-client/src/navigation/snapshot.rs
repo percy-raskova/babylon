@@ -261,6 +261,15 @@ impl NavigationSnapshot {
         }
     }
 
+    /// The inspector open in the organizer's workspace; closed outside that workspace.
+    #[must_use]
+    pub const fn inspector(self) -> OrganizerInspector {
+        match self.place {
+            Some(Place::Organizer(inspector)) => inspector,
+            _ => OrganizerInspector::Closed,
+        }
+    }
+
     /// Whether the world is live: in a game with no overlay.
     #[must_use]
     pub fn world_live(self) -> bool {

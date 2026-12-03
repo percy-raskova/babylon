@@ -632,7 +632,7 @@ fn execute_step(world: &mut World, step: Step) {
         }
         Step::Inspector(expected) => {
             assert_eq!(
-                world.resource::<OrganizerClient>().inspector,
+                support::inspector_in(world),
                 expected,
                 "real organizer handler opens the requested inspector"
             );

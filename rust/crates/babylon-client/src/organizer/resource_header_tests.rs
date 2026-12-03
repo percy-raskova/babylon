@@ -148,7 +148,7 @@ fn measured_resource_board(
 
 fn assert_inspector_resources(app: &mut App, inspector_means: Entity) {
     for inspector in [OrganizerInspector::Evidence, OrganizerInspector::Review] {
-        app.world_mut().resource_mut::<OrganizerClient>().inspector = inspector;
+        support::show(app, Place::Organizer(inspector));
         for _ in 0..4 {
             app.update();
         }
@@ -255,7 +255,6 @@ fn native_resource_headers_keep_long_current_values_visible_across_views() {
                 .expect("resource reading belongs to the existing modal shield")
         };
         assert_inspector_resources(&mut app, inspector_means);
-        app.world_mut().resource_mut::<OrganizerClient>().inspector = OrganizerInspector::Closed;
         support::show(&mut app, Place::entering(Workspace::Production));
         for _ in 0..4 {
             app.update();

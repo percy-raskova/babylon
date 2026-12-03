@@ -115,6 +115,12 @@ impl Navigation<'_> {
         self.organizer_inspector.as_ref().map(|state| *state.get())
     }
 
+    /// The inspector open in the organizer's workspace; closed outside that workspace.
+    #[must_use]
+    pub fn inspector(&self) -> OrganizerInspector {
+        self.organizer_inspector().unwrap_or_default()
+    }
+
     /// Whether the world is live: in a game with no overlay.
     #[must_use]
     pub fn world_live(&self) -> bool {

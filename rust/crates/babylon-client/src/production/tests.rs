@@ -1067,9 +1067,7 @@ fn deferred_organizer_evidence_preserves_world_before_render() {
         Some(Workspace::Organizer)
     );
     assert_eq!(
-        app.world()
-            .resource::<crate::organizer::OrganizerClient>()
-            .inspector,
+        support::position(&app).inspector(),
         crate::organizer::OrganizerInspector::Evidence
     );
     assert!(matches!(

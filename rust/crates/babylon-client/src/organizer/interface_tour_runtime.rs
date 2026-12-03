@@ -133,7 +133,7 @@ impl TourScope<'_> {
             )
             && !self.ui.archive_open
             && !self.ui.history_open
-            && self.client.inspector == OrganizerInspector::Closed
+            && self.position.inspector() == OrganizerInspector::Closed
     }
 }
 

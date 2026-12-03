@@ -579,7 +579,7 @@ fn native_collection_card_is_reachable_and_history_navigation_cannot_act() {
     app.update();
     press_named(&mut app, "All practices");
     assert_eq!(
-        app.world().resource::<OrganizerClient>().inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Practices
     );
     press_named(&mut app, "Collect a voluntary contribution");
@@ -613,7 +613,7 @@ fn native_collection_card_is_reachable_and_history_navigation_cannot_act() {
     assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
     press_named(&mut app, "Practice history");
     assert_eq!(
-        app.world().resource::<OrganizerClient>().inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Receipts
     );
     press_named(&mut app, "Our practice Archive");
@@ -654,7 +654,7 @@ fn pending_route_navigation_keeps_the_draft_and_pause_needs_its_own_review() {
     }
     press_named(&mut app, "Direction / routine");
     assert_eq!(
-        app.world().resource::<OrganizerClient>().inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Direction
     );
     assert_eq!(

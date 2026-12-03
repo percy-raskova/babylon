@@ -19,7 +19,6 @@ use babylon_persistence::runtime_session::{
 
 use bevy::prelude::*;
 
-use crate::navigation::OrganizerInspector;
 use crate::observer::{ObservationContext, ObserverSession, SessionPhase};
 
 use crate::observer_io::{ObserverSet, RuntimePipe, RuntimeSendError};
@@ -271,7 +270,6 @@ pub(crate) struct OrganizerClient {
     /// The roster's page, reset when the roster's period changes.
     pub(super) roster_page: usize,
     pub city_pd_encounters: Vec<CityPdEncounter>,
-    pub inspector: OrganizerInspector,
     pub scene_mode: OrganizerSceneMode,
     pub selected_subject: Option<OrganizerSubject>,
     pub message: String,

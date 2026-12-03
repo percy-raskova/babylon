@@ -318,12 +318,12 @@ fn world_earned_report_summary_opens_the_ordinary_evidence_reader_and_hides_stal
     settle(&mut app);
     assert_eq!(
         crate::navigation::support::position(&app),
-        NavigationSnapshot::in_game_at(Place::ORGANIZER)
+        NavigationSnapshot::in_game_at(Place::Organizer(OrganizerInspector::Evidence))
     );
     assert_eq!(crate::navigation::support::refusals(&app), 0);
     assert!(!app.world().resource::<ObserverSession>().playing);
     assert_eq!(
-        app.world().resource::<OrganizerClient>().inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Evidence
     );
     assert_eq!(app.world().resource::<OrganizerClient>().draft, draft);
@@ -390,8 +390,8 @@ fn disclosed_partner_report_routes_to_that_organization_and_withholding_keeps_sc
         view.observations.push(report.clone());
         assert!(client.lawful_evidence(report.observation_id, 0).is_none());
         assert!(client.open_evidence_report(report.observation_id, 3));
-        client.inspector = OrganizerInspector::Evidence;
     }
+    support::show(&mut app, Place::Organizer(OrganizerInspector::Evidence));
     app.world_mut()
         .write_message(OrganizerAction::ArchiveReport);
     settle(&mut app);
@@ -477,12 +477,15 @@ fn scoped_opening_dossier_selects_only_the_known_subject_and_world_names_its_sco
             .world_mut()
             .run_system_once(|scope: Scope| super::board::subject_reading(&scope))
             .expect("visible subject reading");
-        app.world_mut().resource_mut::<OrganizerClient>().inspector = OrganizerInspector::Closed;
+        support::show(&mut app, Place::Organizer(OrganizerInspector::Closed));
         app.world_mut()
             .write_message(OrganizerAction::InspectSubjectEvidence);
         app.update();
         let client = app.world().resource::<OrganizerClient>();
-        assert_eq!(client.inspector, OrganizerInspector::Evidence);
+        assert_eq!(
+            support::position(&app).inspector(),
+            OrganizerInspector::Evidence
+        );
         let visible = client.evidence_ids(0);
         if let OrganizerSubject::AidPartner(id) = subject {
             let expected = partners

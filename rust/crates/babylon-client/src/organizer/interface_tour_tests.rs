@@ -310,8 +310,7 @@ fn first_ready_gate_waits_for_current_body_controls_and_unobstructed_organizer()
                 NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
             ),
             "inspector" => {
-                app.world_mut().resource_mut::<OrganizerClient>().inspector =
-                    OrganizerInspector::Review;
+                support::show(&mut app, Place::Organizer(OrganizerInspector::Review));
             }
             "map" => support::show(&mut app, Place::MAP),
             "loading" => {
@@ -532,7 +531,10 @@ fn shield_rejects_actual_background_organizer_and_queued_observer_actions() {
     assert_eq!(client.draft, draft);
     assert!(client.pending.is_none());
     assert!(client.outbox.is_none());
-    assert_eq!(client.inspector, OrganizerInspector::Closed);
+    assert_eq!(
+        support::position(&app).inspector(),
+        OrganizerInspector::Closed
+    );
     assert_eq!(
         support::position(&app).workspace(),
         Some(Workspace::Organizer)

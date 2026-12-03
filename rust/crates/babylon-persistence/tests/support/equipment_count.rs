@@ -6,14 +6,17 @@ use super::country_bench::BenchPeriod;
 use super::economy_health;
 use super::money_circuit;
 use babylon_material_circuit::{
-    GoodId, MaterialCatalog, MaterialCircuitState, OrderId, OutboundOrderId, SiteId, UnitId,
+    GoodId, MaterialCatalog, MaterialCircuitState, OrderId, OutboundOrderId, ProcessId, SiteId,
+    UnitId,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What the print keeps from the catalog: the goods that are equipment, and the sites that make them.
 pub struct EquipmentFacts {
     goods: BTreeSet<(GoodId, UnitId)>,
     makers: BTreeSet<(SiteId, GoodId, UnitId)>,
+    /// The most machines each buying process may hold (`maximum_installed_units`, sized at the opening).
+    most_installed: BTreeMap<ProcessId, u64>,
 }
 
 /// The equipment figures of one close.
@@ -32,6 +35,9 @@ pub struct EquipmentClose {
     pub stock_units: u128,
     /// Units admitted by the period's investment decisions.
     pub admitted_units: u128,
+    /// Buying processes whose installed machines are at or above the most their policy lets them hold, and
+    /// all buying processes.
+    pub at_most_installed: (usize, usize),
 }
 
 impl EquipmentFacts {
@@ -53,7 +59,21 @@ impl EquipmentFacts {
             .filter(|row| goods.contains(&(row.good_id, row.unit_id)))
             .map(|row| (row.site_id, row.good_id, row.unit_id))
             .collect();
-        Self { goods, makers }
+        let most_installed = catalog
+            .equipment_content()
+            .map(|content| {
+                content
+                    .investment_policies
+                    .iter()
+                    .map(|row| (row.process_id, row.maximum_installed_units))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self {
+            goods,
+            makers,
+            most_installed,
+        }
     }
 
     /// The figures of the close just stepped.
@@ -72,7 +92,17 @@ impl EquipmentFacts {
             sent_units: 0,
             stock_units: 0,
             admitted_units: 0,
+            at_most_installed: (0, self.most_installed.len()),
         };
+        let mut installed = BTreeMap::<ProcessId, u64>::new();
+        for cohort in &state.capacity_reservations.equipment.cohorts {
+            *installed.entry(cohort.process_id).or_default() += cohort.units;
+        }
+        close.at_most_installed.0 = self
+            .most_installed
+            .iter()
+            .filter(|(process, most)| installed.get(*process).copied().unwrap_or(0) >= **most)
+            .count();
         for purchase in economy_health::economy(state).book.purchases() {
             let reserved = purchase
                 .reserved_amount()
@@ -120,7 +150,7 @@ impl EquipmentClose {
     /// One line of the count's print.
     pub fn line(&self) -> String {
         format!(
-            "purchase reserve {} and of it on equipment orders {} (thousand millions of dollars); equipment units admitted {}, waiting unsent {} on {} orders, sent {}, in the makers' stock {}",
+            "purchase reserve {} and of it on equipment orders {} (thousand millions of dollars); equipment units admitted {}, waiting unsent {} on {} orders, sent {}, in the makers' stock {}; buying processes at the most machines they may hold {} of {}",
             money_circuit::bn(self.reserve),
             money_circuit::bn(self.equipment_reserve),
             self.admitted_units,
@@ -128,6 +158,8 @@ impl EquipmentClose {
             self.waiting_orders,
             self.sent_units,
             self.stock_units,
+            self.at_most_installed.0,
+            self.at_most_installed.1,
         )
     }
 }

@@ -3433,6 +3433,13 @@ fn equipment_ways_add_supply_ways_and_nothing_else() {
     );
 }
 
+/// Inputs follow the labour employed (PER-379) beside the mend.
+#[test]
+#[ignore = "thirteen periods of the rebuilt country, twice: the mend alone and with inputs that follow labour"]
+fn inputs_that_follow_labour_count_thirteen_periods() {
+    count_parts_beside_the_mend(Parts::FOLLOW_LABOUR);
+}
+
 /// The cash rule of PER-379 (an equipment order from the cash above the need of a period) beside the mend.
 #[test]
 #[ignore = "thirteen periods of the rebuilt country, twice: the mend alone and with equipment from free cash"]

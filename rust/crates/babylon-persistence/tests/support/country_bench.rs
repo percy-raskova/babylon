@@ -41,6 +41,59 @@ pub enum RuleSet {
     Country,
     /// (vi) The country's set with service inputs from the market (PER-370): a flag no world asks for.
     CountryMarketInputs,
+    /// (vii) The country's set with service inputs from the market and some of the four rules of PER-379,
+    /// each a flag no world asks for.
+    CountryMended(Parts),
+}
+
+/// Which of the four rules of PER-379 a set asks for, one bit each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Parts(u8);
+
+impl Parts {
+    /// None of the four: the mend alone.
+    pub const NONE: Self = Self(0);
+    /// Any maker with stock fills an equipment order.
+    pub const ANY_MAKER: Self = Self(1);
+    /// The buyer's money leaves at delivery.
+    pub const PAID_AT_DELIVERY: Self = Self(2);
+    /// An order is bounded by the cash above the need of a period.
+    pub const FREE_CASH: Self = Self(4);
+    /// Inputs follow the labour employed.
+    pub const FOLLOW_LABOUR: Self = Self(8);
+
+    /// Both sets of rules.
+    pub const fn and(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    /// Whether every rule of `other` is asked for.
+    pub const fn has(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    /// The set's name: the parts by number, in rising order.
+    const fn name(self) -> &'static str {
+        const NAMES: [&str; 16] = [
+            "country-mended",
+            "country-mended-part-1",
+            "country-mended-part-2",
+            "country-mended-parts-1-2",
+            "country-mended-part-3",
+            "country-mended-parts-1-3",
+            "country-mended-parts-2-3",
+            "country-mended-parts-1-2-3",
+            "country-mended-part-4",
+            "country-mended-parts-1-4",
+            "country-mended-parts-2-4",
+            "country-mended-parts-1-2-4",
+            "country-mended-parts-3-4",
+            "country-mended-parts-1-3-4",
+            "country-mended-parts-2-3-4",
+            "country-mended-parts-1-2-3-4",
+        ];
+        NAMES[(self.0 & 15) as usize]
+    }
 }
 
 impl RuleSet {
@@ -54,6 +107,7 @@ impl RuleSet {
             Self::AllSixWithBenefits => "all-six-with-benefits",
             Self::Country => "country",
             Self::CountryMarketInputs => "country-market-inputs",
+            Self::CountryMended(parts) => parts.name(),
         }
     }
 
@@ -62,7 +116,11 @@ impl RuleSet {
     pub const fn seeks_in_place(self) -> bool {
         matches!(
             self,
-            Self::AllSix | Self::AllSixWithBenefits | Self::Country | Self::CountryMarketInputs
+            Self::AllSix
+                | Self::AllSixWithBenefits
+                | Self::Country
+                | Self::CountryMarketInputs
+                | Self::CountryMended(_)
         )
     }
 
@@ -70,7 +128,10 @@ impl RuleSet {
     pub const fn has_benefits(self) -> bool {
         matches!(
             self,
-            Self::AllSixWithBenefits | Self::Country | Self::CountryMarketInputs
+            Self::AllSixWithBenefits
+                | Self::Country
+                | Self::CountryMarketInputs
+                | Self::CountryMended(_)
         )
     }
 }

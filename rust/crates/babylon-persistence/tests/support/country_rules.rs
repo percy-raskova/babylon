@@ -1,6 +1,6 @@
 //! The rule sets of the country bench: the price of a short market, and the adjustment rules each
 //! set asks for.
-use super::country_bench::{BenchError, RuleSet};
+use super::country_bench::{BenchError, Parts, RuleSet};
 use babylon_material_circuit::{AdjustmentRule, GoodId, MarketClearingPolicy, UnitId};
 use babylon_persistence::economic_catalog::{EconomicCatalogError, EconomicOpening};
 use std::collections::BTreeMap;
@@ -32,7 +32,8 @@ pub fn market_policy(
             policy.plans_from_spare_money = true;
             policy.adjustments = rules_of(set);
         }
-        policy.service_inputs_from_the_market = matches!(set, RuleSet::CountryMarketInputs);
+        policy.service_inputs_from_the_market = mended(set);
+        ask_parts(&mut policy, set);
         return Ok(Some(policy));
     }
     if matches!(set, RuleSet::None) {
@@ -52,11 +53,11 @@ pub fn market_policy(
             )))?;
         paying_order.push(*found);
     }
-    Ok(Some(MarketClearingPolicy {
+    let mut policy = MarketClearingPolicy {
         paying_order,
         household_wants: Vec::new(),
         plans_from_spare_money: !matches!(set, RuleSet::Market),
-        service_inputs_from_the_market: matches!(set, RuleSet::CountryMarketInputs),
+        service_inputs_from_the_market: mended(set),
         equipment_from_free_cash: false,
         equipment_from_any_maker: false,
         inputs_follow_labour: false,
@@ -65,7 +66,28 @@ pub fn market_policy(
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: rules_of(set),
-    }))
+    };
+    ask_parts(&mut policy, set);
+    Ok(Some(policy))
+}
+
+/// Whether a set buys service inputs from the market (PER-370).
+const fn mended(set: RuleSet) -> bool {
+    matches!(
+        set,
+        RuleSet::CountryMarketInputs | RuleSet::CountryMended(_)
+    )
+}
+
+/// The four rules of PER-379 a set asks for; every other set asks for none.
+fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet) {
+    let RuleSet::CountryMended(parts) = set else {
+        return;
+    };
+    policy.equipment_from_any_maker = parts.has(Parts::ANY_MAKER);
+    policy.equipment_paid_at_delivery = parts.has(Parts::PAID_AT_DELIVERY);
+    policy.equipment_from_free_cash = parts.has(Parts::FREE_CASH);
+    policy.inputs_follow_labour = parts.has(Parts::FOLLOW_LABOUR);
 }
 
 /// The adjustment rules of a set, in the order of `AdjustmentRule`. The stop rule needs the seekers, so
@@ -86,7 +108,7 @@ pub fn rules_of(set: RuleSet) -> Vec<AdjustmentRule> {
             AdjustmentRule::OwnerRestart { outlay_periods: 2 },
             AdjustmentRule::GoodsStepDown,
         ],
-        RuleSet::Country | RuleSet::CountryMarketInputs => vec![
+        RuleSet::Country | RuleSet::CountryMarketInputs | RuleSet::CountryMended(_) => vec![
             AdjustmentRule::HiringWithinMeans,
             AdjustmentRule::SeekingInPlace,
             AdjustmentRule::StopWithoutPay,

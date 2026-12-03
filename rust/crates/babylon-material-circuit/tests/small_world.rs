@@ -19,6 +19,9 @@ mod benefits;
 #[path = "small_world/spare_money.rs"]
 mod spare_money;
 
+#[path = "small_world/chain.rs"]
+mod chain;
+
 #[path = "small_world/dump.rs"]
 mod dump;
 

@@ -23,6 +23,9 @@ struct Group {
     caps: i128,
     /// The sum of the standing rows' amounts.
     rows: i128,
+    /// Accounts whose cap is under the sum of their standing rows' amounts, and accounts without cash.
+    under_rows: usize,
+    without_cash: usize,
 }
 
 const NAMES: [&str; 4] = [
@@ -34,7 +37,8 @@ const NAMES: [&str; 4] = [
 
 /// One line for the close just stepped: for each group that has an account, its accounts, their cash, what
 /// they received (taxes collected for them and payouts to them), what they spent (standing rows and programs
-/// paid), the standing rows' amounts and the caps the close leaves, in thousand millions of dollars.
+/// paid), the standing rows' amounts and the caps the close leaves, in thousand millions of dollars, then the
+/// accounts whose cap is under their rows' amounts and the accounts without cash.
 pub fn line(state: &MaterialCircuitState, stepped: &BenchPeriod) -> String {
     let economy = economy_health::economy(state);
     let financial = &economy.financial;
@@ -43,6 +47,10 @@ pub fn line(state: &MaterialCircuitState, stepped: &BenchPeriod) -> String {
         .iter()
         .map(|row| (row.account, row.location))
         .collect();
+    let mut rows_of = BTreeMap::<PublicAccountId, i128>::new();
+    for row in &financial.public_allocations {
+        *rows_of.entry(row.public_account).or_default() += row.amount_per_period.micro_units();
+    }
     let mut group_of = BTreeMap::<PublicAccountId, usize>::new();
     let mut groups: [Group; 4] = std::array::from_fn(|_| Group::default());
     for budget in &financial.public_budgets {
@@ -56,11 +64,16 @@ pub fn line(state: &MaterialCircuitState, stepped: &BenchPeriod) -> String {
         group_of.insert(budget.public_account, index);
         let group = &mut groups[index];
         group.accounts += 1;
-        group.cash += economy
+        let cash = economy
             .book
             .cash(account)
             .expect("a public account has cash")
             .micro_units();
+        let rows = rows_of.get(&budget.public_account).copied().unwrap_or(0);
+        group.cash += cash;
+        group.rows += rows;
+        group.without_cash += usize::from(cash == 0);
+        group.under_rows += usize::from(budget.period_cap.micro_units() < rows);
         group.caps += budget.period_cap.micro_units();
     }
     let mut add = |account: PublicAccountId, field: fn(&mut Group) -> &mut i128, micros: i128| {
@@ -68,13 +81,6 @@ pub fn line(state: &MaterialCircuitState, stepped: &BenchPeriod) -> String {
             *field(&mut groups[index]) += micros;
         }
     };
-    for row in &financial.public_allocations {
-        add(
-            row.public_account,
-            |g| &mut g.rows,
-            row.amount_per_period.micro_units(),
-        );
-    }
     let receipts = &stepped.receipts;
     for row in &receipts.taxes {
         add(
@@ -110,13 +116,15 @@ pub fn line(state: &MaterialCircuitState, stepped: &BenchPeriod) -> String {
         .filter(|(_, group)| group.accounts > 0)
         .map(|(name, group)| {
             format!(
-                "{name} ({} accounts) cash {} received {} spent {} standing rows {} caps left {}",
+                "{name} ({} accounts) cash {} received {} spent {} standing rows {} caps left {} with {} accounts' caps under their rows and {} accounts without cash",
                 group.accounts,
                 money_circuit::bn(group.cash),
                 money_circuit::bn(group.received),
                 money_circuit::bn(group.spent),
                 money_circuit::bn(group.rows),
                 money_circuit::bn(group.caps),
+                group.under_rows,
+                group.without_cash,
             )
         })
         .collect();

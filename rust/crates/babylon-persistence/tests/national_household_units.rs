@@ -51,6 +51,8 @@ mod economy_health;
 mod first_periods;
 #[path = "support/household_accounts.rs"]
 mod household_accounts;
+#[path = "support/money_circuit.rs"]
+mod money_circuit;
 #[path = "support/shared_custom_count.rs"]
 mod shared_custom_count;
 #[path = "support/shared_custom_rows.rs"]
@@ -68,6 +70,7 @@ use demand_record::{Counties, Moving, Reading, Table};
 use economy_health::{BenchReceipts, Census, Opening};
 use first_periods::{Close, Facts};
 use household_accounts::{AccountReading, AccountSpec, PeriodReading, Session, TopTenth};
+use money_circuit::{Carried, CircuitFacts, CircuitOpen};
 use supply_chain::{ChainSite, Names};
 use work_limits::{LimitFacts, RunOpen};
 
@@ -3020,6 +3023,10 @@ fn the_rebuilt_opening_closes_its_first_periods() {
     let limits = LimitFacts::read(catalog.opening(), bench.catalog());
     println!("{}", first_periods::header());
     println!("{}", work_limits::header());
+    let circuit = CircuitFacts::read(catalog.opening(), bench.catalog());
+    println!("{}", money_circuit::header());
+    println!("{}", circuit.rules());
+    let mut carried = Carried::default();
     let mut nameplates = BTreeMap::new();
     for line in
         work_limits::opening_nameplate_lines(&facts, &limits, bench.state(), &mut nameplates)
@@ -3031,6 +3038,7 @@ fn the_rebuilt_opening_closes_its_first_periods() {
     for period in 1..=8_u64 {
         let open = Opening::read(&census, bench.catalog(), bench.state());
         let run_open = RunOpen::read(bench.state());
+        let circuit_open = CircuitOpen::read(&circuit, bench.state());
         let cash_open = facts.household_cash(bench.state());
         let stepped = bench.step().unwrap_or_else(|error| {
             panic!("period {period} of the rebuilt opening is refused: {error:?}")
@@ -3057,6 +3065,14 @@ fn the_rebuilt_opening_closes_its_first_periods() {
                     panic!("period {period}'s work limits are refused: {error}")
                 });
         for line in &limit_lines {
+            println!("{line}");
+        }
+        let circuit_lines =
+            money_circuit::close(&circuit, &circuit_open, &stepped, state, &mut carried)
+                .unwrap_or_else(|error| {
+                    panic!("period {period}'s money circuit is refused: {error}")
+                });
+        for line in &circuit_lines {
             println!("{line}");
         }
         closes.push(close);

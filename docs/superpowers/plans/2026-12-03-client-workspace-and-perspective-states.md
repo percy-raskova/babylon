@@ -214,8 +214,10 @@ sees, and B or C re-key about 500 call sites for no gain in behaviour. As built:
   workspace with every rail closed.
 - In a game the kit surfaces take the palette of the view (D6, R3): the pause menu of a game in
   the full view shows the observer palette.
-- Behind the comparison page the world is drawn as the map (R2). Before, it was drawn as the
-  view the player had left: the production scene or the organizer's map.
+- Behind the comparison page the world is drawn as the workspace the campaign opens in (R2):
+  the organizer's board and map for an organizer campaign and the map for any other. Before,
+  it was drawn as the view the player had left, which could be the production scene, or the
+  map in an organizer campaign.
 
 ## Global Constraints
 

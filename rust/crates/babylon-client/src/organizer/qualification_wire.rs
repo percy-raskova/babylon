@@ -35,11 +35,7 @@ pub(super) fn primary_view(
     position: NavigationSnapshot,
     session: &ObserverSession,
 ) -> &'static str {
-    let opening = if session.organizer_enabled {
-        Workspace::Organizer
-    } else {
-        Workspace::Map
-    };
+    let opening = Workspace::opening(session.organizer_enabled);
     match position.workspace().unwrap_or(opening) {
         Workspace::Map => "Map",
         Workspace::Production => "Production",

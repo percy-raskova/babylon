@@ -159,6 +159,19 @@ pub enum Perspective {
     PlayerKnowledge,
 }
 
+impl Workspace {
+    /// The workspace a campaign opens in: the organizer's for an organizer campaign and the
+    /// map for any other.
+    #[must_use]
+    pub const fn opening(organizer_campaign: bool) -> Self {
+        if organizer_campaign {
+            Self::Organizer
+        } else {
+            Self::Map
+        }
+    }
+}
+
 impl Perspective {
     /// The words the interface shows for the view.
     #[must_use]

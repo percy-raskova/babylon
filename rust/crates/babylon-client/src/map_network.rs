@@ -276,7 +276,10 @@ fn rebuild_network(
         }
         commands.entity(entity).despawn();
     }
-    if !observation.position.draws_map()
+    if observation
+        .position
+        .scene(observation.session.organizer_enabled)
+        != Workspace::Map
         || matches!(observation.ui.lens, MapLens::Money)
         || observation.ui.road_layer != RoadLayer::EconomyNetwork
     {

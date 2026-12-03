@@ -2303,12 +2303,18 @@ fn inspector_visibility(
     }
 }
 
-fn show_observer_chrome(view: Navigation, mut chrome: Query<(&ObserverChrome, &mut Node)>) {
-    if !view.is_changed() {
+fn show_observer_chrome(
+    view: Navigation,
+    session: Option<Res<ObserverSession>>,
+    mut chrome: Query<(&ObserverChrome, &mut Node)>,
+) {
+    if !view.is_changed() && !session.as_ref().is_some_and(DetectChanges::is_changed) {
         return;
     }
+    // Outside a game the chrome is that of the workspace the campaign opens in.
+    let scene = view.scene(session.is_some_and(|session| session.organizer_enabled));
     for (region, mut node) in &mut chrome {
-        let display = if region.organizer == (view.workspace() == Some(Workspace::Organizer)) {
+        let display = if region.organizer == (scene == Workspace::Organizer) {
             Display::Flex
         } else {
             Display::None
@@ -2319,8 +2325,26 @@ fn show_observer_chrome(view: Navigation, mut chrome: Query<(&ObserverChrome, &m
     }
 }
 
+/// The position with the session, for a system that lays out the scene.
+#[derive(SystemParam)]
+struct SceneView<'w> {
+    position: Navigation<'w>,
+    session: Option<Res<'w, ObserverSession>>,
+}
+
+impl SceneView<'_> {
+    /// The workspace whose scene shows: outside a game, the one the campaign opens in.
+    fn scene(&self) -> Workspace {
+        self.position.scene(
+            self.session
+                .as_ref()
+                .is_some_and(|session| session.organizer_enabled),
+        )
+    }
+}
+
 fn fit_viewport(
-    view: Navigation,
+    view: SceneView,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut scale: ResMut<UiScale>,
     ui: Res<ObserverUiState>,
@@ -2331,6 +2355,7 @@ fn fit_viewport(
     let Ok(window) = windows.single() else {
         return;
     };
+    let scene = view.scene();
     // Use logical window dimensions so platform DPI is not counted twice.
     // Keep the compact layout intact and enlarge the whole interface at Full HD.
     let fitted = (window.width() / 1366.0)
@@ -2361,9 +2386,7 @@ fn fit_viewport(
         })
     });
     for (region, mut node) in &mut regions {
-        let rect = if view.workspace() == Some(Workspace::Organizer)
-            && matches!(region, ObserverRegion::History)
-        {
+        let rect = if scene == Workspace::Organizer && matches!(region, ObserverRegion::History) {
             scene_rect.map_or(layout.world, |rect| {
                 Rect::from_corners(rect.min / scale.0, rect.max / scale.0)
             })
@@ -2383,7 +2406,7 @@ fn fit_viewport(
             node.height = height;
         }
     }
-    let rect = if view.workspace() == Some(Workspace::Organizer) {
+    let rect = if scene == Workspace::Organizer {
         scene_rect.unwrap_or_else(|| {
             Rect::from_corners(layout.world.min * scale.0, layout.world.max * scale.0)
         })
@@ -2821,6 +2844,39 @@ pub(crate) mod tests {
     use bevy::input_focus::InputFocus;
     use bevy::ui::UiSystems;
     use uuid::Uuid;
+
+    #[test]
+    fn the_chrome_behind_the_comparison_page_is_that_of_the_campaigns_workspace() {
+        for organizer in [false, true] {
+            let mut app = App::new();
+            let mut session = support::continuable_session();
+            session.organizer_enabled = organizer;
+            app.insert_resource(session)
+                .add_systems(Update, show_observer_chrome);
+            let map = app
+                .world_mut()
+                .spawn((Node::default(), ObserverChrome { organizer: false }))
+                .id();
+            let board = app
+                .world_mut()
+                .spawn((Node::default(), ObserverChrome { organizer: true }))
+                .id();
+            support::place_at(
+                &mut app,
+                NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
+            );
+            app.update();
+            let shown = |app: &App, entity| {
+                app.world()
+                    .get::<Node>(entity)
+                    .expect("the chrome node")
+                    .display
+                    == Display::Flex
+            };
+            assert_eq!(shown(&app, map), !organizer, "the map's chrome");
+            assert_eq!(shown(&app, board), organizer, "the organizer's chrome");
+        }
+    }
 
     #[test]
     fn interface_scale_follows_window_resize_for_readable_full_hd() {

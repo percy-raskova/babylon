@@ -549,7 +549,7 @@ fn paint_cards(
     mut texts: Query<(&CardLine, &mut Text)>,
     mut costs: Query<(&CardCost, &mut TextSpan)>,
 ) {
-    if scope.view.workspace() != Some(Workspace::Organizer) {
+    if scope.view.scene(scope.session.organizer_enabled) != Workspace::Organizer {
         return;
     }
     if !(scope.client.is_changed()
@@ -708,7 +708,7 @@ fn paint_bulletin(
     mut panels: Query<&mut Node, With<DispatchPanel>>,
     mut text: Query<(&mut Text, Option<&PeriodTitle>, Option<&TextPart>)>,
 ) {
-    if scope.view.workspace() != Some(Workspace::Organizer)
+    if scope.view.scene(scope.session.organizer_enabled) != Workspace::Organizer
         || !(scope.client.is_changed() || scope.session.is_changed() || scope.view.is_changed())
     {
         return;
@@ -753,7 +753,7 @@ fn paint_portraits(
     let Some(assets) = assets else {
         return;
     };
-    if scope.view.workspace() != Some(Workspace::Organizer) {
+    if scope.view.scene(scope.session.organizer_enabled) != Workspace::Organizer {
         return;
     }
     for (portrait_node, mut image, mut node) in &mut images {

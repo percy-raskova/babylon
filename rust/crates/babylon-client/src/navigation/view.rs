@@ -85,11 +85,16 @@ impl Navigation<'_> {
         self.workspace.as_ref().map(|state| *state.get())
     }
 
-    /// Whether the map's scene is built: on the map, and outside a game, where no workspace
-    /// exists and the comparison page shows the world around its panel.
+    /// The workspace whose scene the world is drawn as: the workspace in a game, and outside
+    /// a game the workspace the campaign opens in.
+    ///
+    /// The comparison page has no cover, so the world shows around its panel while no
+    /// workspace exists. Systems that build or lay out the scene ask this. A system that acts
+    /// for the player asks [`Self::workspace`].
     #[must_use]
-    pub fn draws_map(&self) -> bool {
-        matches!(self.workspace(), None | Some(Workspace::Map))
+    pub fn scene(&self, organizer_campaign: bool) -> Workspace {
+        self.workspace()
+            .unwrap_or(Workspace::opening(organizer_campaign))
     }
 
     /// The rail of the map; `None` off the map.

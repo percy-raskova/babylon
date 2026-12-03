@@ -5,7 +5,8 @@ use bevy::prelude::*;
 
 use super::intent::Navigate;
 use super::reducer::NavigationSet;
-use super::state::Perspective;
+use super::snapshot::NavigationSnapshot;
+use super::state::{Perspective, Workspace};
 use super::support;
 use super::view::Navigation;
 use crate::observer::ObserverSession;
@@ -123,3 +124,36 @@ const KEY_READERS: [&str; 12] = [
     "session_log.rs",
     "visit_history/history.rs",
 ];
+
+/// The scene workspace `Navigation::scene` answered in the frame, for each kind of campaign.
+#[derive(Resource, Default)]
+struct Scenes(Option<(Workspace, Workspace)>);
+
+fn record_scenes(position: Navigation, mut scenes: ResMut<Scenes>) {
+    scenes.0 = Some((position.scene(false), position.scene(true)));
+}
+
+#[test]
+fn outside_a_game_the_scene_is_the_workspace_the_campaign_opens_in() {
+    let mut app = support::navigation_app();
+    app.init_resource::<Scenes>()
+        .add_systems(Update, record_scenes.after(NavigationSet::AfterInstall));
+    for position in support::positions() {
+        support::put_at(&mut app, position);
+        app.update();
+        let expected = match position.workspace() {
+            Some(workspace) => (workspace, workspace),
+            None => (Workspace::Map, Workspace::Organizer),
+        };
+        assert_eq!(app.world().resource::<Scenes>().0, Some(expected));
+    }
+    for place in support::places() {
+        support::put_at(&mut app, NavigationSnapshot::in_game_at(place));
+        app.update();
+        let workspace = place.workspace();
+        assert_eq!(
+            app.world().resource::<Scenes>().0,
+            Some((workspace, workspace))
+        );
+    }
+}

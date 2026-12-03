@@ -740,7 +740,10 @@ fn rebuild(
     for entity in &old {
         commands.entity(entity).despawn();
     }
-    if !observation.position.draws_map()
+    if observation
+        .position
+        .scene(observation.session.organizer_enabled)
+        != Workspace::Map
         || matches!(observation.ui.lens, crate::map_economy_lens::MapLens::Money)
         || observation.ui.road_layer == RoadLayer::EconomyNetwork
     {

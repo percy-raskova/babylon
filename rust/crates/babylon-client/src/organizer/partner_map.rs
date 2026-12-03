@@ -228,7 +228,7 @@ pub(super) fn paint(
         return;
     }
     let mut markers = Vec::new();
-    if scope.view.workspace() == Some(Workspace::Organizer)
+    if scope.view.scene(scope.session.organizer_enabled) == Workspace::Organizer
         && scope.session.organizer_enabled
         && scope.client.inspector == OrganizerInspector::Closed
         && scope.client.scene_mode == OrganizerSceneMode::Places

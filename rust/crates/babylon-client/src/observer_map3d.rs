@@ -318,9 +318,11 @@ fn update_observation(
     let frame = input.frame.for_session(&input.session);
     let projection = map_economy_lens::project_map_lens(frame, &input.ui.lens);
     let maximum = projection.maximum();
+    // Outside a game the slabs keep the look of the workspace the campaign opens in.
+    let scene = input.view.scene(input.session.organizer_enabled);
     for (county, mut transform, material) in &mut counties {
         let value = projection.county(&county.fips).value();
-        let target_height = if input.view.workspace() == Some(Workspace::Organizer) {
+        let target_height = if scene == Workspace::Organizer {
             BASE_HEIGHT
         } else {
             height(value, maximum)
@@ -328,22 +330,21 @@ fn update_observation(
         if (data_changed || input.view.is_changed()) && transform.scale.y.ne(&target_height) {
             transform.scale.y = target_height;
         }
-        let color = if input.view.workspace() == Some(Workspace::Organizer)
-            || matches!(input.ui.lens, MapLens::Relationships)
-        {
-            county_palette::color(&county.fips)
-        } else if matches!(input.ui.lens, MapLens::Money) {
-            theme::LAND
-        } else {
-            value.map_or(theme::GRAY, |value| {
-                let weight = maximum
-                    .filter(|maximum| *maximum > 0)
-                    .map_or(0.0, |maximum| {
-                        (value as f64 / maximum as f64).clamp(0.0, 1.0) as f32
-                    });
-                theme::BLUE.mix(&theme::YELLOW, weight)
-            })
-        };
+        let color =
+            if scene == Workspace::Organizer || matches!(input.ui.lens, MapLens::Relationships) {
+                county_palette::color(&county.fips)
+            } else if matches!(input.ui.lens, MapLens::Money) {
+                theme::LAND
+            } else {
+                value.map_or(theme::GRAY, |value| {
+                    let weight = maximum
+                        .filter(|maximum| *maximum > 0)
+                        .map_or(0.0, |maximum| {
+                            (value as f64 / maximum as f64).clamp(0.0, 1.0) as f32
+                        });
+                    theme::BLUE.mix(&theme::YELLOW, weight)
+                })
+            };
         if data_changed || input.view.is_changed() {
             if let Some(mut material) = materials.get_mut(&material.0) {
                 material.base_color = color;
@@ -800,6 +801,7 @@ fn frame_organizer_counties(
 struct CameraView<'w> {
     geometry: Res<'w, MapGeometry>,
     view: Navigation<'w>,
+    session: Option<Res<'w, ObserverSession>>,
     viewport: Res<'w, ObserverViewport>,
     atlas: Option<Res<'w, CountyAtlas>>,
     scope: Option<Res<'w, CountyMapScope>>,
@@ -821,12 +823,15 @@ fn sync_camera(
     let CameraView {
         geometry,
         view,
+        session,
         viewport,
         atlas,
         scope,
         mut selected,
     } = input;
-    if view.workspace() == Some(Workspace::Organizer) && saved.is_none() {
+    // Outside a game the camera keeps the scene of the workspace the campaign opens in.
+    let scene = view.scene(session.is_some_and(|session| session.organizer_enabled));
+    if scene == Workspace::Organizer && saved.is_none() {
         if let (Some(atlas), Some(scope)) = (atlas.as_ref(), scope.as_ref()) {
             if let Some((target, extent, index)) = wayne_focus(atlas, scope, &geometry) {
                 *saved = Some(orbit.clone());
@@ -839,7 +844,7 @@ fn sync_camera(
                 }
             }
         }
-    } else if view.workspace() != Some(Workspace::Organizer) {
+    } else if scene != Workspace::Organizer {
         if let Some(old) = saved.take() {
             *orbit = old;
         }
@@ -847,9 +852,9 @@ fn sync_camera(
     let Ok((mut camera, mut transform, mut projection)) = cameras.single_mut() else {
         return;
     };
-    // Only the production view has another camera. Outside a game no workspace exists and
-    // the map stays drawn: the comparison page shows the world around its panel.
-    let active = view.workspace() != Some(Workspace::Production);
+    // Only the production view has another camera: the comparison page shows the world
+    // around its panel.
+    let active = scene != Workspace::Production;
     if camera.is_active != active {
         camera.is_active = active;
     }

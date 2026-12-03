@@ -1,5 +1,5 @@
 //! Independent vectors for recurring demand, consumption, firm plans and prices.
-use babylon_tick::material_world::{decode_material_receipts, MaterialWorldError};
+use babylon_tick::material_world::{self, MaterialWorldError};
 
 const DOMAIN: &[u8] = b"babylon.material-tick-receipts.v20\0";
 
@@ -80,7 +80,7 @@ fn recurring_families_admit_complete_independent_vectors() {
     ] {
         assert_eq!(row.len(), width);
         assert!(
-            decode_material_receipts(&envelope(tag, &[row])).is_ok(),
+            material_world::decode_material_receipts(&envelope(tag, &[row])).is_ok(),
             "family {tag}"
         );
     }
@@ -92,13 +92,13 @@ fn zero_admission_and_unmet_need_remain_valid_evidence() {
     for index in 4..=7 {
         row = changed_u64(&row, 160 + index * 8, 0);
     }
-    assert!(decode_material_receipts(&envelope(14, &[row])).is_ok());
+    assert!(material_world::decode_material_receipts(&envelope(14, &[row])).is_ok());
     let row = words(&[1, 3, 4], &[7, 6, 0, 0, 6, 0]);
-    assert!(decode_material_receipts(&envelope(15, &[row])).is_ok());
+    assert!(material_world::decode_material_receipts(&envelope(15, &[row])).is_ok());
     let row = changed_u64(&procurement(), 200, 0);
-    assert!(decode_material_receipts(&envelope(16, &[row])).is_ok());
+    assert!(material_world::decode_material_receipts(&envelope(16, &[row])).is_ok());
     let row = words(&[1, 2], &[7, 8, 0, 0, 4, 4, 0]);
-    assert!(decode_material_receipts(&envelope(17, &[row])).is_ok());
+    assert!(material_world::decode_material_receipts(&envelope(17, &[row])).is_ok());
 }
 
 #[test]
@@ -127,7 +127,10 @@ fn recurring_quantities_refuse_false_partitions_periods_and_overflow() {
         (17, plan(), 112, 9),
     ] {
         assert_eq!(
-            decode_material_receipts(&envelope(tag, &[changed_u64(&row, offset, value)])),
+            material_world::decode_material_receipts(&envelope(
+                tag,
+                &[changed_u64(&row, offset, value)]
+            )),
             Err(MaterialWorldError::Wire),
             "family {tag}, offset {offset}"
         );
@@ -138,12 +141,12 @@ fn recurring_quantities_refuse_false_partitions_periods_and_overflow() {
 fn procurement_refuses_self_purchase_and_nonpositive_or_unpayable_prices() {
     let mut row = procurement();
     row[64..96].copy_from_slice(&[1; 32]);
-    assert!(decode_material_receipts(&envelope(16, &[row])).is_err());
+    assert!(material_world::decode_material_receipts(&envelope(16, &[row])).is_err());
     for (tag, original, offset) in [(14, demand(), 224), (16, procurement(), 208)] {
         for value in [0, -1, i128::MAX] {
             let mut row = original.clone();
             row[offset..offset + 16].copy_from_slice(&value.to_be_bytes());
-            assert!(decode_material_receipts(&envelope(tag, &[row])).is_err());
+            assert!(material_world::decode_material_receipts(&envelope(tag, &[row])).is_err());
         }
     }
 }
@@ -158,7 +161,7 @@ fn price_reasons_preserve_direction_without_claiming_absent_policy_bounds() {
         price(4, 11, 10, 0, 2),
         price(4, 11, 11, 0, 2),
     ] {
-        assert!(decode_material_receipts(&envelope(18, &[row])).is_ok());
+        assert!(material_world::decode_material_receipts(&envelope(18, &[row])).is_ok());
     }
     for row in [
         price(0, 11, 11, 0, 0),
@@ -172,7 +175,7 @@ fn price_reasons_preserve_direction_without_claiming_absent_policy_bounds() {
         price(4, 11, 10, 0, 0),
         price(1, 0, 0, 0, 0),
     ] {
-        assert!(decode_material_receipts(&envelope(18, &[row])).is_err());
+        assert!(material_world::decode_material_receipts(&envelope(18, &[row])).is_err());
     }
 }
 
@@ -185,7 +188,11 @@ fn recurring_keys_are_unique_and_strictly_canonical() {
         (17, plan()),
         (18, price(1, 11, 11, 0, 0)),
     ] {
-        assert!(decode_material_receipts(&envelope(tag, &[row.clone(), row.clone()])).is_err());
+        assert!(material_world::decode_material_receipts(&envelope(
+            tag,
+            &[row.clone(), row.clone()]
+        ))
+        .is_err());
         let mut later = row.clone();
         let key_offset = if tag == 16 { 32 } else { 0 };
         later[key_offset..key_offset + 32].fill(9);
@@ -195,8 +202,12 @@ fn recurring_keys_are_unique_and_strictly_canonical() {
         if tag == 16 {
             later[..32].fill(9);
         }
-        assert!(decode_material_receipts(&envelope(tag, &[row.clone(), later.clone()])).is_ok());
-        assert!(decode_material_receipts(&envelope(tag, &[later, row])).is_err());
+        assert!(material_world::decode_material_receipts(&envelope(
+            tag,
+            &[row.clone(), later.clone()]
+        ))
+        .is_ok());
+        assert!(material_world::decode_material_receipts(&envelope(tag, &[later, row])).is_err());
     }
 }
 
@@ -205,7 +216,7 @@ fn quoted_order_ids_remain_unique_even_under_distinct_policy_keys() {
     for (tag, row, offset) in [(14, demand(), 0), (16, procurement(), 32)] {
         let mut later = row.clone();
         later[offset..offset + 32].fill(9);
-        assert!(decode_material_receipts(&envelope(tag, &[row, later])).is_err());
+        assert!(material_world::decode_material_receipts(&envelope(tag, &[row, later])).is_err());
     }
 }
 
@@ -214,16 +225,16 @@ fn recurring_envelope_refuses_previous_schema_wrong_tags_and_every_truncated_pre
     let bytes = envelope(14, &[demand()]);
     for end in 0..bytes.len() {
         assert!(
-            decode_material_receipts(&bytes[..end]).is_err(),
+            material_world::decode_material_receipts(&bytes[..end]).is_err(),
             "length {end}"
         );
     }
     let mut extra = bytes.clone();
     extra.push(0);
-    assert!(decode_material_receipts(&extra).is_err());
+    assert!(material_world::decode_material_receipts(&extra).is_err());
     let mut wrong_tag = bytes.clone();
     wrong_tag[DOMAIN.len() + 12 + 13 * 9] = 15;
-    assert!(decode_material_receipts(&wrong_tag).is_err());
+    assert!(material_world::decode_material_receipts(&wrong_tag).is_err());
     let mut old = b"babylon.material-tick-receipts.v6\0".to_vec();
     old.extend_from_slice(&6_u32.to_be_bytes());
     old.extend_from_slice(&7_u64.to_be_bytes());
@@ -231,10 +242,10 @@ fn recurring_envelope_refuses_previous_schema_wrong_tags_and_every_truncated_pre
         old.push(tag);
         old.extend_from_slice(&0_u64.to_be_bytes());
     }
-    assert!(decode_material_receipts(&old).is_err());
+    assert!(material_world::decode_material_receipts(&old).is_err());
     let mut old_version = bytes;
     old_version[DOMAIN.len()..DOMAIN.len() + 4].copy_from_slice(&6_u32.to_be_bytes());
-    assert!(decode_material_receipts(&old_version).is_err());
+    assert!(material_world::decode_material_receipts(&old_version).is_err());
 }
 
 #[test]
@@ -249,7 +260,7 @@ fn two_pass_handling_evidence_can_exceed_one_state_table() {
             row
         })
         .collect();
-    assert!(decode_material_receipts(&envelope(7, &rows)).is_ok());
+    assert!(material_world::decode_material_receipts(&envelope(7, &rows)).is_ok());
 }
 
 #[test]
@@ -273,19 +284,18 @@ fn every_family_keeps_its_explicit_row_and_whole_envelope_bounds() {
         let offset = DOMAIN.len() + 12 + usize::from(tag - 1) * 9 + 1;
         bytes[offset..offset + 8].copy_from_slice(&((limit + 1) as u64).to_be_bytes());
         assert_eq!(
-            decode_material_receipts(&bytes),
+            material_world::decode_material_receipts(&bytes),
             Err(MaterialWorldError::ByteLimit),
             "family {tag}"
         );
     }
     let mut bytes = envelope(0, &[]);
     bytes.resize(MAX_MATERIAL_TICK_RECEIPT_BYTES + 1, 0);
-    assert!(decode_material_receipts(&bytes).is_err());
+    assert!(material_world::decode_material_receipts(&bytes).is_err());
 }
 
 #[test]
 fn the_stored_record_keeps_its_service_receipt_and_company_basis_limits() {
-    use babylon_tick::material_world;
     assert_eq!(material_world::receipt_row_limit(19), 196_608);
     assert_eq!(material_world::receipt_row_limit(38), 1_769_472);
 }
@@ -320,7 +330,7 @@ fn goods_cost_wire_admits_exclusive_direct_claims_and_refuses_impossible_reason_
         ),
         cost_claim(price(2, 1, 1, 0, 0), 2, 2, 0, 0), // Actual free units, not unavailable evidence.
     ] {
-        assert!(decode_material_receipts(&envelope(18, &[row])).is_ok());
+        assert!(material_world::decode_material_receipts(&envelope(18, &[row])).is_ok());
     }
     for row in [
         cost_claim(price(5, 11, 12, 0, 3), 0, 0, 0, 0),
@@ -336,7 +346,7 @@ fn goods_cost_wire_admits_exclusive_direct_claims_and_refuses_impossible_reason_
         cost_claim(price(2, 11, 11, 0, 3), 1, 2, 23, 0),
         cost_claim(price(4, 11, 10, 0, 3), 2, 4, 40, 8),
     ] {
-        assert!(decode_material_receipts(&envelope(18, &[row])).is_err());
+        assert!(material_world::decode_material_receipts(&envelope(18, &[row])).is_err());
     }
 }
 
@@ -344,13 +354,13 @@ fn goods_cost_wire_admits_exclusive_direct_claims_and_refuses_impossible_reason_
 fn goods_cost_wire_refuses_prior_receipt_version_and_every_truncated_cost_prefix() {
     let bytes = envelope(18, &[cost_claim(price(5, 11, 12, 0, 3), 1, 2, 23, 0)]);
     for end in 0..bytes.len() {
-        assert!(decode_material_receipts(&bytes[..end]).is_err());
+        assert!(material_world::decode_material_receipts(&bytes[..end]).is_err());
     }
     let mut previous = bytes.clone();
     previous[DOMAIN.len()..DOMAIN.len() + 4].copy_from_slice(&12_u32.to_be_bytes());
-    assert!(decode_material_receipts(&previous).is_err());
+    assert!(material_world::decode_material_receipts(&previous).is_err());
     previous[DOMAIN.len() - 2] = b'2';
-    assert!(decode_material_receipts(&previous).is_err());
+    assert!(material_world::decode_material_receipts(&previous).is_err());
 }
 
 /// A period stores one wear receipt for each installed cohort it wore, so the wear family (tag 31) takes the
@@ -359,14 +369,16 @@ fn goods_cost_wire_refuses_prior_receipt_version_and_every_truncated_cost_prefix
 #[test]
 fn wear_receipts_take_the_installed_cohorts_bound() {
     use babylon_material_circuit::{MAX_INSTALLED_EQUIPMENT_COHORTS, MAX_MATERIAL_CIRCUIT_ROWS};
-    use babylon_tick::material_world::receipt_row_limit;
     assert_eq!(MAX_INSTALLED_EQUIPMENT_COHORTS, 524_288);
-    assert_eq!(receipt_row_limit(30), MAX_INSTALLED_EQUIPMENT_COHORTS);
+    assert_eq!(
+        material_world::receipt_row_limit(30),
+        MAX_INSTALLED_EQUIPMENT_COHORTS
+    );
     let with_count = |count: usize| {
         let mut bytes = envelope(0, &[]);
         let offset = DOMAIN.len() + 12 + 30 * 9 + 1;
         bytes[offset..offset + 8].copy_from_slice(&(count as u64).to_be_bytes());
-        decode_material_receipts(&bytes)
+        material_world::decode_material_receipts(&bytes)
     };
     for count in [
         MAX_MATERIAL_CIRCUIT_ROWS + 1,

@@ -98,6 +98,8 @@ pub(crate) fn requests(
     };
     let requirements = super::input_requirements(catalog, state, false)?;
     let shares = super::required_inputs(catalog, &requirements)?;
+    // Service inputs from the market (PER-370): a business's request carries no cash floor.
+    let no_floor = super::rematch::asked_for(catalog);
     let mut result = Vec::new();
     for p in &catalog.service_inputs {
         result.push(Request {
@@ -116,7 +118,11 @@ pub(crate) fn requests(
                 .get(&(p.buyer_site_id, p.provider_site_id, p.good_id, p.unit_id))
                 .copied()
                 .unwrap_or(0),
-            floor: p.cash_floor,
+            floor: if no_floor {
+                Currency::from_micro_units(0)
+            } else {
+                p.cash_floor
+            },
             tier: None,
         });
     }
@@ -401,14 +407,18 @@ fn receipt(order: &ServiceOrder, requested: u64, price: Currency) -> ServicePerf
 /// out of the order is last, and is shared in proportion as it always was.
 type StageKey = (usize, SiteId, GoodId, UnitId);
 
-fn phase_of(catalog: &MaterialCatalog, good: GoodId, unit: UnitId) -> Result<ServiceStage> {
+pub(super) fn phase_of(
+    catalog: &MaterialCatalog,
+    good: GoodId,
+    unit: UnitId,
+) -> Result<ServiceStage> {
     match super::kind(catalog, good, unit)? {
         CommodityKind::PeriodService { stage: found } => Ok(found),
         CommodityKind::Storable { .. } => Err(MaterialCircuitError::ServiceInvariant),
     }
 }
 
-fn market_policy(catalog: &MaterialCatalog) -> Result<&MarketClearingPolicy> {
+pub(super) fn market_policy(catalog: &MaterialCatalog) -> Result<&MarketClearingPolicy> {
     catalog
         .market_clearing
         .as_ref()
@@ -705,7 +715,7 @@ fn price_stage_market(
 }
 
 /// Fund one order of a request, or only its receipt when nothing was bought.
-fn book_order(
+pub(super) fn book_order(
     state: &mut MaterialCircuitState,
     order_ids: &mut BTreeSet<OrderId>,
     request: &Request,
@@ -989,7 +999,8 @@ fn shared_request(custom: &SharedCustom, request: &Request) -> bool {
 }
 
 /// The products of a phase that a household's shared request reaches: what a provider of one may be carried
-/// to, so its batches are not capped by its own buyers' funded asks (C6).
+/// to, so its batches are not capped by its own buyers' funded asks (C6). Where the policy takes service inputs
+/// from the market, every product of the phase in the order of paying is open as well.
 pub(super) fn carry_open(
     catalog: &MaterialCatalog,
     requests: &[Request],
@@ -1001,6 +1012,9 @@ pub(super) fn carry_open(
         if members.iter().any(|r| shared_request(custom, r)) {
             open.insert((provider, good, unit));
         }
+    }
+    if super::rematch::asked_for(catalog) {
+        super::rematch::offering(catalog, phase, &mut open)?;
     }
     Ok(open)
 }
@@ -1081,6 +1095,16 @@ pub(super) fn admit_stage(
             custom.end_run();
         }
         at = end;
+    }
+    if super::rematch::asked_for(catalog) {
+        super::rematch::rematch(
+            catalog,
+            state,
+            requests,
+            (phase, potential),
+            &mut order_ids,
+            (&mut *performance, &mut *movements),
+        )?;
     }
     performance.sort_by_key(|r| r.order_id);
     state.service_orders.sort_by_key(|r| r.order_id);

@@ -32,6 +32,7 @@ pub fn market_policy(
             policy.plans_from_spare_money = true;
             policy.adjustments = rules_of(set);
         }
+        policy.service_inputs_from_the_market = matches!(set, RuleSet::CountryMarketInputs);
         return Ok(Some(policy));
     }
     if matches!(set, RuleSet::None) {
@@ -55,6 +56,7 @@ pub fn market_policy(
         paying_order,
         household_wants: Vec::new(),
         plans_from_spare_money: !matches!(set, RuleSet::Market),
+        service_inputs_from_the_market: matches!(set, RuleSet::CountryMarketInputs),
         restock_by_shares: false,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
@@ -80,7 +82,7 @@ pub fn rules_of(set: RuleSet) -> Vec<AdjustmentRule> {
             AdjustmentRule::OwnerRestart { outlay_periods: 2 },
             AdjustmentRule::GoodsStepDown,
         ],
-        RuleSet::Country => vec![
+        RuleSet::Country | RuleSet::CountryMarketInputs => vec![
             AdjustmentRule::HiringWithinMeans,
             AdjustmentRule::SeekingInPlace,
             AdjustmentRule::StopWithoutPay,

@@ -39,7 +39,8 @@ The player advances in four-week periods. Each advance resolves one 28-day
 simulation tick and then pauses. Continuous play waits for each committed
 observation before requesting the next period. Important developments also
 pause play for a closer look. Thirteen periods form a 52-week model year;
-periods do not claim to be calendar months.
+periods do not claim to be calendar months. A v1 game runs 260 periods
+(20 years) from founding, then ends and returns the world state.
 A briefing explains what changed, why it matters to the organization,
 and links to records that the player can examine. The player makes the
 strategic judgment.
@@ -128,22 +129,26 @@ The Bevy client observes durable Michigan campaigns and offers the bounded
 Wayne organizer loop. Broader G4 observer and G5 player-agency acceptance remain
 incomplete.
 
-<!-- vale ste.UnapprovedWords = NO -->
-Gate 2 now gives the Rust engine executable phase order, whole-tick atomicity,
+Gate 2 gave the Rust engine executable phase order, whole-tick atomicity,
 combined current-world hashing, role-sensitive causal authority, and atomic
-in-memory audit receipts. The next four executable gates are:
+in-memory audit receipts.
 
-<!-- Vale: each protected item is a governed gate name. -->
-<!-- vale Vale.Terms = NO -->
-<!-- vale ste.UnapprovedWords = NO -->
-<!-- vale ste.NounClusters = NO -->
-1. **PostgreSQL/H3/Archive decision-loop slice**
-1. **Productive & distributive circuit**
-1. **Player agency**
-1. **COVID emergence benchmark**
-<!-- vale Vale.Terms = YES -->
-<!-- vale ste.UnapprovedWords = YES -->
-<!-- vale ste.NounClusters = YES -->
+## Current goal: a playable country
+
+Linear project P-PER-1 tracks the v1 goal, a playable country, in four
+milestones (the Director's ruling of 2026-12-03):
+
+1. **The country holds.** The national economy supplies for 260 periods
+   (PER-370). Then the circuit becomes composable BSL phases (PER-377, ADR339).
+1. **Interface stage 3** (PER-372).
+1. **The pay fight** (PER-371, PER-375, PER-376).
+1. **A Wayne organizer campaign on the country** (PER-366, PER-369).
+
+ADR250's gate list stays as history in Linear's "Old plan" milestones. File new
+work under milestones 1 to 4.
+
+The rulings that shape this goal are in `AGENTS.md` under "Rulings of
+2026-12-03".
 
 ## The system without political economy
 
@@ -326,7 +331,10 @@ This discipline matters because agents can make a complete but disconnected
 subsystem quickly. Unit tests can prove local behavior while the game does not
 use it. Reachability and mutation tests find this defect.
 
-## The road after the four gates
+## The earlier gate plan
+
+This section records ADR250's earlier order as history. Linear's milestones
+1 to 4 set the near-term work.
 
 The productive and distributive circuit follows the decision-loop slice. Player
 agency follows the circuit. The COVID benchmark then checks the shock through

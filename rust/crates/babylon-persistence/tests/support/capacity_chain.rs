@@ -8,10 +8,10 @@
 use super::country_bench::BenchPeriod;
 use super::economy_health;
 use super::first_periods::Facts;
-use super::money_circuit::bn;
+use super::money_circuit;
 use babylon_material_circuit::{
-    equipment_purchase_order_id, AccountId, CommodityKind, EquipmentCohortId, GoodId, MarketMoment,
-    MaterialCatalog, MaterialCircuitState, OrderId, ProcessId, SiteId, UnitId,
+    AccountId, CommodityKind, EquipmentCohortId, GoodId, MarketMoment, MaterialCatalog,
+    MaterialCircuitState, OrderId, ProcessId, SiteId, UnitId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -409,7 +409,7 @@ fn decision_sums(
         }
         if row.admitted_units > 0 {
             carried.orders.insert(
-                equipment_purchase_order_id(row.period, row.process_id),
+                babylon_material_circuit::equipment_purchase_order_id(row.period, row.process_id),
                 (index, price),
             );
         }
@@ -491,7 +491,7 @@ fn capacity_lines(period: u64, capacity: &[Capacity], equipment: &[Equipment]) -
         lines.push(format!(
             "CAPACITY-CHAIN {period} EQUIPMENT {name}: worn in the period {} units (service batches used over a unit's life) carried to output at cost {}, units of cohorts taken out {}; decisions {} of which {} needed {} units by the rule's target (asked: replacement {}, expansion {}); bought {} units for {}; no need by the rule's target at {} decisions, of them {} with capacity under the plan by {} units; needed and not asked (the earnings budget or the purchase ceiling) {} units; asked and not bought for cash {} units, by the company's choice {} units; delivered {} units worth {} at the order's price, still inbound at the decision {}; installation started {} units, completed {} units, in work at the close {} units",
             thousandths(e.worn_milli),
-            bn(e.worn_cost),
+            money_circuit::bn(e.worn_cost),
             e.retired_units,
             e.decisions,
             e.needing,
@@ -499,7 +499,7 @@ fn capacity_lines(period: u64, capacity: &[Capacity], equipment: &[Equipment]) -
             e.replacement,
             e.expansion,
             e.bought,
-            bn(e.bought_value),
+            money_circuit::bn(e.bought_value),
             e.no_need,
             e.no_need_short,
             e.no_need_short_units,
@@ -507,7 +507,7 @@ fn capacity_lines(period: u64, capacity: &[Capacity], equipment: &[Equipment]) -
             e.by_cash,
             e.by_choice,
             e.delivered,
-            bn(e.delivered_value),
+            money_circuit::bn(e.delivered_value),
             e.inbound,
             e.started,
             e.completed,
@@ -690,8 +690,8 @@ fn service_lines(period: u64, sums: &ServiceSums) -> Vec<String> {
             m.short,
             m.short_supply,
             m.short_demand,
-            bn(m.short_at_quote),
-            bn(m.short_paid),
+            money_circuit::bn(m.short_at_quote),
+            money_circuit::bn(m.short_paid),
             m.short_at_commitment,
             m.short_under_commitment,
             m.short_committed,
@@ -705,10 +705,10 @@ fn service_lines(period: u64, sums: &ServiceSums) -> Vec<String> {
             lines.push(format!(
                 "CAPACITY-CHAIN {period} BUYERS of {name}, {kind}: requested {} units worth {} at the posted prices of the open, admitted {} units worth {} and paid {}; in the short markets requested {} admitted {}; requests that got nothing: in a short market with cash at the open above the floor {} ({} units) and at or under it {} ({} units), with no short market and cash above the floor {} ({} units) and at or under it {} ({} units)",
                 b.requested,
-                bn(b.requested_value),
+                money_circuit::bn(b.requested_value),
                 b.admitted,
-                bn(b.admitted_value),
-                bn(b.paid),
+                money_circuit::bn(b.admitted_value),
+                money_circuit::bn(b.paid),
                 b.short_requested,
                 b.short_admitted,
                 n[0].0,

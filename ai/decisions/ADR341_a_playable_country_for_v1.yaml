@@ -1,7 +1,7 @@
 ADR341_a_playable_country_for_v1:
   title: What "playable" means for v1, as a testable finish line, and milestone 4 cut into buildable pieces
   date: '2026-12-03'
-  status: proposed
+  status: accepted
   issue: PER-366
   evidence_class: Designed
   authority:
@@ -47,6 +47,15 @@ ADR341_a_playable_country_for_v1:
     - >-
         Director, 2026-12-03, in the thread that wrote this record: "agree
         this is good for now, we can always iterate and refine later".
+    - >-
+        Director, 2026-12-03 18:10Z, in the project chat: "approve ADR341
+        and PR1104". This accepts the record as written. Every item marked
+        PROPOSED below is approved with it. Items marked OPEN stay open.
+    - >-
+        Director, 2026-12-03 18:10Z, on the economy: "i'll let you decide as
+        long as it makes an engaging, dynamic, and emergent game that will
+        draw people in". Under that delegation the coordinator decided
+        PER-378, PER-379 and PER-380 the same day (see P12).
   context: |
     On 2026-12-03 the Director chose the goal "a playable country" and Linear
     was rebuilt around four milestones (AGENTS.md). Milestone 4, "A Wayne
@@ -68,8 +77,8 @@ ADR341_a_playable_country_for_v1:
   decision: |
     Every item below carries one of four marks. RULED: the Director ruled
     it. WELCOMED: the lead proposed it and the Director welcomed it. PROPOSED:
-    put to the Director or drafted here, not objected to, not confirmed.
-    OPEN: not settled; this record does not settle it.
+    put to the Director or drafted here; approved with this record on
+    2026-12-03. OPEN: not settled; this record does not settle it.
 
     P1. RULED. The v1 goal is a playable country: a 4X political decision
     strategy game whose realism comes from real data, over a real economy in
@@ -125,10 +134,17 @@ ADR341_a_playable_country_for_v1:
     P12. OPEN: the doctrine model (the lead recommended a declared line and a
     practiced line with tracked drift); which edge layer each act travels on
     beyond agitate and strike; the costs of acts in Cadre, Money and
-    Supporters; PER-378, PER-379 and PER-380; whether the tick loop keeps
+    Supporters; whether the tick loop keeps
     state out of Postgres; what perceived threat measures; what each
     founding tendency's documented ending is inside 260 periods; and the
     form in which the world state is returned.
+
+    P13. DECIDED UNDER DELEGATION (no longer open). PER-378, PER-379 and
+    PER-380, decided by the coordinator under the Director's delegation of
+    2026-12-03: any maker fills an equipment order, paid at delivery;
+    orders are bounded by the buyer's free cash; growth is not bounded by
+    the opening; abroad is a mirror economy; public accounts run set
+    budgets, with public debt.
   consequences: |
     Milestone 4 depends on milestone 1. Milestone 1 now requires the economy
     to hold for 260 periods, and it does not yet: the buildable stack loses
@@ -137,8 +153,8 @@ ADR341_a_playable_country_for_v1:
     of milestone 4 that needs a full campaign can be accepted before it
     lands.
 
-    The capital tree (P6) touches PER-379 (equipment orders). It is built
-    after the Director rules PER-379, not before.
+    The capital tree (P6) sits on equipment orders (PER-379, decided under
+    delegation: any maker fills an order, paid at delivery).
 
     The drafted 13-period finish line on Linear's milestone 4 is replaced by
     a pointer to the reference document's acceptance tests.

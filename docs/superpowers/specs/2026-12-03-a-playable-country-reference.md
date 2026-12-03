@@ -1,6 +1,6 @@
 # A playable country: reference
 
-Date: 2026-12-03. Decision record: ADR341 (proposed). Companion explanation:
+Date: 2026-12-03. Decision record: ADR341 (accepted 2026-12-03). Companion explanation:
 [2026-12-03-a-playable-country-explanation.md](2026-12-03-a-playable-country-explanation.md).
 
 This page states what "playable" means for v1, how to test it, the schemas it
@@ -17,6 +17,10 @@ Every item carries one mark.
 | **Welcomed** | The lead proposed it in the interview and the Director welcomed it. |
 | **Proposed** | Put to the Director or drafted here. Not objected to, not confirmed. |
 | **Open** | Not settled. Nothing here settles it. |
+
+The Director approved ADR341 as written on 2026-12-03 ("approve ADR341 and
+PR1104"). Every item marked Proposed below is approved with it. Open items
+stay open.
 
 ## 1. The definition
 
@@ -145,8 +149,8 @@ were filed for this cut, in Backlog under milestone 4.
 | M4.6 | Strike as a player act on the pay fight's resolver. | Milestone 3 | D5, T3, T4 | PER-371 |
 | M4.7 | Non-player acts: capital strike by a business; State repression at the best-connected. | M4.3 | D6, T3 | PER-385 (PER-355 is wider) |
 | M4.8 | The node schema and the doctrine tree (about 12 nodes). | Doctrine model ruling, M4.3 | D8, T6 | PER-386 |
-| M4.9 | The State tree (6 nodes) on budget and perceived threat. | PER-380, perceived-threat ruling, M4.8's schema | D8, T6 | PER-387 |
-| M4.10 | Capital techniques: two per industry, adopted from realized surplus. | M1, PER-379 ruling, M4.8's schema | D8, T6 | PER-388 (related: PER-338) |
+| M4.9 | The State tree (6 nodes) on budget and perceived threat. | Perceived-threat ruling, M4.8's schema (PER-380 decided: set budgets, public debt) | D8, T6 | PER-387 |
+| M4.10 | Capital techniques: two per industry, adopted from realized surplus. | M1, M4.8's schema (PER-379 decided: any maker, paid at delivery) | D8, T6 | PER-388 (related: PER-338) |
 | M4.11 | Households and population groups on the national world. | M1 | D4, D6 | PER-369, PER-366 |
 | M4.12 | The acceptance harness: T1, T2, T8 as commands; T9 as a playtest script. | M4.1 | T1, T2, T8, T9 | PER-389 |
 
@@ -162,7 +166,7 @@ None of these is settled here.
 | O1 | The doctrine model. | The lead recommended a declared line plus a practiced line, with drift tracked between them. Not ruled. |
 | O2 | Which edge layer each act travels on, beyond agitate (hex adjacency) and strike (supply and employment). | Not ruled. |
 | O3 | The cost of each act in Cadre, Money and Supporters. | No cost per cell is stated anywhere; Rust has one `ActionBudget` number and organizer hours. |
-| O4 | PER-378 (how abroad spends), PER-379 (equipment orders and growth), PER-380 (public accounts). | Another thread is answering them from the text of Capital. |
+| O4 | PER-378 (how abroad spends), PER-379 (equipment orders and growth), PER-380 (public accounts). | **Decided** under the Director's delegation on 2026-12-03, no longer open: any maker fills an equipment order, paid at delivery; orders bounded by the buyer's free cash; growth not bounded by the opening; abroad is a mirror economy; public accounts run set budgets with public debt. |
 | O5 | Whether the tick loop keeps state out of Postgres. | A principle was given in the interview, not checked against the code. |
 | O6 | What perceived threat measures, for the State tree. | Not ruled. |
 | O7 | What each founding tendency's documented ending is inside 260 periods (T8). | The docs' four endgames (porch-02 §15) are basins, not mapped to tendencies, and the docs' clock started at the Party's founding, not the circle's. D2 offers one tendency, so T8 also needs the other three as start choices. |
@@ -173,5 +177,4 @@ None of these is settled here.
 Milestone 1 now requires the economy to hold for 260 periods. It does not yet.
 The best buildable-only stack loses about 1.1% a period, and no run passes
 period 22 until the equipment cohort table stops filling. The PER-370 repair
-thread owns this. T1, T2, T8 and T9 cannot pass before it lands, and M4.10
-waits for the Director's ruling on PER-379 as well.
+thread owns this. T1, T2, T8 and T9 cannot pass before it lands.

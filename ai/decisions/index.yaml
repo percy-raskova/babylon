@@ -39,7 +39,7 @@ decisions:
     file: ADR339_material_circuit_as_composable_phases.yaml
   ADR341_a_playable_country_for_v1:
     title: What "playable" means for v1, as a testable finish line, and milestone 4 cut into buildable pieces
-    status: proposed
+    status: accepted
     date: '2026-12-03'
     file: ADR341_a_playable_country_for_v1.yaml
   ADR352_in_game_wiki_card_contract:

@@ -1,6 +1,6 @@
 # A playable country: explanation
 
-Date: 2026-12-03. Decision record: ADR341 (proposed). The definition, the
+Date: 2026-12-03. Decision record: ADR341 (accepted 2026-12-03). The definition, the
 acceptance tests, the schemas and the breakdown are in
 [2026-12-03-a-playable-country-reference.md](2026-12-03-a-playable-country-reference.md).
 This page says why they take the shape they do. The marks (Ruled, Welcomed,
@@ -106,7 +106,7 @@ The lead offered three drivers: a clock, the budget or perceived threat. The
 Director chose a combination of budget and perceived threat (Ruled). Threat gives
 pressure without a timer, so the State escalates because of what the player and
 others do. Budget ties repression to the public accounts, so repression competes
-with transfers for the same money. That is why M4.9 needs PER-380 ruled first,
+with transfers for the same money. That is why M4.9 rests on PER-380 (now decided: set budgets with public debt),
 and why "perceived threat" still needs a measure (Open, O6).
 
 Appropriating State tech was discarded (Ruled).
@@ -124,7 +124,7 @@ unemployment in a place. Two techniques per industry, the core and periphery
 pair, is the smallest form that still shows this.
 
 It also means the capital tree sits on top of equipment orders, the subject of
-PER-379. M4.10 waits for that ruling.
+PER-379, now decided: any maker fills an order, paid at delivery.
 
 ## Why the breakdown is ordered as it is
 

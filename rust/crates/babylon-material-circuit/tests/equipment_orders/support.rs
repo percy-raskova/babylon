@@ -73,10 +73,15 @@ pub struct Maker {
 
 /// The rules of PER-379 a world's market policy sets.
 #[derive(Clone, Copy, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag a rule, as the market policy has them"
+)]
 pub struct Rules {
     pub free_cash: bool,
     pub any_maker: bool,
     pub paid_at_delivery: bool,
+    pub without_ceiling: bool,
 }
 
 /// The world as a test writes it.
@@ -214,6 +219,7 @@ impl World {
                 equipment_from_any_maker: self.rules.any_maker,
                 inputs_follow_labour: false,
                 equipment_paid_at_delivery: self.rules.paid_at_delivery,
+                equipment_without_opening_ceiling: self.rules.without_ceiling,
                 restock_by_shares: false,
                 adjustments: Vec::new(),
                 household_shares: Vec::new(),

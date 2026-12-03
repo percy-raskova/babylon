@@ -154,6 +154,7 @@ fn a_merchant_stops_at_its_own_price_less_handling() {
         wanted: 100,
         hours: 10,
         route_units: 1_000_000,
+        plan: 0,
     };
     let maker = Buyer::maker(support::dollars(1_000_000), support::dollars(133), 100);
     let fixture = Restock::new(vec![supplier(150)], vec![merchant, maker]);

@@ -11,3 +11,6 @@ mod any_maker;
 
 #[path = "equipment_orders/paid_at_delivery.rs"]
 mod paid_at_delivery;
+
+#[path = "equipment_orders/without_ceiling.rs"]
+mod without_ceiling;

@@ -46,13 +46,14 @@ const SHARED_CUSTOM_CATALOG_SCHEMA_VERSION: u16 = 12;
 /// A5 (plans through the chain), whose draft claims it.
 const MARKET_INPUTS_CATALOG_SCHEMA_VERSION: u16 = 14;
 
-/// The four rules of PER-379, each a flag of the market policy. A policy that sets one writes its version
+/// The five rules of PER-379, each a flag of the market policy. A policy that sets one writes its version
 /// right after the domain bytes and after 14, in rising order, before every other version, then every byte the
 /// same catalog writes without it.
 const FREE_CASH_EQUIPMENT_CATALOG_SCHEMA_VERSION: u16 = 15;
 const ANY_MAKER_EQUIPMENT_CATALOG_SCHEMA_VERSION: u16 = 16;
 const INPUTS_FOLLOW_LABOUR_CATALOG_SCHEMA_VERSION: u16 = 17;
 const EQUIPMENT_PAID_AT_DELIVERY_CATALOG_SCHEMA_VERSION: u16 = 18;
+const EQUIPMENT_WITHOUT_CEILING_CATALOG_SCHEMA_VERSION: u16 = 19;
 
 fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
     catalog
@@ -321,6 +322,10 @@ fn append_tail_versions(
             (
                 policy.equipment_paid_at_delivery,
                 EQUIPMENT_PAID_AT_DELIVERY_CATALOG_SCHEMA_VERSION,
+            ),
+            (
+                policy.equipment_without_opening_ceiling,
+                EQUIPMENT_WITHOUT_CEILING_CATALOG_SCHEMA_VERSION,
             ),
         ] {
             if asked {

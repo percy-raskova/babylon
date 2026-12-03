@@ -11,7 +11,7 @@ mod makers;
 
 mod model;
 
-mod need;
+pub(crate) mod need;
 
 mod receipts;
 

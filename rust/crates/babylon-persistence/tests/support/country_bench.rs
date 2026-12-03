@@ -46,7 +46,7 @@ pub enum RuleSet {
     CountryMended(Parts),
 }
 
-/// Which of the four rules of PER-379 a set asks for, one bit each.
+/// Which of the rules of PER-379 a set asks for, one bit each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Parts(u8);
 
@@ -61,6 +61,8 @@ impl Parts {
     pub const FREE_CASH: Self = Self(4);
     /// Inputs follow the labour employed.
     pub const FOLLOW_LABOUR: Self = Self(8);
+    /// The opening's most machines is not read (asked as "5").
+    pub const NO_CEILING: Self = Self(16);
 
     /// Both sets of rules.
     pub const fn and(self, other: Self) -> Self {
@@ -72,9 +74,9 @@ impl Parts {
         self.0 & other.0 == other.0
     }
 
-    /// The set's name: the parts by number, in rising order.
+    /// The set's name: the parts by number, in rising order, then whether the ceiling is set aside.
     const fn name(self) -> &'static str {
-        const NAMES: [&str; 16] = [
+        const NAMES: [&str; 32] = [
             "country-mended",
             "country-mended-part-1",
             "country-mended-part-2",
@@ -91,8 +93,24 @@ impl Parts {
             "country-mended-parts-1-3-4",
             "country-mended-parts-2-3-4",
             "country-mended-parts-1-2-3-4",
+            "country-mended-no-ceiling",
+            "country-mended-part-1-no-ceiling",
+            "country-mended-part-2-no-ceiling",
+            "country-mended-parts-1-2-no-ceiling",
+            "country-mended-part-3-no-ceiling",
+            "country-mended-parts-1-3-no-ceiling",
+            "country-mended-parts-2-3-no-ceiling",
+            "country-mended-parts-1-2-3-no-ceiling",
+            "country-mended-part-4-no-ceiling",
+            "country-mended-parts-1-4-no-ceiling",
+            "country-mended-parts-2-4-no-ceiling",
+            "country-mended-parts-1-2-4-no-ceiling",
+            "country-mended-parts-3-4-no-ceiling",
+            "country-mended-parts-1-3-4-no-ceiling",
+            "country-mended-parts-2-3-4-no-ceiling",
+            "country-mended-parts-1-2-3-4-no-ceiling",
         ];
-        NAMES[(self.0 & 15) as usize]
+        NAMES[(self.0 & 31) as usize]
     }
 }
 

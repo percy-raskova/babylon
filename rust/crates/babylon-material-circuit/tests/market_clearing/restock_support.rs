@@ -5,17 +5,18 @@ use super::support::{self, FixedPrice, Product};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    AccountId, AidBook, AttendancePlan, CapacityReservations, CapacitySupply, CashAccount,
-    CircuitAccounting, CommodityDefinition, CommodityKind, CorridorCapacity, CorridorId,
-    EmploymentTerms, FinalDemandPrincipal, FinalDemandPrincipalId, FinancialInstitutions, GoodId,
-    HistoricalCostBook, HouseholdTimeAccounting, InputOutputCoefficient, InventoryRow,
-    LaborCapacityRow, LaborCoefficient, LaborCompensation, LogisticsNodeId, MarketClearingPolicy,
-    MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState, MemberLaborCapacityRow,
-    MerchantHandling, MerchantHandlingCoefficient, MerchantRole, MonetaryBook, MonetaryCircuit,
-    OrderAccessMode, OrderId, OrderRow, OutboundOrderId, PricePolicy, ProcessId, ProcessOutput,
-    ProductionDemandPolicy, PurchaseEscrow, RecurringEconomy, ReplenishmentPolicy, RouteId,
-    RouteStage, RouteStageCapacity, SellerOffer, SiteId, SiteLogisticsNode, StaffingMemberId,
-    StockCarryingValue, SupplierRoute, SupplierTransport,
+    AccountId, AidBook, AttendancePlan, CapacityReservations, CapacityRow, CapacitySupply,
+    CashAccount, CircuitAccounting, CommodityDefinition, CommodityKind, CorridorCapacity,
+    CorridorId, EmploymentTerms, FinalDemandPrincipal, FinalDemandPrincipalId,
+    FinancialInstitutions, GoodId, HistoricalCostBook, HouseholdTimeAccounting,
+    InputOutputCoefficient, InventoryRow, LaborCapacityRow, LaborCoefficient, LaborCompensation,
+    LogisticsNodeId, MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition,
+    MaterialCircuitState, MemberLaborCapacityRow, MerchantHandling, MerchantHandlingCoefficient,
+    MerchantRole, MonetaryBook, MonetaryCircuit, OrderAccessMode, OrderId, OrderRow,
+    OutboundOrderId, PricePolicy, ProcessId, ProcessOutput, ProductionDemandPolicy, PurchaseEscrow,
+    RecurringEconomy, ReplenishmentPolicy, RouteId, RouteStage, RouteStageCapacity, SellerOffer,
+    SiteId, SiteLogisticsNode, StaffingMemberId, StockCarryingValue, SupplierRoute,
+    SupplierTransport,
 };
 
 /// The input everyone bargains over.
@@ -57,6 +58,8 @@ pub(crate) struct Buyer {
     pub hours: u64,
     /// What its routes carry in a period, in units.
     pub route_units: u64,
+    /// The batches of a maker's standing plan, which its capacity runs in every period; 0 for no plan.
+    pub plan: u64,
 }
 
 impl Buyer {
@@ -67,6 +70,7 @@ impl Buyer {
             wanted,
             hours: 10,
             route_units: 1_000_000,
+            plan: 0,
         }
     }
 }
@@ -280,6 +284,7 @@ impl Restock {
                     equipment_from_any_maker: false,
                     inputs_follow_labour: self.follow_labour,
                     equipment_paid_at_delivery: false,
+                    equipment_without_opening_ceiling: false,
                     restock_by_shares: self.by_shares,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),
@@ -343,7 +348,7 @@ impl Restock {
                     process_id: process(index),
                     site_id: buyer_site(index),
                     output_buffer: 0,
-                    planned_batches: 0,
+                    planned_batches: buyer.plan,
                 });
             }
             let (good_id, price, good_number) = match buyer.uses {
@@ -577,7 +582,20 @@ impl Restock {
             orders,
             freight: vec![],
             corridor_capacities,
-            capacities: vec![],
+            capacities: self
+                .buyers
+                .iter()
+                .enumerate()
+                .filter(|(_, buyer)| buyer.plan > 0)
+                .flat_map(|(index, buyer)| {
+                    (1..=9).map(move |period| CapacityRow {
+                        process_id: process(index),
+                        site_id: buyer_site(index),
+                        period,
+                        available_batches: buyer.plan,
+                    })
+                })
+                .collect(),
             labor: staffed
                 .iter()
                 .flat_map(|&(index, available)| {

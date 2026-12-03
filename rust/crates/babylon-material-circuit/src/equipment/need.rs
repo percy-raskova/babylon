@@ -50,7 +50,7 @@ pub(crate) fn weighted_price(rows: &[(u64, i128)]) -> Result<i128> {
 /// What each buyer pays a unit of each input: a service input over its policy rows weighted by their caps, a
 /// goods input over its restocking rows weighted by their maximum purchases. A row whose seller posts no
 /// price is left out.
-fn input_prices(
+pub(crate) fn input_prices(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
 ) -> Result<BTreeMap<Product, i128>> {

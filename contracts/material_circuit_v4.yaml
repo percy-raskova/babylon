@@ -82,7 +82,7 @@ encoding:
     before every other version, then the bytes the same catalog writes without it; 13 is left to rule A5;
     a market policy that sets a rule of PER-379 writes its version right after 14's place, in rising order (15
     equipment from free cash, 16 equipment from any maker, 17 inputs follow labour, 18 equipment paid at
-    delivery), before every other version, then the bytes the same catalog writes without it
+    delivery, 19 equipment without the opening's ceiling), before every other version, then the bytes the same catalog writes without it
 
 state_field_order:
   - period
@@ -144,9 +144,10 @@ catalog_row_field_order:
   # domain bytes and their 0, before every other version (catalog version 14), then the bytes the same catalog
   # writes without it. Version 13 is left to rule A5.
   # A market policy that sets a rule of PER-379 adds no tail either: it writes u16 15 (equipment_from_free_cash),
-  # 16 (equipment_from_any_maker), 17 (inputs_follow_labour) or 18 (equipment_paid_at_delivery) right after the
+  # 16 (equipment_from_any_maker), 17 (inputs_follow_labour), 18 (equipment_paid_at_delivery) or 19
+  # (equipment_without_opening_ceiling) right after the
   # domain bytes, their 0 and 14 where that is written, each that is set, in rising order (catalog versions 15
-  # to 18), then the bytes the same catalog writes without it.
+  # to 19), then the bytes the same catalog writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -225,7 +226,8 @@ market_clearing:
     a catalog gets the rule only by naming an order of paying, A6 only by setting plans_from_spare_money, the
     rules of ADR314 only by naming them in adjustments, service inputs from the market only by setting
     service_inputs_from_the_market, and each rule of PER-379 only by setting its own flag
-    (equipment_from_free_cash, equipment_from_any_maker, inputs_follow_labour, equipment_paid_at_delivery)
+    (equipment_from_free_cash, equipment_from_any_maker, inputs_follow_labour, equipment_paid_at_delivery,
+    equipment_without_opening_ceiling)
   PER370_service_inputs_from_the_market: >-
     three parts under one asking. (1) In its stage every provider of a product in the order of paying offers what
     its plan can make, and its batches are cut to what was admitted. After the stage's markets have cleared, what
@@ -276,8 +278,11 @@ market_clearing:
     market's providers plan. (3) At each restocking the pass reads a copy of the restocking rows in which the rows
     of a stored input of a process at the buyer are multiplied by need / opening need, rounded up, target_stock
     and maximum_purchase alike. need is the sum over the site's processes that take labour of batches x the
-    input's coefficient, batches being the hours the site's people attended in the period over the process's
-    hours a batch, the least over its kinds of labour, and at least one. opening need is the sum of the
+    input's coefficient. batches is the labour the standing plan asks: the plan's batches that the process's
+    capacity can run in the next period, as many of them as the site's cash at the restocking pays for at a
+    batch's wages (its labour at the mean wage of the site's terms) and stored inputs (at the price of the
+    buyer's rows weighted by their maximum_purchase), the site's processes in order of id and each after the
+    ones before it, and at least one. opening need is the sum of the
     maximum_purchase of the buyer's rows of the good. Rows of a good no such process uses, and rows whose
     opening need is zero, are read as stored. The stored rows do not change. A catalog that does not set the
     flag caps, bounds and restocks as before
@@ -295,6 +300,12 @@ market_clearing:
     may hold, for a delivery order, a principal whose quantity is the units sent, or none where nothing was
     sent. Under equipment_from_any_maker the withdrawal of unsent units returns only money that is reserved for
     them. A catalog that does not set the flag reserves the whole order when it is made and admits no other form
+  PER379_equipment_without_opening_ceiling: >-
+    in the equipment decision the machines a process aims to hold are ceil(planned batches /
+    batches_per_unit_per_period), or replacement_target_units where that is more; maximum_installed_units is not
+    read. What is asked stays bounded as before by maximum_purchase_per_period, by the earnings budget, by the
+    buyer's cash and, under equipment_from_any_maker, by the makers' spare stock. The policy row keeps the field
+    and its validation. A catalog that does not set the flag caps the aim at maximum_installed_units as before
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

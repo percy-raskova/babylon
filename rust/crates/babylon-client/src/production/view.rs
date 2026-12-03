@@ -4,7 +4,7 @@ use super::accounting::AccountsView;
 use super::customers::{CustomerControl, Receipt};
 use super::source_codes::{self, Codes};
 use super::{accounting, customers, navigation, orders};
-use crate::navigation::{Navigation, NavigationSet, NavigationSnapshot};
+use crate::navigation::{Navigation, NavigationSet, NavigationSnapshot, Workspace};
 use crate::visit_history::position::NavigationFocus;
 use crate::visit_history::position::ProductionFocus;
 use crate::visit_history::position::ReadingRegion;
@@ -50,14 +50,6 @@ use crate::production_brief::{
 
 use crate::production_layout::ProductionLayout;
 
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PrimaryView {
-    Organizer,
-    #[default]
-    Map,
-    Production,
-}
-
 #[derive(Resource, Default)]
 pub struct ProductionNavigation {
     pub selected_site: Option<String>,
@@ -69,7 +61,6 @@ pub struct ProductionNavigation {
     pub(super) relationship_page: usize,
     pub(super) competitor_page: usize,
     pub flat: bool,
-    pub details_open: bool,
     pub(crate) reading_section: ProductionReadingSection,
     pub(super) history: Vec<String>,
 }
@@ -223,7 +214,6 @@ pub(crate) struct ProductionObservation<'w> {
 
 #[derive(SystemParam)]
 pub(crate) struct ProductionUi<'w> {
-    pub(super) state: ResMut<'w, ObserverUiState>,
     pub(super) feedback: ResMut<'w, ObserverFeedback>,
     pub(super) time: Res<'w, Time>,
 }
@@ -621,7 +611,6 @@ pub(crate) fn readings_contents(panel: &mut ChildSpawnerCommands) {
 }
 
 pub(crate) fn orbit_input(
-    view: Res<PrimaryView>,
     position: Navigation,
     viewport: Res<ObserverViewport>,
     mut pointer: ProductionPointer,
@@ -629,7 +618,7 @@ pub(crate) fn orbit_input(
 ) {
     let delta: Vec2 = pointer.motion.read().map(|event| event.delta).sum();
     let scroll: f32 = pointer.wheel.read().map(|event| event.y).sum();
-    if *view != PrimaryView::Production || !position.world_clear() {
+    if position.workspace() != Some(Workspace::Production) || !position.world_clear() {
         return;
     }
     if !pointer
@@ -671,7 +660,6 @@ pub(crate) struct ProductionInputContext<'w, 's> {
 pub(crate) fn inputs(
     keys: Res<ButtonInput<KeyCode>>,
     mut ui: ProductionUi,
-    view: Res<PrimaryView>,
     context: ProductionInputContext,
     position: Navigation,
     buttons: Query<(&Interaction, &ProductionButton), Changed<Interaction>>,
@@ -703,8 +691,8 @@ pub(crate) fn inputs(
         .as_ref()
         .is_some_and(|claim| claim.blocks_world_shortcuts())
     {
-        if *view == PrimaryView::Production
-            && navigation.details_open
+        if position.workspace() == Some(Workspace::Production)
+            && position.shows_readings()
             && navigation.household.is_some()
             && keys.just_pressed(KeyCode::Backspace)
             && focus
@@ -735,14 +723,14 @@ pub(crate) fn inputs(
         (KeyCode::KeyM, ProductionCommand::Map),
         (KeyCode::Backspace, ProductionCommand::Back),
     ] {
-        if key == KeyCode::KeyP && *view == PrimaryView::Organizer {
+        if key == KeyCode::KeyP && position.workspace() == Some(Workspace::Organizer) {
             continue; // The organizer shell opens its earned workplace evidence.
         }
         if keys.just_pressed(key) {
             events.write(command);
         }
     }
-    if *view == PrimaryView::Production && keys.just_pressed(KeyCode::KeyV) {
+    if position.workspace() == Some(Workspace::Production) && keys.just_pressed(KeyCode::KeyV) {
         events.write(ProductionCommand::Flat);
     }
 }
@@ -777,7 +765,13 @@ pub(crate) fn queue_production_button(
         .for_session(&observation.state)
         .and_then(|frame| frame.production.as_ref());
     let available = ProductionControlAvailability::for_snapshot(snapshot, navigation);
-    if let Some(reason) = available.refusal(command, snapshot, navigation, &observation.state) {
+    if let Some(reason) = available.refusal(
+        command,
+        snapshot,
+        navigation,
+        &observation.state,
+        position.shows_readings(),
+    ) {
         ui.feedback.reject(reason, ui.time.elapsed_secs_f64());
     } else {
         events.write(command.clone());
@@ -851,7 +845,13 @@ pub(crate) fn focus_eligibility(
             Some(button) => (
                 production_command_context(&button.0).cloned(),
                 available
-                    .refusal(&button.0, snapshot, &navigation, &observation.state)
+                    .refusal(
+                        &button.0,
+                        snapshot,
+                        &navigation,
+                        &observation.state,
+                        position.shows_readings(),
+                    )
                     .is_none(),
             ),
             None => (
@@ -894,7 +894,7 @@ pub(crate) fn reset_inspector_scroll(
 ) {
     let scope = InspectorScrollScope {
         campaign: state.campaign,
-        perspective: state.perspective,
+        perspective: state.context().perspective,
         site: navigation.selected_site.clone(),
         section: navigation.reading_section,
         household: navigation.household,
@@ -1658,7 +1658,6 @@ pub(crate) fn rebuild_county_cohorts(
 pub(crate) fn paint_disclosure(
     navigation: Res<ProductionNavigation>,
     observation: ProductionObservation,
-    view: Res<PrimaryView>,
     ui: Res<ObserverUiState>,
     position: Navigation,
     mut groups: Query<&mut Node, (With<ProductionDetailGroup>, Without<ProductionButton>)>,
@@ -1668,7 +1667,7 @@ pub(crate) fn paint_disclosure(
     if !navigation.is_changed()
         && !observation.frame.is_changed()
         && !observation.state.is_changed()
-        && !view.is_changed()
+        && !position.is_changed()
         && !ui.is_changed()
         && !position.is_changed()
     {
@@ -1687,13 +1686,8 @@ pub(crate) fn paint_disclosure(
         }
     }
     for mut node in &mut groups {
-        let next = if navigation::readings_panel_visible(
-            *view,
-            &navigation,
-            &ui,
-            position.snapshot(),
-            snapshot,
-        ) {
+        let next = if navigation::readings_panel_visible(&navigation, position.snapshot(), snapshot)
+        {
             Display::Flex
         } else {
             Display::None
@@ -1703,7 +1697,7 @@ pub(crate) fn paint_disclosure(
         }
     }
     for mut text in &mut labels {
-        let next = if navigation.details_open {
+        let next = if position.shows_readings() {
             "READINGS -"
         } else {
             "READINGS +"
@@ -1716,15 +1710,15 @@ pub(crate) fn paint_disclosure(
 
 pub(crate) fn paint_buttons(
     navigation: Res<ProductionNavigation>,
-    view: Res<PrimaryView>,
+    view: Navigation,
     mut buttons: Query<ButtonVisuals>,
 ) {
     for (button, interaction, mut background, mut border, scene_label) in &mut buttons {
         let selected = match &button.0 {
-            ProductionCommand::Open => *view == PrimaryView::Production,
-            ProductionCommand::Map => *view == PrimaryView::Map,
+            ProductionCommand::Open => view.workspace() == Some(Workspace::Production),
+            ProductionCommand::Map => view.workspace() == Some(Workspace::Map),
             ProductionCommand::Flat => navigation.flat,
-            ProductionCommand::Details => navigation.details_open,
+            ProductionCommand::Details => view.shows_readings(),
             ProductionCommand::Reading(section) => navigation.reading_section == *section,
             ProductionCommand::Select { site_id, .. }
             | ProductionCommand::Focus { site_id, .. } => {
@@ -1770,9 +1764,7 @@ pub(crate) fn paint_buttons(
     reason = "`paint_scene` declares each Bevy parameter explicitly"
 )]
 pub(crate) fn paint_scene(
-    view: Res<PrimaryView>,
     navigation: Res<ProductionNavigation>,
-    ui: Res<ObserverUiState>,
     position: Navigation,
     orbit: Res<ProductionOrbit>,
     viewport: Res<ObserverViewport>,
@@ -1784,17 +1776,21 @@ pub(crate) fn paint_scene(
         mut camera,
         mut panels,
     } = scene;
-    let visible = *view == PrimaryView::Production;
+    let visible = position.workspace() == Some(Workspace::Production);
     let snapshot = observation
         .frame
         .for_session(&observation.state)
         .and_then(|frame| frame.production.as_ref());
-    let readings =
-        navigation::readings_panel_visible(*view, &navigation, &ui, position.snapshot(), snapshot);
+    let readings = navigation::readings_panel_visible(&navigation, position.snapshot(), snapshot);
     let blocked = !position.world_live();
     for (mut panel, _) in &mut panels {
         panel.set_if_neq(
-            if visible && !readings && !ui.archive_open && !ui.history_open && !blocked {
+            if visible
+                && !readings
+                && !position.shows_dossier()
+                && !position.shows_history()
+                && !blocked
+            {
                 Visibility::Visible
             } else {
                 Visibility::Hidden
@@ -1849,7 +1845,6 @@ pub(crate) fn paint_scene(
 }
 
 pub(crate) fn paint_labels(
-    view: Res<PrimaryView>,
     position: Navigation,
     viewport: Res<ObserverViewport>,
     scale: Res<UiScale>,
@@ -1861,7 +1856,7 @@ pub(crate) fn paint_labels(
         mut labels,
         mut leaders,
     } = scene;
-    let visible = *view == PrimaryView::Production && position.world_live();
+    let visible = position.workspace() == Some(Workspace::Production) && position.world_live();
     let mut order: Vec<_> = labels
         .iter()
         .map(|(entity, label, ..)| (entity, !label.selected, label.site_id.clone()))
@@ -1955,6 +1950,7 @@ pub(crate) struct BriefScope {
 pub(crate) fn paint_readings(
     observation: ProductionObservation,
     navigation: Res<ProductionNavigation>,
+    position: Navigation,
     sources: ReadingSources,
     mut details: Query<ReadingText, ReadingMarkers>,
     mut reading_targets: ReadingFocusTargets,
@@ -1974,7 +1970,9 @@ pub(crate) fn paint_readings(
                 || previous.county_open != navigation.county_open
                 || previous.county != navigation.county_geoid
         });
+    let readings = position.shows_readings();
     if navigation.is_changed()
+        || position.is_changed()
         || frame.is_changed()
         || refresh_brief
         || accounts.as_ref().is_some_and(DetectChanges::is_changed)
@@ -2010,7 +2008,7 @@ pub(crate) fn paint_readings(
             if subject.is_some() || headline.is_some() {
                 let next = match (snapshot, site) {
                     (_, Some(site))
-                        if navigation.details_open
+                        if readings
                             && navigation.household.is_some()
                             && accounting::authorized(&state) =>
                     {
@@ -2020,7 +2018,7 @@ pub(crate) fn paint_readings(
                             format!("Retailer · {}", readings::site_subject(site))
                         }
                     }
-                    (Some(snapshot), Some(site)) if navigation.details_open => {
+                    (Some(snapshot), Some(site)) if readings => {
                         if subject.is_some() {
                             readings::site_subject(site)
                         } else {
@@ -2034,11 +2032,11 @@ pub(crate) fn paint_readings(
             }
             let next = match (snapshot, site, brief.is_some()) {
                 (Some(snapshot), Some(site), true) => production_brief::describe_brief(site, snapshot),
-                (_, Some(_), false) if navigation.details_open && navigation.household.is_some()
+                (_, Some(_), false) if readings && navigation.household.is_some()
                     && accounting::authorized(&state) => {
                     household.as_deref().map_or("Reading the household receipt…", Receipt::text).to_owned()
                 }
-                (Some(snapshot), Some(site), false) if navigation.details_open => {
+                (Some(snapshot), Some(site), false) if readings => {
                     let mut reading = readings::describe(site, snapshot, navigation.reading_section, accounts.as_deref());
                     if navigation.reading_section == ProductionReadingSection::Sources {
                         if let Some(source) = codes.as_deref().and_then(Codes::text) {
@@ -2062,8 +2060,7 @@ pub struct ProductionPlugin;
 
 impl Plugin for ProductionPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<PrimaryView>()
-            .init_resource::<ProductionNavigation>()
+        app.init_resource::<ProductionNavigation>()
             .init_resource::<AccountsView>()
             .init_resource::<Codes>()
             .init_resource::<Receipt>()
@@ -2079,16 +2076,19 @@ impl Plugin for ProductionPlugin {
             .add_systems(Update, (inputs, orbit_input).in_set(ObserverSet::Input))
             .add_systems(
                 Update,
-                // `navigate` sends intents, so the group runs before the reducer's last point.
-                (
-                    navigation::invalidate_navigation,
-                    navigation::navigate,
-                    navigation::sync_world_county,
-                    navigation::focus_opening,
-                )
+                // `navigate` sends intents, so it runs before the reducer's last point.
+                (navigation::invalidate_navigation, navigation::navigate)
                     .chain()
                     .after(ObserverSet::Install)
                     .before(NavigationSet::AfterInstall),
+            )
+            .add_systems(
+                Update,
+                // These two read the workspace `navigate` asked for, so they follow that point.
+                (navigation::sync_world_county, navigation::focus_opening)
+                    .chain()
+                    .after(NavigationSet::AfterInstall)
+                    .before(ObserverSet::Paint),
             )
             .add_systems(PostUpdate, reset_inspector_scroll.before(UiSystems::Layout))
             .add_systems(

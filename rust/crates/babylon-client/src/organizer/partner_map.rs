@@ -5,13 +5,13 @@ use super::{
 };
 use super::{DatedLink, Destination};
 use crate::decision_surface::SurfaceId;
+use crate::navigation::Workspace;
 use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_map3d::symbols::GeographicSymbol;
 use crate::observer_map3d::CountyAnchors;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::organizer::partner_copy::{self, FoodMeasure, FoodReading};
-use crate::production::PrimaryView;
 use crate::visual_assets::{MapSymbol, VisualAssets};
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
@@ -228,9 +228,9 @@ pub(super) fn paint(
         return;
     }
     let mut markers = Vec::new();
-    if *scope.view == PrimaryView::Organizer
+    if scope.view.scene(scope.session.organizer_enabled) == Workspace::Organizer
         && scope.session.organizer_enabled
-        && scope.client.inspector == OrganizerInspector::Closed
+        && !scope.position.inspector().is_reading()
         && scope.client.scene_mode == OrganizerSceneMode::Places
     {
         markers.extend(hearing_marker(&scope, &anchors));
@@ -272,7 +272,7 @@ pub(super) fn paint(
             priority: u8::from(!marker.selected && marker.symbol != MapSymbol::Hearing),
             symbol: marker.symbol,
             label: format!("{} · county location", marker.name),
-            view: PrimaryView::Organizer,
+            view: Some(Workspace::Organizer),
             surface: SurfaceId::OrganizerWorkspace,
         }
         .spawn(&mut commands, &assets, marker.selected)

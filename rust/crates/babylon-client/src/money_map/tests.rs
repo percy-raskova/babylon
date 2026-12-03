@@ -76,7 +76,6 @@ use crate::observer::{ObserverSession, Perspective};
 use crate::observer_focus::{ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_io::tests as observer_io_tests;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
-use crate::production::PrimaryView;
 use babylon_persistence::identity::CampaignId;
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce as _;
@@ -116,7 +115,6 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
         .insert_resource(ObserverFrame(Some(frame), None))
         .insert_resource(SelectedCounty(Some(county)))
         .init_resource::<CountyMapScope>()
-        .init_resource::<PrimaryView>()
         .insert_resource(ObserverUiState {
             lens: MapLens::Money,
             ..default()
@@ -161,9 +159,7 @@ fn the_money_map_is_interactive_only_in_a_live_world_with_no_popover() {
         );
     }
     let (mut app, ..) = interaction_fixture();
-    app.world_mut()
-        .resource_mut::<ObserverUiState>()
-        .history_open = true;
+    support::open_history(&mut app);
     assert!(
         !app.world_mut()
             .run_system_once(|observation: Observation| observation.interactive())
@@ -218,13 +214,13 @@ fn pointer_and_keyboard_select_the_same_receipt_connection_and_refuse_stale_auth
     }
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::PlayerKnowledge;
+        .key_view(Perspective::PlayerKnowledge);
     app.world_mut().trigger(click());
     app.world_mut().trigger(press());
     assert!(app.world().resource::<MoneyView>().selected.is_none());
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::FullObserver;
+        .key_view(Perspective::FullObserver);
     app.world_mut()
         .resource_mut::<ObserverSession>()
         .foundation_digest = Some("other".into());
@@ -267,7 +263,7 @@ fn a_pressed_rail_row_selects_once_and_receives_keyboard_focus() {
 
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::PlayerKnowledge;
+        .key_view(Perspective::PlayerKnowledge);
     app.world_mut().resource_mut::<InputFocus>().clear();
     app.world_mut()
         .entity_mut(entity)
@@ -475,7 +471,7 @@ fn county_accounts_disclosure_accepts_the_current_site_page_and_refuses_stale_co
     });
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::PlayerKnowledge;
+        .key_view(Perspective::PlayerKnowledge);
     app.world_mut().trigger(press());
     assert_eq!(app.world().resource::<MoneyView>().books.offset, Some(0));
 }
@@ -660,12 +656,12 @@ fn company_statements_require_a_selected_represented_company_and_a_current_full_
     app.world_mut().trigger(press(select));
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::PlayerKnowledge;
+        .key_view(Perspective::PlayerKnowledge);
     app.world_mut().trigger(press(open));
     assert!(!app.world().resource::<MoneyView>().company.is_open());
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::FullObserver;
+        .key_view(Perspective::FullObserver);
     app.world_mut().trigger(press(open));
     assert!(app.world().resource::<MoneyView>().company.is_open());
     let investment = app
@@ -682,7 +678,7 @@ fn company_statements_require_a_selected_represented_company_and_a_current_full_
         .id();
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::PlayerKnowledge;
+        .key_view(Perspective::PlayerKnowledge);
     app.world_mut().trigger(press(investment));
     assert_eq!(
         app.world().resource::<MoneyView>().render_mode(),
@@ -690,7 +686,7 @@ fn company_statements_require_a_selected_represented_company_and_a_current_full_
     );
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::FullObserver;
+        .key_view(Perspective::FullObserver);
     app.world_mut().trigger(press(investment));
     assert_eq!(
         app.world().resource::<MoneyView>().render_mode(),
@@ -1218,12 +1214,12 @@ fn household_receipt_is_bound_to_the_selected_account_and_observer_frame() {
     app.world_mut().trigger(press(select));
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::PlayerKnowledge;
+        .key_view(Perspective::PlayerKnowledge);
     app.world_mut().trigger(press(open));
     assert!(!app.world().resource::<MoneyView>().household.open);
     app.world_mut()
         .resource_mut::<ObserverSession>()
-        .perspective = Perspective::FullObserver;
+        .key_view(Perspective::FullObserver);
     app.world_mut().trigger(press(open));
     let id = household::selected(app.world().resource::<MoneyView>())
         .expect("selected household account");

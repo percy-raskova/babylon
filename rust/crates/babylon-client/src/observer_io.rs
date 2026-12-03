@@ -977,7 +977,7 @@ pub(crate) mod tests {
         assert!(!state.playing);
         assert!(!state.advance_pending());
         assert_eq!(state.durable_tick, 3);
-        assert_eq!(state.perspective, Perspective::FullObserver);
+        assert_eq!(state.context().perspective, Perspective::FullObserver);
         assert!(requests.try_recv().is_err());
         dispatch(&mut app, &[ObserverCommand::Quit]);
         assert!(app.world().resource::<ObserverSession>().quit_requested);
@@ -1839,9 +1839,9 @@ pub(crate) mod tests {
         assert!(!state.playing);
         assert!(state.advance_pending());
         assert_eq!(state.durable_tick, 3);
-        assert!(app.world().resource::<ObserverUiState>().history_open);
+        assert!(support::position(&app).shows_history());
         dispatch(&mut app, &[ObserverCommand::History]);
-        assert!(!app.world().resource::<ObserverUiState>().history_open);
+        assert!(!support::position(&app).shows_history());
         assert!(app.world().resource::<ObserverSession>().advance_pending());
         assert!(app.world().resource::<ObserverFeedback>().message.is_none());
         assert!(matches!(

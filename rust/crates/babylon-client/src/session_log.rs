@@ -3,6 +3,7 @@
 //! records. No raw transport errors, credentials, economic rows or stale IDs
 //! enter this stream. Camera checkpoints are bounded, never raw input events.
 
+use crate::navigation::Workspace;
 use bevy::prelude::*;
 
 use crate::atlas::CountyAtlas;
@@ -20,7 +21,7 @@ use crate::observer_ui::NetworkSector;
 use crate::observer_ui::RoadLayer;
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 use crate::production::ProductionReadingSection;
-use crate::production::{PrimaryView, ProductionCamera, ProductionCommand, ProductionNavigation};
+use crate::production::{ProductionCamera, ProductionCommand, ProductionNavigation};
 use crate::ui::dossier_card::DossierFetchError;
 use crate::ui::dossier_card::{
     ActiveCountyDossier, DossierCampaignId, DossierFetchState, DossierPageView, DossierRefresh,
@@ -33,7 +34,7 @@ macro_rules! scoped_info {
             campaign = %$session.campaign.as_uuid(),
             viewed_period = $session.viewed_tick,
             durable_period = $session.durable_tick,
-            perspective = $session.perspective.label(),
+            perspective = $session.context().perspective.label(),
             generation = $session.generation,
             $($fields)*)
     };
@@ -263,7 +264,7 @@ struct PresentationSnapshot {
     network_sector: NetworkSector,
     perspective: Perspective,
     lens: String,
-    view: PrimaryView,
+    view: Workspace,
     flat: bool,
     details: bool,
     reading_section: ProductionReadingSection,
@@ -327,7 +328,6 @@ fn log_presentation(
     session: Res<ObserverSession>,
     frame: Option<Res<ObserverFrame>>,
     ui: Option<Res<ObserverUiState>>,
-    view: Option<Res<PrimaryView>>,
     navigation: Option<Res<ProductionNavigation>>,
     audio: Option<Res<ObserverAudioSettings>>,
     scale: Option<Res<UiScale>>,
@@ -344,7 +344,6 @@ fn log_presentation(
         && !ui.is_changed()
         && !position.is_changed()
         && !frame.as_ref().is_some_and(DetectChanges::is_changed)
-        && !view.as_ref().is_some_and(DetectChanges::is_changed)
         && !navigation.as_ref().is_some_and(DetectChanges::is_changed)
         && !audio.as_ref().is_some_and(DetectChanges::is_changed)
         && !scale.as_ref().is_some_and(DetectChanges::is_changed)
@@ -353,7 +352,7 @@ fn log_presentation(
         return;
     }
     let snapshot = frame.as_ref().and_then(|frame| frame.for_session(&session));
-    let site = if session.perspective == Perspective::FullObserver {
+    let site = if session.context().perspective == Perspective::FullObserver {
         snapshot
             .and_then(|snapshot| snapshot.production.as_ref())
             .and_then(|production| {
@@ -375,17 +374,16 @@ fn log_presentation(
     });
     let words = mode_words(position.snapshot());
     let next = PresentationSnapshot {
-        perspective: session.perspective,
+        perspective: session.context().perspective,
         network_layer: ui.road_layer,
         network_sector: ui.network_sector,
         lens: ui.lens.label_for_log(snapshot),
-        view: view.as_deref().copied().unwrap_or_default(),
+        // Outside a game the log names the map, as it did when the view was a resource.
+        view: position.workspace().unwrap_or_default(),
         flat: navigation
             .as_ref()
             .is_some_and(|navigation| navigation.flat),
-        details: navigation
-            .as_ref()
-            .is_some_and(|navigation| navigation.details_open),
+        details: position.shows_readings(),
         reading_section: navigation
             .as_ref()
             .map(|navigation| navigation.reading_section)
@@ -395,10 +393,10 @@ fn log_presentation(
         economic_details: ui.economic_details_open,
         site,
         county,
-        archive: ui.archive_open,
+        archive: position.shows_dossier(),
         menu: words.menu,
         splash: words.splash,
-        history: ui.history_open,
+        history: position.shows_history(),
         comparison: words.comparison,
         reduced_motion: ui.reduced_motion,
         stop_on_delivery: ui.stop_on_delivery,
@@ -606,7 +604,6 @@ type CameraReadings<'w, 's> = Query<
 
 fn log_camera(
     session: Res<ObserverSession>,
-    view: Option<Res<PrimaryView>>,
     position: Navigation,
     time: Option<Res<Time<Real>>>,
     cameras: CameraReadings,
@@ -618,12 +615,12 @@ fn log_camera(
     if !position.world_live() {
         return;
     }
-    let view = view.as_deref().copied().unwrap_or_default();
+    let view = position.workspace().unwrap_or_default();
     for (camera, transform, projection, map, production) in &cameras {
         if !camera.is_active
             || !matches!(
                 (view, map.is_some(), production.is_some()),
-                (PrimaryView::Map, true, _) | (PrimaryView::Production, _, true)
+                (Workspace::Map, true, _) | (Workspace::Production, _, true)
             )
         {
             continue;
@@ -634,7 +631,7 @@ fn log_camera(
         };
         bevy::log::debug!(target: "session", campaign = %session.campaign.as_uuid(),
             viewed_period = session.viewed_tick, durable_period = session.durable_tick,
-            perspective = session.perspective.label(), generation = session.generation,
+            perspective = session.context().perspective.label(), generation = session.generation,
             view = ?view, projection = pose.kind, lens = pose.lens, aspect_or_width = pose.aspect_or_width,
             position = ?pose.position.to_array(), rotation = ?pose.rotation.to_array(),
             settled, "observer camera checkpoint");
@@ -644,7 +641,9 @@ fn log_camera(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::navigation::{support, Launch, NavigationPlugin, PopoverKind, TitleMenu};
+    use crate::navigation::{
+        support, Launch, MapRail, NavigationPlugin, Place, PopoverKind, TitleMenu,
+    };
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
     use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
@@ -752,7 +751,6 @@ mod tests {
         app.insert_resource(ObserverFrame(Some(snapshot(&session)), None))
             .insert_resource(session)
             .init_resource::<ObserverUiState>()
-            .init_resource::<PrimaryView>()
             .init_resource::<ProductionNavigation>()
             .init_resource::<ObserverAudioSettings>()
             .init_resource::<UiScale>()
@@ -871,27 +869,27 @@ mod tests {
             session.periods_per_second = 2.0;
             app.update();
             let mut ui = app.world_mut().resource_mut::<ObserverUiState>();
-            ui.history_open = true;
             ui.reduced_motion = true;
             ui.stop_on_delivery = true;
             ui.evidence_open = true;
-            // A popover and the comparison cannot both be up, so the log meets each in turn.
+            // One rail shows at a time, and a popover and the comparison cannot both be up,
+            // so the log meets History, the readings and the comparison in turn.
             support::put_at(
                 app,
-                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls)
+                    .at(Place::Map(MapRail::History)),
             );
+            app.update();
+            app.world_mut()
+                .resource_mut::<ProductionNavigation>()
+                .reading_section = ProductionReadingSection::Freight;
+            support::open_readings(app);
             app.update();
             support::put_at(
                 app,
                 NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
             );
             app.update();
-            app.world_mut()
-                .resource_mut::<ProductionNavigation>()
-                .details_open = true;
-            app.world_mut()
-                .resource_mut::<ProductionNavigation>()
-                .reading_section = ProductionReadingSection::Freight;
             app.world_mut().resource_mut::<UiScale>().0 = 1.15;
             let mut audio = app.world_mut().resource_mut::<ObserverAudioSettings>();
             audio.track = 1;

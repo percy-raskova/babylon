@@ -2,6 +2,7 @@
 
 use super::tests;
 use super::{OrganizerAction, OrganizerEvidenceRequested};
+use crate::navigation::{support, Place};
 use crate::observer::ObserverSession;
 use crate::observer_io::tests as transport_tests;
 use crate::observer_io::ObserverSet;
@@ -19,10 +20,10 @@ use std::time::Duration;
 fn reading_app(action: Option<OrganizerAction>) -> (App, Option<OrganizerDraft>) {
     let (mut app, draft) = tests::admitted_scene_fixture();
     if action == Some(OrganizerAction::OpenReferences) {
-        app.world_mut().resource_mut::<OrganizerClient>().inspector = OrganizerInspector::Notes;
+        support::show(&mut app, Place::Organizer(OrganizerInspector::Notes));
     }
     if action == Some(OrganizerAction::ArchiveOrganization) {
-        app.world_mut().resource_mut::<OrganizerClient>().inspector = OrganizerInspector::Receipts;
+        support::show(&mut app, Place::Organizer(OrganizerInspector::Receipts));
     }
     transport_tests::install_playback(&mut app);
     app.add_systems(

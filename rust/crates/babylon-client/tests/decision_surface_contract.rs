@@ -8,7 +8,7 @@ use babylon_client::decision_surface::{
     DecisionSurfaceContract, DecisionSurfaceRole, DeclaredSurface, SurfaceAction, SurfaceId,
     SHIPPED_SURFACE_MANIFEST,
 };
-use babylon_client::navigation::NavigationPlugin;
+use babylon_client::navigation::{Navigate, NavigationPlugin, Place, ProductionRail};
 use babylon_client::observer_audio::ObserverAudioSettings;
 use bevy::asset::AssetPlugin;
 use bevy::image::ImagePlugin;
@@ -23,7 +23,7 @@ use uuid::Uuid;
 fn observer_app() -> App {
     use babylon_client::observer::{ObserverSession, SessionPhase};
     use babylon_client::observer_io::ObserverSet;
-    use babylon_client::observer_ui::{ObserverFrame, ObserverUiState};
+    use babylon_client::observer_ui::ObserverFrame;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
 
@@ -111,9 +111,6 @@ fn observer_app() -> App {
     app.finish();
     app.update();
     support::open_the_live_world(&mut app);
-    app.world_mut()
-        .resource_mut::<ObserverUiState>()
-        .history_open = true;
     // World now waits for an explicit cohort choice before drawing shipments
     // or production. Exercise that same command in the shipped composition.
     let context = app.world().resource::<ObserverSession>().context();
@@ -122,6 +119,10 @@ fn observer_app() -> App {
             site_id: "source".into(),
             context,
         });
+    app.update();
+    // History is a rail of the production view the selection opened.
+    app.world_mut()
+        .write_message(Navigate::Show(Place::Production(ProductionRail::History)));
     app.update(); // Exercise committed event buttons without requesting history.
     app
 }

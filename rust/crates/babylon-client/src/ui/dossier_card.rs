@@ -1013,7 +1013,7 @@ impl DossierReadContext<'_> {
     fn visible(&self) -> bool {
         self.identity.selected.0.is_some()
             && self.position.world_live()
-            && self.ui.as_ref().is_none_or(|ui| ui.archive_open)
+            && self.position.shows_dossier()
     }
     fn admits(&self, control: &DossierControl, view: &DossierPageView) -> bool {
         admitted_control(
@@ -1021,7 +1021,6 @@ impl DossierReadContext<'_> {
             &self.identity,
             &self.projection,
             &self.fetch,
-            self.ui.as_deref(),
             self.position.snapshot(),
             view,
         )
@@ -1033,14 +1032,10 @@ fn admitted_control(
     identity: &DossierReadIdentity,
     projection: &ActiveCountyDossier,
     fetch: &DossierFetchState,
-    ui: Option<&ObserverUiState>,
     position: NavigationSnapshot,
     view: &DossierPageView,
 ) -> bool {
-    if identity.selected.0.is_none()
-        || !position.world_live()
-        || ui.is_some_and(|ui| !ui.archive_open)
-    {
+    if identity.selected.0.is_none() || !position.world_live() || !position.shows_dossier() {
         return false;
     }
     if let DossierControl::Back(scope) = control {
@@ -1475,7 +1470,6 @@ fn open_organizer_archive(
 fn sync_organizer_return(
     mut origin: ResMut<OrganizerArchiveOrigin>,
     session: Option<Res<ObserverSession>>,
-    ui: Option<Res<ObserverUiState>>,
     position: Navigation,
     mut requests: MessageReader<ObserverCommand>,
     mut navigation: Query<&mut Node, With<OrganizerArchiveReturn>>,
@@ -1487,7 +1481,7 @@ fn sync_organizer_return(
     let retains_origin = session
         .as_ref()
         .is_some_and(|session| session.organizer_enabled && origin.0 == Some(session.campaign))
-        && ui.as_ref().is_some_and(|ui| ui.archive_open);
+        && position.shows_dossier();
     if generic_archive || !retains_origin {
         origin.0 = None;
     }
@@ -1517,7 +1511,6 @@ fn apply_page_requests(
     mut requests: MessageReader<DossierControl>,
     identity: DossierReadIdentity,
     outputs: DossierWriteState,
-    ui: Option<Res<ObserverUiState>>,
     position: Navigation,
     mut refusal: DossierRefusal,
     navigation_state: DossierNavigationState,
@@ -1540,7 +1533,6 @@ fn apply_page_requests(
             &identity,
             &projection,
             &state,
-            ui.as_deref(),
             position.snapshot(),
             &view,
         );
@@ -2179,7 +2171,8 @@ impl Plugin for DossierCardPlugin {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::navigation::{support, NavigationSnapshot};
+    use crate::navigation::Workspace;
+    use crate::navigation::{support, MapRail, NavigationSnapshot, Place};
     use crate::observer::Perspective;
     use crate::observer_ui::ObserverCommand;
     use crate::test_support::EnvVarGuard;
@@ -2304,10 +2297,7 @@ pub(crate) mod tests {
         .insert_resource(session)
         .insert_resource(frame)
         .insert_resource(DossierCampaignId(campaign))
-        .insert_resource(ObserverUiState {
-            archive_open: true,
-            ..default()
-        })
+        .init_resource::<ObserverUiState>()
         .insert_resource(ActiveCountyDossier(Some(installed)))
         .init_resource::<DossierRefresh>()
         .init_resource::<DossierFetchState>()
@@ -2324,7 +2314,10 @@ pub(crate) mod tests {
         })
         .add_systems(PreUpdate, focus_eligibility)
         .add_systems(Update, apply_page_requests.in_set(ArchiveEvidenceApplied));
-        support::place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::Map(MapRail::Dossier)),
+        );
         app.update();
         app.update();
         let entity = app
@@ -2416,10 +2409,7 @@ pub(crate) mod tests {
         app.world_mut()
             .write_message(OrganizerAction::ArchiveWorkplace);
         app.update();
-        assert_eq!(
-            *app.world().resource::<crate::production::PrimaryView>(),
-            crate::production::PrimaryView::Map
-        );
+        assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
         let scope = match app.world().resource::<DossierFetchState>() {
             DossierFetchState::InFlight { scope, .. } => scope.clone(),
             other => panic!("expected workplace fetch, got {other:?}"),
@@ -2535,7 +2525,7 @@ pub(crate) mod tests {
     fn a_keyboard_activated_chip_acts_only_where_the_world_is_live() {
         for position in support::positions() {
             let (mut app, entity, request) = chip_app();
-            support::put_at(&mut app, position);
+            support::put_at_keeping_place(&mut app, position);
             app.world_mut().trigger(ObserverKeyboardActivate {
                 entity,
                 context: request.scope.observer.clone(),
@@ -2568,7 +2558,7 @@ pub(crate) mod tests {
                 .expect("the chip carries its control")
                 .control
                 .clone();
-            support::put_at(&mut app, position);
+            support::put_at_keeping_place(&mut app, position);
             app.world_mut().write_message(control);
             app.update();
             assert_eq!(
@@ -2586,7 +2576,7 @@ pub(crate) mod tests {
     fn a_chip_is_admitted_to_focus_only_where_the_world_is_live() {
         for position in support::positions() {
             let (mut app, entity, _) = chip_app();
-            support::put_at(&mut app, position);
+            support::put_at_keeping_place(&mut app, position);
             app.update();
             app.update();
             assert_eq!(
@@ -2608,7 +2598,7 @@ pub(crate) mod tests {
             app.cleanup();
             app.update();
             app.update();
-            support::put_at(&mut app, position);
+            support::put_at_keeping_place(&mut app, position);
             app.update();
             app.update();
             let world = app.world_mut();
@@ -2641,7 +2631,7 @@ pub(crate) mod tests {
                 .query_filtered::<Entity, With<OrganizerArchiveReturn>>()
                 .single(app.world())
                 .expect("the fixture holds exactly one matching row");
-            support::put_at(&mut app, position);
+            support::put_at_keeping_place(&mut app, position);
             app.update();
             assert_eq!(
                 app.world()
@@ -3326,10 +3316,7 @@ pub(crate) mod tests {
             .insert_resource(session)
             .insert_resource(frame)
             .insert_resource(DossierCampaignId(campaign))
-            .insert_resource(ObserverUiState {
-                archive_open: true,
-                ..default()
-            })
+            .init_resource::<ObserverUiState>()
             .insert_resource(ActiveCountyDossier(Some(installed)))
             .insert_resource(view)
             .init_resource::<DossierRefresh>()
@@ -3337,7 +3324,10 @@ pub(crate) mod tests {
             .init_resource::<DossierPresentation>()
             .add_systems(Startup, spawn_dossier_card)
             .add_systems(Update, (repaint_dossier_card, polish_observer_card).chain());
-        support::place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::Map(MapRail::Dossier)),
+        );
         (app, font)
     }
 
@@ -3621,10 +3611,7 @@ pub(crate) mod tests {
             .insert_resource(session)
             .insert_resource(frame)
             .insert_resource(DossierCampaignId(campaign))
-            .insert_resource(ObserverUiState {
-                archive_open: true,
-                ..default()
-            })
+            .init_resource::<ObserverUiState>()
             .insert_resource(ActiveCountyDossier(Some(installed)))
             .insert_resource(view)
             .init_resource::<DossierRefresh>()
@@ -3637,7 +3624,10 @@ pub(crate) mod tests {
             .add_systems(PreUpdate, focus_eligibility)
             .add_systems(Update, probe_wiki_requests)
             .add_systems(Update, (repaint_dossier_card, polish_observer_card).chain());
-        support::place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::Map(MapRail::Dossier)),
+        );
         app.finish();
         app.cleanup();
         app.update();

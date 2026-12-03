@@ -231,7 +231,7 @@ impl NativeAudit {
             started: Instant::now(),
             committed: None,
             archive_elapsed_ns: None,
-            perspective: session.perspective,
+            perspective: session.context().perspective,
             source: if session.playing {
                 CloseSource::Play
             } else {

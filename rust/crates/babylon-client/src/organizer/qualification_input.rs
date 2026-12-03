@@ -30,8 +30,8 @@ use super::workspace_copy::{DatedLink, Destination};
 use super::{qualification_wire, ui, workspace, OrganizerClient, OrganizerInspector, RequestKind};
 use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
-use crate::navigation::{Launch, Navigation, NavigationSnapshot, Screen, TitleMenu};
-use crate::observer::{ObservationContext, ObserverSession, SessionPhase};
+use crate::navigation::{Launch, Navigation, NavigationSnapshot, Screen, TitleMenu, Workspace};
+use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionPhase};
 use crate::observer_controls::ControlAvailability;
 use crate::observer_io::qualification::NativeAudit;
 use crate::observer_io::{ObserverSet, RuntimePipe};
@@ -39,9 +39,7 @@ use crate::observer_ui::{
     NetworkSector, ObserverCommand, ObserverFrame, ObserverUiState, RoadLayer,
 };
 use crate::observer_warning::ContinueWarning;
-use crate::production::{
-    PrimaryView, ProductionCommand, ProductionNavigation, ProductionReadingSection,
-};
+use crate::production::{ProductionCommand, ProductionNavigation, ProductionReadingSection};
 use crate::ui::dossier_card::{
     ArchiveEvidenceApplied, ArchiveEvidenceReceipt, OpenArchiveEvidence,
 };
@@ -867,7 +865,6 @@ fn state(
     client: &OrganizerClient,
     ui: &ObserverUiState,
     position: NavigationSnapshot,
-    view: PrimaryView,
 ) -> Value {
     let mut state = json!({"campaign_id": session.campaign.as_uuid().to_string(),
         "scope_epoch": session.runtime_scope().map(|scope| scope.epoch),
@@ -880,10 +877,10 @@ fn state(
         "organizer_period":client.view.as_ref().map(|view| view.period),
         "choice":client.choice(),"reviewed_command":client.reviewed_command,"preview":client.preview,
         "commitment":client.commitment,"quit_requested":session.quit_requested,
-        "primary_view":format!("{view:?}"),
-        "inspector":format!("{:?}",client.inspector),
+        "primary_view":qualification_wire::primary_view(position, session),
+        "inspector":qualification_wire::inspector(position),
         "playing":session.playing,"periods_per_second":session.periods_per_second,
-        "perspective":format!("{:?}",session.perspective),"world_hash":session.world_hash,
+        "perspective":format!("{:?}",session.context().perspective),"world_hash":session.world_hash,
         "selected_report_id":client.selected_evidence_id(session.viewed_tick).map(crate::dossier::hex_bytes),
         "selected_report_observed_period":client.selected_evidence_id(session.viewed_tick).and_then(|id| client.lawful_evidence(id, session.viewed_tick)).map(|report| report.observed_period),
         "selected_report_acquired_period":client.selected_evidence_id(session.viewed_tick).and_then(|id| client.lawful_evidence(id, session.viewed_tick)).map(|report| report.acquired_period),
@@ -935,10 +932,10 @@ fn period_proof_available(
     session: &ObserverSession,
     client: &OrganizerClient,
     position: NavigationSnapshot,
-    view: PrimaryView,
+    view: Option<Workspace>,
 ) -> bool {
     matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
-        && session.perspective == crate::observer::Perspective::PlayerKnowledge
+        && session.context().perspective == Perspective::PlayerKnowledge
         && !session.playing
         && !session.advance_pending()
         && !session.lifecycle_pending()
@@ -947,7 +944,7 @@ fn period_proof_available(
         && session.viewed_tick == session.durable_tick
         && session.durable_tick > 0
         && position.world_live()
-        && view == PrimaryView::Organizer
+        && view == Some(Workspace::Organizer)
         && client.pending.is_none()
         && !client.status_due
         && client.status_refusal(session).is_none()
@@ -959,9 +956,8 @@ fn available(
     action: Action,
     session: &ObserverSession,
     client: &OrganizerClient,
-    ui: &ObserverUiState,
     position: NavigationSnapshot,
-    view: PrimaryView,
+    view: Option<Workspace>,
     pipe: bool,
 ) -> bool {
     if let Some(result) = presentation_available(action, session, position, pipe) {
@@ -999,7 +995,7 @@ fn available(
         Action::AwaitPeriodProof => period_proof_available(session, client, position, view),
         Action::ArmOnePlayAdvance => pipe && position.world_live(),
         Action::OpenArchiveEvidence => {
-            ui.archive_open
+            position.shows_dossier()
                 && position.world_live()
                 && matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
                 && !session.playing
@@ -1108,7 +1104,6 @@ struct Situation<'w, 's> {
     client: Res<'w, OrganizerClient>,
     ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
-    view: Res<'w, PrimaryView>,
     pipe: Option<Res<'w, RuntimePipe>>,
     frame: Option<Res<'w, ObserverFrame>>,
     navigation: Option<Res<'w, ProductionNavigation>>,
@@ -1133,7 +1128,7 @@ impl Situation<'_, '_> {
                         &self.client,
                         &self.session,
                         self.position.snapshot(),
-                        *self.view,
+                        self.position.workspace(),
                     ) && ui::enabled(
                         OrganizerAction::FocusAmount(field),
                         &self.client,
@@ -1145,9 +1140,8 @@ impl Situation<'_, '_> {
                 input.action,
                 &self.session,
                 &self.client,
-                &self.ui,
                 self.position.snapshot(),
-                *self.view,
+                self.position.workspace(),
                 self.pipe.is_some(),
             )
     }
@@ -1170,7 +1164,6 @@ impl Situation<'_, '_> {
             &self.client,
             &self.ui,
             self.position.snapshot(),
-            *self.view,
         );
         if self.client.pending_aid.len() > INSTALLED_ROSTER_LIMIT
             || self.client.aid_resolutions.len() > INSTALLED_ROSTER_LIMIT
@@ -1210,8 +1203,9 @@ impl Situation<'_, '_> {
             .navigation
             .as_ref()
             .and_then(|nav| nav.selected_site.as_ref()));
-        result["production_details_open"] =
-            json!(self.navigation.as_ref().is_some_and(|nav| nav.details_open));
+        result["production_details_open"] = json!(qualification_wire::production_details_open(
+            self.position.snapshot()
+        ));
         result["production_reading"] = json!(self
             .navigation
             .as_ref()
@@ -1245,6 +1239,7 @@ impl Situation<'_, '_> {
             snapshot,
             navigation,
             &self.session,
+            self.position.shows_readings(),
         )
     }
 
@@ -1285,8 +1280,6 @@ impl Situation<'_, '_> {
         let mut capture = json!({
             "state": self.state(),
             "playing": self.session.playing,
-            "archive_open": self.ui.archive_open,
-            "history_open": self.ui.history_open,
             "organizer_view": self.client.view,
             "organizer_status_refusal": self.client.status_refusal(&self.session),
             "city_pd_encounters": self.client.city_pd_encounters,
@@ -1294,6 +1287,7 @@ impl Situation<'_, '_> {
             "selected_subject": format!("{:?}", self.client.selected_subject),
         });
         qualification_wire::insert_comparison_word(&mut capture, self.position.snapshot());
+        qualification_wire::insert_rail_words(&mut capture, self.position.snapshot());
         capture
     }
 }
@@ -1388,9 +1382,8 @@ fn flush_reply(
                 Action::AwaitPeriodProof,
                 &situation.session,
                 &situation.client,
-                &situation.ui,
                 situation.position.snapshot(),
-                *situation.view,
+                situation.position.workspace(),
                 situation.pipe.is_some(),
             )
             .then_some(())
@@ -2006,9 +1999,8 @@ fn period_proof_outcome(
             Action::AwaitPeriodProof,
             &s.session,
             &s.client,
-            &s.ui,
             s.position.snapshot(),
-            *s.view,
+            s.position.workspace(),
             s.pipe.is_some(),
         ) {
             return Some(Err("period_proof_context_changed"));
@@ -2076,7 +2068,7 @@ fn outcome(pending: &Pending, s: &Situation) -> Option<Result<&'static str, &'st
     }
     if action == Action::Pause {
         if s.session.campaign != pending.context.campaign
-            || s.session.perspective != pending.context.perspective
+            || s.session.context().perspective != pending.context.perspective
             || s.session.foundation_digest != pending.foundation
             || s.session.durable_tick < pending.input.expected_tick
             || s.session.generation < pending.context.generation
@@ -2141,14 +2133,14 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
         }
         Some(OrganizerAction::FocusAmount(field)) => s.focused_amount() == Some(field),
         Some(OrganizerAction::DraftFromReport) => {
-            s.client.inspector == OrganizerInspector::Closed
+            !s.position.inspector().is_reading()
                 && s.client.draft.as_ref().is_some_and(|d| {
                     d.selected_reference
                         .is_some_and(|id| d.references.contains(&id))
                 })
         }
         Some(OrganizerAction::InspectSubjectEvidence) => {
-            s.client.inspector == OrganizerInspector::Evidence
+            s.position.inspector() == OrganizerInspector::Evidence
                 && matches!(
                     s.client.evidence.mode,
                     super::evidence::EvidenceMode::Subject(_)
@@ -2158,14 +2150,14 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
             OrganizerAction::ArchiveReport
             | OrganizerAction::ArchiveWorkplace
             | OrganizerAction::ArchiveOrganization,
-        ) => *s.view == PrimaryView::Map && s.ui.archive_open,
-        Some(OrganizerAction::Open) => *s.view == PrimaryView::Organizer,
-        Some(OrganizerAction::Inspect(inspector)) => s.client.inspector == inspector,
+        ) => s.position.workspace() == Some(Workspace::Map) && s.position.shows_dossier(),
+        Some(OrganizerAction::Open) => s.position.workspace() == Some(Workspace::Organizer),
+        Some(OrganizerAction::Inspect(inspector)) => s.position.inspector() == inspector,
         Some(OrganizerAction::SetSceneMode(mode)) => s.client.scene_mode == mode,
         Some(OrganizerAction::SelectSubject(subject)) => s.client.selected_subject == Some(subject),
         Some(OrganizerAction::Follow(link)) => match link.destination {
             Destination::Detail(DispatchDestination::Report(id)) => {
-                s.client.inspector == OrganizerInspector::Evidence
+                s.position.inspector() == OrganizerInspector::Evidence
                     && s.client.selected_evidence_id(s.session.viewed_tick) == Some(id)
             }
             _ => false,
@@ -2174,17 +2166,17 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
             pending.expected_evidence.is_some()
                 && s.client.selected_evidence_id(s.session.viewed_tick) == pending.expected_evidence
         }
-        Some(OrganizerAction::CloseInspector) => s.client.inspector == OrganizerInspector::Closed,
+        Some(OrganizerAction::CloseInspector) => !s.position.inspector().is_reading(),
         _ => match action {
             Action::Play => s.session.playing,
             Action::Speed => true,
-            Action::World => *s.view == PrimaryView::Map,
+            Action::World => s.position.workspace() == Some(Workspace::Map),
             Action::Circuit if s.session.organizer_enabled => {
-                s.client.inspector == OrganizerInspector::Evidence
+                s.position.inspector() == OrganizerInspector::Evidence
             }
-            Action::Circuit => *s.view == PrimaryView::Production,
+            Action::Circuit => s.position.workspace() == Some(Workspace::Production),
             Action::Flow => s.navigation.as_ref().is_some_and(|nav| {
-                nav.details_open && nav.reading_section == ProductionReadingSection::Flow
+                s.position.shows_readings() && nav.reading_section == ProductionReadingSection::Flow
             }),
             Action::SelectFirstCountyCohort => {
                 s.production_command(action)
@@ -2574,7 +2566,8 @@ mod tests {
     use crate::atlas::CountyAtlas;
     use crate::map::SelectedCounty;
     use crate::navigation::Navigate;
-    use crate::navigation::{support, NavigationSnapshot};
+    use crate::navigation::NavigationSet;
+    use crate::navigation::{support, NavigationSnapshot, Place};
     use crate::observer_focus::{ObserverKeyboardActivate, ObserverKeyboardClaim};
     use crate::observer_opening::{OpeningPresentation, ProductionSkip};
     use crate::observer_ui::ObserverFeedback;
@@ -2787,7 +2780,7 @@ mod tests {
             "period",
         ] {
             let (mut client, mut session) = crate::organizer::tests::ready();
-            session.perspective = crate::observer::Perspective::PlayerKnowledge;
+            session.key_view(crate::observer::Perspective::PlayerKnowledge);
             session.content_hash = Some("04".repeat(32));
             session.world_hash = Some("05".repeat(32));
             let (_, _, _, mut snapshot) = crate::organizer::tests::status_fixture();
@@ -2806,11 +2799,10 @@ mod tests {
             client
                 .status(request_id, snapshot, &mut session)
                 .expect("actual admitted status");
-            let ui = ObserverUiState::default();
             match fault {
                 "none" => {}
                 "playing" => session.playing = true,
-                "perspective" => session.perspective = crate::observer::Perspective::FullObserver,
+                "perspective" => session.key_view(crate::observer::Perspective::FullObserver),
                 "viewed" => session.viewed_tick = 2,
                 "status_due" => client.status_due = true,
                 "body" => client.body_context = None,
@@ -2822,9 +2814,8 @@ mod tests {
                     Action::AwaitPeriodProof,
                     &session,
                     &client,
-                    &ui,
                     NavigationSnapshot::in_game(),
-                    PrimaryView::Organizer,
+                    Some(Workspace::Organizer),
                     true
                 ),
                 fault == "none",
@@ -2837,7 +2828,7 @@ mod tests {
     fn qualification_bounded_play_marks_only_its_actual_paused_enqueue_for_early_readiness() {
         use babylon_persistence::runtime_session::OrganizerBodySource;
         crate::observer_io::qualification::with_source_fixture(|audit, mut session, mut status| {
-            session.perspective = crate::observer::Perspective::PlayerKnowledge;
+            session.key_view(crate::observer::Perspective::PlayerKnowledge);
             status.body_scope.campaign_id = *session.campaign.as_uuid().as_bytes();
             status.body_scope.source = Some(OrganizerBodySource::Foundation {
                 foundation_digest: [0x0a; 32],
@@ -2865,9 +2856,9 @@ mod tests {
             app.insert_resource(audit)
                 .insert_resource(session)
                 .insert_resource(client)
-                .insert_resource(PrimaryView::Organizer)
                 .add_message::<OrganizerAction>()
                 .add_message::<Navigate>();
+            support::open(&mut app, Place::entering(Workspace::Organizer));
             let (_peer, inputs, _outputs) = amount_control_transport(&mut app, 8);
             app.world_mut()
                 .resource_mut::<Time>()
@@ -2939,13 +2930,15 @@ mod tests {
             )
             .insert_resource(session)
             .insert_resource(client)
-            .insert_resource(PrimaryView::Organizer)
             .init_resource::<ObserverUiState>()
             .add_message::<OrganizerAction>()
             .add_message::<Navigate>()
             .add_message::<ObserverCommand>()
             .add_message::<ContinueWarning>();
-        support::place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::entering(Workspace::Organizer)),
+        );
         let entity = app.world_mut().spawn((window, PrimaryWindow)).id();
         let (socket, peer) = UnixStream::pair().expect("fixture sockets");
         let (incoming, receiver) = mpsc::channel();
@@ -3462,9 +3455,7 @@ mod tests {
                 app.world_mut().resource_mut::<ObserverSession>().playing = true;
             }
             if scenario == "presentation_changed" {
-                app.world_mut()
-                    .resource_mut::<ObserverUiState>()
-                    .archive_open = true;
+                support::open_dossier(app);
             }
             if scenario == "status_refusal_changed" {
                 app.world_mut()
@@ -3548,13 +3539,15 @@ mod tests {
                 )
                 .insert_resource(session)
                 .insert_resource(client)
-                .insert_resource(PrimaryView::Organizer)
                 .init_resource::<ObserverUiState>()
                 .add_message::<OrganizerAction>()
                 .add_message::<Navigate>()
                 .add_message::<ObserverCommand>()
                 .add_message::<ContinueWarning>();
-            support::place_at(&mut app, NavigationSnapshot::in_game());
+            support::place_at(
+                &mut app,
+                NavigationSnapshot::in_game_at(Place::entering(Workspace::Organizer)),
+            );
             let (socket, _peer) = UnixStream::pair().expect("fixture sockets");
             let (incoming, receiver) = mpsc::channel();
             let (outgoing, _output) = mpsc::sync_channel(1);
@@ -3602,10 +3595,9 @@ mod tests {
             .insert_resource(client)
             .insert_resource(InputWitness(original))
             .init_resource::<ObserverUiState>()
-            .init_resource::<PrimaryView>()
             .init_resource::<Verdict>()
             .add_systems(Update, inspect);
-        support::place_at(&mut app, NavigationSnapshot::warning());
+        support::place_at_keeping_place(&mut app, NavigationSnapshot::warning());
         app.update();
         assert_eq!(app.world().resource::<Verdict>().0, None);
         let mut session = app.world_mut().resource_mut::<ObserverSession>();
@@ -3754,7 +3746,7 @@ mod tests {
 
         // The plugin's wiring: the dismissal sends in the input phase, `advance` sends before the
         // reducer's last point of the frame, and the reducer follows.
-        support::place_at(app, NavigationSnapshot::warning());
+        support::place_at_keeping_place(app, NavigationSnapshot::warning());
         app.add_systems(
             Update,
             crate::observer_warning::apply_continue.in_set(ObserverSet::Input),
@@ -3868,7 +3860,7 @@ mod tests {
             if scenario == "ready" {
                 assert_eq!(reply["event"], "applied", "{reply}");
                 assert_eq!(
-                    app.world().resource::<OrganizerClient>().inspector,
+                    support::position(&app).inspector(),
                     OrganizerInspector::Relationships
                 );
             } else {
@@ -3877,7 +3869,7 @@ mod tests {
                     "{scenario}: {reply}"
                 );
                 assert_eq!(
-                    app.world().resource::<OrganizerClient>().inspector,
+                    support::position(&app).inspector(),
                     OrganizerInspector::Closed
                 );
             }
@@ -3914,7 +3906,6 @@ mod tests {
             let (mut app, zone) = crate::ui::dossier_card::tests::evidence_route_app();
             let (client, _) = super::super::tests::ready();
             app.insert_resource(client)
-                .insert_resource(PrimaryView::Map)
                 .add_message::<OrganizerAction>()
                 .add_message::<Navigate>()
                 .add_message::<ObserverCommand>()
@@ -3988,7 +3979,7 @@ mod tests {
         app: &mut App,
         capacity: usize,
     ) -> (UnixStream, Sender<Incoming>, Receiver<Vec<u8>>) {
-        support::place_at(app, NavigationSnapshot::in_game());
+        support::place_at_keeping_place(app, NavigationSnapshot::in_game());
         app.add_message::<ContinueWarning>();
         let (socket, peer) = UnixStream::pair().expect("local test peer");
         let (incoming, receiver) = mpsc::channel();
@@ -4162,7 +4153,6 @@ mod tests {
     }
 
     fn competing_amount_input(race: Interference) {
-        use crate::observer::Perspective;
         use bevy::ecs::system::RunSystemOnce;
         use bevy::input_focus::FocusCause;
         let (mut app, window) = super::ui::tests::allocation_opening();
@@ -4203,10 +4193,7 @@ mod tests {
         }
         if race == Interference::ChangedContext {
             let mut session = app.world_mut().resource_mut::<ObserverSession>();
-            let other = match session.perspective {
-                Perspective::FullObserver => Perspective::PlayerKnowledge,
-                Perspective::PlayerKnowledge => Perspective::FullObserver,
-            };
+            let other = session.context().perspective.other();
             session.set_perspective(other);
         }
         press_focused_home(&mut app, window);
@@ -4345,9 +4332,9 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(client)
             .insert_resource(session)
-            .insert_resource(PrimaryView::Organizer)
             .init_resource::<ObserverUiState>();
-        support::place_at(&mut app, NavigationSnapshot::warning());
+        support::open(&mut app, Place::entering(Workspace::Organizer));
+        support::place_at_keeping_place(&mut app, NavigationSnapshot::warning());
         let reviewed = status_frame(&mut app, 1);
         check_installed_status(&reviewed, &expected_view);
         assert_eq!(
@@ -4424,7 +4411,6 @@ mod tests {
             )
             .insert_resource(session)
             .insert_resource(client)
-            .insert_resource(PrimaryView::Organizer)
             .init_resource::<ObserverUiState>()
             .insert_resource(
                 CountyAtlas::parse(include_bytes!(concat!(
@@ -4440,7 +4426,10 @@ mod tests {
             .add_message::<ObserverCommand>()
             .add_message::<Navigate>()
             .add_message::<ContinueWarning>();
-            support::place_at(&mut app, NavigationSnapshot::in_game());
+            support::place_at(
+                &mut app,
+                NavigationSnapshot::in_game_at(Place::entering(Workspace::Organizer)),
+            );
             ui::install(&mut app);
             let (socket, _peer) = UnixStream::pair().expect("fixture sockets");
             let (incoming, receiver) = mpsc::channel();
@@ -4459,7 +4448,7 @@ mod tests {
                 .write_message(OrganizerAction::Inspect(OrganizerInspector::Practices));
             app.update();
             assert_eq!(
-                app.world().resource::<OrganizerClient>().inspector,
+                support::position(&app).inspector(),
                 OrganizerInspector::Practices
             );
             let mut input = pending(
@@ -4506,7 +4495,6 @@ mod tests {
             .insert_resource(client)
             .insert_resource(ObserverUiState::default())
             .init_resource::<OpeningPresentation>()
-            .init_resource::<PrimaryView>()
             .add_message::<OrganizerAction>()
             .add_message::<Navigate>()
             .add_message::<ContinueWarning>()
@@ -4600,7 +4588,11 @@ mod tests {
                 "adapter_first={adapter_first}: {reply}"
             );
             assert!(!wire_tests::menu_word(&reply));
-            assert_eq!(support::position(&app), NavigationSnapshot::in_game());
+            assert_eq!(
+                support::position(&app),
+                NavigationSnapshot::in_game_at(Place::ORGANIZER),
+                "an organizer campaign opens in the organizer's workspace"
+            );
             assert!(
                 requests.try_recv().is_err(),
                 "opening controls must not advance the economy"
@@ -4794,10 +4786,9 @@ mod tests {
             .insert_resource(client)
             .insert_resource(InputWitness(original))
             .init_resource::<ObserverUiState>()
-            .init_resource::<PrimaryView>()
             .init_resource::<Verdict>()
             .add_systems(Update, inspect);
-        support::place_at(&mut app, NavigationSnapshot::warning());
+        support::place_at_keeping_place(&mut app, NavigationSnapshot::warning());
         app.update();
         assert_eq!(app.world().resource::<Verdict>().0, None);
         app.world_mut()
@@ -4949,9 +4940,8 @@ mod tests {
     fn stale_scope_and_failed_playback_enqueue_do_not_claim_a_pause() {
         let (mut app, requests, _child) = crate::observer_io::tests::quit_app();
         crate::observer_io::tests::install_playback(&mut app);
-        support::place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at_keeping_place(&mut app, NavigationSnapshot::in_game());
         app.init_resource::<OrganizerClient>()
-            .init_resource::<PrimaryView>()
             .add_message::<OrganizerAction>()
             .add_message::<Navigate>();
         let (_peer, inputs, _outputs) = amount_control_transport(&mut app, 4);
@@ -5097,7 +5087,7 @@ mod tests {
 
     fn prepare_playback_at_eight(app: &mut App) {
         crate::observer_io::tests::install_playback(app);
-        support::place_at(app, NavigationSnapshot::in_game());
+        support::place_at_keeping_place(app, NavigationSnapshot::in_game());
         {
             let mut session = app.world_mut().resource_mut::<ObserverSession>();
             session.ready(8, Some(format!("{:064x}", 8)));
@@ -5108,7 +5098,6 @@ mod tests {
             assert!(session.installed(&context));
         }
         app.init_resource::<OrganizerClient>()
-            .init_resource::<PrimaryView>()
             .add_message::<OrganizerAction>()
             .add_message::<Navigate>();
     }
@@ -5252,9 +5241,8 @@ mod tests {
     #[test]
     fn playback_controls_use_ordinary_idempotent_handlers_during_pending_install() {
         let (mut app, requests) = crate::observer_io::tests::command_app();
-        support::place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at_keeping_place(&mut app, NavigationSnapshot::in_game());
         app.init_resource::<OrganizerClient>()
-            .init_resource::<PrimaryView>()
             .add_message::<OrganizerAction>()
             .add_message::<Navigate>()
             .add_message::<ContinueWarning>()
@@ -5406,13 +5394,14 @@ mod tests {
             .add_message::<ContinueWarning>()
             .add_systems(
                 Update,
+                // As `ProductionPlugin` orders it: before the reducer's last point.
                 crate::production::navigation::navigate
                     .after(ObserverSet::Install)
-                    .before(ObserverSet::Paint),
+                    .before(NavigationSet::AfterInstall),
             );
         let (_runtime_requests, _runtime_responses) =
             crate::observer_io::tests::install_pending_command_fixture(&mut app);
-        *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Map;
+        support::show(&mut app, Place::entering(Workspace::Map));
         {
             let mut client = app.world_mut().resource_mut::<OrganizerClient>();
             let view = client.view.as_mut().expect("view");
@@ -5468,11 +5457,11 @@ mod tests {
         .expect("JSON");
         assert_eq!(reply["event"], "applied", "{reply}");
         assert_eq!(
-            *app.world().resource::<PrimaryView>(),
-            PrimaryView::Organizer
+            support::position(&app).workspace(),
+            Some(Workspace::Organizer)
         );
         assert_eq!(
-            app.world().resource::<OrganizerClient>().inspector,
+            support::position(&app).inspector(),
             OrganizerInspector::Evidence
         );
         assert_eq!(reply["state"]["selected_report_id"], "1f".repeat(32));
@@ -5488,7 +5477,7 @@ mod tests {
             .write_message(OrganizerAction::CloseInspector);
         app.update();
         assert_eq!(
-            app.world().resource::<OrganizerClient>().inspector,
+            support::position(&app).inspector(),
             OrganizerInspector::Closed
         );
         assert_eq!(

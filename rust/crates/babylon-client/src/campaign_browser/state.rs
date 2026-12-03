@@ -3112,7 +3112,7 @@ mod tests {
         ));
         app.world_mut()
             .resource_mut::<ObserverSession>()
-            .perspective = Perspective::PlayerKnowledge;
+            .key_view(Perspective::PlayerKnowledge);
         app.world_mut().trigger(ObserverKeyboardActivate {
             entity: button,
             context: Some(original),

@@ -8,10 +8,10 @@ use crate::atlas::CountyAtlas;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::map::CountyMapScope;
 use crate::navigation::Navigation;
+use crate::navigation::Workspace;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::observer_ui::ObserverViewport;
-use crate::production::PrimaryView;
 use crate::tessellate::Tessellation;
 use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::tonemapping::Tonemapping;
@@ -27,7 +27,7 @@ pub(super) struct MapScene;
 #[derive(Component)]
 struct GeographicLabel {
     anchor: Vec3,
-    view: PrimaryView,
+    view: Option<Workspace>,
 }
 
 #[derive(SystemParam)]
@@ -110,7 +110,7 @@ pub(super) fn setup_map(
             Visibility::Hidden,
             GeographicLabel {
                 anchor,
-                view: PrimaryView::Organizer,
+                view: Some(Workspace::Organizer),
             },
             MapScene,
             DeclaredSurface::new(SurfaceId::OrganizerWorkspace),
@@ -315,7 +315,7 @@ fn spawn_insets(commands: &mut Commands, atlas: &CountyAtlas, counties: &[usize]
             Visibility::Hidden,
             GeographicLabel {
                 anchor,
-                view: PrimaryView::Map,
+                view: Some(Workspace::Map),
             },
             MapScene,
             DeclaredSurface::new(SurfaceId::ObserverShell),
@@ -325,7 +325,6 @@ fn spawn_insets(commands: &mut Commands, atlas: &CountyAtlas, counties: &[usize]
 
 #[derive(SystemParam)]
 pub(super) struct InsetPlacement<'w, 's> {
-    view: Res<'w, PrimaryView>,
     exclusions: Res<'w, MapLabelExclusions>,
     position: Navigation<'w>,
     viewport: Res<'w, ObserverViewport>,
@@ -348,7 +347,7 @@ pub(super) fn place_geographic_labels(mut placement: InsetPlacement) {
     let active = placement.position.world_clear();
     let mut county_labels = Vec::new();
     for (label, computed, mut node, mut visibility) in &mut placement.labels {
-        let rect = if active && label.view == *placement.view {
+        let rect = if active && label.view == placement.position.workspace() {
             match (
                 placement.viewport.0,
                 placement.camera.single(),
@@ -374,7 +373,7 @@ pub(super) fn place_geographic_labels(mut placement: InsetPlacement) {
         };
         // Keep the geographic names at their counties and give the player controls priority.
         let rect = rect.filter(|label_rect| {
-            *placement.view != PrimaryView::Organizer
+            placement.position.workspace() != Some(Workspace::Organizer)
                 || placement
                     .exclusions
                     .0
@@ -426,7 +425,6 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_plugins(NavigationPlugin)
-            .insert_resource(PrimaryView::Map)
             .init_resource::<MapLabelExclusions>()
             .insert_resource(ObserverViewport(Some(projection_fixture::VIEWPORT)))
             .insert_resource(UiScale(1.0))
@@ -438,7 +436,7 @@ mod tests {
             .spawn((
                 GeographicLabel {
                     anchor: Vec3::ZERO,
-                    view: PrimaryView::Map,
+                    view: Some(Workspace::Map),
                 },
                 ComputedNode {
                     size: Vec2::new(60.0, 20.0),

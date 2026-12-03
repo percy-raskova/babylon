@@ -7,11 +7,11 @@ use super::geometry::Ribbon;
 use super::rail;
 use super::state::{self, Action, MoneyView, Observation, Scope, Target};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::navigation::Workspace;
 use crate::observer_layout::ObserverRegion;
 use crate::observer_map3d::symbols::GeographicSymbol;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
-use crate::production::PrimaryView;
 use crate::visual_assets::{MapSymbol, VisualAssets};
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_persistence::freight_access::{Access, AccessDirection, AccessRow};
@@ -75,7 +75,7 @@ pub(super) fn geography(
             symbol,
             label,
             priority,
-            view: PrimaryView::Map,
+            view: Some(Workspace::Map),
             surface: SurfaceId::ObserverProduction,
         }
         .spawn(commands, visual, active)

@@ -5,12 +5,12 @@ use bevy::prelude::*;
 
 use crate::map_economy_lens::MapLens;
 use crate::navigation::PopoverKind;
+use crate::navigation::Workspace;
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_map3d::MapOrbit;
 use crate::observer_ui::{NetworkSector, RoadLayer};
 use crate::organizer::navigation::OrganizerRoute;
 use crate::production::shared_navigation::ProductionRoute;
-use crate::production::PrimaryView;
 use crate::ui::dossier_navigation::ArchiveRoute;
 
 use super::position::SavedPosition;
@@ -72,7 +72,7 @@ pub(crate) enum ArchiveVisit {
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct Route {
     pub(crate) period: ViewedPeriod,
-    pub(crate) primary: PrimaryView,
+    pub(crate) primary: Option<Workspace>,
     pub(crate) county: Option<String>,
     pub(crate) organizer: Option<OrganizerRoute>,
     pub(crate) production: Option<ProductionRoute>,
@@ -116,7 +116,7 @@ impl NavigationHistory {
     pub(crate) fn reconcile(&mut self, session: &ObserverSession) -> bool {
         let scope = NavigationScope {
             campaign: session.campaign,
-            perspective: session.perspective,
+            perspective: session.context().perspective,
             epoch: session.lifecycle_epoch(),
         };
         if self.scope == Some(scope) && session.organizer_enabled {

@@ -1691,7 +1691,7 @@ pub(crate) fn close_funded_production(
     let MaterialContext { catalog, state } = context;
     crate::payments::settle_deliveries(state, money_transfers)?;
     crate::recurring::firms::retire_resolved_purchases(state)?;
-    let finance = FinancialClose::opening(state, costs, money_transfers)?;
+    let finance = FinancialClose::opening(catalog, state, costs, money_transfers)?;
     let mut ordered = Vec::new();
     if let Some(orders) = orders {
         ordered.extend(crate::orders::pay_funds(
@@ -1822,6 +1822,7 @@ pub(crate) fn close_household_finance(
         },
     )?;
     finance.distribute(catalog, state, costs, money_transfers)?;
+    finance.follow_receipts(catalog, state)?;
     Ok((households, collections))
 }
 

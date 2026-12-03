@@ -222,6 +222,7 @@ impl World {
                 equipment_paid_at_delivery: self.rules.paid_at_delivery,
                 equipment_without_opening_ceiling: self.rules.without_ceiling,
                 equipment_from_realized_surplus: self.rules.from_surplus,
+                public_budgets_follow_receipts: false,
                 restock_by_shares: false,
                 adjustments: Vec::new(),
                 household_shares: Vec::new(),

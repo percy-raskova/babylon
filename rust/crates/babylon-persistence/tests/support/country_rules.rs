@@ -64,6 +64,7 @@ pub fn market_policy(
         equipment_paid_at_delivery: false,
         equipment_without_opening_ceiling: false,
         equipment_from_realized_surplus: false,
+        public_budgets_follow_receipts: false,
         restock_by_shares: false,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
@@ -81,7 +82,7 @@ const fn mended(set: RuleSet) -> bool {
     )
 }
 
-/// The rules of PER-379 a set asks for; every other set asks for none.
+/// The rules of PER-379 and PER-380 a set asks for; every other set asks for none.
 fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet) {
     let RuleSet::CountryMended(parts) = set else {
         return;
@@ -92,6 +93,7 @@ fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet) {
     policy.inputs_follow_labour = parts.has(Parts::FOLLOW_LABOUR);
     policy.equipment_without_opening_ceiling = parts.has(Parts::NO_CEILING);
     policy.equipment_from_realized_surplus = parts.has(Parts::FROM_SURPLUS);
+    policy.public_budgets_follow_receipts = parts.has(Parts::BUDGETS_FOLLOW_RECEIPTS);
 }
 
 /// The adjustment rules of a set, in the order of `AdjustmentRule`. The stop rule needs the seekers, so

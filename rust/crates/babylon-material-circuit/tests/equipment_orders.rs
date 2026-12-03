@@ -5,3 +5,6 @@ mod support;
 
 #[path = "equipment_orders/free_cash.rs"]
 mod free_cash;
+
+#[path = "equipment_orders/any_maker.rs"]
+mod any_maker;

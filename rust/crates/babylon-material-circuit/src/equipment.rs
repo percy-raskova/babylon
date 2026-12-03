@@ -5,6 +5,8 @@ mod installation;
 
 mod investment;
 
+mod makers;
+
 mod model;
 
 mod need;

@@ -252,6 +252,20 @@ market_clearing:
     units admitted stay whole machines, so cash under one machine's price orders none and the need is asked
     again at the next close. free_cash of the receipt is that cash. A catalog that does not set the flag decides
     and writes as before
+  PER379_equipment_from_any_maker: >-
+    at each close, before the equipment decisions, the units of the equipment orders of the close before
+    (equipment_purchase_order_id of the period before and each policy's process) that their makers did not send
+    are withdrawn: the order shrinks to the units sent, the money reserved for the rest returns to the buyer, and
+    an order of which nothing was sent leaves no row. Each decision then chooses its maker among the suppliers of
+    the catalog's supply ways for the buyer's site and the equipment good that post a price, the buyer itself
+    never; the policy's supplier_site_id is not read. A maker's spare stock is its stock of the good less the
+    units ordered of it and not sent, the orders of this pass in the order of the policies among them, and may be
+    under zero. The makers are tried at their posted prices, the cheapest first and the lower site id at one
+    price; the units admitted are reckoned at each maker's price, and the first maker whose spare stock covers
+    them gets the order. Where none covers them the order goes to the maker with the most spare stock, the
+    cheaper then the lower site id on a tie. A buyer with no such maker is refused (EquipmentInvariant). The
+    receipt's supplier_site_id and unit_price are the chosen maker's. A catalog that does not set the flag
+    orders from the policy's supplier and withdraws nothing, as before
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

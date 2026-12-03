@@ -3,9 +3,8 @@
 Linear: PER-372. Lane: `feature/PER-372-stage-3-workspace-states`, from `dev` at `410fd790a`.
 This plan changes `rust/crates/babylon-client` only.
 
-> **Status: stopped before Task 1.** The specification leaves three design choices open (section
-> "Open questions"). Each one changes the state tree or what the player sees. The plan is
-> written up to those points. No task starts until the Director rules on them.
+> **Status: ruled.** The Director ruled on 2026-12-03 on the three open questions of the first
+> form of this plan (section "Rulings"). The tasks below follow the rulings.
 
 ## Goal
 
@@ -104,63 +103,33 @@ Thirteen have no stage in the tree and stay: `campaign_browser/state.rs:107`, `:
 `evidence_open` and `:167` `economic_details_open` (D10); `production/view.rs:67` and `:1952`
 `county_open`; `ui/dossier_card.rs:227` `details_open` and `:228` `technical_open`.
 
-## Open questions
+## Rulings
 
-Each question has two readings of the specification that differ in the tree or in what the
-player sees. The plan does not choose.
+The specification left three choices open. The Director ruled on each on 2026-12-03.
 
-### Q1. Is the wiki page a workspace in stage 3?
+| # | Question | Ruling |
+| --- | --- | --- |
+| R1 | Is the wiki page a workspace in stage 3? | No. The wiki page stays a panel in stage 3. `Workspace` has three values, and the page shows under `MapRail::Dossier`. |
+| R2 | Does a sub-state forget its value when its parent is left? | Yes, as `Popover` does now. `MapRail`, `ProductionRail` and `OrganizerInspector` take their defaults when their workspace is entered, and `Workspace` takes its value anew when the game is entered. |
+| R3 | Which palette does the title show? | `Theme` follows `Perspective` only inside a game. The menus outside a game keep one look, the play palette. |
 
-The tree lists `Archive` as a fourth value of `Workspace` ("the in-game wiki page"). The table
-says "`WikiNavigation.current` with `archive_open` → `Workspace::Archive`; today a panel over the
-map". The row for stage 3 says "`Workspace` and its rails".
+One point follows from R2 and the trace, and the Director did not rule it by name. Entering the
+game gives the workspace the campaign opens in: `Organizer` for an organizer campaign and `Map`
+for any other. Today the organizer admission sets the view while the title still shows (fact
+5), and a sub-state cannot hold a value there. The reducer reads the session for it, as it
+reads whether the session can continue.
 
-- **Reading A.** Stage 3 adds `Workspace::Archive`. Opening a wiki page leaves
-  `Workspace::Map`, so `MapRail` does not exist while the page shows. The county dossier card
-  can no longer show beside the page (fact 3), and the map is not the live workspace under it.
-  The page then needs an answer for what closes it and where the player lands.
-- **Reading B.** Stage 3 keeps the page a panel under `MapRail::Dossier`. `Workspace` has three
-  values. `Workspace::Archive` waits for the stage that moves the wiki to the kit. The player
-  sees no change.
-
-### Q2. Does a sub-state forget its value when its parent is left?
-
-Bevy gives a sub-state its default each time its parent is entered. The specification uses
-this on purpose for `Popover` ("which a new overlay closes without code"). It says nothing for
-`Workspace` and the rails. Today nothing is forgotten (facts 1 and 4).
-
-- **Reading A.** The states reset, as `Popover` does. A player who goes to the main menu from
-  an organizer campaign and continues lands on `Workspace::Map`, or on `Organizer` if the
-  reducer derives it from the session, with every rail closed. History closes when the player
-  goes from the map to production. The production readings close when the player leaves
-  production.
-- **Reading B.** Nothing is forgotten. A direct change of workspace can carry the rail in its
-  intent. The visit to the title cannot: `Workspace` does not exist on `Screen::Title`, so
-  either a resource remembers a mode outside the tree (against UI-01 and ADR350 decision 3) or
-  `Workspace` becomes a root state, which is a different tree from the one drawn.
-
-### Q3. Which palette does the title show?
-
-UI-09 and D6 say the `Perspective` state sets `Theme`. The state is a root state, so it has a
-value on the warning, the intro and the title. Its default today is `FullObserver`, and the
-comparison page of the title reads with it. `Theme` is the play palette everywhere today
-(fact 7).
-
-- **Reading A.** `Theme` follows `Perspective` at every position. The title's home page shows
-  the observer palette from a cold start, and the play palette after the player returns from a
-  play campaign. The pause menu of an observer campaign shows the observer palette.
-- **Reading B.** `Theme` follows `Perspective` only in a game, and the title always shows the
-  play palette. One system still writes `Theme`, from `Perspective` and `Screen`. The pause
-  menu of an observer campaign shows the observer palette.
-
-Under both readings the pause menu of an observer campaign changes palette. The specification
-requires that change.
-
-## Changes the player sees under every reading
+## Changes the player sees
 
 - One rail at a time (D2, D3). Opening the Archive dossier while History shows closes History.
   Closing History in the production view no longer shows readings that were open under it.
-- The pause menu of an observer campaign takes the observer palette (D6).
+- A rail closes when the player leaves its workspace (R2). History that was open on the map is
+  closed in the production view, and the reverse. The production readings are closed when the
+  player returns to production.
+- A visit to the title forgets the workspace (R2). "Continue" opens the campaign's own
+  workspace with every rail closed.
+- In a game the kit surfaces take the palette of the view (D6, R3): the pause menu of a game in
+  the full view shows the observer palette.
 
 ## Global Constraints
 
@@ -168,8 +137,7 @@ requires that change.
   file, and do not change the engine, `babylon-persistence`, a contract, `tests/fixtures/` or
   `tools/`.
 - Behaviour that the player or the control protocol sees stays the same, except the changes
-  listed above and the ruling on each open question. Any other difference is a finding to
-  report.
+  listed above. Any other difference is a finding to report.
 - UI-02: only `navigation/` holds a state type or writes a state. Both counts stay at zero.
 - Do not add a boolean whose name ends in `open`, `visible`, `expanded`, `shown`, `hidden` or
   `collapsed`, a status enum, a colour literal, a rounded corner, a hand-built node or a read of
@@ -179,8 +147,8 @@ requires that change.
 - PER-336 keeps working: the back-stack restores every route it restores today, and the
   interface tour stays `Popover::InterfaceTour` with its three intents.
 - The wire of the control protocol keeps its field names, value words and types.
-- Delete what a task replaces. The one temporary piece is the mirror of Task 2, which Task 7
-  deletes.
+- Delete what a task replaces in the task that replaces it. No mirror, alias or shim: each task
+  moves one mode whole, its writers, its readers and its tests.
 - Bevy is 0.20. Read the installed `bevy_state-0.20.0` source before you use an API.
 - Rust follows `docs/agents/rust-style.md`: no `mod.rs`; a non-leaf module file holds only
   `mod` and `pub use`; call `module::function` and do not import a free function; a doc comment
@@ -198,127 +166,91 @@ requires that change.
 
 - `src/navigation/state.rs`: `Workspace`, `MapRail`, `ProductionRail`, `OrganizerInspector`
   (moved from `organizer/client.rs`) and `Perspective` (moved from `observer/session.rs`).
+- `src/navigation/place.rs`: `Place`, a workspace with its rail, the payload of the one intent.
 - `src/navigation/intent.rs`, `table.rs`, `reducer.rs`, `snapshot.rs`, `view.rs`, `plugin.rs`,
   `support.rs`: the new intents, rows, answers, constructors and positions.
 - `src/navigation/workspace_tests.rs` and `perspective_tests.rs`: new test modules.
-- `src/navigation/legacy_workspace.rs`: the temporary mirror (Tasks 2 to 7).
-- `src/perspective_theme.rs`: the one system that writes `Theme` (Task 9).
-- Changed, not created: the 48 files that name `PrimaryView`, the 34 that name
-  `OrganizerInspector`, the 43 that name `Perspective`, `interface_gate.toml`, and
-  `docs/agents/client-interface.md` in Task 10.
+- `src/perspective_theme.rs`: the one system that writes `Theme` (Task 6).
+- Changed, not created: the files that name `PrimaryView`, the three flags,
+  `OrganizerClient.inspector` or `ObserverSession.perspective`, `interface_gate.toml`, and
+  `docs/agents/client-interface.md` in the last task.
 
 ## Tasks
 
-The task list holds under every ruling. The rows of the table in Task 1 and the rule of
-Task 9 wait for Q1, Q2 and Q3. This plan gains those rows in the commit that records the
-rulings, before Task 1 starts.
+The first form of this plan moved writers and readers in separate tasks behind a temporary
+mirror, as stage 2 did. The tasks now move one mode each, with no mirror: the compiler names
+every site, and each commit leaves one holder for each mode.
 
-### Task 1: The states, the intents and the rows (waits for Q1 and Q2)
+### Task 1: The states, the intent and the rows
 
-**Files**: the files of `src/navigation/` and `workspace_tests.rs`.
+**Files**: the files of `src/navigation/`, new `place.rs` and `workspace_tests.rs`.
 
-**Requirement**: the four state types of D1 to D4; intents to open a workspace, to set each
-rail, to set the organizer inspector and to restore a whole route in one message (for Task 6);
-`LaunchReady` enters the workspace the admission asked for (fact 5); the answers
-`workspace()`, `map_rail()`, `production_rail()` and `organizer_inspector()` on `Navigation`
-and `NavigationSnapshot`; `is_changed()` covers the new states; named constructors and
-`positions()` grow. Nothing sends or reads the new states yet.
+**Requirement**: the four state types of D1 to D4, the rails as sub-states of their workspace
+(R2). `Navigate::Show(Place)`: be in this workspace with this rail. The table allows it in a
+game and refuses it elsewhere. A move that enters the game names the workspace the campaign
+opens in. The answers `workspace()`, `map_rail()`, `production_rail()`,
+`organizer_inspector()` and `place()` on `Navigation` and `NavigationSnapshot`;
+`is_changed()` covers the new states; a constructor for a live game at a place; `positions()`
+grows. Until Tasks 2 to 4 the old holders stay and nothing sends the intent.
 
-**Tests** (failing first): one test for each new row from its `From` to its `To`; each new
-intent refused at one position that does not allow it; one rail at a time; what a re-entry
-gives (Q2); the snapshot agrees with the states; `is_changed()` after each kind of move and its
-absence after a refused intent.
+**Tests** (failing first): `Show` from each workspace to each place; refused outside a game;
+one rail at a time; a rail is its default after its workspace is left and entered again;
+entering the game opens `Organizer` for an organizer campaign and `Map` for another, for
+`LaunchReady`, `ContinueGame` and `ComparisonInvalidated`; the snapshot agrees with the states;
+`is_changed()` after a move of each new state and its absence after a refused intent.
 
-### Task 2: Every writer sends an intent
+### Task 2: `Workspace` replaces `PrimaryView`
 
-**Files**: `observer_io/runtime.rs`, `production/navigation.rs`,
-`production/shared_navigation.rs`, `organizer/ui.rs`, `organizer/archive_nav.rs`,
-`organizer/navigation.rs`, `visit_history/runtime.rs`, new `navigation/legacy_workspace.rs`.
+**Files**: every file that names `PrimaryView`.
 
-**Requirement**: every production write of `PrimaryView`, `archive_open`, `history_open`,
-`details_open` and `OrganizerClient.inspector` becomes an intent. A mirror in
-`navigation/legacy_workspace.rs` writes the old fields from the tree after each reducer point,
-and is their only writer.
+**Requirement**: each write becomes `Navigate::Show`; each read asks `Navigation` or a
+snapshot (D8); the resource and its type go. The back-stack's route holds a `Workspace`.
+**Tests**: each test that inserted the resource places the app; each test that read it reads
+the position. A test for each writer, sent the way the player starts it.
 
-**Tests** (failing first): for each writer module, one test for each transition it starts, sent
-the way the player starts it, ending at the tree position; the mirror gives the old fields the
-values the old code gave at each position of `positions()`.
+### Task 3: The rails replace the three flags
 
-### Task 3: The shell, the map and History read the tree
+**Files**: every file that names `archive_open`, `history_open` or
+`ProductionNavigation.details_open`; `interface_gate.toml`.
 
-**Files**: `observer_ui.rs`, `observer_map3d.rs`, `map_symbols.rs`, `map_relationships.rs`,
-`map_network.rs`, `money_map/state.rs`, `observer_history/panel.rs`, their tests.
+**Requirement**: as Task 2 for `MapRail` and `ProductionRail`. The performance scope key holds
+the place. The wire words of D11 and the session log's field names stay, derived from the
+position. `mode_flags` and its ceiling fall from 23 to 17 in this commit.
 
-**Requirement**: each read of an old field becomes a read of `Navigation` or of a snapshot
-(D8). **Tests**: each changed system keeps a test that it acts in its workspace and rail and
-does not act in another, and a test that it follows a move with the mirror silenced.
+### Task 4: `OrganizerInspector` is a state
 
-### Task 4: Production, the dossier card, the wiki, the session log and performance read the tree
+**Files**: every file that names `OrganizerClient.inspector`.
 
-**Files**: `production/*.rs`, `ui/dossier_card.rs`, `ui/dossier_navigation.rs`, `wiki/page.rs`,
-`session_log.rs`, `observer_performance.rs`, `interface_gate.toml`, their tests.
+**Requirement**: as Task 2. The enum moves to `navigation/state.rs` and the field goes.
 
-**Requirement**: as Task 3. The performance scope key holds rail values in place of its three
-flags: `mode_flags` and its ceiling fall to 20 in this commit. The session log keeps its field
-names in its output.
-
-### Task 5: The organizer reads the tree, and the wire is derived
-
-**Files**: `organizer/*.rs`, their tests.
-
-**Requirement**: as Task 3 for the organizer. `OrganizerClient.inspector` has no reader left
-outside the mirror. The wire words of D11 come from a snapshot in `qualification_wire.rs`.
-**Tests** (failing first): the wire words at each position equal the words the old fields gave.
-
-### Task 6: The back-stack restores through the reducer
-
-**Files**: `visit_history/*.rs`, `organizer/interface_tour_runtime.rs`, their tests.
-
-**Requirement**: a `Route` holds tree values, and `restore` sends the one restore intent of
-Task 1. The fall-backs ("That county is unavailable", "That period is unavailable") end at the
-same positions as today. **Tests** (failing first): every route the tests of PER-336 restore
-ends at the same position; the 1032 lines of interface tour tests pass unchanged in meaning.
-
-### Task 7: Delete the old fields
-
-**Files**: every file that still names one, `navigation/legacy_workspace.rs` (deleted),
-`interface_gate.toml`.
-
-**Requirement**: first, in the working tree only, the mirror writes without raising change
-detection and the whole suite runs, so that no system leans on it. Then delete `PrimaryView`,
-`archive_open`, `history_open`, `details_open`, `OrganizerClient.inspector` and the mirror.
-`mode_flags` and its ceiling fall to 17. `rg` finds none of the deleted names in `src/` outside
-`organizer/qualification_wire.rs`.
-
-### Task 8: Perspective is a state
+### Task 5: Perspective is a state
 
 **Files**: `navigation/`, `perspective_tests.rs`, `observer/session.rs`,
 `observer_io/runtime.rs`, `observer_io.rs`, and the files that read `session.perspective`.
 
-**Requirement** (D5): the state, an intent to set it, and rows for the `Perspective` command,
-the organizer admission and leaving an organizer campaign. The reducer pauses playback and
-invalidates the session in the step that changes the state (fact 6).
+**Requirement** (D5): the root state and `Navigate::SetPerspective`. The reducer pauses
+playback and invalidates the session in the step that changes the state (fact 6).
 `ObservationContext.perspective` stays: it is the key of a read, not a mode. The session field
-goes. **Tests** (failing first): each row; a play campaign opens known-only and an observer
+goes. **Tests** (failing first): the row; a play campaign opens known-only and an observer
 campaign opens full; a change pauses and invalidates once; a request made in one view is
 refused as stale after the change, as today.
 
-### Task 9: The view sets the palette (waits for Q3)
+### Task 6: The view sets the palette
 
 **Files**: new `src/perspective_theme.rs`, `src/kit_surface/plugin.rs`, `src/lib.rs`.
 
-**Requirement** (D6): one system writes `Theme`, before `InterfaceSystems::Follow`.
-**Tests** (failing first): the theme at each position of `positions()` in each view, by the
-ruling on Q3; the pause menu of an observer campaign is painted in the observer palette in the
-frame it opens; no other production file names `ResMut<Theme>`.
+**Requirement** (D6, R3): one system writes `Theme`, before `InterfaceSystems::Follow`: the
+palette of the view in a game, the play palette elsewhere. **Tests** (failing first): the theme
+at each position of `positions()` in each view; the pause menu of a game in the full view is
+painted in the observer palette in the frame it opens; no other production file writes `Theme`.
 
-### Task 10: The specification says what was built
+### Task 7: The specification says what was built
 
 **Files**: `docs/agents/client-interface.md`.
 
 **Requirement**: the tree as built; the three rulings; `mode_flags` at 17 in the gate table;
 row 3 of "Stages" marked delivered with what it delivered and with D12; UI-09 and "Theme and
-kit" in the present tense. It joins the commit of the last code task that completes the stage.
+kit" in the present tense. It joins the commit that completes the stage.
 
 ## Exit criteria
 

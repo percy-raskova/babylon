@@ -53,6 +53,8 @@ mod first_periods;
 mod household_accounts;
 #[path = "support/money_circuit.rs"]
 mod money_circuit;
+#[path = "support/plan_terms.rs"]
+mod plan_terms;
 #[path = "support/shared_custom_count.rs"]
 mod shared_custom_count;
 #[path = "support/shared_custom_rows.rs"]
@@ -71,6 +73,7 @@ use economy_health::{BenchReceipts, Census, Opening};
 use first_periods::{Close, Facts};
 use household_accounts::{AccountReading, AccountSpec, PeriodReading, Session, TopTenth};
 use money_circuit::{Carried, CircuitFacts, CircuitOpen};
+use plan_terms::{PlanFacts, PlanOpen, PriceBase};
 use supply_chain::{ChainSite, Names};
 use work_limits::{Customers, LimitFacts, RunOpen};
 
@@ -3027,6 +3030,9 @@ fn the_rebuilt_opening_closes_its_first_periods() {
     println!("{}", money_circuit::header());
     println!("{}", circuit.rules());
     let mut carried = Carried::default();
+    let plan_facts = PlanFacts::read(bench.catalog());
+    println!("{}", plan_terms::header());
+    let mut price_base = PriceBase::default();
     let mut nameplates = BTreeMap::new();
     for line in
         work_limits::opening_nameplate_lines(&facts, &limits, bench.state(), &mut nameplates)
@@ -3040,6 +3046,7 @@ fn the_rebuilt_opening_closes_its_first_periods() {
         let open = Opening::read(&census, bench.catalog(), bench.state());
         let run_open = RunOpen::read(bench.state());
         let circuit_open = CircuitOpen::read(&circuit, bench.state());
+        let plan_open = PlanOpen::read(bench.state());
         let cash_open = facts.household_cash(bench.state());
         let stepped = bench.step().unwrap_or_else(|error| {
             panic!("period {period} of the rebuilt opening is refused: {error:?}")
@@ -3079,6 +3086,17 @@ fn the_rebuilt_opening_closes_its_first_periods() {
                     panic!("period {period}'s money circuit is refused: {error}")
                 });
         for line in &circuit_lines {
+            println!("{line}");
+        }
+        let plan_lines = plan_terms::close(
+            (&facts, &circuit, &plan_facts),
+            &plan_open,
+            &stepped,
+            state,
+            &mut price_base,
+        )
+        .unwrap_or_else(|error| panic!("period {period}'s plan terms are refused: {error}"));
+        for line in &plan_lines {
             println!("{line}");
         }
         closes.push(close);

@@ -178,7 +178,7 @@ type Grid = [Sums; FLOWS.len()];
 type OfferKey = (SiteId, GoodId, UnitId);
 
 /// Money in thousand millions of dollars with three decimals, rounded toward zero (the amount is in micros).
-fn bn(micros: i128) -> String {
+pub fn bn(micros: i128) -> String {
     const SCALE: u128 = 1_000_000_000_000_000;
     let sign = if micros < 0 { "-" } else { "" };
     let value = micros.unsigned_abs();
@@ -323,6 +323,16 @@ impl CircuitFacts {
             AccountId::Organization(_) => Holder::Organizations,
             AccountId::Public(_) => Holder::PublicAccounts,
         }
+    }
+
+    /// The name of the kind of holder a workplace is.
+    pub fn kind(&self, site: SiteId) -> &'static str {
+        self.holder(AccountId::Site(site)).name()
+    }
+
+    /// Whether a workplace is one of the counties'.
+    pub fn is_domestic(&self, site: SiteId) -> bool {
+        SELLERS.contains(&self.holder(AccountId::Site(site)))
     }
 
     fn place(&self, location: MoneyLocation) -> Holder {

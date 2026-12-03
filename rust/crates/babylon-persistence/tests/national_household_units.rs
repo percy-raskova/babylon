@@ -31,6 +31,8 @@ use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
 
+#[path = "support/capacity_chain.rs"]
+mod capacity_chain;
 #[path = "support/country_bands.rs"]
 mod country_bands;
 #[path = "support/country_bench.rs"]
@@ -64,6 +66,7 @@ mod supply_chain;
 #[path = "support/work_limits.rs"]
 mod work_limits;
 
+use capacity_chain::{ChainCarried, ChainFacts, ChainOpen};
 use country_bands::{Bands, Held};
 use country_bench::{BenchError, BenchPeriod, CountryBench, RuleSet};
 use country_seekers::Wages;
@@ -3032,6 +3035,9 @@ fn the_rebuilt_opening_closes_its_first_periods() {
     let mut carried = Carried::default();
     let plan_facts = PlanFacts::read(bench.catalog());
     println!("{}", plan_terms::header());
+    let chain = ChainFacts::read(&facts, bench.catalog());
+    println!("{}", capacity_chain::header());
+    let mut chain_carried = ChainCarried::default();
     let mut price_base = PriceBase::default();
     let mut nameplates = BTreeMap::new();
     for line in
@@ -3047,6 +3053,7 @@ fn the_rebuilt_opening_closes_its_first_periods() {
         let run_open = RunOpen::read(bench.state());
         let circuit_open = CircuitOpen::read(&circuit, bench.state());
         let plan_open = PlanOpen::read(bench.state());
+        let chain_open = ChainOpen::read(bench.state());
         let cash_open = facts.household_cash(bench.state());
         let stepped = bench.step().unwrap_or_else(|error| {
             panic!("period {period} of the rebuilt opening is refused: {error:?}")
@@ -3099,6 +3106,7 @@ fn the_rebuilt_opening_closes_its_first_periods() {
         for line in &plan_lines {
             println!("{line}");
         }
+        capacity_chain::print_close(&chain, &chain_open, &stepped, state, &mut chain_carried);
         closes.push(close);
         rows.push(row);
     }

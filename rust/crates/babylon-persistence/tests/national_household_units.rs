@@ -61,6 +61,8 @@ mod household_services;
 mod money_circuit;
 #[path = "support/plan_terms.rs"]
 mod plan_terms;
+#[path = "support/public_accounts.rs"]
+mod public_accounts;
 #[path = "support/shared_custom_count.rs"]
 mod shared_custom_count;
 #[path = "support/shared_custom_rows.rs"]
@@ -3197,6 +3199,11 @@ fn count_closes(set: RuleSet, periods: u64) -> Vec<CountedClose> {
             row["money"]["total"],
             equipment.line(),
         );
+        println!(
+            "COUNT {} PUBLIC {period}: {}",
+            set.name(),
+            public_accounts::line(state, &stepped),
+        );
         counted.push(CountedClose {
             close,
             money: row["money"]["total"].clone(),
@@ -3328,7 +3335,7 @@ fn count_parts_beside_the_mend(parts: Parts) {
 
 /// One run of the count under `COUNT_PARTS`, a list of the numbers of the rules asked for ("" for the mend
 /// alone, "3" for the cash rule, "1,3" for two, "5" for equipment without the opening's ceiling,
-/// "6" for equipment from realized surplus), for `COUNT_PERIODS` periods (13 when absent). It asserts what
+/// "6" for equipment from realized surplus, "7" for public budgets that follow receipts), for `COUNT_PERIODS` periods (13 when absent). It asserts what
 /// `count_closes` asserts and that the money total of every close is equal.
 #[test]
 #[ignore = "one run of the rebuilt country under the mend and the rules COUNT_PARTS names"]
@@ -3347,7 +3354,8 @@ fn the_mended_country_counts_the_parts_asked_for() {
             "4" => Parts::FOLLOW_LABOUR,
             "5" => Parts::NO_CEILING,
             "6" => Parts::FROM_SURPLUS,
-            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 6"),
+            "7" => Parts::BUDGETS_FOLLOW_RECEIPTS,
+            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 7"),
         });
     }
     let periods = std::env::var("COUNT_PERIODS").map_or(13, |text| {

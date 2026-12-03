@@ -859,6 +859,7 @@ fn company_world(rules: Vec<AdjustmentRule>) -> (MaterialCatalog, MaterialCircui
             equipment_paid_at_delivery: false,
             equipment_without_opening_ceiling: false,
             equipment_from_realized_surplus: false,
+            public_budgets_follow_receipts: false,
             restock_by_shares: false,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),

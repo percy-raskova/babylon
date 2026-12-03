@@ -50,6 +50,7 @@ ACTIONS_DIR = Path(".github/actions")
 FROZEN_ENGINE_PATH = WORKFLOWS_DIR / "frozen-engine.yml"
 WEEKLY_PY313_PATH = WORKFLOWS_DIR / "weekly-py313.yml"
 DEPENDABOT_AUTOMERGE_PATH = WORKFLOWS_DIR / "dependabot-automerge.yml"
+MANUAL_MERGE_PATH = WORKFLOWS_DIR / "merge.yml"
 DEPENDABOT_CONFIG_PATH = Path(".github/dependabot.yml")
 DEPENDABOT_SCHEDULE_TIMEZONE = "America/New_York"
 PR_POLICY_PATH = Path(".github/settings/pr-policy.json")
@@ -559,6 +560,75 @@ def _dependabot_update(config: dict[str, Any], ecosystem: str) -> dict[str, Any]
     ]
     assert len(matches) == 1, f"expected one {ecosystem!r} update entry, got {len(matches)}"
     return matches[0]
+
+
+@pytest.mark.skipif(not WORKFLOWS_DIR.is_dir(), reason=".github/workflows not present")
+class TestManualMergeWorkflow:
+    """The manual merge runs the repository verifier from trusted dev and adds no authority."""
+
+    def test_only_the_owner_starts_it_by_hand_from_dev(self) -> None:
+        """No pull request, push or schedule event may reach the write-capable job."""
+        workflow = yaml.safe_load(MANUAL_MERGE_PATH.read_text())
+        triggers = _triggers(workflow)
+        assert set(triggers) == {"workflow_dispatch"}
+        inputs = triggers["workflow_dispatch"]["inputs"]
+        assert set(inputs) == {"pr", "expected_head"}
+        assert all(value["required"] is True for value in inputs.values())
+        assert workflow.get("permissions") == {}
+        assert set(workflow["jobs"]) == {"merge"}
+
+        merge = workflow["jobs"]["merge"]
+        assert "github.event_name == 'workflow_dispatch'" in merge["if"]
+        assert "github.ref == 'refs/heads/dev'" in merge["if"]
+        assert "github.triggering_actor == github.repository_owner" in merge["if"]
+        assert merge["permissions"] == {
+            "actions": "write",
+            "checks": "read",
+            "contents": "write",
+            "pull-requests": "write",
+            "security-events": "read",
+        }
+        assert workflow["concurrency"] == {"group": "merge-to-dev", "cancel-in-progress": False}
+
+    def test_merge_uses_trusted_dev_tools_and_the_reviewed_head(self) -> None:
+        """The verifier comes from dev, never from the pull request it judges."""
+        merge = yaml.safe_load(MANUAL_MERGE_PATH.read_text())["jobs"]["merge"]
+        checkout = merge["steps"][0]
+        assert checkout["with"] == {"ref": "dev", "persist-credentials": False}
+
+        merge_step = next(step for step in merge["steps"] if step.get("name") == "Merge")
+        assert merge_step["env"]["PR_NUMBER"] == "${{ inputs.pr }}"
+        assert merge_step["env"]["EXPECTED_HEAD"] == "${{ inputs.expected_head }}"
+        script = str(merge_step["run"])
+        assert 'python3 tools/pr_merge.py "$PR_NUMBER" --expected-head "$EXPECTED_HEAD"' in script
+        assert "--director-main" not in script
+        assert "--dependabot" not in script
+        assert "gh pr merge" not in MANUAL_MERGE_PATH.read_text()
+
+    def test_no_step_reads_an_input_inside_a_script(self) -> None:
+        """An input reaches a script only through the environment, so it cannot be code."""
+        merge = yaml.safe_load(MANUAL_MERGE_PATH.read_text())["jobs"]["merge"]
+        for step in merge["steps"]:
+            assert "${{" not in str(step.get("run", "")), step.get("name")
+
+    def test_a_token_merge_starts_the_dev_runs_itself(self) -> None:
+        """A merge by the workflow token starts no push workflow, so the job starts them."""
+        merge = yaml.safe_load(MANUAL_MERGE_PATH.read_text())["jobs"]["merge"]
+        last = merge["steps"][-1]
+        script = str(last["run"])
+        assert "for workflow in ci.yml codeql.yml; do" in script
+        assert "-f ref=dev" in script
+        for name in ("ci.yml", "codeql.yml"):
+            assert "workflow_dispatch" in _triggers(
+                yaml.safe_load((WORKFLOWS_DIR / name).read_text())
+            )
+
+    def test_external_actions_are_immutable_and_annotated(self) -> None:
+        """A mutable tag must never select code inside the privileged workflow."""
+        errors = _external_action_reference_errors(
+            MANUAL_MERGE_PATH.read_text(), MANUAL_MERGE_PATH.name
+        )
+        assert not errors, "\n".join(errors)
 
 
 @pytest.mark.skipif(not WORKFLOWS_DIR.is_dir(), reason=".github/workflows not present")

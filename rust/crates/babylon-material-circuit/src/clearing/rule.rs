@@ -54,6 +54,11 @@ pub struct MarketClearingPolicy {
     /// aims at as many machines more as its site's net income of the closed period pays for; and a site that
     /// does not sell a machine installs the units of it that it holds. `false` keeps the plan's aim and bytes.
     pub equipment_from_realized_surplus: bool,
+    /// Public budgets follow receipts (PER-380): from its second period a public account that spends in order
+    /// up to a cap offers its standing rows what it received in the closed period before (taxes and the payouts
+    /// of what it owns), each row its share of the rows' amounts, as far as its cash pays; the close writes
+    /// those receipts as the budget's `period_cap`. `false` keeps the opening's cap and bytes.
+    pub public_budgets_follow_receipts: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

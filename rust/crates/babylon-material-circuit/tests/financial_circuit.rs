@@ -376,6 +376,8 @@ mod operations;
 
 #[path = "support/household_policy_bounds.rs"]
 mod household_policy_bounds;
+#[path = "support/public_budgets_follow.rs"]
+mod public_budgets_follow;
 
 fn appropriation_state(
     cash: i128,

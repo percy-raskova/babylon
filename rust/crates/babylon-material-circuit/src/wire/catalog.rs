@@ -41,6 +41,11 @@ const WANT_SCALE_CATALOG_SCHEMA_VERSION: u16 = 11;
 /// want scales' tail): the count of share rows and each row, then the count of reach rows and each row.
 const SHARED_CUSTOM_CATALOG_SCHEMA_VERSION: u16 = 12;
 
+/// A market policy that takes service inputs from the market writes this version right after the domain bytes,
+/// before every other version, then every byte the same catalog writes without it. Version 13 is left to rule
+/// A5 (plans through the chain), whose draft claims it.
+const MARKET_INPUTS_CATALOG_SCHEMA_VERSION: u16 = 14;
+
 fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
     catalog
         .market_clearing
@@ -284,6 +289,13 @@ fn append_tail_versions(
     out: &mut Vec<u8>,
     catalog: &MaterialCatalogDefinition,
 ) -> (bool, bool, bool) {
+    if catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.service_inputs_from_the_market)
+    {
+        out.extend_from_slice(&MARKET_INPUTS_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
     let blocks = catalog
         .handling_coefficients
         .iter()

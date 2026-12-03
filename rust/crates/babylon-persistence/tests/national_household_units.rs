@@ -78,7 +78,7 @@ use economy_health::{BenchReceipts, Census, Opening};
 use first_periods::{Close, Facts};
 use household_accounts::{AccountReading, AccountSpec, PeriodReading, Session, TopTenth};
 use household_services::{AccountCarried, AccountFacts, AccountOpen};
-use money_circuit::{Carried, CircuitFacts, CircuitOpen};
+use money_circuit::{Carried, CircuitFacts, CircuitOpen, Made};
 use plan_terms::{PlanFacts, PlanOpen, PriceBase};
 use supply_chain::{ChainSite, Names};
 use work_limits::{Customers, LimitFacts, RunOpen};
@@ -3126,6 +3126,106 @@ fn the_rebuilt_opening_closes_its_first_periods() {
     assert_money_totals_equal(&json!({ "periods": rows }));
     assert_eq!(rows.len(), 8);
     assert_first_period_bands(&closes);
+}
+
+/// One close of the thirteen-period count: the bands' close, the row's money total, and goods and services made.
+struct CountedClose {
+    close: Close,
+    money: Value,
+    made: Made,
+}
+
+/// The rebuilt opening played `periods` periods under `set`. No period is refused and no account is left under
+/// zero. One line a close is printed: people at work, goods made, services made (by every seller, and by the
+/// private service providers alone) and the money total.
+fn count_closes(set: RuleSet, periods: u64) -> Vec<CountedClose> {
+    let scenario = Scenario::TwelveTrades;
+    let (catalog, census) = scenario.captured();
+    let mut bench =
+        CountryBench::open_with(catalog.opening(), set, scenario.wages()).expect("the bench opens");
+    let bands = Bands::read(&catalog).expect("the bands of the opening are read");
+    let facts = Facts::read(catalog.opening(), bench.catalog());
+    let circuit = CircuitFacts::read(catalog.opening(), bench.catalog());
+    let mut counted = Vec::new();
+    for period in 1..=periods {
+        let open = Opening::read(&census, bench.catalog(), bench.state());
+        let circuit_open = CircuitOpen::read(&circuit, bench.state());
+        let cash_open = facts.household_cash(bench.state());
+        let stepped = bench.step().unwrap_or_else(|error| {
+            panic!("period {period} under {} is refused: {error:?}", set.name())
+        });
+        let mut row = bench_row(&census, &open, &stepped, &bench);
+        add_earners(&mut row, &bands, &stepped, &bench)
+            .unwrap_or_else(|error| panic!("period {period}'s earners are refused: {error:?}"));
+        let state = bench.state();
+        for (account, cash) in economy_health::economy(state).book.cash_accounts() {
+            assert!(
+                cash.micro_units() >= 0,
+                "period {period} under {} leaves {account:?} under zero",
+                set.name()
+            );
+        }
+        let freight = (
+            state.freight.len(),
+            economy_health::economy(state).aid.freight.len(),
+        );
+        let cash = (cash_open, facts.household_cash(state));
+        let close = first_periods::close(&facts, &stepped, &row, cash, freight)
+            .unwrap_or_else(|error| panic!("period {period}'s tables are refused: {error}"));
+        let made = money_circuit::made(&circuit, &circuit_open, &stepped);
+        println!(
+            "COUNT {} CLOSE {period}: people at work (thousands) {}; goods made {}, services made {} and of them by private service providers {} (thousand millions of dollars at the prices posted at the open); money total {}",
+            set.name(),
+            first_periods::people(close.at_work),
+            money_circuit::bn(made.goods),
+            money_circuit::bn(made.services),
+            money_circuit::bn(made.private_services),
+            row["money"]["total"],
+        );
+        counted.push(CountedClose {
+            close,
+            money: row["money"]["total"].clone(),
+            made,
+        });
+    }
+    counted
+}
+
+/// The count of thirteen periods with service inputs from the market (PER-370) beside the country's set
+/// without. It asserts invariants only: no period refused, no account under zero, money equal at every close of
+/// both runs, no band of the first closes failed, and people at work at close 13 at least twice the figure
+/// without the flag. It does not assert that the country holds: the probes of 3 December gave a fall of about
+/// 2% a period under the mend.
+#[test]
+#[ignore = "thirteen periods of the rebuilt country, twice: with service inputs from the market and without"]
+fn the_service_market_mend_counts_thirteen_periods() {
+    let without = count_closes(RuleSet::Country, 13);
+    let with = count_closes(RuleSet::CountryMarketInputs, 13);
+    for (name, run) in [("without", &without), ("with", &with)] {
+        assert_eq!(run.len(), 13, "{name} the flag, thirteen closes");
+        assert!(
+            run.iter().all(|row| row.money == without[0].money),
+            "{name} the flag, the money total of every close is equal"
+        );
+    }
+    let closes = |run: Vec<CountedClose>| run.into_iter().map(|row| row.close).collect::<Vec<_>>();
+    let (last_without, last_with) = (&without[12], &with[12]);
+    println!(
+        "COUNT CLOSE 13: people at work (thousands) without {} with {}; goods made without {} with {}; services made without {} with {}; of them by private service providers without {} with {}",
+        first_periods::people(last_without.close.at_work),
+        first_periods::people(last_with.close.at_work),
+        money_circuit::bn(last_without.made.goods),
+        money_circuit::bn(last_with.made.goods),
+        money_circuit::bn(last_without.made.services),
+        money_circuit::bn(last_with.made.services),
+        money_circuit::bn(last_without.made.private_services),
+        money_circuit::bn(last_with.made.private_services),
+    );
+    assert!(
+        last_with.close.at_work >= 2 * last_without.close.at_work,
+        "people at work at close 13 with the flag are at least twice those without"
+    );
+    assert_first_period_bands(&closes(with));
 }
 
 /// The lead's four bands over the tables of the first closes. Each miss is printed before the assertion fails.

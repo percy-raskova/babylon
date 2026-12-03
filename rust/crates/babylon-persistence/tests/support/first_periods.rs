@@ -121,7 +121,7 @@ pub fn hours(value: u128) -> String {
 }
 
 /// People in thousands with one decimal.
-fn people(value: u128) -> String {
+pub fn people(value: u128) -> String {
     fixed(value, 1_000, 1)
 }
 

@@ -50,3 +50,6 @@ mod sale_hours;
 
 #[path = "market_clearing/public_staff.rs"]
 mod public_staff;
+
+#[path = "market_clearing/market_inputs.rs"]
+mod market_inputs;

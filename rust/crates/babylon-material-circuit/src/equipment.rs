@@ -7,6 +7,8 @@ mod investment;
 
 mod model;
 
+mod need;
+
 mod receipts;
 
 mod validation;

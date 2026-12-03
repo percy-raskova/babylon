@@ -53,6 +53,8 @@ struct Evidence {
     plans: BTreeMap<ProcessId, ProductionDemandPolicy>,
     offers: BTreeMap<(SiteId, GoodId, UnitId), Currency>,
     earnings: BTreeMap<SiteId, i128>,
+    /// Each site's need of a period, where the policy buys equipment from free cash (PER-379); else empty.
+    need: BTreeMap<SiteId, i128>,
 }
 impl Evidence {
     fn new(
@@ -93,6 +95,11 @@ impl Evidence {
                 .map(|r| ((r.site_id, r.good_id, r.unit_id), r.unit_price))
                 .collect(),
             earnings: BTreeMap::new(),
+            need: if super::need::asked_for(catalog) {
+                super::need::of_sites(catalog, state)?
+            } else {
+                BTreeMap::new()
+            },
         };
         for pending in &position.pending {
             add(&mut result.pending, pending.process_id, pending.units)?;
@@ -217,6 +224,7 @@ fn decision(
         .cash(AccountId::Site(b.site_id))?
         .micro_units()
         .saturating_sub(p.cash_floor.micro_units())
+        .saturating_sub(evidence.need.get(&b.site_id).copied().unwrap_or(0))
         .max(0);
     let desired = portfolios.desired(b.site_id, p.process_id, replacement, expansion, price)?;
     let admitted = u64::try_from((cash / price.micro_units()).min(i128::from(desired)))

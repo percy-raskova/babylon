@@ -240,6 +240,18 @@ market_clearing:
     (each the lower of quantity_per_period and maximum_purchase), in place of what its own providers offer it.
     (3) A business's request for a service input carries no cash floor. A catalog that does not set the flag
     admits, bounds and writes as before
+  PER379_equipment_from_free_cash: >-
+    the cash that may buy equipment at a close is the site's cash, less its investment policy's cash floor, less
+    the site's need of a period, never under zero. The need of a period is the sum over the site's processes of
+    batches x (each labour coefficient x the pair's wage + each input coefficient x the input's price). Batches
+    are the planned batches of the standing plan (the decision runs before the next plan is made), no more than
+    the process's equipment can run in the next period. The wage is the one the bound on hiring reads. An
+    input's price is the quantity-weighted posted price, rounded up, over the site's rows of the input whose
+    seller posts a price: a service input's rows weighted by quantity_per_period, a goods input's restocking
+    rows by maximum_purchase; the largest price where no row has a weight; nothing where there is no row. The
+    units admitted stay whole machines, so cash under one machine's price orders none and the need is asked
+    again at the next close. free_cash of the receipt is that cash. A catalog that does not set the flag decides
+    and writes as before
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

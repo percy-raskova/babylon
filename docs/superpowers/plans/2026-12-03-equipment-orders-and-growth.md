@@ -139,20 +139,25 @@ after attendance is funded).
 **Ruling.** The buyer's money leaves circulation at delivery, not at order. Instalments that the maker spends
 as it builds are acceptable if that is what the monetary book needs.
 
-**Rule.** Under the flag an equipment order reserves no money. In the pass that sends orders
-(`transition/outbound/orders.rs`) a maker is asked, for such an order, only the units the buyer's cash pays
-at the order's price, buyers' orders in order of id. The price is the maker's posted price at the order's
-first sending and is then fixed for the order. The units sent are funded then: `MonetaryBook::fund_sent_units`
-moves their price from the buyer's cash to the order's principal, which holds exactly the units sent. A local
-hand-over is delivered and paid in the same step, so the money goes from buyer to maker with no rest. Units on
-a route stay reserved while they travel, are paid to the maker at arrival and returned for units lost, as
-today.
+**Rule (as built).** Under the flag an equipment order reserves no money. In each close, before the pass that
+sends standing orders, each such order is funded for the units its buyer's cash pays, orders in order of id:
+at the maker's posted price where no unit was sent before, which is then fixed for the order, else at the
+order's price. A maker is asked only for funded units. After the pass the money of the funded units the maker
+did not send returns to the buyer, so the order's principal holds exactly the units sent. A local hand-over is
+delivered and paid in the same close. Units on a route stay reserved while they travel, are paid to the maker
+at arrival and returned for units lost, as today.
+
+**Departure from the first draft of this plan.** The draft funded the units inside the sending pass
+(`fund_sent_units`). The valuation reads an order's price from its principal while the pass runs, and the pass
+holds no list of money transfers, so the principal is opened before the pass and cut back after it
+(`equipment/delivery.rs`, `MonetaryBook::add_purchase_units`). Between the two steps the buyer's money for
+units a maker may not send is in the reserve; it is back before the buyer restocks.
 
 **What the book needs, and why not instalments.** The book has no credit: a machine cannot arrive unpaid. The
 valuation books have no receivable or payable term (the credit probe of 3 December was refused by
 `ValuationInvariant`), so an advance to the maker would need a new term in them. Funding at sending needs
-neither. The departure from the letter of the ruling is the reserve of machines on the road, which Task 9
-measures.
+neither. The departure from the letter of the ruling is the reserve of machines on the road, which the
+counts measure.
 
 **Stored format.** No field is added. `PurchaseEscrow.quantity` of such an order is the units sent so far, not
 the units ordered, and an order of which nothing was sent has no principal. `payments/settlement.rs::validate`
@@ -219,8 +224,7 @@ changes the same version tail, the contract and its digest; the second to merge 
 
 ### Task 6: Part 2, tests first
 
-- [ ] `monetary_accounts.rs`: `fund_sent_units` creates and extends a principal; refuses short cash; money
-  conserved.
+- [ ] `monetary_accounts.rs`: `add_purchase_units` extends a principal; refuses short cash; money conserved.
 - [ ] Small worlds: no reserve at order; a local hand-over pays the maker in the pass; a routed lot is
   reserved while it travels; the sending stops at the buyer's cash; validation accepts both forms under the
   flag only.

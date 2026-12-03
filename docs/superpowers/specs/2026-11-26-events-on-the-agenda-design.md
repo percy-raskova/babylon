@@ -4,7 +4,15 @@
 November 2026, as amended to their answers of that day (ADR327: "Approve as written
 (Recommended)"). Nothing here is built yet; each part is planned with the work it attaches to. No
 storm is drawn inside a period until the Director has signed the changes to Amendment AJ and ADR248
-(`2026-11-27-storms-period-by-period-amendment-drafts.md`, beside this file).
+(`2026-11-27-storms-period-by-period-amendment-drafts.md`, beside this file). Those changes were signed
+on 28 November 2026 as Amendment AN (ADR329).
+
+**Read with the rulings of 3 December 2026 (ADR340).** "Event" now names the one schema of records
+with causes, and an act is a kind of event. What this design calls an event is read as an **agenda
+item**; the text below keeps its words. Capital and the state act through the same act schema as the
+player (E12). A record names all of its causes, so the record is a causal graph that pages walk (E2,
+E15, E16). In god mode a page and its ceremony show everything, each actor's ranking, odds and
+formulas included; E4, E10 and E16 govern the player's view outside god mode.
 
 **In one paragraph.** The world keeps a record of everything that happens in a period, with its
 cause. Most of it is news. When a piece of news touches your organization, it goes on the agenda of

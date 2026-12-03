@@ -32,11 +32,21 @@ meta:
   # is now ADR352 in this block. Amendment AM keeps ADR300 on
   # codex/households-and-homes. ADR353-359 stay free for this lane.
 decisions:
+  ADR340_events_are_the_schema_agenda_items_god_mode_pages:
+    title: Every record is an event and acts are events; the design's events are agenda items; god mode shows everything on a page
+    status: accepted
+    date: '2026-12-03'
+    file: ADR340_events_are_the_schema_agenda_items_god_mode_pages.yaml
   ADR339_material_circuit_as_composable_phases:
     title: BSL presents the material circuit as a composite of typed phases over conserved places
     status: proposed
     date: '2026-12-03'
     file: ADR339_material_circuit_as_composable_phases.yaml
+  ADR341_a_playable_country_for_v1:
+    title: What "playable" means for v1, as a testable finish line, and milestone 4 cut into buildable pieces
+    status: accepted
+    date: '2026-12-03'
+    file: ADR341_a_playable_country_for_v1.yaml
   ADR352_in_game_wiki_card_contract:
     title: The in-game wiki extends Archive pages with typed composed cards
     status: accepted

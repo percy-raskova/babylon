@@ -2,10 +2,15 @@
 //! provider of a service input, the hiring bound reads the product's market and the row's cash floor is not
 //! applied. A world that does not ask keeps every byte.
 
-use super::service_support::{ServiceFixture, LOCAL, UTILITY};
+use super::service_support::{
+    self, ServiceFixture, ServiceInputs, BUSINESS, LOCAL, SECOND, UTILITY,
+};
 use super::support;
 use babylon_kernel::content_digest;
-use babylon_material_circuit::{AdjustmentRule, MaterialCircuitTransition};
+use babylon_material_circuit::{
+    AccountId, AdjustmentReceipt, AdjustmentRule, HiringLimit, MaterialCircuitTransition,
+    ServicePerformanceReceipt,
+};
 use std::fmt::Write as _;
 
 /// The fixture's periods, one after another.
@@ -13,10 +18,10 @@ fn run(fixture: &ServiceFixture, periods: usize) -> Vec<MaterialCircuitTransitio
     let (catalog, mut state) = fixture.build();
     let mut closes = Vec::with_capacity(periods);
     for period in 1..=periods {
-        let closed = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+        let transition = babylon_material_circuit::advance_material_circuit(&catalog, &state)
             .unwrap_or_else(|error| panic!("period {period} closes: {error:?}"));
-        state = closed.state.clone();
-        closes.push(closed);
+        state = transition.state.clone();
+        closes.push(transition);
     }
     closes
 }
@@ -99,4 +104,185 @@ fn a_world_that_does_not_ask_keeps_its_bytes() {
         .collect();
     // All five are printed when one differs.
     assert_eq!(got, want);
+}
+
+/// The business of `business(50)` tied to the first utility alone, which can make `first` units, beside a second
+/// utility that can make `second` and that the business holds no row at.
+fn tied(first: u64, second: u64) -> ServiceFixture {
+    let mut fixture = business(50);
+    fixture.utility_capacity = first;
+    fixture.second_utility = Some(second);
+    fixture.business_caps = (100, 0);
+    fixture
+}
+
+fn asking(mut fixture: ServiceFixture) -> ServiceFixture {
+    fixture.service_inputs = ServiceInputs::FromTheMarket;
+    fixture
+}
+
+/// The business's service receipts at one provider: asked, admitted, performed and the price paid.
+fn bought_at(closed: &MaterialCircuitTransition, provider: u8) -> Vec<(u64, u64, u64, i128)> {
+    let business = AccountId::Site(support::site(BUSINESS));
+    closed
+        .service_performance
+        .iter()
+        .filter(|row| row.buyer == business && row.provider_site_id == support::site(provider))
+        .map(|row: &ServicePerformanceReceipt| {
+            (
+                row.requested_quantity,
+                row.admitted_quantity,
+                row.performed_quantity,
+                row.unit_price.micro_units(),
+            )
+        })
+        .collect()
+}
+
+/// The batches the business made.
+fn made(closed: &MaterialCircuitTransition) -> u64 {
+    closed
+        .production
+        .iter()
+        .filter(|row| row.site_id == support::site(BUSINESS))
+        .map(|row| row.produced_batches)
+        .sum()
+}
+
+/// The units of utility a provider made.
+fn provided(closed: &MaterialCircuitTransition, provider: u8) -> u64 {
+    closed
+        .service_outputs
+        .iter()
+        .filter(|row| row.site_id == support::site(provider))
+        .map(|row| row.produced_quantity)
+        .sum()
+}
+
+/// The hiring bound of the business's next period, as the close wrote it.
+fn bound_of(closed: &MaterialCircuitTransition) -> Vec<(u64, u64, HiringLimit)> {
+    closed
+        .adjustments
+        .iter()
+        .filter_map(|row| match row {
+            AdjustmentReceipt::HiringBound(receipt)
+                if receipt.site_id == support::site(BUSINESS) =>
+            {
+                Some((receipt.asked_hours, receipt.bound_hours, receipt.limit))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn without_the_flag_a_short_provider_leaves_the_business_short() {
+    // The business asks 50 units of its provider, which can make 20. The second utility has no buyer and makes
+    // nothing; the business runs the 20 batches its utility feeds.
+    let closed = &run(&tied(20, 100), 1)[0];
+    let own = bought_at(closed, UTILITY);
+    assert_eq!(own.len(), 1);
+    assert_eq!((own[0].0, own[0].1, own[0].2), (50, 20, 20));
+    assert_eq!(bought_at(closed, SECOND), vec![]);
+    assert_eq!(provided(closed, SECOND), 0);
+    assert_eq!(made(closed), 20);
+}
+
+#[test]
+fn what_a_short_provider_did_not_admit_is_sold_by_the_other_provider() {
+    // Part 1. The same world asks: the 30 units the first utility could not admit are offered to the second,
+    // which sells them at its own posted price under their own order. It runs 30 batches for them and the
+    // business runs its 50.
+    let fixture = asking(tied(20, 100));
+    let closed = &run(&fixture, 1)[0];
+    let own = bought_at(closed, UTILITY);
+    assert_eq!(own.len(), 1);
+    assert_eq!((own[0].0, own[0].1, own[0].2), (50, 20, 20));
+    assert_eq!(
+        bought_at(closed, SECOND),
+        vec![(30, 30, 30, service_support::second_posted().micro_units())]
+    );
+    let base = babylon_material_circuit::recurring_service_order_id(
+        1,
+        AccountId::Site(support::site(BUSINESS)),
+        support::site(UTILITY),
+        support::good(UTILITY),
+        support::units(),
+    );
+    let moved =
+        babylon_material_circuit::recurring_service_rematch_order_id(base, support::site(SECOND));
+    assert!(closed
+        .service_performance
+        .iter()
+        .any(|row| row.order_id == moved && row.provider_site_id == support::site(SECOND)));
+    assert_eq!(provided(closed, SECOND), 30);
+    assert_eq!(provided(closed, UTILITY), 20);
+    assert_eq!(made(closed), 50);
+}
+
+#[test]
+fn the_other_provider_sells_no_more_than_it_has_left() {
+    // The second utility can make 12: it sells 12 of the 30 and the business runs 32 batches.
+    let closed = &run(&asking(tied(20, 12)), 1)[0];
+    let moved = bought_at(closed, SECOND);
+    assert_eq!(moved.len(), 1);
+    assert_eq!((moved[0].0, moved[0].1, moved[0].2), (12, 12, 12));
+    assert_eq!(made(closed), 32);
+}
+
+#[test]
+fn a_buyer_whose_own_provider_has_units_left_is_not_offered_elsewhere() {
+    // The first utility can make 100 and the business's cash pays for 32 of its 50 at $4, with $2 over. The
+    // second utility posts $1 and has 100 to sell, but the shortfall is the buyer's money, not its provider's
+    // supply: nothing is offered to the second.
+    let mut fixture = asking(tied(100, 100));
+    fixture.business = Some(support::dollars(130));
+    fixture.second_price = support::dollars(1);
+    let closed = &run(&fixture, 1)[0];
+    let own = bought_at(closed, UTILITY);
+    assert_eq!((own[0].0, own[0].1), (50, 32));
+    assert_eq!(bought_at(closed, SECOND), vec![]);
+    assert_eq!(provided(closed, SECOND), 0);
+}
+
+#[test]
+fn a_business_with_a_floor_buys_with_all_its_cash_under_the_flag() {
+    // Part 3. The business keeps a floor of $39,899 of its $40,000: once its wages are paid, what it holds above
+    // the floor pays for 25 of the 50 units at $4. Under the flag the request carries no floor and all 50 are
+    // bought.
+    let mut fixture = business(50);
+    fixture.business_floor = support::dollars(39_899);
+    let closed = &run(&fixture, 1)[0];
+    let own = bought_at(closed, UTILITY);
+    assert_eq!((own[0].0, own[0].1), (50, 25));
+    assert_eq!(made(closed), 25);
+    let closed = &run(&asking(fixture), 1)[0];
+    let own = bought_at(closed, UTILITY);
+    assert_eq!((own[0].0, own[0].1), (50, 50));
+    assert_eq!(made(closed), 50);
+}
+
+#[test]
+fn the_bound_on_hiring_reads_the_market_of_the_input() {
+    // Part 2. Without the flag the bound of the next period reads the business's own provider, which can make
+    // 20: 20 of the 50 hours asked are allowed.
+    assert_eq!(
+        bound_of(&run(&tied(20, 100), 1)[0]),
+        vec![(50, 20, HiringLimit::Inputs)]
+    );
+    // Under the flag it reads what every provider of the utility plans: the first its 20, the second the 30 it
+    // sold. The 50 hours are allowed, and the business runs its 50 batches in the second period too. (In the
+    // third the fixture's business has its buffer of 100 and plans nothing.)
+    let closes = run(&asking(tied(20, 100)), 2);
+    assert_eq!(bound_of(&closes[0]), vec![(50, 50, HiringLimit::None)]);
+    assert_eq!(closes.iter().map(made).collect::<Vec<_>>(), vec![50; 2]);
+}
+
+#[test]
+fn the_bound_stops_at_what_the_market_plans() {
+    // The second utility can make 12: the market plans 20 and 12, and 32 of the 50 hours are allowed.
+    assert_eq!(
+        bound_of(&run(&asking(tied(20, 12)), 1)[0]),
+        vec![(50, 32, HiringLimit::Inputs)]
+    );
 }

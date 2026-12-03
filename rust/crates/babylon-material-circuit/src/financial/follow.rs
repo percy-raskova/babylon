@@ -82,7 +82,7 @@ pub(super) fn received(
     distributions: &[DistributionReceipt],
     company_distributions: &[CompanyDistributionReceipt],
 ) -> Result<BTreeMap<PublicAccountId, Currency>> {
-    let taxed = taxes.iter().map(|r| (r.public_recipient, r.collected));
+    let collected = taxes.iter().map(|r| (r.public_recipient, r.collected));
     let paid_out = distributions
         .iter()
         .map(|r| (r.beneficiary, r.paid))
@@ -96,7 +96,7 @@ pub(super) fn received(
             _ => None,
         });
     let mut sums = BTreeMap::new();
-    for (account, amount) in taxed.chain(paid_out) {
+    for (account, amount) in collected.chain(paid_out) {
         let sum = sums.entry(account).or_insert_with(super::zero);
         *sum = super::add(*sum, amount)?;
     }
@@ -183,7 +183,7 @@ mod tests {
     fn no_budget_offers_nothing_and_no_rows_get_no_offer() {
         let rows = [row(300), row(100)];
         assert_eq!(micros(&offers(money(0), &rows).expect("offers")), [0, 0]);
-        assert!(offers(money(7), &[]).expect("offers").is_empty());
+        assert_eq!(micros(&offers(money(7), &[]).expect("offers")), [0_i128; 0]);
     }
 
     #[test]

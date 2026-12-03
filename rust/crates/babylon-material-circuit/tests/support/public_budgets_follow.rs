@@ -1,6 +1,5 @@
 //! Public budgets follow receipts (PER-380) in a small world: one workplace that pays its retained earnings to
 //! the public account that owns it, and that account's two standing rows.
-use super::{economy, economy_mut, household, money, opening, owner, resealed, site, treasury};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, CommodityDefinition, CommodityKind, DistributionPolicy, EquityCarryingValue, GoodId,
@@ -25,10 +24,10 @@ struct World {
 /// The public account owns the workplace whole; its rows ask 30 for an agency and then 10 for a household, and
 /// its opening cap is their sum.
 fn world(given: &World) -> (MaterialCatalog, MaterialCircuitState) {
-    let (base, mut state) = opening([given.earnings, 0, 0, 0, given.cash]);
+    let (base, mut state) = super::opening([given.earnings, 0, 0, 0, given.cash]);
     let good = GoodId::from_bytes([5; 32]);
     let unit = UnitId::from_bytes([6; 32]);
-    let catalog = resealed(base, |d| {
+    let catalog = super::resealed(base, |d| {
         d.commodities = vec![CommodityDefinition {
             good_id: good,
             unit_id: unit,
@@ -52,53 +51,53 @@ fn world(given: &World) -> (MaterialCatalog, MaterialCircuitState) {
             adjustments: Vec::new(),
         });
     });
-    let public = AccountId::Public(treasury());
-    let e = economy_mut(&mut state);
+    let public = AccountId::Public(super::treasury());
+    let e = super::economy_mut(&mut state);
     let mut costs = e.costs.snapshot();
     for c in &mut costs.accounts {
-        if c.account == AccountId::Site(site()) {
-            c.opening_capital = money(0);
-            c.retained_earnings = money(given.earnings);
+        if c.account == AccountId::Site(super::site()) {
+            c.opening_capital = super::money(0);
+            c.retained_earnings = super::money(given.earnings);
         }
     }
     costs.equity = vec![EquityCarryingValue {
         owner: public,
-        issuer_site_id: site(),
-        amount: money(0),
+        issuer_site_id: super::site(),
+        amount: super::money(0),
     }];
     e.costs = HistoricalCostBook::from_snapshot(costs).expect("the public owner's opening basis");
     let f = &mut e.financial;
     f.ownership = vec![OwnershipClaim {
-        issuer_site_id: site(),
+        issuer_site_id: super::site(),
         beneficiary: public,
         shares: 1,
     }];
     f.distributions = vec![DistributionPolicy {
-        issuer_site_id: site(),
+        issuer_site_id: super::site(),
         earnings_fraction_bps: 10_000,
-        period_cap: money(given.payout_cap),
-        cash_floor: money(0),
+        period_cap: super::money(given.payout_cap),
+        cash_floor: super::money(0),
     }];
     f.public_budgets = vec![PublicBudget {
-        public_account: treasury(),
-        period_cap: money(40),
-        cash_floor: money(given.floor),
+        public_account: super::treasury(),
+        period_cap: super::money(40),
+        cash_floor: super::money(given.floor),
         rule: PublicSpendingRule::CappedInOrder,
     }];
     f.public_allocations = vec![
         PublicAllocation {
-            public_account: treasury(),
-            recipient: owner(2),
+            public_account: super::treasury(),
+            recipient: super::owner(2),
             treatment: PublicTransferTreatment::AgencyAppropriation,
             priority: 0,
-            amount_per_period: money(30),
+            amount_per_period: super::money(30),
         },
         PublicAllocation {
-            public_account: treasury(),
-            recipient: AccountId::Household(household()),
+            public_account: super::treasury(),
+            recipient: AccountId::Household(super::household()),
             treatment: PublicTransferTreatment::HouseholdIncomeSupport,
             priority: 1,
-            amount_per_period: money(10),
+            amount_per_period: super::money(10),
         },
     ];
     (catalog, state)
@@ -124,18 +123,18 @@ fn rows(t: &MaterialCircuitTransition) -> Vec<(i128, i128, i128)> {
 }
 
 fn public_cash(state: &MaterialCircuitState) -> Currency {
-    economy(state)
+    super::economy(state)
         .book
-        .cash(AccountId::Public(treasury()))
+        .cash(AccountId::Public(super::treasury()))
         .expect("the public account")
 }
 
 fn cap(state: &MaterialCircuitState) -> Currency {
-    economy(state).financial.public_budgets[0].period_cap
+    super::economy(state).financial.public_budgets[0].period_cap
 }
 
 fn total(state: &MaterialCircuitState) -> Currency {
-    economy(state)
+    super::economy(state)
         .book
         .total_cash_and_reserves()
         .expect("the book totals")
@@ -155,34 +154,34 @@ fn a_budget_follows_what_the_account_received_and_its_balance_floats() {
     assert_eq!(rows(&first), [(30, 30, 0), (10, 10, 0)]);
     assert_eq!(
         cap(&first.state),
-        money(12),
+        super::money(12),
         "the close writes the receipts"
     );
-    assert_eq!(public_cash(&first.state), money(72));
+    assert_eq!(public_cash(&first.state), super::money(72));
     // Twelve were received: the rows are offered nine and three, and the cash above them is kept.
     let second = advance(&catalog, &first.state);
     assert_eq!(rows(&second), [(30, 9, 21), (10, 3, 7)]);
-    assert_eq!(cap(&second.state), money(12));
+    assert_eq!(cap(&second.state), super::money(12));
     assert_eq!(
         public_cash(&second.state),
-        money(72),
+        super::money(72),
         "the balance is not spent"
     );
     let third = advance(&catalog, &second.state);
     assert_eq!(rows(&third), [(30, 9, 21), (10, 3, 7)]);
     assert_eq!(
         cap(&third.state),
-        money(6),
+        super::money(6),
         "the workplace had six left to pay"
     );
     // Six: the floors are four and one, and the micro-unit left goes to the first row.
     let fourth = advance(&catalog, &third.state);
     assert_eq!(rows(&fourth), [(30, 5, 25), (10, 1, 9)]);
-    assert_eq!(cap(&fourth.state), money(0));
+    assert_eq!(cap(&fourth.state), super::money(0));
     // Nothing was received: nothing is spent, whatever the account holds.
     let fifth = advance(&catalog, &fourth.state);
     assert_eq!(rows(&fifth), [(30, 0, 30), (10, 0, 10)]);
-    assert_eq!(public_cash(&fifth.state), money(60));
+    assert_eq!(public_cash(&fifth.state), super::money(60));
     for t in [&first, &second, &third, &fourth, &fifth] {
         assert_eq!(total(&t.state), total(&state), "money is exact");
     }
@@ -201,9 +200,9 @@ fn without_the_flag_the_account_spends_its_opening_cap_every_period() {
     let second = advance(&catalog, &first.state);
     for t in [&first, &second] {
         assert_eq!(rows(t), [(30, 30, 0), (10, 10, 0)]);
-        assert_eq!(cap(&t.state), money(40), "the cap is the opening's");
+        assert_eq!(cap(&t.state), super::money(40), "the cap is the opening's");
     }
-    assert_eq!(public_cash(&second.state), money(44));
+    assert_eq!(public_cash(&second.state), super::money(44));
 }
 
 #[test]
@@ -221,10 +220,10 @@ fn a_budget_above_the_rows_offers_them_more_in_their_proportions() {
         [(30, 0, 30), (10, 0, 10)],
         "no cash at the open"
     );
-    assert_eq!(cap(&first.state), money(80));
+    assert_eq!(cap(&first.state), super::money(80));
     let second = advance(&catalog, &first.state);
     assert_eq!(rows(&second), [(60, 60, 0), (20, 20, 0)]);
-    assert_eq!(public_cash(&second.state), money(0));
+    assert_eq!(public_cash(&second.state), super::money(0));
     assert_eq!(total(&second.state), total(&state), "money is exact");
 }
 
@@ -244,7 +243,7 @@ fn the_account_s_cash_above_its_floor_bounds_what_the_budget_offers() {
         [(60, 30, 30), (20, 0, 20)],
         "thirty above the floor, the rows in their order"
     );
-    assert_eq!(public_cash(&second.state), money(50));
+    assert_eq!(public_cash(&second.state), super::money(50));
 }
 
 #[test]
@@ -263,7 +262,7 @@ fn the_budget_the_close_wrote_survives_the_state_s_bytes() {
             .expect("the state encodes"),
     )
     .expect("the bytes decode");
-    assert_eq!(cap(&restored), money(12));
+    assert_eq!(cap(&restored), super::money(12));
     assert_eq!(
         advance(&catalog, &first.state),
         advance(&catalog, &restored)

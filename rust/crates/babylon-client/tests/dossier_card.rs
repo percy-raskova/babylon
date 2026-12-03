@@ -1,6 +1,8 @@
 //! Current Archive dossier proofs with immutable observer frames and real Bevy
 //! resources, messages, and pointer events. No in-process simulation is installed.
 
+mod support;
+
 use babylon_client::atlas::CountyAtlas;
 use babylon_client::decision_surface::{DeclaredSurface, SurfaceId};
 use babylon_client::map::SelectedCounty;
@@ -39,6 +41,7 @@ use std::ffi::OsString;
 use std::sync::PoisonError;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
+use support::open_the_live_world;
 use uuid::Uuid;
 
 // ---- app composition (the production wiring, headless) ----
@@ -74,21 +77,6 @@ impl Drop for ReaderDsnGuard {
             Some(value) => std::env::set_var("BABYLON_READER_DSN", value),
             None => std::env::remove_var("BABYLON_READER_DSN"),
         }
-    }
-}
-
-/// The player reaches the live world through the warning, the introduction and a launch.
-fn open_the_live_world(app: &mut App) {
-    use babylon_client::navigation::Navigate;
-
-    for intent in [
-        Navigate::ContinueWarning,
-        Navigate::FinishIntro,
-        Navigate::BeginLaunch,
-        Navigate::LaunchReady,
-    ] {
-        app.world_mut().write_message(intent);
-        app.update();
     }
 }
 

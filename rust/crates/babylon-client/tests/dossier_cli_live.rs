@@ -9,6 +9,8 @@
 //! the dual-tick pending state (a committed tick 3 the Archive has not
 //! materialized leaves the scoped read honestly `pending`).
 
+mod support;
+
 use std::io::Write;
 use std::process::Command;
 
@@ -45,6 +47,7 @@ use std::ffi::OsString;
 use std::time::Duration;
 use std::time::Instant;
 use std::time::SystemTime;
+use support::open_the_live_world;
 use uuid::Uuid;
 
 const DSN_ENV: &str = "BABYLON_POSTGRES_TEST_DSN";
@@ -563,21 +566,6 @@ impl Drop for ReaderEnvGuard {
             Some(prior) => std::env::set_var(READER_DSN_ENV, prior),
             None => std::env::remove_var(READER_DSN_ENV),
         }
-    }
-}
-
-/// Walks the navigation tree from the opening to the live world, where the card fetches.
-fn open_the_live_world(app: &mut App) {
-    use babylon_client::navigation::Navigate;
-
-    for intent in [
-        Navigate::ContinueWarning,
-        Navigate::FinishIntro,
-        Navigate::BeginLaunch,
-        Navigate::LaunchReady,
-    ] {
-        app.world_mut().write_message(intent);
-        app.update();
     }
 }
 

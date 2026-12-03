@@ -143,6 +143,46 @@ say where the organizer's History goes. The choices:
 
 Each choice reaches the `mode_flags` ceiling of 17.
 
+## Open question: who changes the view when a campaign is admitted
+
+Found at the start of Task 5. It stops Task 5. Task 6 is built: its system reads the view
+from the session field until the state exists.
+
+Task 5 says every change of the view is a `Navigate::SetPerspective` intent, and the reducer
+pauses playback and invalidates the session in the step that changes the state. That holds
+for the player's own switch (`ObserverCommand::Perspective`). It does not hold for the three
+changes the session makes itself:
+
+- `admit_campaign` sets the known-only view for an organizer campaign
+  (`observer_io/runtime.rs`).
+- `CampaignReset::switching` sets the full view when the session leaves an organizer campaign.
+- `ObserverSession::admitted` sets the full view for a new national-economy campaign
+  (`observer/lifecycle.rs`), by a plain write with no invalidation.
+
+These run inside `receive`, which takes up to eight runtime responses in one frame. Code that
+runs after the change and before the reducer's next point reads the session's read key:
+`audit.reopened_ready` checks the session, the continuation preference stores
+`state.generation`, and a later response of the same frame is admitted against the key. An
+intent applied at `NavigationSet::AfterReceive` moves the view and the generation after all of
+that.
+
+The view is also part of the session's read key. `context()`, `accepts()` and `installed()`
+build or compare it in about 500 places, among them pure code with no world and the public
+tests in `tests/observer_session.rs`.
+
+The choices:
+
+- **A.** The state is the mode, and the session keeps the view only as a private part of its
+  read key. The player's switch is an intent: the reducer changes the state and re-keys the
+  session in one step. The three session changes stay synchronous in the session, and the
+  reducer brings the state after them at its next point. The table row "`Perspective` session
+  field" is then true of the mode and not of the key.
+- **B.** The session field goes. `context`, `accepts` and `installed` take the view as an
+  argument, and every change is an intent. The three session changes then land after the code
+  listed above, and that code must be reordered or re-keyed. This is the plan as written.
+- **C.** As B, and the reducer gains a way to apply a change of the view at once from inside
+  `receive`. No other state has one.
+
 ## Changes the player sees
 
 - One rail at a time (D2, D3). Opening the Archive dossier while History shows closes History.
@@ -154,6 +194,8 @@ Each choice reaches the `mode_flags` ceiling of 17.
   workspace with every rail closed.
 - In a game the kit surfaces take the palette of the view (D6, R3): the pause menu of a game in
   the full view shows the observer palette.
+- Behind the comparison page the world is drawn as the map (R2). Before, it was drawn as the
+  view the player had left: the production scene or the organizer's map.
 
 ## Global Constraints
 

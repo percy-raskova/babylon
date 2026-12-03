@@ -12,12 +12,12 @@ use crate::atlas::CountyAtlas;
 use crate::map::{CountyMapScope, MapScopeSet, SelectedCounty};
 use crate::map_economy_lens::MapLens;
 use crate::navigation::Navigation;
+use crate::navigation::Workspace;
 use crate::observer::{ObservationContext, ObserverSession, Perspective};
 use crate::observer_focus::ObserverKeyboardActivate;
 use crate::observer_io::ObserverSet;
 use crate::observer_performance::RenderMode;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
-use crate::production::PrimaryView;
 use crate::ui::Interaction;
 use babylon_material_circuit::{CompanyId, SiteId};
 use babylon_persistence::identity::CampaignId;
@@ -223,7 +223,7 @@ pub(super) struct Scope {
 pub(super) struct Observation<'w> {
     pub(super) session: Res<'w, ObserverSession>,
     pub(super) frame: Res<'w, ObserverFrame>,
-    pub(super) primary: Res<'w, PrimaryView>,
+    pub(super) primary: Navigation<'w>,
     pub(super) ui: Res<'w, ObserverUiState>,
     pub(super) position: Navigation<'w>,
     pub(super) atlas: Res<'w, CountyAtlas>,
@@ -233,7 +233,7 @@ pub(super) struct Observation<'w> {
 
 impl Observation<'_> {
     pub(super) fn active(&self) -> bool {
-        *self.primary == PrimaryView::Map
+        self.primary.workspace() == Some(Workspace::Map)
             && self.ui.lens == MapLens::Money
             && self.session.perspective == Perspective::FullObserver
             && !self.session.organizer_enabled

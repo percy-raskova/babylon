@@ -4,10 +4,12 @@ use super::runtime;
 use super::runtime::{ContinuationPreference, PendingObservation, PreparedObservation};
 use super::tests;
 use super::ObserverSet;
+use crate::navigation::support;
+use crate::navigation::Place;
+use crate::navigation::Workspace;
 use crate::observer::{ObserverSession, Perspective, SessionPhase};
 use crate::observer_ui::{ObserverCommand, ObserverFrame, ObserverUiState};
 use crate::organizer::OrganizerClient;
-use crate::production::PrimaryView;
 use crate::ui::dossier_card::{
     ActiveCountyDossier, DossierCampaignId, DossierFetchState, DossierPageView, DossierRefresh,
 };
@@ -712,11 +714,14 @@ fn lifecycle_admission_refusals_explain_the_available_campaign_choice() {
 fn national_economy_admission_leaves_the_old_wayne_workspace_and_waits_for_its_own_observation() {
     for was_organizer in [false, true] {
         let (mut app, requests, responses) = initial();
-        app.insert_resource(if was_organizer {
-            PrimaryView::Organizer
-        } else {
-            PrimaryView::Map
-        });
+        support::open(
+            &mut app,
+            if was_organizer {
+                Place::ORGANIZER
+            } else {
+                Place::MAP
+            },
+        );
         {
             let mut state = app.world_mut().resource_mut::<ObserverSession>();
             state.perspective = Perspective::PlayerKnowledge;
@@ -737,7 +742,7 @@ fn national_economy_admission_leaves_the_old_wayne_workspace_and_waits_for_its_o
         assert!(!state.organizer_enabled);
         assert_eq!(state.perspective, Perspective::FullObserver);
         assert_eq!(state.phase, SessionPhase::Loading);
-        assert_eq!(*app.world().resource::<PrimaryView>(), PrimaryView::Map);
+        assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
         command(&mut app, ObserverCommand::Step);
         assert!(
             requests.try_recv().is_err(),

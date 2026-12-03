@@ -9,12 +9,12 @@ use super::{
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::map::SelectedCounty;
 use crate::navigation::Navigation;
+use crate::navigation::Workspace;
 use crate::observer::ObserverSession;
 use crate::observer_focus::{ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_map3d::symbols::GeographicSymbol;
 use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
-use crate::production::PrimaryView;
 use crate::production::ProductionCommand;
 use crate::visual_assets::{MapSymbol, VisualAssets};
 use babylon_kernel::economic_identity::EconomicFunction;
@@ -104,7 +104,6 @@ struct FacilityInput<'w> {
     active: ResMut<'w, Active>,
     session: Res<'w, ObserverSession>,
     frame: Res<'w, ObserverFrame>,
-    view: Res<'w, PrimaryView>,
     ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
     anchors: Res<'w, CountyAnchors>,
@@ -112,7 +111,7 @@ struct FacilityInput<'w> {
 
 impl FacilityInput<'_> {
     fn choose(&mut self, target: &Selection) {
-        if !super::usable(&self.ui, &self.position, *self.view)
+        if !super::usable(&self.ui, &self.position, self.position.workspace())
             || !self.session.accepts(&target.context)
             || target.scope != self.selected.0
             || super::super::disclosed_snapshot(&self.frame, &self.session).is_none()
@@ -274,7 +273,7 @@ pub(super) fn spawn(
         GeographicSymbol {
             anchor: sites[0].position,
             symbol: group.kind,
-            view: crate::production::PrimaryView::Map,
+            view: Some(Workspace::Map),
             surface: SurfaceId::ObserverProduction,
             label: format!(
                 "{} · {} · {} cohorts",
@@ -361,7 +360,7 @@ mod tests {
     use crate::observer_map3d::relationships::tests as relationships_fixture;
     use crate::observer_map3d::scene::projection_fixture;
     use crate::observer_ui::ObserverUiState;
-    use crate::production::{PrimaryView, ProductionNavigation};
+    use crate::production::ProductionNavigation;
     use std::collections::BTreeSet;
 
     fn mixed_county_scene() -> (App, ObservationContext) {
@@ -402,7 +401,6 @@ mod tests {
             .insert_resource(session)
             .insert_resource(frame)
             .insert_resource(anchors)
-            .insert_resource(PrimaryView::Map)
             .init_resource::<ObserverUiState>()
             .add_plugins(NavigationPlugin)
             .add_systems(Startup, super::super::setup_network)

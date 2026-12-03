@@ -1,11 +1,12 @@
 //! The buyer's dated orders and links to suppliers in the same observer frame.
 
 use super::{
-    accounting, readings, view, PrimaryView, ProductionCommand, ProductionNavigation,
-    ProductionObservation, ProductionReadingSection,
+    accounting, readings, view, ProductionCommand, ProductionNavigation, ProductionObservation,
+    ProductionReadingSection,
 };
 use crate::cli;
 use crate::human_numbers;
+use crate::navigation::{Navigation, Workspace};
 use crate::observer::ObservationContext;
 use crate::observer_io::ObservationCache;
 use crate::observer_theme as theme;
@@ -23,7 +24,7 @@ pub(super) fn rebuild_rows(
     mut commands: Commands,
     roots: Query<Entity, With<Rows>>,
     observation: ProductionObservation,
-    primary: Res<PrimaryView>,
+    primary: Navigation,
     navigation: Res<ProductionNavigation>,
     cache: Option<Res<ObservationCache>>,
 ) {
@@ -38,7 +39,7 @@ pub(super) fn rebuild_rows(
     let Ok(root) = roots.single() else { return };
     let mut panel = commands.entity(root);
     panel.despawn_related::<Children>();
-    if *primary != PrimaryView::Production
+    if primary.workspace() != Some(Workspace::Production)
         || !navigation.details_open
         || navigation.reading_section != ProductionReadingSection::Orders
         || !accounting::authorized(&observation.state)

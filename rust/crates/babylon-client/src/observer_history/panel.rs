@@ -1,5 +1,6 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
+use crate::navigation::Workspace;
 use babylon_persistence::observer_reader::{
     ObserverEconomyReader, ProductionHistoryTarget, ProductionOutputPoint as PeriodOutput,
 };
@@ -33,7 +34,7 @@ use crate::observer_theme as theme;
 
 use crate::observer_ui::{grouped, ObserverFeedback, ObserverFrame, ObserverUiState};
 
-use crate::production::{PrimaryView, ProductionCommand, ProductionNavigation};
+use crate::production::{ProductionCommand, ProductionNavigation};
 
 use crate::ui::dossier_card::DossierRefresh;
 
@@ -217,7 +218,6 @@ pub(crate) struct HistoryInput<'w> {
     feedback: ResMut<'w, ObserverFeedback>,
     time: Res<'w, Time>,
     navigation: Res<'w, ProductionNavigation>,
-    view: Res<'w, PrimaryView>,
 }
 
 pub(crate) fn history_button_context(button: &HistoryButton) -> &ObservationContext {
@@ -232,7 +232,7 @@ pub(crate) fn history_control_visibility(
     button: &HistoryButton,
     ui: &ObserverUiState,
     navigation: &ProductionNavigation,
-    view: PrimaryView,
+    view: Option<Workspace>,
     position: NavigationSnapshot,
     snapshot: Option<&babylon_persistence::production_observation::ProductionSnapshot>,
 ) -> ControlAvailability {
@@ -298,7 +298,6 @@ pub(crate) fn apply_history_action(button: &HistoryButton, context: &mut History
         feedback,
         time,
         navigation,
-        view,
     } = context;
     let snapshot = frame
         .for_session(session)
@@ -307,7 +306,7 @@ pub(crate) fn apply_history_action(button: &HistoryButton, context: &mut History
         button,
         ui,
         navigation,
-        **view,
+        position.workspace(),
         position.snapshot(),
         snapshot,
     );
@@ -368,14 +367,13 @@ pub(crate) fn focus_eligibility(
         ui,
         position,
         navigation,
-        view,
     } = presentation;
     if !(session.is_changed()
         || frame.is_changed()
         || ui.is_changed()
         || position.is_changed()
         || navigation.is_changed()
-        || view.is_changed()
+        || position.is_changed()
         || targets.iter_mut().any(|(target, _)| target.is_added()))
     {
         return;
@@ -405,7 +403,7 @@ pub(crate) fn focus_eligibility(
                         button,
                         &ui,
                         &navigation,
-                        *view,
+                        position.workspace(),
                         position.snapshot(),
                         snapshot,
                     ) == ControlAvailability::Enabled
@@ -790,7 +788,6 @@ pub(crate) struct LogPresentation<'w> {
     ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
     navigation: Res<'w, ProductionNavigation>,
-    view: Res<'w, PrimaryView>,
 }
 
 pub(crate) fn paint_log(
@@ -805,7 +802,6 @@ pub(crate) fn paint_log(
         ui,
         position,
         navigation,
-        view,
     } = presentation;
     let Ok((entity, mut visibility)) = panels.single_mut() else {
         return;
@@ -817,9 +813,9 @@ pub(crate) fn paint_log(
         if !ui.history_open
             || !position.world_live()
             || ui.archive_open
-            || *view == PrimaryView::Organizer
+            || position.workspace() == Some(Workspace::Organizer)
             || navigation::readings_panel_visible(
-                *view,
+                position.workspace(),
                 &navigation,
                 &ui,
                 position.snapshot(),
@@ -1044,6 +1040,7 @@ impl Plugin for ObserverHistoryPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::navigation::Place;
     use crate::navigation::{support, NavigationSet, NavigationSnapshot};
     use crate::observer::SessionPhase;
     use babylon_persistence::identity::CampaignId;
@@ -1121,7 +1118,6 @@ mod tests {
             .init_resource::<HistoryState>()
             .init_resource::<HistoryKeyboardActions>()
             .init_resource::<ProductionNavigation>()
-            .init_resource::<PrimaryView>()
             .init_resource::<DossierRefresh>()
             .init_resource::<ObserverFeedback>()
             .init_resource::<Time>()
@@ -1815,7 +1811,7 @@ mod tests {
                 .single(world)
                 .expect("the fixture holds exactly one matching row")
         };
-        *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Production;
+        support::show(&mut app, Place::entering(Workspace::Production));
         app.world_mut()
             .resource_mut::<ProductionNavigation>()
             .details_open = true;
@@ -1848,7 +1844,7 @@ mod tests {
             let frame = world.resource::<ObserverFrame>();
             let session = world.resource::<ObserverSession>();
             assert!(navigation::readings_panel_visible(
-                PrimaryView::Production,
+                Some(Workspace::Production),
                 world.resource::<ProductionNavigation>(),
                 world.resource::<ObserverUiState>(),
                 support::position(&app),

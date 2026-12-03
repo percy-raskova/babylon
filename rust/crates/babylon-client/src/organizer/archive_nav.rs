@@ -8,7 +8,7 @@ use super::evidence::EvidenceMode;
 use super::scene::OrganizerSubject;
 use super::ui::{ActionState, OrganizerAction, OrganizerArchiveRequested, OrganizerArchiveTarget};
 use super::{OrganizerClient, OrganizerInspector};
-use crate::production::PrimaryView;
+use crate::navigation::{Navigate, Place};
 use crate::wiki::nav::{WikiPageRequested, WikiPageTarget};
 use babylon_persistence::ArchiveSubjectKind;
 use bevy::prelude::*;
@@ -44,7 +44,7 @@ pub(super) fn open_archive(
         client,
         session,
         ui,
-        view,
+        navigate,
         focus,
         atlas,
         selected,
@@ -75,7 +75,7 @@ pub(super) fn open_archive(
     selected.0 = atlas.index_of_fips("26163");
     commands.trigger(OrganizerArchiveRequested { target });
     client.inspector = OrganizerInspector::Closed;
-    **view = PrimaryView::Map;
+    navigate.write(Navigate::Show(Place::MAP));
     ui.archive_open = true;
     ui.history_open = false;
     true
@@ -94,7 +94,7 @@ pub(super) fn open_organization_wiki(
     let ActionState {
         client,
         ui,
-        view,
+        navigate,
         focus,
         atlas,
         selected,
@@ -122,7 +122,7 @@ pub(super) fn open_organization_wiki(
     });
     wiki.write(WikiPageRequested { target });
     client.inspector = OrganizerInspector::Closed;
-    **view = PrimaryView::Map;
+    navigate.write(Navigate::Show(Place::MAP));
     ui.archive_open = true;
     ui.history_open = false;
     true

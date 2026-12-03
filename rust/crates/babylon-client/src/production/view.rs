@@ -4,7 +4,7 @@ use super::accounting::AccountsView;
 use super::customers::{CustomerControl, Receipt};
 use super::source_codes::{self, Codes};
 use super::{accounting, customers, navigation, orders};
-use crate::navigation::{Navigation, NavigationSet, NavigationSnapshot};
+use crate::navigation::{Navigation, NavigationSet, NavigationSnapshot, Workspace};
 use crate::visit_history::position::NavigationFocus;
 use crate::visit_history::position::ProductionFocus;
 use crate::visit_history::position::ReadingRegion;
@@ -49,14 +49,6 @@ use crate::production_brief::{
 };
 
 use crate::production_layout::ProductionLayout;
-
-#[derive(Resource, Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PrimaryView {
-    Organizer,
-    #[default]
-    Map,
-    Production,
-}
 
 #[derive(Resource, Default)]
 pub struct ProductionNavigation {
@@ -621,7 +613,6 @@ pub(crate) fn readings_contents(panel: &mut ChildSpawnerCommands) {
 }
 
 pub(crate) fn orbit_input(
-    view: Res<PrimaryView>,
     position: Navigation,
     viewport: Res<ObserverViewport>,
     mut pointer: ProductionPointer,
@@ -629,7 +620,7 @@ pub(crate) fn orbit_input(
 ) {
     let delta: Vec2 = pointer.motion.read().map(|event| event.delta).sum();
     let scroll: f32 = pointer.wheel.read().map(|event| event.y).sum();
-    if *view != PrimaryView::Production || !position.world_clear() {
+    if position.workspace() != Some(Workspace::Production) || !position.world_clear() {
         return;
     }
     if !pointer
@@ -671,7 +662,6 @@ pub(crate) struct ProductionInputContext<'w, 's> {
 pub(crate) fn inputs(
     keys: Res<ButtonInput<KeyCode>>,
     mut ui: ProductionUi,
-    view: Res<PrimaryView>,
     context: ProductionInputContext,
     position: Navigation,
     buttons: Query<(&Interaction, &ProductionButton), Changed<Interaction>>,
@@ -703,7 +693,7 @@ pub(crate) fn inputs(
         .as_ref()
         .is_some_and(|claim| claim.blocks_world_shortcuts())
     {
-        if *view == PrimaryView::Production
+        if position.workspace() == Some(Workspace::Production)
             && navigation.details_open
             && navigation.household.is_some()
             && keys.just_pressed(KeyCode::Backspace)
@@ -735,14 +725,14 @@ pub(crate) fn inputs(
         (KeyCode::KeyM, ProductionCommand::Map),
         (KeyCode::Backspace, ProductionCommand::Back),
     ] {
-        if key == KeyCode::KeyP && *view == PrimaryView::Organizer {
+        if key == KeyCode::KeyP && position.workspace() == Some(Workspace::Organizer) {
             continue; // The organizer shell opens its earned workplace evidence.
         }
         if keys.just_pressed(key) {
             events.write(command);
         }
     }
-    if *view == PrimaryView::Production && keys.just_pressed(KeyCode::KeyV) {
+    if position.workspace() == Some(Workspace::Production) && keys.just_pressed(KeyCode::KeyV) {
         events.write(ProductionCommand::Flat);
     }
 }
@@ -1658,7 +1648,6 @@ pub(crate) fn rebuild_county_cohorts(
 pub(crate) fn paint_disclosure(
     navigation: Res<ProductionNavigation>,
     observation: ProductionObservation,
-    view: Res<PrimaryView>,
     ui: Res<ObserverUiState>,
     position: Navigation,
     mut groups: Query<&mut Node, (With<ProductionDetailGroup>, Without<ProductionButton>)>,
@@ -1668,7 +1657,7 @@ pub(crate) fn paint_disclosure(
     if !navigation.is_changed()
         && !observation.frame.is_changed()
         && !observation.state.is_changed()
-        && !view.is_changed()
+        && !position.is_changed()
         && !ui.is_changed()
         && !position.is_changed()
     {
@@ -1688,7 +1677,7 @@ pub(crate) fn paint_disclosure(
     }
     for mut node in &mut groups {
         let next = if navigation::readings_panel_visible(
-            *view,
+            position.workspace(),
             &navigation,
             &ui,
             position.snapshot(),
@@ -1716,13 +1705,13 @@ pub(crate) fn paint_disclosure(
 
 pub(crate) fn paint_buttons(
     navigation: Res<ProductionNavigation>,
-    view: Res<PrimaryView>,
+    view: Navigation,
     mut buttons: Query<ButtonVisuals>,
 ) {
     for (button, interaction, mut background, mut border, scene_label) in &mut buttons {
         let selected = match &button.0 {
-            ProductionCommand::Open => *view == PrimaryView::Production,
-            ProductionCommand::Map => *view == PrimaryView::Map,
+            ProductionCommand::Open => view.workspace() == Some(Workspace::Production),
+            ProductionCommand::Map => view.workspace() == Some(Workspace::Map),
             ProductionCommand::Flat => navigation.flat,
             ProductionCommand::Details => navigation.details_open,
             ProductionCommand::Reading(section) => navigation.reading_section == *section,
@@ -1770,7 +1759,6 @@ pub(crate) fn paint_buttons(
     reason = "`paint_scene` declares each Bevy parameter explicitly"
 )]
 pub(crate) fn paint_scene(
-    view: Res<PrimaryView>,
     navigation: Res<ProductionNavigation>,
     ui: Res<ObserverUiState>,
     position: Navigation,
@@ -1784,13 +1772,18 @@ pub(crate) fn paint_scene(
         mut camera,
         mut panels,
     } = scene;
-    let visible = *view == PrimaryView::Production;
+    let visible = position.workspace() == Some(Workspace::Production);
     let snapshot = observation
         .frame
         .for_session(&observation.state)
         .and_then(|frame| frame.production.as_ref());
-    let readings =
-        navigation::readings_panel_visible(*view, &navigation, &ui, position.snapshot(), snapshot);
+    let readings = navigation::readings_panel_visible(
+        position.workspace(),
+        &navigation,
+        &ui,
+        position.snapshot(),
+        snapshot,
+    );
     let blocked = !position.world_live();
     for (mut panel, _) in &mut panels {
         panel.set_if_neq(
@@ -1849,7 +1842,6 @@ pub(crate) fn paint_scene(
 }
 
 pub(crate) fn paint_labels(
-    view: Res<PrimaryView>,
     position: Navigation,
     viewport: Res<ObserverViewport>,
     scale: Res<UiScale>,
@@ -1861,7 +1853,7 @@ pub(crate) fn paint_labels(
         mut labels,
         mut leaders,
     } = scene;
-    let visible = *view == PrimaryView::Production && position.world_live();
+    let visible = position.workspace() == Some(Workspace::Production) && position.world_live();
     let mut order: Vec<_> = labels
         .iter()
         .map(|(entity, label, ..)| (entity, !label.selected, label.site_id.clone()))
@@ -2062,8 +2054,7 @@ pub struct ProductionPlugin;
 
 impl Plugin for ProductionPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<PrimaryView>()
-            .init_resource::<ProductionNavigation>()
+        app.init_resource::<ProductionNavigation>()
             .init_resource::<AccountsView>()
             .init_resource::<Codes>()
             .init_resource::<Receipt>()
@@ -2079,16 +2070,19 @@ impl Plugin for ProductionPlugin {
             .add_systems(Update, (inputs, orbit_input).in_set(ObserverSet::Input))
             .add_systems(
                 Update,
-                // `navigate` sends intents, so the group runs before the reducer's last point.
-                (
-                    navigation::invalidate_navigation,
-                    navigation::navigate,
-                    navigation::sync_world_county,
-                    navigation::focus_opening,
-                )
+                // `navigate` sends intents, so it runs before the reducer's last point.
+                (navigation::invalidate_navigation, navigation::navigate)
                     .chain()
                     .after(ObserverSet::Install)
                     .before(NavigationSet::AfterInstall),
+            )
+            .add_systems(
+                Update,
+                // These two read the workspace `navigate` asked for, so they follow that point.
+                (navigation::sync_world_county, navigation::focus_opening)
+                    .chain()
+                    .after(NavigationSet::AfterInstall)
+                    .before(ObserverSet::Paint),
             )
             .add_systems(PostUpdate, reset_inspector_scroll.before(UiSystems::Layout))
             .add_systems(

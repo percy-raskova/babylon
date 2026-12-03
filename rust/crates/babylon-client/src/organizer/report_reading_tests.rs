@@ -7,14 +7,16 @@ use super::{
 };
 use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
+use crate::navigation::support;
 use crate::navigation::Navigate;
 use crate::navigation::NavigationSnapshot;
+use crate::navigation::Place;
 use crate::navigation::PopoverKind;
+use crate::navigation::Workspace;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverCommand, ObserverFrame, ObserverUiState};
 use crate::organizer::{OrganizerClient, OrganizerInspector};
-use crate::production::PrimaryView;
 use crate::visit_history::NavigationAction;
 use crate::visit_history::NavigationButton;
 use crate::wiki::nav::WikiPageRequested;
@@ -284,7 +286,7 @@ fn world_earned_report_summary_opens_the_ordinary_evidence_reader_and_hides_stal
     crate::observer_ui::tests::install_world_report_fixture(&mut app, UVec2::new(1366, 768));
     app.add_observer(super::open_evidence);
     reports(&mut app.world_mut().resource_mut::<OrganizerClient>());
-    *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Map;
+    support::show(&mut app, Place::entering(Workspace::Map));
     let county = app.world().resource::<CountyAtlas>().index_of_fips("26163");
     app.world_mut().resource_mut::<SelectedCounty>().0 = county;
     settle(&mut app);
@@ -308,7 +310,7 @@ fn world_earned_report_summary_opens_the_ordinary_evidence_reader_and_hides_stal
     let draft = app.world().resource::<OrganizerClient>().draft.clone();
     app.world_mut().resource_mut::<ObserverSession>().playing = true;
     // The reader closes the lens picker: the real reducer takes the intent at the picker's position.
-    crate::navigation::support::put_at(
+    crate::navigation::support::put_at_keeping_place(
         &mut app,
         NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
     );
@@ -316,7 +318,7 @@ fn world_earned_report_summary_opens_the_ordinary_evidence_reader_and_hides_stal
     settle(&mut app);
     assert_eq!(
         crate::navigation::support::position(&app),
-        NavigationSnapshot::in_game()
+        NavigationSnapshot::in_game_at(Place::ORGANIZER)
     );
     assert_eq!(crate::navigation::support::refusals(&app), 0);
     assert!(!app.world().resource::<ObserverSession>().playing);
@@ -569,7 +571,7 @@ fn opening_the_organization_wiki_lands_on_the_collective_page() {
     app.world_mut()
         .write_message(OrganizerAction::OpenOrganizationWiki);
     settle(&mut app);
-    assert_eq!(*app.world().resource::<PrimaryView>(), PrimaryView::Map);
+    assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
     assert!(app.world().resource::<ObserverUiState>().archive_open);
     let requested = &app.world().resource::<RecordedPageRequests>().0;
     assert_eq!(requested.len(), 1, "one organization page request");

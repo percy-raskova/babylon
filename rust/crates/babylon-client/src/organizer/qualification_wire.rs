@@ -1,15 +1,16 @@
 //! The wire contract of the control protocol: the state words of its replies.
 //!
-//! An outside tool drives the client through a JSON pipe, and its replies carry five words
-//! about where the player is: `opening_stage`, `menu_page`, `menu_open`, `splash_visible` and
-//! `comparison_open`. Reviewed fixtures freeze those words, and the tool that reads them is not
+//! An outside tool drives the client through a JSON pipe, and its replies carry six words
+//! about where the player is: `opening_stage`, `menu_page`, `menu_open`, `splash_visible`,
+//! `comparison_open` and `primary_view`. Reviewed fixtures freeze those words, and the tool that reads them is not
 //! part of this crate. This file is the only place that names them. It derives each word from
 //! the navigation tree, so a change to the tree cannot change a word without a test here
 //! failing.
 
 use serde_json::{json, Value};
 
-use crate::navigation::{NavigationSnapshot, Overlay, Screen, TitleMenu};
+use crate::navigation::{NavigationSnapshot, Overlay, Screen, TitleMenu, Workspace};
+use crate::observer::ObserverSession;
 
 /// Writes `opening_stage`, `menu_page`, `menu_open` and `splash_visible` into the reply's
 /// `state` object.
@@ -23,6 +24,27 @@ pub(super) fn insert_state_words(state: &mut Value, position: NavigationSnapshot
     state["menu_page"] = json!(menu_page(position));
     state["menu_open"] = json!(!position.world_live() && !position.comparing());
     state["splash_visible"] = json!(matches!(position.screen(), Screen::Warning | Screen::Intro));
+}
+
+/// The `primary_view` word: the workspace of the game.
+///
+/// Outside a game no workspace exists. The word is then the workspace the campaign opens in,
+/// which is the one the game shows when it is entered: the organizer's for an organizer
+/// campaign and the map for any other.
+pub(super) fn primary_view(
+    position: NavigationSnapshot,
+    session: &ObserverSession,
+) -> &'static str {
+    let opening = if session.organizer_enabled {
+        Workspace::Organizer
+    } else {
+        Workspace::Map
+    };
+    match position.workspace().unwrap_or(opening) {
+        Workspace::Map => "Map",
+        Workspace::Production => "Production",
+        Workspace::Organizer => "Organizer",
+    }
 }
 
 /// Writes `comparison_open` into the capture reply.

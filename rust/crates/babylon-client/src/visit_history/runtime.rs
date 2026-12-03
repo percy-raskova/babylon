@@ -1,5 +1,6 @@
 //! Capture accepted visits and restore presentation through the current reader owners.
 
+use crate::navigation::Workspace;
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
@@ -7,14 +8,14 @@ use controls::{ButtonPressed, ModalAdmission};
 
 use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
-use crate::navigation::{Navigate, Navigation, PopoverKind};
+use crate::navigation::{Navigate, Navigation, Place, PopoverKind};
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_focus::ObserverFocusSystems;
 use crate::observer_io::ObserverSet;
 use crate::observer_map3d::MapOrbit;
 use crate::observer_ui::{ObserverFeedback, ObserverFrame, ObserverUiState};
 use crate::organizer::{OrganizerClient, OrganizerInspector};
-use crate::production::{PrimaryView, ProductionNavigation};
+use crate::production::ProductionNavigation;
 use crate::ui::dossier_card::DossierRefresh;
 use crate::ui::dossier_navigation::{ArchiveCapture, ArchiveDetails, ArchiveNavigation};
 
@@ -27,7 +28,6 @@ use super::NavigationAction;
 struct Capture<'w, 's> {
     session: Res<'w, ObserverSession>,
     ui: Res<'w, ObserverUiState>,
-    view: Res<'w, PrimaryView>,
     atlas: Res<'w, CountyAtlas>,
     selected: Res<'w, SelectedCounty>,
     organizer: Res<'w, OrganizerClient>,
@@ -43,20 +43,20 @@ impl Capture<'_, '_> {
         Visit {
             route: Route {
                 period: ViewedPeriod::for_session(&self.session),
-                primary: *self.view,
+                primary: self.at.workspace(),
                 county: self
                     .selected
                     .0
                     .and_then(|index| self.atlas.county(index))
                     .map(|county| county.fips.into()),
-                organizer: (*self.view == PrimaryView::Organizer)
+                organizer: (self.at.workspace() == Some(Workspace::Organizer))
                     .then(|| self.organizer.navigation_route(self.session.viewed_tick)),
                 production: self
                     .production
                     .as_ref()
                     .filter(|navigation| {
-                        *self.view == PrimaryView::Production
-                            || (*self.view == PrimaryView::Map
+                        self.at.workspace() == Some(Workspace::Production)
+                            || (self.at.workspace() == Some(Workspace::Map)
                                 && navigation.selected_site.is_some())
                     })
                     .map(|navigation| navigation.navigation_route()),
@@ -119,7 +119,6 @@ fn settle(
 struct Owners<'w> {
     session: ResMut<'w, ObserverSession>,
     ui: ResMut<'w, ObserverUiState>,
-    view: ResMut<'w, PrimaryView>,
     client: ResMut<'w, OrganizerClient>,
     production: Option<ResMut<'w, ProductionNavigation>>,
     atlas: Res<'w, CountyAtlas>,
@@ -148,6 +147,14 @@ impl Tree<'_> {
         self.position.popover().and_then(PopoverKind::of)
     }
 
+    /// Asks the reducer for the workspace of a visit, with its rail closed.
+    fn show(&mut self, workspace: Option<Workspace>) {
+        if let Some(workspace) = workspace {
+            self.navigate
+                .write(Navigate::Show(Place::entering(workspace)));
+        }
+    }
+
     /// Asks the reducer for `target`. It applies the intent at its next point of this frame.
     fn restore_popover(&mut self, target: Option<PopoverKind>) {
         if self.popover() == target {
@@ -161,8 +168,10 @@ impl Tree<'_> {
 }
 
 impl Owners<'_> {
-    fn status(&mut self, message: &'static str) {
-        if *self.view == PrimaryView::Organizer {
+    /// Says `message` where the player will read it: in the organizer's workspace when
+    /// `workspace` is that one, and in the shell's feedback line.
+    fn status(&mut self, workspace: Option<Workspace>, message: &'static str) {
+        if workspace == Some(Workspace::Organizer) {
             self.client.message = message.into();
         }
         if let Some(feedback) = self.feedback.as_deref_mut() {
@@ -171,7 +180,7 @@ impl Owners<'_> {
     }
 
     fn close_detail(&mut self) -> bool {
-        if *self.view == PrimaryView::Organizer
+        if self.tree.position.workspace() == Some(Workspace::Organizer)
             && self.client.inspector != OrganizerInspector::Closed
         {
             self.client.close_navigation_detail(&mut self.focus);
@@ -182,7 +191,7 @@ impl Owners<'_> {
             .production
             .as_ref()
             .is_some_and(|navigation| navigation.details_open)
-            && *self.view == PrimaryView::Production
+            && self.tree.position.workspace() == Some(Workspace::Production)
         {
             if let Some(navigation) = self.production.as_deref_mut() {
                 navigation.details_open = false;
@@ -200,7 +209,7 @@ impl Owners<'_> {
     }
 
     fn is_home(&self) -> bool {
-        *self.view == PrimaryView::Organizer
+        self.tree.position.workspace() == Some(Workspace::Organizer)
             && self.session.viewed_tick == self.session.durable_tick
             && self.client.inspector == OrganizerInspector::Closed
             && !self.ui.archive_open
@@ -211,7 +220,7 @@ impl Owners<'_> {
     }
 
     fn restore(&mut self, visit: &Visit) -> bool {
-        *self.view = visit.route.primary;
+        self.tree.show(visit.route.primary);
         self.ui.archive_open = matches!(visit.route.archive, ArchiveVisit::Open(_));
         self.tree.restore_popover(visit.route.popover);
         self.ui.history_open = visit.route.history.is_open();
@@ -227,15 +236,21 @@ impl Owners<'_> {
             .and_then(|county| self.atlas.index_of_fips(county));
         if visit.route.county.is_some() && self.selected.0.is_none() {
             self.ui.archive_open = false;
-            *self.view = PrimaryView::Map;
-            self.status("That county is unavailable. Returned to World.");
+            self.tree.show(Some(Workspace::Map));
+            self.status(
+                Some(Workspace::Map),
+                "That county is unavailable. Returned to World.",
+            );
             return true;
         }
         let Some(period) = visit.route.period.resolve(&self.session) else {
             self.ui.archive_open = false;
-            *self.view = PrimaryView::Organizer;
+            self.tree.show(Some(Workspace::Organizer));
             self.client.organizing_home();
-            self.status("That period is unavailable. Returned to organizing.");
+            self.status(
+                Some(Workspace::Organizer),
+                "That period is unavailable. Returned to organizing.",
+            );
             return true;
         };
         if self.session.viewed_tick != period {
@@ -245,13 +260,14 @@ impl Owners<'_> {
                 SessionPhase::Failed | SessionPhase::Closed
             ) {
                 self.ui.archive_open = false;
-                *self.view = PrimaryView::Organizer;
+                self.tree.show(Some(Workspace::Organizer));
                 self.client.organizing_home();
-                self.status("The previous period is unavailable until the campaign connection is reconciled.");
+                self.status(Some(Workspace::Organizer), "The previous period is unavailable until the campaign connection is reconciled.");
                 return true;
             }
             if self.session.advance_pending() || self.session.lifecycle_pending() {
                 self.status(
+                    visit.route.primary,
                     "The previous period will reopen after the current operation finishes.",
                 );
                 return false;
@@ -268,7 +284,7 @@ impl Owners<'_> {
                 return false;
             }
             self.client.restore_navigation(route, &self.session);
-        } else if visit.route.primary == PrimaryView::Organizer {
+        } else if visit.route.primary == Some(Workspace::Organizer) {
             self.client.organizing_home();
         }
         if let (Some(navigation), Some(route)) =
@@ -283,7 +299,7 @@ impl Owners<'_> {
                 return false;
             }
             if let Some(message) = navigation.restore_navigation(route, snapshot, &self.session) {
-                self.status(message);
+                self.status(visit.route.primary, message);
             }
         }
         if let (Some(orbit), Some(saved)) = (self.orbit.as_deref_mut(), &visit.orbit) {
@@ -322,7 +338,8 @@ fn actions(
                 if owners.close_detail() {
                     history.closed_detail();
                 } else if !history.can_go_back() {
-                    owners.status("There is no previous view in this campaign.");
+                    let workspace = owners.tree.position.workspace();
+                    owners.status(workspace, "There is no previous view in this campaign.");
                 } else if let Some(visit) = history.back() {
                     history.restore = Some(visit);
                 }
@@ -339,7 +356,7 @@ fn actions(
                 history.home_origin();
                 visit.route = Route {
                     period: ViewedPeriod::Live,
-                    primary: PrimaryView::Organizer,
+                    primary: Some(Workspace::Organizer),
                     county: Some("26163".into()),
                     organizer: None,
                     production: None,

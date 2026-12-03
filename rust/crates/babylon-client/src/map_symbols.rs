@@ -2,9 +2,9 @@
 use super::ObserverMapCamera;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::Navigation;
+use crate::navigation::Workspace;
 use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverUiState, ObserverViewport};
-use crate::production::PrimaryView;
 use crate::visual_assets::{MapSymbol, VisualAssets};
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::{EntityCommands, SystemParam};
@@ -28,7 +28,7 @@ pub(crate) struct GeographicSymbol {
     pub(crate) priority: u8,
     pub(crate) symbol: MapSymbol,
     pub(crate) label: String,
-    pub(crate) view: PrimaryView,
+    pub(crate) view: Option<Workspace>,
     pub(crate) surface: SurfaceId,
 }
 
@@ -148,7 +148,6 @@ type LeaderNodes<'w, 's> = Query<
 pub(super) struct SymbolViewport<'w, 's> {
     ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
-    view: Res<'w, PrimaryView>,
     viewport: Res<'w, ObserverViewport>,
     scale: Res<'w, UiScale>,
     camera: Query<'w, 's, (&'static Camera, &'static Transform), With<ObserverMapCamera>>,
@@ -168,8 +167,10 @@ pub(super) fn place(
     mut leaders: LeaderNodes,
     mut exclusions: ResMut<MapLabelExclusions>,
 ) {
-    let active = matches!(*scene.view, PrimaryView::Map | PrimaryView::Organizer)
-        && scene.position.world_clear()
+    let active = matches!(
+        scene.position.workspace(),
+        Some(Workspace::Map | Workspace::Organizer)
+    ) && scene.position.world_clear()
         && !scene.ui.archive_open
         && !scene.ui.history_open;
     let camera = scene
@@ -210,7 +211,7 @@ pub(super) fn place(
         };
         let rect = camera
             .as_ref()
-            .filter(|_| marker.view == *scene.view && node.display != Display::None)
+            .filter(|_| marker.view == scene.position.workspace() && node.display != Display::None)
             .zip(scene.viewport.0)
             .and_then(|((camera, transform), bounds)| {
                 let anchor = camera.world_to_viewport(transform, marker.anchor).ok()?;
@@ -288,7 +289,6 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_plugins(NavigationPlugin)
-            .insert_resource(PrimaryView::Map)
             .init_resource::<ObserverUiState>()
             .init_resource::<MapLabelExclusions>()
             .insert_resource(ObserverViewport(Some(projection_fixture::VIEWPORT)))
@@ -304,7 +304,7 @@ mod tests {
                     priority: 0,
                     symbol: MapSymbol::Origin,
                     label: "Wayne".into(),
-                    view: PrimaryView::Map,
+                    view: Some(Workspace::Map),
                     surface: SurfaceId::ObserverShell,
                 },
                 Node {

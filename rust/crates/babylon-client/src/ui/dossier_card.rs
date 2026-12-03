@@ -2179,6 +2179,7 @@ impl Plugin for DossierCardPlugin {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::navigation::Workspace;
     use crate::navigation::{support, NavigationSnapshot};
     use crate::observer::Perspective;
     use crate::observer_ui::ObserverCommand;
@@ -2416,10 +2417,7 @@ pub(crate) mod tests {
         app.world_mut()
             .write_message(OrganizerAction::ArchiveWorkplace);
         app.update();
-        assert_eq!(
-            *app.world().resource::<crate::production::PrimaryView>(),
-            crate::production::PrimaryView::Map
-        );
+        assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
         let scope = match app.world().resource::<DossierFetchState>() {
             DossierFetchState::InFlight { scope, .. } => scope.clone(),
             other => panic!("expected workplace fetch, got {other:?}"),

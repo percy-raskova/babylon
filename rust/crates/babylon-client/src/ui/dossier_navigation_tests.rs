@@ -5,13 +5,14 @@ use super::{
     ActiveCountyDossier, ArchiveEvidenceApplied, DossierControl, DossierFetchError,
     DossierFetchState, DossierPageView, DossierPresentation, SubjectPageRequest,
 };
+use crate::navigation::support;
+use crate::navigation::Workspace;
 use crate::observer::ObserverSession;
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_focus::{ObserverFocusPolicy, ObserverKeyboardActivate};
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverFeedback, ObserverUiState};
 use crate::organizer::OrganizerClient;
-use crate::production::PrimaryView;
 use crate::ui::dossier_navigation as navigation;
 use crate::ui::dossier_navigation::{ArchiveNavigation, ArchiveRoute};
 use crate::visit_history::{NavigationAction, VisitHistoryPlugin};
@@ -29,7 +30,6 @@ fn history_app() -> (App, Entity, SubjectPageRequest) {
         .init_resource::<ObserverFocusPolicy>()
         .init_resource::<ObserverKeyboardClaim>()
         .init_resource::<ButtonInput<KeyCode>>()
-        .insert_resource(PrimaryView::Map)
         .configure_sets(
             Update,
             (
@@ -226,8 +226,8 @@ fn shared_back_closes_one_archive_detail_level_and_home_cancels_a_pending_read()
         "Home closes the Archive"
     );
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer,
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer),
         "Home returns to organizing without a runtime command"
     );
 }

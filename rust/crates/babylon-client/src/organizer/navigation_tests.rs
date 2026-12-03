@@ -1,5 +1,7 @@
 //! Shared navigation regressions through native organizer and production handlers.
 
+use crate::navigation::support;
+use crate::navigation::Workspace;
 use crate::observer::Perspective;
 use crate::observer_focus::ObserverFocusPolicy;
 use bevy::input::keyboard::Key;
@@ -12,7 +14,7 @@ use ui::OrganizerAction;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverFeedback, ObserverFrame};
-use crate::production::{PrimaryView, ProductionCommand, ProductionNavigation};
+use crate::production::{ProductionCommand, ProductionNavigation};
 use crate::ui::dossier_card::DossierRefresh;
 use crate::visit_history::{self, NavigationAction, NavigationButton, NavigationHistory};
 
@@ -82,14 +84,14 @@ fn world_back_and_home_return_through_the_native_handlers_without_draft_changes(
     app.world_mut().write_message(ProductionCommand::Map);
     app.update();
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Map,
+        support::position(&app).workspace(),
+        Some(Workspace::Map),
         "World opens through production navigation"
     );
     press(&mut app, NavigationAction::Back);
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer,
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer),
         "Back restores the prior decision screen"
     );
     assert!(
@@ -100,14 +102,14 @@ fn world_back_and_home_return_through_the_native_handlers_without_draft_changes(
     app.update();
     press(&mut app, NavigationAction::Home);
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer,
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer),
         "Home reaches organizing"
     );
     press(&mut app, NavigationAction::Back);
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Map,
+        support::position(&app).workspace(),
+        Some(Workspace::Map),
         "Home records its origin"
     );
     assert_eq!(
@@ -136,14 +138,14 @@ fn evidence_back_closes_the_top_panel_before_returning_to_world() {
         "Back closes only the topmost detail first"
     );
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer,
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer),
         "closing the inspector does not skip the parent"
     );
     press(&mut app, NavigationAction::Back);
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Map,
+        support::position(&app).workspace(),
+        Some(Workspace::Map),
         "the next Back consumes the prior screen visit"
     );
 }
@@ -175,8 +177,8 @@ fn pending_advance_keeps_navigation_live_without_sending_another_operation() {
         "navigation does not advance gameplay"
     );
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Map,
+        support::position(&app).workspace(),
+        Some(Workspace::Map),
         "Back remains usable during advance"
     );
     assert_eq!(
@@ -275,8 +277,8 @@ fn perspective_reset_and_observer_only_campaigns_cannot_reuse_organizing_history
     let focus = app.world().resource::<InputFocus>().get();
     press(&mut app, NavigationAction::Home);
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Map,
+        support::position(&app).workspace(),
+        Some(Workspace::Map),
         "Home cannot grant organizing authority"
     );
     assert_eq!(
@@ -303,8 +305,8 @@ fn automatic_live_period_refresh_does_not_add_a_visit_or_roll_back_gameplay() {
     app.update();
     press(&mut app, NavigationAction::Back);
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer,
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer),
         "automatic refresh did not insert another World visit"
     );
     assert_eq!(
@@ -462,8 +464,8 @@ fn home_cancels_deferred_history_and_advance_completion_stays_live() {
     );
     assert_eq!(session.viewed_tick, 4, "Home stays at the new live period");
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer,
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer),
         "Home stays on the decision screen"
     );
 }
@@ -548,8 +550,8 @@ fn alt_left_uses_history_but_text_editor_arrow_and_backspace_remain_edits() {
     key(&mut app, window, KeyCode::AltLeft);
     key(&mut app, window, KeyCode::ArrowLeft);
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer,
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer),
         "Alt+Left returns through the shared Back handler"
     );
 

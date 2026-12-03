@@ -25,7 +25,6 @@ use babylon_persistence::{
 };
 
 use babylon_client::observer_audio::ObserverAudioSettings;
-use babylon_client::production::PrimaryView;
 use babylon_client::production::ProductionCommand;
 use babylon_client::production::ProductionNavigation;
 use bevy::asset::AssetPlugin;
@@ -132,7 +131,6 @@ fn new_observer_app(window_size: (u32, u32)) -> (ReaderDsnGuard, App) {
     .init_resource::<UiScale>()
     .init_resource::<HoverMap>()
     .init_resource::<ObserverAudioSettings>()
-    .init_resource::<PrimaryView>()
     .init_resource::<ProductionNavigation>()
     .add_message::<ProductionCommand>()
     // The shell sends intents and the cards read where the player is: the tree applies them.

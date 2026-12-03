@@ -76,7 +76,6 @@ use crate::observer::{ObserverSession, Perspective};
 use crate::observer_focus::{ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_io::tests as observer_io_tests;
 use crate::observer_ui::{ObserverFrame, ObserverUiState};
-use crate::production::PrimaryView;
 use babylon_persistence::identity::CampaignId;
 use bevy::a11y::AccessibilityNode;
 use bevy::ecs::system::RunSystemOnce as _;
@@ -116,7 +115,6 @@ pub(super) fn interaction_fixture() -> (App, Entity, Scope, Connection) {
         .insert_resource(ObserverFrame(Some(frame), None))
         .insert_resource(SelectedCounty(Some(county)))
         .init_resource::<CountyMapScope>()
-        .init_resource::<PrimaryView>()
         .insert_resource(ObserverUiState {
             lens: MapLens::Money,
             ..default()

@@ -5,6 +5,8 @@ use super::{MapGeometry, MapOrbit, ObserverMapCamera};
 use crate::atlas::CountyAtlas;
 use crate::map::CountyMapScope;
 use crate::map::{HoveredCounty, SelectedCounty};
+use crate::navigation::support;
+use crate::navigation::Place;
 use crate::observer::ObserverSession;
 use crate::observer::Perspective;
 use crate::observer_io::ObserverSet;
@@ -208,17 +210,17 @@ fn changed_geography_in_one_foundation_refuses_and_removes_the_old_scene() {
 
 #[test]
 fn organizer_camera_frames_admitted_wayne_and_restores_map_orbit() {
+    use crate::navigation::Workspace;
     use crate::observer_ui::ObserverViewport;
-    use crate::production::PrimaryView;
     use bevy::window::PrimaryWindow;
     let mut app = scene(vec!["17031".into(), "26163".into(), "26165".into()]);
-    app.insert_resource(PrimaryView::Map)
-        .insert_resource(ObserverViewport(Some(Rect::from_corners(
-            Vec2::ZERO,
-            Vec2::new(900.0, 600.0),
-        ))))
-        .add_systems(Update, super::sync_camera)
-        .add_observer(super::frame_organizer_counties);
+    app.insert_resource(ObserverViewport(Some(Rect::from_corners(
+        Vec2::ZERO,
+        Vec2::new(900.0, 600.0),
+    ))))
+    .add_systems(Update, super::sync_camera)
+    .add_observer(super::frame_organizer_counties);
+    support::open(&mut app, Place::MAP);
     app.world_mut().spawn((Window::default(), PrimaryWindow));
     app.update();
     let previous = app.world().resource::<MapOrbit>().clone();
@@ -228,7 +230,7 @@ fn organizer_camera_frames_admitted_wayne_and_restores_map_orbit() {
         .index_of_fips("26165")
         .expect("other admitted county");
     app.world_mut().resource_mut::<SelectedCounty>().0 = Some(other);
-    *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Organizer;
+    support::show(&mut app, Place::entering(Workspace::Organizer));
     app.update();
     let world = app.world();
     let atlas = world.resource::<CountyAtlas>();
@@ -272,7 +274,7 @@ fn organizer_camera_frames_admitted_wayne_and_restores_map_orbit() {
         remote.target,
         "ordinary repaint keeps Cook in view"
     );
-    *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Map;
+    support::show(&mut app, Place::entering(Workspace::Map));
     app.update();
     assert!(*app.world().resource::<MapOrbit>() == previous);
 }

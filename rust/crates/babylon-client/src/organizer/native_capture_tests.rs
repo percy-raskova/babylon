@@ -5,6 +5,8 @@
 //! `--test-threads=1`, a task-owned `DISPLAY`, and `BABYLON_NATIVE_CAPTURE_DIR` pointing
 //! to a new evidence directory. No runtime process or database is involved.
 
+use crate::navigation::Place;
+use crate::navigation::Workspace;
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs;
@@ -42,7 +44,7 @@ use crate::observer_progress::OperationProgress;
 use crate::observer_ui::{ObserverFrame, ObserverShellPlugin, ObserverUiState};
 use crate::organizer::interface_tour::TourControl;
 use crate::organizer::{OrganizerClient, OrganizerInspector, RequestKind};
-use crate::production::{PrimaryView, ProductionPlugin};
+use crate::production::ProductionPlugin;
 use crate::test_support::EnvVarGuard;
 use crate::ui::dossier_card::{
     DossierCampaignId, DossierCardPlugin, DossierFetchError, DossierFetchState,
@@ -106,7 +108,7 @@ enum Step {
     FocusDraft,
     OpenSettings,
     Inspector(OrganizerInspector),
-    Primary(PrimaryView),
+    Primary(Option<Workspace>),
     Tour(bool),
     Archive(bool),
     ArchiveUnavailable,
@@ -207,11 +209,11 @@ fn admitted() -> (OrganizerClient, ObserverSession) {
 
 fn replay_steps(steps: &mut VecDeque<Step>) {
     steps.push_back(Step::Named("World", Activation::Keyboard));
-    steps.push_back(Step::Primary(PrimaryView::Map));
+    steps.push_back(Step::Primary(Some(Workspace::Map)));
     steps.push_back(Step::Named("Menu [Esc]", Activation::Keyboard));
     steps.push_back(Step::OpenSettings);
     steps.push_back(Step::Named("Replay interface tour", Activation::Keyboard));
-    steps.push_back(Step::Primary(PrimaryView::Organizer));
+    steps.push_back(Step::Primary(Some(Workspace::Organizer)));
 }
 
 fn tour_steps(steps: &mut VecDeque<Step>, label: &str, larger: bool) {
@@ -299,20 +301,20 @@ fn plan() -> VecDeque<Step> {
         steps.push_back(Step::Capture(format!("{label}-archive-unavailable")));
         steps.push_back(Step::Named("Back", Activation::Keyboard));
         steps.push_back(Step::Archive(false));
-        steps.push_back(Step::Primary(PrimaryView::Organizer));
+        steps.push_back(Step::Primary(Some(Workspace::Organizer)));
         steps.push_back(Step::Named("Archive", Activation::Keyboard));
         steps.push_back(Step::Archive(true));
         steps.push_back(Step::ArchiveUnavailable);
         steps.push_back(Step::Named("Organizing Home", Activation::Keyboard));
         steps.push_back(Step::Archive(false));
-        steps.push_back(Step::Primary(PrimaryView::Organizer));
+        steps.push_back(Step::Primary(Some(Workspace::Organizer)));
         steps.push_back(Step::Named("Details", Activation::Keyboard));
         steps.push_back(Step::FocusDraft);
         steps.push_back(Step::Capture(format!("{label}-expanded-details")));
         steps.push_back(Step::Named("Back", Activation::Keyboard));
         steps.push_back(Step::Inspector(OrganizerInspector::Closed));
         steps.push_back(Step::Named("World", Activation::Keyboard));
-        steps.push_back(Step::Primary(PrimaryView::Map));
+        steps.push_back(Step::Primary(Some(Workspace::Map)));
         steps.push_back(Step::Capture(format!("{label}-world-neutral")));
         steps.push_back(Step::Named("Map lens +", Activation::Keyboard));
         steps.push_back(Step::Named("Jobs [1]", Activation::Keyboard));
@@ -323,15 +325,15 @@ fn plan() -> VecDeque<Step> {
         steps.push_back(Step::DisclosureClosed);
         steps.push_back(Step::Capture(format!("{label}-world-commodity-labels")));
         steps.push_back(Step::Named("Organizing Home", Activation::Keyboard));
-        steps.push_back(Step::Primary(PrimaryView::Organizer));
+        steps.push_back(Step::Primary(Some(Workspace::Organizer)));
         steps.push_back(Step::Named("Back", Activation::Keyboard));
-        steps.push_back(Step::Primary(PrimaryView::Map));
+        steps.push_back(Step::Primary(Some(Workspace::Map)));
         steps.push_back(Step::Named("Organizing Home", Activation::Keyboard));
         steps.push_back(Step::Pending(true));
         steps.push_back(Step::Named("World", Activation::Keyboard));
-        steps.push_back(Step::Primary(PrimaryView::Map));
+        steps.push_back(Step::Primary(Some(Workspace::Map)));
         steps.push_back(Step::Named("Organizing Home", Activation::Keyboard));
-        steps.push_back(Step::Primary(PrimaryView::Organizer));
+        steps.push_back(Step::Primary(Some(Workspace::Organizer)));
         steps.push_back(Step::Capture(format!("{label}-refresh-pending")));
         steps.push_back(Step::ReducedMotion(true));
         steps.push_back(Step::Capture(format!("{label}-refresh-reduced-motion")));
@@ -637,7 +639,7 @@ fn execute_step(world: &mut World, step: Step) {
         }
         Step::Primary(expected) => {
             assert_eq!(
-                *world.resource::<PrimaryView>(),
+                support::workspace_in(world),
                 expected,
                 "real navigation handler restores the requested primary view"
             );
@@ -782,7 +784,6 @@ fn install_native_app(
     .insert_resource(session)
     .insert_resource(capture)
     .insert_resource(frame)
-    .insert_resource(PrimaryView::Organizer)
     .init_resource::<ObserverUiState>()
     .init_resource::<OperationProgress>()
     .insert_resource(ClearColor(crate::observer_theme::INK))
@@ -805,7 +806,7 @@ fn install_native_app(
     if !app.is_plugin_added::<VisitHistoryPlugin>() {
         app.add_plugins(VisitHistoryPlugin);
     }
-    support::place_at(app, NavigationSnapshot::in_game());
+    support::place_at(app, NavigationSnapshot::in_game_at(Place::ORGANIZER));
     super::install(app);
     crate::organizer::interface_tour::install(app);
 }
@@ -825,7 +826,7 @@ fn fixture_based_native_regional_palette() {
         Step::Named("Skip [Esc]", Activation::Keyboard),
         Step::Tour(false),
         Step::Named("World", Activation::Keyboard),
-        Step::Primary(PrimaryView::Map),
+        Step::Primary(Some(Workspace::Map)),
         Step::Capture("1920x1080-standard-regional-neutral".into()),
         Step::Unchanged,
     ]);

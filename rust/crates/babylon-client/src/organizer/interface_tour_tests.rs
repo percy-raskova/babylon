@@ -1,5 +1,7 @@
 //! Controls exercise the real organizer handlers and shell modal policy.
 
+use crate::navigation::Place;
+use crate::navigation::Workspace;
 use std::sync::mpsc::Receiver;
 
 use babylon_persistence::runtime_session::{
@@ -37,7 +39,7 @@ use crate::organizer::amount_editor::AmountField;
 use crate::organizer::ui::TextPart;
 use crate::organizer::ui::{OrganizerAction, OrganizerActionRequested};
 use crate::organizer::{OrganizerClient, OrganizerInspector, RequestKind};
-use crate::production::{PrimaryView, ProductionCommand, ProductionNavigation};
+use crate::production::{ProductionCommand, ProductionNavigation};
 use crate::visit_history::NavigationAction;
 
 fn admitted() -> (OrganizerClient, ObserverSession) {
@@ -73,7 +75,6 @@ fn fixture() -> (App, Entity, Entity, Receiver<RuntimeSessionRequest>) {
     )
     .insert_resource(client)
     .insert_resource(session)
-    .insert_resource(PrimaryView::Organizer)
     .init_resource::<ObserverUiState>()
     .insert_resource(
         CountyAtlas::parse(include_bytes!(concat!(
@@ -104,7 +105,10 @@ fn fixture() -> (App, Entity, Entity, Receiver<RuntimeSessionRequest>) {
     crate::organizer::ui::install(&mut app);
     app.add_plugins(crate::visit_history::VisitHistoryPlugin);
     crate::observer_ui::install_shell_focus_policy(&mut app);
-    support::place_at(&mut app, NavigationSnapshot::in_game());
+    support::place_at(
+        &mut app,
+        NavigationSnapshot::in_game_at(Place::entering(Workspace::Organizer)),
+    );
     super::install(&mut app);
     let window = app
         .world_mut()
@@ -300,8 +304,8 @@ fn first_ready_gate_waits_for_current_body_controls_and_unobstructed_organizer()
             "advance" => {
                 app.world_mut().resource_mut::<ObserverSession>().phase = SessionPhase::Advancing;
             }
-            "menu" => support::put_at(&mut app, NavigationSnapshot::pause_menu()),
-            "comparison" => support::put_at(
+            "menu" => support::put_at_keeping_place(&mut app, NavigationSnapshot::pause_menu()),
+            "comparison" => support::put_at_keeping_place(
                 &mut app,
                 NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
             ),
@@ -309,7 +313,7 @@ fn first_ready_gate_waits_for_current_body_controls_and_unobstructed_organizer()
                 app.world_mut().resource_mut::<OrganizerClient>().inspector =
                     OrganizerInspector::Review;
             }
-            "map" => *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Map,
+            "map" => support::show(&mut app, Place::MAP),
             "loading" => {
                 app.world_mut().resource_mut::<ObserverSession>().phase = SessionPhase::Loading;
             }
@@ -318,7 +322,7 @@ fn first_ready_gate_waits_for_current_body_controls_and_unobstructed_organizer()
                     .resource_mut::<ObserverSession>()
                     .viewed_tick = 2;
             }
-            "opening" => support::put_at(&mut app, NavigationSnapshot::title_home()),
+            "opening" => support::put_at_keeping_place(&mut app, NavigationSnapshot::title_home()),
             _ => unreachable!("authored case"),
         }
         app.update();
@@ -326,9 +330,11 @@ fn first_ready_gate_waits_for_current_body_controls_and_unobstructed_organizer()
         let (client, session) = admitted();
         app.insert_resource(client)
             .insert_resource(session)
-            .insert_resource(PrimaryView::Organizer)
             .init_resource::<ObserverUiState>();
-        support::put_at(&mut app, NavigationSnapshot::in_game());
+        support::put_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::entering(Workspace::Organizer)),
+        );
         app.update();
         assert!(touring(&app), "{gate} ready");
         cleanup(&app);
@@ -356,9 +362,9 @@ fn skip_and_escape_restore_focus_save_seen_and_never_resume_playback() {
             preferences::read(tour.preference.as_ref().expect("path")).expect("saved skip"),
             tour.outcome
         );
-        support::put_at(&mut app, NavigationSnapshot::pause_menu());
+        support::put_at_keeping_place(&mut app, NavigationSnapshot::pause_menu());
         app.update();
-        support::put_at(&mut app, NavigationSnapshot::in_game());
+        support::put_at_keeping_place(&mut app, NavigationSnapshot::in_game());
         app.update();
         assert!(!touring(&app));
         cleanup(&app);
@@ -404,11 +410,11 @@ fn previous_complete_replay_and_menu_round_trip_use_real_controls() {
     press(&mut app, TourControl::Next);
     press(&mut app, TourControl::Previous);
     assert_eq!(app.world().resource::<InterfaceTour>().step, Some(1));
-    support::put_at(&mut app, NavigationSnapshot::pause_menu());
+    support::put_at_keeping_place(&mut app, NavigationSnapshot::pause_menu());
     app.update();
     assert!(!touring(&app));
     assert_eq!(app.world().resource::<InterfaceTour>().step, Some(1));
-    support::put_at(&mut app, NavigationSnapshot::in_game());
+    support::put_at_keeping_place(&mut app, NavigationSnapshot::in_game());
     app.update();
     assert!(touring(&app));
     for _ in 1..super::view::STEP_COUNT {
@@ -419,7 +425,7 @@ fn previous_complete_replay_and_menu_round_trip_use_real_controls() {
         Some(preferences::Outcome::Completed)
     );
     // The Replay control lives on the in-game settings page.
-    support::put_at(&mut app, NavigationSnapshot::game_settings());
+    support::put_at_keeping_place(&mut app, NavigationSnapshot::game_settings());
     app.update();
     let replay = control(&mut app, TourControl::Replay);
     let context = app.world().resource::<ObserverSession>().context();
@@ -429,7 +435,10 @@ fn previous_complete_replay_and_menu_round_trip_use_real_controls() {
     });
     // The reducer leaves the settings in the first frame; the tour opens in the second.
     app.update();
-    assert_eq!(support::position(&app), NavigationSnapshot::in_game());
+    assert_eq!(
+        support::position(&app),
+        NavigationSnapshot::in_game_at(Place::ORGANIZER)
+    );
     app.update();
     assert_eq!(app.world().resource::<InterfaceTour>().step, Some(0));
     assert!(touring(&app));
@@ -442,12 +451,12 @@ fn replay_from_archive_uses_shared_home_and_keeps_back_origin_and_draft() {
     app.update();
     press(&mut app, TourControl::Skip);
     let draft = app.world().resource::<OrganizerClient>().draft.clone();
-    *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Map;
+    support::show(&mut app, Place::entering(Workspace::Map));
     app.world_mut()
         .resource_mut::<ObserverUiState>()
         .archive_open = true;
     app.update();
-    support::put_at(&mut app, NavigationSnapshot::game_settings());
+    support::put_at_keeping_place(&mut app, NavigationSnapshot::game_settings());
     app.update();
     press(&mut app, TourControl::Replay);
     let shield = {
@@ -473,8 +482,8 @@ fn replay_from_archive_uses_shared_home_and_keeps_back_origin_and_draft() {
         }
     }
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer)
     );
     assert!(!app.world().resource::<ObserverUiState>().archive_open);
     assert!(touring(&app));
@@ -483,7 +492,7 @@ fn replay_from_archive_uses_shared_home_and_keeps_back_origin_and_draft() {
     press(&mut app, TourControl::Skip);
     app.world_mut().write_message(NavigationAction::Back);
     app.update();
-    assert_eq!(*app.world().resource::<PrimaryView>(), PrimaryView::Map);
+    assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
     assert!(app.world().resource::<ObserverUiState>().archive_open);
     assert_eq!(app.world().resource::<OrganizerClient>().draft, draft);
     assert!(requests.try_recv().is_err());
@@ -525,8 +534,8 @@ fn shield_rejects_actual_background_organizer_and_queued_observer_actions() {
     assert!(client.outbox.is_none());
     assert_eq!(client.inspector, OrganizerInspector::Closed);
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer)
     );
     let session = app.world().resource::<ObserverSession>();
     assert_eq!(
@@ -557,8 +566,8 @@ fn skip_keeps_background_commands_blocked_for_the_entire_closing_input_frame() {
     assert!(app.world().resource::<OrganizerClient>().outbox.is_none());
     assert!(requests.try_recv().is_err());
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer)
     );
     cleanup(&app);
 }
@@ -871,7 +880,7 @@ fn measured_tour(viewport: UVec2, scale: f32, ui_state: &ObserverUiState) -> App
     app.world_mut()
         .resource_mut::<ObserverUiState>()
         .reduced_motion = ui_state.reduced_motion;
-    support::place_at(&mut app, NavigationSnapshot::interface_tour());
+    support::place_at_keeping_place(&mut app, NavigationSnapshot::interface_tour());
     app.init_asset::<Image>()
         .init_asset::<TextureAtlasLayout>()
         .insert_resource(InterfaceTour {

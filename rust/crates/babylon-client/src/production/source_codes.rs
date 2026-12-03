@@ -1,8 +1,8 @@
 //! Lazy source codes for a selected workplace disclosed by its own national QCEW cohort.
 use super::{
-    accounting, navigation, PrimaryView, ProductionNavigation, ProductionObservation,
-    ProductionReadingSection,
+    accounting, navigation, ProductionNavigation, ProductionObservation, ProductionReadingSection,
 };
+use crate::navigation::Workspace;
 use crate::navigation::{Navigation, NavigationSnapshot};
 use crate::observer_io::ObservationCache;
 use crate::observer_ui::ObserverUiState;
@@ -23,7 +23,7 @@ impl Selection {
     fn current(
         observed: &ProductionObservation,
         navigation: &ProductionNavigation,
-        view: PrimaryView,
+        view: Option<Workspace>,
         ui: &ObserverUiState,
         position: NavigationSnapshot,
     ) -> Option<Self> {
@@ -73,13 +73,18 @@ impl Codes {
 pub(super) fn update(
     observed: ProductionObservation,
     navigation: Res<ProductionNavigation>,
-    view: Res<PrimaryView>,
     ui: Res<ObserverUiState>,
     position: Navigation,
     cache: Option<Res<ObservationCache>>,
     mut codes: ResMut<Codes>,
 ) {
-    let selection = Selection::current(&observed, &navigation, *view, &ui, position.snapshot());
+    let selection = Selection::current(
+        &observed,
+        &navigation,
+        position.workspace(),
+        &ui,
+        position.snapshot(),
+    );
     if codes.selected != selection {
         codes.selected = selection;
         codes.text = None;

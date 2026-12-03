@@ -1,6 +1,7 @@
 //! Bounded measurements of real native frame intervals. This observes client
 //! scheduling and viewport state only; it never reads simulation state.
 
+use crate::navigation::Workspace;
 use babylon_persistence::identity::CampaignId;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -11,7 +12,7 @@ use crate::observer_map3d::money_map::MoneyView;
 use crate::observer_ui::{ObserverUiState, ObserverViewport};
 use crate::organizer::OrganizerClient;
 use crate::organizer::OrganizerInspector;
-use crate::production::{PrimaryView, ProductionNavigation};
+use crate::production::ProductionNavigation;
 
 const SAMPLE_COUNT: usize = 300;
 const SETTLE_SECONDS: f64 = 2.0;
@@ -196,7 +197,6 @@ impl FrameSampler {
 )]
 fn sample_frames(
     time: Res<Time<Real>>,
-    view: Res<PrimaryView>,
     money: Option<Res<MoneyView>>,
     navigation: Res<ProductionNavigation>,
     organizer: Option<Res<OrganizerClient>>,
@@ -215,8 +215,8 @@ fn sample_frames(
             return None;
         }
         Some(SamplingScope {
-            mode: match (*view, navigation.flat) {
-                (PrimaryView::Organizer, _) => match organizer
+            mode: match (position.workspace()?, navigation.flat) {
+                (Workspace::Organizer, _) => match organizer
                     .as_ref()
                     .map_or(OrganizerInspector::Closed, |client| client.inspector)
                 {
@@ -234,11 +234,11 @@ fn sample_frames(
                     OrganizerInspector::CountySession => RenderMode::OrganizerCountySession,
                     OrganizerInspector::FoodRun => RenderMode::OrganizerFoodRun,
                 },
-                (PrimaryView::Map, _) => money
+                (Workspace::Map, _) => money
                     .as_deref()
                     .map_or(RenderMode::Map3d, MoneyView::render_mode),
-                (PrimaryView::Production, false) => RenderMode::Production3d,
-                (PrimaryView::Production, true) => RenderMode::Production2d,
+                (Workspace::Production, false) => RenderMode::Production3d,
+                (Workspace::Production, true) => RenderMode::Production2d,
             },
             campaign: session.campaign,
             viewed_period: session.viewed_tick,
@@ -265,7 +265,7 @@ fn sample_frames(
         Perspective::PlayerKnowledge => "known",
     };
     log::info!(
-        "frame_perf view={} period={} perspective={} window={}x{} viewport={}x{}+{}+{} ui_scale={:.2} history={} archive={} details={} reduced_motion={} playing={} samples={} elapsed_s={:.3} median_ms={:.3} p95_ms={:.3} fps={:.2} phase_frames=connecting:{},loading:{},ready:{},advancing:{},complete:{},failed:{},closed:{}",
+        "frame_perf position={} period={} perspective={} window={}x{} viewport={}x{}+{}+{} ui_scale={:.2} history={} archive={} details={} reduced_motion={} playing={} samples={} elapsed_s={:.3} median_ms={:.3} p95_ms={:.3} fps={:.2} phase_frames=connecting:{},loading:{},ready:{},advancing:{},complete:{},failed:{},closed:{}",
         scope.mode.label(), scope.viewed_period, perspective,
         scope.window_pixels.x, scope.window_pixels.y,
         scope.viewport_pixels.x, scope.viewport_pixels.y, scope.viewport_origin.x, scope.viewport_origin.y,
@@ -401,7 +401,6 @@ mod tests {
             .init_resource::<ObserverUiState>()
             .init_resource::<ProductionNavigation>()
             .insert_resource(UiScale(1.0))
-            .insert_resource(PrimaryView::Map)
             .insert_resource(ObserverViewport(Some(Rect::new(0.0, 0.0, 400.0, 300.0))))
             .insert_resource(ObserverSession::new(CampaignId::from_uuid(Uuid::nil())))
             .add_systems(Last, sample_frames);

@@ -10,11 +10,11 @@ use super::workspace_copy::{self as copy, Bulletin, DatedLink, Destination};
 use super::{presentation, OrganizerInspector};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::PopoverKind;
+use crate::navigation::Workspace;
 use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverCommand, ObserverFontRole};
-use crate::production::PrimaryView;
 use crate::production::ProductionCommand;
 use crate::ui::{self as widgets, Interaction};
 use crate::visit_history::position::ReadingRegion;
@@ -549,7 +549,7 @@ fn paint_cards(
     mut texts: Query<(&CardLine, &mut Text)>,
     mut costs: Query<(&CardCost, &mut TextSpan)>,
 ) {
-    if *scope.view != PrimaryView::Organizer {
+    if scope.view.workspace() != Some(Workspace::Organizer) {
         return;
     }
     if !(scope.client.is_changed()
@@ -708,7 +708,7 @@ fn paint_bulletin(
     mut panels: Query<&mut Node, With<DispatchPanel>>,
     mut text: Query<(&mut Text, Option<&PeriodTitle>, Option<&TextPart>)>,
 ) {
-    if *scope.view != PrimaryView::Organizer
+    if scope.view.workspace() != Some(Workspace::Organizer)
         || !(scope.client.is_changed() || scope.session.is_changed() || scope.view.is_changed())
     {
         return;
@@ -753,7 +753,7 @@ fn paint_portraits(
     let Some(assets) = assets else {
         return;
     };
-    if *scope.view != PrimaryView::Organizer {
+    if scope.view.workspace() != Some(Workspace::Organizer) {
         return;
     }
     for (portrait_node, mut image, mut node) in &mut images {

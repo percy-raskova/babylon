@@ -2,12 +2,13 @@
 use super::reading::{Reading, Scope};
 use crate::cli;
 use crate::company_investment::{self, ProcessLabel, Subject};
+use crate::navigation::Workspace;
 use crate::navigation::{Navigation, NavigationSnapshot};
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_io::ObservationCache;
 use crate::observer_ui::ObserverUiState;
 use crate::production::{
-    navigation, PrimaryView, ProductionNavigation, ProductionObservation, ProductionReadingSection,
+    navigation, ProductionNavigation, ProductionObservation, ProductionReadingSection,
 };
 use babylon_material_circuit::{ProcessId, SiteId};
 use babylon_persistence::money_journal::JournalError;
@@ -31,7 +32,7 @@ impl Selection {
     fn current(
         observation: &ProductionObservation,
         navigation: &ProductionNavigation,
-        primary: PrimaryView,
+        primary: Option<Workspace>,
         ui: &ObserverUiState,
         position: NavigationSnapshot,
     ) -> Self {
@@ -166,7 +167,6 @@ pub(in crate::production) struct Loader {
 pub(in crate::production) fn update(
     observation: ProductionObservation,
     navigation: Res<ProductionNavigation>,
-    primary: Res<PrimaryView>,
     ui: Res<ObserverUiState>,
     position: Navigation,
     (time, cache): (Res<Time<Real>>, Option<Res<ObservationCache>>),
@@ -176,14 +176,14 @@ pub(in crate::production) fn update(
     if navigation.is_changed()
         || observation.frame.is_changed()
         || observation.state.is_changed()
-        || primary.is_changed()
+        || position.is_changed()
         || ui.is_changed()
         || position.is_changed()
     {
         let selected = Selection::current(
             &observation,
             &navigation,
-            *primary,
+            position.workspace(),
             &ui,
             position.snapshot(),
         );

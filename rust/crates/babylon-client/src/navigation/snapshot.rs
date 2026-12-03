@@ -77,16 +77,16 @@ impl NavigationSnapshot {
         }
     }
 
-    /// This position of a game at another place.
-    ///
-    /// # Panics
-    /// Panics outside a game: only a game has a place.
+    /// This position at another place. A position outside a game has no place and stays as
+    /// it is.
     #[must_use]
     pub const fn at(self, place: Place) -> Self {
-        assert!(self.place.is_some(), "only a game has a place");
-        Self {
-            place: Some(place),
-            ..self
+        match self.place {
+            Some(_) => Self {
+                place: Some(place),
+                ..self
+            },
+            None => self,
         }
     }
 

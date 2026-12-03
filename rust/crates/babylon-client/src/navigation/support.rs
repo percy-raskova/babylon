@@ -15,7 +15,7 @@ use super::place::Place;
 use super::plugin::NavigationPlugin;
 use super::reducer::NavigationRefusals;
 use super::snapshot::NavigationSnapshot;
-use super::state::{Launch, MapRail, OrganizerInspector, ProductionRail, TitleMenu};
+use super::state::{Launch, MapRail, OrganizerInspector, ProductionRail, TitleMenu, Workspace};
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 
@@ -114,6 +114,26 @@ pub(crate) fn place_at(app: &mut App, position: NavigationSnapshot) {
     put_at(app, position);
 }
 
+/// As [`place_at`], and a game keeps the place it has, as [`put_at_keeping_place`] says.
+pub(crate) fn place_at_keeping_place(app: &mut App, position: NavigationSnapshot) {
+    if !app.is_plugin_added::<NavigationPlugin>() {
+        app.add_plugins(NavigationPlugin);
+    }
+    app.world_mut().run_schedule(StateTransition);
+    put_at_keeping_place(app, position);
+}
+
+/// Puts the app at `target` and keeps the place of the game it is in.
+///
+/// The constructors of [`NavigationSnapshot`] put a game on the map. A test of another
+/// workspace walks the screens, overlays and popovers with them and stays in its workspace.
+pub(crate) fn put_at_keeping_place(app: &mut App, target: NavigationSnapshot) {
+    let target = position(app)
+        .place()
+        .map_or(target, |place| target.at(place));
+    put_at(app, target);
+}
+
 /// The position of the app now.
 pub(crate) fn position(app: &App) -> NavigationSnapshot {
     NavigationSnapshot::read(app.world())
@@ -161,13 +181,30 @@ fn set_next<S: FreelyMutableState>(world: &mut World, next: Option<S>) {
 ///
 /// # Panics
 /// Panics when the app is not in a game.
-#[allow(
-    dead_code,
-    reason = "the tasks that move a mode into the tree place their tests with it"
-)]
 pub(crate) fn show(app: &mut App, place: Place) {
+    assert!(position(app).place().is_some(), "only a game has a place");
     let target = position(app).at(place);
     put_at(app, target);
+}
+
+/// Puts an app at `place`, with the state tree added when the app lacks it: a game moves to
+/// the place and keeps the rest of its position, and any other position becomes the live
+/// game at the place.
+pub(crate) fn open(app: &mut App, place: Place) {
+    if !app.is_plugin_added::<NavigationPlugin>() {
+        app.add_plugins(NavigationPlugin);
+    }
+    app.world_mut().run_schedule(StateTransition);
+    if position(app).place().is_some() {
+        show(app, place);
+    } else {
+        put_at(app, NavigationSnapshot::in_game_at(place));
+    }
+}
+
+/// The workspace of a world; `None` outside a game.
+pub(crate) fn workspace_in(world: &World) -> Option<Workspace> {
+    NavigationSnapshot::read(world).workspace()
 }
 
 /// Sends the intent, runs one frame so the reducer applies it, and returns the position.

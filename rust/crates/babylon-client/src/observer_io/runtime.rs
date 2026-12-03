@@ -26,7 +26,7 @@ use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionP
 
 use crate::observer_controls::ControlAvailability;
 
-use crate::navigation::{Navigate, Navigation, Screen};
+use crate::navigation::{Navigate, Navigation, Place, Screen};
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 
 use crate::atlas::CountyAtlas;
@@ -39,7 +39,6 @@ use crate::observer_ui::ProductionEvidenceOutcome;
 use crate::observer_ui::RoadLayer;
 use crate::organizer::qualification_input::{HandlerReceipt, PlayInterlock};
 use crate::organizer::{OrganizerClient, StatusDisposition};
-use crate::production::PrimaryView;
 use crate::ui::dossier_card::{
     ActiveCountyDossier, DossierCampaignId, DossierFetchState, DossierPageView, DossierRefresh,
 };
@@ -453,7 +452,6 @@ pub(crate) fn next_response(
 pub(crate) struct CampaignReset<'w> {
     preference: Option<Res<'w, ContinuationPreference>>,
     organizer: Option<ResMut<'w, OrganizerClient>>,
-    primary: Option<ResMut<'w, PrimaryView>>,
     atlas: Option<Res<'w, CountyAtlas>>,
     selected: Option<ResMut<'w, SelectedCounty>>,
     frame: Option<ResMut<'w, ObserverFrame>>,
@@ -534,13 +532,19 @@ impl CampaignReset<'_> {
         Ok(())
     }
 
+    /// Asks for the place a campaign opens in. Only a game has a place: a campaign admitted
+    /// from the title takes its place when the game is entered.
+    fn show(&mut self, place: Place) {
+        if self.position.screen() == Screen::InGame {
+            self.navigate.write(Navigate::Show(place));
+        }
+    }
+
     fn clear(&mut self, state: &ObserverSession) {
         if let Some(organizer) = &mut self.organizer {
             organizer.reset();
         }
-        if let Some(primary) = &mut self.primary {
-            **primary = PrimaryView::Map;
-        }
+        self.show(Place::MAP);
         if let Some(frame) = &mut self.frame {
             **frame = ObserverFrame::default();
         }
@@ -696,9 +700,7 @@ pub(crate) fn admit_campaign(
             selected.0 = atlas.index_of_fips("26163");
         }
         reset.organizer()?.admitted(*state.campaign.as_uuid());
-        if let Some(primary) = &mut reset.primary {
-            **primary = PrimaryView::Organizer;
-        }
+        reset.show(Place::ORGANIZER);
         if let Some(ui) = &mut reset.ui {
             ui.archive_open = false;
             ui.history_open = false;

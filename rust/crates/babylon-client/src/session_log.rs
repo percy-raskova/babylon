@@ -3,6 +3,7 @@
 //! records. No raw transport errors, credentials, economic rows or stale IDs
 //! enter this stream. Camera checkpoints are bounded, never raw input events.
 
+use crate::navigation::Workspace;
 use bevy::prelude::*;
 
 use crate::atlas::CountyAtlas;
@@ -20,7 +21,7 @@ use crate::observer_ui::NetworkSector;
 use crate::observer_ui::RoadLayer;
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 use crate::production::ProductionReadingSection;
-use crate::production::{PrimaryView, ProductionCamera, ProductionCommand, ProductionNavigation};
+use crate::production::{ProductionCamera, ProductionCommand, ProductionNavigation};
 use crate::ui::dossier_card::DossierFetchError;
 use crate::ui::dossier_card::{
     ActiveCountyDossier, DossierCampaignId, DossierFetchState, DossierPageView, DossierRefresh,
@@ -263,7 +264,7 @@ struct PresentationSnapshot {
     network_sector: NetworkSector,
     perspective: Perspective,
     lens: String,
-    view: PrimaryView,
+    view: Option<Workspace>,
     flat: bool,
     details: bool,
     reading_section: ProductionReadingSection,
@@ -327,7 +328,6 @@ fn log_presentation(
     session: Res<ObserverSession>,
     frame: Option<Res<ObserverFrame>>,
     ui: Option<Res<ObserverUiState>>,
-    view: Option<Res<PrimaryView>>,
     navigation: Option<Res<ProductionNavigation>>,
     audio: Option<Res<ObserverAudioSettings>>,
     scale: Option<Res<UiScale>>,
@@ -344,7 +344,6 @@ fn log_presentation(
         && !ui.is_changed()
         && !position.is_changed()
         && !frame.as_ref().is_some_and(DetectChanges::is_changed)
-        && !view.as_ref().is_some_and(DetectChanges::is_changed)
         && !navigation.as_ref().is_some_and(DetectChanges::is_changed)
         && !audio.as_ref().is_some_and(DetectChanges::is_changed)
         && !scale.as_ref().is_some_and(DetectChanges::is_changed)
@@ -379,7 +378,7 @@ fn log_presentation(
         network_layer: ui.road_layer,
         network_sector: ui.network_sector,
         lens: ui.lens.label_for_log(snapshot),
-        view: view.as_deref().copied().unwrap_or_default(),
+        view: position.workspace(),
         flat: navigation
             .as_ref()
             .is_some_and(|navigation| navigation.flat),
@@ -606,7 +605,6 @@ type CameraReadings<'w, 's> = Query<
 
 fn log_camera(
     session: Res<ObserverSession>,
-    view: Option<Res<PrimaryView>>,
     position: Navigation,
     time: Option<Res<Time<Real>>>,
     cameras: CameraReadings,
@@ -618,12 +616,12 @@ fn log_camera(
     if !position.world_live() {
         return;
     }
-    let view = view.as_deref().copied().unwrap_or_default();
+    let view = position.workspace();
     for (camera, transform, projection, map, production) in &cameras {
         if !camera.is_active
             || !matches!(
                 (view, map.is_some(), production.is_some()),
-                (PrimaryView::Map, true, _) | (PrimaryView::Production, _, true)
+                (Some(Workspace::Map), true, _) | (Some(Workspace::Production), _, true)
             )
         {
             continue;
@@ -752,7 +750,6 @@ mod tests {
         app.insert_resource(ObserverFrame(Some(snapshot(&session)), None))
             .insert_resource(session)
             .init_resource::<ObserverUiState>()
-            .init_resource::<PrimaryView>()
             .init_resource::<ProductionNavigation>()
             .init_resource::<ObserverAudioSettings>()
             .init_resource::<UiScale>()

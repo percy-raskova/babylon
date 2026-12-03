@@ -51,6 +51,9 @@ pub struct EquipmentClose {
     /// output on hand above accepted orders is within the buffer, as the investment receipts give them. The
     /// engine reads the service a cohort has left as well, which a receipt does not carry.
     pub at_bound_and_sold: usize,
+    /// Of them, those whose earnings budget pays for one machine at the price of their order's maker, and
+    /// those whose free cash does.
+    pub of_them_with_means: (usize, usize),
     /// Buying processes admitted units that take what they hold and have coming past what their plan needs:
     /// at this close, and at any close so far.
     pub ordered_past_plan: (usize, usize),
@@ -161,6 +164,7 @@ impl EquipmentFacts {
                     .sum(),
             ),
             at_bound_and_sold: 0,
+            of_them_with_means: (0, 0),
             ordered_past_plan: (0, 0),
             installed_past_plan: (0, 0),
         };
@@ -209,6 +213,12 @@ impl EquipmentFacts {
                 close.stock_units += u128::from(row.quantity);
             }
         }
+        self.decisions(&mut close, stepped);
+        close
+    }
+
+    /// What the period's investment and installation decisions add to the figures.
+    fn decisions(&mut self, close: &mut EquipmentClose, stepped: &BenchPeriod) {
         for receipt in &stepped.receipts.investment {
             close.admitted_units += u128::from(receipt.admitted_units);
             let Some(&(batches, replaced)) = self.buying.get(&receipt.process_id) else {
@@ -223,6 +233,9 @@ impl EquipmentFacts {
                     <= receipt.output_buffer
             {
                 close.at_bound_and_sold += 1;
+                close.of_them_with_means.0 +=
+                    usize::from(receipt.earnings_budget >= receipt.unit_price);
+                close.of_them_with_means.1 += usize::from(receipt.free_cash >= receipt.unit_price);
             }
             let held = receipt.installed_units
                 + receipt.pending_units
@@ -248,7 +261,6 @@ impl EquipmentFacts {
                 }
             }
         }
-        close
     }
 }
 
@@ -256,7 +268,7 @@ impl EquipmentClose {
     /// One line of the count's print.
     pub fn line(&self) -> String {
         format!(
-            "purchase reserve {} and of it on equipment orders {} (thousand millions of dollars); equipment units admitted {}, waiting unsent {} on {} orders, sent {}, in the makers' stock {}; buying processes at the most machines they may hold {} of {}; machines installed {} and in installation {}; buying processes at their bound with output sold {}; ordering past their plan's need {} at this close and {} so far; installing past their plan's need {}, starting {} units",
+            "purchase reserve {} and of it on equipment orders {} (thousand millions of dollars); equipment units admitted {}, waiting unsent {} on {} orders, sent {}, in the makers' stock {}; buying processes at the most machines they may hold {} of {}; machines installed {} and in installation {}; buying processes at their bound with output sold {} and of them with an earnings budget of one machine {} and with free cash of one {}; ordering past their plan's need {} at this close and {} so far; installing past their plan's need {}, starting {} units",
             money_circuit::bn(self.reserve),
             money_circuit::bn(self.equipment_reserve),
             self.admitted_units,
@@ -269,6 +281,8 @@ impl EquipmentClose {
             self.installed_units.0,
             self.installed_units.1,
             self.at_bound_and_sold,
+            self.of_them_with_means.0,
+            self.of_them_with_means.1,
             self.ordered_past_plan.0,
             self.ordered_past_plan.1,
             self.installed_past_plan.0,

@@ -100,6 +100,21 @@ struct Evidence {
     surplus: BTreeMap<SiteId, i128>,
 }
 impl Evidence {
+    /// The price a machine is reckoned at before a maker is chosen: the cheapest posted to the buyer by a
+    /// maker it has a way to, or its dealt maker's where the order goes to that one.
+    fn reckoning_price(
+        &self,
+        p: &InvestmentPolicy,
+        want: (SiteId, GoodId, UnitId),
+    ) -> Option<Currency> {
+        match &self.makers {
+            Some(makers) => makers.cheapest(want),
+            None => self
+                .offers
+                .get(&(p.supplier_site_id, want.1, want.2))
+                .copied(),
+        }
+    }
     /// The machines a process aims at beyond its plan's: as many as its site's net income of the period pays
     /// for at `price`, after the site's processes before it, where the process stands at its bound and sold
     /// what it made; else none.
@@ -248,6 +263,28 @@ impl Evidence {
         })
     }
 }
+/// The units asked to replace and then to expand, of a target and what is held towards it. One period's
+/// order is of no more than the policy's units a period, unless the opening's ceilings are set aside.
+fn asked(
+    without_ceiling: bool,
+    p: &InvestmentPolicy,
+    target: u64,
+    held: u64,
+) -> Result<(u64, u64)> {
+    let most = if without_ceiling {
+        u64::MAX
+    } else {
+        p.maximum_purchase_per_period
+    };
+    let replacement = p.replacement_target_units.saturating_sub(held).min(most);
+    let expansion = target
+        .saturating_sub(
+            held.checked_add(replacement)
+                .ok_or(MaterialCircuitError::Arithmetic)?,
+        )
+        .min(most - replacement);
+    Ok((replacement, expansion))
+}
 struct Position {
     installed: u64,
     pending: u64,
@@ -281,38 +318,14 @@ fn decision(
         capacity: super::surplus::runs(cohorts, p.process_id, d.batches_per_unit_per_period)?,
         output: key,
         buffer,
-        // The price a machine is reckoned at: the cheapest posted to the buyer, or its dealt maker's.
-        price: match &evidence.makers {
-            Some(makers) => makers.cheapest((b.site_id, machine.0, machine.1)),
-            None => evidence
-                .offers
-                .get(&(p.supplier_site_id, machine.0, machine.1))
-                .copied(),
-        },
+        price: evidence.reckoning_price(p, (b.site_id, machine.0, machine.1)),
     };
     let target = evidence
         .target(planned, d.batches_per_unit_per_period, p)
         .checked_add(evidence.rise(costs, &reach)?)
         .ok_or(MaterialCircuitError::Arithmetic)?;
     let position = evidence.position(content, cohorts, p, target)?;
-    // The most units of one period's order: the policy's, or none where the opening's ceilings are set aside.
-    let most = if evidence.without_ceiling {
-        u64::MAX
-    } else {
-        p.maximum_purchase_per_period
-    };
-    let replacement = p
-        .replacement_target_units
-        .saturating_sub(position.total)
-        .min(most);
-    let requested = target
-        .saturating_sub(
-            position
-                .total
-                .checked_add(replacement)
-                .ok_or(MaterialCircuitError::Arithmetic)?,
-        )
-        .min(most - replacement);
+    let (replacement, requested) = asked(evidence.without_ceiling, p, target, position.total)?;
     let eligible = costs.investment_earnings(b.site_id)?.micro_units();
     let available = *evidence.earnings.entry(b.site_id).or_insert(eligible);
     // Bounded bps and positive eligible make each term and their sum <= eligible.
@@ -454,7 +467,7 @@ pub(crate) fn invest(
 
 #[cfg(test)]
 mod tests {
-    use super::{aim, at_its_bound_and_sold, machines_paid_for};
+    use super::{aim, asked, at_its_bound_and_sold, machines_paid_for};
     use crate::{InvestmentPolicy, ProcessId, SiteId};
     use babylon_kernel::currency::Currency;
 
@@ -484,6 +497,13 @@ mod tests {
             "output past the buffer"
         );
         assert!(!at_its_bound_and_sold(0, 0, 0, 0), "no plan");
+    }
+
+    #[test]
+    fn one_periods_order_is_within_the_policys_units_unless_the_ceilings_are_set_aside() {
+        // Five aimed at and none held: two to replace and three to expand, of which the policy lets one.
+        assert_eq!(asked(false, &policy(), 5, 0), Ok((1, 0)));
+        assert_eq!(asked(true, &policy(), 5, 0), Ok((2, 3)));
     }
 
     #[test]

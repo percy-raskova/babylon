@@ -32,8 +32,9 @@ goods output", "the slow fall that remains"). The probe is `per370-probes/R.patc
    the buyer's cash pays. It is offered only where the buyer's own provider has nothing left. Each sale is its
    own funded order with its own receipt. Households, wants and public provision are not re-matched.
 2. **Market-wide hiring bound** (`adjustment/bound.rs` `maker`). Under the flag the inputs term reads, for
-   each service input, what every provider of the product plans to make in the next period within its
-   capacity, capped by the caps of the maker's own rows, in place of what its tied providers offer it.
+   each service input in the order of paying, what every provider of the product plans to make in the next
+   period within its capacity, capped by the caps of the maker's own rows, in place of what its tied providers
+   offer it.
 3. **Service-input cash floor off** (`services/admission.rs` `requests`). Under the flag a business's
    request for a service input carries no cash floor, so no reader of the request applies
    `ServiceInputPolicy.cash_floor` to the business's purse.
@@ -50,6 +51,27 @@ bytes, before every other version, then the bytes the same catalog writes withou
 draft branch. A5's draft claims version 13 and is not merged. This plan takes 14 and leaves 13 to A5. The two
 branches both change `append_tail_versions`, the contract and its pinned digest, so the second to merge must
 rebase them.
+
+**Where the built rule departs from the probe.** Three places, each on purpose, so the built rule's figures
+are its own and Task 4 measures them.
+
+1. A request is re-matched only where the buyer's own provider has nothing left after its market. The probe
+   offered every unmet request, also one that was short of money at a provider with units left.
+2. Only products in the order of paying are opened to offer and read market-wide by the bound. The probe
+   opened every commitment of the stage, public provision too, and read every service input market-wide.
+   Public provision is shared in proportion and is never re-matched.
+3. The bound caps the market's plans by the caps of the maker's rows: the admission never asks for more. The
+   probe had no cap.
+
+Measured over thirteen periods of the country, each departure put back alone: the second is the whole
+difference from the probe's figures (109.5M people at work at close 13 against the probe's 112.5M). The
+probe let public providers make their plan and cut it to what was admitted, in place of today's cap by what
+buyers could fund at the posted prices. That is a change to public provision, outside the three parts and
+outside the ruling, so it is not built. The first and the third departure change no figure by more than 4
+thousand people.
+
+The probe's process-wide switches, its trace and its thread-local cache are not built. What a provider has
+left is read from the receipts once the markets have cleared, in place of a running count.
 
 ## Global constraints
 
@@ -76,8 +98,8 @@ rebase them.
 
 ### Task 3: The three parts, tests first
 
-- [ ] `ServiceFixture` gains the flag, a floor on the business's rows and a second utility the business is
-  not tied to.
+- [ ] `ServiceFixture` gains the flag, a floor on the business's rows, a price for the second utility and a
+  second utility the business is not tied to (a cap of 0 at it).
 - [ ] Part 3 test: a business with a floor buys what its cash above the floor pays; under the flag, what its
   cash pays.
 - [ ] Part 1 tests: a short provider's unmet request is sold by the other provider at its posted price and the

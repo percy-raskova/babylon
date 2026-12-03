@@ -46,6 +46,16 @@ const SHARED_CUSTOM_CATALOG_SCHEMA_VERSION: u16 = 12;
 /// A5 (plans through the chain), whose draft claims it.
 const MARKET_INPUTS_CATALOG_SCHEMA_VERSION: u16 = 14;
 
+/// The six rules of PER-379, each a flag of the market policy. A policy that sets one writes its version
+/// right after the domain bytes and after 14, in rising order, before every other version, then every byte the
+/// same catalog writes without it.
+const FREE_CASH_EQUIPMENT_CATALOG_SCHEMA_VERSION: u16 = 15;
+const ANY_MAKER_EQUIPMENT_CATALOG_SCHEMA_VERSION: u16 = 16;
+const INPUTS_FOLLOW_LABOUR_CATALOG_SCHEMA_VERSION: u16 = 17;
+const EQUIPMENT_PAID_AT_DELIVERY_CATALOG_SCHEMA_VERSION: u16 = 18;
+const EQUIPMENT_WITHOUT_CEILING_CATALOG_SCHEMA_VERSION: u16 = 19;
+const EQUIPMENT_FROM_SURPLUS_CATALOG_SCHEMA_VERSION: u16 = 20;
+
 fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
     catalog
         .market_clearing
@@ -295,6 +305,38 @@ fn append_tail_versions(
         .is_some_and(|policy| policy.service_inputs_from_the_market)
     {
         out.extend_from_slice(&MARKET_INPUTS_CATALOG_SCHEMA_VERSION.to_be_bytes());
+    }
+    if let Some(policy) = &catalog.market_clearing {
+        for (asked, version) in [
+            (
+                policy.equipment_from_free_cash,
+                FREE_CASH_EQUIPMENT_CATALOG_SCHEMA_VERSION,
+            ),
+            (
+                policy.equipment_from_any_maker,
+                ANY_MAKER_EQUIPMENT_CATALOG_SCHEMA_VERSION,
+            ),
+            (
+                policy.inputs_follow_labour,
+                INPUTS_FOLLOW_LABOUR_CATALOG_SCHEMA_VERSION,
+            ),
+            (
+                policy.equipment_paid_at_delivery,
+                EQUIPMENT_PAID_AT_DELIVERY_CATALOG_SCHEMA_VERSION,
+            ),
+            (
+                policy.equipment_without_opening_ceiling,
+                EQUIPMENT_WITHOUT_CEILING_CATALOG_SCHEMA_VERSION,
+            ),
+            (
+                policy.equipment_from_realized_surplus,
+                EQUIPMENT_FROM_SURPLUS_CATALOG_SCHEMA_VERSION,
+            ),
+        ] {
+            if asked {
+                out.extend_from_slice(&version.to_be_bytes());
+            }
+        }
     }
     let blocks = catalog
         .handling_coefficients

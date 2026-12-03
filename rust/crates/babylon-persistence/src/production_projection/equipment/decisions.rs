@@ -15,6 +15,7 @@ pub(super) fn validate(
     position: &EquipmentPosition,
     equipment: &ProductiveEquipment,
     receipt: &MaterialTickReceipts,
+    held_machines_installed: bool,
     definitions: &Definitions<'_>,
     post_wear: &BTreeMap<EquipmentCohortId, InstalledEquipmentCohort>,
 ) -> Result<()> {
@@ -70,7 +71,9 @@ pub(super) fn validate(
         if r.period != prior.period
             || r.site_id != binding.site_id
             || r.captured_plan_batches != planned.unwrap_or(0)
-            || r.target_units != target
+            // Under equipment from realized surplus a target may stand above the plan's by the machines held.
+            || r.target_units < target
+            || (r.target_units > target && !held_machines_installed)
             || r.installed_units != live
             || r.pending_units != work_in_progress
             || r.requested_units != target.saturating_sub(position)

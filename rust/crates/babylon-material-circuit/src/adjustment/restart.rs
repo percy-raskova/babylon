@@ -977,13 +977,17 @@ fn supplier_rows(
     unit: UnitId,
 ) -> Vec<(SiteId, u64)> {
     if crate::services::is_service(catalog, good, unit) {
+        // Where inputs follow the labour employed (PER-379) a row caps nothing.
+        let uncapped = crate::services::follows_labour(catalog);
         rows_at(&tables.plant.provider, &(site, good, unit))
             .iter()
             .map(|row| {
-                (
-                    row.provider_site_id,
-                    row.quantity_per_period.min(row.maximum_purchase),
-                )
+                let most = if uncapped {
+                    u64::MAX
+                } else {
+                    row.quantity_per_period.min(row.maximum_purchase)
+                };
+                (row.provider_site_id, most)
             })
             .collect()
     } else {
@@ -1643,6 +1647,12 @@ mod tests {
                     household_wants: vec![],
                     plans_from_spare_money: false,
                     service_inputs_from_the_market: false,
+                    equipment_from_free_cash: false,
+                    equipment_from_any_maker: false,
+                    inputs_follow_labour: false,
+                    equipment_paid_at_delivery: false,
+                    equipment_without_opening_ceiling: false,
+                    equipment_from_realized_surplus: false,
                     restock_by_shares: false,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

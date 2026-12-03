@@ -12,6 +12,10 @@ use babylon_kernel::currency::Currency;
 
 /// The products that clear by price, in the order in which a buyer's purse reaches them.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one rule a world may ask for alone, and each writes its own catalog version"
+)]
 pub struct MarketClearingPolicy {
     pub paying_order: Vec<(GoodId, UnitId)>,
     /// What household accounts buy after their needs, in canonical order (empty without wants).
@@ -24,6 +28,32 @@ pub struct MarketClearingPolicy {
     /// hiring reads what every provider of the product plans; and the row's cash floor is not applied.
     /// `false` keeps today's admission, bound and bytes.
     pub service_inputs_from_the_market: bool,
+    /// Equipment from free cash (PER-379, part 3): the cash that may buy equipment is the site's cash above its
+    /// floor and above its need of a period, the wages and inputs of its standing plan. `false` keeps today's
+    /// decision and bytes.
+    pub equipment_from_free_cash: bool,
+    /// Equipment from any maker (PER-379, part 1): at each close the unsent units of standing equipment orders
+    /// are withdrawn, and the buyer places its order with the cheapest maker it has a way to whose spare stock
+    /// covers it, else with the maker with the most spare stock. `false` keeps the dealt maker and bytes.
+    pub equipment_from_any_maker: bool,
+    /// Inputs follow the labour employed (PER-379, part 4): a service input's rows cap no request, and the
+    /// restocking rows of a goods input are sized at each restocking to the labour the buyer's standing plan asks,
+    /// as far as its cash pays the wages and the inputs.
+    /// `false` keeps the opening's ceilings and bytes.
+    pub inputs_follow_labour: bool,
+    /// Equipment paid at delivery (PER-379, part 2): an equipment order reserves no money; the units a maker
+    /// sends are funded when they are sent, as far as the buyer's cash pays. `false` keeps the reserve at the
+    /// order and bytes.
+    pub equipment_paid_at_delivery: bool,
+    /// Equipment without the opening's ceiling (PER-379, growth): the machines a business aims to hold are those
+    /// its standing plan needs, or its replacement target where that is more; the policy's
+    /// `maximum_installed_units` and `maximum_purchase_per_period` are not read. `false` keeps both and bytes.
+    pub equipment_without_opening_ceiling: bool,
+    /// Equipment from realized surplus (PER-379, accumulation): a process whose standing plan stands at what
+    /// its installed equipment runs, and whose output on hand above its accepted orders is within its buffer,
+    /// aims at as many machines more as its site's net income of the closed period pays for; and a site that
+    /// does not sell a machine installs the units of it that it holds. `false` keeps the plan's aim and bytes.
+    pub equipment_from_realized_surplus: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

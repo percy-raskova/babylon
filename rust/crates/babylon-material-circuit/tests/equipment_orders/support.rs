@@ -1,0 +1,479 @@
+//! A small world for the equipment order rules (PER-379): one buyer with a process, a machine installed and a
+//! standing plan, and the makers of machines it has a way to. Money is in micro-units.
+
+use babylon_kernel::currency::Currency;
+use babylon_material_circuit::{
+    AccountId, AidBook, AttendancePlan, CapacityReservations, CapacityRow, CapacitySupply,
+    CashAccount, CircuitAccounting, CommodityDefinition, CommodityKind, CorridorCapacity,
+    CorridorId, EmploymentTerms, EquipmentAssetId, EquipmentBinding, EquipmentCarryingValue,
+    EquipmentCohortId, EquipmentDefinition, EquipmentDefinitionId, EquipmentPosition,
+    FinalDemandPrincipal, FinalDemandPrincipalId, FinancialInstitutions, GoodId,
+    HistoricalCostBook, HouseholdTimeAccounting, InstallationPolicy, InstallationTarget,
+    InstalledEquipmentCohort, InventoryRow, InvestmentPolicy, LaborCapacityRow, LaborCoefficient,
+    LaborCompensation, LogisticsNodeId, MarketClearingPolicy, MaterialCatalog,
+    MaterialCatalogDefinition, MaterialCircuitState, MemberLaborCapacityRow, MonetaryBook,
+    MonetaryCircuit, PricePolicy, ProcessId, ProcessOutput, ProductionDemandPolicy,
+    ProductiveEquipment, RecurringEconomy, RollingCapacitySupply, RollingProcessSupply, RouteId,
+    RouteStage, RouteStageCapacity, SellerOffer, SharedCapacitySupply, SiteId, SiteLogisticsNode,
+    StaffingMemberId, StockCarryingValue, SupplierRoute, SupplierTransport, UnitId,
+};
+
+pub fn money(micros: i128) -> Currency {
+    Currency::from_micro_units(micros)
+}
+
+/// The buyer's site.
+pub fn buyer() -> SiteId {
+    SiteId::from_bytes([1; 32])
+}
+
+/// The site of maker `index`, in the order of `World::makers`.
+pub fn maker(index: usize) -> SiteId {
+    SiteId::from_bytes([10 + u8::try_from(index).expect("few makers"); 32])
+}
+
+pub fn process() -> ProcessId {
+    ProcessId::from_bytes([1; 32])
+}
+
+/// The machine.
+pub fn machine() -> GoodId {
+    GoodId::from_bytes([1; 32])
+}
+
+/// What the buyer's process makes.
+fn output() -> GoodId {
+    GoodId::from_bytes([4; 32])
+}
+
+pub fn unit() -> UnitId {
+    UnitId::from_bytes([7; 32])
+}
+
+fn hours() -> UnitId {
+    UnitId::from_bytes([8; 32])
+}
+
+fn household() -> FinalDemandPrincipalId {
+    FinalDemandPrincipalId::from_bytes([9; 32])
+}
+
+fn definition() -> EquipmentDefinitionId {
+    EquipmentDefinitionId::from_bytes([1; 32])
+}
+
+/// One maker of machines the buyer has a way to.
+#[derive(Clone, Copy)]
+pub struct Maker {
+    pub stock: u64,
+    pub price: i128,
+    /// A local hand-over, else a route of one period.
+    pub local: bool,
+}
+
+/// The rules of PER-379 a world's market policy sets.
+#[derive(Clone, Copy, Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one flag a rule, as the market policy has them"
+)]
+pub struct Rules {
+    pub free_cash: bool,
+    pub any_maker: bool,
+    pub paid_at_delivery: bool,
+    pub without_ceiling: bool,
+    pub from_surplus: bool,
+}
+
+/// The world as a test writes it.
+#[derive(Clone)]
+pub struct World {
+    /// The buyer's cash at the open.
+    pub cash: i128,
+    /// The makers; the first is the one the buyer's policy was dealt.
+    pub makers: Vec<Maker>,
+    /// The machines the buyer's process has installed, and the machines its policy replaces up to.
+    pub installed: u64,
+    pub replacement_target: u64,
+    pub maximum_purchase: u64,
+    /// The batches of the standing plan; a machine runs two a period and a batch takes one hour.
+    pub plan: u64,
+    /// The wage of an hour.
+    pub wage: i128,
+    pub rules: Rules,
+}
+
+impl World {
+    /// One maker with two machines at 20 on a route; one machine installed of two wanted; a plan of two
+    /// batches at a wage of 2, so a period needs 4.
+    pub fn new(cash: i128) -> Self {
+        Self {
+            cash,
+            makers: vec![Maker {
+                stock: 2,
+                price: 20,
+                local: false,
+            }],
+            installed: 1,
+            replacement_target: 2,
+            maximum_purchase: 1,
+            plan: 2,
+            wage: 2,
+            rules: Rules::default(),
+        }
+    }
+
+    fn equipment(&self) -> ProductiveEquipment {
+        ProductiveEquipment {
+            definitions: vec![EquipmentDefinition {
+                id: definition(),
+                equipment_good_id: machine(),
+                equipment_unit_id: unit(),
+                batches_per_unit_per_period: 2,
+                service_batches_per_unit: 300,
+                installation_labor_unit_id: hours(),
+                installation_hours_per_unit: 3,
+            }],
+            bindings: vec![EquipmentBinding {
+                process_id: process(),
+                site_id: buyer(),
+                definition_id: definition(),
+            }],
+            installation_inputs: vec![],
+            installation_policies: vec![InstallationPolicy {
+                process_id: process(),
+                target: InstallationTarget::FixedUnits(0),
+                maximum_started_units_per_period: 1,
+                maximum_hours_per_period: 2,
+            }],
+            investment_policies: vec![InvestmentPolicy {
+                process_id: process(),
+                supplier_site_id: maker(0),
+                replacement_target_units: self.replacement_target,
+                maximum_installed_units: self.replacement_target.max(self.installed),
+                maximum_purchase_per_period: self.maximum_purchase,
+                expansion_earnings_fraction_bps: 10_000,
+                cash_floor: money(0),
+            }],
+        }
+    }
+
+    fn route(index: usize) -> RouteId {
+        RouteId::from_bytes([20 + u8::try_from(index).expect("few makers"); 32])
+    }
+
+    fn corridor(index: usize) -> CorridorId {
+        CorridorId::from_bytes([40 + u8::try_from(index).expect("few makers"); 32])
+    }
+
+    fn node(site: SiteId) -> LogisticsNodeId {
+        LogisticsNodeId::from_bytes(site.as_bytes())
+    }
+
+    pub fn catalog(&self) -> MaterialCatalog {
+        let mut nodes = vec![SiteLogisticsNode {
+            site_id: buyer(),
+            node_id: Self::node(buyer()),
+        }];
+        let mut routes = Vec::new();
+        let mut stages = Vec::new();
+        let mut shared = Vec::new();
+        for (index, row) in self.makers.iter().enumerate() {
+            nodes.push(SiteLogisticsNode {
+                site_id: maker(index),
+                node_id: Self::node(maker(index)),
+            });
+            routes.push(SupplierRoute {
+                buyer_site_id: buyer(),
+                supplier_site_id: maker(index),
+                good_id: machine(),
+                unit_id: unit(),
+                route_id: Self::route(index),
+                transport_kind: if row.local {
+                    SupplierTransport::Local
+                } else {
+                    SupplierTransport::Staged
+                },
+            });
+            if !row.local {
+                stages.push(RouteStage {
+                    route_id: Self::route(index),
+                    stage_index: 0,
+                    from_node_id: Self::node(maker(index)),
+                    to_node_id: Self::node(buyer()),
+                    travel_periods: 1,
+                    loss_ppm: 0,
+                });
+                shared.push(SharedCapacitySupply {
+                    corridor_id: Self::corridor(index),
+                    grams_per_period: 100,
+                });
+            }
+        }
+        let definition = MaterialCatalogDefinition {
+            market_clearing: Some(MarketClearingPolicy {
+                paying_order: vec![(output(), unit())],
+                household_wants: Vec::new(),
+                plans_from_spare_money: false,
+                service_inputs_from_the_market: false,
+                equipment_from_free_cash: self.rules.free_cash,
+                equipment_from_any_maker: self.rules.any_maker,
+                inputs_follow_labour: false,
+                equipment_paid_at_delivery: self.rules.paid_at_delivery,
+                equipment_without_opening_ceiling: self.rules.without_ceiling,
+                equipment_from_realized_surplus: self.rules.from_surplus,
+                restock_by_shares: false,
+                adjustments: Vec::new(),
+                household_shares: Vec::new(),
+                seller_reaches: Vec::new(),
+            }),
+            capacity_policy: CapacitySupply::Rolling(Box::new(RollingCapacitySupply {
+                processes: RollingProcessSupply::Equipment(Box::new(self.equipment())),
+                shared,
+            })),
+            site_logistics_nodes: nodes,
+            process_outputs: vec![ProcessOutput {
+                site_id: buyer(),
+                process_id: process(),
+                good_id: output(),
+                unit_id: unit(),
+                quantity_per_batch: 1,
+            }],
+            input_coefficients: vec![],
+            labor_coefficients: vec![LaborCoefficient {
+                process_id: process(),
+                unit_id: hours(),
+                quantity_per_batch: 1,
+            }],
+            commodities: [machine(), output()]
+                .into_iter()
+                .map(|good_id| CommodityDefinition {
+                    good_id,
+                    unit_id: unit(),
+                    kind: CommodityKind::Storable { grams_per_unit: 1 },
+                })
+                .collect(),
+            supplier_routes: routes,
+            route_stages: stages,
+            merchants: vec![],
+            handling_coefficients: vec![],
+            company_portfolios: None,
+            company_payouts: vec![],
+            maintenance_binding: None,
+            aid_mandates: vec![],
+            household_time_policy: vec![],
+            service_inputs: vec![],
+            household_needs: vec![],
+        };
+        MaterialCatalog::try_new(definition).expect("the world's catalog is valid")
+    }
+
+    fn book(&self) -> MonetaryBook {
+        let mut accounts = vec![
+            CashAccount {
+                id: AccountId::Site(buyer()),
+                cash: money(self.cash),
+            },
+            CashAccount {
+                id: AccountId::Household(household()),
+                cash: money(0),
+            },
+        ];
+        accounts.extend((0..self.makers.len()).map(|index| CashAccount {
+            id: AccountId::Site(maker(index)),
+            cash: money(0),
+        }));
+        MonetaryBook::open(accounts).expect("the world's book opens")
+    }
+
+    fn recurring(&self) -> RecurringEconomy {
+        RecurringEconomy {
+            households: vec![],
+            household_stocks: vec![],
+            household_purchases: vec![],
+            offers: self
+                .makers
+                .iter()
+                .enumerate()
+                .map(|(index, row)| SellerOffer {
+                    site_id: maker(index),
+                    good_id: machine(),
+                    unit_id: unit(),
+                    unit_price: money(row.price),
+                    pricing: PricePolicy::Fixed,
+                })
+                .collect(),
+            replenishment: vec![],
+            production: vec![ProductionDemandPolicy {
+                process_id: process(),
+                site_id: buyer(),
+                output_buffer: 0,
+                planned_batches: self.plan,
+            }],
+            attendance: vec![AttendancePlan {
+                site_id: buyer(),
+                unit_id: hours(),
+                period: 1,
+                planned_hours: 0,
+            }],
+            last_household_admission_period: 0,
+            last_household_consumption_period: 0,
+        }
+    }
+
+    /// The carrying values and the stock rows: the buyer's product and each maker's machines.
+    fn stocks(&self) -> (Vec<StockCarryingValue>, Vec<InventoryRow>) {
+        let mut stocks = vec![StockCarryingValue {
+            owner: AccountId::Site(buyer()),
+            good_id: output(),
+            unit_id: unit(),
+            amount: money(0),
+        }];
+        let mut inventory = vec![InventoryRow {
+            site_id: buyer(),
+            good_id: output(),
+            unit_id: unit(),
+            quantity: 0,
+        }];
+        for (index, row) in self.makers.iter().enumerate() {
+            stocks.push(StockCarryingValue {
+                owner: AccountId::Site(maker(index)),
+                good_id: machine(),
+                unit_id: unit(),
+                amount: money(i128::from(row.stock) * 10),
+            });
+            inventory.push(InventoryRow {
+                site_id: maker(index),
+                good_id: machine(),
+                unit_id: unit(),
+                quantity: row.stock,
+            });
+        }
+        (stocks, inventory)
+    }
+
+    fn stage_capacities(&self) -> Vec<RouteStageCapacity> {
+        self.makers
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| !row.local)
+            .map(|(index, _)| RouteStageCapacity {
+                route_id: Self::route(index),
+                stage_index: 0,
+                corridor_id: Self::corridor(index),
+            })
+            .collect()
+    }
+
+    fn corridor_capacities(&self) -> Vec<CorridorCapacity> {
+        self.makers
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| !row.local)
+            .map(|(index, _)| CorridorCapacity {
+                corridor_id: Self::corridor(index),
+                period: 1,
+                available_grams: 100,
+            })
+            .collect()
+    }
+
+    pub fn state(&self) -> MaterialCircuitState {
+        let book = self.book();
+        let cohort = EquipmentCohortId::from_bytes([1; 32]);
+        let (stocks, inventory) = self.stocks();
+        let installed = (self.installed > 0).then_some(InstalledEquipmentCohort {
+            id: cohort,
+            process_id: process(),
+            units: self.installed,
+            remaining_service_batches: 300 * self.installed,
+            usable_from_period: 1,
+        });
+        let carried = installed
+            .iter()
+            .map(|row| EquipmentCarryingValue {
+                asset: EquipmentAssetId::Installed(row.id),
+                owner: buyer(),
+                amount: money(0),
+            })
+            .collect();
+        let costs = HistoricalCostBook::open(&book, stocks, vec![], vec![], carried)
+            .expect("the world's cost book opens");
+        let member = StaffingMemberId::from_bytes([1; 32]);
+        let labor: Vec<LaborCapacityRow> = (1..=4)
+            .map(|period| LaborCapacityRow {
+                site_id: buyer(),
+                unit_id: hours(),
+                period,
+                available: 0,
+            })
+            .collect();
+        let recurring = self.recurring();
+        MaterialCircuitState {
+            period: 1,
+            accounting: CircuitAccounting::Monetary(Box::new(MonetaryCircuit {
+                aid: AidBook::default(),
+                household_time: HouseholdTimeAccounting::NotModeled,
+                book,
+                costs,
+                financial: FinancialInstitutions::empty(),
+                recurring: Some(Box::new(recurring)),
+                member_labor: labor
+                    .iter()
+                    .map(|row| MemberLaborCapacityRow {
+                        member_id: member,
+                        period: row.period,
+                        available_hours: row.available,
+                    })
+                    .collect(),
+                employment: vec![EmploymentTerms {
+                    member_id: member,
+                    site_id: buyer(),
+                    unit_id: hours(),
+                    payee: household(),
+                    compensation: LaborCompensation::Wage(money(self.wage)),
+                }],
+            })),
+            service_connections: vec![],
+            service_orders: vec![],
+            route_stage_capacities: self.stage_capacities(),
+            inventory,
+            orders: vec![],
+            freight: vec![],
+            corridor_capacities: self.corridor_capacities(),
+            capacities: vec![CapacityRow {
+                site_id: buyer(),
+                process_id: process(),
+                period: 1,
+                available_batches: 2 * self.installed,
+            }],
+            labor,
+            production_commitments: vec![],
+            final_demand_principals: vec![FinalDemandPrincipal {
+                id: household(),
+                location: "county:26163".parse().expect("a county location"),
+            }],
+            final_demand_orders: vec![],
+            maintenance_service: None,
+            capacity_reservations: CapacityReservations {
+                equipment: EquipmentPosition {
+                    cohorts: installed.into_iter().collect(),
+                    pending: vec![],
+                },
+                future: vec![],
+            },
+        }
+    }
+}
+
+/// The cash of a site in a state's book.
+pub fn cash(state: &MaterialCircuitState, site: SiteId) -> i128 {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        panic!("the world has money");
+    };
+    economy
+        .book
+        .cash(AccountId::Site(site))
+        .expect("the site has an account")
+        .micro_units()
+}

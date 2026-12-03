@@ -505,7 +505,11 @@ pub(crate) fn replenish(
         return Ok((BTreeSet::new(), Vec::new()));
     }
     let (on_hand, pending) = stock_position(state, deferred_local)?;
-    let policies: Vec<ReplenishmentPolicy> = economy_of(state)?.1.replenishment.clone();
+    let mut policies: Vec<ReplenishmentPolicy> = economy_of(state)?.1.replenishment.clone();
+    // Inputs follow the labour employed (PER-379): the pass reads the rows sized to the labour the plan asks.
+    if super::sizing::asked_for(catalog) {
+        super::sizing::size(catalog, state, &mut policies)?;
+    }
     let shares = if catalog
         .market_clearing
         .as_ref()

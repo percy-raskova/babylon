@@ -1,13 +1,21 @@
 //! Actual productive equipment; money alone supplies no productive capacity.
 mod choice;
 
+pub(crate) mod delivery;
+
 mod installation;
 
 mod investment;
 
+mod makers;
+
 mod model;
 
+pub(crate) mod need;
+
 mod receipts;
+
+mod surplus;
 
 mod validation;
 

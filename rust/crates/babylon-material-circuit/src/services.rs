@@ -29,8 +29,8 @@ pub(crate) use validation::{canonicalize, validate};
 mod requirements;
 
 pub(crate) use requirements::{
-    input_requirements, is_service, kind, planning_grants, required_inputs, shared_availability,
-    shared_price, stage, Result,
+    follows_labour, input_requirements, is_service, kind, planning_grants, required_inputs,
+    shared_availability, shared_price, stage, Result,
 };
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ mod rest;
 mod restart;
 mod standing;
 
-pub(crate) use bound::{bound_hiring, HiringBound};
+pub(crate) use bound::{batches_within, bound_hiring, HiringBound};
 
 #[cfg(test)]
 pub(crate) use policy::refuse_combinations;

@@ -82,6 +82,7 @@ pub struct Rules {
     pub any_maker: bool,
     pub paid_at_delivery: bool,
     pub without_ceiling: bool,
+    pub from_surplus: bool,
 }
 
 /// The world as a test writes it.
@@ -220,6 +221,7 @@ impl World {
                 inputs_follow_labour: false,
                 equipment_paid_at_delivery: self.rules.paid_at_delivery,
                 equipment_without_opening_ceiling: self.rules.without_ceiling,
+                equipment_from_realized_surplus: self.rules.from_surplus,
                 restock_by_shares: false,
                 adjustments: Vec::new(),
                 household_shares: Vec::new(),

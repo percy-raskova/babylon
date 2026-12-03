@@ -612,6 +612,7 @@ impl World {
                 inputs_follow_labour: false,
                 equipment_paid_at_delivery: false,
                 equipment_without_opening_ceiling: false,
+                equipment_from_realized_surplus: false,
                 restock_by_shares: false,
                 household_shares,
                 seller_reaches,

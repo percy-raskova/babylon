@@ -178,6 +178,11 @@ impl Makers {
         Ok((maker, price, kept))
     }
 
+    /// The cheapest price posted to a buyer's want by a maker it has a way to; none where it has no maker.
+    pub(crate) fn cheapest(&self, want: Product) -> Option<Currency> {
+        self.ways.get(&want)?.first().map(|&(price, _)| price)
+    }
+
     /// Units asked of a maker in this pass come off its spare stock.
     ///
     /// # Errors

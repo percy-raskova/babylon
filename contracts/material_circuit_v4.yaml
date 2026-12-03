@@ -82,7 +82,7 @@ encoding:
     before every other version, then the bytes the same catalog writes without it; 13 is left to rule A5;
     a market policy that sets a rule of PER-379 writes its version right after 14's place, in rising order (15
     equipment from free cash, 16 equipment from any maker, 17 inputs follow labour, 18 equipment paid at
-    delivery, 19 equipment without the opening's ceiling), before every other version, then the bytes the same catalog writes without it
+    delivery, 19 equipment without the opening's ceiling, 20 equipment from realized surplus), before every other version, then the bytes the same catalog writes without it
 
 state_field_order:
   - period
@@ -145,9 +145,9 @@ catalog_row_field_order:
   # writes without it. Version 13 is left to rule A5.
   # A market policy that sets a rule of PER-379 adds no tail either: it writes u16 15 (equipment_from_free_cash),
   # 16 (equipment_from_any_maker), 17 (inputs_follow_labour), 18 (equipment_paid_at_delivery) or 19
-  # (equipment_without_opening_ceiling) right after the
+  # (equipment_without_opening_ceiling) or 20 (equipment_from_realized_surplus) right after the
   # domain bytes, their 0 and 14 where that is written, each that is set, in rising order (catalog versions 15
-  # to 19), then the bytes the same catalog writes without it.
+  # to 20), then the bytes the same catalog writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -227,7 +227,7 @@ market_clearing:
     rules of ADR314 only by naming them in adjustments, service inputs from the market only by setting
     service_inputs_from_the_market, and each rule of PER-379 only by setting its own flag
     (equipment_from_free_cash, equipment_from_any_maker, inputs_follow_labour, equipment_paid_at_delivery,
-    equipment_without_opening_ceiling)
+    equipment_without_opening_ceiling, equipment_from_realized_surplus)
   PER370_service_inputs_from_the_market: >-
     three parts under one asking. (1) In its stage every provider of a product in the order of paying offers what
     its plan can make, and its batches are cut to what was admitted. After the stage's markets have cleared, what
@@ -303,9 +303,28 @@ market_clearing:
   PER379_equipment_without_opening_ceiling: >-
     in the equipment decision the machines a process aims to hold are ceil(planned batches /
     batches_per_unit_per_period), or replacement_target_units where that is more; maximum_installed_units is not
-    read. What is asked stays bounded as before by maximum_purchase_per_period, by the earnings budget, by the
-    buyer's cash and, under equipment_from_any_maker, by the makers' spare stock. The policy row keeps the field
-    and its validation. A catalog that does not set the flag caps the aim at maximum_installed_units as before
+    read, and neither is maximum_purchase_per_period, so one period's order may be of every machine missing.
+    What is asked stays bounded as before by the earnings budget, by the buyer's cash and, under
+    equipment_from_any_maker, by the makers' spare stock. The policy row keeps both fields and their validation.
+    A catalog that does not set the flag caps the aim at maximum_installed_units and an order at
+    maximum_purchase_per_period as before
+  PER379_equipment_from_realized_surplus: >-
+    two parts under one asking, and no stored field. (1) In the equipment decision a process aims at more
+    machines than its plan needs where, at the close, its planned batches are more than none and no fewer than
+    its installed cohorts run in a period (each cohort's units x batches_per_unit_per_period, or the service it
+    has left where that is less), and its output on hand less its accepted output orders is no more than its
+    output buffer. It then aims at floor(surplus / price) machines more: surplus is the site's net income of the
+    closed period as its income statement books it, never under zero, less what the site's processes before it
+    in the order of the policies already aimed at; price is the cheapest posted to the buyer by a maker it has a
+    way to under equipment_from_any_maker, else its dealt maker's. Machines installed, in installation, on hand
+    and coming count against the aim as before, and the earnings budget, the buyer's cash, the makers' stock and
+    the purchase limits bound the order as before. (2) In the installation decision, at a site that posts no
+    price for a machine, the units of it that may be installed and that no decision of the site asks for raise
+    the target of the site's first process, in the order of the policies, whose target follows its plan and
+    whose plan stands at that bound: its target_units is what it holds installed and in installation, or its
+    plan's target where that is more, and those units beyond. maximum_started_units_per_period, the installation
+    inputs and the hours bound the start as before. A catalog that does not set the flag keeps the plan's aim in
+    both decisions
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

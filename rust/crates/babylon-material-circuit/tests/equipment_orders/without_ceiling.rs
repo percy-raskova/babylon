@@ -40,3 +40,34 @@ fn with_the_ceiling_the_same_plan_asks_for_none() {
     assert_eq!(row.expansion_requested_units, 0);
     assert_eq!(row.admitted_units, 0);
 }
+
+/// One machine installed of three replaced up to, the opening's one machine a period, and cash for many.
+fn replacing_two(without_ceiling: bool) -> World {
+    let mut world = World::new(1_000);
+    world.replacement_target = 3;
+    world.rules = Rules {
+        without_ceiling,
+        ..Rules::default()
+    };
+    world
+}
+
+#[test]
+fn the_openings_units_a_period_bound_an_order_with_the_ceiling() {
+    let world = replacing_two(false);
+    let closed =
+        babylon_material_circuit::advance_material_circuit(&world.catalog(), &world.state())
+            .expect("the close");
+    assert_eq!(closed.investment[0].replacement_requested_units, 1);
+    assert_eq!(closed.investment[0].admitted_units, 1);
+}
+
+#[test]
+fn without_the_ceiling_an_order_is_of_all_the_machines_missing() {
+    let world = replacing_two(true);
+    let closed =
+        babylon_material_circuit::advance_material_circuit(&world.catalog(), &world.state())
+            .expect("the close");
+    assert_eq!(closed.investment[0].replacement_requested_units, 2);
+    assert_eq!(closed.investment[0].admitted_units, 2);
+}

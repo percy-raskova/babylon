@@ -15,6 +15,8 @@ pub(crate) mod need;
 
 mod receipts;
 
+mod surplus;
+
 mod validation;
 
 pub use installation::equipment_installation_id;

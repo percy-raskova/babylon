@@ -44,7 +44,7 @@ fn add<K: Ord>(map: &mut BTreeMap<K, u64>, key: K, value: u64) -> Result<()> {
     Ok(())
 }
 /// The machines a plan aims to hold: `ceil(planned / batches_per_unit)`, or the replacement target where that is
-/// more; capped at the policy's most machines unless `without_ceiling`.
+/// more; capped at the policy's most machines unless `without_ceiling`. A reach past the plan is added to it.
 fn aim(without_ceiling: bool, planned: u64, batches_per_unit: u64, p: &InvestmentPolicy) -> u64 {
     let wanted = planned
         .div_ceil(batches_per_unit)
@@ -54,6 +54,27 @@ fn aim(without_ceiling: bool, planned: u64, batches_per_unit: u64, p: &Investmen
     } else {
         wanted.min(p.maximum_installed_units)
     }
+}
+/// Whether a process may aim past its plan (PER-379, accumulation): its plan is some batches and no fewer than
+/// its installed equipment runs, and its output on hand above its accepted orders is within its buffer.
+fn at_its_bound_and_sold(planned: u64, capacity: u64, unsold: u64, buffer: u64) -> bool {
+    super::surplus::at_bound(planned, capacity) && unsold <= buffer
+}
+/// The whole machines a surplus pays for at a price; none at no price or no surplus.
+fn machines_paid_for(surplus: i128, price: Currency) -> Result<u64> {
+    if surplus <= 0 || price.micro_units() <= 0 {
+        return Ok(0);
+    }
+    u64::try_from(surplus / price.micro_units()).map_err(|_| MaterialCircuitError::Arithmetic)
+}
+/// What one process's reach past its plan is read from.
+struct Reach {
+    site: SiteId,
+    planned: u64,
+    capacity: u64,
+    output: (SiteId, GoodId, UnitId),
+    buffer: u64,
+    price: Option<Currency>,
 }
 struct Evidence {
     period: u64,
@@ -73,8 +94,42 @@ struct Evidence {
     makers: Option<Makers>,
     /// Whether the policy's most machines is not read (PER-379): the plan and the replacement target set the aim.
     without_ceiling: bool,
+    /// Whether a process at its equipment's bound that sold what it made aims past its plan (PER-379).
+    from_surplus: bool,
+    /// Each site's net income of the closed period not yet aimed at machines, where `from_surplus`.
+    surplus: BTreeMap<SiteId, i128>,
 }
 impl Evidence {
+    /// The machines a process aims at beyond its plan's: as many as its site's net income of the period pays
+    /// for at `price`, after the site's processes before it, where the process stands at its bound and sold
+    /// what it made; else none.
+    fn rise(&mut self, costs: &CostClose, reach: &Reach) -> Result<u64> {
+        let Some(price) = reach.price else {
+            return Ok(0);
+        };
+        let unsold = self
+            .observed_stock
+            .get(&reach.output)
+            .copied()
+            .unwrap_or(0)
+            .saturating_sub(self.accepted.get(&reach.output).copied().unwrap_or(0));
+        if !self.from_surplus
+            || !at_its_bound_and_sold(reach.planned, reach.capacity, unsold, reach.buffer)
+        {
+            return Ok(0);
+        }
+        let left = match self.surplus.entry(reach.site) {
+            std::collections::btree_map::Entry::Occupied(row) => row.into_mut(),
+            std::collections::btree_map::Entry::Vacant(row) => {
+                row.insert(costs.period_surplus(reach.site)?.micro_units())
+            }
+        };
+        let units = machines_paid_for(*left, price)?;
+        *left -= i128::from(units)
+            .checked_mul(price.micro_units())
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        Ok(units)
+    }
     /// The machines a process aims to hold: those its plan needs, or its replacement target where that is more,
     /// and no more than the policy's most machines unless the market policy sets that ceiling aside.
     fn target(&self, planned: u64, batches_per_unit: u64, p: &InvestmentPolicy) -> u64 {
@@ -129,6 +184,8 @@ impl Evidence {
                 .market_clearing
                 .as_ref()
                 .is_some_and(|policy| policy.equipment_without_opening_ceiling),
+            from_surplus: super::surplus::asked_for(catalog),
+            surplus: BTreeMap::new(),
         };
         if super::makers::asked_for(catalog) {
             result.makers = Some(Makers::read(catalog, state, content, &result.offers)?);
@@ -158,6 +215,7 @@ impl Evidence {
         content: &ProductiveEquipment,
         installed_units: &[InstalledEquipmentCohort],
         p: &InvestmentPolicy,
+        target: u64,
     ) -> Result<Position> {
         let (b, d) = content.definition(p.process_id)?;
         let key = (b.site_id, d.equipment_good_id, d.equipment_unit_id);
@@ -170,11 +228,6 @@ impl Evidence {
         let used = installed
             .checked_add(pending)
             .ok_or(MaterialCircuitError::Arithmetic)?;
-        let planned = self
-            .plans
-            .get(&p.process_id)
-            .map_or(0, |r| r.planned_batches);
-        let target = self.target(planned, d.batches_per_unit_per_period, p);
         let need = target.saturating_sub(used);
         let stock = self.stock.entry(key).or_default();
         let on_hand = (*stock).min(need);
@@ -212,7 +265,7 @@ fn decision(
     portfolios: &CompanyInvestment,
 ) -> Result<InvestmentReceipt> {
     let (b, d) = content.definition(p.process_id)?;
-    let position = evidence.position(content, &position.cohorts, p)?;
+    let cohorts = &position.cohorts;
     let plan = evidence.plans.get(&p.process_id);
     let planned = plan.map_or(0, |r| r.planned_batches);
     let buffer = plan.map_or(0, |r| r.output_buffer);
@@ -221,11 +274,37 @@ fn decision(
         .get(&p.process_id)
         .ok_or(MaterialCircuitError::EquipmentInvariant)?;
     let key = (b.site_id, output.good_id, output.unit_id);
+    let machine = (d.equipment_good_id, d.equipment_unit_id);
+    let reach = Reach {
+        site: b.site_id,
+        planned,
+        capacity: super::surplus::runs(cohorts, p.process_id, d.batches_per_unit_per_period)?,
+        output: key,
+        buffer,
+        // The price a machine is reckoned at: the cheapest posted to the buyer, or its dealt maker's.
+        price: match &evidence.makers {
+            Some(makers) => makers.cheapest((b.site_id, machine.0, machine.1)),
+            None => evidence
+                .offers
+                .get(&(p.supplier_site_id, machine.0, machine.1))
+                .copied(),
+        },
+    };
+    let target = evidence
+        .target(planned, d.batches_per_unit_per_period, p)
+        .checked_add(evidence.rise(costs, &reach)?)
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    let position = evidence.position(content, cohorts, p, target)?;
+    // The most units of one period's order: the policy's, or none where the opening's ceilings are set aside.
+    let most = if evidence.without_ceiling {
+        u64::MAX
+    } else {
+        p.maximum_purchase_per_period
+    };
     let replacement = p
         .replacement_target_units
         .saturating_sub(position.total)
-        .min(p.maximum_purchase_per_period);
-    let target = evidence.target(planned, d.batches_per_unit_per_period, p);
+        .min(most);
     let requested = target
         .saturating_sub(
             position
@@ -233,7 +312,7 @@ fn decision(
                 .checked_add(replacement)
                 .ok_or(MaterialCircuitError::Arithmetic)?,
         )
-        .min(p.maximum_purchase_per_period - replacement);
+        .min(most - replacement);
     let eligible = costs.investment_earnings(b.site_id)?.micro_units();
     let available = *evidence.earnings.entry(b.site_id).or_insert(eligible);
     // Bounded bps and positive eligible make each term and their sum <= eligible.
@@ -255,7 +334,6 @@ fn decision(
             .map_err(|_| MaterialCircuitError::Arithmetic)?;
         Ok((admitted, (expansion, admitted)))
     };
-    let machine = (d.equipment_good_id, d.equipment_unit_id);
     let (supplier, price, (expansion, admitted)) = if let Some(makers) = &mut evidence.makers {
         let chosen = makers.choose((b.site_id, machine.0, machine.1), reckon)?;
         makers.take((chosen.0, machine.0, machine.1), chosen.2 .1)?;
@@ -376,7 +454,7 @@ pub(crate) fn invest(
 
 #[cfg(test)]
 mod tests {
-    use super::aim;
+    use super::{aim, at_its_bound_and_sold, machines_paid_for};
     use crate::{InvestmentPolicy, ProcessId, SiteId};
     use babylon_kernel::currency::Currency;
 
@@ -391,6 +469,30 @@ mod tests {
             expansion_earnings_fraction_bps: 10_000,
             cash_floor: Currency::from_micro_units(0),
         }
+    }
+
+    #[test]
+    fn a_process_reaches_past_its_plan_only_at_its_bound_with_its_output_sold() {
+        // Ten batches planned of ten the machines run, three units unsold of a buffer of three.
+        assert!(at_its_bound_and_sold(10, 10, 3, 3));
+        assert!(
+            !at_its_bound_and_sold(9, 10, 3, 3),
+            "a plan under the bound"
+        );
+        assert!(
+            !at_its_bound_and_sold(10, 10, 4, 3),
+            "output past the buffer"
+        );
+        assert!(!at_its_bound_and_sold(0, 0, 0, 0), "no plan");
+    }
+
+    #[test]
+    fn a_surplus_pays_for_whole_machines() {
+        let price = Currency::from_micro_units(40);
+        assert_eq!(machines_paid_for(119, price), Ok(2));
+        assert_eq!(machines_paid_for(39, price), Ok(0));
+        assert_eq!(machines_paid_for(-5, price), Ok(0));
+        assert_eq!(machines_paid_for(119, Currency::from_micro_units(0)), Ok(0));
     }
 
     #[test]

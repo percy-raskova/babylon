@@ -8,3 +8,6 @@ mod free_cash;
 
 #[path = "equipment_orders/any_maker.rs"]
 mod any_maker;
+
+#[path = "equipment_orders/paid_at_delivery.rs"]
+mod paid_at_delivery;

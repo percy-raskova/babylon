@@ -281,6 +281,20 @@ market_clearing:
     maximum_purchase of the buyer's rows of the good. Rows of a good no such process uses, and rows whose
     opening need is zero, are read as stored. The stored rows do not change. A catalog that does not set the
     flag caps, bounds and restocks as before
+  PER379_equipment_paid_at_delivery: >-
+    an equipment order reserves no money when it is made: the decision is bounded by the buyer's cash as before
+    and the order row is written with no purchase principal. In each close, before the pass that sends every
+    standing order, each delivery order whose principal holds fewer units than were ordered is funded, in order
+    of order id, for as many of the missing units as the buyer's cash pays: at the principal's unit price where
+    the order has one, else at the supplier's posted price, with which a principal is opened; an order whose
+    supplier posts no price is not funded. In that pass and in the pass of new deliveries a supplier is asked,
+    for a delivery order, only the units its principal holds that were not sent. After the first pass the money
+    of the funded units that were not sent returns to the buyer, and a principal of which no unit was ever sent
+    leaves the book. So a principal holds exactly the units sent: a local hand-over is settled in the same
+    close, and a routed lot stays in the order's reserve until it arrives or is lost, as before. A valid state
+    may hold, for a delivery order, a principal whose quantity is the units sent, or none where nothing was
+    sent. Under equipment_from_any_maker the withdrawal of unsent units returns only money that is reserved for
+    them. A catalog that does not set the flag reserves the whole order when it is made and admits no other form
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

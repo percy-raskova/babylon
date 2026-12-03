@@ -1248,6 +1248,14 @@ pub(crate) fn dispatch_and_replenish(
         receipts: aid_receipts,
         agency,
     } = aid;
+    // Equipment paid at delivery (PER-379): the units a buyer's cash pays are funded before the pass, and the
+    // money of those the makers did not send returns after it.
+    let at_delivery = crate::equipment::delivery::asked_for(catalog);
+    let funded = if at_delivery {
+        crate::equipment::delivery::fund_sendable(state, money_transfers)?
+    } else {
+        BTreeSet::new()
+    };
     let mut inventory = inventory::take_inventory(state);
     let mut outbound = outbound::dispatch_orders(
         catalog,
@@ -1258,6 +1266,9 @@ pub(crate) fn dispatch_and_replenish(
         costs,
     )?;
     inventory::publish_inventory(state, inventory);
+    if at_delivery {
+        crate::equipment::delivery::release_unsent(state, &funded, money_transfers)?;
+    }
     // With a market policy households were handed their goods when they bought them.
     if catalog.market_clearing.is_none() {
         crate::recurring::complete_household_orders(

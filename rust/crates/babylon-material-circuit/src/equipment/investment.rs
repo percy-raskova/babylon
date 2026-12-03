@@ -304,6 +304,7 @@ pub(crate) fn invest(
     let CircuitAccounting::Monetary(m) = &mut state.accounting else {
         return Err(MaterialCircuitError::EquipmentInvariant);
     };
+    let at_delivery = super::delivery::asked_for(catalog);
     let mut receipts = Vec::with_capacity(content.investment_policies.len());
     for p in &content.investment_policies {
         let row = decision(
@@ -326,13 +327,16 @@ pub(crate) fn invest(
                 state.service_orders.len(),
             )?;
             let (_, d) = content.definition(p.process_id)?;
-            transfers.push(m.book.reserve_purchase(PurchaseEscrow::new(
-                OutboundOrderId::Delivery(row.order_id),
-                AccountId::Site(row.site_id),
-                AccountId::Site(row.supplier_site_id),
-                row.admitted_units,
-                row.unit_price,
-            )?)?);
+            // An order paid at delivery reserves nothing: its money leaves when the maker sends (PER-379).
+            if !at_delivery {
+                transfers.push(m.book.reserve_purchase(PurchaseEscrow::new(
+                    OutboundOrderId::Delivery(row.order_id),
+                    AccountId::Site(row.site_id),
+                    AccountId::Site(row.supplier_site_id),
+                    row.admitted_units,
+                    row.unit_price,
+                )?)?);
+            }
             state.orders.push(OrderRow {
                 order_id: row.order_id,
                 access_mode: OrderAccessMode::CommoditySale,

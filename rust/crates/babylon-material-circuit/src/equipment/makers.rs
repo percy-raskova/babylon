@@ -28,7 +28,7 @@ pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {
 
 /// The units of last close's equipment orders that their makers did not send are withdrawn: the order shrinks
 /// to what was sent and the money reserved for the rest returns to the buyer. An order of which nothing was
-/// sent leaves no row. An order with no principal in the book (one paid at delivery) only shrinks.
+/// sent leaves no row. An order paid at delivery has no money reserved for its unsent units and only shrinks.
 ///
 /// # Errors
 /// `OrderInvariant` for an order sent beyond what was ordered; the book's refusals.
@@ -60,8 +60,13 @@ pub(crate) fn withdraw_unsent(
             continue;
         }
         let id = OutboundOrderId::Delivery(order.order_id);
-        if economy.book.purchase(id).is_ok() {
-            transfers.push(economy.book.cancel_purchase_units(id, unsent)?.transfer);
+        // The money reserved for units not sent: all of them, or none for an order paid at delivery.
+        let reserved = economy
+            .book
+            .purchase(id)
+            .map_or(0, |row| row.quantity.saturating_sub(order.shipped));
+        if reserved > 0 {
+            transfers.push(economy.book.cancel_purchase_units(id, reserved)?.transfer);
         }
         order.ordered = order.shipped;
     }

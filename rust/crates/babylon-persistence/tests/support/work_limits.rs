@@ -1,7 +1,9 @@
 //! What stops work inside a period (Task 14r of the stage 5 plan), read on the rebuilt country after each close:
 //! (A) what bound first inside the period, process by process, with the short of the hours attended split by
 //! amounts and the short of a service input split by its stage; (D) the providers' nameplate from one close to the
-//! next; (E) the public-owned household services the limit from suppliers cuts. Read from the state at the open of
+//! next; (E) the public-owned household services the limit from suppliers cuts; (G) the short of the buyers' orders,
+//! split by what the provider's customers took under the period before and by the term of the bound on hiring
+//! that cut each of them at the last close (PER-370, the repair's first mend). Read from the state at the open of
 //! the period, the step's receipts, the state after it and the catalog only. Whole numbers: hours, units and batches
 //! are summed as `u128`, money as `i128`, a division names its rounding (down unless it says up), no floating
 //! point, and ordered maps only. Nothing here is asserted but A's own reading of the engine (decision 3).
@@ -385,6 +387,141 @@ fn service_short(
     }
 }
 
+/// How many parts the short of the buyers' orders is split into (G).
+const CUSTOMER_PARTS: usize = 11;
+/// G's parts, in the print's order.
+const NO_CLOSE_BEFORE: usize = 0;
+const HOUSEHOLDS_NOT_ADMITTED: usize = 1;
+const WORKPLACES_NOT_ADMITTED: usize = 2;
+const HOUSEHOLDS_ASKED_LESS: usize = 3;
+/// The four terms of the bound on hiring follow, in the bound's own order: capacity, inputs, money, other.
+const BOUND_TERMS: usize = 4;
+const BOUND_CUT_NOTHING: usize = 8;
+const OTHER_BUYERS_ASKED_LESS: usize = 9;
+const NO_CUSTOMER_UNDER: usize = 10;
+
+/// How far a customer is under what it asked of the provider in the period before, in two parts: what it asked
+/// now and was not admitted (up to the fall), and what it asked less. Nothing where it was admitted as much.
+fn fall_parts(before: u128, requested: u128, admitted: u128) -> (u128, u128) {
+    let fall = before.saturating_sub(admitted);
+    let not_admitted = fall.min(requested.saturating_sub(admitted));
+    (not_admitted, fall - not_admitted)
+}
+
+/// `short` dealt over `weights` in proportion, in whole numbers that sum to it: each part is the difference of
+/// two running quotients rounded down. All 0 where the weights sum to 0.
+fn dealt(short: u128, weights: &[u128; CUSTOMER_PARTS]) -> [u128; CUSTOMER_PARTS] {
+    let mut weights = *weights;
+    // Weights too large for the product are halved together (rounded down), which keeps their proportion.
+    while short.checked_mul(weights.iter().sum::<u128>()).is_none() {
+        for weight in &mut weights {
+            *weight /= 2;
+        }
+    }
+    let total: u128 = weights.iter().sum();
+    let mut parts = [0; CUSTOMER_PARTS];
+    let (mut running, mut given) = (0_u128, 0_u128);
+    for (part, weight) in parts.iter_mut().zip(weights) {
+        running += weight;
+        let upto = (short * running).checked_div(total).unwrap_or(0);
+        *part = upto - given;
+        given = upto;
+    }
+    parts
+}
+
+/// The term of the bound on hiring that cut the most hours at a workplace, the first in the bound's order on a
+/// tie, as an index from 0 (capacity, inputs, money, other); `None` where the bound cut nothing.
+fn bound_term(cuts: [u128; 4]) -> Option<usize> {
+    let mut most: Option<(usize, u128)> = None;
+    for (term, cut) in cuts.into_iter().enumerate() {
+        if cut > 0 && most.is_none_or(|(_, hours)| cut > hours) {
+            most = Some((term, cut));
+        }
+    }
+    most.map(|(term, _)| term)
+}
+
+/// What one customer asked of a provider's product in a period, and was admitted.
+#[derive(Clone, Copy, Default)]
+struct Asked {
+    requested: u128,
+    admitted: u128,
+}
+
+/// Every provider's product with its customers of one period.
+type Custom = BTreeMap<StockKey, BTreeMap<AccountId, Asked>>;
+
+fn custom_of(stepped: &BenchPeriod) -> Custom {
+    let mut custom = Custom::new();
+    for row in stepped
+        .receipts
+        .service_performance
+        .iter()
+        .filter(|r| r.period == stepped.period)
+    {
+        let asked = custom
+            .entry((row.provider_site_id, row.good_id, row.unit_id))
+            .or_default()
+            .entry(row.buyer)
+            .or_default();
+        asked.requested += u128::from(row.requested_quantity);
+        asked.admitted += u128::from(row.admitted_quantity);
+    }
+    custom
+}
+
+/// What G carries from one close to the next, and its sums over every close read.
+#[derive(Default)]
+pub struct Customers {
+    /// The period the last close closed; 0 before the first.
+    period: u64,
+    /// What every customer asked and was admitted in that period.
+    custom: Custom,
+    /// The hours the bound on hiring cut at each workplace for the period after it, by term (capacity, inputs,
+    /// money, other).
+    cuts: BTreeMap<SiteId, [u128; 4]>,
+    /// The parts of G over every close read, and the short they split.
+    parts: [u128; CUSTOMER_PARTS],
+    short: u128,
+    closes: u64,
+}
+
+impl Customers {
+    /// Takes a closed period: its customers and the bound's rows for the period after it.
+    ///
+    /// # Errors
+    /// A bound row that allows more hours than it was asked.
+    fn take(&mut self, stepped: &BenchPeriod, custom: Custom) -> Result<(), String> {
+        self.period = stepped.period;
+        self.custom = custom;
+        self.cuts.clear();
+        for adjustment in &stepped.adjustments {
+            let AdjustmentReceipt::HiringBound(row) = adjustment else {
+                continue;
+            };
+            let term = match row.limit {
+                HiringLimit::None => continue,
+                HiringLimit::Capacity => 0,
+                HiringLimit::Inputs => 1,
+                HiringLimit::Money => 2,
+                HiringLimit::Other => 3,
+            };
+            let cut = row
+                .asked_hours
+                .checked_sub(row.bound_hours)
+                .ok_or_else(|| {
+                    format!(
+                        "the bound of {:?} allows {} hours of the {} asked",
+                        row.site_id, row.bound_hours, row.asked_hours
+                    )
+                })?;
+            self.cuts.entry(row.site_id).or_default()[term] += u128::from(cut);
+        }
+        Ok(())
+    }
+}
+
 /// How far a provider's nameplate fell and rose from the last close; nothing where it had none.
 fn nameplate_change(last: Option<u64>, now: u64) -> (u64, u64) {
     last.map_or((0, 0), |last| {
@@ -414,6 +551,8 @@ struct PeriodReads<'a> {
     /// Every process's output: batches committed and run.
     provided: BTreeMap<StockKey, (u128, u128)>,
     labor: BTreeMap<(SiteId, UnitId), &'a LaborUseReceipt>,
+    /// Every provider's customers of the period.
+    custom: Custom,
 }
 
 impl<'a> PeriodReads<'a> {
@@ -469,6 +608,7 @@ impl<'a> PeriodReads<'a> {
                 .collect(),
             arrived,
             provided,
+            custom: custom_of(stepped),
             labor: receipts
                 .labor_use
                 .iter()
@@ -516,6 +656,8 @@ struct RunLine {
     by_service: BTreeMap<String, ServiceSum>,
     goods_under: u128,
     ties: u128,
+    /// G: the short of the buyers' orders by what its customers took less.
+    customers: [u128; CUSTOMER_PARTS],
 }
 
 /// The service input that bound a run first, as it is summed.
@@ -543,6 +685,7 @@ struct ProcessRun {
     ties: u32,
     attended_split: (u128, u128, u128),
     service: Option<ServiceRead>,
+    customers: [u128; CUSTOMER_PARTS],
 }
 
 impl RunLine {
@@ -571,6 +714,9 @@ impl RunLine {
         self.attended_split[0] += run.attended_split.0;
         self.attended_split[1] += run.attended_split.1;
         self.attended_split[2] += run.attended_split.2;
+        for (sum, part) in self.customers.iter_mut().zip(run.customers) {
+            *sum += part;
+        }
         if let Some(service) = &run.service {
             self.service_split[service.stage.bucket()] += short;
             if service.rows > 1 {
@@ -594,7 +740,9 @@ impl RunLine {
         let attended: u128 = self.attended_split.iter().sum();
         let service: u128 = self.service_split.iter().sum();
         let by_service: u128 = self.by_service.values().map(|s| s.hours).sum();
+        let customers: u128 = self.customers.iter().sum();
         let checks = [
+            ("the customers' parts", customers, self.buckets[3]),
             ("the six buckets", buckets, self.short_hours),
             ("the attended split", attended, self.buckets[1]),
             ("c1 to c6", service, self.buckets[2]),
@@ -639,6 +787,8 @@ struct PeriodRead<'a> {
     limits: &'a LimitFacts,
     open: &'a RunOpen,
     reads: PeriodReads<'a>,
+    /// The last close, as G carries it.
+    last: &'a Customers,
 }
 
 impl PeriodRead<'_> {
@@ -751,6 +901,46 @@ impl PeriodRead<'_> {
         }
     }
 
+    /// G: the short of a provider whose buyers' orders bound its run, dealt over what each customer took under
+    /// what it asked of the provider in the period before.
+    fn customers_short(&self, provider: StockKey, short: u128) -> [u128; CUSTOMER_PARTS] {
+        let mut weights = [0_u128; CUSTOMER_PARTS];
+        if self.last.period == 0 || self.last.period + 1 != self.open.period {
+            weights[NO_CLOSE_BEFORE] = 1;
+            return dealt(short, &weights);
+        }
+        let none = BTreeMap::new();
+        let before = self.last.custom.get(&provider).unwrap_or(&none);
+        let now = self.reads.custom.get(&provider).unwrap_or(&none);
+        let buyers: BTreeSet<AccountId> = before.keys().chain(now.keys()).copied().collect();
+        for buyer in buyers {
+            let asked = now.get(&buyer).copied().unwrap_or_default();
+            let (not_admitted, less) = fall_parts(
+                before.get(&buyer).map_or(0, |b| b.requested),
+                asked.requested,
+                asked.admitted,
+            );
+            let (turned, fell) = match buyer {
+                AccountId::Household(_) => (HOUSEHOLDS_NOT_ADMITTED, HOUSEHOLDS_ASKED_LESS),
+                AccountId::Site(site) if self.facts.trade(site).is_some() => (
+                    WORKPLACES_NOT_ADMITTED,
+                    self.last
+                        .cuts
+                        .get(&site)
+                        .and_then(|cuts| bound_term(*cuts))
+                        .map_or(BOUND_CUT_NOTHING, |term| BOUND_TERMS + term),
+                ),
+                _ => (WORKPLACES_NOT_ADMITTED, OTHER_BUYERS_ASKED_LESS),
+            };
+            weights[turned] += not_admitted;
+            weights[fell] += less;
+        }
+        if weights.iter().all(|weight| *weight == 0) {
+            weights[NO_CUSTOMER_UNDER] = 1;
+        }
+        dealt(short, &weights)
+    }
+
     /// One process's run at a county workplace, with A's checks.
     fn process_run(
         &self,
@@ -796,6 +986,15 @@ impl PeriodRead<'_> {
             }
             _ => None,
         };
+        let customers = match (bound, self.limits.outputs.get(&process)) {
+            (Bound::Orders, Some(provider)) => {
+                self.customers_short(*provider, (committed - run) * labor)
+            }
+            (Bound::Orders, None) => {
+                return Err(format!("process {process:?} has no output in the catalog"))
+            }
+            _ => [0; CUSTOMER_PARTS],
+        };
         Ok(Some(ProcessRun {
             key: (trade.to_owned(), self.facts.is_public(site)),
             planned: self.open.plans.get(&process).copied().unwrap_or(0),
@@ -810,6 +1009,7 @@ impl PeriodRead<'_> {
             ties,
             attended_split,
             service,
+            customers,
         }))
     }
 
@@ -851,7 +1051,10 @@ impl PeriodRead<'_> {
 ///
 /// # Errors
 /// A check of decision 3 that fails, with the process, the site, the term and both figures.
-fn run_lines(read: &PeriodRead<'_>, stepped: &BenchPeriod) -> Result<Vec<String>, String> {
+fn run_lines(
+    read: &PeriodRead<'_>,
+    stepped: &BenchPeriod,
+) -> Result<(Vec<String>, [u128; CUSTOMER_PARTS]), String> {
     let period = stepped.period;
     let mut lines: BTreeMap<LineKey, RunLine> = BTreeMap::new();
     let mut all = RunLine::default();
@@ -875,7 +1078,55 @@ fn run_lines(read: &PeriodRead<'_>, stepped: &BenchPeriod) -> Result<Vec<String>
     let name = format!("PERIOD {period} RUN in all");
     all.check_parts(&name)?;
     printed.push(run_line(&name, &all));
-    Ok(printed)
+    for ((trade, public), line) in &lines {
+        if line.buckets[3] > 0 {
+            let owner = if *public { "public" } else { "private" };
+            printed.push(customers_line(
+                &format!("PERIOD {period} CUSTOMERS TOOK LESS {trade} {owner}"),
+                &line.customers,
+            ));
+        }
+    }
+    printed.push(customers_line(
+        &format!("PERIOD {period} CUSTOMERS TOOK LESS in all"),
+        &all.customers,
+    ));
+    Ok((printed, all.customers))
+}
+
+/// G's line: the short of the buyers' orders and its parts.
+fn customers_line(name: &str, parts: &[u128; CUSTOMER_PARTS]) -> String {
+    let h = first_periods::hours;
+    format!(
+        "{name} (hours, millions, of the short the buyers' orders bound first): {}; no close before it {}; asked and not admitted: households {}, workplaces {}; asked less than the period before: households {}, workplaces by the term of the bound on hiring that cut them at the last close: capacity {}, inputs {}, money {}, other {}, workplaces the bound did not cut {}, buyers that are no workplace of the counties {}; no customer under the period before {}",
+        h(parts.iter().sum()),
+        h(parts[NO_CLOSE_BEFORE]),
+        h(parts[HOUSEHOLDS_NOT_ADMITTED]),
+        h(parts[WORKPLACES_NOT_ADMITTED]),
+        h(parts[HOUSEHOLDS_ASKED_LESS]),
+        h(parts[BOUND_TERMS]),
+        h(parts[BOUND_TERMS + 1]),
+        h(parts[BOUND_TERMS + 2]),
+        h(parts[BOUND_TERMS + 3]),
+        h(parts[BOUND_CUT_NOTHING]),
+        h(parts[OTHER_BUYERS_ASKED_LESS]),
+        h(parts[NO_CUSTOMER_UNDER]),
+    )
+}
+
+/// G over every close read.
+pub fn customers_total_line(customers: &Customers) -> String {
+    let line = customers_line(
+        &format!(
+            "CLOSES 1 TO {} CUSTOMERS TOOK LESS in all",
+            customers.closes
+        ),
+        &customers.parts,
+    );
+    format!(
+        "{line}; the short it splits {}",
+        first_periods::hours(customers.short)
+    )
 }
 
 /// The service bucket by service, as the run line prints it.
@@ -1156,8 +1407,9 @@ fn public_lines(
     Ok(lines)
 }
 
-/// Reads one closed period: A, then D, then E at closes 2 and 8. `open` is the state at the open of the period,
-/// `after` the state after the step; `last` holds the last close's nameplates and takes this close's.
+/// Reads one closed period: A with G, then D, then E at closes 2 and 8. `open` is the state at the open of the
+/// period, `after` the state after the step; `last` holds the last close's nameplates and takes this close's, and
+/// `customers` holds what G carries from the last close and takes this close's.
 ///
 /// # Errors
 /// A check of decision 3 that fails, or a state at the open of another period than the step's.
@@ -1168,6 +1420,7 @@ pub fn close(
     stepped: &BenchPeriod,
     after: &MaterialCircuitState,
     last: &mut BTreeMap<ProcessId, u64>,
+    customers: &mut Customers,
 ) -> Result<Vec<String>, String> {
     let period = stepped.period;
     if open.period != period {
@@ -1181,8 +1434,16 @@ pub fn close(
         limits,
         open,
         reads: PeriodReads::read(limits, open, stepped),
+        last: customers,
     };
-    let mut lines = run_lines(&read, stepped)?;
+    let (mut lines, parts) = run_lines(&read, stepped)?;
+    let custom = read.reads.custom;
+    for (sum, part) in customers.parts.iter_mut().zip(parts) {
+        *sum += part;
+        customers.short += part;
+    }
+    customers.closes += 1;
+    customers.take(stepped, custom)?;
     let now = nameplates(facts, limits, after);
     lines.extend(nameplate_lines(period, facts, limits, &now, last));
     *last = now;
@@ -1194,13 +1455,14 @@ pub fn close(
 
 /// The text of the new lines for a reader of the print.
 pub fn header() -> String {
-    "WORK-LIMITS lines (Task 14r), printed after each close's tables and never asserted. PERIOD k RUN counts every process with a commitment at a county workplace, whether or not it ran short: the batches planned (the recurring plan at the open), committed (the commitment at the open, which the production receipt repeats) and run (the receipt's produced batches); the hours present, planned and attended (funded and non-wage) of the period's labor use at the process's site and labor unit; and the short, committed less run, in hours of the process's labor a batch, given to the first term, in this order, whose batches equal the run: capacity (the capacity row at the open, and the maintenance's batches for its consumer), hours attended (attended over the labor a batch, rounded down), a service input (stock at the open plus what was performed to the workplace, over its units a batch, rounded down, the fewest of its service inputs), the buyers' orders (a service's admitted units over its units a batch, rounded up), a goods input on hand (stock at the open plus what arrived of the lots due, the fewest of its storable inputs); a short no term equals is not read, and a short where more than one term equals the run is counted again apart, so the order decides a tie. The short of the hours attended is split by amounts: the attendance plan takes what the planned hours left under the commitment's need, the payroll's cash what is left of it up to the unfunded hours, neither the rest. The short of a service input goes to the first of: admitted and not performed; not admitted all it asked with a provider's market short and that provider at its commitment; the same with the provider under it (a provider with no production row is under it); not admitted all it asked with no short market; asked under what the commitment needs; none of these. CLOSE k INPUTS CUT splits (a) at the hours offered: the inputs cut is the top of the ask, and its part above the hours offered lets nobody go. CLOSE k PROVIDERS' NAMEPLATE sums, for the county processes whose output is a service, the capacity row of the next period in the state after the step (0 where there is none), the hours of labor it holds, and the same at the last close, with how many fell and by how much and how many rose. At closes 2 and 8, CLOSE k PUBLIC HOUSEHOLD SERVICES CUT BY INPUTS counts the public-owned household services whose bound row the inputs limit set, their cut and ask, by what they put out, and the ten with the largest cut; each has an inputs row, which the engine writes only for a process that is not a public provision, so none is a public provision in the engine's sense. Only A's reading of the engine is asserted: a production receipt has its commitment at the open, capacity, hours attended and a service input never allow fewer batches than were run, a workplace's service used with its stock at the open is what its processes ran on, and the parts add up.".to_owned()
+    "WORK-LIMITS lines (Task 14r), printed after each close's tables and never asserted. PERIOD k RUN counts every process with a commitment at a county workplace, whether or not it ran short: the batches planned (the recurring plan at the open), committed (the commitment at the open, which the production receipt repeats) and run (the receipt's produced batches); the hours present, planned and attended (funded and non-wage) of the period's labor use at the process's site and labor unit; and the short, committed less run, in hours of the process's labor a batch, given to the first term, in this order, whose batches equal the run: capacity (the capacity row at the open, and the maintenance's batches for its consumer), hours attended (attended over the labor a batch, rounded down), a service input (stock at the open plus what was performed to the workplace, over its units a batch, rounded down, the fewest of its service inputs), the buyers' orders (a service's admitted units over its units a batch, rounded up), a goods input on hand (stock at the open plus what arrived of the lots due, the fewest of its storable inputs); a short no term equals is not read, and a short where more than one term equals the run is counted again apart, so the order decides a tie. The short of the hours attended is split by amounts: the attendance plan takes what the planned hours left under the commitment's need, the payroll's cash what is left of it up to the unfunded hours, neither the rest. The short of a service input goes to the first of: admitted and not performed; not admitted all it asked with a provider's market short and that provider at its commitment; the same with the provider under it (a provider with no production row is under it); not admitted all it asked with no short market; asked under what the commitment needs; none of these. PERIOD k CUSTOMERS TOOK LESS (the repair's first mend, PER-370) splits the short given to the buyers' orders, for each provider whose run they bound: every customer of the provider's product (a household or a workplace, from the service performance rows) is read against what it asked of that provider in the period before; how far its admitted units are under that is its fall, of which the part up to what it asked now and was not admitted is asked and not admitted, and the rest is asked less. The provider's short, in hours, is dealt over the falls of its customers in proportion, in whole hours that add up. A workplace of the counties that asked less goes to the term of the bound on hiring that cut the most hours at it at the last close (the bound's rows for this period: capacity, inputs, which is the limit from suppliers, money, other; the first in that order on a tie), or to the workplaces the bound did not cut. Period 1 has no close before it. A provider none of whose customers is under the period before is counted apart: its plan was above what it was asked. The parts add up to the short of the buyers' orders, which is asserted. CLOSE k INPUTS CUT splits (a) at the hours offered: the inputs cut is the top of the ask, and its part above the hours offered lets nobody go. CLOSE k PROVIDERS' NAMEPLATE sums, for the county processes whose output is a service, the capacity row of the next period in the state after the step (0 where there is none), the hours of labor it holds, and the same at the last close, with how many fell and by how much and how many rose. At closes 2 and 8, CLOSE k PUBLIC HOUSEHOLD SERVICES CUT BY INPUTS counts the public-owned household services whose bound row the inputs limit set, their cut and ask, by what they put out, and the ten with the largest cut; each has an inputs row, which the engine writes only for a process that is not a public provision, so none is a public provision in the engine's sense. Only A's reading of the engine is asserted: a production receipt has its commitment at the open, capacity, hours attended and a service input never allow fewer batches than were run, a workplace's service used with its stock at the open is what its processes ran on, and the parts add up.".to_owned()
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        attended_short, first_bound, nameplate_change, service_short, Bound, RunTerms, ServiceShort,
+        attended_short, bound_term, dealt, fall_parts, first_bound, nameplate_change,
+        service_short, Bound, RunTerms, ServiceShort, CUSTOMER_PARTS,
     };
 
     fn terms(
@@ -1316,6 +1578,64 @@ mod tests {
                 "need {need} requested {requested} admitted {admitted} performed {performed}"
             );
         }
+    }
+
+    #[test]
+    fn a_customers_fall_is_split_at_what_it_asked() {
+        let cases = [
+            // Asked as before and admitted it all: no fall.
+            ((100, 100, 100), (0, 0)),
+            // Asked as before, admitted less: all of the fall was asked and not admitted.
+            ((100, 100, 60), (40, 0)),
+            // Asked less and admitted all of it.
+            ((100, 70, 70), (0, 30)),
+            // Asked less and admitted less still.
+            ((100, 70, 50), (20, 30)),
+            // Asked more than before: only the fall under the period before counts.
+            ((100, 150, 80), (20, 0)),
+            ((100, 150, 120), (0, 0)),
+            // A customer that is new, and one that is gone.
+            ((0, 40, 10), (0, 0)),
+            ((100, 0, 0), (0, 100)),
+        ];
+        for ((before, requested, admitted), expected) in cases {
+            assert_eq!(
+                fall_parts(before, requested, admitted),
+                expected,
+                "before {before} requested {requested} admitted {admitted}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_short_is_dealt_in_whole_hours_that_add_up() {
+        let mut weights = [0_u128; CUSTOMER_PARTS];
+        assert_eq!(dealt(1_000, &weights), [0; CUSTOMER_PARTS]);
+        weights[1] = 1;
+        weights[4] = 1;
+        weights[10] = 1;
+        let thirds = dealt(100, &weights);
+        assert_eq!((thirds[1], thirds[4], thirds[10]), (33, 33, 34));
+        assert_eq!(thirds.iter().sum::<u128>(), 100);
+        weights[4] = 0;
+        weights[10] = 3;
+        let quarters = dealt(10, &weights);
+        assert_eq!((quarters[1], quarters[10]), (2, 8));
+        // Large figures do not overflow the product of a short and a weight.
+        let mut large = [0_u128; CUSTOMER_PARTS];
+        large[0] = u128::from(u64::MAX);
+        large[5] = u128::from(u64::MAX);
+        let halves = dealt(u128::from(u64::MAX), &large);
+        assert_eq!(halves.iter().sum::<u128>(), u128::from(u64::MAX));
+    }
+
+    #[test]
+    fn the_bounds_term_is_the_one_that_cut_the_most() {
+        assert_eq!(bound_term([0, 0, 0, 0]), None);
+        assert_eq!(bound_term([0, 7, 0, 0]), Some(1));
+        assert_eq!(bound_term([3, 7, 9, 1]), Some(2));
+        // The first in the bound's order on a tie.
+        assert_eq!(bound_term([0, 5, 5, 0]), Some(1));
     }
 
     #[test]

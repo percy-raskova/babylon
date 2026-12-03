@@ -3433,6 +3433,25 @@ fn equipment_ways_add_supply_ways_and_nothing_else() {
     );
 }
 
+/// Equipment paid at delivery (PER-379) beside the mend.
+#[test]
+#[ignore = "thirteen periods of the rebuilt country, twice: the mend alone and with equipment paid at delivery"]
+fn equipment_paid_at_delivery_counts_thirteen_periods() {
+    count_parts_beside_the_mend(Parts::PAID_AT_DELIVERY);
+}
+
+/// The four rules of PER-379 together, in a country whose processes have ways to three makers, beside the mend.
+#[test]
+#[ignore = "thirteen periods of the rebuilt country, twice: the mend alone and with the four rules of PER-379"]
+fn the_four_rules_count_thirteen_periods() {
+    count_parts_beside_the_mend(
+        Parts::ANY_MAKER
+            .and(Parts::PAID_AT_DELIVERY)
+            .and(Parts::FREE_CASH)
+            .and(Parts::FOLLOW_LABOUR),
+    );
+}
+
 /// Inputs follow the labour employed (PER-379) beside the mend.
 #[test]
 #[ignore = "thirteen periods of the rebuilt country, twice: the mend alone and with inputs that follow labour"]

@@ -1,6 +1,7 @@
 //! Fixed-size symbols anchored to the geographic map, with bounded displacement for close peers.
 use super::ObserverMapCamera;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::navigation::Navigation;
 use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverUiState, ObserverViewport};
 use crate::production::PrimaryView;
@@ -146,6 +147,7 @@ type LeaderNodes<'w, 's> = Query<
 #[derive(SystemParam)]
 pub(super) struct SymbolViewport<'w, 's> {
     ui: Res<'w, ObserverUiState>,
+    position: Navigation<'w>,
     view: Res<'w, PrimaryView>,
     viewport: Res<'w, ObserverViewport>,
     scale: Res<'w, UiScale>,
@@ -167,12 +169,9 @@ pub(super) fn place(
     mut exclusions: ResMut<MapLabelExclusions>,
 ) {
     let active = matches!(*scene.view, PrimaryView::Map | PrimaryView::Organizer)
-        && !scene.ui.menu_open
-        && !scene.ui.splash_visible
+        && scene.position.world_clear()
         && !scene.ui.archive_open
-        && !scene.ui.history_open
-        && !scene.ui.comparison_open
-        && scene.ui.disclosure.is_none();
+        && !scene.ui.history_open;
     let camera = scene
         .camera
         .single()
@@ -281,6 +280,70 @@ fn locate_leader(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
+    use crate::observer_map3d::scene::projection_fixture;
+
+    #[test]
+    fn county_symbols_are_seated_only_in_a_live_world_with_no_popover() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(NavigationPlugin)
+            .insert_resource(PrimaryView::Map)
+            .init_resource::<ObserverUiState>()
+            .init_resource::<MapLabelExclusions>()
+            .insert_resource(ObserverViewport(Some(projection_fixture::VIEWPORT)))
+            .insert_resource(UiScale(1.0))
+            .add_systems(Update, place);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.world_mut().spawn(projection_fixture::map_camera());
+        let marker = app
+            .world_mut()
+            .spawn((
+                GeographicSymbol {
+                    anchor: Vec3::ZERO,
+                    priority: 0,
+                    symbol: MapSymbol::Origin,
+                    label: "Wayne".into(),
+                    view: PrimaryView::Map,
+                    surface: SurfaceId::ObserverShell,
+                },
+                Node {
+                    width: px(40),
+                    height: px(40),
+                    ..default()
+                },
+                Visibility::Hidden,
+            ))
+            .id();
+        app.world_mut().spawn(ChildOf(marker));
+        let seated = |app: &App| *app.world().get::<Visibility>(marker).expect("the marker");
+        for position in projection_fixture::covered_positions()
+            .into_iter()
+            .chain([NavigationSnapshot::in_game()])
+        {
+            support::put_at(&mut app, position);
+            app.update();
+            assert_eq!(
+                seated(&app),
+                if position == NavigationSnapshot::in_game() {
+                    Visibility::Visible
+                } else {
+                    Visibility::Hidden
+                },
+                "county symbol at {position:?}"
+            );
+        }
+        app.world_mut()
+            .resource_mut::<ObserverUiState>()
+            .archive_open = true;
+        app.update();
+        assert_eq!(
+            seated(&app),
+            Visibility::Hidden,
+            "the archive still covers the live world"
+        );
+    }
+
     #[test]
     fn crowded_county_symbols_have_distinct_screen_targets() {
         let bounds = Rect::from_corners(Vec2::ZERO, Vec2::splat(600.0));

@@ -25,6 +25,7 @@ use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionP
 
 use crate::observer_controls::ControlAvailability;
 
+use crate::navigation::{Navigate, Navigation, Screen};
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 
 use crate::atlas::CountyAtlas;
@@ -32,7 +33,6 @@ use crate::map::SelectedCounty;
 use crate::map_economy_lens::{CycleDirection, MapLens, ScopeTransition};
 use crate::observer_audio::ObserverAudioSettings;
 use crate::observer_controls;
-use crate::observer_opening::{MenuPage, OpeningPresentation, OpeningStage};
 use crate::observer_progress::OperationProgress;
 use crate::observer_ui::ProductionEvidenceOutcome;
 use crate::observer_ui::RoadLayer;
@@ -463,6 +463,8 @@ pub(crate) struct CampaignReset<'w> {
     view: Option<ResMut<'w, DossierPageView>>,
     ui: Option<ResMut<'w, ObserverUiState>>,
     qualification: Option<ResMut<'w, NativeAudit>>,
+    navigate: MessageWriter<'w, Navigate>,
+    position: Navigation<'w>,
 }
 
 impl CampaignReset<'_> {
@@ -556,8 +558,10 @@ impl CampaignReset<'_> {
         if let Some(view) = &mut self.view {
             **view = DossierPageView::Card;
         }
-        if let Some(ui) = &mut self.ui {
-            ui.comparison_open = false;
+        // A campaign switch closes the comparison. The comparison page falls through to the game,
+        // as the opening's `advance` did when the flag cleared with the menu closed.
+        if self.position.comparing() {
+            self.navigate.write(Navigate::ComparisonInvalidated);
         }
     }
 }
@@ -909,7 +913,7 @@ pub(crate) fn apply_committed_response(
 #[derive(SystemParam)]
 pub(crate) struct CommandContext<'w> {
     qualification: Option<ResMut<'w, NativeAudit>>,
-    opening: Option<ResMut<'w, OpeningPresentation>>,
+    position: Navigation<'w>,
     state: ResMut<'w, ObserverSession>,
     ui: ResMut<'w, ObserverUiState>,
     pipe: Option<Res<'w, RuntimePipe>>,
@@ -918,6 +922,7 @@ pub(crate) struct CommandContext<'w> {
     audio: ResMut<'w, ObserverAudioSettings>,
     feedback: ResMut<'w, ObserverFeedback>,
     time: Res<'w, Time>,
+    navigate: MessageWriter<'w, Navigate>,
 }
 
 pub(crate) fn handle_commands(
@@ -928,7 +933,7 @@ pub(crate) fn handle_commands(
 ) {
     for (command, message_id) in commands.read_with_id() {
         let command = *command;
-        if context.ui.splash_visible {
+        if matches!(context.position.screen(), Screen::Warning | Screen::Intro) {
             if command != ObserverCommand::Quit {
                 if let Some(receipt) = qualification.as_deref_mut() {
                     receipt.observer_finished(
@@ -940,7 +945,7 @@ pub(crate) fn handle_commands(
                 }
                 continue;
             }
-        } else if context.ui.comparison_open {
+        } else if context.position.comparing() {
             if let Some(receipt) = qualification.as_deref_mut() {
                 receipt.observer_finished(
                     message_id,
@@ -1008,25 +1013,21 @@ pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandConte
         refresh,
         feedback,
         time,
-        opening,
+        position,
+        navigate,
         ..
     } = context;
     match command {
         ObserverCommand::ObserverCampaigns => {
-            if let Some(opening) = opening {
-                opening.stage = OpeningStage::Title;
-                opening.menu_page = MenuPage::Campaigns;
-                ui.menu_open = true;
-                ui.disclosure = None;
-                state.pause_playback();
-            }
+            // Leaving the game closes its popover with it.
+            navigate.write(Navigate::ObserverCampaigns);
+            state.pause_playback();
         }
 
         ObserverCommand::Quit => {
             state.pause_playback();
             state.quit_requested = true;
-            ui.menu_open = true;
-            ui.disclosure = None;
+            navigate.write(Navigate::Quit);
         }
         ObserverCommand::TogglePlay => {
             if state.playing {
@@ -1062,7 +1063,7 @@ pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandConte
                 Perspective::PlayerKnowledge => Perspective::FullObserver,
             };
             state.set_perspective(perspective);
-            ui.disclosure = None;
+            close_popover(navigate, position);
             ui.evidence_open = false;
             refresh.bump();
         }
@@ -1090,7 +1091,8 @@ pub(crate) fn queue_menu_campaign(command: ObserverCommand, context: &mut Comman
         pipe,
         feedback,
         time,
-        opening,
+        position,
+        navigate,
         ..
     } = context;
     if pipe.is_none() {
@@ -1117,8 +1119,10 @@ pub(crate) fn queue_menu_campaign(command: ObserverCommand, context: &mut Comman
     };
     if let Err(error) = state.queue_campaign(target) {
         state.fail(error);
-    } else if let Some(opening) = opening {
-        opening.launch_pending = true;
+    } else if position.screen() == Screen::Title {
+        // `Launch` is a state of the title alone. A reopen queued in a game, which only the
+        // control protocol can make, sends no intent.
+        navigate.write(Navigate::BeginLaunch);
     }
 }
 
@@ -1163,7 +1167,37 @@ fn show_road_layer(ui: &mut ObserverUiState, layer: RoadLayer) {
     if ui.lens == MapLens::Money {
         ui.lens = MapLens::Relationships;
     }
-    ui.disclosure = None;
+}
+
+/// Closes the popover where one can be open. Elsewhere no popover exists, so nothing is sent.
+fn close_popover(navigate: &mut MessageWriter<Navigate>, position: &Navigation) {
+    if position.world_live() {
+        navigate.write(Navigate::ClosePopover);
+    }
+}
+
+fn toggle_history(
+    state: &mut ObserverSession,
+    ui: &mut ObserverUiState,
+    navigate: &mut MessageWriter<Navigate>,
+    position: &Navigation,
+) {
+    ui.history_open = !ui.history_open;
+    if ui.history_open {
+        ui.archive_open = false;
+        close_popover(navigate, position);
+        state.pause_playback();
+    }
+}
+
+/// A title with a loaded game continues to it; a game opens or closes its pause menu.
+/// Opening the pause menu closes the popover with no intent.
+fn toggle_menu(navigate: &mut MessageWriter<Navigate>, position: &Navigation) {
+    navigate.write(if position.screen() == Screen::Title {
+        Navigate::ContinueGame
+    } else {
+        Navigate::TogglePause
+    });
 }
 
 pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut CommandContext) {
@@ -1172,31 +1206,37 @@ pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut
         ui,
         frame,
         audio,
+        position,
+        navigate,
         ..
     } = context;
     match command {
         ObserverCommand::Money => {
             ui.lens = MapLens::Money;
-            ui.disclosure = None;
+            close_popover(navigate, position);
         }
         ObserverCommand::Relationships => {
             ui.lens = MapLens::Relationships;
-            ui.disclosure = None;
+            close_popover(navigate, position);
         }
         ObserverCommand::NetworkSector(sector) => {
             ui.network_sector = sector;
             show_road_layer(ui, RoadLayer::EconomyNetwork);
+            close_popover(navigate, position);
         }
-        ObserverCommand::RoadLayer(layer) => show_road_layer(ui, layer),
+        ObserverCommand::RoadLayer(layer) => {
+            show_road_layer(ui, layer);
+            close_popover(navigate, position);
+        }
         ObserverCommand::EconomicDetails => ui.economic_details_open = !ui.economic_details_open,
         ObserverCommand::Workforce(metric) => {
             ui.lens = MapLens::Workforce(metric);
-            ui.disclosure = None;
+            close_popover(navigate, position);
         }
         ObserverCommand::Lens(metric) => {
             ui.economic_details_open = true;
             ui.lens = MapLens::Qcew(metric);
-            ui.disclosure = None;
+            close_popover(navigate, position);
         }
         ObserverCommand::MaterialLens(kind) => {
             ui.economic_details_open = true;
@@ -1210,7 +1250,7 @@ pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut
             ui.lens = MapLens::Material { kind, good };
             ui.lens
                 .reconcile(frame.for_session(state), ScopeTransition::Unchanged);
-            ui.disclosure = None;
+            close_popover(navigate, position);
         }
         ObserverCommand::CycleGood(backwards) => {
             let direction = if backwards {
@@ -1222,11 +1262,12 @@ pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut
         }
         ObserverCommand::Archive => ui.archive_open = !ui.archive_open,
         ObserverCommand::Menu => {
-            if ui.menu_open && !crate::observer_title::can_continue(state) {
+            // The command gate has dropped every command on the warning, the intro and the
+            // comparison page, so the menu covers the world exactly when the world is not live.
+            if !position.world_live() && !crate::observer_title::can_continue(state) {
                 return;
             }
-            ui.menu_open = !ui.menu_open;
-            ui.disclosure = None;
+            toggle_menu(navigate, position);
             state.pause_playback();
         }
         ObserverCommand::UiScale => ui.larger_interface = !ui.larger_interface,
@@ -1248,21 +1289,10 @@ pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut
             }
         }
         ObserverCommand::MusicTrack => audio.next_track(),
-        ObserverCommand::History => {
-            ui.history_open = !ui.history_open;
-            if ui.history_open {
-                ui.archive_open = false;
-                ui.disclosure = None;
-                state.pause_playback();
-            }
-        }
+        ObserverCommand::History => toggle_history(state, ui, navigate, position),
         ObserverCommand::StopOnDelivery => ui.stop_on_delivery = !ui.stop_on_delivery,
         ObserverCommand::Disclosure(disclosure) => {
-            ui.disclosure = if ui.disclosure == Some(disclosure) {
-                None
-            } else {
-                Some(disclosure)
-            }
+            navigate.write(Navigate::TogglePopover(disclosure));
         }
         ObserverCommand::Evidence => ui.evidence_open = !ui.evidence_open,
         _ => unreachable!("transport commands are applied before presentation dispatch"),
@@ -1677,7 +1707,7 @@ pub(crate) fn install_observation(
 
 pub(crate) fn playback(
     time: Res<Time>,
-    ui: Res<ObserverUiState>,
+    position: Navigation,
     pipe: Option<Res<RuntimePipe>>,
     mut clock: ResMut<PlaybackClock>,
     mut state: ResMut<ObserverSession>,
@@ -1690,13 +1720,14 @@ pub(crate) fn playback(
     let Some(pipe) = pipe else {
         return;
     };
-    if ui.splash_visible {
+    let covered = matches!(position.screen(), Screen::Warning | Screen::Intro);
+    if covered {
         if state.playing {
             state.pause_playback();
         }
         clock.elapsed = 0.0;
     }
-    if !ui.splash_visible && state.playback_due() {
+    if !covered && state.playback_due() {
         clock.elapsed += time.delta_secs_f64();
         if clock.elapsed >= state.periods_per_second.recip() {
             clock.elapsed = 0.0;

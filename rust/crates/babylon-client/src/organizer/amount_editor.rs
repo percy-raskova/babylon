@@ -229,7 +229,7 @@ fn paint(
 ) {
     if !(scope.client.is_changed()
         || scope.session.is_changed()
-        || scope.ui.is_changed()
+        || scope.position.is_changed()
         || scope.view.is_changed()
         || focus.is_changed())
     {
@@ -240,7 +240,7 @@ fn paint(
             OrganizerAction::FocusAmount(field.0),
             &scope.client,
             &scope.session,
-            &scope.ui,
+            scope.position.snapshot(),
             *scope.view,
         ) {
             text.set_if_neq(Text::new(""));
@@ -420,4 +420,62 @@ pub(super) fn deliver_key(
 pub(super) fn install(app: &mut App) {
     app.add_observer(input)
         .add_systems(Update, paint.in_set(ObserverSet::Paint));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::navigation::{support, NavigationSnapshot};
+    use crate::organizer::{OrganizerChoice, OrganizerInspector};
+
+    fn field_texts(app: &mut App) -> Vec<String> {
+        let world = app.world_mut();
+        let mut texts: Vec<String> = world
+            .query::<(&FieldValue, &Text)>()
+            .iter(world)
+            .map(|(_, text)| text.0.clone())
+            .collect();
+        texts.sort();
+        texts
+    }
+
+    fn act(app: &mut App, action: OrganizerAction) {
+        app.world_mut().write_message(action);
+        app.update();
+        app.update();
+    }
+
+    /// The paint answers only to a change it can see. A move of the position alone, with no
+    /// write to `ObserverUiState`, must still hide and restore the field values.
+    #[test]
+    fn the_field_values_follow_a_move_of_the_position_alone() {
+        let (mut app, _window) = super::super::ui::tests::allocation_opening();
+        act(
+            &mut app,
+            OrganizerAction::Inspect(OrganizerInspector::Practices),
+        );
+        act(&mut app, OrganizerAction::Choose(OrganizerChoice::LocalAid));
+        act(&mut app, OrganizerAction::FocusAmount(AmountField::Cash));
+        let live = field_texts(&mut app);
+        assert!(
+            live.iter().any(|text| !text.is_empty()),
+            "the fixture shows its field values in a live game"
+        );
+        support::put_at(&mut app, NavigationSnapshot::pause_menu());
+        app.update();
+        assert!(
+            field_texts(&mut app).iter().all(String::is_empty),
+            "the pause menu hides the field values"
+        );
+        support::put_at(&mut app, NavigationSnapshot::in_game());
+        app.update();
+        // The focused field blinks its caret; the words are the same.
+        let words = |texts: Vec<String>| -> Vec<String> {
+            texts
+                .into_iter()
+                .map(|text| text.replace('|', ""))
+                .collect()
+        };
+        assert_eq!(words(field_texts(&mut app)), words(live));
+    }
 }

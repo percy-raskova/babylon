@@ -100,22 +100,32 @@ pub(super) fn spawn(commands: &mut Commands) {
                             );
                         });
                     });
-                body.spawn(ui::row()).with_children(|controls| {
-                    ui::button(
-                        controls,
-                        "Cited workplace Archive",
-                        OrganizerAction::ArchiveWorkplace,
-                    );
-                    ui::button(
-                        controls,
-                        "Our practice Archive",
-                        OrganizerAction::ArchiveOrganization,
-                    );
-                });
+                archive_links(body);
                 body.spawn((ui::text("", 12.0, theme::GRAY), TextPart::DraftStatus));
                 body.spawn((ui::text("", 13.0, theme::YELLOW), TextPart::Message));
             });
         });
+}
+
+/// The report's archive destinations and the organization wiki way-in.
+fn archive_links(body: &mut ChildSpawnerCommands) {
+    body.spawn(ui::row()).with_children(|controls| {
+        ui::button(
+            controls,
+            "Cited workplace Archive",
+            OrganizerAction::ArchiveWorkplace,
+        );
+        ui::button(
+            controls,
+            "Our practice Archive",
+            OrganizerAction::ArchiveOrganization,
+        );
+        ui::button(
+            controls,
+            "Our organization in the wiki",
+            OrganizerAction::OpenOrganizationWiki,
+        );
+    });
 }
 
 fn direction(body: &mut ChildSpawnerCommands) {

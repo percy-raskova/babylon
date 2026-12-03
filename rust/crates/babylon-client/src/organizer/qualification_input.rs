@@ -27,15 +27,14 @@ use super::amount_editor::AmountField;
 use super::scene::{OrganizerSceneMode, OrganizerSubject};
 use super::workspace::DispatchDestination;
 use super::workspace_copy::{DatedLink, Destination};
-use super::{ui, workspace, OrganizerClient, OrganizerInspector, RequestKind};
+use super::{qualification_wire, ui, workspace, OrganizerClient, OrganizerInspector, RequestKind};
 use crate::atlas::CountyAtlas;
 use crate::map::SelectedCounty;
+use crate::navigation::{Launch, Navigation, NavigationSnapshot, Screen, TitleMenu};
 use crate::observer::{ObservationContext, ObserverSession, SessionPhase};
 use crate::observer_controls::ControlAvailability;
 use crate::observer_io::qualification::NativeAudit;
 use crate::observer_io::{ObserverSet, RuntimePipe};
-use crate::observer_opening::MenuPage;
-use crate::observer_opening::{OpeningPresentation, OpeningStage};
 use crate::observer_ui::{
     NetworkSector, ObserverCommand, ObserverFrame, ObserverUiState, RoadLayer,
 };
@@ -61,6 +60,14 @@ use uuid::Uuid;
 
 #[path = "window_diagnostic.rs"]
 mod window_diagnostic;
+
+#[cfg(test)]
+#[path = "qualification_position_tests.rs"]
+mod position_tests;
+
+#[cfg(test)]
+#[path = "qualification_wire_tests.rs"]
+mod wire_tests;
 use window_diagnostic::{DetailMode, ResizeBranch, WindowDiagnostic};
 
 // Designed bounds for instrumentation, independent of the captured game policy.
@@ -859,10 +866,10 @@ fn state(
     session: &ObserverSession,
     client: &OrganizerClient,
     ui: &ObserverUiState,
-    opening: &OpeningPresentation,
+    position: NavigationSnapshot,
     view: PrimaryView,
 ) -> Value {
-    json!({"campaign_id": session.campaign.as_uuid().to_string(),
+    let mut state = json!({"campaign_id": session.campaign.as_uuid().to_string(),
         "scope_epoch": session.runtime_scope().map(|scope| scope.epoch),
         "durable_tick":session.durable_tick,"viewed_tick":session.viewed_tick,
         "generation":session.generation,"phase":format!("{:?}",session.phase),
@@ -873,8 +880,7 @@ fn state(
         "organizer_period":client.view.as_ref().map(|view| view.period),
         "choice":client.choice(),"reviewed_command":client.reviewed_command,"preview":client.preview,
         "commitment":client.commitment,"quit_requested":session.quit_requested,
-        "splash_visible":ui.splash_visible,"menu_open":ui.menu_open,
-        "opening_stage":format!("{:?}",opening.stage),"primary_view":format!("{view:?}"),
+        "primary_view":format!("{view:?}"),
         "inspector":format!("{:?}",client.inspector),
         "playing":session.playing,"periods_per_second":session.periods_per_second,
         "perspective":format!("{:?}",session.perspective),"world_hash":session.world_hash,
@@ -883,7 +889,9 @@ fn state(
         "selected_report_acquired_period":client.selected_evidence_id(session.viewed_tick).and_then(|id| client.lawful_evidence(id, session.viewed_tick)).map(|report| report.acquired_period),
         "selected_subject":client.selected_subject.map(|subject| format!("{subject:?}")),
         "larger_interface":ui.larger_interface,"road_layer":format!("{:?}",ui.road_layer),
-        "network_sector":format!("{:?}",ui.network_sector),"menu_page":format!("{:?}",opening.menu_page)})
+        "network_sector":format!("{:?}",ui.network_sector)});
+    qualification_wire::insert_state_words(&mut state, position);
+    state
 }
 
 fn response(sequence: Option<u64>, event: &str, reason: Option<&str>, state: Value) -> Vec<u8> {
@@ -926,8 +934,7 @@ fn precondition(input: &Input, session: &ObserverSession) -> bool {
 fn period_proof_available(
     session: &ObserverSession,
     client: &OrganizerClient,
-    ui: &ObserverUiState,
-    opening: &OpeningPresentation,
+    position: NavigationSnapshot,
     view: PrimaryView,
 ) -> bool {
     matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
@@ -939,9 +946,7 @@ fn period_proof_available(
         && !session.quit_requested
         && session.viewed_tick == session.durable_tick
         && session.durable_tick > 0
-        && !ui.splash_visible
-        && !ui.menu_open
-        && opening.stage == OpeningStage::Game
+        && position.world_live()
         && view == PrimaryView::Organizer
         && client.pending.is_none()
         && !client.status_due
@@ -955,11 +960,11 @@ fn available(
     session: &ObserverSession,
     client: &OrganizerClient,
     ui: &ObserverUiState,
-    opening: &OpeningPresentation,
+    position: NavigationSnapshot,
     view: PrimaryView,
     pipe: bool,
 ) -> bool {
-    if let Some(result) = presentation_available(action, session, ui, pipe) {
+    if let Some(result) = presentation_available(action, session, position, pipe) {
         return result;
     }
     if matches!(
@@ -986,20 +991,16 @@ fn available(
         return false;
     }
     if let Some(action) = action.organizer(client, session) {
-        return ui::visible(action, client, session, ui, view)
+        return ui::visible(action, client, session, position, view)
             && ui::enabled(action, client, session);
     }
     match action {
         Action::Status | Action::AmountKey(_) => true,
-        Action::AwaitPeriodProof => period_proof_available(session, client, ui, opening, view),
-        Action::ArmOnePlayAdvance => {
-            pipe && !ui.splash_visible && !ui.menu_open && !ui.comparison_open
-        }
+        Action::AwaitPeriodProof => period_proof_available(session, client, position, view),
+        Action::ArmOnePlayAdvance => pipe && position.world_live(),
         Action::OpenArchiveEvidence => {
             ui.archive_open
-                && !ui.splash_visible
-                && !ui.menu_open
-                && !ui.comparison_open
+                && position.world_live()
                 && matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
                 && !session.playing
                 && !session.advance_pending()
@@ -1018,33 +1019,23 @@ fn available(
             } else {
                 ObserverCommand::Live
             };
-            pipe && !ui.splash_visible
-                && !ui.menu_open
-                && !ui.comparison_open
+            pipe && position.world_live()
                 && crate::observer_controls::availability(command, session)
                     == ControlAvailability::Enabled
         }
-        Action::ContinueWarning => ui.splash_visible && opening.stage == OpeningStage::Warning,
+        Action::ContinueWarning => position.screen() == Screen::Warning,
         Action::ContinueTitle => {
-            opening.stage == OpeningStage::Title
-                && opening.menu_page == MenuPage::Home
-                && ui.menu_open
-                && !ui.splash_visible
-                && !ui.comparison_open
-                && !opening.launch_pending
+            position.title_page() == Some(TitleMenu::Home)
+                && position.launch() == Some(Launch::Idle)
                 && crate::observer_title::can_continue(session)
         }
         Action::Step => {
-            pipe && !ui.splash_visible
-                && !ui.menu_open
-                && !ui.comparison_open
+            pipe && position.world_live()
                 && crate::observer_controls::availability(ObserverCommand::Step, session)
                     == ControlAvailability::Enabled
         }
         Action::Reopen => {
-            pipe && !ui.splash_visible
-                && !ui.menu_open
-                && !ui.comparison_open
+            pipe && position.world_live()
                 && !session.lifecycle_pending()
                 && !session.advance_pending()
                 && !session.organizer_control_pending()
@@ -1054,7 +1045,7 @@ fn available(
                 && crate::observer_controls::availability(ObserverCommand::ReopenCampaign, session)
                     == ControlAvailability::Enabled
         }
-        Action::Quit => !ui.comparison_open && !session.quit_requested,
+        Action::Quit => !position.comparing() && !session.quit_requested,
         _ => false,
     }
 }
@@ -1062,7 +1053,7 @@ fn available(
 fn presentation_available(
     action: Action,
     session: &ObserverSession,
-    ui: &ObserverUiState,
+    position: NavigationSnapshot,
     pipe: bool,
 ) -> Option<bool> {
     Some(match action {
@@ -1084,24 +1075,20 @@ fn presentation_available(
         | Action::EconomyNetwork
         | Action::ManufacturingSector
         | Action::AllSectors => {
-            pipe && !ui.splash_visible
-                && !ui.menu_open
-                && !ui.comparison_open
+            pipe && position.world_live()
                 && crate::observer_controls::availability(observer_command(action), session)
                     == ControlAvailability::Enabled
         }
         Action::StandardInterface | Action::LargerInterface => {
-            !ui.splash_visible
-                && !ui.comparison_open
+            !matches!(position.screen(), Screen::Warning | Screen::Intro)
+                && !position.comparing()
                 && !session.playing
                 && !session.advance_pending()
                 && !session.lifecycle_pending()
                 && matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
         }
         Action::World | Action::Circuit | Action::Flow | Action::SelectFirstCountyCohort => {
-            !ui.splash_visible
-                && !ui.menu_open
-                && !ui.comparison_open
+            position.world_live()
                 && !session.playing
                 && !session.advance_pending()
                 && !session.lifecycle_pending()
@@ -1120,7 +1107,7 @@ struct Situation<'w, 's> {
     session: Res<'w, ObserverSession>,
     client: Res<'w, OrganizerClient>,
     ui: Res<'w, ObserverUiState>,
-    opening: Res<'w, OpeningPresentation>,
+    position: Navigation<'w>,
     view: Res<'w, PrimaryView>,
     pipe: Option<Res<'w, RuntimePipe>>,
     frame: Option<Res<'w, ObserverFrame>>,
@@ -1145,7 +1132,7 @@ impl Situation<'_, '_> {
                         OrganizerAction::FocusAmount(field),
                         &self.client,
                         &self.session,
-                        &self.ui,
+                        self.position.snapshot(),
                         *self.view,
                     ) && ui::enabled(
                         OrganizerAction::FocusAmount(field),
@@ -1159,7 +1146,7 @@ impl Situation<'_, '_> {
                 &self.session,
                 &self.client,
                 &self.ui,
-                &self.opening,
+                self.position.snapshot(),
                 *self.view,
                 self.pipe.is_some(),
             )
@@ -1182,7 +1169,7 @@ impl Situation<'_, '_> {
             &self.session,
             &self.client,
             &self.ui,
-            &self.opening,
+            self.position.snapshot(),
             *self.view,
         );
         if self.client.pending_aid.len() > INSTALLED_ROSTER_LIMIT
@@ -1295,18 +1282,19 @@ impl Situation<'_, '_> {
     // The caller labels these as admission/completion samples; pixels remain
     // the evidence for asynchronous Archive contents and other visual detail.
     fn capture_state(&self) -> Value {
-        json!({
+        let mut capture = json!({
             "state": self.state(),
             "playing": self.session.playing,
             "archive_open": self.ui.archive_open,
             "history_open": self.ui.history_open,
-            "comparison_open": self.ui.comparison_open,
             "organizer_view": self.client.view,
             "organizer_status_refusal": self.client.status_refusal(&self.session),
             "city_pd_encounters": self.client.city_pd_encounters,
             "scene_mode": format!("{:?}", self.client.scene_mode),
             "selected_subject": format!("{:?}", self.client.selected_subject),
-        })
+        });
+        qualification_wire::insert_comparison_word(&mut capture, self.position.snapshot());
+        capture
     }
 }
 
@@ -1401,7 +1389,7 @@ fn flush_reply(
                 &situation.session,
                 &situation.client,
                 &situation.ui,
-                &situation.opening,
+                situation.position.snapshot(),
                 *situation.view,
                 situation.pipe.is_some(),
             )
@@ -2019,7 +2007,7 @@ fn period_proof_outcome(
             &s.session,
             &s.client,
             &s.ui,
-            &s.opening,
+            s.position.snapshot(),
             *s.view,
             s.pipe.is_some(),
         ) {
@@ -2208,16 +2196,14 @@ fn presentation_applied(pending: &Pending, s: &Situation) -> bool {
                         _ => false,
                     })
             }
-            Action::ObserverCampaigns => {
-                s.ui.menu_open && s.opening.menu_page == MenuPage::Campaigns
-            }
+            Action::ObserverCampaigns => s.position.title_page() == Some(TitleMenu::Campaigns),
             Action::EconomyNetwork => s.ui.road_layer == RoadLayer::EconomyNetwork,
             Action::ManufacturingSector => s.ui.network_sector == NetworkSector::Manufacturing,
             Action::AllSectors => s.ui.network_sector == NetworkSector::All,
             Action::StandardInterface => !s.ui.larger_interface,
             Action::LargerInterface => s.ui.larger_interface,
-            Action::ContinueWarning => s.opening.stage == OpeningStage::Production,
-            Action::ContinueTitle => !s.ui.menu_open,
+            Action::ContinueWarning => s.position.screen() == Screen::Intro,
+            Action::ContinueTitle => s.position.world_live() || s.position.comparing(),
             _ => false,
         },
     }
@@ -2587,8 +2573,10 @@ mod tests {
     use super::*;
     use crate::atlas::CountyAtlas;
     use crate::map::SelectedCounty;
+    use crate::navigation::Navigate;
+    use crate::navigation::{support, NavigationSnapshot};
     use crate::observer_focus::{ObserverKeyboardActivate, ObserverKeyboardClaim};
-    use crate::observer_opening::ProductionSkip;
+    use crate::observer_opening::{OpeningPresentation, ProductionSkip};
     use crate::observer_ui::ObserverFeedback;
     use crate::observer_warning::ContinueWarning;
     use crate::ui::dossier_card::ActiveCountyDossier;
@@ -2818,15 +2806,7 @@ mod tests {
             client
                 .status(request_id, snapshot, &mut session)
                 .expect("actual admitted status");
-            let ui = ObserverUiState {
-                splash_visible: false,
-                menu_open: false,
-                ..default()
-            };
-            let opening = OpeningPresentation {
-                stage: OpeningStage::Game,
-                ..default()
-            };
+            let ui = ObserverUiState::default();
             match fault {
                 "none" => {}
                 "playing" => session.playing = true,
@@ -2843,7 +2823,7 @@ mod tests {
                     &session,
                     &client,
                     &ui,
-                    &opening,
+                    NavigationSnapshot::in_game(),
                     PrimaryView::Organizer,
                     true
                 ),
@@ -2886,10 +2866,9 @@ mod tests {
                 .insert_resource(session)
                 .insert_resource(client)
                 .insert_resource(PrimaryView::Organizer)
-                .add_message::<OrganizerAction>();
-            app.world_mut().resource_mut::<ObserverUiState>().menu_open = false;
+                .add_message::<OrganizerAction>()
+                .add_message::<Navigate>();
             let (_peer, inputs, _outputs) = amount_control_transport(&mut app, 8);
-            app.world_mut().resource_mut::<OpeningPresentation>().stage = OpeningStage::Game;
             app.world_mut()
                 .resource_mut::<Time>()
                 .advance_by(Duration::from_secs(1));
@@ -2961,15 +2940,12 @@ mod tests {
             .insert_resource(session)
             .insert_resource(client)
             .insert_resource(PrimaryView::Organizer)
-            .insert_resource(ObserverUiState {
-                menu_open: false,
-                splash_visible: false,
-                ..default()
-            })
-            .init_resource::<OpeningPresentation>()
+            .init_resource::<ObserverUiState>()
             .add_message::<OrganizerAction>()
+            .add_message::<Navigate>()
             .add_message::<ObserverCommand>()
             .add_message::<ContinueWarning>();
+        support::place_at(&mut app, NavigationSnapshot::in_game());
         let entity = app.world_mut().spawn((window, PrimaryWindow)).id();
         let (socket, peer) = UnixStream::pair().expect("fixture sockets");
         let (incoming, receiver) = mpsc::channel();
@@ -3573,15 +3549,12 @@ mod tests {
                 .insert_resource(session)
                 .insert_resource(client)
                 .insert_resource(PrimaryView::Organizer)
-                .insert_resource(ObserverUiState {
-                    menu_open: false,
-                    splash_visible: false,
-                    ..default()
-                })
-                .init_resource::<OpeningPresentation>()
+                .init_resource::<ObserverUiState>()
                 .add_message::<OrganizerAction>()
+                .add_message::<Navigate>()
                 .add_message::<ObserverCommand>()
                 .add_message::<ContinueWarning>();
+            support::place_at(&mut app, NavigationSnapshot::in_game());
             let (socket, _peer) = UnixStream::pair().expect("fixture sockets");
             let (incoming, receiver) = mpsc::channel();
             let (outgoing, _output) = mpsc::sync_channel(1);
@@ -3629,10 +3602,10 @@ mod tests {
             .insert_resource(client)
             .insert_resource(InputWitness(original))
             .init_resource::<ObserverUiState>()
-            .init_resource::<OpeningPresentation>()
             .init_resource::<PrimaryView>()
             .init_resource::<Verdict>()
             .add_systems(Update, inspect);
+        support::place_at(&mut app, NavigationSnapshot::warning());
         app.update();
         assert_eq!(app.world().resource::<Verdict>().0, None);
         let mut session = app.world_mut().resource_mut::<ObserverSession>();
@@ -3777,18 +3750,21 @@ mod tests {
     }
 
     fn opening_handlers(app: &mut App) {
+        use crate::navigation::NavigationSet;
+
+        // The plugin's wiring: the dismissal sends in the input phase, `advance` sends before the
+        // reducer's last point of the frame, and the reducer follows.
+        support::place_at(app, NavigationSnapshot::warning());
         app.add_systems(
             Update,
-            crate::observer_warning::apply_continue
-                .after(ObserverSet::Install)
-                .before(ObserverSet::Paint),
+            crate::observer_warning::apply_continue.in_set(ObserverSet::Input),
         )
         .add_systems(
             Update,
             crate::observer_opening::advance
                 .after(ObserverSet::Install)
                 .after(crate::observer_warning::apply_continue)
-                .before(ObserverSet::Paint),
+                .before(NavigationSet::AfterInstall),
         );
     }
 
@@ -3851,8 +3827,7 @@ mod tests {
             "quit",
         ] {
             let (mut app, _, _) = ui::tests::dossier_navigation_fixture();
-            app.init_resource::<OpeningPresentation>()
-                .add_message::<ContinueWarning>();
+            app.add_message::<ContinueWarning>();
             let (socket, _peer) = UnixStream::pair().expect("fixture sockets");
             let (incoming, receiver) = mpsc::channel();
             let (outgoing, _output) = mpsc::sync_channel(1);
@@ -3940,8 +3915,8 @@ mod tests {
             let (client, _) = super::super::tests::ready();
             app.insert_resource(client)
                 .insert_resource(PrimaryView::Map)
-                .init_resource::<OpeningPresentation>()
                 .add_message::<OrganizerAction>()
+                .add_message::<Navigate>()
                 .add_message::<ObserverCommand>()
                 .add_message::<ContinueWarning>()
                 .configure_sets(
@@ -4013,8 +3988,8 @@ mod tests {
         app: &mut App,
         capacity: usize,
     ) -> (UnixStream, Sender<Incoming>, Receiver<Vec<u8>>) {
-        app.init_resource::<OpeningPresentation>()
-            .add_message::<ContinueWarning>();
+        support::place_at(app, NavigationSnapshot::in_game());
+        app.add_message::<ContinueWarning>();
         let (socket, peer) = UnixStream::pair().expect("local test peer");
         let (incoming, receiver) = mpsc::channel();
         let (outgoing, output) = mpsc::sync_channel(capacity);
@@ -4371,8 +4346,8 @@ mod tests {
         app.insert_resource(client)
             .insert_resource(session)
             .insert_resource(PrimaryView::Organizer)
-            .init_resource::<ObserverUiState>()
-            .init_resource::<OpeningPresentation>();
+            .init_resource::<ObserverUiState>();
+        support::place_at(&mut app, NavigationSnapshot::warning());
         let reviewed = status_frame(&mut app, 1);
         check_installed_status(&reviewed, &expected_view);
         assert_eq!(
@@ -4450,11 +4425,7 @@ mod tests {
             .insert_resource(session)
             .insert_resource(client)
             .insert_resource(PrimaryView::Organizer)
-            .insert_resource(ObserverUiState {
-                menu_open: false,
-                splash_visible: false,
-                ..default()
-            })
+            .init_resource::<ObserverUiState>()
             .insert_resource(
                 CountyAtlas::parse(include_bytes!(concat!(
                     env!("CARGO_MANIFEST_DIR"),
@@ -4466,9 +4437,10 @@ mod tests {
             .init_resource::<InputFocus>()
             .init_resource::<ButtonInput<KeyCode>>()
             .init_resource::<ObserverKeyboardClaim>()
-            .init_resource::<OpeningPresentation>()
             .add_message::<ObserverCommand>()
+            .add_message::<Navigate>()
             .add_message::<ContinueWarning>();
+            support::place_at(&mut app, NavigationSnapshot::in_game());
             ui::install(&mut app);
             let (socket, _peer) = UnixStream::pair().expect("fixture sockets");
             let (incoming, receiver) = mpsc::channel();
@@ -4536,6 +4508,7 @@ mod tests {
             .init_resource::<OpeningPresentation>()
             .init_resource::<PrimaryView>()
             .add_message::<OrganizerAction>()
+            .add_message::<Navigate>()
             .add_message::<ContinueWarning>()
             .add_message::<ProductionSkip>()
             .add_observer(crate::observer_title::continue_requested)
@@ -4593,10 +4566,10 @@ mod tests {
                 reply["event"], "applied",
                 "adapter_first={adapter_first}: {reply}"
             );
-            assert_eq!(reply["state"]["opening_stage"], "Production");
+            assert_eq!(wire_tests::stage_word(&reply), "Production");
             assert_eq!(
-                app.world().resource::<OpeningPresentation>().stage,
-                OpeningStage::Title,
+                support::position(&app),
+                NavigationSnapshot::title_home(),
                 "the real presentation may progress after the handler is acknowledged"
             );
             app.update();
@@ -4626,11 +4599,8 @@ mod tests {
                 reply["event"], "applied",
                 "adapter_first={adapter_first}: {reply}"
             );
-            assert_eq!(reply["state"]["menu_open"], false);
-            assert_eq!(
-                app.world().resource::<OpeningPresentation>().stage,
-                OpeningStage::Game
-            );
+            assert!(!wire_tests::menu_word(&reply));
+            assert_eq!(support::position(&app), NavigationSnapshot::in_game());
             assert!(
                 requests.try_recv().is_err(),
                 "opening controls must not advance the economy"
@@ -4824,10 +4794,10 @@ mod tests {
             .insert_resource(client)
             .insert_resource(InputWitness(original))
             .init_resource::<ObserverUiState>()
-            .init_resource::<OpeningPresentation>()
             .init_resource::<PrimaryView>()
             .init_resource::<Verdict>()
             .add_systems(Update, inspect);
+        support::place_at(&mut app, NavigationSnapshot::warning());
         app.update();
         assert_eq!(app.world().resource::<Verdict>().0, None);
         app.world_mut()
@@ -4979,10 +4949,11 @@ mod tests {
     fn stale_scope_and_failed_playback_enqueue_do_not_claim_a_pause() {
         let (mut app, requests, _child) = crate::observer_io::tests::quit_app();
         crate::observer_io::tests::install_playback(&mut app);
-        app.world_mut().resource_mut::<ObserverUiState>().menu_open = false;
+        support::place_at(&mut app, NavigationSnapshot::in_game());
         app.init_resource::<OrganizerClient>()
             .init_resource::<PrimaryView>()
-            .add_message::<OrganizerAction>();
+            .add_message::<OrganizerAction>()
+            .add_message::<Navigate>();
         let (_peer, inputs, _outputs) = amount_control_transport(&mut app, 4);
         app.world_mut()
             .resource_mut::<Time>()
@@ -5126,7 +5097,7 @@ mod tests {
 
     fn prepare_playback_at_eight(app: &mut App) {
         crate::observer_io::tests::install_playback(app);
-        app.world_mut().resource_mut::<ObserverUiState>().menu_open = false;
+        support::place_at(app, NavigationSnapshot::in_game());
         {
             let mut session = app.world_mut().resource_mut::<ObserverSession>();
             session.ready(8, Some(format!("{:064x}", 8)));
@@ -5138,7 +5109,8 @@ mod tests {
         }
         app.init_resource::<OrganizerClient>()
             .init_resource::<PrimaryView>()
-            .add_message::<OrganizerAction>();
+            .add_message::<OrganizerAction>()
+            .add_message::<Navigate>();
     }
 
     #[test]
@@ -5280,11 +5252,11 @@ mod tests {
     #[test]
     fn playback_controls_use_ordinary_idempotent_handlers_during_pending_install() {
         let (mut app, requests) = crate::observer_io::tests::command_app();
-        app.world_mut().resource_mut::<ObserverUiState>().menu_open = false;
+        support::place_at(&mut app, NavigationSnapshot::in_game());
         app.init_resource::<OrganizerClient>()
-            .init_resource::<OpeningPresentation>()
             .init_resource::<PrimaryView>()
             .add_message::<OrganizerAction>()
+            .add_message::<Navigate>()
             .add_message::<ContinueWarning>()
             .configure_sets(
                 Update,
@@ -5351,8 +5323,7 @@ mod tests {
     fn disclosed_inquiry_control_selects_exact_dated_report_and_keeps_draft() {
         use babylon_persistence::runtime_session::{OrganizerObservation, OrganizerReport};
         let (mut app, _, draft) = ui::tests::dossier_navigation_fixture();
-        app.init_resource::<OpeningPresentation>()
-            .add_message::<ContinueWarning>();
+        app.add_message::<ContinueWarning>();
         {
             let campaign = *app.world().resource::<ObserverSession>().campaign.as_uuid();
             let mut session = app.world_mut().resource_mut::<ObserverSession>();
@@ -5422,11 +5393,14 @@ mod tests {
         assert_eq!(ui::tests::draft_debug(&app), draft);
     }
     #[test]
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the test drives the whole shell evidence path in one place"
+    )]
     fn organizer_shell_evidence_opens_real_report_and_preserves_subject_and_draft() {
         use babylon_persistence::runtime_session::{OrganizerObservation, OrganizerReport};
         let (mut app, _, draft) = ui::tests::dossier_navigation_fixture();
-        app.init_resource::<OpeningPresentation>()
-            .init_resource::<ObserverFrame>()
+        app.init_resource::<ObserverFrame>()
             .init_resource::<ProductionNavigation>()
             .init_resource::<ObserverFeedback>()
             .add_message::<ContinueWarning>()

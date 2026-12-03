@@ -29,34 +29,21 @@ path = "src/main.rs"
 dynamic_linking = ["bevy/dynamic_linking"]
 
 [dependencies]
-# Preserve Bevy 0.18's 2d/3d/ui/audio defaults without Bevy's optional texture
-# codecs: `3d` expands to `3d_api`, whose `ktx2`/`smaa_luts`/`tonemapping_luts`
-# and `zstd_rust` members are what pull a zstd backend into bevy_image. The
-# client ships no .ktx2 texture and uses neither SMAA nor a LUT tonemapper (both
-# Camera3d spawns declare `Tonemapping` explicitly), so those features stay off
-# and bevy_image resolves no zstd/ruzstd crate at all. Bevy 0.20's `2d`
-# aggregate no longer carries `ui` or `audio`; both are named here.
-bevy = { version = "0.20.1", default-features = false, features = [
-    "2d",
-    "audio",
-    "bevy_anti_alias",
-    "bevy_gltf",
-    "bevy_light",
-    "bevy_mikktspace",
-    "bevy_pbr",
-    "gltf_animation",
-    "morph",
-    "morph_animation",
-    "ui",
-    "webp",
-] }
+bevy = { workspace = true }
 babylon-circuit-worlds = { path = "../babylon-circuit-worlds" }
 babylon-kernel = { path = "../babylon-kernel" }
 babylon-material-circuit = { path = "../babylon-material-circuit" }
+# The interface kit: theme tokens and the cut parts a screen is built from.
+babylon-interface = { path = "../babylon-interface" }
 # Archive commands use the confined fog-safe reader. The explicit economy
 # status command uses the separately provisioned full-observer reader, as does
 # the window's full-observer view. Neither receives a writer capability.
 babylon-persistence = { path = "../babylon-persistence" }
+# The in-game wiki resolves an Archive workplace subject to its economy site
+# by recomputing the authored actor id (the SHA-256 prefix of the canonical
+# stable-element key) over business subjects the observer snapshot already
+# returns; babylon-graph owns that canonical encoding.
+babylon-graph = { path = "../babylon-graph" }
 earcut = "0.4.11"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
 serde_json = "1"
@@ -81,7 +68,6 @@ hypergraph-rs-bevy = { git = "https://github.com/percy-raskova/hypergraph-rs.git
 # only accepts a `Player` from that same crate version.
 rodio = { version = "0.22", default-features = false, features = ["playback"] }
 babylon-tick = { path = "../babylon-tick" }
-babylon-graph = { path = "../babylon-graph" }
 babylon-bsl = { path = "../babylon-bsl" }
 # PER-23 Slice 3 live proof: the dossier CLI test clones the disposable
 # runtime template, commits real ticks, installs the Archive + reader-role

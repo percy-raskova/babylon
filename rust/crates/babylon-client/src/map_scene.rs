@@ -7,9 +7,10 @@ use super::{
 use crate::atlas::CountyAtlas;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::map::CountyMapScope;
+use crate::navigation::Navigation;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
-use crate::observer_ui::{ObserverUiState, ObserverViewport};
+use crate::observer_ui::ObserverViewport;
 use crate::production::PrimaryView;
 use crate::tessellate::Tessellation;
 use bevy::camera::visibility::RenderLayers;
@@ -326,7 +327,7 @@ fn spawn_insets(commands: &mut Commands, atlas: &CountyAtlas, counties: &[usize]
 pub(super) struct InsetPlacement<'w, 's> {
     view: Res<'w, PrimaryView>,
     exclusions: Res<'w, MapLabelExclusions>,
-    ui: Res<'w, ObserverUiState>,
+    position: Navigation<'w>,
     viewport: Res<'w, ObserverViewport>,
     scale: Res<'w, UiScale>,
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
@@ -344,10 +345,7 @@ pub(super) struct InsetPlacement<'w, 's> {
 }
 
 pub(super) fn place_geographic_labels(mut placement: InsetPlacement) {
-    let active = !placement.ui.menu_open
-        && !placement.ui.splash_visible
-        && !placement.ui.comparison_open
-        && placement.ui.disclosure.is_none();
+    let active = placement.position.world_clear();
     let mut county_labels = Vec::new();
     for (label, computed, mut node, mut visibility) in &mut placement.labels {
         let rect = if active && label.view == *placement.view {
@@ -421,6 +419,54 @@ pub(super) fn fit_orbit(orbit: &mut MapOrbit, extent: Vec2, aspect: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot};
+
+    #[test]
+    fn geographic_names_are_placed_only_in_a_live_world_with_no_popover() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(NavigationPlugin)
+            .insert_resource(PrimaryView::Map)
+            .init_resource::<MapLabelExclusions>()
+            .insert_resource(ObserverViewport(Some(projection_fixture::VIEWPORT)))
+            .insert_resource(UiScale(1.0))
+            .add_systems(Update, place_geographic_labels);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.world_mut().spawn(projection_fixture::map_camera());
+        let label = app
+            .world_mut()
+            .spawn((
+                GeographicLabel {
+                    anchor: Vec3::ZERO,
+                    view: PrimaryView::Map,
+                },
+                ComputedNode {
+                    size: Vec2::new(60.0, 20.0),
+                    ..default()
+                },
+                Node::default(),
+                Visibility::Hidden,
+            ))
+            .id();
+        for position in projection_fixture::covered_positions()
+            .into_iter()
+            .chain([NavigationSnapshot::in_game()])
+        {
+            let placed = position == NavigationSnapshot::in_game();
+            support::put_at(&mut app, position);
+            app.update();
+            assert_eq!(
+                *app.world().get::<Visibility>(label).expect("the label"),
+                if placed {
+                    Visibility::Visible
+                } else {
+                    Visibility::Hidden
+                },
+                "geographic name at {position:?}"
+            );
+        }
+    }
+
     #[test]
     fn national_camera_fits_corners_and_keeps_maximum_pan_zoom_finite() {
         let extent = Vec2::new(4625.4, 4310.3);
@@ -453,5 +499,53 @@ mod tests {
                 assert!(camera.distance(corner) < camera_far(extent, &orbit));
             }
         }
+    }
+}
+
+/// A camera that places the world origin at the centre of a 1000 by 800 viewport, for tests of
+/// systems that project labels and symbols.
+#[cfg(test)]
+pub(super) mod projection_fixture {
+    use super::ObserverMapCamera;
+    use crate::navigation::NavigationSnapshot;
+    use bevy::camera::{ComputedCameraValues, RenderTargetInfo};
+    use bevy::prelude::*;
+
+    /// Every position where the world is not live with no popover over it.
+    pub(in super::super) fn covered_positions() -> Vec<NavigationSnapshot> {
+        crate::navigation::support::positions()
+            .into_iter()
+            .filter(|position| !position.world_clear())
+            .collect()
+    }
+
+    /// The viewport the camera projects into.
+    pub(in super::super) const VIEWPORT: Rect = Rect {
+        min: Vec2::ZERO,
+        max: Vec2::new(1000.0, 800.0),
+    };
+
+    /// The camera, five units back from the origin and looking at it.
+    pub(in super::super) fn map_camera() -> impl Bundle {
+        (
+            ObserverMapCamera,
+            Camera {
+                computed: ComputedCameraValues {
+                    clip_from_view: bevy::math::proj::perspective(
+                        std::f32::consts::FRAC_PI_4,
+                        1.25,
+                        0.1,
+                        100.0,
+                    ),
+                    target_info: Some(RenderTargetInfo {
+                        physical_size: UVec2::new(1000, 800),
+                        scale_factor: 1.0,
+                    }),
+                    ..default()
+                },
+                ..default()
+            },
+            Transform::from_xyz(0.0, 0.0, 5.0),
+        )
     }
 }

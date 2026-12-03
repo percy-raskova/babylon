@@ -9,10 +9,11 @@ use super::workspace::ALL_PRACTICES;
 use super::workspace_copy::{self as copy, Bulletin, DatedLink, Destination};
 use super::{presentation, OrganizerInspector};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::navigation::PopoverKind;
 use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
-use crate::observer_ui::{ObserverCommand, ObserverDisclosure, ObserverFontRole};
+use crate::observer_ui::{ObserverCommand, ObserverFontRole};
 use crate::production::PrimaryView;
 use crate::production::ProductionCommand;
 use crate::ui::{self as widgets, Interaction};
@@ -161,7 +162,7 @@ fn masthead(root: &mut ChildSpawnerCommands) {
             crate::observer_ui::button(
                 row,
                 "Time",
-                ObserverCommand::Disclosure(ObserverDisclosure::Time),
+                ObserverCommand::Disclosure(PopoverKind::TimeControls),
             );
             crate::observer_ui::button(row, "Menu", ObserverCommand::Menu);
         });

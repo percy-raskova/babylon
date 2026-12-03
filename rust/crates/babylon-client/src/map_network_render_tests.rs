@@ -1,6 +1,7 @@
 //! The ordinary unavailable heading must contain every wrapped native glyph.
 
 use super::NetworkProjection;
+use crate::navigation::{support, NavigationSnapshot};
 use crate::observer_ui::{NetworkSector, ObserverUiState};
 use crate::production::PrimaryView;
 use bevy::prelude::*;
@@ -33,8 +34,6 @@ fn rendered_unavailable_network_notice_fits_above_its_divider_at_all_native_fits
             .insert_resource(super::super::tests::fixture().0)
             .insert_resource(ObserverUiState {
                 larger_interface: larger,
-                menu_open: false,
-                splash_visible: false,
                 ..default()
             })
             .add_systems(
@@ -42,6 +41,7 @@ fn rendered_unavailable_network_notice_fits_above_its_divider_at_all_native_fits
                 bevy::ui::widget::text_system.after(bevy::ui::ui_layout_system),
             );
         crate::observer_ui::tests::install_resource_header_fixture(&mut app, viewport);
+        support::place_at(&mut app, NavigationSnapshot::in_game());
         let leaf = app
             .world_mut()
             .spawn(super::heading_bundle(

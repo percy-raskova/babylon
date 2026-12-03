@@ -6,6 +6,7 @@ use babylon_client::decision_surface::{
     DecisionSurfaceContract, DecisionSurfaceRole, DeclaredSurface, SurfaceAction, SurfaceId,
     SHIPPED_SURFACE_MANIFEST,
 };
+use babylon_client::navigation::{Navigate, NavigationPlugin};
 use babylon_client::observer_audio::ObserverAudioSettings;
 use bevy::asset::AssetPlugin;
 use bevy::image::ImagePlugin;
@@ -16,6 +17,19 @@ use bevy::window::ExitCondition;
 use std::collections::HashSet;
 use std::time::Duration;
 use uuid::Uuid;
+
+/// Opens the live world the way the player does: through the warning, the introduction and a launch.
+fn open_the_live_world(app: &mut App) {
+    for intent in [
+        Navigate::ContinueWarning,
+        Navigate::FinishIntro,
+        Navigate::BeginLaunch,
+        Navigate::LaunchReady,
+    ] {
+        app.world_mut().write_message(intent);
+        app.update();
+    }
+}
 
 fn observer_app() -> App {
     use babylon_client::observer::{ObserverSession, SessionPhase};
@@ -75,6 +89,8 @@ fn observer_app() -> App {
         production: Some(production_observation()),
     });
     app.add_plugins(babylon_client::visual_assets::VisualAssetsPlugin)
+        // The plugins below send intents; the reducer applies them.
+        .add_plugins(NavigationPlugin)
         .add_plugins(babylon_client::map::MapPlugin)
         .add_plugins(babylon_client::observer_ui::ObserverShellPlugin)
         .add_plugins(babylon_client::observer_map3d::ObserverMap3dPlugin)
@@ -83,6 +99,7 @@ fn observer_app() -> App {
         .add_plugins(babylon_client::observer_history::ObserverHistoryPlugin)
         .add_plugins(babylon_client::organizer::OrganizerPlugin)
         .add_plugins(babylon_client::ui::dossier_card::DossierCardPlugin)
+        .add_plugins(babylon_client::wiki::page::WikiPlugin)
         .add_plugins(babylon_client::session_log::SessionLogPlugin)
         .init_resource::<ObserverAudioSettings>()
         .init_resource::<UiScale>()
@@ -104,12 +121,10 @@ fn observer_app() -> App {
         );
     app.finish();
     app.update();
-    {
-        let mut ui = app.world_mut().resource_mut::<ObserverUiState>();
-        ui.splash_visible = false;
-        ui.menu_open = false;
-        ui.history_open = true;
-    }
+    open_the_live_world(&mut app);
+    app.world_mut()
+        .resource_mut::<ObserverUiState>()
+        .history_open = true;
     // World now waits for an explicit cohort choice before drawing shipments
     // or production. Exercise that same command in the shipped composition.
     let context = app.world().resource::<ObserverSession>().context();
@@ -466,6 +481,7 @@ fn every_shipped_visual_entity_declares_a_manifest_surface() {
         SurfaceId::ObserverShell,
         SurfaceId::ObserverProduction,
         SurfaceId::OrganizerWorkspace,
+        SurfaceId::ArchiveWiki,
     ]);
     assert_eq!(observer_ids, observer_surfaces);
 

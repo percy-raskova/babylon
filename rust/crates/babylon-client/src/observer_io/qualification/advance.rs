@@ -344,7 +344,7 @@ mod tests {
     use crate::observer_io::tests as io_tests;
 
     use crate::observer_io::RuntimePipe;
-    use crate::observer_ui::{ObserverCommand, ObserverUiState};
+    use crate::observer_ui::ObserverCommand;
     use crate::organizer::OrganizerClient;
     use babylon_persistence::runtime_session::{
         RuntimeSessionRequest, RuntimeSessionResponse, RuntimeSessionTail,
@@ -371,9 +371,6 @@ mod tests {
                     .resource_mut::<Time>()
                     .advance_by(Duration::from_secs(1));
             }
-            app.world_mut()
-                .resource_mut::<ObserverUiState>()
-                .splash_visible = false;
             app.world_mut()
                 .resource_mut::<Messages<ObserverCommand>>()
                 .write(if automated {

@@ -7,6 +7,7 @@ use super::{
     RoadSegments,
 };
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::navigation::Navigation;
 use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
@@ -478,13 +479,8 @@ fn spawn_network_nodes(
     }
 }
 
-fn usable(ui: &ObserverUiState, view: PrimaryView) -> bool {
-    view == PrimaryView::Map
-        && ui.road_layer == RoadLayer::EconomyNetwork
-        && !ui.menu_open
-        && !ui.splash_visible
-        && !ui.comparison_open
-        && ui.disclosure.is_none()
+fn usable(ui: &ObserverUiState, position: &Navigation, view: PrimaryView) -> bool {
+    view == PrimaryView::Map && ui.road_layer == RoadLayer::EconomyNetwork && position.world_clear()
 }
 
 fn hover_node(
@@ -492,10 +488,11 @@ fn hover_node(
     nodes: Query<&EconomyNode>,
     mut hovered: ResMut<HoveredNode>,
     ui: Res<ObserverUiState>,
+    navigation: Navigation,
     view: Res<PrimaryView>,
     session: Res<ObserverSession>,
 ) {
-    if !usable(&ui, *view) {
+    if !usable(&ui, &navigation, *view) {
         return;
     }
     if let Ok(node) = nodes.get(event.entity) {
@@ -517,10 +514,11 @@ fn select_node(
     nodes: Query<&EconomyNode>,
     mut commands: MessageWriter<ProductionCommand>,
     ui: Res<ObserverUiState>,
+    navigation: Navigation,
     view: Res<PrimaryView>,
     session: Res<ObserverSession>,
 ) {
-    if event.button != PointerButton::Primary || !usable(&ui, *view) {
+    if event.button != PointerButton::Primary || !usable(&ui, &navigation, *view) {
         return;
     }
     if let Ok(node) = nodes.get(event.entity) {
@@ -554,7 +552,11 @@ struct NetworkLabelPlacement<'w, 's> {
 }
 
 fn place_network_labels(mut placement: NetworkLabelPlacement) {
-    let active = usable(&placement.observation.ui, *placement.observation.view);
+    let active = usable(
+        &placement.observation.ui,
+        &placement.observation.position,
+        *placement.observation.view,
+    );
     for (label, computed, mut node, mut visibility) in &mut placement.labels {
         let focused = match &label.key {
             NodeKey::Site(id) => {
@@ -620,7 +622,7 @@ fn frame_network(
     };
     let key = (observation.session.campaign, county);
     if *framed == Some(key)
-        || !usable(&observation.ui, *observation.view)
+        || !usable(&observation.ui, &observation.position, *observation.view)
         || super::disclosed_snapshot(&observation.frame, &observation.session).is_none()
     {
         return;
@@ -659,13 +661,14 @@ pub(super) fn install(app: &mut App) {
 
 fn place_legend(
     ui: Res<ObserverUiState>,
+    navigation: Navigation,
     view: Res<PrimaryView>,
     viewport: Res<ObserverViewport>,
     scale: Res<UiScale>,
     mut legends: Query<(&mut Node, &mut Visibility), With<NetworkLegend>>,
 ) {
     for (mut node, mut visibility) in &mut legends {
-        let bounds = viewport.0.filter(|_| usable(&ui, *view));
+        let bounds = viewport.0.filter(|_| usable(&ui, &navigation, *view));
         visibility.set_if_neq(if bounds.is_some() {
             Visibility::Visible
         } else {
@@ -688,10 +691,94 @@ mod tests {
     use super::super::tests;
     use super::*;
     use crate::map_economy_lens::MaterialGoodKey;
+    use crate::navigation::{support, NavigationSnapshot};
     use crate::observer::Perspective;
     use crate::observer::SessionPhase;
+    use crate::observer_map3d::scene::projection_fixture;
     use crate::observer_ui::ObserverFrame;
     use babylon_persistence::observer_reader::ObserverVisibility;
+
+    /// Runs the economy network at `position`: its legend, whether the camera framed it, and how
+    /// many node labels show.
+    fn economy_network_at(position: NavigationSnapshot) -> (Visibility, bool, usize) {
+        let mut app = super::super::tests::road_layer_app();
+        *app.world_mut().resource_mut::<ObserverUiState>() = ObserverUiState::default();
+        app.insert_resource(ObserverViewport(Some(Rect::new(15.0, 100.0, 780.0, 620.0))));
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.world_mut().spawn(projection_fixture::map_camera());
+        support::put_at(&mut app, position);
+        let before = app.world().resource::<MapOrbit>().distance;
+        for _ in 0..3 {
+            app.update();
+        }
+        let key = NodeKey::Site("hovered".into());
+        app.world_mut().spawn((
+            EconomyLabel {
+                key: key.clone(),
+                position: Vec3::ZERO,
+            },
+            ComputedNode {
+                size: Vec2::new(60.0, 20.0),
+                ..default()
+            },
+            Node::default(),
+            Visibility::Hidden,
+        ));
+        app.world_mut().resource_mut::<HoveredNode>().0 = Some(key);
+        app.update();
+        let world = app.world_mut();
+        let legend = *world
+            .query_filtered::<&Visibility, With<NetworkLegend>>()
+            .single(world)
+            .expect("the network legend");
+        let shown = world
+            .query_filtered::<&Visibility, With<EconomyLabel>>()
+            .iter(world)
+            .filter(|visibility| **visibility == Visibility::Visible)
+            .count();
+        let framed = world.resource::<MapOrbit>().distance.to_bits() != before.to_bits();
+        (legend, framed, shown)
+    }
+
+    #[test]
+    fn the_economy_network_is_framed_labelled_and_legended_only_in_a_live_world_with_no_popover() {
+        let (legend, framed, shown) = economy_network_at(NavigationSnapshot::in_game());
+        assert_eq!(legend, Visibility::Visible, "the live legend");
+        assert!(framed, "the live world frames the network");
+        assert_eq!(shown, 1, "the hovered node shows its label");
+        for position in projection_fixture::covered_positions() {
+            assert_eq!(
+                economy_network_at(position),
+                (Visibility::Hidden, false, 0),
+                "the economy network at {position:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_move_of_the_position_clears_the_hovered_node() {
+        let mut app = super::super::tests::road_layer_app();
+        *app.world_mut().resource_mut::<ObserverUiState>() = ObserverUiState::default();
+        support::put_at(&mut app, NavigationSnapshot::in_game());
+        for _ in 0..3 {
+            app.update();
+        }
+        let key = NodeKey::Site("hovered".into());
+        app.world_mut().resource_mut::<HoveredNode>().0 = Some(key.clone());
+        app.update();
+        assert_eq!(
+            app.world().resource::<HoveredNode>().0,
+            Some(key),
+            "a frame with no move keeps the hover"
+        );
+        support::put_at(&mut app, NavigationSnapshot::pause_menu());
+        app.update();
+        assert_eq!(
+            app.world().resource::<HoveredNode>().0,
+            None,
+            "a move of the position clears the hover"
+        );
+    }
 
     fn retail_fixture() -> (ObserverSession, ObserverFrame, CountyAnchors) {
         let (session, mut frame, anchors) = tests::fixture();

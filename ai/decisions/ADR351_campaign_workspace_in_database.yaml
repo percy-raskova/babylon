@@ -1,0 +1,95 @@
+ADR351_campaign_workspace_in_database:
+  title: Save the player's campaign workspace in the database
+  date: '2026-11-29'
+  status: accepted
+  issue: PER-372
+  evidence_class: Designed
+  authority:
+    - >-
+      The Director ruled on 2026-11-29. Asked "Should the player's per-campaign workspace
+      (last page, bookmarks, watchlist) be saved in the database: yes, in the database, or not yet?",
+      the Director answered "Yes, in the database".
+    - >-
+      The design-system work session asked the question and relayed the answer to this lane to
+      record. This record rests on that relay.
+    - >-
+      The Director ruled on 2026-11-29 who writes the workspace. Asked to choose between a
+      save-workspace command over the pipe and a narrow database role for the client, the Director
+      chose "Engine command". The agent asked the question in this lane's session.
+    - The proposals below are the agent's and are not ruled.
+  context: |
+    ADR350 gives the client one state tree. It does not say which part of that
+    tree survives when the player closes a campaign and opens it again.
+
+    The database on dev at 56483608e holds part of this. The table
+    babylon_meta.watchlist fits the watchlist. The tables babylon_meta.jumplist
+    and babylon_meta.breadcrumb hold the Archive's navigation history, as
+    program 24 planned them: a jump list and a breadcrumb trail. Each of the
+    three holds a campaign, a position and a text entity identity, and the
+    persistence crate has typed reads and atomic replaces for each one in
+    metadata.rs.
+
+    No table holds bookmarks, the open page, the workspace or a rail. Whether
+    the last page is the last breadcrumb is not ruled.
+
+    No client code calls those reads or replaces. The client connects as an
+    observer role, holds no SQL write, and sends intent to the runtime over a
+    pipe.
+
+    The client already saves two things in local files, each with an atomic
+    write. campaign_browser saves which campaign to continue under the
+    personal state directory (XDG_STATE_HOME, or .local/state in the home
+    directory, then babylon/observer-campaign). organizer/draft.rs saves the
+    organizer's personal drafts. No code found saves interface size, reduced
+    motion or volume.
+  decision: |
+    The player's workspace in a campaign is saved in the database: the last
+    page, the bookmarks and the watchlist.
+
+    The engine process writes it. The client sends a save-workspace command
+    over the runtime pipe, as it sends its other intent. The client gets no
+    database write and no new database role, so Rust keeps the only write to
+    game-managed PostgreSQL. Nothing saves while no engine is connected.
+
+    This record adds no table and no command yet. Stage 3 of ADR350 is the
+    first stage that needs them. Bookmarks and the last page need storage that
+    does not exist yet. Do not put them in the jump list or the breadcrumb
+    trail to avoid a new table.
+  open_questions: |
+    What the player sees when the workspace cannot save because no engine is
+    connected. The table that holds bookmarks and the last page. Both belong
+    to the stage 3 design.
+  proposals: |
+    The agent proposes these. None is ruled.
+
+    - Save only what sits under Workspace in the state tree, the current
+      subject, the three lists and the open wiki page. Never save an overlay, a
+      menu, a popover, the comparison or SessionPhase.
+    - Keep the workspace in babylon_meta. No hash includes it and the engine
+      never reads it.
+    - Restore is a request that the navigation reducer can refuse. It checks
+      the request against the known-only reader first, so a subject selected in
+      the full view cannot show itself when the campaign reopens in play
+      (UI-09).
+    - Preferences for one machine go in a local file under the personal state
+      directory that the client already uses, not in the database. Colours and
+      fonts stay in the repository.
+    - Save the workspace and rail at stage 3. Save the subject and the three
+      lists at stage 5, where the text entity identity of the lists becomes the
+      one subject identity.
+  consequences: |
+    A campaign can reopen where the player left it once the command exists.
+
+    The client stays without a database write. A workspace change made while
+    no engine is connected is not saved.
+
+    Until stage 3, the three tables stay unused by the client.
+  verification: |
+    When the command exists: close a campaign with a page, a bookmark and a
+    watchlist entry, reopen it, and read all three back. Reopen a campaign
+    saved in the full view as a play campaign and show that no full-view
+    subject appears. Show that the world hash is equal with and without a
+    saved workspace.
+  related:
+    - ADR350_client_interface_architecture
+    - ADR256_same_window_campaign_lifecycle

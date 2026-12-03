@@ -77,7 +77,9 @@ encoding:
     household wants 7 where 6 is written, and the wants tail after the market tail;
     a market policy that plans from spare money writes 8 first, then the bytes the same catalog writes without it;
     a market policy that asks for adjustments writes 9 first, then its rules, then the bytes the same catalog
-    writes without them
+    writes without them;
+    a market policy that takes service inputs from the market writes 14 first, right after the domain bytes and
+    before every other version, then the bytes the same catalog writes without it; 13 is left to rule A5
 
 state_field_order:
   - period
@@ -135,6 +137,9 @@ catalog_row_field_order:
   # catalog (catalog version 8), then the bytes the same catalog writes without it.
   # A market policy that asks for adjustments adds no tail either: it writes u16 9, the count as u16 and each
   # rule's tag as u8 (a restart then its periods of outlay as u64) before every other byte (catalog version 9).
+  # A market policy that takes service inputs from the market adds no tail: it writes u16 14 right after the
+  # domain bytes and their 0, before every other version (catalog version 14), then the bytes the same catalog
+  # writes without it. Version 13 is left to rule A5.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -210,8 +215,23 @@ market_clearing:
     a product left out of the order of paying, a catalog without an order, and a world without money share in
     proportion as before; a product in the order has no seller with a fixed price
   P13_asking: >-
-    a catalog gets the rule only by naming an order of paying, A6 only by setting plans_from_spare_money, and the
-    rules of ADR314 only by naming them in adjustments
+    a catalog gets the rule only by naming an order of paying, A6 only by setting plans_from_spare_money, the
+    rules of ADR314 only by naming them in adjustments, and service inputs from the market only by setting
+    service_inputs_from_the_market
+  PER370_service_inputs_from_the_market: >-
+    three parts under one asking. (1) In its stage every provider of a product in the order of paying offers what
+    its plan can make, and its batches are cut to what was admitted. After the stage's markets have cleared, what
+    a business asked of its provider of a service input and was not admitted is offered to the other providers
+    of the product with units left, the lowest posted price first and the lower site id on a tie, at that
+    provider's posted price, in whole units, as far as the buyer's cash pays, buyers in the order of the
+    requests (buyer, product, provider); only where the buyer's own provider has nothing left after its market.
+    Each sale is its own funded order and receipt, asked and admitted for what was sold, and counts in the
+    provider's plan as an order funded before the stage. Households, wants and public provision are not
+    re-matched. (2) The bound on hiring reads for each service input in the order of paying what every provider
+    of the product plans for the next period within its capacity, capped by the sum of the maker's rows' caps
+    (each the lower of quantity_per_period and maximum_purchase), in place of what its own providers offer it.
+    (3) A business's request for a service input carries no cash floor. A catalog that does not set the flag
+    admits, bounds and writes as before
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

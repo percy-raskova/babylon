@@ -19,6 +19,11 @@ pub struct MarketClearingPolicy {
     /// Rule A6 (ADR314): a workplace with more money than one period of what it pays out plans for
     /// what was asked of it, as far as that money carries. `false` keeps today's plans and bytes.
     pub plans_from_spare_money: bool,
+    /// Service inputs from the market (PER-370): what a business asked of its provider of a service input and
+    /// was not admitted is offered to the other providers of the product that have units left; the bound on
+    /// hiring reads what every provider of the product plans; and the row's cash floor is not applied.
+    /// `false` keeps today's admission, bound and bytes.
+    pub service_inputs_from_the_market: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

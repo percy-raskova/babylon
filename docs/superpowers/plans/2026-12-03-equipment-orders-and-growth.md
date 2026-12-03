@@ -97,8 +97,9 @@ unit test pins the refusal, and the built rule never offers a buyer itself.
 installed equipment sets the cap, which can stretch with hours and intensity. Nothing props production at its
 opening level in either direction.
 
-**Rule.** "The labour employed" is the hours a workplace's people attended in the period (its labour row
-after attendance is funded).
+**Rule.** "The labour employed" was first built as the hours a workplace's people attended in the period.
+The follow-up of 2026-12-03 changed the goods part to the labour the standing plan asks (see "As rebuilt"
+below).
 
 1. *Service inputs* are bought inside the period, after hiring. Under the flag a business's request for a
    service input is the need of the batches committed to its labour, with no ceiling: `quantity_per_period` and
@@ -124,7 +125,9 @@ after attendance is funded).
 **Open choices made.**
 
 1. *Hours attended, not the plan and not the commitment.* The plan was probed and was worse. The commitment
-   is cut by short inputs, so a target that followed it would fall with every shortage.
+   is cut by short inputs, so a target that followed it would fall with every shortage. **Overturned by
+   measurement in the follow-up:** sized to the hours attended the country fell to 72,907.3 thousand at work at
+   close 13; sized to the standing plan it holds 105,219.5.
 2. *One batch at least.* Without it a workplace with no people and no stock could never ask for people again.
    One batch is the technical minimum of production; it is not an opening figure.
 3. *Not built: stretching the cap with hours and intensity.* Equipment sets the cap today
@@ -132,7 +135,26 @@ after attendance is funded).
    PER-375) and is not in the four parts.
 4. *Not touched: `InvestmentPolicy.maximum_installed_units`.* It is also sized to the opening workforce and
    caps the machines a process may hold. It is not among the ceilings the ruling names, so it stays. It is
-   reported, with a count of the processes at it.
+   reported, with a count of the processes at it. **The follow-up sets it aside under its own flag**,
+   `equipment_without_opening_ceiling` (catalog version 19).
+
+**As rebuilt in the follow-up (branch `feature/PER-379-equipment-grows`).**
+
+- *Goods inputs (same flag, version 17).* `need` is now the use of the batches the standing plan asks labour
+  for: the plan's batches that the process's capacity can run in the next period, as many as the site's cash
+  at the restocking pays for in a batch's wages and stored inputs (the site's processes in order of id, each
+  after the ones before it), and at least one. The restocking runs before the next plan is made, so the plan
+  read is the standing one, as in part 3. Three diagnostic runs of thirteen periods, on code that was not
+  kept, placed the fall: with the goods part switched off and the service part kept, 111,217.6 thousand at
+  work at close 13 (the mend alone: 109,520.0); with only the maximum purchase sized to the hours attended and
+  the target stock left at the opening's, 88,721.6; with both sized, 72,907.3.
+- *Equipment without the opening's ceiling (version 19).* The aim of the equipment decision is
+  `ceil(planned batches / batches_per_unit_per_period)` or the replacement target where that is more;
+  `maximum_installed_units` is not read. Orders stay bounded by `maximum_purchase_per_period`, the earnings
+  budget, the buyer's cash and the makers' stock. The field and its validation stay. A plan is itself held
+  within what the installed equipment runs wherever the engine makes it (rule A6, the bound on hiring), so the
+  flag asks for more machines only where a plan the market set stands above the equipment; in the country that
+  moved the count by about a tenth of one percent.
 
 ### Part 2: the buyer's money leaves circulation at delivery (built last)
 

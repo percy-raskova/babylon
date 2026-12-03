@@ -17,6 +17,7 @@ use super::super::SupplyPath;
 use super::super::UnitId;
 
 use crate::valuation::CostClose;
+use crate::CircuitAccounting;
 use crate::MaterialCatalog;
 
 use super::super::merchant_admission;
@@ -130,10 +131,28 @@ impl OutboundSelection<'_> {
     }
 }
 
+/// The units of an order a maker may be asked for. Where equipment is paid at delivery (`funded_only`) they are
+/// the units the order's principal has funded and that were not sent; else every unit not sent.
+fn askable(state: &MaterialCircuitState, row: &OrderRow, funded_only: bool) -> u64 {
+    let unsent = row.ordered - row.shipped;
+    if !funded_only {
+        return unsent;
+    }
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return unsent;
+    };
+    let funded = economy
+        .book
+        .purchase(OutboundOrderId::Delivery(row.order_id))
+        .map_or(0, |principal| principal.quantity);
+    unsent.min(funded.saturating_sub(row.shipped))
+}
+
 pub(in crate::transition) fn outbound_orders(
     state: &MaterialCircuitState,
     routes: &BTreeMap<SupplierKey, SupplyPath>,
     selection: &OutboundSelection<'_>,
+    funded_only: bool,
 ) -> Vec<OutboundOrder> {
     let shipments = state.orders.iter().map(|row| {
         let route = routes
@@ -147,7 +166,7 @@ pub(in crate::transition) fn outbound_orders(
         OutboundOrder {
             id: OutboundOrderId::Delivery(row.order_id),
             stock: (row.supplier_site_id, row.good_id, row.unit_id),
-            requested: row.ordered - row.shipped,
+            requested: askable(state, row, funded_only),
             eligible: route.is_some(),
             included: selection.includes(OutboundOrderId::Delivery(row.order_id)),
             route,
@@ -793,7 +812,12 @@ pub(in crate::transition) fn dispatch_orders_with_aid(
         receipts: aid_receipts,
     } = aid;
     let routes = super::super::supplier_routes(catalog);
-    let orders = outbound_orders(state, &routes, selection);
+    let orders = outbound_orders(
+        state,
+        &routes,
+        selection,
+        crate::equipment::delivery::asked_for(catalog),
+    );
     let mut groups = resource_groups(catalog, state, &orders)?;
     add_aid_requests(catalog, state, aid, orders.len(), &mut groups)?;
     let count = orders

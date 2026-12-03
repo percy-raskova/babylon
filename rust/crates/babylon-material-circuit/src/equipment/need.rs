@@ -1,0 +1,199 @@
+//! The need of a period (PER-379, part 3): what a site's standing plan costs it in wages and inputs.
+//!
+//! The equipment decision of a market policy that sets `equipment_from_free_cash` buys only from cash above
+//! this need. The decision runs before the next plan is made, so the plan read is the standing one, within what
+//! the site's equipment can run in the next period. Every number is whole.
+
+use std::collections::BTreeMap;
+
+use super::Result;
+use crate::{
+    CircuitAccounting, GoodId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState, SiteId,
+    UnitId,
+};
+
+/// One seller's product: the site, the good and the unit.
+type Product = (SiteId, GoodId, UnitId);
+
+/// Whether the catalog's market policy asks for equipment from free cash.
+pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.equipment_from_free_cash)
+}
+
+/// The price of a unit over rows of `(weight, price)`: `ceil(sum(weight x price) / sum of weights)`, the
+/// largest price where no row has a weight, and nothing where there is no row.
+///
+/// # Errors
+/// `Arithmetic` for a sum that does not fit.
+pub(crate) fn weighted_price(rows: &[(u64, i128)]) -> Result<i128> {
+    let mut weights = 0_i128;
+    let mut sum = 0_i128;
+    for &(weight, price) in rows {
+        weights = weights
+            .checked_add(i128::from(weight))
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        sum = i128::from(weight)
+            .checked_mul(price)
+            .and_then(|weighted| sum.checked_add(weighted))
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    if weights == 0 {
+        return Ok(rows.iter().map(|&(_, price)| price).max().unwrap_or(0));
+    }
+    let whole = sum / weights;
+    Ok(if sum % weights > 0 { whole + 1 } else { whole })
+}
+
+/// What each buyer pays a unit of each input: a service input over its policy rows weighted by their caps, a
+/// goods input over its restocking rows weighted by their maximum purchases. A row whose seller posts no
+/// price is left out.
+fn input_prices(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<Product, i128>> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Ok(BTreeMap::new());
+    };
+    let Some(recurring) = economy.recurring.as_ref() else {
+        return Ok(BTreeMap::new());
+    };
+    let posted: BTreeMap<Product, i128> = recurring
+        .offers
+        .iter()
+        .map(|row| {
+            (
+                (row.site_id, row.good_id, row.unit_id),
+                row.unit_price.micro_units(),
+            )
+        })
+        .collect();
+    let mut rows: BTreeMap<Product, Vec<(u64, i128)>> = BTreeMap::new();
+    for row in &catalog.service_inputs {
+        if let Some(&price) = posted.get(&(row.provider_site_id, row.good_id, row.unit_id)) {
+            rows.entry((row.buyer_site_id, row.good_id, row.unit_id))
+                .or_default()
+                .push((row.quantity_per_period, price));
+        }
+    }
+    for row in &recurring.replenishment {
+        if let Some(&price) = posted.get(&(row.supplier_site_id, row.good_id, row.unit_id)) {
+            rows.entry((row.buyer_site_id, row.good_id, row.unit_id))
+                .or_default()
+                .push((row.maximum_purchase, price));
+        }
+    }
+    rows.into_iter()
+        .map(|(key, rows)| Ok((key, weighted_price(&rows)?)))
+        .collect()
+}
+
+/// The need of a period of every site with a process: over its processes, the batches of the standing plan
+/// that its equipment can run in the next period, times what a batch costs in wages and in inputs at their
+/// prices. An input the site has no priced row for costs nothing.
+///
+/// # Errors
+/// `Arithmetic` for a sum that does not fit; the circuit's own refusals of a capacity read.
+pub(crate) fn of_sites(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<SiteId, i128>> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Ok(BTreeMap::new());
+    };
+    let Some(recurring) = economy.recurring.as_ref() else {
+        return Ok(BTreeMap::new());
+    };
+    let next_period = state
+        .period
+        .checked_add(1)
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    let wages = crate::recurring::spare_money::wages(economy, state.period)?;
+    let prices = input_prices(catalog, state)?;
+    let plans: BTreeMap<_, u64> = recurring
+        .production
+        .iter()
+        .map(|row| (row.process_id, row.planned_batches))
+        .collect();
+    let mut per_batch: BTreeMap<_, i128> = BTreeMap::new();
+    let sites: BTreeMap<_, SiteId> = catalog
+        .process_outputs
+        .iter()
+        .map(|row| (row.process_id, row.site_id))
+        .collect();
+    for row in &catalog.labor_coefficients {
+        let Some(&site) = sites.get(&row.process_id) else {
+            continue;
+        };
+        let wage = wages.get(&(site, row.unit_id)).copied().unwrap_or(0);
+        add_cost(&mut per_batch, row.process_id, row.quantity_per_batch, wage)?;
+    }
+    for row in &catalog.input_coefficients {
+        let Some(&site) = sites.get(&row.process_id) else {
+            continue;
+        };
+        let price = prices
+            .get(&(site, row.good_id, row.unit_id))
+            .copied()
+            .unwrap_or(0);
+        add_cost(
+            &mut per_batch,
+            row.process_id,
+            row.quantity_per_batch,
+            price,
+        )?;
+    }
+    let mut need: BTreeMap<SiteId, i128> = BTreeMap::new();
+    for (&process, &site) in &sites {
+        let planned = plans.get(&process).copied().unwrap_or(0);
+        let cost = per_batch.get(&process).copied().unwrap_or(0);
+        if planned == 0 || cost == 0 {
+            continue;
+        }
+        let capacity =
+            crate::capacity::process_available(catalog, state, process, site, next_period)?;
+        let entry = need.entry(site).or_insert(0);
+        *entry = i128::from(planned.min(capacity))
+            .checked_mul(cost)
+            .and_then(|cost| entry.checked_add(cost))
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    Ok(need)
+}
+
+fn add_cost<K: Ord>(
+    costs: &mut BTreeMap<K, i128>,
+    key: K,
+    quantity: u64,
+    price: i128,
+) -> Result<()> {
+    let entry = costs.entry(key).or_insert(0);
+    *entry = i128::from(quantity)
+        .checked_mul(price)
+        .and_then(|cost| entry.checked_add(cost))
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::weighted_price;
+
+    #[test]
+    fn the_weighted_price_is_rounded_up() {
+        assert_eq!(
+            weighted_price(&[(70, 10_000_000), (30, 4_000_000)]),
+            Ok(8_200_000)
+        );
+        assert_eq!(weighted_price(&[(2, 10), (1, 11)]), Ok(11));
+        assert_eq!(weighted_price(&[(5, 7_654_321)]), Ok(7_654_321));
+    }
+
+    #[test]
+    fn rows_without_weight_take_the_largest_price_and_no_row_costs_nothing() {
+        assert_eq!(weighted_price(&[(0, 3), (0, 9)]), Ok(9));
+        assert_eq!(weighted_price(&[]), Ok(0));
+    }
+}

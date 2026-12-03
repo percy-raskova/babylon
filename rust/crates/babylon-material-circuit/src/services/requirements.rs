@@ -139,6 +139,15 @@ pub(crate) fn input_requirements(
     Ok(result)
 }
 
+/// Whether the catalog's market policy lets inputs follow the labour employed (PER-379): a business's rows of a
+/// service input then share its requirement by their weights and cap nothing.
+pub(crate) fn follows_labour(catalog: &MaterialCatalog) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.inputs_follow_labour)
+}
+
 /// A buyer's requirement of one service shared over its rows of that service, in the rows' order (provider id):
 /// the requirement, capped at the sum of the rows' caps (`quantity_per_period`), times a row's cap over that sum,
 /// rounded down; the units left over one each to the rows with the largest remainders, the lower provider id on a
@@ -147,32 +156,8 @@ pub(crate) fn input_requirements(
 /// # Errors
 /// `Arithmetic` on overflow; `ServiceInvariant` for no row.
 pub(crate) fn input_shares(requirement: u128, rows: &[&ServiceInputPolicy]) -> Result<Vec<u64>> {
-    if rows.is_empty() {
-        return Err(MaterialCircuitError::ServiceInvariant);
-    }
     let caps = total_caps(rows)?;
-    let dealt = requirement.min(caps);
-    let mut shares = Vec::with_capacity(rows.len());
-    let mut remainders = Vec::with_capacity(rows.len());
-    let mut floors = 0_u128;
-    for (index, row) in rows.iter().enumerate() {
-        let product = dealt
-            .checked_mul(u128::from(row.quantity_per_period))
-            .ok_or(MaterialCircuitError::Arithmetic)?;
-        let floor = product.checked_div(caps).unwrap_or(0);
-        let remainder = product.checked_rem(caps).unwrap_or(0);
-        floors = floors
-            .checked_add(floor)
-            .ok_or(MaterialCircuitError::Arithmetic)?;
-        shares.push(floor);
-        remainders.push((std::cmp::Reverse(remainder), index));
-    }
-    remainders.sort_unstable();
-    let left = usize::try_from(dealt - floors).map_err(|_| MaterialCircuitError::Arithmetic)?;
-    for &(_, index) in remainders.iter().take(left) {
-        shares[index] += 1;
-    }
-    shares
+    dealt_by_weight(requirement.min(caps), rows)?
         .iter()
         .zip(rows)
         .map(|(share, row)| {
@@ -180,6 +165,50 @@ pub(crate) fn input_shares(requirement: u128, rows: &[&ServiceInputPolicy]) -> R
                 .map_err(|_| MaterialCircuitError::Arithmetic)
         })
         .collect()
+}
+
+/// A buyer's whole requirement of one service shared over its rows by their weights (`quantity_per_period`), with
+/// no cap (PER-379): the requirement times a row's weight over the sum of the weights, rounded down; the units
+/// left over one each to the rows with the largest remainders, the lower provider id on a tie. With one row, the
+/// requirement.
+/// # Errors
+/// `Arithmetic` on overflow or for a share that does not fit; `ServiceInvariant` for no row.
+pub(crate) fn uncapped_shares(requirement: u128, rows: &[&ServiceInputPolicy]) -> Result<Vec<u64>> {
+    dealt_by_weight(requirement, rows)?
+        .into_iter()
+        .map(|share| u64::try_from(share).map_err(|_| MaterialCircuitError::Arithmetic))
+        .collect()
+}
+
+/// `dealt` units over the rows by their weights, by largest remainder; nothing where the weights sum to zero.
+fn dealt_by_weight(dealt: u128, rows: &[&ServiceInputPolicy]) -> Result<Vec<u128>> {
+    if rows.is_empty() {
+        return Err(MaterialCircuitError::ServiceInvariant);
+    }
+    let caps = total_caps(rows)?;
+    if caps == 0 {
+        return Ok(vec![0; rows.len()]);
+    }
+    let mut shares = Vec::with_capacity(rows.len());
+    let mut remainders = Vec::with_capacity(rows.len());
+    let mut floors = 0_u128;
+    for (index, row) in rows.iter().enumerate() {
+        let product = dealt
+            .checked_mul(u128::from(row.quantity_per_period))
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let floor = product / caps;
+        floors = floors
+            .checked_add(floor)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        shares.push(floor);
+        remainders.push((std::cmp::Reverse(product % caps), index));
+    }
+    remainders.sort_unstable();
+    let left = usize::try_from(dealt - floors).map_err(|_| MaterialCircuitError::Arithmetic)?;
+    for &(_, index) in remainders.iter().take(left) {
+        shares[index] += 1;
+    }
+    Ok(shares)
 }
 
 /// The sum of the rows' caps.
@@ -191,13 +220,15 @@ fn total_caps(rows: &[&ServiceInputPolicy]) -> Result<u128> {
 }
 
 /// Every row's share, by (buyer, provider, good, unit), built once per planning boundary from `input_requirements`.
-/// Captured policy quantities cap the recipe-derived requirement; they do not create demand.
+/// Captured policy quantities cap the recipe-derived requirement; they do not create demand. Where inputs follow
+/// the labour employed (PER-379) they cap nothing and only share it.
 /// # Errors
 /// `Arithmetic` on overflow.
 pub(crate) fn required_inputs(
     catalog: &MaterialCatalog,
     requirements: &InputRequirements,
 ) -> Result<BTreeMap<(SiteId, SiteId, GoodId, UnitId), u64>> {
+    let uncapped = follows_labour(catalog);
     let mut groups: BTreeMap<(SiteId, GoodId, UnitId), Vec<&ServiceInputPolicy>> = BTreeMap::new();
     for row in &catalog.service_inputs {
         groups
@@ -209,7 +240,12 @@ pub(crate) fn required_inputs(
     for (key, mut rows) in groups {
         rows.sort_by_key(|row| row.provider_site_id);
         let requirement = requirements.get(&key).copied().unwrap_or(0);
-        for (row, share) in rows.iter().zip(input_shares(requirement, &rows)?) {
+        let shares = if uncapped {
+            uncapped_shares(requirement, &rows)?
+        } else {
+            input_shares(requirement, &rows)?
+        };
+        for (row, share) in rows.iter().zip(shares) {
             result.insert((key.0, row.provider_site_id, key.1, key.2), share);
         }
     }
@@ -313,6 +349,20 @@ mod tests {
             [Ok(vec![10]), Ok(vec![25]), Ok(vec![25])]
         );
         assert_eq!(shares(5, &[]), Err(MaterialCircuitError::ServiceInvariant));
+    }
+
+    #[test]
+    fn a_requirement_without_a_ceiling_is_shared_whole_by_the_weights() {
+        let refs = |rows: &[ServiceInputPolicy]| -> Result<Vec<u64>> {
+            uncapped_shares(250, &rows.iter().collect::<Vec<_>>())
+        };
+        // Two and a half times the caps, and a maximum under a share: neither cuts it.
+        assert_eq!(refs(&[row(10, 70, 20), row(11, 30, 30)]), Ok(vec![175, 75]));
+        assert_eq!(refs(&[row(10, 40, 25)]), Ok(vec![250]));
+        // The unit left over goes to the larger remainder, then to the lower provider id.
+        let thirds = [row(10, 1, 1), row(11, 1, 1), row(12, 1, 1)];
+        assert_eq!(refs(&thirds), Ok(vec![84, 83, 83]));
+        assert_eq!(refs(&[]), Err(MaterialCircuitError::ServiceInvariant));
     }
 
     fn can_give(rows: &[ServiceInputPolicy], available: &[u64]) -> Result<u64> {

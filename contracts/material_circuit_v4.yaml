@@ -79,7 +79,10 @@ encoding:
     a market policy that asks for adjustments writes 9 first, then its rules, then the bytes the same catalog
     writes without them;
     a market policy that takes service inputs from the market writes 14 first, right after the domain bytes and
-    before every other version, then the bytes the same catalog writes without it; 13 is left to rule A5
+    before every other version, then the bytes the same catalog writes without it; 13 is left to rule A5;
+    a market policy that sets a rule of PER-379 writes its version right after 14's place, in rising order (15
+    equipment from free cash, 16 equipment from any maker, 17 inputs follow labour, 18 equipment paid at
+    delivery), before every other version, then the bytes the same catalog writes without it
 
 state_field_order:
   - period
@@ -140,6 +143,10 @@ catalog_row_field_order:
   # A market policy that takes service inputs from the market adds no tail: it writes u16 14 right after the
   # domain bytes and their 0, before every other version (catalog version 14), then the bytes the same catalog
   # writes without it. Version 13 is left to rule A5.
+  # A market policy that sets a rule of PER-379 adds no tail either: it writes u16 15 (equipment_from_free_cash),
+  # 16 (equipment_from_any_maker), 17 (inputs_follow_labour) or 18 (equipment_paid_at_delivery) right after the
+  # domain bytes, their 0 and 14 where that is written, each that is set, in rising order (catalog versions 15
+  # to 18), then the bytes the same catalog writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -216,8 +223,9 @@ market_clearing:
     proportion as before; a product in the order has no seller with a fixed price
   P13_asking: >-
     a catalog gets the rule only by naming an order of paying, A6 only by setting plans_from_spare_money, the
-    rules of ADR314 only by naming them in adjustments, and service inputs from the market only by setting
-    service_inputs_from_the_market
+    rules of ADR314 only by naming them in adjustments, service inputs from the market only by setting
+    service_inputs_from_the_market, and each rule of PER-379 only by setting its own flag
+    (equipment_from_free_cash, equipment_from_any_maker, inputs_follow_labour, equipment_paid_at_delivery)
   PER370_service_inputs_from_the_market: >-
     three parts under one asking. (1) In its stage every provider of a product in the order of paying offers what
     its plan can make, and its batches are cut to what was admitted. After the stage's markets have cleared, what
@@ -232,6 +240,61 @@ market_clearing:
     (each the lower of quantity_per_period and maximum_purchase), in place of what its own providers offer it.
     (3) A business's request for a service input carries no cash floor. A catalog that does not set the flag
     admits, bounds and writes as before
+  PER379_equipment_from_free_cash: >-
+    the cash that may buy equipment at a close is the site's cash, less its investment policy's cash floor, less
+    the site's need of a period, never under zero. The need of a period is the sum over the site's processes of
+    batches x (each labour coefficient x the pair's wage + each input coefficient x the input's price). Batches
+    are the planned batches of the standing plan (the decision runs before the next plan is made), no more than
+    the process's equipment can run in the next period. The wage is the one the bound on hiring reads. An
+    input's price is the quantity-weighted posted price, rounded up, over the site's rows of the input whose
+    seller posts a price: a service input's rows weighted by quantity_per_period, a goods input's restocking
+    rows by maximum_purchase; the largest price where no row has a weight; nothing where there is no row. The
+    units admitted stay whole machines, so cash under one machine's price orders none and the need is asked
+    again at the next close. free_cash of the receipt is that cash. A catalog that does not set the flag decides
+    and writes as before
+  PER379_equipment_from_any_maker: >-
+    at each close, before the equipment decisions, the units of the equipment orders of the close before
+    (equipment_purchase_order_id of the period before and each policy's process) that their makers did not send
+    are withdrawn: the order shrinks to the units sent, the money reserved for the rest returns to the buyer, and
+    an order of which nothing was sent leaves no row. Each decision then chooses its maker among the suppliers of
+    the catalog's supply ways for the buyer's site and the equipment good that post a price, the buyer itself
+    never; the policy's supplier_site_id is not read. A maker's spare stock is its stock of the good less the
+    units ordered of it and not sent, the orders of this pass in the order of the policies among them, and may be
+    under zero. The makers are tried at their posted prices, the cheapest first and the lower site id at one
+    price; the units admitted are reckoned at each maker's price, and the first maker whose spare stock covers
+    them gets the order. Where none covers them the order goes to the maker with the most spare stock, the
+    cheaper then the lower site id on a tie. A buyer with no such maker is refused (EquipmentInvariant). The
+    receipt's supplier_site_id and unit_price are the chosen maker's. A catalog that does not set the flag
+    orders from the policy's supplier and withdraws nothing, as before
+  PER379_inputs_follow_labour: >-
+    (1) A business's rows of a service input cap nothing: its requirement of the input, the need of the batches
+    of the plan read, is shared whole over its rows by their quantity_per_period as weights (floors, then one
+    unit each to the largest remainders, the lower provider id on a tie); maximum_purchase is not read. This is
+    the request made in the period for the batches committed, and the grant counted when the next plan is made.
+    (2) In the bound on hiring and in the restart test a row's quantity_per_period and maximum_purchase no longer
+    cut what a provider offers a buyer, and under service_inputs_from_the_market a maker may have what the
+    market's providers plan. (3) At each restocking the pass reads a copy of the restocking rows in which the rows
+    of a stored input of a process at the buyer are multiplied by need / opening need, rounded up, target_stock
+    and maximum_purchase alike. need is the sum over the site's processes that take labour of batches x the
+    input's coefficient, batches being the hours the site's people attended in the period over the process's
+    hours a batch, the least over its kinds of labour, and at least one. opening need is the sum of the
+    maximum_purchase of the buyer's rows of the good. Rows of a good no such process uses, and rows whose
+    opening need is zero, are read as stored. The stored rows do not change. A catalog that does not set the
+    flag caps, bounds and restocks as before
+  PER379_equipment_paid_at_delivery: >-
+    an equipment order reserves no money when it is made: the decision is bounded by the buyer's cash as before
+    and the order row is written with no purchase principal. In each close, before the pass that sends every
+    standing order, each delivery order whose principal holds fewer units than were ordered is funded, in order
+    of order id, for as many of the missing units as the buyer's cash pays: at the principal's unit price where
+    the order has one, else at the supplier's posted price, with which a principal is opened; an order whose
+    supplier posts no price is not funded. In that pass and in the pass of new deliveries a supplier is asked,
+    for a delivery order, only the units its principal holds that were not sent. After the first pass the money
+    of the funded units that were not sent returns to the buyer, and a principal of which no unit was ever sent
+    leaves the book. So a principal holds exactly the units sent: a local hand-over is settled in the same
+    close, and a routed lot stays in the order's reserve until it arrives or is lost, as before. A valid state
+    may hold, for a delivery order, a principal whose quantity is the units sent, or none where nothing was
+    sent. Under equipment_from_any_maker the withdrawal of unsent units returns only money that is reserved for
+    them. A catalog that does not set the flag reserves the whole order when it is made and admits no other form
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

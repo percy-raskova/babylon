@@ -82,6 +82,8 @@ pub(crate) struct Restock {
     pub by_shares: bool,
     /// Each supplier's cap in every buyer's rows; empty keeps the buyer's `wanted` for all.
     pub caps: Vec<u64>,
+    /// The policy's switch: inputs follow the labour employed (PER-379).
+    pub follow_labour: bool,
 }
 
 pub(crate) fn supplier_site(index: usize) -> SiteId {
@@ -141,6 +143,7 @@ impl Restock {
             paying_order: Some(vec![INPUT]),
             by_shares: false,
             caps: vec![],
+            follow_labour: false,
         }
     }
 
@@ -273,6 +276,10 @@ impl Restock {
                 .map(|order| MarketClearingPolicy {
                     plans_from_spare_money: false,
                     service_inputs_from_the_market: false,
+                    equipment_from_free_cash: false,
+                    equipment_from_any_maker: false,
+                    inputs_follow_labour: self.follow_labour,
+                    equipment_paid_at_delivery: false,
                     restock_by_shares: self.by_shares,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

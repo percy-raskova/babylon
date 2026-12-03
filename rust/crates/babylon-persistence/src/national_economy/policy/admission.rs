@@ -70,6 +70,7 @@ struct RawPolicy {
     luxury_scale: Option<RawLuxuryScale>,
     place_grants: Option<Vec<RawPlaceGrant>>,
     opening_custom: Option<RawOpeningCustom>,
+    equipment_ways: Option<RawEquipmentWays>,
     counterpart: BTreeMap<String, RawProfile>,
     dependency: RawDependency,
 }
@@ -314,6 +315,27 @@ struct RawHouseholdTime {
     unmet_hours_per_unit: BTreeMap<String, u64>,
 }
 
+/// The `[equipment_ways]` table as written (PER-379).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawEquipmentWays {
+    makers: u8,
+}
+
+/// The most makers a process may be given a way to.
+const MOST_EQUIPMENT_WAYS: u8 = 8;
+
+/// The makers a home process gets a way to: admitted under schema 8 only, from 2 to 8.
+fn equipment_ways(raw: Option<RawEquipmentWays>, trades: TradeSet) -> Result<Option<u8>, Error> {
+    let Some(raw) = raw else {
+        return Ok(None);
+    };
+    if trades != TradeSet::Twelve || !(2..=MOST_EQUIPMENT_WAYS).contains(&raw.makers) {
+        return Err(Error::Profile("equipment_ways".to_owned()));
+    }
+    Ok(Some(raw.makers))
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawEquipment {
@@ -452,6 +474,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         country_services: keys.country_services,
         place_grants: keys.place_grants,
         opening_custom: keys.opening_custom,
+        equipment_ways: equipment_ways(raw.equipment_ways.take(), trades)?,
         map_basis: keys.map_basis,
         counterparts,
         dependency,

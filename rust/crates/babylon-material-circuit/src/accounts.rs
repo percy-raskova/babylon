@@ -480,6 +480,37 @@ impl MonetaryBook {
         Ok(receipt)
     }
 
+    /// Add units to a standing principal at its price: their money leaves the buyer's cash for the order's
+    /// reserve. For an order paid at delivery, whose principal holds the units funded so far.
+    /// # Errors
+    /// Refuses unknown orders, zero units, insufficient cash or overflow.
+    pub fn add_purchase_units(
+        &mut self,
+        order: OutboundOrderId,
+        units: u64,
+    ) -> Result<MoneyTransferReceipt, MonetaryError> {
+        let mut row = self.purchase(order)?.clone();
+        if units == 0 {
+            return Err(MonetaryError::ZeroQuantity);
+        }
+        row.quantity = row
+            .quantity
+            .checked_add(units)
+            .ok_or(MonetaryError::Arithmetic)?;
+        row.validate()?;
+        let amount = quantity_amount(units, row.unit_price)?;
+        let cash = self.cash_after_debit(row.buyer, amount)?;
+        let receipt = transfer_receipt(
+            MoneyTransferPurpose::PurchaseReservation(order),
+            MoneyLocation::Cash(row.buyer),
+            MoneyLocation::PurchaseReserve(order),
+            amount,
+        )?;
+        self.accounts.insert(row.buyer, cash);
+        self.purchases.insert(order, row);
+        Ok(receipt)
+    }
+
     /// Settle only newly accepted arrival or local-handoff quantity.
     ///
     /// The host must supply the physical order's cumulative delivered quantity,

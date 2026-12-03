@@ -42,6 +42,9 @@ mod many_sellers;
 #[path = "market_clearing/handling_blocks.rs"]
 mod handling_blocks;
 
+#[path = "market_clearing/sized_restocking.rs"]
+mod sized_restocking;
+
 #[path = "market_clearing/shared_providers.rs"]
 mod shared_providers;
 
@@ -50,6 +53,9 @@ mod sale_hours;
 
 #[path = "market_clearing/public_staff.rs"]
 mod public_staff;
+
+#[path = "market_clearing/follow_labour.rs"]
+mod follow_labour;
 
 #[path = "market_clearing/market_inputs.rs"]
 mod market_inputs;

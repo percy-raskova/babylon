@@ -234,24 +234,11 @@ pub(crate) fn validate(
     }
     validate_member_budgets(state, economy)?;
     validate_opening_shifts(&snapshot.shifts, state.period, &sites, &households)?;
-    if snapshot.purchases.len()
+    let unfunded = validate_delivery_purchases(catalog, state, &economy.book)?;
+    if snapshot.purchases.len() + unfunded
         != state.orders.len() + state.final_demand_orders.len() + state.service_orders.len()
     {
         return Err(MaterialCircuitError::PurchaseInvariant);
-    }
-    for order in &state.orders {
-        if order.realized != order.delivered {
-            return Err(MaterialCircuitError::PurchaseInvariant);
-        }
-        validate_purchase(
-            &economy.book,
-            OutboundOrderId::Delivery(order.order_id),
-            AccountId::Site(order.buyer_site_id),
-            AccountId::Site(order.supplier_site_id),
-            order.ordered,
-            order.delivered,
-            order.lost,
-        )?;
     }
     for order in &state.final_demand_orders {
         validate_purchase(
@@ -270,6 +257,43 @@ pub(crate) fn validate(
     crate::financial::validate(state)?;
     crate::recurring::validate(catalog, state)?;
     Ok(())
+}
+
+/// Every delivery order against its principal, and the number of orders that have none. Where equipment is
+/// paid at delivery (PER-379) an order's principal may hold the units sent and not the units ordered, and an
+/// order of which nothing was sent may have none; elsewhere every order has a principal of the units ordered.
+fn validate_delivery_purchases(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+    book: &MonetaryBook,
+) -> Result<usize, MaterialCircuitError> {
+    let at_delivery = crate::equipment::delivery::asked_for(catalog);
+    let mut unfunded = 0_usize;
+    for order in &state.orders {
+        if order.realized != order.delivered {
+            return Err(MaterialCircuitError::PurchaseInvariant);
+        }
+        let id = OutboundOrderId::Delivery(order.order_id);
+        let held = book.purchase(id).ok().map(|row| row.quantity);
+        if at_delivery && held.is_none() && order.shipped == 0 {
+            unfunded += 1;
+            continue;
+        }
+        let funded = match held {
+            Some(units) if at_delivery && units == order.shipped => units,
+            _ => order.ordered,
+        };
+        validate_purchase(
+            book,
+            id,
+            AccountId::Site(order.buyer_site_id),
+            AccountId::Site(order.supplier_site_id),
+            funded,
+            order.delivered,
+            order.lost,
+        )?;
+    }
+    Ok(unfunded)
 }
 
 pub(crate) fn validate_opening_shifts(
@@ -423,6 +447,10 @@ pub(crate) fn settle_deliveries(
     };
     for order in &state.orders {
         let id = OutboundOrderId::Delivery(order.order_id);
+        // An order paid at delivery of which nothing was sent has no principal and nothing to settle.
+        if order.shipped == 0 && economy.book.purchase(id).is_err() {
+            continue;
+        }
         if order.lost > economy.book.purchase(id)?.refunded {
             transfers.push(economy.book.refund_purchase(id, order.lost)?.transfer);
         }

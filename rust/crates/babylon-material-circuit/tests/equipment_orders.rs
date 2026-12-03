@@ -1,0 +1,13 @@
+//! The engine's tests of how equipment orders reach the makers of machines (PER-379).
+
+#[path = "equipment_orders/support.rs"]
+mod support;
+
+#[path = "equipment_orders/free_cash.rs"]
+mod free_cash;
+
+#[path = "equipment_orders/any_maker.rs"]
+mod any_maker;
+
+#[path = "equipment_orders/paid_at_delivery.rs"]
+mod paid_at_delivery;

@@ -33,6 +33,8 @@ mod targets;
 
 mod templates;
 
+mod ways;
+
 #[path = "opening/build.rs"]
 mod build;
 

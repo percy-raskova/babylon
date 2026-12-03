@@ -1,4 +1,5 @@
 //! Cash-limited ordinary purchases; replacement and expansion are decision evidence.
+use super::makers::Makers;
 use super::InvestmentPolicy;
 use super::InvestmentReceipt;
 use super::MaterialCircuitError;
@@ -53,11 +54,17 @@ struct Evidence {
     plans: BTreeMap<ProcessId, ProductionDemandPolicy>,
     offers: BTreeMap<(SiteId, GoodId, UnitId), Currency>,
     earnings: BTreeMap<SiteId, i128>,
+    /// Each site's need of a period, where the policy buys equipment from free cash (PER-379); else empty.
+    need: BTreeMap<SiteId, i128>,
+    /// The makers a buyer may choose, where any maker with stock may fill an order (PER-379); else none, and
+    /// the order goes to the maker of the policy.
+    makers: Option<Makers>,
 }
 impl Evidence {
     fn new(
         catalog: &MaterialCatalog,
         state: &MaterialCircuitState,
+        content: &ProductiveEquipment,
         position: &EquipmentPosition,
     ) -> Result<Self> {
         let stock: InventoryLedger = state
@@ -93,7 +100,16 @@ impl Evidence {
                 .map(|r| ((r.site_id, r.good_id, r.unit_id), r.unit_price))
                 .collect(),
             earnings: BTreeMap::new(),
+            need: if super::need::asked_for(catalog) {
+                super::need::of_sites(catalog, state)?
+            } else {
+                BTreeMap::new()
+            },
+            makers: None,
         };
+        if super::makers::asked_for(catalog) {
+            result.makers = Some(Makers::read(catalog, state, content, &result.offers)?);
+        }
         for pending in &position.pending {
             add(&mut result.pending, pending.process_id, pending.units)?;
         }
@@ -176,10 +192,6 @@ fn decision(
     portfolios: &CompanyInvestment,
 ) -> Result<InvestmentReceipt> {
     let (b, d) = content.definition(p.process_id)?;
-    let price = *evidence
-        .offers
-        .get(&(p.supplier_site_id, d.equipment_good_id, d.equipment_unit_id))
-        .ok_or(MaterialCircuitError::EquipmentInvariant)?;
     let position = evidence.position(content, &position.cohorts, p)?;
     let plan = evidence.plans.get(&p.process_id);
     let planned = plan.map_or(0, |r| r.planned_batches);
@@ -206,34 +218,53 @@ fn decision(
         )
         .min(p.maximum_purchase_per_period - replacement);
     let eligible = costs.investment_earnings(b.site_id)?.micro_units();
-    let available = evidence.earnings.entry(b.site_id).or_insert(eligible);
+    let available = *evidence.earnings.entry(b.site_id).or_insert(eligible);
     // Bounded bps and positive eligible make each term and their sum <= eligible.
     let fraction = eligible / 10000 * i128::from(p.expansion_earnings_fraction_bps)
         + (eligible % 10000) * i128::from(p.expansion_earnings_fraction_bps) / 10000;
-    let budget = (*available).min(fraction);
-    let expansion = u64::try_from((budget / price.micro_units()).min(i128::from(requested)))
-        .map_err(|_| MaterialCircuitError::Arithmetic)?;
+    let budget = available.min(fraction);
     let cash = book
         .cash(AccountId::Site(b.site_id))?
         .micro_units()
         .saturating_sub(p.cash_floor.micro_units())
+        .saturating_sub(evidence.need.get(&b.site_id).copied().unwrap_or(0))
         .max(0);
-    let desired = portfolios.desired(b.site_id, p.process_id, replacement, expansion, price)?;
-    let admitted = u64::try_from((cash / price.micro_units()).min(i128::from(desired)))
-        .map_err(|_| MaterialCircuitError::Arithmetic)?;
-    *available = available
-        .checked_sub(
-            i128::from(admitted.saturating_sub(replacement))
-                .checked_mul(price.micro_units())
-                .ok_or(MaterialCircuitError::Arithmetic)?,
-        )
+    // The units of a price: what the budget expands by, and what the cash admits of what is wanted.
+    let reckon = |price: Currency| -> Result<(u64, (u64, u64))> {
+        let expansion = u64::try_from((budget / price.micro_units()).min(i128::from(requested)))
+            .map_err(|_| MaterialCircuitError::Arithmetic)?;
+        let desired = portfolios.desired(b.site_id, p.process_id, replacement, expansion, price)?;
+        let admitted = u64::try_from((cash / price.micro_units()).min(i128::from(desired)))
+            .map_err(|_| MaterialCircuitError::Arithmetic)?;
+        Ok((admitted, (expansion, admitted)))
+    };
+    let machine = (d.equipment_good_id, d.equipment_unit_id);
+    let (supplier, price, (expansion, admitted)) = if let Some(makers) = &mut evidence.makers {
+        let chosen = makers.choose((b.site_id, machine.0, machine.1), reckon)?;
+        makers.take((chosen.0, machine.0, machine.1), chosen.2 .1)?;
+        chosen
+    } else {
+        let price = *evidence
+            .offers
+            .get(&(p.supplier_site_id, machine.0, machine.1))
+            .ok_or(MaterialCircuitError::EquipmentInvariant)?;
+        (p.supplier_site_id, price, reckon(price)?.1)
+    };
+    let spent = i128::from(admitted.saturating_sub(replacement))
+        .checked_mul(price.micro_units())
         .ok_or(MaterialCircuitError::Arithmetic)?;
+    evidence.earnings.insert(
+        b.site_id,
+        available
+            .checked_sub(spent)
+            .ok_or(MaterialCircuitError::Arithmetic)?,
+    );
     let row = InvestmentReceipt {
         period: evidence.period,
         order_id: equipment_purchase_order_id(evidence.period, p.process_id),
         process_id: p.process_id,
         site_id: b.site_id,
-        supplier_site_id: p.supplier_site_id,
+        supplier_site_id: supplier,
         installed_units: position.installed,
         pending_units: position.pending,
         on_hand_units: position.on_hand,
@@ -265,11 +296,15 @@ pub(crate) fn invest(
     if content.investment_policies.is_empty() {
         return Ok(vec![]);
     }
+    if super::makers::asked_for(catalog) {
+        super::makers::withdraw_unsent(content, state, transfers)?;
+    }
     let position = super::position(state).clone();
-    let mut evidence = Evidence::new(catalog, state, &position)?;
+    let mut evidence = Evidence::new(catalog, state, content, &position)?;
     let CircuitAccounting::Monetary(m) = &mut state.accounting else {
         return Err(MaterialCircuitError::EquipmentInvariant);
     };
+    let at_delivery = super::delivery::asked_for(catalog);
     let mut receipts = Vec::with_capacity(content.investment_policies.len());
     for p in &content.investment_policies {
         let row = decision(
@@ -292,18 +327,21 @@ pub(crate) fn invest(
                 state.service_orders.len(),
             )?;
             let (_, d) = content.definition(p.process_id)?;
-            transfers.push(m.book.reserve_purchase(PurchaseEscrow::new(
-                OutboundOrderId::Delivery(row.order_id),
-                AccountId::Site(row.site_id),
-                AccountId::Site(p.supplier_site_id),
-                row.admitted_units,
-                row.unit_price,
-            )?)?);
+            // An order paid at delivery reserves nothing: its money leaves when the maker sends (PER-379).
+            if !at_delivery {
+                transfers.push(m.book.reserve_purchase(PurchaseEscrow::new(
+                    OutboundOrderId::Delivery(row.order_id),
+                    AccountId::Site(row.site_id),
+                    AccountId::Site(row.supplier_site_id),
+                    row.admitted_units,
+                    row.unit_price,
+                )?)?);
+            }
             state.orders.push(OrderRow {
                 order_id: row.order_id,
                 access_mode: OrderAccessMode::CommoditySale,
                 buyer_site_id: row.site_id,
-                supplier_site_id: p.supplier_site_id,
+                supplier_site_id: row.supplier_site_id,
                 good_id: d.equipment_good_id,
                 unit_id: d.equipment_unit_id,
                 ordered: row.admitted_units,

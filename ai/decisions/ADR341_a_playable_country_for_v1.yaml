@@ -1,0 +1,171 @@
+ADR341_a_playable_country_for_v1:
+  title: What "playable" means for v1, as a testable finish line, and milestone 4 cut into buildable pieces
+  date: '2026-12-03'
+  status: accepted
+  issue: PER-366
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-12-03, in the project chat, asking for this record:
+        "lets take a moment to define playable, and break down piece number
+        4. lets do a back and forth interview". The game asked for: "an
+        engaging, entertaining, 4x political decision making strategy game
+        that's hyper realistic yet also fantasy, like the realism from its
+        grounding in real data is precisely what makes it engaging", with "a
+        whole ass economy going on behind the scenes and lawvere is how we do
+        it", businesses that "behave realistically", and "at least 1 option
+        in different categories, a meaningful \"tech tree\" which is a
+        political decision chronology DAG".
+    - >-
+        Director, 2026-12-03, on the player and the point: "The player is a
+        revolutionary organization trying to compete over winning over an
+        alliance based on class dynamics"; "the player is a fledgling
+        revolutionary cell trying to do a revolution in the united states";
+        "the correct decision ultimately is the MIM line, but the game has to
+        allow for different styles of play in order to be meaningful"; "the
+        meaning comes from the emergent nature of the game event system and
+        how the player responds to it"; "260 ticks is plenty of time"; "we
+        need some stochasticity dice rolls which is where lawvere's
+        probability comes into plya".
+    - >-
+        Director, 2026-12-03: "the actions advocated in the MIM line and
+        elsewhere in our documentation, is the correct play style because it
+        is the only play style that will both survive the threat environment
+        and also thrive and expand. everything else is structural pitfalls";
+        "the player is competing against the hegemony of settler colonial
+        capitalism"; "at year 20 end of game just return the world state";
+        "we should start building the game in god mode and add filters as we
+        go".
+    - >-
+        Director, 2026-12-03, on the State's tech tree: "a combination of the
+        budget and perceived threats"; on appropriating State tech: "you can
+        discard this idea"; on sizes (about a dozen doctrine nodes in four
+        trunks three deep, six State nodes nearly in a line): "approved"; on
+        capital: "capital does have a tech tree and that needs to be
+        reflected in land use, composition of capital, labor force,
+        equipment, machinery, etc. this is why the economy must be complex".
+    - >-
+        Director, 2026-12-03, in the thread that wrote this record: "agree
+        this is good for now, we can always iterate and refine later".
+    - >-
+        Director, 2026-12-03 18:10Z, in the project chat: "approve ADR341
+        and PR1104". This accepts the record as written. Every item marked
+        PROPOSED below is approved with it. Items marked OPEN stay open.
+    - >-
+        Director, 2026-12-03 18:10Z, on the economy: "i'll let you decide as
+        long as it makes an engaging, dynamic, and emergent game that will
+        draw people in". Under that delegation the coordinator decided
+        PER-378, PER-379 and PER-380 the same day (see P12).
+  context: |
+    On 2026-12-03 the Director chose the goal "a playable country" and Linear
+    was rebuilt around four milestones (AGENTS.md). Milestone 4, "A Wayne
+    organizer campaign on the country", had a drafted finish line of 13
+    periods, written by the lead and never ruled. The Director then held a
+    design interview in the project chat to say what playable means. This
+    record writes down the outcome.
+
+    The interview's rulings on events, the hex, the clock and god mode are
+    already recorded in ADR340 (PR #1102). This record does not repeat them
+    as decisions; it cites them and builds the finish line on them.
+
+    The full text is in two documents, kept apart as the Director's
+    documentation method asks:
+    `docs/superpowers/specs/2026-12-03-a-playable-country-explanation.md`
+    (why) and
+    `docs/superpowers/specs/2026-12-03-a-playable-country-reference.md`
+    (the definition, the acceptance tests, the schemas and the breakdown).
+  decision: |
+    Every item below carries one of four marks. RULED: the Director ruled
+    it. WELCOMED: the lead proposed it and the Director welcomed it. PROPOSED:
+    put to the Director or drafted here; approved with this record on
+    2026-12-03. OPEN: not settled; this record does not settle it.
+
+    P1. RULED. The v1 goal is a playable country: a 4X political decision
+    strategy game whose realism comes from real data, over a real economy in
+    which businesses behave like businesses. Lawvere's mathematics,
+    including his probability, is the glue.
+
+    P2. RULED. The player is a fledgling revolutionary organization in the
+    United States. The opponent is the hegemony of settler-colonial
+    capitalism. The MIM line is correct structurally: its practice is the
+    only one that survives the threat environment and expands. Every other
+    line is a structural pitfall. Nothing is scripted, and no line is
+    declared correct by label.
+
+    P3. RULED. A v1 campaign runs 260 periods (20 years of four-week
+    periods) from founding, ends, and returns the world state. The Party
+    clock stays the long-term plan (ADR340 D5).
+
+    P4. RULED. Development runs in god mode (ADR340 D4).
+
+    P5. RULED. The State has a tech tree in v1. It advances by a combination
+    of its budget and its perceived threat. The player cannot appropriate
+    State tech. Sizes: about twelve doctrine nodes (four trunks, three
+    deep) and six State nodes in nearly a straight line.
+
+    P6. RULED. Capital has a tech tree, reflected in land use, composition of
+    capital, labor force, equipment and machinery. The v1 form: a technique
+    is a node with a required equipment set, a labor requirement per unit
+    and a land footprint; it is adopted as an investment act out of realized
+    surplus; each industry has two techniques, the core and periphery pair;
+    adoption sends displaced labor to the reserve army at once; land use
+    changes only when a workplace opens or closes.
+
+    P7. WELCOMED. The six demo verbs and State repression, filed into the
+    3x3 grid, as ADR340's lead readings and AGENTS.md state. Agitate spreads
+    along hex adjacency; strike travels supply and employment edges.
+
+    P8. PROPOSED. The v1 start: Wayne County and Detroit, the MIM(P) circle,
+    Baseline Late-Empire.
+
+    P9. PROPOSED. One node schema for the doctrine, State and capital trees:
+    requires, excludes, cost, upkeep with decay toward the parent, and an
+    adoption act. A node changes the act schema and tags, never a numeric
+    bonus. The "political decision chronology DAG" is the doctrine DAG made
+    dated: the versioned record of adoptions.
+
+    P10. PROPOSED. Playable is reached when the reference document's
+    acceptance tests T1 to T9 pass. Milestone 4's finish line becomes that,
+    replacing the drafted 13 periods.
+
+    P11. PROPOSED. Milestone 4 is cut into the pieces M4.1 to M4.12 of the
+    reference document.
+
+    P12. OPEN: the doctrine model (the lead recommended a declared line and a
+    practiced line with tracked drift); which edge layer each act travels on
+    beyond agitate and strike; the costs of acts in Cadre, Money and
+    Supporters; whether the tick loop keeps
+    state out of Postgres; what perceived threat measures; what each
+    founding tendency's documented ending is inside 260 periods; and the
+    form in which the world state is returned.
+
+    P13. DECIDED UNDER DELEGATION (no longer open). PER-378, PER-379 and
+    PER-380, decided by the coordinator under the Director's delegation of
+    2026-12-03: any maker fills an equipment order, paid at delivery;
+    orders are bounded by the buyer's free cash; growth is not bounded by
+    the opening; abroad is a mirror economy; public accounts run set
+    budgets, with public debt.
+  consequences: |
+    Milestone 4 depends on milestone 1. Milestone 1 now requires the economy
+    to hold for 260 periods, and it does not yet: the buildable stack loses
+    about 1.1% a period, and no run passes period 22 until the equipment
+    cohort table stops filling. The repair thread owns that work. No piece
+    of milestone 4 that needs a full campaign can be accepted before it
+    lands.
+
+    The capital tree (P6) sits on equipment orders (PER-379, decided under
+    delegation: any maker fills an order, paid at delivery).
+
+    The drafted 13-period finish line on Linear's milestone 4 is replaced by
+    a pointer to the reference document's acceptance tests.
+  verification:
+    - The reference document's tests T1 to T9 pass on the national world.
+  related:
+    - ADR091_scale_lattice_amendment_u
+    - ADR177_verb_matrix_ratified_main_ruleset
+    - ADR187_article_v_3x3_ratified
+    - ADR317_field_and_particles
+    - ADR327_shared_custom_now_own_pace_agencies_as_agents
+    - ADR329_amendment_an_storms_and_dice
+    - ADR339_material_circuit_as_composable_phases
+    - ADR340_events_are_the_schema_agenda_items_god_mode_pages

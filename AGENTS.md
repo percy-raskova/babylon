@@ -12,19 +12,36 @@ or scientific reproduction. Theory constrains causes but does not predetermine
 results. Determinism proves computational identity, not scientific truth.
 Historical cases test causal signatures and counterfactual behavior. Bevy offers observer campaigns and a bounded native Wayne organizer loop.
 
-This checkout implements Gate 2. These four executable gates follow:
+Linear project P-PER-1 tracks the v1 goal, a playable country, in four
+milestones (the Director's ruling of 2026-12-03):
 
-<!-- Vale: each protected item is a governed gate name. -->
-<!-- vale ste.UnapprovedWords = NO -->
-<!-- vale Vale.Terms = NO -->
-<!-- vale ste.NounClusters = NO -->
-1. **PostgreSQL/H3/Archive decision-loop slice**
-1. **Productive & distributive circuit**
-1. **Player agency**
-1. **COVID emergence benchmark**
-<!-- vale Vale.Terms = YES -->
-<!-- vale ste.UnapprovedWords = YES -->
-<!-- vale ste.NounClusters = YES -->
+1. **The country holds.** The national economy supplies for 260 periods
+   (PER-370). Then the circuit becomes composable BSL phases (PER-377, ADR339).
+1. **Interface stage 3** (PER-372).
+1. **The pay fight** (PER-371, PER-375, PER-376).
+1. **A Wayne organizer campaign on the country** (PER-366, PER-369).
+
+ADR250's gate list stays as history in Linear's "Old plan" milestones. File new
+work under milestones 1 to 4.
+
+## Rulings of 2026-12-03
+
+- A v1 game runs 260 periods (20 years) from founding. Then it ends and returns
+  the world state. The Party clock in `docs/gameplay/2026-10-25-porch-02.md` §6
+  stays the long-term plan.
+- Development runs in god mode. A global debug setting shows everything. Add
+  player-knowledge filters one at a time later, not first.
+- The hex is where an action happens, not what the player aims at (Amendment U
+  in ADR091, ADR317). An action aims at a typed target.
+- Non-player actors act through the same act schema as the player. "Event"
+  names that schema. ADR340 (PR #1102) records the events design.
+- The 3x3 of ADR177 and ADR187 is the player-facing grammar (proposed in the
+  2026-12-03 interview, welcomed by the Director). The nine Rust
+  practices file into its cells. The demo makes six work: investigate, agitate,
+  organize, strike, mutual aid, and capital strike played by the business, plus
+  state repression. Blockade, occupation, and damage wait.
+- Still open: the doctrine and chronology structure, the State's tech tree, and
+  the economy design issues PER-378, PER-379, and PER-380.
 
 Read `CONSTITUTION.md` v4.5.0 before a change to game law. ADR221 maps its predecessors and preserves history. `ai/mantras.yaml` is the canonical machine-readable orientation.
 

@@ -119,10 +119,11 @@ for any other. Today the organizer admission sets the view while the title still
 5), and a sub-state cannot hold a value there. The reducer reads the session for it, as it
 reads whether the session can continue.
 
-## Open question: History in the organizer's workspace
+## Ruling R4: History in the organizer's workspace
 
-Found while building Task 2. It stops Tasks 3 and 4 until it is ruled. Tasks 5 and 6 do not
-depend on it.
+Found while building Task 2. The Director ruled on 2026-12-03, by decision card: **A**.
+`History` is a value of `OrganizerInspector`. Opening Trends closes an open inspector, and
+opening an inspector closes Trends. Back closes whichever is open.
 
 The organizer's board has a `Trends` button (`organizer/board.rs`) that sends
 `ObserverCommand::History`. `fit_viewport` in `observer_ui.rs` lays the History region over
@@ -212,6 +213,8 @@ sees, and B or C re-key about 500 call sites for no gain in behaviour. As built:
   player returns to production.
 - A visit to the title forgets the workspace (R2). "Continue" opens the campaign's own
   workspace with every rail closed.
+- In the organizer's workspace Trends and an inspector do not show together (R4). Opening one
+  closes the other, and Back closes the one that is open.
 - In a game the kit surfaces take the palette of the view (D6, R3): the pause menu of a game in
   the full view shows the observer palette.
 - Behind the comparison page the world is drawn as the workspace the campaign opens in (R2):

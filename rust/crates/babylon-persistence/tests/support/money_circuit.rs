@@ -683,6 +683,30 @@ fn offered(
     sums
 }
 
+/// What the period made, in micros at the prices posted at the open, from the figures of the OUTPUT lines.
+#[derive(Clone, Copy, Default)]
+pub struct Made {
+    /// Goods made by every kind of seller.
+    pub goods: i128,
+    /// Services made by every kind of seller, and the part of the private service providers.
+    pub services: i128,
+    pub private_services: i128,
+}
+
+/// The goods and the services made in the period.
+pub fn made(facts: &CircuitFacts, open: &CircuitOpen, stepped: &BenchPeriod) -> Made {
+    let sums = offered(facts, open, stepped);
+    let mut made = Made {
+        private_services: sums[Holder::Services.index()].service_made,
+        ..Made::default()
+    };
+    for holder in SELLERS {
+        made.goods += sums[holder.index()].goods_made;
+        made.services += sums[holder.index()].service_made;
+    }
+    made
+}
+
 /// What one kind of household needed and asked of the sellers, at the prices it was quoted.
 #[derive(Clone, Copy, Default)]
 struct Asked {

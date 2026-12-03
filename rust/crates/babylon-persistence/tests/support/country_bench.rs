@@ -39,6 +39,8 @@ pub enum RuleSet {
     /// (v) The country's set: all six rules, the national fund and its programs, and the seventh rule, a
     /// company pays on at the same close what its workplaces paid it (R25).
     Country,
+    /// (vi) The country's set with service inputs from the market (PER-370): a flag no world asks for.
+    CountryMarketInputs,
 }
 
 impl RuleSet {
@@ -51,6 +53,7 @@ impl RuleSet {
             Self::AllSix => "all-six",
             Self::AllSixWithBenefits => "all-six-with-benefits",
             Self::Country => "country",
+            Self::CountryMarketInputs => "country-market-inputs",
         }
     }
 
@@ -59,13 +62,16 @@ impl RuleSet {
     pub const fn seeks_in_place(self) -> bool {
         matches!(
             self,
-            Self::AllSix | Self::AllSixWithBenefits | Self::Country
+            Self::AllSix | Self::AllSixWithBenefits | Self::Country | Self::CountryMarketInputs
         )
     }
 
     /// Whether the opening gains the national fund and its programs.
     pub const fn has_benefits(self) -> bool {
-        matches!(self, Self::AllSixWithBenefits | Self::Country)
+        matches!(
+            self,
+            Self::AllSixWithBenefits | Self::Country | Self::CountryMarketInputs
+        )
     }
 }
 

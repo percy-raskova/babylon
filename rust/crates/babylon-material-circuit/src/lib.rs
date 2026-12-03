@@ -105,10 +105,11 @@ pub use portfolio::{
 };
 pub use recurring::*;
 pub use services::{
-    recurring_service_order_id, recurring_service_topup_order_id, CommodityDefinition,
-    CommodityKind, HouseholdServiceReceipt, ServiceConnection, ServiceInputPolicy,
-    ServiceMarketReceipt, ServiceOrder, ServiceOutputReceipt, ServicePerformanceReceipt,
-    ServicePriceDecision, ServiceStage, MAX_SERVICE_RECEIPTS_PER_PERIOD,
+    recurring_service_order_id, recurring_service_rematch_order_id,
+    recurring_service_topup_order_id, CommodityDefinition, CommodityKind, HouseholdServiceReceipt,
+    ServiceConnection, ServiceInputPolicy, ServiceMarketReceipt, ServiceOrder,
+    ServiceOutputReceipt, ServicePerformanceReceipt, ServicePriceDecision, ServiceStage,
+    MAX_SERVICE_RECEIPTS_PER_PERIOD,
 };
 pub use staffing::{
     advance_staffing, distribute_staffing_members, MemberLaborCapacityRow, PlaceStaffing,

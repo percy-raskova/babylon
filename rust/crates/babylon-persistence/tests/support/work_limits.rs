@@ -117,7 +117,7 @@ pub struct RunOpen {
     /// The lots due in the period: their order and where they go.
     lots_due: BTreeMap<OrderId, StockKey>,
     /// The recurring economy's plan, by process.
-    plans: BTreeMap<ProcessId, u64>,
+    plans: BTreeMap<ProcessId, u128>,
     /// Every workplace's cash, in micros.
     cash: BTreeMap<SiteId, i128>,
 }
@@ -127,9 +127,9 @@ impl RunOpen {
     pub fn read(state: &MaterialCircuitState) -> Self {
         let period = state.period;
         let economy = economy_health::economy(state);
-        let mut plans: BTreeMap<ProcessId, u64> = BTreeMap::new();
+        let mut plans: BTreeMap<ProcessId, u128> = BTreeMap::new();
         for plan in economy.recurring.iter().flat_map(|r| r.production.iter()) {
-            *plans.entry(plan.process_id).or_default() += plan.planned_batches;
+            *plans.entry(plan.process_id).or_default() += u128::from(plan.planned_batches);
         }
         Self {
             period,
@@ -406,7 +406,7 @@ struct PeriodReads<'a> {
     /// By `(buyer site, good, unit)`.
     performed: BTreeMap<StockKey, Taken>,
     /// A service process's admitted units.
-    admitted: BTreeMap<ProcessId, u64>,
+    admitted: BTreeMap<ProcessId, u128>,
     /// The sellers' markets that cleared short.
     short: BTreeSet<StockKey>,
     /// What arrived of the lots due, at their destination.
@@ -436,13 +436,13 @@ impl<'a> PeriodReads<'a> {
                 taken.used += u128::from(row.used_quantity);
             }
         }
-        let mut admitted: BTreeMap<ProcessId, u64> = BTreeMap::new();
+        let mut admitted: BTreeMap<ProcessId, u128> = BTreeMap::new();
         for row in receipts
             .service_markets
             .iter()
             .filter(|r| r.period == period)
         {
-            *admitted.entry(row.process_id).or_default() += row.admitted_quantity;
+            *admitted.entry(row.process_id).or_default() += u128::from(row.admitted_quantity);
         }
         let mut arrived: BTreeMap<StockKey, u128> = BTreeMap::new();
         for row in &receipts.arrivals {
@@ -687,7 +687,13 @@ impl PeriodRead<'_> {
         })?;
         let orders = match (facts.provides, self.reads.admitted.get(&process)) {
             (true, Some(admitted)) if facts.per_batch > 0 => {
-                Some(admitted.div_ceil(facts.per_batch))
+                let batches = admitted.div_ceil(u128::from(facts.per_batch));
+                Some(u64::try_from(batches).map_err(|_| {
+                    format!(
+                        "process {process:?} was admitted {admitted} units at {} a batch: {batches} batches pass a u64",
+                        facts.per_batch
+                    )
+                })?)
             }
             (true, Some(_)) => return Err(format!("process {process:?} puts out 0 units a batch")),
             _ => None,
@@ -792,7 +798,7 @@ impl PeriodRead<'_> {
         };
         Ok(Some(ProcessRun {
             key: (trade.to_owned(), self.facts.is_public(site)),
-            planned: self.open.plans.get(&process).copied().map_or(0, u128::from),
+            planned: self.open.plans.get(&process).copied().unwrap_or(0),
             committed,
             run,
             labor,

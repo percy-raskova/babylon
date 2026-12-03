@@ -44,13 +44,14 @@ impl From<PopoverKind> for Popover {
 }
 
 impl PopoverKind {
-    /// The kind a popover is; `None` for the closed popover.
+    /// The kind a popover is; `None` for the closed popover and for the interface tour.
     #[must_use]
     pub const fn of(popover: Popover) -> Option<Self> {
         match popover {
             Popover::TimeControls => Some(Self::TimeControls),
             Popover::LensPicker => Some(Self::LensPicker),
-            Popover::None => None,
+            // The tour is not a popover that a control toggles.
+            Popover::None | Popover::InterfaceTour => None,
         }
     }
 }
@@ -97,8 +98,15 @@ pub enum Navigate {
     ComparisonInvalidated,
     /// Quit: the game shows its pause menu. Elsewhere it changes nothing.
     Quit,
-    /// Open this popover over the live world, or close it when it is already open.
+    /// Open this popover over the live world, or close it when it is already open. The
+    /// interface tour refuses it.
     TogglePopover(PopoverKind),
-    /// Close the popover over the live world.
+    /// Close the popover over the live world. The interface tour refuses it.
     ClosePopover,
+    /// Leave the in-game settings for the live world, where the interface tour then replays.
+    ReplayInterfaceTour,
+    /// Show the interface tour over the live world. It replaces an open popover.
+    OpenInterfaceTour,
+    /// Close the interface tour.
+    CloseInterfaceTour,
 }

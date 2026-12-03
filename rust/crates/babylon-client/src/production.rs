@@ -12,6 +12,7 @@ mod source_codes;
 pub(crate) mod maintenance;
 
 pub(crate) mod navigation;
+pub(crate) mod shared_navigation;
 
 mod readings;
 pub(crate) use readings::{retailer_name, site_subject};

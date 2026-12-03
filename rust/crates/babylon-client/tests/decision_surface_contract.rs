@@ -1,12 +1,14 @@
 //! PER-24: the shipped Bevy viewer must enumerate every visible surface and
 //! keep administrative exemptions outside every gameplay gate.
 
+mod support;
+
 use babylon_client::decision_surface;
 use babylon_client::decision_surface::{
     DecisionSurfaceContract, DecisionSurfaceRole, DeclaredSurface, SurfaceAction, SurfaceId,
     SHIPPED_SURFACE_MANIFEST,
 };
-use babylon_client::navigation::{Navigate, NavigationPlugin};
+use babylon_client::navigation::NavigationPlugin;
 use babylon_client::observer_audio::ObserverAudioSettings;
 use bevy::asset::AssetPlugin;
 use bevy::image::ImagePlugin;
@@ -17,19 +19,6 @@ use bevy::window::ExitCondition;
 use std::collections::HashSet;
 use std::time::Duration;
 use uuid::Uuid;
-
-/// Opens the live world the way the player does: through the warning, the introduction and a launch.
-fn open_the_live_world(app: &mut App) {
-    for intent in [
-        Navigate::ContinueWarning,
-        Navigate::FinishIntro,
-        Navigate::BeginLaunch,
-        Navigate::LaunchReady,
-    ] {
-        app.world_mut().write_message(intent);
-        app.update();
-    }
-}
 
 fn observer_app() -> App {
     use babylon_client::observer::{ObserverSession, SessionPhase};
@@ -121,7 +110,7 @@ fn observer_app() -> App {
         );
     app.finish();
     app.update();
-    open_the_live_world(&mut app);
+    support::open_the_live_world(&mut app);
     app.world_mut()
         .resource_mut::<ObserverUiState>()
         .history_open = true;

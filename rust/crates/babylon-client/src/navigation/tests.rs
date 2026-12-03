@@ -30,7 +30,44 @@ const fn row(label: &'static str, from: At, intent: Navigate, to: At) -> Row {
 fn rows() -> Vec<Row> {
     let mut rows = title_rows();
     rows.extend(game_rows());
+    rows.extend(interface_tour_rows());
     rows
+}
+
+/// The rows of the organizer's interface tour.
+fn interface_tour_rows() -> Vec<Row> {
+    vec![
+        row(
+            "ReplayInterfaceTour",
+            At::game_settings(),
+            Navigate::ReplayInterfaceTour,
+            At::in_game(),
+        ),
+        row(
+            "OpenInterfaceTour",
+            At::in_game(),
+            Navigate::OpenInterfaceTour,
+            At::interface_tour(),
+        ),
+        row(
+            "OpenInterfaceTour replaces a popover",
+            At::in_game_with_popover(PopoverKind::TimeControls),
+            Navigate::OpenInterfaceTour,
+            At::interface_tour(),
+        ),
+        row(
+            "CloseInterfaceTour",
+            At::interface_tour(),
+            Navigate::CloseInterfaceTour,
+            At::in_game(),
+        ),
+        row(
+            "TogglePause from the interface tour",
+            At::interface_tour(),
+            Navigate::TogglePause,
+            At::pause_menu(),
+        ),
+    ]
 }
 
 /// The rows from the warning through the title.
@@ -274,6 +311,21 @@ fn refused_cases() -> Vec<(Navigate, At)> {
         ),
         (Navigate::ClosePopover, At::pause_menu()),
         (Navigate::ClosePopover, At::title_home()),
+        (
+            Navigate::TogglePopover(PopoverKind::TimeControls),
+            At::interface_tour(),
+        ),
+        (Navigate::ClosePopover, At::interface_tour()),
+        (Navigate::ReplayInterfaceTour, At::pause_menu()),
+        (Navigate::ReplayInterfaceTour, At::in_game()),
+        (Navigate::OpenInterfaceTour, At::pause_menu()),
+        (Navigate::OpenInterfaceTour, At::title_home()),
+        (Navigate::CloseInterfaceTour, At::in_game()),
+        (
+            Navigate::CloseInterfaceTour,
+            At::in_game_with_popover(PopoverKind::LensPicker),
+        ),
+        (Navigate::CloseInterfaceTour, At::pause_menu()),
     ]
 }
 

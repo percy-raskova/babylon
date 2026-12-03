@@ -68,6 +68,8 @@ pub enum Popover {
     TimeControls,
     /// The lens picker.
     LensPicker,
+    /// The interface tour. The world under it shows and takes no input.
+    InterfaceTour,
 }
 
 /// Computed: the game world is live, with no overlay over it.

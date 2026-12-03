@@ -1,6 +1,7 @@
 //! Observer navigation, scoped command admission, and production selection.
 
 use super::ProductionReadingSection;
+use crate::visit_history::NavigationHistory;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
 
@@ -363,21 +364,32 @@ impl NavigationScene<'_> {
     }
 }
 
+#[derive(SystemParam)]
+pub(crate) struct NavigationOwners<'w> {
+    view: ResMut<'w, PrimaryView>,
+    navigation: ResMut<'w, ProductionNavigation>,
+    shared_history: Option<ResMut<'w, NavigationHistory>>,
+}
+
 pub(crate) fn navigate(
     mut commands: Commands,
     mut events: MessageReader<ProductionCommand>,
-    mut view: ResMut<PrimaryView>,
-    mut navigation: ResMut<ProductionNavigation>,
+    owners: NavigationOwners,
     observation: ProductionObservation,
     mut scene: NavigationScene,
     mut ui: ProductionUi,
 ) {
+    let NavigationOwners {
+        mut view,
+        mut navigation,
+        mut shared_history,
+    } = owners;
     let snapshot = observation
         .frame
         .for_session(&observation.state)
         .and_then(|frame| frame.production.as_ref());
     for event in events.read() {
-        if !scene.position.world_live() {
+        if !scene.position.world_takes_input() {
             continue;
         }
         if observation.state.organizer_enabled && matches!(event, ProductionCommand::Open) {
@@ -407,9 +419,7 @@ pub(crate) fn navigate(
                 *view = PrimaryView::Map;
                 scene.intents.write(Navigate::ClosePopover);
             }
-            ProductionCommand::Flat => {
-                navigation.flat = !navigation.flat;
-            }
+            ProductionCommand::Flat => navigation.flat = !navigation.flat,
             ProductionCommand::Details => {
                 navigation.details_open = !navigation.details_open;
                 if !navigation.details_open {
@@ -463,13 +473,28 @@ pub(crate) fn navigate(
                 scene.intents.write(Navigate::ClosePopover);
             }
         }
-        if matches!(event, ProductionCommand::Open | ProductionCommand::Map) {
-            commands.trigger(ObserverFocusWorld);
-        }
+        accepted_navigation(event, &mut commands, shared_history.as_deref_mut());
         if !sync_county {
             continue;
         }
         sync_selected_county(&navigation, snapshot, &scene.atlas, &mut scene.selected);
+    }
+}
+
+fn accepted_navigation(
+    event: &ProductionCommand,
+    commands: &mut Commands,
+    history: Option<&mut NavigationHistory>,
+) {
+    if matches!(event, ProductionCommand::Open | ProductionCommand::Map) {
+        commands.trigger(ObserverFocusWorld);
+    }
+    if let Some(history) = history {
+        match event {
+            ProductionCommand::Flat => {}
+            ProductionCommand::Back => history.closed_detail(),
+            _ => history.accepted(),
+        }
     }
 }
 

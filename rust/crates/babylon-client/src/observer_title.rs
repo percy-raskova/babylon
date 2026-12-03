@@ -980,6 +980,7 @@ mod tests {
                 "lens popover",
                 At::in_game_with_popover(crate::navigation::PopoverKind::LensPicker),
             ),
+            row("interface tour", At::interface_tour()),
             pause,
             settings,
         ]

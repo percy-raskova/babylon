@@ -350,8 +350,9 @@ fn gate(label: &'static str, at: At, ordinary: bool, quit: bool) -> GateRow {
     }
 }
 
-/// The seventeen positions with what the old gate did there: the warning and the introduction
-/// let only `Quit` pass, the comparison page lets nothing pass, every other position lets both.
+/// The eighteen positions with what the gate does there: the warning and the introduction let
+/// only `Quit` pass, the comparison page and the interface tour let nothing pass, every other
+/// position lets both.
 fn gate_rows() -> Vec<GateRow> {
     let mut rows = vec![
         gate("warning", At::warning(), false, true),
@@ -380,6 +381,7 @@ fn gate_rows() -> Vec<GateRow> {
             true,
             true,
         ),
+        gate("interface tour", At::interface_tour(), false, false),
         gate("pause menu", At::pause_menu(), true, true),
         gate("game settings", At::game_settings(), true, true),
     ]);
@@ -392,7 +394,7 @@ fn the_command_gate_drops_what_the_old_gate_dropped_at_each_position() {
     assert_eq!(
         rows.iter().map(|row| row.at).collect::<Vec<_>>(),
         support::positions(),
-        "the table walks the seventeen positions in order"
+        "the table walks the eighteen positions in order"
     );
     for row in rows {
         let (mut app, _requests) = tree_app(row.at);

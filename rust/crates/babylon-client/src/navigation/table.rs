@@ -2,7 +2,8 @@
 //!
 //! One arm of [`decide`] is one row of the table in
 //! `docs/superpowers/plans/2026-11-29-client-state-tree.md`, in the table's
-//! order. An intent that no arm allows is refused: the function returns `None`.
+//! order. The three interface tour intents follow it; `docs/agents/client-interface.md`
+//! records them. An intent that no arm allows is refused: the function returns `None`.
 
 use super::intent::Navigate;
 use super::snapshot::NavigationSnapshot;
@@ -165,20 +166,38 @@ pub(super) fn decide(
             Screen::InGame => Some(Move::overlay(Overlay::PauseMenu)),
             Screen::Warning | Screen::Intro | Screen::Title => Some(Move::stay()),
         },
-        Navigate::TogglePopover(kind) => match (screen, overlay) {
-            (Screen::InGame, Some(Overlay::None)) => {
-                let kind = Popover::from(kind);
-                Some(Move::popover(if position.popover() == Some(kind) {
-                    Popover::None
-                } else {
-                    kind
-                }))
-            }
-            _ => None,
-        },
-        Navigate::ClosePopover => match (screen, overlay) {
-            (Screen::InGame, Some(Overlay::None)) => Some(Move::popover(Popover::None)),
-            _ => None,
-        },
+        Navigate::TogglePopover(_)
+        | Navigate::ClosePopover
+        | Navigate::ReplayInterfaceTour
+        | Navigate::OpenInterfaceTour
+        | Navigate::CloseInterfaceTour => popover(position, intent),
+    }
+}
+
+/// The popover rows. The organizer's interface tour is a popover of the live world, and
+/// while it shows no other popover opens or closes it.
+fn popover(position: NavigationSnapshot, intent: Navigate) -> Option<Move> {
+    let in_game = position.screen() == Screen::InGame;
+    let world = in_game && position.overlay() == Some(Overlay::None);
+    match intent {
+        Navigate::TogglePopover(kind) if world && !position.touring() => {
+            let kind = Popover::from(kind);
+            Some(Move::popover(if position.popover() == Some(kind) {
+                Popover::None
+            } else {
+                kind
+            }))
+        }
+        Navigate::ClosePopover if world && !position.touring() => {
+            Some(Move::popover(Popover::None))
+        }
+        Navigate::ReplayInterfaceTour
+            if in_game && position.overlay() == Some(Overlay::Settings) =>
+        {
+            Some(Move::overlay(Overlay::None))
+        }
+        Navigate::OpenInterfaceTour if world => Some(Move::popover(Popover::InterfaceTour)),
+        Navigate::CloseInterfaceTour if position.touring() => Some(Move::popover(Popover::None)),
+        _ => None,
     }
 }

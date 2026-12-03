@@ -77,6 +77,15 @@ impl NavigationSnapshot {
         }
     }
 
+    /// The live world with the interface tour over it.
+    #[must_use]
+    pub const fn interface_tour() -> Self {
+        Self {
+            popover: Some(Popover::InterfaceTour),
+            ..Self::in_game()
+        }
+    }
+
     /// The game under the pause menu.
     #[must_use]
     pub const fn pause_menu() -> Self {
@@ -184,6 +193,18 @@ impl NavigationSnapshot {
     #[must_use]
     pub fn world_clear(self) -> bool {
         self == Self::in_game()
+    }
+
+    /// Whether the interface tour stands over the live world.
+    #[must_use]
+    pub fn touring(self) -> bool {
+        self.popover == Some(Popover::InterfaceTour)
+    }
+
+    /// Whether the live world takes the player's input: live, and not under the interface tour.
+    #[must_use]
+    pub fn world_takes_input(self) -> bool {
+        self.world_live() && !self.touring()
     }
 
     /// Whether the title shows the comparison page.

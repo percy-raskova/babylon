@@ -87,10 +87,9 @@ ADR339_material_circuit_as_composable_phases:
     allocation, freight and clearing algorithms belong in Rust, and BSL
     cannot add a mathematical primitive.
   consequences: |
-    Open question for the Director: whether a phase footprint over place
-    kinds is a new mathematical primitive in BSL, or a typing of the
-    existing causal-contract footprints. This record reads it as the latter
-    and asks for that ruling before code.
+    A phase footprint over place kinds is a typing of the existing
+    causal-contract footprints, not a new mathematical primitive in BSL.
+    The Director deferred to that reading on 2026-12-03.
 
     Code waits until the PER-370 repair lands, because the phases are carved
     out of the transition that repair is changing.

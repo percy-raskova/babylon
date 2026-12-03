@@ -1,0 +1,95 @@
+# A merge to `dev` asked for by hand. The job checks out trusted `dev` and
+# delegates every gate to the repository verifier, `tools/pr_merge.py`, the
+# one sanctioned merge path. It adds no gate and waives none. A merge to
+# `main` stays with the Director and is refused here.
+#
+# A merge made with the workflow token starts no `push` workflow. The job
+# therefore starts the `dev` runs of CI and CodeQL itself after a merge.
+
+name: Merge to dev
+
+run-name: >-
+  ${{ format('Merge PR {0} at {1}', inputs.pr, inputs.expected_head) }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number, base dev
+        type: string
+        required: true
+      expected_head:
+        description: Full 40-character head commit SHA that was reviewed
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: merge-to-dev
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: Merge to dev
+    if: >-
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/dev' &&
+      github.triggering_actor == github.repository_owner
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      checks: read
+      contents: write
+      pull-requests: write
+      security-events: read
+    steps:
+      - name: Checkout trusted merge verifier
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: dev
+          persist-credentials: false
+
+      - name: Validate the request
+        shell: bash
+        env:
+          PR_NUMBER: ${{ inputs.pr }}
+          EXPECTED_HEAD: ${{ inputs.expected_head }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$PR_NUMBER" =~ ^[1-9][0-9]{0,6}$ ]]; then
+            echo "The pull request number must be a positive integer." >&2
+            exit 1
+          fi
+          if ! [[ "$EXPECTED_HEAD" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "The expected head must be a full 40-character commit SHA." >&2
+            exit 1
+          fi
+
+      - name: Merge
+        shell: bash
+        env:
+          PR_NUMBER: ${{ inputs.pr }}
+          EXPECTED_HEAD: ${{ inputs.expected_head }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          base="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .base.ref)"
+          if [ "$base" != "dev" ]; then
+            echo "PR #$PR_NUMBER targets $base. This workflow merges to dev only." >&2
+            exit 1
+          fi
+          python3 tools/pr_merge.py "$PR_NUMBER" --expected-head "$EXPECTED_HEAD"
+
+      - name: Start the dev runs a token merge does not start
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for workflow in ci.yml codeql.yml; do
+            gh api -X POST \
+              "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/dispatches" \
+              -f ref=dev
+          done

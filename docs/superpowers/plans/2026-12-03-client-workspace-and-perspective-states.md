@@ -119,6 +119,30 @@ for any other. Today the organizer admission sets the view while the title still
 5), and a sub-state cannot hold a value there. The reducer reads the session for it, as it
 reads whether the session can continue.
 
+## Open question: History in the organizer's workspace
+
+Found while building Task 2. It stops Tasks 3 and 4 until it is ruled. Tasks 5 and 6 do not
+depend on it.
+
+The organizer's board has a `Trends` button (`organizer/board.rs`) that sends
+`ObserverCommand::History`. `fit_viewport` in `observer_ui.rs` lays the History region over
+the organizer's scene. So today History opens inside the organizer's workspace, and
+`history_open` is independent of the organizer's inspector: both can show at once, and Back
+closes the inspector first and History second.
+
+The specification's tree gives `Workspace::Organizer` one sub-state, `OrganizerInspector`,
+and moves `history_open` to `MapRail::History` and `ProductionRail::History`. It does not
+say where the organizer's History goes. The choices:
+
+- **A.** `History` becomes a value of `OrganizerInspector`. The tree keeps its drawn shape.
+  The player sees one change: opening Trends closes an open inspector, and the reverse.
+- **B.** `Workspace::Organizer` gets a second sub-state for History. Nothing changes for the
+  player. The tree gains a state the specification did not draw.
+- **C.** Trends leaves the organizer for the map at `MapRail::History`. The tree keeps its
+  shape. The player leaves the board to read trends.
+
+Each choice reaches the `mode_flags` ceiling of 17.
+
 ## Changes the player sees
 
 - One rail at a time (D2, D3). Opening the Archive dossier while History shows closes History.

@@ -3,13 +3,17 @@
 use bevy::prelude::*;
 
 use super::intent::PopoverKind;
-use super::state::{Launch, Overlay, Popover, Screen, TitleMenu};
+use super::place::Place;
+use super::state::{
+    Launch, MapRail, OrganizerInspector, Overlay, Popover, ProductionRail, Screen, TitleMenu,
+    Workspace,
+};
 
 /// A position in the state tree that a pure function or a test can hold without a Bevy world.
 ///
 /// A position that the tree cannot hold has no constructor. An answer that does
 /// not exist at the position is `None`: the title page and the launch mode
-/// exist on the title, the overlay in a game, and the popover over a live world.
+/// exist on the title, the overlay and the place in a game, and the popover over a live world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NavigationSnapshot {
     screen: Screen,
@@ -17,6 +21,7 @@ pub struct NavigationSnapshot {
     launch: Option<Launch>,
     overlay: Option<Overlay>,
     popover: Option<Popover>,
+    place: Option<Place>,
 }
 
 impl NavigationSnapshot {
@@ -54,13 +59,34 @@ impl NavigationSnapshot {
         Self::title(TitleMenu::Home, Launch::Pending)
     }
 
-    /// The game with a live world: no overlay and no popover.
+    /// The game with a live world on the map: no overlay, no popover and no rail but the
+    /// inspector.
     #[must_use]
     pub const fn in_game() -> Self {
+        Self::in_game_at(Place::MAP)
+    }
+
+    /// The game with a live world at this place: no overlay and no popover.
+    #[must_use]
+    pub const fn in_game_at(place: Place) -> Self {
         Self {
             overlay: Some(Overlay::None),
             popover: Some(Popover::None),
+            place: Some(place),
             ..Self::on(Screen::InGame)
+        }
+    }
+
+    /// This position at another place. A position outside a game has no place and stays as
+    /// it is.
+    #[must_use]
+    pub const fn at(self, place: Place) -> Self {
+        match self.place {
+            Some(_) => Self {
+                place: Some(place),
+                ..self
+            },
+            None => self,
         }
     }
 
@@ -105,6 +131,7 @@ impl NavigationSnapshot {
             launch: None,
             overlay: None,
             popover: None,
+            place: None,
         }
     }
 
@@ -112,6 +139,7 @@ impl NavigationSnapshot {
         Self {
             overlay: Some(overlay),
             popover: None,
+            place: Some(Place::MAP),
             ..Self::on(Screen::InGame)
         }
     }
@@ -128,6 +156,12 @@ impl NavigationSnapshot {
             Self::current(world),
             Self::current(world),
             Self::current(world),
+            Place::from_states(
+                Self::current(world),
+                Self::current(world),
+                Self::current(world),
+                Self::current(world),
+            ),
         )
     }
 
@@ -139,6 +173,7 @@ impl NavigationSnapshot {
         launch: Option<Launch>,
         overlay: Option<Overlay>,
         popover: Option<Popover>,
+        place: Option<Place>,
     ) -> Self {
         Self {
             screen,
@@ -146,6 +181,7 @@ impl NavigationSnapshot {
             launch,
             overlay,
             popover,
+            place,
         }
     }
 
@@ -183,16 +219,85 @@ impl NavigationSnapshot {
         self.popover
     }
 
+    /// The workspace and its rail; `None` outside a game.
+    #[must_use]
+    pub const fn place(self) -> Option<Place> {
+        self.place
+    }
+
+    /// The workspace; `None` outside a game.
+    #[must_use]
+    pub const fn workspace(self) -> Option<Workspace> {
+        match self.place {
+            Some(place) => Some(place.workspace()),
+            None => None,
+        }
+    }
+
+    /// The rail of the map; `None` off the map.
+    #[must_use]
+    pub const fn map_rail(self) -> Option<MapRail> {
+        match self.place {
+            Some(Place::Map(rail)) => Some(rail),
+            _ => None,
+        }
+    }
+
+    /// The rail of the production view; `None` outside it.
+    #[must_use]
+    pub const fn production_rail(self) -> Option<ProductionRail> {
+        match self.place {
+            Some(Place::Production(rail)) => Some(rail),
+            _ => None,
+        }
+    }
+
+    /// The inspector of the organizer's workspace; `None` outside it.
+    #[must_use]
+    pub const fn organizer_inspector(self) -> Option<OrganizerInspector> {
+        match self.place {
+            Some(Place::Organizer(inspector)) => Some(inspector),
+            _ => None,
+        }
+    }
+
+    /// The inspector open in the organizer's workspace; closed outside that workspace.
+    #[must_use]
+    pub const fn inspector(self) -> OrganizerInspector {
+        match self.place {
+            Some(Place::Organizer(inspector)) => inspector,
+            _ => OrganizerInspector::Closed,
+        }
+    }
+
+    /// Whether History shows, in the rail of any workspace.
+    #[must_use]
+    pub const fn shows_history(self) -> bool {
+        matches!(self.place, Some(place) if place.shows_history())
+    }
+
+    /// Whether the Archive dossier shows on the map.
+    #[must_use]
+    pub const fn shows_dossier(self) -> bool {
+        matches!(self.place, Some(place) if place.shows_dossier())
+    }
+
+    /// Whether the readings of a site show in the production view.
+    #[must_use]
+    pub const fn shows_readings(self) -> bool {
+        matches!(self.place, Some(place) if place.shows_readings())
+    }
+
     /// Whether the world is live: in a game with no overlay.
     #[must_use]
     pub fn world_live(self) -> bool {
         self.screen == Screen::InGame && self.overlay == Some(Overlay::None)
     }
 
-    /// Whether the world is live with no popover over it: the position `in_game()` names.
+    /// Whether the world is live with no popover over it, in any workspace.
     #[must_use]
     pub fn world_clear(self) -> bool {
-        self == Self::in_game()
+        self.world_live() && self.popover == Some(Popover::None)
     }
 
     /// Whether the interface tour stands over the live world.

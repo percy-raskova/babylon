@@ -8,12 +8,12 @@ use super::{
 };
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::Navigation;
+use crate::navigation::Workspace;
 use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::NetworkSector;
 use crate::observer_ui::{ObserverUiState, ObserverViewport, RoadLayer};
-use crate::production::PrimaryView;
 use crate::production::ProductionCommand;
 use babylon_persistence::production_observation::{ProductionSite, ProductionSiteRole};
 
@@ -276,7 +276,10 @@ fn rebuild_network(
         }
         commands.entity(entity).despawn();
     }
-    if *observation.view != PrimaryView::Map
+    if observation
+        .position
+        .scene(observation.session.organizer_enabled)
+        != Workspace::Map
         || matches!(observation.ui.lens, MapLens::Money)
         || observation.ui.road_layer != RoadLayer::EconomyNetwork
     {
@@ -479,8 +482,10 @@ fn spawn_network_nodes(
     }
 }
 
-fn usable(ui: &ObserverUiState, position: &Navigation, view: PrimaryView) -> bool {
-    view == PrimaryView::Map && ui.road_layer == RoadLayer::EconomyNetwork && position.world_clear()
+fn usable(ui: &ObserverUiState, position: &Navigation, view: Option<Workspace>) -> bool {
+    view == Some(Workspace::Map)
+        && ui.road_layer == RoadLayer::EconomyNetwork
+        && position.world_clear()
 }
 
 fn hover_node(
@@ -489,10 +494,9 @@ fn hover_node(
     mut hovered: ResMut<HoveredNode>,
     ui: Res<ObserverUiState>,
     navigation: Navigation,
-    view: Res<PrimaryView>,
     session: Res<ObserverSession>,
 ) {
-    if !usable(&ui, &navigation, *view) {
+    if !usable(&ui, &navigation, navigation.workspace()) {
         return;
     }
     if let Ok(node) = nodes.get(event.entity) {
@@ -515,10 +519,9 @@ fn select_node(
     mut commands: MessageWriter<ProductionCommand>,
     ui: Res<ObserverUiState>,
     navigation: Navigation,
-    view: Res<PrimaryView>,
     session: Res<ObserverSession>,
 ) {
-    if event.button != PointerButton::Primary || !usable(&ui, &navigation, *view) {
+    if event.button != PointerButton::Primary || !usable(&ui, &navigation, navigation.workspace()) {
         return;
     }
     if let Ok(node) = nodes.get(event.entity) {
@@ -555,7 +558,7 @@ fn place_network_labels(mut placement: NetworkLabelPlacement) {
     let active = usable(
         &placement.observation.ui,
         &placement.observation.position,
-        *placement.observation.view,
+        placement.observation.position.workspace(),
     );
     for (label, computed, mut node, mut visibility) in &mut placement.labels {
         let focused = match &label.key {
@@ -610,7 +613,7 @@ fn frame_network(
     remaining: Query<&EconomyNode>,
     mut framed: Local<Option<(CampaignId, usize)>>,
 ) {
-    if *observation.view != PrimaryView::Map
+    if observation.position.workspace() != Some(Workspace::Map)
         || observation.ui.lens == MapLens::Money
         || observation.ui.road_layer != RoadLayer::EconomyNetwork
     {
@@ -622,7 +625,11 @@ fn frame_network(
     };
     let key = (observation.session.campaign, county);
     if *framed == Some(key)
-        || !usable(&observation.ui, &observation.position, *observation.view)
+        || !usable(
+            &observation.ui,
+            &observation.position,
+            observation.position.workspace(),
+        )
         || super::disclosed_snapshot(&observation.frame, &observation.session).is_none()
     {
         return;
@@ -662,13 +669,14 @@ pub(super) fn install(app: &mut App) {
 fn place_legend(
     ui: Res<ObserverUiState>,
     navigation: Navigation,
-    view: Res<PrimaryView>,
     viewport: Res<ObserverViewport>,
     scale: Res<UiScale>,
     mut legends: Query<(&mut Node, &mut Visibility), With<NetworkLegend>>,
 ) {
     for (mut node, mut visibility) in &mut legends {
-        let bounds = viewport.0.filter(|_| usable(&ui, &navigation, *view));
+        let bounds = viewport
+            .0
+            .filter(|_| usable(&ui, &navigation, navigation.workspace()));
         visibility.set_if_neq(if bounds.is_some() {
             Visibility::Visible
         } else {

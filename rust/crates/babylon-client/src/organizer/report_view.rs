@@ -165,8 +165,8 @@ pub(super) fn reset_reading(
 ) {
     let next = ReadingIdentity {
         context: Some(scope.session.context()),
-        inspector: Some(scope.client.inspector),
-        report: (scope.client.inspector == OrganizerInspector::Evidence)
+        inspector: Some(scope.position.inspector()),
+        report: (scope.position.inspector() == OrganizerInspector::Evidence)
             .then(|| scope.client.selected_evidence_id(scope.session.viewed_tick))
             .flatten(),
     };
@@ -174,7 +174,7 @@ pub(super) fn reset_reading(
         return;
     }
     *prior = next;
-    if scope.client.inspector != OrganizerInspector::Evidence {
+    if scope.position.inspector() != OrganizerInspector::Evidence {
         return;
     }
     for (entity, part, parent) in &texts {

@@ -13,6 +13,7 @@ use super::ui::OrganizerAction;
 use super::workspace::DispatchDestination;
 use super::workspace_copy::Destination;
 use super::{OrganizerClient, OrganizerInspector};
+use crate::navigation::Reach;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum EvidenceRoute {
@@ -67,63 +68,72 @@ pub(crate) struct OrganizerRoute {
 }
 
 impl OrganizerClient {
-    pub(crate) fn navigation_route(&self, period: u64) -> OrganizerRoute {
+    pub(crate) fn navigation_route(
+        &self,
+        period: u64,
+        inspector: OrganizerInspector,
+    ) -> OrganizerRoute {
         OrganizerRoute {
             scene: self.scene_mode,
             subject: self.selected_subject,
-            inspector: self.inspector,
+            inspector,
             evidence: match self.evidence.mode {
                 EvidenceMode::Reports => EvidenceRoute::Reports,
                 EvidenceMode::Subject(id) => EvidenceRoute::Subject(id),
                 EvidenceMode::Saved => EvidenceRoute::Saved,
             },
-            report: (self.inspector == OrganizerInspector::Evidence)
+            report: (inspector == OrganizerInspector::Evidence)
                 .then(|| self.selected_evidence_id(period))
                 .flatten(),
         }
     }
 
     /// Context changes invalidate reviews while preserving the draft and accepted ruling.
-    pub(crate) fn navigation_context_changed(&mut self) {
+    pub(crate) fn navigation_context_changed(&mut self, reach: &mut Reach) {
         self.clear_review();
         self.return_focus = None;
-        if self.inspector == OrganizerInspector::Review {
-            self.inspector = OrganizerInspector::Closed;
+        if reach.inspector() == OrganizerInspector::Review {
+            reach.inspect(OrganizerInspector::Closed);
         }
     }
 
-    pub(crate) fn organizing_home(&mut self) {
-        self.inspector = OrganizerInspector::Closed;
+    pub(crate) fn organizing_home(&mut self, reach: &mut Reach) {
+        reach.inspect(OrganizerInspector::Closed);
         self.return_focus = None;
     }
 
-    pub(crate) fn close_navigation_detail(&mut self, focus: &mut InputFocus) {
-        self.inspector = OrganizerInspector::Closed;
+    pub(crate) fn close_navigation_detail(&mut self, reach: &mut Reach, focus: &mut InputFocus) {
+        reach.inspect(OrganizerInspector::Closed);
         if let Some(entity) = self.return_focus.take() {
             focus.set(entity, FocusCause::Navigated);
         }
     }
 
     /// A missing identity returns to its parent, without selecting a replacement subject.
-    pub(crate) fn restore_navigation(&mut self, route: &OrganizerRoute, session: &ObserverSession) {
+    pub(crate) fn restore_navigation(
+        &mut self,
+        route: &OrganizerRoute,
+        session: &ObserverSession,
+        reach: &mut Reach,
+    ) {
         self.scene_mode = route.scene;
         self.return_focus = None;
-        self.inspector = route.inspector;
+        reach.inspect(route.inspector);
         self.selected_subject = route.subject.filter(|subject| {
             self.scene_for(session)
                 .is_some_and(|scene| scene.nodes.iter().any(|node| node.subject == *subject))
         });
         if route.subject.is_some() && self.selected_subject.is_none() {
-            self.inspector = OrganizerInspector::Closed;
+            reach.inspect(OrganizerInspector::Closed);
             self.message =
                 "That subject is unavailable in this observation. Returned to organizing.".into();
         }
         if route.inspector == OrganizerInspector::Review {
             self.clear_review();
-            self.inspector = OrganizerInspector::Closed;
+            reach.inspect(OrganizerInspector::Closed);
             self.message = "Review this approach again against the current situation.".into();
         }
-        if self.inspector != OrganizerInspector::Evidence {
+        if reach.inspector() != OrganizerInspector::Evidence {
             return;
         }
         // A saved reference remains part of the current draft. Navigation cannot replace it

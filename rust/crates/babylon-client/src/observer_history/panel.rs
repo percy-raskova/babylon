@@ -1,5 +1,6 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
+use crate::navigation::Workspace;
 use babylon_persistence::observer_reader::{
     ObserverEconomyReader, ProductionHistoryTarget, ProductionOutputPoint as PeriodOutput,
 };
@@ -33,7 +34,7 @@ use crate::observer_theme as theme;
 
 use crate::observer_ui::{grouped, ObserverFeedback, ObserverFrame, ObserverUiState};
 
-use crate::production::{PrimaryView, ProductionCommand, ProductionNavigation};
+use crate::production::{ProductionCommand, ProductionNavigation};
 
 use crate::ui::dossier_card::DossierRefresh;
 
@@ -211,13 +212,11 @@ pub(crate) struct HistoryInput<'w> {
     session: ResMut<'w, ObserverSession>,
     frame: Res<'w, ObserverFrame>,
     history: ResMut<'w, HistoryState>,
-    ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
     refresh: ResMut<'w, DossierRefresh>,
     feedback: ResMut<'w, ObserverFeedback>,
     time: Res<'w, Time>,
     navigation: Res<'w, ProductionNavigation>,
-    view: Res<'w, PrimaryView>,
 }
 
 pub(crate) fn history_button_context(button: &HistoryButton) -> &ObservationContext {
@@ -230,9 +229,7 @@ pub(crate) fn history_button_context(button: &HistoryButton) -> &ObservationCont
 
 pub(crate) fn history_control_visibility(
     button: &HistoryButton,
-    ui: &ObserverUiState,
     navigation: &ProductionNavigation,
-    view: PrimaryView,
     position: NavigationSnapshot,
     snapshot: Option<&babylon_persistence::production_observation::ProductionSnapshot>,
 ) -> ControlAvailability {
@@ -241,15 +238,15 @@ pub(crate) fn history_control_visibility(
         return Disabled("Close the menu to inspect history");
     }
     if matches!(button, HistoryButton::Period { .. }) {
-        if ui.history_open {
+        if position.shows_history() {
             Enabled
         } else {
             Disabled("Open Trends to inspect a committed period")
         }
-    } else if !ui.history_open {
+    } else if !position.shows_history() {
         Disabled("Open History to inspect committed developments")
-    } else if ui.archive_open
-        || navigation::readings_panel_visible(view, navigation, ui, position, snapshot)
+    } else if position.shows_dossier()
+        || navigation::readings_panel_visible(navigation, position, snapshot)
     {
         Disabled("Close the current readings to inspect the delivery log")
     } else {
@@ -292,25 +289,16 @@ pub(crate) fn apply_history_action(button: &HistoryButton, context: &mut History
         session,
         frame,
         history,
-        ui,
         position,
         refresh,
         feedback,
         time,
         navigation,
-        view,
     } = context;
     let snapshot = frame
         .for_session(session)
         .and_then(|frame| frame.production.as_ref());
-    let visible = history_control_visibility(
-        button,
-        ui,
-        navigation,
-        **view,
-        position.snapshot(),
-        snapshot,
-    );
+    let visible = history_control_visibility(button, navigation, position.snapshot(), snapshot);
     let log = matches!(button, HistoryButton::DeliveryEvidence { .. })
         .then(|| {
             snapshot.and_then(|snapshot| {
@@ -368,14 +356,13 @@ pub(crate) fn focus_eligibility(
         ui,
         position,
         navigation,
-        view,
     } = presentation;
     if !(session.is_changed()
         || frame.is_changed()
         || ui.is_changed()
         || position.is_changed()
         || navigation.is_changed()
-        || view.is_changed()
+        || position.is_changed()
         || targets.iter_mut().any(|(target, _)| target.is_added()))
     {
         return;
@@ -394,21 +381,15 @@ pub(crate) fn focus_eligibility(
                         .context
                         .as_ref()
                         .is_some_and(|context| session.accepts(context))
-                        && ui.history_open
+                        && position.shows_history()
                         && position.world_live(),
                 )
             },
             |button| {
                 (
                     Some(history_button_context(button).clone()),
-                    history_control_visibility(
-                        button,
-                        &ui,
-                        &navigation,
-                        *view,
-                        position.snapshot(),
-                        snapshot,
-                    ) == ControlAvailability::Enabled
+                    history_control_visibility(button, &navigation, position.snapshot(), snapshot)
+                        == ControlAvailability::Enabled
                         && button_availability(button, &session, &frame, log.as_ref())
                             == ControlAvailability::Enabled,
                 )
@@ -466,7 +447,6 @@ pub(crate) fn fetch_history(scope: &HistoryScope) -> Result<Vec<PeriodOutput>, S
 pub(crate) fn update(
     session: Res<ObserverSession>,
     frame: Res<ObserverFrame>,
-    ui: Res<ObserverUiState>,
     position: Navigation,
     navigation: Res<ProductionNavigation>,
     mut history: ResMut<HistoryState>,
@@ -534,7 +514,7 @@ pub(crate) fn update(
             history.focus_selected_event = false;
         }
     }
-    if !ui.history_open || !position.world_live() {
+    if !position.shows_history() || !position.world_live() {
         return;
     }
     if frame.for_session(&session).is_none() {
@@ -701,7 +681,7 @@ pub(crate) fn paint(
     let Ok((panel, mut visibility)) = panels.single_mut() else {
         return;
     };
-    visibility.set_if_neq(if ui.history_open && position.world_live() {
+    visibility.set_if_neq(if position.shows_history() && position.world_live() {
         Visibility::Visible
     } else {
         Visibility::Hidden
@@ -710,13 +690,14 @@ pub(crate) fn paint(
         || organizer.as_ref().is_some_and(DetectChanges::is_changed)
         || frame.is_changed()
         || ui.is_changed()
+        || position.is_changed()
         || navigation.is_changed()
         || session.is_changed())
     {
         return;
     }
     commands.entity(panel).despawn_children();
-    if !ui.history_open {
+    if !position.shows_history() {
         return;
     }
     let context = session.context();
@@ -790,7 +771,6 @@ pub(crate) struct LogPresentation<'w> {
     ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
     navigation: Res<'w, ProductionNavigation>,
-    view: Res<'w, PrimaryView>,
 }
 
 pub(crate) fn paint_log(
@@ -805,7 +785,6 @@ pub(crate) fn paint_log(
         ui,
         position,
         navigation,
-        view,
     } = presentation;
     let Ok((entity, mut visibility)) = panels.single_mut() else {
         return;
@@ -814,30 +793,29 @@ pub(crate) fn paint_log(
         .for_session(&session)
         .and_then(|frame| frame.production.as_ref());
     visibility.set_if_neq(
-        if !ui.history_open
+        if !position.shows_history()
             || !position.world_live()
-            || ui.archive_open
-            || *view == PrimaryView::Organizer
-            || navigation::readings_panel_visible(
-                *view,
-                &navigation,
-                &ui,
-                position.snapshot(),
-                snapshot,
-            )
+            || position.shows_dossier()
+            || position.workspace() == Some(Workspace::Organizer)
+            || navigation::readings_panel_visible(&navigation, position.snapshot(), snapshot)
         {
             Visibility::Hidden
         } else {
             Visibility::Visible
         },
     );
-    if !ui.history_open {
-        if ui.is_changed() {
+    if !position.shows_history() {
+        if ui.is_changed() || position.is_changed() {
             commands.entity(entity).despawn_children();
         }
         return;
     }
-    if !(session.is_changed() || frame.is_changed() || history.is_changed() || ui.is_changed()) {
+    if !(session.is_changed()
+        || frame.is_changed()
+        || history.is_changed()
+        || ui.is_changed()
+        || position.is_changed())
+    {
         return;
     }
     commands.entity(entity).despawn_children();
@@ -1044,7 +1022,7 @@ impl Plugin for ObserverHistoryPlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::navigation::{support, NavigationSet, NavigationSnapshot};
+    use crate::navigation::{support, MapRail, NavigationSet, NavigationSnapshot, Place};
     use crate::observer::SessionPhase;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
@@ -1114,20 +1092,19 @@ mod tests {
         let mut app = App::new();
         app.insert_resource(session)
             .insert_resource(frame)
-            .insert_resource(ObserverUiState {
-                history_open: true,
-                ..default()
-            })
+            .init_resource::<ObserverUiState>()
             .init_resource::<HistoryState>()
             .init_resource::<HistoryKeyboardActions>()
             .init_resource::<ProductionNavigation>()
-            .init_resource::<PrimaryView>()
             .init_resource::<DossierRefresh>()
             .init_resource::<ObserverFeedback>()
             .init_resource::<Time>()
             .add_systems(PreUpdate, focus_eligibility)
             .add_systems(Update, (input, paint_buttons_when_needed()).chain());
-        support::place_at(&mut app, NavigationSnapshot::in_game());
+        support::place_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::Map(MapRail::History)),
+        );
         // One frame lets the app settle in the live game before a test acts.
         app.update();
         let hint = app.world_mut().spawn((Text::new(""), HistoryHint)).id();
@@ -1263,7 +1240,7 @@ mod tests {
                 },
                 Interaction::None,
             );
-            support::put_at(&mut app, position);
+            support::put_at_keeping_place(&mut app, position);
             app.world_mut().trigger(ObserverKeyboardActivate {
                 entity: button,
                 context: Some(context),
@@ -1297,7 +1274,7 @@ mod tests {
                 Interaction::None,
             );
             app.update();
-            support::put_at(&mut app, position);
+            support::put_at_keeping_place(&mut app, position);
             app.world_mut()
                 .entity_mut(button)
                 .insert(Interaction::Pressed);
@@ -1327,7 +1304,7 @@ mod tests {
                 .id();
             let log_panel = app.world_mut().spawn((LogPanel, Visibility::Hidden)).id();
             app.update();
-            support::put_at(&mut app, position);
+            support::put_at_keeping_place(&mut app, position);
             app.update();
             app.update();
             let shown = |entity| {
@@ -1363,7 +1340,7 @@ mod tests {
                 Interaction::None,
             );
             app.update();
-            support::put_at(&mut app, position);
+            support::put_at_keeping_place(&mut app, position);
             app.world_mut()
                 .entity_mut(button)
                 .insert(Interaction::Hovered);
@@ -1390,7 +1367,7 @@ mod tests {
             app.world_mut()
                 .resource_mut::<ProductionNavigation>()
                 .selected_site = Some("supplier".into());
-            support::put_at(&mut app, position);
+            support::put_at_keeping_place(&mut app, position);
             app.update();
             app.update();
             let history = app.world().resource::<HistoryState>();
@@ -1424,7 +1401,7 @@ mod tests {
                 .entity_mut(hint)
                 .insert(ObserverFocusTarget::reading(Some(context)));
             app.update();
-            support::put_at(&mut app, position);
+            support::put_at_keeping_place(&mut app, position);
             app.update();
             app.update();
             assert_eq!(
@@ -1486,9 +1463,7 @@ mod tests {
         };
 
         let (mut app, _) = history_app(event(period));
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .history_open = true;
+        support::open_history(&mut app);
         let mut frame = app.world_mut().resource_mut::<ObserverFrame>();
         let snapshot = frame
             .0
@@ -1815,13 +1790,8 @@ mod tests {
                 .single(world)
                 .expect("the fixture holds exactly one matching row")
         };
-        *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Production;
-        app.world_mut()
-            .resource_mut::<ProductionNavigation>()
-            .details_open = true;
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .history_open = false;
+        // The readings take the rail of the production view from History.
+        support::open_readings(&mut app);
         // The click was queued before the rail changed owners. Application must
         // reject it even though its original event and observation still match.
         app.world_mut()
@@ -1848,20 +1818,16 @@ mod tests {
             let frame = world.resource::<ObserverFrame>();
             let session = world.resource::<ObserverSession>();
             assert!(navigation::readings_panel_visible(
-                PrimaryView::Production,
                 world.resource::<ProductionNavigation>(),
-                world.resource::<ObserverUiState>(),
                 support::position(&app),
                 frame
                     .for_session(session)
                     .and_then(|frame| frame.production.as_ref()),
             ));
         }
-        // Reopening History takes the rail without discarding the subject's
-        // reading preference, and only the newly visible control is admitted.
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .history_open = true;
+        // Reopening History takes the rail from the readings: one rail shows at a time
+        // (D3). Only the newly visible control is admitted.
+        support::open_history(&mut app);
         app.update();
         assert_eq!(
             *app.world()
@@ -1869,7 +1835,7 @@ mod tests {
                 .expect("the fixture world holds the addressed component"),
             Visibility::Visible
         );
-        assert!(app.world().resource::<ProductionNavigation>().details_open);
+        assert!(!support::position(&app).shows_readings());
         let (current_toggle, _) = delivery_toggle(&mut app);
         assert_ne!(current_toggle, toggle);
         app.world_mut()
@@ -2078,7 +2044,7 @@ mod tests {
             .set_perspective(Perspective::PlayerKnowledge);
         app.update();
         assert_eq!(app.world().resource::<ButtonPaintPasses>().0, 6);
-        support::put_at(&mut app, NavigationSnapshot::pause_menu());
+        support::put_at_keeping_place(&mut app, NavigationSnapshot::pause_menu());
         app.update();
         assert_eq!(app.world().resource::<ButtonPaintPasses>().0, 7);
         app.world_mut().resource_mut::<HistoryState>().error = Some("Unavailable".into());
@@ -2294,9 +2260,7 @@ mod tests {
                 matches!(button, HistoryButton::Event { .. }).then_some(entity)
             })
             .expect("the fixture yields the searched value");
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .history_open = false;
+        support::close_history(&mut app);
         app.world_mut()
             .entity_mut(button)
             .insert(Interaction::Pressed);
@@ -2313,9 +2277,7 @@ mod tests {
         );
         app.world_mut().entity_mut(button).insert(Interaction::None);
         app.update();
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .history_open = true;
+        support::open_history(&mut app);
         app.world_mut()
             .entity_mut(button)
             .insert(Interaction::Pressed);
@@ -2346,9 +2308,7 @@ mod tests {
         use bevy::ecs::system::RunSystemOnce;
         let event = event(3);
         let (mut app, _) = history_app(event.clone());
-        app.world_mut()
-            .resource_mut::<ObserverUiState>()
-            .history_open = false;
+        support::close_history(&mut app);
         app.init_resource::<ProductionNavigation>()
             .add_message::<ProductionCommand>();
         let context = app.world().resource::<ObserverSession>().context();

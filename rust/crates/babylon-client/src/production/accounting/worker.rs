@@ -7,7 +7,7 @@ use crate::observer::{ObserverSession, Perspective};
 use crate::observer_io::ObservationCache;
 use crate::observer_ui::ObserverUiState;
 use crate::production::{
-    navigation, PrimaryView, ProductionNavigation, ProductionObservation, ProductionReadingSection,
+    navigation, ProductionNavigation, ProductionObservation, ProductionReadingSection,
 };
 use babylon_material_circuit::{ProcessId, SiteId};
 use babylon_persistence::money_journal::JournalError;
@@ -15,7 +15,7 @@ use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task};
 
 pub(in crate::production) fn authorized(state: &ObserverSession) -> bool {
-    state.perspective == Perspective::FullObserver && !state.organizer_enabled
+    state.context().perspective == Perspective::FullObserver && !state.organizer_enabled
 }
 
 #[derive(Default, PartialEq, Eq)]
@@ -31,8 +31,6 @@ impl Selection {
     fn current(
         observation: &ProductionObservation,
         navigation: &ProductionNavigation,
-        primary: PrimaryView,
-        ui: &ObserverUiState,
         position: NavigationSnapshot,
     ) -> Self {
         if !matches!(
@@ -44,7 +42,7 @@ impl Selection {
         }
         let frame = observation.frame.for_session(&observation.state);
         let snapshot = frame.and_then(|frame| frame.production.as_ref());
-        if !navigation::readings_panel_visible(primary, navigation, ui, position, snapshot) {
+        if !navigation::readings_panel_visible(navigation, position, snapshot) {
             return Self::Inactive;
         }
         let Some((frame, snapshot)) = frame.zip(snapshot) else {
@@ -166,7 +164,6 @@ pub(in crate::production) struct Loader {
 pub(in crate::production) fn update(
     observation: ProductionObservation,
     navigation: Res<ProductionNavigation>,
-    primary: Res<PrimaryView>,
     ui: Res<ObserverUiState>,
     position: Navigation,
     (time, cache): (Res<Time<Real>>, Option<Res<ObservationCache>>),
@@ -176,17 +173,11 @@ pub(in crate::production) fn update(
     if navigation.is_changed()
         || observation.frame.is_changed()
         || observation.state.is_changed()
-        || primary.is_changed()
+        || position.is_changed()
         || ui.is_changed()
         || position.is_changed()
     {
-        let selected = Selection::current(
-            &observation,
-            &navigation,
-            *primary,
-            &ui,
-            position.snapshot(),
-        );
+        let selected = Selection::current(&observation, &navigation, position.snapshot());
         if view.selection != selected {
             view.select(selected);
             loader.retry_at = 0.0;

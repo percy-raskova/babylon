@@ -6,10 +6,11 @@ use super::{
 use crate::cli;
 use crate::decision_surface::SurfaceId;
 use crate::human_numbers;
+use crate::navigation::Workspace;
 use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_map3d::symbols::GeographicSymbol;
 use crate::observer_theme as theme;
-use crate::production::{PrimaryView, ProductionCommand};
+use crate::production::ProductionCommand;
 use crate::visual_assets::{MapSymbol, VisualAssets};
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::FinalDemandPrincipalId;
@@ -216,7 +217,7 @@ impl<'a> FoodPanel<'a> {
         let marker = GeographicSymbol {
             anchor,
             symbol: MapSymbol::FoodShortage,
-            view: PrimaryView::Map,
+            view: Some(Workspace::Map),
             surface: SurfaceId::ObserverProduction,
             label: format!("{} · {}", self.county_name, self.title),
             priority: u8::from(

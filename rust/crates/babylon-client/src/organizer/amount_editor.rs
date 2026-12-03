@@ -264,7 +264,7 @@ fn paint(
             &scope.client,
             &scope.session,
             scope.position.snapshot(),
-            *scope.view,
+            scope.view.workspace(),
         ) {
             if !label.0.is_empty() {
                 label.0.clear();
@@ -507,13 +507,13 @@ mod tests {
             live.iter().any(|text| !text.is_empty()),
             "the fixture shows its field values in a live game"
         );
-        support::put_at(&mut app, NavigationSnapshot::pause_menu());
+        support::put_at_keeping_place(&mut app, NavigationSnapshot::pause_menu());
         app.update();
         assert!(
             field_texts(&mut app).iter().all(String::is_empty),
             "the pause menu hides the field values"
         );
-        support::put_at(&mut app, NavigationSnapshot::in_game());
+        support::put_at_keeping_place(&mut app, NavigationSnapshot::in_game());
         app.update();
         // The focused field blinks its caret; the words are the same.
         let words = |texts: Vec<String>| -> Vec<String> {

@@ -304,8 +304,12 @@ pub(super) fn keep_page(client: &mut OrganizerClient, next: Option<&CountyReview
 }
 
 /// Whether a control of the roster is shown now, or `None` for a control that is not the roster's.
-pub(super) fn control_visible(action: OrganizerAction, client: &OrganizerClient) -> Option<bool> {
-    let open = client.inspector == OrganizerInspector::CountyRoster;
+pub(super) fn control_visible(
+    action: OrganizerAction,
+    client: &OrganizerClient,
+    open: OrganizerInspector,
+) -> Option<bool> {
+    let open = open == OrganizerInspector::CountyRoster;
     match action {
         OrganizerAction::ChooseRosterSlot(slot) => Some(
             open && client
@@ -386,8 +390,8 @@ pub(super) fn slot_selected(client: &OrganizerClient, slot: u8) -> bool {
 
 /// The lines the roster's slots show, one per position of the current page. Empty unless the
 /// roster is open, so the painter formats nothing for a closed inspector.
-pub(super) fn roster_lines(client: &OrganizerClient) -> Vec<String> {
-    if client.inspector != OrganizerInspector::CountyRoster {
+pub(super) fn roster_lines(client: &OrganizerClient, open: OrganizerInspector) -> Vec<String> {
+    if open != OrganizerInspector::CountyRoster {
         return Vec::new();
     }
     client
@@ -856,11 +860,11 @@ fn title(inspector: OrganizerInspector) -> &'static str {
     }
 }
 
-fn reading(client: &OrganizerClient, period: u64) -> String {
+fn reading(client: &OrganizerClient, open: OrganizerInspector, period: u64) -> String {
     let Some(view) = &client.county_review else {
         return unavailable(CountyUnavailable::NoReview);
     };
-    match client.inspector {
+    match open {
         OrganizerInspector::CountyLedger => ledger(view),
         OrganizerInspector::CountyRoster => roster_header(client, view, period),
         OrganizerInspector::CountySession => session(view, period),
@@ -869,7 +873,11 @@ fn reading(client: &OrganizerClient, period: u64) -> String {
 }
 
 /// The title and body of one of the four county inspectors.
-pub(super) fn inspector(client: &OrganizerClient, period: u64) -> (String, String) {
+pub(super) fn inspector(
+    client: &OrganizerClient,
+    open: OrganizerInspector,
+    period: u64,
+) -> (String, String) {
     let live = client
         .county_review
         .as_ref()
@@ -882,11 +890,11 @@ pub(super) fn inspector(client: &OrganizerClient, period: u64) -> (String, Strin
             "These figures are period {live}, the live period. Past sessions are in the Archive.\n\n"
         );
     }
-    body.push_str(&reading(client, period));
-    if client.inspector != OrganizerInspector::CountyRoster {
+    body.push_str(&reading(client, open, period));
+    if open != OrganizerInspector::CountyRoster {
         let _ = write!(body, "\n\n{STANDING_LINE}");
     }
-    (title(client.inspector).into(), body)
+    (title(open).into(), body)
 }
 
 /// The roster's controls and slots, spawned once and painted each frame.

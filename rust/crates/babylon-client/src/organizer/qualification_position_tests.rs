@@ -6,13 +6,13 @@
 //! reads move. Each list must admit at least one position and refuse at least one.
 
 use super::{Action, Input, Pending, Situation};
+use crate::navigation::Place;
 use crate::navigation::{support, Launch, NavigationSnapshot, Overlay, Popover, Screen, TitleMenu};
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_ui::ObserverUiState;
 use crate::organizer::qualification_input;
 use crate::organizer::ui::{self, OrganizerAction};
 use crate::organizer::{OrganizerClient, RequestKind};
-use crate::production::PrimaryView;
 use bevy::ecs::system::RunSystemOnce;
 use bevy::prelude::*;
 use std::time::Instant;
@@ -60,7 +60,7 @@ pub(super) fn label(position: NavigationSnapshot) -> String {
 fn proof_fixture() -> (OrganizerClient, ObserverSession) {
     use babylon_persistence::runtime_session::{OrganizerBodySource, RuntimeSessionRequest};
     let (mut client, mut session) = crate::organizer::tests::ready();
-    session.perspective = Perspective::PlayerKnowledge;
+    session.key_view(Perspective::PlayerKnowledge);
     session.content_hash = Some("04".repeat(32));
     session.world_hash = Some("05".repeat(32));
     let (_, _, _, mut snapshot) = crate::organizer::tests::status_fixture();
@@ -89,9 +89,8 @@ pub(super) fn app_at(
     let mut app = support::navigation_app();
     app.insert_resource(session)
         .insert_resource(client)
-        .insert_resource(PrimaryView::Organizer)
         .init_resource::<ObserverUiState>();
-    support::put_at(&mut app, position);
+    support::put_at(&mut app, position.at(Place::ORGANIZER));
     app.update();
     app
 }
@@ -109,9 +108,8 @@ fn admitted(app: &mut App, action: Action) -> bool {
                 action,
                 &s.session,
                 &s.client,
-                &s.ui,
                 s.position.snapshot(),
-                *s.view,
+                s.position.workspace(),
                 true,
             )
         })
@@ -213,9 +211,10 @@ fn the_play_and_view_controls_admit_only_a_live_world() {
         if action == Action::OpenArchiveEvidence {
             assert_table("OpenArchiveEvidence", LIVE, |position| {
                 let mut app = ready_at(position);
-                app.world_mut()
-                    .resource_mut::<ObserverUiState>()
-                    .archive_open = true;
+                // Only a game has the dossier's rail.
+                if position.place().is_some() {
+                    support::open_dossier(&mut app);
+                }
                 admitted(&mut app, action)
             });
         } else {
@@ -282,7 +281,7 @@ fn the_period_proof_is_admitted_only_in_a_live_world() {
                     &s.session,
                     &s.client,
                     s.position.snapshot(),
-                    *s.view,
+                    s.position.workspace(),
                 )
             })
             .expect("the proof system runs")
@@ -300,7 +299,7 @@ fn the_organizer_is_visible_only_in_a_live_world() {
                     &s.client,
                     &s.session,
                     s.position.snapshot(),
-                    *s.view,
+                    s.position.workspace(),
                 )
             })
             .expect("the visible system runs")

@@ -6,7 +6,7 @@ use crate::observer::ObservationContext;
 use crate::observer_focus::{ObserverFocusTarget, ObserverKeyboardActivate};
 use crate::observer_theme as theme;
 use crate::observer_ui::{ObserverFontRole, ObserverUiState, ObserverViewport};
-use crate::production::{PrimaryView, ProductionCommand};
+use crate::production::ProductionCommand;
 use bevy::a11y::AccessibilityNode;
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::picking::pointer::PointerButton;
@@ -36,7 +36,7 @@ fn activate(
     let Ok(target) = targets.get(entity) else {
         return;
     };
-    if super::usable(&obs.ui, &obs.position, *obs.view)
+    if super::usable(&obs.ui, &obs.position, obs.position.workspace())
         && obs.session.accepts(&target.context)
         && super::super::disclosed_snapshot(&obs.frame, &obs.session).is_some()
     {
@@ -193,7 +193,6 @@ pub(super) fn sync_disclosure(
 pub(super) fn place_peers(
     ui: Res<ObserverUiState>,
     navigation: Navigation,
-    view: Res<PrimaryView>,
     viewport: Res<ObserverViewport>,
     scale: Res<UiScale>,
     mut panels: Query<(&ExternalPeers, &mut Node, &mut Visibility)>,
@@ -201,7 +200,7 @@ pub(super) fn place_peers(
     for (panel, mut node, mut visibility) in &mut panels {
         let bounds = viewport
             .0
-            .filter(|_| super::usable(&ui, &navigation, *view));
+            .filter(|_| super::usable(&ui, &navigation, navigation.workspace()));
         visibility.set_if_neq(if bounds.is_some() {
             Visibility::Visible
         } else {
@@ -275,7 +274,6 @@ mod tests {
             .insert_resource(anchors)
             .init_resource::<ProductionNavigation>()
             .insert_resource(SelectedCounty(Some(1)))
-            .insert_resource(PrimaryView::Map)
             .init_resource::<ObserverUiState>()
             .insert_resource(ObserverViewport(Some(Rect::new(0.0, 0.0, 1000.0, 800.0))))
             .insert_resource(UiScale(1.0))

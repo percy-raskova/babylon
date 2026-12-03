@@ -198,7 +198,6 @@ mod tests {
     use crate::observer_focus::{ObserverFocusPlugin, ObserverFocusPolicy, ObserverKeyboardClaim};
     use crate::observer_title;
     use crate::observer_ui::{ObserverCommand, ObserverMenu, ObserverUiState};
-    use crate::production::PrimaryView;
 
     const CAPTIONS: [&str; 4] = ["Resume campaign", "Settings", "Main menu", "Quit game"];
 
@@ -695,7 +694,6 @@ mod tests {
     fn the_focus_policy_names_no_modal_root_at_the_pause_menu() {
         let mut app = pause_app(navigation_support::continuable_session());
         app.add_plugins(ObserverFocusPlugin)
-            .insert_resource(PrimaryView::Map)
             .init_resource::<ObserverUiState>();
         crate::observer_ui::install_shell_focus_policy(&mut app);
         let menu = app

@@ -78,10 +78,12 @@ impl CompanyBasisMovement {
     }
 }
 // Three of the sixteen general-bound parts are freight lots (a lot's dispatch, its loss and its
-// arrival each move a basis); those three take the freight lots' own bound.
+// arrival each move a basis); those three take the freight lots' own bound. One is the wear of the
+// installed equipment cohorts (a worn cohort moves one basis); it takes the cohorts' own bound.
 pub const MAX_COMPANY_BASIS_MOVEMENTS: usize = crate::MAX_INPUT_COEFFICIENTS
     + 3 * crate::MAX_SERVICE_RECEIPTS_PER_PERIOD
-    + 13 * crate::MAX_MATERIAL_CIRCUIT_ROWS
+    + 12 * crate::MAX_MATERIAL_CIRCUIT_ROWS
+    + crate::MAX_INSTALLED_EQUIPMENT_COHORTS
     + 3 * crate::MAX_FREIGHT_LOTS;
 
 impl ActiveCosts {

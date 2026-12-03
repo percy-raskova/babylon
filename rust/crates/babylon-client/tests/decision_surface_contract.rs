@@ -18,7 +18,6 @@ use bevy::time::TimeUpdateStrategy;
 use bevy::window::ExitCondition;
 use std::collections::HashSet;
 use std::time::Duration;
-use support::open_the_live_world;
 use uuid::Uuid;
 
 fn observer_app() -> App {
@@ -111,7 +110,7 @@ fn observer_app() -> App {
         );
     app.finish();
     app.update();
-    open_the_live_world(&mut app);
+    support::open_the_live_world(&mut app);
     app.world_mut()
         .resource_mut::<ObserverUiState>()
         .history_open = true;

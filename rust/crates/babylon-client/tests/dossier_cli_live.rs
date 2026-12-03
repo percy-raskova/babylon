@@ -47,7 +47,6 @@ use std::ffi::OsString;
 use std::time::Duration;
 use std::time::Instant;
 use std::time::SystemTime;
-use support::open_the_live_world;
 use uuid::Uuid;
 
 const DSN_ENV: &str = "BABYLON_POSTGRES_TEST_DSN";
@@ -582,7 +581,7 @@ fn held_county_app(target: &ReaderTarget) -> App {
     install_held_observation(&mut app, target, 2);
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     app.update();
-    open_the_live_world(&mut app);
+    support::open_the_live_world(&mut app);
     let index = app
         .world()
         .resource::<CountyAtlas>()

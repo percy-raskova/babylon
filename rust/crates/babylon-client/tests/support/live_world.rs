@@ -1,4 +1,4 @@
-//! Support shared by the client's integration tests.
+//! The way into the live world, for an integration test's app.
 
 use babylon_client::navigation::Navigate;
 use bevy::prelude::*;

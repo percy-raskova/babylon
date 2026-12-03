@@ -41,7 +41,6 @@ use std::ffi::OsString;
 use std::sync::PoisonError;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
-use support::open_the_live_world;
 use uuid::Uuid;
 
 // ---- app composition (the production wiring, headless) ----
@@ -101,7 +100,7 @@ fn new_app() -> (ReaderDsnGuard, App) {
     install_observer_frame(&mut app);
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
     app.update(); // Startup
-    open_the_live_world(&mut app);
+    support::open_the_live_world(&mut app);
     (dsn_guard, app)
 }
 
@@ -166,7 +165,7 @@ fn new_observer_app(window_size: (u32, u32)) -> (ReaderDsnGuard, App) {
     app.finish();
     app.cleanup();
     app.update();
-    open_the_live_world(&mut app);
+    support::open_the_live_world(&mut app);
     (dsn_guard, app)
 }
 

@@ -1042,6 +1042,88 @@ wage accounts, and the owner, the shop and, in P5, the farm and clinic hold almo
 3. The cause of the fund runs' drain is not traced here: the record does not follow the wage payments or the
    `extend_site` plan period by period. That is open for round five.
 
+### Plans through the chain (rule A5)
+
+Rule A5 (ADR314, `services/chain.rs`): at the close each business places its orders for the next period from its
+new plan, and each service it buys from plans from those orders; the plans are made again, a bounded number of
+times, until they rest. A market policy asks for it with `plans_through_the_chain`; every run below is
+`.with_chain()`. The rule changes rule P14 of ADR312 for buyers that are businesses.
+
+**What it does, for each kind of workplace.**
+
+| Kind | As a buyer, at the close | As a supplier, at the close |
+| --- | --- | --- |
+| Maker of goods | For each placed service it buys: what its new batches need, capped by its policy, as far as its cash pays. Stocked goods: its restocking order, as before | Plans from the orders it holds, what it sent and its buffer, as before |
+| Service | For each service of an earlier stage it buys: as a maker of goods | A product in the order of paying: owed, its households' part of what was payable at its posted price and its business buyers' orders, or what is funded for the next period if more. A product outside the order: as before |
+| Merchant | Restocking as before; it has no process, so it orders no service | Unchanged |
+
+**The order, the purse and the price.** One step runs after the makers of goods have planned and before hours are
+asked for. A buyer's need is its row's share of what its planned batches take (`required_inputs`, the figure its
+request of the next period will ask). Its cash at the close pays its orders once, in the order of paying and then by
+provider, each at the price posted in the period that closed and above the row's cash floor. A service at price 0 is
+ordered in full by a purse above its floor.
+
+**The bound and rest.** A pass computes every placed service's plan from the plans of the pass before, so the order
+of visiting cannot change the result. The plans rest when a pass returns what it was given. The bound is three
+passes, one more than the two service stages: a service buys only from services of an earlier stage, so the last
+stage is final after one pass, the stage before after two, and the third confirms. A close that has not rested at
+the bound is refused (`ServiceInvariant`); no admitted catalog reaches it.
+
+**What it does not do, open for the Director.**
+
+1. **D1. No order is stored or funded.** An order is a figure of the close. No money is set aside at the close, and
+   the service is paid for at the next period's stage as before.
+2. **D2. A goods order follows target stock,** not the buyer's new plan, as before the rule.
+3. **D3. A buyer orders for the plan it made,** even past what its people or nameplate can work.
+
+**Where the built rule differs from the plan of 21 November.** The catalog writes version 13 for the rule, not 9:
+adjustments took 9 and the tails 10 to 12. A product left out of the order of paying (public provision) is no row of
+the chain, so the staffed plan of ADR327 is untouched. A buyer with several providers of one service orders each
+row's share. The built rule has no receipt of its own, no price-step gain and no cheapest-seller path, as the plan
+says.
+
+**Findings.**
+
+1. **A quiet world does not move**, for 34 periods and for 400, with the fund and with rule A6
+   (`asking_changes_nothing_in_a_quiet_world`, `..._for_400_periods`).
+2. **Under the poor harvest (P2) the utility plans for its buyers' new plans.** At the close of period 1 the utility
+   plans 130 units with the rule and 120 without it, with tiers and without them; the difference is the power the
+   farm's and the clinic's new batches need less the power they asked of it in the period, and the clinic's plan is
+   the same (`the_utility_plans_for_its_buyers_new_plans`).
+3. **A local service with a business buyer chains into the utility.** Where the farm also buys care, the clinic's
+   plan moves and the utility plans from the clinic's moved plan
+   (`a_last_stage_service_with_a_business_buyer_chains_into_the_utility`).
+4. **The receipt and the state carry the same plan** in every period (`the_receipt_carries_the_chained_plan`), and
+   every pushed world closes all 34 periods with money exact (`every_push_closes_with_the_chain`).
+5. **A world that does not ask keeps its bytes**: six worlds are pinned by a fingerprint of catalog, states and
+   receipts (`a_world_that_does_not_ask_keeps_its_bytes`).
+
+**The prototype and the country.** The plan's bench equality against the prototype (its Task 5) was not run: the
+prototype branch `spike/r6-A4` and the measurement folder were not at hand on 3 December. After the Director lifted
+the hold for the country (PER-370, 3 December), the eight-period count of the rebuilt country
+(`the_rebuilt_opening_closes_its_first_periods`) was run without the rule and with the country's rule set asking
+for it. The switch that makes the country's set ask is not committed. No band was missed in either run. Two bands
+moved: the hours the Money limit cut at private household services at the first close (151,139,590 to 151,139,996
+of 7,116,211,200; 21,238 ppm in both) and people at work after period 2 over after period 1 (952,473 ppm to
+944,346 ppm, floor 940,000).
+
+|close|people at work, thousands, without/with|hours short, millions, without/with|a service input|the buyers' orders|
+|--:|---|---|---|---|
+| 1 | 161,707.0/161,725.3 | 879.1/879.1 | 397.9/397.9 | 365.0/365.0 |
+| 2 | 154,021.7/152,724.7 | 2,840.1/2,901.8 | 382.5/363.9 | 2,136.0/2,081.6 |
+| 3 | 138,600.3/139,874.5 | 2,365.5/2,524.8 | 703.9/692.5 | 1,382.6/1,409.9 |
+| 4 | 124,152.4/127,025.6 | 3,623.2/3,703.8 | 1,148.8/1,191.6 | 1,674.5/1,698.7 |
+| 5 | 109,242.5/115,912.4 | 3,612.3/3,522.2 | 1,074.7/1,143.7 | 1,660.2/1,698.4 |
+| 6 | 95,772.1/102,401.3 | 3,541.3/4,078.6 | 1,021.4/1,342.4 | 1,534.4/1,949.9 |
+| 7 | 78,181.5/80,264.8 | 4,422.3/5,540.8 | 1,105.2/1,233.5 | 2,150.7/2,738.8 |
+| 8 | 55,479.5/56,174.9 | 4,763.4/5,122.1 | 1,444.7/1,341.0 | 2,039.5/2,359.9 |
+
+The hours short are the `PERIOD k RUN in all` lines (batches committed less run, in hours); the people are the
+`CLOSE k PERIOD` lines; the last two columns are two of the terms that line gives the short to. With the rule more
+people are at work at every close but the second, and the country still loses people at every close. The hours
+short are higher with the rule at every close after the first but the fifth; the short given to a service input is
+lower at closes 2, 3 and 8 and higher at closes 4 to 7.
+
 ### What the fund changes
 
 1. A fund of $960 (two periods) with a $480 benefit and no layoffs is exactly still in the taxed world with no market

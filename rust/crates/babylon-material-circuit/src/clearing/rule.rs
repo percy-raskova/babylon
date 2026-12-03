@@ -37,7 +37,8 @@ pub struct MarketClearingPolicy {
     /// covers it, else with the maker with the most spare stock. `false` keeps the dealt maker and bytes.
     pub equipment_from_any_maker: bool,
     /// Inputs follow the labour employed (PER-379, part 4): a service input's rows cap no request, and the
-    /// restocking rows of a goods input are sized at each restocking to the hours the buyer's people attended.
+    /// restocking rows of a goods input are sized at each restocking to the labour the buyer's standing plan asks,
+    /// as far as its cash pays the wages and the inputs.
     /// `false` keeps the opening's ceilings and bytes.
     pub inputs_follow_labour: bool,
     /// Equipment paid at delivery (PER-379, part 2): an equipment order reserves no money; the units a maker

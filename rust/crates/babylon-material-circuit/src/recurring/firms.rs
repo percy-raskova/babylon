@@ -506,9 +506,9 @@ pub(crate) fn replenish(
     }
     let (on_hand, pending) = stock_position(state, deferred_local)?;
     let mut policies: Vec<ReplenishmentPolicy> = economy_of(state)?.1.replenishment.clone();
-    // Inputs follow the labour employed (PER-379): the pass reads the rows sized to the hours attended.
+    // Inputs follow the labour employed (PER-379): the pass reads the rows sized to the labour the plan asks.
     if super::sizing::asked_for(catalog) {
-        super::sizing::size(catalog, costs, &mut policies)?;
+        super::sizing::size(catalog, state, &mut policies)?;
     }
     let shares = if catalog
         .market_clearing

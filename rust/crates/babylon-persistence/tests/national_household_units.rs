@@ -53,6 +53,8 @@ mod economy_health;
 mod first_periods;
 #[path = "support/household_accounts.rs"]
 mod household_accounts;
+#[path = "support/household_services.rs"]
+mod household_services;
 #[path = "support/money_circuit.rs"]
 mod money_circuit;
 #[path = "support/plan_terms.rs"]
@@ -75,6 +77,7 @@ use demand_record::{Counties, Moving, Reading, Table};
 use economy_health::{BenchReceipts, Census, Opening};
 use first_periods::{Close, Facts};
 use household_accounts::{AccountReading, AccountSpec, PeriodReading, Session, TopTenth};
+use household_services::{AccountCarried, AccountFacts, AccountOpen};
 use money_circuit::{Carried, CircuitFacts, CircuitOpen};
 use plan_terms::{PlanFacts, PlanOpen, PriceBase};
 use supply_chain::{ChainSite, Names};
@@ -3017,6 +3020,12 @@ const DAY_ONE_SHORT_CEILING_PPM: u128 = 80_000;
 /// The rebuilt opening plays its first eight periods under the country's rules and the committed side file. No
 /// period is refused and money is equal in every row; after each close the tables of `first_periods` are printed,
 /// and the lead's bands (each a floor under what the probe of 29 November gave) are asserted after the print.
+fn print_lines(lines: &[String]) {
+    for line in lines {
+        println!("{line}");
+    }
+}
+
 #[test]
 #[ignore = "eight periods of the rebuilt country"]
 fn the_rebuilt_opening_closes_its_first_periods() {
@@ -3038,6 +3047,9 @@ fn the_rebuilt_opening_closes_its_first_periods() {
     let chain = ChainFacts::read(&facts, bench.catalog());
     println!("{}", capacity_chain::header());
     let mut chain_carried = ChainCarried::default();
+    let account = AccountFacts::read(catalog.opening());
+    println!("{}", household_services::header());
+    let mut account_carried = AccountCarried::default();
     let mut price_base = PriceBase::default();
     let mut nameplates = BTreeMap::new();
     for line in
@@ -3054,6 +3066,7 @@ fn the_rebuilt_opening_closes_its_first_periods() {
         let circuit_open = CircuitOpen::read(&circuit, bench.state());
         let plan_open = PlanOpen::read(bench.state());
         let chain_open = ChainOpen::read(bench.state());
+        let account_open = AccountOpen::read(bench.state());
         let cash_open = facts.household_cash(bench.state());
         let stepped = bench.step().unwrap_or_else(|error| {
             panic!("period {period} of the rebuilt opening is refused: {error:?}")
@@ -3071,9 +3084,7 @@ fn the_rebuilt_opening_closes_its_first_periods() {
         let cash = (cash_open, facts.household_cash(state));
         let close = first_periods::close(&facts, &stepped, &row, cash, freight)
             .unwrap_or_else(|error| panic!("period {period}'s tables are refused: {error}"));
-        for line in &close.lines {
-            println!("{line}");
-        }
+        print_lines(&close.lines);
         let limit_lines = work_limits::close(
             &facts,
             &limits,
@@ -3084,17 +3095,13 @@ fn the_rebuilt_opening_closes_its_first_periods() {
             &mut customers,
         )
         .unwrap_or_else(|error| panic!("period {period}'s work limits are refused: {error}"));
-        for line in &limit_lines {
-            println!("{line}");
-        }
+        print_lines(&limit_lines);
         let circuit_lines =
             money_circuit::close(&circuit, &circuit_open, &stepped, state, &mut carried)
                 .unwrap_or_else(|error| {
                     panic!("period {period}'s money circuit is refused: {error}")
                 });
-        for line in &circuit_lines {
-            println!("{line}");
-        }
+        print_lines(&circuit_lines);
         let plan_lines = plan_terms::close(
             (&facts, &circuit, &plan_facts),
             &plan_open,
@@ -3103,10 +3110,15 @@ fn the_rebuilt_opening_closes_its_first_periods() {
             &mut price_base,
         )
         .unwrap_or_else(|error| panic!("period {period}'s plan terms are refused: {error}"));
-        for line in &plan_lines {
-            println!("{line}");
-        }
+        print_lines(&plan_lines);
         capacity_chain::print_close(&chain, &chain_open, &stepped, state, &mut chain_carried);
+        print_lines(&household_services::close(
+            (&facts, &account),
+            &account_open,
+            &stepped,
+            state,
+            &mut account_carried,
+        ));
         closes.push(close);
         rows.push(row);
     }

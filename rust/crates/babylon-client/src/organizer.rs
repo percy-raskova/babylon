@@ -41,11 +41,12 @@ pub(crate) mod ui;
 #[path = "organizer/client.rs"]
 mod client;
 
+pub(crate) use crate::navigation::OrganizerInspector;
 #[cfg(test)]
 use client::transport;
 pub use client::OrganizerPlugin;
 use client::RequestKind;
-pub(crate) use client::{report_reading, OrganizerClient, OrganizerInspector, StatusDisposition};
+pub(crate) use client::{report_reading, OrganizerClient, StatusDisposition};
 
 #[cfg(test)]
 use crate::observer::{ObserverSession, SessionPhase};

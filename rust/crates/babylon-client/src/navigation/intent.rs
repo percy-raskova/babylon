@@ -2,6 +2,7 @@
 
 use bevy::prelude::*;
 
+use super::place::Place;
 use super::state::{Popover, TitleMenu};
 
 /// A title page that Home opens.
@@ -109,4 +110,7 @@ pub enum Navigate {
     OpenInterfaceTour,
     /// Close the interface tour.
     CloseInterfaceTour,
+    /// Be in this workspace with this rail. Only a game allows it. Entering a workspace
+    /// another way gives its rail the default.
+    Show(Place),
 }

@@ -2574,7 +2574,7 @@ mod tests {
     use crate::atlas::CountyAtlas;
     use crate::map::SelectedCounty;
     use crate::navigation::Navigate;
-    use crate::navigation::{support, NavigationSnapshot};
+    use crate::navigation::{support, NavigationSnapshot, Place};
     use crate::observer_focus::{ObserverKeyboardActivate, ObserverKeyboardClaim};
     use crate::observer_opening::{OpeningPresentation, ProductionSkip};
     use crate::observer_ui::ObserverFeedback;
@@ -4600,7 +4600,11 @@ mod tests {
                 "adapter_first={adapter_first}: {reply}"
             );
             assert!(!wire_tests::menu_word(&reply));
-            assert_eq!(support::position(&app), NavigationSnapshot::in_game());
+            assert_eq!(
+                support::position(&app),
+                NavigationSnapshot::in_game_at(Place::ORGANIZER),
+                "an organizer campaign opens in the organizer's workspace"
+            );
             assert!(
                 requests.try_recv().is_err(),
                 "opening controls must not advance the economy"

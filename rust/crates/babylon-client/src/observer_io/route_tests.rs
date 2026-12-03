@@ -3,7 +3,7 @@
 use super::tests;
 use crate::map_economy_lens::{EconomyMetric, MaterialLensKind, WorkforceMetric};
 use crate::navigation::{
-    support, Launch, Navigate, NavigationSnapshot as At, PopoverKind, TitleMenu,
+    support, Launch, Navigate, NavigationSnapshot as At, Place, PopoverKind, TitleMenu,
 };
 use crate::observer::{ObserverSession, Perspective};
 use crate::observer_controls::{self, ControlAvailability};
@@ -285,7 +285,7 @@ fn network_observer_campaign_route_preserves_the_organizer_world_and_authority()
     tests::dispatch(&mut app, &[ObserverCommand::Menu]);
     assert_eq!(
         support::position(&app),
-        At::in_game(),
+        At::in_game_at(Place::ORGANIZER),
         "Continue returns to the preserved organizer"
     );
     assert_eq!(app.world().resource::<ObserverSession>().campaign, campaign);

@@ -72,6 +72,80 @@ pub enum Popover {
     InterfaceTour,
 }
 
+/// The workspace of the game. It exists only on [`Screen::InGame`].
+///
+/// Entering the game gives the workspace the campaign opens in. A visit to the title forgets it.
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Screen = Screen::InGame)]
+pub enum Workspace {
+    /// The map of the world.
+    #[default]
+    Map,
+    /// The production view of one county.
+    Production,
+    /// The organizer's own workspace.
+    Organizer,
+}
+
+/// The rail of the map. It exists only in [`Workspace::Map`], and leaving the map forgets it.
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Map)]
+pub enum MapRail {
+    /// The inspector of the selected county.
+    #[default]
+    Inspector,
+    /// The Archive dossier. The wiki page is a panel that shows with it.
+    Dossier,
+    /// The history of committed periods.
+    History,
+}
+
+/// The rail of the production view. It exists only in [`Workspace::Production`].
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Production)]
+pub enum ProductionRail {
+    /// No rail.
+    #[default]
+    Closed,
+    /// The readings of the selected site.
+    Readings,
+    /// The history of committed periods.
+    History,
+}
+
+/// The inspector of the organizer's workspace. It exists only in [`Workspace::Organizer`].
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Organizer)]
+pub enum OrganizerInspector {
+    /// No inspector.
+    #[default]
+    Closed,
+    /// The cited evidence.
+    Evidence,
+    /// The relationships of the organization.
+    Relationships,
+    /// The direction of the organization.
+    Direction,
+    /// The receipts of committed acts.
+    Receipts,
+    /// The organizer's personal notes.
+    Notes,
+    /// The review of a pending act.
+    Review,
+    /// The practices of the organization.
+    Practices,
+    /// The hearing.
+    Hearing,
+    /// The county's ledger.
+    CountyLedger,
+    /// The county's roster.
+    CountyRoster,
+    /// The county's session.
+    CountySession,
+    /// The food run.
+    FoodRun,
+}
+
 /// Computed: the game world is live, with no overlay over it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct WorldLive;

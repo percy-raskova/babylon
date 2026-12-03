@@ -19,6 +19,7 @@ use babylon_persistence::runtime_session::{
 
 use bevy::prelude::*;
 
+use crate::navigation::OrganizerInspector;
 use crate::observer::{ObservationContext, ObserverSession, SessionPhase};
 
 use crate::observer_io::{ObserverSet, RuntimePipe, RuntimeSendError};
@@ -31,24 +32,6 @@ use babylon_persistence::runtime_session::OrganizerObservation;
 use evidence::EvidenceInspection;
 use std::collections::BTreeSet;
 use uuid::Uuid;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum OrganizerInspector {
-    #[default]
-    Closed,
-    Evidence,
-    Relationships,
-    Direction,
-    Receipts,
-    Notes,
-    Review,
-    Practices,
-    Hearing,
-    CountyLedger,
-    CountyRoster,
-    CountySession,
-    FoodRun,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RequestKind {

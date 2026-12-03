@@ -7,7 +7,10 @@ use bevy::state::app::StatesPlugin;
 
 use super::intent::Navigate;
 use super::reducer::{self, NavigationRefusals, NavigationSet};
-use super::state::{Comparing, Launch, Overlay, Popover, Screen, TitleMenu, WorldLive};
+use super::state::{
+    Comparing, Launch, MapRail, OrganizerInspector, Overlay, Popover, ProductionRail, Screen,
+    TitleMenu, Workspace, WorldLive,
+};
 use crate::observer_io::ObserverSet;
 
 /// Registers the state tree, the `Navigate` message and the reducer.
@@ -28,6 +31,10 @@ impl Plugin for NavigationPlugin {
             .add_sub_state::<Launch>()
             .add_sub_state::<Overlay>()
             .add_sub_state::<Popover>()
+            .add_sub_state::<Workspace>()
+            .add_sub_state::<MapRail>()
+            .add_sub_state::<ProductionRail>()
+            .add_sub_state::<OrganizerInspector>()
             .add_computed_state::<WorldLive>()
             .add_computed_state::<Comparing>()
             .add_message::<Navigate>()

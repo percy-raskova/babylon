@@ -6,8 +6,9 @@ use bevy::state::state::FreelyMutableState;
 use bevy::state::state::StateTransition;
 
 use super::intent::Navigate;
+use super::place::Place;
 use super::snapshot::NavigationSnapshot;
-use super::table::{self, Move};
+use super::table::{self, Move, SessionFacts};
 use crate::observer::ObserverSession;
 use crate::observer_title;
 
@@ -81,10 +82,12 @@ pub(super) fn reduce(world: &mut World) {
 fn apply(world: &mut World, intent: Navigate) {
     let position = NavigationSnapshot::read(world);
     // A world without a session has nothing to continue.
-    let session_can_continue = world
-        .get_resource::<ObserverSession>()
-        .is_some_and(observer_title::can_continue);
-    let Some(step) = table::decide(position, session_can_continue, intent) else {
+    let session = world.get_resource::<ObserverSession>();
+    let facts = SessionFacts {
+        can_continue: session.is_some_and(observer_title::can_continue),
+        organizer: session.is_some_and(|session| session.organizer_enabled),
+    };
+    let Some(step) = table::decide(position, facts, intent) else {
         log::debug!("Navigation refused {intent:?} at {position:?}");
         world
             .resource_mut::<NavigationRefusals>()
@@ -101,6 +104,14 @@ fn write_next_states(world: &mut World, step: Move) {
     set_next(world, step.launch);
     set_next(world, step.overlay);
     set_next(world, step.popover);
+    if let Some(place) = step.place {
+        set_next(world, Some(place.workspace()));
+        match place {
+            Place::Map(rail) => set_next(world, Some(rail)),
+            Place::Production(rail) => set_next(world, Some(rail)),
+            Place::Organizer(inspector) => set_next(world, Some(inspector)),
+        }
+    }
 }
 
 fn set_next<S: FreelyMutableState>(world: &mut World, next: Option<S>) {

@@ -3,8 +3,12 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+use super::place::Place;
 use super::snapshot::NavigationSnapshot;
-use super::state::{Comparing, Launch, Overlay, Popover, Screen, TitleMenu, WorldLive};
+use super::state::{
+    Comparing, Launch, MapRail, OrganizerInspector, Overlay, Popover, ProductionRail, Screen,
+    TitleMenu, Workspace, WorldLive,
+};
 
 /// A system parameter that answers where the player is. It cannot change the position.
 ///
@@ -18,6 +22,10 @@ pub struct Navigation<'w> {
     launch: Option<Res<'w, State<Launch>>>,
     overlay: Option<Res<'w, State<Overlay>>>,
     popover: Option<Res<'w, State<Popover>>>,
+    workspace: Option<Res<'w, State<Workspace>>>,
+    map_rail: Option<Res<'w, State<MapRail>>>,
+    production_rail: Option<Res<'w, State<ProductionRail>>>,
+    organizer_inspector: Option<Res<'w, State<OrganizerInspector>>>,
     world_live: Option<Res<'w, State<WorldLive>>>,
     comparing: Option<Res<'w, State<Comparing>>>,
 }
@@ -53,13 +61,48 @@ impl Navigation<'_> {
         self.popover.as_ref().map(|state| *state.get())
     }
 
+    /// The workspace and its rail; `None` outside a game.
+    #[must_use]
+    pub fn place(&self) -> Option<Place> {
+        Place::from_states(
+            self.workspace(),
+            self.map_rail(),
+            self.production_rail(),
+            self.organizer_inspector(),
+        )
+    }
+
+    /// The workspace; `None` outside a game.
+    #[must_use]
+    pub fn workspace(&self) -> Option<Workspace> {
+        self.workspace.as_ref().map(|state| *state.get())
+    }
+
+    /// The rail of the map; `None` off the map.
+    #[must_use]
+    pub fn map_rail(&self) -> Option<MapRail> {
+        self.map_rail.as_ref().map(|state| *state.get())
+    }
+
+    /// The rail of the production view; `None` outside it.
+    #[must_use]
+    pub fn production_rail(&self) -> Option<ProductionRail> {
+        self.production_rail.as_ref().map(|state| *state.get())
+    }
+
+    /// The inspector of the organizer's workspace; `None` outside it.
+    #[must_use]
+    pub fn organizer_inspector(&self) -> Option<OrganizerInspector> {
+        self.organizer_inspector.as_ref().map(|state| *state.get())
+    }
+
     /// Whether the world is live: in a game with no overlay.
     #[must_use]
     pub fn world_live(&self) -> bool {
         self.world_live.is_some()
     }
 
-    /// Whether the world is live with no popover over it: the position `in_game()` names.
+    /// Whether the world is live with no popover over it, in any workspace.
     #[must_use]
     pub fn world_clear(&self) -> bool {
         self.snapshot().world_clear()
@@ -85,8 +128,9 @@ impl Navigation<'_> {
 
     /// Whether the position moved since the asking system last ran, and on its first run.
     ///
-    /// True when any of the five state resources this view holds (the screen, the title page,
-    /// the launch mode, the overlay and the popover) changed to the asking system. The computed
+    /// True when any of the nine state resources this view holds (the screen, the title page,
+    /// the launch mode, the overlay, the popover, the workspace and its three rails) changed to
+    /// the asking system. The computed
     /// states follow those five, so they add nothing. A refused intent, an accepted intent that
     /// leaves the position where it was, and a frame with no intent do not change a state:
     /// a transition writes a state only when its value differs.
@@ -97,6 +141,10 @@ impl Navigation<'_> {
             || state_moved(self.launch.as_ref())
             || state_moved(self.overlay.as_ref())
             || state_moved(self.popover.as_ref())
+            || state_moved(self.workspace.as_ref())
+            || state_moved(self.map_rail.as_ref())
+            || state_moved(self.production_rail.as_ref())
+            || state_moved(self.organizer_inspector.as_ref())
     }
 
     /// The position as a plain value.
@@ -108,6 +156,7 @@ impl Navigation<'_> {
             self.launch(),
             self.overlay(),
             self.popover(),
+            self.place(),
         )
     }
 }

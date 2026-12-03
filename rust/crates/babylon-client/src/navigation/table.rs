@@ -6,6 +6,7 @@
 //! records them. An intent that no arm allows is refused: the function returns `None`.
 
 use super::intent::Navigate;
+use super::place::Place;
 use super::snapshot::NavigationSnapshot;
 use super::state::{Launch, Overlay, Popover, Screen, TitleMenu};
 
@@ -21,6 +22,16 @@ pub(super) struct Move {
     pub(super) launch: Option<Launch>,
     pub(super) overlay: Option<Overlay>,
     pub(super) popover: Option<Popover>,
+    pub(super) place: Option<Place>,
+}
+
+/// What the table asks of the session.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SessionFacts {
+    /// The answer of `observer_title::can_continue` for the session.
+    pub(super) can_continue: bool,
+    /// Whether the campaign is the organizer's, which opens in the organizer's workspace.
+    pub(super) organizer: bool,
 }
 
 impl Move {
@@ -32,6 +43,26 @@ impl Move {
             launch: None,
             overlay: None,
             popover: None,
+            place: None,
+        }
+    }
+
+    /// Entering the game: the workspace the campaign opens in, with its rail closed.
+    const fn enter_game(session: SessionFacts) -> Self {
+        Self {
+            place: Some(if session.organizer {
+                Place::ORGANIZER
+            } else {
+                Place::MAP
+            }),
+            ..Self::screen(Screen::InGame)
+        }
+    }
+
+    const fn place(place: Place) -> Self {
+        Self {
+            place: Some(place),
+            ..Self::stay()
         }
     }
 
@@ -73,14 +104,15 @@ impl Move {
 
 /// Decides one intent from one position. `None` means the table refuses it.
 ///
-/// `session_can_continue` is the answer of `observer_title::can_continue` for
-/// the session. The two rows that need it are `ContinueGame` and the pause
-/// menu's `TogglePause` back to the world.
+/// Two rows need whether the session can continue: `ContinueGame` and the pause
+/// menu's `TogglePause` back to the world. The three rows that enter the game
+/// need whether the campaign is the organizer's.
 pub(super) fn decide(
     position: NavigationSnapshot,
-    session_can_continue: bool,
+    session: SessionFacts,
     intent: Navigate,
 ) -> Option<Move> {
+    let session_can_continue = session.can_continue;
     let screen = position.screen();
     let page = position.title_page();
     let launch = position.launch();
@@ -117,7 +149,7 @@ pub(super) fn decide(
             _ => None,
         },
         Navigate::LaunchReady => match (screen, launch) {
-            (Screen::Title, Some(Launch::Pending)) => Some(Move::screen(Screen::InGame)),
+            (Screen::Title, Some(Launch::Pending)) => Some(Move::enter_game(session)),
             _ => None,
         },
         Navigate::LaunchFailed => match (screen, launch) {
@@ -126,7 +158,7 @@ pub(super) fn decide(
         },
         Navigate::ContinueGame => match (screen, page, launch) {
             (Screen::Title, Some(TitleMenu::Home), Some(Launch::Idle)) if session_can_continue => {
-                Some(Move::screen(Screen::InGame))
+                Some(Move::enter_game(session))
             }
             _ => None,
         },
@@ -159,12 +191,16 @@ pub(super) fn decide(
             _ => None,
         },
         Navigate::ComparisonInvalidated => match (screen, page) {
-            (Screen::Title, Some(TitleMenu::Comparison)) => Some(Move::screen(Screen::InGame)),
+            (Screen::Title, Some(TitleMenu::Comparison)) => Some(Move::enter_game(session)),
             _ => None,
         },
         Navigate::Quit => match screen {
             Screen::InGame => Some(Move::overlay(Overlay::PauseMenu)),
             Screen::Warning | Screen::Intro | Screen::Title => Some(Move::stay()),
+        },
+        Navigate::Show(place) => match screen {
+            Screen::InGame => Some(Move::place(place)),
+            Screen::Warning | Screen::Intro | Screen::Title => None,
         },
         Navigate::TogglePopover(_)
         | Navigate::ClosePopover

@@ -11,10 +11,11 @@ use uuid::Uuid;
 
 use super::intent::Navigate;
 use super::intent::PopoverKind;
+use super::place::Place;
 use super::plugin::NavigationPlugin;
 use super::reducer::NavigationRefusals;
 use super::snapshot::NavigationSnapshot;
-use super::state::{Launch, TitleMenu};
+use super::state::{Launch, MapRail, OrganizerInspector, ProductionRail, TitleMenu};
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 
@@ -58,7 +59,8 @@ pub(crate) fn continuable_session() -> ObserverSession {
 /// Eighteen in all: the warning, the introduction, each of the five title pages with each of
 /// the two launch modes (`BeginLaunch` has a row from every page), the live game with no
 /// popover, with each popover and under the interface tour, the pause menu and in-game settings. Tests walk this list,
-/// so that a guard is proved at every position the tree holds.
+/// so that a guard is proved at every position the tree holds. Every game position here is
+/// on the map with its inspector; [`places`] lists the places of a game.
 pub(crate) fn positions() -> Vec<NavigationSnapshot> {
     let mut all = vec![NavigationSnapshot::warning(), NavigationSnapshot::intro()];
     for launch in [Launch::Idle, Launch::Pending] {
@@ -83,6 +85,22 @@ pub(crate) fn positions() -> Vec<NavigationSnapshot> {
     all
 }
 
+/// The places of a game that tests walk: each workspace with its rail closed and with two
+/// other values of its rail.
+pub(crate) fn places() -> Vec<Place> {
+    vec![
+        Place::MAP,
+        Place::Map(MapRail::Dossier),
+        Place::Map(MapRail::History),
+        Place::PRODUCTION,
+        Place::Production(ProductionRail::Readings),
+        Place::Production(ProductionRail::History),
+        Place::ORGANIZER,
+        Place::Organizer(OrganizerInspector::Evidence),
+        Place::Organizer(OrganizerInspector::FoodRun),
+    ]
+}
+
 /// Adds the state tree to `app` when it lacks it and puts the app at `position`.
 ///
 /// Beyond [`put_at`]: the plugin is added only if absent, and the app's initial state
@@ -103,8 +121,8 @@ pub(crate) fn position(app: &App) -> NavigationSnapshot {
 
 /// Puts the app at `target` through real state transitions, so `OnEnter` and `OnExit` run.
 ///
-/// The move goes in three steps, each a run of `StateTransition`: the screen,
-/// then the title page, launch mode and overlay, then the popover. It skips
+/// The move goes in steps, each a run of `StateTransition`: the screen, then the
+/// title page, launch mode, overlay and workspace, then the rail, then the popover. It skips
 /// the reducer and its table, so a test can start from any position the tree
 /// holds, with or without a session.
 ///
@@ -117,6 +135,11 @@ pub(crate) fn put_at(app: &mut App, target: NavigationSnapshot) {
     set_next(world, target.title_page());
     set_next(world, target.launch());
     set_next(world, target.overlay());
+    set_next(world, target.workspace());
+    world.run_schedule(StateTransition);
+    set_next(world, target.map_rail());
+    set_next(world, target.production_rail());
+    set_next(world, target.organizer_inspector());
     world.run_schedule(StateTransition);
     set_next(world, target.popover());
     world.run_schedule(StateTransition);
@@ -131,6 +154,20 @@ fn set_next<S: FreelyMutableState>(world: &mut World, next: Option<S>) {
     if let Some(state) = next {
         world.resource_mut::<NextState<S>>().set_if_different(state);
     }
+}
+
+/// Puts an app that is in a game at `place`, through real state transitions, and keeps the
+/// rest of its position.
+///
+/// # Panics
+/// Panics when the app is not in a game.
+#[allow(
+    dead_code,
+    reason = "the tasks that move a mode into the tree place their tests with it"
+)]
+pub(crate) fn show(app: &mut App, place: Place) {
+    let target = position(app).at(place);
+    put_at(app, target);
 }
 
 /// Sends the intent, runs one frame so the reducer applies it, and returns the position.

@@ -5,6 +5,7 @@
 //! (rule UI-02 of `docs/agents/client-interface.md`).
 
 mod intent;
+mod place;
 mod plugin;
 mod reducer;
 mod snapshot;
@@ -18,10 +19,16 @@ pub(crate) mod support;
 mod tests;
 #[cfg(test)]
 mod view_tests;
+#[cfg(test)]
+mod workspace_tests;
 
 pub use intent::{Navigate, PopoverKind, TitlePage};
+pub use place::Place;
 pub use plugin::NavigationPlugin;
 pub use reducer::{NavigationRefusals, NavigationSet, Refusal};
 pub use snapshot::NavigationSnapshot;
-pub use state::{Comparing, Launch, Overlay, Popover, Screen, TitleMenu, WorldLive};
+pub use state::{
+    Comparing, Launch, MapRail, OrganizerInspector, Overlay, Popover, ProductionRail, Screen,
+    TitleMenu, Workspace, WorldLive,
+};
 pub use view::Navigation;

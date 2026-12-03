@@ -5,9 +5,13 @@ use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 
 use super::intent::{Navigate, PopoverKind, TitlePage};
+use super::place::Place;
 use super::plugin::NavigationPlugin;
 use super::snapshot::NavigationSnapshot as At;
-use super::state::{Comparing, Launch, Overlay, Popover, Screen, TitleMenu, WorldLive};
+use super::state::{
+    Comparing, Launch, MapRail, OrganizerInspector, Overlay, Popover, ProductionRail, Screen,
+    TitleMenu, Workspace, WorldLive,
+};
 use super::support;
 use super::view::Navigation;
 use crate::observer_io::ObserverSet;
@@ -122,7 +126,32 @@ fn a_sub_state_exists_only_under_its_parent_value() {
             target.world_live(),
             "Popover at {target:?}"
         );
+        assert_eq!(world.contains_resource::<State<Workspace>>(), in_game);
+        assert_eq!(
+            world.contains_resource::<State<MapRail>>(),
+            target.workspace() == Some(Workspace::Map),
+            "MapRail at {target:?}"
+        );
+        assert_eq!(
+            world.contains_resource::<State<ProductionRail>>(),
+            target.workspace() == Some(Workspace::Production),
+            "ProductionRail at {target:?}"
+        );
+        assert_eq!(
+            world.contains_resource::<State<OrganizerInspector>>(),
+            target.workspace() == Some(Workspace::Organizer),
+            "OrganizerInspector at {target:?}"
+        );
     }
+}
+
+/// The live world with no popover, in each workspace.
+fn clear_worlds() -> [At; 3] {
+    [
+        At::in_game(),
+        At::in_game_at(Place::PRODUCTION),
+        At::in_game_at(Place::ORGANIZER),
+    ]
 }
 
 #[test]
@@ -130,7 +159,7 @@ fn the_world_is_clear_only_at_the_live_world_with_no_popover() {
     for (target, ..) in positions() {
         assert_eq!(
             target.world_clear(),
-            target == At::in_game(),
+            clear_worlds().contains(&target),
             "snapshot world_clear at {target:?}"
         );
         let mut app = support::navigation_app();
@@ -141,7 +170,7 @@ fn the_world_is_clear_only_at_the_live_world_with_no_popover() {
             .expect("the view reads the states");
         assert_eq!(
             read,
-            target == At::in_game(),
+            clear_worlds().contains(&target),
             "view world_clear at {target:?}"
         );
     }

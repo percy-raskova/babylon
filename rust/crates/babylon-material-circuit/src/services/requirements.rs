@@ -8,6 +8,7 @@ use super::ServiceStage;
 use crate::inventory::InventoryLedger;
 use crate::CircuitAccounting;
 use crate::MaterialCatalog;
+use crate::ProcessId;
 use crate::SiteId;
 use crate::{GoodId, MaterialCircuitError, MaterialCircuitState, ProcessOutput, UnitId};
 use std::collections::BTreeMap;
@@ -92,11 +93,6 @@ pub(crate) fn input_requirements(
     state: &MaterialCircuitState,
     next_plan: bool,
 ) -> Result<InputRequirements> {
-    let owners: BTreeMap<_, _> = catalog
-        .process_outputs
-        .iter()
-        .map(|o| (o.process_id, o.site_id))
-        .collect();
     let plans: BTreeMap<_, _> = if next_plan {
         match &state.accounting {
             CircuitAccounting::Monetary(e) => e
@@ -119,6 +115,23 @@ pub(crate) fn input_requirements(
             .map(|p| (p.process_id, p.planned_batches))
             .collect()
     };
+    requirements_from(catalog, &plans)
+}
+
+/// Service inputs of these batches, by buyer site and service; `input_requirements` builds the
+/// batches from the state and calls this.
+///
+/// # Errors
+/// `ProcessInvariant` for a coefficient whose process has no output; `Arithmetic` on overflow.
+pub(crate) fn requirements_from(
+    catalog: &MaterialCatalog,
+    batches: &BTreeMap<ProcessId, u64>,
+) -> Result<InputRequirements> {
+    let owners: BTreeMap<_, _> = catalog
+        .process_outputs
+        .iter()
+        .map(|o| (o.process_id, o.site_id))
+        .collect();
     let mut result = InputRequirements::new();
     for coefficient in &catalog.input_coefficients {
         if !is_service(catalog, coefficient.good_id, coefficient.unit_id) {
@@ -127,8 +140,8 @@ pub(crate) fn input_requirements(
         let site = *owners
             .get(&coefficient.process_id)
             .ok_or(MaterialCircuitError::ProcessInvariant)?;
-        let batches = plans.get(&coefficient.process_id).copied().unwrap_or(0);
-        let requested = u128::from(batches) * u128::from(coefficient.quantity_per_batch);
+        let planned = batches.get(&coefficient.process_id).copied().unwrap_or(0);
+        let requested = u128::from(planned) * u128::from(coefficient.quantity_per_batch);
         let quantity = result
             .entry((site, coefficient.good_id, coefficient.unit_id))
             .or_default();

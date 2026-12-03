@@ -1,6 +1,8 @@
 //! Finite native services in the same resource and monetary authority as goods.
 mod admission;
 
+pub(crate) mod chain;
+
 mod close;
 
 mod market;

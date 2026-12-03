@@ -4,9 +4,9 @@ use super::{
     OrganizerAction, OrganizerChoice, OrganizerInspector, OrganizerInspectorRoot, Overlay, Scope,
     SurfaceId, TextPart,
 };
-use crate::navigation::position::ReadingRegion;
 use crate::observer::ObservationContext;
 use crate::organizer::ui;
+use crate::visit_history::position::ReadingRegion;
 use bevy::input_focus::tab_navigation::TabGroup;
 use bevy::input_focus::{FocusCause, InputFocus};
 use bevy::prelude::*;
@@ -42,7 +42,7 @@ pub(super) fn spawn(commands: &mut Commands) {
         ))
         .with_children(|panel| {
             panel.spawn(ui::row()).with_children(|bar| {
-                crate::navigation::spawn(bar);
+                crate::visit_history::spawn(bar);
                 bar.spawn((
                     ui::text("Evidence", 22.0, theme::YELLOW),
                     TextPart::InspectorTitle,
@@ -72,6 +72,8 @@ pub(super) fn spawn(commands: &mut Commands) {
                     TextPart::InspectorBody,
                     ObserverFocusTarget::reading(None),
                 ));
+                crate::organizer::hearing::spawn_choices(body);
+                crate::organizer::county::spawn_roster(body);
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Evidence)))
                     .with_children(|controls| {
                         ui::button(controls, "Report Archive", OrganizerAction::ArchiveReport);
@@ -95,22 +97,32 @@ pub(super) fn spawn(commands: &mut Commands) {
                             );
                         });
                     });
-                body.spawn(ui::row()).with_children(|controls| {
-                    ui::button(
-                        controls,
-                        "Cited workplace Archive",
-                        OrganizerAction::ArchiveWorkplace,
-                    );
-                    ui::button(
-                        controls,
-                        "Our practice Archive",
-                        OrganizerAction::ArchiveOrganization,
-                    );
-                });
+                archive_links(body);
                 body.spawn((ui::text("", 12.0, theme::GRAY), TextPart::DraftStatus));
                 body.spawn((ui::text("", 13.0, theme::YELLOW), TextPart::Message));
             });
         });
+}
+
+/// The report's archive destinations and the organization wiki way-in.
+fn archive_links(body: &mut ChildSpawnerCommands) {
+    body.spawn(ui::row()).with_children(|controls| {
+        ui::button(
+            controls,
+            "Cited workplace Archive",
+            OrganizerAction::ArchiveWorkplace,
+        );
+        ui::button(
+            controls,
+            "Our practice Archive",
+            OrganizerAction::ArchiveOrganization,
+        );
+        ui::button(
+            controls,
+            "Our organization in the wiki",
+            OrganizerAction::OpenOrganizationWiki,
+        );
+    });
 }
 
 fn direction(body: &mut ChildSpawnerCommands) {

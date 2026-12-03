@@ -6,6 +6,7 @@ use super::{
     navigation, ProductionCommand, ProductionNavigation, ProductionPage, ProductionReadingSection,
 };
 use crate::observer::ObserverSession;
+use crate::visit_history::Panel;
 
 /// Selection and reading parameters; deliberately excludes local history and observations.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -13,12 +14,12 @@ pub(crate) struct ProductionRoute {
     site: Option<String>,
     process: Option<String>,
     county: Option<String>,
-    county_open: bool,
+    county_panel: Panel,
     cohort_page: usize,
     relationship_page: usize,
     competitor_page: usize,
     flat: bool,
-    details_open: bool,
+    details: Panel,
     reading: ProductionReadingSection,
 }
 
@@ -28,12 +29,12 @@ impl ProductionNavigation {
             site: self.selected_site.clone(),
             process: self.selected_process.clone(),
             county: self.county_geoid.clone(),
-            county_open: self.county_open,
+            county_panel: Panel::showing(self.county_open),
             cohort_page: self.cohort_page,
             relationship_page: self.relationship_page,
             competitor_page: self.competitor_page,
             flat: self.flat,
-            details_open: self.details_open,
+            details: Panel::showing(self.details_open),
             reading: self.reading_section,
         }
     }
@@ -46,13 +47,13 @@ impl ProductionNavigation {
         session: &ObserverSession,
     ) -> Option<&'static str> {
         self.county_geoid.clone_from(&route.county);
-        self.county_open = route.county_open;
+        self.county_open = route.county_panel.is_open();
         self.flat = route.flat;
         self.reading_section = route.reading;
         self.cohort_page = route.cohort_page;
         self.relationship_page = route.relationship_page;
         self.competitor_page = route.competitor_page;
-        self.details_open = route.details_open;
+        self.details_open = route.details.is_open();
         self.selected_site.clone_from(&route.site);
         self.selected_process.clone_from(&route.process);
         let site = snapshot.and_then(|snapshot| {

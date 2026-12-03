@@ -5,7 +5,9 @@ use babylon_persistence::identity::CampaignId;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
+use crate::navigation::Navigation;
 use crate::observer::{ObserverSession, Perspective, SessionPhase};
+use crate::observer_map3d::money_map::MoneyView;
 use crate::observer_ui::{ObserverUiState, ObserverViewport};
 use crate::organizer::OrganizerClient;
 use crate::organizer::OrganizerInspector;
@@ -15,8 +17,18 @@ const SAMPLE_COUNT: usize = 300;
 const SETTLE_SECONDS: f64 = 2.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum RenderMode {
+pub(crate) enum RenderMode {
     Map3d,
+    MoneyMap,
+    MoneySankey,
+    LaborMap,
+    LaborSankey,
+    FreightMap,
+    FreightNetwork,
+    CountyAccounts,
+    CompanyParent,
+    CompanyConsolidated,
+    CompanyInvestment,
     Production3d,
     Production2d,
     OrganizerDecision,
@@ -27,12 +39,27 @@ enum RenderMode {
     OrganizerNotes,
     OrganizerReview,
     OrganizerPractices,
+    OrganizerHearing,
+    OrganizerCountyLedger,
+    OrganizerCountyRoster,
+    OrganizerCountySession,
+    OrganizerFoodRun,
 }
 
 impl RenderMode {
     fn label(self) -> &'static str {
         match self {
             Self::Map3d => "map3d",
+            Self::MoneyMap => "money-map",
+            Self::MoneySankey => "money-sankey",
+            Self::LaborMap => "labor-map",
+            Self::LaborSankey => "labor-sankey",
+            Self::FreightMap => "freight-map",
+            Self::FreightNetwork => "freight-network",
+            Self::CountyAccounts => "county-accounts",
+            Self::CompanyParent => "company-parent",
+            Self::CompanyConsolidated => "company-consolidated",
+            Self::CompanyInvestment => "company-investment",
             Self::Production3d => "production3d",
             Self::Production2d => "production2d",
             Self::OrganizerDecision => "organizer-decision",
@@ -42,7 +69,12 @@ impl RenderMode {
             Self::OrganizerReceipts => "organizer-receipts",
             Self::OrganizerReview => "organizer-review",
             Self::OrganizerPractices => "organizer-practices",
+            Self::OrganizerHearing => "organizer-hearing",
             Self::OrganizerNotes => "organizer-notes",
+            Self::OrganizerCountyLedger => "organizer-county-ledger",
+            Self::OrganizerCountyRoster => "organizer-county-roster",
+            Self::OrganizerCountySession => "organizer-county-session",
+            Self::OrganizerFoodRun => "organizer-food-run",
         }
     }
 }
@@ -165,10 +197,12 @@ impl FrameSampler {
 fn sample_frames(
     time: Res<Time<Real>>,
     view: Res<PrimaryView>,
+    money: Option<Res<MoneyView>>,
     navigation: Res<ProductionNavigation>,
     organizer: Option<Res<OrganizerClient>>,
     session: Res<ObserverSession>,
     ui: Res<ObserverUiState>,
+    position: Navigation,
     viewport: Res<ObserverViewport>,
     scale: Res<UiScale>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -176,13 +210,7 @@ fn sample_frames(
 ) {
     let scope = windows.single().ok().and_then(|window| {
         let rect = viewport.0?;
-        if !window.focused
-            || ui.menu_open
-            || ui.splash_visible
-            || ui.comparison_open
-            || ui.disclosure.is_some()
-            || rect.width() <= 0.0
-            || rect.height() <= 0.0
+        if !window.focused || !position.world_clear() || rect.width() <= 0.0 || rect.height() <= 0.0
         {
             return None;
         }
@@ -199,9 +227,16 @@ fn sample_frames(
                     OrganizerInspector::Receipts => RenderMode::OrganizerReceipts,
                     OrganizerInspector::Review => RenderMode::OrganizerReview,
                     OrganizerInspector::Practices => RenderMode::OrganizerPractices,
+                    OrganizerInspector::Hearing => RenderMode::OrganizerHearing,
                     OrganizerInspector::Notes => RenderMode::OrganizerNotes,
+                    OrganizerInspector::CountyLedger => RenderMode::OrganizerCountyLedger,
+                    OrganizerInspector::CountyRoster => RenderMode::OrganizerCountyRoster,
+                    OrganizerInspector::CountySession => RenderMode::OrganizerCountySession,
+                    OrganizerInspector::FoodRun => RenderMode::OrganizerFoodRun,
                 },
-                (PrimaryView::Map, _) => RenderMode::Map3d,
+                (PrimaryView::Map, _) => money
+                    .as_deref()
+                    .map_or(RenderMode::Map3d, MoneyView::render_mode),
                 (PrimaryView::Production, false) => RenderMode::Production3d,
                 (PrimaryView::Production, true) => RenderMode::Production2d,
             },
@@ -254,6 +289,7 @@ impl Plugin for ObserverPerformancePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::navigation::{support, NavigationSnapshot, PopoverKind};
     use uuid::Uuid;
 
     fn scope(mode: RenderMode) -> SamplingScope {
@@ -354,5 +390,45 @@ mod tests {
         sampler.observe(Some(scope), 3.0, SessionPhase::Advancing);
         assert_eq!(sampler.intervals[0].to_bits(), 3.0_f64.to_bits());
         assert_eq!(sampler.phases[phase_index(SessionPhase::Advancing)], 1);
+    }
+
+    /// Runs the real sampler one frame at `position` and says whether it holds a scope to measure.
+    fn samples_at(position: NavigationSnapshot) -> bool {
+        let mut app = support::navigation_app();
+        support::put_at(&mut app, position);
+        app.init_resource::<Time<Real>>()
+            .init_resource::<FrameSampler>()
+            .init_resource::<ObserverUiState>()
+            .init_resource::<ProductionNavigation>()
+            .insert_resource(UiScale(1.0))
+            .insert_resource(PrimaryView::Map)
+            .insert_resource(ObserverViewport(Some(Rect::new(0.0, 0.0, 400.0, 300.0))))
+            .insert_resource(ObserverSession::new(CampaignId::from_uuid(Uuid::nil())))
+            .add_systems(Last, sample_frames);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.update();
+        app.world().resource::<FrameSampler>().scope.is_some()
+    }
+
+    #[test]
+    fn frames_are_sampled_only_in_a_live_world_with_no_popover() {
+        for (position, samples) in [
+            (NavigationSnapshot::warning(), false),
+            (NavigationSnapshot::intro(), false),
+            (NavigationSnapshot::title_home(), false),
+            (NavigationSnapshot::pause_menu(), false),
+            (NavigationSnapshot::game_settings(), false),
+            (
+                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+                false,
+            ),
+            (
+                NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+                false,
+            ),
+            (NavigationSnapshot::in_game(), true),
+        ] {
+            assert_eq!(samples_at(position), samples, "sampling at {position:?}");
+        }
     }
 }

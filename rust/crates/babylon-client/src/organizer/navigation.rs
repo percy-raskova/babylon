@@ -1,8 +1,8 @@
 //! Presentation descriptors restored against the current organizer disclosure.
 
 use super::ui::ActionButton;
-use crate::navigation::position::NavigationFocus;
 use crate::observer::ObserverSession;
+use crate::visit_history::position::NavigationFocus;
 use bevy::input_focus::FocusCause;
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;

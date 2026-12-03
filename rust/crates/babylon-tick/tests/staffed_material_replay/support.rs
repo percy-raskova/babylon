@@ -167,6 +167,7 @@ pub(crate) struct Materials {
 
 pub(crate) fn opening() -> Materials {
     let catalog = MaterialCatalogDefinition {
+        market_clearing: None,
         capacity_policy: CapacitySupply::FiniteSchedule,
         site_logistics_nodes: [1, 2]
             .map(|id| SiteLogisticsNode {
@@ -205,6 +206,8 @@ pub(crate) fn opening() -> Materials {
         route_stages: Vec::new(),
         merchants: Vec::new(),
         handling_coefficients: Vec::new(),
+        company_portfolios: None,
+        company_payouts: vec![],
         maintenance_binding: None,
         aid_mandates: Vec::new(),
         household_time_policy: Vec::new(),

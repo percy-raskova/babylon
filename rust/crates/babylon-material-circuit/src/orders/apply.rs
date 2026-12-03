@@ -1,0 +1,144 @@
+//! Where the orders act inside the close: payments from a fund at the opening, shares of wages when wages are paid.
+//! Both are mutual aid and are posted in the cost book as gifts, as `collection` posts a collected gift.
+
+use super::model::PeriodOrders;
+use super::receipts::{FundPaymentReceipt, OrderReceipt, WageShareReceipt};
+use crate::financial;
+use crate::valuation::CostClose;
+use crate::{
+    AccountId, CashTransferPurpose, CircuitAccounting, MaterialCircuitError, MaterialCircuitState,
+    MoneyTransferReceipt, TaxBasis, WageAccrualReceipt,
+};
+use babylon_kernel::currency::Currency;
+use std::result::Result as StdResult;
+
+type Result<T> = StdResult<T, MaterialCircuitError>;
+
+/// The index the next transfer will have in the period's list.
+fn next_ordinal(money_transfers: &[MoneyTransferReceipt]) -> Result<u32> {
+    let ordinal =
+        u32::try_from(money_transfers.len()).map_err(|_| MaterialCircuitError::RowLimit)?;
+    if ordinal == u32::MAX {
+        return Err(MaterialCircuitError::RowLimit);
+    }
+    Ok(ordinal)
+}
+
+/// PF3: each payment from a fund, in key order, from the organization's account to the household's, as mutual aid.
+///
+/// # Errors
+/// The monetary book's refusal, `RowLimit` or `MonetaryInvariant` when the state holds no money.
+pub(crate) fn pay_funds(
+    state: &mut MaterialCircuitState,
+    costs: &mut CostClose,
+    orders: &PeriodOrders,
+    money_transfers: &mut Vec<MoneyTransferReceipt>,
+) -> Result<Vec<OrderReceipt>> {
+    let period = state.period;
+    let mut receipts = Vec::with_capacity(orders.fund_payments.len());
+    for order in &orders.fund_payments {
+        let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+            return Err(MaterialCircuitError::MonetaryInvariant);
+        };
+        let transfer_ordinal = next_ordinal(money_transfers)?;
+        let sender = AccountId::Organization(order.organization);
+        let recipient = AccountId::Household(order.household);
+        money_transfers.push(economy.book.transfer_cash(
+            sender,
+            recipient,
+            order.amount,
+            CashTransferPurpose::MutualAid,
+        )?);
+        costs.cash_gift(sender, recipient, order.amount)?;
+        receipts.push(OrderReceipt::FundPayment(FundPaymentReceipt {
+            period,
+            order: *order,
+            transfer_ordinal,
+        }));
+    }
+    Ok(receipts)
+}
+
+/// The period's wages of a household net of the wage taxes it will be assessed on them: the same arithmetic
+/// `collect_taxes` uses, on the accruals of the period (the cost book's tax base is 0 at this point of the close).
+fn net_wages(
+    state: &MaterialCircuitState,
+    accruals: &[WageAccrualReceipt],
+    payer: AccountId,
+) -> Result<Currency> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Err(MaterialCircuitError::MonetaryInvariant);
+    };
+    let mut base = 0_i128;
+    for accrual in accruals
+        .iter()
+        .filter(|a| a.payee == payer && a.period == state.period)
+    {
+        base = base
+            .checked_add(accrual.amount.micro_units())
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    let base = Currency::from_micro_units(base);
+    let mut taxes = 0_i128;
+    for row in economy
+        .financial
+        .taxes
+        .iter()
+        .filter(|row| row.payer == payer && row.basis == TaxBasis::WageIncome)
+    {
+        taxes = taxes
+            .checked_add(financial::fraction(base, u64::from(row.rate_bps), 10_000)?.micro_units())
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    let net = base
+        .micro_units()
+        .checked_sub(taxes)
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    Ok(Currency::from_micro_units(net.max(0)))
+}
+
+/// PF3, PF18: each share of wages, in key order: `share_bps` of the payer's wages of the period net of the taxes
+/// to come, household to organization, as mutual aid. Nothing owed (no pay) moves nothing.
+///
+/// # Errors
+/// The monetary book's refusal, `RowLimit`, `Arithmetic` or `MonetaryInvariant` when the state holds no money.
+pub(crate) fn take_wage_shares(
+    state: &mut MaterialCircuitState,
+    costs: &mut CostClose,
+    orders: &PeriodOrders,
+    wage_accruals: &[WageAccrualReceipt],
+    money_transfers: &mut Vec<MoneyTransferReceipt>,
+) -> Result<Vec<OrderReceipt>> {
+    let period = state.period;
+    let mut receipts = Vec::with_capacity(orders.wage_shares.len());
+    for order in &orders.wage_shares {
+        let sender = AccountId::Household(order.payer);
+        let recipient = AccountId::Organization(order.organization);
+        let net = net_wages(state, wage_accruals, sender)?;
+        let amount = financial::fraction(net, u64::from(order.share_bps), 10_000)?;
+        let transfer_ordinal = if amount.micro_units() == 0 {
+            None
+        } else {
+            let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+                return Err(MaterialCircuitError::MonetaryInvariant);
+            };
+            let ordinal = next_ordinal(money_transfers)?;
+            money_transfers.push(economy.book.transfer_cash(
+                sender,
+                recipient,
+                amount,
+                CashTransferPurpose::MutualAid,
+            )?);
+            costs.cash_gift(sender, recipient, amount)?;
+            Some(ordinal)
+        };
+        receipts.push(OrderReceipt::WageShare(WageShareReceipt {
+            period,
+            order: *order,
+            net_wages: net,
+            amount,
+            transfer_ordinal,
+        }));
+    }
+    Ok(receipts)
+}

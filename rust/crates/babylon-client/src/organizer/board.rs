@@ -9,14 +9,15 @@ use super::workspace::ALL_PRACTICES;
 use super::workspace_copy::{self as copy, Bulletin, DatedLink, Destination};
 use super::{presentation, OrganizerInspector};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
-use crate::navigation::position::ReadingRegion;
+use crate::navigation::PopoverKind;
 use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
-use crate::observer_ui::{ObserverCommand, ObserverDisclosure, ObserverFontRole};
+use crate::observer_ui::{ObserverCommand, ObserverFontRole};
 use crate::production::PrimaryView;
 use crate::production::ProductionCommand;
 use crate::ui::{self as widgets, Interaction};
+use crate::visit_history::position::ReadingRegion;
 use crate::visual_assets::{SurfaceKind, VisualAssetId, VisualAssets};
 use babylon_persistence::runtime_session::OrganizerChoice;
 use bevy::input_focus::tab_navigation::TabGroup;
@@ -149,7 +150,7 @@ fn masthead(root: &mut ChildSpawnerCommands) {
             ..default()
         })
         .with_children(|row| {
-            crate::navigation::spawn(row);
+            crate::visit_history::spawn(row);
             row.spawn((ui::text("", 22.0, theme::PAPER), TextPart::Title))
                 .insert((
                     Name::new("wayne.workspace"),
@@ -168,7 +169,7 @@ fn masthead(root: &mut ChildSpawnerCommands) {
             crate::observer_ui::button(
                 row,
                 "Time",
-                ObserverCommand::Disclosure(ObserverDisclosure::Time),
+                ObserverCommand::Disclosure(PopoverKind::TimeControls),
             );
             crate::observer_ui::button(row, "Menu", ObserverCommand::Menu);
             let advance = ui::button(row, "Advance one period", OrganizerAction::Advance);
@@ -200,7 +201,7 @@ fn dossier(root: &mut ChildSpawnerCommands) {
         Name::new("wayne.situation"),
     ))
     .with_children(|panel| {
-        kicker(panel, "SITUATION   /   WAYNE", theme::COPPER);
+        kicker(panel, "SITUATION", theme::COPPER);
         ui::spawn_scrolling_reading(panel, ReadingRegion::OrganizerWorkspace, |panel| {
             panel.spawn((
                 ImageNode::default(),
@@ -222,6 +223,11 @@ fn dossier(root: &mut ChildSpawnerCommands) {
                 TextPart::Situation,
                 ObserverFocusTarget::reading(None),
             ));
+            ui::button(
+                panel,
+                "Prepare aid offer",
+                OrganizerAction::PreparePartnerOffer,
+            );
             panel
                 .spawn((ui::row(), SceneEvidence))
                 .with_children(|links| {
@@ -496,6 +502,21 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
         panel
             .spawn((ui::text("", 23.0, theme::PAPER), PeriodTitle))
             .insert(ObserverFontRole::Display);
+        ui::button(
+            panel,
+            "Wayne hearing",
+            OrganizerAction::Inspect(OrganizerInspector::Hearing),
+        );
+        panel.spawn(ui::row()).with_children(|views| {
+            for (label, inspector) in [
+                ("County ledger", OrganizerInspector::CountyLedger),
+                ("Household roster", OrganizerInspector::CountyRoster),
+                ("County session", OrganizerInspector::CountySession),
+                ("Food run", OrganizerInspector::FoodRun),
+            ] {
+                ui::button(views, label, OrganizerAction::Inspect(inspector));
+            }
+        });
         ui::spawn_scrolling_reading(panel, ReadingRegion::OrganizerDispatch, |reading| {
             reading.spawn((
                 ui::text("", 15.0, theme::PAPER),
@@ -567,9 +588,10 @@ fn paint_cards(
             }));
         }
     }
+    let deck = choices.as_ref().zip(scope.client.view.as_ref());
     for (slot, mut span) in &mut costs {
-        let value = choices.as_ref().map_or_else(String::new, |choices| {
-            copy::terms(&choices.alternatives[slot.0])
+        let value = deck.map_or_else(String::new, |(choices, view)| {
+            copy::terms(view, &choices.alternatives[slot.0])
                 .lines()
                 .next()
                 .unwrap_or_default()
@@ -581,7 +603,7 @@ fn paint_cards(
         }
     }
     for (field, mut value) in &mut texts {
-        let next = choices.as_ref().map_or_else(
+        let next = deck.map_or_else(
             || match field.field {
                 CardField::Status => "UNAVAILABLE".into(),
                 CardField::Title => {
@@ -593,11 +615,11 @@ fn paint_cards(
                 }
                 CardField::Terms => String::new(),
             },
-            |choices| {
+            |(choices, view)| {
                 let term = &choices.alternatives[field.slot];
                 match field.field {
                     CardField::Title => term.title.into(),
-                    CardField::Terms => copy::terms(term)
+                    CardField::Terms => copy::terms(view, term)
                         .lines()
                         .skip(1)
                         .collect::<Vec<_>>()

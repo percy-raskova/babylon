@@ -260,7 +260,7 @@ fn every_family_keeps_its_explicit_row_and_whole_envelope_bounds() {
         let limit = match tag {
             7 => 2 * MAX_MATERIAL_CIRCUIT_ROWS,
             11 => MAX_MONEY_TRANSFERS_PER_PERIOD,
-            20 => babylon_material_circuit::MAX_SERVICE_RECEIPTS_PER_PERIOD,
+            20 => 196_608,
             12 | 28 | 29 => babylon_material_circuit::MAX_STAFFING_MEMBERS,
             16 => babylon_material_circuit::MAX_REPLENISHMENT_POLICIES,
             19 | 25 => babylon_material_circuit::MAX_MONETARY_ACCOUNTS,
@@ -280,6 +280,13 @@ fn every_family_keeps_its_explicit_row_and_whole_envelope_bounds() {
     let mut bytes = envelope(0, &[]);
     bytes.resize(MAX_MATERIAL_TICK_RECEIPT_BYTES + 1, 0);
     assert!(decode_material_receipts(&bytes).is_err());
+}
+
+#[test]
+fn the_stored_record_keeps_its_service_receipt_and_company_basis_limits() {
+    use babylon_tick::material_world;
+    assert_eq!(material_world::receipt_row_limit(19), 196_608);
+    assert_eq!(material_world::receipt_row_limit(38), 1_769_472);
 }
 
 fn cost_claim(

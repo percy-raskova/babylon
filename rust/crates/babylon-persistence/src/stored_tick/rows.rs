@@ -28,6 +28,7 @@ use crate::identity::CampaignId;
 use crate::runtime::RustPersistenceRuntimeError;
 
 use crate::checkpoint_reference::Reference;
+use crate::observer_reader::CompanyDraws;
 use crate::production_projection::diagnostics::Stage;
 use crate::production_projection::diagnostics::Timing;
 use crate::semantic_codec;
@@ -58,6 +59,27 @@ pub(crate) struct CapturedGraphState {
     edge_f64: Vec<Row>,
     node_currency: Vec<Row>,
     hyperedge_f64: Vec<Row>,
+    membership_f64: Vec<Row>,
+}
+
+fn capture_membership_f64(
+    client: &mut impl GenericClient,
+    source: StoredTickReadSource,
+    campaign_id: CampaignId,
+    resolve_tick: i64,
+) -> Result<Vec<Row>, RustPersistenceRuntimeError> {
+    client
+        .query(
+            &format!(
+                "SELECT local_name, member, qname, value_bits \
+                 FROM {graph_membership_f64} \
+                 WHERE campaign_id = $1::uuid AND resolve_tick = $2 \
+                 ORDER BY local_name, member, qname",
+                graph_membership_f64 = source.relation(StoredTickRelation::GraphHyperedgeMemberF64)
+            ),
+            &[campaign_id.as_uuid(), &resolve_tick],
+        )
+        .map_err(|error| database("read stored graph membership f64", &error))
 }
 
 impl CapturedGraphState {
@@ -157,6 +179,7 @@ impl CapturedGraphState {
                     &[campaign_id.as_uuid(), &resolve_tick],
                 )
                 .map_err(|error| database("read stored graph hyperedge f64", &error))?,
+            membership_f64: capture_membership_f64(client, source, campaign_id, resolve_tick)?,
         })
     }
     pub(crate) fn admit(
@@ -173,6 +196,7 @@ impl CapturedGraphState {
                 edge_f64: decode_graph_edge_f64(self.edge_f64)?,
                 node_currency: decode_graph_node_currency(self.node_currency)?,
                 hyperedge_f64: decode_graph_hyperedge_f64(self.hyperedge_f64)?,
+                membership_f64: decode_graph_membership_f64(self.membership_f64)?,
             },
         )
         .map_err(|_| RustPersistenceRuntimeError::ReplaySource)
@@ -415,6 +439,7 @@ impl CapturedEventRows {
 
 /// Owned SQL rows; admission performs the original checks without a connection.
 pub(crate) struct CapturedChoiceReceiptRows {
+    source: StoredTickReadSource,
     branches: Vec<Row>,
     carriers: Vec<Row>,
     receipts: Vec<Row>,
@@ -428,6 +453,7 @@ impl CapturedChoiceReceiptRows {
         resolve_tick: i64,
     ) -> Result<Self, RustPersistenceRuntimeError> {
         Ok(Self {
+            source,
             branches: client
                 .query(
                     &format!(
@@ -470,7 +496,9 @@ impl CapturedChoiceReceiptRows {
                 .map_err(|error| database("read stored choice receipts", &error))?,
         })
     }
-    pub(crate) fn admit(self) -> Result<Vec<CommittedTickRow>, RustPersistenceRuntimeError> {
+    pub(crate) fn admit(
+        self,
+    ) -> Result<(Vec<CommittedTickRow>, CompanyDraws), RustPersistenceRuntimeError> {
         let mut branches: BTreeMap<i64, Vec<ChoiceReceiptSemanticBranch>> = BTreeMap::new();
         for row in self.branches {
             let ordinal: i64 = decode_column(&row, 0)?;
@@ -497,6 +525,7 @@ impl CapturedChoiceReceiptRows {
         }
 
         let mut output = Vec::new();
+        let mut company_draws = CompanyDraws::default();
         for row in self.receipts {
             let ordinal: i64 = decode_column(&row, 0)?;
             require_i64_position(ordinal, output.len())?;
@@ -520,11 +549,14 @@ impl CapturedChoiceReceiptRows {
                 instance_digest: decode_digest(&row, 9)?,
             };
             output.push(semantic_codec::encode_choice_receipt(&receipt)?);
+            if self.source == StoredTickReadSource::FullObserver {
+                company_draws.retain(&receipt)?;
+            }
         }
         if !branches.is_empty() || !carriers.is_empty() {
             return Err(RustPersistenceRuntimeError::CampaignConflict);
         }
-        Ok(output)
+        Ok((output, company_draws))
     }
 }
 
@@ -716,6 +748,8 @@ pub(crate) type GraphNodeCurrencyRows = Vec<(String, String, i128)>;
 
 pub(crate) type GraphHyperedgeF64Rows = Vec<(String, String, u64)>;
 
+pub(crate) type GraphMembershipF64Rows = Vec<(String, String, String, u64)>;
+
 pub(crate) fn decode_graph_nodes(
     rows: Vec<Row>,
 ) -> Result<GraphNodeRows, RustPersistenceRuntimeError> {
@@ -818,6 +852,22 @@ pub(crate) fn decode_graph_hyperedge_f64(
             Ok((
                 decode_column(&row, 0)?,
                 decode_column(&row, 1)?,
+                unsigned_bits(bits),
+            ))
+        })
+        .collect()
+}
+
+pub(crate) fn decode_graph_membership_f64(
+    rows: Vec<Row>,
+) -> Result<GraphMembershipF64Rows, RustPersistenceRuntimeError> {
+    rows.into_iter()
+        .map(|row| {
+            let bits: i64 = decode_column(&row, 3)?;
+            Ok((
+                decode_column(&row, 0)?,
+                decode_column(&row, 1)?,
+                decode_column(&row, 2)?,
                 unsigned_bits(bits),
             ))
         })
@@ -1001,6 +1051,7 @@ pub(crate) fn graph_row_count(
         rows.edge_f64().len(),
         rows.node_currency().len(),
         rows.hyperedge_f64().len(),
+        rows.membership_f64().len(),
     ]
     .into_iter()
     .try_fold(0_usize, usize::checked_add)

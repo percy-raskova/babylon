@@ -11,8 +11,8 @@ use bevy::prelude::*;
 
 pub(crate) const GOLD: Color = theme::YELLOW;
 pub(crate) const CYAN: Color = theme::BLUE;
-pub(crate) const VIOLET: Color = Color::srgb_u8(191, 159, 247);
-pub(crate) const GREEN: Color = Color::srgb_u8(132, 216, 158);
+pub(crate) const VIOLET: Color = theme::VIOLET;
+pub(crate) const GREEN: Color = theme::GREEN;
 
 /// Stable interface-tour anchor for the shared resource strip.
 #[derive(Component)]
@@ -134,12 +134,13 @@ pub(crate) fn spawn(parent: &mut ChildSpawnerCommands) -> Entity {
                             height: px(9),
                             margin: UiRect::top(px(3)),
                             flex_shrink: 0.0,
-                            border_radius: if chip == ResourceChip::Cash {
-                                BorderRadius::MAX
-                            } else {
-                                BorderRadius::ZERO
-                            },
                             ..default()
+                        },
+                        // Cash reads as a diamond; the square-corner rule (UI-05) rules out a disc.
+                        if chip == ResourceChip::Cash {
+                            UiTransform::from_rotation(Rot2::degrees(45.0))
+                        } else {
+                            UiTransform::IDENTITY
                         },
                         BackgroundColor(chip.color()),
                         Pickable::IGNORE,

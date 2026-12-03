@@ -6,16 +6,20 @@ use babylon_kernel::economic_location::EconomicLocation;
 
 use babylon_material_circuit::{
     FinalDemandPrincipalId, GoodId, HouseholdCohort, HouseholdConsumptionReceipt,
-    HouseholdDemandReceipt, HouseholdNeed, MaterialCatalog, MaterialCircuitState, UnitId,
+    HouseholdDemandReceipt, HouseholdNeed, HouseholdPurchasePolicy, HouseholdPurchaseShare,
+    MaterialCatalog, MaterialCircuitState, SiteId, UnitId,
 };
 
 use babylon_tick::material_world::MaterialTickReceipts;
 
 use serde::{Deserialize, Serialize};
 
+use crate::household_sellers::{self, NeedTotals};
 use crate::michigan_economy;
+use babylon_kernel::currency::Currency;
 use babylon_material_circuit::HouseholdKind;
-use std::collections::BTreeMap;
+use babylon_material_circuit::RecurringEconomy;
+use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 
 pub(in crate::production_projection) type Result<T> = StdResult<T, ProductionProjectionError>;
@@ -49,6 +53,90 @@ impl ProductionHouseholdKind {
     }
 }
 
+/// Dated basis for a household requirement when population changes, including an empty cohort.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HouseholdNeedChange {
+    opening_persons: u64,
+    opening_households: u64,
+    units: HouseholdNeedUnits,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum HouseholdNeedUnits {
+    PerPerson(u64),
+    PerHousehold(u64),
+}
+
+impl HouseholdNeedChange {
+    pub(super) fn for_receipt(
+        receipts: &MaterialTickReceipts,
+        need: &HouseholdNeed,
+    ) -> Result<Option<Self>> {
+        use babylon_material_circuit::HouseholdNeedBasis;
+        let Ok(index) = receipts
+            .household_lifecycle
+            .binary_search_by_key(&need.principal_id, |r| r.principal_id)
+        else {
+            return Ok(None);
+        };
+        let row = &receipts.household_lifecycle[index];
+        let opening_persons = row
+            .opening
+            .persons()
+            .map_err(|_| ProductionProjectionError::Arithmetic)?;
+        let closing_persons = row
+            .closing
+            .persons()
+            .map_err(|_| ProductionProjectionError::Arithmetic)?;
+        if closing_persons != 0
+            && opening_persons == closing_persons
+            && row.opening_households == row.closing_households
+        {
+            return Ok(None);
+        }
+        let units = match need.basis {
+            HouseholdNeedBasis::Persons => HouseholdNeedUnits::PerPerson(need.units_per_basis),
+            HouseholdNeedBasis::Households => {
+                HouseholdNeedUnits::PerHousehold(need.units_per_basis)
+            }
+        };
+        Ok(Some(Self {
+            opening_persons,
+            opening_households: row.opening_households,
+            units,
+        }))
+    }
+    pub(crate) fn validates(
+        &self,
+        kind: ProductionHouseholdKind,
+        persons: u64,
+        households: u64,
+        required: u64,
+        next: u64,
+    ) -> bool {
+        let counts = |p, h| (p == 0 && h == 0) || kind.admits_counts(p, h);
+        if !counts(self.opening_persons, self.opening_households)
+            || !counts(persons, households)
+            || (persons != 0
+                && (persons, households) == (self.opening_persons, self.opening_households))
+        {
+            return false;
+        }
+        let (opening, closing, per_unit) = match self.units {
+            HouseholdNeedUnits::PerPerson(q) => (self.opening_persons, persons, q),
+            HouseholdNeedUnits::PerHousehold(q) if kind == ProductionHouseholdKind::Ordinary => {
+                (self.opening_households, households, q)
+            }
+            HouseholdNeedUnits::PerHousehold(_) => return false,
+        };
+        per_unit > 0
+            && opening.checked_mul(per_unit) == Some(required)
+            && closing.checked_mul(per_unit) == Some(next)
+    }
+}
+
 /// One resident cohort and native good. People and households have separate units.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -73,6 +161,8 @@ pub struct ProductionHouseholdAccount {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CompletedHouseholdBalance {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub population_basis: Option<HouseholdNeedChange>,
     pub period: u64,
     pub opening_stock: u64,
     /// Ordinary retail fulfillment only; support is accounted separately.
@@ -122,10 +212,18 @@ pub(in crate::production_projection) fn project_with_labels(
         .iter()
         .map(|row| ((row.principal_id, row.good_id, row.unit_id), row))
         .collect();
-    let policies: BTreeMap<_, _> = rows
-        .household_purchases
+    // One row a seller: an account's product holds a policy for each of its sellers.
+    let mut policies = BTreeMap::<Key, Vec<&HouseholdPurchasePolicy>>::new();
+    for row in &rows.household_purchases {
+        policies
+            .entry((row.principal_id, row.good_id, row.unit_id))
+            .or_default()
+            .push(row);
+    }
+    let offers: BTreeMap<_, _> = rows
+        .offers
         .iter()
-        .map(|row| ((row.principal_id, row.good_id, row.unit_id), row))
+        .map(|row| ((row.site_id, row.good_id, row.unit_id), row.unit_price))
         .collect();
     let principals: BTreeMap<_, _> = current
         .final_demand_principals
@@ -139,7 +237,17 @@ pub(in crate::production_projection) fn project_with_labels(
             .get(&key.0)
             .ok_or(ProductionProjectionError::State)?;
         let need = needs.get(&key).ok_or(ProductionProjectionError::State)?;
-        let policy = policies.get(&key).ok_or(ProductionProjectionError::State)?;
+        let shares = catalog
+            .market_clearing
+            .as_ref()
+            .map(|policy| policy.shares_of(key.0, key.1, key.2))
+            .unwrap_or_default();
+        let seller = shown_seller(
+            shares,
+            key,
+            policies.get(&key).ok_or(ProductionProjectionError::State)?,
+            &offers,
+        )?;
         let principal = principals
             .get(&key.0)
             .ok_or(ProductionProjectionError::State)?;
@@ -154,7 +262,7 @@ pub(in crate::production_projection) fn project_with_labels(
             unit,
             household_count: household.households,
             person_count: household.persons,
-            retailer_site_id: michigan_economy::digest_hex(&policy.retailer_site_id.as_bytes()),
+            retailer_site_id: michigan_economy::digest_hex(&seller.as_bytes()),
             stock_on_hand: stock.quantity,
             required_per_period: need
                 .required_quantity(household)
@@ -165,20 +273,37 @@ pub(in crate::production_projection) fn project_with_labels(
     Ok(result)
 }
 
+/// The seller an account's product shows: its one seller, or of several the one of the largest share of
+/// the catalog's table (ties to the lower site id); rows with no share table show the lowest site id.
+fn shown_seller(
+    shares: &[HouseholdPurchaseShare],
+    key: Key,
+    policies: &[&HouseholdPurchasePolicy],
+    offers: &BTreeMap<(SiteId, GoodId, UnitId), Currency>,
+) -> Result<SiteId> {
+    if let [only] = policies {
+        return Ok(only.retailer_site_id);
+    }
+    let largest =
+        household_sellers::largest_share(shares, |site| offers.get(&(site, key.1, key.2)).copied())
+            .map_err(|_| ProductionProjectionError::State)?;
+    match largest {
+        Some((seller, _)) => Ok(seller),
+        None => policies
+            .iter()
+            .map(|row| row.retailer_site_id)
+            .min()
+            .ok_or(ProductionProjectionError::State),
+    }
+}
+
 pub(in crate::production_projection) fn completed_balances(
     catalog: &MaterialCatalog,
     prior: &MaterialCircuitState,
     current: &MaterialCircuitState,
     receipt: &MaterialTickReceipts,
 ) -> Result<BTreeMap<Key, CompletedHouseholdBalance>> {
-    if prior.period.checked_add(1) != Some(current.period) || receipt.resolve_tick != prior.period {
-        return Err(ProductionProjectionError::History);
-    }
-    let before = lifecycle::recurring(prior).ok_or(ProductionProjectionError::State)?;
-    let after = lifecycle::recurring(current).ok_or(ProductionProjectionError::State)?;
-    if before.households != after.households {
-        return Err(ProductionProjectionError::State);
-    }
+    let (before, after) = population_history(prior, current, receipt)?;
     let households: BTreeMap<_, _> = before
         .households
         .iter()
@@ -199,15 +324,19 @@ pub(in crate::production_projection) fn completed_balances(
         .iter()
         .map(|row| ((row.principal_id, row.good_id, row.unit_id), row.quantity))
         .collect();
-    let mut demand: BTreeMap<_, _> = receipt
-        .household_demand
-        .iter()
-        .map(|row| ((row.principal_id, row.good_id, row.unit_id), row))
-        .collect();
+    // One row a seller: the rows of a key are one need, read as their sum.
+    let mut demand = BTreeMap::<Key, Vec<&HouseholdDemandReceipt>>::new();
+    let mut sellers = BTreeSet::new();
+    for row in &receipt.household_demand {
+        let key = (row.principal_id, row.good_id, row.unit_id);
+        if !sellers.insert((key, row.retailer_site_id)) {
+            return Err(ProductionProjectionError::State);
+        }
+        demand.entry(key).or_default().push(row);
+    }
     if opening.len() != before.household_stocks.len()
         || closing.len() != after.household_stocks.len()
         || opening.keys().ne(closing.keys())
-        || demand.len() != receipt.household_demand.len()
     {
         return Err(ProductionProjectionError::State);
     }
@@ -219,9 +348,12 @@ pub(in crate::production_projection) fn completed_balances(
         let stock = opening
             .remove(&key)
             .ok_or(ProductionProjectionError::State)?;
-        let purchase = demand
-            .remove(&key)
-            .ok_or(ProductionProjectionError::State)?;
+        let purchase = household_sellers::totals(
+            demand
+                .remove(&key)
+                .ok_or(ProductionProjectionError::State)?,
+        )
+        .map_err(|_| ProductionProjectionError::State)?;
         let received = received.remove(&key).unwrap_or(0);
         let support_granted = gifts.received.get(&key).copied().unwrap_or(0);
         let support_dispatched = gifts.sent.get(&key).copied().unwrap_or(0);
@@ -236,7 +368,7 @@ pub(in crate::production_projection) fn completed_balances(
         let required = required_quantity(key, &households, &needs)?;
         validate_consumption_balance(
             row,
-            purchase,
+            &purchase,
             prior.period,
             required,
             demand_opening,
@@ -246,6 +378,10 @@ pub(in crate::production_projection) fn completed_balances(
         result.insert(
             key,
             CompletedHouseholdBalance {
+                population_basis: HouseholdNeedChange::for_receipt(
+                    receipt,
+                    needs.get(&key).ok_or(ProductionProjectionError::State)?,
+                )?,
                 period: prior.period,
                 opening_stock: stock,
                 received,
@@ -255,11 +391,11 @@ pub(in crate::production_projection) fn completed_balances(
                 consumed: row.consumed_quantity,
                 unmet: row.unmet_quantity,
                 closing_stock: row.closing_quantity,
-                desired: purchase.desired_quantity,
-                requested: purchase.requested_quantity,
-                admitted: purchase.admitted_quantity,
-                fulfilled: purchase.fulfilled_quantity,
-                expired: purchase.expired_quantity,
+                desired: purchase.desired,
+                requested: purchase.requested,
+                admitted: purchase.admitted,
+                fulfilled: purchase.fulfilled,
+                expired: purchase.expired,
             },
         );
     }
@@ -267,6 +403,64 @@ pub(in crate::production_projection) fn completed_balances(
         return Err(ProductionProjectionError::State);
     }
     Ok(result)
+}
+
+fn population_history<'a>(
+    prior: &'a MaterialCircuitState,
+    current: &'a MaterialCircuitState,
+    receipt: &MaterialTickReceipts,
+) -> Result<(&'a RecurringEconomy, &'a RecurringEconomy)> {
+    if prior.period.checked_add(1) != Some(current.period) || receipt.resolve_tick != prior.period {
+        return Err(ProductionProjectionError::History);
+    }
+    let before = lifecycle::recurring(prior).ok_or(ProductionProjectionError::State)?;
+    let after = lifecycle::recurring(current).ok_or(ProductionProjectionError::State)?;
+    validate_population(
+        prior,
+        current,
+        &before.households,
+        &after.households,
+        receipt,
+    )?;
+    Ok((before, after))
+}
+
+fn validate_population(
+    prior: &MaterialCircuitState,
+    current: &MaterialCircuitState,
+    before: &[HouseholdCohort],
+    after: &[HouseholdCohort],
+    receipt: &MaterialTickReceipts,
+) -> Result<()> {
+    if before.len() != after.len() {
+        return Err(ProductionProjectionError::State);
+    }
+    let mut flows = receipt.household_lifecycle.iter().peekable();
+    for (opening, closing) in before.iter().zip(after) {
+        let id = opening.principal_id;
+        let flow = flows.next_if(|r| r.principal_id == id);
+        let old = prior.household_lifecycle().and_then(|b| b.position(id));
+        let new = current.household_lifecycle().and_then(|b| b.position(id));
+        match (old, new, flow) {
+            (None, None, None) if opening == closing => {}
+            (Some(old), Some(new), Some(r))
+                if r.period == receipt.resolve_tick
+                    && r.validate().is_ok()
+                    && closing.principal_id == id
+                    && opening.kind == closing.kind
+                    && r.opening == old.ages
+                    && r.closing == new.ages
+                    && r.opening.persons().ok() == Some(opening.persons)
+                    && r.closing.persons().ok() == Some(closing.persons)
+                    && r.opening_households == opening.households
+                    && r.closing_households == closing.households => {}
+            _ => return Err(ProductionProjectionError::State),
+        }
+    }
+    if flows.next().is_some() {
+        return Err(ProductionProjectionError::State);
+    }
+    Ok(())
 }
 
 pub(in crate::production_projection) fn required_quantity(
@@ -284,7 +478,7 @@ pub(in crate::production_projection) fn required_quantity(
 
 pub(in crate::production_projection) fn validate_consumption_balance(
     row: &HouseholdConsumptionReceipt,
-    purchase: &HouseholdDemandReceipt,
+    purchase: &NeedTotals,
     period: u64,
     required: u64,
     demand_opening: u64,
@@ -294,7 +488,7 @@ pub(in crate::production_projection) fn validate_consumption_balance(
     if row.period != period
         || purchase.period != period
         || row.required_quantity != required
-        || purchase.required_quantity != required
+        || purchase.required != required
         || purchase.opening_stock != demand_opening
         || available != row.available_quantity
         || row.consumed_quantity != row.available_quantity.min(required)
@@ -322,6 +516,80 @@ pub(in crate::production_projection) fn received_stock(
         }
     }
     Ok(received)
+}
+
+#[cfg(test)]
+mod shown_seller_tests {
+    use super::*;
+
+    fn site(id: u8) -> SiteId {
+        SiteId::from_bytes([id; 32])
+    }
+    fn key() -> Key {
+        (
+            FinalDemandPrincipalId::from_bytes([1; 32]),
+            GoodId::from_bytes([7; 32]),
+            UnitId::from_bytes([8; 32]),
+        )
+    }
+    fn policy(seller: u8) -> HouseholdPurchasePolicy {
+        HouseholdPurchasePolicy {
+            principal_id: key().0,
+            retailer_site_id: site(seller),
+            good_id: key().1,
+            unit_id: key().2,
+            target_closing_stock: 0,
+            maximum_purchase: 10,
+            enabled: true,
+        }
+    }
+    fn share(seller: u8, weight: u64) -> HouseholdPurchaseShare {
+        HouseholdPurchaseShare {
+            principal_id: key().0,
+            seller_site_id: site(seller),
+            good_id: key().1,
+            unit_id: key().2,
+            weight,
+        }
+    }
+    fn offers() -> BTreeMap<(SiteId, GoodId, UnitId), Currency> {
+        BTreeMap::from([
+            (
+                (site(1), key().1, key().2),
+                Currency::from_micro_units(10_000_000),
+            ),
+            (
+                (site(2), key().1, key().2),
+                Currency::from_micro_units(12_500_000),
+            ),
+        ])
+    }
+
+    #[test]
+    fn two_rows_with_shares_of_six_and_four_show_the_first_seller() {
+        let (first, second) = (policy(2), policy(1));
+        let shown = shown_seller(
+            &[share(1, 6), share(2, 4)],
+            key(),
+            &[&first, &second],
+            &offers(),
+        );
+        assert_eq!(shown.ok(), Some(site(1)));
+    }
+
+    #[test]
+    fn one_row_shows_its_seller_and_no_table_shows_the_lowest_site_id() {
+        let only = policy(2);
+        assert_eq!(
+            shown_seller(&[], key(), &[&only], &offers()).ok(),
+            Some(site(2))
+        );
+        let (first, second) = (policy(2), policy(1));
+        assert_eq!(
+            shown_seller(&[], key(), &[&first, &second], &offers()).ok(),
+            Some(site(1))
+        );
+    }
 }
 
 #[cfg(test)]

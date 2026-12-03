@@ -5,7 +5,6 @@ use super::{
     ActiveCountyDossier, ArchiveEvidenceApplied, DossierControl, DossierFetchError,
     DossierFetchState, DossierPageView, DossierPresentation, SubjectPageRequest,
 };
-use crate::navigation::{NavigationAction, NavigationPlugin};
 use crate::observer::ObserverSession;
 use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_focus::{ObserverFocusPolicy, ObserverKeyboardActivate};
@@ -15,6 +14,7 @@ use crate::organizer::OrganizerClient;
 use crate::production::PrimaryView;
 use crate::ui::dossier_navigation as navigation;
 use crate::ui::dossier_navigation::{ArchiveNavigation, ArchiveRoute};
+use crate::visit_history::{NavigationAction, VisitHistoryPlugin};
 use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 
@@ -46,7 +46,7 @@ fn history_app() -> (App, Entity, SubjectPageRequest) {
                 .after(ObserverSet::Install)
                 .before(ArchiveEvidenceApplied),
         )
-        .add_plugins(NavigationPlugin);
+        .add_plugins(VisitHistoryPlugin);
     app.update();
     (app, chip, request)
 }

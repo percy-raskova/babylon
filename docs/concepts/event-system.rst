@@ -42,8 +42,10 @@ that attribution from their emitting rule.
 
 ``Mechanic``
    Can derive material effects through the ordinary typed effect algebra. A
-   Mechanic can also emit an authorized event. Under Amendment AJ, only this
-   role can contain a finite material transition kernel.
+   Mechanic can also emit an authorized event. As built, only this role can
+   contain a finite material transition kernel. An actor's choice, which
+   Amendment AN permits, is one kernel of a Mechanic rule. It is not built
+   yet.
 
 ``Recognizer``
    Deterministically observes a governed state pattern. Its complete effect
@@ -51,9 +53,12 @@ that attribution from their emitting rule.
    further restricted to subject-local, emit-only behavior.
 
 ``ExternalEvent``
-   Remains deterministic and can introduce only an explicitly allowed
+   Is deterministic as built and can introduce only an explicitly allowed
    exogenous pressure, burden, or capacity effect. It cannot draw a kernel or
-   author downstream results.
+   author downstream results. Amendment AN permits one exception, which is
+   not built yet: an ``ExternalEvent`` of a declared natural-hazard kind may
+   realize one finite kernel in a period, with branches that only destroy or
+   burden, or have no effect.
 
 ``Intent``
    Remains deterministic and can introduce only governed next-period intent

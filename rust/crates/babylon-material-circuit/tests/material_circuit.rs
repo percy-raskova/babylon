@@ -135,9 +135,12 @@ fn base_state() -> (MaterialCatalog, MaterialCircuitState) {
         };
         (
             MaterialCatalog::try_new(babylon_material_circuit::MaterialCatalogDefinition {
+                market_clearing: None,
                 capacity_policy: CapacitySupply::FiniteSchedule,
                 merchants: vec![],
                 handling_coefficients: vec![],
+                company_portfolios: None,
+                company_payouts: vec![],
                 maintenance_binding: None,
                 site_logistics_nodes: vec![
                     SiteLogisticsNode {
@@ -414,9 +417,12 @@ fn production_debits_all_inputs_before_crediting_any_output() {
         };
         (
             MaterialCatalog::try_new(babylon_material_circuit::MaterialCatalogDefinition {
+                market_clearing: None,
                 capacity_policy: CapacitySupply::FiniteSchedule,
                 merchants: vec![],
                 handling_coefficients: vec![],
+                company_portfolios: None,
+                company_payouts: vec![],
                 maintenance_binding: None,
                 site_logistics_nodes: vec![],
                 commodities: vec![
@@ -582,9 +588,12 @@ fn numeric_boundary_catalog(
     process_id: ProcessId,
 ) -> MaterialCatalog {
     MaterialCatalog::try_new(babylon_material_circuit::MaterialCatalogDefinition {
+        market_clearing: None,
         capacity_policy: CapacitySupply::FiniteSchedule,
         merchants: vec![],
         handling_coefficients: vec![],
+        company_portfolios: None,
+        company_payouts: vec![],
         maintenance_binding: None,
         site_logistics_nodes: vec![],
         commodities: vec![
@@ -668,9 +677,12 @@ fn zero_production_does_not_create_an_empty_inventory_row() {
         };
         (
             MaterialCatalog::try_new(babylon_material_circuit::MaterialCatalogDefinition {
+                market_clearing: None,
                 capacity_policy: CapacitySupply::FiniteSchedule,
                 merchants: vec![],
                 handling_coefficients: vec![],
+                company_portfolios: None,
+                company_payouts: vec![],
                 maintenance_binding: None,
                 site_logistics_nodes: vec![],
                 commodities: vec![

@@ -9,15 +9,16 @@ use crate::atlas::CountyAtlas;
 use crate::campaign_browser::CampaignBrowserCommand;
 use crate::campaign_browser::ComparisonSection;
 use crate::map::SelectedCounty;
+use crate::navigation::{
+    Navigation, NavigationSnapshot, Overlay, Popover, PopoverKind, Screen, TitleMenu,
+};
 use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionPhase};
 use crate::observer_audio::ObserverAudioSettings;
 use crate::observer_io::ObserverSet;
 use crate::observer_map3d::ObserverMapCamera;
 use crate::observer_ui::NetworkSector;
 use crate::observer_ui::RoadLayer;
-use crate::observer_ui::{
-    ObserverCommand, ObserverDisclosure, ObserverFeedback, ObserverFrame, ObserverUiState,
-};
+use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 use crate::production::ProductionReadingSection;
 use crate::production::{PrimaryView, ProductionCamera, ProductionCommand, ProductionNavigation};
 use crate::ui::dossier_card::DossierFetchError;
@@ -74,6 +75,7 @@ fn observer_command_name(command: ObserverCommand) -> &'static str {
     match command {
         ObserverCommand::NewOrganizerCampaign => "new_organizer_campaign",
         ObserverCommand::NewNationalCampaign => "new_national_campaign",
+        ObserverCommand::NewNationalEconomyCampaign => "new_national_economy_campaign",
         ObserverCommand::TogglePlay => "toggle_play",
         ObserverCommand::Step => "step",
         ObserverCommand::Speed => "speed",
@@ -121,10 +123,11 @@ fn observer_command_name(command: ObserverCommand) -> &'static str {
         ObserverCommand::MusicTrack => "music_track",
         ObserverCommand::History => "history",
         ObserverCommand::StopOnDelivery => "stop_on_delivery",
-        ObserverCommand::Disclosure(ObserverDisclosure::Time) => "time_controls",
-        ObserverCommand::Disclosure(ObserverDisclosure::Lens) => "lens_controls",
+        ObserverCommand::Disclosure(PopoverKind::TimeControls) => "time_controls",
+        ObserverCommand::Disclosure(PopoverKind::LensPicker) => "lens_controls",
         ObserverCommand::Evidence => "evidence",
         ObserverCommand::EconomicDetails => "economic_details",
+        ObserverCommand::Money => "money_flows",
         ObserverCommand::Relationships => "relationships",
         ObserverCommand::NetworkSector(_) => "network_sector",
         ObserverCommand::RoadLayer(RoadLayer::EconomyNetwork) => "economy_network",
@@ -168,6 +171,8 @@ fn log_requests(
             ProductionCommand::Focus { .. } => "production_focus",
             ProductionCommand::Page { .. } => "production_page",
             ProductionCommand::Process { .. } => "production_process",
+            ProductionCommand::ResidentReceipt { .. } => "resident_food_receipt",
+            ProductionCommand::Household { .. } => "production_household",
         };
         scoped_info!(session, command = name, "observer command requested");
     }
@@ -278,6 +283,42 @@ struct PresentationSnapshot {
     audio: Option<(f32, f32, usize)>,
 }
 
+/// The words the log prints for the four mode fields it kept from the old shell.
+///
+/// The names and values of these output fields are the log's contract. The state tree answers
+/// where the player is; this function says what each field read at that position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ModeWords {
+    /// The menu is up: the opening screens, the title, and a game with an overlay.
+    menu: bool,
+    /// The splash is up: the warning and the introduction.
+    splash: bool,
+    /// The title shows the comparison.
+    comparison: bool,
+    /// The popover over the live world.
+    disclosure: &'static str,
+}
+
+/// The words the log prints at `position`.
+fn mode_words(position: NavigationSnapshot) -> ModeWords {
+    let menu = match position.screen() {
+        Screen::Warning | Screen::Intro => true,
+        Screen::Title => position.title_page() != Some(TitleMenu::Comparison),
+        Screen::InGame => position.overlay() != Some(Overlay::None),
+    };
+    ModeWords {
+        menu,
+        splash: matches!(position.screen(), Screen::Warning | Screen::Intro),
+        comparison: position.title_page() == Some(TitleMenu::Comparison),
+        disclosure: match position.popover() {
+            Some(Popover::TimeControls) => "time",
+            Some(Popover::LensPicker) => "lens",
+            Some(Popover::InterfaceTour) => "tour",
+            Some(Popover::None) | None => "none",
+        },
+    }
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "`log_presentation` declares each Bevy parameter explicitly"
@@ -292,6 +333,7 @@ fn log_presentation(
     scale: Option<Res<UiScale>>,
     selected: Option<Res<SelectedCounty>>,
     atlas: Option<Res<CountyAtlas>>,
+    position: Navigation,
     mut last: Local<Option<PresentationSnapshot>>,
 ) {
     let Some(ui) = ui else {
@@ -300,6 +342,7 @@ fn log_presentation(
     if last.is_some()
         && !session.is_changed()
         && !ui.is_changed()
+        && !position.is_changed()
         && !frame.as_ref().is_some_and(DetectChanges::is_changed)
         && !view.as_ref().is_some_and(DetectChanges::is_changed)
         && !navigation.as_ref().is_some_and(DetectChanges::is_changed)
@@ -330,6 +373,7 @@ fn log_presentation(
             .county(selected.0?)
             .map(|county| county.fips.to_owned())
     });
+    let words = mode_words(position.snapshot());
     let next = PresentationSnapshot {
         perspective: session.perspective,
         network_layer: ui.road_layer,
@@ -346,20 +390,16 @@ fn log_presentation(
             .as_ref()
             .map(|navigation| navigation.reading_section)
             .unwrap_or_default(),
-        disclosure: match ui.disclosure {
-            Some(ObserverDisclosure::Time) => "time",
-            Some(ObserverDisclosure::Lens) => "lens",
-            None => "none",
-        },
+        disclosure: words.disclosure,
         evidence: ui.evidence_open,
         economic_details: ui.economic_details_open,
         site,
         county,
         archive: ui.archive_open,
-        menu: ui.menu_open,
-        splash: ui.splash_visible,
+        menu: words.menu,
+        splash: words.splash,
         history: ui.history_open,
-        comparison: ui.comparison_open,
+        comparison: words.comparison,
         reduced_motion: ui.reduced_motion,
         stop_on_delivery: ui.stop_on_delivery,
         ui_scale: scale.as_ref().map_or(1.0, |scale| scale.0),
@@ -567,7 +607,7 @@ type CameraReadings<'w, 's> = Query<
 fn log_camera(
     session: Res<ObserverSession>,
     view: Option<Res<PrimaryView>>,
-    ui: Option<Res<ObserverUiState>>,
+    position: Navigation,
     time: Option<Res<Time<Real>>>,
     cameras: CameraReadings,
     mut checkpoint: Local<CameraCheckpoint>,
@@ -575,10 +615,7 @@ fn log_camera(
     let Some(time) = time else {
         return;
     };
-    if ui
-        .as_ref()
-        .is_some_and(|ui| ui.menu_open || ui.splash_visible || ui.comparison_open)
-    {
+    if !position.world_live() {
         return;
     }
     let view = view.as_deref().copied().unwrap_or_default();
@@ -607,6 +644,7 @@ fn log_camera(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::navigation::{support, Launch, NavigationPlugin, PopoverKind, TitleMenu};
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
     use babylon_persistence::production_observation::{ProductionSite, ProductionSnapshot};
@@ -696,6 +734,11 @@ mod tests {
     }
 
     fn captured(drive: impl FnOnce(&mut App)) -> String {
+        captured_at(NavigationSnapshot::in_game(), drive)
+    }
+
+    /// Runs the telemetry systems with the app at `position`, and returns what they logged.
+    fn captured_at(position: NavigationSnapshot, drive: impl FnOnce(&mut App)) -> String {
         let path =
             std::env::temp_dir().join(format!("babylon-observer-telemetry-{}", Uuid::new_v4()));
         let sink = RotatingSink::open(&path, 1024 * 1024, 2).expect("rotating sink");
@@ -708,11 +751,7 @@ mod tests {
         assert!(session.installed(&session.context()));
         app.insert_resource(ObserverFrame(Some(snapshot(&session)), None))
             .insert_resource(session)
-            .insert_resource(ObserverUiState {
-                menu_open: false,
-                splash_visible: false,
-                ..default()
-            })
+            .init_resource::<ObserverUiState>()
             .init_resource::<PrimaryView>()
             .init_resource::<ProductionNavigation>()
             .init_resource::<ObserverAudioSettings>()
@@ -722,7 +761,21 @@ mod tests {
             .init_resource::<ActiveCountyDossier>()
             .init_resource::<DossierPageView>()
             .init_resource::<DossierFetchState>()
+            .configure_sets(
+                Update,
+                (
+                    ObserverSet::Input,
+                    ObserverSet::Receive,
+                    ObserverSet::Install,
+                    ObserverSet::Paint,
+                )
+                    .chain(),
+            )
+            .add_plugins(NavigationPlugin)
             .add_plugins(SessionLogPlugin);
+        app.world_mut()
+            .run_schedule(bevy::state::state::StateTransition);
+        support::put_at(&mut app, position);
         app.edit_schedule(Startup, |schedule| {
             schedule.set_executor(SingleThreadedExecutor::new());
         });
@@ -821,10 +874,18 @@ mod tests {
             ui.history_open = true;
             ui.reduced_motion = true;
             ui.stop_on_delivery = true;
-            ui.menu_open = true;
-            ui.comparison_open = true;
             ui.evidence_open = true;
-            ui.disclosure = Some(ObserverDisclosure::Time);
+            // A popover and the comparison cannot both be up, so the log meets each in turn.
+            support::put_at(
+                app,
+                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+            );
+            app.update();
+            support::put_at(
+                app,
+                NavigationSnapshot::title(TitleMenu::Comparison, Launch::Idle),
+            );
+            app.update();
             app.world_mut()
                 .resource_mut::<ProductionNavigation>()
                 .details_open = true;
@@ -996,6 +1057,178 @@ mod tests {
         );
         assert_eq!(log.matches("observer archive applied").count(), 1, "{log}");
         assert!(!log.contains("observer command requested"), "{log}");
+    }
+
+    /// What the log printed for the old mode fields at each position: the position, then
+    /// `menu`, `splash`, `comparison` and `disclosure`. Written by hand from the table of the
+    /// old fields (the warning and the introduction kept the menu and the splash up; the
+    /// title closed the splash and kept the menu up; the comparison closed the menu and set
+    /// its own flag; a game with no overlay had the menu down; a popover was the disclosure).
+    fn printed_words() -> Vec<(NavigationSnapshot, bool, bool, bool, &'static str)> {
+        let page = |page| NavigationSnapshot::title(page, Launch::Idle);
+        vec![
+            (NavigationSnapshot::warning(), true, true, false, "none"),
+            (NavigationSnapshot::intro(), true, true, false, "none"),
+            (page(TitleMenu::Home), true, false, false, "none"),
+            (page(TitleMenu::SavedGames), true, false, false, "none"),
+            (page(TitleMenu::Campaigns), true, false, false, "none"),
+            (page(TitleMenu::Settings), true, false, false, "none"),
+            (page(TitleMenu::Comparison), false, false, true, "none"),
+            (NavigationSnapshot::launching(), true, false, false, "none"),
+            (
+                NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Pending),
+                true,
+                false,
+                false,
+                "none",
+            ),
+            (
+                NavigationSnapshot::title(TitleMenu::Campaigns, Launch::Pending),
+                true,
+                false,
+                false,
+                "none",
+            ),
+            (
+                NavigationSnapshot::title(TitleMenu::Settings, Launch::Pending),
+                true,
+                false,
+                false,
+                "none",
+            ),
+            (
+                NavigationSnapshot::title(TitleMenu::Comparison, Launch::Pending),
+                false,
+                false,
+                true,
+                "none",
+            ),
+            (NavigationSnapshot::in_game(), false, false, false, "none"),
+            (
+                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+                false,
+                false,
+                false,
+                "time",
+            ),
+            (
+                NavigationSnapshot::in_game_with_popover(PopoverKind::LensPicker),
+                false,
+                false,
+                false,
+                "lens",
+            ),
+            (
+                NavigationSnapshot::interface_tour(),
+                false,
+                false,
+                false,
+                "tour",
+            ),
+            (NavigationSnapshot::pause_menu(), true, false, false, "none"),
+            (
+                NavigationSnapshot::game_settings(),
+                true,
+                false,
+                false,
+                "none",
+            ),
+        ]
+    }
+
+    #[test]
+    fn the_words_for_the_old_fields_match_the_table_at_every_position() {
+        let table = printed_words();
+        assert_eq!(
+            table.len(),
+            support::positions().len(),
+            "the table covers every position"
+        );
+        for (position, menu, splash, comparison, disclosure) in table {
+            assert_eq!(
+                mode_words(position),
+                ModeWords {
+                    menu,
+                    splash,
+                    comparison,
+                    disclosure
+                },
+                "the words at {position:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_log_prints_the_old_words_at_every_position() {
+        for (position, menu, splash, comparison, disclosure) in printed_words() {
+            let log = captured_at(position, |_| {});
+            let line = log
+                .lines()
+                .rfind(|line| line.contains("observer presentation applied"))
+                .unwrap_or_else(|| panic!("a presentation record at {position:?}: {log}"));
+            for field in [
+                format!("menu={menu}"),
+                format!("splash={splash}"),
+                format!("comparison={comparison}"),
+                format!("disclosure=\"{disclosure}\""),
+            ] {
+                assert!(
+                    line.contains(&field),
+                    "{field} missing at {position:?}: {line}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_log_prints_the_presentation_again_when_only_the_position_moves() {
+        let log = captured_at(NavigationSnapshot::in_game(), |app| {
+            support::put_at(app, NavigationSnapshot::pause_menu());
+        });
+        let lines: Vec<&str> = log
+            .lines()
+            .filter(|line| line.contains("observer presentation applied"))
+            .collect();
+        assert_eq!(
+            lines.len(),
+            2,
+            "one record before the move and one after: {log}"
+        );
+        assert!(lines[0].contains("menu=false"), "{}", lines[0]);
+        assert!(lines[1].contains("menu=true"), "{}", lines[1]);
+    }
+
+    #[test]
+    fn the_camera_logs_only_where_the_world_is_live() {
+        for position in support::positions() {
+            let log = captured_at(position, |app| {
+                let camera = app
+                    .world_mut()
+                    .spawn((
+                        Camera::default(),
+                        Transform::IDENTITY,
+                        Projection::Perspective(PerspectiveProjection::default()),
+                        ObserverMapCamera,
+                    ))
+                    .id();
+                for step in 0_u16..30 {
+                    app.world_mut()
+                        .resource_mut::<Time<Real>>()
+                        .advance_by(Duration::from_millis(10));
+                    app.world_mut()
+                        .get_mut::<Transform>(camera)
+                        .expect("camera")
+                        .translation
+                        .x = f32::from(step);
+                    app.update();
+                }
+            });
+            assert_eq!(
+                log.contains("observer camera checkpoint"),
+                position.world_live(),
+                "the camera record at {position:?}"
+            );
+        }
     }
 
     #[test]

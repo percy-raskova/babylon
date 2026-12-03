@@ -5,14 +5,19 @@ use std::fmt::Write as _;
 
 use super::presentation;
 use super::scene::OrganizerSubject;
-use super::ui::Scope;
+use super::ui::{OrganizerAction, Scope};
 use super::workspace;
-use super::{OrganizerClient, OrganizerInspector};
+use super::{OrganizerClient, OrganizerInspector, RequestKind};
+use crate::observer::SessionPhase;
 use crate::observer::{ObservationContext, ObserverSession, Perspective};
+use crate::observer_controls::ControlAvailability;
+use crate::observer_ui::ObserverCommand;
 use crate::organizer::workspace::{
     ChoiceAvailability, ChoiceComparison, DispatchCoverage, DispatchDestination, DispatchRows,
     HourUse, PossibleBenefit, PracticeChoice, RoutineEffect,
 };
+use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerGiftConsent};
+
 /// Current earned subject knowledge for World; broad production remains undisclosed.
 pub(crate) fn world_reports(client: &OrganizerClient, session: &ObserverSession) -> Option<String> {
     workspace::resources(client, session)?;
@@ -72,7 +77,7 @@ pub(super) fn availability(term: ChoiceAvailability) -> String {
     }
 }
 
-fn aid_card_terms(choice: &PracticeChoice) -> Option<String> {
+fn aid_card_terms(view: &OrganizerView, choice: &PracticeChoice) -> Option<String> {
     use babylon_persistence::runtime_session::{
         OrganizerAidTransportPreview, OrganizerAllocation, OrganizerGiftConsent,
     };
@@ -98,9 +103,10 @@ fn aid_card_terms(choice: &PracticeChoice) -> Option<String> {
             OrganizerAidTransportPreview::Local => "local handoff",
             OrganizerAidTransportPreview::Routed { .. } => "freight · delay and loss possible",
         });
+    let parcels = super::partner_copy::parcel_label(food_quantity);
     if matches!(choice.availability, ChoiceAvailability::PendingAid { .. }) {
         return Some(format!(
-            "Cost: {} parcels + {} · unsubmitted draft\nPartner: {name}\nTiming: {route} · earlier support still open\nRoutine: current authorization retained\nOutcome: review blocked until the earlier route closes",
+            "Cost: {} {parcels} + {} · unsubmitted draft\nPartner: {name}\nTiming: {route} · earlier support still open\nRoutine: current authorization retained\nOutcome: review blocked until the earlier route closes",
             crate::observer_ui::grouped(food_quantity),
             crate::human_numbers::currency(cash_micros)
         ));
@@ -118,13 +124,29 @@ fn aid_card_terms(choice: &PracticeChoice) -> Option<String> {
     let timing = choice
         .resolves_period
         .map_or_else(|| "unknown".into(), |period| format!("P{period}"));
+    let mut partner = format!("Partner: {name}");
+    if let Some(report) = aid_food_report(view, choice) {
+        let _ = write!(partner, "\n{report}");
+    }
     Some(format!(
-        "Cost: {} parcels + {}; up to {} fulfillment h + {} possible coordination h\nPartner: {name}\nTiming: {timing} · {route}\nRoutine: {routine}\nOutcome: {cash}; delivery and participation remain independent",
+        "Cost: {} {parcels} + {}; up to {} fulfillment h + {} possible coordination h\n{partner}\nTiming: {timing} · {route}\nRoutine: {routine}\nOutcome: {cash}; delivery and participation remain independent",
         crate::observer_ui::grouped(food_quantity),
         crate::human_numbers::currency(cash_micros),
         hours.map_or_else(|| "unknown".into(), crate::observer_ui::grouped),
         crate::observer_ui::grouped(aid.coordination_hours)
     ))
+}
+
+/// What the recipient of an aid choice last shared about its food, when the choice names it.
+fn aid_food_report(view: &OrganizerView, choice: &PracticeChoice) -> Option<String> {
+    let aid = choice.aid?;
+    presentation::aid_recipient(view, aid)
+        .is_some_and(|option| {
+            choice
+                .partner
+                .is_some_and(|partner| partner.actor_id == option.partner_actor_id)
+        })
+        .then(|| super::partner_copy::aid_food_report(view, aid))
 }
 
 /// Explain a blocked selected route beside its Review control.
@@ -163,18 +185,19 @@ pub(super) fn review_reason(
     }
 }
 
-pub(super) fn terms(choice: &PracticeChoice) -> String {
+pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
     use babylon_persistence::runtime_session::OrganizerAllocation;
-    if let Some(terms) = aid_card_terms(choice) {
+    if let Some(terms) = aid_card_terms(view, choice) {
         return terms;
     }
-    let parties = match (choice.target, choice.partner) {
-        (Some(target), Some(partner)) if partner.subject != Some(target.subject) => {
+    let parties = match (choice.target, choice.partner, &choice.contact) {
+        (_, _, Some(contact)) => format!("Reach a household at {contact}"),
+        (Some(target), Some(partner), None) if partner.subject != Some(target.subject) => {
             format!("At {} · with {}", target.label, partner.label)
         }
-        (Some(target), Some(_)) => format!("With {}", target.label),
-        (Some(target), None) => format!("From {}", target.label),
-        (None, Some(partner)) => format!("With {}", partner.label),
+        (Some(target), Some(_), None) => format!("With {}", target.label),
+        (Some(target), None, None) => format!("From {}", target.label),
+        (None, Some(partner), None) => format!("With {}", partner.label),
         _ => "Party attribution unavailable".into(),
     };
     let cost = choice.hours.map_or_else(
@@ -231,6 +254,12 @@ pub(super) fn terms(choice: &PracticeChoice) -> String {
                 )
             },
         ),
+        PossibleBenefit::Hearing => {
+            "Each group decides whether to attend and what its delegate may agree to.".into()
+        }
+        PossibleBenefit::ReviewContact => {
+            "One household in the named position hears from you; the county's session records who was reached.".into()
+        }
         PossibleBenefit::PauseRoutine => "Paused until explicitly resumed.".into(),
         PossibleBenefit::NoPractice => "No neighborhood practice will run.".into(),
     };
@@ -244,16 +273,21 @@ pub(super) fn terms(choice: &PracticeChoice) -> String {
 }
 
 /// A collapsed choice keeps its captured parties and cost readable.
-pub(super) fn compact_terms(choice: &PracticeChoice) -> String {
-    let terms = terms(choice);
+pub(super) fn compact_terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
+    let terms = terms(view, choice);
     let cost = terms.lines().next().unwrap_or("Cost: unavailable");
-    format!(
+    let mut compact = format!(
         "{cost}\nTarget: {} · Partner: {}",
         choice.target.map_or("unavailable", |target| target.label),
         choice
             .partner
             .map_or("unavailable", |partner| partner.label)
-    )
+    );
+    // An aid choice shows what its recipient shared before the player selects it.
+    if let Some(report) = aid_food_report(view, choice) {
+        let _ = write!(compact, "\n{report}");
+    }
+    compact
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -506,6 +540,65 @@ pub(super) fn bulletin(scope: &Scope) -> Bulletin {
     bulletin
 }
 
+/// Why a visible control cannot be used now, in the player's words.
+pub(super) fn unavailable_message(
+    action: OrganizerAction,
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> &'static str {
+    match action {
+        OrganizerAction::Advance => {
+            if let ControlAvailability::Disabled(reason) =
+                crate::observer_controls::availability(ObserverCommand::Step, session)
+            {
+                return reason;
+            }
+        }
+        OrganizerAction::KeepEvidence => {
+            return client
+                .can_keep_evidence(session)
+                .err()
+                .unwrap_or("This report cannot be retained.")
+        }
+        OrganizerAction::RemoveReference => {
+            return client
+                .can_remove_reference(session)
+                .err()
+                .unwrap_or("No saved reference is selected.")
+        }
+        OrganizerAction::PreviousEvidence | OrganizerAction::NextEvidence => {
+            return "No other report is available in that direction."
+        }
+        _ => {}
+    }
+    if session.viewed_tick != session.durable_tick {
+        "Return Live before changing the organization's commitments."
+    } else if session.phase == SessionPhase::Complete {
+        "This campaign is complete. Its reports and practice receipts remain available."
+    } else if client
+        .pending
+        .as_ref()
+        .is_some_and(|pending| pending.kind == RequestKind::Submit)
+    {
+        "Waiting for durable acceptance of this ruling. Refresh its status after the response."
+    } else if client.commitment.is_some() {
+        "A ruling is already accepted for this period. Advance or inspect its status."
+    } else if matches!(action, OrganizerAction::Choose(OrganizerChoice::Collect))
+        || client.choice() == OrganizerChoice::Collect
+    {
+        if client
+            .collection_preview()
+            .is_some_and(|terms| terms.cash_consent == OrganizerGiftConsent::Refuse)
+        {
+            "The household independently refused cash consent. Other work does not grant that permission."
+        } else {
+            "Refresh the current attributed collection terms before reviewing this ruling."
+        }
+    } else {
+        "Wait for the committed situation or review the selected approach."
+    }
+}
+
 #[cfg(test)]
 mod arrival_tests {
     use super::arrival_warning;
@@ -514,7 +607,7 @@ mod arrival_tests {
     #[test]
     fn actual_pending_food_warns_on_its_original_route_only_while_a_response_can_occur() {
         let snapshot: OrganizerSnapshot = serde_json::from_str(include_str!(
-            "../../../babylon-persistence/tests/fixtures/national_organizer_pending_v19.json"
+            "../../../babylon-persistence/tests/fixtures/national_organizer_pending_v20.json"
         ))
         .expect("captured dispatch");
         let mut client = OrganizerClient {

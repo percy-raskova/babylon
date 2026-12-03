@@ -15,6 +15,7 @@ use crate::atlas::CountyAtlas;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::map::SelectedCounty;
 use crate::map_economy_lens::MaterialGoodKey;
+use crate::navigation::Navigation;
 use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_controls::ControlAvailability;
 use crate::observer_io::ObserverSet;
@@ -52,8 +53,22 @@ fn geographic_map_point([longitude, latitude]: [i64; 2]) -> Option<Vec2> {
     {
         return None;
     }
-    let longitude = (longitude as f64 / 10_000_000.0).to_radians();
-    let latitude = (latitude as f64 / 10_000_000.0).to_radians();
+    continental_point(
+        longitude as f64 / 10_000_000.0,
+        latitude as f64 / 10_000_000.0,
+    )
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    reason = "Finite projected display coordinates are stored in the atlas's f32 scene units."
+)]
+fn continental_point(longitude: f64, latitude: f64) -> Option<Vec2> {
+    if !(-180.0..=180.0).contains(&longitude) || !(-90.0..=90.0).contains(&latitude) {
+        return None;
+    }
+    let longitude = longitude.to_radians();
+    let latitude = latitude.to_radians();
     let flattening = 1.0 / 298.257_222_101;
     let eccentricity: f64 = (flattening * (2.0_f64 - flattening)).sqrt();
     let e2 = eccentricity * eccentricity;
@@ -155,7 +170,7 @@ struct CountyAnchor {
 }
 
 #[derive(Resource, Default)]
-pub(super) struct CountyAnchors(BTreeMap<String, CountyAnchor>, Vec2);
+pub(crate) struct CountyAnchors(BTreeMap<String, CountyAnchor>, Vec2);
 
 impl CountyAnchors {
     pub(super) fn from_atlas(atlas: &CountyAtlas, indices: &[usize], origin: Vec2) -> Self {
@@ -180,6 +195,26 @@ impl CountyAnchors {
                 .collect(),
             origin,
         )
+    }
+
+    pub(crate) fn county_position(&self, geoid: &str) -> Option<Vec3> {
+        self.0
+            .get(geoid)
+            .map(|anchor| Vec3::new(anchor.position.x, BASE_HEIGHT + 5.0, anchor.position.z))
+    }
+
+    pub(super) fn facility_position(
+        &self,
+        county: &str,
+        longitude: &str,
+        latitude: &str,
+    ) -> Option<Vec3> {
+        // The inset regions use different projections and relocation transforms.
+        if county.starts_with("02") || county.starts_with("15") || !self.0.contains_key(county) {
+            return None;
+        }
+        let point = continental_point(longitude.parse().ok()?, latitude.parse().ok()?)?;
+        Some(super::scene_point(point, self.1, BASE_HEIGHT + 5.0))
     }
 
     fn selected(&self, index: Option<usize>) -> Option<&str> {
@@ -525,6 +560,34 @@ fn connection_points(from: Vec3, to: Vec3) -> [Vec3; 5] {
     ]
 }
 
+pub(super) fn payment_ribbon(from: Vec3, to: Vec3, width: f32) -> Option<Mesh> {
+    freight_ribbon(from, to, width, false)
+}
+
+pub(super) fn freight_ribbon(from: Vec3, to: Vec3, width: f32, dashed: bool) -> Option<Mesh> {
+    let points = connection_points(from, to);
+    let mut pieces = RoadSegments::new();
+    for (i, pair) in (0_i64..).zip(points.windows(2)) {
+        if dashed {
+            for (j, (from, to)) in (0_i64..).zip(dashed_segments(pair[0], pair[1])) {
+                pieces.insert(RoadSegment([[i, j], [i, j + 1]]), [from, to]);
+            }
+        } else {
+            pieces.insert(RoadSegment([[i, 0], [i, 1]]), [pair[0], pair[1]]);
+        }
+    }
+    let forward = (points[4] - points[3]).normalize_or_zero();
+    let tip = points[3].lerp(points[4], 0.7);
+    let side = forward.cross(Vec3::Y).normalize_or_zero() * (3.0 + width);
+    for (i, wing) in [(4, side), (5, -side)] {
+        pieces.insert(
+            RoadSegment([[i, 0], [i, 1]]),
+            [tip - forward * (6.0 + 2.0 * width) + wing, tip],
+        );
+    }
+    road_mesh(&pieces, width)
+}
+
 fn segment(
     commands: &mut Commands,
     assets: &RelationshipAssets,
@@ -623,21 +686,39 @@ fn label_bundle(caption: String, anchor: Option<Vec3>, order: usize, color: Colo
 
 #[derive(SystemParam)]
 struct RelationshipObservation<'w> {
+    atlas: Option<Res<'w, CountyAtlas>>,
     frame: Res<'w, ObserverFrame>,
     session: Res<'w, ObserverSession>,
     selected: Res<'w, SelectedCounty>,
     anchors: Res<'w, CountyAnchors>,
     navigation: Res<'w, ProductionNavigation>,
     ui: Res<'w, ObserverUiState>,
+    position: Navigation<'w>,
     view: Res<'w, PrimaryView>,
 }
 
 impl RelationshipObservation<'_> {
+    fn selected_place(&self) -> Option<(&str, &str)> {
+        self.selected.0.and_then(|index| {
+            self.atlas
+                .as_ref()
+                .and_then(|atlas| atlas.county(index))
+                .map(|county| (county.fips, county.name))
+                .or_else(|| {
+                    self.anchors
+                        .0
+                        .iter()
+                        .find(|(_, a)| a.index == index)
+                        .map(|(fips, a)| (fips.as_str(), a.name.as_str()))
+                })
+        })
+    }
     fn changed(&self) -> bool {
         self.anchors.is_changed()
             || self.frame.is_changed()
             || self.navigation.is_changed()
             || self.ui.is_changed()
+            || self.position.is_changed()
             || self.session.is_changed()
             || self.view.is_changed()
             || self.selected.is_changed()
@@ -661,6 +742,7 @@ fn rebuild(
         commands.entity(entity).despawn();
     }
     if *observation.view != PrimaryView::Map
+        || matches!(observation.ui.lens, crate::map_economy_lens::MapLens::Money)
         || observation.ui.road_layer == RoadLayer::EconomyNetwork
     {
         return;
@@ -878,16 +960,11 @@ fn input(
     frame: Res<ObserverFrame>,
     session: Res<ObserverSession>,
     anchors: Res<CountyAnchors>,
-    ui: Res<ObserverUiState>,
+    navigation: Navigation,
     view: Res<PrimaryView>,
     mut selected: ResMut<SelectedCounty>,
 ) {
-    if *view != PrimaryView::Map
-        || ui.menu_open
-        || ui.splash_visible
-        || ui.comparison_open
-        || ui.disclosure.is_some()
-    {
+    if *view != PrimaryView::Map || !navigation.world_clear() {
         return;
     }
     for (interaction, jump) in &buttons {
@@ -915,7 +992,7 @@ type RelationshipLabels<'w, 's> = Query<
 #[derive(SystemParam)]
 struct LabelPlacement<'w, 's> {
     view: Res<'w, PrimaryView>,
-    ui: Res<'w, ObserverUiState>,
+    position: Navigation<'w>,
     viewport: Res<'w, ObserverViewport>,
     scale: Res<'w, UiScale>,
     windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
@@ -924,10 +1001,7 @@ struct LabelPlacement<'w, 's> {
 }
 
 fn place_labels(mut placement: LabelPlacement) {
-    let active = *placement.view == PrimaryView::Map
-        && !placement.ui.menu_open
-        && !placement.ui.splash_visible
-        && !placement.ui.comparison_open;
+    let active = *placement.view == PrimaryView::Map && placement.position.world_live();
     let mut order: Vec<_> = placement
         .labels
         .iter()
@@ -940,7 +1014,7 @@ fn place_labels(mut placement: LabelPlacement) {
         else {
             continue;
         };
-        let rect = if active && (label.credit || placement.ui.disclosure.is_none()) {
+        let rect = if active && (label.credit || placement.position.world_clear()) {
             match (
                 placement.viewport.0,
                 placement.camera.single(),
@@ -1007,9 +1081,11 @@ mod tests {
     use super::*;
     use crate::map_economy_lens::MaterialGoodKey;
     use crate::map_economy_lens::MaterialLensKind;
+    use crate::navigation::{support, NavigationPlugin, NavigationSnapshot, PopoverKind};
     use crate::observer::Perspective;
     use crate::observer::SessionPhase;
-    use crate::observer_ui::ObserverDisclosure;
+    use crate::observer_map3d::scene::projection_fixture;
+    use crate::observer_map3d::MapOrbit;
     use crate::production::ProductionNavigation;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
@@ -1381,7 +1457,7 @@ mod tests {
         );
     }
 
-    fn road_layer_app() -> App {
+    pub(super) fn road_layer_app() -> App {
         let (session, mut frame, anchors) = fixture();
         let snapshot = frame
             .0
@@ -1429,14 +1505,14 @@ mod tests {
         snapshot.physical_routes = vec![physical, other_physical];
         snapshot.routes = vec![route, other];
         let mut app = App::new();
+        crate::visual_assets::install_test_assets(&mut app);
         app.insert_resource(session)
             .insert_resource(frame)
             .insert_resource(anchors)
             .insert_resource(SelectedCounty(Some(1)))
             .insert_resource(PrimaryView::Map)
+            .add_plugins(NavigationPlugin)
             .insert_resource(ObserverUiState {
-                menu_open: false,
-                splash_visible: false,
                 road_layer: RoadLayer::SelectedPaths,
                 lens: crate::map_economy_lens::MapLens::Material {
                     kind: MaterialLensKind::OnHand,
@@ -1456,9 +1532,13 @@ mod tests {
         app.world_mut()
             .resource_mut::<ProductionNavigation>()
             .selected_site = Some("a".into());
+        support::put_at(&mut app, NavigationSnapshot::in_game());
         network::install(&mut app);
-        app.init_resource::<ObserverViewport>()
+        app.init_resource::<MapOrbit>()
+            .init_resource::<ObserverViewport>()
             .init_resource::<UiScale>();
+        app.finish();
+        app.cleanup();
         app
     }
 
@@ -1487,11 +1567,7 @@ mod tests {
     #[test]
     fn world_waits_for_county_then_shows_direct_economy_without_a_cohort_selection() {
         let mut app = road_layer_app();
-        *app.world_mut().resource_mut::<ObserverUiState>() = ObserverUiState {
-            menu_open: false,
-            splash_visible: false,
-            ..default()
-        };
+        *app.world_mut().resource_mut::<ObserverUiState>() = ObserverUiState::default();
         app.world_mut().resource_mut::<SelectedCounty>().0 = None;
         app.world_mut()
             .resource_mut::<ProductionNavigation>()
@@ -1881,6 +1957,61 @@ mod tests {
     }
 
     #[test]
+    fn relationship_labels_follow_the_live_world_and_the_credit_survives_a_popover() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(NavigationPlugin)
+            .insert_resource(PrimaryView::Map)
+            .insert_resource(ObserverViewport(Some(projection_fixture::VIEWPORT)))
+            .insert_resource(UiScale(1.0))
+            .add_systems(Update, place_labels);
+        app.world_mut().spawn((Window::default(), PrimaryWindow));
+        app.world_mut().spawn(projection_fixture::map_camera());
+        let mut label = |anchor: Option<Vec3>, credit: bool| {
+            app.world_mut()
+                .spawn((
+                    RelationshipLabel {
+                        anchor,
+                        order: usize::from(!credit),
+                        credit,
+                    },
+                    ComputedNode {
+                        size: Vec2::new(60.0, 20.0),
+                        ..default()
+                    },
+                    Node::default(),
+                    Visibility::Hidden,
+                ))
+                .id()
+        };
+        let credit = label(None, true);
+        let anchored = label(Some(Vec3::ZERO), false);
+        let placed = |app: &App, entity| {
+            *app.world().get::<Visibility>(entity).expect("the label") == Visibility::Visible
+        };
+        for (position, credit_placed, anchored_placed) in [
+            (NavigationSnapshot::warning(), false, false),
+            (NavigationSnapshot::title_home(), false, false),
+            (NavigationSnapshot::pause_menu(), false, false),
+            (NavigationSnapshot::game_settings(), false, false),
+            (
+                NavigationSnapshot::in_game_with_popover(PopoverKind::TimeControls),
+                true,
+                false,
+            ),
+            (NavigationSnapshot::in_game(), true, true),
+        ] {
+            support::put_at(&mut app, position);
+            app.update();
+            assert_eq!(
+                (placed(&app, credit), placed(&app, anchored)),
+                (credit_placed, anchored_placed),
+                "labels at {position:?}"
+            );
+        }
+    }
+
+    #[test]
     fn relationship_button_follows_county_only_in_the_visible_unblocked_map() {
         let (session, frame, anchors) = fixture();
         let key = project(&frame, &session, Some(1), &anchors, Some("a"), None)
@@ -1894,12 +2025,10 @@ mod tests {
             .insert_resource(anchors)
             .insert_resource(SelectedCounty(Some(1)))
             .insert_resource(PrimaryView::Production)
-            .insert_resource(ObserverUiState {
-                menu_open: false,
-                splash_visible: false,
-                ..default()
-            })
+            .init_resource::<ObserverUiState>()
+            .add_plugins(NavigationPlugin)
             .add_systems(Update, input);
+        support::put_at(&mut app, NavigationSnapshot::in_game());
         let button = app
             .world_mut()
             .spawn((
@@ -1914,15 +2043,20 @@ mod tests {
         app.update();
         assert_eq!(app.world().resource::<SelectedCounty>().0, Some(1));
         *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Map;
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure =
-            Some(ObserverDisclosure::Time);
-        app.world_mut()
-            .get_mut::<Interaction>(button)
-            .expect("the fixture world holds the addressed component")
-            .set_changed();
-        app.update();
-        assert_eq!(app.world().resource::<SelectedCounty>().0, Some(1));
-        app.world_mut().resource_mut::<ObserverUiState>().disclosure = None;
+        for position in projection_fixture::covered_positions() {
+            support::put_at(&mut app, position);
+            app.world_mut()
+                .get_mut::<Interaction>(button)
+                .expect("the fixture world holds the addressed component")
+                .set_changed();
+            app.update();
+            assert_eq!(
+                app.world().resource::<SelectedCounty>().0,
+                Some(1),
+                "a press at {position:?} follows nothing"
+            );
+        }
+        support::put_at(&mut app, NavigationSnapshot::in_game());
         app.world_mut()
             .get_mut::<Interaction>(button)
             .expect("the fixture world holds the addressed component")

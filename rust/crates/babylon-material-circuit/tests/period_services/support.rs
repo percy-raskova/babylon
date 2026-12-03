@@ -90,6 +90,7 @@ pub(crate) fn opening() -> (MaterialCatalog, MaterialCircuitState) {
     )
     .expect("the fixture opens the authored source");
     let catalog = MaterialCatalogDefinition {
+        market_clearing: None,
         capacity_policy: CapacitySupply::FiniteSchedule,
         commodities: vec![
             CommodityDefinition {
@@ -173,6 +174,8 @@ pub(crate) fn opening() -> (MaterialCatalog, MaterialCircuitState) {
         route_stages: vec![],
         merchants: vec![],
         handling_coefficients: vec![],
+        company_portfolios: None,
+        company_payouts: vec![],
         maintenance_binding: None,
         aid_mandates: vec![],
         household_time_policy: vec![],

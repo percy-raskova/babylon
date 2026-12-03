@@ -9,15 +9,17 @@
 pub mod app;
 pub mod atlas;
 pub mod cli;
+mod company_investment;
 mod county_palette;
 pub mod decision_surface;
 pub mod dossier;
 mod economy_status;
 mod human_numbers;
+pub(crate) mod kit_surface;
 pub mod logging;
 pub mod map;
 pub mod map_economy_lens;
-pub(crate) mod navigation;
+pub mod navigation;
 pub mod observer;
 pub(crate) mod observer_controls;
 pub(crate) mod observer_focus;
@@ -30,12 +32,18 @@ pub mod observer_ui;
 pub(crate) mod observer_warning;
 pub mod organizer;
 pub mod palette;
+pub(crate) mod pause_menu;
 pub mod session_log;
+mod site_financial_statements;
+pub mod small_world;
 pub mod tessellate;
 #[cfg(test)]
 mod test_support;
+pub(crate) mod title_home;
 pub mod ui;
+pub(crate) mod visit_history;
 pub mod visual_assets;
+pub mod wiki;
 
 pub mod campaign_browser;
 pub mod observer_audio;

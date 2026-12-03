@@ -213,6 +213,7 @@ pub(crate) fn paid_state() -> (MaterialCatalog, MaterialCircuitState) {
         };
         (
             MaterialCatalog::try_new(babylon_material_circuit::MaterialCatalogDefinition {
+                market_clearing: None,
                 capacity_policy: CapacitySupply::FiniteSchedule,
                 site_logistics_nodes: [seller, buyer]
                     .into_iter()
@@ -245,6 +246,8 @@ pub(crate) fn paid_state() -> (MaterialCatalog, MaterialCircuitState) {
                 route_stages: vec![],
                 merchants: vec![],
                 handling_coefficients: vec![],
+                company_portfolios: None,
+                company_payouts: vec![],
                 maintenance_binding: None,
                 aid_mandates: Vec::new(),
                 household_time_policy: Vec::new(),

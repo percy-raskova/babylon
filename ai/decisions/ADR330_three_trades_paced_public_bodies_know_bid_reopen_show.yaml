@@ -1,0 +1,196 @@
+ADR330_three_trades_paced_public_bodies_know_bid_reopen_show:
+  title: The three country trades are paced until the numbers close; a public body never outbids, shows its rule, budget and acts, reads the state's records, and reopens by its funding rule or a private buy-out
+  date: '2026-11-28'
+  status: accepted
+  issue: PER-371
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-11-28, typed: "ask away". Then three question
+        dialogs and one follow-up. The answers on the dice design, its
+        tempo, the City PD and the law are recorded in ADR329. This record
+        holds the other six.
+    - >-
+        Director, 2026-11-28, on power, leisure and offices' work: "Pace
+        now, close it later (Recommended)", whose text was: "Each of the
+        three gets one figure for the whole country, recorded by playing the
+        first month, like the paces by place. Leisure's workers each serve
+        about 5% more at today's price: every job is busy and nobody is
+        turned away on day one. Leisure's sellers then take in about $4.5
+        thousand million a month more than their costs assume (what is left
+        over their direct costs goes from about $11 to about $16 thousand
+        million). I add a check to the next working-out of the country's
+        numbers, already in the order, that closes the gap at its source;
+        the figure then reads 1 and your rule holds to the letter again. It
+        is being built this way now, as one setting."
+    - >-
+        Director, 2026-11-28, asked what a public body should know of the
+        other public bodies, in their own words: "The state/governm,ent
+        keeps that information but just do whtaever makes the best gameplay
+        mechanics".
+    - >-
+        Director, 2026-11-28, asked what a public body does when a market is
+        short: "As ruled, priority by law (Recommended)", whose text was:
+        "Public bodies never bid above posted prices. In a shortage private
+        buyers take what there is and schools, hospitals and offices go
+        short first: a shortage lands on public services where everyone can
+        see it. Priority for a public service is a law somebody has to win,
+        as your record keeps rationing for play."
+    - >-
+        Director, 2026-11-28, asked which rule reopens a public provider
+        that has shut, in their own words: "Funding rules again or private
+        corporations can buy it out like privatization".
+    - >-
+        Director, 2026-11-28, asked who pays a public school or clinic after
+        a company buys it: "Either, the company chooses (Recommended)",
+        whose text was: "Both forms are acts open to the company. Where
+        households can pay, it charges fees, and those who cannot pay go
+        without. Where they cannot, it runs the place on the public body's
+        money by the same funding rule (as a charter school is paid by the
+        pupil) and keeps the difference between that money and what it
+        spends on staff. The map then shows fee schools in richer places and
+        contract operators in poorer ones, with no rule saying so."
+    - >-
+        Director, 2026-11-28, asked what the player sees of a public body
+        without earning it: "Rule, voted budget, acts (Recommended)", whose
+        text was: "The player sees every body's funding rule and its voted
+        budget, and each thing it does as news (it shut a school, it cut the
+        rolls). What it weighed, its odds and its file on others are earned
+        by organizing in or around it. A player can reason "this district is
+        paid by pupils, so it will shut the half-empty school" before it
+        happens."
+  context: |
+    ADR327 ruled that public agencies are agents, and ADR328 ruled what
+    each is after, at three levels, with schools funded from taxes. A sweep
+    of the records on 28 November found five things still open for their
+    design: what a body knows of other bodies, whether it bids in a short
+    market (ADR312 left that question open in so many words), what reopens
+    a provider it shut (ADR325 left it for a later design), and what the
+    player sees of it. The rescue's default (ADR314 A13) and the state's
+    answer to a stoppage (ADR323, its own design) were already ruled and
+    were not asked.
+
+    Separately, the count for the shared custom plan found that the
+    country does not quite balance in one of the three services sold
+    across the whole country. On the played rows of 27 November households
+    had about 5.4% more money for leisure than its workplaces could serve
+    at posted prices; power and offices' work were within half a percent
+    of full. The approved design's rule P5 gives these three no pace of
+    their own.
+  decision: |
+    T1. THE THREE COUNTRY TRADES ARE PACED UNTIL THE NUMBERS CLOSE. Power,
+        leisure and offices' work each get one figure for the whole
+        country, recorded by playing the first month, like the paces by
+        place. Their price a unit is unchanged. This is the setting
+        `country_pace` of the shared custom plan, as built. The next
+        working-out of the country's numbers carries a check that closes
+        the gap at its source. When the recorded figure reads 1 the
+        setting goes off and rule P5 holds to the letter again. Not picked:
+        "Leave them as ruled"; "Pace for good".
+
+    T2. WHAT A PUBLIC BODY KNOWS OF THE OTHERS. In the Director's words:
+        "The state/governm,ent keeps that information but just do whtaever
+        makes the best gameplay mechanics". Government keeps the
+        information. How it is kept and read is left to the lead for play
+        (reading 1 below).
+
+    T3. A PUBLIC BODY NEVER BIDS ABOVE POSTED PRICES. In a shortage private
+        buyers take what there is, and schools, hospitals and offices go
+        short first. Priority for a public service is a law somebody has to
+        win. Not picked: "It bids up to its budget line".
+
+    T4. TWO ROADS REOPEN A SHUT PUBLIC PROVIDER. In the Director's words:
+        "Funding rules again or private corporations can buy it out like
+        privatization". First, its public body reopens it when the body's
+        own funding rule pays for it again. Second, a private company buys
+        it. Not picked, on 25 November and again today: a body reopens what
+        it shut whenever its money covers the payroll.
+
+    T5. A COMPANY THAT BUYS A SHUT PUBLIC PROVIDER CHOOSES WHO PAYS IT. It
+        charges fees, and those who cannot pay go without; or it runs the
+        place on the public body's money by the same funding rule and keeps
+        the difference between that money and what it spends on staff.
+        Both are acts open to the company. Not picked: "Fees only";
+        "Public money only".
+
+    T6. WHAT THE PLAYER SEES OF A PUBLIC BODY FROM THE FIRST PERIOD. Its
+        funding rule, its voted budget, and each thing it does, as news.
+        What it weighed, its odds and its file on others are earned by
+        organizing in or around it. Not picked: "Rule public, money
+        earned"; "All it must publish in life".
+
+    T7. WHEN. The design of public agencies as agents is written next,
+        from ADR327 S3 and S4, ADR328 D7 to D10, ADR329 and this record.
+        It is built after the pay fight's first part.
+  amends:
+    - >-
+        ADR312, the open question "Does a public body bid with its
+        appropriation, so that private buyers cannot always outbid it?": it
+        does not (T3). P5 of that record stands as written.
+    - >-
+        ADR325 N3, "What reopens a closed public provider is then a later
+        design": its roads are ruled here (T4, T5). The design of public
+        agencies gives them their rows.
+    - >-
+        ADR314 A17, for a shut public provider: "A public body, by policy"
+        is read as its own funding rule paying for it again, and "A buyer"
+        includes a private company that buys it out. A17's other words
+        stand.
+    - >-
+        The design "Shared custom and each place's own pace", rule P5: the
+        three country trades get a recorded country figure until the
+        numbers close (T1). P5's text is not edited; it holds to the letter
+        again when the setting goes off.
+  lead_readings_for_the_director_to_check:
+    - >-
+        1. The state's own records are the file (T2). Each public body
+        reports to the level above it. What one body knows of another is
+        what those records hold as last filed: its voted budget, its rolls,
+        its staff, what it shut. A state reads the records of its cities
+        and districts, the federal level those of the states, and bodies of
+        one state read each other's. The records are a period old and only
+        as true as what was filed. No body sees another's plans. The player
+        sees the public part from the first period and earns the rest
+        (T6). Why for play: a cut can pass from state to city to district,
+        a player can foresee it from the same record, and the file is a
+        thing in the game that can be got at.
+    - >-
+        2. A shut public provider can also come back through its workers,
+        who occupy and run it: ADR314 A17's third road, "A place for the
+        player's organization to act". The Director named two roads today
+        and was not asked about the third; it is kept because A17 rules it
+        for any shut workplace.
+    - >-
+        3. A sale is an act. The public body that owns the shut provider
+        decides to sell, by its own aim; a company bids "at most what it
+        would earn" (A17); an organization can fight a sale as it fights a
+        closure. This is for the agencies' design to state and is not ruled.
+    - >-
+        4. The figures of T1 are those of 27 November's rows. The figure
+        recorded on the built engine may differ. The check owed in the
+        country's numbers is the lead's to write: the three country
+        services are asked within the pace's room of what they can serve at
+        the opening.
+  open_questions:
+    - >-
+        Who decides a rescue in play, and any rescue below the federal
+        level. The default stands (ADR314 A13); to be asked with the
+        electoral design.
+    - >-
+        What a public body that cannot pay may borrow, on what security,
+        and what default does. "A public body that cannot borrow cuts" and
+        "What politics does with a broke city is a hook" stand (ADR314 A11);
+        to be designed with credit and banks.
+    - >-
+        The state's answer to a stoppage has its own design (ADR323). The
+        agencies' design leaves the seat for it.
+  related:
+    - ADR182_derivation_inspector_rulings
+    - ADR184_capacity_belongs_to_organizations
+    - ADR312_the_price_of_a_short_market
+    - ADR314_how_the_economy_adjusts
+    - ADR323_the_pay_fight
+    - ADR325_the_countrys_numbers_before_the_pay_fight
+    - ADR327_shared_custom_now_own_pace_agencies_as_agents
+    - ADR328_dice_for_actors_shared_custom_approved_agencies_framed
+    - ADR329_amendment_an_storms_and_dice

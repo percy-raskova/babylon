@@ -1,19 +1,20 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::amount_editor::AmountEdits;
+use super::county::Standing;
 use super::developments::Developments;
 use super::scene::{OrganizerScene, OrganizerSceneMode, OrganizerSubject};
-use super::{draft, evidence, presentation, ui};
+use super::{county, draft, evidence, presentation, ui};
 use babylon_persistence::runtime_session::OrganizerAllocation;
 use babylon_persistence::ArchiveEvidenceClass;
 
 use babylon_persistence::runtime_session::{
-    CityPdEncounter, OrganizerAidPending, OrganizerAidResolution, OrganizerBodyDisclosure,
-    OrganizerBodyScope, OrganizerBodySource, OrganizerChoice, OrganizerCollectionPreview,
-    OrganizerCollectionResolution, OrganizerCommand, OrganizerCommitment,
-    OrganizerMaterialAidPreview, OrganizerPreview, OrganizerSnapshot, OrganizerView,
-    RuntimeSessionRequest, RuntimeSessionScope, CITY_PD_ENCOUNTER_SCHEMA_VERSION,
-    RUNTIME_SESSION_PROTOCOL_VERSION,
+    CityPdEncounter, CountyReviewProjection, OrganizerAidPending, OrganizerAidResolution,
+    OrganizerBodyDisclosure, OrganizerBodyScope, OrganizerBodySource, OrganizerChoice,
+    OrganizerCollectionPreview, OrganizerCollectionResolution, OrganizerCommand,
+    OrganizerCommitment, OrganizerKnownAidPartner, OrganizerMaterialAidPreview, OrganizerPreview,
+    OrganizerSnapshot, OrganizerView, RuntimeSessionRequest, RuntimeSessionScope,
+    CITY_PD_ENCOUNTER_SCHEMA_VERSION, RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 
 use bevy::prelude::*;
@@ -42,6 +43,11 @@ pub(crate) enum OrganizerInspector {
     Notes,
     Review,
     Practices,
+    Hearing,
+    CountyLedger,
+    CountyRoster,
+    CountySession,
+    FoodRun,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -187,6 +193,75 @@ fn body_matches(snapshot: &OrganizerSnapshot, session: &ObserverSession) -> bool
     }
 }
 
+pub(super) fn hearing_update(
+    previous: Option<&OrganizerView>,
+    view: &OrganizerView,
+) -> Option<&'static str> {
+    if let Some(review) = super::hearing::committed_review(view, view.period) {
+        if review.period == view.period
+            && previous.is_none_or(|last| last.hearing_review.as_ref() != Some(review))
+        {
+            return Some("The county review report arrived. Read the period dispatch.");
+        }
+    }
+    if let Some(receipt) = &view.hearing_receipt {
+        if receipt.period == view.period
+            && previous.is_none_or(|last| last.hearing_receipt.as_ref() != Some(receipt))
+        {
+            return Some("Wayne hearing minutes arrived. Read the period dispatch.");
+        }
+    }
+    let hearing = super::hearing::invitation(view)?;
+    if previous.and_then(super::hearing::invitation) == Some(hearing) {
+        return None;
+    }
+    Some("Invitation window open. Read the Wayne hearing notice before advancing.")
+}
+
+/// The clause a change in how the county's money stands against the roll adds to the notice.
+fn standing_clause(before: Standing, after: Standing) -> Option<&'static str> {
+    match (before, after) {
+        (Standing::EveryUnit, Standing::EveryUnit) => None,
+        (_, Standing::EveryUnit) => Some("the county can pay every unit again"),
+        (Standing::EveryUnit, Standing::SomeUnits) => Some("the county could not pay every unit"),
+        (Standing::EveryUnit | Standing::SomeUnits, Standing::NoUnit) => {
+            Some("the county paid no household unit")
+        }
+        _ => None,
+    }
+}
+
+/// The notice for a county session record that has just arrived, when the player has a reason to
+/// read it: it is the county's first session, it carries the player's contact, or it changes
+/// whether the county could pay every unit on the roll. Any other session installs silently.
+/// Only a change seen by a client that already held a projection is news.
+pub(super) fn county_update(
+    previous: Option<&CountyReviewProjection>,
+    county: Option<&CountyReviewProjection>,
+) -> Option<String> {
+    let county = county?;
+    let held = county.session_period?;
+    let last = previous?;
+    if last.session_period == Some(held) {
+        return None;
+    }
+    let mut clauses = Vec::new();
+    if county.contact.is_some() {
+        clauses.push("your contact was heard");
+    }
+    if let (Some(before), Some(after)) = (county::standing(last), county::standing(county)) {
+        clauses.extend(standing_clause(before, after));
+    }
+    let first = held == county.first_session_period;
+    if clauses.is_empty() {
+        return first.then(|| "The county's session record arrived.".to_owned());
+    }
+    Some(format!(
+        "The county's session record arrived: {}.",
+        clauses.join(", and ")
+    ))
+}
+
 /// Cached lawful projection and local presentation. No authoritative state is owned here.
 #[derive(Resource, Default)]
 pub(crate) struct OrganizerClient {
@@ -208,6 +283,10 @@ pub(crate) struct OrganizerClient {
     pub aid_resolutions: Vec<OrganizerAidResolution>,
     pub collection: Option<OrganizerCollectionPreview>,
     pub collection_resolutions: Vec<OrganizerCollectionResolution>,
+    /// The county as the player sees it this period, absent for a campaign with no county review.
+    pub(super) county_review: Option<CountyReviewProjection>,
+    /// The roster's page, reset when the roster's period changes.
+    pub(super) roster_page: usize,
     pub city_pd_encounters: Vec<CityPdEncounter>,
     pub inspector: OrganizerInspector,
     pub scene_mode: OrganizerSceneMode,
@@ -230,6 +309,32 @@ pub(crate) struct OrganizerClient {
 }
 
 impl OrganizerClient {
+    /// Known recipients in the authenticated organizer projection for this period.
+    pub(super) fn known_aid_partners(
+        &self,
+        session: &ObserverSession,
+    ) -> &[OrganizerKnownAidPartner] {
+        self.view
+            .as_ref()
+            .filter(|view| {
+                self.body_for(session).is_some_and(|(_, scope)| {
+                    scope.period == session.viewed_tick && view.period == scope.period
+                })
+            })
+            .map_or(&[], |view| view.aid_partners.as_slice())
+    }
+
+    pub(super) fn selected_aid_partner(
+        &self,
+        session: &ObserverSession,
+    ) -> Option<&OrganizerKnownAidPartner> {
+        let OrganizerSubject::AidPartner(actor) = self.selected_subject? else {
+            return None;
+        };
+        self.known_aid_partners(session)
+            .iter()
+            .find(|partner| partner.actor_id == actor)
+    }
     /// Derive a scene only from the authenticated view for this period.
     pub(crate) fn scene_for(&self, session: &ObserverSession) -> Option<OrganizerScene> {
         let view = self.view.as_ref()?;
@@ -398,7 +503,29 @@ impl OrganizerClient {
         })
     }
 
+    /// Whether a contact made now would land in a period the county holds a session.
+    fn contact_window_open(&self) -> bool {
+        self.county_review
+            .as_ref()
+            .zip(self.view.as_ref())
+            .is_some_and(|(county, view)| {
+                view.period
+                    .checked_add(1)
+                    .is_some_and(|resolves| resolves >= county.first_session_period)
+            })
+    }
+
     pub(super) fn choice_available(&self, choice: OrganizerChoice) -> bool {
+        if matches!(choice, OrganizerChoice::InviteToHearing(_)) {
+            return self
+                .view
+                .as_ref()
+                .and_then(super::hearing::invitation)
+                .is_some();
+        }
+        if matches!(choice, OrganizerChoice::ReviewContact(_)) {
+            return self.contact_window_open();
+        }
         if choice == OrganizerChoice::Collect {
             return self
                 .collection_preview()
@@ -428,6 +555,9 @@ impl OrganizerClient {
         choice: OrganizerChoice,
     ) -> Option<OrganizerCommand> {
         let view = self.view.as_ref()?;
+        if matches!(choice, OrganizerChoice::ReviewContact(_)) && !self.contact_window_open() {
+            return None;
+        }
         let allocation = if choice == OrganizerChoice::Collect {
             let allocation = self.draft.as_ref()?.collection_allocation;
             if !matches!(allocation, OrganizerAllocation::Collection { .. }) {
@@ -569,18 +699,13 @@ impl OrganizerClient {
             .ok_or_else(|| "Organizer request disappeared.".into())
     }
 
-    pub(crate) fn status(
-        &mut self,
-        request_id: u64,
-        snapshot: OrganizerSnapshot,
-        session: &mut ObserverSession,
-    ) -> Result<StatusDisposition, String> {
-        use std::fmt::Write as _;
-
-        let pending = self.take_response(request_id, RequestKind::Status)?;
-        let context = pending
-            .status_context
-            .ok_or("Organizer status has no requested context.")?;
+    /// Rejects a status snapshot that does not match its request, campaign or period.
+    fn validate_status(
+        &self,
+        context: &StatusContext,
+        snapshot: &OrganizerSnapshot,
+        session: &ObserverSession,
+    ) -> Result<(), String> {
         if context.observation.campaign != session.campaign
             || context.durable_tick != session.durable_tick
             || session.runtime_scope() != Some(&context.scope)
@@ -600,6 +725,9 @@ impl OrganizerClient {
                 && (previous.actor_id != snapshot.view.actor_id
                     || previous.authority_id != snapshot.view.authority_id
                     || previous.aid_partners != snapshot.view.aid_partners
+                    || previous.hearing != snapshot.view.hearing
+                    || previous.hearing_receipt != snapshot.view.hearing_receipt
+                    || previous.hearing_review != snapshot.view.hearing_review
                     || previous.workplace_id != snapshot.view.workplace_id
                     || previous.content_digest != snapshot.view.content_digest
                     || previous.resource_digest != snapshot.view.resource_digest)
@@ -608,17 +736,33 @@ impl OrganizerClient {
                 "Organizer situation changed its identity within the committed period.".into(),
             );
         }
-        if !pending_matches(&snapshot, session) {
+        if !pending_matches(snapshot, session) {
             return Err("Pending organizer ruling does not match the opened campaign's authority and period.".into());
         }
-        if !encounters_match(&snapshot, *session.campaign.as_uuid().as_bytes()) {
+        if !encounters_match(snapshot, *session.campaign.as_uuid().as_bytes()) {
             return Err(
                 "Organizer encounter disclosure does not match the opened situation.".into(),
             );
         }
-        if !body_matches(&snapshot, session) {
+        if !body_matches(snapshot, session) {
             return Err("Organizer body disclosure does not match the committed situation.".into());
         }
+        Ok(())
+    }
+
+    pub(crate) fn status(
+        &mut self,
+        request_id: u64,
+        snapshot: OrganizerSnapshot,
+        session: &mut ObserverSession,
+    ) -> Result<StatusDisposition, String> {
+        use std::fmt::Write as _;
+
+        let pending = self.take_response(request_id, RequestKind::Status)?;
+        let context = pending
+            .status_context
+            .ok_or("Organizer status has no requested context.")?;
+        self.validate_status(&context, &snapshot, session)?;
         // History and perspective can change while a valid status is in flight.
         // Reconcile from the new context instead of treating that local change
         // as a transport failure. Invalid child data was rejected above.
@@ -638,6 +782,9 @@ impl OrganizerClient {
             session.complete();
         }
         let new_city_pd_notice = self.new_city_pd_notice(&snapshot, &context);
+        let hearing_notice = (context.observation.tick == context.durable_tick)
+            .then(|| self.period_notice(&snapshot))
+            .flatten();
         let development = if context.observation.tick == context.durable_tick {
             self.developments.install(
                 &snapshot.view,
@@ -647,6 +794,7 @@ impl OrganizerClient {
         } else {
             None
         };
+        self.install_county(snapshot.county_review);
         self.collection = snapshot.collection;
         self.city_pd_encounters = snapshot.city_pd_encounters;
         self.collection_resolutions = snapshot.collection_resolutions;
@@ -662,13 +810,18 @@ impl OrganizerClient {
         // new developments, pending operations and actionable failures.
         if new_city_pd_notice {
             self.pause_for_city_pd_notice(session);
-            if development.is_some() {
+            if let Some(hearing_notice) = hearing_notice {
+                let _ = write!(self.message, " · {hearing_notice}");
+            } else if development.is_some() {
                 let _ = write!(
                     self.message,
                     " · P{} dispatch updated. Read the period dispatch.",
                     session.durable_tick
                 );
             }
+        } else if let Some(hearing_notice) = hearing_notice {
+            session.pause_playback();
+            self.message = hearing_notice;
         } else if development.is_some() {
             session.pause_playback();
             self.message = format!(
@@ -679,6 +832,18 @@ impl OrganizerClient {
             self.message.clear();
         }
         Ok(StatusDisposition::Installed)
+    }
+
+    /// What a new snapshot announces: the hearing's records first, then the county's session.
+    fn period_notice(&self, snapshot: &OrganizerSnapshot) -> Option<String> {
+        hearing_update(self.view.as_ref(), &snapshot.view)
+            .map(str::to_owned)
+            .or_else(|| county_update(self.county_review.as_ref(), snapshot.county_review.as_ref()))
+    }
+
+    fn install_county(&mut self, county: Option<CountyReviewProjection>) {
+        super::county::keep_page(self, county.as_ref());
+        self.county_review = county;
     }
 
     fn install_body(

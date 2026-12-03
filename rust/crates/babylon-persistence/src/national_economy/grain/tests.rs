@@ -191,6 +191,7 @@ fn productive_floors_are_summed_before_folding() {
             target,
             weight: None,
             members: vec![member],
+            county_wage: None,
         };
         endowment
             .accumulate(&OpeningProductiveEndowment::source(&row, &policy).expect("source"))
@@ -211,6 +212,85 @@ fn productive_floors_are_summed_before_folding() {
     );
 }
 #[test]
+fn place_wage_sums_pay_over_jobs() {
+    let wage = super::place_wage(&[
+        (
+            100_000,
+            8_320_000_000,
+            Currency::from_micro_units(40_000_000),
+        ),
+        (
+            20_000,
+            1_248_000_000,
+            Currency::from_micro_units(30_000_000),
+        ),
+    ])
+    .expect("two rows with jobs");
+    assert_eq!(wage, Currency::from_micro_units(38_333_333));
+}
+#[test]
+fn place_wage_without_jobs_is_the_plain_mean() {
+    let wage = super::place_wage(&[
+        (0, 0, Currency::from_micro_units(48_076_923)),
+        (0, 0, Currency::from_micro_units(25_000_000)),
+    ])
+    .expect("two rows without jobs");
+    assert_eq!(wage, Currency::from_micro_units(36_538_461));
+    assert_eq!(super::place_wage(&[]), Err(NationalGrainError::Arithmetic));
+}
+#[test]
+fn cash_after_folding_covers_the_place_payroll() {
+    let policy = NationalGamePolicy::parse(include_str!(
+        "../../../../../../content/scenarios/national-rebuilt/defines.toml"
+    ))
+    .expect("the twelve-trade fixture admits");
+    let mut folded = OpeningProductiveEndowment::default();
+    let mut inputs = 0_i128;
+    for (county, persons) in [("26001", 3_u64), ("26003", 1)] {
+        let location =
+            EconomicLocation::domestic_county(CountyGeoid::try_from(county).expect("county"))
+                .expect("location");
+        let target = super::super::source_workplace_target(
+            location,
+            EconomicFunction::Food,
+            QcewOwnership::Private,
+            1,
+        )
+        .expect("target");
+        let member = national_resident_allocation::member(
+            &target,
+            ResidentAttendanceMode::Employee,
+            super::super::household_principal(location, HouseholdBudgetKey::EarningNonowner),
+            persons,
+            0,
+        )
+        .expect("member");
+        let row = AssignedResidentWorkplace {
+            target,
+            weight: None,
+            members: vec![member],
+            county_wage: Some(Currency::from_micro_units(31_000_000)),
+        };
+        let batches = persons * policy.work_hours_per_person
+            / policy.recipes[&EconomicFunction::Food].labor_hours_per_batch;
+        for (key, coefficient) in &policy.recipes[&EconomicFunction::Food].inputs {
+            inputs += policy.commodities[key].price.as_ref().map_or(0, |p| {
+                p.opening.micro_units() * i128::from(batches * coefficient)
+            });
+        }
+        folded
+            .accumulate(&OpeningProductiveEndowment::source(&row, &policy).expect("source"))
+            .expect("sum");
+    }
+    let wage = Currency::from_micro_units(38_333_333);
+    folded.at_place_wage(&policy, wage).expect("refold");
+    assert_eq!(
+        folded.opening_cash_micros,
+        i128::from(policy.working_capital_periods)
+            * ((3 + 1) * i128::from(policy.work_hours_per_person) * wage.micro_units() + inputs)
+    );
+}
+#[test]
 #[allow(
     clippy::too_many_lines,
     reason = "The single real-opening fixture verifies source controls through compilation and one atomic replay period"
@@ -227,7 +307,9 @@ fn real_opening_preserves_source_controls_and_separates_same_hub_domains() {
         crate::world_reference::world_reference().expect("world"),
         crate::national_transport::national_transport_reference().expect("transport"),
         super::super::NationalOpeningPolicy {
+            ages: Some(crate::national_ages::national_age_reference().expect("county age margins")),
             policy: &policy,
+            pay: None,
             source_hash: policy.source_digest,
         },
     )
@@ -286,13 +368,23 @@ fn real_opening_preserves_source_controls_and_separates_same_hub_domains() {
             .iter()
             .filter(|c| c.parent == principal)
             .collect();
+        // The relief claimants are carved from their parent budget like aid children.
+        let claimant = opening
+            .support_claimant
+            .as_ref()
+            .filter(|c| c.parent == principal)
+            .map(|c| c.margins);
         assert_eq!(
-            row.persons + children.iter().map(|c| c.persons).sum::<u64>(),
+            row.persons
+                + children.iter().map(|c| c.persons).sum::<u64>()
+                + claimant.map_or(0, |m| m.persons),
             persons,
             "person pushforward"
         );
         assert_eq!(
-            row.households + children.iter().map(|c| c.households).sum::<u64>(),
+            row.households
+                + children.iter().map(|c| c.households).sum::<u64>()
+                + claimant.map_or(0, |m| m.households),
             count,
             "household pushforward"
         );
@@ -304,7 +396,9 @@ fn real_opening_preserves_source_controls_and_separates_same_hub_domains() {
             .find(|t| t.principal_id == principal)
             .expect("time");
         assert_eq!(
-            time.eligible_persons + children.iter().map(|c| c.eligible).sum::<u64>(),
+            time.eligible_persons
+                + children.iter().map(|c| c.eligible).sum::<u64>()
+                + claimant.map_or(0, |m| m.eligible_16_plus),
             eligible,
             "explicit eligibility avoids hub-population inference"
         );
@@ -315,6 +409,14 @@ fn real_opening_preserves_source_controls_and_separates_same_hub_domains() {
             "protected child identity"
         );
     }
+    let claimant = opening
+        .support_claimant
+        .as_ref()
+        .expect("the national policy authors a Wayne relief claimant");
+    assert_eq!(
+        households[&claimant.principal].persons, claimant.margins.persons,
+        "protected claimant identity"
+    );
     let taxes: BTreeMap<_, _> = opening
         .opening
         .institutions
@@ -583,6 +685,7 @@ fn incomplete_county_membership_is_refused_before_source_expansion() {
         crate::national_resident_workforce::national_resident_workforce_reference()
             .expect("classes"),
         policy.households.private_owner_households_bps,
+        policy.households.next_forty_households_bps,
     )
     .expect("source household allocation");
     let source = ResidentWorkplaceAllocation {

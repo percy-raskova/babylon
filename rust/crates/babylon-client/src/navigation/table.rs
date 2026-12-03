@@ -1,0 +1,203 @@
+//! The table of allowed transitions, as code.
+//!
+//! One arm of [`decide`] is one row of the table in
+//! `docs/superpowers/plans/2026-11-29-client-state-tree.md`, in the table's
+//! order. The three interface tour intents follow it; `docs/agents/client-interface.md`
+//! records them. An intent that no arm allows is refused: the function returns `None`.
+
+use super::intent::Navigate;
+use super::snapshot::NavigationSnapshot;
+use super::state::{Launch, Overlay, Popover, Screen, TitleMenu};
+
+/// The next state values of one allowed transition. A field left `None` stays as Bevy leaves it.
+///
+/// Entering a state gives its sub-states their defaults, so a move that
+/// crosses a parent names only the sub-state values that differ from the
+/// defaults (for instance the title's Campaigns page).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Move {
+    pub(super) screen: Option<Screen>,
+    pub(super) title_page: Option<TitleMenu>,
+    pub(super) launch: Option<Launch>,
+    pub(super) overlay: Option<Overlay>,
+    pub(super) popover: Option<Popover>,
+}
+
+impl Move {
+    /// The move that changes nothing.
+    const fn stay() -> Self {
+        Self {
+            screen: None,
+            title_page: None,
+            launch: None,
+            overlay: None,
+            popover: None,
+        }
+    }
+
+    const fn screen(screen: Screen) -> Self {
+        Self {
+            screen: Some(screen),
+            ..Self::stay()
+        }
+    }
+
+    const fn title_page(page: TitleMenu) -> Self {
+        Self {
+            title_page: Some(page),
+            ..Self::stay()
+        }
+    }
+
+    const fn launch(launch: Launch) -> Self {
+        Self {
+            launch: Some(launch),
+            ..Self::stay()
+        }
+    }
+
+    const fn overlay(overlay: Overlay) -> Self {
+        Self {
+            overlay: Some(overlay),
+            ..Self::stay()
+        }
+    }
+
+    const fn popover(popover: Popover) -> Self {
+        Self {
+            popover: Some(popover),
+            ..Self::stay()
+        }
+    }
+}
+
+/// Decides one intent from one position. `None` means the table refuses it.
+///
+/// `session_can_continue` is the answer of `observer_title::can_continue` for
+/// the session. The two rows that need it are `ContinueGame` and the pause
+/// menu's `TogglePause` back to the world.
+pub(super) fn decide(
+    position: NavigationSnapshot,
+    session_can_continue: bool,
+    intent: Navigate,
+) -> Option<Move> {
+    let screen = position.screen();
+    let page = position.title_page();
+    let launch = position.launch();
+    let overlay = position.overlay();
+    // The outer match is exhaustive over `Navigate`; the `_ => None` arm inside
+    // one intent refuses the positions that no row of that intent allows.
+    match intent {
+        Navigate::ContinueWarning => match screen {
+            Screen::Warning => Some(Move::screen(Screen::Intro)),
+            _ => None,
+        },
+        Navigate::FinishIntro => match screen {
+            Screen::Intro => Some(Move::screen(Screen::Title)),
+            _ => None,
+        },
+        Navigate::OpenTitlePage(target) => match (screen, page) {
+            (Screen::Title, Some(TitleMenu::Home)) => Some(Move::title_page(target.into())),
+            _ => None,
+        },
+        Navigate::Back => match (screen, page, overlay) {
+            (
+                Screen::Title,
+                Some(TitleMenu::SavedGames | TitleMenu::Campaigns | TitleMenu::Settings),
+                _,
+            ) => Some(Move::title_page(TitleMenu::Home)),
+            (Screen::Title, Some(TitleMenu::Comparison), _) => {
+                Some(Move::title_page(TitleMenu::SavedGames))
+            }
+            (Screen::InGame, _, Some(Overlay::Settings)) => Some(Move::overlay(Overlay::PauseMenu)),
+            _ => None,
+        },
+        Navigate::BeginLaunch => match (screen, launch) {
+            (Screen::Title, Some(Launch::Idle)) => Some(Move::launch(Launch::Pending)),
+            _ => None,
+        },
+        Navigate::LaunchReady => match (screen, launch) {
+            (Screen::Title, Some(Launch::Pending)) => Some(Move::screen(Screen::InGame)),
+            _ => None,
+        },
+        Navigate::LaunchFailed => match (screen, launch) {
+            (Screen::Title, Some(Launch::Pending)) => Some(Move::launch(Launch::Idle)),
+            _ => None,
+        },
+        Navigate::ContinueGame => match (screen, page, launch) {
+            (Screen::Title, Some(TitleMenu::Home), Some(Launch::Idle)) if session_can_continue => {
+                Some(Move::screen(Screen::InGame))
+            }
+            _ => None,
+        },
+        Navigate::TogglePause => match (screen, overlay) {
+            (Screen::InGame, Some(Overlay::None)) => Some(Move::overlay(Overlay::PauseMenu)),
+            (Screen::InGame, Some(Overlay::PauseMenu)) if session_can_continue => {
+                Some(Move::overlay(Overlay::None))
+            }
+            _ => None,
+        },
+        Navigate::OpenGameSettings => match (screen, overlay) {
+            (Screen::InGame, Some(Overlay::PauseMenu)) => Some(Move::overlay(Overlay::Settings)),
+            _ => None,
+        },
+        Navigate::MainMenu => match (screen, overlay) {
+            (Screen::InGame, Some(Overlay::PauseMenu)) => Some(Move::screen(Screen::Title)),
+            _ => None,
+        },
+        Navigate::ObserverCampaigns => match screen {
+            Screen::InGame => Some(Move {
+                title_page: Some(TitleMenu::Campaigns),
+                ..Move::screen(Screen::Title)
+            }),
+            _ => None,
+        },
+        Navigate::Compare => match (screen, page) {
+            (Screen::Title, Some(TitleMenu::SavedGames)) => {
+                Some(Move::title_page(TitleMenu::Comparison))
+            }
+            _ => None,
+        },
+        Navigate::ComparisonInvalidated => match (screen, page) {
+            (Screen::Title, Some(TitleMenu::Comparison)) => Some(Move::screen(Screen::InGame)),
+            _ => None,
+        },
+        Navigate::Quit => match screen {
+            Screen::InGame => Some(Move::overlay(Overlay::PauseMenu)),
+            Screen::Warning | Screen::Intro | Screen::Title => Some(Move::stay()),
+        },
+        Navigate::TogglePopover(_)
+        | Navigate::ClosePopover
+        | Navigate::ReplayInterfaceTour
+        | Navigate::OpenInterfaceTour
+        | Navigate::CloseInterfaceTour => popover(position, intent),
+    }
+}
+
+/// The popover rows. The organizer's interface tour is a popover of the live world, and
+/// while it shows no other popover opens or closes it.
+fn popover(position: NavigationSnapshot, intent: Navigate) -> Option<Move> {
+    let in_game = position.screen() == Screen::InGame;
+    let world = in_game && position.overlay() == Some(Overlay::None);
+    match intent {
+        Navigate::TogglePopover(kind) if world && !position.touring() => {
+            let kind = Popover::from(kind);
+            Some(Move::popover(if position.popover() == Some(kind) {
+                Popover::None
+            } else {
+                kind
+            }))
+        }
+        Navigate::ClosePopover if world && !position.touring() => {
+            Some(Move::popover(Popover::None))
+        }
+        Navigate::ReplayInterfaceTour
+            if in_game && position.overlay() == Some(Overlay::Settings) =>
+        {
+            Some(Move::overlay(Overlay::None))
+        }
+        Navigate::OpenInterfaceTour if world => Some(Move::popover(Popover::InterfaceTour)),
+        Navigate::CloseInterfaceTour if position.touring() => Some(Move::popover(Popover::None)),
+        _ => None,
+    }
+}

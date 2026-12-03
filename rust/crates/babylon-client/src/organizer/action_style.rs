@@ -9,7 +9,9 @@ use bevy::prelude::Color;
 pub(super) fn choice(choice: OrganizerChoice) -> Color {
     match choice {
         OrganizerChoice::Inquiry(_) => resource_hud::CYAN,
-        OrganizerChoice::Reinforce => resource_hud::VIOLET,
+        OrganizerChoice::Reinforce
+        | OrganizerChoice::InviteToHearing(_)
+        | OrganizerChoice::ReviewContact(_) => resource_hud::VIOLET,
         OrganizerChoice::Collect | OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             resource_hud::GREEN
         }

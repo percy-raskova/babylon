@@ -1,7 +1,7 @@
 # North Star
 
 This page explains the live game direction. It does not make law.
-[`CONSTITUTION.md`](CONSTITUTION.md) v4.2.0 governs Babylon. ADR221 records how
+[`CONSTITUTION.md`](CONSTITUTION.md) v4.5.0 governs Babylon. ADR221 records how
 the prior constitution moved into v4 without a rewrite of history.
 [`ai/mantras.yaml`](ai/mantras.yaml) carries the same orientation as structured
 data for repository tools.
@@ -62,6 +62,25 @@ Households are the smallest economic decision unit. Household cohorts keep
 differences in income, ownership and needs that change play. Cohort accounts
 track people, workers and finite time. The economy does not simulate
 individual agents.
+
+Class position concerns how people make a living, who controls their work
+and who receives its returns. One household can draw wages and ownership
+income, support a dependent and have someone seeking work. Give
+population groups a distinct part in play when they can make a decision
+of their own. Residents can share a class position and choose different
+organizations or decline to join one.
+
+The first Wayne relief hearing asks who gets represented. The claimants'
+assembly holds a standing appointment. The player can invite the aid
+partners to bring a second demand. Members can send someone to speak, grant
+limited settlement rights or withhold consent.
+
+Their households must have time to send someone. The opening and reply at the following
+county review go to the groups that secured those turns. The chapter
+ends when their organization can read the review agenda.
+
+Electoral endorsements come after a working electoral system that
+establishes who can vote, what office is at stake and what its holder can decide.
 
 The future language interface proposes a few concrete first steps for a broad
 intention. The player chooses an approach and confirms a reviewed action.
@@ -156,7 +175,10 @@ general system has seven parts:
 - a delayed decision cycle
 
 The engine judges. The client shows. AI can parse, retrieve, and narrate, but AI
-does not judge mechanics.
+does not judge mechanics. A pinned decision model can also supply, between
+periods, the odds of one non-player actor's choice among the acts the rules
+open to it, from what that actor may know, as Amendment AJ states. That is
+signed law (Amendment AN) and is not built yet.
 
 ## Live path and planned cycle
 
@@ -249,7 +271,7 @@ The formal surface stays closed. The dialectic, constructor families, level
 lattices, adjunctions, and boundary operator supply the licensed algebra. BSL
 expresses that algebra and does not create a new mathematical primitive.
 
-No game rule can impose a sigmoid or other fixed response curve. The world
+No game rule can impose a functional form, sigmoid included. The world
 population and the licensed operations must produce curve shapes.
 
 ## Political-economy circuit

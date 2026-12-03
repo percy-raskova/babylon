@@ -41,7 +41,7 @@
 //!   focused-input dispatch -> focus capture. Deferred commands are flushed at
 //!   these boundaries. Capture preserves claims already made in that frame.
 
-use crate::navigation::position::NavigationPositionRestored;
+use crate::visit_history::position::NavigationPositionRestored;
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::KeyboardInput;
 use bevy::input::{ButtonState, InputSystems};

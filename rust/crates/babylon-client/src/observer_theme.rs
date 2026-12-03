@@ -12,3 +12,18 @@ pub const BLUE: Color = Color::srgb_u8(84, 188, 212);
 pub const LAND: Color = Color::srgb_u8(56, 66, 74);
 /// Outgoing supply, paired with a directional arrow and an explicit label.
 pub const COPPER: Color = Color::srgb_u8(234, 161, 108);
+/// Household time and invitations, always paired with a text label.
+pub const VIOLET: Color = Color::srgb_u8(191, 159, 247);
+/// Confirmation and organizer hours, always paired with a text label.
+pub const GREEN: Color = Color::srgb_u8(132, 216, 158);
+/// Designed geographic blue, sage, ochre and mauve: neighbors differ, no measurement is encoded.
+pub const COUNTY_FILLS: [Color; 4] = [
+    Color::srgb_u8(76, 111, 137),
+    Color::srgb_u8(112, 135, 107),
+    Color::srgb_u8(168, 137, 82),
+    Color::srgb_u8(145, 108, 137),
+];
+/// Outline of the county the organizer works in.
+pub const COUNTY_FOCUS_OUTLINE: Color = Color::srgb_u8(239, 191, 91);
+/// Shade laid over the interface behind a guided step.
+pub const SHADE: Color = Color::srgba(0.0, 0.0, 0.0, 0.30);

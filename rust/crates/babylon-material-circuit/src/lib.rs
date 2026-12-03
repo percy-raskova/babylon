@@ -5,6 +5,13 @@
 //! Inventories, people, order principals and per-batch recipes retain their units.
 
 mod accounts;
+mod adjustment;
+pub use adjustment::{
+    AdjustmentReceipt, AdjustmentRule, GoodsOfferReceipt, HiringBoundReceipt, HiringLimit,
+    OwnerSpareReceipt, PlaceMoveReceipt, RestartReceipt, RestartTest, RestingPriceReceipt,
+    RestingPriceToCostReceipt, StopHold, StopReceipt, WorkplaceStanding, WorkplaceStandingRow,
+    RESTART_QUIET_PERIODS,
+};
 mod agency_attendance;
 pub use agency_attendance::{
     agency_shift_id, AgencyAttendanceInput, AgencyAttendanceOutcome,
@@ -19,28 +26,42 @@ pub use collection::{
 };
 mod capacity;
 mod catalog;
+mod clearing;
+mod custom;
+pub use custom::reach::seller_reach;
 mod equipment;
 mod financial;
+mod household_lifecycle;
 mod household_time;
+pub use household_lifecycle::{
+    reconcile_resident_workforce, HouseholdLifecycleBook, HouseholdLifecyclePosition,
+    HouseholdLifecycleRates, HouseholdLifecycleReceipt, ResidentAges, ResidentWorkforceAttrition,
+};
 mod inventory;
 mod maintenance;
 mod model;
+mod orders;
 mod payments;
 mod production;
 mod recurring;
 mod services;
 mod staffing;
+mod tiers;
 mod transition;
 mod valuation;
 mod wire;
 
 pub use accounts::{
-    AccountId, CashAccount, CashTransferPurpose, FundedShift, MonetaryBook, MonetaryBookSnapshot,
-    MonetaryError, MoneyLocation, MoneyPosting, MoneyTransferPurpose, MoneyTransferReceipt,
-    OrganizationAccountId, PublicAccountId, PurchaseEscrow, PurchaseMovementReceipt, ShiftId,
-    ShiftState, WageAccrualReceipt,
+    AccountId, CashAccount, CashTransferPurpose, CompanyId, FundedShift, MonetaryBook,
+    MonetaryBookSnapshot, MonetaryError, MoneyLocation, MoneyPosting, MoneyTransferPurpose,
+    MoneyTransferReceipt, OrganizationAccountId, PublicAccountId, PurchaseEscrow,
+    PurchaseMovementReceipt, ShiftId, ShiftState, WageAccrualReceipt,
 };
 pub use catalog::{MaterialCatalog, MaterialCatalogDefinition};
+pub use clearing::{
+    clear_ladder_market, clear_market, BidRung, LadderBid, LadderOutcome, MarketBid,
+    MarketClearingPolicy, MarketClearingReceipt, MarketMoment, MarketOutcome,
+};
 pub use equipment::{
     equipment_installation_id, equipment_purchase_order_id, EquipmentAssetId, EquipmentBinding,
     EquipmentCarryingValue, EquipmentCohortId, EquipmentDefinition, EquipmentDefinitionId,
@@ -49,11 +70,15 @@ pub use equipment::{
     InstalledEquipmentCohort, InvestmentPolicy, InvestmentReceipt, PendingInstallation,
     ProductiveEquipment, RollingProcessSupply,
 };
+mod portfolio;
 pub use financial::{
-    validate_distribution_receipts, CapitalContributionOrder, CapitalContributionReceipt,
-    ContributionId, DistributionPolicy, DistributionReceipt, FinancialInstitutions,
-    InstitutionLocation, OwnershipClaim, PublicAllocation, PublicBudget, PublicBudgetReceipt,
-    PublicTransferTreatment, TaxBasis, TaxPolicy, TaxReceipt,
+    validate_company_distributions, validate_distribution_receipts, CapitalContributionOrder,
+    CapitalContributionReceipt, CompanyDistributionReceipt, CompanyPayoutPolicy, ContributionId,
+    DistributionPolicy, DistributionReceipt, FinancialInstitutions, InstitutionLocation,
+    LayoffRecord, OwnershipClaim, PublicAllocation, PublicBudget, PublicBudgetReceipt,
+    PublicProgram, PublicProgramKey, PublicProgramReceipt, PublicProgramTerms, PublicSpendingRule,
+    PublicTransferTreatment, TaxBasis, TaxPolicy, TaxReceipt, MAX_LAYOFF_HALF_PERIODS,
+    MAX_LAYOFF_PERIODS, MAX_PROGRAM_SHARE_BPS,
 };
 pub use household_time::{
     consume_household_contributions, HouseholdContributionReceipt, HouseholdContributionUse,
@@ -61,10 +86,22 @@ pub use household_time::{
     HouseholdTimeReceipt, HouseholdUnmetTimeBurden,
 };
 pub use model::*;
+pub use orders::{
+    period_orders_digest, AboveRollsCause, AboveRollsOrder, AboveRollsReceipt, FloorHeld,
+    FloorOrder, FloorReceipt, FundPaymentOrder, FundPaymentReceipt, OrderKind, OrderReceipt,
+    OrderedCloseError, PeriodOrderError, PeriodOrders, RateOrder, RateReceipt, StaffingOrder,
+    StaffingOrderKind, StaffingOrderReceipt, WageShareOrder, WageShareReceipt, WithheldOrder,
+    WithheldReceipt,
+};
 pub use payments::{
     admit_material_purchase, member_shift_id, CircuitAccounting, EmploymentTerms,
     LaborCompensation, LaborUseReceipt, MaterialPurchase, MemberLaborUseReceipt, MonetaryCircuit,
     MAX_MONEY_TRANSFERS_PER_PERIOD,
+};
+pub use portfolio::{
+    CompanyCondition, CompanyConditionOrder, CompanyPortfolio, CompanyPortfolioEvidence,
+    CompanyPortfolioPolicy, CompanyPortfolioRegister, CompanyPortfolioSelection,
+    CompanyProcessEvidence, CompanyProcessPlan, COMPANY_PORTFOLIO_DOMAIN,
 };
 pub use recurring::*;
 pub use services::{
@@ -74,25 +111,34 @@ pub use services::{
     ServicePriceDecision, ServiceStage, MAX_SERVICE_RECEIPTS_PER_PERIOD,
 };
 pub use staffing::{
-    advance_staffing, distribute_staffing_members, MemberLaborCapacityRow, StaffingError,
-    StaffingMemberBinding, StaffingMemberId, StaffingMemberReceipt, StaffingMemberState,
-    StaffingPolicy, StaffingPoolBinding, StaffingPoolId, StaffingPoolState, StaffingReceipt,
-    StaffingState, StaffingTransition, StaffingWorkRequest, StaffingWorkSource,
-    MAX_STAFFING_MEMBERS,
+    advance_staffing, distribute_staffing_members, MemberLaborCapacityRow, PlaceStaffing,
+    PlaceStaffingError, PoolMembers, StaffingError, StaffingMemberBinding, StaffingMemberId,
+    StaffingMemberReceipt, StaffingMemberState, StaffingPlace, StaffingPolicy, StaffingPoolBinding,
+    StaffingPoolId, StaffingPoolState, StaffingReceipt, StaffingState, StaffingTransition,
+    StaffingWorkRequest, StaffingWorkSource, MAX_STAFFING_MEMBERS,
 };
 pub use valuation::{
-    CapitalAccount, EquityCarryingValue, FreightCarryingValue, HistoricalCostBook,
-    HistoricalCostSnapshot, IncomeReceipt, IncomeStatement, StockCarryingValue,
-    MAX_CARRYING_STOCKS,
+    CapitalAccount, CompanyBasisAsset, CompanyBasisMovement, CompanySale, EquityCarryingValue,
+    FreightCarryingValue, HistoricalCostBook, HistoricalCostSnapshot, IncomeReceipt,
+    IncomeStatement, StockCarryingValue, MAX_CARRYING_STOCKS, MAX_COMPANY_BASIS_MOVEMENTS,
 };
 
+pub use tiers::{
+    household_standard, household_want_order_id, recurring_household_seller_want_order_id,
+    recurring_household_want_order_id, recurring_service_want_order_id, HouseholdStandard,
+    HouseholdTierReceipt, HouseholdWantReceipt,
+};
 pub use transition::{
     advance_material_circuit, advance_material_circuit_with_aid, close_material_period,
-    close_material_period_with_aid, close_material_period_with_support, ClosedMaterialPeriod,
+    close_material_period_with_aid, close_material_period_with_orders,
+    close_material_period_with_portfolios, close_material_period_with_standing,
+    close_material_period_with_support, ClosedMaterialPeriod,
 };
 pub use wire::{
     decode_material_circuit_state, decode_material_circuit_state_for_encoding,
     encode_material_circuit_state, material_circuit_state_digest, DecodedMaterialCircuitState,
-    MATERIAL_CIRCUIT_SOURCE_SHA256, MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES,
-    MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_SOURCE_SHA256,
+    MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES, MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
 };

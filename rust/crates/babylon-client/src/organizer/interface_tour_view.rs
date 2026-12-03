@@ -1,17 +1,17 @@
 //! Stable anchored callout layout; no animation or game action is attached.
 
 use bevy::input_focus::tab_navigation::TabGroup;
+use bevy::picking::hover::Hovered;
 use bevy::prelude::*;
-use bevy::ui::FocusPolicy;
+use bevy::ui::{FocusPolicy, Pressed};
 
 use super::runtime::{InterfaceTour, TourControl, TourRoot};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::navigation::Navigation;
 use crate::observer::ObserverSession;
 use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_theme as theme;
-use crate::observer_ui::ObserverUiState;
 use crate::organizer::{ui, OrganizerClient};
-use crate::ui::Interaction;
 
 pub(super) const STEP_COUNT: usize = 7;
 
@@ -78,6 +78,7 @@ pub(super) fn control(parent: &mut ChildSpawnerCommands, label: &str, control: T
     parent
         .spawn((
             crate::ui::pressable(),
+            Hovered::default(),
             control,
             ObserverFocusTarget::action(None),
             Node {
@@ -121,7 +122,7 @@ pub(super) fn spawn(mut commands: Commands) {
                 height: percent(100),
                 ..default()
             },
-            BackgroundColor(Color::BLACK.with_alpha(0.30)),
+            BackgroundColor(theme::SHADE),
             FocusPolicy::Block,
             TabGroup::modal(),
             ZIndex(30),
@@ -172,19 +173,22 @@ pub(super) fn spawn(mut commands: Commands) {
         });
 }
 
+type PaintedControl = (
+    &'static TourControl,
+    &'static ObserverFocusTarget,
+    &'static Hovered,
+    Has<Pressed>,
+    &'static mut BackgroundColor,
+    &'static mut Node,
+);
+
 pub(super) fn paint(
     tour: Res<InterfaceTour>,
     client: Res<OrganizerClient>,
     session: Res<ObserverSession>,
     mut headings: Query<&mut Text, (With<Heading>, Without<Explanation>)>,
     mut explanations: Query<&mut Text, (With<Explanation>, Without<Heading>)>,
-    mut buttons: Query<(
-        &TourControl,
-        &ObserverFocusTarget,
-        &Interaction,
-        &mut BackgroundColor,
-        &mut Node,
-    )>,
+    mut buttons: Query<PaintedControl>,
 ) {
     if let Some(index) = tour.step {
         let current = step(index, &client);
@@ -199,7 +203,7 @@ pub(super) fn paint(
             text.set_if_neq(Text::new(current.explanation));
         }
     }
-    for (control, target, interaction, mut background, mut node) in &mut buttons {
+    for (control, target, hovered, pressed, mut background, mut node) in &mut buttons {
         if *control == TourControl::Replay {
             let display = if session.organizer_enabled {
                 Display::Flex
@@ -212,7 +216,7 @@ pub(super) fn paint(
         }
         let color = if !target.available {
             theme::PANEL.with_alpha(0.5)
-        } else if matches!(interaction, Interaction::Hovered | Interaction::Pressed) {
+        } else if hovered.get() || pressed {
             theme::BLUE.with_alpha(0.35)
         } else {
             theme::PANEL
@@ -239,7 +243,7 @@ type CalloutGeometry<'w, 's> =
 pub(super) fn position(
     tour: Res<InterfaceTour>,
     client: Res<OrganizerClient>,
-    ui_state: Res<ObserverUiState>,
+    navigation: Navigation,
     roots: Query<&ComputedNode, With<TourRoot>>,
     anchors: AnchorGeometry,
     mut highlights: Query<&mut Node, (With<Highlight>, Without<Callout>)>,
@@ -248,7 +252,7 @@ pub(super) fn position(
     let (Some(index), Ok(root)) = (tour.step, roots.single()) else {
         return;
     };
-    if !ui_state.interface_tour_open {
+    if !navigation.touring() {
         return;
     }
     let viewport = root.size() * root.inverse_scale_factor();

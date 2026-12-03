@@ -4,24 +4,24 @@ use std::path::PathBuf;
 
 use bevy::ecs::system::SystemParam;
 use bevy::input_focus::{FocusCause, InputFocus, InputFocusSystems};
+use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
 use bevy::ui::UiSystems;
 use bevy::window::PrimaryWindow;
 
 use super::{preferences, view};
-use crate::navigation::position::PendingPosition;
-use crate::navigation::NavigationAction;
+use crate::navigation::{Navigate, Navigation, Overlay, Popover};
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_focus::{
     FocusTree, ObserverFocusPolicy, ObserverFocusSystems, ObserverFocusTarget,
     ObserverKeyboardActivate, ObserverKeyboardClaim,
 };
 use crate::observer_io::ObserverSet;
-use crate::observer_opening::{OpeningPresentation, OpeningStage};
 use crate::observer_ui::ObserverUiState;
 use crate::organizer::{workspace, OrganizerClient, OrganizerInspector};
 use crate::production::PrimaryView;
-use crate::ui::Interaction;
+use crate::visit_history::position::PendingPosition;
+use crate::visit_history::NavigationAction;
 use preferences::Outcome;
 use uuid::Uuid;
 
@@ -30,7 +30,7 @@ use uuid::Uuid;
 pub(crate) struct TourRoot;
 
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum TourControl {
+pub(crate) enum TourControl {
     Previous,
     Next,
     Skip,
@@ -91,9 +91,10 @@ impl InterfaceTour {
 struct TourScope<'w> {
     session: ResMut<'w, ObserverSession>,
     client: Res<'w, OrganizerClient>,
-    ui: ResMut<'w, ObserverUiState>,
+    ui: Res<'w, ObserverUiState>,
     primary: Res<'w, PrimaryView>,
-    opening: Option<Res<'w, OpeningPresentation>>,
+    position: Navigation<'w>,
+    navigate: MessageWriter<'w, Navigate>,
 }
 
 impl TourScope<'_> {
@@ -110,10 +111,11 @@ impl TourScope<'_> {
             && self.client.pending.is_none()
             && self.client.outbox.is_none()
             && !self.client.status_due
-            && self
-                .opening
-                .as_deref()
-                .is_none_or(|opening| opening.stage == OpeningStage::Game)
+    }
+
+    /// The Replay control lives on the in-game settings page.
+    fn replay_admitted(&self) -> bool {
+        self.replay_available() && self.position.overlay() == Some(Overlay::Settings)
     }
 
     fn ready(&self) -> bool {
@@ -125,17 +127,14 @@ impl TourScope<'_> {
 
     fn unobstructed(&self) -> bool {
         *self.primary == PrimaryView::Organizer
-            && !self.ui.menu_open
-            && !self.ui.splash_visible
-            && !self.ui.comparison_open
+            && self.position.world_live()
+            && matches!(
+                self.position.popover(),
+                Some(Popover::None | Popover::InterfaceTour)
+            )
             && !self.ui.archive_open
             && !self.ui.history_open
-            && self.ui.disclosure.is_none()
             && self.client.inspector == OrganizerInspector::Closed
-            && self
-                .opening
-                .as_deref()
-                .is_none_or(|opening| opening.stage == OpeningStage::Game)
     }
 }
 
@@ -166,13 +165,7 @@ fn synchronize(
             .is_none_or(|position| !position.is_restoring());
     // Settings closes in the activating frame. On this next admission pass,
     // the shell clears its modal before the shared Home handler reads this.
-    if tour.replay_requested
-        && !tour.home_requested
-        && !available
-        && !scope.ui.menu_open
-        && !scope.ui.splash_visible
-        && !scope.ui.comparison_open
-    {
+    if tour.replay_requested && !tour.home_requested && !available && scope.position.world_live() {
         navigation.write(NavigationAction::Home);
         tour.home_requested = true;
     }
@@ -183,14 +176,20 @@ fn synchronize(
         tour.return_focus = focus.get();
     }
     let active = available && tour.step.is_some();
-    if scope.ui.interface_tour_open && !active && tour.step.is_none() {
+    let touring = scope.position.touring();
+    if touring && !active && tour.step.is_none() {
         tour.restore_focus = true;
     }
     if active && scope.session.playing {
         scope.session.pause_playback();
     }
-    if scope.ui.interface_tour_open != active {
-        scope.ui.interface_tour_open = active;
+    // The reducer applies the intent in this frame's `Update`, before the tour is first drawn.
+    if touring != active {
+        scope.navigate.write(if active {
+            Navigate::OpenInterfaceTour
+        } else {
+            Navigate::CloseInterfaceTour
+        });
     }
     for mut root in &mut roots {
         let display = if active { Display::Flex } else { Display::None };
@@ -202,10 +201,7 @@ fn synchronize(
         let mut next = target.clone();
         next.context = Some(scope.session.context());
         next.available = if *control == TourControl::Replay {
-            scope.replay_available()
-                && scope.ui.menu_open
-                && !scope.ui.splash_visible
-                && !scope.ui.comparison_open
+            scope.replay_admitted()
         } else {
             active && (*control != TourControl::Previous || tour.step != Some(0))
         };
@@ -234,19 +230,15 @@ fn restore_focus(
 
 fn activate(control: TourControl, scope: &mut TourScope, tour: &mut InterfaceTour) {
     if control == TourControl::Replay {
-        if scope.replay_available()
-            && scope.ui.menu_open
-            && !scope.ui.splash_visible
-            && !scope.ui.comparison_open
-        {
+        if scope.replay_admitted() {
             tour.replay_requested = true;
             tour.home_requested = false;
-            scope.ui.menu_open = false;
+            scope.navigate.write(Navigate::ReplayInterfaceTour);
             scope.session.pause_playback();
         }
         return;
     }
-    if !scope.ui.interface_tour_open || !scope.ready() || !scope.unobstructed() {
+    if !scope.position.touring() || !scope.ready() || !scope.unobstructed() {
         return;
     }
     let Some(step) = tour.step else { return };
@@ -263,15 +255,31 @@ fn activate(control: TourControl, scope: &mut TourScope, tour: &mut InterfaceTou
     }
 }
 
+/// A pointer press on a tour control, held until the input set of the frame so that the tour
+/// keeps its shield up for every command of the frame that closes it.
+#[derive(Message, Clone, Copy)]
+struct TourPressed(TourControl);
+
+fn pointer_control(
+    event: On<PointerClick>,
+    controls: Query<&TourControl>,
+    mut pressed: MessageWriter<TourPressed>,
+) {
+    if event.button != PointerButton::Primary {
+        return;
+    }
+    if let Ok(control) = controls.get(event.entity) {
+        pressed.write(TourPressed(*control));
+    }
+}
+
 fn pointer_controls(
-    controls: Query<(&Interaction, &TourControl), Changed<Interaction>>,
+    mut pressed: MessageReader<TourPressed>,
     mut scope: TourScope,
     mut tour: ResMut<InterfaceTour>,
 ) {
-    for (interaction, control) in &controls {
-        if *interaction == Interaction::Pressed {
-            activate(*control, &mut scope, &mut tour);
-        }
+    for TourPressed(control) in pressed.read() {
+        activate(*control, &mut scope, &mut tour);
     }
 }
 
@@ -295,7 +303,7 @@ fn escape(
     mut tour: ResMut<InterfaceTour>,
     mut claim: ResMut<ObserverKeyboardClaim>,
 ) {
-    if scope.ui.interface_tour_open && keys.just_pressed(KeyCode::Escape) {
+    if scope.position.touring() && keys.just_pressed(KeyCode::Escape) {
         claim.claim(KeyCode::Escape);
         activate(TourControl::Skip, &mut scope, &mut tour);
     }
@@ -308,6 +316,7 @@ pub(crate) fn settings_button(parent: &mut ChildSpawnerCommands) {
 pub(crate) fn install(app: &mut App) {
     app.init_resource::<InterfaceTour>()
         .add_message::<NavigationAction>()
+        .add_message::<TourPressed>()
         .add_systems(Startup, view::spawn)
         .add_systems(
             PreUpdate,
@@ -328,5 +337,6 @@ pub(crate) fn install(app: &mut App) {
         )
         .add_systems(Update, view::paint.in_set(ObserverSet::Paint))
         .add_systems(PostUpdate, view::position.after(UiSystems::Layout))
+        .add_observer(pointer_control)
         .add_observer(keyboard_control);
 }

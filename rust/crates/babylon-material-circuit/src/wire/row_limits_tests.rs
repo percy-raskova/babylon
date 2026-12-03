@@ -6,9 +6,12 @@ use crate::wire::decode_stage_capacities;
 use crate::wire::decode_supplier_routes;
 use crate::wire::services;
 use crate::wire::Cursor;
+use crate::FreightLotId;
 use crate::GoodId;
 use crate::InventoryRow;
 use crate::MaterialCircuitError;
+use crate::OrderId;
+use crate::RouteId;
 use crate::SiteId;
 use crate::UnitId;
 use crate::MAX_MATERIAL_CIRCUIT_ROWS;
@@ -102,4 +105,49 @@ fn overbound_encoding_leaves_existing_bytes_untouched() {
         Err(MaterialCircuitError::WireLimit)
     );
     assert_eq!(bytes, vec![7, 8, 9]);
+}
+
+#[test]
+fn freight_lots_have_a_bound_of_their_own_on_the_wire() {
+    let lot = |index: usize| {
+        let mut id = [0; 32];
+        id[..8].copy_from_slice(
+            &u64::try_from(index)
+                .expect("the fixture value fits the target range")
+                .to_be_bytes(),
+        );
+        crate::RoutedFreightLot {
+            lot_id: FreightLotId::from_bytes(id),
+            order_id: OrderId::from_bytes(id),
+            route_id: RouteId::from_bytes([3; 32]),
+            dispatch_period: 0,
+            current_stage_index: 0,
+            stage_arrival_period: 1,
+            source_site_id: SiteId::from_bytes([4; 32]),
+            destination_site_id: SiteId::from_bytes([5; 32]),
+            good_id: GoodId::from_bytes([1; 32]),
+            unit_id: UnitId::from_bytes([2; 32]),
+            quantity: 1,
+        }
+    };
+    let rows: Vec<_> = (0..MAX_MATERIAL_CIRCUIT_ROWS + 2).map(lot).collect();
+    let mut bytes = Vec::new();
+    wire::state::append_freight(&mut bytes, &rows).expect("lots past the general bound encode");
+    let mut cursor = Cursor::new(&bytes);
+    assert_eq!(
+        wire::state::decode_freight(&mut cursor).expect("the canonical bytes decode"),
+        rows
+    );
+    let over: Vec<_> = (0..=crate::MAX_FREIGHT_LOTS).map(lot).collect();
+    assert_eq!(
+        wire::state::append_freight(&mut Vec::new(), &over),
+        Err(MaterialCircuitError::WireLimit)
+    );
+    let header = u32::try_from(crate::MAX_FREIGHT_LOTS + 1)
+        .expect("the fixture value fits the target range")
+        .to_be_bytes();
+    assert_eq!(
+        wire::state::decode_freight(&mut Cursor::new(&header)),
+        Err(MaterialCircuitError::WireLimit)
+    );
 }

@@ -6,7 +6,7 @@ use crate::economic_catalog::{
 };
 use crate::national_counties::NationalCountyReference;
 use crate::national_economy::grain::OpeningHouseholdAllocation;
-use crate::national_economy::ResidentWorkplaceSource;
+use crate::national_economy::{GameWages, ResidentWorkplaceSource};
 use crate::national_household_allocation::HouseholdBudgetKey;
 use crate::national_resident_allocation::{ResidentAttendanceMode, ResidentWorkplaceAllocation};
 
@@ -24,7 +24,7 @@ use babylon_kernel::content_digest;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::{
     CommodityKind, CorridorId, EmploymentTerms, HouseholdKind, HouseholdNeedBasis,
-    LaborCompensation, LogisticsNodeId, MerchantRole, ProcessId, StaffingPolicy,
+    LaborCompensation, LogisticsNodeId, MerchantRole, ProcessId, SiteId, StaffingPolicy,
     StaffingWorkSource,
 };
 use std::collections::BTreeMap;
@@ -60,7 +60,7 @@ pub(super) fn domestic(
                 source_ownership: Some(target.ownership),
                 key: format!(
                     "representative-{}",
-                    national_economy::identity::base32(&target.site_id.as_bytes())
+                    content_digest::base32(&target.site_id.as_bytes())
                 ),
             },
             ResidentWorkplaceSource::HouseholdEnterprise => EconomicSiteSource::Designed {
@@ -106,13 +106,13 @@ pub(super) fn domestic(
             employed,
             employee_persons,
             force,
-            wage: builder.policy.default_wage,
+            wage: site_wage(builder, target.site_id)?,
             price_scale_bps: 10_000,
             planned_batches: 0,
             process_id: None,
         };
         site(builder, context, target.workplace.clone(), source, label)?;
-        employment(builder, row);
+        employment(builder, row)?;
     }
     builder.opening.staffing = allocation
         .staffing_seeds(|target| {
@@ -137,12 +137,28 @@ pub(super) fn domestic(
     Ok(())
 }
 
-fn employment(builder: &mut Builder<'_>, row: &AssignedResidentWorkplace) {
+/// The wage a domestic site pays: the scenario's one wage (schema 7 and earlier), or the observed
+/// wage of its trade and place.
+fn site_wage(builder: &Builder<'_>, site: SiteId) -> Result<Currency> {
+    match builder.policy.wages {
+        GameWages::Single(wage) => Ok(wage),
+        GameWages::Observed => builder
+            .workplace_wages
+            .get(&site)
+            .copied()
+            .ok_or(NationalOpeningError::Policy),
+    }
+}
+
+fn employment(builder: &mut Builder<'_>, row: &AssignedResidentWorkplace) -> Result<()> {
+    let wage = builder
+        .actors
+        .get(&row.target.site_id)
+        .ok_or(NationalOpeningError::Identity)?
+        .wage;
     for member in &row.members {
         let compensation = match member.mode {
-            ResidentAttendanceMode::Employee => {
-                LaborCompensation::Wage(builder.policy.default_wage)
-            }
+            ResidentAttendanceMode::Employee => LaborCompensation::Wage(wage),
             ResidentAttendanceMode::WorkingOwner => LaborCompensation::WorkingOwner,
             ResidentAttendanceMode::UnpaidFamily => LaborCompensation::UnpaidFamily,
         };
@@ -154,6 +170,7 @@ fn employment(builder: &mut Builder<'_>, row: &AssignedResidentWorkplace) {
             compensation,
         });
     }
+    Ok(())
 }
 
 pub(super) fn sources(actor: &ActorContext) -> Vec<StaffingWorkSource> {
@@ -265,6 +282,72 @@ pub(super) fn household_identity(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum HouseholdEndowment {
+    Transfer,
+    RetainAtParent,
+}
+
+/// Debit the most recently appended child from its source parent.
+pub(super) fn debit_household_parent(
+    builder: &mut Builder<'_>,
+    parent_principal: FinalDemandPrincipalId,
+    endowment: HouseholdEndowment,
+) -> Result<()> {
+    let (child, preceding) = builder
+        .opening
+        .households
+        .split_last_mut()
+        .ok_or(NationalOpeningError::Identity)?;
+    let parent = preceding
+        .iter_mut()
+        .find(|row| row.principal_id == parent_principal && row.location == child.location)
+        .ok_or(NationalOpeningError::Identity)?;
+    parent.persons = parent
+        .persons
+        .checked_sub(child.persons)
+        .ok_or(NationalOpeningError::SourceScope)?;
+    parent.households = parent
+        .households
+        .checked_sub(child.households)
+        .ok_or(NationalOpeningError::SourceScope)?;
+    if !parent.kind.admits_counts(parent.persons, parent.households) {
+        return Err(NationalOpeningError::SourceScope);
+    }
+    if matches!(endowment, HouseholdEndowment::Transfer) {
+        parent.opening_cash = parent
+            .opening_cash
+            .checked_sub(child.opening_cash)
+            .map_err(|_| NationalOpeningError::Arithmetic)?;
+        for stock in &child.opening_stock {
+            let target = parent
+                .opening_stock
+                .iter_mut()
+                .find(|s| {
+                    s.amount.good_id == stock.amount.good_id
+                        && s.amount.unit_id == stock.amount.unit_id
+                })
+                .ok_or(NationalOpeningError::Identity)?;
+            target.amount.quantity = target
+                .amount
+                .quantity
+                .checked_sub(stock.amount.quantity)
+                .ok_or(NationalOpeningError::Arithmetic)?;
+            target.total_cost = target
+                .total_cost
+                .checked_sub(stock.total_cost)
+                .map_err(|_| NationalOpeningError::Arithmetic)?;
+        }
+    } else {
+        child.opening_cash = Currency::from_micro_units(0);
+        for stock in &mut child.opening_stock {
+            stock.amount.quantity = 0;
+            stock.total_cost = Currency::from_micro_units(0);
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn site(
     builder: &mut Builder<'_>,
     mut context: ActorContext,
@@ -358,7 +441,7 @@ fn process(
     let stored_output = matches!(output.kind, CommodityKind::Storable { .. });
     let installation = ProcessInstallation {
         process_id,
-        recipe: templates::recipe_id(context.function)?,
+        recipe: templates::recipe_id(builder.policy.trades, context.function)?,
         planned_batches: context.planned_batches,
         output_buffer: if stored_output { output_units } else { 0 },
     };
@@ -448,21 +531,18 @@ pub(super) fn node_id(source: &str) -> LogisticsNodeId {
     LogisticsNodeId::from_bytes(content_digest::sha256_of(&bytes))
 }
 
+/// One handling row for each shop good: every storable good a need or a want names.
 pub(super) fn handling_requirements(builder: &Builder<'_>) -> Result<Vec<HandlingRequirement>> {
-    builder
-        .policy
-        .household_needs
-        .iter()
-        .filter_map(|need| match builder.commodity(&need.key) {
-            Ok(good) if matches!(good.kind, CommodityKind::Storable { .. }) => {
-                Some(Ok(HandlingRequirement {
-                    good_id: good.good_id,
-                    unit_id: good.unit_id,
-                    hours_per_unit: builder.policy.handling_hours_per_unit,
-                }))
-            }
-            Ok(_) => None,
-            Err(error) => Some(Err(error)),
+    super::templates::shop_goods(builder.policy)?
+        .into_iter()
+        .map(|(key, handling)| {
+            let good = builder.commodity(&key)?;
+            Ok(HandlingRequirement {
+                good_id: good.good_id,
+                unit_id: good.unit_id,
+                hours_per_unit: handling.hours,
+                units: handling.units,
+            })
         })
         .collect()
 }

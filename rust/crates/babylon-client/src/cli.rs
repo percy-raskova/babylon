@@ -11,6 +11,7 @@ use std::path::{Component, PathBuf};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::runtime_session::{RuntimeSessionPreset, RuntimeSessionTarget};
 
+use babylon_material_circuit::SiteId;
 use fmt::Formatter;
 use fmt::Result as FmtResult;
 use uuid::Uuid;
@@ -32,6 +33,10 @@ pub const QUALIFICATION_CONTROL_FLAG: &str = "--qualification-control";
 pub const CAMPAIGN_ENV: &str = "BABYLON_CAMPAIGN_ID";
 /// Retired demo option, recognized only to return an explicit refusal.
 pub const STORY_FLAG: &str = "--story";
+/// Open the small test economy in this window; no campaign, no runtime, nothing saved.
+pub const SMALL_WORLD_FLAG: &str = "--small-world";
+/// A file of commands the small world's scene runs by itself; needs [`SMALL_WORLD_FLAG`].
+pub const SMALL_WORLD_SCRIPT_FLAG: &str = "--small-world-script";
 
 /// The closed set of command words the parser recognizes. Anything else
 /// earns a Levenshtein did-you-mean over exactly this list — never a
@@ -78,10 +83,11 @@ commands:
 
 options:
   --headless    run one command against its explicit read capability and exit.
+  --small-world  open a test economy in this window; not Wayne, not saved.
   --campaign    open an existing canonical campaign UUID; falls back to BABYLON_CAMPAIGN_ID.
   --new-campaign create an absent campaign with this canonical UUID.
   --preset      new campaign scenario: standard (default), delayed,
-                shared-freight-ample, shared-freight-constrained, statewide-baseline, statewide-freight-constraint, statewide-packaging-shortage, statewide-both, statewide-maintenance-baseline, statewide-maintenance-labor-shortage, statewide-maintenance-parts-shortage, statewide-maintenance-both, organize-in-wayne or national-world.
+                shared-freight-ample, shared-freight-constrained, statewide-baseline, statewide-freight-constraint, statewide-packaging-shortage, statewide-both, statewide-maintenance-baseline, statewide-maintenance-labor-shortage, statewide-maintenance-parts-shortage, statewide-maintenance-both, organize-in-wayne, national-world or national-economy.
   Open the connected window with `mise run play`.
 ";
 
@@ -152,6 +158,16 @@ the restricted tick-status reader; it grants no writer or organizer authority.
 
 usage:
   babylon-client --headless --campaign <uuid> economy status
+  babylon-client --headless --campaign <uuid> economy sites
+  babylon-client --headless --campaign <uuid> economy site <64-digit-hex-site-id> <period>
+
+The site commands require only BABYLON_OBSERVER_DSN. `economy sites` lists the
+fixed campaign foundation's site IDs and readable labels at period zero.
+`economy site` reads the exact period;
+period zero has a foundation balance sheet with no period income or cash flow.
+All amounts are exact decimal strings in micro-currency. Cash excludes reserves;
+named reserve movements are a separate reconciled component. Planning control
+is unavailable unless captured. Physical-control campaigns refuse monetary books.
 ";
 
 const CHANGELOG_HELP: &str = "\
@@ -192,6 +208,10 @@ pub enum CliCommand {
     TickStatus,
     /// `economy status` — authenticated full-observer snapshot scope and identity.
     EconomyStatus,
+    /// `economy sites` — discover the authenticated campaign site identities.
+    EconomySites,
+    /// `economy site <hex-id> <period>` — exact connected site statements.
+    EconomySite { site: SiteId, period: u64 },
     /// `changelog <geoid>` — the supersession feed for one county.
     Changelog {
         /// Five-digit county GEOID.
@@ -242,6 +262,11 @@ pub enum CliRequest {
         /// The canonical campaign identity.
         campaign_id: CampaignId,
     },
+    /// Open the small test economy: no campaign, no runtime, no database.
+    SmallWorld {
+        /// A file of commands the scene runs by itself, an absolute normalized path.
+        script: Option<PathBuf>,
+    },
     /// A help topic; `main` renders it with [`render_help`].
     Help(HelpTopic),
 }
@@ -289,11 +314,17 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
     let mut new_campaign: Option<String> = None;
     let mut preset: Option<String> = None;
     let mut qualification_control: Option<String> = None;
+    let mut small_world = false;
+    let mut small_world_script: Option<String> = None;
     let mut rest: Vec<String> = Vec::new();
     let mut iter = words.into_iter();
     while let Some(word) = iter.next() {
         match word.as_str() {
             HEADLESS_FLAG => headless = true,
+            SMALL_WORLD_FLAG => small_world = true,
+            SMALL_WORLD_SCRIPT_FLAG => {
+                read_flag_value(&mut small_world_script, &word, &mut iter)?;
+            }
             CAMPAIGN_FLAG => read_flag_value(&mut campaign, &word, &mut iter)?,
             NEW_CAMPAIGN_FLAG => read_flag_value(&mut new_campaign, &word, &mut iter)?,
             PRESET_FLAG => read_flag_value(&mut preset, &word, &mut iter)?,
@@ -307,6 +338,15 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
             _ => rest.push(word),
         }
     }
+    if small_world || small_world_script.is_some() {
+        return small_world_request(
+            small_world,
+            small_world_script,
+            headless,
+            [&campaign, &new_campaign, &preset, &qualification_control],
+            &rest,
+        );
+    }
     if !headless {
         if !rest.is_empty() {
             return Err(CliError::at(
@@ -318,7 +358,9 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
         }
         return Ok(CliRequest::Windowed {
             initial_target: windowed_target(campaign, new_campaign, preset)?,
-            qualification_control: qualification_control.map(control_path).transpose()?,
+            qualification_control: qualification_control
+                .map(|raw| control_path(raw, "qualification control socket"))
+                .transpose()?,
         });
     }
     if qualification_control.is_some() {
@@ -350,7 +392,36 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
     })
 }
 
-fn control_path(raw: String) -> Result<PathBuf, CliError> {
+/// The small world's request, refused with every flag that belongs to a campaign or a command.
+fn small_world_request(
+    small_world: bool,
+    script: Option<String>,
+    headless: bool,
+    campaign_flags: [&Option<String>; 4],
+    rest: &[String],
+) -> Result<CliRequest, CliError> {
+    if !small_world {
+        return Err(CliError::at(
+            concat!(file!(), ":", line!()),
+            format!("{SMALL_WORLD_SCRIPT_FLAG} needs {SMALL_WORLD_FLAG}"),
+        ));
+    }
+    if headless || campaign_flags.iter().any(|flag| flag.is_some()) || !rest.is_empty() {
+        return Err(CliError::at(
+            concat!(file!(), ":", line!()),
+            format!(
+                "{SMALL_WORLD_FLAG} opens a test economy with no campaign; it takes no {HEADLESS_FLAG}, {CAMPAIGN_FLAG}, {NEW_CAMPAIGN_FLAG}, {PRESET_FLAG}, {QUALIFICATION_CONTROL_FLAG} or command word"
+            ),
+        ));
+    }
+    Ok(CliRequest::SmallWorld {
+        script: script
+            .map(|raw| control_path(raw, "small world script"))
+            .transpose()?,
+    })
+}
+
+fn control_path(raw: String, what: &str) -> Result<PathBuf, CliError> {
     let path = PathBuf::from(raw);
     if !path.is_absolute()
         || path
@@ -359,10 +430,59 @@ fn control_path(raw: String) -> Result<PathBuf, CliError> {
     {
         return Err(CliError::at(
             concat!(file!(), ":", line!()),
-            "qualification control socket must be an absolute normalized path".into(),
+            format!("{what} must be an absolute normalized path"),
         ));
     }
     Ok(path)
+}
+
+#[cfg(test)]
+mod small_world_flag {
+    use super::*;
+    use std::path::Path;
+
+    fn run(args: &[&str]) -> Result<CliRequest, CliError> {
+        parse(args.iter().map(OsString::from))
+    }
+
+    #[test]
+    fn the_small_world_flag_opens_a_test_economy() {
+        assert!(matches!(
+            run(&["--small-world"]),
+            Ok(CliRequest::SmallWorld { script: None })
+        ));
+        let with_script = run(&["--small-world", "--small-world-script", "/abs/run.jsonl"]);
+        assert!(matches!(
+            with_script,
+            Ok(CliRequest::SmallWorld { script: Some(path) }) if path.as_path() == Path::new("/abs/run.jsonl")
+        ));
+    }
+
+    #[test]
+    fn the_small_world_refuses_a_campaign() {
+        let uuid = "00000000-0000-0000-0000-000000000342";
+        for args in [
+            vec!["--small-world", "--campaign", uuid],
+            vec!["--small-world", "--new-campaign", uuid],
+            vec!["--small-world", "--preset", "standard"],
+            vec!["--small-world", "--headless"],
+            vec!["--small-world", "--qualification-control", "/tmp/c.sock"],
+            vec!["--small-world", "tick"],
+        ] {
+            assert!(run(&args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn a_script_needs_the_small_world() {
+        assert!(run(&["--small-world-script", "/abs/run.jsonl"]).is_err());
+    }
+
+    #[test]
+    fn a_relative_script_is_refused() {
+        assert!(run(&["--small-world", "--small-world-script", "run.jsonl"]).is_err());
+        assert!(run(&["--small-world", "--small-world-script", "/a/../run.jsonl"]).is_err());
+    }
 }
 
 #[cfg(test)]
@@ -461,6 +581,7 @@ fn windowed_target(
             None | Some("standard") => RuntimeSessionPreset::Standard,
             Some("delayed") => RuntimeSessionPreset::Delayed,
             Some("national-world") => RuntimeSessionPreset::NationalWorld,
+            Some("national-economy") => RuntimeSessionPreset::NationalEconomy,
             Some("organize-in-wayne") => RuntimeSessionPreset::OrganizeInWayne,
             Some("statewide-baseline") => RuntimeSessionPreset::StatewideBaseline,
             Some("statewide-freight-constraint") => RuntimeSessionPreset::StatewideFreightConstraint,
@@ -475,7 +596,7 @@ fn windowed_target(
             Some(_) => {
                 return Err(CliError::at(
                     concat!(file!(), ":", line!()),
-                    "new campaign preset must be standard, delayed, shared-freight-ample, shared-freight-constrained, statewide-baseline, statewide-freight-constraint, statewide-packaging-shortage, statewide-both, statewide-maintenance-baseline, statewide-maintenance-labor-shortage, statewide-maintenance-parts-shortage, statewide-maintenance-both, organize-in-wayne or national-world".into(),
+                    "new campaign preset must be standard, delayed, shared-freight-ample, shared-freight-constrained, statewide-baseline, statewide-freight-constraint, statewide-packaging-shortage, statewide-both, statewide-maintenance-baseline, statewide-maintenance-labor-shortage, statewide-maintenance-parts-shortage, statewide-maintenance-both, organize-in-wayne, national-world or national-economy".into(),
                 ))
             }
         };
@@ -533,6 +654,39 @@ fn resolve_campaign(flag: Option<String>) -> Result<CampaignId, CliError> {
     Ok(CampaignId::from_uuid(uuid))
 }
 
+fn parse_site_identity(value: &str) -> Result<[u8; 32], CliError> {
+    identity_bytes(value).ok_or_else(|| {
+        CliError::at(
+            concat!(file!(), ":", line!()),
+            "site identity must be 64 lowercase hexadecimal digits; discover it with economy sites"
+                .into(),
+        )
+    })
+}
+
+/// Decode a canonical lowercase 32-byte identifier or digest.
+pub(crate) fn identity_bytes(value: &str) -> Option<[u8; 32]> {
+    if value.len() != 64
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return None;
+    }
+    let mut result = [0; 32];
+    for (output, pair) in result.iter_mut().zip(value.as_bytes().as_chunks::<2>().0) {
+        let digit = |byte: u8| {
+            if byte.is_ascii_digit() {
+                byte - b'0'
+            } else {
+                byte - b'a' + 10
+            }
+        };
+        *output = digit(pair[0]) * 16 + digit(pair[1]);
+    }
+    Some(result)
+}
+
 fn parse_command(words: &[String]) -> Result<CliCommand, CliError> {
     let Some((first, tail)) = words.split_first() else {
         return Err(CliError::at(
@@ -544,9 +698,15 @@ fn parse_command(words: &[String]) -> Result<CliCommand, CliError> {
         "dossier" => parse_dossier(tail),
         "economy" => match tail {
             [status] if status == "status" => Ok(CliCommand::EconomyStatus),
+            [sites] if sites == "sites" => Ok(CliCommand::EconomySites),
+            [command, site, period] if command == "site" => {
+                let bytes = parse_site_identity(site)?;
+                let period = period.parse::<u64>().map_err(|_| CliError::at(concat!(file!(), ":", line!()), "site statement period must be an unsigned integer".into()))?;
+                Ok(CliCommand::EconomySite { site: SiteId::from_bytes(bytes), period })
+            },
             _ => Err(CliError::at(
                 concat!(file!(), ":", line!()),
-                "expected 'economy status'".into(),
+                "expected economy status, economy sites, or economy site <64-digit lowercase hex-id> <period>".into(),
             )),
         },
         "tick" => match tail {
@@ -1014,6 +1174,38 @@ mod tests {
     }
 
     #[test]
+    fn site_statements_parse_exact_identity_period_and_discovery() {
+        let identity = "01".repeat(32);
+        let command = parse_command(&[
+            "economy".into(),
+            "site".into(),
+            identity.clone(),
+            "0".into(),
+        ])
+        .expect("foundation command");
+        assert_eq!(
+            command,
+            CliCommand::EconomySite {
+                site: SiteId::from_bytes([1; 32]),
+                period: 0
+            }
+        );
+        assert_eq!(
+            parse_command(&["economy".into(), "sites".into()]).expect("site discovery"),
+            CliCommand::EconomySites
+        );
+        for (id, period) in [
+            ("bad".into(), "1"),
+            ("AA".repeat(32), "1"),
+            (identity.clone(), "-1"),
+            (identity, "18446744073709551616"),
+        ] {
+            assert!(parse_command(&["economy".into(), "site".into(), id, period.into()]).is_err());
+        }
+        assert!(render_help(HelpTopic::Economy).contains("economy sites"));
+    }
+
+    #[test]
     fn economic_summary_requires_an_explicit_headless_campaign_and_exact_command() {
         let env = EnvVarGuard::lock(CAMPAIGN_ENV);
         env.remove();
@@ -1051,32 +1243,24 @@ mod tests {
     }
 
     #[test]
-    fn national_world_is_an_explicit_new_selection_and_never_an_open_override() {
-        let request = parse(os(&[
-            NEW_CAMPAIGN_FLAG,
-            CAMPAIGN,
-            PRESET_FLAG,
-            "national-world",
-        ]))
-        .expect("the captured national economy is an explicit New choice");
-        let CliRequest::Windowed {
-            initial_target,
-            qualification_control: None,
-        } = request
-        else {
-            panic!("national New must retain the connected window path")
-        };
-        assert_eq!(
-            serde_json::to_value(initial_target).expect("the value serializes to JSON")["preset"],
-            "national-world"
-        );
-        assert!(parse(os(&[
-            CAMPAIGN_FLAG,
-            CAMPAIGN,
-            PRESET_FLAG,
-            "national-world"
-        ]))
-        .is_err());
+    fn national_presets_are_explicit_new_selections_and_never_open_overrides() {
+        for preset in ["national-world", "national-economy"] {
+            let request = parse(os(&[NEW_CAMPAIGN_FLAG, CAMPAIGN, PRESET_FLAG, preset]))
+                .expect("the national preset is an explicit New choice");
+            let CliRequest::Windowed {
+                initial_target,
+                qualification_control: None,
+            } = request
+            else {
+                panic!("national New must retain the connected window path")
+            };
+            assert_eq!(
+                serde_json::to_value(initial_target).expect("the target serializes")["preset"],
+                preset
+            );
+            assert!(parse(os(&[CAMPAIGN_FLAG, CAMPAIGN, PRESET_FLAG, preset])).is_err());
+            assert!(render_help(HelpTopic::Root).contains(preset));
+        }
         for invalid in [
             "national",
             "National-world",

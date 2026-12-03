@@ -4,8 +4,8 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::dossier;
-use crate::navigation::position::ArchiveFocus;
 use crate::observer_ui::ObserverUiState;
+use crate::visit_history::position::ArchiveFocus;
 
 use super::dossier_card;
 use super::dossier_card::DossierRequestScope;

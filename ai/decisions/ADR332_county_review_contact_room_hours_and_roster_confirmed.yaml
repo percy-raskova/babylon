@@ -1,0 +1,110 @@
+ADR332_county_review_contact_room_hours_and_roster_confirmed:
+  title: The County Review's three open questions answered; the review contact sits under mobilize, the room's hours belong to the period just closed, the roster's exact table is lawful
+  date: '2026-11-28'
+  status: accepted
+  issue: PER-366
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-11-28, typed: "ask away with your questions". The
+        three questions below had been recorded as open for the Director
+        in ADR301 since 19 November. Each pick was the option marked
+        recommended, which is how the slice is built.
+    - >-
+        Director, 2026-11-28, asked where the review contact belongs:
+        "Under Mobilize (Recommended)", whose text was: "As built. A
+        reached household goes to the county and presses its own claim:
+        the people moved into a fight with a public body, as in a canvass
+        or a strike. It takes Mobilize's costs and odds when those are set.
+        No verb is added or moved."
+    - >-
+        Director, 2026-11-28, asked which period the hours in the county's
+        room belong to: "The period just closed (Recommended)", whose text
+        was: "As built. The session is the last thing that happens in a
+        period: who can come depends on the hours each household had left
+        in the period you just played, which you could see and affect. What
+        the session decides (who is paid, who is brought) still lands a
+        period later. I record it as your reading of Article III."
+    - >-
+        Director, 2026-11-28, asked whether the roster's exact table of
+        counts is lawful as it stands: "Yes, as it stands (Recommended)",
+        whose text was: "An exact table holds more than moments or a
+        sketch, and uses only sums, ratios of sums and exact splits, which
+        the engine already uses. Nothing changes on screen: the roster
+        keeps showing real counts. I record it as your reading of ruling
+        17."
+  context: |
+    ADR301 recorded four questions as open for the Director on 19 November.
+    The fourth, Amendment AM's wording, was answered on 28 November
+    (ADR331 R6). Three remained. ADR301 R7 placed the review contact under
+    mobilize as the author's call, "and the Director has not confirmed the
+    cell". ADR301 R8 charged the hours a household spends in the county's
+    room to the period just closed and read that as satisfying Article III:
+    "The Director has not ruled on it". And the roster carries each group
+    as an exact table of counts, where ADR176 ruling (17) named "moments or
+    a fixed-size quantile sketch"; ADR302 pointed to ADR301 for that
+    question. No later record answered any of the three.
+  decision: |
+    C1. THE REVIEW CONTACT SITS UNDER MOBILIZE. It is a sub-mode of
+        mobilize (Project-power by Population), beside canvass, as ADR301
+        R7 placed it. No verb is added and none is moved (ADR177 V1). Not
+        picked: "Under Campaign"; "Under Aid".
+
+    C2. THE HOURS IN THE COUNTY'S ROOM BELONG TO THE PERIOD JUST CLOSED.
+        This is the Director's reading of Article III's sentence "All
+        material effects become next-period intents and enter only the
+        next four-week causal interval" for the county's session. The
+        session is the last thing that happens in a period. Who can come
+        depends on the hours each household had left in the period just
+        played. What the session decides still lands a period later, as
+        ADR301 R8 says. Not picked: "The next period".
+
+    C3. THE ROSTER'S EXACT TABLE OF COUNTS IS LAWFUL AS IT STANDS. This is
+        the Director's reading of ADR176 ruling (17). An exact table holds
+        more than moments or a sketch, and uses only sums, ratios of sums
+        and exact splits, which the engine already uses. It is not new
+        mathematics and owes no amendment record. Not picked: "Yes,
+        recorded by amendment"; "No, moments or a sketch".
+
+    C4. NOTHING IS BUILT OR CHANGED. The slice already stands this way.
+  amends:
+    - >-
+        ADR301, its open questions on the review contact's cell, on the
+        table of counts and on the hours in the room: answered (C1, C3,
+        C2). R7's "the Director has not confirmed the cell" and R8's "The
+        Director has not ruled on it" are closed. The record's other words
+        stand.
+    - >-
+        ADR302, its open question "Whether an exact table of counts is
+        lawful under ADR176 ruling 17": answered (C3).
+    - >-
+        ADR176 ruling (17), "Coarse carriers hold KINDED DISPERSION FIELDS
+        (moments or a fixed-size quantile sketch), amendment-recorded if
+        new mathematics": read as C3 for an exact table. The ruling is not
+        edited.
+  lead_readings_for_the_director_to_check:
+    - >-
+        1. C2 is recorded for the county's session and the hours of the
+        households in its room. The lead does not read it as a general
+        rule that hours spent after a close belong to the closed period.
+        Another proceeding brings its own question.
+    - >-
+        2. C3 is read for an exact whole-number table over a finer split
+        of the same households. A carrier that estimates, samples or
+        summarizes a group is still bound by the forms ruling (17) names.
+  open_questions:
+    - >-
+        The County Review design's other calls stand as the lead's calls,
+        for the Director to check at any time. Its limits still name
+        readings that are open to the Director, among them three in the
+        banding. None is touched here.
+  verification: |
+    ADR301, ADR302 and ADR176 keep their bytes. `mise run
+    check:adr-catalog` passes with this record in the index. No code,
+    scenario, campaign format or stored data changes.
+  related:
+    - ADR176_director_rulings_batch_gds_dispositions
+    - ADR177_verb_matrix_ratified_main_ruleset
+    - ADR301_county_review_session
+    - ADR302_household_roster_and_counting
+    - ADR331_public_agencies_approved_duties_dice_free_services_am_accepted

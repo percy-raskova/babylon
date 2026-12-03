@@ -8,13 +8,16 @@ use crate::observer::Perspective;
 use babylon_persistence::ArchiveEvidenceClass;
 mod action_style;
 mod amount_editor;
+mod archive_nav;
 mod draft;
 
+mod county;
 mod developments;
 mod editor;
 pub(crate) mod interface_tour;
 
 mod evidence;
+mod hearing;
 pub(crate) mod navigation;
 
 mod partner_copy;
@@ -31,6 +34,7 @@ pub(crate) use ui::SceneRoot as OrganizerSceneRegion;
 pub(crate) mod workspace_copy;
 
 pub(crate) mod qualification_input;
+mod qualification_wire;
 
 pub(crate) mod ui;
 
@@ -142,6 +146,9 @@ pub(crate) mod tests {
             receipts: Vec::new(),
             positions: Vec::new(),
             aid_partners: vec![],
+            hearing: None,
+            hearing_receipt: None,
+            hearing_review: None,
             aid_options: Vec::new(),
         };
         (
@@ -249,6 +256,7 @@ pub(crate) mod tests {
             .previewed(
                 request,
                 OrganizerPreview {
+                    review: None,
                     choice: OrganizerChoice::Collect,
                     allocation,
                     current_period: 3,
@@ -316,6 +324,7 @@ pub(crate) mod tests {
             .previewed(
                 request,
                 OrganizerPreview {
+                    review: None,
                     choice: OrganizerChoice::LocalAid,
                     allocation,
                     current_period: 3,
@@ -343,6 +352,7 @@ pub(crate) mod tests {
         client.queue(&mut session, RequestKind::Preview, Some(selected_command));
         let request = client.pending.as_ref().expect("preview request").id;
         let stale = OrganizerPreview {
+            review: None,
             choice: OrganizerChoice::LocalAid,
             allocation,
             current_period: 3,
@@ -362,8 +372,8 @@ pub(crate) mod tests {
         use super::amount_editor::AmountField;
         use babylon_practice_contract::{OrganizerAllocation, OrganizerConfig, OrganizerState};
         for bytes in [
-            include_str!("../../babylon-persistence/tests/fixtures/food_only_no_payer_v19.json"),
-            include_str!("../../babylon-persistence/tests/fixtures/cash_only_no_food_v19.json"),
+            include_str!("../../babylon-persistence/tests/fixtures/food_only_no_payer_v20.json"),
+            include_str!("../../babylon-persistence/tests/fixtures/cash_only_no_food_v20.json"),
         ] {
             let capture: Value = serde_json::from_str(bytes).expect("producer capture");
             let snapshot: OrganizerSnapshot =
@@ -442,6 +452,7 @@ pub(crate) mod tests {
         client.queue(&mut session, RequestKind::Preview, Some(command));
         let id = client.pending.as_ref().expect("pending preview").id;
         let changed = OrganizerPreview {
+            review: None,
             choice: OrganizerChoice::Collect,
             allocation: OrganizerAllocation::Collection {
                 target_cash_micros: 1,
@@ -471,6 +482,7 @@ pub(crate) mod tests {
         let mut view = client.view.clone().expect("fixture view");
         view.organization_label = "Updated collective".into();
         let snapshot = OrganizerSnapshot {
+            county_review: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: body_scope(),
             collection: None,
@@ -990,6 +1002,7 @@ pub(crate) mod tests {
             .status(
                 request_id,
                 OrganizerSnapshot {
+                    county_review: None,
                     body: OrganizerBodyDisclosure::Unavailable,
                     body_scope: body_scope(),
                     collection: None,
@@ -1035,6 +1048,7 @@ pub(crate) mod tests {
         client.review_context = Some(session.context());
         client.reviewed_command = Some(command.clone());
         client.preview = Some(OrganizerPreview {
+            review: None,
             allocation: babylon_practice_contract::OrganizerAllocation::None,
             choice: command.choice,
             current_period: command.expected_period,
@@ -1115,6 +1129,7 @@ pub(crate) mod tests {
                 .status(
                     request_id,
                     OrganizerSnapshot {
+                        county_review: None,
                         body: OrganizerBodyDisclosure::Unavailable,
                         body_scope: body_scope(),
                         collection: None,

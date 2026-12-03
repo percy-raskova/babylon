@@ -2,6 +2,8 @@
 //! Source observations establish coverage and allocation, not physical recipes.
 
 pub(crate) mod city_pd;
+pub mod companies;
+pub(crate) mod county_review;
 pub mod grain;
 mod identity;
 mod opening;
@@ -9,18 +11,26 @@ pub(crate) mod organizer;
 mod policy;
 
 pub use opening::aid::{AidChildCapture, NationalAidCapture};
+pub use opening::claimant::NationalSupportClaimant;
+pub use opening::fund_account;
 pub use opening::{
     build_national_opening, NationalOpening, NationalOpeningError, NationalOpeningPolicy,
 };
+pub use opening::{crossing_region, crossing_regions};
 
 pub use identity::{
-    household_enterprise_target, household_principal, resident_employer_target,
+    commodity_good_id, household_enterprise_target, household_principal, resident_employer_target,
     source_workplace_target, ResidentWorkplaceSource, ResidentWorkplaceTarget,
     NATIONAL_SCENARIO_ID,
 };
 pub use policy::{
-    GameAidPolicy, GameCommodity, GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy,
-    GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming, GameMarketPolicy, GameNeed,
-    GamePrice, GameProfile, GameRecipe, GameServiceReach, NationalGamePolicy,
-    NationalGamePolicyError, ResidentOpeningCounts, VenueLogReader,
+    CashRow, DemandRow, GameAidPolicy, GameCityPdPolicy, GameCommodity, GameCountyReviewPolicy,
+    GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy, GameFundPolicy, GameHandling,
+    GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdSupportClaimant,
+    GameHouseholdTimePolicy, GameJourneyTiming, GameLuxuryScale, GameMachines, GameMapBasis,
+    GameMarketPolicy, GameNeed, GamePlaceGrant, GamePrice, GameProcurement, GameProfile,
+    GameProfileWage, GameProgram, GameProgramRecipients, GameProgramTerms, GameRecipe,
+    GameServiceReach, GameWages, GameWant, InitialAgeDistribution, NationalGamePolicy,
+    NationalGamePolicyError, OpeningCustom, ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS,
+    MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };

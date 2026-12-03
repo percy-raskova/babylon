@@ -1,0 +1,186 @@
+ADR338_the_big_pull_request_is_cut_and_merged:
+  title: Pull request 1074 is cut after the country's count and merged to dev; the work goes on in smaller pull requests
+  date: '2026-11-29'
+  status: accepted
+  issue: PER-371
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-11-29, typed: "what remains left to do in this session
+        before we  can merge to dev? what other tasks do we still need to
+        complete that we've discussed or have planned but haven't gotten to
+        yet? i just want to do a quick orientationa nd see where we're at. i
+        have parallel workflows running in claude desktop on other issues too
+        so you can see."
+    - >-
+        Director, 2026-11-29, by dialog, asked where to cut the pull request:
+        "After Task 14q (Recommended)", whose text was: "I build the
+        country's count next: it refits day one to tonight's new numbers
+        (test and record only). Then the three live database tests, a push,
+        and the merge once GitHub is green. Overnight, by my estimate. The
+        pay fight goes on in a fresh branch off dev, in smaller pull
+        requests. The country takes two turns in a row this once."
+    - >-
+        The question as put, word for word: "Draft pull request #1074
+        (County Review, households, the national economy) is green and has no
+        conflict with dev. About 55 planned tasks remain on it, and the
+        client-interface and wiki lanes edit some of the same client files.
+        Where should I cut it for the merge to dev?"
+    - >-
+        Director, 2026-11-29, by dialog, asked how code-scanning alert 103
+        should be cleared: "Claude dismisses #103 (Recommended)", whose text
+        was: "You approve it by name here. I dismiss alert #103 as a false
+        positive, with that explanation written on it. If a permission check
+        stops me, I tell you and you click it."
+    - >-
+        Director, 2026-11-29, by dialog, asked when to push after the machine
+        had run out of memory: "Push now, gently (Recommended)", whose text
+        was: "I start the push right away with half the usual build jobs (4
+        of 8), set in a local file that git ignores. It takes a little longer
+        and presses less on memory and processors. Your game may still
+        stutter for a few minutes. GitHub's checks then run on GitHub's
+        machines, and I merge when they are green."
+  context: |
+    Pull request 1074 began as the County Review and grew, by the Director's
+    word of that time ("lets combine them locally and do one big PR"), into
+    one draft that held the County Review, the population classes, the build
+    budget, households and homes, and the rebuilt national economy. On 29
+    November it stood 455 commits and 790 files ahead of a dev that had not
+    moved since 18 November. About 55 planned tasks remained on it. Two other
+    lanes (the client's interface, the in-game wiki) and pull request 1059
+    edited some of the same client files, so every day raised the cost of
+    the second merge.
+
+    The merge command (`mise run pr:merge`) refuses every merge to dev while
+    any code-scanning alert is open in the repository. One was: alert 103,
+    "cleartext logging", on dev since 22 November, in the client's
+    `dossier.rs`. The line prints a fixed error message; what the scanner
+    traced is the length of a committed tick hash, used only to choose the
+    message.
+  decision: |
+    M1. THE CUT. Pull request 1074 is cut after the stage 5 plan's Task 14q
+        (day one recorded again, the first periods counted again) and merged
+        to dev: the three live database focuses, a push, GitHub's checks
+        green on the head, then `mise run pr:merge -- 1074`. The Director's
+        pick, in the words under `authority`.
+
+    M2. SMALLER PULL REQUESTS. After it the work goes on in fresh branches
+        off dev, in smaller pull requests. The pay fight is the first.
+
+    M3. THE TURNS. The country took two turns in a row this once (Tasks 14p
+        and 14q). The order of ADR335 holds again after it: one task of the
+        pay fight, then one of the country.
+
+    M4. ALERT 103. Dismissed as a false positive by the Director's approval,
+        given for that alert by name. Any other alert is a new question.
+
+    What this record does not decide: how fast a slump may spread, the
+    three questions on how a fund is raised (ADR337), and anything of the
+    design. The country still does not hold its first periods (see
+    `what_the_count_showed`); the merge was ruled with that known.
+  alternatives_rejected:
+    - >-
+        "Merge tonight's state", whose text was: "Live database tests on
+        tonight's commit, push, merge when green: about two hours. Until Task
+        14q lands in a follow-up pull request, the file that holds day one's
+        demand describes the old numbers."
+    - >-
+        "After the Fight tab", whose text was: "Keep taking turns until the
+        pay fight shows on screen (the runner, the count, the tab: three more
+        builds), then merge. About a day more on this one pull request, while
+        the shared client files drift further."
+    - >-
+        "Not yet", whose text was: "It stays a draft and I keep building in
+        turns, the pay fight's runner next. You say when."
+    - >-
+        For alert 103: "I'll dismiss it myself" and "Leave it open for now".
+        For the push: "Wait until I say" and "Push now, full speed".
+  what_was_done: |
+    Task 14q was built and approved by its second reader (commit
+    `11d5d392d`). The three live database focuses passed on that state
+    (reader, runtime, money journal), with the static checks and the whole
+    Python unit suite. The first hosted run on it finished every step of the
+    Rust job, 4,997 tests among them, and was cancelled at the job's
+    45-minute limit as its last step ended. Over eleven hosted runs of the
+    branch that job had taken 31 to 45 minutes, by the runner it drew. One
+    commit gave the job 60 minutes (`e9bb43cc8`), and all ten checks passed
+    on it.
+
+    The pull request was marked ready and merged on 30 November 2026 at
+    06:22 UTC by `mise run pr:merge -- 1074`, pinned to that head: merge
+    commit `96b90ab06`. Dev's tree is the branch's tree. Pull request 1051,
+    whose commits lay inside this one, closed as merged with it. The branch
+    was not deleted.
+
+    Alert 103 was dismissed on 29 November with its reason written on it.
+    The machine ran out of memory once while both sessions built; the
+    harness stopped a push in its last step, nothing had been pushed, and
+    the Director had it started again with half the build jobs.
+  what_the_count_showed: |
+    The ignored test `the_rebuilt_opening_closes_its_first_periods`, on the
+    numbers written again (Task 14p) and day one recorded again (Task 14q).
+    All five bands held. People at work after periods 1 to 8, in millions:
+    161.7, 154.0, 138.6, 124.2, 109.2, 95.8, 78.2, 55.5. On the numbers
+    before: 161.7, 154.6, 141.5, 126.5, 112.3, 97.2, 80.1, 68.1.
+
+    The country does not hold. Through seven periods it runs within 3% of
+    the numbers before. In the eighth it lets 22.9 million go where they let
+    13.0 million go, and why that step falls there is not counted.
+
+    On day one, at the same pay and with the same people at work, households
+    have 4.6% less after tax than on the numbers before, and buy 4.3% less.
+
+    The makers of machines ask for 89 of the 474 million hours their people
+    offer at the first close; on the numbers before they asked for 77. An
+    order for a machine ships a period after it is placed, and the mend of
+    the numbers did not change that.
+
+    The hours that the limit from suppliers of services cuts, in millions,
+    at closes 1, 2, 3, 6 and 8: 226, 649, 2,146, 3,642, 5,163. Of them, at
+    workplaces asking for more hours than their own people offered: 172,
+    316, 965, 2,716, 4,009. At workplaces allowed fewer hours than they
+    used: 96, 243, 1,094, 1,832, 1,676. A workplace may count in both. This
+    is the count the shared custom plan's R34 waited for. A change to that
+    rule goes to the Director first.
+  lead_readings_for_the_director_to_check:
+    - >-
+        "A fresh branch off dev" is read as a new branch for each pull
+        request, in the same checkout: the build folder and what it holds
+        stay, so no build starts from nothing. A branch's name carries no
+        issue number, since a name with one closes the issue when it merges.
+    - >-
+        The small pull requests merge to dev on a green gate, by the merge
+        command, as the Constitution and ADR151 already rule: a green gate is
+        the licence to merge, and merges to main stay the Director's. This
+        ruling changes neither. It named one merge because that pull request
+        had been held as a draft by the Director's own word.
+    - >-
+        "Push now, gently" covered one push. The local setting it named (four
+        build jobs in a file that git ignores) stays in the lead's checkout
+        while the machine is short of memory, and no building starts after
+        the merge without the Director's word.
+  open_questions:
+    - >-
+        Code scanning runs on dev after the merge, over all of this branch's
+        code for the first time. Each alert it raises blocks later merges to
+        dev, from any lane, until it is mended or the Director dismisses it
+        by name.
+    - >-
+        The hosted Rust job takes 31 to 45 minutes by the runner it draws.
+        Its limit went from 45 to 60 minutes when a run finished every step
+        and was cancelled at the limit. Making the job faster is owed: its
+        qualification step builds the persistence crate a second time under
+        another profile.
+    - >-
+        A host-policy test reads the build jobs through the checkout and
+        expects the repository's eight, so it fails wherever a checkout
+        lowers them locally. It is told here, not mended.
+  verification: |
+    `mise run check:adr-catalog` passes with this record in the index. No
+    rule is built by this record.
+  related:
+    - ADR335_the_pay_fight_and_the_country_take_turns
+    - ADR336_host_policy_v15
+    - ADR337_a_fund_is_raised_among_the_people
+    - ADR313_the_national_economy_opens_in_balance
+    - ADR331_public_agencies_approved_duties_dice_free_services_am_accepted

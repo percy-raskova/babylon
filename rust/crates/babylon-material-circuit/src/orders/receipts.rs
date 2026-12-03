@@ -1,0 +1,147 @@
+//! What each order did, in the order the orders acted (ADR323). Derived: each figure is read from the close.
+
+use super::model::{AboveRollsCause, FundPaymentOrder, StaffingOrder, WageShareOrder};
+use crate::{FinalDemandPrincipalId, SiteId, StaffingMemberId, StaffingPoolId, UnitId};
+use babylon_kernel::currency::Currency;
+
+/// One receipt of an order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OrderReceipt {
+    /// A rate set.
+    Rate(RateReceipt),
+    /// Hours withheld.
+    Withheld(WithheldReceipt),
+    /// Hours above the rolls.
+    AboveRolls(AboveRollsReceipt),
+    /// A floor on the rolls.
+    Floor(FloorReceipt),
+    /// Persons moved.
+    Staffing(StaffingOrderReceipt),
+    /// A payment from a fund.
+    FundPayment(FundPaymentReceipt),
+    /// A share of wages.
+    WageShare(WageShareReceipt),
+}
+
+/// A rate order applied.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RateReceipt {
+    /// The period.
+    pub period: u64,
+    /// The workplace.
+    pub site_id: SiteId,
+    /// Its unit.
+    pub unit_id: UnitId,
+    /// The rate before.
+    pub old_rate: Currency,
+    /// The rate after.
+    pub new_rate: Currency,
+    /// The employment rows changed.
+    pub rows: u32,
+}
+
+/// Hours a member withheld.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WithheldReceipt {
+    /// The period.
+    pub period: u64,
+    /// The member.
+    pub member_id: StaffingMemberId,
+    /// Its workplace.
+    pub site_id: SiteId,
+    /// The household that is paid.
+    pub payee: FinalDemandPrincipalId,
+    /// The hours the member had on the rolls.
+    pub rolls_hours: u64,
+    /// The hours withheld.
+    pub withheld_hours: u64,
+}
+
+/// Hours above the rolls. `attended_hours`: the member's attended hours beyond its rolls' hours offered this
+/// period (the rolls' hours are attended first): `attended.saturating_sub(capacity - withheld).min(hours)`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AboveRollsReceipt {
+    /// The period.
+    pub period: u64,
+    /// The member.
+    pub member_id: StaffingMemberId,
+    /// Its workplace.
+    pub site_id: SiteId,
+    /// The household that is paid.
+    pub payee: FinalDemandPrincipalId,
+    /// The hours ordered.
+    pub hours: u64,
+    /// The hours attended above the rolls.
+    pub attended_hours: u64,
+    /// Why.
+    pub cause: AboveRollsCause,
+}
+
+/// A floor on the rolls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FloorReceipt {
+    /// The period.
+    pub period: u64,
+    /// The pool.
+    pub pool_id: StaffingPoolId,
+    /// The persons ordered.
+    pub persons: u64,
+    /// Whether it held.
+    pub held: FloorHeld,
+    /// The hours the plan paid.
+    pub paid_hours: u64,
+}
+
+/// Whether a floor held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FloorHeld {
+    /// It held.
+    Held,
+    /// The stop rule's limit was lower.
+    GaveWayToStop {
+        /// The limit.
+        limit: u64,
+    },
+}
+
+/// `moved`: the persons the order moved (or called back); `displaced`: those it displaced, by member. An order
+/// that moves nothing still has its receipt, with `moved: 0`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StaffingOrderReceipt {
+    /// The period.
+    pub period: u64,
+    /// The order.
+    pub order: StaffingOrder,
+    /// The household of the host's member.
+    pub household_id: FinalDemandPrincipalId,
+    /// The persons moved.
+    pub moved: u64,
+    /// The persons displaced, by member.
+    pub displaced: Vec<(StaffingMemberId, u64)>,
+}
+
+/// A payment from a fund, and where it stands in the period's money transfers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FundPaymentReceipt {
+    /// The period.
+    pub period: u64,
+    /// The order.
+    pub order: FundPaymentOrder,
+    /// The index of its transfer in the period's `money_transfers`.
+    pub transfer_ordinal: u32,
+}
+
+/// A share of wages taken. `transfer_ordinal` is `None` when nothing was owed (no pay).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WageShareReceipt {
+    /// The period.
+    pub period: u64,
+    /// The order.
+    pub order: WageShareOrder,
+    /// The payer's wages of the period net of its wage tax to come.
+    pub net_wages: Currency,
+    /// What was taken.
+    pub amount: Currency,
+    /// The index of its transfer, when money moved.
+    pub transfer_ordinal: Option<u32>,
+}

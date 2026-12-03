@@ -123,6 +123,8 @@ pub(super) enum PossibleBenefit {
     Collection,
     LocalGift,
     RemoteGift,
+    Hearing,
+    ReviewContact,
     PauseRoutine,
     NoPractice,
 }
@@ -163,6 +165,8 @@ pub(super) struct PracticeChoice<'a> {
     pub availability: ChoiceAvailability,
     pub collection: Option<&'a OrganizerCollectionPreview>,
     pub aid: Option<&'a OrganizerMaterialAidPreview>,
+    /// The household position a review contact would reach, named from the county's roster.
+    pub contact: Option<String>,
 }
 
 #[derive(Debug)]
@@ -265,6 +269,11 @@ fn captured_parties<'a>(
             }),
             Some(known_partner(view, view.neighborhood_partner_id)),
         ),
+        OrganizerChoice::InviteToHearing(_) => (
+            None,
+            super::hearing::invitee(view).map(|partner| known_partner(view, partner.actor_id)),
+        ),
+        OrganizerChoice::ReviewContact(_) => (None, None),
         OrganizerChoice::Collect => (
             client.collection_preview().map(|terms| NamedSubject {
                 subject: OrganizerSubject::Contributor(terms.contributor_id),
@@ -294,9 +303,14 @@ fn practice<'a>(
     let aid = client.aid_preview(choice);
     let hours = match choice {
         OrganizerChoice::Inquiry(_) => Some(view.inquiry_hours),
-        OrganizerChoice::Reinforce | OrganizerChoice::ResumeStanding => Some(view.contact_hours),
+        OrganizerChoice::Reinforce
+        | OrganizerChoice::ResumeStanding
+        | OrganizerChoice::ReviewContact(_) => Some(view.contact_hours),
         OrganizerChoice::Hold if view.standing.authorized => Some(view.contact_hours),
         OrganizerChoice::Hold | OrganizerChoice::PauseStanding => Some(0),
+        OrganizerChoice::InviteToHearing(_) => {
+            super::hearing::invitation(view).map(|hearing| hearing.attendance_hours)
+        }
         OrganizerChoice::Collect => collection.map(|terms| terms.collection_hours),
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             aid.map(|terms| terms.coordination_hours)
@@ -321,6 +335,8 @@ fn practice<'a>(
         }
         OrganizerChoice::PauseStanding => PossibleBenefit::PauseRoutine,
         OrganizerChoice::Collect => PossibleBenefit::Collection,
+        OrganizerChoice::InviteToHearing(_) => PossibleBenefit::Hearing,
+        OrganizerChoice::ReviewContact(_) => PossibleBenefit::ReviewContact,
         OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
         OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,
     };
@@ -352,6 +368,13 @@ fn practice<'a>(
         availability: availability(client, view, session, choice, hours),
         collection,
         aid,
+        contact: match choice {
+            OrganizerChoice::ReviewContact(key) => client
+                .county_review
+                .as_ref()
+                .map(|county| super::county::name_of(county, key)),
+            _ => None,
+        },
     }
 }
 
@@ -424,6 +447,12 @@ fn availability(
                     }
                 }
             });
+    }
+    if matches!(choice, OrganizerChoice::InviteToHearing(_)) && !client.choice_available(choice) {
+        return ChoiceAvailability::Refused(OrganizerRefusal::HearingUnavailable);
+    }
+    if matches!(choice, OrganizerChoice::ReviewContact(_)) && !client.choice_available(choice) {
+        return ChoiceAvailability::Refused(OrganizerRefusal::ReviewUnavailable);
     }
     if aid_kind(choice).is_some() {
         let Some(terms) = client.aid_preview(choice) else {
@@ -757,7 +786,7 @@ mod tests {
     fn national_aid_compares_destinations_and_preserves_the_shared_basket() {
         use babylon_persistence::runtime_session::OrganizerSnapshot;
         let captured: OrganizerSnapshot = serde_json::from_str(include_str!(
-            "../../../babylon-persistence/tests/fixtures/national_organizer_opening_v19.json"
+            "../../../babylon-persistence/tests/fixtures/national_organizer_opening_v20.json"
         ))
         .expect("released national opening snapshot");
         let (mut client, mut session) = super::super::tests::ready();
@@ -853,6 +882,7 @@ mod tests {
     fn preview_refusals_pending_requests_and_historical_views_cannot_offer_writes() {
         let (mut client, mut session) = super::super::tests::ready();
         client.preview = Some(OrganizerPreview {
+            review: None,
             allocation: OrganizerAllocation::None,
             choice: OrganizerChoice::Reinforce,
             current_period: 3,
@@ -1094,6 +1124,7 @@ mod tests {
                 kind: OrganizerAidKind::Local,
                 actor_id: 95,
                 label: "Recipient collective".into(),
+                location: None,
             },
         );
         view_mut(client).aid_options.push(OrganizerAidOption {

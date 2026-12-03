@@ -7,6 +7,7 @@ use bevy::prelude::Color;
 use serde::Deserialize;
 
 use crate::atlas::CountyAtlas;
+use crate::observer_theme as theme;
 
 const ATLAS_BYTES: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -17,14 +18,8 @@ const PALETTE_JSON: &str = include_str!(concat!(
     "/../../../assets/map/county_palette.json"
 ));
 
-// Designed geographic blue, sage, ochre and mauve. Metric encodings live elsewhere.
-const COLORS: [Color; 4] = [
-    Color::srgb_u8(76, 111, 137),
-    Color::srgb_u8(112, 135, 107),
-    Color::srgb_u8(168, 137, 82),
-    Color::srgb_u8(145, 108, 137),
-];
-pub(crate) const WAYNE_OUTLINE: Color = Color::srgb_u8(239, 191, 91);
+const COLORS: [Color; 4] = theme::COUNTY_FILLS;
+pub(crate) const WAYNE_OUTLINE: Color = theme::COUNTY_FOCUS_OUTLINE;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

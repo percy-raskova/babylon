@@ -1,22 +1,26 @@
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
-use babylon_material_circuit::AccountId;
+use babylon_material_circuit::AdjustmentRule;
 use babylon_material_circuit::AidBook;
 use babylon_material_circuit::CapacityReservations;
 use babylon_material_circuit::CapacitySupply;
 use babylon_material_circuit::CapitalContributionOrder;
 use babylon_material_circuit::CashAccount;
 use babylon_material_circuit::CircuitAccounting;
+use babylon_material_circuit::CommodityDefinition;
+use babylon_material_circuit::CommodityKind;
 use babylon_material_circuit::ContributionId;
 use babylon_material_circuit::DistributionPolicy;
 use babylon_material_circuit::EquityCarryingValue;
 use babylon_material_circuit::FinalDemandPrincipal;
 use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::FinancialInstitutions;
+use babylon_material_circuit::GoodId;
 use babylon_material_circuit::HistoricalCostBook;
 use babylon_material_circuit::HouseholdTimeAccounting;
 use babylon_material_circuit::InstitutionLocation;
 use babylon_material_circuit::LogisticsNodeId;
+use babylon_material_circuit::MarketClearingPolicy;
 use babylon_material_circuit::MaterialCatalog;
 use babylon_material_circuit::MaterialCatalogDefinition;
 use babylon_material_circuit::MaterialCircuitState;
@@ -27,9 +31,12 @@ use babylon_material_circuit::OwnershipClaim;
 use babylon_material_circuit::PublicAccountId;
 use babylon_material_circuit::PublicAllocation;
 use babylon_material_circuit::PublicBudget;
+use babylon_material_circuit::PublicSpendingRule;
 use babylon_material_circuit::PublicTransferTreatment;
 use babylon_material_circuit::SiteId;
 use babylon_material_circuit::SiteLogisticsNode;
+use babylon_material_circuit::UnitId;
+use babylon_material_circuit::{AccountId, CapitalAccount, CompanyId, CompanyPayoutPolicy};
 
 fn money(n: i128) -> Currency {
     Currency::from_micro_units(n)
@@ -79,6 +86,8 @@ fn financial() -> FinancialInstitutions {
         public_budgets: vec![],
         public_allocations: vec![],
         contributions: vec![],
+        programs: vec![],
+        layoffs: vec![],
     }
 }
 fn opening(cash: [i128; 5]) -> (MaterialCatalog, MaterialCircuitState) {
@@ -116,6 +125,7 @@ fn opening(cash: [i128; 5]) -> (MaterialCatalog, MaterialCircuitState) {
     )
     .expect("the fixture opens the authored source");
     let catalog = MaterialCatalogDefinition {
+        market_clearing: None,
         capacity_policy: CapacitySupply::FiniteSchedule,
         site_logistics_nodes: vec![SiteLogisticsNode {
             site_id: site(),
@@ -129,6 +139,8 @@ fn opening(cash: [i128; 5]) -> (MaterialCatalog, MaterialCircuitState) {
         route_stages: vec![],
         merchants: vec![],
         handling_coefficients: vec![],
+        company_portfolios: None,
+        company_payouts: vec![],
         maintenance_binding: None,
         aid_mandates: vec![],
         household_time_policy: vec![],
@@ -327,6 +339,7 @@ fn public_support_records_unfunded_budget_without_creating_cash_or_consumption()
         public_account: treasury(),
         period_cap: money(5),
         cash_floor: money(0),
+        rule: PublicSpendingRule::CappedInOrder,
     });
     f.public_allocations.push(PublicAllocation {
         public_account: treasury(),
@@ -376,6 +389,7 @@ fn appropriation_state(
         public_account: treasury(),
         period_cap: money(cap),
         cash_floor: money(floor),
+        rule: PublicSpendingRule::CappedInOrder,
     });
     f.public_allocations.extend([
         PublicAllocation {
@@ -396,6 +410,132 @@ fn appropriation_state(
     (catalog, state)
 }
 
+/// The two standing rows of `appropriation_state` at one rank, the budget cut in proportion.
+fn proportional_state(
+    cash: i128,
+    floor: i128,
+    cap: i128,
+) -> (MaterialCatalog, MaterialCircuitState) {
+    let (catalog, mut state) = appropriation_state(cash, floor, cap, 0);
+    let f = &mut economy_mut(&mut state).financial;
+    f.public_budgets[0].rule = PublicSpendingRule::CashInProportion;
+    for r in &mut f.public_allocations {
+        r.priority = 0;
+    }
+    (catalog, state)
+}
+
+#[test]
+fn standing_rows_of_one_rank_are_cut_in_proportion() {
+    let (catalog, state) = proportional_state(30, 0, 0);
+    let before = economy(&state)
+        .book
+        .total_cash_and_reserves()
+        .expect("the fixture book totals");
+    let t = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+        .expect("a budget in proportion advances");
+    assert_eq!(
+        t.public_budgets
+            .iter()
+            .map(|r| (r.paid, r.unfunded))
+            .collect::<Vec<_>>(),
+        [(money(15), money(5)), (money(15), money(5))]
+    );
+    let book = &economy(&t.state).book;
+    assert_eq!(
+        book.cash(AccountId::Public(treasury()))
+            .expect("the treasury is a book account"),
+        money(0)
+    );
+    assert_eq!(
+        book.total_cash_and_reserves()
+            .expect("the closed book totals"),
+        before
+    );
+    assert_eq!(before, money(30));
+    let bytes = babylon_material_circuit::encode_material_circuit_state(&catalog, &state)
+        .expect("the extended state encodes");
+    assert_eq!(bytes[34..36], 25_u16.to_be_bytes());
+    let restored = babylon_material_circuit::decode_material_circuit_state(&catalog, &bytes)
+        .expect("the extended state decodes");
+    assert_eq!(
+        babylon_material_circuit::encode_material_circuit_state(&catalog, &restored)
+            .expect("the restored state encodes"),
+        bytes
+    );
+    let closed = babylon_material_circuit::encode_material_circuit_state(&catalog, &t.state)
+        .expect("the successor encodes");
+    assert_eq!(closed[34..36], 25_u16.to_be_bytes());
+}
+
+#[test]
+fn a_budget_in_proportion_keeps_its_floor() {
+    let (catalog, state) = proportional_state(100, 70, 0);
+    let t = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+        .expect("a budget in proportion advances");
+    assert_eq!(
+        t.public_budgets.iter().map(|r| r.paid).collect::<Vec<_>>(),
+        [money(15), money(15)]
+    );
+}
+
+#[test]
+fn a_budget_in_proportion_with_a_cap_is_refused() {
+    let (catalog, state) = proportional_state(30, 0, 40);
+    assert_eq!(
+        babylon_material_circuit::advance_material_circuit(&catalog, &state).err(),
+        Some(babylon_material_circuit::MaterialCircuitError::FinancialInvariant)
+    );
+    assert_eq!(
+        babylon_material_circuit::encode_material_circuit_state(&catalog, &state).err(),
+        Some(babylon_material_circuit::MaterialCircuitError::FinancialInvariant)
+    );
+}
+
+#[test]
+fn the_tail_is_read_only_under_its_versions() {
+    let (catalog, state) = proportional_state(30, 0, 0);
+    let bytes = babylon_material_circuit::encode_material_circuit_state(&catalog, &state)
+        .expect("the extended state encodes");
+    // A plain version over the extended bytes, and the extension over plain bytes, are both refused.
+    let mut plain_label = bytes.clone();
+    plain_label[34..36].copy_from_slice(&22_u16.to_be_bytes());
+    assert!(
+        babylon_material_circuit::decode_material_circuit_state(&catalog, &plain_label).is_err()
+    );
+    let (_, plain) = appropriation_state(30, 0, 40, 0);
+    let mut extended_label =
+        babylon_material_circuit::encode_material_circuit_state(&catalog, &plain)
+            .expect("the plain state encodes");
+    extended_label[34..36].copy_from_slice(&25_u16.to_be_bytes());
+    assert!(
+        babylon_material_circuit::decode_material_circuit_state(&catalog, &extended_label).is_err()
+    );
+    for end in 0..bytes.len() {
+        assert!(
+            babylon_material_circuit::decode_material_circuit_state(&catalog, &bytes[..end])
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn a_state_without_the_extension_keeps_its_bytes() {
+    let (catalog, state) = appropriation_state(30, 0, 40, 0);
+    let bytes = babylon_material_circuit::encode_material_circuit_state(&catalog, &state)
+        .expect("the appropriation state encodes");
+    assert_eq!(bytes[34..36], 22_u16.to_be_bytes());
+    let digest = babylon_material_circuit::material_circuit_state_digest(&catalog, &state)
+        .expect("the appropriation state has a digest");
+    // Printed at this task's base commit (fa8ccd717), before the rule existed.
+    assert_eq!(
+        digest,
+        [
+            207, 13, 77, 25, 242, 110, 135, 225, 203, 119, 105, 200, 207, 186, 2, 108, 173, 177,
+            99, 155, 222, 243, 28, 19, 88, 156, 14, 70, 182, 53, 221, 202
+        ]
+    );
+}
 #[test]
 fn agency_appropriation_uses_ordered_opening_cash_and_reconciles_income() {
     for agency_priority in [0, 1] {
@@ -595,4 +735,227 @@ fn appropriation_state_wire_rejects_unknown_treatment_and_missing_account() {
         babylon_material_circuit::advance_material_circuit(&catalog, &state),
         Err(MaterialCircuitError::MonetaryInvariant)
     );
+}
+
+#[test]
+fn parent_payout_uses_prior_earnings_protects_funding_and_survives_restart() {
+    let (base, mut state) = opening([7, 0, 0, 0, 0]);
+    let id = CompanyId::from_bytes([90; 32]);
+    let parent = AccountId::Company(id);
+    let catalog = resealed(base, |d| {
+        d.company_payouts = vec![CompanyPayoutPolicy {
+            company: id,
+            earnings_bps: 10_000,
+            claims: vec![(owner(2), 37), (owner(3), 59)],
+        }];
+    });
+    let e = economy_mut(&mut state);
+    let mut book = e.book.snapshot();
+    book.accounts.push(CashAccount {
+        id: parent,
+        cash: money(3),
+    });
+    e.book = MonetaryBook::from_snapshot(book).expect("cash book with company treasury");
+    let mut costs = e.costs.snapshot();
+    for c in &mut costs.accounts {
+        if c.account == AccountId::Site(site()) {
+            c.opening_capital = money(0);
+            c.retained_earnings = money(7);
+        }
+    }
+    costs.accounts.push(CapitalAccount {
+        account: parent,
+        opening_capital: money(3),
+        retained_earnings: money(0),
+        contributed_capital: money(0),
+    });
+    costs.equity = vec![EquityCarryingValue {
+        owner: parent,
+        issuer_site_id: site(),
+        amount: money(0),
+    }];
+    e.costs = HistoricalCostBook::from_snapshot(costs).expect("authored parent opening basis");
+    e.financial.ownership = vec![OwnershipClaim {
+        issuer_site_id: site(),
+        beneficiary: parent,
+        shares: 1,
+    }];
+    e.financial.distributions = vec![DistributionPolicy {
+        issuer_site_id: site(),
+        earnings_fraction_bps: 10_000,
+        period_cap: money(7),
+        cash_floor: money(0),
+    }];
+    e.financial.contributions = vec![CapitalContributionOrder {
+        id: ContributionId::from_bytes([7; 32]),
+        contributor: parent,
+        issuer_site_id: site(),
+        amount: money(6),
+        due_period: 3,
+    }];
+    let first =
+        babylon_material_circuit::advance_material_circuit(&catalog, &state).expect("first close");
+    assert_eq!(
+        economy(&first.state)
+            .book
+            .cash(parent)
+            .expect("parent treasury"),
+        money(10)
+    );
+    assert!(first
+        .company_distributions
+        .iter()
+        .all(|r| r.paid == money(0)));
+    let bytes = babylon_material_circuit::encode_material_circuit_state(&catalog, &first.state)
+        .expect("saved first close");
+    let restored = babylon_material_circuit::decode_material_circuit_state(&catalog, &bytes)
+        .expect("restore same capital and claims");
+    let next = babylon_material_circuit::advance_material_circuit(&catalog, &restored)
+        .expect("pay prior earnings");
+    assert_eq!(
+        next,
+        babylon_material_circuit::advance_material_circuit(&catalog, &first.state)
+            .expect("uninterrupted close")
+    );
+    let e = economy(&next.state);
+    assert_eq!(e.book.cash(parent).expect("parent treasury"), money(6));
+    assert_eq!(e.book.cash(owner(2)).expect("first owner cash"), money(2));
+    assert_eq!(e.book.cash(owner(3)).expect("second owner cash"), money(2));
+    let third = babylon_material_circuit::advance_material_circuit(&catalog, &next.state)
+        .expect("capital contribution");
+    assert_eq!(third.contributions[0].paid, money(6));
+    assert_eq!(third.contributions[0].unfunded, money(0));
+}
+
+/// The company fixture with no money of its own, no contribution and `earnings_bps = 10_000`: one workplace
+/// holding 96 micro-dollars of retained earnings pays all of it to one company, which has two owners at 37 and
+/// 59 of 96. The catalog has a market policy that asks for `rules`, over one storable good it declares.
+fn company_world(rules: Vec<AdjustmentRule>) -> (MaterialCatalog, MaterialCircuitState, CompanyId) {
+    let id = CompanyId::from_bytes([90; 32]);
+    let (base, mut state) = opening([96, 0, 0, 0, 0]);
+    let good = GoodId::from_bytes([5; 32]);
+    let unit = UnitId::from_bytes([6; 32]);
+    let catalog = resealed(base, |d| {
+        d.company_payouts = vec![CompanyPayoutPolicy {
+            company: id,
+            earnings_bps: 10_000,
+            claims: vec![(owner(2), 37), (owner(3), 59)],
+        }];
+        d.commodities = vec![CommodityDefinition {
+            good_id: good,
+            unit_id: unit,
+            kind: CommodityKind::Storable { grams_per_unit: 1 },
+        }];
+        d.market_clearing = Some(MarketClearingPolicy {
+            paying_order: vec![(good, unit)],
+            household_wants: Vec::new(),
+            plans_from_spare_money: false,
+            restock_by_shares: false,
+            household_shares: Vec::new(),
+            seller_reaches: Vec::new(),
+            adjustments: rules,
+        });
+    });
+    let e = economy_mut(&mut state);
+    let mut book = e.book.snapshot();
+    book.accounts.push(CashAccount {
+        id: AccountId::Company(id),
+        cash: money(0),
+    });
+    e.book = MonetaryBook::from_snapshot(book).expect("cash book with company treasury");
+    let mut costs = e.costs.snapshot();
+    for c in &mut costs.accounts {
+        if c.account == AccountId::Site(site()) {
+            c.opening_capital = money(0);
+            c.retained_earnings = money(96);
+        }
+    }
+    costs.accounts.push(CapitalAccount {
+        account: AccountId::Company(id),
+        opening_capital: money(0),
+        retained_earnings: money(0),
+        contributed_capital: money(0),
+    });
+    costs.equity = vec![EquityCarryingValue {
+        owner: AccountId::Company(id),
+        issuer_site_id: site(),
+        amount: money(0),
+    }];
+    e.costs = HistoricalCostBook::from_snapshot(costs).expect("authored parent opening basis");
+    e.financial.ownership = vec![OwnershipClaim {
+        issuer_site_id: site(),
+        beneficiary: AccountId::Company(id),
+        shares: 1,
+    }];
+    e.financial.distributions = vec![DistributionPolicy {
+        issuer_site_id: site(),
+        earnings_fraction_bps: 10_000,
+        period_cap: money(96),
+        cash_floor: money(0),
+    }];
+    (catalog, state, id)
+}
+
+fn cash_of(state: &MaterialCircuitState, account: AccountId) -> Currency {
+    economy(state).book.cash(account).expect("a cash account")
+}
+
+#[test]
+fn a_company_pays_on_what_its_workplaces_paid_it_at_the_same_close() {
+    let (catalog, state, id) = company_world(vec![AdjustmentRule::CompaniesPassOn]);
+    let first =
+        babylon_material_circuit::advance_material_circuit(&catalog, &state).expect("first close");
+    let company = AccountId::Company(id);
+    assert_eq!(cash_of(&first.state, company), money(0), "nothing is left");
+    assert_eq!(cash_of(&first.state, owner(2)), money(37));
+    assert_eq!(cash_of(&first.state, owner(3)), money(59));
+    assert_eq!(cash_of(&first.state, AccountId::Site(site())), money(0));
+    assert_eq!(first.company_distributions.len(), 2);
+    for row in &first.company_distributions {
+        assert_eq!(row.eligible_earnings, money(96));
+        assert_eq!(row.declared, money(96));
+        assert_eq!(row.protected_contributions, money(0));
+    }
+    let paid: Vec<Currency> = first.company_distributions.iter().map(|r| r.paid).collect();
+    assert_eq!(paid, vec![money(37), money(59)]);
+    let owners = [owner(2), owner(3)];
+    let total = |state: &MaterialCircuitState| {
+        [
+            AccountId::Site(site()),
+            company,
+            owners[0],
+            owners[1],
+            AccountId::Household(household()),
+            AccountId::Public(treasury()),
+        ]
+        .into_iter()
+        .map(|a| cash_of(state, a).micro_units())
+        .sum::<i128>()
+    };
+    assert_eq!(total(&state), total(&first.state), "money is exact");
+    let second = babylon_material_circuit::advance_material_circuit(&catalog, &first.state)
+        .expect("second close");
+    assert_eq!(total(&state), total(&second.state));
+}
+
+#[test]
+fn without_the_rule_a_company_pays_a_close_later() {
+    for rules in [Vec::new(), vec![AdjustmentRule::RestingPrice]] {
+        let (catalog, state, id) = company_world(rules);
+        let first = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+            .expect("first close");
+        let company = AccountId::Company(id);
+        assert_eq!(cash_of(&first.state, company), money(96));
+        assert_eq!(cash_of(&first.state, owner(2)), money(0));
+        assert_eq!(cash_of(&first.state, owner(3)), money(0));
+        assert!(first
+            .company_distributions
+            .iter()
+            .all(|r| r.paid == money(0) && r.eligible_earnings == money(0)));
+        let second = babylon_material_circuit::advance_material_circuit(&catalog, &first.state)
+            .expect("second close");
+        assert_eq!(cash_of(&second.state, company), money(0));
+        assert_eq!(cash_of(&second.state, owner(2)), money(37));
+        assert_eq!(cash_of(&second.state, owner(3)), money(59));
+    }
 }

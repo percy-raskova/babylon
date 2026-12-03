@@ -9,13 +9,12 @@ use bevy::input_focus::InputFocus;
 use bevy::prelude::*;
 use ui::OrganizerAction;
 
-use crate::navigation::{self, NavigationAction, NavigationButton, NavigationHistory};
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use crate::observer_ui::{ObserverFeedback, ObserverFrame};
 use crate::production::{PrimaryView, ProductionCommand, ProductionNavigation};
 use crate::ui::dossier_card::DossierRefresh;
-use crate::ui::Interaction;
+use crate::visit_history::{self, NavigationAction, NavigationButton, NavigationHistory};
 
 use super::super::ui;
 use super::super::{OrganizerClient, OrganizerInspector};
@@ -37,7 +36,7 @@ fn app() -> App {
     app.world_mut()
         .commands()
         .spawn((Node::default(), TabGroup::new(0)))
-        .with_children(navigation::spawn);
+        .with_children(visit_history::spawn);
     app.world_mut().flush();
     app.update();
     app
@@ -54,13 +53,8 @@ fn press(app: &mut App, action: NavigationAction) {
             })
             .expect("the native navigation button was spawned")
     };
-    *app.world_mut()
-        .get_mut::<Interaction>(entity)
-        .expect("native pressable control") = Interaction::Pressed;
+    app.world_mut().trigger(crate::ui::primary_click(entity));
     app.update();
-    *app.world_mut()
-        .get_mut::<Interaction>(entity)
-        .expect("native pressable survives navigation") = Interaction::None;
     app.update();
 }
 

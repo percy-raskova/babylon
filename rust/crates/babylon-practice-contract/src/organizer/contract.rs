@@ -6,6 +6,8 @@ use super::OrganizerCommand;
 use super::OrganizerCommitment;
 use super::OrganizerConfig;
 use super::OrganizerError;
+use super::OrganizerHearingNotice;
+use super::OrganizerHearingResponse;
 use super::OrganizerLearnedAuthority;
 use super::OrganizerObservation;
 use super::OrganizerOutcome;
@@ -17,6 +19,7 @@ use super::OrganizerPreview;
 use super::OrganizerReceipt;
 use super::OrganizerRefusal;
 use super::OrganizerReport;
+use super::OrganizerReviewConfig;
 use super::OrganizerStandingWork;
 use super::OrganizerState;
 use super::OrganizerTimeBindingMode;
@@ -24,6 +27,7 @@ use super::OrganizerView;
 use super::ORGANIZER_RECENT_OBSERVATIONS;
 use super::ORGANIZER_RECENT_RECEIPTS;
 use super::ORGANIZER_SCHEMA_VERSION;
+use babylon_kernel::geography::CountyGeoid;
 use serde::Serialize;
 
 use std::collections::BTreeSet;
@@ -101,6 +105,12 @@ pub fn organizer_contact_product_id(
     )
 }
 
+fn review_config_invalid(review: &OrganizerReviewConfig) -> bool {
+    CountyGeoid::try_from(review.county_geoid.as_str()).is_err()
+        || review.first_session_period == 0
+        || review.county_config_digest == [0; 32]
+}
+
 pub(super) fn label_valid(value: &str) -> bool {
     !value.is_empty() && value.len() <= 512 && !value.chars().any(char::is_control)
 }
@@ -151,6 +161,14 @@ pub fn validate_organizer_config(config: &OrganizerConfig) -> Result<(), Organiz
     for binding in &config.aid_bindings {
         actors.push(binding.partner.actor_id);
         authorities.push(binding.partner.authority_id);
+    }
+    if let Some(hearing) = &config.hearing {
+        super::hearing::validate_config(config, hearing)?;
+        actors.push(hearing.claimant_actor_id);
+        authorities.push(hearing.claimant_authority_id);
+    }
+    if config.review.as_ref().is_some_and(review_config_invalid) {
+        return Err(OrganizerError::InvalidConfig);
     }
     if actors.contains(&0)
         || actors.iter().copied().collect::<BTreeSet<_>>().len() != actors.len()
@@ -299,6 +317,13 @@ pub fn validate_organizer_state(state: &OrganizerState) -> Result<(), OrganizerE
         }
     }
     super::aid::validate_aid_state(state)?;
+    if state
+        .pending_hearing_review
+        .as_ref()
+        .is_some_and(|review| state.period == 0 || review.period < state.period)
+    {
+        return Err(OrganizerError::InvalidState);
+    }
     let mut product_ids = BTreeSet::new();
     for product in &state.contact_products {
         if product.produced_period == 0
@@ -437,6 +462,7 @@ fn validate_period_rows(
     super::collection::validate_collection_history(config, entries)?;
     super::aid::validate_aid_history(config, entries)?;
     super::aid::validate_consumption_credits(entries)?;
+    super::hearing::validate_entries(config, entries)?;
     super::aid::validate_period_allocations(config, entries)?;
     Ok(())
 }
@@ -455,6 +481,8 @@ pub fn validate_organizer_journal(
 ) -> Result<(), OrganizerError> {
     validate_organizer_pair(config, state)?;
     validate_journal_contents(config, &journal.periods)?;
+    super::hearing::validate_review_history(&journal.periods)?;
+    super::hearing::validate_review_cursor(config, state, &journal.periods)?;
     let latest = journal.latest();
     if state.period == 0 {
         if latest.is_some() {
@@ -463,7 +491,15 @@ pub fn validate_organizer_journal(
         return Ok(());
     }
     let latest = latest.ok_or(OrganizerError::InvalidState)?;
-    if latest.period != state.period {
+    if latest.period != state.period
+        || config.hearing.as_ref().is_some_and(|hearing| {
+            hearing.period <= state.period
+                && !journal
+                    .periods
+                    .iter()
+                    .any(|entries| entries.period == hearing.period)
+        })
+    {
         return Err(OrganizerError::InvalidState);
     }
     let receipt_ids: BTreeSet<_> = journal
@@ -547,6 +583,9 @@ pub fn validate_organizer_pair(
 ) -> Result<(), OrganizerError> {
     validate_organizer_config(config)?;
     validate_organizer_state(state)?;
+    if let Some(review) = &state.pending_hearing_review {
+        super::hearing::validate_review_shape(config, review)?;
+    }
     if state.period == 0
         && state.learned_authority_index != learned_authority_index(&config.initial_observations)
     {
@@ -675,6 +714,7 @@ pub fn encode_organizer_journal(
     journal: &OrganizerPeriodJournal,
 ) -> Result<Vec<u8>, OrganizerError> {
     validate_journal_contents(config, &journal.periods)?;
+    super::hearing::validate_review_history(&journal.periods)?;
     canonical(b"babylon.organizer-journal.v5", journal)
 }
 
@@ -690,6 +730,7 @@ pub fn decode_organizer_journal(
 ) -> Result<OrganizerPeriodJournal, OrganizerError> {
     let value: OrganizerPeriodJournal = decode(b"babylon.organizer-journal.v5", bytes)?;
     validate_journal_contents(config, &value.periods)?;
+    super::hearing::validate_review_history(&value.periods)?;
     Ok(value)
 }
 
@@ -740,6 +781,10 @@ pub fn validate_organizer_receipt(receipt: &OrganizerReceipt) -> Result<(), Orga
             receipt.outcome,
             OrganizerOutcome::CollectionCompleted | OrganizerOutcome::CollectionRefused
         ) && receipt.choice != OrganizerChoice::Collect)
+        || (receipt.outcome == OrganizerOutcome::HearingInvitationIssued
+            && !matches!(receipt.choice, OrganizerChoice::InviteToHearing(_)))
+        || (receipt.outcome == OrganizerOutcome::ReviewContactMade
+            && !matches!(receipt.choice, OrganizerChoice::ReviewContact(_)))
         || receipt.actor_id == 0
         || receipt.period == 0
         || own_hours != receipt.hours_spent
@@ -873,6 +918,7 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         last_workplace_facts: None,
         learned_authority_index: learned_authority_index(&config.initial_observations),
         last_period_time_witness: None,
+        pending_hearing_review: None,
     })
 }
 
@@ -930,6 +976,15 @@ pub(super) fn charged_time_ids(entries: &OrganizerPeriodJournalEntries) -> BTree
         for usage in &receipt.time_use {
             ids.insert(household_contribution_use_id(
                 &receipt.receipt_id,
+                usage.actor_id,
+                usage.contributor_id,
+            ));
+        }
+    }
+    if let Some(hearing) = &entries.hearing {
+        for usage in &hearing.time_use {
+            ids.insert(household_contribution_use_id(
+                &hearing.receipt_id,
                 usage.actor_id,
                 usage.contributor_id,
             ));
@@ -1116,6 +1171,28 @@ pub fn organizer_view(
             .filter(|row| row.actor_id == actor_id)
             .cloned()
             .collect(),
+        hearing: config
+            .hearing
+            .as_ref()
+            .filter(|h| h.period > state.period)
+            .map(OrganizerHearingNotice::from),
+        hearing_receipt: journal
+            .periods
+            .iter()
+            .find_map(|entries| entries.hearing.clone())
+            .map(|mut receipt| {
+                receipt.time_use.clear();
+                for seat in [&mut receipt.claimant, &mut receipt.partner] {
+                    if seat.response != OrganizerHearingResponse::Attended {
+                        seat.mandate = None;
+                    }
+                }
+                receipt
+            }),
+        hearing_review: journal
+            .periods
+            .iter()
+            .find_map(|entries| entries.hearing_review.clone()),
         total_observation_count,
         observations,
         total_receipt_count,
@@ -1128,6 +1205,7 @@ pub fn organizer_view(
                 kind: b.kind,
                 actor_id: b.partner.actor_id,
                 label: b.partner.label.clone(),
+                location: None,
             })
             .collect(),
         aid_options: config
@@ -1164,9 +1242,49 @@ pub(super) fn required_hours(
             super::aid::aid_binding(config, choice).map_or(0, |row| row.coordination_hours)
         }
         OrganizerChoice::Inquiry(_) => config.inquiry_hours,
-        OrganizerChoice::Reinforce | OrganizerChoice::ResumeStanding => config.contact_hours,
+        OrganizerChoice::Reinforce
+        | OrganizerChoice::ResumeStanding
+        | OrganizerChoice::ReviewContact(_) => config.contact_hours,
         OrganizerChoice::Hold if state.standing.authorized => config.contact_hours,
+        OrganizerChoice::InviteToHearing(_) => config
+            .hearing
+            .as_ref()
+            .map_or(0, |hearing| hearing.attendance_hours),
         OrganizerChoice::Hold | OrganizerChoice::PauseStanding => 0,
+    }
+}
+
+/// Whether the configured hearing meets in the period this command resolves.
+fn hearing_resolves_in(config: &OrganizerConfig, resolves_period: u64) -> bool {
+    config
+        .hearing
+        .as_ref()
+        .is_some_and(|hearing| hearing.period == resolves_period)
+}
+
+/// Whether a county review session can follow a contact that resolves in this period.
+fn review_open(config: &OrganizerConfig, resolves_period: u64) -> bool {
+    config
+        .review
+        .as_ref()
+        .is_some_and(|review| resolves_period >= review.first_session_period)
+}
+
+/// The refusal for a choice that exists only on a configured date: the hearing appointment or the
+/// county review's sessions.
+fn scheduled_choice_refusal(
+    config: &OrganizerConfig,
+    choice: OrganizerChoice,
+    resolves_period: u64,
+) -> Option<OrganizerRefusal> {
+    match choice {
+        OrganizerChoice::InviteToHearing(_) if !hearing_resolves_in(config, resolves_period) => {
+            Some(OrganizerRefusal::HearingUnavailable)
+        }
+        OrganizerChoice::ReviewContact(_) if !review_open(config, resolves_period) => {
+            Some(OrganizerRefusal::ReviewUnavailable)
+        }
+        _ => None,
     }
 }
 
@@ -1206,6 +1324,9 @@ pub fn preview_organizer(
         Some(OrganizerRefusal::ResourceContractChanged)
     } else if !command.allocation.matches_choice(command.choice) {
         Some(OrganizerRefusal::InvalidCommand)
+    } else if let Some(refusal) = scheduled_choice_refusal(config, command.choice, resolves_period)
+    {
+        Some(refusal)
     } else if state
         .pending_aid
         .iter()
@@ -1252,6 +1373,7 @@ pub fn preview_organizer(
         Some(OrganizerRefusal::WrongCampaign | OrganizerRefusal::WrongAuthority)
     );
     Ok(OrganizerPreview {
+        review: None,
         choice: command.choice,
         allocation: command.allocation,
         current_period: state.period,
@@ -1263,6 +1385,8 @@ pub fn preview_organizer(
             && matches!(
                 command.choice,
                 OrganizerChoice::Collect
+                    | OrganizerChoice::InviteToHearing(_)
+                    | OrganizerChoice::ReviewContact(_)
                     | OrganizerChoice::Inquiry(_)
                     | OrganizerChoice::Reinforce
                     | OrganizerChoice::LocalAid

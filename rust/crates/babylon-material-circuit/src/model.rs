@@ -1,11 +1,24 @@
 //! Current production, inventory, freight and order state.
 
+use crate::AdjustmentReceipt;
+use crate::CompanyBasisMovement;
+use crate::HouseholdLifecycleReceipt;
+use crate::HouseholdTierReceipt;
+use crate::HouseholdWantReceipt;
+use crate::MarketClearingReceipt;
+use crate::ResidentWorkforceAttrition;
 use babylon_kernel::economic_location::EconomicLocation;
 
 /// Designed serialization and validation ceiling, not material abundance.
 pub const MAX_MATERIAL_CIRCUIT_ROWS: usize = 65_536;
-/// Designed ceiling after the actual national close exceeded 65,536 service orders.
-pub const MAX_SERVICE_ORDERS: usize = 131_072;
+/// Designed ceiling after a calm national close held 65,696 freight lots (58,336 at the first
+/// close and 64,484 at the second on a going period's money). It bounds the state's freight lots,
+/// and the state's and the aid book's lots together; the aid book's own lots keep
+/// `MAX_MATERIAL_CIRCUIT_ROWS`.
+pub const MAX_FREIGHT_LOTS: usize = 262_144;
+/// Designed ceiling after the actual national close exceeded 65,536 service orders; raised to
+/// hold the orders of several sellers a household (shared custom).
+pub const MAX_SERVICE_ORDERS: usize = 262_144;
 /// Designed ceiling after the actual national close exceeded 65,536 delivery orders.
 ///
 /// PER-354 national qualification: 116,080 orders before the fourth close and
@@ -28,8 +41,14 @@ pub const MAX_ROUTE_CAPACITY_MEMBERSHIPS: usize = 262_144;
 pub const MAX_SERVICE_CONNECTIONS: usize = 131_072;
 /// Designed ceiling for the measured 79,489 cash and capital account owners.
 pub const MAX_MONETARY_ACCOUNTS: usize = 131_072;
+/// Two bases and two recipients for each captured account.
+pub const MAX_TAX_POLICIES: usize = 262_144;
+/// Named programs of the public accounts.
+pub const MAX_PUBLIC_PROGRAMS: usize = 256;
 /// Designed ceiling for 87,960 captured household needs and purchase policies.
 pub const MAX_HOUSEHOLD_NEEDS: usize = 131_072;
+/// Two tiers of the bound on household needs.
+pub const MAX_HOUSEHOLD_WANTS: usize = 262_144;
 /// Designed ceiling for 90,794 independently captured ownership/equity claims.
 pub const MAX_OWNERSHIP_CLAIMS: usize = 131_072;
 /// Designed ceiling for the measured 138,337 national procurement policies.
@@ -67,7 +86,6 @@ use crate::AidReceipt;
 use crate::CapitalContributionReceipt;
 use crate::CircuitAccounting;
 use crate::CollectionReceipt;
-use crate::DistributionReceipt;
 use crate::EquipmentPosition;
 use crate::EquipmentWearReceipt;
 use crate::HouseholdConsumptionReceipt;
@@ -83,10 +101,13 @@ use crate::LaborUseReceipt;
 use crate::MaterialCatalog;
 use crate::MemberLaborUseReceipt;
 use crate::MoneyTransferReceipt;
+use crate::OrderReceipt;
 use crate::PriceReceipt;
 use crate::ProcurementReceipt;
 use crate::ProductionPlanReceipt;
 use crate::PublicBudgetReceipt;
+use crate::PublicProgramReceipt;
+use crate::RecurringEconomy;
 use crate::RollingProcessSupply;
 use crate::ServiceConnection;
 use crate::ServiceMarketReceipt;
@@ -97,6 +118,7 @@ use crate::StaffingMemberReceipt;
 use crate::StaffingState;
 use crate::TaxReceipt;
 use crate::WageAccrualReceipt;
+use crate::{CompanyDistributionReceipt, DistributionReceipt};
 pub(crate) use identity_type;
 use std::collections::BTreeMap;
 
@@ -330,6 +352,41 @@ pub struct RoutedFreightLot {
 }
 identity_type!(FinalDemandPrincipalId);
 
+/// One row's opening weight in an account's ask for a product that has several sellers (C1). The rows of a
+/// key `(principal, good, unit)` take its ask in proportion to their weights. The compiler writes weights
+/// that sum to 1,000,000,000,000 for a key, so a weight keeps its digits when it is cut for a smaller reach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HouseholdPurchaseShare {
+    pub principal_id: FinalDemandPrincipalId,
+    pub seller_site_id: SiteId,
+    pub good_id: GoodId,
+    pub unit_id: UnitId,
+    pub weight: u64,
+}
+
+impl HouseholdPurchaseShare {
+    /// The order of the table: account, good, unit, then seller.
+    #[must_use]
+    pub const fn key(&self) -> (FinalDemandPrincipalId, GoodId, UnitId, SiteId) {
+        (
+            self.principal_id,
+            self.good_id,
+            self.unit_id,
+            self.seller_site_id,
+        )
+    }
+}
+
+/// What one seller could make for households at the opening (C4): units a period for a service provider,
+/// hours for a shop (one row a shop and good, the same hours on each).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct SellerOpeningReach {
+    pub site_id: SiteId,
+    pub good_id: GoodId,
+    pub unit_id: UnitId,
+    pub opening_reach: u64,
+}
+
 /// Staffed circulation role; neither role transforms its goods.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
@@ -355,6 +412,8 @@ pub struct MerchantHandlingCoefficient {
     pub good_id: GoodId,
     pub unit_id: UnitId,
     pub hours_per_unit: u64,
+    /// The units that `hours_per_unit` hours handle. 1 is the rule of a whole number of hours for each unit.
+    pub units: u64,
 }
 
 /// End-buyer account identity and market location, without a stock assertion.
@@ -525,6 +584,22 @@ pub struct MaterialCircuitState {
 }
 
 impl MaterialCircuitState {
+    /// The recurring economy of a monetary state that has one.
+    #[must_use]
+    pub(crate) fn recurring_economy(&self) -> Option<&RecurringEconomy> {
+        let CircuitAccounting::Monetary(e) = &self.accounting else {
+            return None;
+        };
+        e.recurring.as_deref()
+    }
+    /// Version 25 or 26: a budget in proportion, a program or a layoff record.
+    #[must_use]
+    pub fn has_public_program_extension(&self) -> bool {
+        let CircuitAccounting::Monetary(e) = &self.accounting else {
+            return false;
+        };
+        e.financial.has_public_program_extension()
+    }
     /// Exact admitted-minus-shipped demand, derived from current orders.
     ///
     /// # Errors
@@ -608,6 +683,11 @@ impl MaterialCircuitState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u16)]
 pub enum MaterialCircuitError {
+    PublicProgramInvariant = 39,
+    CompanyPortfolioEvidence = 35,
+    CompanyPortfolioSelection = 36,
+    MarketClearingInvariant = 38,
+    HouseholdLifecycleInvariant = 37,
     HouseholdTimeInvariant = 31,
     AidInvariant = 32,
     AidAuthority = 33,
@@ -685,6 +765,11 @@ impl TryFrom<u16> for MaterialCircuitError {
             32 => Ok(Self::AidInvariant),
             33 => Ok(Self::AidAuthority),
             34 => Ok(Self::CollectionInvariant),
+            35 => Ok(Self::CompanyPortfolioEvidence),
+            37 => Ok(Self::HouseholdLifecycleInvariant),
+            38 => Ok(Self::MarketClearingInvariant),
+            39 => Ok(Self::PublicProgramInvariant),
+            36 => Ok(Self::CompanyPortfolioSelection),
             _ => Err(UnknownMaterialCircuitErrorCode(value)),
         }
     }
@@ -708,6 +793,8 @@ pub struct FreightLossReceipt {
 /// Atomic successor with native quantity receipts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MaterialCircuitTransition {
+    pub household_lifecycle: Vec<HouseholdLifecycleReceipt>,
+    pub resident_workforce_attrition: Vec<ResidentWorkforceAttrition>,
     pub agency_attendance: Vec<AgencyObservationFundingReceipt>,
     pub aid: Vec<AidReceipt>,
     pub collections: Vec<CollectionReceipt>,
@@ -718,8 +805,12 @@ pub struct MaterialCircuitTransition {
     pub equipment_wear: Vec<EquipmentWearReceipt>,
     pub investment: Vec<InvestmentReceipt>,
     pub public_budgets: Vec<PublicBudgetReceipt>,
+    /// One row for each program and recipient, in (program key, recipient) order.
+    pub public_programs: Vec<PublicProgramReceipt>,
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
+    pub company_basis: Vec<CompanyBasisMovement>,
+    pub company_distributions: Vec<CompanyDistributionReceipt>,
     pub contributions: Vec<CapitalContributionReceipt>,
     pub staffing_members: Vec<StaffingMemberReceipt>,
     pub member_labor_use: Vec<MemberLaborUseReceipt>,
@@ -747,4 +838,17 @@ pub struct MaterialCircuitTransition {
     pub local_fulfillments: Vec<LocalRetailFulfillmentReceipt>,
     pub local_transfers: Vec<LocalTransferReceipt>,
     pub maintenance: Option<MaintenanceReceipt>,
+    /// The short markets of the period, in the order of the moments of sale. Empty without a market
+    /// policy.
+    pub market_clearings: Vec<MarketClearingReceipt>,
+    /// What each account wanted and bought of each want, by account, tier, good and unit. Empty
+    /// unless the catalog has wants.
+    pub household_wants: Vec<HouseholdWantReceipt>,
+    /// What each account wanted and bought in each tier, at posted prices, by account and tier.
+    pub household_tiers: Vec<HouseholdTierReceipt>,
+    /// What the rules of ADR314 did, in the order they acted. Empty unless the catalog asks.
+    pub adjustments: Vec<AdjustmentReceipt>,
+    /// What the orders of the period did, in the order they acted (ADR323). Empty unless the close was given
+    /// orders.
+    pub orders: Vec<OrderReceipt>,
 }

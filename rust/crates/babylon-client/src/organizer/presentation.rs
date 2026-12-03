@@ -25,6 +25,8 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::Collect => "Collect a voluntary contribution",
         OrganizerChoice::LocalAid => "Organize local aid",
         OrganizerChoice::RemoteAid => "Organize remote solidarity",
+        OrganizerChoice::InviteToHearing(offer) => super::hearing::label(offer),
+        OrganizerChoice::ReviewContact(_) => "County review contact",
         OrganizerChoice::Hold => "Keep current routine",
         OrganizerChoice::PauseStanding => "Pause neighborhood work",
         OrganizerChoice::ResumeStanding => "Resume neighborhood work",
@@ -45,6 +47,10 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
         OrganizerChoice::LocalAid => "Put food toward a nearby household's needs.",
         OrganizerChoice::RemoteAid => {
             "Send support across the distance; the route still has to carry it."
+        }
+        OrganizerChoice::InviteToHearing(offer) => super::hearing::terms(offer),
+        OrganizerChoice::ReviewContact(_) => {
+            "Reach out to one household in a named position before the county's next review."
         }
         OrganizerChoice::Hold if view.standing.authorized => {
             "Keep showing up for the neighborhood contact work."
@@ -77,6 +83,10 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         }
         OrganizerRefusal::CollectionCashRefused => {
             "The household has declined this cash contribution."
+        }
+        OrganizerRefusal::HearingUnavailable => "No invitation can be issued for the next period.",
+        OrganizerRefusal::ReviewUnavailable => {
+            "No county review session follows the next period."
         }
         OrganizerRefusal::AidUnavailable => "No captured aid mandate is offered here.",
         OrganizerRefusal::AidReceivingRefused => {
@@ -287,7 +297,9 @@ pub(super) fn context(view: &OrganizerView) -> String {
 fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
     match choice {
         OrganizerChoice::Inquiry(_) => view.inquiry_hours,
-        OrganizerChoice::Reinforce | OrganizerChoice::ResumeStanding => view.contact_hours,
+        OrganizerChoice::Reinforce
+        | OrganizerChoice::ResumeStanding
+        | OrganizerChoice::ReviewContact(_) => view.contact_hours,
         OrganizerChoice::Hold if view.standing.authorized => view.contact_hours,
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             let kind = if choice == OrganizerChoice::LocalAid {
@@ -302,6 +314,9 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         }
         // Authenticated collection hours are carried by the snapshot.
         OrganizerChoice::Collect | OrganizerChoice::Hold | OrganizerChoice::PauseStanding => 0,
+        OrganizerChoice::InviteToHearing(_) => {
+            super::hearing::invitation(view).map_or(0, |hearing| hearing.attendance_hours)
+        }
     }
 }
 
@@ -368,7 +383,13 @@ fn approach_terms(
     let recipient = aid_recipient(view, preview);
     let mut text = recipient.map_or_else(
         || "UNAVAILABLE · Recipient attribution unavailable. Refresh before choosing aid.\n".into(),
-        |option| format!("Recipient: {}\n", option.partner_label),
+        |option| {
+            format!(
+                "Recipient: {}\n{}\n",
+                option.partner_label,
+                super::partner_copy::aid_food_report(view, preview)
+            )
+        },
     );
     let _ = writeln!(text, "Material preview: period {}.", preview.period);
     if let Some(period) = preview.period.checked_add(1) {
@@ -398,7 +419,7 @@ fn approach_terms(
     text
 }
 
-fn aid_recipient<'a>(
+pub(super) fn aid_recipient<'a>(
     view: &'a OrganizerView,
     preview: &OrganizerMaterialAidPreview,
 ) -> Option<&'a OrganizerAidOption> {
@@ -646,6 +667,8 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         "Neighborhood routine stays paused"
     };
     match choice {
+        OrganizerChoice::InviteToHearing(offer) => format!("{}\n{displacement}\nHearing in period {resolves} · {hours} organizer-hours", super::hearing::terms(offer)),
+        OrganizerChoice::ReviewContact(_) => format!("{hours} organizer-hours\n{displacement}\nResolves period {resolves} · the county's session records who was reached"),
         OrganizerChoice::Collect => "Captured collection terms require the current runtime snapshot.".into(),
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid =>
             "Gift delivery and later mutual-aid practice require separate evidence. Review the captured material terms before admission.".into(),
@@ -746,6 +769,8 @@ fn aid_stage_order(outcome: OrganizerOutcome) -> u8 {
         | OrganizerOutcome::CollectionRefused
         | OrganizerOutcome::StandingPaused
         | OrganizerOutcome::StandingResumed
+        | OrganizerOutcome::HearingInvitationIssued
+        | OrganizerOutcome::ReviewContactMade
         | OrganizerOutcome::NoAuthorizedPractice => 4,
     }
 }
@@ -777,6 +802,8 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
             | OrganizerOutcome::CollectionRefused
             | OrganizerOutcome::StandingPaused
             | OrganizerOutcome::StandingResumed
+            | OrganizerOutcome::HearingInvitationIssued
+            | OrganizerOutcome::ReviewContactMade
             | OrganizerOutcome::NoAuthorizedPractice => "Resolution",
         };
         let _ = write!(text, "\n{stage} · {}", outcome(receipt.outcome));
@@ -824,6 +851,22 @@ fn practice_summary(row: &DispatchPractice) -> String {
     } else {
         "saved routine"
     };
+    if matches!(receipt.choice, OrganizerChoice::InviteToHearing(_)) {
+        return format!(
+            "Period {} · {origin}\n{}\n{}. Read Wayne hearing for attendance, authority and minutes.",
+            receipt.period,
+            choice(receipt.choice),
+            outcome(receipt.outcome)
+        );
+    }
+    if matches!(receipt.choice, OrganizerChoice::ReviewContact(_)) {
+        return format!(
+            "Period {} · {origin}\n{}\n{}",
+            receipt.period,
+            choice(receipt.choice),
+            outcome(receipt.outcome)
+        );
+    }
     if receipt.choice == OrganizerChoice::Collect {
         let actual = row.collection;
         return actual.map_or_else(
@@ -1052,6 +1095,23 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
         let _ = write!(text, "\n{REINFORCE_PURPOSE}");
     }
     match preview.choice {
+        OrganizerChoice::InviteToHearing(_) => {
+            if let Some((hearing, partner)) = client.view.as_ref().and_then(|view| {
+                super::hearing::invitation(view).zip(super::hearing::invitee(view))
+            }) {
+                let _ = write!(
+                    text,
+                    "\nStanding claimant: {}\nInvite: {}\nHearing in period {} · next review in period {}\nCost to issue the invitation: {} of {} organizer-hours. Each attending group needs {} hours of its own time. Aid decisions remain with the ordinary accounts.",
+                    hearing.claimant_label,
+                    partner.label,
+                    hearing.period,
+                    hearing.review_period,
+                    preview.required_hours,
+                    preview.available_hours,
+                    hearing.attendance_hours
+                );
+            }
+        }
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             let _ = write!(
                 text,
@@ -1067,6 +1127,13 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
         }
         OrganizerChoice::Collect => {
             let _ = write!(text, "\n{}", collection_review_terms(client));
+        }
+        OrganizerChoice::ReviewContact(key) => {
+            let _ = write!(
+                text,
+                "\n{}",
+                super::county::contact_review(client, preview, key)
+            );
         }
         _ => {
             let _ = write!(
@@ -1120,6 +1187,8 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::RemoteAid
         | OrganizerChoice::Inquiry(_)
         | OrganizerChoice::Reinforce
+        | OrganizerChoice::InviteToHearing(_)
+        | OrganizerChoice::ReviewContact(_)
             if preview.replaces_standing_work =>
         {
             "Replaces neighborhood work once; later work remains subject to eligibility."
@@ -1128,7 +1197,9 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::LocalAid
         | OrganizerChoice::RemoteAid
         | OrganizerChoice::Inquiry(_)
-        | OrganizerChoice::Reinforce => "The neighborhood routine remains paused.",
+        | OrganizerChoice::Reinforce
+        | OrganizerChoice::InviteToHearing(_)
+        | OrganizerChoice::ReviewContact(_) => "The neighborhood routine remains paused.",
         OrganizerChoice::PauseStanding => {
             "Pauses the saved routine until you explicitly resume it."
         }
@@ -1158,7 +1229,10 @@ fn append_preview_result(text: &mut String, client: &OrganizerClient, preview: &
             text.push_str(
                 "\nReview reserves nothing; the actual collection or refusal follows Advance.",
             );
-        } else if preview.choice != OrganizerChoice::PauseStanding {
+        } else if !matches!(
+            preview.choice,
+            OrganizerChoice::PauseStanding | OrganizerChoice::ReviewContact(_)
+        ) {
             text.push_str("\nPartner participation is independent.");
         }
     }
@@ -1234,6 +1308,10 @@ fn accepted_review(client: &OrganizerClient, commitment: &OrganizerCommitment) -
 
 pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
     match value {
+        OrganizerOutcome::HearingInvitationIssued => "Invitation issued",
+        OrganizerOutcome::ReviewContactMade => {
+            "Reached out to one household for the county review."
+        }
         OrganizerOutcome::CollectionCompleted => {
             "Voluntary contribution collected; funds available for later aid"
         }
@@ -1355,6 +1433,11 @@ pub(super) fn inspector(client: &OrganizerClient, period: u64) -> (String, Strin
         );
     };
     match client.inspector {
+        OrganizerInspector::Hearing => ("Wayne representation hearing".into(), String::new()),
+        OrganizerInspector::CountyLedger
+        | OrganizerInspector::CountyRoster
+        | OrganizerInspector::CountySession
+        | OrganizerInspector::FoodRun => super::county::inspector(client, period),
         OrganizerInspector::Practices => ("All practices".into(), String::new()),
         OrganizerInspector::Review => ("Review the ruling".into(), String::new()),
         OrganizerInspector::Closed => (String::new(), String::new()),
@@ -2156,6 +2239,7 @@ mod tests {
             view: Some(view.clone()),
             aid: vec![terms],
             preview: Some(OrganizerPreview {
+                review: None,
                 allocation: OrganizerAllocation::Aid {
                     food_quantity: 1,
                     cash_micros: 0,
@@ -2609,6 +2693,9 @@ mod tests {
             receipts: vec![],
             positions: vec![],
             aid_partners: vec![],
+            hearing: None,
+            hearing_receipt: None,
+            hearing_review: None,
             aid_options: vec![],
         }
     }
@@ -2623,6 +2710,7 @@ mod tests {
         OrganizerClient {
             view: Some(view),
             preview: Some(OrganizerPreview {
+                review: None,
                 allocation: OrganizerAllocation::None,
                 choice: OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost),
                 current_period: period,
@@ -2893,6 +2981,7 @@ mod tests {
             let client = OrganizerClient {
                 view: Some(view()),
                 preview: Some(OrganizerPreview {
+                    review: None,
                     allocation: OrganizerAllocation::None,
                     choice,
                     current_period: 5,

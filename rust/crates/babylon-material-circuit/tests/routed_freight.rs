@@ -112,9 +112,12 @@ fn base_state() -> (MaterialCatalog, MaterialCircuitState) {
 
 fn base_catalog() -> MaterialCatalog {
     MaterialCatalog::try_new(MaterialCatalogDefinition {
+        market_clearing: None,
         capacity_policy: CapacitySupply::FiniteSchedule,
         merchants: vec![],
         handling_coefficients: vec![],
+        company_portfolios: None,
+        company_payouts: vec![],
         maintenance_binding: None,
         commodities: vec![CommodityDefinition {
             good_id: good(GOODS),

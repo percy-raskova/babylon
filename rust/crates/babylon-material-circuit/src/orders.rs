@@ -1,0 +1,25 @@
+//! The orders of one period (ADR323): material acts a caller asks of one close, checked as a whole, applied at
+//! named points of the close and answered with receipts. The engine decides none of them and keeps nothing of an
+//! order after its period.
+
+mod apply;
+mod attendance;
+mod digest;
+mod error;
+mod model;
+mod receipts;
+mod validate;
+
+pub(crate) use apply::{pay_funds, take_wage_shares};
+pub(crate) use attendance::OrderedHours;
+pub use digest::period_orders_digest;
+pub use error::{OrderKind, OrderedCloseError, PeriodOrderError};
+pub use model::{
+    AboveRollsCause, AboveRollsOrder, FloorOrder, FundPaymentOrder, PeriodOrders, RateOrder,
+    StaffingOrder, StaffingOrderKind, WageShareOrder, WithheldOrder,
+};
+pub use receipts::{
+    AboveRollsReceipt, FloorHeld, FloorReceipt, FundPaymentReceipt, OrderReceipt, RateReceipt,
+    StaffingOrderReceipt, WageShareReceipt, WithheldReceipt,
+};
+pub(crate) use validate::validate;

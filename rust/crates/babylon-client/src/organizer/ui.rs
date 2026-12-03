@@ -1,22 +1,26 @@
 //! Native Bevy controls and evidence inspectors for the lawful organizer projection.
 
 use super::amount_editor::{self, AmountField};
-use super::evidence::EvidenceMode;
 use super::navigation::OrganizerFocus;
 use super::{board, workspace, workspace_copy as copy};
-use crate::navigation::position::NavigationFocus;
-use crate::navigation::position::ReadingRegion;
-use crate::navigation::NavigationHistory;
+use crate::visit_history::position::NavigationFocus;
+use crate::visit_history::position::ReadingRegion;
+use crate::visit_history::NavigationHistory;
 
 #[path = "report_view.rs"]
 mod report_view;
 
+#[path = "partner_map.rs"]
+mod partner_map;
+
+use super::archive_nav;
 use super::scene::{
     BodyShape, OrganizerScene, OrganizerSceneMode, OrganizerSubject, RelationKind, SceneNode,
 };
-use super::workspace::DispatchDestination;
+use super::workspace::{ChoiceComparison, DispatchDestination};
 #[cfg(test)]
 use crate::observer_focus::ObserverFocusPolicy;
+use crate::wiki::nav::WikiPageRequested;
 use babylon_persistence::runtime_session::{OrganizerBodyDisclosure, OrganizerChoice};
 #[cfg(test)]
 use babylon_persistence::ArchiveEvidenceClass;
@@ -31,6 +35,7 @@ use bevy::input_focus::{FocusedInput, InputFocus};
 use bevy::prelude::*;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::navigation::{Navigate, Navigation, NavigationSnapshot};
 use crate::observer::ObserverSession;
 use crate::observer_focus::{
     ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate, ObserverKeyboardClaim,
@@ -47,7 +52,6 @@ use crate::observer::SessionPhase;
 use crate::observer_controls::ControlAvailability;
 use crate::ui;
 use crate::ui::Interaction;
-use babylon_persistence::runtime_session::OrganizerGiftConsent;
 use bevy::input_focus::FocusCause;
 use bevy::text::LineBreak;
 use bevy::ui::UiSystems;
@@ -57,6 +61,8 @@ pub(crate) enum OrganizerAction {
     Open,
     SetSceneMode(OrganizerSceneMode),
     SelectSubject(OrganizerSubject),
+    ShowAidPartners,
+    PreparePartnerOffer,
     Choose(OrganizerChoice),
     FocusAmount(AmountField),
     DraftFromReport,
@@ -77,6 +83,13 @@ pub(crate) enum OrganizerAction {
     ArchiveReport,
     ArchiveSelection,
     ArchiveOrganization,
+    /// Open the organizer's own organization wiki page through the archive
+    /// context the wiki panel already shows in.
+    OpenOrganizationWiki,
+    /// Moves the county roster by this many pages.
+    RosterPage(i8),
+    /// Picks the position in this slot of the roster's page for a review contact.
+    ChooseRosterSlot(u8),
 }
 
 /// Feedback for an accepted local navigation or draft selection.
@@ -182,6 +195,7 @@ pub(super) enum TextPart {
     ReferenceSummary,
     InspectorTitle,
     InspectorBody,
+    RosterLine(u8),
 }
 
 pub(super) fn text(value: impl Into<String>, size: f32, color: Color) -> impl Bundle {
@@ -376,12 +390,12 @@ fn spawn_scene(commands: &mut Commands) {
             .with_children(|modes| {
                 button(
                     modes,
-                    "Places · Wayne County",
+                    "Places",
                     OrganizerAction::SetSceneMode(OrganizerSceneMode::Places),
                 );
                 button(
                     modes,
-                    "Relationships · Wayne County",
+                    "Relationships",
                     OrganizerAction::SetSceneMode(OrganizerSceneMode::Relationships),
                 );
             });
@@ -400,7 +414,14 @@ fn spawn_scene(commands: &mut Commands) {
 fn history_inspector_allowed(inspector: OrganizerInspector) -> bool {
     matches!(
         inspector,
-        OrganizerInspector::Evidence | OrganizerInspector::Receipts | OrganizerInspector::Notes
+        OrganizerInspector::Evidence
+            | OrganizerInspector::Receipts
+            | OrganizerInspector::Notes
+            | OrganizerInspector::Hearing
+            | OrganizerInspector::CountyLedger
+            | OrganizerInspector::CountyRoster
+            | OrganizerInspector::CountySession
+            | OrganizerInspector::FoodRun
     )
 }
 
@@ -464,9 +485,7 @@ fn render_scene(
 ) {
     let primary = *scope.view == PrimaryView::Organizer
         && scope.session.organizer_enabled
-        && !scope.ui.menu_open
-        && !scope.ui.splash_visible
-        && !scope.ui.comparison_open
+        && scope.position.world_live()
         && (scope.client.inspector == OrganizerInspector::Closed
             || (scope.session.viewed_tick != scope.session.durable_tick
                 && !history_inspector_allowed(scope.client.inspector)));
@@ -562,7 +581,19 @@ fn retained_scene_detail(scope: &Scope, scene: &OrganizerScene) -> String {
         .client
         .selected_subject
         .or_else(|| scene.nodes.first().map(|node| node.subject));
-    let detail = scene_detail(Some(scene), selected);
+    let mut detail = scene_detail(Some(scene), selected);
+    if let Some(partner) = scope.client.selected_aid_partner(&scope.session) {
+        use std::fmt::Write as _;
+        let location = partner_map::county(partner).and_then(|id| {
+            let atlas = scope.atlas.as_ref()?;
+            atlas.county(atlas.index_of_fips(id.as_str())?)
+        });
+        if let Some(county) = location {
+            write!(detail, "\nRecipient county · {}", county.name).expect("writing to a String");
+        } else {
+            detail.push_str("\nRecipient county unavailable");
+        }
+    }
     if scope.session.phase == SessionPhase::Failed || scope.session.runtime_disconnected() {
         let error = scope
             .session
@@ -656,12 +687,20 @@ fn spawn_places(parent: &mut ChildSpawnerCommands, scene: &OrganizerScene) {
             ReadingRegion::OrganizerScene,
             NavigationFocus::Reading(ReadingRegion::OrganizerScene),
             ObserverFocusTarget::reading(None),
+            crate::observer_map3d::symbols::MapObstruction,
+            Visibility::Inherited,
             BackgroundColor(theme::INK.with_alpha(0.9)),
         ))
         .with_children(|dock| {
-            dock.spawn(text("Wayne County", 28.0, theme::PAPER))
+            dock.spawn(text("Groups and places", 28.0, theme::PAPER))
                 .insert(ObserverFontRole::Display);
-            dock.spawn(text("Known groups and places", 14.0, theme::YELLOW));
+            if scene.mapped_aid_partners > 1 {
+                button(
+                    dock,
+                    "Show aid partners on map",
+                    OrganizerAction::ShowAidPartners,
+                );
+            }
             dock.spawn(Node {
                 row_gap: px(3),
                 ..column()
@@ -1065,18 +1104,54 @@ fn spawn_notes(body: &mut ChildSpawnerCommands) {
         });
 }
 
+/// Whether `choice` is offered by the organizer's current inspector.
+fn choice_visible(
+    choice: OrganizerChoice,
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> bool {
+    match client.inspector {
+        OrganizerInspector::Practices => !matches!(choice, OrganizerChoice::InviteToHearing(_)),
+        OrganizerInspector::Hearing => {
+            matches!(choice, OrganizerChoice::InviteToHearing(_))
+                && session.viewed_tick == session.durable_tick
+                && client
+                    .view
+                    .as_ref()
+                    .and_then(super::hearing::invitation)
+                    .is_some()
+        }
+        OrganizerInspector::Direction => matches!(
+            choice,
+            OrganizerChoice::PauseStanding | OrganizerChoice::ResumeStanding
+        ),
+        OrganizerInspector::Closed => {
+            workspace::comparison(client, session).is_some_and(|comparison| {
+                comparison
+                    .alternatives
+                    .iter()
+                    .any(|term| term.choice == choice)
+            })
+        }
+        _ => false,
+    }
+}
+
 pub(super) fn visible(
     action: OrganizerAction,
     client: &OrganizerClient,
     session: &ObserverSession,
-    ui: &ObserverUiState,
+    position: NavigationSnapshot,
     view: PrimaryView,
 ) -> bool {
-    if !session.organizer_enabled || ui.splash_visible || ui.menu_open || ui.comparison_open {
+    if !session.organizer_enabled || !position.world_live() {
         return false;
     }
     if matches!(action, OrganizerAction::Open) {
         return client.inspector == OrganizerInspector::Closed;
+    }
+    if let Some(shown) = super::county::control_visible(action, client) {
+        return view == PrimaryView::Organizer && shown;
     }
     if session.viewed_tick != session.durable_tick
         && matches!(
@@ -1105,32 +1180,27 @@ pub(super) fn visible(
             && field.applies(client.choice())
             && session.viewed_tick == session.durable_tick;
     }
+    if action == OrganizerAction::Inspect(OrganizerInspector::Hearing) {
+        return view == PrimaryView::Organizer
+            && client.inspector == OrganizerInspector::Closed
+            && super::hearing::has_entry(client, session);
+    }
     if action == OrganizerAction::DraftFromReport {
         return view == PrimaryView::Organizer
             && client.inspector == OrganizerInspector::Evidence
             && client.report_aid_choice(session).is_some();
     }
+    if action == OrganizerAction::PreparePartnerOffer {
+        return view == PrimaryView::Organizer
+            && client.inspector == OrganizerInspector::Closed
+            && session.viewed_tick == session.durable_tick
+            && client.selected_aid_partner(session).is_some();
+    }
     if matches!(action, OrganizerAction::Confirm) {
         return view == PrimaryView::Organizer && client.inspector == OrganizerInspector::Review;
     }
     if let OrganizerAction::Choose(choice) = action {
-        return view == PrimaryView::Organizer
-            && match client.inspector {
-                OrganizerInspector::Practices => true,
-                OrganizerInspector::Direction => matches!(
-                    choice,
-                    OrganizerChoice::PauseStanding | OrganizerChoice::ResumeStanding
-                ),
-                OrganizerInspector::Closed => {
-                    workspace::comparison(client, session).is_some_and(|comparison| {
-                        comparison
-                            .alternatives
-                            .iter()
-                            .any(|term| term.choice == choice)
-                    })
-                }
-                _ => false,
-            };
+        return view == PrimaryView::Organizer && choice_visible(choice, client, session);
     }
     if matches!(action, OrganizerAction::OpenReferences) {
         return view == PrimaryView::Organizer && client.inspector == OrganizerInspector::Notes;
@@ -1158,11 +1228,35 @@ pub(super) fn visible(
     }
     if matches!(
         action,
-        OrganizerAction::CloseInspector | OrganizerAction::ArchiveOrganization
+        OrganizerAction::CloseInspector
+            | OrganizerAction::ArchiveOrganization
+            | OrganizerAction::OpenOrganizationWiki
     ) {
         return client.inspector != OrganizerInspector::Closed;
     }
     view == PrimaryView::Organizer && client.inspector == OrganizerInspector::Closed
+}
+
+fn link_enabled(link: DatedLink, client: &OrganizerClient, session: &ObserverSession) -> bool {
+    client.campaign == Some(*session.campaign.as_uuid())
+        && link.current(session)
+        && match link.destination {
+            Destination::Subject(subject) => {
+                enabled(OrganizerAction::SelectSubject(subject), client, session)
+            }
+            Destination::Detail(DispatchDestination::Report(id)) => {
+                client.lawful_evidence(id, session.viewed_tick).is_some()
+            }
+            Destination::Detail(DispatchDestination::Inspector(inspector)) => {
+                enabled(OrganizerAction::Inspect(inspector), client, session)
+            }
+            Destination::Detail(DispatchDestination::ArchiveOrganization) => {
+                enabled(OrganizerAction::ArchiveOrganization, client, session)
+            }
+            Destination::Detail(DispatchDestination::ArchiveWorkplace) => {
+                enabled(OrganizerAction::ArchiveWorkplace, client, session)
+            }
+        }
 }
 
 pub(super) fn enabled(
@@ -1171,7 +1265,19 @@ pub(super) fn enabled(
     session: &ObserverSession,
 ) -> bool {
     match action {
+        OrganizerAction::ShowAidPartners => client
+            .scene_for(session)
+            .is_some_and(|scene| scene.mapped_aid_partners > 1),
+        OrganizerAction::PreparePartnerOffer => {
+            client.selected_aid_partner(session).is_some_and(|partner| {
+                client.draft_writable
+                    && workspace::reviewable(client, session, partner_map::choice(partner.kind))
+            })
+        }
         OrganizerAction::Choose(choice) => workspace::reviewable(client, session, choice),
+        OrganizerAction::RosterPage(_) | OrganizerAction::ChooseRosterSlot(_) => {
+            super::county::control_enabled(action, client, session)
+        }
         OrganizerAction::DraftFromReport => {
             client.report_aid_choice(session).is_some_and(|choice| {
                 client.available(session)
@@ -1208,6 +1314,9 @@ pub(super) fn enabled(
                 }
         }
         OrganizerAction::InspectSubjectEvidence => client.selected_report_subject().is_some(),
+        OrganizerAction::Inspect(OrganizerInspector::Hearing) => {
+            super::hearing::has_entry(client, session)
+        }
         OrganizerAction::Inspect(_) | OrganizerAction::OpenReferences => client.view.is_some(),
         OrganizerAction::PreviousEvidence => client
             .evidence_neighbor(false, session.viewed_tick)
@@ -1221,12 +1330,13 @@ pub(super) fn enabled(
             client.pending.is_none() && !session.advance_pending() && !session.lifecycle_pending()
         }
         OrganizerAction::ArchiveReport => {
-            report_archive_target(client, session.viewed_tick).is_some()
+            archive_nav::report_archive_target(client, session.viewed_tick).is_some()
                 && enabled(OrganizerAction::ArchiveWorkplace, client, session)
         }
         OrganizerAction::ArchiveWorkplace
         | OrganizerAction::ArchiveSelection
-        | OrganizerAction::ArchiveOrganization => {
+        | OrganizerAction::ArchiveOrganization
+        | OrganizerAction::OpenOrganizationWiki => {
             client.view.is_some()
                 && (matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
                     || (session.phase == SessionPhase::Advancing
@@ -1240,37 +1350,18 @@ pub(super) fn enabled(
         OrganizerAction::SelectSubject(subject) => client
             .scene_for(session)
             .is_some_and(|scene| scene.nodes.iter().any(|node| node.subject == subject)),
-        OrganizerAction::Follow(link) => {
-            client.campaign == Some(*session.campaign.as_uuid())
-                && link.current(session)
-                && match link.destination {
-                    Destination::Subject(subject) => {
-                        enabled(OrganizerAction::SelectSubject(subject), client, session)
-                    }
-                    Destination::Detail(DispatchDestination::Report(id)) => {
-                        client.lawful_evidence(id, session.viewed_tick).is_some()
-                    }
-                    Destination::Detail(DispatchDestination::Inspector(inspector)) => {
-                        enabled(OrganizerAction::Inspect(inspector), client, session)
-                    }
-                    Destination::Detail(DispatchDestination::ArchiveOrganization) => {
-                        enabled(OrganizerAction::ArchiveOrganization, client, session)
-                    }
-                    Destination::Detail(DispatchDestination::ArchiveWorkplace) => {
-                        enabled(OrganizerAction::ArchiveWorkplace, client, session)
-                    }
-                }
-        }
+        OrganizerAction::Follow(link) => link_enabled(link, client, session),
         OrganizerAction::Open | OrganizerAction::CloseInspector => true,
     }
 }
 
 #[derive(SystemParam)]
 pub(super) struct Scope<'w> {
+    atlas: Option<Res<'w, crate::atlas::CountyAtlas>>,
     pub(super) client: Res<'w, OrganizerClient>,
     pub(super) session: Res<'w, ObserverSession>,
-    pub(super) ui: Res<'w, ObserverUiState>,
     pub(super) view: Res<'w, PrimaryView>,
+    pub(super) position: Navigation<'w>,
 }
 
 fn pointer_buttons(
@@ -1284,7 +1375,7 @@ fn pointer_buttons(
                 button.0,
                 &scope.client,
                 &scope.session,
-                &scope.ui,
+                scope.position.snapshot(),
                 *scope.view,
             )
         {
@@ -1309,7 +1400,7 @@ fn keyboard_button(
                 button.0,
                 &scope.client,
                 &scope.session,
-                &scope.ui,
+                scope.position.snapshot(),
                 *scope.view,
             )
         {
@@ -1341,15 +1432,13 @@ fn sync_targets(scope: Scope, mut targets: FocusTargets) {
                 button.0,
                 &scope.client,
                 &scope.session,
-                &scope.ui,
+                scope.position.snapshot(),
                 *scope.view,
             ) && enabled(button.0, &scope.client, &scope.session)
         } else {
             let inspector = matches!(text, Some(TextPart::InspectorBody | TextPart::Review));
             scope.session.organizer_enabled
-                && !scope.ui.menu_open
-                && !scope.ui.splash_visible
-                && !scope.ui.comparison_open
+                && scope.position.world_live()
                 && if notes.is_some() {
                     *scope.view == PrimaryView::Organizer
                         && scope.client.inspector == OrganizerInspector::Notes
@@ -1363,21 +1452,24 @@ fn sync_targets(scope: Scope, mut targets: FocusTargets) {
                         && scope.client.inspector == OrganizerInspector::Closed
                 }
         };
-        next.available &= !scope.ui.interface_tour_open;
+        next.available &= !scope.position.touring();
         target.set_if_neq(next);
     }
 }
 
 #[derive(SystemParam)]
-struct ActionState<'w> {
-    client: ResMut<'w, OrganizerClient>,
-    session: ResMut<'w, ObserverSession>,
-    ui: ResMut<'w, ObserverUiState>,
-    view: ResMut<'w, PrimaryView>,
-    focus: ResMut<'w, InputFocus>,
-    atlas: Res<'w, crate::atlas::CountyAtlas>,
-    selected: ResMut<'w, crate::map::SelectedCounty>,
-    time: Res<'w, Time>,
+pub(super) struct ActionState<'w> {
+    pub(super) client: ResMut<'w, OrganizerClient>,
+    pub(super) session: ResMut<'w, ObserverSession>,
+    pub(super) ui: ResMut<'w, ObserverUiState>,
+    pub(super) view: ResMut<'w, PrimaryView>,
+    pub(super) focus: ResMut<'w, InputFocus>,
+    pub(super) atlas: Res<'w, crate::atlas::CountyAtlas>,
+    pub(super) selected: ResMut<'w, crate::map::SelectedCounty>,
+    pub(super) time: Res<'w, Time>,
+    pub(super) navigate: MessageWriter<'w, Navigate>,
+    pub(super) position: Navigation<'w>,
+    pub(super) history: Option<ResMut<'w, NavigationHistory>>,
 }
 
 fn route_link(
@@ -1409,6 +1501,8 @@ fn feedback(action: OrganizerAction) -> Option<OrganizerFeedback> {
     match action {
         OrganizerAction::SetSceneMode(_)
         | OrganizerAction::SelectSubject(_)
+        | OrganizerAction::RosterPage(_)
+        | OrganizerAction::ChooseRosterSlot(_)
         | OrganizerAction::Choose(_) => Some(OrganizerFeedback::Select),
         OrganizerAction::Inspect(_)
         | OrganizerAction::InspectSubjectEvidence
@@ -1420,14 +1514,14 @@ fn feedback(action: OrganizerAction) -> Option<OrganizerFeedback> {
 }
 
 fn action_available(action: OrganizerAction, state: &mut ActionState) -> bool {
-    if state.ui.interface_tour_open {
+    if state.position.touring() {
         return false;
     }
     if !visible(
         action,
         &state.client,
         &state.session,
-        &state.ui,
+        state.position.snapshot(),
         *state.view,
     ) {
         return false;
@@ -1440,7 +1534,7 @@ fn action_available(action: OrganizerAction, state: &mut ActionState) -> bool {
     .then(|| amount_editor::allocation(&state.client).err())
     .flatten();
     state.client.message = allocation_error
-        .unwrap_or_else(|| unavailable_message(action, &state.client, &state.session).into());
+        .unwrap_or_else(|| copy::unavailable_message(action, &state.client, &state.session).into());
     false
 }
 
@@ -1457,66 +1551,9 @@ fn pauses_playback(action: OrganizerAction) -> bool {
                 | OrganizerAction::ArchiveReport
                 | OrganizerAction::ArchiveWorkplace
                 | OrganizerAction::ArchiveOrganization
+                | OrganizerAction::OpenOrganizationWiki
                 | OrganizerAction::Refresh
         )
-}
-
-fn report_archive_target(client: &OrganizerClient, period: u64) -> Option<OrganizerArchiveTarget> {
-    use babylon_persistence::runtime_session::OrganizerReport;
-
-    let id = client.selected_evidence_id(period)?;
-    if let Some(observation) = client.lawful_evidence(id, period) {
-        return Some(match observation.report {
-            OrganizerReport::Partner { .. } => {
-                OrganizerArchiveTarget::PartnerOrganization(observation.subject_id)
-            }
-            _ => OrganizerArchiveTarget::Workplace,
-        });
-    }
-    (client.evidence.mode == EvidenceMode::Saved && client.draft.as_ref()?.references.contains(&id))
-        .then_some(OrganizerArchiveTarget::Browse)
-}
-
-fn open_archive(action: OrganizerAction, state: &mut ActionState, commands: &mut Commands) -> bool {
-    let ActionState {
-        client,
-        session,
-        ui,
-        view,
-        focus,
-        atlas,
-        selected,
-        ..
-    } = state;
-    let target = match action {
-        OrganizerAction::ArchiveOrganization => OrganizerArchiveTarget::Collective,
-        OrganizerAction::ArchiveSelection => match client.selected_subject {
-            Some(
-                OrganizerSubject::AidPartner(id)
-                | OrganizerSubject::WorkplaceCommittee(id)
-                | OrganizerSubject::NeighborhoodGroup(id),
-            ) => OrganizerArchiveTarget::PartnerOrganization(id),
-            Some(OrganizerSubject::Collective(_)) => OrganizerArchiveTarget::Collective,
-            _ => OrganizerArchiveTarget::Workplace,
-        },
-        OrganizerAction::ArchiveReport => {
-            let Some(target) = report_archive_target(client, session.viewed_tick) else {
-                return false;
-            };
-            target
-        }
-        _ => OrganizerArchiveTarget::Workplace,
-    };
-    if client.inspector == OrganizerInspector::Closed {
-        client.return_focus = focus.get();
-    }
-    selected.0 = atlas.index_of_fips("26163");
-    commands.trigger(OrganizerArchiveRequested { target });
-    client.inspector = OrganizerInspector::Closed;
-    **view = PrimaryView::Map;
-    ui.archive_open = true;
-    ui.history_open = false;
-    true
 }
 
 fn actions(
@@ -1525,8 +1562,8 @@ fn actions(
     fields: Query<(Entity, &AmountField)>,
     mut commands: Commands,
     mut observer_commands: MessageWriter<ObserverCommand>,
+    mut wiki: Option<MessageWriter<WikiPageRequested>>,
     mut qualification: Option<ResMut<HandlerReceipt>>,
-    mut navigation: Option<ResMut<NavigationHistory>>,
 ) {
     for (&action, message_id) in events.read_with_id() {
         if !action_available(action, &mut state) {
@@ -1535,95 +1572,30 @@ fn actions(
             }
             continue;
         }
-        let ActionState {
-            client,
-            session,
-            ui,
-            view,
-            focus,
-            atlas,
-            selected,
-            time,
-        } = &mut state;
-        let Some(action) = route_link(action, client, session.viewed_tick) else {
+        let period = state.session.viewed_tick;
+        let Some(action) = route_link(action, &mut state.client, period) else {
             continue;
         };
         if pauses_playback(action) {
-            session.pause_playback();
+            state.session.pause_playback();
         }
         if let Some(cue) = feedback(action) {
             commands.trigger(cue);
         }
-        match action {
-            OrganizerAction::Follow(_) => unreachable!("dated links were routed above"),
-            OrganizerAction::Open => open_organizer(view, ui, client, focus, atlas, selected),
-            OrganizerAction::SetSceneMode(mode) => client.scene_mode = mode,
-            OrganizerAction::SelectSubject(subject) => {
-                select_subject(subject, client, atlas, selected);
-            }
-            OrganizerAction::Choose(choice) => {
-                choose_approach(client, focus, time.elapsed_secs_f64(), choice);
-            }
-            OrganizerAction::FocusAmount(field) => {
-                if let Some((entity, _)) = fields.iter().find(|(_, value)| **value == field) {
-                    focus.set(entity, FocusCause::Navigated);
-                }
-            }
-            OrganizerAction::DraftFromReport => {
-                if !draft_from_report(client, session, focus, time.elapsed_secs_f64()) {
-                    continue;
-                }
-            }
-            OrganizerAction::Review => {
-                if !review_approach(client, session, focus) {
-                    continue;
-                }
-            }
-            OrganizerAction::Confirm => {
-                confirm_approach(client, session);
-                close_inspector(client, focus);
-            }
-            OrganizerAction::Advance => {
-                observer_commands.write(ObserverCommand::Step);
-            }
-            OrganizerAction::Refresh => {
-                client.status_due = true;
-            }
-            OrganizerAction::Inspect(inspector) => {
-                inspect(client, focus, inspector, session.viewed_tick);
-            }
-            OrganizerAction::InspectSubjectEvidence => {
-                if !client.open_selected_subject_reports(session.viewed_tick) {
-                    continue;
-                }
-                client.return_focus = focus.get();
-                client.inspector = OrganizerInspector::Evidence;
-            }
-            OrganizerAction::OpenReferences => {
-                open_references(client, focus);
-            }
-            OrganizerAction::PreviousEvidence
-            | OrganizerAction::NextEvidence
-            | OrganizerAction::KeepEvidence
-            | OrganizerAction::RemoveReference => {
-                change_evidence(action, client, session, time.elapsed_secs_f64());
-            }
-            OrganizerAction::ArchiveWorkplace
-            | OrganizerAction::ArchiveOrganization
-            | OrganizerAction::ArchiveReport
-            | OrganizerAction::ArchiveSelection => {
-                if !open_archive(action, &mut state, &mut commands) {
-                    continue;
-                }
-            }
-            OrganizerAction::CloseInspector => {
-                close_inspector(client, focus);
-            }
+        if !perform_action(
+            action,
+            &mut state,
+            &fields,
+            &mut commands,
+            &mut observer_commands,
+            &mut wiki,
+        ) {
+            continue;
         }
         if let Some(receipt) = qualification.as_deref_mut() {
             receipt.organizer_finished(message_id, true, &state.client);
         }
-        if let Some(navigation) = navigation.as_deref_mut() {
+        if let Some(navigation) = state.history.as_deref_mut() {
             record_navigation(action, navigation);
         }
     }
@@ -1652,12 +1624,139 @@ fn record_navigation(action: OrganizerAction, navigation: &mut NavigationHistory
     }
 }
 
-fn open_references(client: &mut OrganizerClient, focus: &InputFocus) {
-    if client.inspector == OrganizerInspector::Closed {
-        client.return_focus = focus.get();
+fn perform_action(
+    action: OrganizerAction,
+    state: &mut ActionState,
+    fields: &Query<(Entity, &AmountField)>,
+    commands: &mut Commands,
+    observer_commands: &mut MessageWriter<ObserverCommand>,
+    wiki: &mut Option<MessageWriter<WikiPageRequested>>,
+) -> bool {
+    let ActionState {
+        client,
+        session,
+        ui,
+        view,
+        focus,
+        atlas,
+        selected,
+        time,
+        navigate,
+        position,
+        history: _,
+    } = state;
+    match action {
+        OrganizerAction::Follow(_) => unreachable!("dated links were routed above"),
+        OrganizerAction::Open => {
+            open_organizer(view, ui, client, focus, atlas, selected);
+            if position.world_live() {
+                navigate.write(Navigate::ClosePopover);
+            }
+        }
+        OrganizerAction::SetSceneMode(mode) => client.scene_mode = mode,
+        OrganizerAction::SelectSubject(subject) => {
+            select_subject(subject, client, atlas, selected, session, commands);
+        }
+        OrganizerAction::ShowAidPartners => {
+            commands.trigger(crate::observer_map3d::FrameOrganizerCounties(
+                client
+                    .known_aid_partners(session)
+                    .iter()
+                    .filter_map(partner_map::county)
+                    .collect(),
+            ));
+        }
+        OrganizerAction::PreparePartnerOffer => {
+            if let Some(partner) = client.selected_aid_partner(session) {
+                let choice = partner_map::choice(partner.kind);
+                choose_approach(client, focus, time.elapsed_secs_f64(), choice);
+            }
+        }
+        OrganizerAction::Choose(choice) => {
+            choose_approach(client, focus, time.elapsed_secs_f64(), choice);
+        }
+        OrganizerAction::RosterPage(_) | OrganizerAction::ChooseRosterSlot(_) => {
+            let now = time.elapsed_secs_f64();
+            return super::county::perform_control(action, client, |client, choice| {
+                choose_approach(client, focus, now, choice);
+            });
+        }
+        OrganizerAction::FocusAmount(field) => {
+            if let Some((entity, _)) = fields.iter().find(|(_, value)| **value == field) {
+                focus.set(entity, FocusCause::Navigated);
+            }
+        }
+        OrganizerAction::DraftFromReport => {
+            return draft_from_report(client, session, focus, time.elapsed_secs_f64());
+        }
+        OrganizerAction::Review => {
+            return review_approach(client, session, focus);
+        }
+        OrganizerAction::Confirm => {
+            confirm_approach(client, session);
+            close_inspector(client, focus);
+        }
+        OrganizerAction::Advance => {
+            observer_commands.write(ObserverCommand::Step);
+        }
+        OrganizerAction::Refresh => {
+            client.status_due = true;
+        }
+        OrganizerAction::Inspect(_)
+        | OrganizerAction::InspectSubjectEvidence
+        | OrganizerAction::OpenReferences => {
+            return perform_inspection(action, client, session, focus);
+        }
+        OrganizerAction::PreviousEvidence
+        | OrganizerAction::NextEvidence
+        | OrganizerAction::KeepEvidence
+        | OrganizerAction::RemoveReference => {
+            change_evidence(action, client, session, time.elapsed_secs_f64());
+        }
+        OrganizerAction::ArchiveWorkplace
+        | OrganizerAction::ArchiveOrganization
+        | OrganizerAction::ArchiveReport
+        | OrganizerAction::ArchiveSelection => {
+            return archive_nav::open_archive(action, state, commands);
+        }
+        OrganizerAction::OpenOrganizationWiki => {
+            return archive_nav::open_organization_wiki(state, commands, wiki);
+        }
+        OrganizerAction::CloseInspector => {
+            close_inspector(client, focus);
+        }
     }
-    client.inspector = OrganizerInspector::Evidence;
-    client.open_saved_references();
+    true
+}
+
+/// Opens the inspector an inspection action names; false when the subject has no report to show.
+fn perform_inspection(
+    action: OrganizerAction,
+    client: &mut OrganizerClient,
+    session: &ObserverSession,
+    focus: &InputFocus,
+) -> bool {
+    match action {
+        OrganizerAction::Inspect(inspector) => {
+            inspect(client, focus, inspector, session.viewed_tick);
+        }
+        OrganizerAction::InspectSubjectEvidence => {
+            if !client.open_selected_subject_reports(session.viewed_tick) {
+                return false;
+            }
+            client.return_focus = focus.get();
+            client.inspector = OrganizerInspector::Evidence;
+        }
+        OrganizerAction::OpenReferences => {
+            if client.inspector == OrganizerInspector::Closed {
+                client.return_focus = focus.get();
+            }
+            client.inspector = OrganizerInspector::Evidence;
+            client.open_saved_references();
+        }
+        _ => unreachable!("only inspection actions are routed here"),
+    }
+    true
 }
 
 fn inspect(
@@ -1725,7 +1824,6 @@ fn open_organizer(
     selected.0 = atlas.index_of_fips("26163");
     ui.archive_open = false;
     ui.history_open = false;
-    ui.disclosure = None;
     if let Some(entity) = client.return_focus.take() {
         focus.set(entity, FocusCause::Navigated);
     }
@@ -1736,9 +1834,21 @@ fn select_subject(
     client: &mut OrganizerClient,
     atlas: &crate::atlas::CountyAtlas,
     selected: &mut crate::map::SelectedCounty,
+    session: &ObserverSession,
+    commands: &mut Commands,
 ) {
     client.selected_subject = Some(subject);
-    selected.0 = atlas.index_of_fips("26163");
+    let county = if let OrganizerSubject::AidPartner(_) = subject {
+        client
+            .selected_aid_partner(session)
+            .and_then(partner_map::county)
+    } else {
+        Some("26163".parse().expect("Wayne organizer home GEOID"))
+    };
+    selected.0 = county.and_then(|county| atlas.index_of_fips(county.as_str()));
+    if let Some(county) = county {
+        commands.trigger(crate::observer_map3d::FrameOrganizerCounties(vec![county]));
+    }
 }
 
 fn choose_approach(
@@ -1755,7 +1865,10 @@ fn choose_approach(
     client.message = amount_editor::reconcile(client).err().unwrap_or_default();
     if matches!(
         client.inspector,
-        OrganizerInspector::Direction | OrganizerInspector::Practices
+        OrganizerInspector::Direction
+            | OrganizerInspector::Practices
+            | OrganizerInspector::Hearing
+            | OrganizerInspector::CountyRoster
     ) {
         client.inspector = OrganizerInspector::Closed;
         if let Some(entity) = client.return_focus.take() {
@@ -1817,62 +1930,12 @@ fn change_evidence(
     }
 }
 
-fn unavailable_message(
-    action: OrganizerAction,
-    client: &OrganizerClient,
-    session: &ObserverSession,
-) -> &'static str {
-    match action {
-        OrganizerAction::Advance => {
-            if let ControlAvailability::Disabled(reason) =
-                crate::observer_controls::availability(ObserverCommand::Step, session)
-            {
-                return reason;
-            }
-        }
-        OrganizerAction::KeepEvidence => {
-            return client
-                .can_keep_evidence(session)
-                .err()
-                .unwrap_or("This report cannot be retained.");
-        }
-        OrganizerAction::RemoveReference => {
-            return client
-                .can_remove_reference(session)
-                .err()
-                .unwrap_or("No saved reference is selected.");
-        }
-        OrganizerAction::PreviousEvidence | OrganizerAction::NextEvidence => {
-            return "No other report is available in that direction.";
-        }
-        _ => {}
-    }
-    if session.viewed_tick != session.durable_tick {
-        "Return Live before changing the organization's commitments."
-    } else if session.phase == SessionPhase::Complete {
-        "This campaign is complete. Its reports and practice receipts remain available."
-    } else if client
-        .pending
-        .as_ref()
-        .is_some_and(|pending| pending.kind == RequestKind::Submit)
-    {
-        "Waiting for durable acceptance of this ruling. Refresh its status after the response."
-    } else if client.commitment.is_some() {
-        "A ruling is already accepted for this period. Advance or inspect its status."
-    } else if matches!(action, OrganizerAction::Choose(OrganizerChoice::Collect))
-        || client.choice() == OrganizerChoice::Collect
-    {
-        if client
-            .collection_preview()
-            .is_some_and(|terms| terms.cash_consent == OrganizerGiftConsent::Refuse)
-        {
-            "The household independently refused cash consent. Other work does not grant that permission."
-        } else {
-            "Refresh the current attributed collection terms before reviewing this ruling."
-        }
-    } else {
-        "Wait for the committed situation or review the selected approach."
-    }
+/// The shell state that opening the evidence reader changes.
+#[derive(SystemParam)]
+struct EvidenceShell<'w> {
+    ui: ResMut<'w, ObserverUiState>,
+    position: Navigation<'w>,
+    navigate: MessageWriter<'w, Navigate>,
 }
 
 fn open_evidence(
@@ -1881,14 +1944,16 @@ fn open_evidence(
     mut view: ResMut<PrimaryView>,
     focus: Res<InputFocus>,
     mut session: ResMut<ObserverSession>,
-    mut ui: ResMut<ObserverUiState>,
+    mut shell: EvidenceShell,
     mut navigation: Option<ResMut<NavigationHistory>>,
 ) {
-    if session.organizer_enabled && !ui.interface_tour_open {
+    if session.organizer_enabled && !shell.position.touring() {
         session.pause_playback();
-        ui.archive_open = false;
-        ui.history_open = false;
-        ui.disclosure = None;
+        shell.ui.archive_open = false;
+        shell.ui.history_open = false;
+        if shell.position.world_live() {
+            shell.navigate.write(Navigate::ClosePopover);
+        }
         client.return_focus = focus.get();
         client.inspector = OrganizerInspector::Evidence;
         client.open_evidence_reports(session.viewed_tick);
@@ -1902,14 +1967,12 @@ fn open_evidence(
 fn escape(
     keys: Res<ButtonInput<KeyCode>>,
     client: Res<OrganizerClient>,
-    ui: Res<ObserverUiState>,
+    position: Navigation,
     view: Res<PrimaryView>,
     mut claimed: ResMut<ObserverKeyboardClaim>,
     mut actions: MessageWriter<OrganizerAction>,
 ) {
-    if !ui.menu_open
-        && !ui.splash_visible
-        && !ui.comparison_open
+    if position.world_live()
         && *view == PrimaryView::Organizer
         && client.inspector != OrganizerInspector::Closed
         && keys.just_pressed(KeyCode::Escape)
@@ -1926,7 +1989,7 @@ struct NotesInput<'w> {
     client: ResMut<'w, OrganizerClient>,
     session: Res<'w, ObserverSession>,
     time: Res<'w, Time>,
-    ui: Res<'w, ObserverUiState>,
+    position: Navigation<'w>,
 }
 
 fn notes_input(
@@ -1940,7 +2003,7 @@ fn notes_input(
         mut client,
         session,
         time,
-        ui,
+        position,
     } = input;
     let Some(entity) = focus.get() else {
         return;
@@ -1948,7 +2011,7 @@ fn notes_input(
     let Ok(target) = fields.get(entity) else {
         return;
     };
-    if ui.interface_tour_open
+    if position.touring()
         || !target.available
         || target.context != Some(session.context())
         || event.original_event_target() != entity
@@ -2066,9 +2129,7 @@ struct Paint<'w, 's> {
 fn paint(scope: Scope, focus: Res<InputFocus>, mut paint: Paint) {
     let primary = *scope.view == PrimaryView::Organizer
         && scope.session.organizer_enabled
-        && !scope.ui.menu_open
-        && !scope.ui.splash_visible
-        && !scope.ui.comparison_open;
+        && scope.position.world_live();
     paint_layout(&scope, primary, &mut paint);
     if scope.client.is_changed()
         || scope.session.is_changed()
@@ -2134,6 +2195,16 @@ fn paint_layout(scope: &Scope, primary: bool, paint: &mut Paint) {
 fn inspector_text(client: &OrganizerClient, session: &ObserverSession) -> (String, String) {
     let (inspector_title, mut inspector_body) =
         presentation::inspector(client, session.viewed_tick);
+    if client.inspector == OrganizerInspector::Hearing {
+        let historical = session.viewed_tick != session.durable_tick;
+        inspector_body = client.view.as_ref().map_or_else(String::new, |view| {
+            if super::hearing::has_entry(client, session) {
+                super::hearing::notice(view, session.viewed_tick, !historical)
+            } else {
+                "No hearing record is available for this period.".into()
+            }
+        });
+    }
     if client.inspector == OrganizerInspector::Relationships {
         if let Some((OrganizerBodyDisclosure::Partial(part), body_scope)) = client.body_for(session)
         {
@@ -2144,6 +2215,42 @@ fn inspector_text(client: &OrganizerClient, session: &ObserverSession) -> (Strin
         }
     }
     (inspector_title, inspector_body)
+}
+
+/// The terms of one approach: the full terms and the draft's detail for the selected approach,
+/// the compact terms for any other.
+fn approach_text(
+    scope: &Scope,
+    comparison: Option<&ChoiceComparison>,
+    choice: OrganizerChoice,
+) -> String {
+    let current = scope
+        .client
+        .view
+        .as_ref()
+        .filter(|view| view.period == scope.session.viewed_tick);
+    let term = comparison.and_then(|comparison| {
+        comparison
+            .all_practices
+            .iter()
+            .find(|term| term.choice == choice)
+    });
+    let (Some(view), Some(term)) = (current, term) else {
+        return if current.is_some() {
+            String::new()
+        } else {
+            "Awaiting current terms".into()
+        };
+    };
+    if choice == scope.client.choice() {
+        format!(
+            "{}\n\nDetails · selected draft\n{}",
+            copy::terms(view, term),
+            presentation::client_approach(&scope.client, view, choice)
+        )
+    } else {
+        copy::compact_terms(view, term)
+    }
 }
 
 fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
@@ -2159,6 +2266,7 @@ fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
         FocusState::Unfocused
     };
     let comparison = workspace::comparison(&scope.client, &scope.session);
+    let roster = super::county::roster_lines(&scope.client);
     for (part, mut text) in &mut paint.texts {
         let value = match part {
             TextPart::Title => scope.client.view.as_ref().map_or_else(|| "Wayne Organizing Collective".into(), |view| view.organization_label.clone()),
@@ -2173,28 +2281,7 @@ fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
                     "No further period remains. Inspect our practice history and retained reports."
                         .into()
                 } else {
-                    comparison
-                        .as_ref()
-                        .and_then(|comparison| {
-                            comparison
-                                .all_practices
-                                .iter()
-                                .find(|term| term.choice == *choice)
-                        })
-                        .map_or_else(String::new, |term| {
-                            if *choice == scope.client.choice() {
-                                let detail =
-                                    scope.client.view.as_ref().map_or_else(String::new, |view| {
-                                        presentation::client_approach(&scope.client, view, *choice)
-                                    });
-                                format!(
-                                    "{}\n\nDetails · selected draft\n{detail}",
-                                    copy::terms(term)
-                                )
-                            } else {
-                                copy::compact_terms(term)
-                            }
-                        })
+                    approach_text(scope, comparison.as_ref(), *choice)
                 }
             }
             TextPart::ChoiceMarker(choice) => {
@@ -2241,6 +2328,7 @@ fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
                 else { draft.notes.display(note_focus) }
             }),
             TextPart::InspectorTitle => inspector_title.clone(), TextPart::InspectorBody => inspector_body.clone(),
+            TextPart::RosterLine(slot) => roster.get(usize::from(*slot)).cloned().unwrap_or_default(),
         };
         if text.0 != value {
             text.0 = value;
@@ -2248,17 +2336,62 @@ fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
     }
 }
 
+fn button_selected(action: OrganizerAction, client: &OrganizerClient) -> bool {
+    match action {
+        OrganizerAction::Choose(choice) => choice == client.choice(),
+        OrganizerAction::SetSceneMode(mode) => mode == client.scene_mode,
+        OrganizerAction::SelectSubject(subject) => Some(subject) == client.selected_subject,
+        OrganizerAction::ChooseRosterSlot(slot) => super::county::slot_selected(client, slot),
+        OrganizerAction::Follow(link) => {
+            matches!(link.destination, Destination::Subject(subject) if Some(subject) == client.selected_subject)
+        }
+        _ => false,
+    }
+}
+
+fn button_background(
+    paper: Option<&PaperAction>,
+    interaction: Interaction,
+    available: bool,
+    highlighted: bool,
+    accent: Color,
+) -> Color {
+    if paper.is_some() {
+        if !available || interaction == Interaction::Pressed {
+            theme::INK
+        } else {
+            theme::PANEL
+        }
+    } else if !available {
+        theme::INK
+    } else if interaction == Interaction::Pressed {
+        accent.with_alpha(0.10)
+    } else if interaction == Interaction::Hovered {
+        accent.with_alpha(0.08)
+    } else if highlighted {
+        accent.with_alpha(0.04)
+    } else {
+        theme::PANEL
+    }
+}
+
 fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
     for (button, paper, interaction, mut node, mut background, mut border) in &mut *buttons {
         if matches!(
             button.0,
-            OrganizerAction::FocusAmount(_) | OrganizerAction::DraftFromReport
+            OrganizerAction::FocusAmount(_)
+                | OrganizerAction::DraftFromReport
+                | OrganizerAction::PreparePartnerOffer
+                | OrganizerAction::Inspect(OrganizerInspector::Hearing)
+                | OrganizerAction::Choose(OrganizerChoice::InviteToHearing(_))
+                | OrganizerAction::RosterPage(_)
+                | OrganizerAction::ChooseRosterSlot(_)
         ) {
             node.display = if visible(
                 button.0,
                 &scope.client,
                 &scope.session,
-                &scope.ui,
+                scope.position.snapshot(),
                 *scope.view,
             ) {
                 Display::Flex
@@ -2280,12 +2413,10 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
             button.0,
             &scope.client,
             &scope.session,
-            &scope.ui,
+            scope.position.snapshot(),
             *scope.view,
         ) && enabled(button.0, &scope.client, &scope.session);
-        let selected = matches!(button.0, OrganizerAction::Choose(choice) if choice == scope.client.choice())
-            || matches!(button.0, OrganizerAction::SetSceneMode(mode) if mode == scope.client.scene_mode)
-            || matches!(button.0, OrganizerAction::SelectSubject(subject) if Some(subject) == scope.client.selected_subject);
+        let selected = button_selected(button.0, &scope.client);
         let next_action = available
             && match button.0 {
                 OrganizerAction::Review => scope.client.preview.is_none(),
@@ -2294,23 +2425,13 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
                 _ => false,
             };
         let accent = super::action_style::accent(button.0);
-        let color = if paper.is_some() {
-            if !available || *interaction == Interaction::Pressed {
-                theme::INK
-            } else {
-                theme::PANEL
-            }
-        } else if !available {
-            theme::INK
-        } else if *interaction == Interaction::Pressed {
-            accent.with_alpha(0.10)
-        } else if *interaction == Interaction::Hovered {
-            accent.with_alpha(0.08)
-        } else if selected || next_action {
-            accent.with_alpha(0.04)
-        } else {
-            theme::PANEL
-        };
+        let color = button_background(
+            paper,
+            *interaction,
+            available,
+            selected || next_action,
+            accent,
+        );
         background.set_if_neq(BackgroundColor(color));
         border.set_if_neq(BorderColor::all(if !available {
             theme::GRAY.with_alpha(0.3)
@@ -2337,7 +2458,7 @@ fn paint_button_markers(
             button.0,
             &scope.client,
             &scope.session,
-            &scope.ui,
+            scope.position.snapshot(),
             *scope.view,
         ) && enabled(button.0, &scope.client, &scope.session);
         let marker = match (available, *interaction == Interaction::Hovered) {
@@ -2376,6 +2497,11 @@ fn normalize_history_inspector(
 }
 
 pub(super) fn install(app: &mut App) {
+    app.add_systems(Update, partner_map::paint.in_set(ObserverSet::Paint));
+    app.add_systems(
+        Update,
+        super::county::paint_labels.in_set(ObserverSet::Paint),
+    );
     board::install(app);
     amount_editor::install(app);
     report_view::install(app);
@@ -2416,8 +2542,16 @@ pub(super) fn install(app: &mut App) {
 
 #[cfg(test)]
 pub(crate) fn install_evidence_observer_for_test(app: &mut App) {
-    app.add_observer(open_evidence);
+    app.add_message::<Navigate>().add_observer(open_evidence);
 }
+
+#[cfg(test)]
+#[path = "hearing_tests.rs"]
+mod hearing_tests;
+
+#[cfg(test)]
+#[path = "county_tests.rs"]
+pub(in crate::organizer) mod county_tests;
 
 #[cfg(test)]
 #[path = "report_reading_tests.rs"]
@@ -2446,7 +2580,7 @@ mod historical_status_tests;
 pub(crate) mod tests {
     use super::super::draft::OrganizerDraft;
     use super::super::editor::NoteEditor;
-    use crate::navigation::{NavigationAction, NavigationButton};
+    use crate::visit_history::{NavigationAction, NavigationButton};
     use babylon_persistence::runtime_session::OrganizerAllocation;
 
     use super::super::OrganizerCommand;
@@ -3726,7 +3860,7 @@ pub(crate) mod tests {
         if let Some(view) = client.view.as_mut() {
             let national: OrganizerSnapshot = serde_json::from_str(include_str!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
-                "/../babylon-persistence/tests/fixtures/national_organizer_opening_v19.json"
+                "/../babylon-persistence/tests/fixtures/national_organizer_opening_v20.json"
             )))
             .expect("captured national opening");
             if viewport.x > 1400 {
@@ -3768,12 +3902,11 @@ pub(crate) mod tests {
             .insert_resource(client)
             .insert_resource(session)
             .insert_resource(ObserverUiState {
-                menu_open: false,
-                splash_visible: false,
                 larger_interface: larger,
                 ..default()
             })
             .insert_resource(PrimaryView::Organizer)
+            .add_message::<crate::navigation::Navigate>()
             .init_resource::<InputFocus>()
             .add_systems(Startup, spawn)
             .init_resource::<RenderedScene>()
@@ -3786,8 +3919,10 @@ pub(crate) mod tests {
         board::install(&mut app);
         amount_editor::install(&mut app);
         report_view::install(&mut app);
+        app.add_plugins(crate::navigation::NavigationPlugin);
         app.finish();
         app.cleanup();
+        crate::navigation::support::place_at(&mut app, NavigationSnapshot::in_game());
         app.update();
         {
             let world = app.world_mut();
@@ -4163,11 +4298,19 @@ pub(crate) mod tests {
         let mut app = measured_board(UVec2::new(1366, 768), 1.0, false, false);
         let (reading, hint) = {
             let world = app.world_mut();
+            // The period dispatch also scrolls now that the county entry buttons share its panel.
+            let dossier = world
+                .query::<(&TextPart, &ChildOf)>()
+                .iter(world)
+                .find_map(|(part, parent)| {
+                    matches!(part, TextPart::Situation).then_some(parent.parent())
+                })
+                .expect("the dossier reading region");
             let mut hints = world.query::<(Entity, &ScrollHint, &Text)>();
             hints
                 .iter(world)
                 .find_map(|(entity, hint, text)| {
-                    text.0.contains("More below").then_some((hint.0, entity))
+                    (hint.0 == dossier && text.0.contains("More below")).then_some((hint.0, entity))
                 })
                 .expect("the clipped dossier must show a persistent scroll cue")
         };
@@ -4384,7 +4527,8 @@ pub(crate) mod tests {
             .expect("dispatch panel")
             .parent();
         assert!(
-            workspace_rect(&app, panel).height() < 120.0,
+            // The four county entry buttons add a wrapping row to the compact panel.
+            workspace_rect(&app, panel).height() < 200.0,
             "opening copy should not reserve a full decision-sized panel: {:?}",
             workspace_rect(&app, panel)
         );
@@ -4832,7 +4976,7 @@ pub(crate) mod tests {
                 .expect("embedded reading face")
         };
         let snapshot: OrganizerSnapshot = serde_json::from_str(include_str!(
-            "../../../babylon-persistence/tests/fixtures/national_organizer_pending_v19.json"
+            "../../../babylon-persistence/tests/fixtures/national_organizer_pending_v20.json"
         ))
         .expect("actual national pending remote aid");
         {
@@ -5093,6 +5237,9 @@ pub(crate) mod tests {
                 receipts: Vec::new(),
                 positions: Vec::new(),
                 aid_partners: vec![],
+                hearing: None,
+                hearing_receipt: None,
+                hearing_review: None,
                 aid_options: Vec::new(),
             }),
             ..default()
@@ -5115,11 +5262,7 @@ pub(crate) mod tests {
         .insert_resource(session)
         .insert_resource(client)
         .insert_resource(PrimaryView::Organizer)
-        .insert_resource(ObserverUiState {
-            menu_open: false,
-            splash_visible: false,
-            ..default()
-        })
+        .init_resource::<ObserverUiState>()
         .insert_resource(
             CountyAtlas::parse(include_bytes!(concat!(
                 env!("CARGO_MANIFEST_DIR"),
@@ -5133,6 +5276,7 @@ pub(crate) mod tests {
         .init_resource::<ObserverKeyboardClaim>()
         .init_resource::<ArchiveRequests>()
         .add_message::<ObserverCommand>()
+        .add_message::<crate::navigation::Navigate>()
         .add_systems(
             Update,
             crate::observer_ui::keyboard.before(ObserverSet::Input),
@@ -5140,8 +5284,9 @@ pub(crate) mod tests {
         .add_observer(record_archive_request);
         install(&mut app);
         app.init_resource::<ObserverFocusPolicy>()
-            .add_plugins(crate::navigation::NavigationPlugin);
+            .add_plugins(crate::visit_history::VisitHistoryPlugin);
         crate::observer_ui::install_shell_focus_policy(&mut app);
+        crate::navigation::support::place_at(&mut app, NavigationSnapshot::in_game());
         let focus = app.world_mut().spawn_empty().id();
         app.world_mut()
             .resource_mut::<InputFocus>()
@@ -5217,6 +5362,7 @@ pub(crate) mod tests {
 
     pub(super) fn preview_for(command: &OrganizerCommand) -> OrganizerPreview {
         OrganizerPreview {
+            review: None,
             allocation: command.allocation,
             choice: command.choice,
             current_period: command.expected_period,
@@ -5244,7 +5390,7 @@ pub(crate) mod tests {
         assert!(session.installed(&context));
     }
 
-    fn press_named(app: &mut App, label: &str) {
+    pub(super) fn press_named(app: &mut App, label: &str) {
         if label == "Back" {
             let entity = {
                 let world = app.world_mut();
@@ -5269,16 +5415,16 @@ pub(crate) mod tests {
                     })
                     .expect("visible native Back control")
             };
-            *app.world_mut()
-                .get_mut::<Interaction>(entity)
-                .expect("native Back interaction") = Interaction::Pressed;
+            app.world_mut().trigger(crate::ui::primary_click(entity));
             app.update();
-            *app.world_mut()
-                .get_mut::<Interaction>(entity)
-                .expect("native Back survives the panel closure") = Interaction::None;
+            assert!(
+                app.world().get_entity(entity).is_ok(),
+                "native Back survives the panel closure"
+            );
             app.update();
             return;
         }
+        let position = crate::navigation::support::position(app);
         let world = app.world_mut();
         let action = world
             .query::<(&ActionButton, &Children)>()
@@ -5299,7 +5445,7 @@ pub(crate) mod tests {
                 action,
                 world.resource::<OrganizerClient>(),
                 world.resource::<ObserverSession>(),
-                world.resource::<ObserverUiState>(),
+                position,
                 *world.resource::<PrimaryView>(),
             )
             && world.resource::<OrganizerClient>().inspector == OrganizerInspector::Closed
@@ -5313,7 +5459,7 @@ pub(crate) mod tests {
         app.update();
     }
 
-    fn painted_text(app: &mut App, inspector: bool) -> String {
+    pub(super) fn painted_text(app: &mut App, inspector: bool) -> String {
         let world = app.world_mut();
         world
             .query::<(&TextPart, &Text)>()
@@ -6563,3 +6709,7 @@ pub(crate) mod tests {
 #[cfg(test)]
 #[path = "reading_pause_tests.rs"]
 mod reading_pause_tests;
+
+#[cfg(test)]
+#[path = "navigation_intent_tests.rs"]
+mod navigation_intent_tests;

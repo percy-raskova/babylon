@@ -1,0 +1,98 @@
+ADR336_host_policy_v15:
+  status: accepted
+  date: '2026-11-29'
+  title: Babylon gets a second Cargo build lane on the fast disk
+  issue: PER-368
+  evidence_class: Designed
+  context: |
+    On 29 November 2026 the Director typed: "can you run a parallel build
+    slot?". Asked by dialog whether to build it, they picked "Build the second
+    lane (Recommended)": "I write and test a new policy version: a second build
+    folder on the fast disk for my checkout; the wiki session keeps the present
+    one. By my estimate two to three hours with no building on my side (I have
+    not yet read the installer whole), then one install. If the install goes
+    wrong, no checkout can build until I put it right; I test on my own checkout
+    first. The pay fight's first build starts after it."
+
+    The question shown with it said, among other things: "Both lanes would
+    stay inside today's limit of 8 processors and 20 GB of memory, so the
+    machine is no less protected. But it means a new version of the machine's
+    build policy, installed for every checkout at once, the wiki session's
+    included. I have changed nothing. Should I build it?"
+
+    Under policy v14 every Babylon checkout leases one intermediate directory,
+    $CODEX_RUST_BUDGET_ROOT/slot/build on /media/user/data (ADR292). A build in
+    another checkout waits for the lease and then empties the directory, so two
+    sessions cannot keep warm builds at once.
+  decision: |
+    CODEX_RUST_HOST_POLICY_VERSION is 15. The three slice units change only
+    their version marker. No limit changes: not the CPU quota, the memory
+    limits, the eight-job limit, the 64 GiB budget or the 40 GiB reserve.
+
+    policy.sh gains four constants. CODEX_RUST_BABYLON_LANE_B_MOUNT is
+    /media/user/dev-ssd. CODEX_RUST_BABYLON_LANE_B_ROOT is
+    codex-cache/cargo-worktree-budget/babylon-b on that mount, and
+    CODEX_RUST_BABYLON_LANE_B_OWNERS is
+    codex-cache/cargo-worktree-budget/babylon-b.owners beside it.
+    CODEX_RUST_LANE_OWNERS_MAX_BYTES is 4096.
+
+    Which lane a checkout leases is host data, not policy. The owners file
+    lists, one a line, the physical absolute root of each checkout that leases
+    lane b. codex_rust_babylon_lane_for_checkout prints a when there is no
+    owners file, b when a line equals the checkout's root byte for byte, and a
+    otherwise. Lines are compared as strings and never parsed or evaluated, so
+    blank lines and lines starting with # never match. A prefix or a suffix of
+    the root, the root with a trailing slash or a carriage return, does not
+    match. The file must be a readable regular file, not a symlink, of at most
+    4096 bytes. Anything else fails closed for every Babylon checkout: the
+    dispatcher exits 69 and names the file.
+
+    Lane a is policy v14 byte for byte. A checkout that is not in the owners
+    file receives the same root, mount, arguments to the budget program,
+    environment and dry-run lines as under v14, and cannot tell v15 from v14.
+
+    Lane b leases $CODEX_RUST_BABYLON_LANE_B_ROOT with --mount
+    $CODEX_RUST_BABYLON_LANE_B_MOUNT. Its Cargo build directory is that root's
+    slot/build, and nested coverage uses its llvm-cov-target. Both lanes share
+    the slice, the job limit, the sccache directory and socket, the tools root,
+    the budget and the reserve.
+
+    The tools and caches are checked on the Babylon mount as today. The lane's
+    build path is checked as a physical path on the lane's own mount, which
+    must be a mountpoint. The dry run prints the same keys as v14, and
+    build_dir shows the lane's directory. tools/rust_build_budget.sh, the
+    operator's inventory, and the Codex environment's setup read the
+    checkout's own lane.
+  rejected:
+    - A cargo outside the dispatcher with its own target directory, because it evades the limits that protect the machine.
+    - Raising the slice's limits for two lanes, because the ruling keeps today's totals.
+    - A checkout's path written into the tracked policy, because that puts a host fact in a repository file and needs a new version for every new worktree.
+    - The lane named by an environment variable, because any cargo started outside mise would fall back to lane a and empty the other session's directory.
+    - Fewer jobs in lane b by policy, because .mise.toml asks for eight in every checkout and the dispatcher refuses a request above a limit; a checkout that wants fewer asks for fewer.
+  partially_supersedes:
+    - ADR292_bounded_cargo_intermediates (its single intermediate directory on the media mount, now lane a of two leased lanes)
+    - ADR311_host_policy_v14 (its policy version 14 and its unchanged cargo-worktree-budget storage, for Babylon's build directories)
+  deployment_limits: |
+    This decision records Babylon's v15 bytes only; NNSims has not adopted or
+    qualified this bundle. It does not assert that the real host has been
+    upgraded or that an owners file exists. Until both happen every Babylon
+    checkout leases lane a, exactly as under v14. Once v15 is installed, the
+    v14 installer refuses to downgrade the host.
+  verification: |
+    The host policy contract runs the archived v14 dispatcher and the v15
+    dispatcher from one host directory against one fixture checkout, with the
+    same fakes, and compares every argument and the whole environment that
+    reach systemd-run, the budget program and the real Cargo, and every
+    dry-run line, for ten commands. Without an owners file and with an owners
+    file that lists only non-matching lines, v15 equals v14. For a listed
+    checkout v15 equals v14 once lane b's root is written as lane a's. The
+    contract also checks lane b's build directory, root and mount, nested
+    coverage in each lane, each non-matching line, a 4096-byte owners file,
+    and the refusals of a symlink, a directory, an unreadable file and a file
+    over the bound, each exiting 69 and naming the file. It refuses lane b
+    storage that is not a mountpoint, lies on another mount, or resolves
+    through a symlink; where user namespaces are permitted, lane b's root lies
+    on a tmpfs mount of its own. Isolated installer fixtures upgrade original
+    v12, v13 and v14 installs to v15, preserve each installed directory, and
+    refuse a later v12, v13 or v14 install and a divergent v15. A repository
+    test pins every v15 bundle file by SHA-256.

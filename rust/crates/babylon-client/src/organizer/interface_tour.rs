@@ -11,4 +11,6 @@ mod tests;
 mod view;
 
 pub(super) use runtime::install;
+#[cfg(test)]
+pub(crate) use runtime::TourControl;
 pub(crate) use runtime::{settings_button, TourRoot};

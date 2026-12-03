@@ -10,6 +10,7 @@ use super::material_world;
 use super::phase_order;
 use super::replay_session;
 use super::world_hash;
+use crate::material_replay::MaterialBaseError;
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerOutcome;
 
@@ -58,6 +59,7 @@ use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_graph::working_copy::DetachedCopy;
 
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId, RngSeedContext};
+use babylon_material_circuit::MaterialCatalog;
 
 use std::collections::{HashMap, HashSet};
 
@@ -597,6 +599,7 @@ pub(crate) fn build_shared_load_inputs(
 ) -> Result<SharedLoadInputs, PrepareError> {
     let fields = seed_implicit_edge_strength_fields(scenario)?;
     let types = TypeEnv {
+        membership_fields: scenario.membership_fields.clone(),
         fields,
         exemptions: &[],
     };
@@ -2089,6 +2092,39 @@ where
     })
 }
 
+/// Runs the county's period on the material candidate, which must carry the captured county
+/// administration.
+fn run_county_review<C>(
+    identity: &ExecutionIdentity<'_, C>,
+    candidate: Option<&mut PreparedMaterialWorld>,
+    catalog: Option<&MaterialCatalog>,
+) -> Result<(), TickTransactionError> {
+    let candidate = candidate.ok_or_else(|| {
+        transaction_error(
+            identity,
+            "County review requires a material candidate".to_owned(),
+        )
+    })?;
+    if candidate.county_review_opening().is_none() {
+        return Err(transaction_error(
+            identity,
+            "County review needs a captured county administration".to_owned(),
+        ));
+    }
+    let catalog = catalog.ok_or_else(|| {
+        transaction_error(
+            identity,
+            "County review requires a material catalog".to_owned(),
+        )
+    })?;
+    crate::material_world::county_review_execution::resolve(
+        candidate,
+        catalog,
+        identity.stable_resolver(),
+    )
+    .map_err(|error| transaction_error(identity, format!("County review refused: {error}")))
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one governed causal schedule; extraction would hide the phase order phase_order.rs enumerates"
@@ -2125,6 +2161,7 @@ where
     let mut organizer_reduced = None;
     let mut organizer_completed = false;
     let mut city_pd_completed = false;
+    let mut county_completed = false;
     for (id, loaded) in &prepared.rules {
         if loaded.execution == RuleExecution::MaterialCycle {
             // The closed body spends its entire fixed invocation budget.
@@ -2150,12 +2187,11 @@ where
                 enums: &prepared.enums,
                 resolver,
             };
-            let (candidate, effects) =
-                inputs
-                    .prepare(&mut working_graph, context, tick)
-                    .map_err(|error| {
-                        TickTransactionError::Replay(ReplayTickError::MaterialBase(error))
-                    })?;
+            let close = inputs
+                .prepare(&mut working_graph, context, tick)
+                .map_err(|error| {
+                    TickTransactionError::Replay(ReplayTickError::MaterialBase(error))
+                })?;
             audit_receipts.push(AuditReceipt {
                 rule_id: id.clone(),
                 role: loaded.contract.role,
@@ -2163,17 +2199,17 @@ where
                 ordinal: 0,
                 effect: babylon_bsl::causal_contract::EffectSignature::MaterialCycle,
             });
-            if let Some(effects) = effects {
-                working_sink.events.extend(
-                    effects
-                        .committed_events()
-                        .iter()
-                        .map(CommittedEvent::sink_record),
-                );
-                audit_receipts.extend_from_slice(effects.audit_receipts());
-                committed_events.extend_from_slice(effects.committed_events());
-            }
-            material = Some(candidate);
+            working_sink.events.extend(
+                close
+                    .staffing
+                    .committed_events()
+                    .iter()
+                    .map(CommittedEvent::sink_record),
+            );
+            audit_receipts.extend_from_slice(close.staffing.audit_receipts());
+            committed_events.extend_from_slice(close.staffing.committed_events());
+            audit_receipts.extend(close.company_writes);
+            material = Some(close.world);
             per_rule_considered.push((id.clone(), 1));
             per_rule_fired.push((id.clone(), 1));
             continue;
@@ -2487,6 +2523,35 @@ where
             per_rule_fired.push((id.clone(), 1));
             continue;
         }
+        if loaded.execution == RuleExecution::CountyReview {
+            if county_completed || !organizer_completed {
+                return Err(transaction_error(
+                    identity,
+                    "County review must run once after organizer practice".to_owned(),
+                ));
+            }
+            loaded
+                .declared_fuel
+                .checked_sub(babylon_bsl::fuel::MATERIAL_CYCLE_INVOCATION_COST)
+                .ok_or_else(|| {
+                    transaction_error(
+                        identity,
+                        format!("county review invocation {id} exhausted its fuel budget"),
+                    )
+                })?;
+            run_county_review(identity, material.as_mut(), organizer_catalog)?;
+            audit_receipts.push(AuditReceipt {
+                rule_id: id.clone(),
+                role: loaded.contract.role,
+                evidence: loaded.contract.evidence,
+                ordinal: 0,
+                effect: babylon_bsl::causal_contract::EffectSignature::CountyReview,
+            });
+            county_completed = true;
+            per_rule_considered.push((id.clone(), 1));
+            per_rule_fired.push((id.clone(), 1));
+            continue;
+        }
         let event_start = working_sink.events.len();
         let mut write_log = CollectingWriteLog::new();
         let outcome = tick::run_tick_observed(
@@ -2615,6 +2680,23 @@ where
         audit_receipts.append(&mut rule_receipts);
         per_rule_considered.push((id.clone(), outcome.considered));
         per_rule_fired.push((id.clone(), outcome.fired));
+    }
+    if let Some(register) = material
+        .as_ref()
+        .and_then(|candidate| candidate.register().company_portfolios())
+    {
+        let context = material_staffing::StaffingEffectContext {
+            types: &prepared.types,
+            enums: &prepared.enums,
+            resolver: identity.stable_resolver(),
+        };
+        crate::material_replay::portfolios::selections(&working_graph, context, register).map_err(
+            |error| {
+                TickTransactionError::Replay(ReplayTickError::MaterialBase(
+                    MaterialBaseError::Company(error),
+                ))
+            },
+        )?;
     }
     if organizer_opening.is_some() && !organizer_completed {
         return Err(transaction_error(

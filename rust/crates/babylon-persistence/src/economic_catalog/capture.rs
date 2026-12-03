@@ -1,4 +1,5 @@
 //! Source-only durable capture and deterministic importer selection.
+use super::preset::NationalGraph;
 use crate::national_economy::grain::NationalGenerationWitness;
 
 use super::national::NationalSources;
@@ -6,18 +7,27 @@ use super::{
     codec, CatalogGeography, EconomicCatalogError, EconomicCatalogInput, EconomicOpening,
     EconomicProjectionView, SourceArtifact, SourceArtifactKind,
 };
+use crate::national_economy::county_review::{CountyReviewCapture, CountyReviewOpening};
 use babylon_practice_contract::CityPdConfig;
+use babylon_practice_contract::CountyReviewConfig;
 use babylon_practice_contract::OrganizerConfig;
+use babylon_practice_contract::OrganizerReviewConfig;
 
 use babylon_kernel::clock::CampaignDuration;
 
 use super::control::MichiganSources;
 use crate::identity::CampaignId;
 use crate::michigan_material::MichiganMaterialCatalog;
-use crate::national_economy::NationalAidCapture;
+use crate::national_economy::companies::{CompanyCapture, CompanyFinances};
+use crate::national_economy::NationalGamePolicy;
+use crate::national_economy::{NationalAidCapture, NationalSupportClaimant};
+use crate::national_household_allocation::HouseholdBudgetKey;
 use crate::national_household_refinement::NationalDetailPartition;
 use crate::spatial_reference_products::SpatialReferenceProducts;
 use babylon_kernel::content_digest;
+use babylon_kernel::currency::Currency;
+use babylon_kernel::economic_identity::TradeSet;
+use babylon_material_circuit::{CompanyConditionOrder, FinalDemandPrincipalId, SiteId};
 use babylon_tick::h3_runtime::MichiganDynamicHexFoundation;
 use std::collections::BTreeSet;
 use std::fmt::Formatter;
@@ -38,6 +48,7 @@ pub(super) enum CapturedSources {
 /// One durable source table and current compiler pin. The opening is regenerated
 /// in memory; no derived per-site or global state is encoded inside the catalog.
 pub struct CapturedEconomicCatalog {
+    compiler: &'static str,
     pub(super) input: EconomicCatalogInput,
     pub(super) sources: CapturedSources,
     pub(super) opening: EconomicOpening,
@@ -45,6 +56,9 @@ pub struct CapturedEconomicCatalog {
     pub(super) digest: [u8; 32],
     pub(super) local_detail: Option<MichiganDynamicHexFoundation>,
     spatial_detail: Option<SpatialReferenceProducts>,
+    /// The county review's configuration with the roster it opens with, regenerated from the
+    /// opening on every capture; only the configuration is encoded.
+    county_review: Option<CountyReviewOpening>,
 }
 impl std::fmt::Debug for CapturedEconomicCatalog {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
@@ -80,6 +94,10 @@ impl CapturedEconomicCatalog {
         }
         validate_text_sources(&input)?;
         let compiler = compiler_for(&input)?;
+        let graph = NationalGraph::from_compiler(compiler);
+        if graph == NationalGraph::Companies {
+            super::preset::capture_company_graph(&mut input);
+        }
         // Check framing and byte bounds before source expansion or generation.
         // Check and release request framing before expansion; finalize after admission.
         drop(codec::encode(&input, compiler)?);
@@ -88,7 +106,7 @@ impl CapturedEconomicCatalog {
         let (sources, mut opening) = match input.geography {
             CatalogGeography::NationalCounties
             | CatalogGeography::NationalCountiesWithMichiganDetail => {
-                let (sources, opening) = NationalSources::admit(&input)?;
+                let (sources, opening) = NationalSources::admit(&input, graph)?;
                 (CapturedSources::National(Box::new(sources)), opening)
             }
             CatalogGeography::MichiganControl => {
@@ -97,29 +115,7 @@ impl CapturedEconomicCatalog {
             }
         };
         if let (CapturedSources::National(national), Some(config)) = (&sources, &input.organizer) {
-            let mut source_only = input.clone();
-            source_only.organizer = None;
-            source_only.city_pd = None;
-            let rules = source_only
-                .sources
-                .iter_mut()
-                .find(|row| row.kind() == SourceArtifactKind::Rules)
-                .ok_or(EconomicCatalogError::Source(SourceArtifactKind::Rules))?;
-            *rules = SourceArtifact::capture(
-                SourceArtifactKind::Rules,
-                super::preset::national_organizer_rules(),
-            );
-            let source_basis = content_digest::sha256_of(&codec::encode(&source_only, compiler)?);
-            let expected_config = crate::national_economy::organizer::assemble(
-                config.campaign_id,
-                crate::national_economy::organizer::NationalOrganizerSourceBasis(source_basis),
-                &opening,
-                &national.aid,
-                &input,
-            )?;
-            if *config != expected_config {
-                return Err(EconomicCatalogError::Identity);
-            }
+            check_organizer(config, &input, national, &opening, (graph, compiler))?;
         }
         if let Some(config) = &input.city_pd {
             let CapturedSources::National(national) = &sources else {
@@ -138,12 +134,27 @@ impl CapturedEconomicCatalog {
             }
             crate::national_economy::city_pd::add_opening(&mut opening, config)?;
         }
+        let county_review = match &input.county_review {
+            None => None,
+            Some(config) => {
+                let CapturedSources::National(national) = &sources else {
+                    return Err(EconomicCatalogError::Identity);
+                };
+                let assembled =
+                    assemble_county_review(config.campaign_id, &input, &opening, national)?;
+                if assembled.config != *config {
+                    return Err(EconomicCatalogError::Identity);
+                }
+                Some(assembled)
+            }
+        };
         if expected.is_some_and(|expected| *expected != opening) {
             return Err(EconomicCatalogError::Opening("supplied opening mismatch"));
         }
         let bytes = codec::encode(&input, compiler)?;
         let digest = content_digest::sha256_of(&bytes);
         Ok(Self {
+            compiler,
             input,
             sources,
             opening,
@@ -151,6 +162,7 @@ impl CapturedEconomicCatalog {
             digest,
             local_detail,
             spatial_detail,
+            county_review,
         })
     }
     /// Capture a playable national campaign with authenticated immutable organizer content.
@@ -172,13 +184,14 @@ impl CapturedEconomicCatalog {
         campaign: CampaignId,
         opponent: NationalOpponent,
     ) -> Result<Self> {
-        if input.organizer.is_some() || input.city_pd.is_some() {
+        if input.organizer.is_some() || input.city_pd.is_some() || input.county_review.is_some() {
             return Err(EconomicCatalogError::Identity);
         }
         let mut catalog = Self::capture(input, None)?;
         let CapturedSources::National(national) = &catalog.sources else {
             return Err(EconomicCatalogError::Identity);
         };
+        let graph = NationalGraph::from_compiler(catalog.compiler);
         let index = catalog
             .input
             .sources
@@ -187,17 +200,16 @@ impl CapturedEconomicCatalog {
             .ok_or(EconomicCatalogError::Source(SourceArtifactKind::Rules))?;
         catalog.input.sources[index] = SourceArtifact::capture(
             SourceArtifactKind::Rules,
-            super::preset::national_organizer_rules(),
+            super::preset::national_organizer_rules(graph),
         );
-        let source_basis = content_digest::sha256_of(&codec::encode(
-            &catalog.input,
-            compiler_for(&catalog.input)?,
-        )?);
+        let source_basis =
+            content_digest::sha256_of(&codec::encode(&catalog.input, catalog.compiler)?);
         let config = crate::national_economy::organizer::assemble(
             *campaign.canonical_bytes(),
             crate::national_economy::organizer::NationalOrganizerSourceBasis(source_basis),
             &catalog.opening,
             &national.aid,
+            national.support_claimant.as_ref(),
             &catalog.input,
         )?;
         catalog.input.organizer = Some(config);
@@ -210,12 +222,23 @@ impl CapturedEconomicCatalog {
             )?;
             crate::national_economy::city_pd::add_opening(&mut catalog.opening, &city_pd)?;
             catalog.input.city_pd = Some(city_pd);
+            let county = assemble_county_review(
+                *campaign.canonical_bytes(),
+                &catalog.input,
+                &catalog.opening,
+                national,
+            )?;
+            if let Some(organizer) = &mut catalog.input.organizer {
+                organizer.review = Some(organizer_review(&county.config)?);
+            }
+            catalog.input.county_review = Some(county.config.clone());
+            catalog.county_review = Some(county);
             catalog.input.sources[index] = SourceArtifact::capture(
                 SourceArtifactKind::Rules,
-                super::preset::national_city_pd_rules(),
+                super::preset::national_county_review_rules(graph),
             );
         }
-        catalog.bytes = codec::encode(&catalog.input, compiler_for(&catalog.input)?)?;
+        catalog.bytes = codec::encode(&catalog.input, catalog.compiler)?;
         catalog.digest = content_digest::sha256_of(&catalog.bytes);
         Ok(catalog)
     }
@@ -227,10 +250,47 @@ impl CapturedEconomicCatalog {
             CapturedSources::Michigan(_) => None,
         }
     }
+    /// Independently accounted Wayne support claimant, regenerated from admitted source bytes.
+    #[must_use]
+    pub fn national_support_claimant(&self) -> Option<&NationalSupportClaimant> {
+        match &self.sources {
+            CapturedSources::National(sources) => sources.support_claimant.as_ref(),
+            CapturedSources::Michigan(_) => None,
+        }
+    }
+    /// Captured opening budget for an exact household principal, where authored.
+    #[must_use]
+    pub fn national_household_budget(
+        &self,
+        principal: FinalDemandPrincipalId,
+    ) -> Option<HouseholdBudgetKey> {
+        match &self.sources {
+            CapturedSources::National(sources) => sources.household_keys.get(&principal).copied(),
+            CapturedSources::Michigan(_) => None,
+        }
+    }
+    /// The observed wage a domestic site pays, micros an hour, under policy schema 8; the wage of a site with
+    /// no employee is in no row of the opening, so the census reads it here.
+    #[must_use]
+    pub fn national_workplace_wage(&self, site: SiteId) -> Option<Currency> {
+        match &self.sources {
+            CapturedSources::National(sources) => sources.workplace_wages.get(&site).copied(),
+            CapturedSources::Michigan(_) => None,
+        }
+    }
     /// Captured national agency terms, when this campaign includes the opponent.
     #[must_use]
     pub fn city_pd_config(&self) -> Option<&CityPdConfig> {
         self.input.city_pd.as_ref()
+    }
+    /// Captured county review terms, when this campaign includes the opponent's county.
+    #[must_use]
+    pub fn county_review_config(&self) -> Option<&CountyReviewConfig> {
+        self.input.county_review.as_ref()
+    }
+    /// The county review's configuration and the roster it opens with.
+    pub(crate) fn county_review_opening(&self) -> Option<&CountyReviewOpening> {
+        self.county_review.as_ref()
     }
     /// Captured organizer terms shared by the national control and opponent.
     #[must_use]
@@ -284,10 +344,23 @@ impl CapturedEconomicCatalog {
         self.digest
     }
     #[must_use]
-    pub fn compiler_version(&self) -> &'static str {
-        match self.input.geography {
-            CatalogGeography::MichiganControl => "michigan-control-v2",
-            _ => "national-world-v7",
+    pub const fn compiler_version(&self) -> &'static str {
+        self.compiler
+    }
+    /// Whole-site company membership fixed by a company-enabled national foundation.
+    #[must_use]
+    pub fn national_companies(&self) -> Option<&CompanyCapture> {
+        match &self.sources {
+            CapturedSources::National(sources) => sources.companies.as_ref(),
+            CapturedSources::Michigan(_) => None,
+        }
+    }
+    /// Immutable treasury transfers and ultimate claims rebuilt from authenticated opening sources.
+    #[must_use]
+    pub fn national_company_finances(&self) -> Option<&CompanyFinances> {
+        match &self.sources {
+            CapturedSources::National(sources) => sources.finances.as_ref(),
+            CapturedSources::Michigan(_) => None,
         }
     }
     #[must_use]
@@ -323,6 +396,106 @@ impl CapturedEconomicCatalog {
             .map(|i| self.input.sources[i].bytes())
     }
 }
+/// The captured organizer must be exactly the one the sources and the county review derive.
+fn check_organizer(
+    config: &OrganizerConfig,
+    input: &EconomicCatalogInput,
+    national: &NationalSources,
+    opening: &EconomicOpening,
+    (graph, compiler): (NationalGraph, &str),
+) -> Result<()> {
+    let mut source_only = input.clone();
+    source_only.organizer = None;
+    source_only.city_pd = None;
+    source_only.county_review = None;
+    let rules = source_only
+        .sources
+        .iter_mut()
+        .find(|row| row.kind() == SourceArtifactKind::Rules)
+        .ok_or(EconomicCatalogError::Source(SourceArtifactKind::Rules))?;
+    *rules = SourceArtifact::capture(
+        SourceArtifactKind::Rules,
+        super::preset::national_organizer_rules(graph),
+    );
+    let source_basis = content_digest::sha256_of(&codec::encode(&source_only, compiler)?);
+    let expected_config = crate::national_economy::organizer::assemble(
+        config.campaign_id,
+        crate::national_economy::organizer::NationalOrganizerSourceBasis(source_basis),
+        opening,
+        &national.aid,
+        national.support_claimant.as_ref(),
+        input,
+    )?;
+    let expected_config = OrganizerConfig {
+        review: input
+            .county_review
+            .as_ref()
+            .map(organizer_review)
+            .transpose()?,
+        ..expected_config
+    };
+    if *config == expected_config {
+        Ok(())
+    } else {
+        Err(EconomicCatalogError::Identity)
+    }
+}
+
+/// What the organizer's configuration holds of the county review: the county, the first session
+/// and the identity of the county's configuration.
+fn organizer_review(config: &CountyReviewConfig) -> Result<OrganizerReviewConfig> {
+    Ok(OrganizerReviewConfig {
+        county_geoid: std::str::from_utf8(&config.county)
+            .map_err(|_| EconomicCatalogError::Identity)?
+            .to_owned(),
+        first_session_period: config.first_session_period,
+        county_config_digest: babylon_practice_contract::county_review_config_digest(config)
+            .map_err(|_| EconomicCatalogError::Identity)?,
+    })
+}
+
+/// Assembles the county review from the captured policy, the hearing and the opening the
+/// campaign's national sources produced.
+fn assemble_county_review(
+    campaign: [u8; 16],
+    input: &EconomicCatalogInput,
+    opening: &EconomicOpening,
+    national: &NationalSources,
+) -> Result<CountyReviewOpening> {
+    let policy = NationalGamePolicy::from_captured_bytes(source(
+        input,
+        SourceArtifactKind::NationalGamePolicy,
+    )?)
+    .map_err(|_| EconomicCatalogError::Source(SourceArtifactKind::NationalGamePolicy))?;
+    let hearing = input
+        .organizer
+        .as_ref()
+        .and_then(|organizer| organizer.hearing.as_ref())
+        .ok_or(EconomicCatalogError::Identity)?;
+    let claimant = national
+        .support_claimant
+        .as_ref()
+        .ok_or(EconomicCatalogError::Identity)?;
+    let county = crate::national_economy::county_review::assemble(
+        campaign,
+        &CountyReviewCapture {
+            opening,
+            policy: &policy,
+            aid: &national.aid,
+            claimant,
+            household_keys: &national.household_keys,
+            hearing,
+            pay: national.pay(),
+        },
+    )?;
+    let city_pd = input
+        .city_pd
+        .as_ref()
+        .ok_or(EconomicCatalogError::Identity)?;
+    crate::national_economy::county_review::check_payroll_site(&county.config, city_pd)?;
+    Ok(county)
+}
+
 fn compiler_for(input: &EconomicCatalogInput) -> Result<&'static str> {
     input
         .duration
@@ -332,10 +505,66 @@ fn compiler_for(input: &EconomicCatalogInput) -> Result<&'static str> {
         CatalogGeography::NationalCounties
         | CatalogGeography::NationalCountiesWithMichiganDetail
             if input.scenario_id == crate::national_economy::NATIONAL_SCENARIO_ID
-                && input.preset_id == "national-world"
                 && input.duration == CampaignDuration::Continuous =>
         {
-            Ok("national-world-v7")
+            let kind = SourceArtifactKind::NationalGamePolicy;
+            let policy = NationalGamePolicy::from_captured_bytes(source(input, kind)?)
+                .map_err(|_| EconomicCatalogError::Source(kind))?;
+            match (input.preset_id.as_str(), policy.companies) {
+                ("national-world", None) => Ok("national-world-v7"),
+                ("national-world", Some(terms))
+                    if terms.experiment.is_none() && policy.trades == TradeSet::Twelve =>
+                {
+                    Ok("national-world-v13")
+                }
+                ("national-world", Some(terms)) if terms.experiment.is_none() => {
+                    Ok(match terms.portfolio.condition_order {
+                        CompanyConditionOrder::FirstApplicable if policy.city_pd.is_some() => {
+                            "national-world-v12"
+                        }
+                        CompanyConditionOrder::FirstApplicable
+                            if policy.household_support_claimant.is_some() =>
+                        {
+                            "national-world-v11"
+                        }
+                        CompanyConditionOrder::HighDemandBeforeSpare => "national-world-v8",
+                        CompanyConditionOrder::FirstApplicable
+                            if policy.household_lifecycle.is_some() =>
+                        {
+                            "national-world-v10"
+                        }
+                        CompanyConditionOrder::FirstApplicable => "national-world-v9",
+                    })
+                }
+                ("national-company-scale-experiment", Some(terms))
+                    if terms.experiment.is_some() && policy.trades == TradeSet::Twelve =>
+                {
+                    Err(EconomicCatalogError::ExperimentOnTwelveTrades)
+                }
+                ("national-company-scale-experiment", Some(terms))
+                    if terms.experiment.is_some()
+                        && input.geography == CatalogGeography::NationalCounties
+                        && input.organizer.is_none()
+                        && input.city_pd.is_none()
+                        && input.county_review.is_none() =>
+                {
+                    Ok(match terms.portfolio.condition_order {
+                        CompanyConditionOrder::FirstApplicable
+                            if policy.household_support_claimant.is_some() =>
+                        {
+                            "national-company-scale-v4"
+                        }
+                        CompanyConditionOrder::HighDemandBeforeSpare => "national-company-scale-v1",
+                        CompanyConditionOrder::FirstApplicable
+                            if policy.household_lifecycle.is_some() =>
+                        {
+                            "national-company-scale-v3"
+                        }
+                        CompanyConditionOrder::FirstApplicable => "national-company-scale-v2",
+                    })
+                }
+                _ => Err(EconomicCatalogError::Identity),
+            }
         }
         CatalogGeography::MichiganControl
             if input.scenario_id == crate::michigan_cohorts::MICHIGAN_COHORT_SCENARIO =>
@@ -463,6 +692,7 @@ impl CapturedEconomicCatalog {
             geography: CatalogGeography::MichiganControl,
             organizer: catalog.organizer_config().cloned(),
             city_pd: None,
+            county_review: None,
         };
         Self::capture(
             input,
@@ -521,6 +751,18 @@ mod tests {
         );
     }
     #[test]
+    fn the_fixture_compiles_as_v13_and_the_shipped_input_as_v12() {
+        let fixture = super::super::preset::national_catalog_input_for(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/defines.toml"
+        ))
+        .expect("the fixture parses");
+        assert_eq!(compiler_for(&fixture), Ok("national-world-v13"));
+        assert_eq!(
+            compiler_for(&super::super::preset::national_catalog_input()),
+            Ok("national-world-v12")
+        );
+    }
+    #[test]
     fn previous_national_world_compiler_is_refused() {
         let catalog =
             CapturedEconomicCatalog::capture(super::super::preset::national_catalog_input(), None)
@@ -543,6 +785,48 @@ mod tests {
             catalog.opening().households.len(),
             "foundation capture keeps the same conserved partition the opening published"
         );
+        let background = detail.background_households();
+        assert!(background
+            .iter()
+            .any(|row| row.key.budget == HouseholdBudgetKey::PooledExternal));
+        for row in background {
+            assert_eq!(
+                catalog.national_household_budget(row.key.principal),
+                Some(row.key.budget)
+            );
+        }
+        let claimant = catalog
+            .national_support_claimant()
+            .expect("independent Wayne claimant");
+        assert_eq!(
+            catalog.national_household_budget(claimant.principal),
+            Some(HouseholdBudgetKey::NoEarnerNonowner)
+        );
+        assert!(detail
+            .foreground()
+            .household_principals()
+            .contains(&claimant.principal));
+        assert_eq!(
+            claimant.source_hash,
+            content_digest::sha256_of(
+                source(&catalog.input, SourceArtifactKind::NationalGamePolicy)
+                    .expect("exact current national policy")
+            )
+        );
+        for child in &catalog
+            .national_aid_capture()
+            .expect("captured aid cohorts")
+            .children
+        {
+            assert_eq!(
+                catalog.national_household_budget(child.principal),
+                Some(child.budget)
+            );
+            assert_eq!(
+                catalog.national_household_budget(child.parent),
+                Some(child.budget)
+            );
+        }
     }
     #[test]
     fn previous_michigan_control_v1_compiler_is_refused() {

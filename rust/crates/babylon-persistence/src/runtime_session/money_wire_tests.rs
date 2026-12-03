@@ -19,6 +19,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             campaign_id: Some(Uuid::from_u128(1).to_string()),
         },
         snapshot: Box::new(OrganizerSnapshot {
+            county_review: None,
             body: OrganizerBodyDisclosure::Unavailable,
             body_scope: OrganizerBodyScope {
                 campaign_id: *Uuid::from_u128(1).as_bytes(),
@@ -29,6 +30,9 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             },
             city_pd_encounters: Vec::new(),
             view: OrganizerView {
+                hearing: None,
+                hearing_receipt: None,
+                hearing_review: None,
                 period: 0,
                 actor_id: 1,
                 authority_id: [1; 16],
@@ -143,8 +147,8 @@ fn organizer_body_fields_are_required_in_current_wire_and_fixtures() {
         );
     }
     for bytes in [
-        include_str!("../../tests/fixtures/national_organizer_opening_v19.json"),
-        include_str!("../../tests/fixtures/national_organizer_pending_v19.json"),
+        include_str!("../../tests/fixtures/national_organizer_opening_v20.json"),
+        include_str!("../../tests/fixtures/national_organizer_pending_v20.json"),
     ] {
         let snapshot: OrganizerSnapshot =
             serde_json::from_str(bytes).expect("current fixture is complete");
@@ -154,6 +158,26 @@ fn organizer_body_fields_are_required_in_current_wire_and_fixtures() {
         assert_eq!(
             snapshot.body_scope.content_digest,
             snapshot.view.content_digest
+        );
+        let mut known =
+            serde_json::to_value(&snapshot.view.aid_partners[0]).expect("known partner wire");
+        let object = known.as_object_mut().expect("partner object");
+        assert!(object.remove("location").is_some());
+        assert!(
+            serde_json::from_value::<super::OrganizerKnownAidPartner>(known.clone()).is_err(),
+            "current wire must disclose location or explicit absence"
+        );
+        known["location"] = Value::Null;
+        assert!(
+            serde_json::from_value::<super::OrganizerKnownAidPartner>(known.clone())
+                .expect("unknown county")
+                .location
+                .is_none()
+        );
+        known["location"] = serde_json::json!("foreign:canada");
+        assert!(
+            serde_json::from_value::<super::OrganizerKnownAidPartner>(known).is_err(),
+            "a market cannot be used as a county"
         );
     }
 }

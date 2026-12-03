@@ -30,7 +30,7 @@ use crate::atlas::CountyAtlas;
 use crate::campaign_browser::CampaignBrowserPlugin;
 use crate::map::MapPlugin;
 use crate::map_economy_lens::MapLens;
-use crate::navigation::NavigationPlugin;
+use crate::navigation::{support, NavigationSnapshot, Overlay, Popover};
 use crate::observer::ObserverSession;
 use crate::observer_focus::{
     FocusTree, ObserverFocusPlugin, ObserverFocusPolicy, ObserverFocusTarget,
@@ -38,9 +38,9 @@ use crate::observer_focus::{
 use crate::observer_history::ObserverHistoryPlugin;
 use crate::observer_io::ObserverSet;
 use crate::observer_map3d::ObserverMap3dPlugin;
-use crate::observer_opening::{MenuPage, OpeningPresentation, OpeningStage};
 use crate::observer_progress::OperationProgress;
 use crate::observer_ui::{ObserverFrame, ObserverShellPlugin, ObserverUiState};
+use crate::organizer::interface_tour::TourControl;
 use crate::organizer::{OrganizerClient, OrganizerInspector, RequestKind};
 use crate::production::{PrimaryView, ProductionPlugin};
 use crate::test_support::EnvVarGuard;
@@ -48,6 +48,7 @@ use crate::ui::dossier_card::{
     DossierCampaignId, DossierCardPlugin, DossierFetchError, DossierFetchState,
 };
 use crate::ui::Interaction;
+use crate::visit_history::{NavigationButton, VisitHistoryPlugin};
 use crate::visual_assets::{ObserverFonts, VisualAssets, VisualAssetsPlugin};
 
 use super::{ActionButton, OrganizerAction};
@@ -159,7 +160,7 @@ fn admitted() -> (OrganizerClient, ObserverSession) {
     }
     let national: OrganizerSnapshot = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../babylon-persistence/tests/fixtures/national_organizer_opening_v19.json"
+        "/../babylon-persistence/tests/fixtures/national_organizer_opening_v20.json"
     )))
     .expect("captured national opening fixture");
     snapshot.view.organization_label = "Wayne Organizing Collective · native fixture".into();
@@ -377,9 +378,16 @@ fn activate(world: &mut World, entity: Entity, activation: Activation) {
             world.resource_mut::<NativeCapture>().release_enter = Some(window);
         }
         Activation::Pointer => {
-            *world
-                .get_mut::<Interaction>(entity)
-                .expect("real pointer control") = Interaction::Pressed;
+            // Tour and visit-history controls observe the click; the rest read the press.
+            if world.get::<TourControl>(entity).is_some()
+                || world.get::<NavigationButton>(entity).is_some()
+            {
+                world.trigger(crate::ui::primary_click(entity));
+            } else {
+                *world
+                    .get_mut::<Interaction>(entity)
+                    .expect("real pointer control") = Interaction::Pressed;
+            }
         }
     }
 }
@@ -575,23 +583,20 @@ fn activate_organizer(world: &mut World, action: OrganizerAction, activation: Ac
 }
 
 fn open_settings(world: &mut World) {
-    assert!(
-        world.resource::<ObserverUiState>().menu_open,
-        "native Settings route begins in the actual open menu"
-    );
-    let opening = world.resource::<OpeningPresentation>();
-    assert_eq!(
-        opening.stage,
-        OpeningStage::Game,
-        "the admitted fixture uses the real in-game lifecycle"
-    );
-    match opening.menu_page {
-        MenuPage::InGame => activate_named(world, "Settings", Activation::Keyboard),
-        MenuPage::Settings => {}
-        page @ (MenuPage::Home | MenuPage::SavedGames | MenuPage::Campaigns) => {
-            panic!("unexpected in-game menu page before replay: {page:?}");
-        }
+    let overlay = world
+        .get_resource::<State<Overlay>>()
+        .map(|state| *state.get());
+    match overlay {
+        Some(Overlay::PauseMenu) => activate_named(world, "Settings", Activation::Keyboard),
+        Some(Overlay::Settings) => {}
+        other => panic!("native Settings route begins in the actual open in-game menu: {other:?}"),
     }
+}
+
+fn popover(world: &World) -> Option<Popover> {
+    world
+        .get_resource::<State<Popover>>()
+        .map(|state| *state.get())
 }
 
 fn execute_step(world: &mut World, step: Step) {
@@ -639,7 +644,7 @@ fn execute_step(world: &mut World, step: Step) {
         }
         Step::Tour(expected) => {
             assert_eq!(
-                world.resource::<ObserverUiState>().interface_tour_open,
+                popover(world) == Some(Popover::InterfaceTour),
                 expected,
                 "tour opening/completion follows its real controls"
             );
@@ -653,7 +658,7 @@ fn execute_step(world: &mut World, step: Step) {
         }
         Step::DisclosureClosed => {
             assert!(
-                world.resource::<ObserverUiState>().disclosure.is_none(),
+                popover(world) == Some(Popover::None),
                 "selecting a lens closes its ordinary disclosure drawer"
             );
         }
@@ -778,16 +783,7 @@ fn install_native_app(
     .insert_resource(capture)
     .insert_resource(frame)
     .insert_resource(PrimaryView::Organizer)
-    .insert_resource(OpeningPresentation {
-        stage: OpeningStage::Game,
-        menu_page: MenuPage::InGame,
-        ..default()
-    })
-    .insert_resource(ObserverUiState {
-        menu_open: false,
-        splash_visible: false,
-        ..default()
-    })
+    .init_resource::<ObserverUiState>()
     .init_resource::<OperationProgress>()
     .insert_resource(ClearColor(crate::observer_theme::INK))
     .configure_sets(
@@ -805,11 +801,11 @@ fn install_native_app(
         crate::observer_progress::track.before(ObserverSet::Paint),
     )
     .add_systems(Last, drive);
-    // command_app currently installs no navigation plugin. Keep composition safe
-    // if that shared test constructor acquires one during later integration.
-    if !app.is_plugin_added::<NavigationPlugin>() {
-        app.add_plugins(NavigationPlugin);
+    // Keep composition safe if the shared test constructor acquires the visit history later.
+    if !app.is_plugin_added::<VisitHistoryPlugin>() {
+        app.add_plugins(VisitHistoryPlugin);
     }
+    support::place_at(app, NavigationSnapshot::in_game());
     super::install(app);
     crate::organizer::interface_tour::install(app);
 }

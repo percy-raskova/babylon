@@ -6,6 +6,10 @@ use super::{StorageError, MAX_BYTES};
 use crate::state_storage::layout;
 
 pub(super) const REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.v7\0";
+/// A register with a county review section.
+const COUNTY_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.v9\0";
+/// The domain of the county review frame.
+const COUNTY_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.county-review.v1\0";
 const STATE_DOMAIN: &[u8] = babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES;
 const STATE_VERSION: u16 = babylon_material_circuit::MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION;
 #[derive(Clone, Debug)]
@@ -138,8 +142,11 @@ impl StateParser<'_> {
         }
         Ok(())
     }
-    fn accounting(&mut self) -> Result<(), StorageError> {
+    fn accounting(&mut self, lifecycle: bool) -> Result<(), StorageError> {
         if !self.branch(23)? {
+            if lifecycle {
+                return Err(StorageError::Framing);
+            }
             return Ok(());
         }
         for id in 24..=28 {
@@ -149,9 +156,17 @@ impl StateParser<'_> {
         for id in 39..=50 {
             self.rows(id)?;
         }
-        if self.branch(51)? {
+        let start = self.cursor.pos;
+        let time = self.cursor.tag(if lifecycle { &[2] } else { &[0, 1] })?;
+        self.record(51, start, None);
+        if time > 0 {
             self.rows(53)?;
             self.rows(54)?;
+        }
+        if time == 2 {
+            let start = self.cursor.pos;
+            lifecycle_section(&mut self.cursor)?;
+            self.record(74, start, None);
         }
         self.rows(71)?;
         Ok(())
@@ -161,7 +176,12 @@ impl StateParser<'_> {
         self.cursor.expect(STATE_DOMAIN)?;
         // The domain is NUL-terminated and followed by the published version.
         self.cursor.expect(&[0])?;
-        if self.cursor.number(2)? != usize::from(STATE_VERSION) {
+        let version = self.cursor.number(2)?;
+        let lifecycle = version
+            == usize::from(
+                babylon_material_circuit::MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION,
+            );
+        if !lifecycle && version != usize::from(STATE_VERSION) {
             return Err(StorageError::Version);
         }
         // The admitting catalog digest authenticates the definitions this frame
@@ -191,10 +211,36 @@ impl StateParser<'_> {
         self.rows(60)?;
         self.rows(61)?;
         self.rows(65)?;
-        self.accounting()?;
+        self.accounting(lifecycle)?;
         self.cursor.done()
     }
 }
+/// The complete v24 lifecycle extension owns its declared byte length. A truncated row
+/// cannot borrow the following state section's count or identity bytes.
+fn lifecycle_section(outer: &mut Cursor<'_>) -> Result<(), StorageError> {
+    let size = outer.number(4)?;
+    let mut body = Cursor::new(outer.take(size)?);
+    body.take(5 * 4)?; // Birth and four death rates
+    if body.tag(&[0, 1])? == 1 {
+        body.take(8)?;
+    }
+    let count = body.number(4)?;
+    if count == 0 || count > babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS {
+        return Err(StorageError::Count);
+    }
+    for _ in 0..count {
+        // Principal, current and prior ages, prior households, five rate carries,
+        // and the three original age-band populations.
+        body.take(32 + 2 * 32 + 8 + 5 * 4 + 3 * 8)?;
+        let cohorts = body.number(2)?;
+        if cohorts > 65 * 13 {
+            return Err(StorageError::Count);
+        }
+        body.take(cohorts * 16)?; // Each deadline has a u64 date and u64 living count.
+    }
+    body.done()
+}
+
 fn offer(c: &mut Cursor<'_>) -> Result<(), StorageError> {
     c.take(112)?;
     let tag = c.tag(&[1, 2, 3])?;
@@ -206,13 +252,45 @@ fn offer(c: &mut Cursor<'_>) -> Result<(), StorageError> {
     })?;
     Ok(())
 }
+/// The frames after the City PD's: the company frame in version 8, and in version 9 the company
+/// frame when its domain leads the next frame, then the county review frame.
+fn trailing_frames(register: &mut Cursor<'_>, version: usize) -> Result<(), StorageError> {
+    if version == 7 {
+        return Ok(());
+    }
+    let size = register.number(8)?;
+    let first = register.take(size)?;
+    let company = first.starts_with(babylon_material_circuit::COMPANY_PORTFOLIO_DOMAIN);
+    if version == 8 {
+        return if company {
+            Ok(())
+        } else {
+            Err(StorageError::Framing)
+        };
+    }
+    let county = if company {
+        let size = register.number(8)?;
+        register.take(size)?
+    } else {
+        first
+    };
+    if county.starts_with(COUNTY_FRAME_DOMAIN) {
+        Ok(())
+    } else {
+        Err(StorageError::Framing)
+    }
+}
 pub(super) fn sections(bytes: &[u8]) -> Result<Vec<Section>, StorageError> {
     if bytes.len() > MAX_BYTES {
         return Err(StorageError::Bounds);
     }
     let mut register = Cursor::new(bytes);
-    register.expect(REGISTER_DOMAIN)?;
-    if register.number(4)? != 7 {
+    let domain = register.take(REGISTER_DOMAIN.len())?;
+    let version = register.number(4)?;
+    if !((domain == REGISTER_DOMAIN && version == 7)
+        || (domain == b"babylon.material-world-register.v8\0" && version == 8)
+        || (domain == COUNTY_REGISTER_DOMAIN && version == 9))
+    {
         return Err(StorageError::Version);
     }
     let tick = register.number(8)?;
@@ -269,6 +347,7 @@ pub(super) fn sections(bytes: &[u8]) -> Result<Vec<Section>, StorageError> {
     if !matches!(frame.first(), Some(0 | 1)) || (frame[0] == 0 && frame.len() != 1) {
         return Err(StorageError::Framing);
     }
+    trailing_frames(&mut register, version)?;
     register.done()?;
     parser.sections.push(Section {
         id: 73,
@@ -277,4 +356,102 @@ pub(super) fn sections(bytes: &[u8]) -> Result<Vec<Section>, StorageError> {
         count: None,
     });
     Ok(parser.sections)
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::{Cursor, StateParser, StorageError, STATE_DOMAIN};
+
+    #[test]
+    fn lifecycle_storage_requires_the_whole_dated_cohort_frame() {
+        let mut body = vec![0; 5 * 4];
+        body.push(1);
+        body.extend_from_slice(&2_u64.to_be_bytes());
+        body.extend_from_slice(&1_u32.to_be_bytes());
+        body.extend_from_slice(&[0; 32 + 2 * 32 + 8 + 5 * 4 + 3 * 8]);
+        let group_offset = body.len();
+        body.extend_from_slice(&1_u16.to_be_bytes());
+        body.extend_from_slice(&846_u64.to_be_bytes());
+        body.extend_from_slice(&67_u64.to_be_bytes());
+        let size = u32::try_from(body.len()).expect("one small household");
+        let frame =
+            |declared: u32, b: &[u8]| [declared.to_be_bytes().as_slice(), b, &[0xaa; 8]].concat();
+        let valid = frame(size, &body);
+        let mut cursor = Cursor::new(&valid);
+        super::lifecycle_section(&mut cursor).expect("one full household, one dated cohort");
+        assert_eq!(cursor.take(8).expect("next section"), &[0xaa; 8]);
+        for bad in [frame(size - 1, &body), frame(size + 1, &body)] {
+            assert!(super::lifecycle_section(&mut Cursor::new(&bad)).is_err());
+        }
+        body[group_offset..group_offset + 2].copy_from_slice(&846_u16.to_be_bytes());
+        assert!(matches!(
+            super::lifecycle_section(&mut Cursor::new(&frame(size, &body))),
+            Err(StorageError::Count)
+        ));
+    }
+
+    #[test]
+    fn provisional_mixed_age_state_is_not_a_dated_cohort_save() {
+        let state = [STATE_DOMAIN, &[0], &23_u16.to_be_bytes()].concat();
+        let mut parser = StateParser {
+            cursor: Cursor::new(&state),
+            sections: Vec::new(),
+        };
+        assert!(matches!(parser.state(0), Err(StorageError::Version)));
+    }
+}
+
+#[cfg(test)]
+mod trailing_frame_tests {
+    use super::{trailing_frames, Cursor, StorageError, COUNTY_FRAME_DOMAIN};
+
+    fn framed(body: &[u8]) -> Vec<u8> {
+        let mut bytes = u64::try_from(body.len())
+            .expect("a short frame")
+            .to_be_bytes()
+            .to_vec();
+        bytes.extend_from_slice(body);
+        bytes
+    }
+
+    fn company() -> Vec<u8> {
+        framed(
+            &[
+                babylon_material_circuit::COMPANY_PORTFOLIO_DOMAIN,
+                b"decisions",
+            ]
+            .concat(),
+        )
+    }
+
+    fn county() -> Vec<u8> {
+        framed(&[COUNTY_FRAME_DOMAIN, b"config and state"].concat())
+    }
+
+    fn walk(version: usize, bytes: &[u8]) -> Result<(), StorageError> {
+        let mut cursor = Cursor::new(bytes);
+        trailing_frames(&mut cursor, version)?;
+        cursor.done()
+    }
+
+    #[test]
+    fn version_seven_has_no_trailing_frame_and_version_eight_has_the_company_frame() {
+        assert!(walk(7, &[]).is_ok());
+        assert!(walk(7, &company()).is_err());
+        assert!(walk(8, &company()).is_ok());
+        assert!(walk(8, &[]).is_err());
+        assert!(walk(8, &county()).is_err());
+    }
+
+    #[test]
+    fn version_nine_has_the_county_frame_after_an_optional_company_frame() {
+        assert!(walk(9, &county()).is_ok());
+        assert!(walk(9, &[company(), county()].concat()).is_ok());
+        assert!(walk(9, &company()).is_err());
+        assert!(walk(9, &[]).is_err());
+        assert!(walk(9, &[county(), company()].concat()).is_err());
+        assert!(walk(9, &[county(), county()].concat()).is_err());
+        assert!(walk(9, &framed(b"not the county's domain")).is_err());
+        assert!(walk(9, &[county(), vec![0]].concat()).is_err());
+    }
 }

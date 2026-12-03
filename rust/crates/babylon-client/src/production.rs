@@ -22,7 +22,7 @@ mod view;
 
 pub(crate) use view::{button, ProductionCountyCohorts};
 pub use view::{
-    PrimaryView, ProductionCamera, ProductionCommand, ProductionNavigation, ProductionPage,
-    ProductionPlugin, ProductionReadingSection,
+    ProductionCamera, ProductionCommand, ProductionNavigation, ProductionPage, ProductionPlugin,
+    ProductionReadingSection,
 };
 use view::{ProductionObservation, ProductionUi};

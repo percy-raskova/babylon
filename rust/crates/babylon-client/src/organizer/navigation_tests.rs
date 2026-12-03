@@ -1,5 +1,8 @@
 //! Shared navigation regressions through native organizer and production handlers.
 
+use crate::navigation::support;
+use crate::navigation::Place;
+use crate::navigation::Workspace;
 use crate::observer::Perspective;
 use crate::observer_focus::ObserverFocusPolicy;
 use bevy::input::keyboard::Key;
@@ -11,8 +14,8 @@ use ui::OrganizerAction;
 
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
-use crate::observer_ui::{ObserverFeedback, ObserverFrame};
-use crate::production::{PrimaryView, ProductionCommand, ProductionNavigation};
+use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame};
+use crate::production::{ProductionCommand, ProductionNavigation};
 use crate::ui::dossier_card::DossierRefresh;
 use crate::visit_history::{self, NavigationAction, NavigationButton, NavigationHistory};
 
@@ -82,14 +85,14 @@ fn world_back_and_home_return_through_the_native_handlers_without_draft_changes(
     app.world_mut().write_message(ProductionCommand::Map);
     app.update();
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Map,
+        support::position(&app).workspace(),
+        Some(Workspace::Map),
         "World opens through production navigation"
     );
     press(&mut app, NavigationAction::Back);
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer,
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer),
         "Back restores the prior decision screen"
     );
     assert!(
@@ -100,14 +103,14 @@ fn world_back_and_home_return_through_the_native_handlers_without_draft_changes(
     app.update();
     press(&mut app, NavigationAction::Home);
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer,
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer),
         "Home reaches organizing"
     );
     press(&mut app, NavigationAction::Back);
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Map,
+        support::position(&app).workspace(),
+        Some(Workspace::Map),
         "Home records its origin"
     );
     assert_eq!(
@@ -125,27 +128,76 @@ fn evidence_back_closes_the_top_panel_before_returning_to_world() {
     app.world_mut().write_message(ProductionCommand::Open);
     app.update();
     assert_eq!(
-        app.world().resource::<OrganizerClient>().inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Evidence,
         "organizer campaigns use earned evidence"
     );
     press(&mut app, NavigationAction::Back);
     assert_eq!(
-        app.world().resource::<OrganizerClient>().inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Closed,
         "Back closes only the topmost detail first"
     );
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer,
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer),
         "closing the inspector does not skip the parent"
     );
     press(&mut app, NavigationAction::Back);
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Map,
+        support::position(&app).workspace(),
+        Some(Workspace::Map),
         "the next Back consumes the prior screen visit"
     );
+}
+
+/// Opens or closes Trends as the board's button does: with the shell's History command.
+fn trends(app: &mut App) {
+    crate::observer_io::tests::dispatch(app, &[ObserverCommand::History]);
+    // The focus policy follows the position in the next frame's eligibility pass.
+    app.update();
+}
+
+fn inspect(app: &mut App, inspector: OrganizerInspector) {
+    app.world_mut()
+        .write_message(OrganizerAction::Inspect(inspector));
+    app.update();
+}
+
+#[test]
+fn trends_and_an_inspector_do_not_show_together_and_back_closes_the_one_that_is_open() {
+    let mut app = app();
+    // The shell's command handler, so the History command of the Trends button acts.
+    let _pipe = crate::observer_io::tests::install_pending_command_fixture(&mut app);
+    let place = |app: &App| support::position(app).place();
+    assert_eq!(place(&app), Some(Place::ORGANIZER));
+
+    trends(&mut app);
+    let history = Place::Organizer(OrganizerInspector::History);
+    assert_eq!(place(&app), Some(history), "Trends opens in the organizer");
+    assert!(support::position(&app).shows_history());
+
+    inspect(&mut app, OrganizerInspector::Notes);
+    let notes = Place::Organizer(OrganizerInspector::Notes);
+    assert_eq!(place(&app), Some(notes), "an inspector closes Trends");
+    assert!(!support::position(&app).shows_history());
+
+    trends(&mut app);
+    assert_eq!(place(&app), Some(history), "Trends closes the inspector");
+    assert!(!support::position(&app).inspector().is_reading());
+
+    press(&mut app, NavigationAction::Back);
+    assert_eq!(place(&app), Some(Place::ORGANIZER), "Back closes Trends");
+
+    inspect(&mut app, OrganizerInspector::Notes);
+    assert_eq!(place(&app), Some(notes));
+    press(&mut app, NavigationAction::Back);
+    assert_eq!(
+        place(&app),
+        Some(Place::ORGANIZER),
+        "Back closes the inspector"
+    );
+    assert_eq!(support::refusals(&app), 0);
 }
 
 #[test]
@@ -175,8 +227,8 @@ fn pending_advance_keeps_navigation_live_without_sending_another_operation() {
         "navigation does not advance gameplay"
     );
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Map,
+        support::position(&app).workspace(),
+        Some(Workspace::Map),
         "Back remains usable during advance"
     );
     assert_eq!(
@@ -275,8 +327,8 @@ fn perspective_reset_and_observer_only_campaigns_cannot_reuse_organizing_history
     let focus = app.world().resource::<InputFocus>().get();
     press(&mut app, NavigationAction::Home);
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Map,
+        support::position(&app).workspace(),
+        Some(Workspace::Map),
         "Home cannot grant organizing authority"
     );
     assert_eq!(
@@ -303,8 +355,8 @@ fn automatic_live_period_refresh_does_not_add_a_visit_or_roll_back_gameplay() {
     app.update();
     press(&mut app, NavigationAction::Back);
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer,
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer),
         "automatic refresh did not insert another World visit"
     );
     assert_eq!(
@@ -399,7 +451,7 @@ fn draft_edits_and_refused_review_do_not_create_navigation_history() {
     app.world_mut().write_message(OrganizerAction::Review);
     app.update();
     assert_eq!(
-        app.world().resource::<OrganizerClient>().inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Closed,
         "the unsupported review is refused"
     );
@@ -462,8 +514,8 @@ fn home_cancels_deferred_history_and_advance_completion_stays_live() {
     );
     assert_eq!(session.viewed_tick, 4, "Home stays at the new live period");
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer,
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer),
         "Home stays on the decision screen"
     );
 }
@@ -548,8 +600,8 @@ fn alt_left_uses_history_but_text_editor_arrow_and_backspace_remain_edits() {
     key(&mut app, window, KeyCode::AltLeft);
     key(&mut app, window, KeyCode::ArrowLeft);
     assert_eq!(
-        *app.world().resource::<PrimaryView>(),
-        PrimaryView::Organizer,
+        support::position(&app).workspace(),
+        Some(Workspace::Organizer),
         "Alt+Left returns through the shared Back handler"
     );
 
@@ -567,7 +619,7 @@ fn alt_left_uses_history_but_text_editor_arrow_and_backspace_remain_edits() {
     key(&mut editor, window, KeyCode::ArrowLeft);
     key(&mut editor, window, KeyCode::Backspace);
     assert_eq!(
-        editor.world().resource::<OrganizerClient>().inspector,
+        support::position(&editor).inspector(),
         OrganizerInspector::Notes,
         "text-editor keys do not leave the Notes panel"
     );

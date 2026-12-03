@@ -4,7 +4,7 @@ use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use crate::dossier;
-use crate::observer_ui::ObserverUiState;
+use crate::navigation::Navigation;
 use crate::visit_history::position::ArchiveFocus;
 
 use super::dossier_card;
@@ -180,13 +180,13 @@ pub(super) fn restore(
     mut navigation: ResMut<ArchiveNavigation>,
     identity: DossierReadIdentity,
     mut outputs: DossierWriteState,
-    ui: Option<Res<ObserverUiState>>,
+    position: Navigation,
     mut refusal: DossierRefusal,
 ) {
     let Some(mut pending) = navigation.restore.take() else {
         return;
     };
-    if ui.as_ref().is_none_or(|ui| !ui.archive_open) {
+    if !position.shows_dossier() {
         return;
     }
     if !pending.started {

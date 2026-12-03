@@ -30,7 +30,7 @@ enforced = true
 
 [measure.mode_flags]
 rule = "UI-01"
-ceiling = 23
+ceiling = 17
 enforced = true
 
 [measure.deprecated_interaction]

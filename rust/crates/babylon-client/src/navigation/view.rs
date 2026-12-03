@@ -3,8 +3,12 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+use super::place::Place;
 use super::snapshot::NavigationSnapshot;
-use super::state::{Comparing, Launch, Overlay, Popover, Screen, TitleMenu, WorldLive};
+use super::state::{
+    Comparing, Launch, MapRail, OrganizerInspector, Overlay, Perspective, Popover, ProductionRail,
+    Screen, TitleMenu, Workspace, WorldLive,
+};
 
 /// A system parameter that answers where the player is. It cannot change the position.
 ///
@@ -18,8 +22,13 @@ pub struct Navigation<'w> {
     launch: Option<Res<'w, State<Launch>>>,
     overlay: Option<Res<'w, State<Overlay>>>,
     popover: Option<Res<'w, State<Popover>>>,
+    workspace: Option<Res<'w, State<Workspace>>>,
+    map_rail: Option<Res<'w, State<MapRail>>>,
+    production_rail: Option<Res<'w, State<ProductionRail>>>,
+    organizer_inspector: Option<Res<'w, State<OrganizerInspector>>>,
     world_live: Option<Res<'w, State<WorldLive>>>,
     comparing: Option<Res<'w, State<Comparing>>>,
+    perspective: Res<'w, State<Perspective>>,
 }
 
 impl Navigation<'_> {
@@ -27,6 +36,12 @@ impl Navigation<'_> {
     #[must_use]
     pub fn screen(&self) -> Screen {
         *self.screen.get()
+    }
+
+    /// The view of the campaign. It holds on every screen.
+    #[must_use]
+    pub fn perspective(&self) -> Perspective {
+        *self.perspective.get()
     }
 
     /// The title page; `None` off the title.
@@ -53,13 +68,84 @@ impl Navigation<'_> {
         self.popover.as_ref().map(|state| *state.get())
     }
 
+    /// The workspace and its rail; `None` outside a game.
+    #[must_use]
+    pub fn place(&self) -> Option<Place> {
+        Place::from_states(
+            self.workspace(),
+            self.map_rail(),
+            self.production_rail(),
+            self.organizer_inspector(),
+        )
+    }
+
+    /// The workspace; `None` outside a game.
+    #[must_use]
+    pub fn workspace(&self) -> Option<Workspace> {
+        self.workspace.as_ref().map(|state| *state.get())
+    }
+
+    /// The workspace whose scene the world is drawn as: the workspace in a game, and outside
+    /// a game the workspace the campaign opens in.
+    ///
+    /// The comparison page has no cover, so the world shows around its panel while no
+    /// workspace exists. Systems that build or lay out the scene ask this. A system that acts
+    /// for the player asks [`Self::workspace`].
+    #[must_use]
+    pub fn scene(&self, organizer_campaign: bool) -> Workspace {
+        self.workspace()
+            .unwrap_or(Workspace::opening(organizer_campaign))
+    }
+
+    /// The rail of the map; `None` off the map.
+    #[must_use]
+    pub fn map_rail(&self) -> Option<MapRail> {
+        self.map_rail.as_ref().map(|state| *state.get())
+    }
+
+    /// The rail of the production view; `None` outside it.
+    #[must_use]
+    pub fn production_rail(&self) -> Option<ProductionRail> {
+        self.production_rail.as_ref().map(|state| *state.get())
+    }
+
+    /// The inspector of the organizer's workspace; `None` outside it.
+    #[must_use]
+    pub fn organizer_inspector(&self) -> Option<OrganizerInspector> {
+        self.organizer_inspector.as_ref().map(|state| *state.get())
+    }
+
+    /// The inspector open in the organizer's workspace; closed outside that workspace.
+    #[must_use]
+    pub fn inspector(&self) -> OrganizerInspector {
+        self.organizer_inspector().unwrap_or_default()
+    }
+
+    /// Whether History shows, in the rail of any workspace.
+    #[must_use]
+    pub fn shows_history(&self) -> bool {
+        self.place().is_some_and(Place::shows_history)
+    }
+
+    /// Whether the Archive dossier shows on the map.
+    #[must_use]
+    pub fn shows_dossier(&self) -> bool {
+        self.map_rail() == Some(MapRail::Dossier)
+    }
+
+    /// Whether the readings of a site show in the production view.
+    #[must_use]
+    pub fn shows_readings(&self) -> bool {
+        self.production_rail() == Some(ProductionRail::Readings)
+    }
+
     /// Whether the world is live: in a game with no overlay.
     #[must_use]
     pub fn world_live(&self) -> bool {
         self.world_live.is_some()
     }
 
-    /// Whether the world is live with no popover over it: the position `in_game()` names.
+    /// Whether the world is live with no popover over it, in any workspace.
     #[must_use]
     pub fn world_clear(&self) -> bool {
         self.snapshot().world_clear()
@@ -85,8 +171,10 @@ impl Navigation<'_> {
 
     /// Whether the position moved since the asking system last ran, and on its first run.
     ///
-    /// True when any of the five state resources this view holds (the screen, the title page,
-    /// the launch mode, the overlay and the popover) changed to the asking system. The computed
+    /// True when any of the ten state resources this view holds (the screen, the title page,
+    /// the launch mode, the overlay, the popover, the workspace, its three rails and the view
+    /// of the campaign) changed to
+    /// the asking system. The computed
     /// states follow those five, so they add nothing. A refused intent, an accepted intent that
     /// leaves the position where it was, and a frame with no intent do not change a state:
     /// a transition writes a state only when its value differs.
@@ -97,6 +185,11 @@ impl Navigation<'_> {
             || state_moved(self.launch.as_ref())
             || state_moved(self.overlay.as_ref())
             || state_moved(self.popover.as_ref())
+            || state_moved(self.workspace.as_ref())
+            || state_moved(self.map_rail.as_ref())
+            || state_moved(self.production_rail.as_ref())
+            || state_moved(self.organizer_inspector.as_ref())
+            || self.perspective.is_changed()
     }
 
     /// The position as a plain value.
@@ -108,6 +201,7 @@ impl Navigation<'_> {
             self.launch(),
             self.overlay(),
             self.popover(),
+            self.place(),
         )
     }
 }

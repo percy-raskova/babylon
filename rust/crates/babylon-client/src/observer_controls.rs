@@ -172,7 +172,7 @@ pub(crate) fn availability(
         ObserverCommand::Money
         | ObserverCommand::RoadLayer(_)
         | ObserverCommand::NetworkSector(_) => {
-            if state.perspective == crate::observer::Perspective::FullObserver {
+            if state.context().perspective == crate::observer::Perspective::FullObserver {
                 // These commands only repaint the installed committed snapshot.
                 // They neither change observation identity nor request a new read.
                 if state.advance_pending()
@@ -566,12 +566,12 @@ mod tests {
             ObserverCommand::NetworkSector(NetworkSector::Manufacturing),
         ] {
             assert_eq!(availability(command, &state), ControlAvailability::Enabled);
-            state.perspective = crate::observer::Perspective::PlayerKnowledge;
+            state.key_view(crate::observer::Perspective::PlayerKnowledge);
             assert!(matches!(
                 availability(command, &state),
                 ControlAvailability::Disabled(_)
             ));
-            state.perspective = crate::observer::Perspective::FullObserver;
+            state.key_view(crate::observer::Perspective::FullObserver);
         }
         for command in [
             ObserverCommand::Step,

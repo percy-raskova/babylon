@@ -5,6 +5,7 @@ use babylon_persistence::production_observation::ProductionSnapshot;
 use super::{
     navigation, ProductionCommand, ProductionNavigation, ProductionPage, ProductionReadingSection,
 };
+use crate::navigation::Reach;
 use crate::observer::ObserverSession;
 use crate::visit_history::Panel;
 
@@ -24,7 +25,7 @@ pub(crate) struct ProductionRoute {
 }
 
 impl ProductionNavigation {
-    pub(crate) fn navigation_route(&self) -> ProductionRoute {
+    pub(crate) fn navigation_route(&self, readings: bool) -> ProductionRoute {
         ProductionRoute {
             site: self.selected_site.clone(),
             process: self.selected_process.clone(),
@@ -34,7 +35,7 @@ impl ProductionNavigation {
             relationship_page: self.relationship_page,
             competitor_page: self.competitor_page,
             flat: self.flat,
-            details: Panel::showing(self.details_open),
+            details: Panel::showing(readings),
             reading: self.reading_section,
         }
     }
@@ -45,6 +46,7 @@ impl ProductionNavigation {
         route: &ProductionRoute,
         snapshot: Option<&ProductionSnapshot>,
         session: &ObserverSession,
+        reach: &mut Reach,
     ) -> Option<&'static str> {
         self.county_geoid.clone_from(&route.county);
         self.county_open = route.county_panel.is_open();
@@ -53,7 +55,11 @@ impl ProductionNavigation {
         self.cohort_page = route.cohort_page;
         self.relationship_page = route.relationship_page;
         self.competitor_page = route.competitor_page;
-        self.details_open = route.details.is_open();
+        if route.details.is_open() {
+            reach.open_readings();
+        } else {
+            reach.close_readings();
+        }
         self.selected_site.clone_from(&route.site);
         self.selected_process.clone_from(&route.process);
         let site = snapshot.and_then(|snapshot| {
@@ -66,7 +72,7 @@ impl ProductionNavigation {
             self.selected_site = None;
             self.selected_process = None;
             self.county_open = true;
-            self.details_open = false;
+            reach.close_readings();
             self.relationship_page = 0;
             self.competitor_page = 0;
             return Some("That work relationship is unavailable. Returned to the county view.");
@@ -79,7 +85,7 @@ impl ProductionNavigation {
             })
         {
             self.selected_process = None;
-            self.details_open = false;
+            reach.close_readings();
             return Some("That process is unavailable. Returned to the work relationship.");
         }
         let mut missing_page = false;
@@ -98,6 +104,7 @@ impl ProductionNavigation {
                     snapshot,
                     self,
                     session,
+                    reach.shows_readings(),
                 )
             {
                 match kind {

@@ -2,6 +2,7 @@
 use super::super::county::{self, CountyUnavailable};
 use super::super::{client, OrganizerClient, OrganizerInspector};
 use super::{tests, ActionButton, OrganizerAction};
+use crate::navigation::support;
 use crate::observer::ObserverSession;
 use babylon_persistence::runtime_session::{
     Band, BandCount, ContactOutcome, ContactPreview, CountyReviewProjection, LedgerLine,
@@ -295,7 +296,7 @@ fn choosing_a_slot_reviews_and_confirms_a_review_contact() {
     tests::press_named(&mut app, "Household roster");
     tests::press_named(&mut app, "Reach a household here (1)");
     assert_eq!(
-        app.world().resource::<OrganizerClient>().inspector,
+        support::position(&app).inspector(),
         OrganizerInspector::Closed,
         "choosing a slot closes the roster so the board shows the contact"
     );

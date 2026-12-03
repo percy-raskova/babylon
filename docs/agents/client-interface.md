@@ -100,9 +100,9 @@ dossier. Binds at stage 5 for the other screens.
 **UI-09. Perspective is a state.** The page states which view it shows. A play campaign opens
 in the known-only view. An observer campaign opens in the full view. A full-view value never
 appears on a known-only page. At the reader, the view is `ObserverVisibility`, and a wiki card
-request carries it and cites it. Binds now for a wiki card. The state binds at stage 3. The
-Director ruled on 2026-11-29 that the view sets the palette. From stage 3 the state sets the
-kit's `Theme` resource, and no other code writes it.
+request carries it and cites it. Binds now. The Director ruled on 2026-11-29 that the view sets
+the palette. Inside a game the `Perspective` state sets the kit's `Theme` resource, and no other
+client code writes it. Outside a game the menus keep the play palette (ruling R3 of stage 3).
 
 **UI-10. A screen answers a decision question.** Register each screen in
 `crate::decision_surface` and state its question, as the constitution requires. Binds now.
@@ -137,8 +137,10 @@ systems and runs after it. A system that writes the `Theme` resource runs before
 `RowUnavailable`. A later writer is painted one frame late.
 
 The view badge takes its words from the theme: KNOWN ONLY in the play palette and FULL VIEW in
-the observer palette. From stage 3 the `Perspective` state sets the `Theme` resource, and no
-other code writes it (UI-09). Until then only the gallery writes it.
+the observer palette. In the client one system writes the `Theme` resource:
+`perspective_theme::follow_view` gives it the palette of the `Perspective` state inside a game
+and the play palette outside one (UI-09). It runs after `NavigationSet::AfterInstall` and before
+`InterfaceSystems::Follow`. The gallery writes its own `Theme`.
 
 **Kit.** A widget is a function that spawns its entities and returns the root or its named
 slots. These widgets exist: plate, card, well, HUD bar, view badge, chip, key, key hints,
@@ -265,18 +267,20 @@ Screen                          replaces OpeningStage and splash_visible
 └─ InGame
    ├─ Overlay                   None · PauseMenu · Settings
    │  └─ Popover                None · TimeControls · LensPicker · InterfaceTour (exists while Overlay is None)
-   └─ Workspace                 replaces PrimaryView
+   └─ Workspace                 built at stage 3; replaced PrimaryView
       ├─ Map
-      │  ├─ MapRail             Inspector · Dossier · History
-      │  └─ MapLayer            Relationships · Money · Readings
-      │     └─ MoneyMode        Unscoped · Flow · Freight · CountyAccounts · Company
+      │  ├─ MapRail             Inspector · Dossier · History; built at stage 3
+      │  └─ MapLayer            Relationships · Money · Readings; stage 4
+      │     └─ MoneyMode        Unscoped · Flow · Freight · CountyAccounts · Company; stage 4
       ├─ Production
-      │  └─ ProductionRail      Closed · Readings · History
-      ├─ Organizer
-      │  └─ OrganizerInspector  the nine existing values
-      └─ Archive                the in-game wiki page; its page stack stays in WikiNavigation
-Perspective                     FullObserver · PlayerKnowledge
+      │  └─ ProductionRail      Closed · Readings · History; built at stage 3
+      └─ Organizer
+         └─ OrganizerInspector  Closed · the twelve readings · History; built at stage 3
+Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
 ```
+
+The wiki page is not a workspace. It is a panel that shows with `MapRail::Dossier` (ruling R1
+of stage 3).
 
 `MoneyMode` values carry their choice: `Flow` holds money or labour, and map or Sankey.
 `Freight` holds map or network. `Company` holds parent, consolidated or investment. These are
@@ -318,8 +322,38 @@ How the tree works in code:
   (`Navigate::ComparisonInvalidated`), whether or not the session can continue. The old flags
   did the same by a fall-through. The Director has not ruled on it.
 
-The first four rows of this table are done. `OpeningPresentation` now holds only the intro's
-clock, and `PopoverKind` replaced `ObserverDisclosure`.
+Stage 3 built `Workspace`, its three rails and `Perspective`. These points say how they work:
+
+- **A place.** `Place` is a workspace with its rail, as one value: `Place::Map(MapRail)`,
+  `Place::Production(ProductionRail)` or `Place::Organizer(OrganizerInspector)`. One intent,
+  `Navigate::Show(place)`, moves the workspace and the rail together. One rail shows at a time.
+- **A rail forgets.** A rail takes its default when its workspace is entered, and the workspace
+  is taken anew when the game is entered: the organizer's for an organizer campaign and the map
+  for any other (ruling R2). `Navigation::scene()` gives that workspace outside a game, for a
+  system that draws the world behind the comparison page.
+- **History** is a value of each rail. In the organizer's workspace it is
+  `OrganizerInspector::History` (ruling R4): the board's Trends button opens it, opening an
+  inspector closes it, and Back closes whichever is open. It is not a reading:
+  `OrganizerInspector::is_reading()` is false for it, and the board under it takes input.
+- **The dossier** is a rail of the map only. The Archive command does nothing in another
+  workspace.
+- **`Reach`.** The reducer applies an intent after the system that sent it. A system whose
+  handlers move the place and then read it works on a `Reach`: it starts at the position, the
+  handlers move and read it, and the system asks for the place once with `Reach::ask`.
+- **`Perspective`** is a root state. The session keeps the view privately in the key of its
+  reads, and `ObserverSession::set_perspective` changes it, pauses playback and invalidates the
+  reads. The player's switch is the intent `Navigate::SwitchPerspective`. The session's own
+  changes (an organizer campaign admitted, one left) are synchronous. One function,
+  `navigation/reducer.rs` `follow_session`, brings the state into line with the session at each
+  reducer point. A system reads the view from `Navigation::perspective()`; a read request takes
+  it from `ObserverSession::context()`.
+- The control protocol's words `inspector`, `archive_open`, `history_open` and
+  `production_details_open` keep their names and values, derived in
+  `organizer/qualification_wire.rs`.
+
+The rows of this table down to `OrganizerInspector`, and the `Perspective` row, are done.
+`OpeningPresentation` now holds only the intro's clock, and `PopoverKind` replaced
+`ObserverDisclosure`.
 
 | Today | Becomes |
 | --- | --- |
@@ -328,13 +362,13 @@ clock, and `PopoverKind` replaced `ObserverDisclosure`.
 | `launch_pending` | `Launch` |
 | `disclosure` and its clears by hand | `Popover`, which a new overlay closes without code |
 | `PrimaryView` | `Workspace` |
-| `archive_open`, `history_open` | `MapRail` |
+| `archive_open`, `history_open` | `MapRail`; History also in `ProductionRail` and `OrganizerInspector` |
 | `ProductionNavigation.details_open` | `ProductionRail` |
-| `OrganizerInspector` resource | sub-state of `Workspace::Organizer` |
+| `OrganizerClient.inspector` field | `OrganizerInspector`, sub-state of `Workspace::Organizer` |
 | `MapLens` variants | `MapLayer`; the metric, kind and good stay in a resource |
 | `MoneyView` freight, books, company, diagram and measure flags | `MoneyMode` |
 | `Perspective` session field | `Perspective` state |
-| `WikiNavigation.current` with `archive_open` | `Workspace::Archive`; today a panel over the map |
+| `WikiNavigation.current` with `archive_open` | stays a resource; the page is a panel that shows with `MapRail::Dossier` |
 | `WikiFetchState` and the other loader status types | the one status type of UI-07 |
 
 These stay resources: `SessionPhase`, which one module already writes; lens settings; the road
@@ -347,7 +381,8 @@ The Director ruled on 2026-11-29 that the player's workspace in a campaign is sa
 database: the last page, the bookmarks and the watchlist. The Director also ruled who writes
 it: the client sends a save-workspace command over the pipe, and the engine process writes it.
 The client gets no database write and no new database role. Nothing saves while no engine is
-connected. ADR351 records both rulings. Stage 3 is the first stage that needs the command.
+connected. ADR351 records both rulings. Stage 3 did not build the command: it needs a table and
+an engine command that ADR351 has not added, and the points below are not ruled.
 
 `babylon_meta.watchlist` exists. `babylon_meta.jumplist` and `babylon_meta.breadcrumb` exist
 too; they hold the Archive's navigation history. `babylon-persistence` has typed reads and
@@ -373,7 +408,7 @@ its Linear issue and reason.
 | --- | --- | --- | --- | --- |
 | `colour_literals` | UI-05 | 26 | enforced | stages 3 to 6, as each screen takes theme tokens |
 | `rounded_corners` | UI-05 | 6 | enforced | stage 6 |
-| `mode_flags` | UI-01 | 23 | enforced | stages 3 to 4 |
+| `mode_flags` | UI-01 | 17 | enforced | stage 4 takes four; thirteen have no stage |
 | `deprecated_interaction` | UI-06 | 90 | enforced | stage 6 |
 | `state_types_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `state_writes_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
@@ -404,7 +439,7 @@ compares them with the design system before the next stage starts.
 | 0 | This page, ADR350 and the gate |
 | 1 | Theme tokens in the repository, a generated theme, the first kit widgets and a gallery |
 | 2 | Delivered: the cut-corner frame, menu list and dialog in the kit; the kit in the client; `Screen`, `TitleMenu`, `Overlay` and `Popover`; the title's home page and the pause menu on the kit; `WorldLive` replaces the repeated guard; `hand_built_nodes` enforced |
-| 3 | `Workspace` and its rails; `Perspective` as a state |
+| 3 | Delivered: `Workspace`, `MapRail`, `ProductionRail` and `OrganizerInspector` as states; `Perspective` as a state that sets `Theme` in a game; `mode_flags` from 23 to 17. Not built: the save-workspace command |
 | 4 | `MapLayer` and `MoneyMode` |
 | 5 | One loader pattern and one subject identity |
 | 6 | Each screen on the kit: organizer, production, observer |
@@ -430,5 +465,14 @@ the right: the design's title lockup is not built.
 A lane that merges after stage 2 converts its own new flags and guards to the state tree, and
 records an allowance row for each hand-built node or colour literal it adds.
 
-Stages 3 to 6 change files that lanes in flight also change. The Director has not ruled their
+Stage 3 is delivered in `src/navigation/` and the files that held the old fields. It removed
+`PrimaryView`, `archive_open`, `history_open`, `ProductionNavigation.details_open`,
+`OrganizerClient.inspector` and the public `perspective` field of the session. The Director
+ruled four points on 2026-12-03: the wiki page stays a panel (R1), a sub-state forgets its value
+when its parent is left (R2), `Theme` follows `Perspective` only inside a game (R3), and History
+in the organizer's workspace is a value of `OrganizerInspector` (R4). The rails' panels are
+still hand-built and hide by state; UI-04 and UI-06 bind them at stage 6. The save-workspace
+command of "Saved workspace" is not built.
+
+Stages 4 to 6 change files that lanes in flight also change. The Director has not ruled their
 order.

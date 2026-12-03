@@ -2,13 +2,14 @@
 
 use super::tests;
 use super::{OrganizerAction, OrganizerEvidenceRequested};
-use crate::navigation::{support, NavigationSnapshot, PopoverKind};
+use crate::navigation::Place;
+use crate::navigation::{support, NavigationSnapshot, OrganizerInspector, PopoverKind};
 use bevy::prelude::*;
 
 /// The organizer app with the state tree placed at `position`.
 fn organizer_at(position: NavigationSnapshot) -> App {
     let (mut app, _, _) = tests::organizer_navigation();
-    support::put_at(&mut app, position);
+    support::put_at_keeping_place(&mut app, position);
     app.update();
     app
 }
@@ -20,13 +21,20 @@ fn organize_closes_the_popover_in_a_live_game_and_sends_nothing_under_the_pause_
     ));
     app.world_mut().write_message(OrganizerAction::Open);
     app.update();
-    assert_eq!(support::position(&app), NavigationSnapshot::in_game());
+    assert_eq!(
+        support::position(&app),
+        NavigationSnapshot::in_game_at(Place::ORGANIZER)
+    );
     assert_eq!(support::refusals(&app), 0);
 
     let mut app = organizer_at(NavigationSnapshot::pause_menu());
     app.world_mut().write_message(OrganizerAction::Open);
     app.update();
-    assert_eq!(support::position(&app), NavigationSnapshot::pause_menu());
+    // The workspace under the menu is the organizer's; the menu stays and no popover intent is sent.
+    assert_eq!(
+        support::position(&app),
+        NavigationSnapshot::pause_menu().at(Place::ORGANIZER)
+    );
     assert_eq!(support::refusals(&app), 0);
 }
 
@@ -37,7 +45,10 @@ fn the_evidence_reader_closes_the_popover_in_a_live_game_and_sends_nothing_elsew
     ));
     app.world_mut().trigger(OrganizerEvidenceRequested);
     app.update();
-    assert_eq!(support::position(&app), NavigationSnapshot::in_game());
+    assert_eq!(
+        support::position(&app),
+        NavigationSnapshot::in_game_at(Place::Organizer(OrganizerInspector::Evidence))
+    );
     assert_eq!(support::refusals(&app), 0);
 
     for position in [
@@ -48,7 +59,11 @@ fn the_evidence_reader_closes_the_popover_in_a_live_game_and_sends_nothing_elsew
         let mut app = organizer_at(position);
         app.world_mut().trigger(OrganizerEvidenceRequested);
         app.update();
-        assert_eq!(support::position(&app), position);
+        // In a game the reader shows in the organizer's workspace; the title has no workspace.
+        assert_eq!(
+            support::position(&app),
+            position.at(Place::Organizer(OrganizerInspector::Evidence))
+        );
         assert_eq!(
             support::refusals(&app),
             0,

@@ -1,17 +1,17 @@
 //! Bounded measurements of real native frame intervals. This observes client
 //! scheduling and viewport state only; it never reads simulation state.
 
+use crate::navigation::Workspace;
 use babylon_persistence::identity::CampaignId;
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use crate::navigation::Navigation;
+use crate::navigation::{Navigation, Place};
 use crate::observer::{ObserverSession, Perspective, SessionPhase};
 use crate::observer_map3d::money_map::MoneyView;
 use crate::observer_ui::{ObserverUiState, ObserverViewport};
-use crate::organizer::OrganizerClient;
 use crate::organizer::OrganizerInspector;
-use crate::production::{PrimaryView, ProductionNavigation};
+use crate::production::ProductionNavigation;
 
 const SAMPLE_COUNT: usize = 300;
 const SETTLE_SECONDS: f64 = 2.0;
@@ -81,10 +81,6 @@ impl RenderMode {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 // Independent presentation controls define the scope of comparable samples.
-#[allow(
-    clippy::struct_excessive_bools,
-    reason = "the struct mirrors the authored flag schema"
-)]
 struct SamplingScope {
     mode: RenderMode,
     campaign: CampaignId,
@@ -94,9 +90,8 @@ struct SamplingScope {
     viewport_origin: UVec2,
     viewport_pixels: UVec2,
     ui_scale_bits: u32,
-    history_open: bool,
-    archive_open: bool,
-    details_open: bool,
+    /// The workspace and its rail: the log's `history`, `archive` and `details` words.
+    place: Place,
     reduced_motion: bool,
     playing: bool,
 }
@@ -196,10 +191,8 @@ impl FrameSampler {
 )]
 fn sample_frames(
     time: Res<Time<Real>>,
-    view: Res<PrimaryView>,
     money: Option<Res<MoneyView>>,
     navigation: Res<ProductionNavigation>,
-    organizer: Option<Res<OrganizerClient>>,
     session: Res<ObserverSession>,
     ui: Res<ObserverUiState>,
     position: Navigation,
@@ -215,12 +208,12 @@ fn sample_frames(
             return None;
         }
         Some(SamplingScope {
-            mode: match (*view, navigation.flat) {
-                (PrimaryView::Organizer, _) => match organizer
-                    .as_ref()
-                    .map_or(OrganizerInspector::Closed, |client| client.inspector)
-                {
-                    OrganizerInspector::Closed => RenderMode::OrganizerDecision,
+            mode: match (position.workspace()?, navigation.flat) {
+                (Workspace::Organizer, _) => match position.inspector() {
+                    // History shows over the decision board.
+                    OrganizerInspector::Closed | OrganizerInspector::History => {
+                        RenderMode::OrganizerDecision
+                    }
                     OrganizerInspector::Evidence => RenderMode::OrganizerEvidence,
                     OrganizerInspector::Relationships => RenderMode::OrganizerRelationships,
                     OrganizerInspector::Direction => RenderMode::OrganizerDirection,
@@ -234,22 +227,20 @@ fn sample_frames(
                     OrganizerInspector::CountySession => RenderMode::OrganizerCountySession,
                     OrganizerInspector::FoodRun => RenderMode::OrganizerFoodRun,
                 },
-                (PrimaryView::Map, _) => money
+                (Workspace::Map, _) => money
                     .as_deref()
                     .map_or(RenderMode::Map3d, MoneyView::render_mode),
-                (PrimaryView::Production, false) => RenderMode::Production3d,
-                (PrimaryView::Production, true) => RenderMode::Production2d,
+                (Workspace::Production, false) => RenderMode::Production3d,
+                (Workspace::Production, true) => RenderMode::Production2d,
             },
             campaign: session.campaign,
             viewed_period: session.viewed_tick,
-            perspective: session.perspective,
+            perspective: position.perspective(),
             window_pixels: UVec2::new(window.physical_width(), window.physical_height()),
             viewport_origin: (rect.min * window.scale_factor()).as_uvec2(),
             viewport_pixels: (rect.size() * window.scale_factor()).as_uvec2(),
             ui_scale_bits: scale.0.to_bits(),
-            history_open: ui.history_open,
-            archive_open: ui.archive_open,
-            details_open: navigation.details_open,
+            place: position.place()?,
             reduced_motion: ui.reduced_motion,
             playing: session.playing,
         })
@@ -265,11 +256,11 @@ fn sample_frames(
         Perspective::PlayerKnowledge => "known",
     };
     log::info!(
-        "frame_perf view={} period={} perspective={} window={}x{} viewport={}x{}+{}+{} ui_scale={:.2} history={} archive={} details={} reduced_motion={} playing={} samples={} elapsed_s={:.3} median_ms={:.3} p95_ms={:.3} fps={:.2} phase_frames=connecting:{},loading:{},ready:{},advancing:{},complete:{},failed:{},closed:{}",
+        "frame_perf position={} period={} perspective={} window={}x{} viewport={}x{}+{}+{} ui_scale={:.2} history={} archive={} details={} reduced_motion={} playing={} samples={} elapsed_s={:.3} median_ms={:.3} p95_ms={:.3} fps={:.2} phase_frames=connecting:{},loading:{},ready:{},advancing:{},complete:{},failed:{},closed:{}",
         scope.mode.label(), scope.viewed_period, perspective,
         scope.window_pixels.x, scope.window_pixels.y,
         scope.viewport_pixels.x, scope.viewport_pixels.y, scope.viewport_origin.x, scope.viewport_origin.y,
-        f32::from_bits(scope.ui_scale_bits), scope.history_open, scope.archive_open, scope.details_open, scope.reduced_motion, scope.playing,
+        f32::from_bits(scope.ui_scale_bits), scope.place.shows_history(), scope.place.shows_dossier(), scope.place.shows_readings(), scope.reduced_motion, scope.playing,
         SAMPLE_COUNT, report.elapsed_seconds, report.median_ms, report.p95_ms, report.fps,
         report.phases[0], report.phases[1], report.phases[2], report.phases[3],
         report.phases[4], report.phases[5], report.phases[6],
@@ -289,7 +280,7 @@ impl Plugin for ObserverPerformancePlugin {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::navigation::{support, NavigationSnapshot, PopoverKind};
+    use crate::navigation::{support, NavigationSnapshot, PopoverKind, ProductionRail};
     use uuid::Uuid;
 
     fn scope(mode: RenderMode) -> SamplingScope {
@@ -302,9 +293,7 @@ mod tests {
             viewport_origin: UVec2::new(16, 96),
             viewport_pixels: UVec2::new(949, 282),
             ui_scale_bits: 1.0_f32.to_bits(),
-            history_open: true,
-            archive_open: false,
-            details_open: false,
+            place: Place::Production(ProductionRail::History),
             reduced_motion: false,
             playing: false,
         }
@@ -372,7 +361,7 @@ mod tests {
         current.perspective = Perspective::PlayerKnowledge;
         settle(&mut sampler, current);
         sampler.observe(Some(current), 0.010, SessionPhase::Ready);
-        current.details_open = true;
+        current.place = Place::Production(ProductionRail::Readings);
         settle(&mut sampler, current);
     }
 
@@ -401,7 +390,6 @@ mod tests {
             .init_resource::<ObserverUiState>()
             .init_resource::<ProductionNavigation>()
             .insert_resource(UiScale(1.0))
-            .insert_resource(PrimaryView::Map)
             .insert_resource(ObserverViewport(Some(Rect::new(0.0, 0.0, 400.0, 300.0))))
             .insert_resource(ObserverSession::new(CampaignId::from_uuid(Uuid::nil())))
             .add_systems(Last, sample_frames);

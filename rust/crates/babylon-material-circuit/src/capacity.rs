@@ -28,7 +28,8 @@ pub(crate) fn row_limits(catalog: &MaterialCatalog, state: &MaterialCircuitState
     };
     if policy_rows > MAX_MATERIAL_CIRCUIT_ROWS
         || state.capacity_reservations.future.len() > MAX_MATERIAL_CIRCUIT_ROWS
-        || state.capacity_reservations.equipment.cohorts.len() > MAX_MATERIAL_CIRCUIT_ROWS
+        || state.capacity_reservations.equipment.cohorts.len()
+            > crate::MAX_INSTALLED_EQUIPMENT_COHORTS
         || state.capacity_reservations.equipment.pending.len() > MAX_MATERIAL_CIRCUIT_ROWS
     {
         return Err(MaterialCircuitError::RowLimit);

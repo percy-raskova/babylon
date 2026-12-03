@@ -26,7 +26,7 @@ use crate::observer::{ObservationContext, ObserverSession, Perspective, SessionP
 
 use crate::observer_controls::ControlAvailability;
 
-use crate::navigation::{Navigate, Navigation, Screen};
+use crate::navigation::{Navigate, Navigation, Place, Reach, Screen};
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 
 use crate::atlas::CountyAtlas;
@@ -39,7 +39,6 @@ use crate::observer_ui::ProductionEvidenceOutcome;
 use crate::observer_ui::RoadLayer;
 use crate::organizer::qualification_input::{HandlerReceipt, PlayInterlock};
 use crate::organizer::{OrganizerClient, StatusDisposition};
-use crate::production::PrimaryView;
 use crate::ui::dossier_card::{
     ActiveCountyDossier, DossierCampaignId, DossierFetchState, DossierPageView, DossierRefresh,
 };
@@ -185,7 +184,7 @@ impl ObservationCacheKey {
         Self {
             campaign: session.campaign,
             epoch: session.runtime_scope().map(|scope| scope.epoch),
-            perspective: session.perspective,
+            perspective: session.context().perspective,
             foundation: session.foundation_digest.clone(),
             qualification: qualification.map(NativeAudit::key),
         }
@@ -217,7 +216,7 @@ impl ObservationCache {
         tick_hash: [u8; 32],
     ) -> Result<&ObserverMaterialCursor, ObserverEconomyError> {
         if session.organizer_enabled
-            || session.perspective != Perspective::FullObserver
+            || session.context().perspective != Perspective::FullObserver
             || request.perspective != Perspective::FullObserver
         {
             return Err(ObserverEconomyError::Authority);
@@ -453,7 +452,6 @@ pub(crate) fn next_response(
 pub(crate) struct CampaignReset<'w> {
     preference: Option<Res<'w, ContinuationPreference>>,
     organizer: Option<ResMut<'w, OrganizerClient>>,
-    primary: Option<ResMut<'w, PrimaryView>>,
     atlas: Option<Res<'w, CountyAtlas>>,
     selected: Option<ResMut<'w, SelectedCounty>>,
     frame: Option<ResMut<'w, ObserverFrame>>,
@@ -462,7 +460,6 @@ pub(crate) struct CampaignReset<'w> {
     dossier: Option<ResMut<'w, ActiveCountyDossier>>,
     fetch: Option<ResMut<'w, DossierFetchState>>,
     view: Option<ResMut<'w, DossierPageView>>,
-    ui: Option<ResMut<'w, ObserverUiState>>,
     qualification: Option<ResMut<'w, NativeAudit>>,
     navigate: MessageWriter<'w, Navigate>,
     position: Navigation<'w>,
@@ -534,13 +531,19 @@ impl CampaignReset<'_> {
         Ok(())
     }
 
+    /// Asks for the place a campaign opens in. Only a game has a place: a campaign admitted
+    /// from the title takes its place when the game is entered.
+    fn show(&mut self, place: Place) {
+        if self.position.screen() == Screen::InGame {
+            self.navigate.write(Navigate::Show(place));
+        }
+    }
+
     fn clear(&mut self, state: &ObserverSession) {
         if let Some(organizer) = &mut self.organizer {
             organizer.reset();
         }
-        if let Some(primary) = &mut self.primary {
-            **primary = PrimaryView::Map;
-        }
+        self.show(Place::MAP);
         if let Some(frame) = &mut self.frame {
             **frame = ObserverFrame::default();
         }
@@ -696,13 +699,7 @@ pub(crate) fn admit_campaign(
             selected.0 = atlas.index_of_fips("26163");
         }
         reset.organizer()?.admitted(*state.campaign.as_uuid());
-        if let Some(primary) = &mut reset.primary {
-            **primary = PrimaryView::Organizer;
-        }
-        if let Some(ui) = &mut reset.ui {
-            ui.archive_open = false;
-            ui.history_open = false;
-        }
+        reset.show(Place::ORGANIZER);
     }
     if let Some(audit) = &mut reset.qualification {
         audit.reopened_ready(state, request_id)?;
@@ -934,6 +931,9 @@ pub(crate) fn handle_commands(
     mut navigation: Option<ResMut<NavigationHistory>>,
     mut organizer: Option<ResMut<OrganizerClient>>,
 ) {
+    // The reducer applies an intent after this system, so the commands of one frame follow
+    // the place in this value.
+    let mut reach = Reach::from(&context.position);
     for (command, message_id) in commands.read_with_id() {
         let command = *command;
         if matches!(context.position.screen(), Screen::Warning | Screen::Intro) {
@@ -1000,10 +1000,12 @@ pub(crate) fn handle_commands(
             ObserverCommand::PreviousPeriod | ObserverCommand::NextPeriod | ObserverCommand::Live
         ) {
             if let Some(organizer) = organizer.as_deref_mut() {
-                organizer.navigation_context_changed();
+                // A change of period closes a review the organizer has open.
+                organizer.navigation_context_changed(&mut reach);
             }
         }
-        apply_command(command, &mut context);
+        apply_command(command, &mut context, &mut reach);
+        reach.ask(&mut context.navigate);
         if matches!(
             command,
             ObserverCommand::PreviousPeriod
@@ -1030,7 +1032,11 @@ pub(crate) fn handle_commands(
     }
 }
 
-pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandContext) {
+pub(crate) fn apply_command(
+    command: ObserverCommand,
+    context: &mut CommandContext,
+    reach: &mut Reach,
+) {
     let CommandContext {
         qualification,
         state,
@@ -1084,11 +1090,8 @@ pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandConte
             }
         }
         ObserverCommand::Perspective => {
-            let perspective = match state.perspective {
-                Perspective::FullObserver => Perspective::PlayerKnowledge,
-                Perspective::PlayerKnowledge => Perspective::FullObserver,
-            };
-            state.set_perspective(perspective);
+            // The reducer re-keys the session to the other view at its next point.
+            navigate.write(Navigate::SwitchPerspective);
             close_popover(navigate, position);
             ui.evidence_open = false;
             refresh.bump();
@@ -1107,7 +1110,7 @@ pub(crate) fn apply_command(command: ObserverCommand, context: &mut CommandConte
         {
             queue_menu_campaign(command, context);
         }
-        _ => apply_presentation_command(command, context),
+        _ => apply_presentation_command(command, context, reach),
     }
 }
 
@@ -1204,13 +1207,15 @@ fn close_popover(navigate: &mut MessageWriter<Navigate>, position: &Navigation) 
 
 fn toggle_history(
     state: &mut ObserverSession,
-    ui: &mut ObserverUiState,
+    reach: &mut Reach,
     navigate: &mut MessageWriter<Navigate>,
     position: &Navigation,
 ) {
-    ui.history_open = !ui.history_open;
-    if ui.history_open {
-        ui.archive_open = false;
+    if reach.shows_history() {
+        reach.close_history();
+    } else {
+        // History takes the place of the rail that shows, in any workspace.
+        reach.open_history();
         close_popover(navigate, position);
         state.pause_playback();
     }
@@ -1226,7 +1231,11 @@ fn toggle_menu(navigate: &mut MessageWriter<Navigate>, position: &Navigation) {
     });
 }
 
-pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut CommandContext) {
+pub(crate) fn apply_presentation_command(
+    command: ObserverCommand,
+    context: &mut CommandContext,
+    reach: &mut Reach,
+) {
     let CommandContext {
         state,
         ui,
@@ -1286,7 +1295,14 @@ pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut
             };
             ui.lens.cycle_good(frame.for_session(state), direction);
         }
-        ObserverCommand::Archive => ui.archive_open = !ui.archive_open,
+        ObserverCommand::Archive => {
+            // The dossier is a rail of the map: the command does nothing in another workspace.
+            if reach.shows_dossier() {
+                reach.close_dossier();
+            } else {
+                reach.open_dossier();
+            }
+        }
         ObserverCommand::Menu => {
             // The command gate has dropped every command on the warning, the intro and the
             // comparison page, so the menu covers the world exactly when the world is not live.
@@ -1315,7 +1331,7 @@ pub(crate) fn apply_presentation_command(command: ObserverCommand, context: &mut
             }
         }
         ObserverCommand::MusicTrack => audio.next_track(),
-        ObserverCommand::History => toggle_history(state, ui, navigate, position),
+        ObserverCommand::History => toggle_history(state, reach, navigate, position),
         ObserverCommand::StopOnDelivery => ui.stop_on_delivery = !ui.stop_on_delivery,
         ObserverCommand::Disclosure(disclosure) => {
             navigate.write(Navigate::TogglePopover(disclosure));
@@ -1936,7 +1952,7 @@ mod proof_tests {
     fn known_preview_read_disposition_survives_actual_error_and_stale_collection() {
         for stale in [false, true] {
             qualification::with_source_fixture(|audit, mut session, _status| {
-                session.perspective = Perspective::PlayerKnowledge;
+                session.key_view(Perspective::PlayerKnowledge);
                 let context = session.context();
                 let result = read_frame(
                     Err(ObserverEconomyError::MissingDsn),
@@ -2160,7 +2176,7 @@ mod proof_tests {
                     "perspective" => {
                         app.world_mut()
                             .resource_mut::<ObserverSession>()
-                            .perspective = Perspective::FullObserver;
+                            .key_view(Perspective::FullObserver);
                     }
                     "private_refusal" => {}
                     _ => unreachable!(),

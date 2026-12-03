@@ -1,14 +1,16 @@
 //! Real-font resource readings across workspace, World and modal inspectors.
 
+use crate::navigation::support;
+use crate::navigation::Place;
 use crate::observer::ObserverSession;
 use crate::observer_io::ObserverSet;
 use babylon_persistence::runtime_session::OrganizerSnapshot;
 use bevy::prelude::*;
 
+use crate::navigation::Workspace;
 use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_ui::ObserverViewport;
 use crate::organizer::{OrganizerClient, OrganizerInspector};
-use crate::production::PrimaryView;
 
 use super::super::resource_hud::ResourceChip;
 use super::tests;
@@ -146,7 +148,7 @@ fn measured_resource_board(
 
 fn assert_inspector_resources(app: &mut App, inspector_means: Entity) {
     for inspector in [OrganizerInspector::Evidence, OrganizerInspector::Review] {
-        app.world_mut().resource_mut::<OrganizerClient>().inspector = inspector;
+        support::show(app, Place::Organizer(inspector));
         for _ in 0..4 {
             app.update();
         }
@@ -191,15 +193,18 @@ fn native_resource_headers_keep_long_current_values_visible_across_views() {
     ] {
         let (mut app, shared, means) = measured_resource_board(viewport, size, expected_scale);
         for view in [
-            PrimaryView::Organizer,
-            PrimaryView::Map,
-            PrimaryView::Production,
+            Some(Workspace::Organizer),
+            Some(Workspace::Map),
+            Some(Workspace::Production),
         ] {
-            *app.world_mut().resource_mut::<PrimaryView>() = view;
+            support::show(
+                &mut app,
+                Place::entering(view.expect("the case names a workspace")),
+            );
             for _ in 0..4 {
                 app.update();
             }
-            let reading = if view == PrimaryView::Organizer {
+            let reading = if view == Some(Workspace::Organizer) {
                 means
             } else {
                 shared
@@ -210,7 +215,7 @@ fn native_resource_headers_keep_long_current_values_visible_across_views() {
                 .expect("resource row")
                 .parent();
             assert_chip_glyphs_in(&app, reading, tests::workspace_rect(&app, parent));
-            let panel = if view == PrimaryView::Organizer {
+            let panel = if view == Some(Workspace::Organizer) {
                 parent
             } else {
                 app.world()
@@ -238,7 +243,7 @@ fn native_resource_headers_keep_long_current_values_visible_across_views() {
                 "past supply never becomes future capacity"
             );
         }
-        *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Organizer;
+        support::show(&mut app, Place::entering(Workspace::Organizer));
         let inspector_means = {
             let world = app.world_mut();
             world
@@ -250,8 +255,7 @@ fn native_resource_headers_keep_long_current_values_visible_across_views() {
                 .expect("resource reading belongs to the existing modal shield")
         };
         assert_inspector_resources(&mut app, inspector_means);
-        app.world_mut().resource_mut::<OrganizerClient>().inspector = OrganizerInspector::Closed;
-        *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Production;
+        support::show(&mut app, Place::entering(Workspace::Production));
         for _ in 0..4 {
             app.update();
         }
@@ -290,11 +294,14 @@ fn actual_processing_caption_and_rightmost_advance_fit_both_header_sizes() {
             .resource_mut::<ObserverSession>()
             .set_organizer_control_pending(true);
         for view in [
-            PrimaryView::Organizer,
-            PrimaryView::Map,
-            PrimaryView::Production,
+            Some(Workspace::Organizer),
+            Some(Workspace::Map),
+            Some(Workspace::Production),
         ] {
-            *app.world_mut().resource_mut::<PrimaryView>() = view;
+            support::show(
+                &mut app,
+                Place::entering(view.expect("the case names a workspace")),
+            );
             for _ in 0..4 {
                 app.update();
             }
@@ -353,7 +360,6 @@ fn actual_processing_caption_and_rightmost_advance_fit_both_header_sizes() {
 
 #[test]
 fn shared_status_help_and_disabled_reasons_keep_readable_glyphs_in_the_header() {
-    use crate::observer_ui::ObserverUiState;
     for (viewport, size, scale) in [
         (UVec2::new(1366, 768), InterfaceSize::Standard, 1.0),
         (UVec2::new(1366, 768), InterfaceSize::Larger, 1.15),
@@ -365,14 +371,17 @@ fn shared_status_help_and_disabled_reasons_keep_readable_glyphs_in_the_header() 
         for phase in ["current", "history", "pending", "closing"] {
             prepare_header_status(&mut app, phase);
             for (view, archive) in [
-                (PrimaryView::Map, false),
-                (PrimaryView::Production, false),
-                (PrimaryView::Map, true),
+                (Some(Workspace::Map), false),
+                (Some(Workspace::Production), false),
+                (Some(Workspace::Map), true),
             ] {
-                *app.world_mut().resource_mut::<PrimaryView>() = view;
-                app.world_mut()
-                    .resource_mut::<ObserverUiState>()
-                    .archive_open = archive;
+                support::show(
+                    &mut app,
+                    Place::entering(view.expect("the case names a workspace")),
+                );
+                if archive {
+                    support::open_dossier(&mut app);
+                }
                 for _ in 0..4 {
                     app.update();
                 }

@@ -16,13 +16,13 @@ use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::map::SelectedCounty;
 use crate::map_economy_lens::MaterialGoodKey;
 use crate::navigation::Navigation;
+use crate::navigation::Workspace;
 use crate::observer::{ObservationContext, ObserverSession};
 use crate::observer_controls::ControlAvailability;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use crate::observer_ui::{ObserverFrame, ObserverUiState, ObserverViewport, RoadLayer};
-use crate::production::PrimaryView;
 use crate::production::ProductionNavigation;
 use crate::production_layout;
 use crate::ui;
@@ -694,7 +694,6 @@ struct RelationshipObservation<'w> {
     navigation: Res<'w, ProductionNavigation>,
     ui: Res<'w, ObserverUiState>,
     position: Navigation<'w>,
-    view: Res<'w, PrimaryView>,
 }
 
 impl RelationshipObservation<'_> {
@@ -720,7 +719,7 @@ impl RelationshipObservation<'_> {
             || self.ui.is_changed()
             || self.position.is_changed()
             || self.session.is_changed()
-            || self.view.is_changed()
+            || self.position.is_changed()
             || self.selected.is_changed()
     }
 }
@@ -741,7 +740,10 @@ fn rebuild(
     for entity in &old {
         commands.entity(entity).despawn();
     }
-    if *observation.view != PrimaryView::Map
+    if observation
+        .position
+        .scene(observation.session.organizer_enabled)
+        != Workspace::Map
         || matches!(observation.ui.lens, crate::map_economy_lens::MapLens::Money)
         || observation.ui.road_layer == RoadLayer::EconomyNetwork
     {
@@ -961,10 +963,10 @@ fn input(
     session: Res<ObserverSession>,
     anchors: Res<CountyAnchors>,
     navigation: Navigation,
-    view: Res<PrimaryView>,
+    view: Navigation,
     mut selected: ResMut<SelectedCounty>,
 ) {
-    if *view != PrimaryView::Map || !navigation.world_clear() {
+    if view.workspace() != Some(Workspace::Map) || !navigation.world_clear() {
         return;
     }
     for (interaction, jump) in &buttons {
@@ -991,7 +993,6 @@ type RelationshipLabels<'w, 's> = Query<
 
 #[derive(SystemParam)]
 struct LabelPlacement<'w, 's> {
-    view: Res<'w, PrimaryView>,
     position: Navigation<'w>,
     viewport: Res<'w, ObserverViewport>,
     scale: Res<'w, UiScale>,
@@ -1001,7 +1002,8 @@ struct LabelPlacement<'w, 's> {
 }
 
 fn place_labels(mut placement: LabelPlacement) {
-    let active = *placement.view == PrimaryView::Map && placement.position.world_live();
+    let active =
+        placement.position.workspace() == Some(Workspace::Map) && placement.position.world_live();
     let mut order: Vec<_> = placement
         .labels
         .iter()
@@ -1081,6 +1083,7 @@ mod tests {
     use super::*;
     use crate::map_economy_lens::MaterialGoodKey;
     use crate::map_economy_lens::MaterialLensKind;
+    use crate::navigation::Place;
     use crate::navigation::{support, NavigationPlugin, NavigationSnapshot, PopoverKind};
     use crate::observer::Perspective;
     use crate::observer::SessionPhase;
@@ -1510,7 +1513,6 @@ mod tests {
             .insert_resource(frame)
             .insert_resource(anchors)
             .insert_resource(SelectedCounty(Some(1)))
-            .insert_resource(PrimaryView::Map)
             .add_plugins(NavigationPlugin)
             .insert_resource(ObserverUiState {
                 road_layer: RoadLayer::SelectedPaths,
@@ -1649,7 +1651,7 @@ mod tests {
             .reverse();
         app.update();
         assert_eq!(road_batch_vertices(&mut app).len(), 2);
-        *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Production;
+        support::show(&mut app, Place::entering(Workspace::Production));
         app.update();
         assert_eq!(road_batch_vertices(&mut app).len(), 0);
     }
@@ -1961,7 +1963,6 @@ mod tests {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_plugins(NavigationPlugin)
-            .insert_resource(PrimaryView::Map)
             .insert_resource(ObserverViewport(Some(projection_fixture::VIEWPORT)))
             .insert_resource(UiScale(1.0))
             .add_systems(Update, place_labels);
@@ -2024,11 +2025,13 @@ mod tests {
             .insert_resource(frame)
             .insert_resource(anchors)
             .insert_resource(SelectedCounty(Some(1)))
-            .insert_resource(PrimaryView::Production)
             .init_resource::<ObserverUiState>()
             .add_plugins(NavigationPlugin)
             .add_systems(Update, input);
-        support::put_at(&mut app, NavigationSnapshot::in_game());
+        support::put_at(
+            &mut app,
+            NavigationSnapshot::in_game_at(Place::entering(Workspace::Production)),
+        );
         let button = app
             .world_mut()
             .spawn((
@@ -2042,7 +2045,7 @@ mod tests {
             .id();
         app.update();
         assert_eq!(app.world().resource::<SelectedCounty>().0, Some(1));
-        *app.world_mut().resource_mut::<PrimaryView>() = PrimaryView::Map;
+        support::show(&mut app, Place::entering(Workspace::Map));
         for position in projection_fixture::covered_positions() {
             support::put_at(&mut app, position);
             app.world_mut()
@@ -2063,7 +2066,7 @@ mod tests {
             .set_changed();
         app.update();
         assert_eq!(app.world().resource::<SelectedCounty>().0, Some(2));
-        assert_eq!(*app.world().resource::<PrimaryView>(), PrimaryView::Map);
+        assert_eq!(support::position(&app).workspace(), Some(Workspace::Map));
         assert_eq!(app.world().resource::<ObserverSession>().durable_tick, 3);
     }
 }

@@ -72,6 +72,148 @@ pub enum Popover {
     InterfaceTour,
 }
 
+/// The workspace of the game. It exists only on [`Screen::InGame`].
+///
+/// Entering the game gives the workspace the campaign opens in. A visit to the title forgets it.
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Screen = Screen::InGame)]
+pub enum Workspace {
+    /// The map of the world.
+    #[default]
+    Map,
+    /// The production view of one county.
+    Production,
+    /// The organizer's own workspace.
+    Organizer,
+}
+
+/// The rail of the map. It exists only in [`Workspace::Map`], and leaving the map forgets it.
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Map)]
+pub enum MapRail {
+    /// The inspector of the selected county.
+    #[default]
+    Inspector,
+    /// The Archive dossier. The wiki page is a panel that shows with it.
+    Dossier,
+    /// The history of committed periods.
+    History,
+}
+
+/// The rail of the production view. It exists only in [`Workspace::Production`].
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Production)]
+pub enum ProductionRail {
+    /// No rail.
+    #[default]
+    Closed,
+    /// The readings of the selected site.
+    Readings,
+    /// The history of committed periods.
+    History,
+}
+
+/// The inspector of the organizer's workspace. It exists only in [`Workspace::Organizer`].
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Organizer)]
+pub enum OrganizerInspector {
+    /// No inspector.
+    #[default]
+    Closed,
+    /// The cited evidence.
+    Evidence,
+    /// The relationships of the organization.
+    Relationships,
+    /// The direction of the organization.
+    Direction,
+    /// The receipts of committed acts.
+    Receipts,
+    /// The organizer's personal notes.
+    Notes,
+    /// The review of a pending act.
+    Review,
+    /// The practices of the organization.
+    Practices,
+    /// The hearing.
+    Hearing,
+    /// The county's ledger.
+    CountyLedger,
+    /// The county's roster.
+    CountyRoster,
+    /// The county's session.
+    CountySession,
+    /// The food run.
+    FoodRun,
+    /// The history of committed periods, which the board's Trends button opens. It is not a
+    /// reading: it shows in the shell's History region and the board under it takes input.
+    History,
+}
+
+/// The view of a campaign: which of the two read capabilities the page shows.
+///
+/// It is a root state, so it holds on every screen. The session keys its reads to a view, and
+/// the reducer brings this state into line with that key at each of its points.
+#[derive(States, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Perspective {
+    /// Everything the observer product can read.
+    #[default]
+    FullObserver,
+    /// Only what the player knows.
+    PlayerKnowledge,
+}
+
+impl Workspace {
+    /// The workspace a campaign opens in: the organizer's for an organizer campaign and the
+    /// map for any other.
+    #[must_use]
+    pub const fn opening(organizer_campaign: bool) -> Self {
+        if organizer_campaign {
+            Self::Organizer
+        } else {
+            Self::Map
+        }
+    }
+}
+
+impl OrganizerInspector {
+    /// Whether a reading is open over the board: any value but [`Self::Closed`] and
+    /// [`Self::History`].
+    #[must_use]
+    pub const fn is_reading(self) -> bool {
+        !matches!(self, Self::Closed | Self::History)
+    }
+
+    /// The reading open over the board; [`Self::Closed`] while History shows.
+    #[must_use]
+    pub const fn reading(self) -> Self {
+        if self.is_reading() {
+            self
+        } else {
+            Self::Closed
+        }
+    }
+}
+
+impl Perspective {
+    /// The words the interface shows for the view.
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::FullObserver => "FULL OBSERVER",
+            Self::PlayerKnowledge => "PLAYER KNOWLEDGE",
+        }
+    }
+
+    /// The other view.
+    #[must_use]
+    pub const fn other(self) -> Self {
+        match self {
+            Self::FullObserver => Self::PlayerKnowledge,
+            Self::PlayerKnowledge => Self::FullObserver,
+        }
+    }
+}
+
 /// Computed: the game world is live, with no overlay over it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct WorldLive;

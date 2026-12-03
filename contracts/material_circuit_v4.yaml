@@ -266,6 +266,21 @@ market_clearing:
     cheaper then the lower site id on a tie. A buyer with no such maker is refused (EquipmentInvariant). The
     receipt's supplier_site_id and unit_price are the chosen maker's. A catalog that does not set the flag
     orders from the policy's supplier and withdraws nothing, as before
+  PER379_inputs_follow_labour: >-
+    (1) A business's rows of a service input cap nothing: its requirement of the input, the need of the batches
+    of the plan read, is shared whole over its rows by their quantity_per_period as weights (floors, then one
+    unit each to the largest remainders, the lower provider id on a tie); maximum_purchase is not read. This is
+    the request made in the period for the batches committed, and the grant counted when the next plan is made.
+    (2) In the bound on hiring and in the restart test a row's quantity_per_period and maximum_purchase no longer
+    cut what a provider offers a buyer, and under service_inputs_from_the_market a maker may have what the
+    market's providers plan. (3) At each restocking the pass reads a copy of the restocking rows in which the rows
+    of a stored input of a process at the buyer are multiplied by need / opening need, rounded up, target_stock
+    and maximum_purchase alike. need is the sum over the site's processes that take labour of batches x the
+    input's coefficient, batches being the hours the site's people attended in the period over the process's
+    hours a batch, the least over its kinds of labour, and at least one. opening need is the sum of the
+    maximum_purchase of the buyer's rows of the good. Rows of a good no such process uses, and rows whose
+    opening need is zero, are read as stored. The stored rows do not change. A catalog that does not set the
+    flag caps, bounds and restocks as before
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

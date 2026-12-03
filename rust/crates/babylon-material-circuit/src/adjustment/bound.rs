@@ -428,6 +428,7 @@ impl Reading<'_> {
             .copied()
             .unwrap_or(0);
         let public = self.is_public(request.process_id);
+        let uncapped = crate::services::follows_labour(self.catalog);
         let mut by_inputs = u64::MAX;
         let mut per = i128::from(per_batch_labor)
             .checked_mul(wage)
@@ -438,11 +439,15 @@ impl Reading<'_> {
             for policy in rows {
                 let provider = policy.provider_site_id;
                 let (others, mine) = self.performed_split(provider, input, request.site_id);
-                available.push(
-                    offered(self.made(provider, input, bound)?, others, mine)
+                let offered = offered(self.made(provider, input, bound)?, others, mine);
+                // Where inputs follow the labour employed (PER-379) a row caps nothing.
+                available.push(if uncapped {
+                    offered
+                } else {
+                    offered
                         .min(policy.quantity_per_period)
-                        .min(policy.maximum_purchase),
-                );
+                        .min(policy.maximum_purchase)
+                });
                 prices.push(
                     self.price(provider, input.good_id, input.unit_id)
                         .ok_or(MaterialCircuitError::PurchaseInvariant)?,
@@ -455,6 +460,7 @@ impl Reading<'_> {
                     .as_ref()
                     .and_then(|plans| plans.get(&(input.good_id, input.unit_id)));
                 let for_me = match market {
+                    Some(&plans) if uncapped => plans,
                     Some(&plans) => within_caps(plans, rows)?,
                     None => crate::services::shared_availability(rows, &available)?,
                 };

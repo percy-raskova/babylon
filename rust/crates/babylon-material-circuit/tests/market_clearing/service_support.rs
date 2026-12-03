@@ -80,6 +80,10 @@ pub(crate) enum ServiceInputs {
 }
 
 #[derive(Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each switch is one independent setting of the fixture that a test turns on alone"
+)]
 pub(crate) struct ServiceFixture {
     pub utility_capacity: u64,
     pub local_capacity: u64,
@@ -134,6 +138,8 @@ pub(crate) struct ServiceFixture {
     pub business_floor: Currency,
     /// The posted price of the second provider's utility.
     pub second_price: Currency,
+    /// Whether the policy lets inputs follow the labour employed (PER-379).
+    pub inputs_follow_labour: bool,
 }
 
 impl ServiceFixture {
@@ -165,6 +171,7 @@ impl ServiceFixture {
             service_inputs: ServiceInputs::FromOwnProviders,
             business_floor: support::money(0),
             second_price: second_posted(),
+            inputs_follow_labour: false,
         }
     }
 
@@ -436,7 +443,7 @@ impl ServiceFixture {
                         == ServiceInputs::FromTheMarket,
                     equipment_from_free_cash: false,
                     equipment_from_any_maker: false,
-                    inputs_follow_labour: false,
+                    inputs_follow_labour: self.inputs_follow_labour,
                     equipment_paid_at_delivery: false,
                     restock_by_shares: false,
                     household_shares: Vec::new(),

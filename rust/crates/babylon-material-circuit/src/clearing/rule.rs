@@ -12,6 +12,10 @@ use babylon_kernel::currency::Currency;
 
 /// The products that clear by price, in the order in which a buyer's purse reaches them.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one rule a world may ask for alone, and each writes its own catalog version"
+)]
 pub struct MarketClearingPolicy {
     pub paying_order: Vec<(GoodId, UnitId)>,
     /// What household accounts buy after their needs, in canonical order (empty without wants).

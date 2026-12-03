@@ -1352,8 +1352,11 @@ mod tests {
         assert_eq!(&bytes[head + 2..], &spare_bytes[head..]);
     }
 
+    /// Sets one flag of a market policy.
+    type SetFlag = fn(&mut crate::MarketClearingPolicy);
+
     /// The four flags of PER-379 with the version each writes.
-    fn equipment_and_growth_flags() -> [(fn(&mut crate::MarketClearingPolicy), u16); 4] {
+    fn equipment_and_growth_flags() -> [(SetFlag, u16); 4] {
         [
             (|policy| policy.equipment_from_free_cash = true, 15),
             (|policy| policy.equipment_from_any_maker = true, 16),

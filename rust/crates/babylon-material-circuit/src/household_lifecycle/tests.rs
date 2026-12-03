@@ -1,5 +1,6 @@
 use crate::{
-    FinalDemandPrincipalId, HouseholdLifecycleBook, HouseholdLifecycleRates, ResidentAges,
+    FinalDemandPrincipalId, HouseholdLifecycleBook, HouseholdLifecycleRates, MarketClearingPolicy,
+    ResidentAges,
 };
 #[test]
 fn whole_people_and_carried_fraction_have_distinct_openings() {
@@ -287,13 +288,41 @@ fn all_surviving_openers_cross_each_birthday_within_their_original_age_span() {
         assert_eq!(book.positions[0].ages.age_65_plus, 1_000_000);
     }
 }
+/// A market policy of two goods whose household wants the second for comfort.
+fn a_want_of_good_two(principal: FinalDemandPrincipalId) -> MarketClearingPolicy {
+    use crate::{GoodId, HouseholdNeedBasis, HouseholdWant, UnitId, WantTier};
+    MarketClearingPolicy {
+        plans_from_spare_money: false,
+        service_inputs_from_the_market: false,
+        equipment_from_free_cash: false,
+        equipment_from_any_maker: false,
+        inputs_follow_labour: false,
+        equipment_paid_at_delivery: false,
+        restock_by_shares: false,
+        household_shares: Vec::new(),
+        seller_reaches: Vec::new(),
+        adjustments: Vec::new(),
+        paying_order: (1..=2)
+            .map(|n| (GoodId::from_bytes([n; 32]), UnitId::from_bytes([n; 32])))
+            .collect(),
+        household_wants: vec![HouseholdWant {
+            principal_id: principal,
+            tier: WantTier::Comfort,
+            good_id: GoodId::from_bytes([2; 32]),
+            unit_id: UnitId::from_bytes([2; 32]),
+            basis: HouseholdNeedBasis::Persons,
+            units_per_basis: 2,
+            scale_bps: crate::WANT_SCALE_ONE_BPS,
+        }],
+    }
+}
+
 #[test]
 fn a_purchase_row_for_a_want_alone_survives_the_rebase() {
     use crate::{
         CapacitySupply, CommodityDefinition, CommodityKind, GoodId, HouseholdCohort, HouseholdKind,
-        HouseholdNeed, HouseholdNeedBasis, HouseholdPurchasePolicy, HouseholdWant,
-        MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition, RecurringEconomy, SiteId,
-        UnitId, WantTier,
+        HouseholdNeed, HouseholdNeedBasis, HouseholdPurchasePolicy, MaterialCatalog,
+        MaterialCatalogDefinition, RecurringEconomy, SiteId, UnitId,
     };
     let principal = FinalDemandPrincipalId::from_bytes([1; 32]);
     let storable = |n: u8| CommodityDefinition {
@@ -325,30 +354,7 @@ fn a_purchase_row_for_a_want_alone_survives_the_rebase() {
             basis: HouseholdNeedBasis::Persons,
             units_per_basis: 2,
         }],
-        market_clearing: Some(MarketClearingPolicy {
-            plans_from_spare_money: false,
-            service_inputs_from_the_market: false,
-            equipment_from_free_cash: false,
-            equipment_from_any_maker: false,
-            inputs_follow_labour: false,
-            equipment_paid_at_delivery: false,
-            restock_by_shares: false,
-            household_shares: Vec::new(),
-            seller_reaches: Vec::new(),
-            adjustments: Vec::new(),
-            paying_order: (1..=2)
-                .map(|n| (GoodId::from_bytes([n; 32]), UnitId::from_bytes([n; 32])))
-                .collect(),
-            household_wants: vec![HouseholdWant {
-                principal_id: principal,
-                tier: WantTier::Comfort,
-                good_id: GoodId::from_bytes([2; 32]),
-                unit_id: UnitId::from_bytes([2; 32]),
-                basis: HouseholdNeedBasis::Persons,
-                units_per_basis: 2,
-                scale_bps: crate::WANT_SCALE_ONE_BPS,
-            }],
-        }),
+        market_clearing: Some(a_want_of_good_two(principal)),
     })
     .expect("a catalog with one need and one want");
     let row = |n: u8, target: u64, maximum: u64| HouseholdPurchasePolicy {

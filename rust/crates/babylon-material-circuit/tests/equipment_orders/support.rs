@@ -278,62 +278,8 @@ impl World {
         MonetaryBook::open(accounts).expect("the world's book opens")
     }
 
-    pub fn state(&self) -> MaterialCircuitState {
-        let book = self.book();
-        let cohort = EquipmentCohortId::from_bytes([1; 32]);
-        let mut stocks = vec![StockCarryingValue {
-            owner: AccountId::Site(buyer()),
-            good_id: output(),
-            unit_id: unit(),
-            amount: money(0),
-        }];
-        let mut inventory = vec![InventoryRow {
-            site_id: buyer(),
-            good_id: output(),
-            unit_id: unit(),
-            quantity: 0,
-        }];
-        for (index, row) in self.makers.iter().enumerate() {
-            stocks.push(StockCarryingValue {
-                owner: AccountId::Site(maker(index)),
-                good_id: machine(),
-                unit_id: unit(),
-                amount: money(i128::from(row.stock) * 10),
-            });
-            inventory.push(InventoryRow {
-                site_id: maker(index),
-                good_id: machine(),
-                unit_id: unit(),
-                quantity: row.stock,
-            });
-        }
-        let installed = (self.installed > 0).then_some(InstalledEquipmentCohort {
-            id: cohort,
-            process_id: process(),
-            units: self.installed,
-            remaining_service_batches: 300 * self.installed,
-            usable_from_period: 1,
-        });
-        let carried = installed
-            .iter()
-            .map(|row| EquipmentCarryingValue {
-                asset: EquipmentAssetId::Installed(row.id),
-                owner: buyer(),
-                amount: money(0),
-            })
-            .collect();
-        let costs = HistoricalCostBook::open(&book, stocks, vec![], vec![], carried)
-            .expect("the world's cost book opens");
-        let member = StaffingMemberId::from_bytes([1; 32]);
-        let labor: Vec<LaborCapacityRow> = (1..=4)
-            .map(|period| LaborCapacityRow {
-                site_id: buyer(),
-                unit_id: hours(),
-                period,
-                available: 0,
-            })
-            .collect();
-        let recurring = RecurringEconomy {
+    fn recurring(&self) -> RecurringEconomy {
+        RecurringEconomy {
             households: vec![],
             household_stocks: vec![],
             household_purchases: vec![],
@@ -364,7 +310,97 @@ impl World {
             }],
             last_household_admission_period: 0,
             last_household_consumption_period: 0,
-        };
+        }
+    }
+
+    /// The carrying values and the stock rows: the buyer's product and each maker's machines.
+    fn stocks(&self) -> (Vec<StockCarryingValue>, Vec<InventoryRow>) {
+        let mut stocks = vec![StockCarryingValue {
+            owner: AccountId::Site(buyer()),
+            good_id: output(),
+            unit_id: unit(),
+            amount: money(0),
+        }];
+        let mut inventory = vec![InventoryRow {
+            site_id: buyer(),
+            good_id: output(),
+            unit_id: unit(),
+            quantity: 0,
+        }];
+        for (index, row) in self.makers.iter().enumerate() {
+            stocks.push(StockCarryingValue {
+                owner: AccountId::Site(maker(index)),
+                good_id: machine(),
+                unit_id: unit(),
+                amount: money(i128::from(row.stock) * 10),
+            });
+            inventory.push(InventoryRow {
+                site_id: maker(index),
+                good_id: machine(),
+                unit_id: unit(),
+                quantity: row.stock,
+            });
+        }
+        (stocks, inventory)
+    }
+
+    fn stage_capacities(&self) -> Vec<RouteStageCapacity> {
+        self.makers
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| !row.local)
+            .map(|(index, _)| RouteStageCapacity {
+                route_id: Self::route(index),
+                stage_index: 0,
+                corridor_id: Self::corridor(index),
+            })
+            .collect()
+    }
+
+    fn corridor_capacities(&self) -> Vec<CorridorCapacity> {
+        self.makers
+            .iter()
+            .enumerate()
+            .filter(|(_, row)| !row.local)
+            .map(|(index, _)| CorridorCapacity {
+                corridor_id: Self::corridor(index),
+                period: 1,
+                available_grams: 100,
+            })
+            .collect()
+    }
+
+    pub fn state(&self) -> MaterialCircuitState {
+        let book = self.book();
+        let cohort = EquipmentCohortId::from_bytes([1; 32]);
+        let (stocks, inventory) = self.stocks();
+        let installed = (self.installed > 0).then_some(InstalledEquipmentCohort {
+            id: cohort,
+            process_id: process(),
+            units: self.installed,
+            remaining_service_batches: 300 * self.installed,
+            usable_from_period: 1,
+        });
+        let carried = installed
+            .iter()
+            .map(|row| EquipmentCarryingValue {
+                asset: EquipmentAssetId::Installed(row.id),
+                owner: buyer(),
+                amount: money(0),
+            })
+            .collect();
+        let costs = HistoricalCostBook::open(&book, stocks, vec![], vec![], carried)
+            .expect("the world's cost book opens");
+        let member = StaffingMemberId::from_bytes([1; 32]);
+        let labor: Vec<LaborCapacityRow> = (1..=4)
+            .map(|period| LaborCapacityRow {
+                site_id: buyer(),
+                unit_id: hours(),
+                period,
+                available: 0,
+            })
+            .collect();
+        let recurring = self.recurring();
         MaterialCircuitState {
             period: 1,
             accounting: CircuitAccounting::Monetary(Box::new(MonetaryCircuit {
@@ -392,31 +428,11 @@ impl World {
             })),
             service_connections: vec![],
             service_orders: vec![],
-            route_stage_capacities: self
-                .makers
-                .iter()
-                .enumerate()
-                .filter(|(_, row)| !row.local)
-                .map(|(index, _)| RouteStageCapacity {
-                    route_id: Self::route(index),
-                    stage_index: 0,
-                    corridor_id: Self::corridor(index),
-                })
-                .collect(),
+            route_stage_capacities: self.stage_capacities(),
             inventory,
             orders: vec![],
             freight: vec![],
-            corridor_capacities: self
-                .makers
-                .iter()
-                .enumerate()
-                .filter(|(_, row)| !row.local)
-                .map(|(index, _)| CorridorCapacity {
-                    corridor_id: Self::corridor(index),
-                    period: 1,
-                    available_grams: 100,
-                })
-                .collect(),
+            corridor_capacities: self.corridor_capacities(),
             capacities: vec![CapacityRow {
                 site_id: buyer(),
                 process_id: process(),

@@ -11,6 +11,15 @@ use babylon_kernel::economic_location::EconomicLocation;
 
 /// Designed serialization and validation ceiling, not material abundance.
 pub const MAX_MATERIAL_CIRCUIT_ROWS: usize = 65_536;
+/// Designed ceiling for the installed equipment cohorts of a 260-period game. The national opening installs
+/// 55,529 cohorts and a going country adds about 1,330 to 1,400 a period (87,912 after 33 closes), so 260
+/// periods need about 390,000 to 420,000 rows; the next power of two leaves room for about 335 periods at
+/// that rate. Installations in work keep `MAX_MATERIAL_CIRCUIT_ROWS`.
+pub const MAX_INSTALLED_EQUIPMENT_COHORTS: usize = 524_288;
+/// Derived ceiling of the cost book's equipment rows: one for each installed cohort and each installation in
+/// work.
+pub const MAX_EQUIPMENT_CARRYING_ROWS: usize =
+    MAX_INSTALLED_EQUIPMENT_COHORTS + MAX_MATERIAL_CIRCUIT_ROWS;
 /// Designed ceiling after a calm national close held 65,696 freight lots (58,336 at the first
 /// close and 64,484 at the second on a going period's money). It bounds the state's freight lots,
 /// and the state's and the aid book's lots together; the aid book's own lots keep

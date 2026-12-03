@@ -6,11 +6,17 @@ use crate::wire::decode_stage_capacities;
 use crate::wire::decode_supplier_routes;
 use crate::wire::services;
 use crate::wire::Cursor;
+use crate::EquipmentCohortId;
+use crate::EquipmentPosition;
 use crate::FreightLotId;
 use crate::GoodId;
+use crate::InstallationId;
+use crate::InstalledEquipmentCohort;
 use crate::InventoryRow;
 use crate::MaterialCircuitError;
 use crate::OrderId;
+use crate::PendingInstallation;
+use crate::ProcessId;
 use crate::RouteId;
 use crate::SiteId;
 use crate::UnitId;
@@ -148,6 +154,88 @@ fn freight_lots_have_a_bound_of_their_own_on_the_wire() {
         .to_be_bytes();
     assert_eq!(
         wire::state::decode_freight(&mut Cursor::new(&header)),
+        Err(MaterialCircuitError::WireLimit)
+    );
+}
+
+fn installed_cohort(index: usize) -> InstalledEquipmentCohort {
+    let mut id = [0; 32];
+    id[..8].copy_from_slice(
+        &u64::try_from(index)
+            .expect("the fixture value fits the target range")
+            .to_be_bytes(),
+    );
+    InstalledEquipmentCohort {
+        id: EquipmentCohortId::from_bytes(id),
+        process_id: ProcessId::from_bytes([6; 32]),
+        units: 1,
+        remaining_service_batches: 1,
+        usable_from_period: 1,
+    }
+}
+
+#[test]
+fn installed_equipment_cohorts_have_a_bound_of_their_own_on_the_wire() {
+    let position = EquipmentPosition {
+        cohorts: (0..MAX_MATERIAL_CIRCUIT_ROWS + 2)
+            .map(installed_cohort)
+            .collect(),
+        pending: vec![],
+    };
+    let mut bytes = Vec::new();
+    wire::equipment::append_position(&mut bytes, &position)
+        .expect("cohorts past the general bound encode");
+    let mut cursor = Cursor::new(&bytes);
+    assert_eq!(
+        wire::equipment::decode_position(&mut cursor).expect("the canonical bytes decode"),
+        position
+    );
+    cursor.finish().expect("the position is the whole frame");
+
+    let header = u32::try_from(crate::MAX_INSTALLED_EQUIPMENT_COHORTS + 1)
+        .expect("the fixture value fits the target range")
+        .to_be_bytes();
+    assert_eq!(
+        wire::equipment::decode_position(&mut Cursor::new(&header)),
+        Err(MaterialCircuitError::WireLimit)
+    );
+    let over = EquipmentPosition {
+        cohorts: vec![installed_cohort(0); crate::MAX_INSTALLED_EQUIPMENT_COHORTS + 1],
+        pending: vec![],
+    };
+    let mut kept = vec![7, 8, 9];
+    assert_eq!(
+        wire::equipment::append_position(&mut kept, &over),
+        Err(MaterialCircuitError::WireLimit)
+    );
+    assert_eq!(kept, vec![7, 8, 9]);
+}
+
+#[test]
+fn installations_in_work_keep_the_general_bound_on_the_wire() {
+    let pending = PendingInstallation {
+        id: InstallationId::from_bytes([1; 32]),
+        process_id: ProcessId::from_bytes([6; 32]),
+        units: 1,
+        started_period: 1,
+        remaining_hours: 1,
+    };
+    let over = EquipmentPosition {
+        cohorts: vec![],
+        pending: vec![pending; MAX_MATERIAL_CIRCUIT_ROWS + 1],
+    };
+    assert_eq!(
+        wire::equipment::append_position(&mut Vec::new(), &over),
+        Err(MaterialCircuitError::WireLimit)
+    );
+    let mut header = 0_u32.to_be_bytes().to_vec();
+    header.extend_from_slice(
+        &u32::try_from(MAX_MATERIAL_CIRCUIT_ROWS + 1)
+            .expect("the fixture value fits the target range")
+            .to_be_bytes(),
+    );
+    assert_eq!(
+        wire::equipment::decode_position(&mut Cursor::new(&header)),
         Err(MaterialCircuitError::WireLimit)
     );
 }

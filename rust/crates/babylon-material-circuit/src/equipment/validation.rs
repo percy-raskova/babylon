@@ -15,9 +15,8 @@ pub(crate) fn row_limits(
     position: &EquipmentPosition,
 ) -> Result<()> {
     row_limits_content(content)?;
-    if [position.cohorts.len(), position.pending.len()]
-        .into_iter()
-        .any(|n| n > MAX_MATERIAL_CIRCUIT_ROWS)
+    if position.cohorts.len() > crate::MAX_INSTALLED_EQUIPMENT_COHORTS
+        || position.pending.len() > MAX_MATERIAL_CIRCUIT_ROWS
     {
         return Err(MaterialCircuitError::RowLimit);
     }
@@ -35,6 +34,14 @@ pub(crate) fn row_limits_content(e: &ProductiveEquipment) -> Result<()> {
     .into_iter()
     .any(|n| n > MAX_MATERIAL_CIRCUIT_ROWS)
     {
+        return Err(MaterialCircuitError::RowLimit);
+    }
+    Ok(())
+}
+
+/// A finished installation becomes one more installed cohort only under the cohorts' own bound.
+pub(super) fn room_for_a_cohort(position: &EquipmentPosition) -> Result<()> {
+    if position.cohorts.len() >= crate::MAX_INSTALLED_EQUIPMENT_COHORTS {
         return Err(MaterialCircuitError::RowLimit);
     }
     Ok(())
@@ -307,4 +314,86 @@ fn storable(catalog: &MaterialCatalog, good: GoodId, unit: UnitId) -> bool {
         .commodities
         .binary_search_by_key(&(good, unit), |r| (r.good_id, r.unit_id))
         .is_ok_and(|i| matches!(catalog.commodities[i].kind, CommodityKind::Storable { .. }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        EquipmentCohortId, InstallationId, InstalledEquipmentCohort, PendingInstallation,
+        ProcessId, MAX_INSTALLED_EQUIPMENT_COHORTS,
+    };
+
+    fn content() -> ProductiveEquipment {
+        ProductiveEquipment {
+            definitions: vec![],
+            bindings: vec![],
+            installation_inputs: vec![],
+            installation_policies: vec![],
+            investment_policies: vec![],
+        }
+    }
+
+    fn cohorts(count: usize) -> Vec<InstalledEquipmentCohort> {
+        vec![
+            InstalledEquipmentCohort {
+                id: EquipmentCohortId::from_bytes([1; 32]),
+                process_id: ProcessId::from_bytes([2; 32]),
+                units: 1,
+                remaining_service_batches: 1,
+                usable_from_period: 1,
+            };
+            count
+        ]
+    }
+
+    fn pending(count: usize) -> Vec<PendingInstallation> {
+        vec![
+            PendingInstallation {
+                id: InstallationId::from_bytes([1; 32]),
+                process_id: ProcessId::from_bytes([2; 32]),
+                units: 1,
+                started_period: 1,
+                remaining_hours: 1,
+            };
+            count
+        ]
+    }
+
+    #[test]
+    fn installed_cohorts_pass_the_general_bound_and_stop_at_their_own() {
+        let mut position = EquipmentPosition {
+            cohorts: cohorts(MAX_MATERIAL_CIRCUIT_ROWS + 1),
+            pending: vec![],
+        };
+        assert_eq!(row_limits(&content(), &position), Ok(()));
+        assert_eq!(room_for_a_cohort(&position), Ok(()));
+        position.cohorts = cohorts(MAX_INSTALLED_EQUIPMENT_COHORTS - 1);
+        assert_eq!(room_for_a_cohort(&position), Ok(()));
+        position.cohorts = cohorts(MAX_INSTALLED_EQUIPMENT_COHORTS);
+        assert_eq!(row_limits(&content(), &position), Ok(()));
+        assert_eq!(
+            room_for_a_cohort(&position),
+            Err(MaterialCircuitError::RowLimit)
+        );
+        position.cohorts = cohorts(MAX_INSTALLED_EQUIPMENT_COHORTS + 1);
+        assert_eq!(
+            row_limits(&content(), &position),
+            Err(MaterialCircuitError::RowLimit)
+        );
+    }
+
+    #[test]
+    fn installations_in_work_keep_the_general_bound() {
+        let mut position = EquipmentPosition {
+            cohorts: vec![],
+            pending: pending(MAX_MATERIAL_CIRCUIT_ROWS),
+        };
+        assert_eq!(row_limits(&content(), &position), Ok(()));
+        position.pending = pending(MAX_MATERIAL_CIRCUIT_ROWS + 1);
+        assert_eq!(
+            row_limits(&content(), &position),
+            Err(MaterialCircuitError::RowLimit)
+        );
+    }
 }

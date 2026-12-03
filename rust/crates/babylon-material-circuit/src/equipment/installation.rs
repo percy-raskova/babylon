@@ -247,9 +247,7 @@ fn finish_project(
     next: u64,
     costs: &mut CostClose,
 ) -> Result<()> {
-    if position.cohorts.len() >= crate::MAX_MATERIAL_CIRCUIT_ROWS {
-        return Err(MaterialCircuitError::RowLimit);
-    }
+    super::validation::room_for_a_cohort(position)?;
     let life = project
         .units
         .checked_mul(definition.service_batches_per_unit)

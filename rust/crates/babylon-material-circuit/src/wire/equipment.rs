@@ -62,13 +62,18 @@ pub(super) fn append_position(
     out: &mut Vec<u8>,
     position: &EquipmentPosition,
 ) -> Result<(), MaterialCircuitError> {
-    super::append_rows(out, &position.cohorts, |b, r| {
-        b.extend_from_slice(&r.id.as_bytes());
-        b.extend_from_slice(&r.process_id.as_bytes());
-        b.extend_from_slice(&r.units.to_be_bytes());
-        b.extend_from_slice(&r.remaining_service_batches.to_be_bytes());
-        b.extend_from_slice(&r.usable_from_period.to_be_bytes());
-    })?;
+    super::append_bounded_rows(
+        out,
+        &position.cohorts,
+        crate::MAX_INSTALLED_EQUIPMENT_COHORTS,
+        |b, r| {
+            b.extend_from_slice(&r.id.as_bytes());
+            b.extend_from_slice(&r.process_id.as_bytes());
+            b.extend_from_slice(&r.units.to_be_bytes());
+            b.extend_from_slice(&r.remaining_service_batches.to_be_bytes());
+            b.extend_from_slice(&r.usable_from_period.to_be_bytes());
+        },
+    )?;
     super::append_rows(out, &position.pending, |b, r| {
         b.extend_from_slice(&r.id.as_bytes());
         b.extend_from_slice(&r.process_id.as_bytes());
@@ -82,7 +87,7 @@ pub(super) fn decode_position(
     c: &mut Cursor<'_>,
 ) -> Result<EquipmentPosition, MaterialCircuitError> {
     Ok(EquipmentPosition {
-        cohorts: super::decode_rows(c, |b| {
+        cohorts: super::decode_bounded_rows(c, crate::MAX_INSTALLED_EQUIPMENT_COHORTS, |b| {
             Ok(InstalledEquipmentCohort {
                 id: EquipmentCohortId::from_bytes(b.array()?),
                 process_id: ProcessId::from_bytes(b.array()?),

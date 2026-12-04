@@ -71,6 +71,7 @@ struct RawPolicy {
     place_grants: Option<Vec<RawPlaceGrant>>,
     opening_custom: Option<RawOpeningCustom>,
     equipment_ways: Option<RawEquipmentWays>,
+    class_hypergraph: Option<RawClassHypergraph>,
     counterpart: BTreeMap<String, RawProfile>,
     dependency: RawDependency,
 }
@@ -322,6 +323,13 @@ struct RawEquipmentWays {
     makers: u8,
 }
 
+/// The `[class_hypergraph]` table as written (ADR342): the one campaign setting of the class hypergraph.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawClassHypergraph {
+    enabled: bool,
+}
+
 /// The most makers a process may be given a way to.
 const MOST_EQUIPMENT_WAYS: u8 = 8;
 
@@ -378,15 +386,20 @@ fn read_raw(source: &str) -> Result<RawPolicy, Error> {
     Ok(raw)
 }
 
+/// Twelve trades from policy schema 8, ten before.
+const fn trade_set(schema_version: u16) -> TradeSet {
+    if schema_version >= 8 {
+        TradeSet::Twelve
+    } else {
+        TradeSet::Ten
+    }
+}
+
 pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let mut raw = read_raw(source)?;
     validate_globals(&raw)?;
     let raw_keys = raw_keys(&mut raw);
-    let trades = if raw.schema_version >= 8 {
-        TradeSet::Twelve
-    } else {
-        TradeSet::Ten
-    };
+    let trades = trade_set(raw.schema_version);
     let wages = wages(&raw, trades)?;
     let grain = grain(&raw.grain)?;
     validate_organizer(&raw.organizer)?;
@@ -475,6 +488,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         place_grants: keys.place_grants,
         opening_custom: keys.opening_custom,
         equipment_ways: equipment_ways(raw.equipment_ways.take(), trades)?,
+        class_hypergraph: raw.class_hypergraph.is_some_and(|table| table.enabled),
         map_basis: keys.map_basis,
         counterparts,
         dependency,

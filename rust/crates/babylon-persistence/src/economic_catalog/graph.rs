@@ -23,7 +23,7 @@ fn attribute(field: &str, value: u64) -> Result<SeedAttribute> {
         ),
     })
 }
-fn local<'a>(scope: &str, key: &'a StableElementKey) -> Result<&'a str> {
+pub(super) fn local<'a>(scope: &str, key: &'a StableElementKey) -> Result<&'a str> {
     key.canonical_bytes()
         .map_err(|_| EconomicCatalogError::Identity)?;
     match key {
@@ -147,6 +147,11 @@ pub(super) fn national_seed(
         nodes.extend(organizer.nodes);
         edges = organizer.edges;
         hyperedges = organizer.hyperedges;
+    }
+    if sources.class_hypergraph {
+        hyperedges.extend(super::class_graph::class_hyperedges(
+            scope, opening, sources,
+        )?);
     }
     if city_pd.is_some() {
         nodes.push(node(

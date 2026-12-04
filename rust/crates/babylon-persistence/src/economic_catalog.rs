@@ -4,6 +4,7 @@
 //! distinct. These input rows never own a second mutable material world.
 
 mod capture;
+mod class_graph;
 mod codec;
 mod compile;
 mod control;

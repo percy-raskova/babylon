@@ -6,7 +6,7 @@ use babylon_bsl::scenario::LoadedScenario;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_graph::stable_state;
-use babylon_graph::substrate::{GraphSubstrate, NodeId};
+use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
 use std::collections::{BTreeMap, BTreeSet};
@@ -151,12 +151,7 @@ fn names(loaded: &LoadedScenario) -> BTreeMap<NodeId, String> {
         .collect()
 }
 
-fn read(
-    graph: &HypergraphStore,
-    edge: babylon_graph::substrate::HyperedgeId,
-    node: NodeId,
-    field: &str,
-) -> f64 {
+fn read(graph: &HypergraphStore, edge: HyperedgeId, node: NodeId, field: &str) -> f64 {
     graph
         .membership_attribute(edge, node, field)
         .expect("every membership is written whole at the opening")

@@ -5,13 +5,13 @@
 //! Every membership is written whole: persons from the staffing cells, every hour and money
 //! amount zero until the first period's reading.
 
-use super::graph::local;
+use super::graph;
 use super::national::NationalSources;
 use super::{EconomicCatalogError, EconomicOpening};
 use babylon_bsl::scenario_seed::{HyperedgeSeed, MemberSeed, SeedAttribute, SeedValue};
 use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
-use babylon_material_circuit::AccountId;
+use babylon_material_circuit::{AccountId, FinalDemandPrincipalId};
 use babylon_tick::company_graph;
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -66,7 +66,7 @@ pub(super) fn class_hyperedges(
     let mut homes = BTreeMap::new();
     for row in &opening.households {
         if homes
-            .insert(row.principal_id, local(scope, &row.subject)?)
+            .insert(row.principal_id, graph::local(scope, &row.subject)?)
             .is_some()
         {
             return Err(EconomicCatalogError::Identity);
@@ -81,7 +81,7 @@ pub(super) fn class_hyperedges(
 fn workforces(
     scope: &str,
     opening: &EconomicOpening,
-    homes: &BTreeMap<babylon_material_circuit::FinalDemandPrincipalId, &str>,
+    homes: &BTreeMap<FinalDemandPrincipalId, &str>,
 ) -> Result<Vec<HyperedgeSeed>> {
     let mut hyperedges = Vec::new();
     for pool in &opening.staffing {
@@ -103,7 +103,7 @@ fn workforces(
         if cells.is_empty() {
             continue;
         }
-        let workplace = local(scope, &pool.workplace)?;
+        let workplace = graph::local(scope, &pool.workplace)?;
         let mut members = vec![MemberSeed::bare(workplace)];
         for (home, (employed, reserve)) in cells {
             members.push(household(
@@ -129,7 +129,7 @@ fn workforces(
 fn owners(
     scope: &str,
     sources: &NationalSources,
-    homes: &BTreeMap<babylon_material_circuit::FinalDemandPrincipalId, &str>,
+    homes: &BTreeMap<FinalDemandPrincipalId, &str>,
 ) -> Result<Vec<HyperedgeSeed>> {
     let (Some(companies), Some(finances)) = (&sources.companies, &sources.finances) else {
         return Ok(Vec::new());
@@ -152,7 +152,7 @@ fn owners(
     for (company, homes) in holders {
         let name = format!("owners-{}", content_digest::base32(&company.as_bytes()));
         let key = company_graph::company_key(scope, company);
-        let company = local(scope, &key)?;
+        let company = graph::local(scope, &key)?;
         let mut members = vec![MemberSeed::bare(company)];
         for home in homes {
             members.push(household(home, &[("owners/distributions", 0)])?);
@@ -175,7 +175,7 @@ fn classes(scope: &str, opening: &EconomicOpening) -> Result<Vec<HyperedgeSeed>>
             places
                 .entry(county.geoid())
                 .or_default()
-                .push(local(scope, &row.subject)?);
+                .push(graph::local(scope, &row.subject)?);
         }
     }
     let mut hyperedges = Vec::new();

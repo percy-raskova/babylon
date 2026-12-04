@@ -1,7 +1,7 @@
 //! Captured typed instances share the authored scenario admission semantics.
 use babylon_bsl::reader::{ScaledKind, ScaledLit};
 use babylon_bsl::scenario;
-use babylon_bsl::scenario::LoadedScenario;
+use babylon_bsl::scenario::{LoadedScenario, ScenarioError};
 use babylon_bsl::scenario_seed;
 use babylon_bsl::scenario_seed::{
     EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
@@ -253,7 +253,7 @@ fn member(name: &str, values: &[(&str, SeedValue)]) -> MemberSeed {
     }
 }
 
-fn workforce(members: Vec<MemberSeed>) -> Result<GraphSeed, Box<scenario::ScenarioError>> {
+fn workforce(members: Vec<MemberSeed>) -> Result<GraphSeed, Box<ScenarioError>> {
     GraphSeed::try_new(
         vec![
             bare("BUSINESS", "plant"),

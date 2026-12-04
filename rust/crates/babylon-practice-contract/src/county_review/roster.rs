@@ -53,6 +53,46 @@ pub enum Placement {
     HoldersLast,
 }
 
+/// One household group as the rule of thirds sees it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BandGroup {
+    /// Ordinary households, or a collective residence that has none.
+    pub kind: GroupKind,
+    /// The group's households.
+    pub households: u64,
+    /// Whether the group receives ownership income: its households are the top tenth.
+    pub has_ownership_income: bool,
+}
+
+/// The household groups of one place and the group of each crew, by index: everything the rule of
+/// thirds reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BandPlace {
+    /// The groups, by index.
+    pub groups: Vec<BandGroup>,
+    /// The group of each crew, by crew index.
+    pub crew_groups: Vec<u32>,
+}
+
+impl BandPlace {
+    /// The county review's groups at the opening and the group of each of its crews.
+    #[must_use]
+    pub fn of(config: &CountyReviewConfig) -> Self {
+        Self {
+            groups: config
+                .groups
+                .iter()
+                .map(|group| BandGroup {
+                    kind: group.kind,
+                    households: group.opening_households,
+                    has_ownership_income: group.has_ownership_income,
+                })
+                .collect(),
+            crew_groups: config.crews.iter().map(|crew| crew.group).collect(),
+        }
+    }
+}
+
 /// Households of one position, and the reached among them.
 type Table = BTreeMap<PositionKey, (u64, u64)>;
 
@@ -139,7 +179,7 @@ pub fn validate_county_review_config(config: &CountyReviewConfig) -> Result<(), 
 /// Collects the opening crews by group, each group's crews in crew order, skipping crews with
 /// nobody in the labor force.
 fn crews_by_group(
-    config: &CountyReviewConfig,
+    place: &BandPlace,
     crews: &[OpeningCrew],
 ) -> Result<Vec<Vec<OpeningCrew>>, CountyReviewError> {
     let mut seen: BTreeMap<u32, OpeningCrew> = BTreeMap::new();
@@ -148,16 +188,16 @@ fn crews_by_group(
             return Err(CountyReviewError::DuplicateCrew);
         }
     }
-    let mut by_group: Vec<Vec<OpeningCrew>> = vec![Vec::new(); config.groups.len()];
+    let mut by_group: Vec<Vec<OpeningCrew>> = vec![Vec::new(); place.groups.len()];
     for (index, crew) in seen {
-        let configured = usize::try_from(index)
+        let group = usize::try_from(index)
             .ok()
-            .and_then(|i| config.crews.get(i))
+            .and_then(|i| place.crew_groups.get(i))
             .ok_or(CountyReviewError::UnknownCrew)?;
         if checked_add(crew.at_work, crew.seeking)? == 0 {
             continue;
         }
-        let slot = usize::try_from(configured.group)
+        let slot = usize::try_from(*group)
             .ok()
             .and_then(|g| by_group.get_mut(g))
             .ok_or(CountyReviewError::UnknownGroup)?;
@@ -299,16 +339,35 @@ pub fn opening_placement(
     crews: &[OpeningCrew],
 ) -> Result<Vec<PlacedRow>, CountyReviewError> {
     validate_county_review_config(config)?;
-    let by_group = crews_by_group(config, crews)?;
+    place_households(&BandPlace::of(config), crews, |index, rows| {
+        let roll = config
+            .groups
+            .get(index)
+            .ok_or(CountyReviewError::UnknownGroup)?
+            .roll_units;
+        if placed_units(rows)? == roll {
+            Ok(())
+        } else {
+            Err(CountyReviewError::RollMismatch)
+        }
+    })
+}
+
+/// Places every ordinary group's households, handing each group's rows to `check` as they are
+/// placed, in group order.
+fn place_households(
+    place: &BandPlace,
+    crews: &[OpeningCrew],
+    mut check: impl FnMut(usize, &[PlacedRow]) -> Result<(), CountyReviewError>,
+) -> Result<Vec<PlacedRow>, CountyReviewError> {
+    let by_group = crews_by_group(place, crews)?;
     let mut placed = Vec::new();
-    for (index, (group, group_crews)) in config.groups.iter().zip(&by_group).enumerate() {
+    for (index, (group, group_crews)) in place.groups.iter().zip(&by_group).enumerate() {
         if group.kind != GroupKind::Ordinary {
             continue;
         }
-        let rows = place_group(index_u32(index)?, group.opening_households, group_crews)?;
-        if placed_units(&rows)? != group.roll_units {
-            return Err(CountyReviewError::RollMismatch);
-        }
+        let rows = place_group(index_u32(index)?, group.households, group_crews)?;
+        check(index, &rows)?;
         placed.extend(rows);
     }
     placed.sort_by_key(|r| (r.group, r.crew, r.at_work, r.seeking, r.units));
@@ -316,22 +375,22 @@ pub fn opening_placement(
 }
 
 /// Whether a placed row belongs to a group with ownership income.
-fn is_owner_row(config: &CountyReviewConfig, row: &PlacedRow) -> bool {
+fn is_owner_row(place: &BandPlace, row: &PlacedRow) -> bool {
     usize::try_from(row.group)
         .ok()
-        .and_then(|g| config.groups.get(g))
+        .and_then(|g| place.groups.get(g))
         .is_some_and(|g| g.has_ownership_income)
 }
 
 /// Takes the top 1% from the owners' households with nobody in the labor force.
 fn take_top_band(
-    config: &CountyReviewConfig,
+    place: &BandPlace,
     placed: &[PlacedRow],
     needed: u64,
     taken: &mut [u64],
 ) -> Result<(), CountyReviewError> {
     let candidates: Vec<usize> = (0..placed.len())
-        .filter(|i| is_owner_row(config, &placed[*i]) && placed[*i].crew.is_none())
+        .filter(|i| is_owner_row(place, &placed[*i]) && placed[*i].crew.is_none())
         .collect();
     let weights: Vec<u64> = candidates.iter().map(|i| placed[*i].households).collect();
     if sum_u64(weights.iter().copied())? < needed {
@@ -347,13 +406,13 @@ fn take_top_band(
 /// Takes the next 40% from the other groups' households in the labor force, most people at work
 /// first, whole levels while they fit.
 fn take_wage_band(
-    config: &CountyReviewConfig,
+    place: &BandPlace,
     placed: &[PlacedRow],
     needed: u64,
     taken: &mut [u64],
 ) -> Result<(), CountyReviewError> {
     let mut candidates: Vec<usize> = (0..placed.len())
-        .filter(|i| !is_owner_row(config, &placed[*i]) && placed[*i].crew.is_some())
+        .filter(|i| !is_owner_row(place, &placed[*i]) && placed[*i].crew.is_some())
         .collect();
     candidates.sort_by_key(|i| std::cmp::Reverse(placed[*i].at_work));
     let mut still = needed;
@@ -389,12 +448,9 @@ fn take_wage_band(
 
 /// Gives every placed household its band. `taken[i]` is the households of row `i` that take the
 /// upper band of their two: the top 1% for owners and the next 40% for the rest.
-fn band_rows(
-    config: &CountyReviewConfig,
-    placed: &[PlacedRow],
-) -> Result<Vec<RosterRow>, CountyReviewError> {
+fn band_rows(place: &BandPlace, placed: &[PlacedRow]) -> Result<Vec<RosterRow>, CountyReviewError> {
     let (mut owners, mut others) = (0_u64, 0_u64);
-    for group in &config.groups {
+    for group in &place.groups {
         if group.kind != GroupKind::Ordinary {
             continue;
         }
@@ -403,16 +459,16 @@ fn band_rows(
         } else {
             &mut others
         };
-        *total = checked_add(*total, group.opening_households)?;
+        *total = checked_add(*total, group.households)?;
     }
     let top_needed = split::ratio_split(owners, 1, 9)?.0;
     let wage_needed = split::ratio_split(others, 4, 5)?.0;
     let mut taken = vec![0_u64; placed.len()];
-    take_top_band(config, placed, top_needed, &mut taken)?;
-    take_wage_band(config, placed, wage_needed, &mut taken)?;
+    take_top_band(place, placed, top_needed, &mut taken)?;
+    take_wage_band(place, placed, wage_needed, &mut taken)?;
     let mut rows = Vec::new();
     for (row, upper) in placed.iter().zip(&taken) {
-        let (upper_band, lower_band) = if is_owner_row(config, row) {
+        let (upper_band, lower_band) = if is_owner_row(place, row) {
             (Band::Top1, Band::Next9)
         } else {
             (Band::Next40, Band::Bottom50)
@@ -439,6 +495,27 @@ fn band_rows(
     }
     rows.sort_by_key(|r| r.key);
     Ok(rows)
+}
+
+/// The rule of thirds for one place: places every ordinary group's households by the people its
+/// crews have, then gives each household its band, as the county review's opening does.
+///
+/// Owner households are the top tenth and split 1 : 9 into the top 1% and the next 9%, the top 1%
+/// from those with nobody in the labor force. The rest split 4 : 5 into the next 40% and the bottom
+/// 50%, the next 40% from those in the labor force, most at work first. Every row is unreached.
+///
+/// # Errors
+///
+/// `DuplicateCrew`, `UnknownCrew` and `UnknownGroup` for crews that do not name the place's groups,
+/// `MoreCrewsThanHouseholds`, `TopBandInLaborForce` when the owners have too few households with
+/// nobody in the labor force, `WageBandOutsideLaborForce` when the other households have too few in
+/// the labor force, and `Arithmetic`.
+pub fn rule_of_thirds_rows(
+    place: &BandPlace,
+    crews: &[OpeningCrew],
+) -> Result<Vec<RosterRow>, CountyReviewError> {
+    let placed = place_households(place, crews, |_, _| Ok(()))?;
+    band_rows(place, &placed)
 }
 
 /// Places the opening reach on each group's rows.
@@ -494,7 +571,7 @@ pub fn opening_roster(
     opening_reach: &[(u32, u64)],
 ) -> Result<Roster, CountyReviewError> {
     let placed = opening_placement(config, crews)?;
-    let mut rows = band_rows(config, &placed)?;
+    let mut rows = band_rows(&BandPlace::of(config), &placed)?;
     place_opening_reach(config, &mut rows, opening_reach)?;
     Ok(Roster {
         period: 0,
@@ -636,7 +713,7 @@ pub fn opening_roster_from_rows(
     opening_reach: &[(u32, u64)],
 ) -> Result<Roster, CountyReviewError> {
     validate_county_review_config(config)?;
-    crews_by_group(config, crews)?;
+    crews_by_group(&BandPlace::of(config), crews)?;
     if rows.len() > COUNTY_REVIEW_MAX_ROWS {
         return Err(CountyReviewError::SizeLimit);
     }

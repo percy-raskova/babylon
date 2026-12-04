@@ -8,7 +8,7 @@ use babylon_practice_contract::OrganizerSharingBasis;
 
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
-use babylon_kernel::economic_location::ForeignCounterpart;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::geography::CountyGeoid;
 
 use crate::national_household_allocation::HouseholdBudgetKey;
@@ -95,6 +95,10 @@ pub struct NationalGamePolicy {
     /// of its persons, which holds the private claims on the place's workplaces; the pooled household keeps the
     /// rest and the whole workforce. Off, the pooled household is both workforce and owner.
     pub abroad_owning_class: bool,
+    /// A periphery technique abroad (`[abroad.periphery_technique]`, PER-378, an experiment switch; `None` when
+    /// absent): the places abroad whose output per worker is under the threshold make every product by a second
+    /// recipe of their trade, the core recipe with more hours of labour a batch.
+    pub periphery_technique: Option<GamePeripheryTechnique>,
     /// Whether the opening asks for the adjusted economy (`[economy_adjustment]`, PER-371): the seven
     /// adjustment rules of ADR314, plans from spare money and the mends of PER-370, PER-378 and PER-379.
     /// Off when absent; admitted under schema 8 only.
@@ -145,6 +149,40 @@ pub struct GamePrice {
     pub minimum: Currency,
     pub maximum: Currency,
     pub step: Currency,
+}
+
+/// The periphery technique of PER-378: two techniques a trade, the core's and the periphery's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GamePeripheryTechnique {
+    /// A place abroad is periphery when its output per worker, in basis points of the United States', is under
+    /// this.
+    pub periphery_below: u16,
+    /// The periphery recipe's hours of labour a batch, in basis points of the core recipe's (10,000 or more).
+    pub labour: u32,
+    /// Each region's output per worker in basis points of the United States', as the data gives it.
+    pub output_per_worker: BTreeMap<ForeignCounterpart, u16>,
+}
+
+impl GamePeripheryTechnique {
+    /// Whether a place makes by the periphery technique: a region under the threshold. The counties and the
+    /// dependencies make by the core technique.
+    #[must_use]
+    pub fn periphery(&self, location: EconomicLocation) -> bool {
+        match location {
+            EconomicLocation::Foreign(counterpart) => self
+                .output_per_worker
+                .get(&counterpart)
+                .is_some_and(|bps| *bps < self.periphery_below),
+            EconomicLocation::County(_) | EconomicLocation::Dependency(_) => false,
+        }
+    }
+
+    /// The periphery recipe's hours of labour a batch: `ceil(core x labour_bps / 10,000)`.
+    #[must_use]
+    pub fn hours(&self, core: u64) -> u64 {
+        u64::try_from((u128::from(core) * u128::from(self.labour)).div_ceil(10_000))
+            .unwrap_or(u64::MAX)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

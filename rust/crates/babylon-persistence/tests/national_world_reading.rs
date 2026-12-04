@@ -4,7 +4,8 @@
 //! `WORLD_DEFINES` chooses the defines: `shipped` (the default, the world the game plays) or `rebuilt` (the
 //! twelve-trade opening the country bench counts). `WORLD_PERIODS` sets how many closes (default 13).
 //! `WORLD_OUT` names a file for the print; without it the print goes to standard output. `WORLD_ABROAD_OWNERS=on`
-//! turns on the experiment switch `[abroad] owning_class`.
+//! turns on the experiment switch `[abroad] owning_class`; `WORLD_PERIPHERY=on` turns on `[abroad.periphery_technique]`
+//! with the designed table `PERIPHERY` below.
 //!
 //! `cargo test --release -p babylon-persistence --test national_world_reading -- --ignored --nocapture`
 #[path = "support/world_reading.rs"]
@@ -12,9 +13,9 @@ mod world_reading;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
-use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::AccountId;
+use babylon_material_circuit::{AccountId, GoodId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::national_economy;
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
@@ -28,6 +29,27 @@ use world_reading::World;
 const SHIPPED: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
 const REBUILT: &[u8] =
     include_bytes!("../../../../content/scenarios/national-rebuilt/defines.toml");
+
+/// A designed periphery table, not data: output per worker in basis points of the United States' is a placeholder
+/// until the measured figures arrive, and a periphery batch takes three times the core's hours.
+const PERIPHERY: &[u8] = b"
+[abroad.periphery_technique]
+periphery_below_bps = 4000
+labour_bps = 30000
+[abroad.periphery_technique.output_per_worker_bps]
+canada = 8000
+mexico = 3000
+china = 2500
+russia = 3500
+india = 1200
+japan = 7000
+european_union = 7500
+remaining_europe = 6000
+latin_america_caribbean = 2800
+west_asia_north_africa = 3500
+sub_saharan_africa = 800
+remaining_asia_pacific = 2500
+";
 
 fn capture(defines: &[u8]) -> CapturedEconomicCatalog {
     let input = economic_catalog::national_catalog_input_for(defines).expect("the defines parse");
@@ -97,10 +119,15 @@ fn read_the_world_economy_by_economy_on_the_tick() {
     if owners {
         defines.extend_from_slice(b"\n[abroad]\nowning_class = true\n");
     }
-    let which = if owners {
-        format!("{which}-owners")
-    } else {
-        which
+    let periphery = std::env::var("WORLD_PERIPHERY").is_ok_and(|v| v == "on");
+    if periphery {
+        defines.extend_from_slice(PERIPHERY);
+    }
+    let which = match (owners, periphery) {
+        (true, true) => format!("{which}-owners-periphery"),
+        (true, false) => format!("{which}-owners"),
+        (false, true) => format!("{which}-periphery"),
+        (false, false) => which,
     };
     let capture = capture(&defines);
     let mut live = session(&capture);
@@ -181,5 +208,71 @@ fn abroad_owners_hold_the_claims_abroad_with_the_switch_on() {
                 "each place abroad opens with the money its row names"
             );
         }
+    }
+}
+
+/// Each site abroad's recipe and hours of labour a batch, by place and trade (the output's good).
+fn installed(
+    capture: &CapturedEconomicCatalog,
+) -> BTreeMap<(EconomicLocation, GoodId), (u16, u64)> {
+    let opening = capture.opening();
+    let recipes: BTreeMap<_, _> = opening.recipes.iter().map(|r| (r.id, r)).collect();
+    let mut found = BTreeMap::new();
+    for site in &opening.sites {
+        for process in &site.processes {
+            let recipe = recipes[&process.recipe];
+            let hours = recipe.labor.as_ref().map_or(0, |l| l.hours_per_batch);
+            found.insert(
+                (site.location, recipe.output.good_id),
+                (process.recipe.0, hours),
+            );
+        }
+    }
+    found
+}
+
+/// `[abroad.periphery_technique]` (PER-378): on, every workplace in a region under the threshold is installed on its
+/// trade's periphery recipe, three times the core's hours a batch in the designed table; every other workplace, at
+/// home, in a dependency or in a region at or over the threshold, keeps its recipe.
+#[test]
+fn periphery_regions_make_by_the_periphery_technique_with_the_switch_on() {
+    let periphery = [
+        ForeignCounterpart::Mexico,
+        ForeignCounterpart::China,
+        ForeignCounterpart::Russia,
+        ForeignCounterpart::India,
+        ForeignCounterpart::LatinAmericaCaribbean,
+        ForeignCounterpart::WestAsiaNorthAfrica,
+        ForeignCounterpart::SubSaharanAfrica,
+        ForeignCounterpart::RemainingAsiaPacific,
+    ];
+    for defines in [SHIPPED, REBUILT] {
+        let off = installed(&capture(defines));
+        let mut on_defines = defines.to_vec();
+        on_defines.extend_from_slice(PERIPHERY);
+        let on = installed(&capture(&on_defines));
+        assert_eq!(
+            off.keys().collect::<Vec<_>>(),
+            on.keys().collect::<Vec<_>>(),
+            "the same workplaces"
+        );
+        let mut moved = 0;
+        for (at, &(recipe, hours)) in &off {
+            let (on_recipe, on_hours) = on[at];
+            let in_periphery =
+                matches!(at.0, EconomicLocation::Foreign(c) if periphery.contains(&c));
+            if in_periphery && hours > 0 {
+                assert_eq!(on_recipe, recipe + 1_000, "the periphery recipe at {at:?}");
+                assert_eq!(on_hours, hours * 3, "three times the hours at {at:?}");
+                moved += 1;
+            } else {
+                assert_eq!(
+                    (on_recipe, on_hours),
+                    (recipe, hours),
+                    "unchanged at {at:?}"
+                );
+            }
+        }
+        assert!(moved > 0, "some workplaces make by the periphery technique");
     }
 }

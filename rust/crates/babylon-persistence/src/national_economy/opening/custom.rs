@@ -8,7 +8,7 @@ use super::markets::{self, Preferences, Providers};
 use super::pace::{self, AreaKey, Demand, Scope};
 use super::routes::Network;
 use super::targets::{self, PlaceInput};
-use super::{equipment, fund, Builder, NationalOpeningError, Result};
+use super::{equipment, fund, technique, Builder, NationalOpeningError, Result};
 use crate::economic_catalog::EconomicHouseholdSeed;
 use crate::national_economy::DEMAND_PRODUCTS;
 use crate::national_transport::CargoClass;
@@ -274,23 +274,15 @@ fn service_figures(
         .copied()
         .ok_or(NationalOpeningError::Identity)?;
     let people = all.saturating_sub(retailing.unwrap_or(0));
-    let reach = service_reach(
-        batches,
-        people,
-        recipe.labor_hours_per_batch,
-        recipe.output_units_per_batch,
-    )?;
+    let hours = technique::hours(builder.policy, actor.function, actor.location)?;
+    let reach = service_reach(batches, people, hours, recipe.output_units_per_batch)?;
     Ok(Figures {
         reach,
         net: net_reach(reach, asked),
         engine: if retailing.is_some() { all } else { reach },
-        batches: retailing.is_none().then(|| {
-            batches.min(
-                people
-                    .checked_div(recipe.labor_hours_per_batch)
-                    .unwrap_or(0),
-            )
-        }),
+        batches: retailing
+            .is_none()
+            .then(|| batches.min(people.checked_div(hours).unwrap_or(0))),
     })
 }
 

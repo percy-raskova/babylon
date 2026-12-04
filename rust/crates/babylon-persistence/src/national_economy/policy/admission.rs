@@ -5,8 +5,8 @@ use super::builder_keys::{
 use super::{
     GameCommodity, GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy,
     GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming,
-    GameMachines, GameMarketPolicy, GameNeed, GamePrice, GameProcurement, GameProfile,
-    GameProfileWage, GameRecipe, GameServiceReach, GameWages, InitialAgeDistribution,
+    GameMachines, GameMarketPolicy, GameNeed, GamePeripheryTechnique, GamePrice, GameProcurement,
+    GameProfile, GameProfileWage, GameRecipe, GameServiceReach, GameWages, InitialAgeDistribution,
     NationalGamePolicy, NationalGamePolicyError, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalGrainError;
@@ -336,7 +336,51 @@ struct RawClassHypergraph {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawAbroad {
+    #[serde(default)]
     owning_class: bool,
+    periphery_technique: Option<RawPeripheryTechnique>,
+}
+
+/// The `[abroad.periphery_technique]` table as written (PER-378).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPeripheryTechnique {
+    #[serde(rename = "periphery_below_bps")]
+    periphery_below: u16,
+    #[serde(rename = "labour_bps")]
+    labour: u32,
+    #[serde(rename = "output_per_worker_bps")]
+    output_per_worker: BTreeMap<String, u16>,
+}
+
+/// The periphery technique: a threshold in 1..=10,000, a labour share of 10,000 to 100,000 basis points (at
+/// most ten times the core's hours), and an output per worker for each of the twelve regions.
+fn periphery_technique(
+    abroad: Option<&mut RawAbroad>,
+) -> Result<Option<GamePeripheryTechnique>, Error> {
+    let Some(raw) = abroad.and_then(|table| table.periphery_technique.take()) else {
+        return Ok(None);
+    };
+    if !(1..=10_000).contains(&raw.periphery_below) || !(10_000..=100_000).contains(&raw.labour) {
+        return Err(Error::Profile("periphery_technique".to_owned()));
+    }
+    if raw.output_per_worker.len() != ForeignCounterpart::ALL.len() {
+        return Err(Error::Shape);
+    }
+    let output_per_worker = raw
+        .output_per_worker
+        .into_iter()
+        .map(|(key, bps)| {
+            let counterpart =
+                ForeignCounterpart::from_key(&key).ok_or_else(|| Error::Profile(key.clone()))?;
+            Ok((counterpart, bps))
+        })
+        .collect::<Result<BTreeMap<_, _>, Error>>()?;
+    Ok(Some(GamePeripheryTechnique {
+        periphery_below: raw.periphery_below,
+        labour: raw.labour,
+        output_per_worker,
+    }))
 }
 
 /// The `[economy_adjustment]` table as written (PER-371): the one campaign setting of the adjusted economy.
@@ -516,7 +560,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         opening_custom: keys.opening_custom,
         equipment_ways: equipment_ways(raw.equipment_ways.take(), trades)?,
         class_hypergraph: raw.class_hypergraph.is_some_and(|table| table.enabled),
-        abroad_owning_class: raw.abroad.is_some_and(|table| table.owning_class),
+        abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
+        periphery_technique: periphery_technique(raw.abroad.as_mut())?,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.take(), trades)?,
         map_basis: keys.map_basis,
         counterparts,

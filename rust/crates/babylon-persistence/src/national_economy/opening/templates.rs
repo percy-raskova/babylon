@@ -1,5 +1,5 @@
 //! Compact shared recipes and household needs; no site gets its own template copy.
-use super::{markets, Builder, NationalOpeningError, Result};
+use super::{markets, technique, Builder, NationalOpeningError, Result};
 use crate::economic_catalog::{
     CommodityAmount, CommodityLabel, EconomicHouseholdSeed, HouseholdNeedCoefficient,
     HouseholdTemplate, HouseholdTemplateId, LaborRequirement, RecipeTemplate, RecipeTemplateId,
@@ -74,6 +74,9 @@ pub(super) fn compile(policy: &NationalGamePolicy, unit: UnitId) -> Result<Templ
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    let mut recipes = recipes;
+    let periphery = technique::periphery_templates(policy, &recipes)?;
+    recipes.extend(periphery);
     let needs = policy
         .household_needs
         .iter()

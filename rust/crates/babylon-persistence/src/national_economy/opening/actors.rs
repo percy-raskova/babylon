@@ -1,5 +1,5 @@
 //! Aggregate resident/workplace opening assignments, not simulated individuals.
-use super::{templates, ActorContext, Builder, NationalOpeningError, Result};
+use super::{technique, ActorContext, Builder, NationalOpeningError, Result};
 use crate::economic_catalog::{
     CommodityAmount, EconomicHouseholdSeed, EconomicSiteSeed, EconomicSiteSource,
     HouseholdTemplateId, MerchantSeed, OpeningCommodityStock, ProcessInstallation,
@@ -423,14 +423,11 @@ fn process(
         .recipes
         .get(&context.function)
         .ok_or(NationalOpeningError::Policy)?;
-    if recipe.labor_hours_per_batch == 0 {
-        return Err(NationalOpeningError::Policy);
-    }
+    let hours = technique::hours(builder.policy, context.function, context.location)?;
     context.planned_batches = if let Some(endowment) = builder.endowments.get(&context.site_id) {
         endowment.batches
     } else {
-        super::quantity(context.employed, builder.policy.work_hours_per_person)?
-            / recipe.labor_hours_per_batch
+        super::quantity(context.employed, builder.policy.work_hours_per_person)? / hours
     };
     let mut identity = b"NationalProcessV1\0".to_vec();
     identity.extend_from_slice(&context.site_id.as_bytes());
@@ -441,7 +438,7 @@ fn process(
     let stored_output = matches!(output.kind, CommodityKind::Storable { .. });
     let installation = ProcessInstallation {
         process_id,
-        recipe: templates::recipe_id(builder.policy.trades, context.function)?,
+        recipe: technique::recipe_id(builder.policy, context.function, context.location)?,
         planned_batches: context.planned_batches,
         output_buffer: if stored_output { output_units } else { 0 },
     };

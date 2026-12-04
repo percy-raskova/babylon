@@ -198,6 +198,7 @@ fn market_clearing(world: &World, rules: &[AdjustmentRule]) -> MarketClearingPol
         public_budgets_follow_receipts: false,
         equipment_advance_at_order: false,
         households_budget_each_need: false,
+        equipment_fund_before_payout: false,
         restock_by_shares: false,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),

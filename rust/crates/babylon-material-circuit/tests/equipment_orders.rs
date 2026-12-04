@@ -20,3 +20,6 @@ mod from_surplus;
 
 #[path = "equipment_orders/advance.rs"]
 mod advance;
+
+#[path = "equipment_orders/fund.rs"]
+mod fund;

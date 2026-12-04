@@ -23,6 +23,7 @@ use crate::SiteId;
 use crate::UnitId;
 use babylon_kernel::content_digest;
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 /// Stable ordinary equipment-purchase principal for one process and period.
 #[must_use]
 pub fn equipment_purchase_order_id(period: u64, process: ProcessId) -> OrderId {
@@ -98,6 +99,8 @@ struct Evidence {
     from_surplus: bool,
     /// Each site's net income of the closed period not yet aimed at machines, where `from_surplus`.
     surplus: BTreeMap<SiteId, i128>,
+    /// Whether the expansion is paid from the fund set aside before the owners were paid (PER-370).
+    from_fund: bool,
 }
 impl Evidence {
     /// The price a machine is reckoned at before a maker is chosen: the cheapest posted to the buyer by a
@@ -155,6 +158,7 @@ impl Evidence {
         state: &MaterialCircuitState,
         content: &ProductiveEquipment,
         position: &EquipmentPosition,
+        withdrawn: &BTreeSet<OrderId>,
     ) -> Result<Self> {
         let stock: InventoryLedger = state
             .inventory
@@ -201,6 +205,7 @@ impl Evidence {
                 .is_some_and(|policy| policy.equipment_without_opening_ceiling),
             from_surplus: super::surplus::asked_for(catalog),
             surplus: BTreeMap::new(),
+            from_fund: super::fund::asked_for(catalog),
         };
         if super::makers::asked_for(catalog) {
             result.makers = Some(Makers::read(catalog, state, content, &result.offers)?);
@@ -209,8 +214,13 @@ impl Evidence {
             add(&mut result.pending, pending.process_id, pending.units)?;
         }
         for o in &state.orders {
-            let pending = o
-                .ordered
+            // An order whose unsent units are about to be withdrawn counts for what was sent of it.
+            let standing = if withdrawn.contains(&o.order_id) {
+                o.shipped
+            } else {
+                o.ordered
+            };
+            let pending = standing
                 .checked_sub(o.delivered)
                 .and_then(|n| n.checked_sub(o.lost))
                 .ok_or(MaterialCircuitError::EquipmentInvariant)?;
@@ -285,6 +295,76 @@ fn asked(
         .min(most - replacement);
     Ok((replacement, expansion))
 }
+/// What a site's expansion may spend and the part of it one process may: its earnings after its owners were
+/// paid and the policy's fraction of them, or, where the market policy asks for the fund (PER-370), the fund
+/// the site set aside before its owners were paid, whole.
+fn earnings(
+    from_fund: bool,
+    p: &InvestmentPolicy,
+    costs: &CostClose,
+    site: SiteId,
+) -> Result<(i128, i128)> {
+    if from_fund {
+        let fund = costs.fund(AccountId::Site(site)).micro_units();
+        return Ok((fund, fund));
+    }
+    let eligible = costs.investment_earnings(site)?.micro_units();
+    // Bounded bps and positive eligible make each term and their sum <= eligible.
+    let fraction = eligible / 10000 * i128::from(p.expansion_earnings_fraction_bps)
+        + (eligible % 10000) * i128::from(p.expansion_earnings_fraction_bps) / 10000;
+    Ok((eligible, fraction))
+}
+/// What each site's standing plans ask of machines beyond those it holds, has on order and replaces, at the
+/// price the decision reckons a machine at, and the highest cash floor of its equipment policies (PER-370).
+/// It is read as the equipment decision of this close will read it: the units of last close's orders that
+/// their makers did not send are not on order where any maker may fill an order, for the decision withdraws
+/// them first.
+///
+/// # Errors
+/// `EquipmentInvariant` for a process without a definition; `Arithmetic` on overflow.
+pub(super) fn plan_needs(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<SiteId, (i128, Currency)>> {
+    let mut needs = BTreeMap::new();
+    let Some(content) = catalog.equipment_content() else {
+        return Ok(needs);
+    };
+    let withdrawn: BTreeSet<OrderId> = match state.period.checked_sub(1) {
+        Some(last) if super::makers::asked_for(catalog) => content
+            .investment_policies
+            .iter()
+            .map(|p| equipment_purchase_order_id(last, p.process_id))
+            .collect(),
+        _ => BTreeSet::new(),
+    };
+    let position = super::position(state);
+    let mut evidence = Evidence::new(catalog, state, content, position, &withdrawn)?;
+    for p in &content.investment_policies {
+        let (b, d) = content.definition(p.process_id)?;
+        let planned = evidence
+            .plans
+            .get(&p.process_id)
+            .map_or(0, |r| r.planned_batches);
+        let target = evidence.target(planned, d.batches_per_unit_per_period, p);
+        let held = evidence.position(content, &position.cohorts, p, target)?;
+        let (_, expansion) = asked(evidence.without_ceiling, p, target, held.total)?;
+        let want = (b.site_id, d.equipment_good_id, d.equipment_unit_id);
+        let price = evidence
+            .reckoning_price(p, want)
+            .map_or(0, |price| price.micro_units().max(0));
+        let cost = i128::from(expansion)
+            .checked_mul(price)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let row = needs.entry(b.site_id).or_insert((0_i128, p.cash_floor));
+        row.0 = row
+            .0
+            .checked_add(cost)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        row.1 = row.1.max(p.cash_floor);
+    }
+    Ok(needs)
+}
 struct Position {
     installed: u64,
     pending: u64,
@@ -326,11 +406,8 @@ fn decision(
         .ok_or(MaterialCircuitError::Arithmetic)?;
     let position = evidence.position(content, cohorts, p, target)?;
     let (replacement, requested) = asked(evidence.without_ceiling, p, target, position.total)?;
-    let eligible = costs.investment_earnings(b.site_id)?.micro_units();
+    let (eligible, fraction) = earnings(evidence.from_fund, p, costs, b.site_id)?;
     let available = *evidence.earnings.entry(b.site_id).or_insert(eligible);
-    // Bounded bps and positive eligible make each term and their sum <= eligible.
-    let fraction = eligible / 10000 * i128::from(p.expansion_earnings_fraction_bps)
-        + (eligible % 10000) * i128::from(p.expansion_earnings_fraction_bps) / 10000;
     let budget = available.min(fraction);
     let cash = book
         .cash(AccountId::Site(b.site_id))?
@@ -408,7 +485,7 @@ pub(crate) fn invest(
         super::makers::withdraw_unsent(content, state, transfers)?;
     }
     let position = super::position(state).clone();
-    let mut evidence = Evidence::new(catalog, state, content, &position)?;
+    let mut evidence = Evidence::new(catalog, state, content, &position, &BTreeSet::new())?;
     let CircuitAccounting::Monetary(m) = &mut state.accounting else {
         return Err(MaterialCircuitError::EquipmentInvariant);
     };

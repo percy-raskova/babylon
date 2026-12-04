@@ -46,6 +46,9 @@ pub(super) struct ActiveCosts {
     pub(super) income: BTreeMap<AccountId, IncomeStatement>,
     pub(super) contributions: BTreeMap<AccountId, Currency>,
     pub(super) distributions: BTreeMap<AccountId, Currency>,
+    /// What each workplace set aside for equipment at this close before its owners were paid (PER-370). It is
+    /// a part of the workplace's earnings and of its cash, and no account of its own.
+    pub(super) funds: BTreeMap<AccountId, Currency>,
 }
 
 impl CostClose {
@@ -89,6 +92,7 @@ impl CostClose {
                 company_basis: (!catalog.company_payouts.is_empty()).then(Vec::new),
                 contributions: BTreeMap::new(),
                 distributions: BTreeMap::new(),
+                funds: BTreeMap::new(),
                 income: economy
                     .costs
                     .accounts

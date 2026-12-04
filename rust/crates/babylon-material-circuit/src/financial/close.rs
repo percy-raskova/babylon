@@ -390,11 +390,17 @@ impl FinancialClose {
             .iter()
             .map(|r| {
                 let issuer = AccountId::Site(r.issuer_site_id);
-                let earnings = costs.eligible_earnings(issuer)?;
+                // What the issuer set aside for equipment (PER-370) is neither earnings nor cash of its owners;
+                // it is nothing unless the market policy asks for the fund.
+                let fund = costs.fund(issuer);
+                let earnings =
+                    super::sub(costs.eligible_earnings(issuer)?, fund)?.max(super::zero());
+                let free = super::sub(super::available(e.book.cash(issuer)?, r.cash_floor)?, fund)?
+                    .max(super::zero());
                 let declared =
                     super::fraction(earnings, u64::from(r.earnings_fraction_bps), 10_000)?
                         .min(r.period_cap)
-                        .min(super::available(e.book.cash(issuer)?, r.cash_floor)?);
+                        .min(free);
                 Ok((r.issuer_site_id, earnings, declared))
             })
             .collect::<Result<Vec<_>>>()?;

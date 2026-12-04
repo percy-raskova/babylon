@@ -5,17 +5,19 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, AidBook, AttendancePlan, CapacityReservations, CapacityRow, CapacitySupply,
     CashAccount, CircuitAccounting, CommodityDefinition, CommodityKind, CorridorCapacity,
-    CorridorId, EmploymentTerms, EquipmentAssetId, EquipmentBinding, EquipmentCarryingValue,
-    EquipmentCohortId, EquipmentDefinition, EquipmentDefinitionId, EquipmentPosition,
-    FinalDemandPrincipal, FinalDemandPrincipalId, FinancialInstitutions, GoodId,
-    HistoricalCostBook, HouseholdTimeAccounting, InstallationPolicy, InstallationTarget,
-    InstalledEquipmentCohort, InventoryRow, InvestmentPolicy, LaborCapacityRow, LaborCoefficient,
-    LaborCompensation, LogisticsNodeId, MarketClearingPolicy, MaterialCatalog,
-    MaterialCatalogDefinition, MaterialCircuitState, MemberLaborCapacityRow, MonetaryBook,
-    MonetaryCircuit, PricePolicy, ProcessId, ProcessOutput, ProductionDemandPolicy,
-    ProductiveEquipment, RecurringEconomy, RollingCapacitySupply, RollingProcessSupply, RouteId,
-    RouteStage, RouteStageCapacity, SellerOffer, SharedCapacitySupply, SiteId, SiteLogisticsNode,
-    StaffingMemberId, StockCarryingValue, SupplierRoute, SupplierTransport, UnitId,
+    CorridorId, DistributionPolicy, EmploymentTerms, EquipmentAssetId, EquipmentBinding,
+    EquipmentCarryingValue, EquipmentCohortId, EquipmentDefinition, EquipmentDefinitionId,
+    EquipmentPosition, EquityCarryingValue, FinalDemandPrincipal, FinalDemandPrincipalId,
+    FinancialInstitutions, GoodId, HistoricalCostBook, HouseholdTimeAccounting, InstallationPolicy,
+    InstallationTarget, InstalledEquipmentCohort, InstitutionLocation, InventoryRow,
+    InvestmentPolicy, LaborCapacityRow, LaborCoefficient, LaborCompensation, LogisticsNodeId,
+    MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState,
+    MemberLaborCapacityRow, MonetaryBook, MonetaryCircuit, OwnershipClaim, PricePolicy, ProcessId,
+    ProcessOutput, ProductionDemandPolicy, ProductiveEquipment, PublicAccountId, PublicAllocation,
+    PublicBudget, PublicSpendingRule, PublicTransferTreatment, RecurringEconomy,
+    RollingCapacitySupply, RollingProcessSupply, RouteId, RouteStage, RouteStageCapacity,
+    SellerOffer, SharedCapacitySupply, SiteId, SiteLogisticsNode, StaffingMemberId,
+    StockCarryingValue, SupplierRoute, SupplierTransport, UnitId,
 };
 
 pub fn money(micros: i128) -> Currency {
@@ -58,6 +60,14 @@ fn household() -> FinalDemandPrincipalId {
     FinalDemandPrincipalId::from_bytes([9; 32])
 }
 
+fn treasury() -> PublicAccountId {
+    PublicAccountId::from_bytes([9; 32])
+}
+
+fn owner() -> AccountId {
+    AccountId::Household(household())
+}
+
 fn definition() -> EquipmentDefinitionId {
     EquipmentDefinitionId::from_bytes([1; 32])
 }
@@ -84,6 +94,14 @@ pub struct Rules {
     pub without_ceiling: bool,
     pub from_surplus: bool,
     pub advance: bool,
+    pub fund: bool,
+}
+
+/// How the buyer pays its owner, the household: all its earnings, within a cap and above a cash floor.
+#[derive(Clone, Copy)]
+pub struct Payout {
+    pub cap: i128,
+    pub floor: i128,
 }
 
 /// The world as a test writes it.
@@ -102,6 +120,14 @@ pub struct World {
     /// The wage of an hour.
     pub wage: i128,
     pub rules: Rules,
+    /// What a public account grants the buyer at the close: its income of the period.
+    pub grant: i128,
+    /// The buyer's retained earnings at the open: under zero for losses carried.
+    pub retained: i128,
+    /// The household owns the buyer and is paid by this rule; `None` for a buyer with no owner.
+    pub payout: Option<Payout>,
+    /// The cash floor of the buyer's equipment policy.
+    pub equipment_floor: i128,
 }
 
 impl World {
@@ -121,6 +147,10 @@ impl World {
             plan: 2,
             wage: 2,
             rules: Rules::default(),
+            grant: 0,
+            retained: 0,
+            payout: None,
+            equipment_floor: 0,
         }
     }
 
@@ -154,7 +184,7 @@ impl World {
                 maximum_installed_units: self.replacement_target.max(self.installed),
                 maximum_purchase_per_period: self.maximum_purchase,
                 expansion_earnings_fraction_bps: 10_000,
-                cash_floor: money(0),
+                cash_floor: money(self.equipment_floor),
             }],
         }
     }
@@ -226,6 +256,7 @@ impl World {
                 public_budgets_follow_receipts: false,
                 equipment_advance_at_order: self.rules.advance,
                 households_budget_each_need: false,
+                equipment_fund_before_payout: self.rules.fund,
                 restock_by_shares: false,
                 adjustments: Vec::new(),
                 household_shares: Vec::new(),
@@ -287,7 +318,87 @@ impl World {
             id: AccountId::Site(maker(index)),
             cash: money(0),
         }));
+        if self.grant > 0 {
+            accounts.push(CashAccount {
+                id: AccountId::Public(treasury()),
+                // Two periods of the grant.
+                cash: money(2 * self.grant),
+            });
+        }
         MonetaryBook::open(accounts).expect("the world's book opens")
+    }
+
+    /// The owner's claim and pay, and the public account that grants the buyer its income.
+    fn financial(&self) -> FinancialInstitutions {
+        let mut rows = FinancialInstitutions::empty();
+        if let Some(payout) = self.payout {
+            rows.ownership.push(OwnershipClaim {
+                issuer_site_id: buyer(),
+                beneficiary: AccountId::Household(household()),
+                shares: 1,
+            });
+            rows.distributions.push(DistributionPolicy {
+                issuer_site_id: buyer(),
+                earnings_fraction_bps: 10_000,
+                period_cap: money(payout.cap),
+                cash_floor: money(payout.floor),
+            });
+        }
+        if self.grant > 0 {
+            rows.locations.push(InstitutionLocation {
+                account: AccountId::Public(treasury()),
+                location: "county:26163".parse().expect("a county location"),
+            });
+            rows.public_budgets.push(PublicBudget {
+                public_account: treasury(),
+                period_cap: money(self.grant),
+                cash_floor: money(0),
+                rule: PublicSpendingRule::CappedInOrder,
+            });
+            rows.public_allocations.push(PublicAllocation {
+                public_account: treasury(),
+                recipient: AccountId::Site(buyer()),
+                treatment: PublicTransferTreatment::ProviderOperatingGrant,
+                priority: 1,
+                amount_per_period: money(self.grant),
+            });
+        }
+        rows
+    }
+
+    /// The cost book: the buyer's retained earnings as the world writes them, and its owner's claim at no cost.
+    fn costs(
+        &self,
+        book: &MonetaryBook,
+        stocks: Vec<StockCarryingValue>,
+        carried: Vec<EquipmentCarryingValue>,
+    ) -> HistoricalCostBook {
+        let equity = self
+            .payout
+            .iter()
+            .map(|_| EquityCarryingValue {
+                owner: AccountId::Household(household()),
+                issuer_site_id: buyer(),
+                amount: money(0),
+            })
+            .collect();
+        let costs = HistoricalCostBook::open(book, stocks, vec![], equity, carried)
+            .expect("the world's cost book opens");
+        if self.retained == 0 {
+            return costs;
+        }
+        let mut snapshot = costs.snapshot();
+        let account = snapshot
+            .accounts
+            .iter_mut()
+            .find(|row| row.account == AccountId::Site(buyer()))
+            .expect("the buyer has a capital account");
+        account.opening_capital = account
+            .opening_capital
+            .checked_sub(money(self.retained))
+            .expect("the world's arithmetic stays in range");
+        account.retained_earnings = money(self.retained);
+        HistoricalCostBook::from_snapshot(snapshot).expect("the snapshot admits the earnings")
     }
 
     fn recurring(&self) -> RecurringEconomy {
@@ -401,8 +512,7 @@ impl World {
                 amount: money(0),
             })
             .collect();
-        let costs = HistoricalCostBook::open(&book, stocks, vec![], vec![], carried)
-            .expect("the world's cost book opens");
+        let costs = self.costs(&book, stocks, carried);
         let member = StaffingMemberId::from_bytes([1; 32]);
         let labor: Vec<LaborCapacityRow> = (1..=4)
             .map(|period| LaborCapacityRow {
@@ -420,7 +530,7 @@ impl World {
                 household_time: HouseholdTimeAccounting::NotModeled,
                 book,
                 costs,
-                financial: FinancialInstitutions::empty(),
+                financial: self.financial(),
                 recurring: Some(Box::new(recurring)),
                 member_labor: labor
                     .iter()
@@ -479,5 +589,17 @@ pub fn cash(state: &MaterialCircuitState, site: SiteId) -> i128 {
         .book
         .cash(AccountId::Site(site))
         .expect("the site has an account")
+        .micro_units()
+}
+
+/// The cash of the buyer's owner in a state's book.
+pub fn owner_cash(state: &MaterialCircuitState) -> i128 {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        panic!("the world has money");
+    };
+    economy
+        .book
+        .cash(owner())
+        .expect("the owner has an account")
         .micro_units()
 }

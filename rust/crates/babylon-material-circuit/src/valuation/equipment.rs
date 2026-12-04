@@ -199,6 +199,27 @@ impl CostClose {
             .net_income()?
             .max(super::zero()))
     }
+    /// Sets aside a workplace's fund for equipment at this close (PER-370). The fund stays in the workplace's
+    /// cash and earnings: the owners' pay and the equipment decision read it.
+    ///
+    /// # Errors
+    /// `ValuationInvariant` for a fund under zero or a second fund of one workplace.
+    pub(crate) fn set_aside(&mut self, site: SiteId, fund: Currency) -> Result<()> {
+        let Some(a) = &mut self.active else {
+            return Ok(());
+        };
+        if fund < super::zero() || a.funds.insert(AccountId::Site(site), fund).is_some() {
+            return Err(MaterialCircuitError::ValuationInvariant);
+        }
+        Ok(())
+    }
+    /// What an account set aside for equipment at this close; nothing where it set nothing aside.
+    pub(crate) fn fund(&self, account: AccountId) -> Currency {
+        self.active
+            .as_ref()
+            .and_then(|a| a.funds.get(&account).copied())
+            .unwrap_or_else(super::zero)
+    }
     pub(crate) fn investment_earnings(&self, site: SiteId) -> Result<Currency> {
         let Some(a) = &self.active else {
             return Ok(super::zero());

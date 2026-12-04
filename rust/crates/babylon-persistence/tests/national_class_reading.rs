@@ -1,0 +1,267 @@
+//! The class reading of ADR342 on the national world: each period's relations are read into the
+//! class hypergraph and conserve that period's receipts; with the setting off nothing moves.
+use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::substrate::GraphSubstrate;
+use babylon_kernel::currency::Currency;
+use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_material_circuit::{AccountId, FinalDemandPrincipalId};
+use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+use babylon_practice_contract::OrderedPracticeActionBatch;
+use babylon_tick::material_replay::{MaterialReplaySession, PreparedMaterialTick};
+use babylon_tick::material_world::{self, MaterialTickReceipts};
+use babylon_tick::replay_session::ReplayCommitDisposition;
+use std::collections::BTreeSet;
+
+const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
+
+/// The shipped world's first-period world hash, computed at 8bd6bcbb before the class reading.
+const SHIPPED_FIRST_WORLD_HASH: &str =
+    "a0ec623917d3830c2a9db432732491d971097cae00ea85bfb3e4395d59f0de06";
+
+/// Whether the campaign's defines turn the class hypergraph on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Setting {
+    On,
+    Off,
+}
+
+fn capture(setting: Setting) -> CapturedEconomicCatalog {
+    let input = if setting == Setting::On {
+        let mut defines = DEFINES.to_vec();
+        defines.extend_from_slice(b"\n[class_hypergraph]\nenabled = true\n");
+        economic_catalog::national_catalog_input_for(&defines).expect("the setting parses")
+    } else {
+        economic_catalog::national_catalog_input()
+    };
+    CapturedEconomicCatalog::capture(input, None).expect("the national world captures")
+}
+
+fn session(capture: &CapturedEconomicCatalog) -> MaterialReplaySession<HypergraphStore> {
+    CapturedEconomicCatalog::decode(capture.canonical_bytes(), capture.digest())
+        .expect("reopen the captured inputs")
+        .create_foundation(
+            ReplaySessionId::try_from("class/national-reading").expect("stable campaign"),
+            ReplaySeed::new(37),
+        )
+        .expect("the national foundation")
+        .into_session()
+        .expect("a typed replay session")
+}
+
+fn prepare(live: &MaterialReplaySession<HypergraphStore>) -> PreparedMaterialTick<HypergraphStore> {
+    let session = live.graph_session().session_identity().clone();
+    let actions = if let Some(config) = live.material().organizer_config() {
+        babylon_practice_contract::organizer_action_batch(
+            config,
+            live.material()
+                .organizer_state()
+                .expect("current organizer"),
+            None,
+            session,
+        )
+        .expect("an ordinary organizer period")
+    } else {
+        OrderedPracticeActionBatch::empty(session, live.completed_tick() + 1)
+            .expect("an observer-only period")
+    };
+    live.prepare_advance(&actions).expect("a closed period")
+}
+
+/// Close and publish one period, returning its receipts and its identity's world hash.
+fn advance(live: &mut MaterialReplaySession<HypergraphStore>) -> (MaterialTickReceipts, [u8; 32]) {
+    let tick = prepare(live);
+    let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
+        .expect("the period's receipts decode");
+    let hash = tick.identity().result_world_hash();
+    live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
+        Ok::<_, &str>(ReplayCommitDisposition::Committed)
+    })
+    .expect("the period publishes");
+    (receipts, hash)
+}
+
+/// One membership amount as the exact integer the reading wrote; printing a binary64 integer
+/// to no decimals gives its exact digits.
+fn integer(value: f64) -> u128 {
+    assert!(
+        value >= 0.0 && value.fract() == 0.0,
+        "every class amount is a nonnegative integer, found {value}"
+    );
+    format!("{value:.0}")
+        .parse()
+        .expect("an exact integer prints as digits")
+}
+
+/// The sum of one membership field over the household members of every hyperedge of a type,
+/// with the largest single amount; `relation` keeps only the `CLASS` hyperedges of one relation.
+fn total(graph: &HypergraphStore, kind: &str, field: &str, relation: Option<u8>) -> (u128, u128) {
+    let (mut sum, mut largest) = (0_u128, 0_u128);
+    for hyperedge in graph.hyperedges(kind) {
+        if let Some(index) = relation {
+            // The graph stores an enum member as its declaration ordinal.
+            let value = integer(
+                graph
+                    .hyperedge_attribute(hyperedge, "class/relation")
+                    .expect("a class hyperedge carries its relation"),
+            );
+            if value != u128::from(index) {
+                continue;
+            }
+        }
+        for member in graph.members_of(hyperedge).expect("the hyperedge exists") {
+            if graph.node_type_of(member).expect("the member exists") != "HOUSEHOLD" {
+                continue;
+            }
+            let amount = integer(
+                graph
+                    .membership_attribute(hyperedge, member, field)
+                    .expect("the membership carries the field"),
+            );
+            sum += amount;
+            largest = largest.max(amount);
+        }
+    }
+    (sum, largest)
+}
+
+fn micro_units(amount: Currency) -> u128 {
+    u128::try_from(amount.micro_units()).expect("a paid amount is nonnegative")
+}
+
+/// Totals of one period's receipts: everyone's, and those of households with a place.
+fn assert_conserved(
+    live: &MaterialReplaySession<HypergraphStore>,
+    receipts: &MaterialTickReceipts,
+) {
+    let graph = live.graph_session().graph();
+    let period = live.completed_tick();
+    // A household abroad or in a dependency has no place, so no class of a place carries it.
+    let placed: BTreeSet<FinalDemandPrincipalId> = live
+        .material()
+        .state()
+        .final_demand_principals
+        .iter()
+        .filter(|row| matches!(row.location, EconomicLocation::County(_)))
+        .map(|row| row.id)
+        .collect();
+    let in_place =
+        |account: AccountId| matches!(account, AccountId::Household(id) if placed.contains(&id));
+    let wages: u128 = receipts
+        .wage_accruals
+        .iter()
+        .filter(|r| {
+            matches!(
+                (r.employer, r.payee),
+                (AccountId::Site(_), AccountId::Household(_))
+            )
+        })
+        .map(|r| micro_units(r.amount))
+        .sum();
+    let distributions: u128 = receipts
+        .company_distributions
+        .iter()
+        .filter(|r| matches!(r.beneficiary, AccountId::Household(_)))
+        .map(|r| micro_units(r.paid))
+        .sum();
+    let placed_distributions: u128 = receipts
+        .company_distributions
+        .iter()
+        .filter(|r| in_place(r.beneficiary))
+        .map(|r| micro_units(r.paid))
+        .sum();
+    let transfers: u128 = receipts
+        .public_budgets
+        .iter()
+        .filter(|r| in_place(r.recipient))
+        .map(|r| micro_units(r.paid))
+        .sum();
+    let reserve: u128 = receipts
+        .staffing_members
+        .iter()
+        .map(|r| u128::from(r.closing_reserve))
+        .sum();
+    let placed_reserve: u128 = receipts
+        .staffing_members
+        .iter()
+        .filter(|r| in_place(AccountId::Household(r.member.household_id())))
+        .map(|r| u128::from(r.closing_reserve))
+        .sum();
+    let read_wages = total(graph, "WORKFORCE", "workforce/wages", None);
+    let read_distributions = total(graph, "OWNERS", "owners/distributions", None);
+    let ownership = total(graph, "CLASS", "class/income", Some(4));
+    let public = total(graph, "CLASS", "class/income", Some(5));
+    let reserve_persons = total(graph, "CLASS", "class/persons", Some(2));
+    println!(
+        "class reading period {period}: wages {wages} (largest {}), distributions \
+         {distributions} (largest {}), transfers {transfers} (largest {}), reserve {reserve} \
+         ({placed_reserve} in places)",
+        read_wages.1, ownership.1, public.1
+    );
+    assert!(
+        wages > 0 && reserve > 0,
+        "the national world pays wages and keeps a reserve"
+    );
+    assert_eq!(read_wages.0, wages, "period {period}: workforce wages");
+    assert_eq!(
+        total(graph, "WORKFORCE", "workforce/reserve", None).0,
+        reserve,
+        "period {period}: workforce reserve"
+    );
+    assert_eq!(
+        read_distributions.0, distributions,
+        "period {period}: owners distributions"
+    );
+    assert_eq!(
+        ownership.0, placed_distributions,
+        "period {period}: ownership income"
+    );
+    assert_eq!(
+        public.0, transfers,
+        "period {period}: public revenue income"
+    );
+    assert_eq!(
+        reserve_persons.0, placed_reserve,
+        "period {period}: reserve persons"
+    );
+    for (index, name) in [(0, "PROLETARIAT"), (1, "LABOUR_ARISTOCRACY"), (3, "LUMPEN")] {
+        for field in ["class/persons", "class/hours", "class/income"] {
+            assert_eq!(
+                total(graph, "CLASS", field, Some(index)).0,
+                0,
+                "period {period}: {name} waits for a later piece"
+            );
+        }
+    }
+}
+
+#[test]
+fn each_period_reads_its_relations_into_the_class_hypergraph_and_replays() {
+    let capture = capture(Setting::On);
+    let mut live = session(&capture);
+    let (first, first_hash) = advance(&mut live);
+    assert_conserved(&live, &first);
+    let (second, second_hash) = advance(&mut live);
+    assert_conserved(&live, &second);
+    drop(live);
+    let mut replay = session(&capture);
+    assert_eq!(advance(&mut replay).1, first_hash, "period one replays");
+    assert_eq!(advance(&mut replay).1, second_hash, "period two replays");
+}
+
+#[test]
+fn the_shipped_world_keeps_its_first_period_with_the_setting_off() {
+    let capture = capture(Setting::Off);
+    let mut live = session(&capture);
+    let (_, hash) = advance(&mut live);
+    assert!(
+        live.graph_session().graph().hyperedges("CLASS").is_empty(),
+        "the setting is off, so the graph has no class layer"
+    );
+    assert_eq!(
+        babylon_tick::hex(&hash),
+        SHIPPED_FIRST_WORLD_HASH,
+        "the shipped world's first period moved with the setting off"
+    );
+}

@@ -2209,6 +2209,7 @@ where
             audit_receipts.extend_from_slice(close.staffing.audit_receipts());
             committed_events.extend_from_slice(close.staffing.committed_events());
             audit_receipts.extend(close.company_writes);
+            audit_receipts.extend(close.class_writes);
             material = Some(close.world);
             per_rule_considered.push((id.clone(), 1));
             per_rule_fired.push((id.clone(), 1));

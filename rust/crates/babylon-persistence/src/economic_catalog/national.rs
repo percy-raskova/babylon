@@ -38,6 +38,8 @@ pub(super) struct NationalSources {
     /// The observed wage of each domestic site (schema 8; empty before).
     pub(super) workplace_wages: BTreeMap<SiteId, Currency>,
     pub(super) representation: NationalGenerationWitness,
+    /// Whether the opening seeds the class hypergraph of ADR342 (the policy's one setting).
+    pub(super) class_hypergraph: bool,
     /// Authored foreground identities and counted background cohorts fixed at opening.
     pub(super) detail: NationalDetailPartition,
     cohorts: NationalCohortReference,
@@ -136,6 +138,7 @@ impl NationalSources {
                 companies: opening.companies,
                 finances: opening.finances,
                 representation: opening.representation,
+                class_hypergraph: policy.class_hypergraph,
                 detail: opening.detail,
                 counties,
                 cohorts,
@@ -206,9 +209,13 @@ fn validate_graph_sources(
     )?;
     if graph == NationalGraph::Companies
         && super::capture::source(input, Kind::GraphDeclarations)?
-            != super::preset::COMPANY_STRUCTURE
+            != super::preset::company_structure(policy.class_hypergraph)
     {
         return Err(EconomicCatalogError::Source(Kind::GraphDeclarations));
+    }
+    // The class hypergraph's owners are companies, so only the company graph declares it.
+    if graph != NationalGraph::Companies && policy.class_hypergraph {
+        return Err(EconomicCatalogError::Source(Kind::NationalGamePolicy));
     }
     validate_declarations(input)?;
     let expected_rules = if input.county_review.is_some() {

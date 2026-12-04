@@ -5,6 +5,7 @@
 
 #[path = "company_portfolio_bridge.rs"]
 pub(crate) mod portfolios;
+use crate::class_reading::{self, ClassReadingEffects, ClassReadingError, ClassReceipts};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
 };
@@ -41,7 +42,8 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting,
-    FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError, OrganizationAccountId, UnitId,
+    FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition,
+    OrganizationAccountId, UnitId,
 };
 use babylon_practice_contract::{OrderedPracticeActionBatch, OrganizerCommitment};
 use std::fmt::Formatter;
@@ -56,6 +58,8 @@ pub const TICK_IDENTITY_BYTES: usize = TICK_DOMAIN.len() + 12 + 7 * 32;
 pub enum MaterialBaseError {
     World(MaterialWorldError),
     Staffing(MaterialStaffingError),
+    /// The class reading of ADR342 refused the period's receipts or its hypergraph.
+    ClassReading(ClassReadingError),
     Company(CompanyGraphError),
     CompanyFieldOwner {
         rule_id: String,
@@ -107,6 +111,8 @@ pub(crate) struct MaterialBaseClose {
     pub(crate) world: PreparedMaterialWorld,
     pub(crate) staffing: StaffingEffects,
     pub(crate) company_writes: Vec<AuditReceipt>,
+    /// The class reading's audit receipts; empty unless the graph carries the class layer.
+    pub(crate) class_writes: Vec<AuditReceipt>,
 }
 
 pub(crate) struct MaterialBaseInputs<'a> {
@@ -359,6 +365,9 @@ impl MaterialBaseInputs<'_> {
             transition
                 .resident_workforce_attrition
                 .clone_from(&effects.attrition);
+            // After payments and staffing close, the period's relations are read into the
+            // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
+            let class_writes = read_classes(graph, context, composition, &transition)?;
             let world = self.opening.prepare_transition(
                 self.catalog,
                 transition,
@@ -376,9 +385,33 @@ impl MaterialBaseInputs<'_> {
                 world,
                 staffing: effects,
                 company_writes,
+                class_writes,
             })
         }
     }
+}
+
+/// The class reading of one closed period, read from the transition's receipts.
+fn read_classes(
+    graph: &mut impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    composition: &StaffingComposition,
+    transition: &MaterialCircuitTransition,
+) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
+    class_reading::apply_class_reading(
+        graph,
+        context,
+        composition,
+        ClassReceipts {
+            staffing_members: &transition.staffing_members,
+            member_labor_use: &transition.member_labor_use,
+            wage_accruals: &transition.wage_accruals,
+            company_distributions: &transition.company_distributions,
+            public_budgets: &transition.public_budgets,
+        },
+    )
+    .map(ClassReadingEffects::into_audit_receipts)
+    .map_err(MaterialBaseError::ClassReading)
 }
 
 /// Closed errors at the material session boundary.

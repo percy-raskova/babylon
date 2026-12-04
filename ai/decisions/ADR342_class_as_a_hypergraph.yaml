@@ -1,0 +1,157 @@
+ADR342_class_as_a_hypergraph:
+  title: Class is a hypergraph of relations to revenue, read each period from the households' own relations
+  date: '2026-12-04'
+  status: proposed
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-12-04, in the project chat, delegating the design of
+        class: "Do whatever is the most loyal to the Marxist ideology and
+        facilitates interesting gameplay". Under that delegation the
+        coordinator chose the reading below. It stays proposed until the
+        Director accepts it.
+    - >-
+        ADR316 (accepted): a node's membership of a hyperedge carries
+        declared, typed values, written whole when the membership is made.
+        Every amount below is such a value.
+    - >-
+        Director, 2026-12-04 00:56Z, on the lumpen: "the lumpen are a
+        separate class, defined both in the bottom 50% (there are no lumpen in
+        the top 10% for example) as well as by their exclusion from
+        traditional labor relationships and the labor market".
+    - >-
+        Director, 2026-12-04 00:56Z, on time: "class should be recomputed
+        fresh each period".
+    - >-
+        Director, 2026-12-04 00:56Z, on the labour aristocracy: "the labor
+        aristocracy comes from being at the apex of the production funnel and
+        commanding far more value than ones labor contributes which manifests
+        in wages".
+    - >-
+        ADR322 H1 and H4 (accepted): "The bribe is hours that come through
+        wages beyond the hours given", read against hours on the clock,
+        worked or idle.
+    - >-
+        Director, 2026-12-04 00:58Z, on a decision card: the lumpen's bottom
+        50% is the game's rule-of-thirds wealth bands (top 1%, next 9%, next
+        40%, bottom 50%) of the County Review roster (ADR302, ADR305),
+        carried to every place.
+    - >-
+        The coordinator, 2026-12-04, under the Director's delegation of the
+        same day, on who is excluded. This is not the Director's own ruling
+        and the Director may overrule it.
+    - >-
+        ADR296 and ADR324: the economy runs on pooled places. Wayne and Cook
+        are exact counties. Every other place pools counties and is named by a
+        real hub county.
+  context: |
+    Today the graph has no class. A SOCIAL_CLASS node is a staffing cell: one
+    household group at one workplace, with its employed and reserve persons.
+    The verbs aim at these cells. A cell is a share of one workforce, not a
+    class, and a group that works at three workplaces sits in three cells.
+
+    Marx defines a class by its relation to the means of production, and the
+    three great classes by their sources of revenue: wages, profit and rent
+    (Capital III, chapter 52). The game already moves these revenues each
+    period: wages to households, distributions from companies to owners and
+    transfers from public accounts. It does not yet say who stands in which
+    relation.
+  decision: |
+    Class is two layers of public hyperedges, behind one campaign setting that
+    is off by default.
+
+    LAYER 1, THE RELATIONS. Seeded at the opening. They cross counties.
+    - WORKFORCE: one workplace BUSINESS node and the HOUSEHOLD nodes of the
+      groups in its staffing pool. Household members carry workforce/employed,
+      workforce/reserve, workforce/wages and workforce/hours.
+    - OWNERS: one COMPANY node and the HOUSEHOLD nodes that hold a claim on
+      it. Household members carry owners/distributions.
+    - PUBLIC_RECIPIENTS: one public account node and the HOUSEHOLD nodes it
+      pays, with public-recipients/transfers. The graph has no public account
+      node yet, so this type waits for one.
+
+    LAYER 2, THE CLASSES. One CLASS hyperedge per economy place and class.
+    Its own fields are class/relation, one of PROLETARIAT,
+    LABOUR_ARISTOCRACY, LABOUR_RESERVE, LUMPEN, OWNERSHIP and PUBLIC_REVENUE,
+    and the place's county FIPS. Every household group of the place is a
+    member of each of the place's six CLASS hyperedges. Its membership
+    carries class/persons, class/hours and class/income. An amount can be
+    zero.
+
+    THE DERIVATION. A group's amounts in its place's CLASS hyperedges are
+    sums of its own relation memberships in that period:
+    - PROLETARIAT and LABOUR_ARISTOCRACY: employed persons, hours on the clock
+      and wages. A wage-selling membership reads LABOUR_ARISTOCRACY when the
+      stored hours its wages bring back exceed its hours on the clock (ADR322
+      H1 and H4), else PROLETARIAT. The test compares two amounts of hours
+      of one member. It has no rate between hours and money and no constant.
+    - LABOUR_RESERVE: reserve persons.
+    - LUMPEN: persons excluded from labour relations and the labour market,
+      in groups in the bottom 50%. This is the one class that carries a
+      positional condition (the bottom 50%) beside a relation (the
+      exclusion). The bottom 50% is the Bottom50 band of the rule of thirds
+      (ADR305), carried from the County Review roster to every place. The
+      band stays a position, not a class (ADR305): it only bounds who can
+      read LUMPEN. Excluded means working-age adults outside both work and
+      the job search (the coordinator's decision under delegation).
+      Pensioners stay in PUBLIC_REVENUE, and children are not classed on
+      their own: Capital keeps orphans, the aged and those unable to work in
+      pauperism, apart from the lumpen.
+    - OWNERSHIP: distributions received.
+    - PUBLIC_REVENUE: transfers received.
+    Each relation is an accounting sum, not a classifier, so Amendment AM
+    needs no threshold constant, and nothing decides that a group "is" one
+    class. A group stands in several classes at once, in measured amounts.
+    Every field is extensive, so the sums keep Article II's coarse-graining
+    invariance: the reading of a pooled place equals the sum of its parts.
+
+    EACH PERIOD FRESH. The reading is rebuilt from that period's relations
+    every period. It carries no history and does not harden.
+
+    WHAT THE ECONOMY CANNOT SUPPLY YET. The stored hours a household's wages
+    bring back are not published per household (ADR317, field and
+    particles, section 3, gap 2). Opening stock carries hours never
+    measured. With no core and
+    periphery (the abroad mirror of PER-378 is not built) the bribe reads
+    near zero. Until these land the split between PROLETARIAT and
+    LABOUR_ARISTOCRACY is weak. The rule-of-thirds bands are computed today
+    only on the County Review roster of Wayne, so LUMPEN reads zero elsewhere
+    until the bands are carried to every place.
+
+    THE GRAIN. Economy places, the residence of each representative
+    household. Amounts are not apportioned to the counties a place pools.
+
+    THE OPENING. Every membership is written whole. In WORKFORCE, employed
+    and reserve persons come from the staffing cells, and hours and wages are
+    zero. Every CLASS amount is zero: the split is computed only by the
+    first period's reading.
+
+    NAMES AND VERBS. SOCIAL_CLASS is renamed WORKFORCE_SHARE in a separate
+    ceremony after PER-370. In milestone 4.5 the verbs' target moves from the
+    staffing cells to the CLASS hyperedges.
+  consequences: |
+    With the setting off, the graph, every hash, every save and every test
+    keep their bytes. The setting on adds the declarations, the two layers
+    and a per-period reading step beside the staffing step.
+
+    The player can see, per place, how many people sell labour power, how
+    many wait in the reserve, how many are bribed and how much of the place's income is wages,
+    distributions and transfers. A strike, a layoff or a cut in transfers
+    then moves a class's amounts, so class composition changes through play
+    instead of being authored.
+  open_questions:
+    - 'Wage or value for the MIM reading beyond the per-member hours test, until stored hours per household are published.'
+  verification: |
+    The setting off keeps the shipped world's pinned digests. The setting on
+    seeds one WORKFORCE hyperedge per staffed workplace with the staffing
+    cells' persons, and six CLASS hyperedges per place with every household
+    group of the place as a member of each.
+  related:
+    - ADR302_household_roster_and_counting
+    - ADR305_rule_of_thirds_anchoring_law
+    - ADR316_attributed_membership_is_served
+    - ADR317_field_and_particles
+    - ADR322_whose_hours
+    - ADR296_national_game_grain
+    - ADR324_the_country_before_more_of_the_small_world
+    - ADR341_a_playable_country_for_v1

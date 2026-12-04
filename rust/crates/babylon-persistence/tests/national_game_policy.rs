@@ -1852,3 +1852,30 @@ fn the_cash_table_is_admitted_sorted_and_whole_on_its_own() {
         expect_error_on(&text, NationalGamePolicyError::Syntax);
     }
 }
+
+/// ADR342: the class hypergraph is one campaign setting, off unless the defines turn it on.
+#[test]
+fn the_class_hypergraph_setting_is_off_unless_the_defines_turn_it_on() {
+    let shipped = NationalGamePolicy::parse(SOURCE).expect("national policy");
+    assert!(
+        !shipped.class_hypergraph,
+        "the shipped world must not seed class hyperedges"
+    );
+    let on = format!("{SOURCE}\n[class_hypergraph]\nenabled = true\n");
+    assert!(
+        NationalGamePolicy::parse(&on)
+            .expect("the setting parses")
+            .class_hypergraph
+    );
+    let off = format!("{SOURCE}\n[class_hypergraph]\nenabled = false\n");
+    assert!(
+        !NationalGamePolicy::parse(&off)
+            .expect("the setting parses")
+            .class_hypergraph
+    );
+    let unknown = format!("{SOURCE}\n[class_hypergraph]\nenabled = true\nlumpen = true\n");
+    assert!(
+        NationalGamePolicy::parse(&unknown).is_err(),
+        "an unknown key in the setting refuses"
+    );
+}

@@ -186,6 +186,7 @@ impl TickReaders {
         })
         .map_err(|error| format!("at the commit: {error:?}"))?;
         say(&self.cause_lines(period, &receipts));
+        say(&[people_line(period, &receipts)]);
         let stepped = stepped(period, receipts, started.elapsed());
         self.tables(period, &opens, &stepped, live);
         Ok(())
@@ -340,6 +341,45 @@ impl TickReaders {
             })
             .collect()
     }
+}
+
+/// The people in the staffing's members by where they live (the counties, abroad, a dependency): at work and
+/// looking at the open and the close, and those the household lifecycle took out of the members at the close
+/// (a member's household no longer backs them: deaths and people past working).
+fn people_line(period: u64, receipts: &MaterialTickReceipts) -> String {
+    let mut lives = BTreeMap::new();
+    let mut held = [[0_u64; 4]; 3];
+    for row in &receipts.staffing_members {
+        let at = residence_index(&row.member.residence().to_string());
+        lives.insert((row.pool_id, row.member.member_id()), at);
+        held[at][0] += row.opening_employed;
+        held[at][1] += row.opening_reserve;
+        held[at][2] += row.closing_employed;
+        held[at][3] += row.closing_reserve;
+    }
+    let mut taken = [[0_u64; 2]; 3];
+    let mut unplaced = 0_u64;
+    for row in &receipts.resident_workforce_attrition {
+        match lives.get(&(row.pool_id, row.member_id)) {
+            Some(at) => {
+                taken[*at][0] += row.employed_removed;
+                taken[*at][1] += row.reserve_removed;
+            }
+            None => unplaced += row.employed_removed + row.reserve_removed,
+        }
+    }
+    let part = |name: &str, at: usize| {
+        format!(
+            "{name}: at the open at work {} and looking {}, at the close at work {} and looking {}, taken out by the household lifecycle at work {} and looking {}",
+            held[at][0], held[at][1], held[at][2], held[at][3], taken[at][0], taken[at][1],
+        )
+    };
+    format!(
+        "TICK-PEOPLE {period}: members living in {}; {}; {}; taken out of members not read {unplaced}",
+        part("the counties", 0),
+        part("abroad", 1),
+        part("a dependency", 2),
+    )
 }
 
 /// The tick's receipts as the bench hands a period to its readers. The members after the close and the count of

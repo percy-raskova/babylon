@@ -48,7 +48,7 @@ pub enum RuleSet {
 
 /// Which of the rules of PER-379 a set asks for, one bit each.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Parts(u8);
+pub struct Parts(u16);
 
 impl Parts {
     /// None of the four: the mend alone.
@@ -67,6 +67,10 @@ impl Parts {
     pub const FROM_SURPLUS: Self = Self(32);
     /// Public budgets follow receipts (PER-380, asked as "7").
     pub const BUDGETS_FOLLOW_RECEIPTS: Self = Self(64);
+    /// The buyer of equipment advances half the price at the order (PER-379, asked as "8").
+    pub const EQUIPMENT_ADVANCE: Self = Self(128);
+    /// A household's bid for a need spends at most the posted cost of what it asks (PER-378, asked as "9").
+    pub const NEED_BUDGET: Self = Self(256);
 
     /// Both sets of rules.
     pub const fn and(self, other: Self) -> Self {
@@ -79,7 +83,7 @@ impl Parts {
     }
 
     /// The set's name: the parts by number, in rising order, then whether the ceiling is set aside, then whether
-    /// surplus buys machines, then whether public budgets follow receipts.
+    /// surplus buys machines, then whether public budgets follow receipts, then whether equipment is advanced.
     const fn name(self) -> &'static str {
         /// The sixty-four sets of the rules of PER-379, plain and with a suffix.
         macro_rules! names {
@@ -154,11 +158,27 @@ impl Parts {
         }
         const NAMES: [&str; 64] = names!("");
         const WITH_BUDGETS: [&str; 64] = names!("-budgets");
-        if self.has(Self::BUDGETS_FOLLOW_RECEIPTS) {
-            WITH_BUDGETS[(self.0 & 63) as usize]
-        } else {
-            NAMES[(self.0 & 63) as usize]
-        }
+        const ADVANCED: [&str; 64] = names!("-advance");
+        const WITH_BUDGETS_ADVANCED: [&str; 64] = names!("-budgets-advance");
+        const NEEDS: [&str; 64] = names!("-need-budget");
+        const WITH_BUDGETS_NEEDS: [&str; 64] = names!("-budgets-need-budget");
+        const ADVANCED_NEEDS: [&str; 64] = names!("-advance-need-budget");
+        const WITH_BUDGETS_ADVANCED_NEEDS: [&str; 64] = names!("-budgets-advance-need-budget");
+        let names = match (
+            self.has(Self::BUDGETS_FOLLOW_RECEIPTS),
+            self.has(Self::EQUIPMENT_ADVANCE),
+            self.has(Self::NEED_BUDGET),
+        ) {
+            (false, false, false) => &NAMES,
+            (true, false, false) => &WITH_BUDGETS,
+            (false, true, false) => &ADVANCED,
+            (true, true, false) => &WITH_BUDGETS_ADVANCED,
+            (false, false, true) => &NEEDS,
+            (true, false, true) => &WITH_BUDGETS_NEEDS,
+            (false, true, true) => &ADVANCED_NEEDS,
+            (true, true, true) => &WITH_BUDGETS_ADVANCED_NEEDS,
+        };
+        names[(self.0 & 63) as usize]
     }
 }
 

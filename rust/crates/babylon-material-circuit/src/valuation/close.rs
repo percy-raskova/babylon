@@ -869,7 +869,19 @@ fn purchase_amount(
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         return Ok(super::zero());
     };
-    super::amount(quantity, economy.book.purchase(order)?.unit_price)
+    // A unit of an equipment order with an advance cost its buyer the advance and the rest (PER-379).
+    let advance = match order {
+        OutboundOrderId::Delivery(id) => crate::equipment::advance::of_a_unit(&economy.book, id),
+        _ => 0,
+    };
+    let unit_price = economy
+        .book
+        .purchase(order)?
+        .unit_price
+        .micro_units()
+        .checked_add(advance)
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    super::amount(quantity, Currency::from_micro_units(unit_price))
 }
 
 #[cfg(test)]

@@ -415,6 +415,7 @@ pub(crate) fn sell_household_goods(
         markets,
         lists,
         custom,
+        need_budget: clearing::budget::asked_for(catalog),
     };
     let mut at = 0;
     while at < walk.len() {
@@ -748,6 +749,8 @@ struct Selling<'a, 'c> {
     lists: &'a mut HouseholdLists,
     /// What each seller of a shared product sees of an account's money (C5).
     custom: &'a mut SharedCustom,
+    /// Whether a bid for a need spends at most the posted cost of what it asks (PER-378).
+    need_budget: bool,
 }
 
 /// What a household's bid at one seller can spend: its cash, or for a product with several sellers the
@@ -987,6 +990,12 @@ fn price_needs(
             intent,
             household_cash(state, intent.principal_id)?,
         )?;
+        let purse = clearing::budget::purse_of_need(
+            selling.need_budget,
+            purse,
+            intent.requested_quantity,
+            first.quote,
+        )?;
         if intent.requested_quantity > 0 && purse.micro_units() > 0 {
             bids.push(MarketBid {
                 wanted: intent.requested_quantity,
@@ -1054,10 +1063,19 @@ fn price_rungs(
             .try_fold(0_u64, |sum, r| sum.checked_add(r.rung.wanted))
             .ok_or(MaterialCircuitError::Arithmetic)?;
         if wanted > 0 && purse.micro_units() > 0 {
+            let need_budget = if selling.need_budget {
+                Some(clearing::budget::of_need(
+                    intent.requested_quantity,
+                    first.quote,
+                )?)
+            } else {
+                None
+            };
             bids.push(LadderBid {
                 rungs: rungs.iter().map(|r| r.rung).collect(),
                 purse,
                 limit: None,
+                need_budget,
             });
             bidders.push((index, rungs));
         }
@@ -1686,6 +1704,8 @@ mod open_want_order_tests {
                 equipment_without_opening_ceiling: false,
                 equipment_from_realized_surplus: false,
                 public_budgets_follow_receipts: false,
+                equipment_advance_at_order: false,
+                households_budget_each_need: false,
                 restock_by_shares: false,
                 household_shares: Vec::new(),
                 seller_reaches: Vec::new(),

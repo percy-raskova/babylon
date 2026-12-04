@@ -1029,6 +1029,7 @@ pub(crate) fn retire_resolved_purchases(
             economy
                 .book
                 .retire_purchase(OutboundOrderId::Delivery(order.order_id))?;
+            crate::equipment::advance::retire(&mut economy.book, order.order_id)?;
         } else {
             retained.push(order);
         }

@@ -413,6 +413,7 @@ pub(crate) fn invest(
         return Err(MaterialCircuitError::EquipmentInvariant);
     };
     let at_delivery = super::delivery::asked_for(catalog);
+    let advanced = super::advance::asked_for(catalog);
     let mut receipts = Vec::with_capacity(content.investment_policies.len());
     for p in &content.investment_policies {
         let row = decision(
@@ -445,7 +446,7 @@ pub(crate) fn invest(
                     row.unit_price,
                 )?)?);
             }
-            state.orders.push(OrderRow {
+            let order = OrderRow {
                 order_id: row.order_id,
                 access_mode: OrderAccessMode::CommoditySale,
                 buyer_site_id: row.site_id,
@@ -457,7 +458,18 @@ pub(crate) fn invest(
                 lost: 0,
                 delivered: 0,
                 realized: 0,
-            });
+            };
+            // Where the policy asks, the buyer advances a part of the price to the maker now (PER-379).
+            if advanced {
+                super::advance::pay(
+                    &state.orders,
+                    &mut m.book,
+                    &order,
+                    row.unit_price,
+                    transfers,
+                )?;
+            }
+            state.orders.push(order);
         }
         receipts.push(row);
     }

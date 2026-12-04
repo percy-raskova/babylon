@@ -29,6 +29,8 @@ pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {
 /// The units of last close's equipment orders that their makers did not send are withdrawn: the order shrinks
 /// to what was sent and the money reserved for the rest returns to the buyer. An order of which nothing was
 /// sent leaves no row. An order paid at delivery has no money reserved for its unsent units and only shrinks.
+/// Where the buyer advanced a part of the price, the maker pays the advance of the unsent units back as far as
+/// its cash pays, and the units whose advance it cannot pay back stay on order with it.
 ///
 /// # Errors
 /// `OrderInvariant` for an order sent beyond what was ordered; the book's refusals.
@@ -68,7 +70,16 @@ pub(crate) fn withdraw_unsent(
         if reserved > 0 {
             transfers.push(economy.book.cancel_purchase_units(id, reserved)?.transfer);
         }
-        order.ordered = order.shipped;
+        // The maker pays back the advance of the units withdrawn; those it cannot pay back stay on order.
+        let returned =
+            super::advance::pay_back(&mut economy.book, order, unsent, state.period, transfers)?;
+        order.ordered = order
+            .shipped
+            .checked_add(unsent - returned)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        if order.ordered == 0 {
+            super::advance::retire(&mut economy.book, order.order_id)?;
+        }
     }
     state.orders.retain(|order| order.ordered > 0);
     Ok(())

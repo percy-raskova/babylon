@@ -59,6 +59,17 @@ pub struct MarketClearingPolicy {
     /// of what it owns), each row its share of the rows' amounts, as far as its cash pays; the close writes
     /// those receipts as the budget's `period_cap`. `false` keeps the opening's cap and bytes.
     pub public_budgets_follow_receipts: bool,
+    /// An advance on equipment at the order (PER-379): with `equipment_paid_at_delivery`, the buyer of an
+    /// equipment order pays its maker half the order's price when the order is placed and the rest when the
+    /// maker sends; a maker returns the advance of the units withdrawn from it unsent as far as its cash pays,
+    /// and the units whose advance it cannot return stay on order with it. `false` keeps part 2's payment and
+    /// bytes.
+    pub equipment_advance_at_order: bool,
+    /// A budget for each need (PER-378): where a household bids for a need, in goods, utilities and local
+    /// services alike, the most that bid spends is the posted cost of what it asks there (the quantity at the
+    /// seller's posted price), or its cash where that is less, instead of its whole cash. The bid has no limit
+    /// price; the rungs of its wants and their reserves are as before. `false` keeps the whole purse and bytes.
+    pub households_budget_each_need: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

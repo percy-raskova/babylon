@@ -17,3 +17,6 @@ mod without_ceiling;
 
 #[path = "equipment_orders/from_surplus.rs"]
 mod from_surplus;
+
+#[path = "equipment_orders/advance.rs"]
+mod advance;

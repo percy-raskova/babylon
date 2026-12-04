@@ -142,6 +142,10 @@ pub(crate) struct Shelf {
 
 /// What one fixture holds.
 #[derive(Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one switch a rule or a shape of the fixture, each read by name"
+)]
 pub(crate) struct Fixture {
     pub shelves: Vec<Shelf>,
     /// The cash of each household account.
@@ -180,6 +184,8 @@ pub(crate) struct Fixture {
     /// A wage tax row for every household account at each of these rates (points), each to a public
     /// account of its own.
     pub wage_taxes: Vec<u16>,
+    /// A household's bid for a need spends at most the posted cost of what it asks (PER-378).
+    pub need_budget: bool,
 }
 
 /// The public account that takes the `row`th wage tax of a fixture.
@@ -212,6 +218,7 @@ impl Fixture {
             want_scale_bps: babylon_material_circuit::WANT_SCALE_ONE_BPS,
             wage: None,
             wage_taxes: vec![],
+            need_budget: false,
         }
     }
 
@@ -321,6 +328,8 @@ impl Fixture {
                     equipment_without_opening_ceiling: false,
                     equipment_from_realized_surplus: false,
                     public_budgets_follow_receipts: false,
+                    equipment_advance_at_order: false,
+                    households_budget_each_need: self.need_budget,
                     restock_by_shares: false,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

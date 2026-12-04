@@ -15,6 +15,7 @@ use crate::{
     MaterialCircuitState, MoneyTransferReceipt, OrderId, OutboundOrderId, PurchaseEscrow, SiteId,
     UnitId,
 };
+use babylon_kernel::currency::Currency;
 
 /// Whether the catalog's market policy pays equipment at delivery.
 pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {
@@ -53,10 +54,14 @@ pub(crate) fn fund_sendable(
         if missing == 0 {
             continue;
         }
+        // Where the buyer advanced a part of the price at the order, a unit sent costs the rest (PER-379).
+        let advance = super::advance::of_a_unit(&economy.book, order.order_id);
         let Some(price) = standing.as_ref().map(|row| row.unit_price).or_else(|| {
             offers
                 .get(&(order.supplier_site_id, order.good_id, order.unit_id))
-                .copied()
+                .map(|posted| {
+                    Currency::from_micro_units(posted.micro_units().saturating_sub(advance))
+                })
         }) else {
             continue;
         };

@@ -16,7 +16,7 @@ use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::AccountId;
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
-use babylon_persistence::national_economy::household_principal;
+use babylon_persistence::national_economy;
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_tick::material_replay::MaterialReplaySession;
@@ -136,9 +136,13 @@ fn abroad_claims(
         let AccountId::Household(holder) = claim.beneficiary else {
             continue;
         };
-        if holder == household_principal(*location, HouseholdBudgetKey::PooledExternal) {
+        if holder
+            == national_economy::household_principal(*location, HouseholdBudgetKey::PooledExternal)
+        {
             held.0 += claim.shares;
-        } else if holder == household_principal(*location, HouseholdBudgetKey::NoEarnerOwner) {
+        } else if holder
+            == national_economy::household_principal(*location, HouseholdBudgetKey::NoEarnerOwner)
+        {
             held.1 += claim.shares;
         } else {
             held.2 += claim.shares;

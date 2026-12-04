@@ -63,7 +63,20 @@ pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) 
         }
     }
     super::equipment::validate_assets(catalog, state, costs)?;
-    for (account, assets) in costs.net_assets(&economy.book)? {
+    let mut net_assets = costs.net_assets(&economy.book)?;
+    // An advance on equipment not yet delivered is its buyer's asset and its maker's debt (PER-379).
+    for (buyer, maker, advance) in crate::equipment::advance::outstanding(state)? {
+        for (account, value) in [
+            (buyer, advance),
+            (maker, super::sub(super::zero(), advance)?),
+        ] {
+            let total = net_assets
+                .get_mut(&account)
+                .ok_or(MaterialCircuitError::ValuationInvariant)?;
+            *total = super::add(*total, value)?;
+        }
+    }
+    for (account, assets) in net_assets {
         let row = &costs.accounts[&account];
         if assets
             != super::add(

@@ -9,6 +9,9 @@ mod tests;
 #[cfg(test)]
 mod paid_tests;
 
+#[cfg(test)]
+mod adjusted_tests;
+
 #[path = "staffing/projection.rs"]
 mod projection;
 

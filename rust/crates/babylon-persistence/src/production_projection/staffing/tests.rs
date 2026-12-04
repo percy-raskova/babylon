@@ -8,10 +8,10 @@ use babylon_tick::replay_session::ReplayCommitDisposition;
 use super::super::ProductionProjectionError;
 use super::members::StaffingGraph;
 use super::projection;
-use super::projection::{Result, Stocks, INTEGER_FIELDS};
+use super::projection::{MemberChanges, Result, Stocks, INTEGER_FIELDS};
 use crate::michigan_content::MichiganContentPreset;
 use crate::michigan_economy;
-use crate::production_observation::ProductionStaffingAccount;
+use crate::production_observation::{CompletedProductionStaffing, ProductionStaffingAccount};
 use crate::stored_tick::StoredEvent;
 use babylon_bsl::identity_codec::StableBslValue;
 use babylon_graph::stable_element::StableElementKey;
@@ -644,8 +644,9 @@ fn full_typed_integer_hours_above_graph_precision_survive_the_complete_account_p
         reserve: 0,
         previous: request,
     };
-    let result = projection::completed_account(1, opening, opening, next_hours, values, (0, 0))
-        .expect("the fixture call `completed_account` succeeds for the authored inputs");
+    let result =
+        projection::completed_account(1, opening, opening, 40, values, MemberChanges::default())
+            .expect("the fixture call `completed_account` succeeds for the authored inputs");
     assert_eq!(result.current_unretained_hours, request);
     assert_eq!(result.retained_hours, request);
     assert_eq!(result.target_employed, people);
@@ -713,7 +714,7 @@ fn demographic_loss_and_hiring_reconcile_against_the_same_opening() {
     };
     // One employed resident and one reserve resident die before one funded hire.
     let event = [1, 1, 2, 0, 0, 0, 2, 1, 0, 2, 1, 320];
-    let result = projection::completed_account(1, opening, closing, 320, event, (1, 1))
+    let result = projection::completed_account(1, opening, closing, 160, event, removed((1, 1)))
         .expect("verified demographic removals and hiring reconcile");
     assert_eq!(result.opening_employed, 2);
     assert_eq!(result.opening_reserve, 3);
@@ -723,8 +724,88 @@ fn demographic_loss_and_hiring_reconcile_against_the_same_opening() {
     assert_eq!(result.separations, 0);
     for forged in [(0, 0), (2, 0), (3, 1)] {
         assert_eq!(
-            projection::completed_account(1, opening, closing, 320, event, forged),
+            projection::completed_account(1, opening, closing, 160, event, removed(forged)),
             Err(ProductionProjectionError::History)
         );
     }
+}
+
+fn removed(removed: (u64, u64)) -> MemberChanges {
+    MemberChanges {
+        removed,
+        moved: (0, 0),
+    }
+}
+
+/// The event is the decision before any move and the graph closes after the moves: three persons came to
+/// work here from another pool of the place and one left the people looking for work here for another.
+#[test]
+fn a_pool_s_account_closes_after_the_moves_its_event_was_decided_before() {
+    let opening = Stocks {
+        employed: 4,
+        reserve: 5,
+        previous: 0,
+    };
+    let closing = Stocks {
+        employed: 8,
+        reserve: 3,
+        previous: 0,
+    };
+    // One hire of the pool's own; the event closes with 5 at work and 4 looking, at 40 hours a person.
+    let event = [1, 4, 5, 0, 0, 0, 5, 1, 0, 5, 4, 200];
+    let moved = MemberChanges {
+        removed: (0, 0),
+        moved: (3, 1),
+    };
+    assert_eq!(
+        projection::completed_account(1, opening, closing, 40, event, MemberChanges::default()),
+        Err(ProductionProjectionError::History),
+        "without its moves the event does not reach the graph"
+    );
+    let done = projection::completed_account(1, opening, closing, 40, event, moved)
+        .expect("the event and the moves reach the graph");
+    assert_eq!((done.hires, done.separations), (1, 0));
+    assert_eq!((done.arrived, done.left), (3, 1));
+    // A move the receipts do not have is not taken on trust.
+    for forged in [(2, 1), (3, 0), (9, 1)] {
+        let forged = MemberChanges {
+            removed: (0, 0),
+            moved: forged,
+        };
+        assert_eq!(
+            projection::completed_account(1, opening, closing, 40, event, forged),
+            Err(ProductionProjectionError::History)
+        );
+    }
+}
+
+/// A period without moves writes the record it wrote before moves were recorded, and a record that names
+/// moves is not read by a reader that does not know them.
+#[test]
+fn a_record_without_moves_keeps_its_bytes() {
+    let opening = Stocks {
+        employed: 2,
+        reserve: 3,
+        previous: 0,
+    };
+    let closing = Stocks {
+        employed: 2,
+        reserve: 1,
+        previous: 0,
+    };
+    let event = [1, 1, 2, 0, 0, 0, 2, 1, 0, 2, 1, 320];
+    let done = projection::completed_account(1, opening, closing, 160, event, removed((1, 1)))
+        .expect("the account");
+    let text = serde_json::to_string(&done).expect("the record serializes");
+    assert_eq!(
+        text,
+        r#"{"period":1,"opening_employed":2,"opening_reserve":3,"employed_removed":1,"reserve_removed":1,"previous_unretained_hours":0,"current_unretained_hours":0,"retained_hours":0,"target_employed":2,"hires":1,"separations":0}"#
+    );
+    let read: CompletedProductionStaffing =
+        serde_json::from_str(&text).expect("the record is read back");
+    assert_eq!(read, done);
+    let mut with = done;
+    with.arrived = 3;
+    let text = serde_json::to_string(&with).expect("the record serializes");
+    assert!(text.ends_with(r#""separations":0,"arrived":3}"#));
 }

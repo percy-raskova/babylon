@@ -1460,6 +1460,8 @@ mod tests {
                         target_employed: employed,
                         hires,
                         separations,
+                        arrived: 0,
+                        left: 0,
                     }),
                 }],
                 routes: Vec::new(),

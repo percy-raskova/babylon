@@ -8,13 +8,13 @@ use babylon_graph::stable_state::StableGraphState;
 
 use babylon_material_circuit::{
     CircuitAccounting, EmploymentTerms, LaborCompensation, ResidentWorkforceAttrition,
-    StaffingMemberId, StaffingMemberReceipt,
+    StaffingMemberBinding, StaffingMemberId, StaffingMemberReceipt,
 };
 use babylon_tick::material_staffing::{
     StaffingMemberNodeBinding, StaffingNodeBinding, EMPLOYED_POPULATION, PREVIOUS_UNRETAINED_HOURS,
     RESERVE_POPULATION,
 };
-use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister};
+use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister, PlaceMoves};
 
 use super::{ProductionProjectionError, Result, Stocks};
 use crate::michigan_economy;
@@ -30,8 +30,16 @@ pub(super) struct StaffingGraph<'a> {
     scope: &'a str,
     kinds: BTreeMap<&'a str, &'a str>,
     values: BTreeMap<(&'a str, &'a str), u64>,
+    /// Whether people look for work in their place: a member or a pool then holds the persons its node
+    /// holds, which moves may raise above the force the catalog opened it with.
+    seeks_in_place: bool,
 }
 impl<'a> StaffingGraph<'a> {
+    /// The graph of a world whose people may move between the pools of their place.
+    pub(super) fn seeking_in_place(mut self, seeks: bool) -> Self {
+        self.seeks_in_place = seeks;
+        self
+    }
     pub(super) fn new(graph: &'a StableGraphState) -> Result<Self> {
         let kinds: BTreeMap<_, _> = graph
             .rows()
@@ -86,6 +94,7 @@ impl<'a> StaffingGraph<'a> {
             scope: graph.scenario_scope(),
             kinds,
             values,
+            seeks_in_place: false,
         })
     }
     fn node(&self, key: &'a StableElementKey, kind: &str) -> Result<&'a str> {
@@ -113,7 +122,7 @@ impl<'a> StaffingGraph<'a> {
         let reserve = self.field(name, RESERVE_POPULATION)?;
         if employed
             .checked_add(reserve)
-            .is_none_or(|count| count > binding.member().labor_force())
+            .is_none_or(|count| !self.seeks_in_place && count > binding.member().labor_force())
         {
             return Err(ProductionProjectionError::State);
         }
@@ -140,12 +149,38 @@ impl<'a> StaffingGraph<'a> {
         if stocks
             .employed
             .checked_add(stocks.reserve)
-            .is_none_or(|count| count > binding.pool().labor_force())
+            .is_none_or(|count| !self.seeks_in_place && count > binding.pool().labor_force())
         {
             return Err(ProductionProjectionError::State);
         }
         Ok(stocks)
     }
+}
+
+/// A member's or a pool's persons at work and looking for work as the staffing decision left them, and the
+/// hours of those at work: the persons the graph closes with, less those who came from another pool and
+/// plus those who left for one.
+///
+/// # Errors
+/// `History` where more arrived than are at work; `Arithmetic` on overflow.
+pub(super) fn decided_before_moves(
+    (employed, reserve): (u64, u64),
+    (arrived, left): (u64, u64),
+    hours_per_person: u64,
+) -> Result<(u64, u64, u64)> {
+    let employed = employed
+        .checked_sub(arrived)
+        .ok_or(ProductionProjectionError::History)?;
+    let reserve = reserve
+        .checked_add(left)
+        .ok_or(ProductionProjectionError::Arithmetic)?;
+    employed
+        .checked_add(reserve)
+        .ok_or(ProductionProjectionError::Arithmetic)?;
+    let hours = employed
+        .checked_mul(hours_per_person)
+        .ok_or(ProductionProjectionError::Arithmetic)?;
+    Ok((employed, reserve, hours))
 }
 
 pub(super) struct StaffingWitnesses<'a> {
@@ -155,6 +190,8 @@ pub(super) struct StaffingWitnesses<'a> {
     terms: Option<BTreeMap<StaffingMemberId, &'a EmploymentTerms>>,
     hours: BTreeMap<StaffingMemberId, u64>,
     residences: BTreeMap<FinalDemandPrincipalId, EconomicLocation>,
+    /// The persons the period moved between the pools of their place, after the staffing decision.
+    moves: PlaceMoves,
 }
 impl<'a> StaffingWitnesses<'a> {
     pub(super) fn new(
@@ -171,6 +208,8 @@ impl<'a> StaffingWitnesses<'a> {
         if attrition.len() != losses.len() {
             return Err(ProductionProjectionError::History);
         }
+        let moves = PlaceMoves::new(receipts.map_or(&[][..], |r| r.adjustments.as_slice()))
+            .map_err(|_| ProductionProjectionError::Arithmetic)?;
         let (terms, hours) = match &register.state().accounting {
             CircuitAccounting::PhysicalControl => (None, BTreeMap::new()),
             CircuitAccounting::Monetary(economy) => {
@@ -200,6 +239,7 @@ impl<'a> StaffingWitnesses<'a> {
             attrition,
             terms,
             hours,
+            moves,
             residences: register
                 .state()
                 .final_demand_principals
@@ -264,7 +304,9 @@ impl<'a> StaffingWitnesses<'a> {
         let living = employed
             .checked_add(reserve)
             .ok_or(ProductionProjectionError::Arithmetic)?;
-        let modeled = self.has_lifecycle(member.household_id());
+        let seeks = current.seeks_in_place;
+        let modeled = (seeks && self.register.completed_tick() > 0)
+            || self.has_lifecycle(member.household_id());
         if !modeled && living != member.labor_force() {
             return Err(ProductionProjectionError::State);
         }
@@ -272,67 +314,9 @@ impl<'a> StaffingWitnesses<'a> {
             .checked_mul(pool.pool().policy().hours_per_person())
             .ok_or(ProductionProjectionError::Arithmetic)?;
         let compensation = self.compensation(pool, binding, next_hours)?;
-        let completed = if let Some(prior) = prior {
-            let (opening_employed, opening_reserve) = prior.member(binding)?;
-            let original_total = opening_employed
-                .checked_add(opening_reserve)
-                .ok_or(ProductionProjectionError::Arithmetic)?;
-            if (!modeled || self.register.completed_tick() == 1)
-                && original_total != member.labor_force()
-            {
-                return Err(ProductionProjectionError::State);
-            }
-            let (employed_removed, reserve_removed) =
-                self.population_removals(pool, binding, (opening_employed, opening_reserve))?;
-            let staffed_employed = opening_employed
-                .checked_sub(employed_removed)
-                .ok_or(ProductionProjectionError::History)?;
-            let staffed_reserve = opening_reserve
-                .checked_sub(reserve_removed)
-                .ok_or(ProductionProjectionError::History)?;
-            let row = self
-                .receipts
-                .remove(&id)
-                .ok_or(ProductionProjectionError::History)?;
-            row.validate()
-                .map_err(|_| ProductionProjectionError::History)?;
-            let expected = member
-                .with_living_force(living)
-                .map_err(|_| ProductionProjectionError::History)?;
-            if row.member != expected
-                || row.pool_id != pool.pool().pool_id()
-                || row.site_id != pool.pool().site_id()
-                || row.unit_id != pool.pool().unit_id()
-                || row.period != self.register.completed_tick()
-                || row.hours_per_person != pool.pool().policy().hours_per_person()
-                || (
-                    row.opening_employed,
-                    row.opening_reserve,
-                    row.closing_employed,
-                    row.closing_reserve,
-                    row.next_opening_hours,
-                ) != (
-                    staffed_employed,
-                    staffed_reserve,
-                    employed,
-                    reserve,
-                    next_hours,
-                )
-            {
-                return Err(ProductionProjectionError::History);
-            }
-            Some(CompletedProductionStaffingMember {
-                period: row.period,
-                opening_employed,
-                opening_reserve,
-                employed_removed,
-                reserve_removed,
-                hires: row.hires,
-                separations: row.separations,
-            })
-        } else {
-            None
-        };
+        let completed = prior
+            .map(|prior| self.completed_member(pool, binding, prior, (employed, reserve), modeled))
+            .transpose()?;
         let StableElementKey::Node {
             scenario,
             local_name,
@@ -354,6 +338,99 @@ impl<'a> StaffingWitnesses<'a> {
             next_opening_hours: next_hours,
             compensation,
             completed,
+        })
+    }
+    /// The member's completed period: its receipt, decided before any move, against the persons the graph
+    /// opened and closed with.
+    fn completed_member(
+        &mut self,
+        pool: &'a StaffingNodeBinding,
+        binding: &'a StaffingMemberNodeBinding,
+        prior: &StaffingGraph<'a>,
+        (employed, reserve): (u64, u64),
+        modeled: bool,
+    ) -> Result<CompletedProductionStaffingMember> {
+        let member = binding.member();
+        let id = member.member_id();
+        let seeks = prior.seeks_in_place;
+        let (opening_employed, opening_reserve) = prior.member(binding)?;
+        let original_total = opening_employed
+            .checked_add(opening_reserve)
+            .ok_or(ProductionProjectionError::Arithmetic)?;
+        if (!modeled || self.register.completed_tick() == 1)
+            && original_total != member.labor_force()
+        {
+            return Err(ProductionProjectionError::State);
+        }
+        let (employed_removed, reserve_removed) =
+            self.population_removals(pool, binding, (opening_employed, opening_reserve))?;
+        let staffed_employed = opening_employed
+            .checked_sub(employed_removed)
+            .ok_or(ProductionProjectionError::History)?;
+        let staffed_reserve = opening_reserve
+            .checked_sub(reserve_removed)
+            .ok_or(ProductionProjectionError::History)?;
+        let row = self
+            .receipts
+            .remove(&id)
+            .ok_or(ProductionProjectionError::History)?;
+        row.validate()
+            .map_err(|_| ProductionProjectionError::History)?;
+        // The receipt is the decision before any move; the graph holds the persons after the moves.
+        let pool_id = pool.pool().pool_id();
+        let (arrived, left) = (
+            self.moves.arrived(pool_id, id),
+            self.moves.left(pool_id, id),
+        );
+        let decided = decided_before_moves(
+            (employed, reserve),
+            (arrived, left),
+            pool.pool().policy().hours_per_person(),
+        )?;
+        let expected = if seeks {
+            StaffingMemberBinding::from_living_force(
+                id,
+                member.household_id(),
+                member.residence(),
+                decided.0 + decided.1,
+            )
+        } else {
+            member
+                .with_living_force(decided.0 + decided.1)
+                .map_err(|_| ProductionProjectionError::History)?
+        };
+        if row.member != expected
+            || row.pool_id != pool.pool().pool_id()
+            || row.site_id != pool.pool().site_id()
+            || row.unit_id != pool.pool().unit_id()
+            || row.period != self.register.completed_tick()
+            || row.hours_per_person != pool.pool().policy().hours_per_person()
+            || (
+                row.opening_employed,
+                row.opening_reserve,
+                row.closing_employed,
+                row.closing_reserve,
+                row.next_opening_hours,
+            ) != (
+                staffed_employed,
+                staffed_reserve,
+                decided.0,
+                decided.1,
+                decided.2,
+            )
+        {
+            return Err(ProductionProjectionError::History);
+        }
+        Ok(CompletedProductionStaffingMember {
+            period: row.period,
+            opening_employed,
+            opening_reserve,
+            employed_removed,
+            reserve_removed,
+            hires: row.hires,
+            separations: row.separations,
+            arrived,
+            left,
         })
     }
     fn compensation(

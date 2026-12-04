@@ -32,6 +32,11 @@ meta:
   # is now ADR352 in this block. Amendment AM keeps ADR300 on
   # codex/households-and-homes. ADR353-359 stay free for this lane.
 decisions:
+  ADR342_class_as_a_hypergraph:
+    title: Class is a hypergraph of relations to revenue, read each period from the households' own relations
+    status: proposed
+    date: '2026-12-04'
+    file: ADR342_class_as_a_hypergraph.yaml
   ADR340_events_are_the_schema_agenda_items_god_mode_pages:
     title: Every record is an event and acts are events; the design's events are agenda items; god mode shows everything on a page
     status: accepted

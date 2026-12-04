@@ -1,0 +1,99 @@
+ADR342_class_as_a_hypergraph:
+  title: Class is a hypergraph of relations to revenue, read each period from the households' own relations
+  date: '2026-12-04'
+  status: proposed
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-12-04, in the project chat, delegating the design of
+        class: "Do whatever is the most loyal to the Marxist ideology and
+        facilitates interesting gameplay". Under that delegation the
+        coordinator chose the reading below. It stays proposed until the
+        Director accepts it.
+    - >-
+        ADR316 (accepted): a node's membership of a hyperedge carries
+        declared, typed values, written whole when the membership is made.
+        Every amount below is such a value.
+    - >-
+        ADR296 and ADR324: the economy runs on pooled places. Wayne and Cook
+        are exact counties. Every other place pools counties and is named by a
+        real hub county.
+  context: |
+    Today the graph has no class. A SOCIAL_CLASS node is a staffing cell: one
+    household group at one workplace, with its employed and reserve persons.
+    The verbs aim at these cells. A cell is a share of one workforce, not a
+    class, and a group that works at three workplaces sits in three cells.
+
+    Marx defines a class by its relation to the means of production, and the
+    three great classes by their sources of revenue: wages, profit and rent
+    (Capital III, chapter 52). The game already moves these revenues each
+    period: wages to households, distributions from companies to owners and
+    transfers from public accounts. It does not yet say who stands in which
+    relation.
+  decision: |
+    Class is two layers of public hyperedges, behind one campaign setting that
+    is off by default.
+
+    LAYER 1, THE RELATIONS. Seeded at the opening. They cross counties.
+    - WORKFORCE: one workplace BUSINESS node and the HOUSEHOLD nodes of the
+      groups in its staffing pool. Household members carry workforce/employed,
+      workforce/reserve, workforce/wages and workforce/hours.
+    - OWNERS: one COMPANY node and the HOUSEHOLD nodes that hold a claim on
+      it. Household members carry owners/distributions.
+    - PUBLIC_RECIPIENTS: one public account node and the HOUSEHOLD nodes it
+      pays, with public-recipients/transfers. The graph has no public account
+      node yet, so this type waits for one.
+
+    LAYER 2, THE CLASSES. One CLASS hyperedge per economy place and relation
+    to revenue. Its own fields are class/relation, one of SELLS_LABOUR_POWER,
+    LABOUR_RESERVE, OWNERSHIP and PUBLIC_REVENUE, and the place's county FIPS.
+    Every household group of the place is a member of each of the place's
+    four CLASS hyperedges. Its membership carries class/persons, class/hours
+    and class/income. An amount can be zero.
+
+    THE DERIVATION. A group's amounts in its place's CLASS hyperedges are the
+    sums of its own relation memberships in that period:
+    - SELLS_LABOUR_POWER: employed persons, hours worked and wages.
+    - LABOUR_RESERVE: reserve persons.
+    - OWNERSHIP: distributions received.
+    - PUBLIC_REVENUE: transfers received.
+    This is an accounting identity, not a classifier. Amendment AM therefore
+    needs no threshold constant, and nothing decides that a group "is" one
+    class. A group stands in several relations at once, in measured amounts.
+    Every field is extensive, so the sums keep Article II's coarse-graining
+    invariance: the reading of a pooled place equals the sum of its parts.
+
+    THE GRAIN. Economy places, the residence of each representative
+    household. Amounts are not apportioned to the counties a place pools.
+
+    THE OPENING. Every membership is written whole. Employed and reserve
+    persons come from the staffing cells. Hours and money are zero until the
+    first period's reading.
+
+    NAMES AND VERBS. SOCIAL_CLASS is renamed WORKFORCE_SHARE in a separate
+    ceremony after PER-370. In milestone 4.5 the verbs' target moves from the
+    staffing cells to the CLASS hyperedges.
+  consequences: |
+    With the setting off, the graph, every hash, every save and every test
+    keep their bytes. The setting on adds the declarations, the two layers
+    and a per-period reading step beside the staffing step.
+
+    The player can see, per place, how many people sell labour power, how
+    many wait in the reserve, and how much of the place's income is wages,
+    distributions and transfers. A strike, a layoff or a cut in transfers
+    then moves a class's amounts, so class composition changes through play
+    instead of being authored.
+  open_questions:
+    - 'Wage or value: whether the MIM reading uses wages paid or the value produced in hours, which differ by the labour aristocracy''s share.'
+    - 'Whether a reading hardens: whether a group that stays in one relation for long gains a standing membership.'
+    - 'The lumpen as a fifth relation: revenue outside wages, ownership and transfers.'
+  verification: |
+    The setting off keeps the shipped world's pinned digests. The setting on
+    seeds one WORKFORCE hyperedge per staffed workplace with the staffing
+    cells' persons, and four CLASS hyperedges per place with every household
+    group of the place as a member of each.
+  related:
+    - ADR316_attributed_membership_is_served
+    - ADR296_national_game_grain
+    - ADR324_the_country_before_more_of_the_small_world
+    - ADR341_a_playable_country_for_v1

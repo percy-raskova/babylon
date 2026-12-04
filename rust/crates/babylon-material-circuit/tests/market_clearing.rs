@@ -59,3 +59,6 @@ mod follow_labour;
 
 #[path = "market_clearing/market_inputs.rs"]
 mod market_inputs;
+
+#[path = "market_clearing/need_budget.rs"]
+mod need_budget;

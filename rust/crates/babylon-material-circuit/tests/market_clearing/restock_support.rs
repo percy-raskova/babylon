@@ -288,6 +288,7 @@ impl Restock {
                     equipment_from_realized_surplus: false,
                     public_budgets_follow_receipts: false,
                     equipment_advance_at_order: false,
+                    households_budget_each_need: false,
                     restock_by_shares: self.by_shares,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

@@ -2017,6 +2017,68 @@ pub fn close_material_period_with_orders(
     Ok(closed)
 }
 
+/// What a close is given beside the catalog and the opening state, when one period has all of it: the
+/// support inputs, the companies' portfolio evidence and choices, and the stop rule's memory (PER-371).
+#[derive(Clone, Copy, Debug)]
+pub struct PeriodCloseInputs<'a> {
+    /// The authenticated household gifts of the previous period.
+    pub aid: &'a [AidResolveInput],
+    /// The voluntary collections of the previous period.
+    pub collections: &'a [CollectionResolveInput],
+    /// The agency attendance of the period.
+    pub agency: &'a [AgencyAttendanceInput],
+    /// The companies' evidence of the previous period; `None` at the first period.
+    pub previous: Option<&'a CompanyPortfolioRegister>,
+    /// Each company's choice among its portfolios.
+    pub selections: &'a [CompanyPortfolioSelection],
+    /// What the stop rule remembered before this close: `Some` exactly when the catalog asks for the rule.
+    pub standing: Option<&'a WorkplaceStanding>,
+}
+
+impl PeriodCloseInputs<'_> {
+    /// No support input, no company evidence or choice, and no memory: the inputs of `close_material_period`.
+    #[must_use]
+    pub const fn none() -> Self {
+        Self {
+            aid: &[],
+            collections: &[],
+            agency: &[],
+            previous: None,
+            selections: &[],
+            standing: None,
+        }
+    }
+}
+
+/// The close with support, company portfolios and the stop rule's memory together (PER-371): the one entry
+/// for a world that has all three. With `standing: None` it is `close_material_period_with_portfolios`, byte
+/// for byte; with no support and no company input and `Some(standing)` it is
+/// `close_material_period_with_standing`.
+///
+/// `close_material_period_with_portfolios` refuses the stop rule only because it has no memory to give it;
+/// this entry gives one, so it refuses only a catalog that asks for the rule with `standing: None`.
+///
+/// # Errors
+/// `MarketClearingInvariant` when the catalog asks for the stop rule and no standing is given, else as
+/// `close_material_period_with_portfolios`.
+pub fn close_material_period_with_inputs(
+    catalog: &MaterialCatalog,
+    opening: &MaterialCircuitState,
+    inputs: &PeriodCloseInputs<'_>,
+) -> Result<ClosedMaterialPeriod, MaterialCircuitError> {
+    if inputs.standing.is_none() && asks_for(catalog, AdjustmentRule::StopWithoutPay) {
+        return Err(MaterialCircuitError::MarketClearingInvariant);
+    }
+    close_with_rules(
+        catalog,
+        opening,
+        (inputs.aid, inputs.collections, inputs.agency),
+        (inputs.previous, inputs.selections),
+        inputs.standing,
+        None,
+    )
+}
+
 /// The inputs of the support closes: aid, collections and agency attendance.
 type SupportInputs<'a> = (
     &'a [AidResolveInput],

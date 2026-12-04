@@ -327,8 +327,14 @@ fn register_byte_budget_is_one_gb_and_receipts_keep_their_independent_cap() {
     );
     let site = MaterialReceiptFormat::Site;
     let company = MaterialReceiptFormat::Company;
-    assert_eq!(site.maximum_bytes(), 925_434_745);
-    assert_eq!(company.maximum_bytes(), 947_585_922);
+    // A wear receipt for every installed cohort: 524,288 - 65,536 = 458,752 more rows of 176 bytes.
+    assert_eq!(material_world::receipt_row_limit(30), 524_288);
+    assert_eq!(material_world::RECEIPT_ROW_BYTES[30], 176);
+    assert_eq!(458_752 * 176, 80_740_352);
+    assert_eq!(site.maximum_bytes(), 925_434_745 + 80_740_352);
+    assert_eq!(site.maximum_bytes(), 1_006_175_097);
+    assert_eq!(company.maximum_bytes(), 947_585_922 + 80_740_352);
+    assert_eq!(company.maximum_bytes(), 1_028_326_274);
     assert_eq!(company.maximum_bytes(), MAX_MATERIAL_TICK_RECEIPT_BYTES);
     assert_eq!(&company.widths()[site.widths().len()..], &[169, 308]);
     assert_eq!(material_world::receipt_row_limit(38), 1_769_472);

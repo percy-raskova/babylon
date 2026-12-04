@@ -35,7 +35,7 @@ pub(crate) const CANONICAL_DOMAIN: &[u8] = b"babylon.material-tick-receipts.v20\
 
 // PostgreSQL bounds the entire retained package, even when a company close
 // uses both extra families. The canonical aggregate already counts their headers.
-pub(crate) const MAX_RECEIPT_STORAGE_BYTES: usize = 947_588_276;
+pub(crate) const MAX_RECEIPT_STORAGE_BYTES: usize = 1_028_328_628;
 
 const fn storage_budget(format: MaterialReceiptFormat) -> usize {
     match format {

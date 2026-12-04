@@ -10,7 +10,7 @@ struct SourceSchema {
     marker: &'static str,
     footprints: [&'static str; 4],
 }
-const SOURCES: [SourceSchema; 5] = [
+const SOURCES: [SourceSchema; 6] = [
     // 2824cf38eb5c26fd721f1bf28c50989091448491, 155 catalog objects.
     SourceSchema {
         marker: "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
@@ -61,6 +61,17 @@ const SOURCES: [SourceSchema; 5] = [
             "ba17ca78f45f140f9257f8a3ac1f13e2b80b2cbfce55d896294a984127bc5a4d",
         ],
     },
+    // de3690398^, 250 catalog objects: the receipt package bound before every installed cohort's
+    // wear receipts were stored.
+    SourceSchema {
+        marker: "39e625875539577ccce7d0768d20f01c6084aa08d56df890dcd26486369afedb",
+        footprints: [
+            "3f39105e7b8a6c43926deb5677ddd034a23353239d7e11615c0b0a4c9d1e2742",
+            "5e2c844d50a0cbc9b6736cc1c39eb2362f3323ed2c30eb9cfd0da7e99225302d",
+            "b755f50de4c1864c4bdf41f2558295cdeb02f637ddbbf361f8cdc20feb7758ec",
+            "eb616d229236bfc5173dadd4ce7d28470e63ebbe4397bba87e35e9b2acd2e100",
+        ],
+    },
 ];
 /// The marker and the four ACL footprints of the layout this build installs (owner, reader,
 /// observer, reader and observer: the order of the fixtures `current_schema` embeds).
@@ -74,19 +85,19 @@ const SOURCES: [SourceSchema; 5] = [
 /// table the new layout adds is carried by the older ones; and only then set these constants to
 /// the new layout's values. Run the live focus `money_journal` for any such change.
 #[cfg(test)]
-const CURRENT_MARKER: &str = "39e625875539577ccce7d0768d20f01c6084aa08d56df890dcd26486369afedb";
+const CURRENT_MARKER: &str = "054466c710ca4a34b98c33b3b677ceed72e622775d612753a916cc58fb95b942";
 #[cfg(test)]
 const CURRENT_FOOTPRINTS: [&str; 4] = [
-    "3f39105e7b8a6c43926deb5677ddd034a23353239d7e11615c0b0a4c9d1e2742",
-    "5e2c844d50a0cbc9b6736cc1c39eb2362f3323ed2c30eb9cfd0da7e99225302d",
-    "b755f50de4c1864c4bdf41f2558295cdeb02f637ddbbf361f8cdc20feb7758ec",
-    "eb616d229236bfc5173dadd4ce7d28470e63ebbe4397bba87e35e9b2acd2e100",
+    "dea51ef2d59e521d004fb0336a6fa1dd0e04327a67faccb7ff6c166b6c034289",
+    "b80862c6e67e2f64b86a6463ab24639b3e512467dd11dfe00d3870f159f46c44",
+    "e67f2354159cfed6fe6357303e4d1239427ede9431821f6f8d05a01406b09862",
+    "5d8f34f8988ebe71b6129ffb930a7bc74e0f6e8a81f0612ff25cd15221499d76",
 ];
 const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
 
 /// The table the layout of memberships carrying a value added; no admitted predecessor has it.
 const MEMBER_VALUES: &str = "babylon_state.graph_hyperedge_member_f64_v1";
-/// Markers of the admitted layouts that lack `MEMBER_VALUES`: the five predecessors.
+/// Markers of the admitted layouts that lack `MEMBER_VALUES`: the five oldest predecessors.
 const WITHOUT_MEMBER_VALUES: [&str; 5] = [
     "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
     "a8e623cb0f0a414e1bfebe808ae2f6631798070810f679bf8dca14198c4f9e69",
@@ -184,15 +195,18 @@ mod tests {
     }
 
     #[test]
-    fn only_the_five_predecessors_lack_the_membership_value_table() {
+    fn only_the_five_oldest_predecessors_lack_the_membership_value_table() {
         for source in &SOURCES {
-            assert!(!carries(source.marker, MEMBER_VALUES));
+            assert_eq!(
+                carries(source.marker, MEMBER_VALUES),
+                !WITHOUT_MEMBER_VALUES.contains(&source.marker)
+            );
             assert!(carries(
                 source.marker,
                 "babylon_state.graph_hyperedge_member_v1"
             ));
         }
-        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len());
+        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 1);
         for marker in WITHOUT_MEMBER_VALUES {
             assert!(SOURCES.iter().any(|s| s.marker == marker));
         }

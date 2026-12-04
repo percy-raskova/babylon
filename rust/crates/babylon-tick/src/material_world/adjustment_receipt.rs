@@ -7,8 +7,8 @@ use babylon_material_circuit::{
     AccountId, AdjustmentReceipt, AdvanceReturnReceipt, DeliveryPaymentReceipt,
     FinalDemandPrincipalId, GoodId, GoodsOfferReceipt, HiringBoundReceipt, HiringLimit, OrderId,
     OwnerSpareReceipt, PlaceMoveReceipt, RestartReceipt, RestartTest, RestingPriceReceipt,
-    RestingPriceToCostReceipt, SiteId, StaffingMemberId, StaffingMemberReceipt, StaffingPoolId,
-    StopHold, StopReceipt, UnitId,
+    RestingPriceToCostReceipt, RestockSizingReceipt, SiteId, StaffingMemberId,
+    StaffingMemberReceipt, StaffingPoolId, StopHold, StopReceipt, UnitId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -36,6 +36,7 @@ fn period_of(row: &AdjustmentReceipt) -> u64 {
         AdjustmentReceipt::GoodsOffer(r) => r.period,
         AdjustmentReceipt::AdvanceReturn(r) => r.period,
         AdjustmentReceipt::DeliveryPayment(r) => r.period,
+        AdjustmentReceipt::RestockSizing(r) => r.period,
     }
 }
 
@@ -52,7 +53,10 @@ fn rule(row: &AdjustmentReceipt, tick: u64) -> Result<()> {
         AdjustmentReceipt::PlaceMove(r) => {
             r.persons > 0 && (r.host_pool, r.host_member) != (r.from_pool, r.from_member)
         }
-        AdjustmentReceipt::Stop(_) | AdjustmentReceipt::OwnerSpare(_) => true,
+        // What a sizing row says of its procurement receipt and of the stored row is the reader's to hold.
+        AdjustmentReceipt::Stop(_)
+        | AdjustmentReceipt::OwnerSpare(_)
+        | AdjustmentReceipt::RestockSizing(_) => true,
         AdjustmentReceipt::RestingPrice(r) => r.price.micro_units() > 0,
         AdjustmentReceipt::RestingPriceToCost(r) => r.old.micro_units() > 0 && r.raised > r.old,
         AdjustmentReceipt::Restart(r) => {
@@ -182,6 +186,12 @@ fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
             put_money(out, r.unit_price);
             put_money(out, r.advance_per_unit);
         }
+        AdjustmentReceipt::RestockSizing(r) => {
+            out.extend_from_slice(&r.order_id.as_bytes());
+            for quantity in [r.target_stock, r.maximum_purchase, r.moved_ask] {
+                out.extend_from_slice(&quantity.to_be_bytes());
+            }
+        }
     }
 }
 
@@ -197,6 +207,7 @@ const fn kind(row: &AdjustmentReceipt) -> u8 {
         AdjustmentReceipt::GoodsOffer(_) => 8,
         AdjustmentReceipt::AdvanceReturn(_) => 9,
         AdjustmentReceipt::DeliveryPayment(_) => 10,
+        AdjustmentReceipt::RestockSizing(_) => 11,
     }
 }
 
@@ -413,6 +424,13 @@ pub(super) fn decode(cursor: &mut ReceiptCursor<'_>, tick: u64) -> Result<Adjust
             sent_units: cursor.u64()?,
             unit_price: money(cursor)?,
             advance_per_unit: money(cursor)?,
+        }),
+        11 => AdjustmentReceipt::RestockSizing(RestockSizingReceipt {
+            period,
+            order_id: OrderId::from_bytes(cursor.take()?),
+            target_stock: cursor.u64()?,
+            maximum_purchase: cursor.u64()?,
+            moved_ask: cursor.u64()?,
         }),
         _ => return Err(MaterialWorldError::Wire),
     };
@@ -893,13 +911,6 @@ mod delivery_payment_tests {
         };
         assert_eq!(decode(&mut cursor, 5), Ok(row));
         assert_eq!(cursor.position, bytes.len());
-        // The kind after it is no kind.
-        bytes[0] = 11;
-        let mut cursor = ReceiptCursor {
-            bytes: &bytes,
-            position: 0,
-        };
-        assert_eq!(decode(&mut cursor, 5), Err(MaterialWorldError::Wire));
     }
 
     #[test]
@@ -931,5 +942,61 @@ mod delivery_payment_tests {
             change(&mut row);
             assert_eq!(encoded(row), Err(MaterialWorldError::Wire));
         }
+    }
+}
+
+#[cfg(test)]
+mod restock_sizing_tests {
+    use super::*;
+
+    fn lawful() -> RestockSizingReceipt {
+        RestockSizingReceipt {
+            period: 5,
+            order_id: OrderId::from_bytes([10; 32]),
+            target_stock: 40,
+            maximum_purchase: 12,
+            moved_ask: 3,
+        }
+    }
+
+    #[test]
+    fn a_restock_sizing_round_trips_in_the_row_of_every_kind() {
+        let row = AdjustmentReceipt::RestockSizing(lawful());
+        let mut bytes = Vec::new();
+        encode(std::slice::from_ref(&row), 5, &mut bytes).expect("a lawful row");
+        assert_eq!(bytes.len(), ADJUSTMENT_BYTES);
+        assert_eq!(bytes[0], 11);
+        let mut cursor = ReceiptCursor {
+            bytes: &bytes,
+            position: 0,
+        };
+        assert_eq!(decode(&mut cursor, 5), Ok(row));
+        assert_eq!(cursor.position, bytes.len());
+        // The kind after it is no kind.
+        bytes[0] = 12;
+        let mut cursor = ReceiptCursor {
+            bytes: &bytes,
+            position: 0,
+        };
+        assert_eq!(decode(&mut cursor, 5), Err(MaterialWorldError::Wire));
+    }
+
+    #[test]
+    fn a_restock_sizing_of_another_period_or_with_a_pad_byte_is_refused() {
+        let mut other = lawful();
+        other.period = 6;
+        let mut bytes = Vec::new();
+        assert_eq!(
+            encode(&[AdjustmentReceipt::RestockSizing(other)], 5, &mut bytes),
+            Err(MaterialWorldError::Wire)
+        );
+        let mut bytes = Vec::new();
+        encode(&[AdjustmentReceipt::RestockSizing(lawful())], 5, &mut bytes).expect("lawful");
+        *bytes.last_mut().expect("a row") = 1;
+        let mut cursor = ReceiptCursor {
+            bytes: &bytes,
+            position: 0,
+        };
+        assert_eq!(decode(&mut cursor, 5), Err(MaterialWorldError::Wire));
     }
 }

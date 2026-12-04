@@ -65,6 +65,8 @@ mod money_circuit;
 mod plan_terms;
 #[path = "support/public_accounts.rs"]
 mod public_accounts;
+#[path = "support/reproduction.rs"]
+mod reproduction;
 #[path = "support/shared_custom_count.rs"]
 mod shared_custom_count;
 #[path = "support/shared_custom_rows.rs"]
@@ -90,6 +92,7 @@ use household_services::{AccountCarried, AccountFacts, AccountOpen};
 use money_by_holder::{HolderCarried, HolderFacts, HolderOpen};
 use money_circuit::{Carried, CircuitFacts, CircuitOpen, Made};
 use plan_terms::{PlanFacts, PlanOpen, PriceBase};
+use reproduction::ReproductionRun;
 use supply_chain::{ChainSite, Names};
 use where_it_stops::{StopsCarried, StopsOpen};
 use work_limits::{Customers, LimitFacts, RunOpen};
@@ -3147,6 +3150,14 @@ struct CountedClose {
     equipment: EquipmentClose,
 }
 
+fn print_machines_at_the_open(set: RuleSet, bench: &CountryBench) {
+    println!(
+        "COUNT {} OPEN: machines installed {}",
+        set.name(),
+        EquipmentFacts::installed(bench.state()),
+    );
+}
+
 /// The rebuilt opening played `periods` periods under `set`. No period is refused and no account is left under
 /// zero. One line a close is printed: people at work, goods made, services made (by every seller, and by the
 /// private service providers alone), the money total, the purchase reserve and the equipment orders.
@@ -3162,11 +3173,7 @@ fn count_closes(set: RuleSet, periods: u64) -> Vec<CountedClose> {
     let facts = Facts::read(catalog.opening(), bench.catalog());
     let circuit = CircuitFacts::read(catalog.opening(), bench.catalog());
     let mut equipment_facts = EquipmentFacts::read(bench.catalog());
-    println!(
-        "COUNT {} OPEN: machines installed {}",
-        set.name(),
-        EquipmentFacts::installed(bench.state()),
-    );
+    print_machines_at_the_open(set, &bench);
     // `COUNT_HOLDERS` asks for the tables of the money by kind of holder (PER-378) after each close.
     let holders = std::env::var_os("COUNT_HOLDERS")
         .map(|_| HolderFacts::read(catalog.opening(), bench.catalog()));
@@ -3179,9 +3186,11 @@ fn count_closes(set: RuleSet, periods: u64) -> Vec<CountedClose> {
             bench.state(),
         ));
     }
+    let mut reproduction = ReproductionRun::asked(catalog.opening(), bench.catalog());
     let mut counted = Vec::new();
     for period in 1..=periods {
         let open = Opening::read(&census, bench.catalog(), bench.state());
+        reproduction.open(bench.state());
         let circuit_open = CircuitOpen::read(&circuit, bench.state());
         let holders_open = holders
             .as_ref()
@@ -3235,6 +3244,7 @@ fn count_closes(set: RuleSet, periods: u64) -> Vec<CountedClose> {
                 &mut holders_carried,
             ));
         }
+        print_lines(&reproduction.close(&stepped, state));
         if let (Some(facts), Some(open)) = (&holders, &stops_open) {
             print_lines(&where_it_stops::close(
                 facts,

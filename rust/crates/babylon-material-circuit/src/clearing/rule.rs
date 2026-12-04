@@ -79,6 +79,13 @@ pub struct MarketClearingPolicy {
     /// after the owners were paid where those are more, and does not read `expansion_earnings_fraction_bps`.
     /// `false` keeps the payout, the budget and bytes.
     pub equipment_fund_before_payout: bool,
+    /// Restocking moves to a buyer's other makers (PER-370): with `restock_by_shares`, after every market of
+    /// restocking has cleared by the shares, what a buyer was not sold of its dealt order of a good is asked of
+    /// its other makers of that good that have units left and sold at their posted price, split over them by
+    /// their rows' caps, as far as the buyer's cash above the rows' floor pays. A maker asked for more than it
+    /// has left divides it among the buyers in proportion to what each asked. Each purchase is part of the
+    /// buyer's one order with that maker. `false` keeps the shares alone and bytes.
+    pub restock_moves_to_other_makers: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

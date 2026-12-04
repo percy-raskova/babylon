@@ -36,4 +36,5 @@ pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
     policy.equipment_advance_at_order = true;
     policy.households_budget_each_need = true;
     policy.equipment_fund_before_payout = true;
+    policy.restock_moves_to_other_makers = true;
 }

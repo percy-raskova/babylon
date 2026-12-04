@@ -124,12 +124,15 @@ fn the_adjusted_country_runs_thirteen_periods_on_the_tick() {
         let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
             .expect("the period's receipts decode");
         let moves = PlaceMoves::new(&receipts.adjustments).expect("the period's moves sum");
-        let mut placed = 0_u64;
+        // The country's own people are the households of its counties; the rest live abroad or in a
+        // dependency.
+        let (mut placed, mut of_counties) = (0_u64, 0_u64);
         for row in &receipts.staffing_members {
-            placed += moves
-                .closing(row)
-                .expect("a member closes after its moves")
-                .0;
+            let (at_work, _) = moves.closing(row).expect("a member closes after its moves");
+            placed += at_work;
+            if row.member.residence().to_string().starts_with("county:") {
+                of_counties += at_work;
+            }
         }
         live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
             Ok::<_, &str>(ReplayCommitDisposition::Committed)
@@ -138,7 +141,7 @@ fn the_adjusted_country_runs_thirteen_periods_on_the_tick() {
         let (employed, reserve) = people(&live);
         let closing_money = money(live.material().state());
         println!(
-            "TICK {period}: at work {employed} (receipts after moves {placed}), looking {reserve}, money {closing_money}, receipts {encoded} bytes, {:?}",
+            "TICK {period}: the counties' households at work {of_counties}, everyone at work {employed} (receipts after moves {placed}), looking {reserve}, money {closing_money}, receipts {encoded} bytes, {:?}",
             started.elapsed()
         );
         assert_eq!(closing_money, opening_money, "money is the opening's");

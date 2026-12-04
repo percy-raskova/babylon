@@ -71,6 +71,8 @@ impl Parts {
     pub const EQUIPMENT_ADVANCE: Self = Self(128);
     /// A household's bid for a need spends at most the posted cost of what it asks (PER-378, asked as "9").
     pub const NEED_BUDGET: Self = Self(256);
+    /// A workplace sets a fund for equipment aside before its owners are paid (PER-370, asked as "10").
+    pub const EQUIPMENT_FUND: Self = Self(512);
 
     /// Both sets of rules.
     pub const fn and(self, other: Self) -> Self {
@@ -156,28 +158,29 @@ impl Parts {
                 ]
             };
         }
-        const NAMES: [&str; 64] = names!("");
-        const WITH_BUDGETS: [&str; 64] = names!("-budgets");
-        const ADVANCED: [&str; 64] = names!("-advance");
-        const WITH_BUDGETS_ADVANCED: [&str; 64] = names!("-budgets-advance");
-        const NEEDS: [&str; 64] = names!("-need-budget");
-        const WITH_BUDGETS_NEEDS: [&str; 64] = names!("-budgets-need-budget");
-        const ADVANCED_NEEDS: [&str; 64] = names!("-advance-need-budget");
-        const WITH_BUDGETS_ADVANCED_NEEDS: [&str; 64] = names!("-budgets-advance-need-budget");
-        let names = match (
-            self.has(Self::BUDGETS_FOLLOW_RECEIPTS),
-            self.has(Self::EQUIPMENT_ADVANCE),
-            self.has(Self::NEED_BUDGET),
-        ) {
-            (false, false, false) => &NAMES,
-            (true, false, false) => &WITH_BUDGETS,
-            (false, true, false) => &ADVANCED,
-            (true, true, false) => &WITH_BUDGETS_ADVANCED,
-            (false, false, true) => &NEEDS,
-            (true, false, true) => &WITH_BUDGETS_NEEDS,
-            (false, true, true) => &ADVANCED_NEEDS,
-            (true, true, true) => &WITH_BUDGETS_ADVANCED_NEEDS,
-        };
+        // By the later rules asked: budgets that follow receipts (1), the advance (2), the budget for each
+        // need (4) and the fund before the owners are paid (8).
+        const NAMES: [[&str; 64]; 16] = [
+            names!(""),
+            names!("-budgets"),
+            names!("-advance"),
+            names!("-budgets-advance"),
+            names!("-need-budget"),
+            names!("-budgets-need-budget"),
+            names!("-advance-need-budget"),
+            names!("-budgets-advance-need-budget"),
+            names!("-fund"),
+            names!("-budgets-fund"),
+            names!("-advance-fund"),
+            names!("-budgets-advance-fund"),
+            names!("-need-budget-fund"),
+            names!("-budgets-need-budget-fund"),
+            names!("-advance-need-budget-fund"),
+            names!("-budgets-advance-need-budget-fund"),
+        ];
+        // The four rules are the bits 64, 128, 256 and 512, in that order.
+        let later = ((self.0 >> 6) & 15) as usize;
+        let names = &NAMES[later];
         names[(self.0 & 63) as usize]
     }
 }

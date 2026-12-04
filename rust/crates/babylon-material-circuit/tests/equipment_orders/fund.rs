@@ -2,8 +2,10 @@
 //! keeps the least of the period's net income, the machines' price and its cash above the floor; its owners are
 //! paid on the rest; the expansion reads the fund.
 
-use super::support::{cash, owner_cash, Payout, Rules, World};
-use babylon_material_circuit::{AccountId, MaterialCircuitTransition};
+use super::support::{self, Payout, Rules, World};
+use babylon_material_circuit::{
+    AccountId, CircuitAccounting, MaterialCircuitState, MaterialCircuitTransition,
+};
 
 /// One machine installed and replaced, a plan of four batches that asks for a second at 20, a grant of 100 as
 /// the period's income, an owner paid all the earnings, and cash for many machines.
@@ -34,7 +36,7 @@ fn paid_and_retained(closed: &MaterialCircuitTransition) -> (i128, i128) {
     let row = closed
         .income
         .iter()
-        .find(|row| row.account == AccountId::Site(super::support::buyer()))
+        .find(|row| row.account == AccountId::Site(support::buyer()))
         .expect("the buyer's income receipt");
     (
         row.distributions_paid.micro_units(),
@@ -62,8 +64,8 @@ fn the_fund_is_the_price_of_the_machine_the_plan_asks_for_and_the_owner_is_paid_
     assert_eq!(row.expansion_requested_units, 1);
     assert_eq!(row.admitted_units, 1);
     // The grant came in, the owner was paid 80 and the machine's 20 is reserved: 1000 + 100 - 80 - 20.
-    assert_eq!(cash(&closed.state, super::support::buyer()), 1_000);
-    assert_eq!(owner_cash(&closed.state), 80);
+    assert_eq!(support::cash(&closed.state, support::buyer()), 1_000);
+    assert_eq!(support::owner_cash(&closed.state), 80);
 }
 
 #[test]
@@ -79,8 +81,7 @@ fn an_order_its_maker_did_not_send_is_withdrawn_and_funded_again() {
     assert_eq!(first.investment[0].admitted_units, 1);
     // The plan of four batches stands at the second close too.
     let mut state = first.state;
-    let babylon_material_circuit::CircuitAccounting::Monetary(economy) = &mut state.accounting
-    else {
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         panic!("the world has money");
     };
     economy
@@ -179,9 +180,8 @@ fn the_owners_cap_and_floor_bind_as_before_on_what_is_left() {
 #[test]
 fn money_is_conserved_under_the_fund() {
     let world = asking_for_a_machine(true);
-    let total = |state: &babylon_material_circuit::MaterialCircuitState| {
-        let babylon_material_circuit::CircuitAccounting::Monetary(economy) = &state.accounting
-        else {
+    let total = |state: &MaterialCircuitState| {
+        let CircuitAccounting::Monetary(economy) = &state.accounting else {
             panic!("the world has money");
         };
         economy

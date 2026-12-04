@@ -99,6 +99,7 @@ fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet) {
     policy.public_budgets_follow_receipts = parts.has(Parts::BUDGETS_FOLLOW_RECEIPTS);
     policy.equipment_advance_at_order = parts.has(Parts::EQUIPMENT_ADVANCE);
     policy.households_budget_each_need = parts.has(Parts::NEED_BUDGET);
+    policy.equipment_fund_before_payout = parts.has(Parts::EQUIPMENT_FUND);
 }
 
 /// The adjustment rules of a set, in the order of `AdjustmentRule`. The stop rule needs the seekers, so

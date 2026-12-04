@@ -12,6 +12,7 @@
 use super::Result;
 use crate::valuation::CostClose;
 use crate::{AccountId, CircuitAccounting, MaterialCatalog, MaterialCircuitState};
+use babylon_kernel::currency::Currency;
 
 /// Whether the catalog's market policy asks for the fund.
 pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {
@@ -54,10 +55,7 @@ pub(crate) fn set_aside(
             floor.micro_units(),
         );
         if fund > 0 {
-            costs.set_aside(
-                site,
-                babylon_kernel::currency::Currency::from_micro_units(fund),
-            )?;
+            costs.set_aside(site, Currency::from_micro_units(fund))?;
         }
     }
     Ok(())

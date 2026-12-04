@@ -71,8 +71,15 @@ fn collection_adds_only_one_bounded_receipt_row_and_its_storage_frame() {
     assert_eq!(receipt_row_limit(RECEIPT_FAMILY_COUNT - 1), 1);
     // Previous complete storage bound + collection envelope/row/frame, attendance
     // widening and family, then two more independent-leg aid rows per material row.
-    let site_storage = 872_614_379 + 9 + 317 + 59 + 16 * 131_072 + 9 + 192 + 59 + 2 * 65_536 * 387;
-    assert_eq!(site_storage, 925_437_040);
+    let before_wear = 872_614_379 + 9 + 317 + 59 + 16 * 131_072 + 9 + 192 + 59 + 2 * 65_536 * 387;
+    assert_eq!(before_wear, 925_437_040);
+    // A wear receipt for every installed cohort: the wear family's bound goes from 65,536 rows to the
+    // cohorts' 524,288, 458,752 more rows of 176 bytes.
+    assert_eq!(RECEIPT_ROW_BYTES[30], 176);
+    assert_eq!(receipt_row_limit(30), 524_288);
+    assert_eq!((524_288 - 65_536) * 176, 80_740_352);
+    let site_storage = before_wear + 80_740_352;
+    assert_eq!(site_storage, 1_006_177_392);
     // Company payouts added 131,072 possible rows and one stored frame.
     assert_eq!(
         babylon_persistence::MAX_STORED_MATERIAL_RECEIPT_BYTES,
@@ -96,4 +103,23 @@ fn active_household_families_fit_the_physical_receipt_budget_without_compression
     let payload = frame.maximum_bytes() - (frame.domain().len() + 12 + n * 9);
     let stored = b"BabylonReceiptStorageV5\0".len() + 88 + n * 59 + payload;
     assert!(stored <= babylon_persistence::MAX_STORED_MATERIAL_RECEIPT_BYTES);
+}
+
+/// PostgreSQL holds at most 1 GB less one byte in a `bytea` value. The stored receipt package is one such
+/// value, so its bound stays under that limit: 1,073,741,823 - 1,028,328,628 = 45,413,195 bytes of room.
+#[test]
+fn stored_receipt_bound_stays_under_the_postgresql_bytea_limit() {
+    const POSTGRESQL_BYTEA_LIMIT: usize = 1_073_741_823;
+    assert_eq!(
+        babylon_persistence::MAX_STORED_MATERIAL_RECEIPT_BYTES,
+        1_028_328_628
+    );
+    assert_eq!(
+        maximum("material_tick_v3", "receipt_storage_bytes"),
+        1_028_328_628
+    );
+    assert_eq!(
+        POSTGRESQL_BYTEA_LIMIT - babylon_persistence::MAX_STORED_MATERIAL_RECEIPT_BYTES,
+        45_413_195
+    );
 }

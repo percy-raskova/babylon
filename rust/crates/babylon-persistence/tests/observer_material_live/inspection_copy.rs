@@ -42,6 +42,7 @@ fn predecessor_inspection_copies_only_the_named_campaign_without_adopting_its_da
     let mut source = from.writer.connect(NoTls).expect("disposable source");
     let raw = markers(&mut source, campaign);
     assert_eq!(raw.len(), 2);
+    check_predecessor_wear_receipt_bound(&from, &mut source, campaign, &raw);
     check_predecessor_membership_values(&from, &mut source, campaign, &raw);
     check_predecessor_labor_indexes(&from, &mut source, campaign, &raw);
     source
@@ -83,7 +84,41 @@ fn predecessor_inspection_copies_only_the_named_campaign_without_adopting_its_da
     );
 }
 
-/// The layout before membership values lacks the value table and its observer view.
+/// The layout before every installed cohort's wear receipts were stored differs only in the
+/// bound on the stored receipt package; its rows are valid under both bounds.
+fn check_predecessor_wear_receipt_bound(
+    source_db: &DisposableTarget,
+    source: &mut Client,
+    campaign: CampaignId,
+    expected: &[Vec<u8>],
+) {
+    let marker = "39e625875539577ccce7d0768d20f01c6084aa08d56df890dcd26486369afedb";
+    source
+        .batch_execute(
+            "ALTER TABLE babylon_state.material_tick_v3
+            DROP CONSTRAINT material_tick_v3_receipt_storage_bytes_check,
+            ADD CONSTRAINT material_tick_v3_receipt_storage_bytes_check
+                CHECK (octet_length(receipt_storage_bytes) <= 947588276)",
+        )
+        .expect("restore the preceding receipt package bound in the private source");
+    source
+        .execute(
+            "UPDATE babylon_meta.current_schema SET schema_sha256=decode($1,'hex')",
+            &[&marker],
+        )
+        .expect("restore the marker before the wear receipt bound");
+    let target = DisposableTarget::create();
+    let report = inspection_copy::copy_campaign(&source_db.writer, &target.writer, campaign)
+        .expect("copy original committed rows from the layout before the wear receipt bound");
+    assert_eq!(report.source_schema, marker);
+    assert_eq!(report.committed_periods, 2);
+    let mut copied = target.writer.connect(NoTls).expect("copied campaign");
+    assert_eq!(markers(&mut copied, campaign), expected);
+    assert_eq!(markers(source, campaign), expected);
+}
+
+/// The layout before membership values lacks the value table and its observer view; the source
+/// reaches it from the layout before the wear receipt bound, which the step above restored.
 fn check_predecessor_membership_values(
     source_db: &DisposableTarget,
     source: &mut Client,

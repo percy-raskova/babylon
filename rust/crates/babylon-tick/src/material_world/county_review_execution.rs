@@ -8,8 +8,8 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CountyPeriodFacts, CountyReviewConfig, CountyReviewState, GroupPeriodFacts, OrganizerChoice,
-    OrganizerOutcome, OrganizerPeriodJournalEntries, PositionKey, SessionOutcome,
-    COUNTY_REVIEW_SCHEMA_VERSION,
+    OrganizerOutcome, OrganizerPeriodJournalEntries, PositionKey, Roster, SessionOutcome,
+    SessionRecord,
 };
 
 use super::county_review::{CountyLaborFacts, CountyReviewRegisterError};
@@ -131,6 +131,7 @@ pub(super) fn period_facts(
         period,
         crews: labor.crews.clone(),
         groups,
+        moves: labor.moves.clone(),
         cash_micros: cash.micro_units(),
         cash_floor_micros: budget.cash_floor.micro_units(),
         spending_limit_micros: budget.period_cap.micro_units(),
@@ -164,6 +165,21 @@ pub(super) fn review_contact(
     Ok(contact)
 }
 
+/// The state to keep after a close, under the schema its roster and facts ask for: the moves schema
+/// when people work away or the close moved some, else the schema whose bytes never changed.
+fn kept(
+    roster: Roster,
+    facts: &CountyPeriodFacts,
+    last_session: Option<SessionRecord>,
+) -> CountyReviewState {
+    CountyReviewState {
+        schema_version: babylon_practice_contract::county_review_state_schema(&roster, Some(facts)),
+        roster,
+        last_facts: Some(facts.clone()),
+        last_session,
+    }
+}
+
 /// The county's period on its own: before the first session only the roster moves; from the first
 /// session on the session is held on the roster as it stood, and the roster it leaves moves.
 /// Both keep the facts. A period with no session keeps the last session as it was.
@@ -178,24 +194,18 @@ pub(super) fn hold_period(
             return Err(CountyReviewRegisterError::Contact.into());
         }
         return Ok(HeldPeriod {
-            next: CountyReviewState {
-                schema_version: COUNTY_REVIEW_SCHEMA_VERSION,
-                roster: babylon_practice_contract::roll_forward(config, &state.roster, facts)?,
-                last_facts: Some(facts.clone()),
-                last_session: state.last_session.clone(),
-            },
+            next: kept(
+                babylon_practice_contract::roll_forward(config, &state.roster, facts)?,
+                facts,
+                state.last_session.clone(),
+            ),
             session: None,
         });
     }
     let outcome = babylon_practice_contract::hold_session(config, &state.roster, facts, contact)?;
     let roster = babylon_practice_contract::roll_forward(config, &outcome.roster, facts)?;
     Ok(HeldPeriod {
-        next: CountyReviewState {
-            schema_version: COUNTY_REVIEW_SCHEMA_VERSION,
-            roster,
-            last_facts: Some(facts.clone()),
-            last_session: Some(outcome.record.clone()),
-        },
+        next: kept(roster, facts, Some(outcome.record.clone())),
         session: Some(outcome),
     })
 }

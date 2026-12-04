@@ -8,6 +8,8 @@ mod offers;
 
 mod schema;
 
+mod tail;
+
 #[cfg(test)]
 mod tests;
 

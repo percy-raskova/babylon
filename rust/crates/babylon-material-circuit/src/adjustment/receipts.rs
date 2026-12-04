@@ -4,7 +4,8 @@ use super::standing::StopHold;
 use babylon_kernel::currency::Currency;
 
 use crate::{
-    AccountId, FinalDemandPrincipalId, GoodId, SiteId, StaffingMemberId, StaffingPoolId, UnitId,
+    AccountId, FinalDemandPrincipalId, GoodId, OrderId, SiteId, StaffingMemberId, StaffingPoolId,
+    UnitId,
 };
 
 /// What the rules of ADR314 did at one close, in the order they acted.
@@ -26,6 +27,54 @@ pub enum AdjustmentReceipt {
     OwnerSpare(OwnerSpareReceipt),
     /// What a goods seller offered and sold at its markets, and the plan it made for the price it posted (A1).
     GoodsOffer(GoodsOfferReceipt),
+    /// A maker paid back the advance of units of an equipment order that were withdrawn or lost (PER-379).
+    AdvanceReturn(AdvanceReturnReceipt),
+    /// A buyer funded units of an equipment order paid at delivery, and what of them the maker sent (PER-379).
+    DeliveryPayment(DeliveryPaymentReceipt),
+}
+
+/// The money one buyer put behind one equipment order paid at delivery at one close. Before the makers
+/// send, the buyer reserves `funded_units` at `unit_price` under the order's own principal; after they have
+/// sent, the money of the units not sent returns to it, so the principal keeps `sent_units`. The price of a
+/// unit is the maker's price less `advance_per_unit`, which the buyer paid when it ordered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeliveryPaymentReceipt {
+    /// The period that closed.
+    pub period: u64,
+    /// The equipment order.
+    pub order_id: OrderId,
+    /// The maker, which is paid.
+    pub maker_site_id: SiteId,
+    /// The buyer, which pays.
+    pub buyer_site_id: SiteId,
+    /// The units the buyer's cash paid for before the makers sent.
+    pub funded_units: u64,
+    /// The units of those the maker sent: the rest were refunded.
+    pub sent_units: u64,
+    /// What the buyer reserved for one unit: the maker's price less the advance.
+    pub unit_price: Currency,
+    /// The advance of one unit, paid at the order; nothing where the order had none.
+    pub advance_per_unit: Currency,
+}
+
+/// The advance a maker paid back at one close on the units of one equipment order that were withdrawn from
+/// it or lost on the way. The money moved through the principal `equipment_advance_return_order_id` gives
+/// the order and the period: reserved from the maker's cash and settled to the buyer, the units at the
+/// advance of one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AdvanceReturnReceipt {
+    /// The period that closed.
+    pub period: u64,
+    /// The equipment order.
+    pub order_id: OrderId,
+    /// The maker, which paid.
+    pub maker_site_id: SiteId,
+    /// The buyer, which was paid.
+    pub buyer_site_id: SiteId,
+    /// The units whose advance came back.
+    pub units: u64,
+    /// The advance of one unit.
+    pub advance_per_unit: Currency,
 }
 
 /// What one goods seller offered and sold of a product at its goods markets in the period that closed, when a

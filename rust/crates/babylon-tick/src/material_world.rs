@@ -3,6 +3,7 @@
 //! An active register contains the complete current opening state, never an economic
 //! summary or a second inventory ledger. The graph-only digest stays unchanged.
 
+mod adjustment_receipt;
 mod agency_paid_receipt;
 mod city_pd;
 pub(crate) mod city_pd_execution;
@@ -10,6 +11,7 @@ mod county_review;
 pub(crate) mod county_review_execution;
 #[cfg(test)]
 mod county_review_tests;
+mod opening_receipt;
 
 mod aid_receipt;
 
@@ -37,6 +39,8 @@ mod monetary_receipt;
 pub(crate) mod organizer_collection;
 
 mod organizer_reports;
+#[cfg(test)]
+mod organizer_reports_tests;
 mod organizer_support;
 
 mod organizer_time;
@@ -54,6 +58,7 @@ mod receipt_format;
 pub use receipt_format::MaterialReceiptFormat;
 mod register;
 
+pub use adjustment_receipt::{PlaceMoves, ADJUSTMENT_BYTES, MAX_ADJUSTMENTS_PER_PERIOD};
 pub use agency_paid_receipt::{validate_committed_nonpaid, AgencyPaidReceipt};
 pub use city_pd::{
     CityPdAttempt, CityPdRegister, CityPdRegisterError, DecodedCityPdAttemptEvidence,
@@ -61,6 +66,7 @@ pub use city_pd::{
 pub use county_review::{
     CountyGroupLabor, CountyLaborFacts, CountyReviewRegister, CountyReviewRegisterError,
 };
+pub use opening_receipt::{MARKET_BYTES, PROGRAM_BYTES, TIER_BYTES, WANT_BYTES};
 use register::ReceiptCursor;
 #[cfg(test)]
 use register::{bounded_bytes, RECEIPT_DOMAIN};

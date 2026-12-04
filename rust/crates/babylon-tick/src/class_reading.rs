@@ -25,6 +25,7 @@ use crate::company_graph;
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
+use crate::material_world::PlaceMoves;
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
 };
@@ -38,7 +39,7 @@ use babylon_bsl::write_log::{CollectingWriteLog, WriteRecord};
 use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, CompanyDistributionReceipt, CompanyId, FinalDemandPrincipalId,
+    AccountId, AdjustmentReceipt, CompanyDistributionReceipt, CompanyId, FinalDemandPrincipalId,
     HouseholdLifecycleReceipt, MemberLaborUseReceipt, PublicBudgetReceipt, SiteId,
     StaffingMemberId, StaffingMemberReceipt, WageAccrualReceipt,
 };
@@ -61,6 +62,9 @@ pub struct ClassReceipts<'a> {
     pub wage_accruals: &'a [WageAccrualReceipt],
     pub company_distributions: &'a [CompanyDistributionReceipt],
     pub public_budgets: &'a [PublicBudgetReceipt],
+    /// What the adjustment rules did: the moves between places end people elsewhere than
+    /// `staffing_members` closes them.
+    pub adjustments: &'a [AdjustmentReceipt],
     /// Each household's closing ages and households: the working-age count and the band weights.
     pub household_lifecycle: &'a [HouseholdLifecycleReceipt],
     /// The hours each household's wages brought back this period (`read_wage_hours`).
@@ -370,26 +374,30 @@ impl Amounts {
                 .ok_or(ClassReadingError::UnknownHousehold(id))
         };
         let mut amounts = Self::default();
+        // A member's receipt closes it before the moves between places; the reading counts people where
+        // the moves left them.
+        let moves =
+            PlaceMoves::new(receipts.adjustments).map_err(|_| ClassReadingError::Arithmetic)?;
         for row in receipts.staffing_members {
+            let (employed, looking) = moves
+                .closing(row)
+                .map_err(|_| ClassReadingError::Unplaced("a move between places"))?;
             let household = home(row.member.household_id())?;
             let cell = amounts
                 .workforce
                 .entry((site(row.site_id)?, household))
                 .or_default();
-            add(&mut cell.employed, row.closing_employed)?;
-            add(&mut cell.reserve, row.closing_reserve)?;
-            add(
-                amounts.reserve.entry(household).or_default(),
-                row.closing_reserve,
-            )?;
+            add(&mut cell.employed, employed)?;
+            add(&mut cell.reserve, looking)?;
+            add(amounts.reserve.entry(household).or_default(), looking)?;
             let crew = amounts
                 .crews
                 .entry(household)
                 .or_default()
                 .entry(row.member.member_id())
                 .or_default();
-            add(&mut crew.0, row.closing_employed)?;
-            add(&mut crew.1, row.closing_reserve)?;
+            add(&mut crew.0, employed)?;
+            add(&mut crew.1, looking)?;
         }
         amounts.read_residents(receipts.household_lifecycle, &home)?;
         for (principal, hours) in receipts.wage_hours {

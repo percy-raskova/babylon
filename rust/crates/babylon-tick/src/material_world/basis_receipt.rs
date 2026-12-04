@@ -6,6 +6,7 @@ use babylon_material_circuit::{
     InstallationId, OrderId, OutboundOrderId, ProcessId, SiteId, UnitId,
 };
 use babylon_material_circuit::{IncomeReceipt, MoneyTransferReceipt};
+use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 type Result<T> = StdResult<T, MaterialWorldError>;
 const ASSET_BYTES: usize = 97;
@@ -134,11 +135,12 @@ pub(super) fn validate(
     rows: &[CompanyBasisMovement],
     income: &[IncomeReceipt],
     transfers: &[MoneyTransferReceipt],
+    advances: Option<&BTreeSet<(OutboundOrderId, SiteId)>>,
 ) -> Result<()> {
     use babylon_material_circuit::{AccountId, MoneyLocation, MoneyTransferPurpose};
-    use std::collections::BTreeMap;
     let mut proceeds = BTreeMap::<(OutboundOrderId, SiteId), i128>::new();
     let mut profits = BTreeMap::<SiteId, (i128, i128)>::new();
+    let mut sold = BTreeMap::<OutboundOrderId, i128>::new();
     for row in rows {
         if let Some(s) = row.sale {
             let site = row.source.site();
@@ -147,10 +149,14 @@ pub(super) fn validate(
                 .released(row.opening)
                 .map_err(|_| MaterialWorldError::Wire)?
                 .micro_units();
-            let entry = proceeds.entry((s.order, site)).or_default();
-            *entry = entry
-                .checked_add(amount)
-                .ok_or(MaterialWorldError::Arithmetic)?;
+            for entry in [
+                proceeds.entry((s.order, site)).or_default(),
+                sold.entry(s.order).or_default(),
+            ] {
+                *entry = entry
+                    .checked_add(amount)
+                    .ok_or(MaterialWorldError::Arithmetic)?;
+            }
             let pair = profits.entry(site).or_default();
             pair.0 = pair
                 .0
@@ -167,6 +173,15 @@ pub(super) fn validate(
             let MoneyLocation::Cash(AccountId::Site(site)) = t.credit.location else {
                 return Err(MaterialWorldError::Wire);
             };
+            // The advance on an equipment order pays its maker for goods not yet sold, and an advance paid
+            // back pays its buyer: no sale explains either. The period's investment rows explain the first
+            // (`equipment_receipt::validate_investment`) and its rows of advances returned the second
+            // (`equipment_receipt::with_returns`).
+            if !proceeds.contains_key(&(id, site))
+                && advances.is_some_and(|paid| paid.contains(&(id, site)))
+            {
+                continue;
+            }
             let total = proceeds
                 .get_mut(&(id, site))
                 .ok_or(MaterialWorldError::Wire)?;
@@ -198,7 +213,22 @@ pub(super) fn validate(
             }
         }
     }
-    if !profits.is_empty() || proceeds.values().any(|&remaining| remaining != 0) {
+    // Where advances are paid, a maker that delivers is paid the price less the advance it had at the
+    // order: what a delivery's settlements leave of its proceeds is that advance, never more than one
+    // part in `EQUIPMENT_ADVANCE_PARTS` of them. Elsewhere the settlements are the proceeds.
+    let is_an_advance = |(&(order, _), &remaining): (&(OutboundOrderId, SiteId), &i128)| {
+        advances.is_some()
+            && matches!(order, OutboundOrderId::Delivery(_))
+            && remaining > 0
+            && sold.get(&order).is_some_and(|&total| {
+                remaining <= total / babylon_material_circuit::EQUIPMENT_ADVANCE_PARTS
+            })
+    };
+    if !profits.is_empty()
+        || proceeds
+            .iter()
+            .any(|row| *row.1 != 0 && !is_an_advance(row))
+    {
         return Err(MaterialWorldError::Wire);
     }
     Ok(())

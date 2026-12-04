@@ -1251,10 +1251,10 @@ pub(crate) fn dispatch_and_replenish(
     // Equipment paid at delivery (PER-379): the units a buyer's cash pays are funded before the pass, and the
     // money of those the makers did not send returns after it.
     let at_delivery = crate::equipment::delivery::asked_for(catalog);
-    let funded = if at_delivery {
+    let mut funded = if at_delivery {
         crate::equipment::delivery::fund_sendable(state, money_transfers)?
     } else {
-        BTreeSet::new()
+        Vec::new()
     };
     let mut inventory = inventory::take_inventory(state);
     let mut outbound = outbound::dispatch_orders(
@@ -1267,8 +1267,9 @@ pub(crate) fn dispatch_and_replenish(
     )?;
     inventory::publish_inventory(state, inventory);
     if at_delivery {
-        crate::equipment::delivery::release_unsent(state, &funded, money_transfers)?;
+        crate::equipment::delivery::release_unsent(state, &mut funded, money_transfers)?;
     }
+    outbound.delivery_payments = funded;
     // With a market policy households were handed their goods when they bought them.
     if catalog.market_clearing.is_none() {
         crate::recurring::complete_household_orders(
@@ -2187,6 +2188,21 @@ fn close_with_rules(
                 .map(AdjustmentReceipt::HiringBound),
         );
     }
+    // The advances makers paid back on equipment withdrawn or lost, after the rules' own rows.
+    adjustments.extend(
+        crate::equipment::advance::returned(opening, &close.money_transfers)?
+            .into_iter()
+            .map(AdjustmentReceipt::AdvanceReturn),
+    );
+    // What buyers funded of equipment paid at delivery, in the order of the orders.
+    adjustments.extend(
+        close
+            .outbound
+            .delivery_payments
+            .iter()
+            .copied()
+            .map(AdjustmentReceipt::DeliveryPayment),
+    );
     let mut transition = MaterialCircuitTransition {
         household_lifecycle,
         resident_workforce_attrition: Vec::new(),

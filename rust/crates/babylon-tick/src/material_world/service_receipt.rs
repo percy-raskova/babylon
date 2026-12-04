@@ -1,4 +1,5 @@
 //! Current native service receipt partitions; state-dependent causality stays in the engine.
+use super::adjustment_receipt::Rests;
 use super::monetary_receipt;
 use super::MaterialWorldError;
 use super::ReceiptCursor;
@@ -167,7 +168,7 @@ pub(super) fn encode_markets(
     b: &mut Vec<u8>,
 ) -> Result<(), MaterialWorldError> {
     for r in rows {
-        r.validate().map_err(refusal)?;
+        market_rule(r)?;
         period(r.period, tick)?;
         b.extend_from_slice(&r.period.to_be_bytes());
         b.extend_from_slice(&r.next_period.to_be_bytes());
@@ -224,9 +225,62 @@ pub(super) fn decode_market(
         },
         planned_quantity: c.u64()?,
     };
-    r.validate().map_err(refusal)?;
+    market_rule(&r)?;
     period(r.period, tick)?;
     Ok(r)
+}
+
+/// Whether a held service price moved: a resting provider's, which `validate_held` asks the period's
+/// adjustment rows for.
+fn held_and_moved(row: &ServiceMarketReceipt) -> bool {
+    row.reason == ServicePriceDecision::Hold && row.next_price > row.old_price
+}
+
+/// Whether the provider plans less than was asked of it: under a market policy a provider of a product that
+/// clears by price plans what its buyers could pay for, which `validate_held` allows only there.
+fn plans_what_was_funded(row: &ServiceMarketReceipt) -> bool {
+    row.planned_quantity < row.requested_quantity
+}
+
+/// The row's own rule. A held price that rose is checked as if it had stayed, and a plan under what was
+/// asked as if it had met it; both are left to `validate_held`.
+fn market_rule(row: &ServiceMarketReceipt) -> Result<(), MaterialWorldError> {
+    if held_and_moved(row) || plans_what_was_funded(row) {
+        let mut plain = row.clone();
+        if held_and_moved(row) {
+            plain.next_price = row.old_price;
+        }
+        plain.planned_quantity = row.planned_quantity.max(row.requested_quantity);
+        plain.validate().map_err(refusal)
+    } else {
+        row.validate().map_err(refusal)
+    }
+}
+
+/// Every held service price that rose is a resting provider's raised to cost, and a provider plans less
+/// than was asked of it only in a world with a market policy. Without adjustment rows and without a policy
+/// this is the rule of a service market row as it always was.
+///
+/// # Errors
+/// `Wire` for a held price that rose and that the period's adjustment rows do not explain, or a plan under
+/// what was asked in a world without a market policy.
+pub(super) fn validate_held(
+    markets: &[ServiceMarketReceipt],
+    rests: &Rests,
+    priced: bool,
+) -> Result<(), MaterialWorldError> {
+    if markets.iter().any(|row| {
+        (plans_what_was_funded(row) && !priced)
+            || (held_and_moved(row)
+                && !rests.explains(
+                    (row.site_id, row.good_id, row.unit_id),
+                    row.old_price,
+                    row.next_price,
+                ))
+    }) {
+        return Err(MaterialWorldError::Wire);
+    }
+    Ok(())
 }
 
 pub(super) fn encode_outputs(
@@ -380,6 +434,107 @@ mod tests {
             output
         );
         assert_eq!(cursor.position, bytes.len());
+    }
+
+    fn money(micro_units: i128) -> Currency {
+        Currency::from_micro_units(micro_units)
+    }
+
+    /// A provider that performed all it admitted at a price it held.
+    fn held() -> ServiceMarketReceipt {
+        ServiceMarketReceipt {
+            period: 1,
+            next_period: 2,
+            process_id: ProcessId::from_bytes([1; 32]),
+            site_id: SiteId::from_bytes([2; 32]),
+            good_id: GoodId::from_bytes([3; 32]),
+            unit_id: UnitId::from_bytes([4; 32]),
+            requested_quantity: 3,
+            admitted_quantity: 3,
+            performed_quantity: 3,
+            available_capacity: 3,
+            direct_cost: money(6),
+            old_price: money(2),
+            next_price: money(2),
+            reason: ServicePriceDecision::Hold,
+            planned_quantity: 3,
+        }
+    }
+
+    fn round_trips(row: &ServiceMarketReceipt) -> bool {
+        let mut bytes = vec![];
+        encode_markets(std::slice::from_ref(row), 1, &mut bytes).is_ok()
+            && decode_market(
+                &mut ReceiptCursor {
+                    bytes: &bytes,
+                    position: 0,
+                },
+                1,
+            )
+            .as_ref()
+                == Ok(row)
+    }
+
+    #[test]
+    fn a_held_price_that_rose_needs_its_rest_and_its_raise() {
+        use babylon_material_circuit::{
+            AdjustmentReceipt, RestingPriceReceipt, RestingPriceToCostReceipt,
+        };
+        let mut raised = held();
+        raised.next_price = money(5);
+        assert!(round_trips(&raised));
+        let rows = std::slice::from_ref(&raised);
+        assert_eq!(
+            validate_held(rows, &Rests::default(), true),
+            Err(MaterialWorldError::Wire)
+        );
+        let rest = AdjustmentReceipt::RestingPrice(RestingPriceReceipt {
+            period: 1,
+            site_id: raised.site_id,
+            good_id: raised.good_id,
+            unit_id: raised.unit_id,
+            price: money(2),
+        });
+        let raise = |to| {
+            AdjustmentReceipt::RestingPriceToCost(RestingPriceToCostReceipt {
+                period: 1,
+                site_id: raised.site_id,
+                good_id: raised.good_id,
+                unit_id: raised.unit_id,
+                old: money(2),
+                raised: money(to),
+            })
+        };
+        let explained = Rests::new(&[rest.clone(), raise(5)]).expect("the rests read");
+        assert_eq!(validate_held(rows, &explained, false), Ok(()));
+        let another = Rests::new(&[rest.clone(), raise(6)]).expect("the rests read");
+        assert_eq!(
+            validate_held(rows, &another, false),
+            Err(MaterialWorldError::Wire)
+        );
+        let only_rested = Rests::new(&[rest]).expect("the rest reads");
+        assert_eq!(
+            validate_held(rows, &only_rested, false),
+            Err(MaterialWorldError::Wire)
+        );
+        // A price that fell while held is no rest: the row's own rule refuses it.
+        let mut fell = held();
+        fell.next_price = money(1);
+        assert!(!round_trips(&fell));
+    }
+
+    #[test]
+    fn a_plan_under_what_was_asked_is_lawful_only_under_a_market_policy() {
+        let mut funded = held();
+        funded.requested_quantity = 4;
+        assert!(round_trips(&funded));
+        let rows = std::slice::from_ref(&funded);
+        assert_eq!(validate_held(rows, &Rests::default(), true), Ok(()));
+        assert_eq!(
+            validate_held(rows, &Rests::default(), false),
+            Err(MaterialWorldError::Wire)
+        );
+        assert_eq!(validate_held(&[held()], &Rests::default(), false), Ok(()));
     }
 }
 

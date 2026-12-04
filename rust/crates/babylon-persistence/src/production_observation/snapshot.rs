@@ -309,6 +309,16 @@ pub enum ProductionLaborCompensation {
     UnpaidFamily,
 }
 
+/// Whether a count of moved persons is zero: such a count is left out, so a record of a period without moves
+/// keeps the bytes it had before moves were recorded.
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde calls `skip_serializing_if` with a reference"
+)]
+const fn moved_nobody(persons: &u64) -> bool {
+    *persons == 0
+}
+
 /// Exact member transfers witnessed by the committed period receipt.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -321,6 +331,13 @@ pub struct CompletedProductionStaffingMember {
     pub reserve_removed: u64,
     pub hires: u64,
     pub separations: u64,
+    /// Persons who came to work here from another pool of their place, after the staffing decision. Left out
+    /// of the record when nobody moved.
+    #[serde(default, skip_serializing_if = "moved_nobody")]
+    pub arrived: u64,
+    /// Persons who left the people looking for work here for another pool of their place.
+    #[serde(default, skip_serializing_if = "moved_nobody")]
+    pub left: u64,
 }
 
 /// Completed staffing decision. Closing E/R stocks belong to the enclosing account.
@@ -339,6 +356,13 @@ pub struct CompletedProductionStaffing {
     pub target_employed: u64,
     pub hires: u64,
     pub separations: u64,
+    /// Persons who came to work here from another pool of their place, after the staffing decision. Left out
+    /// of the record when nobody moved.
+    #[serde(default, skip_serializing_if = "moved_nobody")]
+    pub arrived: u64,
+    /// Persons who left the people looking for work here for another pool of their place.
+    #[serde(default, skip_serializing_if = "moved_nobody")]
+    pub left: u64,
 }
 
 /// A real supplier relation with its declared physical route and order account.

@@ -6,6 +6,7 @@
 //! filled in only for a position in `contacted`.
 use serde::{Deserialize, Serialize};
 
+use super::away;
 use super::codec;
 use super::codec::CountyReviewState;
 use super::place;
@@ -294,11 +295,15 @@ fn earned_for(
                 .crews
                 .get(index(crew)?)
                 .ok_or(CountyReviewError::UnknownCrew)?;
-            let people = crew_facts.opening_at_work;
-            let wage = wage_per_household(key.at_work, crew_facts.accrued_wages_micros, people)?;
+            // A crew with people away or guests: its households' wages are not the crew's own.
+            let (wages, people) = match away::home_wages(&state.roster, facts)?.get(&crew) {
+                Some(home) => *home,
+                None => (crew_facts.accrued_wages_micros, crew_facts.opening_at_work),
+            };
+            let wage = wage_per_household(key.at_work, wages, people)?;
             let tax = place::place(
                 key.at_work,
-                crew_facts.accrued_wages_micros,
+                wages,
                 people,
                 group.wage_tax_collected_micros,
                 group.taxed_wages_micros,

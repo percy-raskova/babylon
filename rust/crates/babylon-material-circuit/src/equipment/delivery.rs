@@ -7,13 +7,13 @@
 //! did not send returns to the buyer. So an order's principal holds exactly the units sent: a local hand-over
 //! is paid in the same close, and a routed lot stays reserved while it travels. Every number is whole.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use super::Result;
 use crate::{
-    AccountId, CircuitAccounting, GoodId, MaterialCatalog, MaterialCircuitError,
-    MaterialCircuitState, MoneyTransferReceipt, OrderId, OutboundOrderId, PurchaseEscrow, SiteId,
-    UnitId,
+    AccountId, CircuitAccounting, DeliveryPaymentReceipt, GoodId, MaterialCatalog,
+    MaterialCircuitError, MaterialCircuitState, MoneyTransferReceipt, OrderId, OutboundOrderId,
+    PurchaseEscrow, SiteId, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -27,17 +27,18 @@ pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {
 
 /// Fund the units a maker may send in this close: for each order whose principal holds fewer units than were
 /// ordered (an order paid at delivery), in order of id, as many of the missing units as the buyer's cash pays.
-/// The price is the principal's where units were sent before, else the maker's posted price. The orders
-/// funded are returned for `release_unsent`.
+/// The price is the principal's where units were sent before, else the maker's posted price. What was
+/// funded is returned for `release_unsent`: a receipt for each order, with nothing yet sent.
 ///
 /// # Errors
 /// The book's refusals; `Arithmetic` on overflow.
 pub(crate) fn fund_sendable(
     state: &mut MaterialCircuitState,
     transfers: &mut Vec<MoneyTransferReceipt>,
-) -> Result<BTreeSet<OrderId>> {
+) -> Result<Vec<DeliveryPaymentReceipt>> {
+    let period = state.period;
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
-        return Ok(BTreeSet::new());
+        return Ok(Vec::new());
     };
     let offers: BTreeMap<(SiteId, GoodId, UnitId), _> = economy
         .recurring
@@ -45,7 +46,7 @@ pub(crate) fn fund_sendable(
         .flat_map(|recurring| recurring.offers.iter())
         .map(|row| ((row.site_id, row.good_id, row.unit_id), row.unit_price))
         .collect();
-    let mut funded = BTreeSet::new();
+    let mut funded = Vec::new();
     for order in &state.orders {
         let id = OutboundOrderId::Delivery(order.order_id);
         let standing = economy.book.purchase(id).ok().cloned();
@@ -86,37 +87,57 @@ pub(crate) fn fund_sendable(
                 price,
             )?)?
         });
-        funded.insert(order.order_id);
+        funded.push(DeliveryPaymentReceipt {
+            period,
+            order_id: order.order_id,
+            maker_site_id: order.supplier_site_id,
+            buyer_site_id: order.buyer_site_id,
+            funded_units: units,
+            sent_units: 0,
+            unit_price: price,
+            advance_per_unit: Currency::from_micro_units(advance),
+        });
     }
     Ok(funded)
 }
 
 /// The money of the funded units the pass did not send returns to the buyer: each funded order's principal
-/// shrinks to the units sent, and one of which nothing was ever sent leaves the book.
+/// shrinks to the units sent, and one of which nothing was ever sent leaves the book. Each receipt takes
+/// the units of its funding that were sent.
 ///
 /// # Errors
-/// The book's refusals.
+/// The book's refusals; `EquipmentInvariant` where more of an order's funding returns than was funded.
 pub(crate) fn release_unsent(
     state: &mut MaterialCircuitState,
-    funded: &BTreeSet<OrderId>,
+    funded: &mut [DeliveryPaymentReceipt],
     transfers: &mut Vec<MoneyTransferReceipt>,
 ) -> Result<()> {
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         return Ok(());
     };
+    let mut receipts: BTreeMap<OrderId, &mut DeliveryPaymentReceipt> =
+        funded.iter_mut().map(|row| (row.order_id, row)).collect();
     for order in &state.orders {
-        if !funded.contains(&order.order_id) {
+        let Some(receipt) = receipts.remove(&order.order_id) else {
             continue;
-        }
+        };
         let id = OutboundOrderId::Delivery(order.order_id);
         let unsent = economy
             .book
             .purchase(id)?
             .quantity
             .saturating_sub(order.shipped);
+        receipt.sent_units = receipt
+            .funded_units
+            .checked_sub(unsent)
+            .ok_or(MaterialCircuitError::EquipmentInvariant)?;
         if unsent > 0 {
             transfers.push(economy.book.cancel_purchase_units(id, unsent)?.transfer);
         }
+    }
+    // An order the pass completed and took out of the state had every funded unit sent.
+    for receipt in receipts.into_values() {
+        receipt.sent_units = receipt.funded_units;
     }
     Ok(())
 }

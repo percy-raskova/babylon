@@ -11,7 +11,8 @@ use babylon_material_circuit::{
 };
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use std::fmt::Formatter;
+use std::error::Error;
+use std::fmt::{Display, Formatter, Result as FmtResult};
 
 /// A government that owns laws: the nation, a state, a place, or a location outside the tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -134,13 +135,13 @@ pub enum LawRegisterError {
     CountOverflow,
 }
 
-impl std::fmt::Display for LawRegisterError {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+impl Display for LawRegisterError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> FmtResult {
         write!(formatter, "law register refused: {self:?}")
     }
 }
 
-impl std::error::Error for LawRegisterError {}
+impl Error for LawRegisterError {}
 
 /// Mirror the laws of the captured institutions. `national` is the nation's own account; every
 /// other public account is placed by its institution location.

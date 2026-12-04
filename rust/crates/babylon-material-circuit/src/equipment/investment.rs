@@ -296,8 +296,9 @@ fn asked(
     Ok((replacement, expansion))
 }
 /// What a site's expansion may spend and the part of it one process may: its earnings after its owners were
-/// paid and the policy's fraction of them, or, where the market policy asks for the fund (PER-370), the fund
-/// the site set aside before its owners were paid, whole.
+/// paid and the policy's fraction of them, or, where the market policy asks for the fund (PER-370), whole, the
+/// fund the site set aside before its owners were paid or its retained earnings after they were paid where
+/// those are more: what earlier closes kept and no loss has taken since.
 fn earnings(
     from_fund: bool,
     p: &InvestmentPolicy,
@@ -305,8 +306,11 @@ fn earnings(
     site: SiteId,
 ) -> Result<(i128, i128)> {
     if from_fund {
-        let fund = costs.fund(AccountId::Site(site)).micro_units();
-        return Ok((fund, fund));
+        let saved = costs
+            .fund(AccountId::Site(site))
+            .max(costs.investment_earnings(site)?)
+            .micro_units();
+        return Ok((saved, saved));
     }
     let eligible = costs.investment_earnings(site)?.micro_units();
     // Bounded bps and positive eligible make each term and their sum <= eligible.

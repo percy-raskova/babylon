@@ -4,10 +4,12 @@
 //! it pays its owners, what it keeps of the period's net income for machines: the least of that net income
 //! where it is above zero, the price of the machines its standing plan asks beyond those it holds, has on
 //! order and replaces, and its cash above the cash floor of its equipment policy. A workplace whose plan asks
-//! for no more machines sets nothing aside and pays its owners as before. Losses carried do not enter: the
-//! fund reads the period's net income and not the retained earnings. The fund is no account: it stays in the
-//! workplace's cash and earnings, the owners' pay leaves it out, the equipment decision expands from it, and
-//! what is not spent stays retained. Every number is whole.
+//! for no more machines sets nothing aside. Losses carried do not enter: the fund reads the period's net
+//! income and not the retained earnings. The fund is no account: it stays in the workplace's cash and
+//! earnings. Under the policy the owners are paid of the period's net income less the fund, so what a close
+//! kept is never paid out by a later one; and the equipment decision expands from the fund or from the
+//! retained earnings after the owners' pay where those are more, so funds too small for a machine add up
+//! until they reach one, and a period's loss takes from what was saved. Every number is whole.
 
 use super::Result;
 use crate::valuation::CostClose;

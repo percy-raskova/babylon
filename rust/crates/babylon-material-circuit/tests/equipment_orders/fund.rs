@@ -79,32 +79,25 @@ fn an_order_its_maker_did_not_send_is_withdrawn_and_funded_again() {
     let first = babylon_material_circuit::advance_material_circuit(&catalog, &world.state())
         .expect("the close");
     assert_eq!(first.investment[0].admitted_units, 1);
-    // The plan of four batches stands at the second close too.
-    let mut state = first.state;
-    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
-        panic!("the world has money");
-    };
-    economy
-        .recurring
-        .as_mut()
-        .expect("the world has a recurring economy")
-        .production[0]
-        .planned_batches = 4;
-    let second = babylon_material_circuit::advance_material_circuit(&catalog, &state)
-        .expect("the next close");
+    let second = babylon_material_circuit::advance_material_circuit(
+        &catalog,
+        &with_the_plan_standing(first.state),
+    )
+    .expect("the next close");
     let row = &second.investment[0];
     assert_eq!(row.outstanding_inbound_units, 0);
-    assert_eq!(row.earnings_budget.micro_units(), 20);
+    // The 20 the first close kept and the 20 of this one are both retained, and the plan asks for one machine.
+    assert_eq!(row.earnings_budget.micro_units(), 40);
     assert_eq!(row.expansion_requested_units, 1);
     assert_eq!(row.admitted_units, 1);
-    // The second close keeps 20 of its income of 100. The 20 the first close kept are retained earnings the
-    // rule of the owners' pay reads as it did: with the 80 left of the income they are paid out, 100 in all.
-    assert_eq!(paid_and_retained(&second), (100, 20));
+    // Each close kept 20 and paid the owner 80 of its income of 100: what was kept is not paid out later.
+    assert_eq!(paid_and_retained(&second), (80, 40));
 }
 
 #[test]
-fn losses_carried_do_not_block_the_fund() {
-    // Retained earnings of -500: the owner is paid nothing either way; the fund reads the period's income.
+fn losses_carried_block_neither_the_fund_nor_the_owners_pay_of_the_period() {
+    // Retained earnings of -500. Without the flag the owner is paid nothing and nothing expands. With it the
+    // fund and the owner's pay read the period's income alone: 20 kept, 80 paid.
     let mut without = asking_for_a_machine(false);
     without.retained = -500;
     let closed_without = closed(&without);
@@ -114,9 +107,60 @@ fn losses_carried_do_not_block_the_fund() {
     let mut with = asking_for_a_machine(true);
     with.retained = -500;
     let closed_with = closed(&with);
-    assert_eq!(paid_and_retained(&closed_with), (0, -400));
+    assert_eq!(paid_and_retained(&closed_with), (80, -480));
     let row = &closed_with.investment[0];
     assert_eq!(row.earnings_budget.micro_units(), 20);
+    assert_eq!(row.expansion_requested_units, 1);
+    assert_eq!(row.admitted_units, 1);
+}
+
+#[test]
+fn what_was_retained_before_is_not_paid_out() {
+    // Retained earnings of 300 and a plan that asks for no machine: without the flag the owner is paid the
+    // 300 and the income of 100; with it the income alone.
+    let mut without = asking_for_a_machine(false);
+    without.plan = 2;
+    without.retained = 300;
+    assert_eq!(paid_and_retained(&closed(&without)), (400, 0));
+    let mut with = asking_for_a_machine(true);
+    with.plan = 2;
+    with.retained = 300;
+    assert_eq!(paid_and_retained(&closed(&with)), (100, 300));
+}
+
+/// The state after a close with the plan of four batches standing again.
+fn with_the_plan_standing(mut state: MaterialCircuitState) -> MaterialCircuitState {
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("the world has money");
+    };
+    economy
+        .recurring
+        .as_mut()
+        .expect("the world has a recurring economy")
+        .production[0]
+        .planned_batches = 4;
+    state
+}
+
+#[test]
+fn funds_under_a_machines_price_add_up_to_one() {
+    // An income of 15 a period and a machine at 20: the first close keeps 15 and buys nothing; the second
+    // keeps 15 more, and the 30 retained pay for the machine. The owner is paid nothing at either.
+    let mut world = asking_for_a_machine(true);
+    world.grant = 15;
+    let catalog = world.catalog();
+    let first = babylon_material_circuit::advance_material_circuit(&catalog, &world.state())
+        .expect("the close");
+    assert_eq!(paid_and_retained(&first), (0, 15));
+    assert_eq!(first.investment[0].admitted_units, 0);
+    let second = babylon_material_circuit::advance_material_circuit(
+        &catalog,
+        &with_the_plan_standing(first.state),
+    )
+    .expect("the next close");
+    assert_eq!(paid_and_retained(&second), (0, 30));
+    let row = &second.investment[0];
+    assert_eq!(row.earnings_budget.micro_units(), 30);
     assert_eq!(row.expansion_requested_units, 1);
     assert_eq!(row.admitted_units, 1);
 }

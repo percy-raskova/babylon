@@ -382,6 +382,7 @@ impl FinancialClose {
         let CircuitAccounting::Monetary(e) = &mut state.accounting else {
             return Ok(());
         };
+        let funded = crate::equipment::fund::asked_for(catalog);
         // Capture every issuer before payouts. Cross-ownership never feeds back
         // into this period's eligible income or funding for another issuer.
         let budgets = e
@@ -391,10 +392,15 @@ impl FinancialClose {
             .map(|r| {
                 let issuer = AccountId::Site(r.issuer_site_id);
                 // What the issuer set aside for equipment (PER-370) is neither earnings nor cash of its owners;
-                // it is nothing unless the market policy asks for the fund.
+                // it is nothing unless the market policy asks for the fund. Under that policy the owners are
+                // paid of the period's net income alone: what was retained before stays with the workplace.
                 let fund = costs.fund(issuer);
-                let earnings =
-                    super::sub(costs.eligible_earnings(issuer)?, fund)?.max(super::zero());
+                let before_fund = if funded {
+                    costs.period_surplus(r.issuer_site_id)?
+                } else {
+                    costs.eligible_earnings(issuer)?
+                };
+                let earnings = super::sub(before_fund, fund)?.max(super::zero());
                 let free = super::sub(super::available(e.book.cash(issuer)?, r.cash_floor)?, fund)?
                     .max(super::zero());
                 let declared =

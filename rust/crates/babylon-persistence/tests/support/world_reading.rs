@@ -17,9 +17,9 @@
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_material_circuit::{
     AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
-    LaborUseReceipt, MaterialCatalog, MaterialCircuitState, MoneyLocation, MoneyTransferPurpose,
-    MoneyTransferReceipt, OutboundOrderId, ProcessId, ProductionReceipt, ShiftId, SiteId, UnitId,
-    WageAccrualReceipt,
+    LaborUseReceipt, MaterialCatalog, MaterialCircuitState, MonetaryCircuit, MoneyLocation,
+    MoneyTransferPurpose, MoneyTransferReceipt, OutboundOrderId, ProcessId, ProductionReceipt,
+    ShiftId, SiteId, UnitId, WageAccrualReceipt,
 };
 use babylon_persistence::economic_catalog::EconomicOpening;
 use std::collections::BTreeMap;
@@ -81,7 +81,7 @@ pub struct World {
     pub periods: Vec<WorldPeriod>,
 }
 
-fn book(state: &MaterialCircuitState) -> &babylon_material_circuit::MonetaryCircuit {
+fn book(state: &MaterialCircuitState) -> &MonetaryCircuit {
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         panic!("the national campaign accounts in money")
     };

@@ -130,7 +130,9 @@ fn eligibility(
                     .map_err(|_| NationalOpeningError::Identity)?
             }
             EconomicLocation::Foreign(_) | EconomicLocation::Dependency(_) => {
-                if key != HouseholdBudgetKey::PooledExternal {
+                let owners_abroad =
+                    builder.policy.abroad_owning_class && key == HouseholdBudgetKey::NoEarnerOwner;
+                if key != HouseholdBudgetKey::PooledExternal && !owners_abroad {
                     return Err(NationalOpeningError::Identity);
                 }
                 let designed = u64::try_from(

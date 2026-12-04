@@ -90,6 +90,11 @@ pub struct NationalGamePolicy {
     pub equipment_ways: Option<u8>,
     /// Whether the opening seeds the class hypergraph of ADR342 (`[class_hypergraph]`); off when absent.
     pub class_hypergraph: bool,
+    /// An owning class abroad (`[abroad] owning_class`, PER-378, an experiment switch; off when absent): each
+    /// place abroad opens a household of owners, `private_owner_households_bps` of its households and their share
+    /// of its persons, which holds the private claims on the place's workplaces; the pooled household keeps the
+    /// rest and the whole workforce. Off, the pooled household is both workforce and owner.
+    pub abroad_owning_class: bool,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
 }

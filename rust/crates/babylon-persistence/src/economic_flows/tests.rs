@@ -7,7 +7,8 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, CashAccount, CashTransferPurpose, FinalDemandPrincipalId, GoodId, MonetaryBook,
     MoneyLocation, MoneyPosting, MoneyTransferPurpose, MoneyTransferReceipt, OrderId,
-    OutboundOrderId, ServicePerformanceReceipt, ShiftId, SiteId, UnitId, WageAccrualReceipt,
+    OutboundOrderId, PurchaseEscrow, ServicePerformanceReceipt, ShiftId, SiteId, UnitId,
+    WageAccrualReceipt,
 };
 
 fn money(n: i128) -> Currency {
@@ -371,4 +372,54 @@ fn representative_payee_uses_its_live_hub_and_keeps_the_catchment_separate() {
     );
     assert_eq!(exterior.county_internal_point, None);
     assert_eq!(exterior.catchment, None);
+}
+
+/// The advance on an equipment order (PER-379) is a principal of its own in the book, so its payment is read
+/// as the buyer's to the maker. The principal through which a maker pays an advance back stands in no book
+/// and has no receipt: the period that holds one is refused, not misread.
+#[test]
+fn an_equipment_advance_resolves_and_its_return_is_refused() {
+    let buyer = AccountId::Site(SiteId::from_bytes([5; 32]));
+    let maker = AccountId::Site(SiteId::from_bytes([6; 32]));
+    let order = OrderId::from_bytes([7; 32]);
+    let record =
+        OutboundOrderId::Delivery(babylon_material_circuit::equipment_advance_order_id(order));
+    let opening = MonetaryBook::open(
+        [buyer, maker]
+            .map(|id| CashAccount {
+                id,
+                cash: money(100),
+            })
+            .to_vec(),
+    )
+    .expect("two cash accounts");
+    let mut closing = opening.clone();
+    let reserved = closing
+        .reserve_purchase(
+            PurchaseEscrow::new(record, buyer, maker, 2, money(10)).expect("the record"),
+        )
+        .expect("the advance is reserved");
+    let paid = closing
+        .settle_purchase(record, 2)
+        .expect("the advance is paid")
+        .transfer;
+    let mut receipts = test_support::material_receipts(1);
+    receipts.money_transfers = vec![reserved.clone(), paid.clone()];
+    let owners = Principals::for_period(&opening, &closing, &receipts, [])
+        .expect("the record is a principal of the closing book");
+    assert_eq!(payments::parties(&reserved, &owners), Ok(None));
+    assert_eq!(payments::parties(&paid, &owners), Ok(Some((buyer, maker))));
+    let back = OutboundOrderId::Delivery(
+        babylon_material_circuit::equipment_advance_return_order_id(order, 2),
+    );
+    let returned = posting(
+        MoneyTransferPurpose::DeliverySettlement(back),
+        MoneyLocation::PurchaseReserve(back),
+        MoneyLocation::Cash(buyer),
+        20,
+    );
+    assert_eq!(
+        payments::parties(&returned, &owners),
+        Err(EconomicFlowError::UnknownOrderPrincipal)
+    );
 }

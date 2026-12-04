@@ -232,8 +232,8 @@ pub(crate) fn validate(state: &MaterialCircuitState) -> Result<usize> {
 mod tests {
     use super::{equipment_advance_order_id, equipment_advance_return_order_id};
     use crate::{
-        AccountId, CashAccount, GoodId, MaterialCircuitError, MonetaryBook, OrderAccessMode,
-        OrderId, OrderRow, ProcessId, SiteId, UnitId,
+        AccountId, CashAccount, CashTransferPurpose, GoodId, MaterialCircuitError, MonetaryBook,
+        OrderAccessMode, OrderId, OrderRow, ProcessId, SiteId, UnitId,
     };
     use babylon_kernel::currency::Currency;
     use std::collections::BTreeSet;
@@ -344,7 +344,7 @@ mod tests {
                 AccountId::Site(SiteId::from_bytes([2; 32])),
                 AccountId::Site(SiteId::from_bytes([1; 32])),
                 Currency::from_micro_units(5),
-                crate::CashTransferPurpose::MutualAid,
+                CashTransferPurpose::MutualAid,
             )
             .expect("the maker spends five");
         let back = super::pay_back(&mut money, &new, 3, 2, &mut transfers).expect("the return");

@@ -120,7 +120,26 @@ impl Principals {
             }
         }
         self.wants(receipts)?;
-        self.returned_advances(receipts)
+        self.returned_advances(receipts)?;
+        self.delivery_payments(receipts)
+    }
+
+    /// Equipment paid at delivery is funded under the order's own principal when a maker may send. Where
+    /// every funded unit is paid for or refunded in the same close the principal stands in neither book:
+    /// the receipt of the funding names the buyer, the maker and the price of a unit.
+    fn delivery_payments(&mut self, receipts: &MaterialTickReceipts) -> FlowResult<()> {
+        for row in &receipts.adjustments {
+            if let AdjustmentReceipt::DeliveryPayment(paid) = row {
+                bind(
+                    &mut self.purchases,
+                    OutboundOrderId::Delivery(paid.order_id),
+                    AccountId::Site(paid.buyer_site_id),
+                    AccountId::Site(paid.maker_site_id),
+                    paid.unit_price,
+                )?;
+            }
+        }
+        Ok(())
     }
 
     /// A want of goods is bought under its own order and has no demand row: the want row names the

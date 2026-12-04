@@ -6,10 +6,10 @@ use crate::test_support;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, AdjustmentReceipt, AdvanceReturnReceipt, CashAccount, CashTransferPurpose,
-    FinalDemandPrincipalId, GoodId, HouseholdWantReceipt, MonetaryBook, MoneyLocation,
-    MoneyPosting, MoneyTransferPurpose, MoneyTransferReceipt, OrderId, OutboundOrderId,
-    PurchaseEscrow, ServicePerformanceReceipt, ShiftId, SiteId, UnitId, WageAccrualReceipt,
-    WantTier,
+    DeliveryPaymentReceipt, FinalDemandPrincipalId, GoodId, HouseholdWantReceipt, MonetaryBook,
+    MoneyLocation, MoneyPosting, MoneyTransferPurpose, MoneyTransferReceipt, OrderId,
+    OutboundOrderId, PurchaseEscrow, ServicePerformanceReceipt, ShiftId, SiteId, UnitId,
+    WageAccrualReceipt, WantTier,
 };
 
 fn money(n: i128) -> Currency {
@@ -459,6 +459,77 @@ impl SiteOf {
     }
 }
 
+/// Equipment paid at delivery, funded and paid within one close: the order's principal stands in neither
+/// book, so without the receipt of its funding the payment is refused, and with it the buyer pays the maker.
+#[test]
+fn equipment_funded_and_paid_in_one_close_is_named_by_its_receipt() {
+    let buyer = AccountId::Site(SiteId::from_bytes([5; 32]));
+    let maker = AccountId::Site(SiteId::from_bytes([6; 32]));
+    let order = OrderId::from_bytes([7; 32]);
+    let key = OutboundOrderId::Delivery(order);
+    let book = MonetaryBook::open(
+        [buyer, maker]
+            .map(|id| CashAccount {
+                id,
+                cash: money(100),
+            })
+            .to_vec(),
+    )
+    .expect("two cash accounts");
+    let reserved = posting(
+        MoneyTransferPurpose::PurchaseReservation(key),
+        MoneyLocation::Cash(buyer),
+        MoneyLocation::PurchaseReserve(key),
+        27,
+    );
+    let refunded = posting(
+        MoneyTransferPurpose::PurchaseRefund(key),
+        MoneyLocation::PurchaseReserve(key),
+        MoneyLocation::Cash(buyer),
+        9,
+    );
+    let paid = posting(
+        MoneyTransferPurpose::DeliverySettlement(key),
+        MoneyLocation::PurchaseReserve(key),
+        MoneyLocation::Cash(maker),
+        18,
+    );
+    let mut receipts = test_support::material_receipts(2);
+    receipts.money_transfers = vec![reserved.clone(), refunded.clone(), paid.clone()];
+    let without = Principals::for_period(&book, &book, &receipts, []).expect("no principal");
+    assert_eq!(
+        payments::parties(&paid, &without),
+        Err(EconomicFlowError::UnknownOrderPrincipal)
+    );
+    let (SiteOf(buyer_site), SiteOf(maker_site)) = (SiteOf::of(buyer), SiteOf::of(maker));
+    receipts.adjustments = vec![AdjustmentReceipt::DeliveryPayment(DeliveryPaymentReceipt {
+        period: 2,
+        order_id: order,
+        maker_site_id: maker_site,
+        buyer_site_id: buyer_site,
+        funded_units: 3,
+        sent_units: 2,
+        unit_price: money(9),
+        advance_per_unit: money(1),
+    })];
+    let owners =
+        Principals::for_period(&book, &book, &receipts, []).expect("the funding's parties");
+    assert_eq!(payments::parties(&reserved, &owners), Ok(None));
+    assert_eq!(payments::parties(&refunded, &owners), Ok(None));
+    assert_eq!(payments::parties(&paid, &owners), Ok(Some((buyer, maker))));
+    // Money that is not whole units at the receipt's price is not the order's.
+    let odd = posting(
+        MoneyTransferPurpose::DeliverySettlement(key),
+        MoneyLocation::PurchaseReserve(key),
+        MoneyLocation::Cash(maker),
+        17,
+    );
+    assert_eq!(
+        payments::parties(&odd, &owners),
+        Err(EconomicFlowError::InvalidPosting)
+    );
+}
+
 /// A want of goods is bought under its own order, with no demand row: the want row gives the purchase its
 /// household and seller. A want of a service is bound by its performance row alone.
 #[test]
@@ -541,15 +612,12 @@ mod adjusted_country {
     /// By the third close the country has bought wants and a maker has returned an advance.
     const PERIODS: u64 = 3;
 
-    /// Every want's purchase and every returned advance of the adjusted country's first periods has its
-    /// two parties: a want by its want row, a returned advance by its receipt.
-    ///
-    /// One kind of payment is still refused and is counted here, not hidden: an equipment order paid at
-    /// delivery whose principal is funded, paid and retired within one close stands in neither book and
-    /// in no receipt of the period, so nothing names its price.
+    /// Every payment of the adjusted country's first periods has its two parties: a want by its want row,
+    /// a returned advance by its receipt, and equipment funded and paid within one close by the receipt of
+    /// its funding.
     #[test]
-    #[ignore = "PER-371 step 8: three periods of the adjusted country, about four minutes"]
-    fn every_want_and_returned_advance_of_the_adjusted_country_has_its_parties() {
+    #[ignore = "PER-371 step 9: three periods of the adjusted country, about four minutes"]
+    fn every_payment_of_the_adjusted_country_has_its_parties() {
         let mut text = DEFINES.to_vec();
         text.push(b'\n');
         text.extend_from_slice(OPENING_CUSTOM);
@@ -567,7 +635,7 @@ mod adjusted_country {
             .into_session()
             .expect("a typed replay session");
         let mut refused = BTreeMap::<String, u64>::new();
-        let mut returned = 0_usize;
+        let (mut returned, mut funded) = (0_usize, 0_usize);
         for period in 1..=PERIODS {
             let identity = live.graph_session().session_identity().clone();
             let actions = babylon_practice_contract::organizer_action_batch(
@@ -591,11 +659,9 @@ mod adjusted_country {
             ) else {
                 panic!("the country is monetary");
             };
-            returned += receipts
-                .adjustments
-                .iter()
-                .filter(|row| matches!(row, AdjustmentReceipt::AdvanceReturn(_)))
-                .count();
+            let (returns, fundings) = returns_and_fundings(&receipts);
+            returned += returns;
+            funded += fundings;
             match Principals::for_period(&before.book, &after.book, &receipts, []) {
                 Ok(owners) => {
                     let mut settled = 0_u64;
@@ -617,8 +683,13 @@ mod adjusted_country {
                         }
                     }
                     println!(
-                        "FLOWS {period}: {} transfers, {settled} settlements",
-                        receipts.money_transfers.len()
+                        "FLOWS {period}: {} transfers, {settled} settlements; rows: {} markets, {} wants, {} tiers, {} programs, {} adjustments",
+                        receipts.money_transfers.len(),
+                        receipts.market_clearings.len(),
+                        receipts.household_wants.len(),
+                        receipts.household_tiers.len(),
+                        receipts.public_programs.len(),
+                        receipts.adjustments.len(),
                     );
                 }
                 Err(error) => {
@@ -637,11 +708,25 @@ mod adjusted_country {
         }
         assert!(returned > 0, "a maker returned an advance in these periods");
         assert!(
-            refused
-                .keys()
-                .all(|what| what.contains("UnknownOrderPrincipal") && what.contains("(Delivery")),
-            "only equipment paid at delivery within one close is without its parties"
+            funded > 0,
+            "buyers funded equipment at delivery in these periods"
         );
+        assert!(refused.is_empty(), "every payment has its parties");
+    }
+
+    /// How many advances the period's makers returned and how many deliveries its buyers funded.
+    fn returns_and_fundings(receipts: &MaterialTickReceipts) -> (usize, usize) {
+        let count = |wanted: fn(&AdjustmentReceipt) -> bool| {
+            receipts
+                .adjustments
+                .iter()
+                .filter(|row| wanted(row))
+                .count()
+        };
+        (
+            count(|row| matches!(row, AdjustmentReceipt::AdvanceReturn(_))),
+            count(|row| matches!(row, AdjustmentReceipt::DeliveryPayment(_))),
+        )
     }
 
     /// Whether a transfer goes through the principal of one of the period's returned advances.

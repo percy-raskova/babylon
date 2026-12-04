@@ -217,7 +217,9 @@ impl FinancialClose {
         catalog: &MaterialCatalog,
         state: &mut MaterialCircuitState,
     ) -> Result<()> {
-        if !follow::asked_for(catalog) {
+        let follows = follow::asked_for(catalog);
+        let spends = follow::spends_idle_cash(catalog);
+        if !follows && !spends {
             return Ok(());
         }
         let CircuitAccounting::Monetary(e) = &mut state.accounting else {
@@ -228,7 +230,26 @@ impl FinancialClose {
             &self.distributions,
             &self.company_distributions,
         )?;
-        follow::write_budgets(&mut e.financial.public_budgets, &received);
+        if !spends {
+            follow::write_budgets(&mut e.financial.public_budgets, &received);
+            return Ok(());
+        }
+        // Public accounts spend their idle cash (PER-380): the budget is the receipts and a share of the cash the
+        // account holds, after the close's taxes and payouts, above its floor and one period of its rows.
+        let standing = follow::standing(&e.financial.public_allocations)?;
+        for budget in &mut e.financial.public_budgets {
+            if budget.rule != PublicSpendingRule::CappedInOrder {
+                continue;
+            }
+            let account = budget.public_account;
+            let cash = e.book.cash(AccountId::Public(account))?;
+            budget.period_cap = follow::idle_cash_budget(
+                received.get(&account).copied().unwrap_or_else(super::zero),
+                standing.get(&account).copied().unwrap_or_else(super::zero),
+                super::available(cash, budget.cash_floor)?,
+                follows,
+            )?;
+        }
         Ok(())
     }
     /// Standing rows and programs of one account, ranked together and cut in proportion.

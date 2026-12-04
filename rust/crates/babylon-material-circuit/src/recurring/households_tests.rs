@@ -721,6 +721,7 @@ fn opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
         households_budget_each_need: false,
         equipment_fund_before_payout: false,
         restock_moves_to_other_makers: false,
+        public_budgets_spend_idle_cash: false,
         restock_by_shares: false,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
@@ -843,6 +844,7 @@ fn opening_with_two_rows() -> (MaterialCatalog, MaterialCircuitState) {
         households_budget_each_need: false,
         equipment_fund_before_payout: false,
         restock_moves_to_other_makers: false,
+        public_budgets_spend_idle_cash: false,
         restock_by_shares: false,
         adjustments: Vec::new(),
         household_shares: [(s(), 6), (second, 4)]

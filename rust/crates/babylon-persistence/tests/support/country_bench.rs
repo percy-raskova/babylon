@@ -163,7 +163,8 @@ macro_rules! names {
         ]
     };
 }
-/// The sixteen sets of the later rules, plain or with restocking that moves.
+/// The sixteen sets of the later rules, plain or with the suffix of the rules after them (restocking that moves,
+/// public accounts that spend their idle cash).
 macro_rules! later {
     ($moves:literal) => {
         [
@@ -212,6 +213,8 @@ impl Parts {
     pub const EQUIPMENT_FUND: Self = Self(512);
     /// Restocking a short maker did not sell moves to the buyer's other makers (PER-370, asked as "11").
     pub const RESTOCK_MOVES: Self = Self(1024);
+    /// Public accounts spend their idle cash (PER-380, asked as "12").
+    pub const IDLE_PUBLIC_CASH: Self = Self(2048);
 
     /// Both sets of rules.
     pub const fn and(self, other: Self) -> Self {
@@ -231,12 +234,19 @@ impl Parts {
         // need (4), the fund before the owners are paid (8) and restocking that moves to other makers (16).
         const PLAIN: [[&str; 64]; 16] = later!("");
         const MOVES: [[&str; 64]; 16] = later!("-moves");
+        // Then whether public accounts spend their idle cash (2048).
+        const IDLE: [[&str; 64]; 16] = later!("-idle-cash");
+        const MOVES_IDLE: [[&str; 64]; 16] = later!("-moves-idle-cash");
         // The five rules are the bits 64, 128, 256, 512 and 1024, in that order.
         let later = ((self.0 >> 6) & 15) as usize;
-        let names = if self.has(Self::RESTOCK_MOVES) {
-            &MOVES[later]
-        } else {
-            &PLAIN[later]
+        let names = match (
+            self.has(Self::RESTOCK_MOVES),
+            self.has(Self::IDLE_PUBLIC_CASH),
+        ) {
+            (false, false) => &PLAIN[later],
+            (true, false) => &MOVES[later],
+            (false, true) => &IDLE[later],
+            (true, true) => &MOVES_IDLE[later],
         };
         names[(self.0 & 63) as usize]
     }

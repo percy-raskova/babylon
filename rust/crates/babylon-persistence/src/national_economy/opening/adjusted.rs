@@ -21,7 +21,7 @@ pub const ADJUSTMENT_RULES: [AdjustmentRule; 7] = [
 pub const ADJUSTED_EQUIPMENT_MAKERS: u8 = 3;
 
 /// Turn the adjusted economy on in a market policy: the seven rules, plans from spare money, and the mends
-/// of PER-370, PER-378 and PER-379. It leaves `equipment_from_realized_surplus` and
+/// of PER-370, PER-378 and PER-379, and public accounts that spend their idle cash (PER-380). It leaves `equipment_from_realized_surplus` and
 /// `public_budgets_follow_receipts` as they are, with every term the scenario wrote (the paying order, the
 /// shares, the reaches and the wants).
 pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
@@ -37,4 +37,5 @@ pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
     policy.households_budget_each_need = true;
     policy.equipment_fund_before_payout = true;
     policy.restock_moves_to_other_makers = true;
+    policy.public_budgets_spend_idle_cash = true;
 }

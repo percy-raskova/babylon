@@ -1,8 +1,9 @@
 //! The world read economy by economy on the game's own tick (PER-378): the counties, each region abroad and
 //! the dependencies, each against its own first period, and what crosses each border. Read, never asserted.
 //!
-//! `WORLD_DEFINES` chooses the defines: `shipped` (the default, the world the game plays) or `rebuilt` (the
-//! twelve-trade opening the country bench counts). `WORLD_PERIODS` sets how many closes (default 13).
+//! `WORLD_DEFINES` chooses the defines: `shipped` (the default), `rebuilt` (the twelve-trade opening the
+//! country bench counts) or `adjusted` (the rebuilt opening with its side file and `[economy_adjustment]` on,
+//! the country the tick plays since PER-371). `WORLD_PERIODS` sets how many closes (default 13).
 //! `WORLD_OUT` names a file for the print; without it the print goes to standard output. `WORLD_ABROAD_OWNERS=on`
 //! turns on the experiment switch `[abroad] owning_class`; `WORLD_PERIPHERY=on` turns on `[abroad.periphery_technique]`
 //! with the designed table `PERIPHERY` below; `WORLD_OWNERSHIP=on` adds the designed table `OWNERSHIP` below
@@ -19,6 +20,7 @@ use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{AccountId, GoodId, SiteId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+use babylon_persistence::identity::CampaignId;
 use babylon_persistence::national_economy;
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
 use babylon_practice_contract::OrderedPracticeActionBatch;
@@ -26,11 +28,14 @@ use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
+use uuid::Uuid;
 use world_reading::World;
 
 const SHIPPED: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
 const REBUILT: &[u8] =
     include_bytes!("../../../../content/scenarios/national-rebuilt/defines.toml");
+const OPENING_CUSTOM: &[u8] =
+    include_bytes!("../../../../content/scenarios/national-rebuilt/opening-custom.toml");
 
 /// The periphery table from data, except its labour share. Output per worker is each region's GDP over its
 /// population against the United States' (World Bank NY.GDP.MKTP.CD and SP.POP.TOTL, 2024, current US dollars,
@@ -63,6 +68,16 @@ sub_saharan_africa = 183
 fn capture(defines: &[u8]) -> CapturedEconomicCatalog {
     let input = economic_catalog::national_catalog_input_for(defines).expect("the defines parse");
     CapturedEconomicCatalog::capture(input, None).expect("the national world captures")
+}
+
+/// The adjusted country is captured as the campaign captures it.
+fn adjusted_capture(defines: &[u8]) -> CapturedEconomicCatalog {
+    let input = economic_catalog::national_catalog_input_for(defines).expect("the defines parse");
+    CapturedEconomicCatalog::capture_national_campaign(
+        input,
+        CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036)),
+    )
+    .expect("the adjusted country captures")
 }
 
 fn session(capture: &CapturedEconomicCatalog) -> MaterialReplaySession<HypergraphStore> {
@@ -115,15 +130,19 @@ fn advance(live: &mut MaterialReplaySession<HypergraphStore>, world: &mut World)
 #[ignore = "a long national run; read, never asserted"]
 fn read_the_world_economy_by_economy_on_the_tick() {
     let which = std::env::var("WORLD_DEFINES").unwrap_or_else(|_| "shipped".into());
-    let defines = match which.as_str() {
-        "rebuilt" => REBUILT,
-        _ => SHIPPED,
+    let mut defines = match which.as_str() {
+        "rebuilt" | "adjusted" => REBUILT.to_vec(),
+        _ => SHIPPED.to_vec(),
     };
+    if which == "adjusted" {
+        defines.push(b'\n');
+        defines.extend_from_slice(OPENING_CUSTOM);
+        defines.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
+    }
     let periods: u64 = std::env::var("WORLD_PERIODS")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(13);
-    let mut defines = defines.to_vec();
     let owners = std::env::var("WORLD_ABROAD_OWNERS").is_ok_and(|v| v == "on");
     if owners {
         defines.extend_from_slice(b"\n[abroad]\nowning_class = true\n");
@@ -144,7 +163,11 @@ fn read_the_world_economy_by_economy_on_the_tick() {
     .into_iter()
     .filter(|(on, _)| *on)
     .fold(which, |tag, (_, name)| format!("{tag}-{name}"));
-    let capture = capture(&defines);
+    let capture = if which.starts_with("adjusted") {
+        adjusted_capture(&defines)
+    } else {
+        capture(&defines)
+    };
     let mut live = session(&capture);
     let mut world = World::read(capture.opening(), live.catalog(), live.material().state());
     for _ in 0..periods {

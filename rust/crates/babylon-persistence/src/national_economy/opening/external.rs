@@ -64,14 +64,25 @@ fn add(
     let counts = profile
         .opening_counts(persons)
         .map_err(|_| NationalOpeningError::Policy)?;
+    let owners = owning_class(builder, counts.persons, counts.households)?;
     actors::household(
         builder,
         location,
         HouseholdBudgetKey::PooledExternal,
-        counts.persons,
-        counts.households,
+        counts.persons - owners.0,
+        counts.households - owners.1,
         profile.price_scale_bps,
     )?;
+    if owners.1 > 0 {
+        actors::household(
+            builder,
+            location,
+            HouseholdBudgetKey::NoEarnerOwner,
+            owners.0,
+            owners.1,
+            profile.price_scale_bps,
+        )?;
+    }
     let functions = builder.policy.trades.functions();
     let weights = profile.function_weights_bps.as_slice();
     if weights.len() != functions.len() {
@@ -118,6 +129,29 @@ fn add(
         staffing(builder, site_id, subject, employed[index], reserve[index])?;
     }
     Ok(())
+}
+
+/// The persons and households of a place's owners under `[abroad] owning_class` (PER-378): the policy's
+/// `private_owner_households_bps` of its households, rounded down, and the same share of its persons, rounded
+/// down; none where the switch is off or where the share leaves the pooled household with no household or with
+/// fewer persons than its workforce needs. Owners work no shift: the workforce stays in the pooled household.
+fn owning_class(builder: &Builder<'_>, persons: u64, households: u64) -> Result<(u64, u64)> {
+    if !builder.policy.abroad_owning_class {
+        return Ok((0, 0));
+    }
+    let share = u128::from(builder.policy.households.private_owner_households_bps);
+    let owner_households = u64::try_from(u128::from(households) * share / 10_000)
+        .map_err(|_| NationalOpeningError::Arithmetic)?;
+    let owner_persons = u64::try_from(u128::from(persons) * share / 10_000)
+        .map_err(|_| NationalOpeningError::Arithmetic)?;
+    if owner_households == 0
+        || owner_persons < owner_households
+        || owner_households >= households
+        || owner_persons >= persons
+    {
+        return Ok((0, 0));
+    }
+    Ok((owner_persons, owner_households))
 }
 
 /// A foreign region or dependency pays a designed wage per hour (schema 7 and earlier), or, in

@@ -27,6 +27,14 @@
   (deffield owners/distributions real extensive :member NodeType/HOUSEHOLD)
   (deffield class/relation enum ClassRelation)
   (deffield class/county-fips int extensive)
+  ; On a place's LUMPEN hyperedge: 1 when the period's rule of thirds banded its households, else 0.
+  (deffield class/banded int extensive)
   (deffield class/persons int extensive :member NodeType/HOUSEHOLD)
   (deffield class/hours real extensive :member NodeType/HOUSEHOLD)
-  (deffield class/income real extensive :member NodeType/HOUSEHOLD))
+  (deffield class/income real extensive :member NodeType/HOUSEHOLD)
+  ; The hours a household's wages brought back this period, in micro-hours, read fresh from the
+  ; period's opening (ADR322 H1): measured through wages, through money of no recorded kind, and the
+  ; micro-units of opening stock whose hours were never measured.
+  (deffield class/hours-commanded real extensive :member NodeType/HOUSEHOLD)
+  (deffield class/hours-unknown real extensive :member NodeType/HOUSEHOLD)
+  (deffield class/units-unmeasured real extensive :member NodeType/HOUSEHOLD))

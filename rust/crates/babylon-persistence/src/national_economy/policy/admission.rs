@@ -72,6 +72,7 @@ struct RawPolicy {
     opening_custom: Option<RawOpeningCustom>,
     equipment_ways: Option<RawEquipmentWays>,
     class_hypergraph: Option<RawClassHypergraph>,
+    abroad: Option<RawAbroad>,
     economy_adjustment: Option<RawEconomyAdjustment>,
     counterpart: BTreeMap<String, RawProfile>,
     dependency: RawDependency,
@@ -331,6 +332,13 @@ struct RawClassHypergraph {
     enabled: bool,
 }
 
+/// The `[abroad]` table as written (PER-378): experiment switches of the economy abroad.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawAbroad {
+    owning_class: bool,
+}
+
 /// The `[economy_adjustment]` table as written (PER-371): the one campaign setting of the adjusted economy.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -508,6 +516,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         opening_custom: keys.opening_custom,
         equipment_ways: equipment_ways(raw.equipment_ways.take(), trades)?,
         class_hypergraph: raw.class_hypergraph.is_some_and(|table| table.enabled),
+        abroad_owning_class: raw.abroad.is_some_and(|table| table.owning_class),
         economy_adjustment: economy_adjustment(raw.economy_adjustment.take(), trades)?,
         map_basis: keys.map_basis,
         counterparts,

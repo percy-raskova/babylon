@@ -22,11 +22,12 @@ use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    AccountId, CompanyDistributionReceipt, CompanyId, FinalDemandPrincipalId,
-    HouseholdLifecycleReceipt, LaborCompensation, MemberLaborUseReceipt, ProcessId,
-    PublicAccountId, PublicBudgetReceipt, PublicTransferTreatment, ResidentAges, ShiftId, SiteId,
-    StaffingMemberBinding, StaffingMemberId, StaffingMemberReceipt, StaffingPolicy,
-    StaffingPoolBinding, StaffingPoolId, StaffingWorkSource, UnitId, WageAccrualReceipt,
+    AccountId, AdjustmentReceipt, CompanyDistributionReceipt, CompanyId, FinalDemandPrincipalId,
+    HouseholdLifecycleReceipt, LaborCompensation, MemberLaborUseReceipt, PlaceMoveReceipt,
+    ProcessId, PublicAccountId, PublicBudgetReceipt, PublicTransferTreatment, ResidentAges,
+    ShiftId, SiteId, StaffingMemberBinding, StaffingMemberId, StaffingMemberReceipt,
+    StaffingPolicy, StaffingPoolBinding, StaffingPoolId, StaffingWorkSource, UnitId,
+    WageAccrualReceipt,
 };
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -363,6 +364,7 @@ struct Period {
     wages: Vec<WageAccrualReceipt>,
     distributions: Vec<CompanyDistributionReceipt>,
     budgets: Vec<PublicBudgetReceipt>,
+    adjustments: Vec<AdjustmentReceipt>,
     lifecycle: Vec<HouseholdLifecycleReceipt>,
     /// The hours each home's wages brought back; none unless a test sets them.
     wage_hours: HouseholdWageHours,
@@ -382,6 +384,7 @@ impl Period {
             wages: vec![],
             distributions: vec![],
             budgets: vec![],
+            adjustments: vec![],
             lifecycle: HOMES
                 .iter()
                 .chain([&ABROAD])
@@ -510,9 +513,30 @@ impl Period {
             wage_accruals: &self.wages,
             company_distributions: &self.distributions,
             public_budgets: &self.budgets,
+            adjustments: &self.adjustments,
             household_lifecycle: &self.lifecycle,
             wage_hours: &self.wage_hours,
         }
+    }
+
+    /// The first period, with persons moved from home-b's people looking for work to work with home-a's
+    /// member.
+    fn with_a_move(persons: u64) -> Self {
+        let mut period = Self::first();
+        let pool = StaffingPoolId::from_bytes([1; 32]);
+        period
+            .adjustments
+            .push(AdjustmentReceipt::PlaceMove(PlaceMoveReceipt {
+                period: 1,
+                host_pool: pool,
+                host_member: member_id("home-a"),
+                from_pool: pool,
+                from_member: member_id("home-b"),
+                household_id: principal("home-b"),
+                persons,
+                covered_age: None,
+            }));
+        period
     }
 
     /// The same period with each home's micro-hours back through wages beside its attended hours.
@@ -629,6 +653,37 @@ fn each_relation_reads_its_own_receipts_and_conserves_them() {
                 .all(|receipt| receipt.rule_id == CLASS_READING_ID),
         "every amount is a recorded motion of the class reading"
     );
+}
+
+#[test]
+fn a_move_between_places_changes_the_counts_of_both() {
+    let mut plain = Fixture::new(Layer::Class);
+    plain.read(&Period::first()).expect("the period is read");
+    let mut moved = Fixture::new(Layer::Class);
+    moved
+        .read(&Period::with_a_move(2))
+        .expect("the period with a move is read");
+    // The member receipts close before the move: home-a 5 at work and 1 looking, home-b 2 and 2.
+    assert_eq!(plain.workforce("home-a", "workforce/employed"), 5.0);
+    assert_eq!(plain.workforce("home-b", "workforce/reserve"), 2.0);
+    assert_eq!(moved.workforce("home-a", "workforce/employed"), 7.0);
+    assert_eq!(moved.workforce("home-a", "workforce/reserve"), 1.0);
+    assert_eq!(moved.workforce("home-b", "workforce/employed"), 2.0);
+    assert_eq!(moved.workforce("home-b", "workforce/reserve"), 0.0);
+    assert_ne!(
+        plain.classes(),
+        moved.classes(),
+        "the class counts follow where people ended"
+    );
+}
+
+#[test]
+fn a_move_of_more_than_were_looking_refuses() {
+    let mut fixture = Fixture::new(Layer::Class);
+    assert!(matches!(
+        fixture.read(&Period::with_a_move(3)),
+        Err(ClassReadingError::Unplaced(_))
+    ));
 }
 
 #[test]

@@ -488,6 +488,7 @@ fn read_classes(
             wage_accruals: &transition.wage_accruals,
             company_distributions: &transition.company_distributions,
             public_budgets: &transition.public_budgets,
+            adjustments: &transition.adjustments,
             household_lifecycle: &transition.household_lifecycle,
             wage_hours: &wage_hours,
         },

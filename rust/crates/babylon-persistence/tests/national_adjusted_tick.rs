@@ -16,7 +16,7 @@ use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_staffing::{
     StaffingNodeBinding, EMPLOYED_POPULATION, RESERVE_POPULATION,
 };
-use babylon_tick::material_world;
+use babylon_tick::material_world::{self, PlaceMoves};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::time::Instant;
 use uuid::Uuid;
@@ -91,7 +91,7 @@ fn people(live: &MaterialReplaySession<HypergraphStore>) -> (u64, u64) {
 }
 
 #[test]
-#[ignore = "PER-371 step 6: thirteen periods of the adjusted country on the real tick; the register refuses until format 23"]
+#[ignore = "PER-371 step 6: thirteen periods of the adjusted country on the real tick; the county review refuses period 2 until its roster reads the moves between places"]
 fn the_adjusted_country_runs_thirteen_periods_on_the_tick() {
     let started = Instant::now();
     let mut live = session();
@@ -120,13 +120,20 @@ fn the_adjusted_country_runs_thirteen_periods_on_the_tick() {
                 panic!("period {period} is refused: {error:?}");
             }
         };
+        let encoded = tick.material().receipt_bytes().len();
         let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
             .expect("the period's receipts decode");
-        let placed: u64 = receipts
-            .staffing_members
-            .iter()
-            .map(|row| row.closing_employed)
-            .sum();
+        let moves = PlaceMoves::new(&receipts.adjustments).expect("the period's moves sum");
+        // The country's own people are the households of its counties; the rest live abroad or in a
+        // dependency.
+        let (mut placed, mut of_counties) = (0_u64, 0_u64);
+        for row in &receipts.staffing_members {
+            let (at_work, _) = moves.closing(row).expect("a member closes after its moves");
+            placed += at_work;
+            if row.member.residence().to_string().starts_with("county:") {
+                of_counties += at_work;
+            }
+        }
         live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
             Ok::<_, &str>(ReplayCommitDisposition::Committed)
         })
@@ -134,9 +141,13 @@ fn the_adjusted_country_runs_thirteen_periods_on_the_tick() {
         let (employed, reserve) = people(&live);
         let closing_money = money(live.material().state());
         println!(
-            "TICK {period}: at work {employed} (receipts before moves {placed}), looking {reserve}, money {closing_money}, {:?}",
+            "TICK {period}: the counties' households at work {of_counties}, everyone at work {employed} (receipts after moves {placed}), looking {reserve}, money {closing_money}, receipts {encoded} bytes, {:?}",
             started.elapsed()
         );
         assert_eq!(closing_money, opening_money, "money is the opening's");
+        assert_eq!(
+            placed, employed,
+            "the receipts and their moves end people where the graph has them"
+        );
     }
 }

@@ -22,11 +22,14 @@ use std::result::Result as StdResult;
 pub(crate) const DOMAIN: &[u8] = b"BabylonReceiptStorageV3\0";
 const COMPANY_DOMAIN: &[u8] = b"BabylonReceiptStorageV4\0";
 const HOUSEHOLD_DOMAIN: &[u8] = b"BabylonReceiptStorageV5\0";
-fn storage_domain(format: MaterialReceiptFormat) -> &'static [u8] {
+/// The storage domain of a receipt format. Receipt format 23 has none yet: the stored records do not carry
+/// the opening's families, and a package of that format is refused with `Error::Domain`.
+fn storage_domain(format: MaterialReceiptFormat) -> Result<&'static [u8]> {
     match format {
-        MaterialReceiptFormat::Site => DOMAIN,
-        MaterialReceiptFormat::Company => COMPANY_DOMAIN,
-        MaterialReceiptFormat::HouseholdLifecycle => HOUSEHOLD_DOMAIN,
+        MaterialReceiptFormat::Site => Ok(DOMAIN),
+        MaterialReceiptFormat::Company => Ok(COMPANY_DOMAIN),
+        MaterialReceiptFormat::HouseholdLifecycle => Ok(HOUSEHOLD_DOMAIN),
+        MaterialReceiptFormat::OpeningRecords => Err(Error::Domain),
     }
 }
 
@@ -44,7 +47,8 @@ const fn storage_budget(format: MaterialReceiptFormat) -> usize {
         }
         MaterialReceiptFormat::Company | MaterialReceiptFormat::HouseholdLifecycle => {
             MAX_RECEIPT_STORAGE_BYTES
-        }
+        } // Nothing of format 23 is stored yet.
+        MaterialReceiptFormat::OpeningRecords => 0,
     }
 }
 
@@ -360,7 +364,7 @@ pub(crate) fn encode(admitted: &AdmittedReceipts<'_>, lookup: &mut TypedLookup) 
     entries.extend_from_slice(lookup.entries());
     let mut staged = TypedLookup::from_entries(entries).map_err(Error::Lookup)?;
     let mut out = buffer(canonical.len().min(1_048_576))?;
-    out.extend_from_slice(storage_domain(format));
+    out.extend_from_slice(storage_domain(format)?);
     out.extend_from_slice(&(canonical.len() as u64).to_be_bytes());
     out.extend_from_slice(&content_digest::sha256_of(canonical));
     out.extend_from_slice(&tick.to_be_bytes());

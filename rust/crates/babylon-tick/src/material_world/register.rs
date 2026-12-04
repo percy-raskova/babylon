@@ -1,5 +1,6 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
+use super::adjustment_receipt::{self, Rests};
 use super::agency_paid_receipt;
 use super::aid_receipt;
 use super::city_pd::DecodedCityPdAttemptEvidence;
@@ -8,13 +9,14 @@ use super::collection_receipt;
 use super::county_review::{
     self, CountyLaborFacts, CountyReviewRegister, CountyReviewRegisterError,
 };
-use super::equipment_receipt;
+use super::equipment_receipt::{self, EquipmentPayment};
 use super::financial_receipt;
 use super::household_time_receipt;
 use super::income_receipt;
 use super::installation_decision;
 use super::maintenance_receipt;
 use super::monetary_receipt;
+use super::opening_receipt;
 use super::organizer_collection;
 use super::organizer_support;
 use super::organizer_time;
@@ -24,9 +26,14 @@ use super::workforce_receipt;
 use super::AgencyPaidReceipt;
 use crate::public_venue::AdmittedPublicVenueSource;
 use babylon_graph::stable_element::StableElementResolver;
+use babylon_material_circuit::AdjustmentReceipt;
 use babylon_material_circuit::AgencyObservationFundingReceipt;
 use babylon_material_circuit::CompanyBasisMovement;
 use babylon_material_circuit::HouseholdLifecycleReceipt;
+use babylon_material_circuit::HouseholdTierReceipt;
+use babylon_material_circuit::HouseholdWantReceipt;
+use babylon_material_circuit::MarketClearingReceipt;
+use babylon_material_circuit::PublicProgramReceipt;
 use babylon_material_circuit::ResidentWorkforceAttrition;
 use babylon_practice_contract::CityPdCaseSource;
 use babylon_practice_contract::OrganizerPartnerFacts;
@@ -1872,29 +1879,57 @@ macro_rules! encode_receipt_family_rows {
                 &$source.resident_workforce_attrition,
                 &mut $bytes,
             ),
+            41 => opening_receipt::encode_markets(&$source.market_clearings, $tick, &mut $bytes)?,
+            42 => opening_receipt::encode_wants(&$source.household_wants, $tick, &mut $bytes)?,
+            43 => opening_receipt::encode_tiers(&$source.household_tiers, $tick, &mut $bytes)?,
+            44 => opening_receipt::encode_programs(&$source.public_programs, $tick, &mut $bytes)?,
+            45 => adjustment_receipt::encode(&$source.adjustments, $tick, &mut $bytes)?,
             _ => unreachable!("the material receipt family tags are closed"),
         }
     };
+}
+
+/// Whether the transition comes from a world whose records format 22 cannot carry: a catalog with a market
+/// policy, or a state with the public-program extension. Such a world writes format 23 in every period.
+fn writes_opening_records(
+    catalog: &MaterialCatalog,
+    transition: &MaterialCircuitTransition,
+) -> bool {
+    catalog.market_clearing.is_some() || transition.state.has_public_program_extension()
 }
 
 fn company_receipt_format(
     catalog: &MaterialCatalog,
     transition: &MaterialCircuitTransition,
 ) -> Result<MaterialReceiptFormat, MaterialWorldError> {
-    // The stored records do not yet carry a budget in proportion, a program or a layoff record; a
-    // later change teaches the register, its stored records and its projections.
-    if transition.state.has_public_program_extension() || !transition.public_programs.is_empty() {
+    let opening = writes_opening_records(catalog, transition);
+    // Formats 20 to 22 carry no program, market, want, tier or adjustment row; a world that writes them
+    // and has one is refused, as it always was.
+    let has_opening_rows = !transition.public_programs.is_empty()
+        || !transition.market_clearings.is_empty()
+        || !transition.household_wants.is_empty()
+        || !transition.household_tiers.is_empty()
+        || !transition.adjustments.is_empty();
+    if has_opening_rows && !opening {
         return Err(MaterialWorldError::Wire);
     }
-    let format = if super::lifecycle_receipt::validate_close(
+    // No format carries what the orders of a period did (ADR323); the tick gives a close none.
+    if !transition.orders.is_empty() {
+        return Err(MaterialWorldError::Wire);
+    }
+    let lifecycle = super::lifecycle_receipt::validate_close(
         &transition.state,
         &transition.household_lifecycle,
-    )? {
+    )?;
+    let company = lifecycle || !catalog.company_payouts.is_empty();
+    let format = if opening {
+        MaterialReceiptFormat::OpeningRecords
+    } else if lifecycle {
         MaterialReceiptFormat::HouseholdLifecycle
-    } else if catalog.company_payouts.is_empty() {
-        MaterialReceiptFormat::Site
-    } else {
+    } else if company {
         MaterialReceiptFormat::Company
+    } else {
+        MaterialReceiptFormat::Site
     };
     let expected_claims = catalog.company_payouts.iter().flat_map(|c| {
         c.claims
@@ -1908,25 +1943,90 @@ fn company_receipt_format(
     {
         return Err(MaterialWorldError::Wire);
     }
-    // The stored records do not yet carry the market's receipt; a later change teaches them.
-    if !transition.market_clearings.is_empty() {
-        return Err(MaterialWorldError::Wire);
-    }
-    // Nor do they carry the tiers' records; any period of a catalog with wants has both, so this also
-    // covers the rows wants add to other families (fulfillments, handling, transfers, performance).
-    if !transition.household_wants.is_empty() || !transition.household_tiers.is_empty() {
-        return Err(MaterialWorldError::Wire);
-    }
-    if format != MaterialReceiptFormat::Site {
+    if company {
+        // Advances are paid only where the catalog asks for them beside equipment paid at delivery.
+        let advances = catalog
+            .market_clearing
+            .as_ref()
+            .filter(|policy| policy.equipment_advance_at_order && policy.equipment_paid_at_delivery)
+            .map(|_| equipment_receipt::advances(&transition.investment));
         super::basis_receipt::validate(
             &transition.company_basis,
             &transition.income,
             &transition.money_transfers,
+            advances.as_ref(),
         )?;
     } else if !transition.company_basis.is_empty() {
         return Err(MaterialWorldError::Wire);
     }
     Ok(format)
+}
+
+/// The families of format 23 and the families their rows explain.
+struct OpeningRecords<'a> {
+    markets: &'a [MarketClearingReceipt],
+    wants: &'a [HouseholdWantReceipt],
+    tiers: &'a [HouseholdTierReceipt],
+    programs: &'a [PublicProgramReceipt],
+    adjustments: &'a [AdjustmentReceipt],
+    members: &'a [StaffingMemberReceipt],
+    prices: &'a [PriceReceipt],
+    service_markets: &'a [ServiceMarketReceipt],
+    demand: &'a [HouseholdDemandReceipt],
+    investment: &'a [InvestmentReceipt],
+    money: &'a [MoneyTransferReceipt],
+    /// When the money of an equipment order leaves its buyer.
+    payment: EquipmentPayment,
+    /// Whether an account's product may have several sellers (the opening's shares).
+    several_sellers: bool,
+    /// Whether the world has a market policy: its providers plan what their buyers could pay for.
+    priced: bool,
+}
+
+impl<'a> OpeningRecords<'a> {
+    /// The rows of a transition, under the rules its catalog's market policy asks for.
+    fn of_transition(catalog: &MaterialCatalog, transition: &'a MaterialCircuitTransition) -> Self {
+        let policy = catalog.market_clearing.as_ref();
+        Self {
+            markets: &transition.market_clearings,
+            wants: &transition.household_wants,
+            tiers: &transition.household_tiers,
+            programs: &transition.public_programs,
+            adjustments: &transition.adjustments,
+            members: &transition.staffing_members,
+            prices: &transition.prices,
+            service_markets: &transition.service_markets,
+            demand: &transition.household_demand,
+            investment: &transition.investment,
+            money: &transition.money_transfers,
+            payment: if policy.is_some_and(|policy| policy.equipment_paid_at_delivery) {
+                EquipmentPayment::AtDelivery
+            } else {
+                EquipmentPayment::AtOrder
+            },
+            several_sellers: policy.is_some_and(|policy| !policy.household_shares.is_empty()),
+            priced: policy.is_some(),
+        }
+    }
+}
+
+/// The joins of the opening's records: each family's keys, the moves against the member receipts, every
+/// held price that moved against the rests and raises, the demand rows' order and the money of the
+/// equipment orders. A register of formats 20 to 22 has none of the new rows, and its prices, demand rows
+/// and orders are held to the rules they always had.
+fn validate_opening_records(records: &OpeningRecords<'_>) -> Result<(), MaterialWorldError> {
+    recurring_receipt::validate_demand_order(records.demand, records.several_sellers)?;
+    equipment_receipt::validate_investment(records.investment, records.money, records.payment)?;
+    opening_receipt::validate(
+        records.markets,
+        records.wants,
+        records.tiers,
+        records.programs,
+    )?;
+    adjustment_receipt::validate(records.adjustments, records.members)?;
+    let rests = Rests::new(records.adjustments)?;
+    recurring_receipt::validate_held(records.prices, &rests)?;
+    service_receipt::validate_held(records.service_markets, &rests, records.priced)
 }
 
 fn receipt_families(
@@ -1980,13 +2080,18 @@ fn receipt_families(
             transition.company_basis.len(),
             transition.household_lifecycle.len(),
             transition.resident_workforce_attrition.len(),
+            transition.market_clearings.len(),
+            transition.household_wants.len(),
+            transition.household_tiers.len(),
+            transition.public_programs.len(),
+            transition.adjustments.len(),
         ])
         .zip(format.widths().iter().copied())
         .collect();
     if families
         .iter()
         .enumerate()
-        .any(|(index, (count, _))| *count > receipt_row_limit(index))
+        .any(|(index, (count, _))| *count > format.row_limit(index))
     {
         return Err(MaterialWorldError::ByteLimit);
     }
@@ -2088,7 +2193,6 @@ pub fn encode_material_receipts(
         &transition.production,
         &transition.income,
     )?;
-    equipment_receipt::validate_investment(&transition.investment, &transition.money_transfers)?;
     installation_decision::validate(&transition.installation_decisions, &transition.installation)?;
     income_receipt::validate_order(&transition.income)?;
     aid_receipt::validate(&transition.aid, tick)?;
@@ -2108,6 +2212,7 @@ pub fn encode_material_receipts(
         &transition.distributions,
         &transition.contributions,
         &transition.company_distributions,
+        &transition.public_programs,
         &transition.money_transfers,
     )?;
     service_receipt::validate_order(
@@ -2129,6 +2234,7 @@ pub fn encode_material_receipts(
         &transition.production_plans,
         &transition.prices,
     )?;
+    validate_opening_records(&OpeningRecords::of_transition(catalog, transition))?;
     household_time_receipt::validate(
         &transition.household_time,
         &transition.member_labor_use,
@@ -2185,6 +2291,17 @@ pub struct MaterialTickReceipts {
     pub local_fulfillments: Vec<babylon_material_circuit::LocalRetailFulfillmentReceipt>,
     pub local_transfers: Vec<babylon_material_circuit::LocalTransferReceipt>,
     pub maintenance: Option<MaintenanceReceipt>,
+    /// The market's receipt: one row a market that was short (format 23).
+    pub market_clearings: Vec<MarketClearingReceipt>,
+    /// What each household account wanted and bought beyond its needs (format 23).
+    pub household_wants: Vec<HouseholdWantReceipt>,
+    /// Each account's wants summed by tier (format 23).
+    pub household_tiers: Vec<HouseholdTierReceipt>,
+    /// What each public program owed and paid each recipient (format 23).
+    pub public_programs: Vec<PublicProgramReceipt>,
+    /// What the adjustment rules did, in the order they acted (format 23). The moves between places are
+    /// here: `staffing_members` closes each member before them.
+    pub adjustments: Vec<AdjustmentReceipt>,
 }
 
 /// Shared handle to one immutable committed receipt family.
@@ -2294,6 +2411,11 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         local_fulfillments: Vec::new(),
         local_transfers: Vec::new(),
         maintenance: None,
+        market_clearings: Vec::new(),
+        household_wants: Vec::new(),
+        household_tiers: Vec::new(),
+        public_programs: Vec::new(),
+        adjustments: Vec::new(),
     };
     for (index, &width) in format.widths().iter().enumerate() {
         let tag = u8::try_from(index + 1).map_err(|_| MaterialWorldError::Arithmetic)?;
@@ -2301,7 +2423,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
             return Err(MaterialWorldError::Wire);
         }
         let count = usize::try_from(cursor.u64()?).map_err(|_| MaterialWorldError::ByteLimit)?;
-        if count > receipt_row_limit(usize::from(tag - 1)) {
+        if count > format.row_limit(usize::from(tag - 1)) {
             return Err(MaterialWorldError::ByteLimit);
         }
         if tag == 10 && count > 1 {
@@ -2352,17 +2474,39 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
             36 => result.collections.try_reserve_exact(count),
             37 => result.agency_paid.try_reserve_exact(count),
             39 => result.company_basis.try_reserve_exact(count),
-            38 if count > 0 || format == MaterialReceiptFormat::HouseholdLifecycle => {
+            38 if count > 0 || format.carries_lifecycle() => {
                 result.company_distributions.try_reserve_exact(count)
             }
             41 => result.resident_workforce_attrition.try_reserve_exact(count),
             40 if count > 0 => result.household_lifecycle.try_reserve_exact(count),
+            // Under format 23 a world without a lifecycle book has no lifecycle row.
+            40 if format.carries_opening_records() => Ok(()),
+            42 => result.market_clearings.try_reserve_exact(count),
+            43 => result.household_wants.try_reserve_exact(count),
+            44 => result.household_tiers.try_reserve_exact(count),
+            45 => result.public_programs.try_reserve_exact(count),
+            46 => result.adjustments.try_reserve_exact(count),
 
             _ => return Err(MaterialWorldError::Wire),
         }
         .map_err(|_| MaterialWorldError::Allocation)?;
         for _ in 0..count {
             match tag {
+                42 => result
+                    .market_clearings
+                    .push(opening_receipt::decode_market(&mut cursor, resolve_tick)?),
+                43 => result
+                    .household_wants
+                    .push(opening_receipt::decode_want(&mut cursor, resolve_tick)?),
+                44 => result
+                    .household_tiers
+                    .push(opening_receipt::decode_tier(&mut cursor, resolve_tick)?),
+                45 => result
+                    .public_programs
+                    .push(opening_receipt::decode_program(&mut cursor, resolve_tick)?),
+                46 => result
+                    .adjustments
+                    .push(adjustment_receipt::decode(&mut cursor, resolve_tick)?),
                 41 => result
                     .resident_workforce_attrition
                     .push(super::lifecycle_receipt::decode_attrition(&mut cursor)?),
@@ -2511,10 +2655,13 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
                         unit_id: UnitId::from_bytes(cursor.take()?),
                         quantity: cursor.positive()?,
                     };
-                    if result
-                        .local_fulfillments
-                        .last()
-                        .is_some_and(|prior| prior.order_id >= row.order_id)
+                    // A market that clears by price hands over in the order it served its buyers; format 23
+                    // holds each order to one hand-over after the family is read.
+                    if !format.carries_opening_records()
+                        && result
+                            .local_fulfillments
+                            .last()
+                            .is_some_and(|prior| prior.order_id >= row.order_id)
                     {
                         return Err(MaterialWorldError::Wire);
                     }
@@ -2615,7 +2762,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
                 28 => result
                     .staffing_members
                     .push(workforce_receipt::decode_staffing(
-                        format == MaterialReceiptFormat::HouseholdLifecycle,
+                        format.carries_lifecycle(),
                         &mut cursor,
                         resolve_tick,
                     )?),
@@ -2633,6 +2780,14 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         }
     }
     if cursor.position != bytes.len() {
+        return Err(MaterialWorldError::Wire);
+    }
+    let handed_over: BTreeSet<_> = result
+        .local_fulfillments
+        .iter()
+        .map(|row| row.order_id)
+        .collect();
+    if handed_over.len() != result.local_fulfillments.len() {
         return Err(MaterialWorldError::Wire);
     }
     monetary_receipt::validate_order(&result.wage_accruals, &result.labor_use)?;
@@ -2668,14 +2823,22 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         &result.income,
     )?;
     equipment_receipt::validate_wear(&result.equipment_wear, &result.production, &result.income)?;
-    equipment_receipt::validate_investment(&result.investment, &result.money_transfers)?;
+    let opening = format.carries_opening_records();
     installation_decision::validate(&result.installation_decisions, &result.installation)?;
     income_receipt::validate_order(&result.income)?;
-    if format != MaterialReceiptFormat::Site {
+    // Format 23 is also written by a world without companies or a lifecycle book, which has no basis row.
+    let without_company = opening
+        && result.company_basis.is_empty()
+        && result.company_distributions.is_empty()
+        && result.household_lifecycle.is_empty();
+    if format != MaterialReceiptFormat::Site && !without_company {
+        // A reader without the catalog: format 23 may carry advances, each held to its own rule.
+        let advances = opening.then(|| equipment_receipt::advances(&result.investment));
         super::basis_receipt::validate(
             &result.company_basis,
             &result.income,
             &result.money_transfers,
+            advances.as_ref(),
         )?;
     }
     aid_receipt::validate(&result.aid, resolve_tick)?;
@@ -2693,6 +2856,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         &result.distributions,
         &result.contributions,
         &result.company_distributions,
+        &result.public_programs,
         &result.money_transfers,
     )?;
     service_receipt::validate_order(
@@ -2714,6 +2878,27 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         &result.production_plans,
         &result.prices,
     )?;
+    validate_opening_records(&OpeningRecords {
+        markets: &result.market_clearings,
+        wants: &result.household_wants,
+        tiers: &result.household_tiers,
+        programs: &result.public_programs,
+        adjustments: &result.adjustments,
+        members: &result.staffing_members,
+        prices: &result.prices,
+        service_markets: &result.service_markets,
+        demand: &result.household_demand,
+        investment: &result.investment,
+        money: &result.money_transfers,
+        // A reader without the catalog: format 23 may carry each mend, held to its own rule.
+        payment: if opening {
+            EquipmentPayment::Either
+        } else {
+            EquipmentPayment::AtOrder
+        },
+        several_sellers: opening,
+        priced: opening,
+    })?;
     household_time_receipt::validate(
         &result.household_time,
         &result.member_labor_use,

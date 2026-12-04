@@ -7,8 +7,8 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, CapitalContributionReceipt, CashTransferPurpose, CompanyDistributionReceipt,
     CompanyId, ContributionId, DistributionReceipt, MoneyLocation, MoneyTransferPurpose,
-    MoneyTransferReceipt, PublicAccountId, PublicBudgetReceipt, PublicTransferTreatment, SiteId,
-    TaxBasis, TaxReceipt,
+    MoneyTransferReceipt, PublicAccountId, PublicBudgetReceipt, PublicProgramReceipt,
+    PublicTransferTreatment, SiteId, TaxBasis, TaxReceipt,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -274,6 +274,7 @@ pub(super) fn validate(
     distributions: &[DistributionReceipt],
     contributions: &[CapitalContributionReceipt],
     companies: &[CompanyDistributionReceipt],
+    programs: &[PublicProgramReceipt],
     money: &[MoneyTransferReceipt],
 ) -> Result<()> {
     ordered(public, |r| {
@@ -306,6 +307,21 @@ pub(super) fn validate(
             (1, AccountId::Public(r.public_account), r.recipient),
             r.paid,
         )?;
+    }
+    // A program receipt explains what its public account paid its recipient; one that paid nothing
+    // explains no transfer.
+    for r in programs {
+        if r.paid.micro_units() != 0 {
+            accumulate(
+                &mut expected,
+                (
+                    1,
+                    AccountId::Public(r.public_account),
+                    AccountId::Household(r.recipient),
+                ),
+                r.paid,
+            )?;
+        }
     }
     for r in taxes {
         accumulate(

@@ -1,0 +1,656 @@
+//! The class reading on a small authored hypergraph: one workplace, one company, three
+//! households of one place, and the six class relations of that place.
+#![allow(
+    clippy::float_cmp,
+    reason = "these comparisons pin exact integer amounts carried in f64 slots"
+)]
+
+use super::{ClassReadingEffects, ClassReadingError, ClassReceipts, CLASS_READING_ID};
+use crate::company_graph;
+use crate::material_staffing::{
+    HouseholdNodeBinding, StaffingComposition, StaffingEffectContext, StaffingMemberNodeBinding,
+    StaffingNodeBinding,
+};
+use babylon_bsl::scenario;
+use babylon_bsl::typecheck::TypeEnv;
+use babylon_bsl::types::EnumRegistry;
+use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
+use babylon_graph::state_hash::CanonicalState;
+use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
+use babylon_kernel::currency::Currency;
+use babylon_kernel::economic_location::EconomicLocation;
+use babylon_material_circuit::{
+    AccountId, CompanyDistributionReceipt, CompanyId, FinalDemandPrincipalId, LaborCompensation,
+    MemberLaborUseReceipt, ProcessId, PublicAccountId, PublicBudgetReceipt,
+    PublicTransferTreatment, ShiftId, SiteId, StaffingMemberBinding, StaffingMemberId,
+    StaffingMemberReceipt, StaffingPolicy, StaffingPoolBinding, StaffingPoolId, StaffingWorkSource,
+    UnitId, WageAccrualReceipt,
+};
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+
+const SCOPE: &str = "class/fixture";
+const RELATIONS: [&str; 6] = [
+    "PROLETARIAT",
+    "LABOUR_ARISTOCRACY",
+    "LABOUR_RESERVE",
+    "LUMPEN",
+    "OWNERSHIP",
+    "PUBLIC_REVENUE",
+];
+const HOMES: [&str; 3] = ["home-a", "home-b", "home-c"];
+/// A household abroad: in no place of the country, so in no class hyperedge.
+const ABROAD: &str = "home-abroad";
+
+fn company() -> CompanyId {
+    CompanyId::from_bytes([7; 32])
+}
+
+fn company_name() -> String {
+    let StableElementKey::Node { local_name, .. } = company_graph::company_key(SCOPE, company())
+    else {
+        unreachable!("a company key is a node key");
+    };
+    local_name
+}
+
+fn principal(home: &str) -> FinalDemandPrincipalId {
+    if home == ABROAD {
+        return FinalDemandPrincipalId::from_bytes([20; 32]);
+    }
+    let index = HOMES
+        .iter()
+        .position(|name| *name == home)
+        .expect("the fixture names one of its homes");
+    FinalDemandPrincipalId::from_bytes([u8::try_from(index).expect("three homes") + 10; 32])
+}
+
+fn site() -> SiteId {
+    SiteId::from_bytes([1; 32])
+}
+
+fn declarations() -> String {
+    "(defvocabulary NodeType (BUSINESS HOUSEHOLD COMPANY SOCIAL_CLASS))
+     (defvocabulary HyperedgeType (WORKFORCE OWNERS CLASS))
+     (defenum ClassRelation (PROLETARIAT LABOUR_ARISTOCRACY LABOUR_RESERVE LUMPEN OWNERSHIP PUBLIC_REVENUE))
+     (deffield workforce/employed int extensive :member NodeType/HOUSEHOLD)
+     (deffield workforce/reserve int extensive :member NodeType/HOUSEHOLD)
+     (deffield workforce/hours real extensive :member NodeType/HOUSEHOLD)
+     (deffield workforce/wages real extensive :member NodeType/HOUSEHOLD)
+     (deffield owners/distributions real extensive :member NodeType/HOUSEHOLD)
+     (deffield class/relation enum ClassRelation)
+     (deffield class/county-fips int extensive)
+     (deffield class/persons int extensive :member NodeType/HOUSEHOLD)
+     (deffield class/hours real extensive :member NodeType/HOUSEHOLD)
+     (deffield class/income real extensive :member NodeType/HOUSEHOLD)"
+        .to_owned()
+}
+
+fn class_layer() -> String {
+    let mut text = format!(
+        "(hyperedge plant-workforce HyperedgeType/WORKFORCE (members plant
+           (member NodeType/HOUSEHOLD home-a (workforce/employed 0) (workforce/reserve 0)
+             (workforce/hours 0) (workforce/wages 0))
+           (member NodeType/HOUSEHOLD home-b (workforce/employed 0) (workforce/reserve 0)
+             (workforce/hours 0) (workforce/wages 0))))
+         (hyperedge firm-owners HyperedgeType/OWNERS (members {company}
+           (member NodeType/HOUSEHOLD home-a (owners/distributions 0))))",
+        company = company_name()
+    );
+    for relation in RELATIONS {
+        let tag = relation.to_lowercase().replace('_', "-");
+        write!(
+            text,
+            "\n(hyperedge class-{tag} HyperedgeType/CLASS (members"
+        )
+        .expect("writing to a string cannot fail");
+        for home in HOMES {
+            write!(
+                text,
+                " (member NodeType/HOUSEHOLD {home} (class/persons 0) (class/hours 0) \
+                 (class/income 0))"
+            )
+            .expect("writing to a string cannot fail");
+        }
+        write!(
+            text,
+            "))\n(hyperedge-attr class-{tag} class/relation ClassRelation/{relation})\
+             \n(hyperedge-attr class-{tag} class/county-fips 26163)"
+        )
+        .expect("writing to a string cannot fail");
+    }
+    text
+}
+
+/// Whether the fixture graph carries the class hypergraph.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Layer {
+    Class,
+    Absent,
+}
+
+struct Fixture {
+    graph: HypergraphStore,
+    types: TypeEnv,
+    enums: EnumRegistry,
+    resolver: StableElementResolver,
+}
+
+impl Fixture {
+    fn new(layer: Layer) -> Self {
+        let source = format!(
+            "(scenario {SCOPE} {declarations}
+               (node plant NodeType/BUSINESS) (node {company} NodeType/COMPANY)
+               (node home-a NodeType/HOUSEHOLD) (node home-b NodeType/HOUSEHOLD)
+               (node home-c NodeType/HOUSEHOLD) (node {ABROAD} NodeType/HOUSEHOLD) {layer})",
+            declarations = declarations(),
+            company = company_name(),
+            layer = if layer == Layer::Class {
+                class_layer()
+            } else {
+                String::new()
+            },
+        );
+        let mut graph = HypergraphStore::new();
+        let loaded =
+            scenario::load_scenario(&source, &mut graph).expect("the authored scenario compiles");
+        let resolver = StableElementResolver::seal(
+            &graph,
+            &loaded.id,
+            &loaded.node_content_ids,
+            &loaded.hyperedge_content_ids,
+        )
+        .expect("the fixture seals");
+        Self {
+            graph,
+            types: TypeEnv {
+                membership_fields: loaded.membership_fields,
+                fields: loaded.fields,
+                exemptions: &[],
+            },
+            enums: loaded.enums,
+            resolver,
+        }
+    }
+
+    fn read(&mut self, receipts: &Period) -> Result<ClassReadingEffects, ClassReadingError> {
+        super::apply_class_reading(
+            &mut self.graph,
+            StaffingEffectContext {
+                types: &self.types,
+                enums: &self.enums,
+                resolver: &self.resolver,
+            },
+            &composition(),
+            receipts.view(),
+        )
+    }
+
+    fn node(&self, name: &str) -> NodeId {
+        self.resolver
+            .node_handle_by_local_name(name)
+            .expect("the fixture names its nodes")
+    }
+
+    fn hyperedge(&self, kind: &str, contains: NodeId) -> Vec<HyperedgeId> {
+        self.graph
+            .hyperedges_of(contains, kind)
+            .expect("the fixture node exists")
+    }
+
+    fn membership(&self, hyperedge: HyperedgeId, home: &str, field: &str) -> f64 {
+        self.graph
+            .membership_attribute(hyperedge, self.node(home), field)
+            .expect("the fixture membership carries the field")
+    }
+
+    fn workforce(&self, home: &str, field: &str) -> f64 {
+        let plant = self.node("plant");
+        let [edge] = self.hyperedge("WORKFORCE", plant)[..] else {
+            panic!("the plant has one workforce");
+        };
+        self.membership(edge, home, field)
+    }
+
+    /// The three class amounts of one home in one relation.
+    fn class(&self, relation: usize, home: &str) -> [f64; 3] {
+        let edge = self.hyperedge("CLASS", self.node(home))[relation];
+        ["class/persons", "class/hours", "class/income"]
+            .map(|field| self.membership(edge, home, field))
+    }
+
+    /// Every class amount of every home, by relation and home.
+    fn classes(&self) -> BTreeMap<(usize, &'static str), [f64; 3]> {
+        let mut amounts = BTreeMap::new();
+        for relation in 0..RELATIONS.len() {
+            for home in HOMES {
+                amounts.insert((relation, home), self.class(relation, home));
+            }
+        }
+        amounts
+    }
+}
+
+fn member_id(home: &str) -> StaffingMemberId {
+    StaffingMemberId::from_bytes(principal(home).as_bytes())
+}
+
+fn member(home: &str, force: u64) -> StaffingMemberBinding {
+    StaffingMemberBinding::try_new(
+        member_id(home),
+        principal(home),
+        "county:26163"
+            .parse::<EconomicLocation>()
+            .expect("the fixture county parses"),
+        force,
+    )
+    .expect("the fixture member is admitted")
+}
+
+fn node_key(name: &str) -> StableElementKey {
+    StableElementKey::Node {
+        scenario: SCOPE.to_owned(),
+        local_name: name.to_owned(),
+    }
+}
+
+fn composition() -> StaffingComposition {
+    let pool = StaffingPoolBinding::try_new(
+        StaffingPoolId::from_bytes([1; 32]),
+        site(),
+        UnitId::from_bytes([9; 32]),
+        10,
+        StaffingPolicy::one_period(160).expect("the fixture policy is admitted"),
+        vec![StaffingWorkSource::Production(ProcessId::from_bytes(
+            [2; 32],
+        ))],
+    )
+    .expect("the fixture pool is admitted");
+    let members = ["home-a", "home-b"]
+        .into_iter()
+        .zip([6, 4])
+        .map(|(home, force)| {
+            StaffingMemberNodeBinding::try_new(
+                node_key(&format!("{home}-cell")),
+                member(home, force),
+            )
+            .expect("the fixture cell is admitted")
+        })
+        .collect();
+    StaffingComposition::try_new(vec![StaffingNodeBinding::try_new(
+        node_key("plant"),
+        pool,
+        members,
+    )
+    .expect("the fixture workplace is admitted")])
+    .expect("the fixture composition is admitted")
+    .with_households(
+        HOMES
+            .iter()
+            .chain([&ABROAD])
+            .map(|home| {
+                HouseholdNodeBinding::try_new(principal(home), node_key(home))
+                    .expect("the fixture household is admitted")
+            })
+            .collect(),
+    )
+    .expect("the fixture households are admitted")
+}
+
+fn money(micro_units: i128) -> Currency {
+    Currency::from_micro_units(micro_units)
+}
+
+/// One period's receipts: per home (employed, reserve, attended hours, wage micro-units),
+/// home-a's distribution and home-c's public transfer.
+struct Period {
+    staffing: Vec<StaffingMemberReceipt>,
+    labor: Vec<MemberLaborUseReceipt>,
+    wages: Vec<WageAccrualReceipt>,
+    distributions: Vec<CompanyDistributionReceipt>,
+    budgets: Vec<PublicBudgetReceipt>,
+}
+
+impl Period {
+    fn new(
+        period: u64,
+        cells: [(&'static str, u64, u64, u64, i128); 2],
+        distribution: i128,
+        transfer: i128,
+    ) -> Self {
+        let mut result = Self {
+            staffing: vec![],
+            labor: vec![],
+            wages: vec![],
+            distributions: vec![],
+            budgets: vec![],
+        };
+        for (home, employed, reserve, hours, wages) in cells {
+            result.staffing.push(StaffingMemberReceipt {
+                period,
+                pool_id: StaffingPoolId::from_bytes([1; 32]),
+                site_id: site(),
+                unit_id: UnitId::from_bytes([9; 32]),
+                member: member(home, employed + reserve),
+                hours_per_person: 160,
+                opening_employed: employed,
+                opening_reserve: reserve,
+                hires: 0,
+                separations: 0,
+                closing_employed: employed,
+                closing_reserve: reserve,
+                next_opening_hours: employed * 160,
+            });
+            let rate = money(wages / i128::from(hours.max(1)));
+            result.labor.push(MemberLaborUseReceipt {
+                member_id: member_id(home),
+                site_id: site(),
+                unit_id: UnitId::from_bytes([9; 32]),
+                payee: principal(home),
+                compensation: LaborCompensation::Wage(rate),
+                period,
+                available_hours: hours + 5,
+                planned_hours: hours + 5,
+                unplanned_hours: 0,
+                attended_hours: hours,
+                // Unfunded planned hours were never on the clock, so the reading leaves them out.
+                unattended_hours: 5,
+                production_hours: 0,
+                handling_hours: 0,
+                maintenance_hours: 0,
+                installation_hours: 0,
+                idle_hours: hours,
+                accrued_wages: money(wages),
+                production_wages: money(0),
+                handling_wages: money(0),
+                maintenance_wages: money(0),
+                installation_wages: money(0),
+                idle_wages: money(wages),
+            });
+            result.wages.push(WageAccrualReceipt {
+                shift: ShiftId::from_bytes(principal(home).as_bytes()),
+                employer: AccountId::Site(site()),
+                payee: AccountId::Household(principal(home)),
+                period,
+                obligated_hours: hours,
+                amount: money(wages),
+            });
+        }
+        result.distributions.push(CompanyDistributionReceipt {
+            period,
+            company: company(),
+            beneficiary: AccountId::Household(principal("home-a")),
+            weight: 1,
+            total_weight: 2,
+            eligible_earnings: money(distribution * 2),
+            protected_contributions: money(0),
+            declared: money(distribution),
+            paid: money(distribution),
+        });
+        // A distribution to a company account is not a household's revenue.
+        result.distributions.push(CompanyDistributionReceipt {
+            period,
+            company: company(),
+            beneficiary: AccountId::Company(CompanyId::from_bytes([8; 32])),
+            weight: 1,
+            total_weight: 2,
+            eligible_earnings: money(distribution * 2),
+            protected_contributions: money(0),
+            declared: money(distribution),
+            paid: money(distribution),
+        });
+        result.budgets.push(PublicBudgetReceipt {
+            period,
+            public_account: PublicAccountId::from_bytes([3; 32]),
+            recipient: AccountId::Household(principal("home-c")),
+            treatment: PublicTransferTreatment::HouseholdIncomeSupport,
+            priority: 1,
+            requested: money(transfer),
+            paid: money(transfer),
+            unfunded: money(0),
+        });
+        result
+    }
+
+    fn first() -> Self {
+        Self::new(
+            1,
+            [
+                ("home-a", 5, 1, 800, 16_000_000_000),
+                ("home-b", 2, 2, 320, 6_400_000_000),
+            ],
+            3_000_000_000,
+            1_500_000_000,
+        )
+    }
+
+    fn second() -> Self {
+        Self::new(
+            2,
+            [
+                ("home-a", 6, 0, 960, 19_200_000_000),
+                ("home-b", 1, 3, 160, 3_200_000_000),
+            ],
+            0,
+            2_500_000_000,
+        )
+    }
+
+    fn view(&self) -> ClassReceipts<'_> {
+        ClassReceipts {
+            staffing_members: &self.staffing,
+            member_labor_use: &self.labor,
+            wage_accruals: &self.wages,
+            company_distributions: &self.distributions,
+            public_budgets: &self.budgets,
+        }
+    }
+}
+
+#[allow(
+    clippy::cast_precision_loss,
+    reason = "the fixture's amounts are far below 2^53, so each is exact in f64"
+)]
+fn exact(value: i128) -> f64 {
+    value as f64
+}
+
+#[test]
+fn each_relation_reads_its_own_receipts_and_conserves_them() {
+    let mut fixture = Fixture::new(Layer::Class);
+    let period = Period::first();
+    let effects = fixture.read(&period).expect("a well-formed period is read");
+    assert_eq!(fixture.workforce("home-a", "workforce/employed"), 5.0);
+    assert_eq!(fixture.workforce("home-a", "workforce/reserve"), 1.0);
+    assert_eq!(
+        fixture.workforce("home-a", "workforce/hours"),
+        800.0,
+        "hours on the clock are the attended hours, worked or idle"
+    );
+    assert_eq!(fixture.workforce("home-b", "workforce/reserve"), 2.0);
+
+    let wage_total: i128 = period.wages.iter().map(|r| r.amount.micro_units()).sum();
+    let read_wages: f64 = ["home-a", "home-b"]
+        .iter()
+        .map(|home| fixture.workforce(home, "workforce/wages"))
+        .sum();
+    assert_eq!(
+        read_wages,
+        exact(wage_total),
+        "wages are conserved in micro-units"
+    );
+
+    let firm = fixture.node(&company_name());
+    let [owners] = fixture.hyperedge("OWNERS", firm)[..] else {
+        panic!("the firm has one owners hyperedge");
+    };
+    let household_distributions: i128 = period
+        .distributions
+        .iter()
+        .filter(|r| matches!(r.beneficiary, AccountId::Household(_)))
+        .map(|r| r.paid.micro_units())
+        .sum();
+    assert_eq!(
+        fixture.membership(owners, "home-a", "owners/distributions"),
+        exact(household_distributions)
+    );
+
+    let classes = fixture.classes();
+    let total = |relation: usize, slot: usize| -> f64 {
+        HOMES
+            .iter()
+            .map(|home| classes[&(relation, *home)][slot])
+            .sum()
+    };
+    let reserve: u64 = period.staffing.iter().map(|r| r.closing_reserve).sum();
+    assert_eq!(total(2, 0), exact(i128::from(reserve)), "reserve persons");
+    assert_eq!(
+        total(2, 1) + total(2, 2),
+        0.0,
+        "the reserve has no hours or income"
+    );
+    assert_eq!(
+        total(4, 2),
+        exact(household_distributions),
+        "ownership income"
+    );
+    assert_eq!(
+        total(4, 0),
+        0.0,
+        "ownership is a money relation with no persons"
+    );
+    let transfers: i128 = period.budgets.iter().map(|r| r.paid.micro_units()).sum();
+    assert_eq!(total(5, 2), exact(transfers), "public revenue income");
+    for relation in [0, 1, 3] {
+        for slot in 0..3 {
+            assert_eq!(
+                total(relation, slot),
+                0.0,
+                "{} waits for a later piece, so it reads zero",
+                RELATIONS[relation]
+            );
+        }
+    }
+    assert!(
+        !effects.writes().is_empty()
+            && effects
+                .audit_receipts()
+                .iter()
+                .all(|receipt| receipt.rule_id == CLASS_READING_ID),
+        "every amount is a recorded motion of the class reading"
+    );
+}
+
+#[test]
+fn a_period_reads_only_its_own_receipts() {
+    let mut carried = Fixture::new(Layer::Class);
+    carried
+        .read(&Period::first())
+        .expect("the first period is read");
+    carried
+        .read(&Period::second())
+        .expect("the second period is read");
+    let mut fresh = Fixture::new(Layer::Class);
+    fresh
+        .read(&Period::second())
+        .expect("the second period alone is read");
+    assert_eq!(
+        carried.classes(),
+        fresh.classes(),
+        "no class amount carries over from the first period"
+    );
+    assert_eq!(
+        carried.graph.state_hash().expect("hashes"),
+        fresh.graph.state_hash().expect("hashes"),
+        "the whole graph after period two depends only on period two"
+    );
+    assert_eq!(
+        carried.class(4, "home-a"),
+        [0.0, 0.0, 0.0],
+        "a period without distributions leaves ownership outside"
+    );
+}
+
+#[test]
+fn a_graph_without_the_class_layer_is_untouched() {
+    let mut fixture = Fixture::new(Layer::Absent);
+    let before = fixture.graph.state_hash().expect("hashes");
+    let effects = fixture
+        .read(&Period::first())
+        .expect("a graph without the class layer reads nothing");
+    assert!(effects.writes().is_empty() && effects.audit_receipts().is_empty());
+    assert_eq!(fixture.graph.state_hash().expect("hashes"), before);
+}
+
+#[test]
+fn an_amount_with_no_membership_to_carry_it_refuses() {
+    let mut fixture = Fixture::new(Layer::Class);
+    let mut period = Period::first();
+    // home-c has no membership in the plant's workforce.
+    period.wages[0].payee = AccountId::Household(principal("home-c"));
+    let before = fixture.graph.state_hash().expect("hashes");
+    assert_eq!(
+        fixture.read(&period).map(|_| ()),
+        Err(ClassReadingError::Unplaced("WORKFORCE")),
+        "a wage the hypergraph cannot carry would break conservation"
+    );
+    assert_eq!(
+        fixture.graph.state_hash().expect("hashes"),
+        before,
+        "the refusal comes before the first write"
+    );
+}
+
+#[test]
+fn the_same_period_reads_to_the_same_graph() {
+    let mut first = Fixture::new(Layer::Class);
+    let mut second = Fixture::new(Layer::Class);
+    first.read(&Period::first()).expect("read");
+    second.read(&Period::first()).expect("read");
+    assert_eq!(
+        first.graph.state_hash().expect("hashes"),
+        second.graph.state_hash().expect("hashes")
+    );
+}
+
+#[test]
+fn a_large_amount_is_carried_exactly_or_refused() {
+    // A national workplace pays one household group $211,535,643,200 in a period: past 2^53
+    // micro-units, but a whole-dollar amount, so its binary64 value is exact.
+    let large = 211_535_643_200_000_000_i128;
+    let mut fixture = Fixture::new(Layer::Class);
+    let mut period = Period::first();
+    period.wages[0].amount = money(large);
+    fixture
+        .read(&period)
+        .expect("an exactly representable amount is carried");
+    assert_eq!(
+        format!("{:.0}", fixture.workforce("home-a", "workforce/wages")),
+        large.to_string(),
+        "the stored wage is the exact micro-unit amount"
+    );
+    // One micro-unit more has an odd part wider than 53 bits: no binary64 holds it.
+    let mut fixture = Fixture::new(Layer::Class);
+    period.wages[0].amount = money(large + 1);
+    assert_eq!(
+        fixture.read(&period).map(|_| ()),
+        Err(ClassReadingError::Arithmetic),
+        "an amount the slot cannot hold exactly refuses rather than rounds"
+    );
+}
+
+#[test]
+fn a_household_abroad_stands_in_no_place_class() {
+    let mut fixture = Fixture::new(Layer::Class);
+    let mut period = Period::first();
+    period.budgets[0].recipient = AccountId::Household(principal(ABROAD));
+    fixture
+        .read(&period)
+        .expect("a household outside every place is not a class member of any place");
+    let public: f64 = HOMES.iter().map(|home| fixture.class(5, home)[2]).sum();
+    assert_eq!(
+        public, 0.0,
+        "no place's public revenue carries a transfer paid abroad"
+    );
+}

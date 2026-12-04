@@ -1,0 +1,291 @@
+//! The class hypergraph of ADR342: off by default with the shipped bytes, both layers when on.
+use super::super::preset;
+use super::super::{CapturedEconomicCatalog, SourceArtifactKind};
+use super::CLASS_RELATIONS;
+use babylon_bsl::scenario::LoadedScenario;
+use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::stable_element::StableElementResolver;
+use babylon_graph::stable_state;
+use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
+use babylon_kernel::content_digest;
+use babylon_kernel::economic_location::EconomicLocation;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+
+/// The stable graph digest of the shipped national world, computed at 8af0c363 before ADR342.
+const SHIPPED_GRAPH_DIGEST: &str =
+    "a9c35870c9c42d09d603d1674d3d1a874f826471a1aed142aecda4f9aadf31dd";
+
+const DEFINES: &[u8] = include_bytes!("../../../../../content/scenarios/national/defines.toml");
+
+fn shipped() -> CapturedEconomicCatalog {
+    CapturedEconomicCatalog::capture(preset::national_catalog_input(), None)
+        .expect("the shipped roster captures")
+}
+
+fn with_class() -> CapturedEconomicCatalog {
+    let mut defines = DEFINES.to_vec();
+    defines.extend_from_slice(b"\n[class_hypergraph]\nenabled = true\n");
+    let input = preset::national_catalog_input_for(&defines).expect("the setting parses");
+    CapturedEconomicCatalog::capture(input, None).expect("the class world captures")
+}
+
+fn load(catalog: &CapturedEconomicCatalog) -> (HypergraphStore, LoadedScenario) {
+    let mut graph = HypergraphStore::new();
+    let loaded = catalog
+        .load_graph(&mut graph)
+        .expect("the captured catalog hydrates its graph");
+    (graph, loaded)
+}
+
+fn digest(graph: &HypergraphStore, loaded: &LoadedScenario) -> String {
+    let resolver = StableElementResolver::seal(
+        graph,
+        &loaded.id,
+        &loaded.node_content_ids,
+        &loaded.hyperedge_content_ids,
+    )
+    .expect("the hydrated graph seals");
+    let state = stable_state::encode_stable_graph_state(graph, &resolver)
+        .expect("the hydrated graph encodes its stable state");
+    let mut hex = String::new();
+    for byte in content_digest::sha256_of(state.canonical_bytes()) {
+        write!(hex, "{byte:02x}").expect("writing to a string cannot fail");
+    }
+    hex
+}
+
+#[test]
+fn the_shipped_world_keeps_its_graph_with_the_setting_off() {
+    let catalog = shipped();
+    let (graph, loaded) = load(&catalog);
+    for kind in ["WORKFORCE", "OWNERS", "CLASS"] {
+        assert!(
+            !loaded.hyperedge_types.contains_key(kind),
+            "the setting is off, so no {kind} hyperedge is seeded"
+        );
+    }
+    assert_eq!(
+        digest(&graph, &loaded),
+        SHIPPED_GRAPH_DIGEST,
+        "the shipped graph moved with the setting off"
+    );
+}
+
+#[test]
+fn declaring_the_class_vocabulary_moves_the_catalog_identity() {
+    // Declaring the types unconditionally would change the captured declarations, and the
+    // catalog digest covers them. So the declarations are captured only with the setting on.
+    let off = shipped();
+    let on = with_class();
+    assert_ne!(
+        off.source(SourceArtifactKind::GraphDeclarations),
+        on.source(SourceArtifactKind::GraphDeclarations),
+        "the setting on captures the class declarations"
+    );
+    assert_eq!(
+        on.source(SourceArtifactKind::GraphDeclarations),
+        Some(preset::CLASS_STRUCTURE),
+        "the setting on captures exactly the class declarations"
+    );
+    assert_ne!(
+        off.digest, on.digest,
+        "the declarations are part of identity"
+    );
+}
+
+#[test]
+fn the_class_declarations_are_the_company_declarations_and_the_class_block() {
+    let company = std::str::from_utf8(preset::COMPANY_STRUCTURE).expect("text");
+    let class = std::str::from_utf8(preset::CLASS_STRUCTURE).expect("text");
+    let widened = company.replace(
+        "(defvocabulary HyperedgeType (ORGANIZATION_BODY))",
+        "(defvocabulary HyperedgeType (ORGANIZATION_BODY WORKFORCE OWNERS CLASS))",
+    );
+    let head = widened
+        .strip_suffix("))\n")
+        .expect("the company declarations close one scenario");
+    assert!(
+        class.starts_with(head),
+        "the class declarations must not drift from the company declarations"
+    );
+}
+
+/// The household node of each principal, and the staffing cells summed per (workplace, household).
+struct Expected {
+    homes: BTreeMap<String, EconomicLocation>,
+    cells: BTreeMap<(String, String), (u64, u64)>,
+}
+
+fn expected(catalog: &CapturedEconomicCatalog) -> Expected {
+    let scope = catalog.input.scenario_id.as_str();
+    let mut by_principal = BTreeMap::new();
+    let mut homes = BTreeMap::new();
+    for household in &catalog.opening.households {
+        let name = super::super::graph::local(scope, &household.subject)
+            .expect("a household key is local")
+            .to_owned();
+        by_principal.insert(household.principal_id, name.clone());
+        homes.insert(name, household.location);
+    }
+    let mut cells = BTreeMap::new();
+    for pool in &catalog.opening.staffing {
+        let workplace = super::super::graph::local(scope, &pool.workplace)
+            .expect("a workplace is local")
+            .to_owned();
+        for member in &pool.members {
+            let home = by_principal[&member.member.household_id()].clone();
+            let cell: &mut (u64, u64) = cells.entry((workplace.clone(), home)).or_default();
+            cell.0 += member.employed;
+            cell.1 += member.reserve;
+        }
+    }
+    Expected { homes, cells }
+}
+
+fn names(loaded: &LoadedScenario) -> BTreeMap<NodeId, String> {
+    loaded
+        .node_content_ids
+        .iter()
+        .map(|(id, name)| (*id, name.clone()))
+        .collect()
+}
+
+fn read(graph: &HypergraphStore, edge: HyperedgeId, node: NodeId, field: &str) -> f64 {
+    graph
+        .membership_attribute(edge, node, field)
+        .expect("every membership is written whole at the opening")
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one opening is read once and checked layer by layer"
+)]
+fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
+    let catalog = with_class();
+    let expected = expected(&catalog);
+    let (graph, loaded) = load(&catalog);
+    let names = names(&loaded);
+    // Layer 1: one WORKFORCE per staffed workplace, each membership its staffing cells.
+    let workplaces: BTreeSet<_> = expected.cells.keys().map(|(w, _)| w.clone()).collect();
+    let workforces = graph.hyperedges("WORKFORCE");
+    assert_eq!(
+        workforces.len(),
+        workplaces.len(),
+        "one WORKFORCE per staffed workplace"
+    );
+    let mut seen = 0_usize;
+    for edge in workforces {
+        let members = graph
+            .members_of(edge)
+            .expect("a seeded hyperedge lists its members");
+        let business: Vec<_> = members
+            .iter()
+            .filter(|m| graph.node_type_of(**m).expect("a member exists") == "BUSINESS")
+            .collect();
+        assert_eq!(business.len(), 1, "a WORKFORCE holds exactly its workplace");
+        let workplace = names[business[0]].clone();
+        for member in members.iter().filter(|m| **m != *business[0]) {
+            let home = names[member].clone();
+            let (employed, reserve) = expected.cells[&(workplace.clone(), home)];
+            #[allow(
+                clippy::cast_precision_loss,
+                reason = "staffing counts are exact in f64"
+            )]
+            let (employed, reserve) = (employed as f64, reserve as f64);
+            assert!((read(&graph, edge, *member, "workforce/employed") - employed).abs() < 0.5);
+            assert!((read(&graph, edge, *member, "workforce/reserve") - reserve).abs() < 0.5);
+            assert!(read(&graph, edge, *member, "workforce/hours").abs() < f64::EPSILON);
+            assert!(read(&graph, edge, *member, "workforce/wages").abs() < f64::EPSILON);
+            seen += 1;
+        }
+    }
+    assert_eq!(
+        seen,
+        expected.cells.len(),
+        "every staffing cell reaches its WORKFORCE"
+    );
+    // OWNERS: one per company with household claimants, a company and its households.
+    for edge in graph.hyperedges("OWNERS") {
+        let members = graph.members_of(edge).expect("members");
+        let companies = members
+            .iter()
+            .filter(|m| graph.node_type_of(**m).expect("exists") == "COMPANY")
+            .count();
+        assert_eq!(companies, 1, "an OWNERS hyperedge holds one company");
+        assert!(members.len() > 1, "an OWNERS hyperedge holds its owners");
+    }
+    assert!(
+        !graph.hyperedges("OWNERS").is_empty(),
+        "the company world has owners"
+    );
+    // Layer 2: six CLASS hyperedges per place, every household of the place in each.
+    let mut places: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (home, location) in &expected.homes {
+        if let EconomicLocation::County(county) = location {
+            places
+                .entry(county.geoid().to_string())
+                .or_default()
+                .insert(home.clone());
+        }
+    }
+    let classes = graph.hyperedges("CLASS");
+    assert_eq!(classes.len(), places.len() * CLASS_RELATIONS.len());
+    let mut relations: BTreeMap<String, BTreeSet<u64>> = BTreeMap::new();
+    for edge in classes {
+        let fips = graph
+            .hyperedge_attribute(edge, "class/county-fips")
+            .expect("a class names its place");
+        let relation = graph
+            .hyperedge_attribute(edge, "class/relation")
+            .expect("a class names its relation");
+        let place = format!("{fips:05.0}");
+        #[allow(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "an enum ordinal is a small whole number"
+        )]
+        relations
+            .entry(place.clone())
+            .or_default()
+            .insert(relation as u64);
+        let members: BTreeSet<_> = graph
+            .members_of(edge)
+            .expect("members")
+            .iter()
+            .map(|m| names[m].clone())
+            .collect();
+        assert_eq!(
+            members, places[&place],
+            "every household of {place} is in each class"
+        );
+        for member in graph.members_of(edge).expect("members") {
+            for field in ["class/persons", "class/hours", "class/income"] {
+                assert!(
+                    read(&graph, edge, member, field).abs() < f64::EPSILON,
+                    "the opening writes every class amount as zero"
+                );
+            }
+        }
+    }
+    assert!(relations
+        .values()
+        .all(|set| set.len() == CLASS_RELATIONS.len()));
+}
+
+#[test]
+fn the_class_seed_is_deterministic() {
+    let catalog = with_class();
+    let (first, first_loaded) = load(&catalog);
+    let (second, second_loaded) = load(&catalog);
+    assert_eq!(
+        digest(&first, &first_loaded),
+        digest(&second, &second_loaded)
+    );
+    let again = with_class();
+    assert_eq!(
+        catalog.digest, again.digest,
+        "the class world captures to one identity"
+    );
+}

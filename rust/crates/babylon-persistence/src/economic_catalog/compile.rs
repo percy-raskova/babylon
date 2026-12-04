@@ -16,7 +16,7 @@ use babylon_material_circuit::{
     RollingCapacitySupply, SiteLogisticsNode, StockCarryingValue,
 };
 use babylon_tick::material_staffing::{
-    StaffingComposition, StaffingMemberNodeBinding, StaffingNodeBinding,
+    HouseholdNodeBinding, StaffingComposition, StaffingMemberNodeBinding, StaffingNodeBinding,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -396,8 +396,16 @@ fn append_staffing(
                 .map_err(EconomicCatalogError::Staffing)?,
         );
     }
-    let composition =
-        StaffingComposition::try_new(bindings).map_err(EconomicCatalogError::Staffing)?;
+    // The class reading (ADR342) places receipts on these household nodes; staffing ignores them.
+    let households = opening
+        .households
+        .iter()
+        .map(|row| HouseholdNodeBinding::try_new(row.principal_id, row.subject.clone()))
+        .collect::<StdResult<Vec<_>, _>>()
+        .map_err(EconomicCatalogError::Staffing)?;
+    let composition = StaffingComposition::try_new(bindings)
+        .and_then(|composition| composition.with_households(households))
+        .map_err(EconomicCatalogError::Staffing)?;
     Ok((composition, hours))
 }
 fn compile_accounting(

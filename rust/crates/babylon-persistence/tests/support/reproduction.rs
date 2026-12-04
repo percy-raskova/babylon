@@ -14,6 +14,7 @@
 //! micros and printed in thousand millions of dollars with three decimals, rounded toward zero; a share is one
 //! sum over another in parts in ten thousand; ordered maps only.
 use super::country_bench::BenchPeriod;
+use super::earnings::{self, EarningsCarried, EarningsFacts, EarningsPeriod};
 use super::economy_health;
 use super::money_by_holder::{self, HolderFacts, MAKERS, REGIONS};
 use super::money_circuit;
@@ -36,6 +37,8 @@ pub struct ReproductionFacts {
     products: BTreeMap<SiteId, String>,
     /// The workplaces that make a machine.
     equipment_makers: BTreeSet<SiteId>,
+    /// What the readings of the earnings budget hold of the catalog.
+    earnings: EarningsFacts,
 }
 
 impl ReproductionFacts {
@@ -55,6 +58,7 @@ impl ReproductionFacts {
         Self {
             products,
             equipment_makers,
+            earnings: EarningsFacts::read(catalog),
         }
     }
 
@@ -77,6 +81,7 @@ impl ReproductionFacts {
 #[derive(Default)]
 pub struct ReproductionCarried {
     equipment: BTreeSet<OrderId>,
+    earnings: EarningsCarried,
 }
 
 impl ReproductionCarried {
@@ -798,6 +803,24 @@ pub fn close(
     let mut lines = balance_lines(open.period, &sums, paid.unnamed);
     lines.extend(turnover_lines(facts, made, open, stepped));
     lines.extend(circulation_lines(facts, open, &paid));
+    let equipment = rows
+        .iter()
+        .map(|(site, row)| (*site, row.equipment))
+        .collect();
+    let read = EarningsPeriod {
+        period: open.period,
+        cash: &open.cash,
+        outlays: &paid.outlays,
+        equipment: &equipment,
+    };
+    lines.extend(earnings::lines(
+        facts,
+        &made.earnings,
+        &read,
+        stepped,
+        state,
+        &mut carried.earnings,
+    ));
     lines
 }
 

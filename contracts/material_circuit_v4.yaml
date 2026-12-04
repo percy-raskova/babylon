@@ -157,6 +157,9 @@ catalog_row_field_order:
   # A market policy that sets households_budget_each_need (PER-378) adds no tail either: it writes u16 23 after
   # version 22 where that is written and before every other version (catalog version 23), then the bytes the
   # same catalog writes without it.
+  # A market policy that sets equipment_fund_before_payout (PER-370) adds no tail either: it writes u16 24 after
+  # version 23 where that is written and before every other version (catalog version 24), then the bytes the
+  # same catalog writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -237,8 +240,9 @@ market_clearing:
     service_inputs_from_the_market, and each rule of PER-379 only by setting its own flag
     (equipment_from_free_cash, equipment_from_any_maker, inputs_follow_labour, equipment_paid_at_delivery,
     equipment_without_opening_ceiling, equipment_from_realized_surplus, equipment_advance_at_order), the
-    rule of PER-380 only by setting public_budgets_follow_receipts, and the budget for each need of PER-378
-    only by setting households_budget_each_need
+    rule of PER-380 only by setting public_budgets_follow_receipts, the budget for each need of PER-378
+    only by setting households_budget_each_need, and the fund for equipment of PER-370 only by setting
+    equipment_fund_before_payout
   PER370_service_inputs_from_the_market: >-
     three parts under one asking. (1) In its stage every provider of a product in the order of paying offers what
     its plan can make, and its batches are cut to what was admitted. After the stage's markets have cleared, what
@@ -349,6 +353,29 @@ market_clearing:
     demand at the posted price of the market's receipt and in what the seller's next posted price and plan
     read as asked and not served. A business's bid is not changed. A catalog that does not set the flag lets
     the need's rung spend the purse
+  PER370_equipment_fund_before_payout: >-
+    one asking and no stored field. At the close, after the taxes and the collections and before a workplace
+    pays its owners, each workplace with an equipment policy sets aside a fund: min(its net income of the
+    period where that is above zero, the price of the machines its standing plans ask beyond those it holds
+    installed, in installation, on hand and on order and those its replacement asks, its cash less the highest
+    cash_floor of its equipment policies), never under zero. The machines are the expansion units of the
+    equipment decision before its budget, each at the price that decision reckons a machine at; where any
+    maker may fill an order, the units of last close's orders not yet sent are not on order, for the decision
+    withdraws them. The fund reads the period's net income and not the retained earnings, so losses carried
+    do not lower it. A workplace whose plans ask for no more machines sets nothing aside. Under the flag the
+    owners' pay of every workplace is declared by the rule as it stands with two readings changed: the
+    earnings are the period's net income where that is above zero, less the fund, never under zero, in place
+    of max(0, retained earnings + net income), so retained earnings of earlier closes are never paid out and
+    losses carried do not lower the owners' pay of a period; and the cash is the cash above the owners'
+    cash_floor less the fund, never under zero; the fraction and the cap are as before. The equipment
+    decision's budget for expansion is max(the fund, max(0, max(0, retained earnings + net income) less the
+    owners' pay of this close)), shared over the workplace's processes in the order of the policies, and
+    expansion_earnings_fraction_bps is not read: a fund under a machine's price stays in retained earnings
+    and is read again at the next close, a period's loss lowers what was saved, and under losses carried the
+    period's fund still pays. Retained earnings do not fall when a machine is bought, so what the budget
+    reads as saved can be more than the cash kept; replacement and the cash that admits an order are as
+    before and bound it. The fund is no account and moves no money: it stays in the workplace's cash and
+    retained earnings. A catalog that does not set the flag keeps the owners' pay and the budget
   PER379_equipment_advance_at_order: >-
     asked only beside equipment_paid_at_delivery, and no stored field. (1) In the close that places an
     equipment order its buyer pays the maker an advance: for each unit floor(price / 2) of the price the order

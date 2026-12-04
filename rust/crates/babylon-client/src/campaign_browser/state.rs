@@ -1371,8 +1371,8 @@ mod tests {
         employed: u64,
         hires: u64,
         separations: u64,
-    ) -> CompletedProductionStaffing {
-        CompletedProductionStaffing {
+    ) -> babylon_persistence::production_observation::CompletedProductionStaffing {
+        babylon_persistence::production_observation::CompletedProductionStaffing {
             period: tick,
             opening_employed,
             opening_reserve: 10 - opening_employed,
@@ -1397,7 +1397,7 @@ mod tests {
         separations: u64,
     ) -> ObserverEconomySnapshot {
         use babylon_persistence::production_observation::{
-            CompletedProductionStaffing, ProductionSnapshot, ProductionStaffingSubject,
+            ProductionSnapshot, ProductionStaffingSubject,
         };
 
         let site_id = "1".repeat(64);

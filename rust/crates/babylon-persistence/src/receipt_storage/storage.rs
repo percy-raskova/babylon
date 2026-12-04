@@ -22,14 +22,15 @@ use std::result::Result as StdResult;
 pub(crate) const DOMAIN: &[u8] = b"BabylonReceiptStorageV3\0";
 const COMPANY_DOMAIN: &[u8] = b"BabylonReceiptStorageV4\0";
 const HOUSEHOLD_DOMAIN: &[u8] = b"BabylonReceiptStorageV5\0";
-/// The storage domain of a receipt format. Receipt format 23 has none yet: the stored records do not carry
-/// the opening's families, and a package of that format is refused with `Error::Domain`.
-fn storage_domain(format: MaterialReceiptFormat) -> Result<&'static [u8]> {
+/// Receipt format 23: the families of format 22, then the opening's records and the adjustments.
+const OPENING_DOMAIN: &[u8] = b"BabylonReceiptStorageV6\0";
+/// The storage domain of a receipt format.
+const fn storage_domain(format: MaterialReceiptFormat) -> &'static [u8] {
     match format {
-        MaterialReceiptFormat::Site => Ok(DOMAIN),
-        MaterialReceiptFormat::Company => Ok(COMPANY_DOMAIN),
-        MaterialReceiptFormat::HouseholdLifecycle => Ok(HOUSEHOLD_DOMAIN),
-        MaterialReceiptFormat::OpeningRecords => Err(Error::Domain),
+        MaterialReceiptFormat::Site => DOMAIN,
+        MaterialReceiptFormat::Company => COMPANY_DOMAIN,
+        MaterialReceiptFormat::HouseholdLifecycle => HOUSEHOLD_DOMAIN,
+        MaterialReceiptFormat::OpeningRecords => OPENING_DOMAIN,
     }
 }
 
@@ -45,10 +46,11 @@ const fn storage_budget(format: MaterialReceiptFormat) -> usize {
         MaterialReceiptFormat::Site => {
             format.maximum_bytes() + DOMAIN.len() + 88 + format.widths().len() * 59
         }
-        MaterialReceiptFormat::Company | MaterialReceiptFormat::HouseholdLifecycle => {
-            MAX_RECEIPT_STORAGE_BYTES
-        } // Nothing of format 23 is stored yet.
-        MaterialReceiptFormat::OpeningRecords => 0,
+        // The largest register of format 23, stored raw, is no larger than format 22's: the format gives up
+        // the room of its new families' longer stored headers (`MaterialReceiptFormat::maximum_bytes`).
+        MaterialReceiptFormat::Company
+        | MaterialReceiptFormat::HouseholdLifecycle
+        | MaterialReceiptFormat::OpeningRecords => MAX_RECEIPT_STORAGE_BYTES,
     }
 }
 
@@ -185,7 +187,8 @@ pub(crate) fn unpack_row(
     prefix: usize,
 ) -> Result<Vec<u8>> {
     let fields = layout::fields(tag)?;
-    let width = *MaterialReceiptFormat::HouseholdLifecycle
+    // The widths of format 23 are a superset: its first families are those of every earlier format.
+    let width = *MaterialReceiptFormat::OpeningRecords
         .widths()
         .get(usize::from(tag).checked_sub(1).ok_or(Error::Family)?)
         .ok_or(Error::Family)?;
@@ -364,7 +367,7 @@ pub(crate) fn encode(admitted: &AdmittedReceipts<'_>, lookup: &mut TypedLookup) 
     entries.extend_from_slice(lookup.entries());
     let mut staged = TypedLookup::from_entries(entries).map_err(Error::Lookup)?;
     let mut out = buffer(canonical.len().min(1_048_576))?;
-    out.extend_from_slice(storage_domain(format)?);
+    out.extend_from_slice(storage_domain(format));
     out.extend_from_slice(&(canonical.len() as u64).to_be_bytes());
     out.extend_from_slice(&content_digest::sha256_of(canonical));
     out.extend_from_slice(&tick.to_be_bytes());
@@ -376,7 +379,7 @@ pub(crate) fn encode(admitted: &AdmittedReceipts<'_>, lookup: &mut TypedLookup) 
             return Err(Error::Family);
         }
         let count = usize::try_from(cursor.u64()?).map_err(|_| Error::Count)?;
-        if count > material_world::receipt_row_limit(index) {
+        if count > format.row_limit(index) {
             return Err(Error::Count);
         }
         let width = canonical_width;
@@ -441,6 +444,8 @@ pub(crate) fn decode_header(cursor: &mut Cursor<'_>, lookup: &TypedLookup) -> Re
         MaterialReceiptFormat::Company
     } else if domain == HOUSEHOLD_DOMAIN {
         MaterialReceiptFormat::HouseholdLifecycle
+    } else if domain == OPENING_DOMAIN {
+        MaterialReceiptFormat::OpeningRecords
     } else {
         return Err(Error::Domain);
     };
@@ -515,7 +520,7 @@ pub(crate) fn restore_canonical(encoded: &[u8], lookup: &TypedLookup) -> Result<
             return Err(Error::Family);
         }
         let count = usize::try_from(cursor.u64()?).map_err(|_| Error::Count)?;
-        if count > material_world::receipt_row_limit(index) {
+        if count > format.row_limit(index) {
             return Err(Error::Count);
         }
         let canonical_body = count
@@ -1310,5 +1315,105 @@ mod tests {
             Err(Error::Canonical)
         ));
         assert_eq!(lookup.entries(), before);
+    }
+
+    /// Canonical bytes of format 23 with `rows` rows in each of its five new families and none before
+    /// them. Every byte of a row is its own, so each identity field holds a different identity.
+    fn opening_receipts(rows: usize) -> Vec<u8> {
+        let format = MaterialReceiptFormat::OpeningRecords;
+        let mut bytes = format.domain().to_vec();
+        bytes.extend_from_slice(&format.version().to_be_bytes());
+        bytes.extend_from_slice(&7_u64.to_be_bytes());
+        for (index, &width) in format.widths().iter().enumerate() {
+            let count = if index >= 41 { rows } else { 0 };
+            bytes.push(u8::try_from(index + 1).expect("few families"));
+            bytes.extend_from_slice(&(count as u64).to_be_bytes());
+            for row in 0..count {
+                bytes.extend((0..width).map(|at| {
+                    u8::try_from((index * 31 + row * 17 + at * 7) % 251 + 1).expect("under 256")
+                }));
+            }
+        }
+        bytes
+    }
+
+    /// The byte-level controls of format 23 need only canonical bytes: the typed joins of its families are
+    /// the tick's, and are exercised where a world closes.
+    fn encode_opening(bytes: &[u8], lookup: &mut TypedLookup) -> Result<Vec<u8>> {
+        let admitted = AdmittedReceipts {
+            canonical: bytes,
+            resolve_tick: 7,
+        };
+        encode(&admitted, lookup)
+    }
+
+    #[test]
+    fn opening_receipts_round_trip_with_every_new_family() {
+        let canonical = opening_receipts(2);
+        let mut lookup = TypedLookup::default();
+        let encoded = encode_opening(&canonical, &mut lookup).expect("format 23 is stored");
+        assert_eq!(&encoded[..OPENING_DOMAIN.len()], OPENING_DOMAIN);
+        assert_eq!(restore_canonical(&encoded, &lookup), Ok(canonical));
+        // A market row has three identities, a want five, a tier one and a program two; an adjustment is
+        // kept whole.
+        assert_eq!(lookup.entries().len(), 2 * (3 + 5 + 1 + 2));
+    }
+
+    #[test]
+    fn an_empty_format_23_register_restores_exactly() {
+        let canonical = opening_receipts(0);
+        let mut lookup = TypedLookup::default();
+        let encoded = encode_opening(&canonical, &mut lookup).expect("format 23 is stored");
+        assert_eq!(encoded.len(), OPENING_DOMAIN.len() + 88 + 46 * 59);
+        assert_eq!(restore_canonical(&encoded, &lookup), Ok(canonical));
+        assert_eq!(lookup.entries().len(), 0);
+    }
+
+    #[test]
+    fn a_format_23_package_under_another_domain_or_with_a_changed_row_refuses() {
+        let canonical = opening_receipts(2);
+        let mut lookup = TypedLookup::default();
+        let encoded = encode_opening(&canonical, &mut lookup).expect("format 23 is stored");
+        let mut relabelled = encoded.clone();
+        relabelled[..HOUSEHOLD_DOMAIN.len()].copy_from_slice(HOUSEHOLD_DOMAIN);
+        assert!(restore_canonical(&relabelled, &lookup).is_err());
+        let mut changed = encoded;
+        let last = changed.len() - 1;
+        changed[last] ^= 1;
+        assert!(restore_canonical(&changed, &lookup).is_err());
+    }
+
+    #[test]
+    fn a_family_of_format_23_over_its_own_limit_refuses() {
+        // One tier row more than two a household account.
+        let format = MaterialReceiptFormat::OpeningRecords;
+        let mut bytes = format.domain().to_vec();
+        bytes.extend_from_slice(&format.version().to_be_bytes());
+        bytes.extend_from_slice(&7_u64.to_be_bytes());
+        let over = format.row_limit(43) + 1;
+        for (index, &width) in format.widths().iter().enumerate() {
+            let count = if index == 43 { over } else { 0 };
+            bytes.push(u8::try_from(index + 1).expect("few families"));
+            bytes.extend_from_slice(&(count as u64).to_be_bytes());
+            bytes.resize(bytes.len() + count * width, 1);
+        }
+        let mut lookup = TypedLookup::default();
+        assert_eq!(encode_opening(&bytes, &mut lookup), Err(Error::Count));
+        assert_eq!(lookup.entries().len(), 0);
+    }
+
+    #[test]
+    fn the_largest_format_23_register_stored_raw_fits_the_column() {
+        let format = MaterialReceiptFormat::OpeningRecords;
+        let families = format.widths().len();
+        assert_eq!(families, 46);
+        // Stored, each family's header is 59 bytes for the canonical 9, and the package's 88 after its
+        // domain for the canonical version and tick.
+        let raw = format.maximum_bytes() - (format.domain().len() + 12 + families * 9)
+            + OPENING_DOMAIN.len()
+            + 88
+            + families * 59;
+        assert!(raw <= storage_budget(format));
+        assert_eq!(storage_budget(format), MAX_RECEIPT_STORAGE_BYTES);
     }
 }

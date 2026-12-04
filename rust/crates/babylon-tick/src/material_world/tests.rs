@@ -336,6 +336,11 @@ fn register_byte_budget_is_one_gb_and_receipts_keep_their_independent_cap() {
     assert_eq!(company.maximum_bytes(), 947_585_922 + 80_740_352);
     assert_eq!(company.maximum_bytes(), 1_028_326_274);
     assert_eq!(company.maximum_bytes(), MAX_MATERIAL_TICK_RECEIPT_BYTES);
+    // Format 23 leaves room for the longer stored headers of its five new families.
+    assert_eq!(
+        MaterialReceiptFormat::OpeningRecords.maximum_bytes(),
+        MAX_MATERIAL_TICK_RECEIPT_BYTES - 250
+    );
     assert_eq!(&company.widths()[site.widths().len()..], &[169, 308]);
     assert_eq!(material_world::receipt_row_limit(38), 1_769_472);
     assert_eq!(

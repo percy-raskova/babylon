@@ -257,6 +257,7 @@ impl World {
                 equipment_advance_at_order: self.rules.advance,
                 households_budget_each_need: false,
                 equipment_fund_before_payout: self.rules.fund,
+                restock_moves_to_other_makers: false,
                 restock_by_shares: false,
                 adjustments: Vec::new(),
                 household_shares: Vec::new(),

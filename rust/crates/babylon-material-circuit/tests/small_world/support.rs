@@ -617,6 +617,7 @@ impl World {
                 equipment_advance_at_order: false,
                 households_budget_each_need: false,
                 equipment_fund_before_payout: false,
+                restock_moves_to_other_makers: false,
                 restock_by_shares: false,
                 household_shares,
                 seller_reaches,

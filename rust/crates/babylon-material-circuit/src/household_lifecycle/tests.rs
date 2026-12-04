@@ -304,6 +304,7 @@ fn a_want_of_good_two(principal: FinalDemandPrincipalId) -> MarketClearingPolicy
         equipment_advance_at_order: false,
         households_budget_each_need: false,
         equipment_fund_before_payout: false,
+        restock_moves_to_other_makers: false,
         restock_by_shares: false,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),

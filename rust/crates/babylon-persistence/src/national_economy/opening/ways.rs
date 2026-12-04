@@ -24,9 +24,14 @@ pub(super) struct Ways {
 }
 
 impl Ways {
-    /// The scenario's setting, or nothing where it sets none.
+    /// The scenario's setting; where it sets none, three makers under the adjusted economy (PER-371), else
+    /// nothing.
     pub(super) fn of(builder: &Builder<'_>) -> Option<Self> {
-        builder.policy.equipment_ways.map(|most| Self {
+        let adjusted = builder
+            .policy
+            .economy_adjustment
+            .then_some(super::adjusted::ADJUSTED_EQUIPMENT_MAKERS);
+        builder.policy.equipment_ways.or(adjusted).map(|most| Self {
             most: usize::from(most),
             near: BTreeMap::new(),
         })

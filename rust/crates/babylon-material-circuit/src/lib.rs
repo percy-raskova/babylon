@@ -132,9 +132,10 @@ pub use tiers::{
 };
 pub use transition::{
     advance_material_circuit, advance_material_circuit_with_aid, close_material_period,
-    close_material_period_with_aid, close_material_period_with_orders,
-    close_material_period_with_portfolios, close_material_period_with_standing,
-    close_material_period_with_support, ClosedMaterialPeriod,
+    close_material_period_with_aid, close_material_period_with_inputs,
+    close_material_period_with_orders, close_material_period_with_portfolios,
+    close_material_period_with_standing, close_material_period_with_support, ClosedMaterialPeriod,
+    PeriodCloseInputs,
 };
 pub use wire::{
     decode_material_circuit_state, decode_material_circuit_state_for_encoding,

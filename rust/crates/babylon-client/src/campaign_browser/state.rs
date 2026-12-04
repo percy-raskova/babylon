@@ -1354,6 +1354,7 @@ mod tests {
     use crate::navigation::{Launch, NavigationSnapshot, PopoverKind, Screen};
     use crate::production::ProductionNavigation;
     use crate::test_support::EnvVarGuard;
+    use babylon_persistence::production_observation::CompletedProductionStaffing;
     use babylon_persistence::production_observation::ProductionProcess;
     use babylon_persistence::production_observation::ProductionSite;
     use bevy::ecs::system::RunSystemOnce;
@@ -1371,8 +1372,8 @@ mod tests {
         employed: u64,
         hires: u64,
         separations: u64,
-    ) -> babylon_persistence::production_observation::CompletedProductionStaffing {
-        babylon_persistence::production_observation::CompletedProductionStaffing {
+    ) -> CompletedProductionStaffing {
+        CompletedProductionStaffing {
             period: tick,
             opening_employed,
             opening_reserve: 10 - opening_employed,

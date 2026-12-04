@@ -6,6 +6,8 @@ pub(crate) mod households;
 
 mod model;
 
+mod moved;
+
 pub(crate) mod prices;
 
 mod sizing;

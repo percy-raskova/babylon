@@ -8,7 +8,10 @@
 //! period cover, or the batches its goods on hand feed; else to neither. The hours are beside it: what the plan
 //! needs, what the bound on hiring was asked, what it allowed and what is staffed. Of the providers short, the
 //! line counts those whose scarcest good (the fewest batches on hand and in transit) was not restocked in full
-//! at the close, with what that restocking asked and was admitted. `BABYLON_TICK_PROVIDER_ROWS` prints that many
+//! at the close, with what that restocking asked and was admitted. A good named among the services is read
+//! the same way over its makers, with the close's production plan for the plan and what the equipment runs for
+//! the capacity; `BABYLON_TICK_PROVIDER_REGION` reads the workplaces of the holders whose name starts with it
+//! (`abroad's`) in place of the counties'. `BABYLON_TICK_PROVIDER_ROWS` prints that many
 //! of a service's short providers one by one, the most units short first: every term of the process in
 //! batches, and each restocking row of a good that was not admitted in full, by its maker. Every figure is the
 //! engine's own, from the receipts and the state after the close; whole numbers, ordered maps only.
@@ -33,6 +36,8 @@ pub struct ProviderFacts {
     goods: BTreeMap<ProcessId, Vec<(GoodId, UnitId, u64)>>,
     services: BTreeMap<ProcessId, Vec<(GoodId, UnitId, u64)>>,
     asked: Vec<String>,
+    /// The start of the name of the holders whose workplaces are read: the counties' unless set.
+    region: String,
     /// The providers short of their plan that a close prints one by one, the most units short first.
     rows: usize,
 }
@@ -97,11 +102,14 @@ impl ProviderFacts {
             .collect();
         let rows = std::env::var("BABYLON_TICK_PROVIDER_ROWS")
             .map_or(0, |text| text.parse().expect("a count of providers"));
+        let region = std::env::var("BABYLON_TICK_PROVIDER_REGION")
+            .unwrap_or_else(|_| "counties'".to_owned());
         Self {
             labor,
             goods,
             services,
             asked,
+            region,
             rows,
         }
     }
@@ -129,7 +137,7 @@ impl ProviderFacts {
         let mut short = Vec::<(String, u64, String)>::new();
         for market in &stepped.receipts.service_markets {
             let label = facts.label(market.good_id, market.unit_id);
-            if !self.asked.contains(&label) || !COUNTIES.contains(&facts.seller(market.site_id)) {
+            if !self.asked.contains(&label) || !self.reads(facts, market.site_id) {
                 continue;
             }
             let Some((_, _, _, a_batch)) = facts.output(market.process_id) else {
@@ -142,6 +150,40 @@ impl ProviderFacts {
                 a_batch: a_batch.max(1),
                 capacity: market.available_capacity,
                 planned: market.planned_quantity,
+            };
+            let sum = sums.entry(label.clone()).or_default();
+            read.market(stepped, &provider, sum);
+            self.plan(&read, &provider, sum);
+            if let Some((units, terms)) = self.terms(facts, &read, &provider) {
+                short.push((label, units, terms));
+            }
+        }
+        // The makers of a good asked for: the plan is the close's production plan, in units of the good, and
+        // the capacity what the equipment runs in the next period.
+        for plan in &stepped.receipts.production_plans {
+            let Some((site, good, unit, a_batch)) = facts.output(plan.process_id) else {
+                continue;
+            };
+            let label = facts.label(good, unit);
+            if !facts.is_good(good, unit)
+                || !self.asked.contains(&label)
+                || !self.reads(facts, site)
+            {
+                continue;
+            }
+            let a_batch = a_batch.max(1);
+            let runs = read
+                .runs
+                .get(&plan.process_id)
+                .copied()
+                .unwrap_or(plan.planned_batches);
+            let provider = Provider {
+                site,
+                process: plan.process_id,
+                key: (site, good, unit),
+                a_batch,
+                capacity: runs.saturating_mul(a_batch),
+                planned: plan.planned_batches.saturating_mul(a_batch),
             };
             let sum = sums.entry(label.clone()).or_default();
             read.market(stepped, &provider, sum);
@@ -172,6 +214,16 @@ impl ProviderFacts {
         lines
     }
 
+    /// Whether a workplace is one of the region's read: a workplace of the counties unless another is asked.
+    fn reads(&self, facts: &HolderFacts, site: SiteId) -> bool {
+        let holder = facts.seller(site);
+        if self.region == "counties'" {
+            COUNTIES.contains(&holder)
+        } else {
+            HOLDERS[holder].starts_with(&self.region)
+        }
+    }
+
     /// One provider committed under its plan and its capacity: the units short and every term of its process,
     /// in batches. `None` for a provider that is not short.
     fn terms(
@@ -187,11 +239,13 @@ impl ProviderFacts {
             return None;
         }
         let mut terms = vec![format!(
-            "process {:?} at {:?}: plan {plan} batches, capacity {capacity}, committed {commitment}; committed for the closed period {} batches; cash after the close {} micros",
+            "process {:?} at {:?}: plan {plan} batches, capacity {capacity}, committed {commitment}; committed for the closed period {} batches; cash after the close {} micros; the bound on hiring at the workplace was asked {} hours and allowed {}",
             provider.process,
             provider.site,
             read.standing.get(&provider.process).copied().unwrap_or(0),
             read.cash.get(&provider.site).copied().unwrap_or(0),
+            read.bound.get(&provider.site).map_or(0, |row| row.0),
+            read.bound.get(&provider.site).map_or(0, |row| row.1),
         )];
         for &(unit, a_batch) in self.labor.get(&provider.process).into_iter().flatten() {
             let key = (provider.site, unit);
@@ -359,6 +413,8 @@ struct Read {
     standing: BTreeMap<ProcessId, u64>,
     /// Each workplace's cash after the close, in micros.
     cash: BTreeMap<SiteId, i128>,
+    /// What the equipment runs of each process in the next period, in batches.
+    runs: BTreeMap<ProcessId, u64>,
     /// The hours the state holds for the next period.
     labor: BTreeMap<(SiteId, UnitId), u64>,
     committed: BTreeMap<ProcessId, u64>,
@@ -435,6 +491,12 @@ impl Read {
             restocked,
             rows,
             cash,
+            runs: state
+                .capacities
+                .iter()
+                .filter(|row| row.period == next)
+                .map(|row| (row.process_id, row.available_batches))
+                .collect(),
             standing: receipts
                 .production
                 .iter()
@@ -490,7 +552,7 @@ impl Sum {
     fn line(&self, period: u64, label: &str) -> String {
         let next = period + 1;
         format!(
-            "{TAG} {period} {label}: {} providers of the counties; in the period households asked {} and were admitted {}, workplaces and others asked {} and were admitted {}; their markets offered {}, the buyers could pay for {} at the quote, sold {} (at the quotes {} micros, paid {} micros); capacity {}; the plan for period {next} {}, committed for it {}; committed under the plan and the capacity: by the hours staffed {} providers short {}, by the goods on hand {} short {}, by neither {} short {}; of all these, {} providers short {} whose scarcest good was not restocked in full at the close (in units of the service it feeds: asked {}, admitted {}, and asked of makers that admitted under a tenth {}); hours of every provider's workplace: the plans need {}, the bound on hiring was asked {}, allowed {}, staffed {}",
+            "{TAG} {period} {label}: {} providers of the region read; in the period households asked {} and were admitted {}, workplaces and others asked {} and were admitted {}; their markets offered {}, the buyers could pay for {} at the quote, sold {} (at the quotes {} micros, paid {} micros); capacity {}; the plan for period {next} {}, committed for it {}; committed under the plan and the capacity: by the hours staffed {} providers short {}, by the goods on hand {} short {}, by neither {} short {}; of all these, {} providers short {} whose scarcest good was not restocked in full at the close (in units of the service it feeds: asked {}, admitted {}, and asked of makers that admitted under a tenth {}); hours of every provider's workplace: the plans need {}, the bound on hiring was asked {}, allowed {}, staffed {}",
             self.providers,
             self.asked[0],
             self.admitted[0],

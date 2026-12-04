@@ -1,0 +1,169 @@
+//! Restocking that moves to a buyer's other makers (PER-370): what a short maker did not sell of a buyer's
+//! dealt order is bought of the buyer's other makers that have units left, at their posted price.
+
+use super::restock_support::{Buyer, Restock, Supplier};
+use super::support;
+use babylon_material_circuit::{
+    CircuitAccounting, MaterialCircuitState, MaterialCircuitTransition, MoneyTransferPurpose,
+    OutboundOrderId,
+};
+
+/// The posted price of every maker, in dollars.
+const PRICE: i128 = 100;
+/// The price a short maker's market rises to, in dollars: what the buyer's own product pays for a unit.
+const SHORT_PRICE: i128 = 250;
+
+fn supplier(stock: u64) -> Supplier {
+    Supplier {
+        stock,
+        price: support::dollars(PRICE),
+    }
+}
+
+/// A buyer with this cash, in dollars, and this gap.
+fn buyer(cash: i128, wanted: u64) -> Buyer {
+    let mut buyer = Buyer::maker(support::dollars(cash), support::dollars(250), wanted);
+    buyer.hours = 0;
+    buyer
+}
+
+/// Two makers with caps of 60 and 40 in every buyer's rows, and these stocks.
+fn fixture(moves: bool, stocks: [u64; 2], buyers: Vec<Buyer>) -> Restock {
+    let mut fixture = Restock::new(stocks.iter().map(|&s| supplier(s)).collect(), buyers);
+    fixture.by_shares = true;
+    fixture.moves = moves;
+    fixture.caps = vec![60, 40];
+    fixture
+}
+
+fn close(fixture: &Restock) -> (MaterialCircuitState, MaterialCircuitTransition) {
+    let (catalog, state) = fixture.build();
+    let closed = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+        .expect("the fixture period closes");
+    (state, closed)
+}
+
+/// What each row asked and was admitted, in the order of the receipts.
+fn rows(closed: &MaterialCircuitTransition) -> Vec<(u64, u64)> {
+    closed
+        .procurement
+        .iter()
+        .map(|row| (row.desired_quantity, row.admitted_quantity))
+        .collect()
+}
+
+/// The money reserved for restocking orders, in dollars.
+fn reserved(closed: &MaterialCircuitTransition) -> i128 {
+    closed
+        .money_transfers
+        .iter()
+        .filter(|row| {
+            matches!(
+                row.purpose,
+                MoneyTransferPurpose::PurchaseReservation(OutboundOrderId::Delivery(_))
+            )
+        })
+        .map(|row| row.credit.delta.micro_units())
+        .sum::<i128>()
+        / support::dollars(1).micro_units()
+}
+
+fn total(state: &MaterialCircuitState) -> i128 {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        panic!("the fixture is monetary")
+    };
+    economy
+        .book
+        .total_cash_and_reserves()
+        .expect("the book totals")
+        .micro_units()
+}
+
+#[test]
+fn what_a_short_maker_did_not_sell_is_bought_of_the_other() {
+    // A gap of 100 is dealt 60 and 40. The first maker holds 10: the 50 it did not sell move to the second,
+    // past the second row's cap of 40, in the buyer's one order with it.
+    let on = fixture(true, [10, 1000], vec![buyer(1_000_000, 100)]);
+    let (opening, closed) = close(&on);
+    assert_eq!(rows(&closed), vec![(60, 10), (90, 90)]);
+    assert_eq!(reserved(&closed), 10 * SHORT_PRICE + 90 * PRICE);
+    assert_eq!(closed.procurement.len(), 2, "no row is added");
+    assert_eq!(total(&opening), total(&closed.state));
+    // Without the switch the second maker sells its row's cap and no more.
+    let (_, off) = close(&fixture(false, [10, 1000], vec![buyer(1_000_000, 100)]));
+    assert_eq!(rows(&off), vec![(60, 10), (40, 40)]);
+}
+
+#[test]
+fn a_maker_that_sold_the_buyer_nothing_before_takes_what_moves() {
+    // A gap of 60 against caps of 60 and 0: the second row is dealt nothing and bids for nothing. The first
+    // maker holds 10, and the 50 left move to the second in a new order with it.
+    let mut on = fixture(true, [10, 1000], vec![buyer(1_000_000, 60)]);
+    on.caps = vec![60, 0];
+    let (_, closed) = close(&on);
+    // A row with a cap of 0 has no weight: nothing is asked of it.
+    assert_eq!(rows(&closed), vec![(60, 10), (0, 0)]);
+    let mut on = fixture(true, [0, 1000], vec![buyer(1_000_000, 100)]);
+    on.caps = vec![60, 40];
+    let (_, closed) = close(&on);
+    assert_eq!(rows(&closed), vec![(60, 0), (100, 100)]);
+}
+
+#[test]
+fn nothing_moves_where_every_maker_is_short() {
+    let (_, on) = close(&fixture(true, [10, 20], vec![buyer(1_000_000, 100)]));
+    let (_, off) = close(&fixture(false, [10, 20], vec![buyer(1_000_000, 100)]));
+    assert_eq!(rows(&on), vec![(60, 10), (40, 20)]);
+    assert_eq!(on.procurement, off.procurement);
+    assert_eq!(on.money_transfers, off.money_transfers);
+    assert_eq!(on.state, off.state);
+}
+
+#[test]
+fn a_maker_asked_for_more_than_it_has_left_divides_it_by_the_asks() {
+    // The first maker holds nothing. The second holds 90: it sells each buyer its row's cap of 40 (the
+    // second buyer's part of 20 with 20 of what the first maker did not sell it) and has 10 left, asked for
+    // 60 and 10. It sells 8 and 1 more, rounded down, and neither buyer comes first.
+    let buyers = vec![buyer(1_000_000, 100), buyer(1_000_000, 50)];
+    let (_, closed) = close(&fixture(true, [0, 90], buyers.clone()));
+    let mut second: Vec<(u64, u64)> = closed
+        .procurement
+        .iter()
+        .filter(|row| row.supplier_site_id == super::restock_support::supplier_site(1))
+        .map(|row| (row.desired_quantity, row.admitted_quantity))
+        .collect();
+    second.sort_unstable();
+    assert_eq!(second, vec![(50, 41), (100, 48)]);
+    // The buyers the other way round are sold the same.
+    let turned: Vec<Buyer> = buyers.into_iter().rev().collect();
+    let (_, closed) = close(&fixture(true, [0, 90], turned));
+    let mut again: Vec<(u64, u64)> = closed
+        .procurement
+        .iter()
+        .filter(|row| row.supplier_site_id == super::restock_support::supplier_site(1))
+        .map(|row| (row.desired_quantity, row.admitted_quantity))
+        .collect();
+    again.sort_unstable();
+    assert_eq!(again, second);
+}
+
+#[test]
+fn what_moves_is_no_more_than_the_buyer_s_money_pays() {
+    // The parts sold cost 10 units at the short market's price and 40 at the posted one; the buyer's cash
+    // pays 15 units more of the 50 left, and the row's receipt says it asked what its money paid.
+    let cash = 10 * SHORT_PRICE + 55 * PRICE;
+    let (opening, closed) = close(&fixture(true, [10, 1000], vec![buyer(cash, 100)]));
+    assert_eq!(rows(&closed), vec![(60, 10), (55, 55)]);
+    assert_eq!(reserved(&closed), cash);
+    assert_eq!(total(&opening), total(&closed.state));
+}
+
+#[test]
+fn with_the_switch_and_nothing_unmet_the_close_is_the_one_without_it() {
+    let (_, on) = close(&fixture(true, [1000, 1000], vec![buyer(1_000_000, 100)]));
+    let (_, off) = close(&fixture(false, [1000, 1000], vec![buyer(1_000_000, 100)]));
+    assert_eq!(rows(&on), vec![(60, 60), (40, 40)]);
+    assert_eq!(on.procurement, off.procurement);
+    assert_eq!(on.money_transfers, off.money_transfers);
+    assert_eq!(on.state, off.state);
+}

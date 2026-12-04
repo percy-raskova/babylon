@@ -160,6 +160,9 @@ catalog_row_field_order:
   # A market policy that sets equipment_fund_before_payout (PER-370) adds no tail either: it writes u16 24 after
   # version 23 where that is written and before every other version (catalog version 24), then the bytes the
   # same catalog writes without it.
+  # A market policy that sets restock_moves_to_other_makers (PER-370) adds no tail either: it writes u16 25 after
+  # version 24 where that is written and before every other version (catalog version 25), then the bytes the
+  # same catalog writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -241,8 +244,9 @@ market_clearing:
     (equipment_from_free_cash, equipment_from_any_maker, inputs_follow_labour, equipment_paid_at_delivery,
     equipment_without_opening_ceiling, equipment_from_realized_surplus, equipment_advance_at_order), the
     rule of PER-380 only by setting public_budgets_follow_receipts, the budget for each need of PER-378
-    only by setting households_budget_each_need, and the fund for equipment of PER-370 only by setting
-    equipment_fund_before_payout
+    only by setting households_budget_each_need, the fund for equipment of PER-370 only by setting
+    equipment_fund_before_payout, and restocking that moves to a buyer's other makers (PER-370) only by
+    setting restock_moves_to_other_makers
   PER370_service_inputs_from_the_market: >-
     three parts under one asking. (1) In its stage every provider of a product in the order of paying offers what
     its plan can make, and its batches are cut to what was admitted. After the stage's markets have cleared, what
@@ -376,6 +380,21 @@ market_clearing:
     reads as saved can be more than the cash kept; replacement and the cash that admits an order are as
     before and bound it. The fund is no account and moves no money: it stays in the workplace's cash and
     retained earnings. A catalog that does not set the flag keeps the owners' pay and the budget
+  PER370_restock_moves_to_other_makers: >-
+    asked only beside restock_by_shares, one asking and no stored field. After every market of restocking has
+    cleared with the parts the shares dealt, what a buyer was not sold of its dealt order of a good (the parts
+    of its rows less what they were sold) is asked of its makers of the good whose market sold at the posted
+    price and that have units left on offer, split over them by their rows' maximum_purchase (largest
+    remainder, the earlier row on a tie) and past those maximums, and cut, every ask in the same proportion
+    and rounded down, to the buyer's cash above the rows' cash_floor at the posted prices. A maker asked for
+    no more than it has left sells every ask; one asked for more sells each buyer floor(left x its ask / the
+    asks) and sells no more in the pass, so no buyer comes before another by an identifier. What a buyer is
+    still not sold is asked again of its makers that are left, until nothing moves. A purchase is at the
+    maker's posted price and is part of the buyer's one order with that maker: the units are added to the
+    order, to its principal by a second reservation of that order, and to the row's receipt, whose asked
+    quantity grows by the most the row was asked in the pass and whose admitted quantity by what it was
+    sold. The maker's market row counts the units as sold; its demand at the posted price and its bids stay
+    as they cleared. No receipt kind is added. A catalog that does not set the flag keeps the shares alone
   PER379_equipment_advance_at_order: >-
     asked only beside equipment_paid_at_delivery, and no stored field. (1) In the close that places an
     equipment order its buyer pays the maker an advance: for each unit floor(price / 2) of the price the order

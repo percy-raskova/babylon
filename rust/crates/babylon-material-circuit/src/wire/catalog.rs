@@ -72,6 +72,10 @@ const NEED_BUDGET_CATALOG_SCHEMA_VERSION: u16 = 23;
 /// version after 23 and before every other version, then every byte the same catalog writes without it.
 const EQUIPMENT_FUND_CATALOG_SCHEMA_VERSION: u16 = 24;
 
+/// Restocking moves to a buyer's other makers (PER-370): a market policy that sets the flag writes this version
+/// after 24 and before every other version, then every byte the same catalog writes without it.
+const RESTOCK_MOVES_CATALOG_SCHEMA_VERSION: u16 = 25;
+
 fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
     catalog
         .market_clearing
@@ -363,6 +367,10 @@ fn append_tail_versions(
             (
                 policy.equipment_fund_before_payout,
                 EQUIPMENT_FUND_CATALOG_SCHEMA_VERSION,
+            ),
+            (
+                policy.restock_moves_to_other_makers,
+                RESTOCK_MOVES_CATALOG_SCHEMA_VERSION,
             ),
         ] {
             if asked {

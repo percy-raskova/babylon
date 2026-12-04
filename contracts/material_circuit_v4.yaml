@@ -154,6 +154,9 @@ catalog_row_field_order:
   # A market policy that sets equipment_advance_at_order (PER-379) adds no tail either: it writes u16 22 after
   # version 21 where that is written and before every other version (catalog version 22), then the bytes the
   # same catalog writes without it.
+  # A market policy that sets households_budget_each_need (PER-378) adds no tail either: it writes u16 23 after
+  # version 22 where that is written and before every other version (catalog version 23), then the bytes the
+  # same catalog writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -233,8 +236,9 @@ market_clearing:
     rules of ADR314 only by naming them in adjustments, service inputs from the market only by setting
     service_inputs_from_the_market, and each rule of PER-379 only by setting its own flag
     (equipment_from_free_cash, equipment_from_any_maker, inputs_follow_labour, equipment_paid_at_delivery,
-    equipment_without_opening_ceiling, equipment_from_realized_surplus, equipment_advance_at_order), and the
-    rule of PER-380 only by setting public_budgets_follow_receipts
+    equipment_without_opening_ceiling, equipment_from_realized_surplus, equipment_advance_at_order), the
+    rule of PER-380 only by setting public_budgets_follow_receipts, and the budget for each need of PER-378
+    only by setting households_budget_each_need
   PER370_service_inputs_from_the_market: >-
     three parts under one asking. (1) In its stage every provider of a product in the order of paying offers what
     its plan can make, and its batches are cut to what was admitted. After the stage's markets have cleared, what
@@ -332,6 +336,19 @@ market_clearing:
     plan's target where that is more, and those units beyond. maximum_started_units_per_period, the installation
     inputs and the hours bound the start as before. A catalog that does not set the flag keeps the plan's aim in
     both decisions
+  PER378_households_budget_each_need: >-
+    one asking and no stored field. Where a household bids for a need, at households' goods, utilities and
+    local services alike, the rung of the need can pay at price p for min(wanted, floor(min(budget, purse -
+    spent on the rungs before it) / p)): budget is wanted x the seller's posted price, the posted cost of what
+    the need asks in that market. A bid of one rung has the purse min(purse, budget). The bid has no limit
+    price, so P3 and P4 price the market as before: in a short market the price is the lowest at which the
+    budgets and the other bids ask for no more than is on offer. The rungs of the wants, their reserves, the
+    purse they read (the household's cash, or its part of it at one seller of a shared product) and the order
+    of paying are as before; a household whose cash is under the posted cost of its needs is served in the
+    order of paying. What a need asked at the posted price and did not get is counted as before in the
+    demand at the posted price of the market's receipt and in what the seller's next posted price and plan
+    read as asked and not served. A business's bid is not changed. A catalog that does not set the flag lets
+    the need's rung spend the purse
   PER379_equipment_advance_at_order: >-
     asked only beside equipment_paid_at_delivery, and no stored field. (1) In the close that places an
     equipment order its buyer pays the maker an advance: for each unit floor(price / 2) of the price the order

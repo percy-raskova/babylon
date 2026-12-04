@@ -4,7 +4,7 @@ use crate::support::{self, Changes, B50};
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     AwayRow, CountyPeriodFacts, CountyReviewConfig, CountyReviewError, CountyReviewState, CrewMove,
-    Roster, COUNTY_REVIEW_MOVES_SCHEMA_VERSION, COUNTY_REVIEW_SCHEMA_VERSION,
+    Roster, SessionRecord, COUNTY_REVIEW_MOVES_SCHEMA_VERSION, COUNTY_REVIEW_SCHEMA_VERSION,
 };
 
 /// The facts of a close with the given changes and moves; each crew closes where they leave it.
@@ -446,4 +446,56 @@ fn a_close_that_moved_people_puts_the_state_under_the_moves_schema() {
         practice_contract::county_review_state_schema(&r, None),
         COUNTY_REVIEW_SCHEMA_VERSION
     );
+}
+
+/// One group, two crews. Crew 0 has two households with a person at work, one of them away with
+/// crew 1; crew 1 has one household at work, so the engine counts two at work with it.
+fn one_away() -> (CountyReviewConfig, Roster) {
+    let c = support::config(&[(3, 0, false)], &[0, 0]);
+    let mut r = support::hand_roster(
+        &c,
+        &[
+            ((0, B50, Some(0), 1, 0, 0), 2, 0),
+            ((0, B50, Some(1), 1, 0, 0), 1, 0),
+        ],
+    );
+    r.away = vec![away(0, 1, 1, 0)];
+    (c, r)
+}
+
+fn rank_of(record: &SessionRecord, crew: u32) -> u32 {
+    record
+        .rows
+        .iter()
+        .find(|row| row.key.crew == Some(crew))
+        .expect("the crew has a row")
+        .rank
+}
+
+#[test]
+fn a_mover_s_pay_is_its_own_household_s_and_not_the_host_s_households() {
+    let (c, r) = one_away();
+    let mut f = facts(&c, &r, &[], &[]);
+    // Crew 0 paid its one person present 500; crew 1 paid its two people 600, 300 each.
+    f.crews[0].accrued_wages_micros = 500;
+    f.crews[1].accrued_wages_micros = 600;
+    f.groups[0].taxed_wages_micros = 1_100;
+    f.groups[0].wage_tax_collected_micros = 110;
+    let held = practice_contract::hold_session(&c, &r, &f, None).expect("the session is held");
+    // Crew 0's two households have 500 + 300 between them, 400 each; crew 1's household has 300.
+    // Were the mover's pay the host's households', crew 1's would have 600 and crew 0's 250 each.
+    assert_eq!(rank_of(&held.record, 0), 1);
+    assert_eq!(rank_of(&held.record, 1), 2);
+
+    // With nobody away the same wages rank the crews by their own pay a person.
+    let mut plain = r.clone();
+    plain.away.clear();
+    let mut f = facts(&c, &plain, &[], &[]);
+    f.crews[0].accrued_wages_micros = 500;
+    f.crews[1].accrued_wages_micros = 600;
+    f.groups[0].taxed_wages_micros = 1_100;
+    f.groups[0].wage_tax_collected_micros = 110;
+    let held = practice_contract::hold_session(&c, &plain, &f, None).expect("the session is held");
+    assert_eq!(rank_of(&held.record, 0), 2, "250 each");
+    assert_eq!(rank_of(&held.record, 1), 1, "600");
 }

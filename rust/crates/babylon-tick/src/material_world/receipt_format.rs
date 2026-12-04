@@ -80,8 +80,13 @@ impl MaterialReceiptFormat {
     pub const fn maximum_bytes(self) -> usize {
         match self {
             Self::Site => register::maximum_material_receipt_bytes(),
-            Self::Company | Self::HouseholdLifecycle | Self::OpeningRecords => {
+            Self::Company | Self::HouseholdLifecycle => register::MAX_MATERIAL_TICK_RECEIPT_BYTES,
+            // Stored, a family's header is 50 bytes longer than its canonical one. Format 23 gives up that
+            // room for its five new families, so its largest register, stored raw, is no larger than
+            // format 22's and fits the same column.
+            Self::OpeningRecords => {
                 register::MAX_MATERIAL_TICK_RECEIPT_BYTES
+                    - 50 * (OPENING_WIDTHS.len() - HOUSEHOLD_WIDTHS.len())
             }
         }
     }

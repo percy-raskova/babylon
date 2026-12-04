@@ -5,8 +5,8 @@ use super::{Currency, InvestmentReceipt, MaterialWorldError};
 use std::collections::BTreeSet;
 
 use babylon_material_circuit::{
-    AccountId, MoneyLocation, MoneyPosting, MoneyTransferPurpose, MoneyTransferReceipt, OrderId,
-    OutboundOrderId, ProcessId, SiteId,
+    AccountId, AdjustmentReceipt, AdvanceReturnReceipt, MoneyLocation, MoneyPosting,
+    MoneyTransferPurpose, MoneyTransferReceipt, OrderId, OutboundOrderId, ProcessId, SiteId,
 };
 
 const BUYER: [u8; 32] = [1; 32];
@@ -161,9 +161,24 @@ fn the_advance_of_an_order_is_the_maker_s_under_its_own_identity() {
     assert_eq!(join::advances(&[nothing]).len(), 0);
 }
 
-/// A maker's principal under its own identity, through which it pays an advance back.
+/// The maker pays back the advance of three units at 50 each.
+fn paid_back() -> AdjustmentReceipt {
+    AdjustmentReceipt::AdvanceReturn(AdvanceReturnReceipt {
+        period: 2,
+        order_id: OrderId::from_bytes(ORDER),
+        maker_site_id: SiteId::from_bytes(MAKER),
+        buyer_site_id: SiteId::from_bytes(BUYER),
+        units: 3,
+        advance_per_unit: Currency::from_micro_units(50),
+    })
+}
+
+/// The principal the return of the order's advance is paid through in period 2.
 fn back() -> OutboundOrderId {
-    OutboundOrderId::Delivery(OrderId::from_bytes([9; 32]))
+    OutboundOrderId::Delivery(babylon_material_circuit::equipment_advance_return_order_id(
+        OrderId::from_bytes(ORDER),
+        2,
+    ))
 }
 
 fn reserved_by(site: [u8; 32], id: OutboundOrderId, amount: i128) -> MoneyTransferReceipt {
@@ -175,33 +190,52 @@ fn reserved_by(site: [u8; 32], id: OutboundOrderId, amount: i128) -> MoneyTransf
     )
 }
 
-fn basis(money: &[MoneyTransferReceipt], advances: bool) -> Result<(), MaterialWorldError> {
-    let none = BTreeSet::new();
-    basis_receipt::validate(&[], &[], money, advances.then_some(&none))
+/// Whether the period's money is the returned advances' and the basis join accepts it with no sale.
+fn returned(
+    rows: &[AdjustmentReceipt],
+    money: &[MoneyTransferReceipt],
+) -> Result<(), MaterialWorldError> {
+    let explained = join::with_returns(Some(BTreeSet::new()), rows, money)?;
+    basis_receipt::validate(&[], &[], money, explained.as_ref())
 }
 
 #[test]
-fn an_advance_a_maker_pays_back_is_reserved_from_it_and_settled_whole_to_the_buyer() {
+fn an_advance_a_maker_pays_back_is_named_by_its_row_and_paid_whole_to_the_buyer() {
     let lawful = [reserved_by(MAKER, back(), 150), settled(back(), BUYER, 150)];
-    assert_eq!(basis(&lawful, true), Ok(()));
-    // Only where advances are paid.
-    assert_eq!(basis(&lawful, false), Err(MaterialWorldError::Wire));
+    assert_eq!(returned(&[paid_back()], &lawful), Ok(()));
+    // Paid back in two steps of one close, for units lost and units withdrawn.
+    let twice = [
+        reserved_by(MAKER, back(), 50),
+        settled(back(), BUYER, 50),
+        reserved_by(MAKER, back(), 100),
+        settled(back(), BUYER, 100),
+    ];
+    assert_eq!(returned(&[paid_back()], &twice), Ok(()));
+    // The same money with no row is a settlement nothing explains.
+    assert_eq!(returned(&[], &lawful), Err(MaterialWorldError::Wire));
+    // A row where no advance is paid.
+    assert_eq!(
+        join::with_returns(None, &[paid_back()], &lawful),
+        Err(MaterialWorldError::Wire)
+    );
+    assert_eq!(join::with_returns(None, &[], &[]), Ok(None));
     for refused in [
-        // Settled with no reservation, in part, to the payer itself, or twice.
-        vec![settled(back(), BUYER, 150)],
-        vec![reserved_by(MAKER, back(), 150), settled(back(), BUYER, 100)],
+        // No money, another amount, reserved from the buyer, settled to the maker, or under another
+        // period's identity.
+        vec![],
+        vec![reserved_by(MAKER, back(), 100), settled(back(), BUYER, 100)],
+        vec![reserved_by(BUYER, back(), 150), settled(back(), BUYER, 150)],
         vec![reserved_by(MAKER, back(), 150), settled(back(), MAKER, 150)],
-        vec![
-            reserved_by(MAKER, back(), 150),
-            settled(back(), BUYER, 150),
-            settled(back(), BUYER, 150),
-        ],
-        vec![
-            reserved_by(MAKER, back(), 150),
-            reserved_by(MAKER, back(), 150),
-            settled(back(), BUYER, 150),
-        ],
+        vec![reserved_by(MAKER, back(), 150)],
     ] {
-        assert_eq!(basis(&refused, true), Err(MaterialWorldError::Wire));
+        assert_eq!(
+            returned(&[paid_back()], &refused),
+            Err(MaterialWorldError::Wire)
+        );
     }
+    // Two rows of one order.
+    assert_eq!(
+        returned(&[paid_back(), paid_back()], &lawful),
+        Err(MaterialWorldError::Wire)
+    );
 }

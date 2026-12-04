@@ -12,6 +12,10 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{CircuitAccounting, MaterialCircuitState};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
+use babylon_persistence::material_storage::{
+    self, MaterialProvenance, OpeningRegister, MAX_STORED_MATERIAL_LOOKUP_DELTA_BYTES,
+    MAX_STORED_MATERIAL_RECEIPT_BYTES, MAX_STORED_MATERIAL_REGISTER_BYTES,
+};
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_staffing::{
     StaffingNodeBinding, EMPLOYED_POPULATION, RESERVE_POPULATION,
@@ -165,5 +169,81 @@ fn the_adjusted_country_runs_thirteen_periods_on_the_tick() {
             placed, employed,
             "the receipts and their moves end people where the graph has them"
         );
+    }
+}
+
+/// The periods the stored-record test closes: by the third the country has wants, benefits, moves and a
+/// returned advance.
+const STORED_PERIODS: u64 = 3;
+
+/// Each period's register and receipts go through the storage a campaign writes to its database, and come
+/// back as the same bytes. The sizes printed are the three stored columns of a period.
+#[test]
+#[ignore = "PER-371 step 7: three periods of the adjusted country through record storage, about four minutes"]
+fn the_adjusted_country_s_periods_are_stored_and_read_back() {
+    let mut live = session();
+    let opening =
+        OpeningRegister::from_opening(live.material()).expect("the opening register is stored");
+    let chain = material_storage::initial_lookup_chain(&opening).expect("the first lookup chain");
+    println!(
+        "STORED OPEN: register {} bytes, {} identities",
+        live.material().canonical_bytes().len(),
+        opening.lookup().entries().len()
+    );
+    for period in 1..=STORED_PERIODS {
+        let identity = live.graph_session().session_identity().clone();
+        let actions = babylon_practice_contract::organizer_action_batch(
+            live.material().organizer_config().expect("the organizer"),
+            live.material()
+                .organizer_state()
+                .expect("current organizer"),
+            None,
+            identity,
+        )
+        .expect("an ordinary organizer period");
+        let tick = live
+            .prepare_advance(&actions)
+            .expect("the period is prepared");
+        let started = Instant::now();
+        let register = tick.material().register();
+        let receipts = tick.material().receipt_bytes();
+        let stored = material_storage::encode(register, receipts, &opening, chain)
+            .unwrap_or_else(|error| panic!("period {period} is not stored: {error:?}"));
+        let encoded = started.elapsed();
+        println!(
+            "STORED {period}: register {} of {} bytes, receipts {} of {} bytes, lookup {} bytes, encoded in {encoded:?}",
+            stored.register_storage_bytes.len(),
+            register.canonical_bytes().len(),
+            stored.receipt_storage_bytes.len(),
+            receipts.len(),
+            stored.lookup_delta_bytes.len(),
+        );
+        assert!(stored.register_storage_bytes.len() <= MAX_STORED_MATERIAL_REGISTER_BYTES);
+        assert!(stored.receipt_storage_bytes.len() <= MAX_STORED_MATERIAL_RECEIPT_BYTES);
+        assert!(stored.lookup_delta_bytes.len() <= MAX_STORED_MATERIAL_LOOKUP_DELTA_BYTES);
+        let started = Instant::now();
+        let (read_register, read_receipts) = material_storage::decode(
+            MaterialProvenance {
+                catalog: live.catalog(),
+                opening: &opening,
+                resolver: Some(live.graph_session().stable_resolver()),
+            },
+            period,
+            &stored.register_storage_bytes,
+            &stored.receipt_storage_bytes,
+            &stored.lookup,
+            stored.lookup_chain,
+        )
+        .unwrap_or_else(|error| panic!("period {period} is not read back: {error:?}"));
+        println!("STORED {period}: read back in {:?}", started.elapsed());
+        assert!(
+            read_register == register.canonical_bytes(),
+            "the register is the same"
+        );
+        assert!(read_receipts == receipts, "the receipts are the same");
+        live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
+            Ok::<_, &str>(ReplayCommitDisposition::Committed)
+        })
+        .expect("the period publishes");
     }
 }

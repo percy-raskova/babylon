@@ -4,10 +4,10 @@ use super::monetary_receipt;
 use super::{MaterialWorldError, ReceiptCursor};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, AdjustmentReceipt, FinalDemandPrincipalId, GoodId, GoodsOfferReceipt,
-    HiringBoundReceipt, HiringLimit, OwnerSpareReceipt, PlaceMoveReceipt, RestartReceipt,
-    RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt, SiteId, StaffingMemberId,
-    StaffingMemberReceipt, StaffingPoolId, StopHold, StopReceipt, UnitId,
+    AccountId, AdjustmentReceipt, AdvanceReturnReceipt, FinalDemandPrincipalId, GoodId,
+    GoodsOfferReceipt, HiringBoundReceipt, HiringLimit, OrderId, OwnerSpareReceipt,
+    PlaceMoveReceipt, RestartReceipt, RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt,
+    SiteId, StaffingMemberId, StaffingMemberReceipt, StaffingPoolId, StopHold, StopReceipt, UnitId,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -33,6 +33,7 @@ fn period_of(row: &AdjustmentReceipt) -> u64 {
         AdjustmentReceipt::Restart(r) => r.period,
         AdjustmentReceipt::OwnerSpare(r) => r.period,
         AdjustmentReceipt::GoodsOffer(r) => r.period,
+        AdjustmentReceipt::AdvanceReturn(r) => r.period,
     }
 }
 
@@ -56,6 +57,11 @@ fn rule(row: &AdjustmentReceipt, tick: u64) -> Result<()> {
             r.money.micro_units() >= 0 && r.batch_cost.micro_units() >= 0
         }
         AdjustmentReceipt::GoodsOffer(r) => r.sold <= r.offered,
+        AdjustmentReceipt::AdvanceReturn(r) => {
+            r.units > 0
+                && r.advance_per_unit.micro_units() > 0
+                && r.maker_site_id != r.buyer_site_id
+        }
     };
     if lawful && Some(period_of(row)) == period {
         Ok(())
@@ -151,6 +157,13 @@ fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
                 out.extend_from_slice(&quantity.to_be_bytes());
             }
         }
+        AdjustmentReceipt::AdvanceReturn(r) => {
+            out.extend_from_slice(&r.order_id.as_bytes());
+            out.extend_from_slice(&r.maker_site_id.as_bytes());
+            out.extend_from_slice(&r.buyer_site_id.as_bytes());
+            out.extend_from_slice(&r.units.to_be_bytes());
+            put_money(out, r.advance_per_unit);
+        }
     }
 }
 
@@ -164,6 +177,7 @@ const fn kind(row: &AdjustmentReceipt) -> u8 {
         AdjustmentReceipt::Restart(_) => 6,
         AdjustmentReceipt::OwnerSpare(_) => 7,
         AdjustmentReceipt::GoodsOffer(_) => 8,
+        AdjustmentReceipt::AdvanceReturn(_) => 9,
     }
 }
 
@@ -362,6 +376,14 @@ pub(super) fn decode(cursor: &mut ReceiptCursor<'_>, tick: u64) -> Result<Adjust
             period,
             owner: account(cursor)?,
             spare: money(cursor)?,
+        }),
+        9 => AdjustmentReceipt::AdvanceReturn(AdvanceReturnReceipt {
+            period,
+            order_id: OrderId::from_bytes(cursor.take()?),
+            maker_site_id: SiteId::from_bytes(cursor.take()?),
+            buyer_site_id: SiteId::from_bytes(cursor.take()?),
+            units: cursor.u64()?,
+            advance_per_unit: money(cursor)?,
         }),
         _ => return Err(MaterialWorldError::Wire),
     };
@@ -613,6 +635,14 @@ mod tests {
                 kept: 10,
                 planned_gain: 4,
             }),
+            AdjustmentReceipt::AdvanceReturn(AdvanceReturnReceipt {
+                period: 5,
+                order_id: OrderId::from_bytes([10; 32]),
+                maker_site_id: site_id,
+                buyer_site_id: SiteId::from_bytes([11; 32]),
+                units: 3,
+                advance_per_unit: Currency::from_micro_units(50),
+            }),
         ]
     }
 
@@ -664,7 +694,7 @@ mod tests {
         let rows = every_kind();
         let mut bytes = Vec::new();
         encode(&rows[..1], 5, &mut bytes).expect("the row encodes");
-        for (at, value) in [(ADJUSTMENT_BYTES - 1, 1), (0, 9), (0, 0), (89, 5)] {
+        for (at, value) in [(ADJUSTMENT_BYTES - 1, 1), (0, 10), (0, 0), (89, 5)] {
             let mut wrong = bytes.clone();
             wrong[at] = value;
             let mut cursor = ReceiptCursor {
@@ -766,5 +796,40 @@ mod tests {
             validate(&rows, &[member(4, 5, 10, 0), member(6, 7, 2, 3)]),
             Err(MaterialWorldError::Wire)
         );
+    }
+}
+
+#[cfg(test)]
+mod advance_return_tests {
+    use super::*;
+
+    fn lawful() -> AdvanceReturnReceipt {
+        AdvanceReturnReceipt {
+            period: 5,
+            order_id: OrderId::from_bytes([10; 32]),
+            maker_site_id: SiteId::from_bytes([1; 32]),
+            buyer_site_id: SiteId::from_bytes([2; 32]),
+            units: 3,
+            advance_per_unit: Currency::from_micro_units(50),
+        }
+    }
+
+    #[test]
+    fn an_advance_returned_on_no_unit_for_nothing_or_to_its_own_maker_is_refused() {
+        let encoded = |row: AdvanceReturnReceipt| {
+            encode(&[AdjustmentReceipt::AdvanceReturn(row)], 5, &mut Vec::new())
+        };
+        assert_eq!(encoded(lawful()), Ok(()));
+        let changed: [fn(&mut AdvanceReturnReceipt); 4] = [
+            |r| r.units = 0,
+            |r| r.advance_per_unit = Currency::from_micro_units(0),
+            |r| r.buyer_site_id = r.maker_site_id,
+            |r| r.period = 6,
+        ];
+        for change in changed {
+            let mut row = lawful();
+            change(&mut row);
+            assert_eq!(encoded(row), Err(MaterialWorldError::Wire));
+        }
     }
 }

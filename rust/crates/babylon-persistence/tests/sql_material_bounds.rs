@@ -105,6 +105,23 @@ fn active_household_families_fit_the_physical_receipt_budget_without_compression
     assert!(stored <= babylon_persistence::MAX_STORED_MATERIAL_RECEIPT_BYTES);
 }
 
+#[test]
+fn opening_receipts_fit_the_physical_budget_without_compression() {
+    let frame = MaterialReceiptFormat::OpeningRecords;
+    assert_eq!(frame.version(), 23);
+    assert_eq!(&frame.widths()[41..], &[169, 217, 73, 165, 179]);
+    let n = frame.widths().len();
+    let payload = frame.maximum_bytes() - (frame.domain().len() + 12 + n * 9);
+    let stored = b"BabylonReceiptStorageV6\0".len() + 88 + n * 59 + payload;
+    assert!(stored <= babylon_persistence::MAX_STORED_MATERIAL_RECEIPT_BYTES);
+    // No larger than the largest stored register of format 22.
+    let before = MaterialReceiptFormat::HouseholdLifecycle;
+    let m = before.widths().len();
+    let largest_before = b"BabylonReceiptStorageV5\0".len() + 88 + m * 59 + before.maximum_bytes()
+        - (before.domain().len() + 12 + m * 9);
+    assert_eq!(stored, largest_before);
+}
+
 /// PostgreSQL holds at most 1 GB less one byte in a `bytea` value. The stored receipt package is one such
 /// value, so its bound stays under that limit: 1,073,741,823 - 1,028,328,628 = 45,413,195 bytes of room.
 #[test]

@@ -2187,6 +2187,12 @@ fn close_with_rules(
                 .map(AdjustmentReceipt::HiringBound),
         );
     }
+    // The advances makers paid back on equipment withdrawn or lost, after the rules' own rows.
+    adjustments.extend(
+        crate::equipment::advance::returned(opening, &close.money_transfers)?
+            .into_iter()
+            .map(AdjustmentReceipt::AdvanceReturn),
+    );
     let mut transition = MaterialCircuitTransition {
         household_lifecycle,
         resident_workforce_attrition: Vec::new(),

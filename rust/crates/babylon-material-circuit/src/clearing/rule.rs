@@ -93,6 +93,16 @@ pub struct MarketClearingPolicy {
     /// so no row is offered less than its amount. The funding offers the budget to the rows in their proportions,
     /// as far as the account's cash pays. No stored field is added. `false` keeps the budgets and bytes.
     pub public_budgets_spend_idle_cash: bool,
+    /// The restart's test of inputs reads every supplier (PER-370): a stopped workplace's input can be had from any
+    /// of the suppliers its restocking rows name, each counted for the stock it holds and for what it plans to make
+    /// less what its other buyers took, and a supplier that neither holds nor makes it counts for nothing instead
+    /// of failing the test; a service's idle provider likewise counts for nothing. `false` reads a good's first
+    /// restocking row alone, fails on an idle supplier, and keeps bytes.
+    pub restart_reads_every_supplier: bool,
+    /// The restart prices an input nobody offers at nothing (PER-370): a batch's cost counts an input that has no
+    /// restocking row and no offer anywhere (a resource deposit) as free, so a maker that draws on one is tested
+    /// for restart like every other. `false` leaves such a maker untested and keeps bytes.
+    pub restart_prices_unoffered_input_free: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

@@ -166,6 +166,12 @@ catalog_row_field_order:
   # A market policy that sets public_budgets_spend_idle_cash (PER-380) adds no tail either: it writes u16 26 after
   # version 25 where that is written and before every other version (catalog version 26), then the bytes the
   # same catalog writes without it.
+  # A market policy that sets restart_reads_every_supplier (PER-370) adds no tail either: it writes u16 27 after
+  # version 26 where that is written and before every other version (catalog version 27), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets restart_prices_unoffered_input_free (PER-370) adds no tail either: it writes u16 28 after
+  # version 27 where that is written and before every other version (catalog version 28), then the bytes the
+  # same catalog writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -441,6 +447,22 @@ market_clearing:
     offers the cap to the rows and pays them as part (2) of PER380_public_budgets_follow_receipts does, whether
     or not that flag is set. A budget in proportion is left as it is. No public account borrows. A catalog
     that does not set the flag keeps the budgets as they are
+  PER370_restart_reads_every_supplier: >-
+    one asking and no stored field. The restart's test of a stopped workplace's inputs, for an input that is a
+    good the workplace lacks, reads the supplier of each of the workplace's replenishment rows of that good
+    (each supplier once, in the rows' order) and sums, over them, the units the supplier holds of the good in
+    the closing inventory and, where the supplier offered hours and made the good in the closed period, what it
+    plans to make for the next period (capped at nameplate and its own bound) less what its other buyers took;
+    a supplier that neither holds nor makes the good counts for nothing and does not fail the test. For a
+    service, a provider that did not work or perform counts for nothing in the shared availability instead of
+    failing the test. The input can be had when the sum covers what one batch lacks. A catalog that does not
+    set the flag reads a good's first replenishment row alone and fails on a supplier that does not make it
+  PER370_restart_prices_unoffered_input_free: >-
+    one asking and no stored field. One batch's cost of a maker, as the restart and the raise of resting prices
+    read it, counts at price zero an input that has no service input row of the workplace, no offer of any
+    seller and no replenishment row of the workplace (a deposit drawn from the workplace's own stock). The
+    test of inputs is unchanged: the workplace must hold what one batch takes of it. A catalog that does not
+    set the flag gives such a maker no cost and so no test
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

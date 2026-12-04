@@ -80,6 +80,14 @@ const RESTOCK_MOVES_CATALOG_SCHEMA_VERSION: u16 = 25;
 /// 25 and before every other version, then every byte the same catalog writes without it.
 const IDLE_PUBLIC_CASH_CATALOG_SCHEMA_VERSION: u16 = 26;
 
+/// `restart_reads_every_supplier`: a market policy that sets the flag writes this version after
+/// 26 and before every other version, then every byte the same catalog writes without it.
+const RESTART_SUPPLIERS_CATALOG_SCHEMA_VERSION: u16 = 27;
+
+/// `restart_prices_unoffered_input_free`: a market policy that sets the flag writes this version after
+/// 27 and before every other version, then every byte the same catalog writes without it.
+const RESTART_UNOFFERED_CATALOG_SCHEMA_VERSION: u16 = 28;
+
 fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
     catalog
         .market_clearing
@@ -379,6 +387,14 @@ fn append_tail_versions(
             (
                 policy.public_budgets_spend_idle_cash,
                 IDLE_PUBLIC_CASH_CATALOG_SCHEMA_VERSION,
+            ),
+            (
+                policy.restart_reads_every_supplier,
+                RESTART_SUPPLIERS_CATALOG_SCHEMA_VERSION,
+            ),
+            (
+                policy.restart_prices_unoffered_input_free,
+                RESTART_UNOFFERED_CATALOG_SCHEMA_VERSION,
             ),
         ] {
             if asked {

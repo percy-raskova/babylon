@@ -3398,7 +3398,7 @@ fn captured_with_adjustment(written: Adjustment) -> CapturedEconomicCatalog {
         .expect("the national campaign")
 }
 
-/// The rules the setting of PER-371 asks for, as the bench names them: parts 1, 2, 3, 4, 5, 8, 9, 10, 11 and 12.
+/// The rules the setting of PER-371 asks for, as the bench names them: parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13 and 14.
 fn adjusted_parts() -> Parts {
     Parts::ANY_MAKER
         .and(Parts::PAID_AT_DELIVERY)
@@ -3410,10 +3410,12 @@ fn adjusted_parts() -> Parts {
         .and(Parts::EQUIPMENT_FUND)
         .and(Parts::RESTOCK_MOVES)
         .and(Parts::IDLE_PUBLIC_CASH)
+        .and(Parts::RESTART_SUPPLIERS)
+        .and(Parts::RESTART_UNOFFERED)
 }
 
 /// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
-/// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11 and 12, and its supply ways are those of `[equipment_ways] makers = 3`.
+/// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13 and 14, and its supply ways are those of `[equipment_ways] makers = 3`.
 #[test]
 fn the_setting_asks_what_the_mended_bench_asks() {
     let (ways, _census) = captured_with_ways(3);
@@ -3422,7 +3424,7 @@ fn the_setting_asks_what_the_mended_bench_asks() {
     let set = RuleSet::CountryMended(adjusted_parts());
     assert_eq!(
         set.name(),
-        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash"
+        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free"
     );
     let bench = country_rules::market_policy(ways, set)
         .expect("the bench builds its policy")
@@ -3640,7 +3642,9 @@ fn the_mended_country_counts_the_parts_asked_for() {
             "10" => Parts::EQUIPMENT_FUND,
             "11" => Parts::RESTOCK_MOVES,
             "12" => Parts::IDLE_PUBLIC_CASH,
-            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 12"),
+            "13" => Parts::RESTART_SUPPLIERS,
+            "14" => Parts::RESTART_UNOFFERED,
+            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 14"),
         });
     }
     let periods = std::env::var("COUNT_PERIODS").map_or(13, |text| {

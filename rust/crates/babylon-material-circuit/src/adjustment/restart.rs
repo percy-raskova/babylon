@@ -285,6 +285,12 @@ struct PlantTables {
     provider: BTreeMap<Product, Vec<ServiceInputPolicy>>,
     /// The supplier of the first replenishment row of each (buyer, good, unit).
     supplier: BTreeMap<Product, SiteId>,
+    /// The suppliers of every replenishment row of each (buyer, good, unit), in the rows' order.
+    suppliers: BTreeMap<Product, Vec<SiteId>>,
+    /// Whether the test of inputs reads every supplier (`restart_reads_every_supplier`).
+    every_supplier: bool,
+    /// Whether an input nobody offers costs nothing (`restart_prices_unoffered_input_free`).
+    unoffered_free: bool,
     /// The first output of each process: good, unit and units a batch.
     output_of_process: BTreeMap<ProcessId, (GoodId, UnitId, u64)>,
     /// The outputs of each (site, good, unit): process and units a batch.
@@ -295,7 +301,15 @@ struct PlantTables {
 
 impl PlantTables {
     fn of(catalog: &MaterialCatalog, recurring: &RecurringEconomy) -> Self {
+        let policy = catalog.market_clearing.as_ref();
         Self {
+            suppliers: all_by(
+                &recurring.replenishment,
+                |row| (row.buyer_site_id, row.good_id, row.unit_id),
+                |row| row.supplier_site_id,
+            ),
+            every_supplier: policy.is_some_and(|policy| policy.restart_reads_every_supplier),
+            unoffered_free: policy.is_some_and(|policy| policy.restart_prices_unoffered_input_free),
             process_at: first_by(
                 &recurring.production,
                 |row| row.site_id,
@@ -561,7 +575,16 @@ fn maker_cost(
     for &(good, unit, per_batch) in rows_at(&plant.inputs, &process) {
         let rows = rows_at(&plant.provider, &(site, good, unit));
         let price = if rows.is_empty() {
-            tables.offers.top.get(&(good, unit)).copied()
+            let top = tables.offers.top.get(&(good, unit)).copied();
+            // An input nobody offers and the workplace does not restock is priced at nothing where asked.
+            let unoffered = plant.unoffered_free
+                && top.is_none()
+                && !plant.supplier.contains_key(&(site, good, unit));
+            if unoffered {
+                Some(0)
+            } else {
+                top
+            }
         } else {
             let mut prices = Vec::with_capacity(rows.len());
             for row in rows {
@@ -938,6 +961,7 @@ fn inputs_can_be_had(
             continue;
         }
         let service = crate::services::is_service(catalog, good, unit);
+        let every = tables.plant.every_supplier;
         let rows = supplier_rows(catalog, tables, site, good, unit);
         if rows.is_empty() {
             return Ok(false);
@@ -945,11 +969,22 @@ fn inputs_can_be_had(
         let mut available = Vec::with_capacity(rows.len());
         for &(supplier, limit) in &rows {
             let planned = planned_by(catalog, transition, tables, bound, supplier, (good, unit))?;
-            let Some(planned) = planned else {
-                return Ok(false);
+            let made = match planned {
+                Some(planned) => {
+                    let others = taken_by_others(tables, service, supplier, site, (good, unit))?;
+                    planned.saturating_sub(others)
+                }
+                // Where every supplier is read, one that does not make the input counts for its stock alone.
+                None if every => 0,
+                None => return Ok(false),
             };
-            let others = taken_by_others(tables, service, supplier, site, (good, unit))?;
-            available.push(planned.saturating_sub(others).min(limit));
+            let stock = if every && !service {
+                let product = (supplier, good, unit);
+                tables.ledger.held.get(&product).copied().unwrap_or(0)
+            } else {
+                0
+            };
+            available.push(made.saturating_add(stock).min(limit));
         }
         let for_me = if service {
             let policies: Vec<&ServiceInputPolicy> =
@@ -957,6 +992,10 @@ fn inputs_can_be_had(
                     .iter()
                     .collect();
             crate::services::shared_availability(&policies, &available)?
+        } else if every {
+            available
+                .iter()
+                .fold(0_u64, |sum, units| sum.saturating_add(*units))
         } else {
             available[0]
         };
@@ -968,7 +1007,8 @@ fn inputs_can_be_had(
 }
 
 /// Who supplies `good` to `site`, and the most it may buy from them in a period: for a service one entry a row
-/// of its policy, in provider order; for a good its first replenishment row's supplier.
+/// of its policy, in provider order; for a good its first replenishment row's supplier, or the supplier of each
+/// of its replenishment rows where the restart reads every supplier.
 fn supplier_rows(
     catalog: &MaterialCatalog,
     tables: &CloseTables,
@@ -989,6 +1029,13 @@ fn supplier_rows(
                 };
                 (row.provider_site_id, most)
             })
+            .collect()
+    } else if tables.plant.every_supplier {
+        let mut seen = BTreeSet::new();
+        rows_at(&tables.plant.suppliers, &(site, good, unit))
+            .iter()
+            .filter(|supplier| seen.insert(**supplier))
+            .map(|supplier| (*supplier, u64::MAX))
             .collect()
     } else {
         tables
@@ -1659,6 +1706,8 @@ mod tests {
                     equipment_fund_before_payout: false,
                     restock_moves_to_other_makers: false,
                     public_budgets_spend_idle_cash: false,
+                    restart_reads_every_supplier: false,
+                    restart_prices_unoffered_input_free: false,
                     restock_by_shares: false,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),
@@ -2039,6 +2088,32 @@ mod tests {
             Ok(())
         }
 
+        /// An input that nobody offers and the maker does not restock leaves it untested, and costs nothing
+        /// where the policy asks.
+        #[test]
+        fn an_input_nobody_offers_is_free_where_asked() -> Result<()> {
+            let (catalog, transition) = buyer_of_two_providers()?;
+            let mut tables = CloseTables::build(&catalog, &transition)?;
+            let process = ProcessId::from_bytes([51; 32]);
+            let with_service = maker_cost(&tables, workplace(1), process, 0)?;
+            tables
+                .plant
+                .inputs
+                .entry(process)
+                .or_default()
+                .push((second_good(), unit(), 2));
+            assert_eq!(maker_cost(&tables, workplace(1), process, 0)?, None);
+            tables.plant.unoffered_free = true;
+            assert_eq!(maker_cost(&tables, workplace(1), process, 0)?, with_service);
+            // An input the maker restocks from a supplier is not free, though nobody offers it.
+            tables
+                .plant
+                .supplier
+                .insert((workplace(1), second_good(), unit()), workplace(2));
+            assert_eq!(maker_cost(&tables, workplace(1), process, 0)?, None);
+            Ok(())
+        }
+
         fn second_good() -> GoodId {
             GoodId::from_bytes([5; 32])
         }
@@ -2373,6 +2448,78 @@ mod tests {
             let row = tried(&catalog, &transition)?;
             assert!(row.candidate.is_none());
             assert!(row.inputs_short);
+            Ok(())
+        }
+
+        /// Whether one unit of B can be had by the first merchant, reading every supplier or the first alone.
+        fn b_can_be_had(
+            catalog: &MaterialCatalog,
+            transition: &MaterialCircuitTransition,
+            every: bool,
+        ) -> Result<bool> {
+            let mut tables = CloseTables::build(catalog, transition)?;
+            tables.plant.every_supplier = every;
+            let bound = HiringBound {
+                next_period: 2,
+                process: BTreeMap::new(),
+                rows: vec![],
+                cuts: BTreeMap::new(),
+            };
+            let needs = vec![(second_good(), unit(), 1)];
+            inputs_can_be_had(catalog, transition, &tables, &bound, workplace(1), needs)
+        }
+
+        fn stock_of_b(transition: &mut MaterialCircuitTransition, site: SiteId, quantity: u64) {
+            transition.state.inventory.push(crate::InventoryRow {
+                site_id: site,
+                good_id: second_good(),
+                unit_id: unit(),
+                quantity,
+            });
+        }
+
+        #[test]
+        fn an_idle_supplier_that_holds_the_input_counts_where_every_supplier_is_read() -> Result<()>
+        {
+            let (catalog, mut transition) =
+                two_goods(dollars(100), (dollars(20), dollars(10), dollars(500)))?;
+            // B's supplier employs nobody: with nothing in stock it supplies nothing under either reading.
+            assert!(!b_can_be_had(&catalog, &transition, false)?);
+            assert!(!b_can_be_had(&catalog, &transition, true)?);
+            stock_of_b(&mut transition, workplace(2), 1);
+            assert!(!b_can_be_had(&catalog, &transition, false)?);
+            assert!(b_can_be_had(&catalog, &transition, true)?);
+            Ok(())
+        }
+
+        #[test]
+        fn a_later_restocking_row_counts_where_every_supplier_is_read() -> Result<()> {
+            let (catalog, mut transition) =
+                two_goods(dollars(100), (dollars(20), dollars(10), dollars(500)))?;
+            let third = workplace(3);
+            let CircuitAccounting::Monetary(economy) = &mut transition.state.accounting else {
+                panic!("the fixture is monetary");
+            };
+            let recurring = economy.recurring.as_mut().expect("recurring");
+            let mut row = recurring
+                .replenishment
+                .iter()
+                .find(|row| row.good_id == second_good())
+                .expect("B's row")
+                .clone();
+            row.supplier_site_id = third;
+            recurring.replenishment.push(row);
+            stock_of_b(&mut transition, third, 1);
+            assert!(!b_can_be_had(&catalog, &transition, false)?);
+            assert!(b_can_be_had(&catalog, &transition, true)?);
+            let tables = CloseTables::build(&catalog, &transition)?;
+            assert_eq!(
+                rows_at(
+                    &tables.plant.suppliers,
+                    &(workplace(1), second_good(), unit())
+                ),
+                [workplace(2), third]
+            );
             Ok(())
         }
 

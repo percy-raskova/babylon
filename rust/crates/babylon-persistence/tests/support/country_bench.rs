@@ -215,6 +215,15 @@ impl Parts {
     pub const RESTOCK_MOVES: Self = Self(1024);
     /// Public accounts spend their idle cash (PER-380, asked as "12").
     pub const IDLE_PUBLIC_CASH: Self = Self(2048);
+    /// The restart's test of inputs reads every supplier (PER-370, asked as "13").
+    pub const RESTART_SUPPLIERS: Self = Self(4096);
+    /// The restart prices an input nobody offers at nothing (PER-370, asked as "14").
+    pub const RESTART_UNOFFERED: Self = Self(8192);
+    /// The rules after the twelfth, each with the suffix it adds to a set's name.
+    const LATEST: [(Self, &'static str); 2] = [
+        (Self::RESTART_SUPPLIERS, "-every-supplier"),
+        (Self::RESTART_UNOFFERED, "-unoffered-free"),
+    ];
 
     /// Both sets of rules.
     pub const fn and(self, other: Self) -> Self {
@@ -228,7 +237,23 @@ impl Parts {
 
     /// The set's name: the parts by number, in rising order, then whether the ceiling is set aside, then whether
     /// surplus buys machines, then whether public budgets follow receipts, then whether equipment is advanced.
-    const fn name(self) -> &'static str {
+    fn name(self) -> &'static str {
+        let first = self.first_twelve();
+        if self.0 >> 12 == 0 {
+            return first;
+        }
+        // A set with a rule after the twelfth is named once a run: the name lives as long as the run.
+        let mut name = first.to_owned();
+        for (part, suffix) in Self::LATEST {
+            if self.has(part) {
+                name.push_str(suffix);
+            }
+        }
+        Box::leak(name.into_boxed_str())
+    }
+
+    /// The name of the set's first twelve parts.
+    const fn first_twelve(self) -> &'static str {
         /// The sixty-four sets of the rules of PER-379, plain and with a suffix.
         // By the later rules asked: budgets that follow receipts (1), the advance (2), the budget for each
         // need (4), the fund before the owners are paid (8) and restocking that moves to other makers (16).
@@ -254,7 +279,7 @@ impl Parts {
 
 impl RuleSet {
     /// The set's name in a record's head and in its file's name. `None` is "baseline".
-    pub const fn name(self) -> &'static str {
+    pub fn name(self) -> &'static str {
         match self {
             Self::None => "baseline",
             Self::Market => "market",

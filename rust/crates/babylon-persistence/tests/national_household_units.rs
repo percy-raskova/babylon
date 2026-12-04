@@ -47,6 +47,8 @@ mod country_seekers;
 mod country_sizes;
 #[path = "support/demand_record.rs"]
 mod demand_record;
+#[path = "support/earnings.rs"]
+mod earnings;
 #[path = "support/economy_health.rs"]
 mod economy_health;
 #[path = "support/equipment_count.rs"]

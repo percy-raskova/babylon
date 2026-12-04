@@ -3,6 +3,9 @@
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+mod payment_tests;
+
 mod join;
 
 pub(super) use join::{

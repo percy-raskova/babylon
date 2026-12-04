@@ -6,15 +6,14 @@ use super::country_fund;
 use super::country_rules;
 use super::country_seekers::{self, SeekerRows, Wages};
 use babylon_kernel::currency::Currency;
-use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
     self as engine, AdjustmentReceipt, CircuitAccounting, ClosedMaterialPeriod,
     FinalDemandPrincipalId, HouseholdLifecycleReceipt, LaborCapacityRow, MarketClearingReceipt,
     MaterialCatalog, MaterialCircuitError, MaterialCircuitState, MaterialCircuitTransition,
     MemberLaborCapacityRow, MonetaryCircuit, PlaceStaffingError, PoolMembers, ProcessId,
-    PublicProgramReceipt, RecurringEconomy, ResidentWorkforceAttrition, SiteId, StaffingError,
-    StaffingMemberId, StaffingMemberReceipt, StaffingMemberState, StaffingPlace, StaffingPoolId,
-    StaffingPoolState, StaffingState, StaffingWorkRequest, WorkplaceStanding,
+    PublicProgramReceipt, RecurringEconomy, ResidentWorkforceAttrition, StaffingError,
+    StaffingMemberId, StaffingMemberReceipt, StaffingMemberState, StaffingPlace, StaffingPoolState,
+    StaffingState, StaffingWorkRequest, WorkplaceStanding,
 };
 use babylon_persistence::economic_catalog::{EconomicCatalogError, EconomicOpening};
 use babylon_tick::material_world::MaterialTickReceipts;
@@ -784,36 +783,9 @@ fn add_seekers(
     Ok(())
 }
 
-/// One place for each location that has a pool, places in location order, pools in site order.
+/// The opening's own places (PER-371): one for each location that has a pool.
 fn opening_places(opening: &EconomicOpening) -> Result<Vec<StaffingPlace>, BenchError> {
-    let locations: BTreeMap<SiteId, EconomicLocation> = opening
-        .sites
-        .iter()
-        .map(|site| (site.site_id, site.location))
-        .collect();
-    let mut by_place = BTreeMap::<EconomicLocation, Vec<(SiteId, StaffingPoolId)>>::new();
-    for seed in &opening.staffing {
-        let site = seed.pool.site_id();
-        let place =
-            locations
-                .get(&site)
-                .ok_or(BenchError::Opening(EconomicCatalogError::Opening(
-                    "a pool's site is not a site of the opening",
-                )))?;
-        by_place
-            .entry(*place)
-            .or_default()
-            .push((site, seed.pool.pool_id()));
-    }
-    Ok(by_place
-        .into_values()
-        .map(|mut pools| {
-            pools.sort_unstable();
-            StaffingPlace {
-                pools: pools.into_iter().map(|(_, pool)| pool).collect(),
-            }
-        })
-        .collect())
+    opening.staffing_places().map_err(BenchError::Opening)
 }
 
 /// The state's recurring economy.

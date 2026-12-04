@@ -14,6 +14,7 @@ mod policy;
 pub use opening::aid::{AidChildCapture, NationalAidCapture};
 pub use opening::claimant::NationalSupportClaimant;
 pub use opening::fund_account;
+pub use opening::seeker_member_id;
 pub use opening::{adjust_market_clearing, ADJUSTED_EQUIPMENT_MAKERS, ADJUSTMENT_RULES};
 pub use opening::{
     build_national_opening, NationalOpening, NationalOpeningError, NationalOpeningPolicy,

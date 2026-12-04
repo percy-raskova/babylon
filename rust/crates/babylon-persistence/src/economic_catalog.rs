@@ -14,6 +14,7 @@ mod graph;
 mod michigan;
 mod model;
 mod national;
+mod places;
 mod preset;
 
 pub use preset::{national_catalog_input, national_catalog_input_for};

@@ -30,6 +30,8 @@ mod pace;
 
 mod routes;
 
+mod seekers;
+
 mod targets;
 
 mod templates;
@@ -48,6 +50,7 @@ pub use build::{
 };
 pub use dealing::{crossing_region, crossing_regions};
 pub use fund::fund_account;
+pub use seekers::seeker_member_id;
 
 #[cfg(test)]
 mod grain_controls;

@@ -328,6 +328,11 @@ impl<'a> Builder<'a> {
             .map_err(NationalOpeningError::Treasury)?;
         // The background workplace rows report each site's cash after its opening transfer.
         let detail = super::detail::partition(&builder, &builder.aid)?;
+        if policy.economy_adjustment {
+            // After the people are validated and after the detail partition, which reads the wage terms of
+            // its households: a seeker's term must not draw a workplace into the detail.
+            super::seekers::wire(&mut builder.opening)?;
+        }
         Ok(NationalOpening {
             finances,
             companies,

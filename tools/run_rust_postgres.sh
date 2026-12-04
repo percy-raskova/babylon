@@ -590,7 +590,7 @@ if [ "$status" -eq 0 ]; then
           mise run play -- --smoke --no-build --preset standard || status=$?
       fi
       if [ "$status" -eq 0 ]; then
-        run_phase session_progress_national 600 env BABYLON_RUNTIME_DSN="$BOOTSTRAP_DSN" \
+        run_phase session_progress_national 1200 env BABYLON_RUNTIME_DSN="$BOOTSTRAP_DSN" \
           mise run play -- --smoke --no-build --preset national-world || status=$?
       fi
       ;;

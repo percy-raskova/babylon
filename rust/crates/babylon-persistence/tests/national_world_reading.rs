@@ -80,12 +80,16 @@ fn adjusted_capture(defines: &[u8]) -> CapturedEconomicCatalog {
     .expect("the adjusted country captures")
 }
 
-fn session(capture: &CapturedEconomicCatalog) -> MaterialReplaySession<HypergraphStore> {
+/// The session: `WORLD_SESSION` names it (default `world/reading`, seed 37); the adjusted country takes the
+/// tick repair's seed, 319, so a run under one of its names (`adjusted/national-tick`, `adjusted/tick-read`,
+/// `adjusted/tick-third`) compares with its runs.
+fn session(capture: &CapturedEconomicCatalog, seed: i64) -> MaterialReplaySession<HypergraphStore> {
+    let name = std::env::var("WORLD_SESSION").unwrap_or_else(|_| "world/reading".into());
     CapturedEconomicCatalog::decode(capture.canonical_bytes(), capture.digest())
         .expect("reopen the captured inputs")
         .create_foundation(
-            ReplaySessionId::try_from("world/reading").expect("stable campaign"),
-            ReplaySeed::new(37),
+            ReplaySessionId::try_from(name.as_str()).expect("stable campaign"),
+            ReplaySeed::new(seed),
         )
         .expect("the national foundation")
         .into_session()
@@ -117,6 +121,13 @@ fn advance(live: &mut MaterialReplaySession<HypergraphStore>, world: &mut World)
         Ok::<_, &str>(ReplayCommitDisposition::Committed)
     })
     .expect("the period publishes");
+    let moves = material_world::PlaceMoves::new(&receipts.adjustments).expect("the period's moves");
+    let mut at_work = 0_u64;
+    for row in &receipts.staffing_members {
+        if row.member.residence().to_string().starts_with("county:") {
+            at_work += moves.closing(row).expect("a member's close").0;
+        }
+    }
     world.close(
         live.material().state(),
         &receipts.labor_use,
@@ -124,6 +135,9 @@ fn advance(live: &mut MaterialReplaySession<HypergraphStore>, world: &mut World)
         &receipts.production,
         &receipts.money_transfers,
     );
+    if let Some(last) = world.periods.last_mut() {
+        last.counties_at_work = at_work;
+    }
 }
 
 #[test]
@@ -168,11 +182,22 @@ fn read_the_world_economy_by_economy_on_the_tick() {
     } else {
         capture(&defines)
     };
-    let mut live = session(&capture);
+    let mut live = session(
+        &capture,
+        if which.starts_with("adjusted") {
+            319
+        } else {
+            37
+        },
+    );
     let mut world = World::read(capture.opening(), live.catalog(), live.material().state());
     for _ in 0..periods {
         advance(&mut live, &mut world);
-        eprintln!("world reading: closed period {}", live.completed_tick());
+        eprintln!(
+            "world reading: closed period {} counties at work {}",
+            live.completed_tick(),
+            world.periods.last().map_or(0, |p| p.counties_at_work)
+        );
     }
     let text = world_reading::report(&world, &format!("tick-{which}"));
     match std::env::var("WORLD_OUT") {

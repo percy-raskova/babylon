@@ -61,6 +61,8 @@ pub struct WorldPeriod {
     pub sales: BTreeMap<(usize, usize), (i128, u128)>,
     /// (payer's economy, payee's economy) -> cash paid across, by kind.
     pub cash: BTreeMap<(usize, usize, &'static str), i128>,
+    /// The counties' household members at work at the close, after the period's moves.
+    pub counties_at_work: u64,
     /// Each workplace's hours worked, wages accrued and output at its opening price.
     pub by_site: BTreeMap<SiteId, (u128, i128, i128)>,
 }
@@ -402,6 +404,42 @@ fn border_lines(out: &mut String, tag: &str, p: &WorldPeriod) {
     }
 }
 
+/// The counties against abroad in one line: members at work; what they pay abroad and the direct hours it buys;
+/// what abroad pays them and the hours it buys; and the cash that crosses otherwise, net into the counties.
+fn county_line(out: &mut String, tag: &str, p: &WorldPeriod) {
+    let (mut bought, mut bought_hours, mut sold, mut sold_hours) = (0_i128, 0_u128, 0_i128, 0_u128);
+    for ((buyer, seller), (paid, hours)) in &p.sales {
+        if *buyer == COUNTIES && *seller != COUNTIES {
+            bought += paid;
+            bought_hours += hours;
+        } else if *seller == COUNTIES && *buyer != COUNTIES {
+            sold += paid;
+            sold_hours += hours;
+        }
+    }
+    let mut net: BTreeMap<&str, i128> = BTreeMap::new();
+    for ((from, to, kind), paid) in &p.cash {
+        if *to == COUNTIES && *from != COUNTIES {
+            *net.entry(kind).or_default() += paid;
+        } else if *from == COUNTIES && *to != COUNTIES {
+            *net.entry(kind).or_default() -= paid;
+        }
+    }
+    let cash: Vec<String> = net.iter().map(|(k, v)| format!("{k} {}", bn(*v))).collect();
+    let _ = writeln!(
+        out,
+        "COUNTIES {tag} {} at_work {} bought_abroad {} hours {}m sold_abroad {} hours {}m balance {} cash_in {}",
+        p.period,
+        p.counties_at_work,
+        bn(bought),
+        bought_hours / 1_000_000,
+        bn(sold),
+        sold_hours / 1_000_000,
+        bn(sold - bought),
+        cash.join(", ")
+    );
+}
+
 /// Unequal exchange, direct: per pair of economies over the whole run, the hours each side's money buys of the
 /// other's labour, and their ratio. Above 1, the first economy gets more hours a dollar than it gives.
 fn exchange_lines(out: &mut String, tag: &str, world: &World) {
@@ -488,6 +526,7 @@ pub fn report(world: &World, tag: &str) -> String {
     for p in &world.periods {
         economy_lines(&mut out, tag, p, base);
         border_lines(&mut out, tag, p);
+        county_line(&mut out, tag, p);
     }
     exchange_lines(&mut out, tag, world);
     summary_lines(&mut out, tag, world);

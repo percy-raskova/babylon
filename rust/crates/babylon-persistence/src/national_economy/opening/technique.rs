@@ -155,6 +155,70 @@ pub(super) fn calibrate(
     Ok(found)
 }
 
+/// The money and goods of a periphery region's people and its shop at the opening, lowered by the region's
+/// calibrated average factor so they match its makers' output at its own technique: each person's opening cash
+/// (so a household's cash falls by the factor whatever its persons), and the stock, its carrying amount and the
+/// cash of each workplace with no recipe (the region's distribution, which keeps its shop). Nothing changes with
+/// the switch off or in a core place.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn rescale_periphery(builder: &mut Builder<'_>) -> Result<()> {
+    let policy = builder.policy;
+    let factors = builder.periphery_hours.factor_ppm.clone();
+    let lowered = |amount: Currency, factor: u128| -> Result<Currency> {
+        let micros =
+            u128::try_from(amount.micro_units()).map_err(|_| NationalOpeningError::Arithmetic)?;
+        let scaled = micros
+            .checked_mul(PPM)
+            .ok_or(NationalOpeningError::Arithmetic)?
+            / factor;
+        Ok(Currency::from_micro_units(
+            i128::try_from(scaled).map_err(|_| NationalOpeningError::Arithmetic)?,
+        ))
+    };
+    for household in &mut builder.opening.households {
+        let Some(factor) =
+            periphery_region(policy, household.location).and_then(|r| factors.get(&r))
+        else {
+            continue;
+        };
+        if household.persons == 0 {
+            continue;
+        }
+        let persons = i128::from(household.persons);
+        let each = Currency::from_micro_units(household.opening_cash.micro_units() / persons);
+        let rest = household.opening_cash.micro_units() % persons;
+        let each = lowered(each, *factor)?.micro_units();
+        let rest = lowered(Currency::from_micro_units(rest), *factor)?.micro_units();
+        household.opening_cash = Currency::from_micro_units(
+            each.checked_mul(persons)
+                .and_then(|cash| cash.checked_add(rest))
+                .ok_or(NationalOpeningError::Arithmetic)?,
+        );
+    }
+    for site in &mut builder.opening.sites {
+        let Some(factor) = periphery_region(policy, site.location).and_then(|r| factors.get(&r))
+        else {
+            continue;
+        };
+        if policy.recipes.contains_key(&site.function) {
+            continue;
+        }
+        site.opening_cash = lowered(site.opening_cash, *factor)?;
+        for stock in &mut site.opening_stock {
+            let quantity = u128::from(stock.amount.quantity)
+                .checked_mul(PPM)
+                .ok_or(NationalOpeningError::Arithmetic)?
+                / factor;
+            stock.amount.quantity =
+                u64::try_from(quantity).map_err(|_| NationalOpeningError::Arithmetic)?;
+            stock.total_cost = lowered(stock.total_cost, *factor)?;
+        }
+    }
+    Ok(())
+}
+
 /// A trade's calibrated hours a batch in a periphery region, or `None` where it has no own price (public
 /// provision, or before schema 8).
 fn own_hours(

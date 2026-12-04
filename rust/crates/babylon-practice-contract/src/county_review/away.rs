@@ -7,7 +7,8 @@
 //! is now at work) and one away row, and nothing else: the people of the pair are conserved.
 use std::collections::BTreeMap;
 
-use super::roster::{apply_step, checked_add, checked_sub, table_sum, Move, Placement, Table};
+use super::roster;
+use super::roster::{Move, Placement, Table};
 use super::split;
 use super::split::Ties;
 use super::types::{
@@ -78,8 +79,8 @@ pub(super) fn validate_away(
             return Err(CountyReviewError::UnknownCrew);
         }
         let sum = out.entry(row.home).or_default();
-        sum.0 = checked_add(sum.0, row.at_work)?;
-        sum.1 = checked_add(sum.1, row.seeking)?;
+        sum.0 = roster::checked_add(sum.0, row.at_work)?;
+        sum.1 = roster::checked_add(sum.1, row.seeking)?;
     }
     for (home, (at_work, seeking)) in out {
         if at_work > roster.crew_at_work(home) || seeking > roster.crew_seeking(home) {
@@ -165,12 +166,12 @@ impl Roll<'_> {
     /// The people the engine counts in one pool of a crew: first its own people who are not away, then
     /// its guests by home crew.
     fn holders(&mut self, crew: u32, pool: Pool) -> Result<Vec<(u32, u64)>, CountyReviewError> {
-        let rows = table_sum(self.table(crew)?, |k| pool.figure(k))?;
+        let rows = roster::table_sum(self.table(crew)?, |k| pool.figure(k))?;
         let mut out_of_crew = 0_u64;
         let mut holders = vec![(crew, 0_u64)];
         for (&(home, host), &entry) in &self.away {
             if home == crew {
-                out_of_crew = checked_add(out_of_crew, pool.held(entry))?;
+                out_of_crew = roster::checked_add(out_of_crew, pool.held(entry))?;
             } else if host == crew && pool.held(entry) > 0 {
                 holders.push((home, pool.held(entry)));
             }
@@ -184,7 +185,7 @@ impl Roll<'_> {
     fn count(&mut self, crew: u32, pool: Pool) -> Result<u64, CountyReviewError> {
         self.holders(crew, pool)?
             .iter()
-            .try_fold(0_u64, |sum, holder| checked_add(sum, holder.1))
+            .try_fold(0_u64, |sum, holder| roster::checked_add(sum, holder.1))
     }
 
     /// Splits `people` of one pool of a crew between its own people and its guests, in proportion.
@@ -227,18 +228,22 @@ impl Roll<'_> {
     fn step(&mut self, crew: u32, people: u64, step: Move) -> Result<(), CountyReviewError> {
         let placement = self.placement;
         for (home, share) in self.shares(crew, Pool::of(step), people)? {
-            apply_step(self.table(home)?, share, step, placement)?;
+            roster::apply_step(self.table(home)?, share, step, placement)?;
             if home == crew {
                 continue;
             }
             self.change_away(home, crew, |(at_work, seeking)| {
                 Ok(match step {
-                    Move::LeftAtWork => (checked_sub(at_work, share)?, seeking),
-                    Move::LeftSeeking => (at_work, checked_sub(seeking, share)?),
-                    Move::Hire => (checked_add(at_work, share)?, checked_sub(seeking, share)?),
-                    Move::Separation => {
-                        (checked_sub(at_work, share)?, checked_add(seeking, share)?)
-                    }
+                    Move::LeftAtWork => (roster::checked_sub(at_work, share)?, seeking),
+                    Move::LeftSeeking => (at_work, roster::checked_sub(seeking, share)?),
+                    Move::Hire => (
+                        roster::checked_add(at_work, share)?,
+                        roster::checked_sub(seeking, share)?,
+                    ),
+                    Move::Separation => (
+                        roster::checked_sub(at_work, share)?,
+                        roster::checked_add(seeking, share)?,
+                    ),
                 })
             })?;
         }
@@ -251,15 +256,15 @@ impl Roll<'_> {
     fn transfer(&mut self, m: &CrewMove) -> Result<(), CountyReviewError> {
         let placement = self.placement;
         for (home, share) in self.shares(m.from, Pool::Seeking, m.persons)? {
-            apply_step(self.table(home)?, share, Move::Hire, placement)?;
+            roster::apply_step(self.table(home)?, share, Move::Hire, placement)?;
             if home != m.from {
                 self.change_away(home, m.from, |(at_work, seeking)| {
-                    Ok((at_work, checked_sub(seeking, share)?))
+                    Ok((at_work, roster::checked_sub(seeking, share)?))
                 })?;
             }
             if home != m.host {
                 self.change_away(home, m.host, |(at_work, seeking)| {
-                    Ok((checked_add(at_work, share)?, seeking))
+                    Ok((roster::checked_add(at_work, share)?, seeking))
                 })?;
             }
         }

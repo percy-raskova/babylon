@@ -9,6 +9,7 @@ use babylon_material_circuit::{
 use babylon_practice_contract::{
     CountyPeriodFacts, CountyReviewConfig, CountyReviewState, GroupPeriodFacts, OrganizerChoice,
     OrganizerOutcome, OrganizerPeriodJournalEntries, PositionKey, Roster, SessionOutcome,
+    SessionRecord,
 };
 
 use super::county_review::{CountyLaborFacts, CountyReviewRegisterError};
@@ -169,7 +170,7 @@ pub(super) fn review_contact(
 fn kept(
     roster: Roster,
     facts: &CountyPeriodFacts,
-    last_session: Option<babylon_practice_contract::SessionRecord>,
+    last_session: Option<SessionRecord>,
 ) -> CountyReviewState {
     CountyReviewState {
         schema_version: babylon_practice_contract::county_review_state_schema(&roster, Some(facts)),

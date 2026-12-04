@@ -1661,6 +1661,7 @@ fn wage_county() -> (CountyReviewConfig, CountyPeriodFacts) {
             reported(2, 0),
         ],
         groups: vec![],
+        moves: vec![],
         cash_micros: 0,
         cash_floor_micros: 0,
         spending_limit_micros: 0,

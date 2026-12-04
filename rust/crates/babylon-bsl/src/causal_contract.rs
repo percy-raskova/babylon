@@ -279,6 +279,14 @@ const fn governed_attribution(rule_id: &'static str, role: RuleRole) -> Governed
 /// corpus sentinel independently proves that no built-in rule is absent from
 /// this table.
 pub const GOVERNED_RULE_ATTRIBUTIONS: &[GovernedRuleAttribution] = &[
+    GovernedRuleAttribution {
+        rule_id: "class/reading",
+        role: RuleRole::Mechanic,
+        evidence: EvidenceClass::Derived,
+        owner: "Director",
+        date: "2026-12-04",
+        adr: "ADR342",
+    },
     governed_attribution("community/c00-census-reset", RuleRole::Mechanic),
     governed_attribution("community/c01-member-census", RuleRole::Mechanic),
     governed_attribution("community/c02-org-weight-reset", RuleRole::Mechanic),
@@ -1820,13 +1828,13 @@ mod tests {
 
     #[test]
     fn governed_attribution_rows_carry_the_required_provenance() {
-        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 75);
+        assert_eq!(GOVERNED_RULE_ATTRIBUTIONS.len(), 76);
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
                 .iter()
                 .filter(|row| row.role == RuleRole::Mechanic)
                 .count(),
-            69
+            70
         );
         assert_eq!(
             GOVERNED_RULE_ATTRIBUTIONS
@@ -1848,6 +1856,7 @@ mod tests {
         for row in GOVERNED_RULE_ATTRIBUTIONS {
             assert_eq!(row.owner, "Director");
             let (evidence, date, adr) = match row.rule_id {
+                "class/reading" => (EvidenceClass::Derived, "2026-12-04", "ADR342"),
                 "company/portfolio-evidence" => (EvidenceClass::Derived, "2026-11-14", "ADR297"),
                 "company/portfolio-investment" => (EvidenceClass::Designed, "2026-11-14", "ADR297"),
                 "g4-workforce-staffing" => (EvidenceClass::Designed, "2026-09-05", "ADR255"),

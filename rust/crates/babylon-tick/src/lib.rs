@@ -24,6 +24,7 @@
 )]
 
 pub mod choice_receipt;
+pub mod class_reading;
 pub mod company_graph;
 
 pub mod committed_event;

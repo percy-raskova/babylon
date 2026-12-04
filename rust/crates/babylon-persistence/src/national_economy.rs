@@ -6,6 +6,7 @@ pub mod companies;
 pub(crate) mod county_review;
 pub mod grain;
 mod identity;
+pub mod laws;
 mod opening;
 pub(crate) mod organizer;
 mod policy;

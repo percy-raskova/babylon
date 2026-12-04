@@ -91,7 +91,7 @@ fn people(live: &MaterialReplaySession<HypergraphStore>) -> (u64, u64) {
 }
 
 #[test]
-#[ignore = "PER-371 step 6: thirteen periods of the adjusted country on the real tick; the county review refuses period 2 until its roster reads the moves between places"]
+#[ignore = "PER-371 step 6: thirteen periods of the adjusted country on the real tick, about nine minutes"]
 fn the_adjusted_country_runs_thirteen_periods_on_the_tick() {
     let started = Instant::now();
     let mut live = session();
@@ -144,6 +144,22 @@ fn the_adjusted_country_runs_thirteen_periods_on_the_tick() {
             "TICK {period}: the counties' households at work {of_counties}, everyone at work {employed} (receipts after moves {placed}), looking {reserve}, money {closing_money}, receipts {encoded} bytes, {:?}",
             started.elapsed()
         );
+        if let Some(county) = live.material().county_review() {
+            let state = county.state();
+            let (away_at_work, away_seeking) = state.roster.away.iter().fold((0, 0), |sum, row| {
+                (sum.0 + row.at_work, sum.1 + row.seeking)
+            });
+            let between_crews: u64 = state
+                .last_facts
+                .iter()
+                .flat_map(|facts| &facts.moves)
+                .map(|row| row.persons)
+                .sum();
+            println!(
+                "TICK {period}: the county review holds schema {}, moved {between_crews} between its crews, away at work {away_at_work}, away looking {away_seeking}",
+                state.schema_version
+            );
+        }
         assert_eq!(closing_money, opening_money, "money is the opening's");
         assert_eq!(
             placed, employed,

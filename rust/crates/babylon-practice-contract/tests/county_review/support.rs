@@ -135,6 +135,7 @@ pub fn hand_roster(config: &CountyReviewConfig, rows: &[RowTuple]) -> Roster {
         period: 0,
         groups,
         rows: out,
+        away: Vec::new(),
     }
 }
 
@@ -154,7 +155,7 @@ pub fn facts(
                 .find(|(index, _)| *index == crew)
                 .map(|(_, c)| *c)
                 .unwrap_or_default();
-            let (e, s) = (roster.crew_at_work(crew), roster.crew_seeking(crew));
+            let (e, s) = (roster.engine_at_work(crew), roster.engine_seeking(crew));
             CrewPeriodFacts {
                 crew,
                 accrued_wages_micros: 0,
@@ -187,6 +188,7 @@ pub fn facts(
         period: roster.period,
         crews,
         groups,
+        moves: Vec::new(),
         cash_micros: 0,
         cash_floor_micros: 0,
         spending_limit_micros: 0,

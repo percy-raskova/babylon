@@ -10,19 +10,21 @@ use super::roster;
 use super::session::SessionRecord;
 use super::types::{
     CountyPeriodFacts, CountyReviewConfig, CountyReviewError, Roster, COUNTY_REVIEW_MAX_ROWS,
-    COUNTY_REVIEW_SCHEMA_VERSION,
+    COUNTY_REVIEW_MOVES_SCHEMA_VERSION, COUNTY_REVIEW_SCHEMA_VERSION,
 };
 
 /// Largest encoding, in bytes.
 const MAX_BYTES: usize = 8 * 1024 * 1024;
 const CONFIG_DOMAIN: &[u8] = b"babylon.county-review-config.v1";
 const STATE_DOMAIN: &[u8] = b"babylon.county-review-state.v1";
+/// The domain of a state with people working away or a close that moved some.
+const MOVES_STATE_DOMAIN: &[u8] = b"babylon.county-review-state.v2";
 
 /// What the campaign keeps of the County Review between periods.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CountyReviewState {
-    /// Wire schema.
+    /// Wire schema: `county_review_state_schema` of the roster and the facts.
     pub schema_version: u32,
     /// The roster, rolled forward to the next period's opening.
     pub roster: Roster,
@@ -30,6 +32,34 @@ pub struct CountyReviewState {
     pub last_facts: Option<CountyPeriodFacts>,
     /// The last session held. A period before the first session leaves it as it was.
     pub last_session: Option<SessionRecord>,
+}
+
+/// The wire schema a state must carry: the moves schema when its roster holds people working away or
+/// its last close moved some, else the current schema, whose bytes are unchanged.
+#[must_use]
+pub fn county_review_state_schema(roster: &Roster, last_facts: Option<&CountyPeriodFacts>) -> u32 {
+    if roster.away.is_empty() && last_facts.is_none_or(|facts| facts.moves.is_empty()) {
+        COUNTY_REVIEW_SCHEMA_VERSION
+    } else {
+        COUNTY_REVIEW_MOVES_SCHEMA_VERSION
+    }
+}
+
+fn check_schema(state: &CountyReviewState) -> Result<(), CountyReviewError> {
+    if state.schema_version == county_review_state_schema(&state.roster, state.last_facts.as_ref())
+    {
+        Ok(())
+    } else {
+        Err(CountyReviewError::UnsupportedSchema)
+    }
+}
+
+fn state_domain(schema_version: u32) -> &'static [u8] {
+    if schema_version == COUNTY_REVIEW_MOVES_SCHEMA_VERSION {
+        MOVES_STATE_DOMAIN
+    } else {
+        STATE_DOMAIN
+    }
 }
 
 /// Checks the stored state against the configuration: the schema, the roster, the facts' shape and
@@ -44,9 +74,7 @@ pub fn validate_county_review_state(
     config: &CountyReviewConfig,
     state: &CountyReviewState,
 ) -> Result<(), CountyReviewError> {
-    if state.schema_version != COUNTY_REVIEW_SCHEMA_VERSION {
-        return Err(CountyReviewError::UnsupportedSchema);
-    }
+    check_schema(state)?;
     roster::validate_county_review_config(config)?;
     roster::validate_roster(config, &state.roster)?;
     if let Some(facts) = &state.last_facts {
@@ -129,17 +157,15 @@ pub fn decode_county_review_config(bytes: &[u8]) -> Result<CountyReviewConfig, C
     Ok(config)
 }
 
-/// The canonical bytes of a state. Checks the schema only: a state is validated against its
+/// The canonical bytes of a state, under the domain of its schema. Checks the schema only: a state is validated against its
 /// configuration by `validate_county_review_state`.
 ///
 /// # Errors
 ///
 /// `UnsupportedSchema`, `Codec` and `SizeLimit`.
 pub fn encode_county_review_state(s: &CountyReviewState) -> Result<Vec<u8>, CountyReviewError> {
-    if s.schema_version != COUNTY_REVIEW_SCHEMA_VERSION {
-        return Err(CountyReviewError::UnsupportedSchema);
-    }
-    canonical(STATE_DOMAIN, s)
+    check_schema(s)?;
+    canonical(state_domain(s.schema_version), s)
 }
 
 /// Reads a state from its canonical bytes.
@@ -149,11 +175,21 @@ pub fn encode_county_review_state(s: &CountyReviewState) -> Result<Vec<u8>, Coun
 /// `SizeLimit`, `Codec` for another domain or malformed JSON, `NonCanonical` for bytes that are
 /// not the canonical form, and `UnsupportedSchema`.
 pub fn decode_county_review_state(bytes: &[u8]) -> Result<CountyReviewState, CountyReviewError> {
-    let state: CountyReviewState = decode(STATE_DOMAIN, bytes)?;
-    if state.schema_version != COUNTY_REVIEW_SCHEMA_VERSION {
-        return Err(CountyReviewError::UnsupportedSchema);
+    let moves = bytes
+        .strip_prefix(MOVES_STATE_DOMAIN)
+        .is_some_and(|rest| rest.first() == Some(&0));
+    let domain = if moves {
+        MOVES_STATE_DOMAIN
+    } else {
+        STATE_DOMAIN
+    };
+    let state: CountyReviewState = decode(domain, bytes)?;
+    check_schema(&state)?;
+    if state_domain(state.schema_version) == domain {
+        Ok(state)
+    } else {
+        Err(CountyReviewError::UnsupportedSchema)
     }
-    Ok(state)
 }
 
 /// The identity of a configuration: the SHA-256 of its canonical bytes.

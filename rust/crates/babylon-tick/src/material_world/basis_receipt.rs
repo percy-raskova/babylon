@@ -6,7 +6,7 @@ use babylon_material_circuit::{
     InstallationId, OrderId, OutboundOrderId, ProcessId, SiteId, UnitId,
 };
 use babylon_material_circuit::{IncomeReceipt, MoneyTransferReceipt};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 type Result<T> = StdResult<T, MaterialWorldError>;
 const ASSET_BYTES: usize = 97;
@@ -130,6 +130,52 @@ pub(super) fn decode(c: &mut ReceiptCursor<'_>) -> Result<CompanyBasisMovement> 
     Ok(row)
 }
 
+/// The principals a site reserved from its cash and settled whole to another site in the same period, each
+/// once: the principal, and the site paid with the money. A principal reserved or settled twice, in part, or
+/// to its own payer has `None`.
+fn returned_advances(
+    transfers: &[MoneyTransferReceipt],
+) -> BTreeMap<OutboundOrderId, Option<(SiteId, i128)>> {
+    use babylon_material_circuit::{AccountId, MoneyLocation, MoneyTransferPurpose};
+    let mut reserved = BTreeMap::new();
+    for t in transfers {
+        if let (
+            MoneyTransferPurpose::PurchaseReservation(id @ OutboundOrderId::Delivery(_)),
+            MoneyLocation::Cash(AccountId::Site(payer)),
+        ) = (t.purpose, t.debit.location)
+        {
+            let lawful = t.credit.location == MoneyLocation::PurchaseReserve(id)
+                && t.credit.delta.micro_units() > 0
+                && t.debit.delta.micro_units() == -t.credit.delta.micro_units();
+            let row = lawful.then_some((payer, t.credit.delta.micro_units()));
+            if reserved.insert(id, row).is_some() {
+                reserved.insert(id, None);
+            }
+        }
+    }
+    let mut settled = BTreeMap::new();
+    for t in transfers {
+        let MoneyTransferPurpose::DeliverySettlement(id) = t.purpose else {
+            continue;
+        };
+        let Some(&row) = reserved.get(&id) else {
+            continue;
+        };
+        let paid = match (row, t.credit.location) {
+            (Some((payer, money)), MoneyLocation::Cash(AccountId::Site(site)))
+                if site != payer && t.credit.delta.micro_units() == money =>
+            {
+                Some((site, money))
+            }
+            _ => None,
+        };
+        if settled.insert(id, paid).is_some() {
+            settled.insert(id, None);
+        }
+    }
+    settled
+}
+
 /// Each sale joins the exact order settlement, legal seller and native historical COGS.
 pub(super) fn validate(
     rows: &[CompanyBasisMovement],
@@ -138,7 +184,6 @@ pub(super) fn validate(
     advances: Option<&BTreeSet<(OutboundOrderId, SiteId)>>,
 ) -> Result<()> {
     use babylon_material_circuit::{AccountId, MoneyLocation, MoneyTransferPurpose};
-    use std::collections::BTreeMap;
     let mut proceeds = BTreeMap::<(OutboundOrderId, SiteId), i128>::new();
     let mut profits = BTreeMap::<SiteId, (i128, i128)>::new();
     let mut sold = BTreeMap::<OutboundOrderId, i128>::new();
@@ -169,6 +214,11 @@ pub(super) fn validate(
                 .ok_or(MaterialWorldError::Arithmetic)?;
         }
     }
+    let paid_back = if advances.is_some() {
+        returned_advances(transfers)
+    } else {
+        BTreeMap::new()
+    };
     for t in transfers {
         if let MoneyTransferPurpose::DeliverySettlement(id) = t.purpose {
             let MoneyLocation::Cash(AccountId::Site(site)) = t.credit.location else {
@@ -178,6 +228,15 @@ pub(super) fn validate(
             // it, and the period's investment rows do (`equipment_receipt::validate_investment`).
             if !proceeds.contains_key(&(id, site))
                 && advances.is_some_and(|paid| paid.contains(&(id, site)))
+            {
+                continue;
+            }
+            // A maker pays back the advance of units withdrawn or lost through a principal of its own,
+            // reserved from its cash and settled whole to the buyer in the same step: no sale explains it.
+            // No receipt names the order it belongs to, so it is held to this shape only.
+            if !proceeds.contains_key(&(id, site))
+                && advances.is_some()
+                && paid_back.get(&id) == Some(&Some((site, t.credit.delta.micro_units())))
             {
                 continue;
             }

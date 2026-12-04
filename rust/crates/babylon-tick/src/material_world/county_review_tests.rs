@@ -619,6 +619,79 @@ fn closed_facts(
 }
 
 #[test]
+fn a_move_between_two_crews_is_read_once_and_closes_both_after_it() {
+    use babylon_material_circuit::{
+        AdjustmentReceipt, PlaceMoveReceipt, StaffingMemberId, StaffingPoolId,
+    };
+    use babylon_practice_contract::CrewMove;
+    let (catalog, state) = world();
+    let mut transition = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+        .expect("the paid world closes");
+    let mut config = config(1);
+    config.crews.push(CountyReviewCrew {
+        crew_id: [7; 32],
+        group: 0,
+        site_id: [2; 32],
+        unit_id: [90; 32],
+        workplace_label: "Host".to_owned(),
+        pay_mode: PayMode::Wage,
+    });
+    let county = county_with(config);
+    let before = county_review::labor_facts(&county, &transition).expect("the labor facts read");
+    assert_eq!(before.moves, vec![]);
+    let looking = before.crews[0].closing_seeking;
+    assert!(
+        looking > 0,
+        "the fixture closes with somebody looking for work"
+    );
+    let moved_to = |host: u8| {
+        AdjustmentReceipt::PlaceMove(PlaceMoveReceipt {
+            period: 1,
+            host_pool: StaffingPoolId::from_bytes([8; 32]),
+            host_member: StaffingMemberId::from_bytes([host; 32]),
+            from_pool: StaffingPoolId::from_bytes([9; 32]),
+            from_member: StaffingMemberId::from_bytes([1; 32]),
+            household_id: FinalDemandPrincipalId::from_bytes([1; 32]),
+            persons: looking,
+            covered_age: None,
+        })
+    };
+    transition.adjustments.push(moved_to(7));
+    let labor = county_review::labor_facts(&county, &transition).expect("the labor facts read");
+    assert_eq!(
+        labor.moves,
+        vec![CrewMove {
+            from: 0,
+            host: 1,
+            persons: looking
+        }]
+    );
+    assert_eq!(labor.crews[0].closing_seeking, 0);
+    assert_eq!(
+        labor.crews[0].closing_at_work,
+        before.crews[0].closing_at_work
+    );
+    assert_eq!(
+        labor.crews[1].closing_at_work,
+        before.crews[1].closing_at_work + looking
+    );
+    // A second move of as many leaves nobody to give them.
+    transition.adjustments.push(moved_to(7));
+    assert_eq!(
+        county_review::labor_facts(&county, &transition).map_err(refusal),
+        Err(CountyReviewRegisterError::Receipt)
+    );
+    // A host that is not the county's crew, taking the county's people, is refused.
+    transition.adjustments.pop();
+    transition.adjustments.pop();
+    transition.adjustments.push(moved_to(44));
+    assert_eq!(
+        county_review::labor_facts(&county, &transition).map_err(refusal),
+        Err(CountyReviewRegisterError::Receipt)
+    );
+}
+
+#[test]
 fn the_county_review_counts_only_its_own_account() {
     use babylon_material_circuit::{TaxBasis, TaxPolicy};
     let (catalog, state) = world();

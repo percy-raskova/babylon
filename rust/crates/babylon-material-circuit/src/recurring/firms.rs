@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_kernel::currency::Currency;
 
+use super::moved::{self, Moving};
 use super::AttendancePlan;
 use crate::clearing::{LimitIndex, MarketBid, MarketMoment, MarketTable, Offer};
 use crate::transition::MaterialContext;
@@ -21,7 +22,7 @@ use crate::{
 use babylon_kernel::content_digest;
 
 pub(crate) type StockKey = (SiteId, GoodId, UnitId);
-type StockLedger = BTreeMap<StockKey, u64>;
+pub(super) type StockLedger = BTreeMap<StockKey, u64>;
 
 fn active(state: &MaterialCircuitState) -> bool {
     matches!(&state.accounting, CircuitAccounting::Monetary(economy) if economy.recurring.is_some())
@@ -58,7 +59,7 @@ pub struct ProductionPlanReceipt {
     pub planned_batches: u64,
 }
 
-fn add(
+pub(super) fn add(
     rows: &mut BTreeMap<StockKey, u64>,
     key: StockKey,
     quantity: u64,
@@ -178,7 +179,7 @@ fn posted_price(
 }
 
 /// The buyer's cash above the policy's floor.
-fn spendable(
+pub(super) fn spendable(
     state: &MaterialCircuitState,
     policy: &ReplenishmentPolicy,
 ) -> Result<i128, MaterialCircuitError> {
@@ -191,19 +192,21 @@ fn spendable(
 }
 
 /// What one restocking pass has accepted so far.
-struct Accepted<'a> {
+pub(super) struct Accepted<'a> {
     ids: BTreeSet<OrderId>,
-    receipts: Vec<(usize, ProcurementReceipt)>,
-    pending: StockLedger,
-    transfers: &'a mut Vec<MoneyTransferReceipt>,
+    pub(super) receipts: Vec<(usize, ProcurementReceipt)>,
+    pub(super) pending: StockLedger,
+    pub(super) transfers: &'a mut Vec<MoneyTransferReceipt>,
     /// The buyers whose order is shared over their makers (`restock_by_shares`); empty when off.
-    shares: BTreeMap<StockKey, Shared>,
+    pub(super) shares: BTreeMap<StockKey, Shared>,
+    /// What the pass that moves unmet restocking reads of this one (`restock_moves_to_other_makers`).
+    pub(super) moving: Option<Moving>,
 }
 
 /// One buyer's order of one good, dealt over its rows at the start of the pass.
-struct Shared {
+pub(super) struct Shared {
     /// Each row's part, by the row's index in the policies.
-    parts: BTreeMap<usize, u64>,
+    pub(super) parts: BTreeMap<usize, u64>,
     /// What the earlier rows of the buyer were not sold of their parts in this pass.
     carry: u64,
 }
@@ -292,7 +295,7 @@ fn share_orders(
 }
 
 /// Fund and record one accepted order of a policy.
-fn accept(
+pub(super) fn accept(
     state: &mut MaterialCircuitState,
     accepted: &mut Accepted<'_>,
     policy: &ReplenishmentPolicy,
@@ -393,12 +396,12 @@ fn restock_at_posted_price(
 }
 
 /// What a restocking pass reads besides the state it changes.
-struct Market<'a> {
+pub(super) struct Market<'a> {
     catalog: &'a MaterialCatalog,
     costs: &'a CostClose,
     index: &'a LimitIndex,
-    offer: Offer<'a>,
-    table: &'a mut MarketTable,
+    pub(super) offer: Offer<'a>,
+    pub(super) table: &'a mut MarketTable,
 }
 
 /// Clear one market of restocking: every business that buys this seller's product bids for it, the
@@ -470,10 +473,16 @@ fn restock_at_market_price(
         .try_fold(0_u64, |sum, &quantity| sum.checked_add(quantity))
         .ok_or(MaterialCircuitError::Arithmetic)?;
     market.offer.take(seller.0, seller.1, seller.2, total)?;
+    if let Some(moving) = accepted.moving.as_mut() {
+        moving.note_market(seller, quote, outcome.price);
+    }
     for (slot, &(index, policy)) in members.iter().enumerate() {
         let price = if sold[slot] > 0 { outcome.price } else { quote };
         let receipt = procurement_receipt(state.period, policy, &held[slot], (sold[slot], price));
         let id = receipt.order_id;
+        if let Some(moving) = accepted.moving.as_mut() {
+            moving.note_row(index, accepted.receipts.len(), sold[slot]);
+        }
         accepted.receipts.push((index, receipt));
         if sold[slot] > 0 {
             accept(state, accepted, policy, id, (sold[slot], price))?;
@@ -525,6 +534,7 @@ pub(crate) fn replenish(
         pending,
         transfers,
         shares,
+        moving: moved::asked_for(catalog).then(Moving::default),
     };
     let mut at_posted_price = vec![];
     let mut by_market: BTreeMap<_, Vec<usize>> = BTreeMap::new();
@@ -568,6 +578,7 @@ pub(crate) fn replenish(
             });
             restock_at_market_price(state, &on_hand, &mut accepted, &mut market, &members)?;
         }
+        moved::move_unmet(state, &policies, &mut accepted, &mut market)?;
     }
     for index in at_posted_price {
         restock_at_posted_price(state, &on_hand, &mut accepted, index, &policies[index])?;

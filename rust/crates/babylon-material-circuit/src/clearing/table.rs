@@ -173,6 +173,30 @@ impl MarketTable {
         Ok(())
     }
 
+    /// Units a market sold after it cleared, at its price, of what it had left on offer (PER-370, restocking
+    /// that moves to a buyer's other makers). The demand at the posted price and the bids stay as they cleared.
+    ///
+    /// # Errors
+    /// `MarketClearingInvariant` for a market with no row or for more than it had left.
+    pub(crate) fn add_sold(
+        &mut self,
+        moment: MarketMoment,
+        seller: Product,
+        quantity: u64,
+    ) -> Result<(), MaterialCircuitError> {
+        let at = *self
+            .by_key
+            .get(&(moment, seller.0, seller.1, seller.2))
+            .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
+        let row = &mut self.rows[at];
+        row.sold = row
+            .sold
+            .checked_add(quantity)
+            .filter(|&sold| sold <= row.supply)
+            .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
+        Ok(())
+    }
+
     /// The goods markets of one seller's product (`HouseholdGoods` and `Restocking` rows).
     fn goods_rows(&self, key: Product) -> impl Iterator<Item = &MarketRow> + '_ {
         self.goods_by_product

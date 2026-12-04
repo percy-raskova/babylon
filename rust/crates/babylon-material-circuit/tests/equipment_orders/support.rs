@@ -201,6 +201,32 @@ impl World {
         LogisticsNodeId::from_bytes(site.as_bytes())
     }
 
+    /// The market policy of the rules asked for: it clears the output by price and asks for nothing else.
+    fn market_policy(&self) -> MarketClearingPolicy {
+        MarketClearingPolicy {
+            paying_order: vec![(output(), unit())],
+            household_wants: Vec::new(),
+            plans_from_spare_money: false,
+            service_inputs_from_the_market: false,
+            equipment_from_free_cash: self.rules.free_cash,
+            equipment_from_any_maker: self.rules.any_maker,
+            inputs_follow_labour: false,
+            equipment_paid_at_delivery: self.rules.paid_at_delivery,
+            equipment_without_opening_ceiling: self.rules.without_ceiling,
+            equipment_from_realized_surplus: self.rules.from_surplus,
+            public_budgets_follow_receipts: false,
+            equipment_advance_at_order: self.rules.advance,
+            households_budget_each_need: false,
+            equipment_fund_before_payout: self.rules.fund,
+            restock_moves_to_other_makers: false,
+            public_budgets_spend_idle_cash: false,
+            restock_by_shares: false,
+            adjustments: Vec::new(),
+            household_shares: Vec::new(),
+            seller_reaches: Vec::new(),
+        }
+    }
+
     pub fn catalog(&self) -> MaterialCatalog {
         let mut nodes = vec![SiteLogisticsNode {
             site_id: buyer(),
@@ -242,26 +268,7 @@ impl World {
             }
         }
         let definition = MaterialCatalogDefinition {
-            market_clearing: Some(MarketClearingPolicy {
-                paying_order: vec![(output(), unit())],
-                household_wants: Vec::new(),
-                plans_from_spare_money: false,
-                service_inputs_from_the_market: false,
-                equipment_from_free_cash: self.rules.free_cash,
-                equipment_from_any_maker: self.rules.any_maker,
-                inputs_follow_labour: false,
-                equipment_paid_at_delivery: self.rules.paid_at_delivery,
-                equipment_without_opening_ceiling: self.rules.without_ceiling,
-                equipment_from_realized_surplus: self.rules.from_surplus,
-                public_budgets_follow_receipts: false,
-                equipment_advance_at_order: self.rules.advance,
-                households_budget_each_need: false,
-                equipment_fund_before_payout: self.rules.fund,
-                restock_by_shares: false,
-                adjustments: Vec::new(),
-                household_shares: Vec::new(),
-                seller_reaches: Vec::new(),
-            }),
+            market_clearing: Some(self.market_policy()),
             capacity_policy: CapacitySupply::Rolling(Box::new(RollingCapacitySupply {
                 processes: RollingProcessSupply::Equipment(Box::new(self.equipment())),
                 shared,

@@ -76,6 +76,8 @@ mod reproduction;
 mod shared_custom_count;
 #[path = "support/shared_custom_rows.rs"]
 mod shared_custom_rows;
+#[path = "support/site_money.rs"]
+mod site_money;
 #[path = "support/supply_chain.rs"]
 mod supply_chain;
 #[path = "support/tick_reading.rs"]
@@ -3396,7 +3398,7 @@ fn captured_with_adjustment(written: Adjustment) -> CapturedEconomicCatalog {
         .expect("the national campaign")
 }
 
-/// The rules the setting of PER-371 asks for, as the bench names them: parts 1, 2, 3, 4, 5, 8, 9 and 10.
+/// The rules the setting of PER-371 asks for, as the bench names them: parts 1, 2, 3, 4, 5, 8, 9, 10, 11 and 12.
 fn adjusted_parts() -> Parts {
     Parts::ANY_MAKER
         .and(Parts::PAID_AT_DELIVERY)
@@ -3406,10 +3408,12 @@ fn adjusted_parts() -> Parts {
         .and(Parts::EQUIPMENT_ADVANCE)
         .and(Parts::NEED_BUDGET)
         .and(Parts::EQUIPMENT_FUND)
+        .and(Parts::RESTOCK_MOVES)
+        .and(Parts::IDLE_PUBLIC_CASH)
 }
 
 /// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
-/// with parts 1, 2, 3, 4, 5, 8, 9 and 10, and its supply ways are those of `[equipment_ways] makers = 3`.
+/// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11 and 12, and its supply ways are those of `[equipment_ways] makers = 3`.
 #[test]
 fn the_setting_asks_what_the_mended_bench_asks() {
     let (ways, _census) = captured_with_ways(3);
@@ -3418,7 +3422,7 @@ fn the_setting_asks_what_the_mended_bench_asks() {
     let set = RuleSet::CountryMended(adjusted_parts());
     assert_eq!(
         set.name(),
-        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund"
+        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash"
     );
     let bench = country_rules::market_policy(ways, set)
         .expect("the bench builds its policy")
@@ -3610,7 +3614,8 @@ fn count_parts_beside_the_mend(parts: Parts) {
 /// alone, "3" for the cash rule, "1,3" for two, "5" for equipment without the opening's ceiling,
 /// "6" for equipment from realized surplus, "7" for public budgets that follow receipts, "8" for an advance on
 /// equipment at the order, "9" for a budget for each need of a household, "10" for a fund for
-/// equipment before the owners are paid), for `COUNT_PERIODS` periods (13 when absent). It asserts what
+/// equipment before the owners are paid, "11" for restocking that moves to a buyer's other makers, "12" for public accounts that spend their idle
+/// cash), for `COUNT_PERIODS` periods (13 when absent). It asserts what
 /// `count_closes` asserts and that the money total of every close is equal.
 #[test]
 #[ignore = "one run of the rebuilt country under the mend and the rules COUNT_PARTS names"]
@@ -3633,7 +3638,9 @@ fn the_mended_country_counts_the_parts_asked_for() {
             "8" => Parts::EQUIPMENT_ADVANCE,
             "9" => Parts::NEED_BUDGET,
             "10" => Parts::EQUIPMENT_FUND,
-            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 10"),
+            "11" => Parts::RESTOCK_MOVES,
+            "12" => Parts::IDLE_PUBLIC_CASH,
+            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 12"),
         });
     }
     let periods = std::env::var("COUNT_PERIODS").map_or(13, |text| {

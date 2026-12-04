@@ -84,6 +84,8 @@ pub(crate) struct Restock {
     pub paying_order: Option<Vec<u8>>,
     /// The policy's switch: a buyer's order is shared over its makers.
     pub by_shares: bool,
+    /// The policy's switch: what a short maker did not sell moves to the buyer's other makers (PER-370).
+    pub moves: bool,
     /// Each supplier's cap in every buyer's rows; empty keeps the buyer's `wanted` for all.
     pub caps: Vec<u64>,
     /// The policy's switch: inputs follow the labour employed (PER-379).
@@ -146,6 +148,7 @@ impl Restock {
             owed: 0,
             paying_order: Some(vec![INPUT]),
             by_shares: false,
+            moves: false,
             caps: vec![],
             follow_labour: false,
         }
@@ -290,6 +293,8 @@ impl Restock {
                     equipment_advance_at_order: false,
                     households_budget_each_need: false,
                     equipment_fund_before_payout: false,
+                    restock_moves_to_other_makers: self.moves,
+                    public_budgets_spend_idle_cash: false,
                     restock_by_shares: self.by_shares,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

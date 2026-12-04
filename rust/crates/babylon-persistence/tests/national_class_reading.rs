@@ -14,6 +14,10 @@ use babylon_tick::material_world::{self, MaterialTickReceipts};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "support/class_print.rs"]
+mod class_print;
+use class_print::Reading;
+
 const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
 
 /// The shipped world's first-period world hash, computed at 8bd6bcbb before the class reading.
@@ -494,4 +498,69 @@ fn the_shipped_world_keeps_its_first_period_with_the_setting_off() {
         SHIPPED_FIRST_WORLD_HASH,
         "the shipped world's first period moved with the setting off"
     );
+}
+
+/// The periods the class print asks for: `CLASS_PERIODS`, else 13.
+fn periods_asked() -> u64 {
+    std::env::var("CLASS_PERIODS").map_or(13, |text| {
+        text.parse()
+            .expect("CLASS_PERIODS is a whole number of periods")
+    })
+}
+
+/// Close and publish one period, or say why it did not close.
+fn try_advance(live: &mut MaterialReplaySession<HypergraphStore>) -> Result<(), String> {
+    let session = live.graph_session().session_identity().clone();
+    let actions = match (
+        live.material().organizer_config(),
+        live.material().organizer_state(),
+    ) {
+        (Some(config), Some(state)) => {
+            babylon_practice_contract::organizer_action_batch(config, state, None, session)
+                .map_err(|error| format!("the organizer period is refused: {error:?}"))?
+        }
+        _ => OrderedPracticeActionBatch::empty(session, live.completed_tick() + 1)
+            .map_err(|error| format!("the observer period is refused: {error:?}"))?,
+    };
+    let tick = live
+        .prepare_advance(&actions)
+        .map_err(|error| format!("the period does not close: {error:?}"))?;
+    live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
+        Ok::<_, &str>(ReplayCommitDisposition::Committed)
+    })
+    .map_err(|error| format!("the period does not publish: {error:?}"))?;
+    Ok(())
+}
+
+fn print_lines(lines: &[String]) {
+    for line in lines {
+        println!("{line}");
+    }
+}
+
+/// The class hypergraph of the national world, period by period: the country's six relations,
+/// Wayne's and Cook's, and at the last closed period the ten places with the most lumpen. A
+/// period that does not close ends the print with its reason.
+#[test]
+#[ignore = "prints CLASS_PERIODS national periods of the class hypergraph (13 unless set)"]
+fn print_the_class_hypergraph_of_each_period() {
+    let periods = periods_asked();
+    let capture = capture(Setting::On);
+    let mut live = session(&capture);
+    let named = [(26163, "Wayne"), (17031, "Cook")];
+    let mut last = None;
+    for period in 1..=periods {
+        if let Err(reason) = try_advance(&mut live) {
+            println!("CLASS STOP: period {period} did not close: {reason}");
+            break;
+        }
+        let reading = Reading::read(live.graph_session().graph());
+        print_lines(&class_print::period_lines(period, &reading, &named));
+        last = Some((period, reading));
+    }
+    let closed = last.as_ref().map_or(0, |(period, _)| *period);
+    if let Some((period, reading)) = &last {
+        print_lines(&class_print::lumpen_lines(*period, reading, 10));
+    }
+    println!("CLASS END: {closed} of {periods} periods closed");
 }

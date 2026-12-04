@@ -403,9 +403,15 @@ fn append_staffing(
         .map(|row| HouseholdNodeBinding::try_new(row.principal_id, row.subject.clone()))
         .collect::<StdResult<Vec<_>, _>>()
         .map_err(EconomicCatalogError::Staffing)?;
-    let composition = StaffingComposition::try_new(bindings)
+    let mut composition = StaffingComposition::try_new(bindings)
         .and_then(|composition| composition.with_households(households))
         .map_err(EconomicCatalogError::Staffing)?;
+    let seeks_in_place = opening.seeks_in_place();
+    if seeks_in_place {
+        composition = composition
+            .with_places(opening.staffing_places()?)
+            .map_err(EconomicCatalogError::Staffing)?;
+    }
     Ok((composition, hours))
 }
 fn compile_accounting(

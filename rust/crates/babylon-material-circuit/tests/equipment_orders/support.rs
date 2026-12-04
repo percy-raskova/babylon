@@ -225,6 +225,7 @@ impl World {
                 equipment_from_realized_surplus: self.rules.from_surplus,
                 public_budgets_follow_receipts: false,
                 equipment_advance_at_order: self.rules.advance,
+                households_budget_each_need: false,
                 restock_by_shares: false,
                 adjustments: Vec::new(),
                 household_shares: Vec::new(),

@@ -945,14 +945,9 @@ fn price_lines(facts: &HolderFacts, stepped: &BenchPeriod) -> Vec<String> {
         sum.bidders += u64::from(row.bidders);
         sum.served += u64::from(row.served_bidders);
     }
-    sums.iter()
-        .map(|((region, moment, label), sum)| {
-            let moment = match moment {
-                1 => "households' goods",
-                2 => "utilities",
-                3 => "local services",
-                _ => "restocking",
-            };
+    let mut lines: Vec<String> = top_lines(facts, stepped);
+    lines.extend(sums.iter().map(|((region, moment, label), sum)| {
+            let moment = moment_name(*moment);
             format!(
                 "{TAG} {} 4-PRICE sellers of {} at {moment}, {label}: {} short markets offered {} units, the buyers could pay for {} at the posted price, sold {}; the sale at the posted price {} and at the market's price {}; {} bidders, {} served",
                 stepped.period,
@@ -965,6 +960,54 @@ fn price_lines(facts: &HolderFacts, stepped: &BenchPeriod) -> Vec<String> {
                 money_circuit::bn(sum.paid),
                 sum.bidders,
                 sum.served,
+            )
+    }));
+    lines
+}
+
+fn moment_name(moment: u8) -> &'static str {
+    match moment {
+        1 => "households' goods",
+        2 => "utilities",
+        3 => "local services",
+        _ => "restocking",
+    }
+}
+
+/// For each region and moment, the short market whose price stands highest over its posted price: the ratio in
+/// parts in a million, and how short it was.
+fn top_lines(facts: &HolderFacts, stepped: &BenchPeriod) -> Vec<String> {
+    let mut tops: BTreeMap<(usize, u8), (i128, String)> = BTreeMap::new();
+    for row in &stepped.market_clearings {
+        if row.supply == 0 || row.quote_price.micro_units() <= 0 {
+            continue;
+        }
+        let ratio = row.clearing_price.micro_units() * 1_000_000 / row.quote_price.micro_units();
+        let region = money_by_holder::region(facts.seller(row.site_id));
+        let top = tops.entry((region, row.moment as u8)).or_default();
+        if ratio > top.0 {
+            *top = (
+                ratio,
+                format!(
+                    "{}: offered {} units, the buyers could pay for {} at the posted price ({} parts in a million of it on offer); {} bidders, {} served",
+                    facts.label(row.good_id, row.unit_id),
+                    row.supply,
+                    row.demand_at_quote,
+                    u128::from(row.supply) * 1_000_000 / u128::from(row.demand_at_quote.max(1)),
+                    row.bidders,
+                    row.served_bidders,
+                ),
+            );
+        }
+    }
+    tops.iter()
+        .map(|((region, moment), (ratio, text))| {
+            format!(
+                "{TAG} {} 4-TOP sellers of {} at {}: the highest price over the posted one is {} parts in a million of it, at {text}",
+                stepped.period,
+                REGIONS[*region],
+                moment_name(*moment),
+                ratio,
             )
         })
         .collect()

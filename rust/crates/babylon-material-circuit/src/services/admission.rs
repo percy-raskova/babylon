@@ -675,6 +675,11 @@ fn price_stage_market(
     for (index, request) in members.iter().enumerate() {
         let money = purse(request, custom)?;
         let wanted = asked(custom, request)?;
+        // A household's need spends at most its posted cost where the policy asks (PER-378).
+        let budgeted = clearing::budget::asked_for(catalog)
+            && matches!(request.buyer, AccountId::Household(_))
+            && request.tier.is_none();
+        let money = clearing::budget::purse_of_need(budgeted, money, wanted, posted)?;
         if wanted > 0 && money.micro_units() > 0 {
             // A business stops at its limit (P5); a household pays up to its purse.
             let limit = match request.buyer {

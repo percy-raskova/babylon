@@ -6,13 +6,17 @@
 //! for the next period, and what the close committed for it. A provider that commits fewer batches than its
 //! plan and its capacity is put to the term its commitment equals: the batches the hours staffed for the next
 //! period cover, or the batches its goods on hand feed; else to neither. The hours are beside it: what the plan
-//! needs, what the bound on hiring was asked, what it allowed and what is staffed. Every figure is the
+//! needs, what the bound on hiring was asked, what it allowed and what is staffed. Of the providers short, the
+//! line counts those whose scarcest good (the fewest batches on hand and in transit) was not restocked in full
+//! at the close, with what that restocking asked and was admitted. `BABYLON_TICK_PROVIDER_ROWS` prints that many
+//! of a service's short providers one by one, the most units short first: every term of the process in
+//! batches, and each restocking row of a good that was not admitted in full, by its maker. Every figure is the
 //! engine's own, from the receipts and the state after the close; whole numbers, ordered maps only.
 use super::country_bench::BenchPeriod;
-use super::money_by_holder::HolderFacts;
+use super::money_by_holder::{HolderFacts, HOLDERS};
 use babylon_material_circuit::{
-    AccountId, AdjustmentReceipt, GoodId, MaterialCatalog, MaterialCircuitState, ProcessId, SiteId,
-    UnitId,
+    AccountId, AdjustmentReceipt, CircuitAccounting, GoodId, MaterialCatalog, MaterialCircuitState,
+    ProcessId, SiteId, UnitId,
 };
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
@@ -27,7 +31,10 @@ type Product = (SiteId, GoodId, UnitId);
 pub struct ProviderFacts {
     labor: BTreeMap<ProcessId, Vec<(UnitId, u64)>>,
     goods: BTreeMap<ProcessId, Vec<(GoodId, UnitId, u64)>>,
+    services: BTreeMap<ProcessId, Vec<(GoodId, UnitId, u64)>>,
     asked: Vec<String>,
+    /// The providers short of their plan that a close prints one by one, the most units short first.
+    rows: usize,
 }
 
 /// One service over the counties' providers of it, in units of the service unless it says hours.
@@ -48,6 +55,12 @@ struct Sum {
     /// neither.
     short_providers: [u64; 3],
     short_units: [u128; 3],
+    /// Of the providers short: those whose scarcest good's restocking at the close was not admitted in full,
+    /// the units short at them, and that restocking in units of the service: asked, admitted, and asked of
+    /// the makers that admitted under a tenth of what they were asked.
+    unfed_providers: u64,
+    unfed_short: u128,
+    unfed: [u128; 3],
     hours_needed: u128,
     hours_asked: u128,
     hours_allowed: u128,
@@ -64,24 +77,32 @@ impl ProviderFacts {
                 .push((row.unit_id, row.quantity_per_batch));
         }
         let mut goods = BTreeMap::<ProcessId, Vec<(GoodId, UnitId, u64)>>::new();
+        let mut services = BTreeMap::<ProcessId, Vec<(GoodId, UnitId, u64)>>::new();
         for row in &catalog.input_coefficients {
-            if facts.is_good(row.good_id, row.unit_id) {
-                goods.entry(row.process_id).or_default().push((
-                    row.good_id,
-                    row.unit_id,
-                    row.quantity_per_batch,
-                ));
-            }
+            let kind = if facts.is_good(row.good_id, row.unit_id) {
+                &mut goods
+            } else {
+                &mut services
+            };
+            kind.entry(row.process_id).or_default().push((
+                row.good_id,
+                row.unit_id,
+                row.quantity_per_batch,
+            ));
         }
         let asked = std::env::var("BABYLON_TICK_PROVIDERS")
             .unwrap_or_else(|_| "leisure,utility".to_owned())
             .split(',')
             .map(str::to_owned)
             .collect();
+        let rows = std::env::var("BABYLON_TICK_PROVIDER_ROWS")
+            .map_or(0, |text| text.parse().expect("a count of providers"));
         Self {
             labor,
             goods,
+            services,
             asked,
+            rows,
         }
     }
 
@@ -105,6 +126,7 @@ impl ProviderFacts {
         let next = stepped.period + 1;
         let read = Read::of(stepped, state, next);
         let mut sums = BTreeMap::<String, Sum>::new();
+        let mut short = Vec::<(String, u64, String)>::new();
         for market in &stepped.receipts.service_markets {
             let label = facts.label(market.good_id, market.unit_id);
             if !self.asked.contains(&label) || !COUNTIES.contains(&facts.seller(market.site_id)) {
@@ -121,13 +143,110 @@ impl ProviderFacts {
                 capacity: market.available_capacity,
                 planned: market.planned_quantity,
             };
-            let sum = sums.entry(label).or_default();
+            let sum = sums.entry(label.clone()).or_default();
             read.market(stepped, &provider, sum);
             self.plan(&read, &provider, sum);
+            if let Some((units, terms)) = self.terms(facts, &read, &provider) {
+                short.push((label, units, terms));
+            }
         }
-        sums.iter()
+        short.sort_by(|a, b| (&a.0, b.1).cmp(&(&b.0, a.1)));
+        let mut lines: Vec<String> = sums
+            .iter()
             .map(|(label, sum)| sum.line(stepped.period, label))
-            .collect()
+            .collect();
+        for label in sums.keys() {
+            lines.extend(
+                short
+                    .iter()
+                    .filter(|row| &row.0 == label)
+                    .take(self.rows)
+                    .map(|(label, units, terms)| {
+                        format!(
+                            "{TAG}-ROW {} {label}: short {units} units; {terms}",
+                            stepped.period
+                        )
+                    }),
+            );
+        }
+        lines
+    }
+
+    /// One provider committed under its plan and its capacity: the units short and every term of its process,
+    /// in batches. `None` for a provider that is not short.
+    fn terms(
+        &self,
+        facts: &HolderFacts,
+        read: &Read,
+        provider: &Provider,
+    ) -> Option<(u64, String)> {
+        let plan = provider.planned.div_ceil(provider.a_batch);
+        let capacity = provider.capacity / provider.a_batch;
+        let commitment = read.committed.get(&provider.process).copied().unwrap_or(0);
+        if self.rows == 0 || commitment >= plan.min(capacity) {
+            return None;
+        }
+        let mut terms = vec![format!(
+            "process {:?} at {:?}: plan {plan} batches, capacity {capacity}, committed {commitment}; committed for the closed period {} batches; cash after the close {} micros",
+            provider.process,
+            provider.site,
+            read.standing.get(&provider.process).copied().unwrap_or(0),
+            read.cash.get(&provider.site).copied().unwrap_or(0),
+        )];
+        for &(unit, a_batch) in self.labor.get(&provider.process).into_iter().flatten() {
+            let key = (provider.site, unit);
+            let staffed = read.staffed.get(&key).copied().unwrap_or(0);
+            let labor = read.labor.get(&key).copied().unwrap_or(0);
+            terms.push(format!(
+                "labor {a_batch} a batch, staffed {staffed} hours ({} batches), the state's hours {labor} ({} batches)",
+                staffed / a_batch.max(1),
+                labor / a_batch.max(1),
+            ));
+        }
+        for &(good, unit, a_batch) in self.goods.get(&provider.process).into_iter().flatten() {
+            let key = (provider.site, good, unit);
+            let stock = read.stock.get(&key).copied().unwrap_or(0);
+            let coming = read.coming.get(&key).copied().unwrap_or(0);
+            let [target, held, inbound, asked, admitted] =
+                read.restocked.get(&key).copied().unwrap_or_default();
+            terms.push(format!(
+                "good {} {a_batch} a batch, on hand {stock} ({} batches), in transit {coming} (with it {} batches), restocked at the close to a target of {} batches with {} on hand and {} inbound, asked {} and admitted {}",
+                facts.label(good, unit),
+                stock / a_batch.max(1),
+                (stock + coming) / a_batch.max(1),
+                target / a_batch.max(1),
+                held / a_batch.max(1),
+                inbound / a_batch.max(1),
+                asked / a_batch.max(1),
+                admitted / a_batch.max(1),
+            ));
+            if admitted < asked {
+                terms.extend(
+                    read.rows
+                        .get(&key)
+                        .into_iter()
+                        .flatten()
+                        .map(|&(supplier, asked, admitted, price)| {
+                            format!(
+                                "from {supplier:?} of {} asked {} and admitted {} at {price} micros a unit",
+                                HOLDERS[facts.seller(supplier)],
+                                asked / a_batch.max(1),
+                                admitted / a_batch.max(1),
+                            )
+                        }),
+                );
+            }
+        }
+        for &(good, unit, a_batch) in self.services.get(&provider.process).into_iter().flatten() {
+            terms.push(format!(
+                "service {} {a_batch} a batch",
+                facts.label(good, unit)
+            ));
+        }
+        Some((
+            (plan.min(capacity) - commitment) * provider.a_batch,
+            terms.join("; "),
+        ))
     }
 
     /// One provider's plan, commitment, hours and the term its commitment stops at.
@@ -179,9 +298,37 @@ impl ProviderFacts {
         } else {
             2
         };
+        let short = u128::from(plan.min(capacity) - commitment) * u128::from(provider.a_batch);
         sum.short_providers[term] += 1;
-        sum.short_units[term] +=
-            u128::from(plan.min(capacity) - commitment) * u128::from(provider.a_batch);
+        sum.short_units[term] += short;
+        let scarcest = goods.iter().min_by_key(|&&((good, unit), a_batch)| {
+            let key = (provider.site, good, unit);
+            let held = read.stock.get(&key).copied().unwrap_or(0)
+                + read.coming.get(&key).copied().unwrap_or(0);
+            held / a_batch.max(1)
+        });
+        let Some(&((good, unit), a_batch)) = scarcest else {
+            return;
+        };
+        let rows = read
+            .rows
+            .get(&(provider.site, good, unit))
+            .map_or(&[][..], Vec::as_slice);
+        let service =
+            |units: u64| u128::from(units / a_batch.max(1)) * u128::from(provider.a_batch);
+        let asked: u64 = rows.iter().map(|row| row.1).sum();
+        let admitted: u64 = rows.iter().map(|row| row.2).sum();
+        if admitted < asked {
+            sum.unfed_providers += 1;
+            sum.unfed_short += short;
+            sum.unfed[0] += service(asked);
+            sum.unfed[1] += service(admitted);
+            sum.unfed[2] += rows
+                .iter()
+                .filter(|row| row.2 < row.1 / 10)
+                .map(|row| service(row.1))
+                .sum::<u128>();
+        }
     }
 }
 
@@ -201,6 +348,19 @@ struct Read {
     staffed: BTreeMap<(SiteId, UnitId), u64>,
     bound: BTreeMap<SiteId, (u128, u128)>,
     stock: BTreeMap<Product, u64>,
+    /// Goods on the way to each site, whenever they arrive.
+    coming: BTreeMap<Product, u64>,
+    /// What each site's restocking rows of the close read and asked of a good: the target, the stock on hand
+    /// (the largest a row read), the inbound (the largest), and the units asked and admitted.
+    restocked: BTreeMap<Product, [u64; 5]>,
+    /// Each restocking row of the close: the supplier, the units asked and admitted, the price in micros.
+    rows: BTreeMap<Product, Vec<(SiteId, u64, u64, i128)>>,
+    /// The batches each process committed for the closed period.
+    standing: BTreeMap<ProcessId, u64>,
+    /// Each workplace's cash after the close, in micros.
+    cash: BTreeMap<SiteId, i128>,
+    /// The hours the state holds for the next period.
+    labor: BTreeMap<(SiteId, UnitId), u64>,
     committed: BTreeMap<ProcessId, u64>,
 }
 
@@ -228,10 +388,64 @@ impl Read {
                 entry.1 += u128::from(row.bound_hours);
             }
         }
+        let mut coming = BTreeMap::<Product, u64>::new();
+        for lot in &state.freight {
+            *coming
+                .entry((lot.destination_site_id, lot.good_id, lot.unit_id))
+                .or_default() += lot.quantity;
+        }
+        let mut restocked = BTreeMap::<Product, [u64; 5]>::new();
+        let mut rows = BTreeMap::<Product, Vec<(SiteId, u64, u64, i128)>>::new();
+        for row in &receipts.procurement {
+            let entry = restocked
+                .entry((row.buyer_site_id, row.good_id, row.unit_id))
+                .or_default();
+            entry[0] += row.target_stock;
+            entry[1] = entry[1].max(row.on_hand);
+            entry[2] = entry[2].max(row.outstanding_inbound);
+            entry[3] += row.desired_quantity;
+            entry[4] += row.admitted_quantity;
+            rows.entry((row.buyer_site_id, row.good_id, row.unit_id))
+                .or_default()
+                .push((
+                    row.supplier_site_id,
+                    row.desired_quantity,
+                    row.admitted_quantity,
+                    row.unit_price.micro_units(),
+                ));
+        }
+        let cash = match &state.accounting {
+            CircuitAccounting::Monetary(economy) => economy
+                .book
+                .snapshot()
+                .accounts
+                .iter()
+                .filter_map(|account| match account.id {
+                    AccountId::Site(site) => Some((site, account.cash.micro_units())),
+                    _ => None,
+                })
+                .collect(),
+            CircuitAccounting::PhysicalControl => BTreeMap::new(),
+        };
         Self {
             asked,
             staffed,
             bound,
+            coming,
+            restocked,
+            rows,
+            cash,
+            standing: receipts
+                .production
+                .iter()
+                .map(|row| (row.process_id, row.planned_batches))
+                .collect(),
+            labor: state
+                .labor
+                .iter()
+                .filter(|row| row.period == next)
+                .map(|row| ((row.site_id, row.unit_id), row.available))
+                .collect(),
             stock: state
                 .inventory
                 .iter()
@@ -276,7 +490,7 @@ impl Sum {
     fn line(&self, period: u64, label: &str) -> String {
         let next = period + 1;
         format!(
-            "{TAG} {period} {label}: {} providers of the counties; in the period households asked {} and were admitted {}, workplaces and others asked {} and were admitted {}; their markets offered {}, the buyers could pay for {} at the quote, sold {} (at the quotes {} micros, paid {} micros); capacity {}; the plan for period {next} {}, committed for it {}; committed under the plan and the capacity: by the hours staffed {} providers short {}, by the goods on hand {} short {}, by neither {} short {}; hours of every provider's workplace: the plans need {}, the bound on hiring was asked {}, allowed {}, staffed {}",
+            "{TAG} {period} {label}: {} providers of the counties; in the period households asked {} and were admitted {}, workplaces and others asked {} and were admitted {}; their markets offered {}, the buyers could pay for {} at the quote, sold {} (at the quotes {} micros, paid {} micros); capacity {}; the plan for period {next} {}, committed for it {}; committed under the plan and the capacity: by the hours staffed {} providers short {}, by the goods on hand {} short {}, by neither {} short {}; of all these, {} providers short {} whose scarcest good was not restocked in full at the close (in units of the service it feeds: asked {}, admitted {}, and asked of makers that admitted under a tenth {}); hours of every provider's workplace: the plans need {}, the bound on hiring was asked {}, allowed {}, staffed {}",
             self.providers,
             self.asked[0],
             self.admitted[0],
@@ -296,6 +510,11 @@ impl Sum {
             self.short_units[1],
             self.short_providers[2],
             self.short_units[2],
+            self.unfed_providers,
+            self.unfed_short,
+            self.unfed[0],
+            self.unfed[1],
+            self.unfed[2],
             self.hours_needed,
             self.hours_asked,
             self.hours_allowed,

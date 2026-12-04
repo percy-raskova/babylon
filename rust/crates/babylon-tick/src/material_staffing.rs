@@ -22,3 +22,10 @@ pub use composition::{
     RESERVE_POPULATION, STAFFING_COMPOSITION_ID, STAFFING_FIELDS,
 };
 pub(crate) use composition::{exact_real, read_stock, resolve_node, typed_write};
+
+mod places;
+
+pub use places::{
+    apply_place_staffing, read_standing, PERIODS_SINCE_WORK, QUIET_PERIODS, STANDING_FIELDS,
+    STOP_HOLD,
+};

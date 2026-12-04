@@ -327,6 +327,13 @@ impl HolderFacts {
         self.equipment.contains(&(good, unit))
     }
 
+    /// Whether the workplace is a merchant: its function is distribution.
+    pub fn is_merchant(&self, site: SiteId) -> bool {
+        self.sites
+            .get(&site)
+            .is_some_and(|row| row.1 == EconomicFunction::DistributionTransport)
+    }
+
     /// The workplaces of one kind of holder.
     pub fn sites_of(&self, holder: usize) -> impl Iterator<Item = SiteId> + '_ {
         self.sites

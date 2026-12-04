@@ -98,6 +98,15 @@ impl MaterialCatalog {
         self.definition
     }
 
+    /// Whether the catalog's people look for work in their place: its market policy asks for
+    /// `SeekingInPlace`, so a period is staffed with `staff_in_places` and no other way (PER-371).
+    #[must_use]
+    pub fn seeks_in_place(&self) -> bool {
+        self.market_clearing.as_ref().is_some_and(|policy| {
+            crate::adjustment::asks(&policy.adjustments, crate::AdjustmentRule::SeekingInPlace)
+        })
+    }
+
     /// Digest of the canonical admitted definitions.
     #[must_use]
     pub const fn catalog_digest(&self) -> [u8; 32] {

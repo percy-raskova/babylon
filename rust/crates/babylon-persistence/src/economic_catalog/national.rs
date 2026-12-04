@@ -209,7 +209,7 @@ fn validate_graph_sources(
     )?;
     if graph == NationalGraph::Companies
         && super::capture::source(input, Kind::GraphDeclarations)?
-            != super::preset::company_structure(policy.class_hypergraph)
+            != super::preset::company_structure(Some(policy)).as_slice()
     {
         return Err(EconomicCatalogError::Source(Kind::GraphDeclarations));
     }

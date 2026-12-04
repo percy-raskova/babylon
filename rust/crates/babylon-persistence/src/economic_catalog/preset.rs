@@ -147,13 +147,29 @@ pub(super) const COMPANY_STRUCTURE: &[u8] =
 /// The company declarations with the class hypergraph's types and fields (ADR342).
 pub(super) const CLASS_STRUCTURE: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure-companies-class.bscn");
-/// The company graph's declarations: with the class hypergraph's exactly when the setting is on.
-pub(super) const fn company_structure(class_hypergraph: bool) -> &'static [u8] {
-    if class_hypergraph {
+/// The fields of the adjusted economy (PER-371): what the stop rule remembers of a workplace, on its node.
+/// They are lines of a scenario form, added inside whichever company declarations the campaign uses, so the
+/// two settings need no file for each pair.
+const ADJUSTMENT_FIELDS: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/structure-adjustment-fields.bscn");
+/// The company graph's declarations: with the class hypergraph's exactly when that setting is on, and with
+/// the adjusted economy's fields exactly when that one is. `None` reads as a policy with both off.
+pub(super) fn company_structure(policy: Option<&NationalGamePolicy>) -> Vec<u8> {
+    let base = if policy.is_some_and(|policy| policy.class_hypergraph) {
         CLASS_STRUCTURE
     } else {
         COMPANY_STRUCTURE
+    };
+    if !policy.is_some_and(|policy| policy.economy_adjustment) {
+        return base.to_vec();
     }
+    // A declarations file is one scenario form that ends ")\n": the fields go before that last parenthesis.
+    let body = base.strip_suffix(b")\n").unwrap_or(base);
+    let mut text = body.to_vec();
+    text.push(b'\n');
+    text.extend_from_slice(ADJUSTMENT_FIELDS.trim_ascii_end());
+    text.extend_from_slice(b")\n");
+    text
 }
 const NATIONAL_STRUCTURE: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure.bscn");
@@ -181,13 +197,12 @@ pub(super) fn capture_company_graph(input: &mut EconomicCatalogInput) {
             .iter()
             .any(|r| r.kind() == kind && r.bytes() == expected)
     };
-    // The class setting lives in the policy; an unreadable policy is refused at admission.
-    let class_hypergraph = input
+    // The settings live in the policy; an unreadable policy is refused at admission.
+    let policy = input
         .sources
         .iter()
         .find(|r| r.kind() == Kind::NationalGamePolicy)
-        .and_then(|r| NationalGamePolicy::from_captured_bytes(r.bytes()).ok())
-        .is_some_and(|policy| policy.class_hypergraph);
+        .and_then(|r| NationalGamePolicy::from_captured_bytes(r.bytes()).ok());
     if matches(Kind::GraphDeclarations, NATIONAL_STRUCTURE)
         && matches(
             Kind::Rules,
@@ -199,7 +214,7 @@ pub(super) fn capture_company_graph(input: &mut EconomicCatalogInput) {
                 Kind::GraphDeclarations => {
                     *source = SourceArtifact::capture(
                         Kind::GraphDeclarations,
-                        company_structure(class_hypergraph).to_vec(),
+                        company_structure(policy.as_ref()),
                     );
                 }
                 Kind::Rules => {

@@ -878,6 +878,43 @@ mod tests {
         assert_eq!(record[&member_id(2, 1)], (1, 3));
     }
 
+    /// PER-371: the order in which a caller gives a pool's members decides nothing. The engine reads them in
+    /// member order, so the tick (which keeps them by member id) and the country bench (which keeps a pool's
+    /// own members first) staff alike.
+    #[test]
+    fn the_order_a_pool_s_members_are_given_in_decides_nothing() {
+        let staffed = |source: &[(u8, u64, u64)]| {
+            let case = case(
+                &[(1, &[(1, 7, 0), (2, 0, 0)], 100, 100), (2, source, 0, 0)],
+                &[&[1, 2]],
+            );
+            let placed = run(&case).expect("the place staffs");
+            assert_kept(&case, &placed);
+            placed
+        };
+        // The host lacks three; each household has two people looking for work at pool 2.
+        let one = staffed(&[(1, 0, 2), (2, 0, 2)]);
+        let other = staffed(&[(2, 0, 2), (1, 0, 2)]);
+        assert_eq!(one, other);
+        // The member with the lower id is read first: household 2's member at pool 2.
+        let moved: Vec<_> = one
+            .moves
+            .iter()
+            .map(|m| (m.household_id, m.persons))
+            .collect();
+        assert_eq!(moved, [(household(2), 2), (household(1), 1)]);
+        let ids: Vec<_> = one.members[1]
+            .members
+            .iter()
+            .map(|m| m.binding().member_id())
+            .collect();
+        assert_eq!(
+            ids,
+            [member_id(2, 2), member_id(2, 1)],
+            "rows in member order"
+        );
+    }
+
     #[test]
     fn the_highest_wage_is_served_first() {
         let mut case = case(

@@ -5,8 +5,8 @@ use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::MaterialCatalog;
 use babylon_material_circuit::MaterialCircuitState;
 use babylon_material_circuit::{
-    StaffingError, StaffingMemberBinding, StaffingPoolBinding, MAX_MATERIAL_CIRCUIT_ROWS,
-    MAX_STAFFING_MEMBERS,
+    StaffingError, StaffingMemberBinding, StaffingPlace, StaffingPoolBinding,
+    MAX_MATERIAL_CIRCUIT_ROWS, MAX_STAFFING_MEMBERS,
 };
 use std::collections::BTreeSet;
 
@@ -130,6 +130,8 @@ impl HouseholdNodeBinding {
 pub struct StaffingComposition {
     bindings: Vec<StaffingNodeBinding>,
     households: Vec<HouseholdNodeBinding>,
+    /// The places whose pools' people look for work at one another; empty unless the catalog seeks in place.
+    places: Vec<StaffingPlace>,
 }
 impl StaffingComposition {
     /// One workplace memory, one owner for each member, and one unit per site.
@@ -181,7 +183,45 @@ impl StaffingComposition {
         Ok(Self {
             bindings,
             households: vec![],
+            places: vec![],
         })
+    }
+    /// Name the places of a world whose people look for work in their place (PER-371).
+    ///
+    /// The engine reads a pool's members in member order, which is the order of a binding's members, so the
+    /// composition needs no order of its own.
+    /// # Errors
+    /// Refuses a pool in no place or in two, and a place's pool the composition does not hold.
+    pub fn with_places(
+        mut self,
+        places: Vec<StaffingPlace>,
+    ) -> Result<Self, MaterialStaffingError> {
+        let mut in_a_place = BTreeSet::new();
+        for pool in places.iter().flat_map(|place| &place.pools) {
+            if !in_a_place.insert(*pool) {
+                return Err(StaffingError::DuplicatePool.into());
+            }
+        }
+        if in_a_place.len() != self.bindings.len()
+            || self
+                .bindings
+                .iter()
+                .any(|row| !in_a_place.contains(&row.pool.pool_id()))
+        {
+            return Err(StaffingError::PopulationInvariant.into());
+        }
+        self.places = places;
+        Ok(self)
+    }
+    /// The places, in the order given; empty unless the composition was given them.
+    #[must_use]
+    pub fn places(&self) -> &[StaffingPlace] {
+        &self.places
+    }
+    /// Whether the composition staffs by place.
+    #[must_use]
+    pub fn seeks_in_place(&self) -> bool {
+        !self.places.is_empty()
     }
     /// Name the graph node of each resident household, in principal order.
     ///
@@ -228,6 +268,7 @@ impl StaffingComposition {
         Ok(Self {
             bindings: vec![],
             households: vec![],
+            places: vec![],
         })
     }
     #[must_use]

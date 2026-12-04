@@ -331,3 +331,66 @@ pub(super) fn roll_with_moves(
         })
         .collect())
 }
+
+/// The wages of the households of each crew that has people away or guests, and the people at work in its
+/// rows. A person away is paid at the host as the host's people are, and the pay is the household's, under
+/// its home crew: a crew's households have their share of its own wages, by its people present among all
+/// the engine counts at work with it, and the share of each host's wages that their people away earned
+/// there. Each share is rounded down. A crew with nobody away and no guest has no entry: its households'
+/// wages are the crew's.
+///
+/// # Errors
+///
+/// `UnknownCrew` for a crew outside the facts, `Arithmetic` for negative wages or a sum out of range.
+pub(super) fn home_wages(
+    roster: &Roster,
+    facts: &CountyPeriodFacts,
+) -> Result<BTreeMap<u32, (i128, u64)>, CountyReviewError> {
+    let mut homes = BTreeMap::new();
+    if roster.away.is_empty() {
+        return Ok(homes);
+    }
+    let wages_of = |crew: u32| {
+        let wages = usize::try_from(crew)
+            .ok()
+            .and_then(|c| facts.crews.get(c))
+            .ok_or(CountyReviewError::UnknownCrew)?
+            .accrued_wages_micros;
+        u128::try_from(wages).map_err(|_| CountyReviewError::Arithmetic)
+    };
+    // What `people` of those the engine counts at work with `crew` were paid of its wages.
+    let share = |crew: u32, people: u64| -> Result<i128, CountyReviewError> {
+        let at_work = roster.engine_at_work(crew);
+        if at_work == 0 {
+            return Ok(0);
+        }
+        let paid = wages_of(crew)?
+            .checked_mul(u128::from(people))
+            .ok_or(CountyReviewError::Arithmetic)?
+            / u128::from(at_work);
+        i128::try_from(paid).map_err(|_| CountyReviewError::Arithmetic)
+    };
+    let mut away_from: BTreeMap<u32, u64> = BTreeMap::new();
+    for row in &roster.away {
+        homes.entry(row.host).or_insert((0_i128, 0_u64));
+        let sum = away_from.entry(row.home).or_default();
+        *sum = roster::checked_add(*sum, row.at_work)?;
+        let home = homes.entry(row.home).or_insert((0, 0));
+        home.0 = home
+            .0
+            .checked_add(share(row.host, row.at_work)?)
+            .ok_or(CountyReviewError::Arithmetic)?;
+    }
+    for (crew, entry) in &mut homes {
+        let rows = roster.crew_at_work(*crew);
+        let present = rows
+            .checked_sub(away_from.get(crew).copied().unwrap_or(0))
+            .ok_or(CountyReviewError::RosterEngineMismatch)?;
+        entry.0 = entry
+            .0
+            .checked_add(share(*crew, present)?)
+            .ok_or(CountyReviewError::Arithmetic)?;
+        entry.1 = rows;
+    }
+    Ok(homes)
+}

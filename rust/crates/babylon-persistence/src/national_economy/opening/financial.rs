@@ -1,7 +1,7 @@
 //! Explicit budget and ownership opening assumptions, separate from source class.
 use super::{fund, templates, ActorContext, Builder, NationalOpeningError, Result};
 use crate::national_economy::grain::NationalGrainError;
-use crate::national_economy::NationalGamePolicy;
+use crate::national_economy::{NationalGamePolicy, OwnershipIssuer};
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, QcewOwnership, TradeSet};
@@ -302,12 +302,11 @@ fn ownership(
         .is_some_and(|owner| owner != QcewOwnership::Private)
         || (actor.source_ownership.is_none()
             && actor.function == EconomicFunction::PublicProvisioning);
-    let remote = foreign_claim(builder.policy.trades, actor);
-    let remote_share = if remote.is_some() {
-        u64::from(builder.policy.financial.cross_border_ownership_bps)
-    } else {
-        0
-    };
+    let remote = remote_claims(builder, actor, is_public);
+    let remote_share: u64 = remote.iter().map(|(_, share)| share).sum();
+    if remote_share > 10_000 {
+        return Err(NationalOpeningError::Policy);
+    }
     if remote_share < 10_000 {
         if is_public {
             claim(
@@ -330,12 +329,12 @@ fn ownership(
             )?;
         }
     }
-    if remote_share > 0 {
+    for (owner, share) in remote {
         private_claims(
             builder,
             actor,
-            FinancialDomainId::detailed(remote.ok_or(NationalOpeningError::Policy)?),
-            remote_share,
+            FinancialDomainId::detailed(owner),
+            share,
             private_owners,
         )?;
     }
@@ -409,6 +408,40 @@ pub(super) const fn claimed_plants(trades: TradeSet) -> EconomicFunction {
         TradeSet::Ten => EconomicFunction::CapitalGoods,
         TradeSet::Twelve => EconomicFunction::ConsumerGoods,
     }
+}
+
+/// The shares of a workplace owned across a border, by the owners' place: with the ownership table abroad
+/// (PER-378) every row that names the workplace's place and trade, a private workplace's only; without it the
+/// designed pair, `cross_border_ownership_bps` of each (`foreign_claim`).
+fn remote_claims(
+    builder: &Builder<'_>,
+    actor: &ActorContext,
+    is_public: bool,
+) -> Vec<(EconomicLocation, u64)> {
+    let Some(table) = &builder.policy.abroad_ownership else {
+        return foreign_claim(builder.policy.trades, actor)
+            .map(|owner| {
+                (
+                    owner,
+                    u64::from(builder.policy.financial.cross_border_ownership_bps),
+                )
+            })
+            .into_iter()
+            .filter(|(_, share)| *share > 0)
+            .collect();
+    };
+    if is_public {
+        return vec![];
+    }
+    table
+        .iter()
+        .filter(|row| match row.issuer {
+            OwnershipIssuer::Counties => matches!(actor.location, EconomicLocation::County(_)),
+            OwnershipIssuer::Abroad(place) => actor.location == place,
+        })
+        .filter(|row| row.trade.is_none_or(|trade| trade == actor.function))
+        .map(|row| (row.owner, u64::from(row.share_bps)))
+        .collect()
 }
 
 /// Two explicitly Designed reciprocal claims make location and remittance distinct.

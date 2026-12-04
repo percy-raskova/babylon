@@ -5,7 +5,8 @@
 //! twelve-trade opening the country bench counts). `WORLD_PERIODS` sets how many closes (default 13).
 //! `WORLD_OUT` names a file for the print; without it the print goes to standard output. `WORLD_ABROAD_OWNERS=on`
 //! turns on the experiment switch `[abroad] owning_class`; `WORLD_PERIPHERY=on` turns on `[abroad.periphery_technique]`
-//! with the designed table `PERIPHERY` below.
+//! with the designed table `PERIPHERY` below; `WORLD_OWNERSHIP=on` adds the designed table `OWNERSHIP` below
+//! (`[[abroad.ownership]]`).
 //!
 //! `cargo test --release -p babylon-persistence --test national_world_reading -- --ignored --nocapture`
 #[path = "support/world_reading.rs"]
@@ -13,9 +14,10 @@ mod world_reading;
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::{AccountId, GoodId};
+use babylon_material_circuit::{AccountId, GoodId, SiteId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::national_economy;
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
@@ -23,7 +25,7 @@ use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world;
 use babylon_tick::replay_session::ReplayCommitDisposition;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use world_reading::World;
 
 const SHIPPED: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
@@ -123,12 +125,18 @@ fn read_the_world_economy_by_economy_on_the_tick() {
     if periphery {
         defines.extend_from_slice(PERIPHERY);
     }
-    let which = match (owners, periphery) {
-        (true, true) => format!("{which}-owners-periphery"),
-        (true, false) => format!("{which}-owners"),
-        (false, true) => format!("{which}-periphery"),
-        (false, false) => which,
-    };
+    let ownership = std::env::var("WORLD_OWNERSHIP").is_ok_and(|v| v == "on");
+    if ownership {
+        defines.extend_from_slice(OWNERSHIP);
+    }
+    let which = [
+        (owners, "owners"),
+        (periphery, "periphery"),
+        (ownership, "ownership"),
+    ]
+    .into_iter()
+    .filter(|(on, _)| *on)
+    .fold(which, |tag, (_, name)| format!("{tag}-{name}"));
     let capture = capture(&defines);
     let mut live = session(&capture);
     let mut world = World::read(capture.opening(), live.catalog(), live.material().state());
@@ -274,5 +282,156 @@ fn periphery_regions_make_by_the_periphery_technique_with_the_switch_on() {
             }
         }
         assert!(moved > 0, "some workplaces make by the periphery technique");
+    }
+}
+
+/// A designed ownership table abroad, not data: Wayne's owners hold 40% of Mexico's food workplaces, Japan's owners
+/// 5% of every private food workplace in the counties, and the European Union's owners 10% of every private
+/// workplace in Canada.
+const OWNERSHIP: &[u8] = b"
+[[abroad.ownership]]
+issuer = \"foreign:mexico\"
+trade = \"food\"
+owner = \"county:26163\"
+share_bps = 4000
+[[abroad.ownership]]
+issuer = \"counties\"
+trade = \"food\"
+owner = \"foreign:japan\"
+share_bps = 500
+[[abroad.ownership]]
+issuer = \"foreign:canada\"
+owner = \"foreign:european_union\"
+share_bps = 1000
+";
+
+/// Per workplace, its place and trade and the shares its owners hold by their place.
+type Holdings = BTreeMap<
+    SiteId,
+    (
+        EconomicLocation,
+        EconomicFunction,
+        BTreeMap<EconomicLocation, u64>,
+    ),
+>;
+
+fn holdings(capture: &CapturedEconomicCatalog) -> Holdings {
+    let opening = capture.opening();
+    let homes: BTreeMap<_, _> = opening
+        .households
+        .iter()
+        .map(|h| (h.principal_id, h.location))
+        .collect();
+    let mut found: Holdings = opening
+        .sites
+        .iter()
+        .map(|s| (s.site_id, (s.location, s.function, BTreeMap::new())))
+        .collect();
+    for claim in &opening.institutions.ownership {
+        let AccountId::Household(holder) = claim.beneficiary else {
+            continue;
+        };
+        if let Some((_, _, held)) = found.get_mut(&claim.issuer_site_id) {
+            *held.entry(homes[&holder]).or_default() += claim.shares;
+        }
+    }
+    found
+}
+
+/// The companies holding the counties' food workplaces and those holding the rest, each with whether a household of
+/// Japan is among its owners (incorporated workplaces pass their claims to their company's payouts).
+fn county_companies(capture: &CapturedEconomicCatalog) -> Vec<(bool, bool)> {
+    let opening = capture.opening();
+    let japan: BTreeSet<_> = opening
+        .households
+        .iter()
+        .filter(|h| h.location == EconomicLocation::Foreign(ForeignCounterpart::Japan))
+        .map(|h| AccountId::Household(h.principal_id))
+        .collect();
+    let food: BTreeSet<_> = opening
+        .sites
+        .iter()
+        .filter(|s| {
+            matches!(s.location, EconomicLocation::County(_))
+                && s.function == EconomicFunction::Food
+        })
+        .map(|s| s.site_id)
+        .collect();
+    let county: BTreeSet<_> = opening
+        .sites
+        .iter()
+        .filter(|s| matches!(s.location, EconomicLocation::County(_)))
+        .map(|s| s.site_id)
+        .collect();
+    let mut companies = BTreeMap::new();
+    for claim in &opening.institutions.ownership {
+        if let (AccountId::Company(company), true) =
+            (claim.beneficiary, county.contains(&claim.issuer_site_id))
+        {
+            let is_food = companies.entry(company).or_insert(false);
+            *is_food |= food.contains(&claim.issuer_site_id);
+        }
+    }
+    opening
+        .policies
+        .company_payouts
+        .iter()
+        .filter_map(|payout| {
+            let is_food = *companies.get(&payout.company)?;
+            let held = payout
+                .claims
+                .iter()
+                .any(|(holder, weight)| *weight > 0 && japan.contains(holder));
+            Some((is_food, held))
+        })
+        .collect()
+}
+
+/// `[[abroad.ownership]]` (PER-378): each row's owners hold its share of every private workplace it names, the
+/// workplace's own owners the rest, and the designed pair of Wayne and Japan and Canada and Wayne is gone.
+#[test]
+fn the_ownership_table_abroad_places_its_claims() {
+    let wayne: EconomicLocation = "county:26163".parse().expect("Wayne");
+    let union = EconomicLocation::Foreign(ForeignCounterpart::EuropeanUnion);
+    for defines in [SHIPPED, REBUILT] {
+        let mut on = defines.to_vec();
+        on.extend_from_slice(OWNERSHIP);
+        let on = capture(&on);
+        let (mut mexico, mut canada) = (0, 0);
+        for (location, function, held) in holdings(&on).into_values() {
+            let total: u64 = held.values().sum();
+            if total == 0 || matches!(location, EconomicLocation::County(_)) {
+                continue;
+            }
+            assert_eq!(
+                total, 10_000,
+                "every private workplace abroad is wholly held"
+            );
+            let share = |at: EconomicLocation| held.get(&at).copied().unwrap_or(0);
+            match location {
+                EconomicLocation::Foreign(ForeignCounterpart::Mexico)
+                    if function == EconomicFunction::Food =>
+                {
+                    assert_eq!(share(wayne), 4_000, "Wayne holds 40% of Mexico's food");
+                    mexico += 1;
+                }
+                EconomicLocation::Foreign(ForeignCounterpart::Canada) => {
+                    assert_eq!(share(union), 1_000, "the union holds 10% of Canada");
+                    assert_eq!(share(wayne), 0, "the designed pair is gone");
+                    canada += 1;
+                }
+                _ => assert_eq!(held.len(), 1, "no other workplace is held across a border"),
+            }
+        }
+        assert!(mexico > 0 && canada > 0, "each row abroad names workplaces");
+        let companies = county_companies(&on);
+        assert!(
+            companies.iter().any(|&(food, japan)| food && japan),
+            "Japan holds a share of the counties' food companies"
+        );
+        assert!(
+            companies.iter().all(|&(food, japan)| food || !japan),
+            "and of no company without food workplaces"
+        );
     }
 }

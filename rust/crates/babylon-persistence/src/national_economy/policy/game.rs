@@ -99,6 +99,10 @@ pub struct NationalGamePolicy {
     /// absent): the places abroad whose output per worker is under the threshold make every product by a second
     /// recipe of their trade, the core recipe with more hours of labour a batch.
     pub periphery_technique: Option<GamePeripheryTechnique>,
+    /// The ownership table abroad (`[[abroad.ownership]]`, PER-378, an experiment switch; `None` when absent): who
+    /// owns what share of which workplaces across a border. Present, it replaces the designed pair of claims
+    /// between Wayne and Japan and Canada and Wayne (`cross_border_ownership_bps`).
+    pub abroad_ownership: Option<Vec<GameOwnershipClaim>>,
     /// Whether the opening asks for the adjusted economy (`[economy_adjustment]`, PER-371): the seven
     /// adjustment rules of ADR314, plans from spare money and the mends of PER-370, PER-378 and PER-379.
     /// Off when absent; admitted under schema 8 only.
@@ -149,6 +153,25 @@ pub struct GamePrice {
     pub minimum: Currency,
     pub maximum: Currency,
     pub step: Currency,
+}
+
+/// Whose workplaces a row of the ownership table abroad claims a share of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnershipIssuer {
+    /// Every private workplace of the trade in the counties.
+    Counties,
+    /// Every private workplace of the trade in one place abroad: a region or a dependency.
+    Abroad(EconomicLocation),
+}
+
+/// A row of the ownership table abroad (PER-378): the owners of `owner` hold `share_bps` of each private workplace
+/// of `trade` (every private trade when `None`) at `issuer`. The issuer's own owners keep what no row takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameOwnershipClaim {
+    pub issuer: OwnershipIssuer,
+    pub trade: Option<EconomicFunction>,
+    pub owner: EconomicLocation,
+    pub share_bps: u16,
 }
 
 /// The periphery technique of PER-378: two techniques a trade, the core's and the periphery's.

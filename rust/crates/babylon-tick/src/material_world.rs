@@ -39,6 +39,8 @@ mod monetary_receipt;
 pub(crate) mod organizer_collection;
 
 mod organizer_reports;
+#[cfg(test)]
+mod organizer_reports_tests;
 mod organizer_support;
 
 mod organizer_time;

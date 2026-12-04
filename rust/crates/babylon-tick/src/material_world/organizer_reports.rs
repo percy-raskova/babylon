@@ -2,8 +2,9 @@
 use super::MaterialWorldError;
 use babylon_material_circuit::MaterialCatalog;
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, FinalDemandPrincipalId, MaterialCircuitState,
-    MaterialCircuitTransition, MoneyLocation, MoneyTransferPurpose, OutboundOrderId, SiteId,
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, HouseholdWantReceipt,
+    LocalRetailFulfillmentReceipt, MaterialCircuitState, MaterialCircuitTransition, MoneyLocation,
+    MoneyTransferPurpose, OutboundOrderId, SiteId,
 };
 use babylon_practice_contract::{
     OrganizerConfig, OrganizerPartnerFacts, OrganizerReportCommodity, OrganizerReportSharing,
@@ -17,10 +18,11 @@ type Reports = Vec<(u64, OrganizerPartnerFacts)>;
 
 /// A completed handoff or service performance supplies the expected amount.
 /// Actual signed postings independently establish settlement and refund.
-struct ReportOrder {
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct ReportOrder {
     buyer: AccountId,
     seller: SiteId,
-    expected_settled: i128,
+    pub(super) expected_settled: i128,
     expected_refunded: i128,
     settled: i128,
     refunded: i128,
@@ -118,6 +120,41 @@ pub(super) fn closed<'a>(
     Ok(reports)
 }
 
+/// The order of a hand-over that no row of needs names: a want bought in the same close, from the seller and
+/// in the quantity its row says, at the market's price. `None` where no want of the period has the order.
+///
+/// # Errors
+/// `ReportRetailHandoff` for a want that is another household's, product's or seller's, or of another
+/// quantity than was handed over, or for two wants with the order.
+pub(super) fn want_order(
+    wants: &[HouseholdWantReceipt],
+    period: u64,
+    handoff: &LocalRetailFulfillmentReceipt,
+) -> Result<Option<ReportOrder>> {
+    let mut rows = wants
+        .iter()
+        .filter(|want| want.period == period && want.order_id == handoff.order_id);
+    let Some(want) = rows.next() else {
+        return Ok(None);
+    };
+    if rows.next().is_some()
+        || want.principal_id != handoff.demand_principal_id
+        || (want.good_id, want.unit_id) != (handoff.good_id, handoff.unit_id)
+        || want.seller_site_id != handoff.retailer_site_id
+        || want.bought_quantity != handoff.quantity
+    {
+        return Err(MaterialWorldError::ReportRetailHandoff);
+    }
+    ReportOrder::new(
+        AccountId::Household(want.principal_id),
+        want.seller_site_id,
+        want.unit_price.micro_units(),
+        want.bought_quantity,
+        0,
+    )
+    .map(Some)
+}
+
 fn food(
     opening: &MaterialCircuitState,
     transition: &MaterialCircuitTransition,
@@ -180,6 +217,10 @@ fn food(
             .checked_add(handoff.quantity)
             .ok_or(MaterialWorldError::Arithmetic)?;
         if let std::collections::btree_map::Entry::Vacant(slot) = orders.entry(id) {
+            if let Some(order) = want_order(&transition.household_wants, period, handoff)? {
+                slot.insert(order);
+                continue;
+            }
             let CircuitAccounting::Monetary(economy) = &opening.accounting else {
                 return Err(MaterialWorldError::ReportRetailHandoff);
             };

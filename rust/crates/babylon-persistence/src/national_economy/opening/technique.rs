@@ -10,16 +10,25 @@
 use super::build::Builder;
 use super::{markets, templates, NationalOpeningError, Result};
 use crate::economic_catalog::{RecipeTemplate, RecipeTemplateId};
-use crate::national_economy::{GameProfileWage, NationalGamePolicy};
+use crate::national_economy::{GameProfile, GameProfileWage, NationalGamePolicy};
 use crate::national_trade_pay::NationalTradePayReference;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use std::collections::BTreeMap;
 
-/// The hours of labour a batch of each trade in each periphery region, worked out once when the opening starts.
-pub(in crate::national_economy) type PeripheryHours =
-    BTreeMap<(ForeignCounterpart, EconomicFunction), u64>;
+/// Each periphery region's technique, worked out once when the opening starts.
+#[derive(Debug, Default)]
+pub(in crate::national_economy) struct PeripheryHours {
+    /// The hours of labour a batch of each trade with a recipe.
+    hours: BTreeMap<(ForeignCounterpart, EconomicFunction), u64>,
+    /// The region's calibrated average factor, in millionths: its calibrated trades' hours a batch over the
+    /// core's, weighted by the region's employment weights. A trade with no own price takes it for its hours, and a
+    /// trade with no recipe for its wage.
+    factor_ppm: BTreeMap<ForeignCounterpart, u128>,
+}
+
+const PPM: u128 = 1_000_000;
 
 /// A periphery recipe's id is its core recipe's plus this times its region's code (1 to 12), above every id the
 /// pace appends.
@@ -63,7 +72,13 @@ pub(super) fn hours(
 ) -> Result<u64> {
     let core = core_hours(builder.policy, function)?;
     Ok(periphery_region(builder.policy, location)
-        .and_then(|region| builder.periphery_hours.get(&(region, function)).copied())
+        .and_then(|region| {
+            builder
+                .periphery_hours
+                .hours
+                .get(&(region, function))
+                .copied()
+        })
         .unwrap_or(core))
 }
 
@@ -84,87 +99,145 @@ fn core_hours(policy: &NationalGamePolicy, function: EconomicFunction) -> Result
 /// Under schema 8 (a private trade, a wage as a fraction of the nation's and the pay table) the region's own
 /// price at the core's hours is found as the opening would post it, and the table's hours are scaled by it over
 /// the national price: `ceil(core x 10^8 x own / (output_per_worker_bps x price_distortion_bps x national))`, never
-/// under the core's. Otherwise the table's hours stand.
+/// under the core's. A trade with no own price (public provision) takes the region's calibrated average factor;
+/// where nothing is calibrated (before schema 8) the table's hours stand.
 ///
 /// # Errors
-/// `Policy` for a trade with no recipe; `Arithmetic` on overflow; the own price's errors.
+/// `Policy` for a trade with no recipe or a region with no profile; `Arithmetic` on overflow; the own price's
+/// errors.
 pub(super) fn calibrate(
     policy: &NationalGamePolicy,
     pay: Option<&NationalTradePayReference>,
 ) -> Result<PeripheryHours> {
     let Some(technique) = &policy.periphery_technique else {
-        return Ok(PeripheryHours::new());
+        return Ok(PeripheryHours::default());
     };
-    let mut found = PeripheryHours::new();
+    let mut found = PeripheryHours::default();
     for region in technique.periphery_regions() {
         let profile = policy
             .counterparts
             .get(&region)
             .ok_or(NationalOpeningError::Policy)?;
-        for (function, recipe) in &policy.recipes {
+        let weights: BTreeMap<_, _> = policy
+            .trades
+            .functions()
+            .iter()
+            .copied()
+            .zip(profile.function_weights_bps.iter().copied())
+            .collect();
+        let (mut weighted, mut weight) = (0_u128, 0_u128);
+        let mut uncalibrated = Vec::new();
+        for function in policy.recipes.keys() {
             let core = core_hours(policy, *function)?;
-            let national_price = policy
-                .commodities
-                .get(&recipe.output)
-                .and_then(|good| good.price.as_ref())
-                .map(|price| price.opening);
-            let hours = match (pay, profile.wage, recipe.margin_bps, national_price) {
-                (
-                    Some(pay),
-                    GameProfileWage::FractionOfUnitedStates { bps },
-                    Some(_),
-                    Some(national),
-                ) => {
-                    let nation = pay.national_wage(*function);
-                    let own_wage = nation
-                        .micro_units()
-                        .checked_mul(i128::from(bps))
-                        .ok_or(NationalOpeningError::Arithmetic)?
-                        / 10_000;
-                    let own = markets::own_price(
-                        *function,
-                        national,
-                        Currency::from_micro_units(own_wage),
-                        nation,
-                        recipe,
-                        (recipe.output_units_per_batch, core),
-                    )?;
-                    technique.calibrated_hours(core, region, own, national)
-                }
-                _ => technique.hours(core, region),
+            let hours = if let Some(hours) = own_hours(policy, pay, profile, *function, region)? {
+                let w = u128::from(weights.get(function).copied().unwrap_or(0));
+                weighted += w * u128::from(hours) * PPM / u128::from(core);
+                weight += w;
+                hours
+            } else {
+                uncalibrated.push((*function, core));
+                technique.hours(core, region)
             };
-            found.insert((region, *function), hours);
+            found.hours.insert((region, *function), hours);
+        }
+        if let Some(factor) = weighted.checked_div(weight) {
+            let factor = factor.max(PPM);
+            for (function, core) in uncalibrated {
+                let hours = (u128::from(core) * factor).div_ceil(PPM);
+                found.hours.insert(
+                    (region, function),
+                    u64::try_from(hours).map_err(|_| NationalOpeningError::Arithmetic)?,
+                );
+            }
+            found.factor_ppm.insert(region, factor);
         }
     }
     Ok(found)
 }
 
+/// A trade's calibrated hours a batch in a periphery region, or `None` where it has no own price (public
+/// provision, or before schema 8).
+fn own_hours(
+    policy: &NationalGamePolicy,
+    pay: Option<&NationalTradePayReference>,
+    profile: &GameProfile,
+    function: EconomicFunction,
+    region: ForeignCounterpart,
+) -> Result<Option<u64>> {
+    let (Some(technique), Some(recipe)) =
+        (&policy.periphery_technique, policy.recipes.get(&function))
+    else {
+        return Err(NationalOpeningError::Policy);
+    };
+    let national = policy
+        .commodities
+        .get(&recipe.output)
+        .and_then(|good| good.price.as_ref())
+        .map(|price| price.opening);
+    let (Some(pay), GameProfileWage::FractionOfUnitedStates { bps }, Some(_), Some(national)) =
+        (pay, profile.wage, recipe.margin_bps, national)
+    else {
+        return Ok(None);
+    };
+    let core = core_hours(policy, function)?;
+    let nation = pay.national_wage(function);
+    let own_wage = nation
+        .micro_units()
+        .checked_mul(i128::from(bps))
+        .ok_or(NationalOpeningError::Arithmetic)?
+        / 10_000;
+    let own = markets::own_price(
+        function,
+        national,
+        Currency::from_micro_units(own_wage),
+        nation,
+        recipe,
+        (recipe.output_units_per_batch, core),
+    )?;
+    Ok(Some(
+        technique.calibrated_hours(core, region, own, national),
+    ))
+}
+
 /// A periphery workplace's wage an hour: the data's lowered by its hours a batch over the core's, so its wage bill
-/// a batch is the core technique's; a core place's wage, or a trade with no recipe, unchanged. At least one
-/// millionth.
+/// a batch is the core technique's; for a trade with no recipe (distribution and transport), lowered by the
+/// region's calibrated average factor. A core place's wage unchanged. At least one millionth.
 ///
 /// # Errors
-/// `Policy` for a trade with no recipe; `Arithmetic` on overflow.
+/// `Policy` for a recipe with no hours; `Arithmetic` on overflow.
 pub(super) fn periphery_wage(
     builder: &Builder<'_>,
     function: EconomicFunction,
     location: EconomicLocation,
     wage: Currency,
 ) -> Result<Currency> {
-    if !periphery(builder.policy, location) || !builder.policy.recipes.contains_key(&function) {
+    let Some(region) = periphery_region(builder.policy, location) else {
+        return Ok(wage);
+    };
+    let (by, over) = if builder.policy.recipes.contains_key(&function) {
+        (
+            u128::from(core_hours(builder.policy, function)?),
+            u128::from(hours(builder, function, location)?),
+        )
+    } else {
+        match builder.periphery_hours.factor_ppm.get(&region) {
+            Some(factor) => (PPM, *factor),
+            None => return Ok(wage),
+        }
+    };
+    if by >= over {
         return Ok(wage);
     }
-    let site = hours(builder, function, location)?;
-    let core = core_hours(builder.policy, function)?;
-    if site == core {
-        return Ok(wage);
-    }
-    let lowered = wage
-        .micro_units()
-        .checked_mul(i128::from(core))
+    let lowered = u128::try_from(wage.micro_units())
+        .map_err(|_| NationalOpeningError::Arithmetic)?
+        .checked_mul(by)
         .ok_or(NationalOpeningError::Arithmetic)?
-        / i128::from(site);
-    Ok(Currency::from_micro_units(lowered.max(1)))
+        / over;
+    Ok(Currency::from_micro_units(
+        i128::try_from(lowered)
+            .map_err(|_| NationalOpeningError::Arithmetic)?
+            .max(1),
+    ))
 }
 
 /// The recipe a workplace of the trade in the place is installed on.
@@ -205,9 +278,10 @@ pub(super) fn periphery_templates(
             };
             let mut periphery = template.clone();
             periphery.id = periphery_id(template.id, region)?;
-            if let (Some(labor), Some(own)) =
-                (periphery.labor.as_mut(), hours.get(&(region, *function)))
-            {
+            if let (Some(labor), Some(own)) = (
+                periphery.labor.as_mut(),
+                hours.hours.get(&(region, *function)),
+            ) {
                 labor.hours_per_batch = *own;
             }
             found.push(periphery);

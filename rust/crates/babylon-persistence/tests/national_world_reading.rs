@@ -283,8 +283,10 @@ fn installed(
 /// trade's periphery recipe of its region; every other workplace, at home, in a dependency or in a region at or over
 /// the threshold, keeps its recipe and its wage. In the shipped world a periphery batch takes the table's
 /// `ceil(core hours x 10^8 / (output_per_worker_bps x 18,300))` hours. In the rebuilt world those hours are
-/// calibrated against the gap the opening already has, so they lie between the core's and the table's. Either way
-/// the wage an hour falls by the hours a batch over the core's, so the wage bill a batch stays the core's.
+/// calibrated against the gap the opening already has, so they lie between the core's and the table's (a trade with
+/// no own price takes the region's average factor). Either way the wage an hour falls by the hours a batch over the
+/// core's, so the wage bill a batch stays the core's; in the rebuilt world a trade with no batch hours has its wage
+/// lowered by the region's average factor.
 #[test]
 fn periphery_regions_make_by_the_periphery_technique_with_the_switch_on() {
     let periphery = BTreeMap::from([
@@ -338,6 +340,16 @@ fn periphery_regions_make_by_the_periphery_technique_with_the_switch_on() {
                     );
                 }
                 moved += 1;
+            } else if let (Some(_), true) = (region, defines == REBUILT) {
+                assert_eq!(
+                    (on_recipe, on_hours),
+                    (recipe, hours),
+                    "no batch hours at {at:?}"
+                );
+                assert!(
+                    on_wage < wage,
+                    "the region's average factor lowers the wage at {at:?}"
+                );
             } else {
                 assert_eq!(
                     (on_recipe, on_hours, on_wage),

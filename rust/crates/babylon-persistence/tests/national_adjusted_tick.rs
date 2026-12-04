@@ -9,7 +9,10 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_graph::substrate::GraphSubstrate;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::{CircuitAccounting, MaterialCircuitState};
+use babylon_material_circuit::{
+    CircuitAccounting, CommodityKind, GoodId, MaterialCatalog, MaterialCircuitState, ProcessId,
+    SiteId, UnitId, MAX_INSTALLED_EQUIPMENT_COHORTS,
+};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::material_storage::{
@@ -20,8 +23,10 @@ use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_staffing::{
     StaffingNodeBinding, EMPLOYED_POPULATION, RESERVE_POPULATION,
 };
-use babylon_tick::material_world::{self, PlaceMoves};
+use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
 use babylon_tick::replay_session::ReplayCommitDisposition;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io::Write as _;
 use std::time::Instant;
 use uuid::Uuid;
 
@@ -30,10 +35,15 @@ const DEFINES: &[u8] =
 const OPENING_CUSTOM: &[u8] =
     include_bytes!("../../../../content/scenarios/national-rebuilt/opening-custom.toml");
 
-/// The periods of the count: one quarter.
+/// The periods of the count unless the run names its own: one quarter.
 const PERIODS: u64 = 13;
 
 fn session() -> MaterialReplaySession<HypergraphStore> {
+    session_and_domestic_sites().0
+}
+
+/// The session, and the workplaces of the counties (the bench's sellers: not abroad, not a dependency).
+fn session_and_domestic_sites() -> (MaterialReplaySession<HypergraphStore>, BTreeSet<SiteId>) {
     let mut text = DEFINES.to_vec();
     text.push(b'\n');
     text.extend_from_slice(OPENING_CUSTOM);
@@ -41,15 +51,25 @@ fn session() -> MaterialReplaySession<HypergraphStore> {
     let input = economic_catalog::national_catalog_input_for(&text)
         .expect("the defines, the side file and the setting parse");
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
-    CapturedEconomicCatalog::capture_national_campaign(input, campaign)
-        .expect("the national campaign")
+    let captured = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
+        .expect("the national campaign");
+    let domestic = captured
+        .view()
+        .opening
+        .sites
+        .iter()
+        .filter(|site| site.location.to_string().starts_with("county:"))
+        .map(|site| site.site_id)
+        .collect();
+    let live = captured
         .create_foundation(
             ReplaySessionId::try_from("adjusted/national-tick").expect("session identity"),
             ReplaySeed::new(319),
         )
         .expect("the adjusted country builds the foundation")
         .into_session()
-        .expect("a typed replay session")
+        .expect("a typed replay session");
+    (live, domestic)
 }
 
 /// Total cash and reserves of the state's book, in millionths.
@@ -94,82 +114,293 @@ fn people(live: &MaterialReplaySession<HypergraphStore>) -> (u64, u64) {
     (whole(employed), whole(reserve))
 }
 
+/// The periods the run closes: `BABYLON_TICK_PERIODS`, or one quarter.
+fn periods() -> u64 {
+    std::env::var("BABYLON_TICK_PERIODS").map_or(PERIODS, |text| {
+        text.parse()
+            .expect("BABYLON_TICK_PERIODS is a count of periods")
+    })
+}
+
+/// Prints one line of the run and flushes it, so a watcher of the log sees each period as it closes.
+fn say(line: &str) {
+    let mut out = std::io::stdout().lock();
+    writeln!(out, "{line}").expect("the line is written");
+    out.flush().expect("the line is flushed");
+}
+
+/// What a process makes in a batch, and the products that can be stocked: what the bench's OUTPUT lines read
+/// of the catalog.
+struct Products {
+    outputs: BTreeMap<ProcessId, (GoodId, UnitId, u64)>,
+    storable: BTreeSet<(GoodId, UnitId)>,
+    domestic: BTreeSet<SiteId>,
+}
+
+impl Products {
+    fn of(catalog: &MaterialCatalog, domestic: BTreeSet<SiteId>) -> Self {
+        Self {
+            domestic,
+            outputs: catalog
+                .process_outputs
+                .iter()
+                .map(|o| (o.process_id, (o.good_id, o.unit_id, o.quantity_per_batch)))
+                .collect(),
+            storable: catalog
+                .commodities
+                .iter()
+                .filter(|c| matches!(c.kind, CommodityKind::Storable { .. }))
+                .map(|c| (c.good_id, c.unit_id))
+                .collect(),
+        }
+    }
+
+    /// The goods and the services the period made, in micros at the prices posted at its open, as the
+    /// bench's `made` sums them over the sellers of the counties.
+    fn made(
+        &self,
+        prices: &BTreeMap<(SiteId, GoodId, UnitId), i128>,
+        receipts: &MaterialTickReceipts,
+    ) -> (i128, i128) {
+        let mut goods = 0_i128;
+        for row in &receipts.production {
+            let Some((good, unit, per_batch)) = self.outputs.get(&row.process_id).copied() else {
+                continue;
+            };
+            if !self.storable.contains(&(good, unit)) || !self.domestic.contains(&row.site_id) {
+                continue;
+            }
+            if let Some(price) = prices.get(&(row.site_id, good, unit)) {
+                goods += i128::from(row.produced_batches) * price * i128::from(per_batch);
+            }
+        }
+        let services = receipts
+            .service_outputs
+            .iter()
+            .filter(|row| self.domestic.contains(&row.site_id))
+            .filter_map(|row| {
+                prices
+                    .get(&(row.site_id, row.good_id, row.unit_id))
+                    .map(|price| i128::from(row.produced_quantity) * price)
+            })
+            .sum();
+        (goods, services)
+    }
+}
+
+/// Every seller's posted price in a state, in micros.
+fn posted_prices(state: &MaterialCircuitState) -> BTreeMap<(SiteId, GoodId, UnitId), i128> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        panic!("the country is monetary");
+    };
+    economy
+        .recurring
+        .iter()
+        .flat_map(|recurring| recurring.offers.iter())
+        .map(|offer| {
+            (
+                (offer.site_id, offer.good_id, offer.unit_id),
+                offer.unit_price.micro_units(),
+            )
+        })
+        .collect()
+}
+
+/// Micros as thousand millions of dollars, to three places.
+fn thousand_millions(micros: i128) -> String {
+    let millions = micros / 1_000_000_000_000;
+    format!("{}.{:03}", millions / 1000, millions % 1000)
+}
+
+/// The process's resident and peak memory, in megabytes, where the system tells.
+fn memory() -> String {
+    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+    let megabytes = |name: &str| {
+        status
+            .lines()
+            .find_map(|line| line.strip_prefix(name))
+            .and_then(|rest| rest.split_whitespace().next()?.parse::<u64>().ok())
+            .map_or_else(
+                || "?".to_owned(),
+                |kilobytes| (kilobytes / 1024).to_string(),
+            )
+    };
+    format!(
+        "{} MB now, {} MB peak",
+        megabytes("VmRSS:"),
+        megabytes("VmHWM:")
+    )
+}
+
+/// The people the county review holds away from their crews: at work, looking, and the rows.
+fn away(live: &MaterialReplaySession<HypergraphStore>) -> (u64, u64, usize) {
+    live.material().county_review().map_or((0, 0, 0), |county| {
+        let away = &county.state().roster.away;
+        let (at_work, seeking) = away.iter().fold((0, 0), |sum, row| {
+            (sum.0 + row.at_work, sum.1 + row.seeking)
+        });
+        (at_work, seeking, away.len())
+    })
+}
+
+/// The rows that grow with the length of a run, against the limits they are written under.
+fn rows_line(
+    period: u64,
+    live: &MaterialReplaySession<HypergraphStore>,
+    receipts: &MaterialTickReceipts,
+    away_rows: usize,
+) -> String {
+    let state = live.material().state();
+    format!(
+        "TICK-ROWS {period}: installed cohorts {} of {MAX_INSTALLED_EQUIPMENT_COHORTS}, installations in work {}, away rows {away_rows}, adjustments {} of 262144; receipt rows: installation {}, investment {}, dispatches {}, arrivals {}, deliveries {}, realizations {}, local fulfilments {} of 65536, local transfers {}, markets {}, wants {}, staffing members {}, transfers {}; memory {}",
+        state.capacity_reservations.equipment.cohorts.len(),
+        state.capacity_reservations.equipment.pending.len(),
+        receipts.adjustments.len(),
+        receipts.installation.len(),
+        receipts.investment.len(),
+        receipts.dispatches.len(),
+        receipts.arrivals.len(),
+        receipts.deliveries.len(),
+        receipts.realizations.len(),
+        receipts.local_fulfillments.len(),
+        receipts.local_transfers.len(),
+        receipts.market_clearings.len(),
+        receipts.household_wants.len(),
+        receipts.staffing_members.len(),
+        receipts.money_transfers.len(),
+        memory(),
+    )
+}
+
+/// The change from `before` to `after` in hundredths of a percent of `before`.
+fn change_in_hundredths(before: u64, after: u64) -> i128 {
+    if before == 0 {
+        return 0;
+    }
+    (i128::from(after) - i128::from(before)) * 10_000 / i128::from(before)
+}
+
+fn percent(hundredths: i128) -> String {
+    let sign = if hundredths < 0 { "-" } else { "+" };
+    let size = hundredths.unsigned_abs();
+    format!("{sign}{}.{:02}", size / 100, size % 100)
+}
+
+/// One closed period of the run.
+struct Closed {
+    of_counties: u64,
+    placed: u64,
+    encoded: usize,
+    goods: i128,
+    services: i128,
+    receipts: MaterialTickReceipts,
+}
+
+/// Closes one period on the tick, or says why it is refused.
+fn close(
+    live: &mut MaterialReplaySession<HypergraphStore>,
+    products: &Products,
+) -> Result<Closed, String> {
+    let identity = live.graph_session().session_identity().clone();
+    let actions = babylon_practice_contract::organizer_action_batch(
+        live.material().organizer_config().expect("the organizer"),
+        live.material()
+            .organizer_state()
+            .expect("current organizer"),
+        None,
+        identity,
+    )
+    .map_err(|error| format!("at the organizer's actions: {error:?}"))?;
+    let prices = posted_prices(live.material().state());
+    let tick = live
+        .prepare_advance(&actions)
+        .map_err(|error| format!("at prepare_advance: {error:?}"))?;
+    let encoded = tick.material().receipt_bytes().len();
+    let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
+        .map_err(|error| format!("at the receipts' decode: {error:?}"))?;
+    let moves = PlaceMoves::new(&receipts.adjustments)
+        .map_err(|error| format!("at the period's moves: {error:?}"))?;
+    // The country's own people are the households of its counties; the rest live abroad or in a
+    // dependency.
+    let (mut placed, mut of_counties) = (0_u64, 0_u64);
+    for row in &receipts.staffing_members {
+        let (at_work, _) = moves
+            .closing(row)
+            .map_err(|error| format!("at a member's close after its moves: {error:?}"))?;
+        placed += at_work;
+        if row.member.residence().to_string().starts_with("county:") {
+            of_counties += at_work;
+        }
+    }
+    let (goods, services) = products.made(&prices, &receipts);
+    live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
+        Ok::<_, &str>(ReplayCommitDisposition::Committed)
+    })
+    .map_err(|error| format!("at the commit: {error:?}"))?;
+    Ok(Closed {
+        of_counties,
+        placed,
+        encoded,
+        goods,
+        services,
+        receipts,
+    })
+}
+
+/// The adjusted country on the real tick for `BABYLON_TICK_PERIODS` periods (thirteen unless set): one
+/// line a period, flushed, and a refusal printed whole before the process ends with a failure.
 #[test]
-#[ignore = "PER-371 step 6: thirteen periods of the adjusted country on the real tick, about nine minutes"]
-fn the_adjusted_country_runs_thirteen_periods_on_the_tick() {
+#[ignore = "PER-371 step 6: the adjusted country on the real tick, about 45 seconds a period"]
+fn the_adjusted_country_runs_its_periods_on_the_tick() {
     let started = Instant::now();
-    let mut live = session();
+    let (mut live, domestic) = session_and_domestic_sites();
+    let products = Products::of(live.catalog(), domestic);
     let opening_money = money(live.material().state());
-    let (employed, reserve) = people(&live);
-    println!(
-        "TICK OPEN: at work {employed}, looking {reserve}, money {opening_money}, opened in {:?}",
+    let (mut before, reserve) = people(&live);
+    say(&format!(
+        "TICK OPEN: at work {before}, looking {reserve}, money {opening_money}, opened in {:?}",
         started.elapsed()
-    );
-    for period in 1..=PERIODS {
+    ));
+    let (mut largest, mut largest_at, mut faults) = (0_i128, 0_u64, 0_u64);
+    for period in 1..=periods() {
         let started = Instant::now();
-        let identity = live.graph_session().session_identity().clone();
-        let actions = babylon_practice_contract::organizer_action_batch(
-            live.material().organizer_config().expect("the organizer"),
-            live.material()
-                .organizer_state()
-                .expect("current organizer"),
-            None,
-            identity,
-        )
-        .expect("an ordinary organizer period");
-        let tick = match live.prepare_advance(&actions) {
-            Ok(tick) => tick,
+        let closed = match close(&mut live, &products) {
+            Ok(closed) => closed,
             Err(error) => {
-                println!("TICK REFUSED period {period} at prepare_advance: {error:?}");
-                panic!("period {period} is refused: {error:?}");
+                say(&format!("TICK REFUSED period {period} {error}"));
+                std::process::exit(1);
             }
         };
-        let encoded = tick.material().receipt_bytes().len();
-        let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
-            .expect("the period's receipts decode");
-        let moves = PlaceMoves::new(&receipts.adjustments).expect("the period's moves sum");
-        // The country's own people are the households of its counties; the rest live abroad or in a
-        // dependency.
-        let (mut placed, mut of_counties) = (0_u64, 0_u64);
-        for row in &receipts.staffing_members {
-            let (at_work, _) = moves.closing(row).expect("a member closes after its moves");
-            placed += at_work;
-            if row.member.residence().to_string().starts_with("county:") {
-                of_counties += at_work;
-            }
-        }
-        live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
-            Ok::<_, &str>(ReplayCommitDisposition::Committed)
-        })
-        .expect("the period publishes");
         let (employed, reserve) = people(&live);
         let closing_money = money(live.material().state());
-        println!(
-            "TICK {period}: the counties' households at work {of_counties}, everyone at work {employed} (receipts after moves {placed}), looking {reserve}, money {closing_money}, receipts {encoded} bytes, {:?}",
-            started.elapsed()
-        );
-        if let Some(county) = live.material().county_review() {
-            let state = county.state();
-            let (away_at_work, away_seeking) = state.roster.away.iter().fold((0, 0), |sum, row| {
-                (sum.0 + row.at_work, sum.1 + row.seeking)
-            });
-            let between_crews: u64 = state
-                .last_facts
-                .iter()
-                .flat_map(|facts| &facts.moves)
-                .map(|row| row.persons)
-                .sum();
-            println!(
-                "TICK {period}: the county review holds schema {}, moved {between_crews} between its crews, away at work {away_at_work}, away looking {away_seeking}",
-                state.schema_version
-            );
+        let (away_at_work, away_seeking, away_rows) = away(&live);
+        let change = change_in_hundredths(before, employed);
+        if change.abs() > largest.abs() {
+            (largest, largest_at) = (change, period);
         }
-        assert_eq!(closing_money, opening_money, "money is the opening's");
-        assert_eq!(
-            placed, employed,
-            "the receipts and their moves end people where the graph has them"
-        );
+        let money_equal = closing_money == opening_money;
+        let agree = closed.placed == employed;
+        faults += u64::from(!money_equal) + u64::from(!agree);
+        say(&format!(
+            "TICK {period}: the counties' households at work {}, everyone at work {employed}, looking {reserve}, away at work {away_at_work}, away looking {away_seeking}, money equal {}, receipts and graph agree {}, goods made {}, services made {} (the counties' sellers, thousand millions at the prices posted at the open), change {}%, largest so far {}% at {largest_at}, {:.1} s, encoded {}.{} MB",
+            closed.of_counties,
+            if money_equal { "yes" } else { "no" },
+            if agree { "yes" } else { "no" },
+            thousand_millions(closed.goods),
+            thousand_millions(closed.services),
+            percent(change),
+            percent(largest),
+            started.elapsed().as_secs_f64(),
+            closed.encoded * 10 / 1_048_576 / 10,
+            closed.encoded * 10 / 1_048_576 % 10,
+        ));
+        say(&rows_line(period, &live, &closed.receipts, away_rows));
+        before = employed;
     }
+    assert_eq!(
+        faults, 0,
+        "money is the opening's and the receipts end people where the graph has them"
+    );
 }
 
 /// The periods the stored-record test closes: by the third the country has wants, benefits, moves and a

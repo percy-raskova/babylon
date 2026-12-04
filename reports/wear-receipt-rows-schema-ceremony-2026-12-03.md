@@ -1,8 +1,8 @@
-# Wear receipt rows schema ceremony — 2026-12-03 (open)
+# Wear receipt rows schema ceremony — 2026-12-03 (closed)
 
-Part of PER-370. This record is open: the source change is committed, and the
-census step needs a live PostgreSQL 17.11 database that the authoring session
-did not have. No census fixture and no inspection-copy constant was edited by
+Part of PER-370. The source change was committed first. The census and the
+inspection-copy steps were then done on a task-owned PostgreSQL 17.11
+database (see "Census and predecessor", below). No census row was edited by
 hand.
 
 ## Ruling
@@ -44,7 +44,7 @@ No receipt domain, receipt version, wire format or content digest changes.
 | --- | --- | --- |
 | SHA256 of `current_schema.sql` | `0714163581618098323575052269269a206ed5501d20c8c7e6e26736e7ebca34` | `56d8ff96e231b0f481b7624e004cc8bd40db1859691ae0b700366dac204a265f` |
 | schema marker (`current_schema_sha256`) | `39e625875539577ccce7d0768d20f01c6084aa08d56df890dcd26486369afedb` | `054466c710ca4a34b98c33b3b677ceed72e622775d612753a916cc58fb95b942` |
-| census row `relation|babylon_state|material_tick_v3` | `75a8ce8978a44c4b354847466fd6a2f2127a5ba0dbeb02397d887904cf8889b2` | from the census below |
+| census row `relation|babylon_state|material_tick_v3` | `75a8ce8978a44c4b354847466fd6a2f2127a5ba0dbeb02397d887904cf8889b2` | `4e9c1b4624bd828317995a859114a1d10ac3b5dbd8c52c10d449cac3df134e62` |
 
 A throwaway PostgreSQL 16 cluster holding only this table and its parent was
 read with `postgres_catalog.sql`. Between the old and the new table the
@@ -53,32 +53,74 @@ the check on `receipt_storage_bytes`. PostgreSQL 16 does not reproduce the
 17.11 digest, so that run proves the extent of the change and not the new
 digest. The cluster was deleted.
 
-## Steps still open
+## Census and predecessor
 
-These need a task-owned PostgreSQL 17.11 database with PostGIS, as the
-earlier schema ceremonies used. Nothing here runs against a retained
-database.
+The census ran on 3 December 2026 in a container that
+`tools/run_rust_postgres.sh` created and removed. It used the pinned image
+(PostgreSQL 17.11, PostGIS 3.5.7), an anonymous volume and a random canary.
+The runner's ignored test
+`live_fresh_install_is_atomic_idempotent_and_all_current_role_configs_are_admitted`
+installed the current schema and provisioned the reader and observer roles.
+That produced the four role variants. A temporary capture, never committed,
+wrote the rows that `read_census_rows` returned. The capture also let the
+install continue past the census check, which still held the old fixtures.
+The capture was removed before any test below.
 
-1. Take a fresh census in the four role variants. Expect every row to stay
-   exact except `relation|babylon_state|material_tick_v3`, and the
-   `# source|current_schema.sql|` line to carry the new SHA256 above. Replace
-   the four `current_schema_*census.txt` fixtures. The two fresh-schema
-   fixtures should not change.
-2. In `inspection_copy/source.rs`, follow the order its comment gives: add the
-   old marker and its four footprints to `SOURCES` as a predecessor, make the
-   live predecessor test restore that layout and copy from it, then set
-   `CURRENT_MARKER` to the new marker and `CURRENT_FOOTPRINTS` to the
-   footprints of the new fixtures. No table is added, so `carries` does not
-   change.
-3. Run the live focus `money_journal` and the live schema tests.
-4. Build the drift table with
-   `tools/generate_ceremony_message.py::build_ceremony_message`, add it here,
-   and close this record with the trailer
-   `Baselines: blessed(wear-receipt-rows-2026-12-03)`.
+In each of the four variants the census matched the old fixture in every row
+but one, `relation|babylon_state|material_tick_v3`. Its new digest is the same
+in all four. Row order and row count (250) are unchanged. Two source
+lines in each header move:
 
-Until step 2 is done, two offline tests fail by design:
-`current_census_provenance_matches_exact_constructed_sources` and
-`the_current_layout_is_the_one_this_file_names`.
+- `# source|current_schema.sql|`: the new SHA256 above.
+- `# source|observer_reader.rs|`: `97d50c47...` to `9a87bc01...`. This line
+  was already stale on `origin/dev`: `observer_reader.rs` changed after the
+  fixtures were last taken, and no test reads `.rs` source lines. The census
+  ran against the file as it is now, so the header records it.
+
+The two fresh-schema fixtures do not change.
+
+In `inspection_copy/source.rs`, the old layout is the sixth entry in
+`SOURCES`, with marker `39e62587...` and the four footprints the old fixtures
+give (`3f39105e...`, `5e2c844d...`, `b755f50d...`, `eb616d22...`). It holds
+the membership value table, so `WITHOUT_MEMBER_VALUES` and `carries` do not
+change. The unit test on that table now checks the five oldest predecessors
+only. The live test
+`predecessor_inspection_copies_only_the_named_campaign_without_adopting_its_database`
+first restores the old bound on `receipt_storage_bytes` in its private source
+and sets the old marker. Then it copies from that layout before the existing
+steps go back further. `CURRENT_MARKER` is
+`054466c710ca4a34b98c33b3b677ceed72e622775d612753a916cc58fb95b942`. The four
+`CURRENT_FOOTPRINTS` are:
+
+- `dea51ef2d59e521d004fb0336a6fa1dd0e04327a67faccb7ff6c166b6c034289`
+- `b80862c6e67e2f64b86a6463ab24639b3e512467dd11dfe00d3870f159f46c44`
+- `e67f2354159cfed6fe6357303e4d1239427ede9431821f6f8d05a01406b09862`
+- `5d8f34f8988ebe71b6129ffb930a7bc74e0f6e8a81f0612ff25cd15221499d76`
+
+## Checks
+
+| check | result |
+| --- | --- |
+| `current_census_provenance_matches_exact_constructed_sources`, `the_current_layout_is_the_one_this_file_names` | 2 passed |
+| `cargo test -p babylon-persistence --locked` | 1,293 passed, 0 failed, 174 ignored |
+| live focus `money_journal` (money journal, inspection copy, financial writer) | 5 passed, 0 failed |
+| live schema tests (focus `reference_integrity`) | `current_schema::live_tests` 9 passed; `reference_integrity` 3 passed; 0 failed |
+| `cargo fmt --all -- --check` | clean |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::cognitive_complexity` | clean |
+| `mise run check:bsl-sentinels` | exit 0, no E-SENTINEL |
+
+## Drift
+
+Built with `tools/generate_ceremony_message.py::build_drift_table`. The three
+changed lines in each file are the two header lines and the one census row
+named above.
+
+| file | status | rows (old→new) | changed cells | max \|Δ\| |
+| --- | --- | --- | --- | --- |
+| rust/crates/babylon-persistence/src/fixtures/current_schema_census.txt | modified | n/a | 3 | n/a |
+| rust/crates/babylon-persistence/src/fixtures/current_schema_reader_census.txt | modified | n/a | 3 | n/a |
+| rust/crates/babylon-persistence/src/fixtures/current_schema_observer_census.txt | modified | n/a | 3 | n/a |
+| rust/crates/babylon-persistence/src/fixtures/current_schema_reader_observer_census.txt | modified | n/a | 3 | n/a |
 
 ## Existing databases
 

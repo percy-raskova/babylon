@@ -31,11 +31,6 @@ use std::io::Write as _;
 use std::time::Instant;
 use uuid::Uuid;
 
-const DEFINES: &[u8] =
-    include_bytes!("../../../../content/scenarios/national-rebuilt/defines.toml");
-const OPENING_CUSTOM: &[u8] =
-    include_bytes!("../../../../content/scenarios/national-rebuilt/opening-custom.toml");
-
 /// The name of the plain run's session, and another: a run's course must not follow its session's name.
 const PLAIN_SESSION: &str = "adjusted/national-tick";
 const OTHER_SESSION: &str = "adjusted/tick-read";
@@ -51,12 +46,7 @@ fn session() -> MaterialReplaySession<HypergraphStore> {
 fn session_and_domestic_sites(
     name: &str,
 ) -> (MaterialReplaySession<HypergraphStore>, BTreeSet<SiteId>) {
-    let mut text = DEFINES.to_vec();
-    text.push(b'\n');
-    text.extend_from_slice(OPENING_CUSTOM);
-    text.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
-    let input = economic_catalog::national_catalog_input_for(&text)
-        .expect("the defines, the side file and the setting parse");
+    let input = economic_catalog::national_game_catalog_input();
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
     let captured = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
         .expect("the national campaign");

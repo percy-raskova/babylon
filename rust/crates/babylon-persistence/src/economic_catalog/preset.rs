@@ -55,13 +55,28 @@ pub fn national_catalog_input_for(
     Ok(national_input(Some(defines), policy.trades))
 }
 
+/// The country a new national game plays: the rebuilt country's defines, the opening's side file and
+/// the setting that asks for the adjusted economy, joined a line apart, on the twelve trades.
+/// `national_catalog_input()` stays the shipped ten-trade world, which stored games still open as.
+#[must_use]
+pub fn national_game_catalog_input() -> EconomicCatalogInput {
+    // `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this block by its
+    // shape too: the three `include_bytes!` rows of the game's defines, one a line. Keep it.
+    let rows: &[&[u8]] = &[
+        include_bytes!("../../../../../content/scenarios/national-rebuilt/defines.toml"),
+        include_bytes!("../../../../../content/scenarios/national-rebuilt/opening-custom.toml"),
+        include_bytes!("../../../../../content/scenarios/national-rebuilt/game.toml"),
+    ];
+    national_input(Some(&rows.join(&b'\n')), TradeSet::Twelve)
+}
+
 /// The shipped sources in the catalog's order, with the caller's defines in place of the shipped
 /// ones when it gives any, and for the twelve trades the version 2 cohort table and mapping and,
 /// last, the pay table.
 fn national_input(defines: Option<&[u8]>, trades: TradeSet) -> EconomicCatalogInput {
     // `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this block by its
     // shape: the fifteen `include_bytes!` rows of the shipped world, one a line, between
-    // `let rows` and its closing line. Keep it.
+    // `let rows` and its closing line. Keep it. (The game's three are the block above.)
     let rows: &[(Kind, &[u8])] = &[
         (Kind::GraphDeclarations, include_bytes!("../../../../../content/scenarios/national/structure.bscn")),
         (Kind::Rules, include_bytes!("../../../../../content/scenarios/national/material-cycle.bsl")),
@@ -234,7 +249,8 @@ mod tests {
     /// `tools/postgres_national_lifecycle.sh` (`national_input_paths`) reads this file by its
     /// shape: every block from a line that opens `let rows` as a borrowed array, at the indentation
     /// of a function's body, to that block's closing line, and in it one path for each
-    /// `include_bytes!` row. It expects fifteen. Python tests of the PostgreSQL lane check the
+    /// `include_bytes!` row. It expects eighteen: the fifteen of the shipped world and the three
+    /// of the game's defines. Python tests of the PostgreSQL lane check the
     /// tool; this test lets a Rust gate see a change of the shape first.
     #[test]
     fn the_release_tool_can_read_the_national_rows() {
@@ -250,6 +266,6 @@ mod tests {
                 inside = opens(line);
             }
         }
-        assert_eq!(rows, 15, "the rows that `national_input_paths` reads");
+        assert_eq!(rows, 18, "the rows that `national_input_paths` reads");
     }
 }

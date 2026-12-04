@@ -18,8 +18,8 @@
 use super::country_bench::BenchPeriod;
 use super::money_by_holder::{HolderFacts, HOLDERS};
 use babylon_material_circuit::{
-    AccountId, AdjustmentReceipt, CircuitAccounting, GoodId, MaterialCatalog, MaterialCircuitState,
-    ProcessId, SiteId, UnitId,
+    AccountId, AdjustmentReceipt, CircuitAccounting, GoodId, MarketMoment, MaterialCatalog,
+    MaterialCircuitState, ProcessId, SiteId, UnitId,
 };
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
@@ -264,7 +264,7 @@ impl ProviderFacts {
             let [target, held, inbound, asked, admitted] =
                 read.restocked.get(&key).copied().unwrap_or_default();
             terms.push(format!(
-                "good {} {a_batch} a batch, on hand {stock} ({} batches), in transit {coming} (with it {} batches), restocked at the close to a target of {} batches with {} on hand and {} inbound, asked {} and admitted {}",
+                "good {} {a_batch} a batch, on hand {stock} ({} batches), in transit {coming} (with it {} batches), restocked at the close to a target of {} batches with {} on hand and {} inbound, asked {} and admitted {}, its rows keeping {} micros of cash",
                 facts.label(good, unit),
                 stock / a_batch.max(1),
                 (stock + coming) / a_batch.max(1),
@@ -273,6 +273,7 @@ impl ProviderFacts {
                 inbound / a_batch.max(1),
                 asked / a_batch.max(1),
                 admitted / a_batch.max(1),
+                read.floors.get(&key).copied().unwrap_or(0),
             ));
             if admitted < asked {
                 terms.extend(
@@ -281,11 +282,20 @@ impl ProviderFacts {
                         .into_iter()
                         .flatten()
                         .map(|&(supplier, asked, admitted, price)| {
+                            let market = read.short.get(&(supplier, good, unit)).map_or_else(
+                                || "its market was not short".to_owned(),
+                                |&(supply, payable, quote, cleared, bidders, served)| {
+                                    format!(
+                                        "its market offered {supply} units against {payable} payable at the quote of {quote} micros and cleared at {cleared}, serving {served} of {bidders} bidders"
+                                    )
+                                },
+                            );
                             format!(
-                                "from {supplier:?} of {} asked {} and admitted {} at {price} micros a unit",
+                                "from {supplier:?} of {} asked {} and admitted {} at {price} micros a unit ({market}; it holds {} units after the close)",
                                 HOLDERS[facts.seller(supplier)],
                                 asked / a_batch.max(1),
                                 admitted / a_batch.max(1),
+                                read.stock.get(&(supplier, good, unit)).copied().unwrap_or(0),
                             )
                         }),
                 );
@@ -409,6 +419,11 @@ struct Read {
     restocked: BTreeMap<Product, [u64; 5]>,
     /// Each restocking row of the close: the supplier, the units asked and admitted, the price in micros.
     rows: BTreeMap<Product, Vec<(SiteId, u64, u64, i128)>>,
+    /// Each seller's short restocking market of the close: the supply, what buyers could pay for at the quote,
+    /// the quote and the clearing price in micros, the bidders and those served.
+    short: BTreeMap<Product, (u64, u64, i128, i128, u32, u32)>,
+    /// The most cash each buyer's restocking rows of a good keep unspent, in micros.
+    floors: BTreeMap<Product, i128>,
     /// The batches each process committed for the closed period.
     standing: BTreeMap<ProcessId, u64>,
     /// Each workplace's cash after the close, in micros.
@@ -484,6 +499,8 @@ impl Read {
             CircuitAccounting::PhysicalControl => BTreeMap::new(),
         };
         Self {
+            short: Self::short_markets(stepped),
+            floors: Self::floors(state),
             asked,
             staffed,
             bound,
@@ -520,6 +537,43 @@ impl Read {
                 .map(|row| (row.process_id, row.planned_batches))
                 .collect(),
         }
+    }
+
+    /// Each seller's short restocking market of the close.
+    fn short_markets(stepped: &BenchPeriod) -> BTreeMap<Product, (u64, u64, i128, i128, u32, u32)> {
+        stepped
+            .receipts
+            .market_clearings
+            .iter()
+            .filter(|row| row.moment == MarketMoment::Restocking)
+            .map(|row| {
+                (
+                    (row.site_id, row.good_id, row.unit_id),
+                    (
+                        row.supply,
+                        row.demand_at_quote,
+                        row.quote_price.micro_units(),
+                        row.clearing_price.micro_units(),
+                        row.bidders,
+                        row.served_bidders,
+                    ),
+                )
+            })
+            .collect()
+    }
+
+    /// The most cash each buyer's restocking rows of a good keep unspent, in micros.
+    fn floors(state: &MaterialCircuitState) -> BTreeMap<Product, i128> {
+        let mut floors = BTreeMap::new();
+        if let CircuitAccounting::Monetary(economy) = &state.accounting {
+            for row in economy.recurring.iter().flat_map(|r| &r.replenishment) {
+                let floor = floors
+                    .entry((row.buyer_site_id, row.good_id, row.unit_id))
+                    .or_insert(0);
+                *floor = row.cash_floor.micro_units().max(*floor);
+            }
+        }
+        floors
     }
 
     /// What was asked of one provider and what its market offered and sold.

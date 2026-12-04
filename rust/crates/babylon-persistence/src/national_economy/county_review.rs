@@ -571,8 +571,12 @@ pub(crate) fn assemble(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::economic_catalog::CapturedEconomicCatalog;
+    use crate::identity::CampaignId;
     use babylon_kernel::currency::Currency;
     use babylon_practice_contract::CountyReviewCrew;
+    use std::fmt::Write as _;
+    use uuid::Uuid;
 
     fn config(crew_sites: &[u8]) -> CountyReviewConfig {
         CountyReviewConfig {
@@ -648,6 +652,38 @@ mod tests {
                 NationalOpeningError::Policy
             ))
         );
+    }
+
+    /// Wayne's opening configuration and roster, pinned before the rule of thirds was carried to
+    /// every place: the generalised band computation must leave both byte-identical.
+    const WAYNE_OPENING_DIGESTS: [&str; 2] = [
+        "e618c545248e3346598820f4ed8bfd7e77b1c3ef157b7e2ec75d06e1645b44ca",
+        "74fa0cef3b0c238fa88890b2f856c6435784a07480dc649570968e3e6d0b20ab",
+    ];
+
+    #[test]
+    fn wayne_opens_with_its_pinned_roster() {
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631));
+        let captured = CapturedEconomicCatalog::capture_national_campaign(
+            crate::economic_catalog::national_catalog_input(),
+            campaign,
+        )
+        .expect("the shipped campaign captures");
+        let opening = captured
+            .county_review_opening()
+            .expect("the campaign holds Wayne's county review");
+        let digests = [
+            babylon_practice_contract::encode_county_review_config(&opening.config),
+            babylon_practice_contract::encode_county_review_state(&opening.state),
+        ]
+        .map(|bytes| {
+            let digest = content_digest::sha256_of(&bytes.expect("the opening encodes"));
+            digest.iter().fold(String::new(), |mut text, byte| {
+                write!(text, "{byte:02x}").expect("writing to a string cannot fail");
+                text
+            })
+        });
+        assert_eq!(digests, WAYNE_OPENING_DIGESTS);
     }
 
     #[test]

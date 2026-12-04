@@ -12,7 +12,11 @@ use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_tick::material_replay::{MaterialReplaySession, PreparedMaterialTick};
 use babylon_tick::material_world::{self, MaterialTickReceipts};
 use babylon_tick::replay_session::ReplayCommitDisposition;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+#[path = "support/class_print.rs"]
+mod class_print;
+use class_print::Reading;
 
 const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
 
@@ -225,15 +229,245 @@ fn assert_conserved(
         reserve_persons.0, placed_reserve,
         "period {period}: reserve persons"
     );
-    for (index, name) in [(0, "PROLETARIAT"), (1, "LABOUR_ARISTOCRACY"), (3, "LUMPEN")] {
-        for field in ["class/persons", "class/hours", "class/income"] {
-            assert_eq!(
-                total(graph, "CLASS", field, Some(index)).0,
-                0,
-                "period {period}: {name} waits for a later piece"
-            );
+    assert_lumpen(live, receipts);
+    assert_wage_selling(live, receipts);
+}
+
+/// Every employed person, wage and hour on the clock of a place stands in one wage-selling relation.
+fn assert_wage_selling(
+    live: &MaterialReplaySession<HypergraphStore>,
+    receipts: &MaterialTickReceipts,
+) {
+    let graph = live.graph_session().graph();
+    let period = live.completed_tick();
+    let placed: BTreeSet<FinalDemandPrincipalId> = live
+        .material()
+        .state()
+        .final_demand_principals
+        .iter()
+        .filter(|row| matches!(row.location, EconomicLocation::County(_)))
+        .map(|row| row.id)
+        .collect();
+    let in_place =
+        |account: AccountId| matches!(account, AccountId::Household(id) if placed.contains(&id));
+    let employed: u128 = receipts
+        .staffing_members
+        .iter()
+        .filter(|r| in_place(AccountId::Household(r.member.household_id())))
+        .map(|r| u128::from(r.closing_employed))
+        .sum();
+    let placed_wages: u128 = receipts
+        .wage_accruals
+        .iter()
+        .filter(|r| matches!(r.employer, AccountId::Site(_)) && in_place(r.payee))
+        .map(|r| micro_units(r.amount))
+        .sum();
+    let attended: u128 = receipts
+        .member_labor_use
+        .iter()
+        .filter(|r| in_place(AccountId::Household(r.payee)))
+        .map(|r| u128::from(r.attended_hours))
+        .sum();
+    println!("class reading period {period}: {attended} hours on the clock in places");
+    let wage_selling =
+        |field| total(graph, "CLASS", field, Some(0)).0 + total(graph, "CLASS", field, Some(1)).0;
+    assert_eq!(
+        wage_selling("class/persons"),
+        employed,
+        "period {period}: every employed person of a place is proletarian or labour aristocrat"
+    );
+    assert_eq!(
+        wage_selling("class/income"),
+        placed_wages,
+        "period {period}: the wage-selling relations carry every wage of a place"
+    );
+    assert_eq!(
+        wage_selling("class/hours"),
+        attended,
+        "period {period}: the wage-selling relations carry every hour on the clock"
+    );
+    assert_bribe(live);
+}
+
+/// Each wage-selling membership reads the relation its two amounts of hours give, and the other
+/// relations carry no hours back through wages.
+fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>) {
+    let graph = live.graph_session().graph();
+    let period = live.completed_tick();
+    let (mut groups, mut commanded, mut unknown, mut unmeasured) =
+        ([0_usize; 2], 0_u128, 0_u128, 0_u128);
+    for hyperedge in graph.hyperedges("CLASS") {
+        let relation = integer(
+            graph
+                .hyperedge_attribute(hyperedge, "class/relation")
+                .expect("a class hyperedge carries its relation"),
+        );
+        for member in graph.members_of(hyperedge).expect("the hyperedge exists") {
+            let amount = |field| {
+                integer(
+                    graph
+                        .membership_attribute(hyperedge, member, field)
+                        .expect("the membership carries the field"),
+                )
+            };
+            let back = amount("class/hours-commanded");
+            let read = [
+                amount("class/persons"),
+                amount("class/hours"),
+                amount("class/income"),
+                back,
+                amount("class/hours-unknown"),
+                amount("class/units-unmeasured"),
+            ];
+            match relation {
+                0 | 1 => {
+                    let given = amount("class/hours") * 1_000_000;
+                    if read.iter().any(|value| *value != 0) {
+                        let index = usize::try_from(relation).expect("a relation index");
+                        groups[index] += 1;
+                    }
+                    assert!(
+                        (relation == 1) == (back > given) || read.iter().all(|value| *value == 0),
+                        "period {period}: a membership reads the relation its hours give"
+                    );
+                    commanded += back;
+                    unknown += read[4];
+                    unmeasured += read[5];
+                }
+                _ => assert_eq!(
+                    read[3..],
+                    [0, 0, 0],
+                    "period {period}: only a wage-selling relation carries hours back"
+                ),
+            }
         }
     }
+    println!(
+        "class reading period {period}: {} proletarian and {} labour-aristocrat groups; \
+         micro-hours back through wages {commanded}, of unknown kind {unknown}; \
+         unmeasured opening micro-units {unmeasured}",
+        groups[0], groups[1]
+    );
+    assert!(
+        groups[0] + groups[1] > 0,
+        "period {period}: the country's households sell labour power"
+    );
+}
+
+/// Working-age adults beyond each place's labour force, by FIPS: the most its lumpen can be.
+fn excluded_by_place(
+    live: &MaterialReplaySession<HypergraphStore>,
+    receipts: &MaterialTickReceipts,
+) -> BTreeMap<u128, u128> {
+    let mut force: BTreeMap<FinalDemandPrincipalId, u64> = BTreeMap::new();
+    for row in &receipts.staffing_members {
+        *force.entry(row.member.household_id()).or_default() +=
+            row.closing_employed + row.closing_reserve;
+    }
+    let places: BTreeMap<FinalDemandPrincipalId, u128> = live
+        .material()
+        .state()
+        .final_demand_principals
+        .iter()
+        .filter_map(|row| match row.location {
+            EconomicLocation::County(county) => Some((
+                row.id,
+                county
+                    .geoid()
+                    .as_str()
+                    .parse()
+                    .expect("a FIPS code is digits"),
+            )),
+            _ => None,
+        })
+        .collect();
+    let mut excluded: BTreeMap<u128, u128> = BTreeMap::new();
+    for row in &receipts.household_lifecycle {
+        if let Some(fips) = places.get(&row.principal_id) {
+            let outside = row
+                .closing
+                .age_18_64
+                .saturating_sub(force.get(&row.principal_id).copied().unwrap_or_default());
+            *excluded.entry(*fips).or_default() += u128::from(outside);
+        }
+    }
+    excluded
+}
+
+/// The `LUMPEN` persons of every place: none in a household of the top tenth, none beyond the
+/// place's working-age adults outside work and the job search, and no hours or income.
+fn assert_lumpen(live: &MaterialReplaySession<HypergraphStore>, receipts: &MaterialTickReceipts) {
+    let graph = live.graph_session().graph();
+    let period = live.completed_tick();
+    let mut owners = BTreeSet::new();
+    for hyperedge in graph.hyperedges("OWNERS") {
+        owners.extend(graph.members_of(hyperedge).expect("the hyperedge exists"));
+    }
+    let excluded = excluded_by_place(live, receipts);
+    let (mut total, mut owners_lumpen, mut places_read, mut unbanded) =
+        (0_u128, 0_u128, 0_usize, 0_usize);
+    for hyperedge in graph.hyperedges("CLASS") {
+        let attribute = |field| {
+            integer(
+                graph
+                    .hyperedge_attribute(hyperedge, field)
+                    .expect("a class hyperedge carries its relation and place"),
+            )
+        };
+        if attribute("class/relation") != 3 {
+            continue;
+        }
+        places_read += 1;
+        let fips = attribute("class/county-fips");
+        let banded = attribute("class/banded");
+        assert!(banded <= 1, "period {period}: banded is 1 or 0");
+        unbanded += usize::from(banded == 0);
+        let mut place = 0;
+        for member in graph.members_of(hyperedge).expect("the hyperedge exists") {
+            let amount = |field| {
+                integer(
+                    graph
+                        .membership_attribute(hyperedge, member, field)
+                        .expect("the membership carries the field"),
+                )
+            };
+            assert_eq!(
+                amount("class/hours") + amount("class/income"),
+                0,
+                "period {period}: the lumpen have no hours or income"
+            );
+            let persons = amount("class/persons");
+            if owners.contains(&member) {
+                owners_lumpen += persons;
+            }
+            place += persons;
+        }
+        assert!(
+            banded == 1 || place == 0,
+            "period {period}: place {fips} is not banded, so it reads no lumpen"
+        );
+        assert!(
+            place <= excluded.get(&fips).copied().unwrap_or_default(),
+            "period {period}: place {fips} reads {place} lumpen beyond its excluded adults"
+        );
+        total += place;
+    }
+    println!(
+        "class reading period {period}: {total} lumpen in {places_read} places, {unbanded} not \
+         banded"
+    );
+    assert!(
+        unbanded < places_read,
+        "period {period}: most places obey the rule of thirds"
+    );
+    assert_eq!(
+        owners_lumpen, 0,
+        "period {period}: no lumpen in the top tenth"
+    );
+    assert!(
+        total > 0,
+        "period {period}: the bottom half of the country holds lumpen"
+    );
 }
 
 #[test]
@@ -264,4 +498,69 @@ fn the_shipped_world_keeps_its_first_period_with_the_setting_off() {
         SHIPPED_FIRST_WORLD_HASH,
         "the shipped world's first period moved with the setting off"
     );
+}
+
+/// The periods the class print asks for: `CLASS_PERIODS`, else 13.
+fn periods_asked() -> u64 {
+    std::env::var("CLASS_PERIODS").map_or(13, |text| {
+        text.parse()
+            .expect("CLASS_PERIODS is a whole number of periods")
+    })
+}
+
+/// Close and publish one period, or say why it did not close.
+fn try_advance(live: &mut MaterialReplaySession<HypergraphStore>) -> Result<(), String> {
+    let session = live.graph_session().session_identity().clone();
+    let actions = match (
+        live.material().organizer_config(),
+        live.material().organizer_state(),
+    ) {
+        (Some(config), Some(state)) => {
+            babylon_practice_contract::organizer_action_batch(config, state, None, session)
+                .map_err(|error| format!("the organizer period is refused: {error:?}"))?
+        }
+        _ => OrderedPracticeActionBatch::empty(session, live.completed_tick() + 1)
+            .map_err(|error| format!("the observer period is refused: {error:?}"))?,
+    };
+    let tick = live
+        .prepare_advance(&actions)
+        .map_err(|error| format!("the period does not close: {error:?}"))?;
+    live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
+        Ok::<_, &str>(ReplayCommitDisposition::Committed)
+    })
+    .map_err(|error| format!("the period does not publish: {error:?}"))?;
+    Ok(())
+}
+
+fn print_lines(lines: &[String]) {
+    for line in lines {
+        println!("{line}");
+    }
+}
+
+/// The class hypergraph of the national world, period by period: the country's six relations,
+/// Wayne's and Cook's, and at the last closed period the ten places with the most lumpen. A
+/// period that does not close ends the print with its reason.
+#[test]
+#[ignore = "prints CLASS_PERIODS national periods of the class hypergraph (13 unless set)"]
+fn print_the_class_hypergraph_of_each_period() {
+    let periods = periods_asked();
+    let capture = capture(Setting::On);
+    let mut live = session(&capture);
+    let named = [(26163, "Wayne"), (17031, "Cook")];
+    let mut last = None;
+    for period in 1..=periods {
+        if let Err(reason) = try_advance(&mut live) {
+            println!("CLASS STOP: period {period} did not close: {reason}");
+            break;
+        }
+        let reading = Reading::read(live.graph_session().graph());
+        print_lines(&class_print::period_lines(period, &reading, &named));
+        last = Some((period, reading));
+    }
+    let closed = last.as_ref().map_or(0, |(period, _)| *period);
+    if let Some((period, reading)) = &last {
+        print_lines(&class_print::lumpen_lines(*period, reading, 10));
+    }
+    println!("CLASS END: {closed} of {periods} periods closed");
 }

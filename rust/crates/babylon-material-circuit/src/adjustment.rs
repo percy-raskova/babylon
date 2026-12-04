@@ -14,9 +14,9 @@ pub(crate) use policy::refuse_combinations;
 pub use policy::AdjustmentRule;
 pub(crate) use policy::{admit, asks, is_shared_service};
 pub use receipts::{
-    AdjustmentReceipt, AdvanceReturnReceipt, GoodsOfferReceipt, HiringBoundReceipt, HiringLimit,
-    OwnerSpareReceipt, PlaceMoveReceipt, RestartReceipt, RestartTest, RestingPriceReceipt,
-    RestingPriceToCostReceipt, StopReceipt,
+    AdjustmentReceipt, AdvanceReturnReceipt, DeliveryPaymentReceipt, GoodsOfferReceipt,
+    HiringBoundReceipt, HiringLimit, OwnerSpareReceipt, PlaceMoveReceipt, RestartReceipt,
+    RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt, StopReceipt,
 };
 pub(crate) use rest::resting_among;
 #[cfg(test)]

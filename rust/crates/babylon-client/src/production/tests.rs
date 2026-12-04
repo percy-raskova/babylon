@@ -497,6 +497,8 @@ fn staffing_account(
             target_employed: 2,
             hires: 0,
             separations: 2,
+            arrived: 0,
+            left: 0,
         }),
     }
 }

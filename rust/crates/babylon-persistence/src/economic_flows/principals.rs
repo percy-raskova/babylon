@@ -3,11 +3,11 @@ use super::model::FlowResult;
 use super::EconomicFlowError;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    AccountId, AgencyObservationFundingReceipt, MonetaryBook, MonetaryError, MoneyTransferPurpose,
-    OutboundOrderId, ShiftId,
+    AccountId, AdjustmentReceipt, AgencyObservationFundingReceipt, MonetaryBook, MonetaryError,
+    MoneyTransferPurpose, OutboundOrderId, ShiftId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Parties {
@@ -116,6 +116,70 @@ impl Principals {
                     row.buyer,
                     AccountId::Site(row.provider_site_id),
                     row.unit_price,
+                )?;
+            }
+        }
+        self.wants(receipts)?;
+        self.returned_advances(receipts)?;
+        self.delivery_payments(receipts)
+    }
+
+    /// Equipment paid at delivery is funded under the order's own principal when a maker may send. Where
+    /// every funded unit is paid for or refunded in the same close the principal stands in neither book:
+    /// the receipt of the funding names the buyer, the maker and the price of a unit.
+    fn delivery_payments(&mut self, receipts: &MaterialTickReceipts) -> FlowResult<()> {
+        for row in &receipts.adjustments {
+            if let AdjustmentReceipt::DeliveryPayment(paid) = row {
+                bind(
+                    &mut self.purchases,
+                    OutboundOrderId::Delivery(paid.order_id),
+                    AccountId::Site(paid.buyer_site_id),
+                    AccountId::Site(paid.maker_site_id),
+                    paid.unit_price,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// A want of goods is bought under its own order and has no demand row: the want row names the
+    /// household, the seller and the price paid. A want of a service is bound by its performance.
+    fn wants(&mut self, receipts: &MaterialTickReceipts) -> FlowResult<()> {
+        let services: BTreeSet<_> = receipts
+            .service_performance
+            .iter()
+            .map(|row| row.order_id)
+            .collect();
+        for row in &receipts.household_wants {
+            if !services.contains(&row.order_id) {
+                bind(
+                    &mut self.purchases,
+                    OutboundOrderId::LocalFinalDemand(row.order_id),
+                    AccountId::Household(row.principal_id),
+                    AccountId::Site(row.seller_site_id),
+                    row.unit_price,
+                )?;
+            }
+        }
+        Ok(())
+    }
+
+    /// A maker pays a withdrawn order's advance back through a principal of the period alone: its
+    /// receipt names the maker, the buyer and the advance of a unit.
+    fn returned_advances(&mut self, receipts: &MaterialTickReceipts) -> FlowResult<()> {
+        for row in &receipts.adjustments {
+            if let AdjustmentReceipt::AdvanceReturn(back) = row {
+                bind(
+                    &mut self.purchases,
+                    OutboundOrderId::Delivery(
+                        babylon_material_circuit::equipment_advance_return_order_id(
+                            back.order_id,
+                            back.period,
+                        ),
+                    ),
+                    AccountId::Site(back.maker_site_id),
+                    AccountId::Site(back.buyer_site_id),
+                    back.advance_per_unit,
                 )?;
             }
         }

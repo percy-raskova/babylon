@@ -17,7 +17,7 @@ use crate::production_observation::{
 };
 use crate::stored_tick::StoredEvent;
 
-use super::members::{StaffingGraph, StaffingWitnesses};
+use super::members::{self, StaffingGraph, StaffingWitnesses};
 use crate::michigan_economy;
 use crate::production_observation::ProductionStaffingMemberAccount;
 use babylon_material_circuit::SiteId;
@@ -61,8 +61,12 @@ pub(crate) fn project_staffing_accounts(
         return Err(ProductionProjectionError::History);
     }
     let mut receipts = event_receipts(events)?;
-    let current_graph = StaffingGraph::new(graph)?;
-    let prior_graph = opening.map(StaffingGraph::new).transpose()?;
+    let seeks = composition.seeks_in_place();
+    let current_graph = StaffingGraph::new(graph)?.seeking_in_place(seeks);
+    let prior_graph = opening
+        .map(StaffingGraph::new)
+        .transpose()?
+        .map(|prior| prior.seeking_in_place(seeks));
     let mut witnesses = StaffingWitnesses::new(register, period_receipts)?;
     let mut labor = current_labor(register)?;
     let mut accounts = Vec::with_capacity(composition.bindings().len());
@@ -102,9 +106,9 @@ pub(crate) fn project_staffing_accounts(
                     .ok_or(ProductionProjectionError::History)?
                     .stocks(binding)?,
                 closing,
-                next_hours,
+                pool.policy().hours_per_person(),
                 values,
-                member_attrition(&members)?,
+                member_changes(&members)?,
             )?)
         } else {
             None
@@ -189,23 +193,34 @@ pub(in crate::production_projection) fn current_labor(
     Ok(labor)
 }
 
-fn member_attrition(members: &[ProductionStaffingMemberAccount]) -> Result<(u64, u64)> {
-    members
-        .iter()
-        .try_fold((0_u64, 0_u64), |(employed, reserve), member| {
-            let row = member
-                .completed
-                .as_ref()
-                .ok_or(ProductionProjectionError::History)?;
-            Ok((
-                employed
-                    .checked_add(row.employed_removed)
-                    .ok_or(ProductionProjectionError::Arithmetic)?,
-                reserve
-                    .checked_add(row.reserve_removed)
-                    .ok_or(ProductionProjectionError::Arithmetic)?,
-            ))
-        })
+/// What the pool's members lost and moved, summed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(in crate::production_projection) struct MemberChanges {
+    /// Residents removed from the employed and the reserve stocks before staffing.
+    pub(in crate::production_projection) removed: (u64, u64),
+    /// Persons who came to work from another pool, and persons who left the reserve for one.
+    pub(in crate::production_projection) moved: (u64, u64),
+}
+
+fn member_changes(members: &[ProductionStaffingMemberAccount]) -> Result<MemberChanges> {
+    let add = |sum: &mut u64, value: u64| {
+        *sum = sum
+            .checked_add(value)
+            .ok_or(ProductionProjectionError::Arithmetic)?;
+        Ok::<_, ProductionProjectionError>(())
+    };
+    let mut changes = MemberChanges::default();
+    for member in members {
+        let row = member
+            .completed
+            .as_ref()
+            .ok_or(ProductionProjectionError::History)?;
+        add(&mut changes.removed.0, row.employed_removed)?;
+        add(&mut changes.removed.1, row.reserve_removed)?;
+        add(&mut changes.moved.0, row.arrived)?;
+        add(&mut changes.moved.1, row.left)?;
+    }
+    Ok(changes)
 }
 
 pub(in crate::production_projection) fn reconcile_member_changes(
@@ -273,10 +288,18 @@ pub(in crate::production_projection) fn completed_account(
     tick: u64,
     opening: Stocks,
     closing: Stocks,
-    next_hours: u64,
+    hours_per_person: u64,
     values: [u64; 12],
-    (employed_removed, reserve_removed): (u64, u64),
+    changes: MemberChanges,
 ) -> Result<CompletedProductionStaffing> {
+    let (employed_removed, reserve_removed) = changes.removed;
+    let (arrived, left) = changes.moved;
+    // The event is the decision before any move; the graph closes with the persons after the moves.
+    let (decided_employed, decided_reserve, decided_hours) = members::decided_before_moves(
+        (closing.employed, closing.reserve),
+        changes.moved,
+        hours_per_person,
+    )?;
     let [period, opening_employed, opening_reserve, previous_unretained_hours, current_unretained_hours, retained_hours, target_employed, hires, separations, closing_employed, closing_reserve, next_opening_hours] =
         values;
     if period != tick
@@ -284,21 +307,21 @@ pub(in crate::production_projection) fn completed_account(
         || opening.reserve.checked_sub(reserve_removed) != Some(opening_reserve)
         || previous_unretained_hours != opening.previous
         || current_unretained_hours != closing.previous
-        || closing_employed != closing.employed
-        || closing_reserve != closing.reserve
-        || target_employed != closing.employed
-        || next_opening_hours != next_hours
+        || closing_employed != decided_employed
+        || closing_reserve != decided_reserve
+        || target_employed != decided_employed
+        || next_opening_hours != decided_hours
         || (hires > 0 && separations > 0)
         || hires > opening_reserve
         || separations > opening_employed
         || opening_employed
             .checked_add(hires)
             .and_then(|n| n.checked_sub(separations))
-            != Some(closing.employed)
+            != Some(decided_employed)
         || opening_reserve
             .checked_add(separations)
             .and_then(|n| n.checked_sub(hires))
-            != Some(closing.reserve)
+            != Some(decided_reserve)
     {
         return Err(ProductionProjectionError::History);
     }
@@ -314,5 +337,7 @@ pub(in crate::production_projection) fn completed_account(
         target_employed,
         hires,
         separations,
+        arrived,
+        left,
     })
 }

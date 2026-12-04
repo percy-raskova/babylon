@@ -563,13 +563,16 @@ def test_collector_v3_refuses_old_wrapper_and_malformed_descriptor_claims(fault)
         (4, "receipt_storage_bytes", 1_028_328_628),
         (5, "canonical_receipt_bytes", 1_028_326_274),
         (5, "receipt_storage_bytes", 1_028_328_628),
+        # Format 23 gives up 250 canonical bytes so that its 46 family frames stay inside the stored bound.
+        (6, "canonical_receipt_bytes", 1_028_326_024),
+        (6, "receipt_storage_bytes", 1_028_328_628),
     ],
 )
 def test_current_receipt_cap_boundary(version, field, maximum):
     item = snapshot(1)
     claim = item["actual_rust_storage_package_claims"][0]
     claim["receipt_storage_version"] = version
-    claim["receipt_storage_bytes"] = 2531
+    claim["receipt_storage_bytes"] = 2531 if version < 6 else 2826
     claim[field] = maximum
     claim["total_storage_package_bytes"] = claim["receipt_storage_bytes"] + 200 + 190
     PackageClaim.model_validate(claim)
@@ -587,7 +590,7 @@ def test_committed_storage_requires_projections_to_have_reached_the_same_period(
         Snapshot.model_validate(item)
 
 
-@pytest.mark.parametrize(("version", "families"), [(4, 39), (5, 41)])
+@pytest.mark.parametrize(("version", "families"), [(4, 39), (5, 41), (6, 46)])
 def test_collector_extended_receipt_requires_complete_family_framing(version, families):
     state, receipt, lookup = current_headers()
     receipt = receipt.replace(
@@ -2048,7 +2051,7 @@ def test_shared_roster_is_checked_against_each_actual_storage_snapshot():
         )
 
 
-@pytest.mark.parametrize("version", [1, 2, 6])
+@pytest.mark.parametrize("version", [1, 2, 7])
 def test_collector_current_receipt_storage_domain_refuses_obsolete_versions(version):
     state, receipt, lookup = current_headers()
     receipt = (
@@ -4421,7 +4424,7 @@ def test_retained_ordinary_snapshot_requires_the_same_stage_campaign_and_frame_h
             )
 
 
-@pytest.mark.parametrize("version", [4, 5])
+@pytest.mark.parametrize("version", [4, 5, 6])
 def test_current_economic_coverage_requires_observer_schema_and_content_bindings(version):
     import sqlite3
     from contextlib import closing
@@ -4474,7 +4477,12 @@ def test_current_economic_coverage_requires_observer_schema_and_content_bindings
         def coverage():
             return db.execute(
                 local(ECONOMIC_COVERAGE_SQL),
-                ("campaign", b"BabylonReceiptStorageV4\0", b"BabylonReceiptStorageV5\0"),
+                (
+                    "campaign",
+                    b"BabylonReceiptStorageV4\0",
+                    b"BabylonReceiptStorageV5\0",
+                    b"BabylonReceiptStorageV6\0",
+                ),
             ).fetchone()
 
         assert coverage() == (1, 1)
@@ -4482,8 +4490,12 @@ def test_current_economic_coverage_requires_observer_schema_and_content_bindings
             db.execute(f"UPDATE money_journal_period_v1 SET {field}='different'")
             assert coverage() == (0, 0)
             db.execute(f"UPDATE money_journal_period_v1 SET {field}=?", (valid,))
-        db.execute("DELETE FROM company_accounting_period_v1")
+        # A period of format 23 has company books only when its catalog pays companies out; when it has
+        # them, they must be of the same world.
+        db.execute("UPDATE company_accounting_period_v1 SET result_world_hash='another'")
         assert coverage() == (0, 0)
+        db.execute("DELETE FROM company_accounting_period_v1")
+        assert coverage() == ((1, 1) if version == 6 else (0, 0))
 
 
 def test_live_archive_index_page_is_charged_once_to_the_same_relation_and_diagnostic():

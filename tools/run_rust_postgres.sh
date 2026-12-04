@@ -131,7 +131,7 @@ if [ "${BABYLON_POSTGRES_IMAGE_ID+x}" = x ] &&
 fi
 
 case "$LIVE_FOCUS" in
-  runtime_smoke | session_progress | reference_integrity | runtime | runtime_open | territory | archive | archive_publication | reader | money_journal | reader_recovery | production_history | statewide_synthetic | statewide_qualified | organizer | city_pd | city_pd_witness | city_pd_pair | city_pd_atomic | city_pd_history | city_pd_nonwitness | county_review | client | national_storage | organizer_allocation_atomic) ;;
+  runtime_smoke | session_progress | reference_integrity | runtime | runtime_open | territory | archive | archive_publication | reader | money_journal | reader_recovery | production_history | statewide_synthetic | statewide_qualified | organizer | city_pd | city_pd_witness | city_pd_pair | city_pd_atomic | city_pd_history | city_pd_nonwitness | county_review | adjusted_country | client | national_storage | organizer_allocation_atomic) ;;
   *) die "unsupported live focus: $LIVE_FOCUS" ;;
 esac
 
@@ -855,6 +855,12 @@ if [ "$status" -eq 0 ]; then
       esac
       run_phase county_review_playthroughs 3600 cargo test -p babylon-persistence \
         --test observer_material_live "county_review_playthroughs::$county_test" \
+        --locked -- --ignored --nocapture --exact --test-threads=1 || status=$?
+      ;;
+    adjusted_country)
+      # The adjusted national country in its own cloned database: created, three periods, reopened.
+      run_phase adjusted_country 3600 cargo test -p babylon-persistence \
+        --test observer_material_live adjusted_country::the_adjusted_country_is_created_played_and_reopened \
         --locked -- --ignored --nocapture --exact --test-threads=1 || status=$?
       ;;
     client)

@@ -2021,7 +2021,12 @@ impl<'a> OpeningRecords<'a> {
 /// and orders are held to the rules they always had.
 fn validate_opening_records(records: &OpeningRecords<'_>) -> Result<(), MaterialWorldError> {
     recurring_receipt::validate_demand_order(records.demand, records.several_sellers)?;
-    equipment_receipt::validate_investment(records.investment, records.money, records.payment)?;
+    equipment_receipt::validate_investment(
+        records.investment,
+        records.adjustments,
+        records.money,
+        records.payment,
+    )?;
     opening_receipt::validate(
         records.markets,
         records.wants,

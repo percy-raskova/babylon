@@ -29,7 +29,9 @@ from pydantic import (
     model_validator,
 )
 
-# A charged close must also be readable through the campaign's source-bound observer view.
+# A charged close must also be readable through the campaign's source-bound observer view. The first two
+# receipt domains always carry company books; the third (format 23) carries them only when its catalog
+# pays companies out, and then they must be of the same world.
 ECONOMIC_COVERAGE_SQL = """
 SELECT count(*), coalesce(max(j.resolve_tick), 0)
 FROM public.v_observer_money_journal_period_v1 j
@@ -38,7 +40,8 @@ JOIN babylon_state.labor_period_v1 l USING (campaign_id, resolve_tick)
 LEFT JOIN babylon_state.company_accounting_period_v1 c USING (campaign_id, resolve_tick)
 WHERE j.campaign_id = %s::uuid
   AND j.receipt_sha256 = substr(m.receipt_storage_bytes, 33, 32)
-  AND (c.resolve_tick IS NOT NULL) = (substr(m.receipt_storage_bytes, 1, 24) IN (%s::bytea, %s::bytea))
+  AND ((c.resolve_tick IS NOT NULL) = (substr(m.receipt_storage_bytes, 1, 24) IN (%s::bytea, %s::bytea))
+       OR substr(m.receipt_storage_bytes, 1, 24) = %s::bytea)
   AND (c.resolve_tick IS NULL OR c.result_world_hash = l.result_world_hash)
 """
 
@@ -281,7 +284,7 @@ def captured_relation_sizes(
 class PackageClaim(FrozenRecord):
     storage_layout: Literal["period_local_lookup_v3"]
     state_storage_version: Literal[4]
-    receipt_storage_version: Literal[3, 4, 5]
+    receipt_storage_version: Literal[3, 4, 5, 6]
     tick: Nonnegative
     register_storage_bytes: Nonnegative
     receipt_storage_bytes: Nonnegative
@@ -318,7 +321,7 @@ class PackageClaim(FrozenRecord):
     @field_validator("receipt_storage_version", mode="before")
     @classmethod
     def current_receipt_version(cls, value: object) -> object:
-        if type(value) is not int or value not in (3, 4, 5):
+        if type(value) is not int or value not in (3, 4, 5, 6):
             raise ValueError("unsupported receipt storage evidence version")
         return value
 
@@ -351,9 +354,12 @@ class PackageClaim(FrozenRecord):
         if self.lookup_packed_bytes > 1_000_000_000:
             raise ValueError("lookup packed bytes exceed current Rust bound")
         company = self.receipt_storage_version >= 4
-        family_count = {3: 37, 4: 39, 5: 41}[self.receipt_storage_version]
+        family_count = {3: 37, 4: 39, 5: 41, 6: 46}[self.receipt_storage_version]
         # A wear receipt for every installed cohort: 458,752 more rows of 176 bytes (80,740,352) than before.
         canonical_limit = 1_028_326_274 if company else 1_006_175_097
+        if self.receipt_storage_version == 6:
+            # Format 23's five more family frames (50 stored bytes each) come out of its canonical maximum.
+            canonical_limit -= 250
         stored_limit = 1_028_328_628 if company else 1_006_177_392
         limits = (
             (self.canonical_register_bytes, 1_000_000_000),
@@ -390,8 +396,10 @@ def package_claim_from_headers(
 ) -> PackageClaim:
     """Read current headers; full body authentication belongs to the Rust reopen."""
     sd = b"babylon.state-storage.v4\0"
-    version: Literal[3, 4, 5]
-    if receipt_head.startswith(b"BabylonReceiptStorageV5\0"):
+    version: Literal[3, 4, 5, 6]
+    if receipt_head.startswith(b"BabylonReceiptStorageV6\0"):
+        version = 6
+    elif receipt_head.startswith(b"BabylonReceiptStorageV5\0"):
         version = 5
     elif receipt_head.startswith(b"BabylonReceiptStorageV4\0"):
         version = 4

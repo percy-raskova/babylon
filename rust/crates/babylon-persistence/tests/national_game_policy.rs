@@ -1853,6 +1853,43 @@ fn the_cash_table_is_admitted_sorted_and_whole_on_its_own() {
     }
 }
 
+/// PER-371: the adjusted economy is one campaign setting of the rebuilt country, off unless the defines turn
+/// it on, and no setting of an older schema.
+#[test]
+fn the_economy_adjustment_setting_is_off_unless_the_defines_turn_it_on() {
+    for shipped in [SOURCE, TWELVE] {
+        assert!(
+            !NationalGamePolicy::parse(shipped)
+                .expect("national policy")
+                .economy_adjustment,
+            "a shipped world must not ask for the adjusted economy"
+        );
+    }
+    let on = format!("{TWELVE}\n[economy_adjustment]\nenabled = true\n");
+    assert!(
+        NationalGamePolicy::parse(&on)
+            .expect("the setting parses")
+            .economy_adjustment
+    );
+    let off = format!("{TWELVE}\n[economy_adjustment]\nenabled = false\n");
+    assert!(
+        !NationalGamePolicy::parse(&off)
+            .expect("the setting parses")
+            .economy_adjustment
+    );
+    let unknown = format!("{TWELVE}\n[economy_adjustment]\nenabled = true\nrules = 7\n");
+    assert!(
+        NationalGamePolicy::parse(&unknown).is_err(),
+        "an unknown key in the setting refuses"
+    );
+    for written in ["true", "false"] {
+        expect_error_on(
+            &format!("{SOURCE}\n[economy_adjustment]\nenabled = {written}\n"),
+            NationalGamePolicyError::Profile("economy_adjustment".to_owned()),
+        );
+    }
+}
+
 /// ADR342: the class hypergraph is one campaign setting, off unless the defines turn it on.
 #[test]
 fn the_class_hypergraph_setting_is_off_unless_the_defines_turn_it_on() {

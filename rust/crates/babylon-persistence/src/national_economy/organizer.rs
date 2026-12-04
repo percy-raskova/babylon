@@ -21,6 +21,7 @@ use babylon_practice_contract::{
     OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner, OrganizerTimeBindingMode,
     ORGANIZER_SCHEMA_VERSION,
 };
+use std::collections::BTreeSet;
 use std::result::Result as StdResult;
 type Result<T> = StdResult<T, EconomicCatalogError>;
 /// Digest of the exact current source frame with organizer field explicitly absent.
@@ -57,15 +58,25 @@ fn authority(campaign: [u8; 16], actor: u64) -> [u8; 16] {
     result.copy_from_slice(&content_digest::sha256_of(&bytes)[..16]);
     result
 }
-/// The donor's one employing site, which must run exactly one process.
+/// The donor's one employing site, which must run exactly one process. A seeker's term (PER-371) is the
+/// term of a member with no person, so it employs nobody and is not counted.
 fn donor_workplace<'a>(
     opening: &'a EconomicOpening,
     donor: &AidChildCapture,
 ) -> Result<&'a EconomicSiteSeed> {
+    let unstaffed: BTreeSet<_> = opening
+        .staffing
+        .iter()
+        .flat_map(|pool| &pool.members)
+        .filter(|member| {
+            member.member.household_id() == donor.principal && member.member.labor_force() == 0
+        })
+        .map(|member| member.member.member_id())
+        .collect();
     let employed = opening
         .employment
         .iter()
-        .filter(|e| e.payee == donor.principal)
+        .filter(|e| e.payee == donor.principal && !unstaffed.contains(&e.member_id))
         .collect::<Vec<_>>();
     if employed.len() != 1 {
         return Err(EconomicCatalogError::Identity);

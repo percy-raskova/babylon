@@ -59,6 +59,21 @@ pub struct PlaceStaffing {
     pub(crate) records: Option<Vec<(StaffingMemberId, Vec<u64>)>>,
 }
 
+impl PlaceStaffing {
+    /// The receipts the record of layoffs advances from, one for each member in the order of
+    /// `member_receipts`: the engine's decision with each move written as the hire or departure it amounts
+    /// to (PER-371).
+    ///
+    /// A member that took persons on, and a member no move touched, closes here with the persons it has
+    /// after the moves. A member that lost persons does not: those of its people who left are written as
+    /// hired back (or as having left its opening reserve), so its `closing_employed` counts people who now
+    /// work at their host. `members` holds every member's persons after the moves.
+    #[must_use]
+    pub fn record_receipts(&self) -> &[StaffingMemberReceipt] {
+        &self.record_receipts
+    }
+}
+
 /// Why `staff_in_places` refused: the circuit's own refusal or the staffing's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PlaceStaffingError {
@@ -826,6 +841,41 @@ mod tests {
         let source = &placed.state.pools()[1];
         assert_eq!((source.employed(), source.reserve()), (0, 3));
         assert_kept(&case, &placed);
+    }
+
+    /// PER-371: the receipts of the record are the persons after the moves for a member that took people on
+    /// and for a member no move touched; a member whose people left is written with them hired back.
+    #[test]
+    fn the_receipts_of_the_record_close_after_the_moves_except_where_people_left() {
+        let placed = run(&takes_case()).expect("the place staffs");
+        let after: BTreeMap<StaffingMemberId, (u64, u64)> = placed
+            .members
+            .iter()
+            .flat_map(|pool| pool.members.iter())
+            .map(|m| (m.binding().member_id(), (m.employed(), m.reserve())))
+            .collect();
+        let record: BTreeMap<StaffingMemberId, (u64, u64)> = placed
+            .record_receipts()
+            .iter()
+            .map(|row| {
+                (
+                    row.member.member_id(),
+                    (row.closing_employed, row.closing_reserve),
+                )
+            })
+            .collect();
+        assert_eq!(record.len(), placed.member_receipts.len());
+        // The host's two members took people on: the record closes with the persons they have.
+        for host in [member_id(1, 1), member_id(1, 2)] {
+            assert_eq!(record[&host], after[&host]);
+        }
+        assert_eq!(after[&member_id(1, 2)], (2, 0));
+        // Household 2's two people left pool 2's opening reserve: the record shows them gone.
+        assert_eq!(record[&member_id(2, 2)], after[&member_id(2, 2)]);
+        // One of household 1's four, just let go and covered, left pool 2: the record writes that person as
+        // hired back, so it counts one at work where nobody works.
+        assert_eq!(after[&member_id(2, 1)], (0, 3));
+        assert_eq!(record[&member_id(2, 1)], (1, 3));
     }
 
     #[test]

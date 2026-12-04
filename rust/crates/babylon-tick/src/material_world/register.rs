@@ -10,7 +10,7 @@ use super::county_review::{
     self, CountyLaborFacts, CountyReviewRegister, CountyReviewRegisterError,
 };
 use super::equipment_receipt::{self, EquipmentPayment};
-use super::financial_receipt;
+use super::financial_receipt::{self, OpeningPostings};
 use super::household_time_receipt;
 use super::income_receipt;
 use super::installation_decision;
@@ -2212,7 +2212,7 @@ pub fn encode_material_receipts(
         &transition.distributions,
         &transition.contributions,
         &transition.company_distributions,
-        &transition.public_programs,
+        OpeningPostings::of_transition(transition),
         &transition.money_transfers,
     )?;
     service_receipt::validate_order(
@@ -2856,7 +2856,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         &result.distributions,
         &result.contributions,
         &result.company_distributions,
-        &result.public_programs,
+        OpeningPostings::of(&result.public_programs, &result.adjustments),
         &result.money_transfers,
     )?;
     service_receipt::validate_order(

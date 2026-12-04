@@ -4,7 +4,7 @@ use babylon_material_circuit::MaterialCatalog;
 use babylon_material_circuit::{
     AccountId, CircuitAccounting, FinalDemandPrincipalId, HouseholdWantReceipt,
     LocalRetailFulfillmentReceipt, MaterialCircuitState, MaterialCircuitTransition, MoneyLocation,
-    MoneyTransferPurpose, OutboundOrderId, SiteId,
+    MoneyTransferPurpose, OrderId, OutboundOrderId, SiteId,
 };
 use babylon_practice_contract::{
     OrganizerConfig, OrganizerPartnerFacts, OrganizerReportCommodity, OrganizerReportSharing,
@@ -292,6 +292,19 @@ fn service_orders(
     Ok(orders)
 }
 
+/// Whether an order is a want the household bought in the period. The report of an essential service is of
+/// the need: a want of the same service is performed under its own order and is no part of it.
+pub(super) fn is_want(
+    wants: &[HouseholdWantReceipt],
+    period: u64,
+    principal: FinalDemandPrincipalId,
+    order: OrderId,
+) -> bool {
+    wants.iter().any(|want| {
+        want.period == period && want.principal_id == principal && want.order_id == order
+    })
+}
+
 fn service(
     transition: &MaterialCircuitTransition,
     payments: &BTreeMap<OutboundOrderId, ReportOrder>,
@@ -319,6 +332,7 @@ fn service(
             && r.buyer == buyer
             && r.good_id == row.good_id
             && r.unit_id == row.unit_id
+            && !is_want(&transition.household_wants, period, principal, r.order_id)
     }) {
         let payment = payments
             .get(&OutboundOrderId::Service(r.order_id))

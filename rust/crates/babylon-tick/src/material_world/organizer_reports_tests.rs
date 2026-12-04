@@ -75,3 +75,22 @@ fn a_want_that_is_not_the_hand_over_refuses() {
         Err(MaterialWorldError::ReportRetailHandoff)
     );
 }
+
+#[test]
+fn a_service_order_is_a_want_only_of_its_household_and_period() {
+    let (household, order) = (want().principal_id, want().order_id);
+    assert!(organizer_reports::is_want(&[want()], 3, household, order));
+    assert!(!organizer_reports::is_want(&[want()], 4, household, order));
+    assert!(!organizer_reports::is_want(
+        &[want()],
+        3,
+        FinalDemandPrincipalId::from_bytes([9; 32]),
+        order
+    ));
+    assert!(!organizer_reports::is_want(
+        &[want()],
+        3,
+        household,
+        OrderId::from_bytes([6; 32])
+    ));
+}

@@ -1,0 +1,39 @@
+//! The adjusted economy (PER-371): what the one setting `[economy_adjustment] enabled = true` asks of the
+//! market policy.
+//!
+//! The country bench reads the same rules and the same count of makers, so the opening and the bench cannot
+//! drift apart.
+use babylon_material_circuit::{AdjustmentRule, MarketClearingPolicy};
+
+/// The seven adjustment rules of ADR314, in the order of `AdjustmentRule`.
+pub const ADJUSTMENT_RULES: [AdjustmentRule; 7] = [
+    AdjustmentRule::HiringWithinMeans,
+    AdjustmentRule::SeekingInPlace,
+    AdjustmentRule::StopWithoutPay,
+    AdjustmentRule::RestingPrice,
+    AdjustmentRule::OwnerRestart { outlay_periods: 2 },
+    AdjustmentRule::GoodsStepDown,
+    AdjustmentRule::CompaniesPassOn,
+];
+
+/// The makers of machines a home process gets a way to where the scenario names no number of its own: any
+/// maker fills an order (`equipment_from_any_maker`), so a buyer needs makers to choose among (PER-379).
+pub const ADJUSTED_EQUIPMENT_MAKERS: u8 = 3;
+
+/// Turn the adjusted economy on in a market policy: the seven rules, plans from spare money, and the mends
+/// of PER-370, PER-378 and PER-379. It leaves `equipment_from_realized_surplus` and
+/// `public_budgets_follow_receipts` as they are, with every term the scenario wrote (the paying order, the
+/// shares, the reaches and the wants).
+pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
+    policy.adjustments = ADJUSTMENT_RULES.to_vec();
+    policy.plans_from_spare_money = true;
+    policy.service_inputs_from_the_market = true;
+    policy.equipment_from_any_maker = true;
+    policy.equipment_paid_at_delivery = true;
+    policy.equipment_from_free_cash = true;
+    policy.inputs_follow_labour = true;
+    policy.equipment_without_opening_ceiling = true;
+    policy.equipment_advance_at_order = true;
+    policy.households_budget_each_need = true;
+    policy.equipment_fund_before_payout = true;
+}

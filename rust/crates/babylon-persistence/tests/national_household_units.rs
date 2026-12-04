@@ -6,9 +6,10 @@ use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    self as engine, AccountId, AdjustmentReceipt, FinalDemandPrincipalId, GoodId,
-    LaborCompensation, MaterialCircuitState, PublicSpendingRule, RestartTest, SiteId,
-    StaffingMemberState, StopHold, TaxBasis, TaxPolicy, UnitId,
+    self as engine, AccountId, AdjustmentReceipt, CircuitAccounting, EmploymentTerms,
+    FinalDemandPrincipalId, GoodId, LaborCompensation, MaterialCircuitState,
+    MemberLaborCapacityRow, PoolMembers, PublicSpendingRule, RestartTest, SiteId,
+    StaffingMemberState, StopHold, TaxBasis, TaxPolicy, UnitId, MAX_STAFFING_MEMBERS,
 };
 use babylon_persistence::economic_catalog;
 use babylon_persistence::economic_catalog::{
@@ -3342,6 +3343,193 @@ fn captured_with_ways(makers: u8) -> (CapturedEconomicCatalog, Census) {
     let ways = catalog.opening().logistics.supplier_routes.len();
     println!("COUNT WAYS: {makers} makers a home process; {ways} supply ways in the opening");
     (catalog, census)
+}
+
+/// What a side file writes in its `[economy_adjustment]` table (PER-371).
+#[derive(Clone, Copy)]
+enum Adjustment {
+    On,
+    Off,
+}
+
+/// The rebuilt country read with its side file and an `[economy_adjustment]` table after it (PER-371).
+fn captured_with_adjustment(written: Adjustment) -> CapturedEconomicCatalog {
+    let enabled = matches!(written, Adjustment::On);
+    let mut side = OPENING_CUSTOM.to_vec();
+    side.extend_from_slice(format!("\n[economy_adjustment]\nenabled = {enabled}\n").as_bytes());
+    let input = economic_catalog::national_catalog_input_for(&joined_with(&side))
+        .expect("the defines, the side file and the setting parse");
+    CapturedEconomicCatalog::capture_national_campaign(input, campaign())
+        .expect("the national campaign")
+}
+
+/// The rules the setting of PER-371 asks for, as the bench names them: parts 1, 2, 3, 4, 5, 8, 9 and 10.
+fn adjusted_parts() -> Parts {
+    Parts::ANY_MAKER
+        .and(Parts::PAID_AT_DELIVERY)
+        .and(Parts::FREE_CASH)
+        .and(Parts::FOLLOW_LABOUR)
+        .and(Parts::NO_CEILING)
+        .and(Parts::EQUIPMENT_ADVANCE)
+        .and(Parts::NEED_BUDGET)
+        .and(Parts::EQUIPMENT_FUND)
+}
+
+/// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
+/// with parts 1, 2, 3, 4, 5, 8, 9 and 10, and its supply ways are those of `[equipment_ways] makers = 3`.
+#[test]
+fn the_setting_asks_what_the_mended_bench_asks() {
+    let (ways, _census) = captured_with_ways(3);
+    let adjusted = captured_with_adjustment(Adjustment::On);
+    let (ways, adjusted) = (ways.opening(), adjusted.opening());
+    let set = RuleSet::CountryMended(adjusted_parts());
+    assert_eq!(
+        set.name(),
+        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund"
+    );
+    let bench = country_rules::market_policy(ways, set)
+        .expect("the bench builds its policy")
+        .expect("the rebuilt country clears by price");
+    assert!(
+        !bench.equipment_from_realized_surplus && !bench.public_budgets_follow_receipts,
+        "parts 6 and 7 are not asked for"
+    );
+    assert_eq!(bench.adjustments.len(), 7, "the seven rules of ADR314");
+    assert!(
+        adjusted.market_clearing.as_ref() == Some(&bench),
+        "the setting's policy is the bench's"
+    );
+    assert!(
+        adjusted.logistics.supplier_routes == ways.logistics.supplier_routes,
+        "the setting's supply ways are those of three makers"
+    );
+}
+
+/// The wage terms and the member hours of a bench's state.
+fn terms_and_hours(bench: &CountryBench) -> (&[EmploymentTerms], &[MemberLaborCapacityRow]) {
+    match &bench.state().accounting {
+        CircuitAccounting::Monetary(economy) => (&economy.employment, &economy.member_labor),
+        CircuitAccounting::PhysicalControl => panic!("the country is monetary"),
+    }
+}
+
+/// The members of every pool, counted.
+fn members_of(pools: &[PoolMembers]) -> usize {
+    pools.iter().map(|pool| pool.members.len()).sum()
+}
+
+/// PER-371: under the setting the opening itself holds the seekers' rows and the places. They are the rows the
+/// bench makes in memory for the rebuilt country (the place's average wage where a pool pays none), in the
+/// bench's order, so the bench finds nothing to add: 94,416 members against 23,283, under the engine's limit.
+#[test]
+fn the_setting_writes_the_seekers_the_bench_makes() {
+    let (ways, _census) = captured_with_ways(3);
+    let adjusted = captured_with_adjustment(Adjustment::On);
+    let (ways, adjusted) = (ways.opening(), adjusted.opening());
+    let set = RuleSet::CountryMended(adjusted_parts());
+    let wages = Scenario::TwelveTrades.wages();
+    let bench =
+        CountryBench::open_with(ways, set, wages).expect("the bench opens with its own rows");
+    let own =
+        CountryBench::open_with(adjusted, set, wages).expect("the bench opens on the opening");
+    let added = country_seekers::seeker_rows(adjusted, own.places(), wages)
+        .expect("the bench reads the opening's seekers");
+    assert!(
+        added.members.is_empty() && added.terms.is_empty() && added.hours.is_empty(),
+        "the opening holds every seeker: the bench adds none"
+    );
+    assert!(own.places() == bench.places(), "the places are the bench's");
+    assert!(
+        adjusted.staffing_places().expect("the opening's places") == bench.places(),
+        "the opening derives the places the bench runs"
+    );
+    assert!(
+        own.members() == bench.members(),
+        "the members are the bench's, in its order"
+    );
+    assert!(
+        own.staffing() == bench.staffing(),
+        "the pools are the bench's"
+    );
+    assert!(
+        terms_and_hours(&own) == terms_and_hours(&bench),
+        "the wage terms and the hours of period 1 are the bench's"
+    );
+    let without: usize = ways.staffing.iter().map(|pool| pool.members.len()).sum();
+    let with: usize = adjusted
+        .staffing
+        .iter()
+        .map(|pool| pool.members.len())
+        .sum();
+    println!("SEEKERS members without {without}, with {with}");
+    assert_eq!((without, with), (23_283, 94_416));
+    assert_eq!(members_of(own.members()), with);
+    assert_eq!(
+        adjusted.employment.len(),
+        with,
+        "a wage term for each member"
+    );
+    assert!(with <= MAX_STAFFING_MEMBERS, "under the engine's limit");
+    // Each pool keeps its own members first, as the scenario gives them, and nothing else of the opening moves.
+    for (seed, plain) in adjusted.staffing.iter().zip(&ways.staffing) {
+        assert!(seed.pool == plain.pool && seed.workplace == plain.workplace);
+        assert_eq!(seed.members[..plain.members.len()], plain.members[..]);
+        assert!(seed.members[plain.members.len()..]
+            .iter()
+            .all(|member| member.employed == 0
+                && member.reserve == 0
+                && member.member.labor_force() == 0));
+    }
+    assert!(adjusted.sites == ways.sites, "the sites are the same");
+    assert!(
+        adjusted.households == ways.households,
+        "the households are the same"
+    );
+    assert!(
+        adjusted
+            .employment
+            .windows(2)
+            .all(|pair| pair[0].member_id < pair[1].member_id),
+        "the wage terms stay in member order"
+    );
+}
+
+/// PER-371: the country with the seekers in its opening builds its foundation: the graph takes a node for each
+/// seeker and the staffing composition takes each member.
+#[test]
+fn the_opening_with_seekers_builds_its_foundation() {
+    let started = Instant::now();
+    let catalog = captured_with_adjustment(Adjustment::On);
+    catalog
+        .create_foundation(
+            ReplaySessionId::try_from("adjusted-opening").expect("session identity"),
+            ReplaySeed::new(319),
+        )
+        .expect("the adjusted country builds the foundation");
+    println!("SEEKERS foundation built in {:?}", started.elapsed());
+}
+
+/// PER-371: with the setting written off, the opening asks for no rule and has the ways the scenario gives it.
+#[test]
+fn the_setting_written_off_asks_for_nothing() {
+    let (plain, _census) = Scenario::TwelveTrades.captured();
+    let off = captured_with_adjustment(Adjustment::Off);
+    let (plain, off) = (plain.opening(), off.opening());
+    assert!(
+        off.market_clearing == plain.market_clearing,
+        "no rule is asked for"
+    );
+    let clearing = off
+        .market_clearing
+        .as_ref()
+        .expect("the rebuilt country clears by price");
+    assert!(clearing.adjustments.is_empty() && !clearing.plans_from_spare_money);
+    assert!(
+        off.logistics.supplier_routes == plain.logistics.supplier_routes,
+        "no supply way is added"
+    );
+    assert!(off.staffing == plain.staffing, "no member is added");
+    assert!(off.employment == plain.employment, "no term is added");
 }
 
 /// The count of thirteen periods under the mend with some of the four rules of PER-379 beside the mend alone.

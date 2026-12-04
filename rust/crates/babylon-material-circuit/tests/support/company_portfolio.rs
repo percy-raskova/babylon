@@ -4,7 +4,7 @@ use babylon_material_circuit::{
     CompanyPortfolio, CompanyPortfolioPolicy, CompanyPortfolioRegister, CompanyPortfolioSelection,
     DistributionPolicy, EquityCarryingValue, HistoricalCostBook, LaborCapacityRow, MaterialCatalog,
     MaterialCircuitError, MaterialCircuitState, MaterialCircuitTransition, MemberLaborCapacityRow,
-    MonetaryBook, OwnershipClaim, StaffingMemberId,
+    MonetaryBook, OwnershipClaim, PeriodCloseInputs, StaffingMemberId,
 };
 fn company_equipment() -> (MaterialCatalog, MaterialCircuitState, CompanyId) {
     let (mut catalog, mut start) = super::opening();
@@ -185,4 +185,55 @@ fn selected_company_capital_becomes_next_period_cash_and_purchase_after_restart(
     .expect("defer");
     assert_eq!(deferred.contributions, []);
     assert_eq!(deferred.investment[0].admitted_units, 0);
+}
+
+/// PER-371: with no memory of the stop rule given, the entry that takes every input closes a company's choice
+/// as the portfolio entry does, and refuses what it refuses.
+#[test]
+fn the_entry_with_every_input_closes_a_company_choice_as_the_portfolio_entry_does() {
+    let (catalog, start, company) = company_equipment();
+    let first = babylon_material_circuit::advance_material_circuit(&catalog, &start)
+        .expect("company founding defers before a sample");
+    let observed = CompanyPortfolioRegister::observe(&catalog, &start, &first, None)
+        .expect("completed material observations");
+    let replace = CompanyPortfolioSelection {
+        company,
+        evidence_period: 1,
+        portfolio: CompanyPortfolio::ReplacementOnly,
+    };
+    let old = babylon_material_circuit::close_material_period_with_portfolios(
+        &catalog,
+        &first.state,
+        &[],
+        &[],
+        &[],
+        Some(&observed),
+        &[replace],
+    )
+    .expect("the portfolio entry closes");
+    let chosen = PeriodCloseInputs {
+        previous: Some(&observed),
+        selections: &[replace],
+        ..PeriodCloseInputs::none()
+    };
+    let new = babylon_material_circuit::close_material_period_with_inputs(
+        &catalog,
+        &first.state,
+        &chosen,
+    )
+    .expect("the entry closes");
+    assert_eq!(format!("{new:?}"), format!("{old:?}"));
+    let unchosen = PeriodCloseInputs {
+        selections: &[],
+        ..chosen
+    };
+    assert_eq!(
+        babylon_material_circuit::close_material_period_with_inputs(
+            &catalog,
+            &first.state,
+            &unchosen
+        )
+        .err(),
+        Some(MaterialCircuitError::CompanyPortfolioSelection)
+    );
 }

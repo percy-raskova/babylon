@@ -95,6 +95,10 @@ pub struct NationalGamePolicy {
     /// of its persons, which holds the private claims on the place's workplaces; the pooled household keeps the
     /// rest and the whole workforce. Off, the pooled household is both workforce and owner.
     pub abroad_owning_class: bool,
+    /// Whether the opening asks for the adjusted economy (`[economy_adjustment]`, PER-371): the seven
+    /// adjustment rules of ADR314, plans from spare money and the mends of PER-370, PER-378 and PER-379.
+    /// Off when absent; admitted under schema 8 only.
+    pub economy_adjustment: bool,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
 }

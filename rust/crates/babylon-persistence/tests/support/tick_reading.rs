@@ -1,0 +1,351 @@
+//! The bench's readers on the real tick (PER-370): the adjusted country is advanced by the tick, and after each
+//! close the tables the bench prints of its own step are printed of the tick's receipts and state, with one
+//! table of this reader's own: for every kind of workplace, the people at work, the hours the bound on hiring was
+//! asked and what it cut by cause, and the stops and restarts. Nothing is asserted; a reader that
+//! refuses its period says so and the run goes on.
+use super::country_bench::BenchPeriod;
+use super::equipment_count::EquipmentFacts;
+use super::first_periods::Facts;
+use super::household_accounts::Session;
+use super::money_by_holder::{self, HolderCarried, HolderFacts, HolderOpen};
+use super::money_circuit::{self, Carried, CircuitFacts, CircuitOpen};
+use super::plan_terms::{self, PlanFacts, PlanOpen, PriceBase};
+use super::public_accounts;
+use super::where_it_stops::{self, StopsCarried, StopsOpen};
+use super::work_limits::{self, Customers, LimitFacts, RunOpen};
+use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_material_circuit::{
+    AdjustmentReceipt, HiringLimit, MaterialCatalog, ProcessId, RestartTest, StopHold,
+};
+use babylon_persistence::economic_catalog::EconomicOpening;
+use babylon_tick::material_world::{self, MaterialTickReceipts};
+use babylon_tick::replay_session::ReplayCommitDisposition;
+use std::collections::BTreeMap;
+use std::io::Write as _;
+use std::time::{Duration, Instant};
+
+const TAG: &str = "TICK-CAUSE";
+
+/// Prints lines and flushes them.
+fn say(lines: &[String]) {
+    let mut out = std::io::stdout().lock();
+    for line in lines {
+        writeln!(out, "{line}").expect("the line is written");
+    }
+    out.flush().expect("the lines are flushed");
+}
+
+/// Prints one reader's tables.
+fn reader(read: impl FnOnce() -> Vec<String>) {
+    say(&read());
+}
+
+/// What the readers know of the opening and carry from close to close.
+pub struct TickReaders {
+    facts: Facts,
+    limits: LimitFacts,
+    circuit: CircuitFacts,
+    holders: HolderFacts,
+    plans: PlanFacts,
+    equipment: EquipmentFacts,
+    carried: Carried,
+    holders_carried: HolderCarried,
+    stops_carried: StopsCarried,
+    price_base: PriceBase,
+    nameplates: BTreeMap<ProcessId, u64>,
+    customers: Customers,
+}
+
+/// The state at the open of a period, as each reader keeps it.
+struct Opens {
+    run: RunOpen,
+    circuit: CircuitOpen,
+    plan: PlanOpen,
+    holders: HolderOpen,
+    stops: StopsOpen,
+}
+
+/// One kind of workplace in one period.
+#[derive(Default)]
+struct Kind {
+    /// Persons at work at the open and at the close, before the moves between places, by where they live:
+    /// the counties, abroad, a dependency.
+    opening: [u64; 3],
+    closing: [u64; 3],
+    hires: u64,
+    separations: u64,
+    /// Workplaces with a bound on hiring, the hours asked, and the hours cut by `HiringLimit`.
+    bounded: u64,
+    asked_hours: u128,
+    cut_hours: [u128; 5],
+    /// Hours the closing people work, for the hours of one job.
+    closing_hours: u128,
+    /// The stop rule: workplaces it read, those that could not pay, those held back; restarts tested and passed.
+    stops: u64,
+    could_not_pay: u64,
+    held: u64,
+    restarts: u64,
+    failed: u64,
+    no_buyer: u64,
+    restarted: u64,
+}
+
+const fn limit_index(limit: HiringLimit) -> usize {
+    match limit {
+        HiringLimit::None => 0,
+        HiringLimit::Capacity => 1,
+        HiringLimit::Inputs => 2,
+        HiringLimit::Money => 3,
+        HiringLimit::Other => 4,
+    }
+}
+
+fn residence_index(residence: &str) -> usize {
+    if residence.starts_with("county:") {
+        0
+    } else if residence.starts_with("foreign:") {
+        1
+    } else {
+        2
+    }
+}
+
+impl TickReaders {
+    /// Reads the opening and the catalog the tick runs under.
+    pub fn read(opening: &EconomicOpening, catalog: &MaterialCatalog) -> Self {
+        Self {
+            facts: Facts::read(opening, catalog),
+            limits: LimitFacts::read(opening, catalog),
+            circuit: CircuitFacts::read(opening, catalog),
+            holders: HolderFacts::read(opening, catalog),
+            plans: PlanFacts::read(catalog),
+            equipment: EquipmentFacts::read(catalog),
+            carried: Carried::default(),
+            holders_carried: HolderCarried::default(),
+            stops_carried: StopsCarried::default(),
+            price_base: PriceBase::default(),
+            nameplates: BTreeMap::new(),
+            customers: Customers::default(),
+        }
+    }
+
+    /// The tables of the opening.
+    pub fn open(&mut self, live: &Session) {
+        let state = live.material().state();
+        say(&[
+            work_limits::header(),
+            money_circuit::header(),
+            self.circuit.rules().to_owned(),
+            plan_terms::header(),
+        ]);
+        say(&work_limits::opening_nameplate_lines(
+            &self.facts,
+            &self.limits,
+            state,
+            &mut self.nameplates,
+        ));
+        say(&money_by_holder::opening_lines(
+            &self.holders,
+            &mut self.holders_carried,
+            state,
+        ));
+    }
+
+    /// Advances the tick one period and prints every reader's tables of it. A refusal is the error's text.
+    pub fn close(&mut self, live: &mut Session, period: u64) -> Result<(), String> {
+        let started = Instant::now();
+        let state = live.material().state();
+        let opens = Opens {
+            run: RunOpen::read(state),
+            circuit: CircuitOpen::read(&self.circuit, state),
+            plan: PlanOpen::read(state),
+            holders: HolderOpen::read(&self.holders, &mut self.holders_carried, state),
+            stops: StopsOpen::read(state),
+        };
+        let actions = babylon_practice_contract::organizer_action_batch(
+            live.material().organizer_config().expect("the organizer"),
+            live.material()
+                .organizer_state()
+                .expect("current organizer"),
+            None,
+            live.graph_session().session_identity().clone(),
+        )
+        .map_err(|error| format!("at the organizer's actions: {error:?}"))?;
+        let tick = live
+            .prepare_advance(&actions)
+            .map_err(|error| format!("at prepare_advance: {error:?}"))?;
+        let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
+            .map_err(|error| format!("at the receipts' decode: {error:?}"))?;
+        live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
+            Ok::<_, &str>(ReplayCommitDisposition::Committed)
+        })
+        .map_err(|error| format!("at the commit: {error:?}"))?;
+        say(&self.cause_lines(period, &receipts));
+        let stepped = stepped(period, receipts, started.elapsed());
+        self.tables(period, &opens, &stepped, live);
+        Ok(())
+    }
+
+    fn tables(&mut self, period: u64, opens: &Opens, stepped: &BenchPeriod, live: &Session) {
+        let state = live.material().state();
+        let made = money_circuit::made(&self.circuit, &opens.circuit, stepped);
+        let equipment = self.equipment.close(state, stepped);
+        say(&[
+            format!(
+                "TICK-COUNT {period}: goods made {}, services made {} and of them by private service providers {} (thousand millions of dollars at the prices posted at the open); installed machines {}; {}; {:.1} s",
+                money_circuit::bn(made.goods),
+                money_circuit::bn(made.services),
+                money_circuit::bn(made.private_services),
+                EquipmentFacts::installed(state),
+                equipment.line(),
+                stepped.elapsed.as_secs_f64(),
+            ),
+            format!(
+                "TICK-PUBLIC {period}: {}",
+                public_accounts::line(state, stepped)
+            ),
+        ]);
+        reader(|| {
+            money_by_holder::close(
+                &self.holders,
+                &opens.holders,
+                stepped,
+                state,
+                &mut self.holders_carried,
+            )
+        });
+        reader(|| {
+            where_it_stops::close(
+                &self.holders,
+                &opens.stops,
+                stepped,
+                state,
+                &mut self.stops_carried,
+            )
+        });
+        reader(|| {
+            work_limits::close(
+                &self.facts,
+                &self.limits,
+                &opens.run,
+                stepped,
+                state,
+                &mut self.nameplates,
+                &mut self.customers,
+            )
+            .unwrap_or_else(|error| vec![format!("TICK-READER {period}: work limits: {error}")])
+        });
+        reader(|| {
+            money_circuit::close(
+                &self.circuit,
+                &opens.circuit,
+                stepped,
+                state,
+                &mut self.carried,
+            )
+            .unwrap_or_else(|error| vec![format!("TICK-READER {period}: money circuit: {error}")])
+        });
+        reader(|| {
+            plan_terms::close(
+                (&self.facts, &self.circuit, &self.plans),
+                &opens.plan,
+                stepped,
+                state,
+                &mut self.price_base,
+            )
+            .unwrap_or_else(|error| vec![format!("TICK-READER {period}: plan terms: {error}")])
+        });
+    }
+
+    /// This reader's own table: every kind of workplace's people, bound on hiring, stops and restarts.
+    fn cause_lines(&self, period: u64, receipts: &MaterialTickReceipts) -> Vec<String> {
+        let mut kinds: BTreeMap<&'static str, Kind> = BTreeMap::new();
+        for row in &receipts.staffing_members {
+            let kind = kinds.entry(self.circuit.kind(row.site_id)).or_default();
+            let lives = residence_index(&row.member.residence().to_string());
+            kind.opening[lives] += row.opening_employed;
+            kind.closing[lives] += row.closing_employed;
+            kind.hires += row.hires;
+            kind.separations += row.separations;
+            kind.closing_hours +=
+                u128::from(row.closing_employed) * u128::from(row.hours_per_person);
+        }
+        for row in &receipts.adjustments {
+            match row {
+                AdjustmentReceipt::HiringBound(bound) => {
+                    let kind = kinds.entry(self.circuit.kind(bound.site_id)).or_default();
+                    kind.bounded += 1;
+                    kind.asked_hours += u128::from(bound.asked_hours);
+                    kind.cut_hours[limit_index(bound.limit)] +=
+                        u128::from(bound.asked_hours.saturating_sub(bound.bound_hours));
+                }
+                AdjustmentReceipt::Stop(stop) => {
+                    let kind = kinds.entry(self.circuit.kind(stop.site_id)).or_default();
+                    kind.stops += 1;
+                    kind.could_not_pay += u64::from(stop.could_not_pay);
+                    kind.held += u64::from(stop.hold == StopHold::Held);
+                }
+                AdjustmentReceipt::Restart(restart) => {
+                    let kind = kinds.entry(self.circuit.kind(restart.site_id)).or_default();
+                    kind.restarts += 1;
+                    kind.failed += u64::from(restart.test == RestartTest::Failed);
+                    kind.no_buyer += u64::from(restart.test == RestartTest::NoBuyer);
+                    kind.restarted += u64::from(restart.test == RestartTest::Restarted);
+                }
+                _ => {}
+            }
+        }
+        kinds
+            .iter()
+            .map(|(name, kind)| {
+                let closing: u64 = kind.closing.iter().sum();
+                let hours_a_job = if closing == 0 {
+                    0
+                } else {
+                    kind.closing_hours / u128::from(closing)
+                };
+                format!(
+                    "{TAG} {period} {name}: at work at the open {} and at the close {} (of the counties {} to {}, of abroad {} to {}, of a dependency {} to {}), hired {}, let go {}; hours a job {hours_a_job}; bound on hiring: workplaces {}, hours asked {}, cut by capacity {}, by inputs {}, by money {}, by another rule {}; stop rule: read {}, could not pay {}, held {}; restart receipts {}, failed {}, passed with no owner's money {}, restarted {}",
+                    kind.opening.iter().sum::<u64>(),
+                    closing,
+                    kind.opening[0],
+                    kind.closing[0],
+                    kind.opening[1],
+                    kind.closing[1],
+                    kind.opening[2],
+                    kind.closing[2],
+                    kind.hires,
+                    kind.separations,
+                    kind.bounded,
+                    kind.asked_hours,
+                    kind.cut_hours[1],
+                    kind.cut_hours[2],
+                    kind.cut_hours[3],
+                    kind.cut_hours[4],
+                    kind.stops,
+                    kind.could_not_pay,
+                    kind.held,
+                    kind.restarts,
+                    kind.failed,
+                    kind.no_buyer,
+                    kind.restarted,
+                )
+            })
+            .collect()
+    }
+}
+
+/// The tick's receipts as the bench hands a period to its readers. The members after the close and the count of
+/// plans raised by spare money are the bench's own and are left empty: no reader used here reads them.
+fn stepped(period: u64, receipts: MaterialTickReceipts, elapsed: Duration) -> BenchPeriod {
+    BenchPeriod {
+        period,
+        market_clearings: receipts.market_clearings.clone(),
+        adjustments: receipts.adjustments.clone(),
+        public_programs: receipts.public_programs.clone(),
+        receipts,
+        closing_members: Vec::new(),
+        spare_money_raised: 0,
+        elapsed,
+    }
+}

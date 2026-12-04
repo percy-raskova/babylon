@@ -9,7 +9,7 @@ use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::{AccountId, GoodId, SiteId};
+use babylon_material_circuit::{AccountId, FinalDemandPrincipalId, GoodId, SiteId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog, EconomicOpening};
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::OrderedPracticeActionBatch;
@@ -105,7 +105,7 @@ fn usd(micros: i128) -> String {
 
 struct Region {
     sites: BTreeMap<SiteId, String>,
-    households: BTreeSet<babylon_material_circuit::FinalDemandPrincipalId>,
+    households: BTreeSet<FinalDemandPrincipalId>,
     goods: BTreeMap<GoodId, String>,
 }
 

@@ -1,4 +1,5 @@
 //! Compact shared recipes and household needs; no site gets its own template copy.
+use super::technique::PeripheryHours;
 use super::{markets, technique, Builder, NationalOpeningError, Result};
 use crate::economic_catalog::{
     CommodityAmount, CommodityLabel, EconomicHouseholdSeed, HouseholdNeedCoefficient,
@@ -37,7 +38,7 @@ pub(super) fn recipe_id(trades: TradeSet, function: EconomicFunction) -> Result<
 pub(super) fn compile(
     policy: &NationalGamePolicy,
     unit: UnitId,
-    periphery_hours: &technique::PeripheryHours,
+    periphery_hours: &PeripheryHours,
 ) -> Result<Templates> {
     let commodities = policy
         .commodities

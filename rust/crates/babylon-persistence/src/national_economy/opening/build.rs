@@ -1,4 +1,5 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
+use super::technique::{self, PeripheryHours};
 use crate::national_economy::grain::FinancialDomainId;
 use crate::national_economy::grain::NationalGenerationWitness;
 use crate::national_economy::grain::NationalGrainError;
@@ -139,7 +140,7 @@ pub(in crate::national_economy) struct Builder<'a> {
     /// The opening's national wage of each private trade with a recipe, set once under schema 8 (O5).
     pub(in crate::national_economy) national_wages: BTreeMap<EconomicFunction, Currency>,
     /// Each periphery region's hours a batch of each trade (PER-378); empty with the switch off.
-    pub(in crate::national_economy) periphery_hours: super::technique::PeripheryHours,
+    pub(in crate::national_economy) periphery_hours: PeripheryHours,
     /// The units a batch of each site the pace moved (the country's recipe elsewhere), set once under the table of
     /// day-one demand.
     pub(in crate::national_economy) paced_units: BTreeMap<SiteId, u64>,
@@ -374,7 +375,7 @@ impl<'a> Builder<'a> {
         let labor_unit = UnitId::from_bytes(babylon_kernel::content_digest::sha256_of(
             b"NationalLaborHourV1\0",
         ));
-        let periphery_hours = super::technique::calibrate(policy, pay)?;
+        let periphery_hours = technique::calibrate(policy, pay)?;
         let (commodities, commodity_labels, recipes, household_templates) =
             templates::compile(policy, labor_unit, &periphery_hours)?;
         Ok(Self {

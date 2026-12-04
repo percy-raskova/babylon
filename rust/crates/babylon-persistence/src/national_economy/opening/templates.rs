@@ -34,7 +34,11 @@ pub(super) fn recipe_id(trades: TradeSet, function: EconomicFunction) -> Result<
     ))
 }
 
-pub(super) fn compile(policy: &NationalGamePolicy, unit: UnitId) -> Result<Templates> {
+pub(super) fn compile(
+    policy: &NationalGamePolicy,
+    unit: UnitId,
+    periphery_hours: &technique::PeripheryHours,
+) -> Result<Templates> {
     let commodities = policy
         .commodities
         .values()
@@ -75,7 +79,7 @@ pub(super) fn compile(policy: &NationalGamePolicy, unit: UnitId) -> Result<Templ
         })
         .collect::<Result<Vec<_>>>()?;
     let mut recipes = recipes;
-    let periphery = technique::periphery_templates(policy, &recipes)?;
+    let periphery = technique::periphery_templates(policy, periphery_hours, &recipes)?;
     recipes.extend(periphery);
     let needs = policy
         .household_needs

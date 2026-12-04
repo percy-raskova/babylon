@@ -423,7 +423,7 @@ fn process(
         .recipes
         .get(&context.function)
         .ok_or(NationalOpeningError::Policy)?;
-    let hours = technique::hours(builder.policy, context.function, context.location)?;
+    let hours = technique::hours(builder, context.function, context.location)?;
     context.planned_batches = if let Some(endowment) = builder.endowments.get(&context.site_id) {
         endowment.batches
     } else {

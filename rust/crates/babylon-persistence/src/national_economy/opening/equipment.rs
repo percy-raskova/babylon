@@ -893,7 +893,7 @@ fn machine_units(
         return Err(NationalOpeningError::Identity);
     }
     let batches = super::quantity(persons, builder.policy.work_hours_per_person)?
-        / technique::hours(builder.policy, actor.function, actor.location)?;
+        / technique::hours(builder, actor.function, actor.location)?;
     Ok(batches.div_ceil(definition.batches_per_unit_per_period))
 }
 

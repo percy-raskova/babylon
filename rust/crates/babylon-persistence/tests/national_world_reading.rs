@@ -249,12 +249,18 @@ fn abroad_owners_hold_the_claims_abroad_with_the_switch_on() {
     }
 }
 
-/// Each site abroad's recipe and hours of labour a batch, by place and trade (the output's good).
+/// Each site's recipe, hours of labour a batch and highest wage an hour (millionths), by place and trade (the
+/// output's good).
 fn installed(
     capture: &CapturedEconomicCatalog,
-) -> BTreeMap<(EconomicLocation, GoodId), (u16, u64)> {
+) -> BTreeMap<(EconomicLocation, GoodId), (u16, u64, i128)> {
     let opening = capture.opening();
     let recipes: BTreeMap<_, _> = opening.recipes.iter().map(|r| (r.id, r)).collect();
+    let mut wages: BTreeMap<SiteId, i128> = BTreeMap::new();
+    for terms in &opening.employment {
+        let wage = wages.entry(terms.site_id).or_default();
+        *wage = (*wage).max(terms.compensation.wage_rate().micro_units());
+    }
     let mut found = BTreeMap::new();
     for site in &opening.sites {
         for process in &site.processes {
@@ -262,7 +268,11 @@ fn installed(
             let hours = recipe.labor.as_ref().map_or(0, |l| l.hours_per_batch);
             found.insert(
                 (site.location, recipe.output.good_id),
-                (process.recipe.0, hours),
+                (
+                    process.recipe.0,
+                    hours,
+                    wages.get(&site.site_id).copied().unwrap_or(0),
+                ),
             );
         }
     }
@@ -270,9 +280,11 @@ fn installed(
 }
 
 /// `[abroad.periphery_technique]` (PER-378): on, every workplace in a region under the threshold is installed on its
-/// trade's periphery recipe of its region, `ceil(core hours x 10^8 / (output_per_worker_bps x 18,300))` hours a
-/// batch; every other workplace, at
-/// home, in a dependency or in a region at or over the threshold, keeps its recipe.
+/// trade's periphery recipe of its region; every other workplace, at home, in a dependency or in a region at or over
+/// the threshold, keeps its recipe and its wage. In the shipped world a periphery batch takes the table's
+/// `ceil(core hours x 10^8 / (output_per_worker_bps x 18,300))` hours. In the rebuilt world those hours are
+/// calibrated against the gap the opening already has, so they lie between the core's and the table's. Either way
+/// the wage an hour falls by the hours a batch over the core's, so the wage bill a batch stays the core's.
 #[test]
 fn periphery_regions_make_by_the_periphery_technique_with_the_switch_on() {
     let periphery = BTreeMap::from([
@@ -295,9 +307,9 @@ fn periphery_regions_make_by_the_periphery_technique_with_the_switch_on() {
             on.keys().collect::<Vec<_>>(),
             "the same workplaces"
         );
-        let mut moved = 0;
-        for (at, &(recipe, hours)) in &off {
-            let (on_recipe, on_hours) = on[at];
+        let (mut moved, mut calibrated) = (0, 0);
+        for (at, &(recipe, hours, wage)) in &off {
+            let (on_recipe, on_hours, on_wage) = on[at];
             let region = match at.0 {
                 EconomicLocation::Foreign(c) => periphery.get_key_value(&c),
                 _ => None,
@@ -308,21 +320,36 @@ fn periphery_regions_make_by_the_periphery_technique_with_the_switch_on() {
                     recipe + 1_000 * u16::from(region as u8),
                     "the region's periphery recipe at {at:?}"
                 );
-                assert_eq!(
-                    on_hours,
-                    (hours * 100_000_000).div_ceil(output * 18_300),
-                    "the region's hours at {at:?}"
-                );
+                let table = (hours * 100_000_000).div_ceil(output * 18_300);
+                if defines == SHIPPED {
+                    assert_eq!(on_hours, table, "the table's hours at {at:?}");
+                } else {
+                    assert!(
+                        (hours..=table).contains(&on_hours),
+                        "calibrated hours at {at:?}: {on_hours} outside {hours}..={table}"
+                    );
+                    calibrated += usize::from(on_hours < table);
+                }
+                if on_hours > hours {
+                    assert_eq!(
+                        on_wage,
+                        (wage * i128::from(hours) / i128::from(on_hours)).max(1),
+                        "the wage an hour falls by the hours a batch at {at:?}"
+                    );
+                }
                 moved += 1;
             } else {
                 assert_eq!(
-                    (on_recipe, on_hours),
-                    (recipe, hours),
+                    (on_recipe, on_hours, on_wage),
+                    (recipe, hours, wage),
                     "unchanged at {at:?}"
                 );
             }
         }
         assert!(moved > 0, "some workplaces make by the periphery technique");
+        if defines == REBUILT {
+            assert!(calibrated > 0, "the rebuilt opening's own gap is taken out");
+        }
     }
 }
 

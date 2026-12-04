@@ -358,6 +358,12 @@ fn local_retailers(builder: &mut Builder<'_>) -> Result<Retailers> {
 }
 
 fn reserve_retail_labor(builder: &mut Builder<'_>, site: SiteId, retail_hours: u64) -> Result<()> {
+    let (function, location) = builder
+        .actors
+        .get(&site)
+        .map(|actor| (actor.function, actor.location))
+        .ok_or(NationalOpeningError::Identity)?;
+    let hours = technique::hours(builder, function, location)?;
     let actor = builder
         .actors
         .get_mut(&site)
@@ -368,7 +374,6 @@ fn reserve_retail_labor(builder: &mut Builder<'_>, site: SiteId, retail_hours: u
             .recipes
             .get(&actor.function)
             .ok_or(NationalOpeningError::Policy)?;
-        let hours = technique::hours(builder.policy, actor.function, actor.location)?;
         let available = super::quantity(actor.employed, builder.policy.work_hours_per_person)?;
         actor.planned_batches = available.saturating_sub(retail_hours) / hours;
         let output_buffer = if matches!(
@@ -820,7 +825,7 @@ pub(super) fn required_input(
         .ok_or(NationalOpeningError::Policy)?;
     let coefficient = *recipe.inputs.get(key).ok_or(NationalOpeningError::Policy)?;
     let batches = super::quantity(actor.force, builder.policy.work_hours_per_person)?
-        / technique::hours(builder.policy, actor.function, actor.location)?;
+        / technique::hours(builder, actor.function, actor.location)?;
     super::quantity(batches, coefficient)
 }
 
@@ -1447,7 +1452,7 @@ pub(super) fn site_price(builder: &Builder<'_>, actor: &ActorContext) -> Result<
             recipe,
             (
                 pace::price_units(builder, actor)?,
-                technique::hours(builder.policy, actor.function, actor.location)?,
+                technique::hours(builder, actor.function, actor.location)?,
             ),
         )?,
     )

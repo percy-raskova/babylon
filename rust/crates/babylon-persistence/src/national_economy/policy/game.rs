@@ -222,6 +222,40 @@ impl GamePeripheryTechnique {
         }
         u64::try_from((u128::from(core) * 100_000_000).div_ceil(world)).unwrap_or(u64::MAX)
     }
+
+    /// A periphery region's hours a batch calibrated against the opening's own gap: the table's hours scaled by
+    /// the region's own price at the core's hours over the national price,
+    /// `ceil(core x 10^8 x own / (output_per_worker_bps x price_distortion_bps x national))`, never under the
+    /// core's. A region with no figure, or a price that is not positive, keeps the table's hours.
+    #[must_use]
+    pub fn calibrated_hours(
+        &self,
+        core: u64,
+        region: ForeignCounterpart,
+        own: Currency,
+        national: Currency,
+    ) -> u64 {
+        let (Ok(own), Ok(national)) = (
+            u128::try_from(own.micro_units()),
+            u128::try_from(national.micro_units()),
+        ) else {
+            return self.hours(core, region);
+        };
+        let Some(&output) = self.output_per_worker.get(&region) else {
+            return core;
+        };
+        let world = u128::from(output) * u128::from(self.price_distortion) * national;
+        if world == 0 || own == 0 {
+            return self.hours(core, region);
+        }
+        u128::from(core)
+            .checked_mul(100_000_000)
+            .and_then(|n| n.checked_mul(own))
+            .map_or(u64::MAX, |n| {
+                u64::try_from(n.div_ceil(world)).unwrap_or(u64::MAX)
+            })
+            .max(core)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

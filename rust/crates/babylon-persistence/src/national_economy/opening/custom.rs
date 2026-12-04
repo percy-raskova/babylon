@@ -274,7 +274,7 @@ fn service_figures(
         .copied()
         .ok_or(NationalOpeningError::Identity)?;
     let people = all.saturating_sub(retailing.unwrap_or(0));
-    let hours = technique::hours(builder.policy, actor.function, actor.location)?;
+    let hours = technique::hours(builder, actor.function, actor.location)?;
     let reach = service_reach(batches, people, hours, recipe.output_units_per_batch)?;
     Ok(Figures {
         reach,

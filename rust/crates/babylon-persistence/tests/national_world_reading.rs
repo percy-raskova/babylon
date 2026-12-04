@@ -32,25 +32,29 @@ const SHIPPED: &[u8] = include_bytes!("../../../../content/scenarios/national/de
 const REBUILT: &[u8] =
     include_bytes!("../../../../content/scenarios/national-rebuilt/defines.toml");
 
-/// A designed periphery table, not data: output per worker in basis points of the United States' is a placeholder
-/// until the measured figures arrive, and a periphery batch takes three times the core's hours.
+/// The periphery table from data, except its labour share. Output per worker is each region's GDP over its
+/// population against the United States' (World Bank NY.GDP.MKTP.CD and SP.POP.TOTL, 2024, current US dollars,
+/// snapshot of 2026-09-20; members by `international_counterpart_reference_2024`; Taiwan and a few small
+/// territories have no World Bank row and are left out). GDP a person at market exchange rates stands in for
+/// output a worker until labour-force figures are in. The threshold of 3,000 falls in the gap between Japan
+/// (3,922) and Russia (1,766). The labour share, three times the core's hours a batch, is still designed.
 const PERIPHERY: &[u8] = b"
 [abroad.periphery_technique]
-periphery_below_bps = 4000
+periphery_below_bps = 3000
 labour_bps = 30000
 [abroad.periphery_technique.output_per_worker_bps]
-canada = 8000
-mexico = 3000
-china = 2500
-russia = 3500
-india = 1200
-japan = 7000
-european_union = 7500
-remaining_europe = 6000
-latin_america_caribbean = 2800
-west_asia_north_africa = 3500
-sub_saharan_africa = 800
-remaining_asia_pacific = 2500
+canada = 6385
+european_union = 5027
+remaining_europe = 4452
+japan = 3922
+russia = 1766
+mexico = 1623
+china = 1543
+west_asia_north_africa = 1188
+latin_america_caribbean = 1113
+remaining_asia_pacific = 818
+india = 301
+sub_saharan_africa = 183
 ";
 
 fn capture(defines: &[u8]) -> CapturedEconomicCatalog {

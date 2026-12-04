@@ -1963,3 +1963,117 @@ fn a_version_nine_register_is_walked_with_and_without_the_company_frame() {
     let cut = &without[..last_at(&without, COUNTY_DOMAIN).expect("the county frame") - 8];
     assert!(schema::sections(cut).is_err());
 }
+
+/// The same register under the version that carries the public programs' tail, with `tail` put after
+/// the financial contributions and the state's length restated.
+fn with_tail(bytes: &[u8], tail: &[u8]) -> (Vec<u8>, u16, usize) {
+    let parsed = schema::sections(bytes).expect("the opening register is walked");
+    let state = parsed
+        .iter()
+        .find(|section| section.id == 1)
+        .expect("the state's header")
+        .start;
+    let contributions = parsed
+        .iter()
+        .find(|section| section.id == 50)
+        .expect("the financial contributions")
+        .end;
+    let version = state + babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES.len() + 1;
+    let old = u16::from_be_bytes(bytes[version..version + 2].try_into().expect("2 bytes"));
+    let new: u16 = match old {
+        22 => 25,
+        24 => 26,
+        other => panic!("the opening state is of version {other}"),
+    };
+    let length = u64::from_be_bytes(bytes[state - 8..state].try_into().expect("8 bytes"))
+        + u64::try_from(tail.len()).expect("a short tail");
+    let mut out = [&bytes[..contributions], tail, &bytes[contributions..]].concat();
+    out[state - 8..state].copy_from_slice(&length.to_be_bytes());
+    out[version..version + 2].copy_from_slice(&new.to_be_bytes());
+    (out, new, version)
+}
+
+fn budget_count(bytes: &[u8]) -> u32 {
+    let parsed = schema::sections(bytes).expect("the opening register is walked");
+    let budgets = parsed
+        .iter()
+        .find(|section| section.id == 48)
+        .and_then(|section| section.count)
+        .expect("the public budgets");
+    u32::try_from(budgets).expect("a short table")
+}
+
+#[test]
+fn a_state_with_the_public_tail_is_walked_and_its_tail_stored_whole() {
+    {
+        let base = crate::organizer_runtime::county_review_tests::session(
+            "state-tail-sections",
+            NationalOpponent::CityPd,
+        )
+        .material()
+        .canonical_bytes()
+        .to_vec();
+        let tail = super::tail::tests::tail(budget_count(&base));
+        let (bytes, version, at) = with_tail(&base, &tail);
+        assert!(matches!(version, 25 | 26));
+        let parsed = schema::sections(&bytes).expect("a state with a tail is walked");
+        let whole = parsed
+            .iter()
+            .flat_map(|section| section.raw(&bytes).iter().copied())
+            .collect::<Vec<_>>();
+        assert_eq!(whole, bytes, "the sections cover the register");
+        let index = parsed
+            .iter()
+            .position(|section| section.id == 75)
+            .expect("the tail's section");
+        assert_eq!(
+            parsed[index - 1].id,
+            50,
+            "the tail follows the contributions"
+        );
+        assert_eq!(parsed[index].raw(&bytes), tail);
+        // Kept whole: no layout, so stored as it is and restored to the same bytes.
+        assert!(layout::layout(75).is_none());
+        let mut lookup = TypedLookup::default();
+        let selected =
+            register::block(&bytes, &parsed[index], None, &mut lookup).expect("the tail is stored");
+        let mut wire = Vec::new();
+        register::append_block(&mut wire, &bytes, &parsed[index], &selected)
+            .expect("the stored tail is framed");
+        let stored =
+            register::stored_section(&mut Cursor::new(&wire)).expect("section 75 is read back");
+        assert_eq!(stored.id, 75);
+        assert!(
+            lookup.entries().is_empty(),
+            "nothing in the tail is interned"
+        );
+        assert_eq!(
+            restore_section(&stored, None, &lookup, 0).expect("the tail is restored"),
+            tail
+        );
+        // The version says whether a tail is there: neither a missing nor an extra one is walked.
+        let mut missing = base.clone();
+        missing[at..at + 2].copy_from_slice(&version.to_be_bytes());
+        assert!(
+            schema::sections(&missing).is_err(),
+            "version {version} has a tail"
+        );
+        let mut extra = bytes.clone();
+        extra[at..at + 2].copy_from_slice(&(version - 3).to_be_bytes());
+        assert!(
+            schema::sections(&extra).is_err(),
+            "version {} has none",
+            version - 3
+        );
+    }
+}
+
+#[test]
+fn a_stored_section_past_the_tail_is_refused() {
+    let mut wire = 76_u16.to_be_bytes().to_vec();
+    wire.extend_from_slice(&[0; 128]);
+    assert!(matches!(
+        register::stored_section(&mut Cursor::new(&wire)),
+        Err(StorageError::Layout)
+    ));
+}

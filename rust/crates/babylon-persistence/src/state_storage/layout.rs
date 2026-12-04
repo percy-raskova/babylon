@@ -196,7 +196,7 @@ const LAYOUTS: &[(u16, Layout)] = &[
     fixed!(
         47,
         84,
-        131_072,
+        babylon_material_circuit::MAX_TAX_POLICIES,
         [(1, Account), (33, Identity(K::PublicAccount))]
     ), // financial.taxes
     fixed!(48, 64, 65_536, [(0, Identity(K::PublicAccount))]), // financial.public_budgets

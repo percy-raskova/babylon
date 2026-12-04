@@ -3,7 +3,7 @@
 //! encoding is chosen. The circuit's own published constants own the domain and
 //! schema version, so a wire bump cannot leave this walker behind.
 use super::{StorageError, MAX_BYTES};
-use crate::state_storage::layout;
+use crate::state_storage::{layout, tail};
 
 pub(super) const REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.v7\0";
 /// A register with a county review section.
@@ -142,9 +142,23 @@ impl StateParser<'_> {
         }
         Ok(())
     }
-    fn accounting(&mut self, lifecycle: bool) -> Result<(), StorageError> {
+    /// The public programs' tail, kept whole. The rules repeat the count of the public budgets.
+    fn public_tail(&mut self) -> Result<(), StorageError> {
+        let budgets = self
+            .sections
+            .iter()
+            .rev()
+            .find(|section| section.id == 48)
+            .and_then(|section| section.count)
+            .ok_or(StorageError::Framing)?;
+        let start = self.cursor.pos;
+        tail::walk(&mut self.cursor, budgets)?;
+        self.record(tail::SECTION, start, None);
+        Ok(())
+    }
+    fn accounting(&mut self, lifecycle: bool, extended: bool) -> Result<(), StorageError> {
         if !self.branch(23)? {
-            if lifecycle {
+            if lifecycle || extended {
                 return Err(StorageError::Framing);
             }
             return Ok(());
@@ -155,6 +169,9 @@ impl StateParser<'_> {
         self.recurring()?;
         for id in 39..=50 {
             self.rows(id)?;
+        }
+        if extended {
+            self.public_tail()?;
         }
         let start = self.cursor.pos;
         let time = self.cursor.tag(if lifecycle { &[2] } else { &[0, 1] })?;
@@ -177,13 +194,7 @@ impl StateParser<'_> {
         // The domain is NUL-terminated and followed by the published version.
         self.cursor.expect(&[0])?;
         let version = self.cursor.number(2)?;
-        let lifecycle = version
-            == usize::from(
-                babylon_material_circuit::MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION,
-            );
-        if !lifecycle && version != usize::from(STATE_VERSION) {
-            return Err(StorageError::Version);
-        }
+        let (lifecycle, extended) = versions(version)?;
         // The admitting catalog digest authenticates the definitions this frame
         // was encoded against; the definitions themselves live in the catalog.
         self.cursor.take(32)?;
@@ -211,8 +222,23 @@ impl StateParser<'_> {
         self.rows(60)?;
         self.rows(61)?;
         self.rows(65)?;
-        self.accounting(lifecycle)?;
+        self.accounting(lifecycle, extended)?;
         self.cursor.done()
+    }
+}
+/// Whether a state of this version carries the lifecycle section and the public programs' tail.
+fn versions(version: usize) -> Result<(bool, bool), StorageError> {
+    use babylon_material_circuit::{
+        MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION as LIFECYCLE_PROGRAMS,
+        MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION as LIFECYCLE,
+        MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION as PROGRAMS,
+    };
+    match u16::try_from(version).map_err(|_| StorageError::Version)? {
+        STATE_VERSION => Ok((false, false)),
+        LIFECYCLE => Ok((true, false)),
+        PROGRAMS => Ok((false, true)),
+        LIFECYCLE_PROGRAMS => Ok((true, true)),
+        _ => Err(StorageError::Version),
     }
 }
 /// The complete v24 lifecycle extension owns its declared byte length. A truncated row
@@ -388,6 +414,23 @@ mod lifecycle_tests {
             super::lifecycle_section(&mut Cursor::new(&frame(size, &body))),
             Err(StorageError::Count)
         ));
+    }
+
+    #[test]
+    fn a_tax_section_of_262144_rows_is_admitted_and_one_more_refused() {
+        for (count, admitted) in [(262_144_u32, true), (262_145, false)] {
+            let mut bytes = count.to_be_bytes().to_vec();
+            bytes.resize(4 + 262_145 * 84, 0);
+            let mut parser = StateParser {
+                cursor: Cursor::new(&bytes),
+                sections: Vec::new(),
+            };
+            let walked = parser.rows(47);
+            assert_eq!(walked.is_ok(), admitted, "{count} tax rows");
+            if !admitted {
+                assert!(matches!(walked, Err(StorageError::Count)));
+            }
+        }
     }
 
     #[test]

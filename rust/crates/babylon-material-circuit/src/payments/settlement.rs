@@ -235,8 +235,13 @@ pub(crate) fn validate(
     validate_member_budgets(state, economy)?;
     validate_opening_shifts(&snapshot.shifts, state.period, &sites, &households)?;
     let unfunded = validate_delivery_purchases(catalog, state, &economy.book)?;
+    // Each advance on an equipment order is one principal more than the orders (PER-379).
+    let advances = crate::equipment::advance::validate(state)?;
     if snapshot.purchases.len() + unfunded
-        != state.orders.len() + state.final_demand_orders.len() + state.service_orders.len()
+        != state.orders.len()
+            + state.final_demand_orders.len()
+            + state.service_orders.len()
+            + advances
     {
         return Err(MaterialCircuitError::PurchaseInvariant);
     }
@@ -451,8 +456,17 @@ pub(crate) fn settle_deliveries(
         if order.shipped == 0 && economy.book.purchase(id).is_err() {
             continue;
         }
-        if order.lost > economy.book.purchase(id)?.refunded {
+        let refunded = economy.book.purchase(id)?.refunded;
+        if order.lost > refunded {
             transfers.push(economy.book.refund_purchase(id, order.lost)?.transfer);
+            // The advance of the units lost comes back from the maker (PER-379).
+            crate::equipment::advance::pay_back_lost(
+                &mut economy.book,
+                order,
+                order.lost - refunded,
+                state.period,
+                transfers,
+            )?;
         }
         if order.delivered > economy.book.purchase(id)?.delivered {
             transfers.push(economy.book.settle_purchase(id, order.delivered)?.transfer);

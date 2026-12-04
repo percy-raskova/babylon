@@ -3375,7 +3375,8 @@ fn count_parts_beside_the_mend(parts: Parts) {
 
 /// One run of the count under `COUNT_PARTS`, a list of the numbers of the rules asked for ("" for the mend
 /// alone, "3" for the cash rule, "1,3" for two, "5" for equipment without the opening's ceiling,
-/// "6" for equipment from realized surplus, "7" for public budgets that follow receipts), for `COUNT_PERIODS` periods (13 when absent). It asserts what
+/// "6" for equipment from realized surplus, "7" for public budgets that follow receipts, "8" for an advance on
+/// equipment at the order, "9" for a budget for each need of a household), for `COUNT_PERIODS` periods (13 when absent). It asserts what
 /// `count_closes` asserts and that the money total of every close is equal.
 #[test]
 #[ignore = "one run of the rebuilt country under the mend and the rules COUNT_PARTS names"]
@@ -3395,7 +3396,9 @@ fn the_mended_country_counts_the_parts_asked_for() {
             "5" => Parts::NO_CEILING,
             "6" => Parts::FROM_SURPLUS,
             "7" => Parts::BUDGETS_FOLLOW_RECEIPTS,
-            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 7"),
+            "8" => Parts::EQUIPMENT_ADVANCE,
+            "9" => Parts::NEED_BUDGET,
+            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 9"),
         });
     }
     let periods = std::env::var("COUNT_PERIODS").map_or(13, |text| {

@@ -4,6 +4,7 @@
 //! rises to the first level at which the two are equal, every buyer pays that price, and the seller
 //! keeps the difference. The rule is one pure function over exact integers.
 
+pub(crate) mod budget;
 mod ladder;
 mod limit;
 mod rule;

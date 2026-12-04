@@ -60,6 +60,14 @@ const EQUIPMENT_FROM_SURPLUS_CATALOG_SCHEMA_VERSION: u16 = 20;
 /// versions of PER-379 and before every other version, then every byte the same catalog writes without it.
 const BUDGETS_FOLLOW_RECEIPTS_CATALOG_SCHEMA_VERSION: u16 = 21;
 
+/// An advance on equipment at the order (PER-379): a market policy that sets the flag writes this version after
+/// 21 and before every other version, then every byte the same catalog writes without it.
+const EQUIPMENT_ADVANCE_CATALOG_SCHEMA_VERSION: u16 = 22;
+
+/// A budget for each need (PER-378): a market policy that sets the flag writes this version after 22 and before
+/// every other version, then every byte the same catalog writes without it.
+const NEED_BUDGET_CATALOG_SCHEMA_VERSION: u16 = 23;
+
 fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
     catalog
         .market_clearing
@@ -339,6 +347,14 @@ fn append_tail_versions(
             (
                 policy.public_budgets_follow_receipts,
                 BUDGETS_FOLLOW_RECEIPTS_CATALOG_SCHEMA_VERSION,
+            ),
+            (
+                policy.equipment_advance_at_order,
+                EQUIPMENT_ADVANCE_CATALOG_SCHEMA_VERSION,
+            ),
+            (
+                policy.households_budget_each_need,
+                NEED_BUDGET_CATALOG_SCHEMA_VERSION,
             ),
         ] {
             if asked {

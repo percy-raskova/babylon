@@ -127,10 +127,15 @@ fn commodity(policy: &NationalGamePolicy, key: &str, quantity: u64) -> Result<Co
 }
 
 /// The products that clear by price, in the policy's order of paying: `None` for a policy with no order
-/// (schema 7 and earlier). No wants (stage 5), no plans from spare money and no adjustment rule: the
-/// country bench turns rules on itself.
+/// (schema 7 and earlier). No wants (stage 5); no plans from spare money and no adjustment rule unless the
+/// scenario asks for the adjusted economy (`[economy_adjustment]`, PER-371). The country bench turns rules
+/// on itself.
 pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<MarketClearingPolicy>> {
     let Some(order) = &policy.markets.paying_order else {
+        // Admission lets the setting through under schema 8 only, where the order is always written.
+        if policy.economy_adjustment {
+            return Err(NationalOpeningError::Policy);
+        }
         return Ok(None);
     };
     let paying_order = order
@@ -143,7 +148,7 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
             Ok((good.good_id, good.unit_id))
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok(Some(MarketClearingPolicy {
+    let mut clearing = MarketClearingPolicy {
         paying_order,
         household_wants: vec![],
         plans_from_spare_money: false,
@@ -162,7 +167,11 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: vec![],
-    }))
+    };
+    if policy.economy_adjustment {
+        super::adjusted::adjust_market_clearing(&mut clearing);
+    }
+    Ok(Some(clearing))
 }
 
 /// The scale an account's want row carries: a luxury of an account named in the luxury scales has

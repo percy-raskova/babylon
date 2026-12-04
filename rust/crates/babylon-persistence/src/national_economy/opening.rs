@@ -2,6 +2,7 @@
 //! This module owns no mutable runtime or filesystem fallback.
 
 mod actors;
+mod adjusted;
 
 mod cash;
 
@@ -40,6 +41,7 @@ mod build;
 
 mod detail;
 
+pub use adjusted::{adjust_market_clearing, ADJUSTED_EQUIPMENT_MAKERS, ADJUSTMENT_RULES};
 use build::{amount, quantity, sum_amount, ActorContext, Builder, Result};
 pub use build::{
     build_national_opening, NationalOpening, NationalOpeningError, NationalOpeningPolicy,

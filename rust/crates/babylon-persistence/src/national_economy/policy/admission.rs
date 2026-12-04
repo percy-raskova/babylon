@@ -72,6 +72,7 @@ struct RawPolicy {
     opening_custom: Option<RawOpeningCustom>,
     equipment_ways: Option<RawEquipmentWays>,
     class_hypergraph: Option<RawClassHypergraph>,
+    economy_adjustment: Option<RawEconomyAdjustment>,
     counterpart: BTreeMap<String, RawProfile>,
     dependency: RawDependency,
 }
@@ -330,6 +331,24 @@ struct RawClassHypergraph {
     enabled: bool,
 }
 
+/// The `[economy_adjustment]` table as written (PER-371): the one campaign setting of the adjusted economy.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawEconomyAdjustment {
+    enabled: bool,
+}
+
+/// Whether the adjusted economy is asked for: the table is admitted under schema 8 only.
+fn economy_adjustment(raw: Option<RawEconomyAdjustment>, trades: TradeSet) -> Result<bool, Error> {
+    let Some(raw) = raw else {
+        return Ok(false);
+    };
+    if trades != TradeSet::Twelve {
+        return Err(Error::Profile("economy_adjustment".to_owned()));
+    }
+    Ok(raw.enabled)
+}
+
 /// The most makers a process may be given a way to.
 const MOST_EQUIPMENT_WAYS: u8 = 8;
 
@@ -489,6 +508,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         opening_custom: keys.opening_custom,
         equipment_ways: equipment_ways(raw.equipment_ways.take(), trades)?,
         class_hypergraph: raw.class_hypergraph.is_some_and(|table| table.enabled),
+        economy_adjustment: economy_adjustment(raw.economy_adjustment.take(), trades)?,
         map_basis: keys.map_basis,
         counterparts,
         dependency,

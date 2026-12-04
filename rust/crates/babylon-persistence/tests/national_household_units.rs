@@ -3344,6 +3344,89 @@ fn captured_with_ways(makers: u8) -> (CapturedEconomicCatalog, Census) {
     (catalog, census)
 }
 
+/// What a side file writes in its `[economy_adjustment]` table (PER-371).
+#[derive(Clone, Copy)]
+enum Adjustment {
+    On,
+    Off,
+}
+
+/// The rebuilt country read with its side file and an `[economy_adjustment]` table after it (PER-371).
+fn captured_with_adjustment(written: Adjustment) -> CapturedEconomicCatalog {
+    let enabled = matches!(written, Adjustment::On);
+    let mut side = OPENING_CUSTOM.to_vec();
+    side.extend_from_slice(format!("\n[economy_adjustment]\nenabled = {enabled}\n").as_bytes());
+    let input = economic_catalog::national_catalog_input_for(&joined_with(&side))
+        .expect("the defines, the side file and the setting parse");
+    CapturedEconomicCatalog::capture_national_campaign(input, campaign())
+        .expect("the national campaign")
+}
+
+/// The rules the setting of PER-371 asks for, as the bench names them: parts 1, 2, 3, 4, 5, 8, 9 and 10.
+fn adjusted_parts() -> Parts {
+    Parts::ANY_MAKER
+        .and(Parts::PAID_AT_DELIVERY)
+        .and(Parts::FREE_CASH)
+        .and(Parts::FOLLOW_LABOUR)
+        .and(Parts::NO_CEILING)
+        .and(Parts::EQUIPMENT_ADVANCE)
+        .and(Parts::NEED_BUDGET)
+        .and(Parts::EQUIPMENT_FUND)
+}
+
+/// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
+/// with parts 1, 2, 3, 4, 5, 8, 9 and 10, and its supply ways are those of `[equipment_ways] makers = 3`.
+#[test]
+fn the_setting_asks_what_the_mended_bench_asks() {
+    let (ways, _census) = captured_with_ways(3);
+    let adjusted = captured_with_adjustment(Adjustment::On);
+    let (ways, adjusted) = (ways.opening(), adjusted.opening());
+    let set = RuleSet::CountryMended(adjusted_parts());
+    assert_eq!(
+        set.name(),
+        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund"
+    );
+    let bench = country_rules::market_policy(ways, set)
+        .expect("the bench builds its policy")
+        .expect("the rebuilt country clears by price");
+    assert!(
+        !bench.equipment_from_realized_surplus && !bench.public_budgets_follow_receipts,
+        "parts 6 and 7 are not asked for"
+    );
+    assert_eq!(bench.adjustments.len(), 7, "the seven rules of ADR314");
+    assert!(
+        adjusted.market_clearing.as_ref() == Some(&bench),
+        "the setting's policy is the bench's"
+    );
+    assert!(
+        adjusted.logistics.supplier_routes == ways.logistics.supplier_routes,
+        "the setting's supply ways are those of three makers"
+    );
+}
+
+/// PER-371: with the setting written off, the opening asks for no rule and has the ways the scenario gives it.
+#[test]
+fn the_setting_written_off_asks_for_nothing() {
+    let (plain, _census) = Scenario::TwelveTrades.captured();
+    let off = captured_with_adjustment(Adjustment::Off);
+    let (plain, off) = (plain.opening(), off.opening());
+    assert!(
+        off.market_clearing == plain.market_clearing,
+        "no rule is asked for"
+    );
+    let clearing = off
+        .market_clearing
+        .as_ref()
+        .expect("the rebuilt country clears by price");
+    assert!(clearing.adjustments.is_empty() && !clearing.plans_from_spare_money);
+    assert!(
+        off.logistics.supplier_routes == plain.logistics.supplier_routes,
+        "no supply way is added"
+    );
+    assert!(off.staffing == plain.staffing, "no member is added");
+    assert!(off.employment == plain.employment, "no term is added");
+}
+
 /// The count of thirteen periods under the mend with some of the four rules of PER-379 beside the mend alone.
 /// It asserts invariants only: no period refused, no account under zero (both in `count_closes`), money equal
 /// at every close of both runs, and no band of the first closes missed with the rules that is passed without

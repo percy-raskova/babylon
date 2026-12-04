@@ -3,6 +3,7 @@
 use super::country_bench::{BenchError, Parts, RuleSet};
 use babylon_material_circuit::{AdjustmentRule, GoodId, MarketClearingPolicy, UnitId};
 use babylon_persistence::economic_catalog::{EconomicCatalogError, EconomicOpening};
+use babylon_persistence::national_economy::ADJUSTMENT_RULES;
 use std::collections::BTreeMap;
 
 /// The seven products in the order a buyer's purse reaches them (price plan Task 8, decision 1).
@@ -120,14 +121,9 @@ pub fn rules_of(set: RuleSet) -> Vec<AdjustmentRule> {
             AdjustmentRule::OwnerRestart { outlay_periods: 2 },
             AdjustmentRule::GoodsStepDown,
         ],
-        RuleSet::Country | RuleSet::CountryMarketInputs | RuleSet::CountryMended(_) => vec![
-            AdjustmentRule::HiringWithinMeans,
-            AdjustmentRule::SeekingInPlace,
-            AdjustmentRule::StopWithoutPay,
-            AdjustmentRule::RestingPrice,
-            AdjustmentRule::OwnerRestart { outlay_periods: 2 },
-            AdjustmentRule::GoodsStepDown,
-            AdjustmentRule::CompaniesPassOn,
-        ],
+        // The opening's own list (PER-371): the setting of the adjusted economy asks for the same rules.
+        RuleSet::Country | RuleSet::CountryMarketInputs | RuleSet::CountryMended(_) => {
+            ADJUSTMENT_RULES.to_vec()
+        }
     }
 }

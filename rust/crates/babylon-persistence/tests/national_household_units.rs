@@ -66,6 +66,8 @@ mod money_by_holder;
 mod money_circuit;
 #[path = "support/plan_terms.rs"]
 mod plan_terms;
+#[path = "support/provider_plans.rs"]
+mod provider_plans;
 #[path = "support/public_accounts.rs"]
 mod public_accounts;
 #[path = "support/reproduction.rs"]

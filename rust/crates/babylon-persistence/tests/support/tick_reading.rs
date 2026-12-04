@@ -10,6 +10,7 @@ use super::household_accounts::Session;
 use super::money_by_holder::{self, HolderCarried, HolderFacts, HolderOpen};
 use super::money_circuit::{self, Carried, CircuitFacts, CircuitOpen};
 use super::plan_terms::{self, PlanFacts, PlanOpen, PriceBase};
+use super::provider_plans::ProviderFacts;
 use super::public_accounts;
 use super::where_it_stops::{self, StopsCarried, StopsOpen};
 use super::work_limits::{self, Customers, LimitFacts, RunOpen};
@@ -48,6 +49,7 @@ pub struct TickReaders {
     holders: HolderFacts,
     plans: PlanFacts,
     equipment: EquipmentFacts,
+    providers: ProviderFacts,
     carried: Carried,
     holders_carried: HolderCarried,
     stops_carried: StopsCarried,
@@ -113,11 +115,13 @@ fn residence_index(residence: &str) -> usize {
 impl TickReaders {
     /// Reads the opening and the catalog the tick runs under.
     pub fn read(opening: &EconomicOpening, catalog: &MaterialCatalog) -> Self {
+        let holders = HolderFacts::read(opening, catalog);
         Self {
+            providers: ProviderFacts::read(&holders, catalog),
             facts: Facts::read(opening, catalog),
             limits: LimitFacts::read(opening, catalog),
             circuit: CircuitFacts::read(opening, catalog),
-            holders: HolderFacts::read(opening, catalog),
+            holders,
             plans: PlanFacts::read(catalog),
             equipment: EquipmentFacts::read(catalog),
             carried: Carried::default(),
@@ -205,6 +209,7 @@ impl TickReaders {
                 public_accounts::line(state, stepped)
             ),
         ]);
+        reader(|| self.providers.close(&self.holders, stepped, state));
         reader(|| {
             money_by_holder::close(
                 &self.holders,

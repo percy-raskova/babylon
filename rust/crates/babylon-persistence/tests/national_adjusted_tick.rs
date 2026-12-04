@@ -19,6 +19,7 @@ use babylon_persistence::material_storage::{
     self, MaterialProvenance, OpeningRegister, MAX_STORED_MATERIAL_LOOKUP_DELTA_BYTES,
     MAX_STORED_MATERIAL_RECEIPT_BYTES, MAX_STORED_MATERIAL_REGISTER_BYTES,
 };
+use babylon_tick::company_graph;
 use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_staffing::{
     StaffingNodeBinding, EMPLOYED_POPULATION, RESERVE_POPULATION,
@@ -35,15 +36,21 @@ const DEFINES: &[u8] =
 const OPENING_CUSTOM: &[u8] =
     include_bytes!("../../../../content/scenarios/national-rebuilt/opening-custom.toml");
 
+/// The name of the plain run's session, and another: a run's course must not follow its session's name.
+const PLAIN_SESSION: &str = "adjusted/national-tick";
+const OTHER_SESSION: &str = "adjusted/tick-read";
+
 /// The periods of the count unless the run names its own: one quarter.
 const PERIODS: u64 = 13;
 
 fn session() -> MaterialReplaySession<HypergraphStore> {
-    session_and_domestic_sites().0
+    session_and_domestic_sites(PLAIN_SESSION).0
 }
 
 /// The session, and the workplaces of the counties (the bench's sellers: not abroad, not a dependency).
-fn session_and_domestic_sites() -> (MaterialReplaySession<HypergraphStore>, BTreeSet<SiteId>) {
+fn session_and_domestic_sites(
+    name: &str,
+) -> (MaterialReplaySession<HypergraphStore>, BTreeSet<SiteId>) {
     let mut text = DEFINES.to_vec();
     text.push(b'\n');
     text.extend_from_slice(OPENING_CUSTOM);
@@ -63,7 +70,7 @@ fn session_and_domestic_sites() -> (MaterialReplaySession<HypergraphStore>, BTre
         .collect();
     let live = captured
         .create_foundation(
-            ReplaySessionId::try_from("adjusted/national-tick").expect("session identity"),
+            ReplaySessionId::try_from(name).expect("session identity"),
             ReplaySeed::new(319),
         )
         .expect("the adjusted country builds the foundation")
@@ -353,7 +360,7 @@ fn close(
 #[ignore = "PER-371 step 6: the adjusted country on the real tick, about 45 seconds a period"]
 fn the_adjusted_country_runs_its_periods_on_the_tick() {
     let started = Instant::now();
-    let (mut live, domestic) = session_and_domestic_sites();
+    let (mut live, domestic) = session_and_domestic_sites(PLAIN_SESSION);
     let products = Products::of(live.catalog(), domestic);
     let opening_money = money(live.material().state());
     let (mut before, reserve) = people(&live);
@@ -401,6 +408,188 @@ fn the_adjusted_country_runs_its_periods_on_the_tick() {
         faults, 0,
         "money is the opening's and the receipts end people where the graph has them"
     );
+}
+
+/// Says where two periods' receipts part: for each family that differs, its lengths and its first rows that
+/// differ.
+macro_rules! parted_families {
+    ($lines:ident, $ours:ident, $theirs:ident, $($family:ident),+ $(,)?) => {
+        $(
+            $lines.extend(parted_family(
+                stringify!($family),
+                &$ours.$family,
+                &$theirs.$family,
+            ));
+        )+
+    };
+}
+
+fn parted_family<Row: PartialEq + std::fmt::Debug>(
+    family: &str,
+    ours: &[Row],
+    theirs: &[Row],
+) -> Option<String> {
+    if ours == theirs {
+        return None;
+    }
+    let at = ours
+        .iter()
+        .zip(theirs)
+        .position(|(ours, theirs)| ours != theirs);
+    Some(format!(
+        "PARTED {family}: {} rows and {} rows; first row that differs {at:?}: {:?} | {:?}",
+        ours.len(),
+        theirs.len(),
+        at.map(|at| &ours[at]),
+        at.map(|at| &theirs[at]),
+    ))
+}
+
+fn parted(ours: &MaterialTickReceipts, theirs: &MaterialTickReceipts) -> Vec<String> {
+    let mut lines = Vec::new();
+    parted_families!(
+        lines,
+        ours,
+        theirs,
+        agency_paid,
+        household_time,
+        household_lifecycle,
+        resident_workforce_attrition,
+        aid,
+        collections,
+        installation,
+        installation_decisions,
+        equipment_wear,
+        investment,
+        staffing_members,
+        member_labor_use,
+        public_budgets,
+        taxes,
+        distributions,
+        company_basis,
+        company_distributions,
+        contributions,
+        service_performance,
+        household_services,
+        service_markets,
+        service_outputs,
+        income,
+        household_demand,
+        household_consumption,
+        procurement,
+        production_plans,
+        prices,
+        money_transfers,
+        wage_accruals,
+        labor_use,
+        production,
+        dispatches,
+        losses,
+        arrivals,
+        deliveries,
+        realizations,
+        handling,
+        local_fulfillments,
+        local_transfers,
+        market_clearings,
+        household_wants,
+        household_tiers,
+        public_programs,
+        adjustments,
+    );
+    lines
+}
+
+/// Each company's weights of the four portfolios at the last close and the one its node holds as drawn.
+fn portfolios_drawn(live: &MaterialReplaySession<HypergraphStore>) -> Vec<([u16; 4], u64)> {
+    let graph = live.graph_session().graph();
+    let resolver = live.graph_session().stable_resolver();
+    let Some(register) = live.material().company_portfolios() else {
+        return Vec::new();
+    };
+    register
+        .companies
+        .iter()
+        .map(|row| {
+            let key = company_graph::company_key(resolver.scenario_scope(), row.company);
+            let StableElementKey::Node { local_name, .. } = &key else {
+                panic!("a company's subject is a node");
+            };
+            let node = resolver
+                .node_handle_by_local_name(local_name)
+                .expect("the company's node");
+            let drawn =
+                GraphSubstrate::node_attribute(graph, node, company_graph::SELECTED_PORTFOLIO)
+                    .expect("the portfolio drawn");
+            (
+                row.weights,
+                format!("{drawn:.0}").parse().expect("a whole portfolio"),
+            )
+        })
+        .collect()
+}
+
+/// Closes one period of a session and hands back its receipts.
+fn receipts_of(live: &mut MaterialReplaySession<HypergraphStore>) -> MaterialTickReceipts {
+    let identity = live.graph_session().session_identity().clone();
+    let actions = babylon_practice_contract::organizer_action_batch(
+        live.material().organizer_config().expect("the organizer"),
+        live.material()
+            .organizer_state()
+            .expect("current organizer"),
+        None,
+        identity,
+    )
+    .expect("an ordinary organizer period");
+    let tick = live
+        .prepare_advance(&actions)
+        .expect("the period is prepared");
+    let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
+        .expect("the period's receipts decode");
+    live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
+        Ok::<_, &str>(ReplayCommitDisposition::Committed)
+    })
+    .expect("the period publishes");
+    receipts
+}
+
+/// Two sessions of the same country and seed that differ in their names alone open the same, and are read
+/// side by side after it: each close's companies whose drawn portfolio differs, and the first row of each
+/// family of receipts that differs. A session's name keys every draw (ADR248), so the closes are read and not
+/// asserted. `BABYLON_TICK_PERIODS` sets the periods (three unless set).
+#[test]
+#[ignore = "PER-370: two sessions of the adjusted country side by side, about a minute and a half a period"]
+fn two_names_of_one_country_are_read_side_by_side() {
+    let periods = std::env::var("BABYLON_TICK_PERIODS").map_or(3, |text| {
+        text.parse()
+            .expect("BABYLON_TICK_PERIODS is a count of periods")
+    });
+    let mut ours = session_and_domestic_sites(PLAIN_SESSION).0;
+    let mut theirs = session_and_domestic_sites(OTHER_SESSION).0;
+    assert!(
+        ours.material().state() == theirs.material().state() && ours.catalog() == theirs.catalog(),
+        "a session's name changes nothing of its opening"
+    );
+    for period in 1..=periods {
+        let (first, second) = (receipts_of(&mut ours), receipts_of(&mut theirs));
+        let lines = parted(&first, &second);
+        let (drawn, other) = (portfolios_drawn(&ours), portfolios_drawn(&theirs));
+        let unlike: Vec<_> = drawn.iter().zip(&other).filter(|(a, b)| a != b).collect();
+        say(&format!(
+            "NAMES {period}: {} companies with weights; {} hold another portfolio or other weights under the other name; the first: {:?}",
+            drawn.len(),
+            unlike.len(),
+            unlike.first(),
+        ));
+        let same_state = ours.material().state() == theirs.material().state();
+        say(&format!(
+            "NAMES {period}: {} families differ, the same state after {same_state}",
+            lines.len()
+        ));
+        for line in &lines {
+            say(line);
+        }
+    }
 }
 
 /// The periods the stored-record test closes: by the third the country has wants, benefits, moves and a

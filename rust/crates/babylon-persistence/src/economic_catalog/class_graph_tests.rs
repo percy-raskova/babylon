@@ -157,6 +157,21 @@ fn read(graph: &HypergraphStore, edge: HyperedgeId, node: NodeId, field: &str) -
         .expect("every membership is written whole at the opening")
 }
 
+/// LUMPEN is the fourth relation; only it says whether its place was banded, and no place is
+/// banded before the first period.
+fn assert_opening_banding(graph: &HypergraphStore, edge: HyperedgeId, relation: f64) {
+    let banded = graph.hyperedge_attribute(edge, "class/banded").ok();
+    if (relation - 3.0).abs() < f64::EPSILON {
+        assert_eq!(
+            banded,
+            Some(0.0),
+            "no place is banded before the first period"
+        );
+    } else {
+        assert_eq!(banded, None, "only a LUMPEN hyperedge carries its banding");
+    }
+}
+
 #[test]
 #[allow(
     clippy::too_many_lines,
@@ -241,17 +256,7 @@ fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
             .hyperedge_attribute(edge, "class/relation")
             .expect("a class names its relation");
         let place = format!("{fips:05.0}");
-        // LUMPEN is the fourth relation; only it says whether its place was banded.
-        let banded = graph.hyperedge_attribute(edge, "class/banded").ok();
-        if (relation - 3.0).abs() < f64::EPSILON {
-            assert_eq!(
-                banded,
-                Some(0.0),
-                "no place is banded before the first period"
-            );
-        } else {
-            assert_eq!(banded, None, "only a LUMPEN hyperedge carries its banding");
-        }
+        assert_opening_banding(&graph, edge, relation);
         #[allow(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,

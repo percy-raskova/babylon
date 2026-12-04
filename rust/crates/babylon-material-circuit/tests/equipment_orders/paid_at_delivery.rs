@@ -1,7 +1,9 @@
 //! Part 2: the buyer's money leaves its cash when a maker sends the machines, not when the buyer orders them.
 
 use super::support::{self, Rules, World};
-use babylon_material_circuit::{CircuitAccounting, MaterialCircuitState};
+use babylon_material_circuit::{
+    AdjustmentReceipt, CircuitAccounting, DeliveryPaymentReceipt, MaterialCircuitState,
+};
 
 /// A buyer with cash for two machines that wants one, at a maker that has two.
 fn paying_at_delivery(local: bool) -> World {
@@ -140,4 +142,57 @@ fn with_any_maker_the_unsent_order_is_withdrawn_with_no_money_to_return() {
     assert_ne!(renewed.orders[0].order_id, ordered.orders[0].order_id);
     assert_eq!(support::cash(&renewed, support::buyer()), 40);
     assert_eq!(reserved(&renewed), (0, 0));
+}
+
+/// The fundings of a close: its receipts of equipment paid at delivery.
+fn fundings(world: &World, state: &MaterialCircuitState) -> Vec<DeliveryPaymentReceipt> {
+    babylon_material_circuit::advance_material_circuit(&world.catalog(), state)
+        .expect("the close")
+        .adjustments
+        .into_iter()
+        .filter_map(|row| match row {
+            AdjustmentReceipt::DeliveryPayment(paid) => Some(paid),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_machine_handed_over_has_the_receipt_of_its_funding() {
+    let world = paying_at_delivery(true);
+    // The close that places the order funds nothing: no maker was asked yet.
+    assert_eq!(fundings(&world, &world.state()), vec![]);
+    let ordered = close(&world, &world.state());
+    let paid = fundings(&world, &ordered);
+    assert_eq!(paid.len(), 1);
+    let row = paid[0];
+    assert_eq!(row.period, ordered.period);
+    assert_eq!(row.order_id, ordered.orders[0].order_id);
+    assert_eq!(
+        (row.buyer_site_id, row.maker_site_id),
+        (support::buyer(), support::maker(0))
+    );
+    assert_eq!((row.funded_units, row.sent_units), (1, 1));
+    assert_eq!(row.unit_price.micro_units(), 20);
+    assert_eq!(row.advance_per_unit.micro_units(), 0);
+}
+
+#[test]
+fn a_funding_the_maker_did_not_send_is_on_the_receipt_as_not_sent() {
+    let mut world = paying_at_delivery(false);
+    world.makers[0].stock = 0;
+    let ordered = close(&world, &world.state());
+    let paid = fundings(&world, &ordered);
+    assert_eq!(paid.len(), 1);
+    assert_eq!((paid[0].funded_units, paid[0].sent_units), (1, 0));
+    assert_eq!(paid[0].unit_price.micro_units(), 20);
+}
+
+#[test]
+fn without_the_flag_no_close_has_a_funding() {
+    let mut world = paying_at_delivery(true);
+    world.rules = Rules::default();
+    assert_eq!(fundings(&world, &world.state()), vec![]);
+    let ordered = close(&world, &world.state());
+    assert_eq!(fundings(&world, &ordered), vec![]);
 }

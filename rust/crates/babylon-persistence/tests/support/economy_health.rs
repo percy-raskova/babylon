@@ -1595,7 +1595,7 @@ pub fn rules_record(bench: &BenchReceipts<'_>) -> Value {
                 offers[1] += u64::from(r.planned_gain > 0);
             }
             // An advance paid back is no rule's row.
-            AdjustmentReceipt::AdvanceReturn(_) => {}
+            AdjustmentReceipt::AdvanceReturn(_) | AdjustmentReceipt::DeliveryPayment(_) => {}
         }
     }
     let rows = u64::try_from(bench.public_programs.len()).expect("few rows");

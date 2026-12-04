@@ -5,9 +5,9 @@ use super::InstallationReceipt;
 use super::InvestmentReceipt;
 use super::MaterialWorldError;
 use babylon_material_circuit::{
-    AccountId, AdjustmentReceipt, IncomeReceipt, MemberLaborUseReceipt, MoneyLocation,
-    MoneyTransferPurpose, MoneyTransferReceipt, OrderId, OutboundOrderId, ProductionReceipt,
-    SiteId, EQUIPMENT_ADVANCE_PARTS,
+    AccountId, AdjustmentReceipt, DeliveryPaymentReceipt, IncomeReceipt, MemberLaborUseReceipt,
+    MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrderId, OutboundOrderId,
+    ProductionReceipt, SiteId, EQUIPMENT_ADVANCE_PARTS,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -154,6 +154,26 @@ fn advance_is_lawful(
         }) == Some(amount)
 }
 
+/// A funding in the close its order was placed: between the order's parties, and its price with its advance
+/// is the order's price, the advance being the one reserved at the order (nothing where none was).
+fn funding_is_the_order_s(
+    row: &InvestmentReceipt,
+    paid: &DeliveryPaymentReceipt,
+    advance: Option<&MoneyTransferReceipt>,
+) -> bool {
+    let units = i128::from(row.admitted_units);
+    let advanced = advance.map_or(0, |m| m.credit.delta.micro_units());
+    (paid.buyer_site_id, paid.maker_site_id) == (row.site_id, row.supplier_site_id)
+        && paid.funded_units <= row.admitted_units
+        && units > 0
+        && paid.advance_per_unit.micro_units().checked_mul(units) == Some(advanced)
+        && paid
+            .unit_price
+            .micro_units()
+            .checked_add(paid.advance_per_unit.micro_units())
+            == Some(row.unit_price.micro_units())
+}
+
 /// The settlements that pay a maker the advance on an order placed in this period, by the advance's own
 /// identity and the maker: money a maker receives for goods it has not yet sold.
 pub(crate) fn advances(rows: &[InvestmentReceipt]) -> BTreeSet<(OutboundOrderId, SiteId)> {
@@ -237,17 +257,81 @@ pub(crate) fn with_returns(
     Ok(Some(explained))
 }
 
-/// The money of the period's equipment orders. Paid at the order, an order's whole price is reserved from
-/// its buyer when it is placed. Paid at delivery, nothing is reserved for it at the order beyond what a
-/// maker sends in the same close, and an advance, where one was paid, is reserved and settled whole.
+/// The fundings of equipment paid at delivery, by order. A row's money is exact: its buyer reserved its
+/// funded units at its price under the order's own principal, in as many postings as the close made, and
+/// the money of the units not sent went back to the buyer. More may go back in the same close only as whole
+/// units, for units lost on the way.
 ///
 /// # Errors
-/// `Wire` for an order whose money is not as its payment rule says.
+/// `Wire` for a row where equipment is paid at the order, two rows of one order, or money that is not the
+/// row's.
+fn fundings<'a>(
+    rows: &'a [AdjustmentReceipt],
+    money: &[MoneyTransferReceipt],
+    payment: EquipmentPayment,
+) -> Result<BTreeMap<OrderId, &'a DeliveryPaymentReceipt>> {
+    let mut funded = BTreeMap::new();
+    for row in rows {
+        let AdjustmentReceipt::DeliveryPayment(r) = row else {
+            continue;
+        };
+        if payment == EquipmentPayment::AtOrder || funded.insert(r.order_id, r).is_some() {
+            return Err(MaterialWorldError::Wire);
+        }
+        let id = OutboundOrderId::Delivery(r.order_id);
+        let reserve = MoneyLocation::PurchaseReserve(id);
+        let buyer = MoneyLocation::Cash(AccountId::Site(r.buyer_site_id));
+        let (mut reserved, mut refunded) = (0_i128, 0_i128);
+        for m in money {
+            let (sum, from, to) = match m.purpose {
+                MoneyTransferPurpose::PurchaseReservation(of) if of == id => {
+                    (&mut reserved, buyer, reserve)
+                }
+                MoneyTransferPurpose::PurchaseRefund(of) if of == id => {
+                    (&mut refunded, reserve, buyer)
+                }
+                _ => continue,
+            };
+            let amount = postings(m, from, to).ok_or(MaterialWorldError::Wire)?;
+            *sum = sum
+                .checked_add(amount)
+                .ok_or(MaterialWorldError::Arithmetic)?;
+        }
+        let price = r.unit_price.micro_units();
+        let of_units = |units: u64| {
+            price
+                .checked_mul(i128::from(units))
+                .ok_or(MaterialWorldError::Arithmetic)
+        };
+        let unsent = r
+            .funded_units
+            .checked_sub(r.sent_units)
+            .ok_or(MaterialWorldError::Wire)?;
+        let beyond = refunded
+            .checked_sub(of_units(unsent)?)
+            .ok_or(MaterialWorldError::Arithmetic)?;
+        if price <= 0 || reserved != of_units(r.funded_units)? || beyond < 0 || beyond % price != 0
+        {
+            return Err(MaterialWorldError::Wire);
+        }
+    }
+    Ok(funded)
+}
+
+/// The money of the period's equipment orders. Paid at the order, an order's whole price is reserved from
+/// its buyer when it is placed. Paid at delivery, an order's principal holds money only as the receipt of
+/// its funding says: the units funded at the price of one, which with the advance of a unit is the order's
+/// price; and an advance, where one was paid, is reserved and settled whole and is the receipt's.
+///
+/// # Errors
+/// `Wire` for an order whose money is not as its payment rule says, or a funding `fundings` refuses.
 pub(crate) fn validate_investment(
     rows: &[InvestmentReceipt],
+    adjustments: &[AdjustmentReceipt],
     money: &[MoneyTransferReceipt],
     payment: EquipmentPayment,
 ) -> Result<()> {
+    let funded = fundings(adjustments, money, payment)?;
     let principals: BTreeSet<_> = rows.iter().map(|r| r.order_id).collect();
     let records: BTreeSet<_> = if payment == EquipmentPayment::AtOrder {
         BTreeSet::new()
@@ -295,10 +379,11 @@ pub(crate) fn validate_investment(
                 MoneyLocation::PurchaseReserve(OutboundOrderId::Delivery(r.order_id)),
             )
         });
-        let at_order = reserved == Some(amount) && advance.is_none();
-        // Paid at delivery, the order's own principal holds the units a maker sent in this close, if any.
-        let at_delivery = reservations.contains_key(&r.order_id) == reserved.is_some()
-            && reserved.is_none_or(|sent| sent <= amount)
+        let funding = funded.get(&r.order_id);
+        let at_order = reserved == Some(amount) && advance.is_none() && funding.is_none();
+        // Paid at delivery, the order's own principal holds what the receipt of its funding says, if any.
+        let at_delivery = reservations.contains_key(&r.order_id) == funding.is_some()
+            && funding.is_none_or(|paid| funding_is_the_order_s(r, paid, advance.copied()))
             && advance.is_none_or(|m| advance_is_lawful(r, m, settlements.get(&record)));
         let lawful = match payment {
             EquipmentPayment::AtOrder => at_order,

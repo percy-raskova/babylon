@@ -29,6 +29,32 @@ pub enum AdjustmentReceipt {
     GoodsOffer(GoodsOfferReceipt),
     /// A maker paid back the advance of units of an equipment order that were withdrawn or lost (PER-379).
     AdvanceReturn(AdvanceReturnReceipt),
+    /// A buyer funded units of an equipment order paid at delivery, and what of them the maker sent (PER-379).
+    DeliveryPayment(DeliveryPaymentReceipt),
+}
+
+/// The money one buyer put behind one equipment order paid at delivery at one close. Before the makers
+/// send, the buyer reserves `funded_units` at `unit_price` under the order's own principal; after they have
+/// sent, the money of the units not sent returns to it, so the principal keeps `sent_units`. The price of a
+/// unit is the maker's price less `advance_per_unit`, which the buyer paid when it ordered.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DeliveryPaymentReceipt {
+    /// The period that closed.
+    pub period: u64,
+    /// The equipment order.
+    pub order_id: OrderId,
+    /// The maker, which is paid.
+    pub maker_site_id: SiteId,
+    /// The buyer, which pays.
+    pub buyer_site_id: SiteId,
+    /// The units the buyer's cash paid for before the makers sent.
+    pub funded_units: u64,
+    /// The units of those the maker sent: the rest were refunded.
+    pub sent_units: u64,
+    /// What the buyer reserved for one unit: the maker's price less the advance.
+    pub unit_price: Currency,
+    /// The advance of one unit, paid at the order; nothing where the order had none.
+    pub advance_per_unit: Currency,
 }
 
 /// The advance a maker paid back at one close on the units of one equipment order that were withdrawn from

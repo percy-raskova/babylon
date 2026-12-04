@@ -5,8 +5,9 @@ use super::{Currency, InvestmentReceipt, MaterialWorldError};
 use std::collections::BTreeSet;
 
 use babylon_material_circuit::{
-    AccountId, AdjustmentReceipt, AdvanceReturnReceipt, MoneyLocation, MoneyPosting,
-    MoneyTransferPurpose, MoneyTransferReceipt, OrderId, OutboundOrderId, ProcessId, SiteId,
+    AccountId, AdjustmentReceipt, AdvanceReturnReceipt, DeliveryPaymentReceipt, MoneyLocation,
+    MoneyPosting, MoneyTransferPurpose, MoneyTransferReceipt, OrderId, OutboundOrderId, ProcessId,
+    SiteId,
 };
 
 const BUYER: [u8; 32] = [1; 32];
@@ -102,15 +103,48 @@ const EVERY: [EquipmentPayment; 3] = [
 ];
 
 fn verdicts(money: &[MoneyTransferReceipt]) -> [bool; 3] {
-    EVERY.map(|payment| join::validate_investment(&[order()], money, payment).is_ok())
+    verdicts_with(&[], money)
+}
+
+fn verdicts_with(rows: &[AdjustmentReceipt], money: &[MoneyTransferReceipt]) -> [bool; 3] {
+    EVERY.map(|payment| join::validate_investment(&[order()], rows, money, payment).is_ok())
+}
+
+/// The buyer funded `funded` units of the order at `price` each, of which `sent` were sent, with `advance`
+/// paid on each at the order.
+fn funded(funded: u64, sent: u64, price: i128, advance: i128) -> AdjustmentReceipt {
+    AdjustmentReceipt::DeliveryPayment(DeliveryPaymentReceipt {
+        period: 1,
+        order_id: OrderId::from_bytes(ORDER),
+        maker_site_id: SiteId::from_bytes(MAKER),
+        buyer_site_id: SiteId::from_bytes(BUYER),
+        funded_units: funded,
+        sent_units: sent,
+        unit_price: Currency::from_micro_units(price),
+        advance_per_unit: Currency::from_micro_units(advance),
+    })
+}
+
+fn refunded(id: OutboundOrderId, amount: i128) -> MoneyTransferReceipt {
+    transfer(
+        MoneyTransferPurpose::PurchaseRefund(id),
+        MoneyLocation::PurchaseReserve(id),
+        cash(BUYER),
+        amount,
+    )
 }
 
 #[test]
-fn an_order_reserved_whole_is_paid_at_the_order_only() {
-    // Paid at delivery, the whole price in the order's principal is every unit sent in the same close.
-    assert_eq!(verdicts(&[reserved(principal(), 400)]), [true, true, true]);
+fn an_order_reserved_whole_is_paid_at_the_order_unless_its_funding_has_a_receipt() {
+    // With no receipt of a funding, the whole price in the order's principal is the order's own reservation.
+    assert_eq!(verdicts(&[reserved(principal(), 400)]), [true, false, true]);
+    // Paid at delivery, it is every unit funded and sent in the same close, and has its receipt.
     assert_eq!(
-        join::validate_investment(&[order()], &[], EquipmentPayment::AtOrder),
+        verdicts_with(&[funded(4, 4, 100, 0)], &[reserved(principal(), 400)]),
+        [false, true, true]
+    );
+    assert_eq!(
+        join::validate_investment(&[order()], &[], &[], EquipmentPayment::AtOrder),
         Err(MaterialWorldError::Wire)
     );
 }
@@ -121,12 +155,73 @@ fn an_order_with_nothing_reserved_is_paid_at_delivery_only() {
 }
 
 #[test]
-fn an_order_partly_funded_is_the_units_a_maker_sent() {
-    assert_eq!(verdicts(&[reserved(principal(), 200)]), [false, true, true]);
+fn an_order_partly_funded_is_exactly_the_units_of_its_receipt() {
+    let two = [reserved(principal(), 200)];
+    // Money in the order's principal that no receipt explains was accepted while it was under the price.
+    assert_eq!(verdicts(&two), [false, false, false]);
     assert_eq!(
-        verdicts(&[reserved(principal(), 401)]),
+        verdicts_with(&[funded(2, 2, 100, 0)], &two),
+        [false, true, true]
+    );
+    // Three funded, two sent: the third unit's money went back.
+    let back = [reserved(principal(), 300), refunded(principal(), 100)];
+    assert_eq!(
+        verdicts_with(&[funded(3, 2, 100, 0)], &back),
+        [false, true, true]
+    );
+    for (rows, money) in [
+        // Another number of units, or another price.
+        (vec![funded(3, 3, 100, 0)], two.to_vec()),
+        (vec![funded(2, 2, 90, 0)], two.to_vec()),
+        // The unit not sent was not refunded, or more went back than was not sent in whole units.
+        (vec![funded(3, 2, 100, 0)], vec![reserved(principal(), 300)]),
+        (
+            vec![funded(3, 2, 100, 0)],
+            vec![reserved(principal(), 300), refunded(principal(), 150)],
+        ),
+        // A receipt with no money, or two receipts of one order.
+        (vec![funded(2, 2, 100, 0)], vec![]),
+        (
+            vec![funded(1, 1, 100, 0), funded(1, 1, 100, 0)],
+            two.to_vec(),
+        ),
+    ] {
+        assert_eq!(verdicts_with(&rows, &money), [false, false, false]);
+    }
+}
+
+#[test]
+fn the_advance_at_delivery_is_the_one_paid_at_the_order() {
+    // Half the price advanced at the order; the two units sent cost the other half each.
+    let advance = [reserved(record(), 200), settled(record(), MAKER, 200)];
+    let money = [advance.as_slice(), &[reserved(principal(), 100)]].concat();
+    assert_eq!(
+        verdicts_with(&[funded(2, 2, 50, 50)], &money),
+        [false, true, true]
+    );
+    // The receipt names another advance than was paid, or a price that with the advance is not the order's.
+    for wrong in [funded(2, 2, 50, 40), funded(2, 2, 50, 0)] {
+        assert_eq!(verdicts_with(&[wrong], &money), [false, false, false]);
+    }
+    let dear = [advance.as_slice(), &[reserved(principal(), 120)]].concat();
+    assert_eq!(
+        verdicts_with(&[funded(2, 2, 60, 50)], &dear),
         [false, false, false]
     );
+}
+
+#[test]
+fn a_funding_where_equipment_is_paid_at_the_order_is_refused() {
+    // An order of an earlier period, funded in this one: no investment row, only the receipt and its money.
+    let money = [reserved(principal(), 200)];
+    let verdict =
+        |payment| join::validate_investment(&[], &[funded(2, 2, 100, 0)], &money, payment);
+    assert_eq!(
+        verdict(EquipmentPayment::AtOrder),
+        Err(MaterialWorldError::Wire)
+    );
+    assert_eq!(verdict(EquipmentPayment::AtDelivery), Ok(()));
+    assert_eq!(verdict(EquipmentPayment::Either), Ok(()));
 }
 
 #[test]

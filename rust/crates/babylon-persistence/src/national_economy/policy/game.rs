@@ -88,6 +88,8 @@ pub struct NationalGamePolicy {
     /// The makers of machines a home process that buys at home gets a supply way to (`[equipment_ways]`,
     /// PER-379): `Some` only under schema 8 and only where the scenario sets it; else the dealt maker alone.
     pub equipment_ways: Option<u8>,
+    /// Whether the opening seeds the class hypergraph of ADR342 (`[class_hypergraph]`); off when absent.
+    pub class_hypergraph: bool,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
 }

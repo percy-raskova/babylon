@@ -1,6 +1,7 @@
 //! Immutable resident-to-workplace joins; mutable people live only in the graph.
 use super::MaterialStaffingError;
 use babylon_graph::stable_element::StableElementKey;
+use babylon_material_circuit::FinalDemandPrincipalId;
 use babylon_material_circuit::MaterialCatalog;
 use babylon_material_circuit::MaterialCircuitState;
 use babylon_material_circuit::{
@@ -98,9 +99,37 @@ fn admit_key(subject: &StableElementKey) -> Result<(), MaterialStaffingError> {
     Ok(())
 }
 
+/// One resident household account and the `HOUSEHOLD` node that stands for it in the graph.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HouseholdNodeBinding {
+    principal: FinalDemandPrincipalId,
+    subject: StableElementKey,
+}
+impl HouseholdNodeBinding {
+    /// Bind one household account to its graph node.
+    /// # Errors
+    /// Refuses a key that is not a node key.
+    pub fn try_new(
+        principal: FinalDemandPrincipalId,
+        subject: StableElementKey,
+    ) -> Result<Self, MaterialStaffingError> {
+        admit_key(&subject)?;
+        Ok(Self { principal, subject })
+    }
+    #[must_use]
+    pub const fn principal(&self) -> FinalDemandPrincipalId {
+        self.principal
+    }
+    #[must_use]
+    pub const fn subject(&self) -> &StableElementKey {
+        &self.subject
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StaffingComposition {
     bindings: Vec<StaffingNodeBinding>,
+    households: Vec<HouseholdNodeBinding>,
 }
 impl StaffingComposition {
     /// One workplace memory, one owner for each member, and one unit per site.
@@ -149,7 +178,32 @@ impl StaffingComposition {
                 return Err(StaffingError::RowLimit.into());
             }
         }
-        Ok(Self { bindings })
+        Ok(Self {
+            bindings,
+            households: vec![],
+        })
+    }
+    /// Name the graph node of each resident household, in principal order.
+    ///
+    /// Staffing never reads these; the class reading of ADR342 places receipts on them.
+    /// # Errors
+    /// Refuses a principal or a node named twice.
+    pub fn with_households(
+        mut self,
+        mut households: Vec<HouseholdNodeBinding>,
+    ) -> Result<Self, MaterialStaffingError> {
+        households.sort_unstable_by_key(|row| row.principal);
+        let mut nodes = BTreeSet::new();
+        for (index, row) in households.iter().enumerate() {
+            if index > 0 && households[index - 1].principal == row.principal {
+                return Err(MaterialStaffingError::DuplicateNode);
+            }
+            if !nodes.insert(row.subject.canonical_bytes()?) {
+                return Err(MaterialStaffingError::DuplicateNode);
+            }
+        }
+        self.households = households;
+        Ok(self)
     }
     /// Admit a deliberately unstaffed inventory boundary.
     /// # Errors
@@ -171,10 +225,18 @@ impl StaffingComposition {
         {
             return Err(MaterialStaffingError::InventoryHasLabor);
         }
-        Ok(Self { bindings: vec![] })
+        Ok(Self {
+            bindings: vec![],
+            households: vec![],
+        })
     }
     #[must_use]
     pub fn bindings(&self) -> &[StaffingNodeBinding] {
         &self.bindings
+    }
+    /// The household nodes, in principal order; empty unless the opening named them.
+    #[must_use]
+    pub fn households(&self) -> &[HouseholdNodeBinding] {
+        &self.households
     }
 }

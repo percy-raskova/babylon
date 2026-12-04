@@ -144,6 +144,17 @@ pub(super) fn national_county_review_rules(graph: NationalGraph) -> Vec<u8> {
 
 pub(super) const COMPANY_STRUCTURE: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure-companies.bscn");
+/// The company declarations with the class hypergraph's types and fields (ADR342).
+pub(super) const CLASS_STRUCTURE: &[u8] =
+    include_bytes!("../../../../../content/scenarios/national/structure-companies-class.bscn");
+/// The company graph's declarations: with the class hypergraph's exactly when the setting is on.
+pub(super) const fn company_structure(class_hypergraph: bool) -> &'static [u8] {
+    if class_hypergraph {
+        CLASS_STRUCTURE
+    } else {
+        COMPANY_STRUCTURE
+    }
+}
 const NATIONAL_STRUCTURE: &[u8] =
     include_bytes!("../../../../../content/scenarios/national/structure.bscn");
 pub(super) fn national_material_rules(graph: NationalGraph) -> Vec<u8> {
@@ -170,6 +181,13 @@ pub(super) fn capture_company_graph(input: &mut EconomicCatalogInput) {
             .iter()
             .any(|r| r.kind() == kind && r.bytes() == expected)
     };
+    // The class setting lives in the policy; an unreadable policy is refused at admission.
+    let class_hypergraph = input
+        .sources
+        .iter()
+        .find(|r| r.kind() == Kind::NationalGamePolicy)
+        .and_then(|r| NationalGamePolicy::from_captured_bytes(r.bytes()).ok())
+        .is_some_and(|policy| policy.class_hypergraph);
     if matches(Kind::GraphDeclarations, NATIONAL_STRUCTURE)
         && matches(
             Kind::Rules,
@@ -181,7 +199,7 @@ pub(super) fn capture_company_graph(input: &mut EconomicCatalogInput) {
                 Kind::GraphDeclarations => {
                     *source = SourceArtifact::capture(
                         Kind::GraphDeclarations,
-                        COMPANY_STRUCTURE.to_vec(),
+                        company_structure(class_hypergraph).to_vec(),
                     );
                 }
                 Kind::Rules => {

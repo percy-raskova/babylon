@@ -198,8 +198,8 @@ fn check_inputs(
     roster::validate_roster(config, roster)?;
     roster::check_facts_shape(config, facts)?;
     for crew in &facts.crews {
-        if roster.crew_at_work(crew.crew) != crew.opening_at_work
-            || roster.crew_seeking(crew.crew) != crew.opening_seeking
+        if roster.engine_at_work(crew.crew) != crew.opening_at_work
+            || roster.engine_seeking(crew.crew) != crew.opening_seeking
         {
             return Err(CountyReviewError::RosterEngineMismatch);
         }

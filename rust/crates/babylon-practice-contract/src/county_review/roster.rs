@@ -5,6 +5,7 @@
 //! group.
 use std::collections::BTreeMap;
 
+use super::away;
 use super::split;
 use super::split::Ties;
 use super::types::{
@@ -94,13 +95,13 @@ impl BandPlace {
 }
 
 /// Households of one position, and the reached among them.
-type Table = BTreeMap<PositionKey, (u64, u64)>;
+pub(super) type Table = BTreeMap<PositionKey, (u64, u64)>;
 
-fn checked_add(a: u64, b: u64) -> Result<u64, CountyReviewError> {
+pub(super) fn checked_add(a: u64, b: u64) -> Result<u64, CountyReviewError> {
     a.checked_add(b).ok_or(CountyReviewError::Arithmetic)
 }
 
-fn checked_sub(a: u64, b: u64) -> Result<u64, CountyReviewError> {
+pub(super) fn checked_sub(a: u64, b: u64) -> Result<u64, CountyReviewError> {
     a.checked_sub(b).ok_or(CountyReviewError::Arithmetic)
 }
 
@@ -577,6 +578,7 @@ pub fn opening_roster(
         period: 0,
         groups: opening_groups(config),
         rows,
+        away: Vec::new(),
     })
 }
 
@@ -730,6 +732,7 @@ pub fn opening_roster_from_rows(
         period: 0,
         groups: opening_groups(config),
         rows,
+        away: Vec::new(),
     })
 }
 
@@ -810,7 +813,7 @@ pub fn validate_roster(
             return Err(CountyReviewError::GroupHouseholdsMismatch);
         }
     }
-    Ok(())
+    away::validate_away(config, roster)
 }
 
 impl Roster {
@@ -902,7 +905,7 @@ impl Roster {
 
 /// A step of the period: who is taken, from where, and what they become.
 #[derive(Debug, Clone, Copy)]
-enum Move {
+pub(super) enum Move {
     LeftAtWork,
     LeftSeeking,
     Hire,
@@ -1054,7 +1057,7 @@ fn take_level(
 }
 
 /// Applies one step to `people` persons, one household at a time, level by level.
-fn apply_step(
+pub(super) fn apply_step(
     table: &mut Table,
     people: u64,
     step: Move,
@@ -1068,7 +1071,7 @@ fn apply_step(
     Ok(())
 }
 
-fn table_sum(
+pub(super) fn table_sum(
     table: &Table,
     figure: impl Fn(&PositionKey) -> u16,
 ) -> Result<u64, CountyReviewError> {
@@ -1101,6 +1104,11 @@ fn roll_crew(
     {
         return Err(CountyReviewError::RosterEngineMismatch);
     }
+    leave_crew(table, crewless)
+}
+
+/// Moves a crew's rows left with nobody in the labor force to `crewless`.
+fn leave_crew(table: &mut Table, crewless: &mut Table) -> Result<(), CountyReviewError> {
     let out_of_work: Vec<PositionKey> = table
         .keys()
         .filter(|k| k.at_work == 0 && k.seeking == 0)
@@ -1178,7 +1186,7 @@ pub(super) fn check_facts_shape(
             .enumerate()
             .all(|(i, f)| u32::try_from(i) == Ok(f.group));
     if crews_in_order && groups_in_order {
-        Ok(())
+        away::check_moves(config, &facts.moves)
     } else {
         Err(CountyReviewError::FactsShape)
     }
@@ -1229,9 +1237,18 @@ pub fn roll_forward_with(
         };
         add_households(table, row.key, row.households, row.reached)?;
     }
-    for (table, crew_facts) in by_crew.iter_mut().zip(&facts.crews) {
-        roll_crew(table, &mut crewless, crew_facts, placement)?;
-    }
+    let away = if roster.away.is_empty() && facts.moves.is_empty() {
+        for (table, crew_facts) in by_crew.iter_mut().zip(&facts.crews) {
+            roll_crew(table, &mut crewless, crew_facts, placement)?;
+        }
+        Vec::new()
+    } else {
+        let away = away::roll_with_moves(&mut by_crew, roster, facts, placement)?;
+        for table in &mut by_crew {
+            leave_crew(table, &mut crewless)?;
+        }
+        away
+    };
     let mut groups = roster.groups.clone();
     for ((index, group), group_facts) in groups.iter_mut().enumerate().zip(&facts.groups) {
         shrink_group(&mut crewless, index_u32(index)?, group, group_facts)?;
@@ -1251,6 +1268,7 @@ pub fn roll_forward_with(
                 reached,
             })
             .collect(),
+        away,
     };
     validate_roster(config, &rolled)?;
     Ok(rolled)

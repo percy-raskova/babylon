@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 
 /// Current wire schema.
 pub const COUNTY_REVIEW_SCHEMA_VERSION: u32 = 1;
+/// Wire schema of a state that holds people working away from their home crew, or a close that moved
+/// some. A state with neither keeps the current schema and its bytes.
+pub const COUNTY_REVIEW_MOVES_SCHEMA_VERSION: u32 = 2;
 /// Largest number of groups, crews or roster rows.
 pub const COUNTY_REVIEW_MAX_ROWS: usize = 65_536;
 
@@ -66,6 +69,12 @@ pub enum CountyReviewError {
     CrewGroupMismatch,
     /// A group's rows do not sum to its households.
     GroupHouseholdsMismatch,
+    /// The people working away are not sorted by home and host crew and unique, or a row is empty or
+    /// names one crew twice.
+    AwayNotCanonical,
+    /// The moves of a close are not sorted by the crew left and the host and unique, or a move is of
+    /// nobody or names one crew twice.
+    MovesNotCanonical,
     /// The roster does not follow the engine's sums.
     RosterEngineMismatch,
     /// The facts do not hold one entry for every configured crew and group, in order.
@@ -274,6 +283,33 @@ pub struct RosterGroup {
     pub departed_units: u64,
 }
 
+/// People of one crew's households whom the engine counts with another crew: they left the people
+/// looking for work and were taken on there. Their households keep their rows under the home crew.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AwayRow {
+    /// Index of the crew their households stand under.
+    pub home: u32,
+    /// Index of the crew the engine counts them with.
+    pub host: u32,
+    /// Of them, the people at work at the host.
+    pub at_work: u64,
+    /// Of them, the people the host laid off, who look for work there.
+    pub seeking: u64,
+}
+
+/// People who left one crew's people looking for work at a close and were taken on by another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CrewMove {
+    /// Index of the crew whose people looking for work they left.
+    pub from: u32,
+    /// Index of the crew that took them on.
+    pub host: u32,
+    /// How many persons.
+    pub persons: u64,
+}
+
 /// The table of positions. Rows are sorted by key, unique, and hold households.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -284,6 +320,9 @@ pub struct Roster {
     pub groups: Vec<RosterGroup>,
     /// The positions.
     pub rows: Vec<RosterRow>,
+    /// The people working away, sorted by home and host crew and unique. Not written when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub away: Vec<AwayRow>,
 }
 
 /// What the engine reports for one crew in one period.
@@ -307,9 +346,9 @@ pub struct CrewPeriodFacts {
     pub hires: u64,
     /// People laid off.
     pub separations: u64,
-    /// People at work after the changes.
+    /// People at work after the changes and the close's moves.
     pub closing_at_work: u64,
-    /// People looking for work after the changes.
+    /// People looking for work after the changes and the close's moves.
     pub closing_seeking: u64,
 }
 
@@ -350,6 +389,10 @@ pub struct CountyPeriodFacts {
     pub crews: Vec<CrewPeriodFacts>,
     /// One entry for every configured group, in the config's order.
     pub groups: Vec<GroupPeriodFacts>,
+    /// The close's moves between crews, sorted by the crew left and the host and unique. Not written
+    /// when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub moves: Vec<CrewMove>,
     /// The county's cash.
     #[serde(with = "super::decimal")]
     pub cash_micros: i128,

@@ -1,4 +1,5 @@
 use super::cut;
+use super::follow;
 use super::programs;
 use super::CapitalContributionReceipt;
 use super::DistributionReceipt;
@@ -60,6 +61,7 @@ pub(crate) struct FinancialClose {
 }
 impl FinancialClose {
     pub(crate) fn opening(
+        catalog: &MaterialCatalog,
         state: &mut MaterialCircuitState,
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
@@ -73,7 +75,7 @@ impl FinancialClose {
             contributions: vec![],
         };
         result.contribute(state, costs, movements)?;
-        result.public_funding(state, costs, movements)?;
+        result.public_funding(catalog, state, costs, movements)?;
         Ok(result)
     }
     fn contribute(
@@ -128,6 +130,7 @@ impl FinancialClose {
     }
     fn public_funding(
         &mut self,
+        catalog: &MaterialCatalog,
         state: &mut MaterialCircuitState,
         costs: &mut CostClose,
         movements: &mut Vec<MoneyTransferReceipt>,
@@ -138,6 +141,7 @@ impl FinancialClose {
             CircuitAccounting::PhysicalControl => return Ok(()),
         };
         let period = state.period;
+        let follows = follow::applies(catalog, period);
         let dues_of = group_by_payer(dues);
         let CircuitAccounting::Monetary(e) = &mut state.accounting else {
             return Ok(());
@@ -158,6 +162,9 @@ impl FinancialClose {
                 movements: &mut *movements,
             };
             match budget.rule {
+                PublicSpendingRule::CappedInOrder if follows => {
+                    self.fund_from_receipts(&mut run, rows, budget.period_cap, free)?;
+                }
                 PublicSpendingRule::CappedInOrder => {
                     self.fund_capped(&mut run, rows, budget.period_cap.min(free))?;
                 }
@@ -181,8 +188,47 @@ impl FinancialClose {
         for r in rows {
             let amount = r.amount_per_period.min(remaining);
             remaining = super::sub(remaining, amount)?;
-            self.pay_public(run, r, amount)?;
+            self.pay_public(run, r, r.amount_per_period, amount)?;
         }
+        Ok(())
+    }
+    /// Budgets follow receipts (PER-380): the budget is offered whole to the rows, each its share of the rows'
+    /// amounts, and the rows are paid in their order what the free cash still covers. A row's receipt asks for
+    /// its standing amount, or for the offer where that is more.
+    fn fund_from_receipts(
+        &mut self,
+        run: &mut FundingRun<'_>,
+        rows: &[PublicAllocation],
+        budget: Currency,
+        mut remaining: Currency,
+    ) -> Result<()> {
+        for (r, offer) in rows.iter().zip(follow::offers(budget, rows)?) {
+            let amount = offer.min(remaining);
+            remaining = super::sub(remaining, amount)?;
+            self.pay_public(run, r, r.amount_per_period.max(offer), amount)?;
+        }
+        Ok(())
+    }
+    /// Budgets follow receipts (PER-380): under the flag each capped budget's cap becomes what its account
+    /// received in the period that closes, which the funding at the next open reads. Runs after the taxes and
+    /// the payouts of the close.
+    pub(crate) fn follow_receipts(
+        &self,
+        catalog: &MaterialCatalog,
+        state: &mut MaterialCircuitState,
+    ) -> Result<()> {
+        if !follow::asked_for(catalog) {
+            return Ok(());
+        }
+        let CircuitAccounting::Monetary(e) = &mut state.accounting else {
+            return Ok(());
+        };
+        let received = follow::received(
+            &self.taxes,
+            &self.distributions,
+            &self.company_distributions,
+        )?;
+        follow::write_budgets(&mut e.financial.public_budgets, &received);
         Ok(())
     }
     /// Standing rows and programs of one account, ranked together and cut in proportion.
@@ -215,7 +261,7 @@ impl FinancialClose {
         let paid = cut::cut_in_proportion(free, &ranked)?;
         for (claim, amount) in claims.iter().zip(paid) {
             match claim.source {
-                Source::Standing(r) => self.pay_public(run, r, amount)?,
+                Source::Standing(r) => self.pay_public(run, r, r.amount_per_period, amount)?,
                 Source::Program(receipt) => self.pay_program(run, receipt, amount)?,
             }
         }
@@ -252,6 +298,7 @@ impl FinancialClose {
         &mut self,
         run: &mut FundingRun<'_>,
         r: &PublicAllocation,
+        requested: Currency,
         paid: Currency,
     ) -> Result<()> {
         if paid > super::zero() {
@@ -270,9 +317,9 @@ impl FinancialClose {
             recipient: r.recipient,
             treatment: r.treatment,
             priority: r.priority,
-            requested: r.amount_per_period,
+            requested,
             paid,
-            unfunded: super::sub(r.amount_per_period, paid)?,
+            unfunded: super::sub(requested, paid)?,
         });
         Ok(())
     }

@@ -1,0 +1,289 @@
+//! Public budgets follow receipts (PER-380): what the funding at the open and the close share of the rule.
+//!
+//! A market policy that sets `public_budgets_follow_receipts` gives a public account that spends in order up
+//! to a cap a budget of what it received in the closed period before: the taxes collected for it and the
+//! payouts of the workplaces and companies it owns. The close writes that sum as the budget's `period_cap`, so
+//! no field is stored beside the ones a state already has. From the second period the funding offers the whole
+//! budget to the account's standing rows, each its share of the rows' amounts, as far as the account's cash
+//! pays. The first period spends the opening's cap as before. Every number is whole.
+
+use std::collections::BTreeMap;
+
+use super::{
+    CompanyDistributionReceipt, DistributionReceipt, PublicAllocation, PublicBudget,
+    PublicSpendingRule, Result, TaxReceipt,
+};
+use crate::{AccountId, MaterialCatalog, MaterialCircuitError, PublicAccountId};
+use babylon_kernel::currency::Currency;
+
+/// Whether the catalog's market policy lets public budgets follow receipts.
+pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.public_budgets_follow_receipts)
+}
+
+/// Whether the funding at the open of `period` reads the budget the close before wrote. The first period has
+/// no close before it and spends the opening's cap.
+pub(super) fn applies(catalog: &MaterialCatalog, period: u64) -> bool {
+    period > 1 && asked_for(catalog)
+}
+
+/// What `budget` offers each standing row of one account, in the rows' order: `floor(budget x amount / sum of
+/// the amounts)`, and the micro-units still left one each to the rows in their order, so that the offers add
+/// to the budget. No row gets an offer where there is none.
+///
+/// # Errors
+/// `FinancialInvariant` for a negative budget or a row without an amount; `Arithmetic` on overflow.
+pub(super) fn offers(budget: Currency, rows: &[PublicAllocation]) -> Result<Vec<Currency>> {
+    let budget = budget.micro_units();
+    if budget < 0 || rows.iter().any(|r| r.amount_per_period.micro_units() <= 0) {
+        return Err(MaterialCircuitError::FinancialInvariant);
+    }
+    let total = rows.iter().try_fold(0_i128, |sum, r| {
+        sum.checked_add(r.amount_per_period.micro_units())
+            .ok_or(MaterialCircuitError::Arithmetic)
+    })?;
+    let mut offered = Vec::with_capacity(rows.len());
+    let mut given = 0_i128;
+    for r in rows {
+        let share = r
+            .amount_per_period
+            .micro_units()
+            .checked_mul(budget)
+            .ok_or(MaterialCircuitError::Arithmetic)?
+            / total;
+        given += share;
+        offered.push(share);
+    }
+    // Each floor loses less than one micro-unit, so what is left is fewer micro-units than there are rows.
+    let mut left = budget - given;
+    for share in &mut offered {
+        if left == 0 {
+            break;
+        }
+        *share += 1;
+        left -= 1;
+    }
+    Ok(offered
+        .into_iter()
+        .map(Currency::from_micro_units)
+        .collect())
+}
+
+/// What each public account received in the period the receipts close: the taxes collected for it, and what
+/// the workplaces and the companies it owns paid it. An account that received nothing has no entry.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn received(
+    taxes: &[TaxReceipt],
+    distributions: &[DistributionReceipt],
+    company_distributions: &[CompanyDistributionReceipt],
+) -> Result<BTreeMap<PublicAccountId, Currency>> {
+    let collected = taxes.iter().map(|r| (r.public_recipient, r.collected));
+    let paid_out = distributions
+        .iter()
+        .map(|r| (r.beneficiary, r.paid))
+        .chain(
+            company_distributions
+                .iter()
+                .map(|r| (r.beneficiary, r.paid)),
+        )
+        .filter_map(|(beneficiary, paid)| match beneficiary {
+            AccountId::Public(account) => Some((account, paid)),
+            _ => None,
+        });
+    let mut sums = BTreeMap::new();
+    for (account, amount) in collected.chain(paid_out) {
+        let sum = sums.entry(account).or_insert_with(super::zero);
+        *sum = super::add(*sum, amount)?;
+    }
+    Ok(sums)
+}
+
+/// Each capped budget's cap becomes what its account received; an account that received nothing has a budget
+/// of nothing. A budget in proportion has no cap and is left as it is.
+pub(super) fn write_budgets(
+    budgets: &mut [PublicBudget],
+    received: &BTreeMap<PublicAccountId, Currency>,
+) {
+    for budget in budgets {
+        if budget.rule == PublicSpendingRule::CappedInOrder {
+            budget.period_cap = received
+                .get(&budget.public_account)
+                .copied()
+                .unwrap_or_else(super::zero);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{offers, received, write_budgets};
+    use crate::{
+        AccountId, CompanyDistributionReceipt, CompanyId, DistributionReceipt,
+        FinalDemandPrincipalId, MaterialCircuitError, PublicAccountId, PublicAllocation,
+        PublicBudget, PublicSpendingRule, PublicTransferTreatment, SiteId, TaxBasis, TaxReceipt,
+    };
+    use babylon_kernel::currency::Currency;
+
+    fn money(micros: i128) -> Currency {
+        Currency::from_micro_units(micros)
+    }
+
+    fn account(tag: u8) -> PublicAccountId {
+        PublicAccountId::from_bytes([tag; 32])
+    }
+
+    fn row(amount: i128) -> PublicAllocation {
+        PublicAllocation {
+            public_account: account(1),
+            recipient: AccountId::Site(SiteId::from_bytes([9; 32])),
+            treatment: PublicTransferTreatment::ProviderOperatingGrant,
+            priority: 0,
+            amount_per_period: money(amount),
+        }
+    }
+
+    fn micros(offered: &[Currency]) -> Vec<i128> {
+        offered.iter().map(|c| c.micro_units()).collect()
+    }
+
+    #[test]
+    fn a_budget_of_the_rows_amounts_offers_each_row_its_amount() {
+        let rows = [row(300), row(100), row(600)];
+        let offered = offers(money(1_000), &rows).expect("offers");
+        assert_eq!(micros(&offered), [300, 100, 600]);
+    }
+
+    #[test]
+    fn a_smaller_and_a_larger_budget_keep_the_rows_proportions() {
+        let rows = [row(300), row(100), row(600)];
+        assert_eq!(
+            micros(&offers(money(500), &rows).expect("offers")),
+            [150, 50, 300]
+        );
+        assert_eq!(
+            micros(&offers(money(2_000), &rows).expect("offers")),
+            [600, 200, 1_200]
+        );
+    }
+
+    #[test]
+    fn the_micro_units_the_floors_lose_go_to_the_first_rows() {
+        let rows = [row(1), row(1), row(1)];
+        let offered = offers(money(11), &rows).expect("offers");
+        assert_eq!(micros(&offered), [4, 4, 3]);
+        assert_eq!(micros(&offered).iter().sum::<i128>(), 11);
+    }
+
+    #[test]
+    fn no_budget_offers_nothing_and_no_rows_get_no_offer() {
+        let rows = [row(300), row(100)];
+        assert_eq!(micros(&offers(money(0), &rows).expect("offers")), [0, 0]);
+        assert_eq!(micros(&offers(money(7), &[]).expect("offers")), [0_i128; 0]);
+    }
+
+    #[test]
+    fn a_negative_budget_is_refused() {
+        assert_eq!(
+            offers(money(-1), &[row(1)]),
+            Err(MaterialCircuitError::FinancialInvariant)
+        );
+    }
+
+    fn tax(recipient: u8, collected: i128) -> TaxReceipt {
+        TaxReceipt {
+            period: 1,
+            payer: AccountId::Site(SiteId::from_bytes([7; 32])),
+            public_recipient: account(recipient),
+            basis: TaxBasis::WageIncome,
+            rate_bps: 100,
+            taxable_amount: money(collected * 200),
+            assessed: money(collected * 2),
+            collected: money(collected),
+            uncollected: money(collected),
+        }
+    }
+
+    fn payout(beneficiary: AccountId, paid: i128) -> DistributionReceipt {
+        DistributionReceipt {
+            period: 1,
+            issuer_site_id: SiteId::from_bytes([7; 32]),
+            beneficiary,
+            shares: 1,
+            total_shares: 1,
+            eligible_earnings: money(paid),
+            declared_total: money(paid),
+            paid: money(paid),
+        }
+    }
+
+    fn company_payout(beneficiary: AccountId, paid: i128) -> CompanyDistributionReceipt {
+        CompanyDistributionReceipt {
+            period: 1,
+            company: CompanyId::from_bytes([5; 32]),
+            beneficiary,
+            weight: 1,
+            total_weight: 1,
+            eligible_earnings: money(paid),
+            protected_contributions: money(0),
+            declared: money(paid),
+            paid: money(paid),
+        }
+    }
+
+    #[test]
+    fn receipts_are_the_taxes_collected_and_the_payouts_to_the_account() {
+        let household = AccountId::Household(FinalDemandPrincipalId::from_bytes([3; 32]));
+        let sums = received(
+            &[tax(1, 40), tax(2, 5), tax(1, 2)],
+            &[
+                payout(AccountId::Public(account(1)), 30),
+                payout(household, 900),
+            ],
+            &[
+                company_payout(AccountId::Public(account(1)), 8),
+                company_payout(household, 700),
+            ],
+        )
+        .expect("sums");
+        assert_eq!(sums.get(&account(1)), Some(&money(80)));
+        assert_eq!(sums.get(&account(2)), Some(&money(5)));
+        assert_eq!(sums.len(), 2, "what a household was paid is no receipt");
+    }
+
+    #[test]
+    fn the_close_writes_the_receipts_as_the_cap_of_a_capped_budget_only() {
+        let budget = |tag, rule| PublicBudget {
+            public_account: account(tag),
+            period_cap: money(if rule == PublicSpendingRule::CappedInOrder {
+                1_000
+            } else {
+                0
+            }),
+            cash_floor: money(0),
+            rule,
+        };
+        let mut budgets = [
+            budget(1, PublicSpendingRule::CappedInOrder),
+            budget(2, PublicSpendingRule::CashInProportion),
+            budget(3, PublicSpendingRule::CappedInOrder),
+        ];
+        let sums = received(&[tax(1, 40), tax(2, 5)], &[], &[]).expect("sums");
+        write_budgets(&mut budgets, &sums);
+        assert_eq!(budgets[0].period_cap, money(40));
+        assert_eq!(
+            budgets[1].period_cap,
+            money(0),
+            "a budget in proportion has no cap"
+        );
+        assert_eq!(
+            budgets[2].period_cap,
+            money(0),
+            "nothing received is a budget of nothing"
+        );
+    }
+}

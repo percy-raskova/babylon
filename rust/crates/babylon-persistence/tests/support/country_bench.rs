@@ -65,6 +65,8 @@ impl Parts {
     pub const NO_CEILING: Self = Self(16);
     /// A process at its bound that sold what it made aims past its plan (asked as "6").
     pub const FROM_SURPLUS: Self = Self(32);
+    /// Public budgets follow receipts (PER-380, asked as "7").
+    pub const BUDGETS_FOLLOW_RECEIPTS: Self = Self(64);
 
     /// Both sets of rules.
     pub const fn and(self, other: Self) -> Self {
@@ -77,75 +79,86 @@ impl Parts {
     }
 
     /// The set's name: the parts by number, in rising order, then whether the ceiling is set aside, then whether
-    /// surplus buys machines.
+    /// surplus buys machines, then whether public budgets follow receipts.
     const fn name(self) -> &'static str {
-        const NAMES: [&str; 64] = [
-            "country-mended",
-            "country-mended-part-1",
-            "country-mended-part-2",
-            "country-mended-parts-1-2",
-            "country-mended-part-3",
-            "country-mended-parts-1-3",
-            "country-mended-parts-2-3",
-            "country-mended-parts-1-2-3",
-            "country-mended-part-4",
-            "country-mended-parts-1-4",
-            "country-mended-parts-2-4",
-            "country-mended-parts-1-2-4",
-            "country-mended-parts-3-4",
-            "country-mended-parts-1-3-4",
-            "country-mended-parts-2-3-4",
-            "country-mended-parts-1-2-3-4",
-            "country-mended-no-ceiling",
-            "country-mended-part-1-no-ceiling",
-            "country-mended-part-2-no-ceiling",
-            "country-mended-parts-1-2-no-ceiling",
-            "country-mended-part-3-no-ceiling",
-            "country-mended-parts-1-3-no-ceiling",
-            "country-mended-parts-2-3-no-ceiling",
-            "country-mended-parts-1-2-3-no-ceiling",
-            "country-mended-part-4-no-ceiling",
-            "country-mended-parts-1-4-no-ceiling",
-            "country-mended-parts-2-4-no-ceiling",
-            "country-mended-parts-1-2-4-no-ceiling",
-            "country-mended-parts-3-4-no-ceiling",
-            "country-mended-parts-1-3-4-no-ceiling",
-            "country-mended-parts-2-3-4-no-ceiling",
-            "country-mended-parts-1-2-3-4-no-ceiling",
-            "country-mended-surplus",
-            "country-mended-part-1-surplus",
-            "country-mended-part-2-surplus",
-            "country-mended-parts-1-2-surplus",
-            "country-mended-part-3-surplus",
-            "country-mended-parts-1-3-surplus",
-            "country-mended-parts-2-3-surplus",
-            "country-mended-parts-1-2-3-surplus",
-            "country-mended-part-4-surplus",
-            "country-mended-parts-1-4-surplus",
-            "country-mended-parts-2-4-surplus",
-            "country-mended-parts-1-2-4-surplus",
-            "country-mended-parts-3-4-surplus",
-            "country-mended-parts-1-3-4-surplus",
-            "country-mended-parts-2-3-4-surplus",
-            "country-mended-parts-1-2-3-4-surplus",
-            "country-mended-no-ceiling-surplus",
-            "country-mended-part-1-no-ceiling-surplus",
-            "country-mended-part-2-no-ceiling-surplus",
-            "country-mended-parts-1-2-no-ceiling-surplus",
-            "country-mended-part-3-no-ceiling-surplus",
-            "country-mended-parts-1-3-no-ceiling-surplus",
-            "country-mended-parts-2-3-no-ceiling-surplus",
-            "country-mended-parts-1-2-3-no-ceiling-surplus",
-            "country-mended-part-4-no-ceiling-surplus",
-            "country-mended-parts-1-4-no-ceiling-surplus",
-            "country-mended-parts-2-4-no-ceiling-surplus",
-            "country-mended-parts-1-2-4-no-ceiling-surplus",
-            "country-mended-parts-3-4-no-ceiling-surplus",
-            "country-mended-parts-1-3-4-no-ceiling-surplus",
-            "country-mended-parts-2-3-4-no-ceiling-surplus",
-            "country-mended-parts-1-2-3-4-no-ceiling-surplus",
-        ];
-        NAMES[(self.0 & 63) as usize]
+        /// The sixty-four sets of the rules of PER-379, plain and with a suffix.
+        macro_rules! names {
+            ($suffix:literal) => {
+                [
+                    concat!("country-mended", $suffix),
+                    concat!("country-mended-part-1", $suffix),
+                    concat!("country-mended-part-2", $suffix),
+                    concat!("country-mended-parts-1-2", $suffix),
+                    concat!("country-mended-part-3", $suffix),
+                    concat!("country-mended-parts-1-3", $suffix),
+                    concat!("country-mended-parts-2-3", $suffix),
+                    concat!("country-mended-parts-1-2-3", $suffix),
+                    concat!("country-mended-part-4", $suffix),
+                    concat!("country-mended-parts-1-4", $suffix),
+                    concat!("country-mended-parts-2-4", $suffix),
+                    concat!("country-mended-parts-1-2-4", $suffix),
+                    concat!("country-mended-parts-3-4", $suffix),
+                    concat!("country-mended-parts-1-3-4", $suffix),
+                    concat!("country-mended-parts-2-3-4", $suffix),
+                    concat!("country-mended-parts-1-2-3-4", $suffix),
+                    concat!("country-mended-no-ceiling", $suffix),
+                    concat!("country-mended-part-1-no-ceiling", $suffix),
+                    concat!("country-mended-part-2-no-ceiling", $suffix),
+                    concat!("country-mended-parts-1-2-no-ceiling", $suffix),
+                    concat!("country-mended-part-3-no-ceiling", $suffix),
+                    concat!("country-mended-parts-1-3-no-ceiling", $suffix),
+                    concat!("country-mended-parts-2-3-no-ceiling", $suffix),
+                    concat!("country-mended-parts-1-2-3-no-ceiling", $suffix),
+                    concat!("country-mended-part-4-no-ceiling", $suffix),
+                    concat!("country-mended-parts-1-4-no-ceiling", $suffix),
+                    concat!("country-mended-parts-2-4-no-ceiling", $suffix),
+                    concat!("country-mended-parts-1-2-4-no-ceiling", $suffix),
+                    concat!("country-mended-parts-3-4-no-ceiling", $suffix),
+                    concat!("country-mended-parts-1-3-4-no-ceiling", $suffix),
+                    concat!("country-mended-parts-2-3-4-no-ceiling", $suffix),
+                    concat!("country-mended-parts-1-2-3-4-no-ceiling", $suffix),
+                    concat!("country-mended-surplus", $suffix),
+                    concat!("country-mended-part-1-surplus", $suffix),
+                    concat!("country-mended-part-2-surplus", $suffix),
+                    concat!("country-mended-parts-1-2-surplus", $suffix),
+                    concat!("country-mended-part-3-surplus", $suffix),
+                    concat!("country-mended-parts-1-3-surplus", $suffix),
+                    concat!("country-mended-parts-2-3-surplus", $suffix),
+                    concat!("country-mended-parts-1-2-3-surplus", $suffix),
+                    concat!("country-mended-part-4-surplus", $suffix),
+                    concat!("country-mended-parts-1-4-surplus", $suffix),
+                    concat!("country-mended-parts-2-4-surplus", $suffix),
+                    concat!("country-mended-parts-1-2-4-surplus", $suffix),
+                    concat!("country-mended-parts-3-4-surplus", $suffix),
+                    concat!("country-mended-parts-1-3-4-surplus", $suffix),
+                    concat!("country-mended-parts-2-3-4-surplus", $suffix),
+                    concat!("country-mended-parts-1-2-3-4-surplus", $suffix),
+                    concat!("country-mended-no-ceiling-surplus", $suffix),
+                    concat!("country-mended-part-1-no-ceiling-surplus", $suffix),
+                    concat!("country-mended-part-2-no-ceiling-surplus", $suffix),
+                    concat!("country-mended-parts-1-2-no-ceiling-surplus", $suffix),
+                    concat!("country-mended-part-3-no-ceiling-surplus", $suffix),
+                    concat!("country-mended-parts-1-3-no-ceiling-surplus", $suffix),
+                    concat!("country-mended-parts-2-3-no-ceiling-surplus", $suffix),
+                    concat!("country-mended-parts-1-2-3-no-ceiling-surplus", $suffix),
+                    concat!("country-mended-part-4-no-ceiling-surplus", $suffix),
+                    concat!("country-mended-parts-1-4-no-ceiling-surplus", $suffix),
+                    concat!("country-mended-parts-2-4-no-ceiling-surplus", $suffix),
+                    concat!("country-mended-parts-1-2-4-no-ceiling-surplus", $suffix),
+                    concat!("country-mended-parts-3-4-no-ceiling-surplus", $suffix),
+                    concat!("country-mended-parts-1-3-4-no-ceiling-surplus", $suffix),
+                    concat!("country-mended-parts-2-3-4-no-ceiling-surplus", $suffix),
+                    concat!("country-mended-parts-1-2-3-4-no-ceiling-surplus", $suffix),
+                ]
+            };
+        }
+        const NAMES: [&str; 64] = names!("");
+        const WITH_BUDGETS: [&str; 64] = names!("-budgets");
+        if self.has(Self::BUDGETS_FOLLOW_RECEIPTS) {
+            WITH_BUDGETS[(self.0 & 63) as usize]
+        } else {
+            NAMES[(self.0 & 63) as usize]
+        }
     }
 }
 

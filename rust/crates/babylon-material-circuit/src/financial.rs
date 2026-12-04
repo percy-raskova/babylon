@@ -2,6 +2,7 @@
 mod close;
 mod company;
 mod cut;
+mod follow;
 pub use company::validate_company_distributions;
 pub(crate) use company::{validate_company_accounts, validate_company_policy};
 

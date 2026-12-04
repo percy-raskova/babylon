@@ -56,6 +56,10 @@ const EQUIPMENT_PAID_AT_DELIVERY_CATALOG_SCHEMA_VERSION: u16 = 18;
 const EQUIPMENT_WITHOUT_CEILING_CATALOG_SCHEMA_VERSION: u16 = 19;
 const EQUIPMENT_FROM_SURPLUS_CATALOG_SCHEMA_VERSION: u16 = 20;
 
+/// Public budgets follow receipts (PER-380): a market policy that sets the flag writes this version after the
+/// versions of PER-379 and before every other version, then every byte the same catalog writes without it.
+const BUDGETS_FOLLOW_RECEIPTS_CATALOG_SCHEMA_VERSION: u16 = 21;
+
 fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
     catalog
         .market_clearing
@@ -331,6 +335,10 @@ fn append_tail_versions(
             (
                 policy.equipment_from_realized_surplus,
                 EQUIPMENT_FROM_SURPLUS_CATALOG_SCHEMA_VERSION,
+            ),
+            (
+                policy.public_budgets_follow_receipts,
+                BUDGETS_FOLLOW_RECEIPTS_CATALOG_SCHEMA_VERSION,
             ),
         ] {
             if asked {

@@ -1,6 +1,9 @@
 //! The money of an equipment order under each payment rule.
+use super::super::basis_receipt;
 use super::join::{self, EquipmentPayment};
 use super::{Currency, InvestmentReceipt, MaterialWorldError};
+use std::collections::BTreeSet;
+
 use babylon_material_circuit::{
     AccountId, MoneyLocation, MoneyPosting, MoneyTransferPurpose, MoneyTransferReceipt, OrderId,
     OutboundOrderId, ProcessId, SiteId,
@@ -156,4 +159,49 @@ fn the_advance_of_an_order_is_the_maker_s_under_its_own_identity() {
     let mut nothing = order();
     nothing.admitted_units = 0;
     assert_eq!(join::advances(&[nothing]).len(), 0);
+}
+
+/// A maker's principal under its own identity, through which it pays an advance back.
+fn back() -> OutboundOrderId {
+    OutboundOrderId::Delivery(OrderId::from_bytes([9; 32]))
+}
+
+fn reserved_by(site: [u8; 32], id: OutboundOrderId, amount: i128) -> MoneyTransferReceipt {
+    transfer(
+        MoneyTransferPurpose::PurchaseReservation(id),
+        cash(site),
+        MoneyLocation::PurchaseReserve(id),
+        amount,
+    )
+}
+
+fn basis(money: &[MoneyTransferReceipt], advances: bool) -> Result<(), MaterialWorldError> {
+    let none = BTreeSet::new();
+    basis_receipt::validate(&[], &[], money, advances.then_some(&none))
+}
+
+#[test]
+fn an_advance_a_maker_pays_back_is_reserved_from_it_and_settled_whole_to_the_buyer() {
+    let lawful = [reserved_by(MAKER, back(), 150), settled(back(), BUYER, 150)];
+    assert_eq!(basis(&lawful, true), Ok(()));
+    // Only where advances are paid.
+    assert_eq!(basis(&lawful, false), Err(MaterialWorldError::Wire));
+    for refused in [
+        // Settled with no reservation, in part, to the payer itself, or twice.
+        vec![settled(back(), BUYER, 150)],
+        vec![reserved_by(MAKER, back(), 150), settled(back(), BUYER, 100)],
+        vec![reserved_by(MAKER, back(), 150), settled(back(), MAKER, 150)],
+        vec![
+            reserved_by(MAKER, back(), 150),
+            settled(back(), BUYER, 150),
+            settled(back(), BUYER, 150),
+        ],
+        vec![
+            reserved_by(MAKER, back(), 150),
+            reserved_by(MAKER, back(), 150),
+            settled(back(), BUYER, 150),
+        ],
+    ] {
+        assert_eq!(basis(&refused, true), Err(MaterialWorldError::Wire));
+    }
 }

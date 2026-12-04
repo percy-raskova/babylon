@@ -57,6 +57,8 @@ mod first_periods;
 mod household_accounts;
 #[path = "support/household_services.rs"]
 mod household_services;
+#[path = "support/money_by_holder.rs"]
+mod money_by_holder;
 #[path = "support/money_circuit.rs"]
 mod money_circuit;
 #[path = "support/plan_terms.rs"]
@@ -69,6 +71,8 @@ mod shared_custom_count;
 mod shared_custom_rows;
 #[path = "support/supply_chain.rs"]
 mod supply_chain;
+#[path = "support/where_it_stops.rs"]
+mod where_it_stops;
 #[path = "support/work_limits.rs"]
 mod work_limits;
 
@@ -83,9 +87,11 @@ use equipment_count::{EquipmentClose, EquipmentFacts};
 use first_periods::{Close, Facts};
 use household_accounts::{AccountReading, AccountSpec, PeriodReading, Session, TopTenth};
 use household_services::{AccountCarried, AccountFacts, AccountOpen};
+use money_by_holder::{HolderCarried, HolderFacts, HolderOpen};
 use money_circuit::{Carried, CircuitFacts, CircuitOpen, Made};
 use plan_terms::{PlanFacts, PlanOpen, PriceBase};
 use supply_chain::{ChainSite, Names};
+use where_it_stops::{StopsCarried, StopsOpen};
 use work_limits::{Customers, LimitFacts, RunOpen};
 
 /// The County Review's recorded campaign; no organizer commitment is made, so the run matches its
@@ -3161,10 +3167,26 @@ fn count_closes(set: RuleSet, periods: u64) -> Vec<CountedClose> {
         set.name(),
         EquipmentFacts::installed(bench.state()),
     );
+    // `COUNT_HOLDERS` asks for the tables of the money by kind of holder (PER-378) after each close.
+    let holders = std::env::var_os("COUNT_HOLDERS")
+        .map(|_| HolderFacts::read(catalog.opening(), bench.catalog()));
+    let mut holders_carried = HolderCarried::default();
+    let mut stops_carried = StopsCarried::default();
+    if let Some(facts) = &holders {
+        print_lines(&money_by_holder::opening_lines(
+            facts,
+            &mut holders_carried,
+            bench.state(),
+        ));
+    }
     let mut counted = Vec::new();
     for period in 1..=periods {
         let open = Opening::read(&census, bench.catalog(), bench.state());
         let circuit_open = CircuitOpen::read(&circuit, bench.state());
+        let holders_open = holders
+            .as_ref()
+            .map(|facts| HolderOpen::read(facts, &mut holders_carried, bench.state()));
+        let stops_open = holders.as_ref().map(|_| StopsOpen::read(bench.state()));
         let cash_open = facts.household_cash(bench.state());
         let stepped = bench.step().unwrap_or_else(|error| {
             panic!("period {period} under {} is refused: {error:?}", set.name())
@@ -3204,6 +3226,24 @@ fn count_closes(set: RuleSet, periods: u64) -> Vec<CountedClose> {
             set.name(),
             public_accounts::line(state, &stepped),
         );
+        if let (Some(facts), Some(open)) = (&holders, &holders_open) {
+            print_lines(&money_by_holder::close(
+                facts,
+                open,
+                &stepped,
+                state,
+                &mut holders_carried,
+            ));
+        }
+        if let (Some(facts), Some(open)) = (&holders, &stops_open) {
+            print_lines(&where_it_stops::close(
+                facts,
+                open,
+                &stepped,
+                state,
+                &mut stops_carried,
+            ));
+        }
         counted.push(CountedClose {
             close,
             money: row["money"]["total"].clone(),

@@ -142,6 +142,10 @@ pub(crate) struct Shelf {
 
 /// What one fixture holds.
 #[derive(Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one switch a rule or a shape of the fixture, each read by name"
+)]
 pub(crate) struct Fixture {
     pub shelves: Vec<Shelf>,
     /// The cash of each household account.

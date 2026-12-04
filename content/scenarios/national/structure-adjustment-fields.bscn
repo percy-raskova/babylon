@@ -1,0 +1,3 @@
+  (deffield business/stop-hold int extensive)
+  (deffield business/periods-since-work int extensive)
+  (deffield business/quiet-periods int extensive)

@@ -62,6 +62,21 @@ impl WorkplaceStanding {
         Self { rows: Vec::new() }
     }
 
+    /// The standing a caller kept outside the engine (PER-371): one row a workplace, put in site order.
+    ///
+    /// # Errors
+    /// `MarketClearingInvariant` when a workplace has two rows.
+    pub fn from_rows(mut rows: Vec<WorkplaceStandingRow>) -> Result<Self, MaterialCircuitError> {
+        rows.sort_unstable_by_key(|row| row.site_id);
+        if rows
+            .windows(2)
+            .any(|pair| pair[0].site_id == pair[1].site_id)
+        {
+            return Err(MaterialCircuitError::MarketClearingInvariant);
+        }
+        Ok(Self { rows })
+    }
+
     /// One row for each workplace the rules have seen, in site order.
     #[must_use]
     pub fn rows(&self) -> &[WorkplaceStandingRow] {

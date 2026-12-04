@@ -42,9 +42,9 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
-    AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting,
+    AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
     FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    MaterialCircuitTransition, OrganizationAccountId, UnitId,
+    MaterialCircuitTransition, OrganizationAccountId, PeriodCloseInputs, UnitId,
 };
 use babylon_practice_contract::{OrderedPracticeActionBatch, OrganizerCommitment};
 use std::fmt::Formatter;
@@ -293,6 +293,83 @@ impl MaterialBaseInputs<'_> {
             cash: babylon_kernel::currency::Currency::from_micro_units(cash_micros),
         }])
     }
+    /// The close. A catalog whose people look for work in their place closes with what the stop rule
+    /// remembers of each workplace, read from the graph (PER-371); any other closes as it always has.
+    fn close(
+        &self,
+        graph: &impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        inputs: PeriodCloseInputs<'_>,
+    ) -> Result<ClosedMaterialPeriod, MaterialBaseError> {
+        if self.catalog.seeks_in_place() != self.labor.seeks_in_place() {
+            return Err(MaterialStaffingError::NodeBinding.into());
+        }
+        if !self.catalog.seeks_in_place() {
+            return Ok(
+                babylon_material_circuit::close_material_period_with_portfolios(
+                    self.catalog,
+                    self.opening.state(),
+                    inputs.aid,
+                    inputs.collections,
+                    inputs.agency,
+                    inputs.previous,
+                    inputs.selections,
+                )?,
+            );
+        }
+        let standing = material_staffing::read_standing(graph, context, self.labor)?;
+        Ok(babylon_material_circuit::close_material_period_with_inputs(
+            self.catalog,
+            self.opening.state(),
+            &PeriodCloseInputs {
+                standing: Some(&standing),
+                ..inputs
+            },
+        )?)
+    }
+
+    /// The staffing and the finish of a closed period: by place for a catalog that seeks in place, else
+    /// pool by pool.
+    fn staff(
+        &self,
+        graph: &mut impl GraphSubstrate,
+        context: StaffingEffectContext<'_>,
+        closed: ClosedMaterialPeriod,
+    ) -> Result<(StaffingEffects, MaterialCircuitTransition), MaterialBaseError> {
+        if self.catalog.seeks_in_place() {
+            let (effects, placed) = material_staffing::apply_place_staffing(
+                graph,
+                context,
+                self.labor,
+                self.catalog,
+                &closed,
+            )?;
+            let transition = closed.finish_with_place_staffing(self.catalog, &placed)?;
+            return Ok((effects, transition));
+        }
+        let bindings = self
+            .labor
+            .bindings()
+            .iter()
+            .map(|row| row.pool().clone())
+            .collect::<Vec<_>>();
+        let requests = closed.staffing_requests(self.catalog, &bindings)?;
+        let effects = material_staffing::apply_material_staffing(
+            graph,
+            context,
+            self.labor,
+            closed.closing_period(),
+            &requests,
+            closed.household_lifecycle(),
+        )?;
+        let transition = closed.finish_with_workforce(
+            self.catalog,
+            effects.next_labor().to_vec(),
+            effects.next_member_labor().to_vec(),
+        )?;
+        Ok((effects, transition))
+    }
+
     pub(crate) fn prepare(
         self,
         graph: &mut impl GraphSubstrate,
@@ -334,34 +411,19 @@ impl MaterialBaseInputs<'_> {
                 .transpose()
                 .map_err(MaterialBaseError::Company)?
                 .unwrap_or_default();
-            let closed = babylon_material_circuit::close_material_period_with_portfolios(
-                self.catalog,
-                self.opening.state(),
-                &aid_inputs,
-                &collection_inputs,
-                &agency_inputs,
-                previous,
-                &selections,
-            )?;
-            let bindings = composition
-                .bindings()
-                .iter()
-                .map(|row| row.pool().clone())
-                .collect::<Vec<_>>();
-            let requests = closed.staffing_requests(self.catalog, &bindings)?;
-            let effects = material_staffing::apply_material_staffing(
-                graph,
+            let closed = self.close(
+                &*graph,
                 context,
-                composition,
-                closed.closing_period(),
-                &requests,
-                closed.household_lifecycle(),
+                PeriodCloseInputs {
+                    aid: &aid_inputs,
+                    collections: &collection_inputs,
+                    agency: &agency_inputs,
+                    previous,
+                    selections: &selections,
+                    standing: None,
+                },
             )?;
-            let mut transition = closed.finish_with_workforce(
-                self.catalog,
-                effects.next_labor().to_vec(),
-                effects.next_member_labor().to_vec(),
-            )?;
+            let (effects, mut transition) = self.staff(graph, context, closed)?;
             transition.staffing_members = effects.member_receipts().to_vec();
             transition
                 .resident_workforce_attrition
@@ -697,6 +759,11 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
     #[must_use]
     pub const fn graph_session(&self) -> &ReplayTickSession<G> {
         &self.graph
+    }
+    /// The staffing composition the session was bound with: the nodes that hold its people.
+    #[must_use]
+    pub const fn labor(&self) -> &StaffingComposition {
+        &self.labor
     }
     #[must_use]
     pub const fn material(&self) -> &MaterialWorldRegister {

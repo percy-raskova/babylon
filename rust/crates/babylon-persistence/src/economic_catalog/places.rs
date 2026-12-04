@@ -1,10 +1,19 @@
 //! The places of an opening: the pools whose people look for work at one another (PER-371).
 use super::{EconomicCatalogError, EconomicOpening};
 use babylon_kernel::economic_location::EconomicLocation;
-use babylon_material_circuit::{SiteId, StaffingPlace, StaffingPoolId};
+use babylon_material_circuit::{AdjustmentRule, SiteId, StaffingPlace, StaffingPoolId};
 use std::collections::BTreeMap;
 
 impl EconomicOpening {
+    /// Whether the opening's people look for work in their place: its market policy asks for
+    /// `SeekingInPlace`.
+    #[must_use]
+    pub fn seeks_in_place(&self) -> bool {
+        self.market_clearing
+            .as_ref()
+            .is_some_and(|policy| policy.adjustments.contains(&AdjustmentRule::SeekingInPlace))
+    }
+
     /// One place for each location that has a pool: places in location order, a place's pools in site order.
     /// The places are derived from the sites and never stored, so an opening and a run of it cannot differ.
     ///

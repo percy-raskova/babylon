@@ -9,6 +9,10 @@
 //! Units keep the engine's exact integers: persons, hours, and money in micro-units. Each is
 //! carried in its `f64` slot only when that slot holds it exactly; an amount it cannot hold
 //! refuses the period instead of rounding.
+//!
+//! The lumpen carry a position beside a relation: each place's household groups are banded by the
+//! rule of thirds of the County Review roster, computed fresh from the period's closing households
+//! and staffing, and only the bottom 50% can read `LUMPEN`.
 
 use crate::company_graph;
 use crate::material_staffing::{
@@ -29,7 +33,11 @@ use babylon_graph::substrate::{GraphError, GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, CompanyDistributionReceipt, CompanyId, FinalDemandPrincipalId,
-    MemberLaborUseReceipt, PublicBudgetReceipt, SiteId, StaffingMemberReceipt, WageAccrualReceipt,
+    HouseholdLifecycleReceipt, MemberLaborUseReceipt, PublicBudgetReceipt, SiteId,
+    StaffingMemberId, StaffingMemberReceipt, WageAccrualReceipt,
+};
+use babylon_practice_contract::{
+    Band, BandGroup, BandPlace, CountyReviewError, GroupKind, OpeningCrew,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Formatter;
@@ -46,6 +54,8 @@ pub struct ClassReceipts<'a> {
     pub wage_accruals: &'a [WageAccrualReceipt],
     pub company_distributions: &'a [CompanyDistributionReceipt],
     pub public_budgets: &'a [PublicBudgetReceipt],
+    /// Each household's closing ages and households: the working-age count and the band weights.
+    pub household_lifecycle: &'a [HouseholdLifecycleReceipt],
 }
 
 impl<'a> From<&'a MaterialTickReceipts> for ClassReceipts<'a> {
@@ -56,6 +66,7 @@ impl<'a> From<&'a MaterialTickReceipts> for ClassReceipts<'a> {
             wage_accruals: &receipts.wage_accruals,
             company_distributions: &receipts.company_distributions,
             public_budgets: &receipts.public_budgets,
+            household_lifecycle: &receipts.household_lifecycle,
         }
     }
 }
@@ -81,6 +92,12 @@ pub enum ClassReadingError {
     DuplicateMember(HyperedgeId),
     /// A received amount has no membership to carry it, so the reading would not conserve it.
     Unplaced(&'static str),
+    /// A household of a place has no closing ages, so its working-age adults are unknown.
+    Unaged(NodeId),
+    /// Two lifecycle receipts name one household.
+    DuplicateLifecycle(FinalDemandPrincipalId),
+    /// A place's household groups cannot be banded by the rule of thirds.
+    Bands(CountyReviewError),
     /// A sum leaves its exact range, or a money amount is negative.
     Arithmetic,
     Effect {
@@ -146,7 +163,11 @@ pub fn apply_class_reading(
     }
     validate_fields(context)?;
     let amounts = Amounts::read(graph, context, composition, receipts)?;
-    let pending = plan(graph, context, amounts)?;
+    let lumpen = read_places(graph, context, &amounts)?
+        .into_iter()
+        .flat_map(|place| place.lumpen)
+        .collect();
+    let pending = plan(graph, context, amounts, &lumpen)?;
     let mut log = CollectingWriteLog::new();
     log.records
         .try_reserve_exact(pending.len())
@@ -251,6 +272,15 @@ impl Cell {
     }
 }
 
+/// One household's closing population as the lumpen reading needs it.
+#[derive(Clone, Copy, Debug)]
+struct Residents {
+    principal: FinalDemandPrincipalId,
+    households: u64,
+    /// Residents aged 18 to 64: the lifecycle book's working-age band.
+    working_age: u64,
+}
+
 /// The period's receipts summed onto graph nodes. Nothing here is carried from a past period.
 #[derive(Default)]
 struct Amounts {
@@ -259,6 +289,9 @@ struct Amounts {
     reserve: BTreeMap<NodeId, u64>,
     distributions: BTreeMap<NodeId, u64>,
     transfers: BTreeMap<NodeId, u64>,
+    residents: BTreeMap<NodeId, Residents>,
+    /// Each household's staffing members, with their closing people at work and in reserve.
+    crews: BTreeMap<NodeId, BTreeMap<StaffingMemberId, (u64, u64)>>,
 }
 
 fn add(total: &mut u64, amount: u64) -> Result<(), ClassReadingError> {
@@ -316,7 +349,16 @@ impl Amounts {
                 amounts.reserve.entry(household).or_default(),
                 row.closing_reserve,
             )?;
+            let crew = amounts
+                .crews
+                .entry(household)
+                .or_default()
+                .entry(row.member.member_id())
+                .or_default();
+            add(&mut crew.0, row.closing_employed)?;
+            add(&mut crew.1, row.closing_reserve)?;
         }
+        amounts.read_residents(receipts.household_lifecycle, &home)?;
         for row in receipts.member_labor_use {
             // Hours on the clock, worked or idle (ADR322 H4): the attended hours. Unattended
             // hours were planned but never funded, so no one stood on the clock for them.
@@ -362,6 +404,29 @@ impl Amounts {
             }
         }
         Ok(amounts)
+    }
+
+    /// Each household's closing households and working-age residents.
+    fn read_residents(
+        &mut self,
+        receipts: &[HouseholdLifecycleReceipt],
+        home: &impl Fn(FinalDemandPrincipalId) -> Result<NodeId, ClassReadingError>,
+    ) -> Result<(), ClassReadingError> {
+        for row in receipts {
+            let residents = Residents {
+                principal: row.principal_id,
+                households: row.closing_households,
+                working_age: row.closing.age_18_64,
+            };
+            if self
+                .residents
+                .insert(home(row.principal_id)?, residents)
+                .is_some()
+            {
+                return Err(ClassReadingError::DuplicateLifecycle(row.principal_id));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -467,11 +532,218 @@ fn relation(
     }
 }
 
+/// One place's reading: its households in each band, top first, and each group's lumpen persons.
+#[derive(Debug)]
+struct PlaceReading {
+    /// None when the place's households cannot obey the rule of thirds.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the band totals are read only by their tests")
+    )]
+    bands: Option<[u64; 4]>,
+    lumpen: BTreeMap<NodeId, u64>,
+}
+
+const BANDS: [Band; 4] = [Band::Top1, Band::Next9, Band::Next40, Band::Bottom50];
+
+/// Every place's reading, one per `LUMPEN` hyperedge, in hyperedge order.
+fn read_places(
+    graph: &impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    amounts: &Amounts,
+) -> Result<Vec<PlaceReading>, ClassReadingError> {
+    let mut owners = BTreeSet::new();
+    for hyperedge in graph.hyperedges(OWNERS) {
+        owners.extend(relation_members(graph, hyperedge, "COMPANY")?.1);
+    }
+    let mut places = Vec::new();
+    for hyperedge in graph.hyperedges(CLASS) {
+        if relation(graph, context, hyperedge)? != Relation::Lumpen {
+            continue;
+        }
+        let households = graph
+            .members_of(hyperedge)
+            .map_err(ClassReadingError::Graph)?;
+        places.push(read_place(&households, amounts, &owners)?);
+    }
+    Ok(places)
+}
+
+/// Bands one place's household groups by the rule of thirds and reads each group's lumpen.
+///
+/// The groups are taken in principal order and their crews in member order, as the County Review
+/// takes them. A group's excluded adults are its working-age residents beyond its people at work
+/// and in reserve, every one of whom is counted against the working-age adults first, so that no
+/// person in the labour force is read as excluded. They are apportioned over the group's
+/// households in the bottom 50% and above it by largest remainder, so a group that straddles the
+/// line gives the bottom 50% exactly its households' share and the top tenth none.
+fn read_place(
+    households: &[NodeId],
+    amounts: &Amounts,
+    owners: &BTreeSet<NodeId>,
+) -> Result<PlaceReading, ClassReadingError> {
+    let mut groups = Vec::with_capacity(households.len());
+    for household in households {
+        let residents = amounts
+            .residents
+            .get(household)
+            .ok_or(ClassReadingError::Unaged(*household))?;
+        groups.push((residents.principal, *household, *residents));
+    }
+    groups.sort_by_key(|(principal, ..)| *principal);
+    let (place, crews) = band_place(&groups, amounts, owners)?;
+    let rows = match babylon_practice_contract::rule_of_thirds_rows(&place, &crews) {
+        Ok(rows) => rows,
+        // A place whose households cannot obey the rule of thirds has no bottom 50%, so no group
+        // of it can read LUMPEN; it is counted, never banded by another rule.
+        Err(
+            CountyReviewError::TopBandInLaborForce | CountyReviewError::WageBandOutsideLaborForce,
+        ) => {
+            return Ok(PlaceReading {
+                bands: None,
+                lumpen: groups
+                    .iter()
+                    .map(|(_, household, _)| (*household, 0))
+                    .collect(),
+            });
+        }
+        Err(error) => return Err(ClassReadingError::Bands(error)),
+    };
+    let mut bands = [0_u64; 4];
+    let mut lumpen_by_group = BTreeMap::new();
+    let mut by_group = vec![(0_u64, 0_u64); groups.len()];
+    for row in &rows {
+        let band = BANDS
+            .iter()
+            .position(|band| *band == row.key.band)
+            .ok_or(ClassReadingError::Arithmetic)?;
+        add(&mut bands[band], row.households)?;
+        let group = usize::try_from(row.key.group)
+            .ok()
+            .and_then(|group| by_group.get_mut(group))
+            .ok_or(ClassReadingError::Arithmetic)?;
+        add(
+            if row.key.band == Band::Bottom50 {
+                &mut group.0
+            } else {
+                &mut group.1
+            },
+            row.households,
+        )?;
+    }
+    for ((_, household, residents), (bottom, above)) in groups.iter().zip(by_group) {
+        lumpen_by_group.insert(
+            *household,
+            group_lumpen(amounts, *household, residents, bottom, above)?,
+        );
+    }
+    Ok(PlaceReading {
+        bands: Some(bands),
+        lumpen: lumpen_by_group,
+    })
+}
+
+/// The household groups of one place as the rule of thirds reads them, and their crews.
+fn band_place(
+    groups: &[(FinalDemandPrincipalId, NodeId, Residents)],
+    amounts: &Amounts,
+    owners: &BTreeSet<NodeId>,
+) -> Result<(BandPlace, Vec<OpeningCrew>), ClassReadingError> {
+    let mut members = Vec::new();
+    for (index, (_, household, _)) in groups.iter().enumerate() {
+        let group = u32::try_from(index).map_err(|_| ClassReadingError::Arithmetic)?;
+        for (member, people) in amounts.crews.get(household).into_iter().flatten() {
+            members.push((*member, group, *people));
+        }
+    }
+    members.sort_by_key(|(member, ..)| *member);
+    let mut crew_groups = Vec::with_capacity(members.len());
+    let mut crews = Vec::with_capacity(members.len());
+    for (index, (_, group, (at_work, seeking))) in members.into_iter().enumerate() {
+        crew_groups.push(group);
+        crews.push(OpeningCrew {
+            crew: u32::try_from(index).map_err(|_| ClassReadingError::Arithmetic)?,
+            at_work,
+            seeking,
+        });
+    }
+    let place = BandPlace {
+        groups: groups
+            .iter()
+            .map(|(_, household, residents)| BandGroup {
+                // A collective residence carries people without households, so it holds no band.
+                kind: if residents.households == 0 {
+                    GroupKind::CollectiveResidence
+                } else {
+                    GroupKind::Ordinary
+                },
+                households: residents.households,
+                has_ownership_income: owners.contains(household),
+            })
+            .collect(),
+        crew_groups,
+    };
+    Ok((place, crews))
+}
+
+/// One group's lumpen: its excluded working-age adults apportioned over its `bottom` 50%
+/// households and those `above` the line.
+fn group_lumpen(
+    amounts: &Amounts,
+    household: NodeId,
+    residents: &Residents,
+    bottom: u64,
+    above: u64,
+) -> Result<u64, ClassReadingError> {
+    let mut labour_force = 0;
+    for (at_work, seeking) in amounts
+        .crews
+        .get(&household)
+        .into_iter()
+        .flatten()
+        .map(|(_, p)| p)
+    {
+        add(&mut labour_force, *at_work)?;
+        add(&mut labour_force, *seeking)?;
+    }
+    let excluded = residents.working_age.saturating_sub(labour_force);
+    Ok(if bottom == 0 {
+        0
+    } else {
+        let shares = babylon_practice_contract::split_by_largest_remainder(
+            u128::from(excluded),
+            &[bottom, above],
+        )
+        .map_err(ClassReadingError::Bands)?;
+        let share = shares
+            .first()
+            .copied()
+            .ok_or(ClassReadingError::Arithmetic)?;
+        u64::try_from(share).map_err(|_| ClassReadingError::Arithmetic)?
+    })
+}
+
+/// The band totals of every place, top first, in `LUMPEN` hyperedge order.
+#[cfg(test)]
+fn place_bands(
+    graph: &impl GraphSubstrate,
+    context: StaffingEffectContext<'_>,
+    composition: &StaffingComposition,
+    receipts: ClassReceipts<'_>,
+) -> Result<Vec<Option<[u64; 4]>>, ClassReadingError> {
+    let amounts = Amounts::read(graph, context, composition, receipts)?;
+    Ok(read_places(graph, context, &amounts)?
+        .into_iter()
+        .map(|place| place.bands)
+        .collect())
+}
+
 /// Every membership write of this period, in hyperedge then member order.
 fn plan(
     graph: &impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
     mut amounts: Amounts,
+    lumpen: &BTreeMap<NodeId, u64>,
 ) -> Result<Vec<PendingWrite>, ClassReadingError> {
     let mut writes = Vec::new();
     for hyperedge in graph.hyperedges(WORKFORCE) {
@@ -529,13 +801,14 @@ fn plan(
             let read = |amounts: &BTreeMap<NodeId, u64>| {
                 amounts.get(&household).copied().unwrap_or_default()
             };
-            // Persons, hours and income. The wage-selling split and the lumpen wait for later
-            // pieces, so they read zero; money-only relations carry no persons.
+            // Persons, hours and income. The wage-selling split waits for a later piece, so it
+            // reads zero; money-only relations carry no persons, and the lumpen no hours or income.
             let values = match relation {
                 Relation::LabourReserve => [read(&amounts.reserve), 0, 0],
+                Relation::Lumpen => [read(lumpen), 0, 0],
                 Relation::Ownership => [0, 0, read(&amounts.distributions)],
                 Relation::PublicRevenue => [0, 0, read(&amounts.transfers)],
-                Relation::Proletariat | Relation::LabourAristocracy | Relation::Lumpen => [0, 0, 0],
+                Relation::Proletariat | Relation::LabourAristocracy => [0, 0, 0],
             };
             for (field, value) in [PERSONS, CLASS_HOURS, INCOME].into_iter().zip(values) {
                 writes.push(write(hyperedge, household, field, value)?);

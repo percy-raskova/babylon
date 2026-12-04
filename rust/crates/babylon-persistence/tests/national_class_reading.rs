@@ -12,7 +12,7 @@ use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_tick::material_replay::{MaterialReplaySession, PreparedMaterialTick};
 use babylon_tick::material_world::{self, MaterialTickReceipts};
 use babylon_tick::replay_session::ReplayCommitDisposition;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
 
@@ -225,7 +225,8 @@ fn assert_conserved(
         reserve_persons.0, placed_reserve,
         "period {period}: reserve persons"
     );
-    for (index, name) in [(0, "PROLETARIAT"), (1, "LABOUR_ARISTOCRACY"), (3, "LUMPEN")] {
+    assert_lumpen(live, receipts);
+    for (index, name) in [(0, "PROLETARIAT"), (1, "LABOUR_ARISTOCRACY")] {
         for field in ["class/persons", "class/hours", "class/income"] {
             assert_eq!(
                 total(graph, "CLASS", field, Some(index)).0,
@@ -234,6 +235,99 @@ fn assert_conserved(
             );
         }
     }
+}
+
+/// The `LUMPEN` persons of every place: none in a household of the top tenth, none beyond the
+/// place's working-age adults outside work and the job search, and no hours or income.
+fn assert_lumpen(live: &MaterialReplaySession<HypergraphStore>, receipts: &MaterialTickReceipts) {
+    let graph = live.graph_session().graph();
+    let period = live.completed_tick();
+    let mut owners = BTreeSet::new();
+    for hyperedge in graph.hyperedges("OWNERS") {
+        owners.extend(graph.members_of(hyperedge).expect("the hyperedge exists"));
+    }
+    // Working-age adults beyond each place's labour force, the most the place's lumpen can be.
+    let mut force: BTreeMap<FinalDemandPrincipalId, u64> = BTreeMap::new();
+    for row in &receipts.staffing_members {
+        *force.entry(row.member.household_id()).or_default() +=
+            row.closing_employed + row.closing_reserve;
+    }
+    let places: BTreeMap<FinalDemandPrincipalId, u128> = live
+        .material()
+        .state()
+        .final_demand_principals
+        .iter()
+        .filter_map(|row| match row.location {
+            EconomicLocation::County(county) => Some((
+                row.id,
+                county
+                    .geoid()
+                    .as_str()
+                    .parse()
+                    .expect("a FIPS code is digits"),
+            )),
+            _ => None,
+        })
+        .collect();
+    let mut excluded: BTreeMap<u128, u128> = BTreeMap::new();
+    for row in &receipts.household_lifecycle {
+        if let Some(fips) = places.get(&row.principal_id) {
+            let outside = row
+                .closing
+                .age_18_64
+                .saturating_sub(force.get(&row.principal_id).copied().unwrap_or_default());
+            *excluded.entry(*fips).or_default() += u128::from(outside);
+        }
+    }
+    let (mut total, mut owners_lumpen, mut places_read) = (0_u128, 0_u128, 0_usize);
+    for hyperedge in graph.hyperedges("CLASS") {
+        let attribute = |field| {
+            integer(
+                graph
+                    .hyperedge_attribute(hyperedge, field)
+                    .expect("a class hyperedge carries its relation and place"),
+            )
+        };
+        if attribute("class/relation") != 3 {
+            continue;
+        }
+        places_read += 1;
+        let fips = attribute("class/county-fips");
+        let mut place = 0;
+        for member in graph.members_of(hyperedge).expect("the hyperedge exists") {
+            let amount = |field| {
+                integer(
+                    graph
+                        .membership_attribute(hyperedge, member, field)
+                        .expect("the membership carries the field"),
+                )
+            };
+            assert_eq!(
+                amount("class/hours") + amount("class/income"),
+                0,
+                "period {period}: the lumpen have no hours or income"
+            );
+            let persons = amount("class/persons");
+            if owners.contains(&member) {
+                owners_lumpen += persons;
+            }
+            place += persons;
+        }
+        assert!(
+            place <= excluded.get(&fips).copied().unwrap_or_default(),
+            "period {period}: place {fips} reads {place} lumpen beyond its excluded adults"
+        );
+        total += place;
+    }
+    println!("class reading period {period}: {total} lumpen in {places_read} places");
+    assert_eq!(
+        owners_lumpen, 0,
+        "period {period}: no lumpen in the top tenth"
+    );
+    assert!(
+        total > 0,
+        "period {period}: the bottom half of the country holds lumpen"
+    );
 }
 
 #[test]

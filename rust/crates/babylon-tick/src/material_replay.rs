@@ -408,6 +408,7 @@ fn read_classes(
             wage_accruals: &transition.wage_accruals,
             company_distributions: &transition.company_distributions,
             public_budgets: &transition.public_budgets,
+            household_lifecycle: &transition.household_lifecycle,
         },
     )
     .map(ClassReadingEffects::into_audit_receipts)

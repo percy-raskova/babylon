@@ -21,11 +21,11 @@ use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
-    AccountId, CompanyDistributionReceipt, CompanyId, FinalDemandPrincipalId, LaborCompensation,
-    MemberLaborUseReceipt, ProcessId, PublicAccountId, PublicBudgetReceipt,
-    PublicTransferTreatment, ShiftId, SiteId, StaffingMemberBinding, StaffingMemberId,
-    StaffingMemberReceipt, StaffingPolicy, StaffingPoolBinding, StaffingPoolId, StaffingWorkSource,
-    UnitId, WageAccrualReceipt,
+    AccountId, CompanyDistributionReceipt, CompanyId, FinalDemandPrincipalId,
+    HouseholdLifecycleReceipt, LaborCompensation, MemberLaborUseReceipt, ProcessId,
+    PublicAccountId, PublicBudgetReceipt, PublicTransferTreatment, ResidentAges, ShiftId, SiteId,
+    StaffingMemberBinding, StaffingMemberId, StaffingMemberReceipt, StaffingPolicy,
+    StaffingPoolBinding, StaffingPoolId, StaffingWorkSource, UnitId, WageAccrualReceipt,
 };
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -174,6 +174,14 @@ impl Fixture {
         }
     }
 
+    fn context(&self) -> StaffingEffectContext<'_> {
+        StaffingEffectContext {
+            types: &self.types,
+            enums: &self.enums,
+            resolver: &self.resolver,
+        }
+    }
+
     fn read(&mut self, receipts: &Period) -> Result<ClassReadingEffects, ClassReadingError> {
         super::apply_class_reading(
             &mut self.graph,
@@ -302,14 +310,48 @@ fn money(micro_units: i128) -> Currency {
     Currency::from_micro_units(micro_units)
 }
 
+/// Each home's closing households, in fixture order with the home abroad last. home-a, the
+/// owners, is the top tenth of the place's households.
+const HOUSEHOLDS: [u64; 4] = [10, 6, 3, 2];
+
+/// One home's closing population: `working_age` residents aged 18 to 64 beside two of each
+/// other age band.
+fn lifecycle(
+    period: u64,
+    home: &str,
+    households: u64,
+    working_age: u64,
+) -> HouseholdLifecycleReceipt {
+    let ages = ResidentAges {
+        under_16: 2,
+        age_16_17: 2,
+        age_18_64: working_age,
+        age_65_plus: 2,
+    };
+    HouseholdLifecycleReceipt {
+        principal_id: principal(home),
+        period,
+        opening: ages,
+        closing: ages,
+        births: 0,
+        deaths: ResidentAges::default(),
+        reached_16: 0,
+        reached_18: 0,
+        reached_65: 0,
+        opening_households: households,
+        closing_households: households,
+    }
+}
+
 /// One period's receipts: per home (employed, reserve, attended hours, wage micro-units),
-/// home-a's distribution and home-c's public transfer.
+/// home-a's distribution, home-c's public transfer and each home's working-age residents.
 struct Period {
     staffing: Vec<StaffingMemberReceipt>,
     labor: Vec<MemberLaborUseReceipt>,
     wages: Vec<WageAccrualReceipt>,
     distributions: Vec<CompanyDistributionReceipt>,
     budgets: Vec<PublicBudgetReceipt>,
+    lifecycle: Vec<HouseholdLifecycleReceipt>,
 }
 
 impl Period {
@@ -318,6 +360,7 @@ impl Period {
         cells: [(&'static str, u64, u64, u64, i128); 2],
         distribution: i128,
         transfer: i128,
+        working_age: [u64; 4],
     ) -> Self {
         let mut result = Self {
             staffing: vec![],
@@ -325,6 +368,12 @@ impl Period {
             wages: vec![],
             distributions: vec![],
             budgets: vec![],
+            lifecycle: HOMES
+                .iter()
+                .chain([&ABROAD])
+                .zip(HOUSEHOLDS.into_iter().zip(working_age))
+                .map(|(home, (households, adults))| lifecycle(period, home, households, adults))
+                .collect(),
         };
         for (home, employed, reserve, hours, wages) in cells {
             result.staffing.push(StaffingMemberReceipt {
@@ -422,6 +471,7 @@ impl Period {
             ],
             3_000_000_000,
             1_500_000_000,
+            [20, 10, 5, 4],
         )
     }
 
@@ -434,6 +484,7 @@ impl Period {
             ],
             0,
             2_500_000_000,
+            [20, 10, 7, 4],
         )
     }
 
@@ -444,6 +495,7 @@ impl Period {
             wage_accruals: &self.wages,
             company_distributions: &self.distributions,
             public_budgets: &self.budgets,
+            household_lifecycle: &self.lifecycle,
         }
     }
 }
@@ -522,7 +574,7 @@ fn each_relation_reads_its_own_receipts_and_conserves_them() {
     );
     let transfers: i128 = period.budgets.iter().map(|r| r.paid.micro_units()).sum();
     assert_eq!(total(5, 2), exact(transfers), "public revenue income");
-    for relation in [0, 1, 3] {
+    for relation in [0, 1] {
         for slot in 0..3 {
             assert_eq!(
                 total(relation, slot),
@@ -653,4 +705,103 @@ fn a_household_abroad_stands_in_no_place_class() {
         public, 0.0,
         "no place's public revenue carries a transfer paid abroad"
     );
+}
+
+const LUMPEN: usize = 3;
+
+#[test]
+fn the_lumpen_are_the_excluded_working_age_adults_of_the_bottom_half() {
+    let mut fixture = Fixture::new(Layer::Class);
+    fixture
+        .read(&Period::first())
+        .expect("a well-formed period is read");
+    // The place's 19 households: owners 10 (top 1% one, next 9% nine), the rest 9 (next 40% four,
+    // bottom 50% five). home-b's four households in the labour force are the next 40%; its two
+    // others and home-c's three are the bottom 50%.
+    assert_eq!(
+        super::place_bands(
+            &fixture.graph,
+            fixture.context(),
+            &composition(),
+            Period::first().view()
+        )
+        .expect("the place obeys the rule of thirds"),
+        vec![Some([1, 9, 4, 5])],
+        "the band totals of the place are the rule of thirds"
+    );
+    // home-b: 10 working-age adults, 4 in the labour force, so 6 excluded, over its households
+    // 2 in the bottom 50% and 4 above: 2 lumpen. home-c: 5 excluded, every household in the
+    // bottom 50%. home-a holds 14 excluded adults, but every owner household is in the top tenth.
+    assert_eq!(fixture.class(LUMPEN, "home-a"), [0.0, 0.0, 0.0]);
+    assert_eq!(fixture.class(LUMPEN, "home-b"), [2.0, 0.0, 0.0]);
+    assert_eq!(fixture.class(LUMPEN, "home-c"), [5.0, 0.0, 0.0]);
+}
+
+#[test]
+fn the_lumpen_are_read_fresh_each_period() {
+    let mut fixture = Fixture::new(Layer::Class);
+    fixture
+        .read(&Period::first())
+        .expect("the first period is read");
+    fixture
+        .read(&Period::second())
+        .expect("the second period is read");
+    assert_eq!(
+        fixture.class(LUMPEN, "home-c"),
+        [7.0, 0.0, 0.0],
+        "the second period's working-age adults, not the first's"
+    );
+}
+
+#[test]
+fn a_group_straddling_two_bands_is_apportioned_by_its_band_households() {
+    let mut fixture = Fixture::new(Layer::Class);
+    let mut period = Period::first();
+    // home-b: 11 working-age adults, 7 excluded, over 2 bottom-50% and 4 next-40% households:
+    // 7 x 2 / 6 is 2 and a third, and the larger remainder takes the leftover person upward.
+    period.lifecycle[1] = lifecycle(1, "home-b", 6, 11);
+    fixture.read(&period).expect("a well-formed period is read");
+    assert_eq!(fixture.class(LUMPEN, "home-b"), [2.0, 0.0, 0.0]);
+    // A labour force larger than the working-age adults leaves no one excluded.
+    let mut fixture = Fixture::new(Layer::Class);
+    period.lifecycle[1] = lifecycle(1, "home-b", 6, 3);
+    fixture.read(&period).expect("a well-formed period is read");
+    assert_eq!(fixture.class(LUMPEN, "home-b"), [0.0, 0.0, 0.0]);
+}
+
+#[test]
+fn a_place_household_with_no_ages_refuses() {
+    let mut fixture = Fixture::new(Layer::Class);
+    let mut period = Period::first();
+    period.lifecycle.remove(2);
+    assert_eq!(
+        fixture.read(&period).map(|_| ()),
+        Err(ClassReadingError::Unaged(fixture.node("home-c"))),
+        "without its working-age count a household's lumpen cannot be read"
+    );
+}
+
+#[test]
+fn a_place_that_cannot_obey_the_rule_of_thirds_has_no_lumpen() {
+    let mut fixture = Fixture::new(Layer::Class);
+    let mut period = Period::first();
+    // home-a's six people in the labour force fill its six households, so no owner household is
+    // outside it and the top 1% cannot be taken.
+    period.lifecycle[0] = lifecycle(1, "home-a", 6, 20);
+    assert_eq!(
+        super::place_bands(
+            &fixture.graph,
+            fixture.context(),
+            &composition(),
+            period.view()
+        ),
+        Ok(vec![None]),
+        "the place is not banded"
+    );
+    fixture
+        .read(&period)
+        .expect("the place's other relations are still read");
+    for home in HOMES {
+        assert_eq!(fixture.class(LUMPEN, home), [0.0, 0.0, 0.0]);
+    }
 }

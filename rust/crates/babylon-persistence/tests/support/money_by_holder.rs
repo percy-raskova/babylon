@@ -25,7 +25,7 @@ use std::fmt::Write as _;
 
 /// The kinds of holder, in the order of the print: the counties', abroad's, the dependencies' as one, the
 /// book's reserves by what the money waits for, and an account the opening does not name.
-const HOLDERS: [&str; 24] = [
+pub const HOLDERS: [&str; 24] = [
     "counties' households with an earner",
     "counties' households with no earner",
     "counties' goods makers",
@@ -53,7 +53,7 @@ const HOLDERS: [&str; 24] = [
 ];
 const EARNERS: usize = 0;
 const NO_EARNER: usize = 1;
-const MAKERS: usize = 2;
+pub const MAKERS: usize = 2;
 const PUBLIC_ACCOUNTS: usize = 8;
 const FUND: usize = 9;
 const ABROAD: usize = 10;
@@ -67,7 +67,7 @@ const UNKNOWN: usize = 23;
 const HOUSEHOLDS: [usize; 3] = [EARNERS, NO_EARNER, ABROAD];
 const SELLERS: [usize; 9] = [2, 3, 4, 5, 11, 12, 13, 14, DEPENDENCIES];
 
-const REGIONS: [&str; 3] = ["the counties", "abroad", "the dependencies"];
+pub const REGIONS: [&str; 3] = ["the counties", "abroad", "the dependencies"];
 
 /// What an order buys: the four kinds of purchase reserve, in the reserves' order.
 const CLASSES: [&str; 4] = ["equipment", "other goods", "households' goods", "services"];
@@ -133,7 +133,7 @@ fn payment_name(payment: usize) -> &'static str {
 type Sums = [i128; HOLDERS.len()];
 type Product = (SiteId, GoodId, UnitId);
 
-const fn region(holder: usize) -> usize {
+pub const fn region(holder: usize) -> usize {
     if holder < ABROAD {
         0
     } else if holder < DEPENDENCIES {
@@ -288,7 +288,7 @@ impl HolderFacts {
         }
     }
 
-    fn holder(&self, account: AccountId) -> usize {
+    pub fn holder(&self, account: AccountId) -> usize {
         if let Some(holder) = self.others.get(&account) {
             return *holder;
         }
@@ -301,15 +301,38 @@ impl HolderFacts {
         }
     }
 
-    fn seller(&self, site: SiteId) -> usize {
+    pub fn seller(&self, site: SiteId) -> usize {
         self.holder(AccountId::Site(site))
     }
 
-    fn label(&self, good: GoodId, unit: UnitId) -> String {
+    pub fn label(&self, good: GoodId, unit: UnitId) -> String {
         self.labels
             .get(&(good, unit))
             .cloned()
             .unwrap_or_else(|| "unlabelled".to_owned())
+    }
+
+    /// A process's product: its site, the good, the unit and the units of a batch.
+    pub fn output(&self, process: ProcessId) -> Option<(SiteId, GoodId, UnitId, u64)> {
+        self.outputs.get(&process).copied()
+    }
+
+    /// Whether the product is a storable good.
+    pub fn is_good(&self, good: GoodId, unit: UnitId) -> bool {
+        self.storable.contains(&(good, unit))
+    }
+
+    /// Whether the product is a machine.
+    pub fn is_equipment(&self, good: GoodId, unit: UnitId) -> bool {
+        self.equipment.contains(&(good, unit))
+    }
+
+    /// The workplaces of one kind of holder.
+    pub fn sites_of(&self, holder: usize) -> impl Iterator<Item = SiteId> + '_ {
+        self.sites
+            .iter()
+            .filter(move |(_, row)| row.0 == holder)
+            .map(|(site, _)| *site)
     }
 
     /// The seller's trade, for a line of what households paid: the engine's function and the region.
@@ -391,7 +414,7 @@ fn balances(
     (sums, total)
 }
 
-fn prices(state: &MaterialCircuitState) -> BTreeMap<Product, i128> {
+pub fn prices(state: &MaterialCircuitState) -> BTreeMap<Product, i128> {
     economy_health::economy(state)
         .recurring
         .iter()
@@ -744,18 +767,18 @@ fn add_asked(entry: &mut Asked, units: [u64; 3], price: i128) {
 
 /// Units and their value at the seller's price posted at the open.
 #[derive(Clone, Copy, Default)]
-struct Valued {
-    units: u128,
-    value: i128,
+pub struct Valued {
+    pub units: u128,
+    pub value: i128,
 }
 
 impl Valued {
-    fn add(&mut self, quantity: u64, price: Option<i128>) {
+    pub fn add(&mut self, quantity: u64, price: Option<i128>) {
         self.units += u128::from(quantity);
         self.value += i128::from(quantity) * price.unwrap_or(0);
     }
 
-    fn text(self) -> String {
+    pub fn text(self) -> String {
         format!("{} ({} units)", money_circuit::bn(self.value), self.units)
     }
 }

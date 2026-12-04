@@ -71,6 +71,8 @@ mod shared_custom_count;
 mod shared_custom_rows;
 #[path = "support/supply_chain.rs"]
 mod supply_chain;
+#[path = "support/where_it_stops.rs"]
+mod where_it_stops;
 #[path = "support/work_limits.rs"]
 mod work_limits;
 
@@ -89,6 +91,7 @@ use money_by_holder::{HolderCarried, HolderFacts, HolderOpen};
 use money_circuit::{Carried, CircuitFacts, CircuitOpen, Made};
 use plan_terms::{PlanFacts, PlanOpen, PriceBase};
 use supply_chain::{ChainSite, Names};
+use where_it_stops::{StopsCarried, StopsOpen};
 use work_limits::{Customers, LimitFacts, RunOpen};
 
 /// The County Review's recorded campaign; no organizer commitment is made, so the run matches its
@@ -3168,6 +3171,7 @@ fn count_closes(set: RuleSet, periods: u64) -> Vec<CountedClose> {
     let holders = std::env::var_os("COUNT_HOLDERS")
         .map(|_| HolderFacts::read(catalog.opening(), bench.catalog()));
     let mut holders_carried = HolderCarried::default();
+    let mut stops_carried = StopsCarried::default();
     if let Some(facts) = &holders {
         print_lines(&money_by_holder::opening_lines(
             facts,
@@ -3182,6 +3186,7 @@ fn count_closes(set: RuleSet, periods: u64) -> Vec<CountedClose> {
         let holders_open = holders
             .as_ref()
             .map(|facts| HolderOpen::read(facts, &mut holders_carried, bench.state()));
+        let stops_open = holders.as_ref().map(|_| StopsOpen::read(bench.state()));
         let cash_open = facts.household_cash(bench.state());
         let stepped = bench.step().unwrap_or_else(|error| {
             panic!("period {period} under {} is refused: {error:?}", set.name())
@@ -3228,6 +3233,15 @@ fn count_closes(set: RuleSet, periods: u64) -> Vec<CountedClose> {
                 &stepped,
                 state,
                 &mut holders_carried,
+            ));
+        }
+        if let (Some(facts), Some(open)) = (&holders, &stops_open) {
+            print_lines(&where_it_stops::close(
+                facts,
+                open,
+                &stepped,
+                state,
+                &mut stops_carried,
             ));
         }
         counted.push(CountedClose {

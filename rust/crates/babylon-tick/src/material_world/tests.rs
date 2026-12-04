@@ -914,7 +914,7 @@ fn a_transition_with_tier_rows_is_refused() {
 }
 
 #[test]
-fn the_register_refuses_a_state_with_the_extension() {
+fn a_state_with_the_extension_writes_format_23_and_one_without_keeps_its_bytes() {
     use babylon_kernel::currency::Currency;
     use babylon_material_circuit::{PublicAccountId, PublicBudget, PublicSpendingRule};
     let (catalog, mut transition) = round2_agency_transition(true, false);
@@ -928,16 +928,38 @@ fn the_register_refuses_a_state_with_the_extension() {
         rule: PublicSpendingRule::CappedInOrder,
     });
     assert!(!transition.state.has_public_program_extension());
-    assert!(material_world::encode_material_receipts(&catalog, 1, &transition).is_ok());
+    let before = material_world::encode_material_receipts(&catalog, 1, &transition)
+        .expect("a state without the extension encodes");
+    let earlier =
+        material_world::MaterialReceiptFormat::identify(&before).expect("a format of the register");
+    assert!(!earlier.carries_opening_records());
     let CircuitAccounting::Monetary(economy) = &mut transition.state.accounting else {
         panic!("the agency circuit is monetary");
     };
     economy.financial.public_budgets[0].rule = PublicSpendingRule::CashInProportion;
     assert!(transition.state.has_public_program_extension());
+    let bytes = material_world::encode_material_receipts(&catalog, 1, &transition)
+        .expect("a state with the extension encodes in format 23");
     assert_eq!(
-        material_world::encode_material_receipts(&catalog, 1, &transition),
-        Err(MaterialWorldError::Wire)
+        material_world::MaterialReceiptFormat::identify(&bytes),
+        Some(material_world::MaterialReceiptFormat::OpeningRecords)
     );
+    // The same rows under another frame: five empty families more, each a tag and a count.
+    let frame = |format: material_world::MaterialReceiptFormat| {
+        format.domain().len() + 12 + format.widths().len() * 9
+    };
+    assert_eq!(
+        bytes.len() - frame(material_world::MaterialReceiptFormat::OpeningRecords),
+        before.len() - frame(earlier)
+    );
+    let decoded = material_world::decode_material_receipts(&bytes).expect("format 23 decodes");
+    assert_eq!(decoded.market_clearings.len(), 0);
+    assert_eq!(decoded.household_wants.len(), 0);
+    assert_eq!(decoded.household_tiers.len(), 0);
+    assert_eq!(decoded.public_programs.len(), 0);
+    assert_eq!(decoded.adjustments.len(), 0);
+    let earlier_rows = material_world::decode_material_receipts(&before).expect("it decodes");
+    assert_eq!(decoded, earlier_rows);
 }
 
 #[test]

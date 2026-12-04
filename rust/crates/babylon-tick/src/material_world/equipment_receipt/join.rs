@@ -6,7 +6,8 @@ use super::InvestmentReceipt;
 use super::MaterialWorldError;
 use babylon_material_circuit::{
     AccountId, IncomeReceipt, MemberLaborUseReceipt, MoneyLocation, MoneyTransferPurpose,
-    MoneyTransferReceipt, OutboundOrderId, ProductionReceipt, SiteId,
+    MoneyTransferReceipt, OrderId, OutboundOrderId, ProductionReceipt, SiteId,
+    EQUIPMENT_ADVANCE_PARTS,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -99,18 +100,109 @@ pub(crate) fn validate_wear(
     }
     Ok(())
 }
+/// The identity of the principal that records the advance on an order.
+fn record_of(order: OrderId) -> OrderId {
+    babylon_material_circuit::equipment_advance_order_id(order)
+}
+
+/// When the money of an equipment order leaves its buyer's cash.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum EquipmentPayment {
+    /// Reserved whole when the order is placed: the rule of every catalog before equipment paid at delivery.
+    AtOrder,
+    /// Funded when a maker sends, with an advance to the maker at the order where the catalog asks for one.
+    AtDelivery,
+    /// A reader without the catalog: either, each held to its own rule.
+    Either,
+}
+
+fn postings(m: &MoneyTransferReceipt, from: MoneyLocation, to: MoneyLocation) -> Option<i128> {
+    let amount = m.credit.delta.micro_units();
+    (m.debit.location == from
+        && m.credit.location == to
+        && amount > 0
+        && m.debit.delta.micro_units() == -amount)
+        .then_some(amount)
+}
+
+/// The advance on one order: reserved from its buyer and settled to its maker in the same close, the same
+/// whole amount a unit, and no more a unit than one part in `EQUIPMENT_ADVANCE_PARTS` of the price.
+fn advance_is_lawful(
+    row: &InvestmentReceipt,
+    reserved: &MoneyTransferReceipt,
+    settled: Option<&&MoneyTransferReceipt>,
+) -> bool {
+    let record = OutboundOrderId::Delivery(record_of(row.order_id));
+    let Some(amount) = postings(
+        reserved,
+        MoneyLocation::Cash(AccountId::Site(row.site_id)),
+        MoneyLocation::PurchaseReserve(record),
+    ) else {
+        return false;
+    };
+    let units = i128::from(row.admitted_units);
+    let whole = units > 0 && amount % units == 0;
+    let a_unit = if whole { amount / units } else { 0 };
+    whole
+        && a_unit <= row.unit_price.micro_units() / EQUIPMENT_ADVANCE_PARTS
+        && settled.and_then(|m| {
+            postings(
+                m,
+                MoneyLocation::PurchaseReserve(record),
+                MoneyLocation::Cash(AccountId::Site(row.supplier_site_id)),
+            )
+        }) == Some(amount)
+}
+
+/// The settlements that pay a maker the advance on an order placed in this period, by the advance's own
+/// identity and the maker: money a maker receives for goods it has not yet sold.
+pub(crate) fn advances(rows: &[InvestmentReceipt]) -> BTreeSet<(OutboundOrderId, SiteId)> {
+    rows.iter()
+        .filter(|row| row.admitted_units > 0)
+        .map(|row| {
+            (
+                OutboundOrderId::Delivery(record_of(row.order_id)),
+                row.supplier_site_id,
+            )
+        })
+        .collect()
+}
+
+/// The money of the period's equipment orders. Paid at the order, an order's whole price is reserved from
+/// its buyer when it is placed. Paid at delivery, nothing is reserved for it at the order beyond what a
+/// maker sends in the same close, and an advance, where one was paid, is reserved and settled whole.
+///
+/// # Errors
+/// `Wire` for an order whose money is not as its payment rule says.
 pub(crate) fn validate_investment(
     rows: &[InvestmentReceipt],
     money: &[MoneyTransferReceipt],
+    payment: EquipmentPayment,
 ) -> Result<()> {
     let principals: BTreeSet<_> = rows.iter().map(|r| r.order_id).collect();
+    let records: BTreeSet<_> = if payment == EquipmentPayment::AtOrder {
+        BTreeSet::new()
+    } else {
+        rows.iter().map(|r| record_of(r.order_id)).collect()
+    };
     let mut reservations = BTreeMap::new();
+    let mut settlements = BTreeMap::new();
     for m in money {
-        if let MoneyTransferPurpose::PurchaseReservation(OutboundOrderId::Delivery(id)) = m.purpose
-        {
-            if principals.contains(&id) && reservations.insert(id, m).is_some() {
-                return Err(MaterialWorldError::Wire);
+        let repeated = match m.purpose {
+            MoneyTransferPurpose::PurchaseReservation(OutboundOrderId::Delivery(id))
+                if principals.contains(&id) || records.contains(&id) =>
+            {
+                reservations.insert(id, m).is_some()
             }
+            MoneyTransferPurpose::DeliverySettlement(OutboundOrderId::Delivery(id))
+                if records.contains(&id) =>
+            {
+                settlements.insert(id, m).is_some()
+            }
+            _ => false,
+        };
+        if repeated {
+            return Err(MaterialWorldError::Wire);
         }
     }
     for r in rows {
@@ -119,21 +211,32 @@ pub(crate) fn validate_investment(
             .micro_units()
             .checked_mul(i128::from(r.admitted_units))
             .ok_or(MaterialWorldError::Wire)?;
+        let record = record_of(r.order_id);
+        let advance = reservations.get(&record);
         if amount == 0 {
-            if reservations.contains_key(&r.order_id) {
+            if reservations.contains_key(&r.order_id) || advance.is_some() {
                 return Err(MaterialWorldError::Wire);
             }
             continue;
         }
-        let m = reservations
-            .get(&r.order_id)
-            .ok_or(MaterialWorldError::Wire)?;
-        if m.debit.location != MoneyLocation::Cash(AccountId::Site(r.site_id))
-            || m.credit.location
-                != MoneyLocation::PurchaseReserve(OutboundOrderId::Delivery(r.order_id))
-            || m.debit.delta.micro_units() != -amount
-            || m.credit.delta.micro_units() != amount
-        {
+        let reserved = reservations.get(&r.order_id).and_then(|m| {
+            postings(
+                m,
+                MoneyLocation::Cash(AccountId::Site(r.site_id)),
+                MoneyLocation::PurchaseReserve(OutboundOrderId::Delivery(r.order_id)),
+            )
+        });
+        let at_order = reserved == Some(amount) && advance.is_none();
+        // Paid at delivery, the order's own principal holds the units a maker sent in this close, if any.
+        let at_delivery = reservations.contains_key(&r.order_id) == reserved.is_some()
+            && reserved.is_none_or(|sent| sent <= amount)
+            && advance.is_none_or(|m| advance_is_lawful(r, m, settlements.get(&record)));
+        let lawful = match payment {
+            EquipmentPayment::AtOrder => at_order,
+            EquipmentPayment::AtDelivery => at_delivery,
+            EquipmentPayment::Either => at_order || at_delivery,
+        };
+        if !lawful {
             return Err(MaterialWorldError::Wire);
         }
     }

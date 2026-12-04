@@ -1,4 +1,5 @@
 //! Current native service receipt partitions; state-dependent causality stays in the engine.
+use super::adjustment_receipt::Rests;
 use super::monetary_receipt;
 use super::MaterialWorldError;
 use super::ReceiptCursor;
@@ -167,7 +168,7 @@ pub(super) fn encode_markets(
     b: &mut Vec<u8>,
 ) -> Result<(), MaterialWorldError> {
     for r in rows {
-        r.validate().map_err(refusal)?;
+        market_rule(r)?;
         period(r.period, tick)?;
         b.extend_from_slice(&r.period.to_be_bytes());
         b.extend_from_slice(&r.next_period.to_be_bytes());
@@ -224,9 +225,62 @@ pub(super) fn decode_market(
         },
         planned_quantity: c.u64()?,
     };
-    r.validate().map_err(refusal)?;
+    market_rule(&r)?;
     period(r.period, tick)?;
     Ok(r)
+}
+
+/// Whether a held service price moved: a resting provider's, which `validate_held` asks the period's
+/// adjustment rows for.
+fn held_and_moved(row: &ServiceMarketReceipt) -> bool {
+    row.reason == ServicePriceDecision::Hold && row.next_price > row.old_price
+}
+
+/// Whether the provider plans less than was asked of it: under a market policy a provider of a product that
+/// clears by price plans what its buyers could pay for, which `validate_held` allows only there.
+fn plans_what_was_funded(row: &ServiceMarketReceipt) -> bool {
+    row.planned_quantity < row.requested_quantity
+}
+
+/// The row's own rule. A held price that rose is checked as if it had stayed, and a plan under what was
+/// asked as if it had met it; both are left to `validate_held`.
+fn market_rule(row: &ServiceMarketReceipt) -> Result<(), MaterialWorldError> {
+    if held_and_moved(row) || plans_what_was_funded(row) {
+        let mut plain = row.clone();
+        if held_and_moved(row) {
+            plain.next_price = row.old_price;
+        }
+        plain.planned_quantity = row.planned_quantity.max(row.requested_quantity);
+        plain.validate().map_err(refusal)
+    } else {
+        row.validate().map_err(refusal)
+    }
+}
+
+/// Every held service price that rose is a resting provider's raised to cost, and a provider plans less
+/// than was asked of it only in a world with a market policy. Without adjustment rows and without a policy
+/// this is the rule of a service market row as it always was.
+///
+/// # Errors
+/// `Wire` for a held price that rose and that the period's adjustment rows do not explain, or a plan under
+/// what was asked in a world without a market policy.
+pub(super) fn validate_held(
+    markets: &[ServiceMarketReceipt],
+    rests: &Rests,
+    priced: bool,
+) -> Result<(), MaterialWorldError> {
+    if markets.iter().any(|row| {
+        (plans_what_was_funded(row) && !priced)
+            || (held_and_moved(row)
+                && !rests.explains(
+                    (row.site_id, row.good_id, row.unit_id),
+                    row.old_price,
+                    row.next_price,
+                ))
+    }) {
+        return Err(MaterialWorldError::Wire);
+    }
+    Ok(())
 }
 
 pub(super) fn encode_outputs(

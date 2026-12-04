@@ -890,6 +890,11 @@ fn tick_receipts(period: u64, transition: &mut MaterialCircuitTransition) -> Mat
         local_fulfillments: mem::take(&mut transition.local_fulfillments),
         local_transfers: mem::take(&mut transition.local_transfers),
         maintenance: transition.maintenance.take(),
+        market_clearings: transition.market_clearings.clone(),
+        household_wants: transition.household_wants.clone(),
+        household_tiers: transition.household_tiers.clone(),
+        public_programs: transition.public_programs.clone(),
+        adjustments: transition.adjustments.clone(),
     }
 }
 

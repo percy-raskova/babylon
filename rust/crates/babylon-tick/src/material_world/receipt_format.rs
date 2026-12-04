@@ -7,6 +7,9 @@ pub enum MaterialReceiptFormat {
     Site,
     Company,
     HouseholdLifecycle,
+    /// Format 23: the families of format 22 and, after them, the market's receipt, the households' want and
+    /// tier rows, the public program receipts and what the adjustment rules did.
+    OpeningRecords,
 }
 const COMPANY_WIDTHS: [usize; RECEIPT_FAMILY_COUNT + 2] = {
     let mut result = [0; RECEIPT_FAMILY_COUNT + 2];
@@ -30,6 +33,20 @@ const HOUSEHOLD_WIDTHS: [usize; COMPANY_WIDTHS.len() + 2] = {
     result[COMPANY_WIDTHS.len() + 1] = super::lifecycle_receipt::ATTRITION_WIDTH;
     result
 };
+const OPENING_WIDTHS: [usize; HOUSEHOLD_WIDTHS.len() + 5] = {
+    let mut result = [0; HOUSEHOLD_WIDTHS.len() + 5];
+    let mut i = 0;
+    while i < HOUSEHOLD_WIDTHS.len() {
+        result[i] = HOUSEHOLD_WIDTHS[i];
+        i += 1;
+    }
+    result[HOUSEHOLD_WIDTHS.len()] = super::opening_receipt::MARKET_BYTES;
+    result[HOUSEHOLD_WIDTHS.len() + 1] = super::opening_receipt::WANT_BYTES;
+    result[HOUSEHOLD_WIDTHS.len() + 2] = super::opening_receipt::TIER_BYTES;
+    result[HOUSEHOLD_WIDTHS.len() + 3] = super::opening_receipt::PROGRAM_BYTES;
+    result[HOUSEHOLD_WIDTHS.len() + 4] = super::adjustment_receipt::ADJUSTMENT_BYTES;
+    result
+};
 
 impl MaterialReceiptFormat {
     #[must_use]
@@ -38,6 +55,7 @@ impl MaterialReceiptFormat {
             Self::Site => RECEIPT_DOMAIN,
             Self::Company => b"babylon.material-tick-receipts.v21\0",
             Self::HouseholdLifecycle => b"babylon.material-tick-receipts.v22\0",
+            Self::OpeningRecords => b"babylon.material-tick-receipts.v23\0",
         }
     }
     #[must_use]
@@ -46,6 +64,7 @@ impl MaterialReceiptFormat {
             Self::Site => 20,
             Self::Company => 21,
             Self::HouseholdLifecycle => 22,
+            Self::OpeningRecords => 23,
         }
     }
     #[must_use]
@@ -54,19 +73,53 @@ impl MaterialReceiptFormat {
             Self::Site => &RECEIPT_ROW_BYTES,
             Self::Company => &COMPANY_WIDTHS,
             Self::HouseholdLifecycle => &HOUSEHOLD_WIDTHS,
+            Self::OpeningRecords => &OPENING_WIDTHS,
         }
     }
     #[must_use]
     pub const fn maximum_bytes(self) -> usize {
         match self {
             Self::Site => register::maximum_material_receipt_bytes(),
-            Self::Company | Self::HouseholdLifecycle => register::MAX_MATERIAL_TICK_RECEIPT_BYTES,
+            Self::Company | Self::HouseholdLifecycle | Self::OpeningRecords => {
+                register::MAX_MATERIAL_TICK_RECEIPT_BYTES
+            }
         }
+    }
+    /// The most rows a zero-based family may hold in this format: the register's limit for the families of
+    /// format 22, and each new family's own under format 23.
+    #[must_use]
+    pub const fn row_limit(self, index: usize) -> usize {
+        const MARKETS: usize = HOUSEHOLD_WIDTHS.len();
+        match (self, index.wrapping_sub(MARKETS)) {
+            // One market an offer row at two moments at most; two tier rows a household account.
+            (Self::OpeningRecords, 0 | 2) => {
+                2 * babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS
+            }
+            (Self::OpeningRecords, 1) => babylon_material_circuit::MAX_HOUSEHOLD_WANTS,
+            (Self::OpeningRecords, 3) => babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS,
+            (Self::OpeningRecords, 4) => super::adjustment_receipt::MAX_ADJUSTMENTS_PER_PERIOD,
+            _ => register::receipt_row_limit(index),
+        }
+    }
+    /// Whether the format carries the opening's records (format 23).
+    #[must_use]
+    pub const fn carries_opening_records(self) -> bool {
+        matches!(self, Self::OpeningRecords)
+    }
+    /// Whether the format carries the household lifecycle families (formats 22 and 23).
+    #[must_use]
+    pub const fn carries_lifecycle(self) -> bool {
+        matches!(self, Self::HouseholdLifecycle | Self::OpeningRecords)
     }
     #[must_use]
     pub fn identify(bytes: &[u8]) -> Option<Self> {
-        [Self::Site, Self::Company, Self::HouseholdLifecycle]
-            .into_iter()
-            .find(|format| bytes.starts_with(format.domain()))
+        [
+            Self::Site,
+            Self::Company,
+            Self::HouseholdLifecycle,
+            Self::OpeningRecords,
+        ]
+        .into_iter()
+        .find(|format| bytes.starts_with(format.domain()))
     }
 }

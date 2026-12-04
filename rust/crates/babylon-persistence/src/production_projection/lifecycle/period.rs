@@ -7,9 +7,10 @@ use super::super::ProductionProjectionError;
 use babylon_kernel::currency::Currency;
 
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, FinalDemandOrder, HouseholdPurchasePolicy, MaterialCatalog,
-    MaterialCircuitState, MonetaryCircuit, MoneyLocation, MoneyTransferPurpose, OrderAccessMode,
-    OrderId, OrderRow, OutboundOrderId, PurchaseEscrow, RecurringEconomy,
+    AccountId, AdjustmentReceipt, CircuitAccounting, FinalDemandOrder, HouseholdPurchasePolicy,
+    MarketMoment, MaterialCatalog, MaterialCircuitState, MonetaryCircuit, MoneyLocation,
+    MoneyTransferPurpose, OrderAccessMode, OrderId, OrderRow, OutboundOrderId, ProcurementReceipt,
+    PurchaseEscrow, RecurringEconomy, ReplenishmentPolicy, RestockSizingReceipt,
 };
 
 use babylon_tick::material_world::MaterialTickReceipts;
@@ -301,6 +302,8 @@ pub(in crate::production_projection) fn admit_firms(
     if expected.len() != policies.len() {
         return Err(ProductionProjectionError::State);
     }
+    let mut sizings = restock_sizings(receipts)?;
+    let cleared = restocking_prices(receipts)?;
     for row in &receipts.procurement {
         let key = (
             row.buyer_site_id,
@@ -320,9 +323,8 @@ pub(in crate::production_projection) fn admit_firms(
                     key.2,
                     key.3,
                 )
-            || Some(&row.unit_price) != offers.get(&(key.1, key.2, key.3))
-            || row.target_stock != policy.target_stock
-            || row.desired_quantity > policy.maximum_purchase
+            || Some(&row.unit_price) != restocked_at(row, &offers, &cleared)
+            || !sized_as_decided(row, policy, sizings.remove(&row.order_id))
             || row.admitted_quantity > row.desired_quantity
             || orders.deliveries.contains_key(&row.order_id)
         {
@@ -360,10 +362,88 @@ pub(in crate::production_projection) fn admit_firms(
             return Err(ProductionProjectionError::State);
         }
     }
-    if !expected.is_empty() {
+    // A sizing row that names no procurement receipt of the period explains nothing.
+    if !expected.is_empty() || !sizings.is_empty() {
         return Err(ProductionProjectionError::State);
     }
     Ok(())
+}
+
+/// The price each short market of restocking cleared at, by the seller's product: one row a market.
+fn restocking_prices(receipts: &MaterialTickReceipts) -> Result<BTreeMap<OfferKey, Currency>> {
+    let mut cleared = BTreeMap::new();
+    for row in &receipts.market_clearings {
+        if row.moment == MarketMoment::Restocking
+            && cleared
+                .insert((row.site_id, row.good_id, row.unit_id), row.clearing_price)
+                .is_some()
+        {
+            return Err(ProductionProjectionError::State);
+        }
+    }
+    Ok(cleared)
+}
+
+/// The price of a restocking decision as the writer sets it: a row that was sold units pays what its maker's
+/// market cleared at, which is the posted price where the market was not short; a row sold nothing holds the
+/// posted price.
+pub(super) fn restocked_at<'a>(
+    row: &ProcurementReceipt,
+    offers: &'a BTreeMap<OfferKey, Currency>,
+    cleared: &'a BTreeMap<OfferKey, Currency>,
+) -> Option<&'a Currency> {
+    let seller = (row.supplier_site_id, row.good_id, row.unit_id);
+    let posted = offers.get(&seller)?;
+    if row.admitted_quantity == 0 {
+        return Some(posted);
+    }
+    Some(cleared.get(&seller).unwrap_or(posted))
+}
+
+/// The period's restock sizing rows by procurement order: one a row at most.
+fn restock_sizings(
+    receipts: &MaterialTickReceipts,
+) -> Result<BTreeMap<OrderId, &RestockSizingReceipt>> {
+    let mut sizings = BTreeMap::new();
+    for row in &receipts.adjustments {
+        if let AdjustmentReceipt::RestockSizing(sizing) = row {
+            if sizings.insert(sizing.order_id, sizing).is_some() {
+                return Err(ProductionProjectionError::State);
+            }
+        }
+    }
+    Ok(sizings)
+}
+
+/// Whether a procurement receipt holds the figures its decision used: those of its sizing row where the pass
+/// wrote one, else those of the stored policy. The writer writes a sizing row only where it sized the row to
+/// other figures than the stored ones or the row asked its maker for what the buyer's other makers did not
+/// sell, so a row that says neither is refused. The receipt's target is the decision's; what it asked, less what
+/// it asked for the other makers, is no more than the decision's target less the stock held and inbound, and
+/// no more than the most the decision buys.
+pub(super) fn sized_as_decided(
+    row: &ProcurementReceipt,
+    policy: &ReplenishmentPolicy,
+    sizing: Option<&RestockSizingReceipt>,
+) -> bool {
+    let stored = (policy.target_stock, policy.maximum_purchase);
+    let (target, maximum, moved) = match sizing {
+        Some(sizing) => {
+            let sized = (sizing.target_stock, sizing.maximum_purchase);
+            if sized == stored && sizing.moved_ask == 0 {
+                return false;
+            }
+            (sized.0, sized.1, sizing.moved_ask)
+        }
+        None => (stored.0, stored.1, 0),
+    };
+    let Some(first) = row.desired_quantity.checked_sub(moved) else {
+        return false;
+    };
+    let Some(held) = row.on_hand.checked_add(row.outstanding_inbound) else {
+        return false;
+    };
+    row.target_stock == target && first <= maximum && first <= target.saturating_sub(held)
 }
 
 pub(in crate::production_projection) fn add(total: &mut u64, value: u64) -> Result<()> {

@@ -331,13 +331,15 @@ mod tests {
             741_605_729 + 48 * 131_072 + 387 * 458_752 + 9 + 317 + 9 + 192 + 9,
             925_434_745
         );
+        // A wear receipt for every installed cohort adds 458,752 rows of 176 bytes to the receipt maximum.
+        assert_eq!(947_585_922 + 458_752 * 176, 1_028_326_274);
         assert_eq!(
             MAX_COMMITTED_MATERIAL_TICK_BYTES,
-            1_000_000_000 + 134_217_728 + 5 * 67_108_864 + 947_585_922 + FIXED_FRAMING_BYTES
+            1_000_000_000 + 134_217_728 + 5 * 67_108_864 + 1_028_326_274 + FIXED_FRAMING_BYTES
         );
-        assert!(material_component_lengths(1_000_000_000, 947_585_922).is_ok());
+        assert!(material_component_lengths(1_000_000_000, 1_028_326_274).is_ok());
         assert!(material_component_lengths(1_000_000_001, 0).is_err());
-        assert!(material_component_lengths(0, 947_585_923).is_err());
+        assert!(material_component_lengths(0, 1_028_326_275).is_err());
         for index in 0..6 {
             let mut counts = [0; 6];
             let mut bodies = [0; 6];

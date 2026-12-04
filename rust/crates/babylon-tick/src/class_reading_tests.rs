@@ -6,6 +6,7 @@
 )]
 
 use super::{ClassReadingEffects, ClassReadingError, ClassReceipts, CLASS_READING_ID};
+use crate::class_wage_hours::{HouseholdWageHours, WageHours};
 use crate::company_graph;
 use crate::material_staffing::{
     HouseholdNodeBinding, StaffingComposition, StaffingEffectContext, StaffingMemberNodeBinding,
@@ -83,7 +84,11 @@ fn declarations() -> String {
      (deffield class/county-fips int extensive)
      (deffield class/persons int extensive :member NodeType/HOUSEHOLD)
      (deffield class/hours real extensive :member NodeType/HOUSEHOLD)
-     (deffield class/income real extensive :member NodeType/HOUSEHOLD)"
+     (deffield class/income real extensive :member NodeType/HOUSEHOLD)
+     (deffield class/banded int extensive)
+     (deffield class/hours-commanded real extensive :member NodeType/HOUSEHOLD)
+     (deffield class/hours-unknown real extensive :member NodeType/HOUSEHOLD)
+     (deffield class/units-unmeasured real extensive :member NodeType/HOUSEHOLD)"
         .to_owned()
 }
 
@@ -105,11 +110,15 @@ fn class_layer() -> String {
             "\n(hyperedge class-{tag} HyperedgeType/CLASS (members"
         )
         .expect("writing to a string cannot fail");
+        // Every class membership is written whole: the wage-hours fields too, zero outside the
+        // two wage-selling relations.
+        let wage_hours =
+            " (class/hours-commanded 0) (class/hours-unknown 0) (class/units-unmeasured 0)";
         for home in HOMES {
             write!(
                 text,
                 " (member NodeType/HOUSEHOLD {home} (class/persons 0) (class/hours 0) \
-                 (class/income 0))"
+                 (class/income 0){wage_hours})"
             )
             .expect("writing to a string cannot fail");
         }
@@ -119,6 +128,9 @@ fn class_layer() -> String {
              \n(hyperedge-attr class-{tag} class/county-fips 26163)"
         )
         .expect("writing to a string cannot fail");
+        if relation == "LUMPEN" {
+            text.push_str("\n(hyperedge-attr class-lumpen class/banded 0)");
+        }
     }
     text
 }
@@ -352,6 +364,8 @@ struct Period {
     distributions: Vec<CompanyDistributionReceipt>,
     budgets: Vec<PublicBudgetReceipt>,
     lifecycle: Vec<HouseholdLifecycleReceipt>,
+    /// The hours each home's wages brought back; none unless a test sets them.
+    wage_hours: HouseholdWageHours,
 }
 
 impl Period {
@@ -374,6 +388,7 @@ impl Period {
                 .zip(HOUSEHOLDS.into_iter().zip(working_age))
                 .map(|(home, (households, adults))| lifecycle(period, home, households, adults))
                 .collect(),
+            wage_hours: HouseholdWageHours::new(),
         };
         for (home, employed, reserve, hours, wages) in cells {
             result.staffing.push(StaffingMemberReceipt {
@@ -496,7 +511,23 @@ impl Period {
             company_distributions: &self.distributions,
             public_budgets: &self.budgets,
             household_lifecycle: &self.lifecycle,
+            wage_hours: &self.wage_hours,
         }
+    }
+
+    /// The same period with each home's micro-hours back through wages beside its attended hours.
+    fn with_wage_hours(mut self, homes: &[(&str, u128)]) -> Self {
+        for (home, commanded) in homes {
+            self.wage_hours.insert(
+                principal(home),
+                WageHours {
+                    commanded: *commanded,
+                    unknown: 7,
+                    unmeasured_units: 11,
+                },
+            );
+        }
+        self
     }
 }
 
@@ -574,16 +605,22 @@ fn each_relation_reads_its_own_receipts_and_conserves_them() {
     );
     let transfers: i128 = period.budgets.iter().map(|r| r.paid.micro_units()).sum();
     assert_eq!(total(5, 2), exact(transfers), "public revenue income");
-    for relation in [0, 1] {
-        for slot in 0..3 {
-            assert_eq!(
-                total(relation, slot),
-                0.0,
-                "{} waits for a later piece, so it reads zero",
-                RELATIONS[relation]
-            );
-        }
-    }
+    let employed: u64 = period.staffing.iter().map(|r| r.closing_employed).sum();
+    assert_eq!(
+        total(PROLETARIAT, 0) + total(ARISTOCRACY, 0),
+        exact(i128::from(employed)),
+        "every employed person stands in one wage-selling relation"
+    );
+    assert_eq!(
+        total(PROLETARIAT, 2) + total(ARISTOCRACY, 2),
+        exact(wage_total),
+        "the wage-selling relations carry every wage"
+    );
+    assert_eq!(
+        total(ARISTOCRACY, 0),
+        0.0,
+        "with no hours back through wages no one is bribed"
+    );
     assert!(
         !effects.writes().is_empty()
             && effects
@@ -801,6 +838,165 @@ fn a_place_that_cannot_obey_the_rule_of_thirds_has_no_lumpen() {
     fixture
         .read(&period)
         .expect("the place's other relations are still read");
+    for home in HOMES {
+        assert_eq!(fixture.class(LUMPEN, home), [0.0, 0.0, 0.0]);
+    }
+}
+
+const PROLETARIAT: usize = 0;
+const ARISTOCRACY: usize = 1;
+/// One hour in the ledger's micro-hours.
+const HOUR: u128 = 1_000_000;
+
+impl Fixture {
+    /// One home's workforce field, zero for a home outside the plant's workforce.
+    fn workforce_or_zero(&self, home: &str, field: &str) -> f64 {
+        if home == "home-c" {
+            0.0
+        } else {
+            self.workforce(home, field)
+        }
+    }
+
+    /// The three wage-hours amounts of one home in one wage-selling relation.
+    fn wage_hours(&self, relation: usize, home: &str) -> [f64; 3] {
+        let edge = self.hyperedge("CLASS", self.node(home))[relation];
+        [
+            "class/hours-commanded",
+            "class/hours-unknown",
+            "class/units-unmeasured",
+        ]
+        .map(|field| self.membership(edge, home, field))
+    }
+}
+
+#[test]
+fn a_wage_seller_is_bribed_only_when_its_wages_bring_back_more_hours_than_it_gave() {
+    // home-a attended 800 hours and home-b 320 in the first period.
+    let mut fixture = Fixture::new(Layer::Class);
+    let period =
+        Period::first().with_wage_hours(&[("home-a", 800 * HOUR), ("home-b", 320 * HOUR + 1)]);
+    fixture.read(&period).expect("a well-formed period is read");
+    assert_eq!(
+        fixture.class(PROLETARIAT, "home-a"),
+        [5.0, 800.0, 16_000_000_000.0],
+        "as many hours back as given is no bribe"
+    );
+    assert_eq!(fixture.class(ARISTOCRACY, "home-a"), [0.0, 0.0, 0.0]);
+    assert_eq!(
+        fixture.class(ARISTOCRACY, "home-b"),
+        [2.0, 320.0, 6_400_000_000.0],
+        "one micro-hour beyond the hours given is the bribe"
+    );
+    assert_eq!(fixture.class(PROLETARIAT, "home-b"), [0.0, 0.0, 0.0]);
+    assert_eq!(
+        fixture.wage_hours(PROLETARIAT, "home-a"),
+        [exact(800_000_000), 7.0, 11.0],
+        "the hours back through wages stand beside the hours given, with what is unknown"
+    );
+    assert_eq!(
+        fixture.wage_hours(ARISTOCRACY, "home-b"),
+        [exact(320_000_001), 7.0, 11.0]
+    );
+    assert_eq!(fixture.wage_hours(ARISTOCRACY, "home-a"), [0.0; 3]);
+    assert_eq!(fixture.wage_hours(PROLETARIAT, "home-b"), [0.0; 3]);
+
+    // The comparison flips when the hours move the other way.
+    let period =
+        Period::first().with_wage_hours(&[("home-a", 800 * HOUR + 1), ("home-b", 320 * HOUR)]);
+    fixture.read(&period).expect("a well-formed period is read");
+    assert_eq!(
+        fixture.class(ARISTOCRACY, "home-a"),
+        [5.0, 800.0, 16_000_000_000.0]
+    );
+    assert_eq!(fixture.class(PROLETARIAT, "home-a"), [0.0, 0.0, 0.0]);
+    assert_eq!(
+        fixture.class(PROLETARIAT, "home-b"),
+        [2.0, 320.0, 6_400_000_000.0]
+    );
+    assert_eq!(fixture.class(ARISTOCRACY, "home-b"), [0.0, 0.0, 0.0]);
+    for home in HOMES {
+        assert_eq!(
+            fixture.class(PROLETARIAT, home)[0] + fixture.class(ARISTOCRACY, home)[0],
+            fixture.workforce_or_zero(home, "workforce/employed"),
+            "{home}: its employed persons stand in exactly one wage-selling relation"
+        );
+    }
+}
+
+#[test]
+fn the_bribe_is_read_fresh_each_period() {
+    let mut fixture = Fixture::new(Layer::Class);
+    fixture
+        .read(&Period::first().with_wage_hours(&[("home-a", 801 * HOUR)]))
+        .expect("the first period is read");
+    fixture
+        .read(&Period::second())
+        .expect("the second period is read");
+    assert_eq!(
+        fixture.class(ARISTOCRACY, "home-a"),
+        [0.0, 0.0, 0.0],
+        "the first period's bribe does not carry into the second"
+    );
+    assert_eq!(
+        fixture.class(PROLETARIAT, "home-a"),
+        [6.0, 960.0, 19_200_000_000.0]
+    );
+    assert_eq!(fixture.wage_hours(PROLETARIAT, "home-a"), [0.0; 3]);
+}
+
+#[test]
+fn hours_back_through_wages_with_no_membership_to_carry_them_refuse() {
+    let mut fixture = Fixture::new(Layer::Class);
+    let mut period = Period::first();
+    period.wage_hours.insert(
+        FinalDemandPrincipalId::from_bytes([99; 32]),
+        WageHours {
+            commanded: HOUR,
+            ..WageHours::default()
+        },
+    );
+    assert!(
+        matches!(
+            fixture.read(&period),
+            Err(ClassReadingError::UnknownHousehold(_))
+        ),
+        "hours back to a household no node binding owns refuse"
+    );
+}
+
+impl Fixture {
+    /// Whether the place's `LUMPEN` hyperedge reads its households banded by the rule of thirds.
+    fn banded(&self) -> f64 {
+        let edge = self.hyperedge("CLASS", self.node("home-a"))[LUMPEN];
+        self.graph
+            .hyperedge_attribute(edge, "class/banded")
+            .expect("the lumpen hyperedge carries its banding")
+    }
+}
+
+#[test]
+fn a_place_says_whether_its_households_were_banded() {
+    let mut fixture = Fixture::new(Layer::Class);
+    fixture
+        .read(&Period::first())
+        .expect("a well-formed period is read");
+    assert_eq!(
+        fixture.banded(),
+        1.0,
+        "a place that obeys the rule of thirds is banded"
+    );
+    let mut period = Period::second();
+    // As in the unbanded test: the owners' labour force fills all their households.
+    period.lifecycle[0] = lifecycle(2, "home-a", 6, 20);
+    fixture
+        .read(&period)
+        .expect("an unbanded place is still read");
+    assert_eq!(
+        fixture.banded(),
+        0.0,
+        "a place the rule of thirds cannot band says so, fresh each period"
+    );
     for home in HOMES {
         assert_eq!(fixture.class(LUMPEN, home), [0.0, 0.0, 0.0]);
     }

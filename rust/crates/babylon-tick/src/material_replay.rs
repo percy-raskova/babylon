@@ -6,6 +6,7 @@
 #[path = "company_portfolio_bridge.rs"]
 pub(crate) mod portfolios;
 use crate::class_reading::{self, ClassReadingEffects, ClassReadingError, ClassReceipts};
+use crate::class_wage_hours::{self, HouseholdWageHours};
 use crate::material_staffing::{
     MaterialStaffingError, StaffingComposition, StaffingEffectContext, StaffingEffects,
 };
@@ -42,8 +43,8 @@ use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting,
-    FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition,
-    OrganizationAccountId, UnitId,
+    FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
+    MaterialCircuitTransition, OrganizationAccountId, UnitId,
 };
 use babylon_practice_contract::{OrderedPracticeActionBatch, OrganizerCommitment};
 use std::fmt::Formatter;
@@ -367,7 +368,14 @@ impl MaterialBaseInputs<'_> {
                 .clone_from(&effects.attrition);
             // After payments and staffing close, the period's relations are read into the
             // class hypergraph (ADR342). Without the class layer this reads and writes nothing.
-            let class_writes = read_classes(graph, context, composition, &transition)?;
+            let class_writes = read_classes(
+                graph,
+                context,
+                composition,
+                self.catalog,
+                self.opening.state(),
+                &transition,
+            )?;
             let world = self.opening.prepare_transition(
                 self.catalog,
                 transition,
@@ -391,13 +399,23 @@ impl MaterialBaseInputs<'_> {
     }
 }
 
-/// The class reading of one closed period, read from the transition's receipts.
+/// The class reading of one closed period, read from the transition's receipts and, for the
+/// hours back through wages, from the period's opening state.
 fn read_classes(
     graph: &mut impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
     composition: &StaffingComposition,
+    catalog: &MaterialCatalog,
+    before: &MaterialCircuitState,
     transition: &MaterialCircuitTransition,
 ) -> Result<Vec<AuditReceipt>, MaterialBaseError> {
+    // Without the class layer the ledger is not folded, so the period's bytes are unchanged.
+    let wage_hours = if class_reading::has_class_layer(graph) {
+        class_wage_hours::read_wage_hours(catalog, before, transition)
+            .map_err(|error| MaterialBaseError::ClassReading(ClassReadingError::WageHours(error)))?
+    } else {
+        HouseholdWageHours::new()
+    };
     class_reading::apply_class_reading(
         graph,
         context,
@@ -409,6 +427,7 @@ fn read_classes(
             company_distributions: &transition.company_distributions,
             public_budgets: &transition.public_budgets,
             household_lifecycle: &transition.household_lifecycle,
+            wage_hours: &wage_hours,
         },
     )
     .map(ClassReadingEffects::into_audit_receipts)

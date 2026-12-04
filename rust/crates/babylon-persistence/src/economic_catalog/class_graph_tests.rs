@@ -241,6 +241,17 @@ fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
             .hyperedge_attribute(edge, "class/relation")
             .expect("a class names its relation");
         let place = format!("{fips:05.0}");
+        // LUMPEN is the fourth relation; only it says whether its place was banded.
+        let banded = graph.hyperedge_attribute(edge, "class/banded").ok();
+        if (relation - 3.0).abs() < f64::EPSILON {
+            assert_eq!(
+                banded,
+                Some(0.0),
+                "no place is banded before the first period"
+            );
+        } else {
+            assert_eq!(banded, None, "only a LUMPEN hyperedge carries its banding");
+        }
         #[allow(
             clippy::cast_possible_truncation,
             clippy::cast_sign_loss,
@@ -261,7 +272,14 @@ fn the_setting_on_seeds_workforces_owners_and_six_classes_per_place() {
             "every household of {place} is in each class"
         );
         for member in graph.members_of(edge).expect("members") {
-            for field in ["class/persons", "class/hours", "class/income"] {
+            for field in [
+                "class/persons",
+                "class/hours",
+                "class/income",
+                "class/hours-commanded",
+                "class/hours-unknown",
+                "class/units-unmeasured",
+            ] {
                 assert!(
                     read(&graph, edge, member, field).abs() < f64::EPSILON,
                     "the opening writes every class amount as zero"

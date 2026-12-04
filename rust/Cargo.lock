@@ -631,6 +631,7 @@ dependencies = [
  "babylon-kernel",
  "babylon-material-circuit",
  "babylon-practice-contract",
+ "babylon-recorded-labor",
  "serde",
  "serde_json",
 ]

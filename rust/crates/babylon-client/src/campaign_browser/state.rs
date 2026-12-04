@@ -1365,6 +1365,30 @@ mod tests {
     use std::time::Instant;
     use uuid::Uuid;
 
+    fn completed_staffing(
+        tick: u64,
+        opening_employed: u64,
+        employed: u64,
+        hires: u64,
+        separations: u64,
+    ) -> CompletedProductionStaffing {
+        CompletedProductionStaffing {
+            period: tick,
+            opening_employed,
+            opening_reserve: 10 - opening_employed,
+            employed_removed: 0,
+            reserve_removed: 0,
+            previous_unretained_hours: 0,
+            current_unretained_hours: 0,
+            retained_hours: employed * 40,
+            target_employed: employed,
+            hires,
+            separations,
+            arrived: 0,
+            left: 0,
+        }
+    }
+
     fn staffing_snapshot(
         campaign: CampaignId,
         tick: u64,
@@ -1448,21 +1472,13 @@ mod tests {
                     previous_unretained_hours: 0,
                     next_opening_period: tick + 1,
                     next_opening_hours: employed * 40,
-                    completed: (tick > 0).then_some(CompletedProductionStaffing {
-                        period: tick,
+                    completed: (tick > 0).then_some(completed_staffing(
+                        tick,
                         opening_employed,
-                        opening_reserve: 10 - opening_employed,
-                        employed_removed: 0,
-                        reserve_removed: 0,
-                        previous_unretained_hours: 0,
-                        current_unretained_hours: 0,
-                        retained_hours: employed * 40,
-                        target_employed: employed,
+                        employed,
                         hires,
                         separations,
-                        arrived: 0,
-                        left: 0,
-                    }),
+                    )),
                 }],
                 routes: Vec::new(),
                 freight: Vec::new(),

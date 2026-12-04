@@ -32,6 +32,15 @@ ADR342_class_as_a_hypergraph:
         wages beyond the hours given", read against hours on the clock,
         worked or idle.
     - >-
+        Director, 2026-12-04 00:58Z, on a decision card: the lumpen's bottom
+        50% is the game's rule-of-thirds wealth bands (top 1%, next 9%, next
+        40%, bottom 50%) of the County Review roster (ADR302, ADR305),
+        carried to every place.
+    - >-
+        The coordinator, 2026-12-04, under the Director's delegation of the
+        same day, on who is excluded. This is not the Director's own ruling
+        and the Director may overrule it.
+    - >-
         ADR296 and ADR324: the economy runs on pooled places. Wayne and Cook
         are exact counties. Every other place pools counties and is named by a
         real hub county.
@@ -80,7 +89,14 @@ ADR342_class_as_a_hypergraph:
     - LUMPEN: persons excluded from labour relations and the labour market,
       in groups in the bottom 50%. This is the one class that carries a
       positional condition (the bottom 50%) beside a relation (the
-      exclusion). Which distribution the 50% is of is open.
+      exclusion). The bottom 50% is the Bottom50 band of the rule of thirds
+      (ADR305), carried from the County Review roster to every place. The
+      band stays a position, not a class (ADR305): it only bounds who can
+      read LUMPEN. Excluded means working-age adults outside both work and
+      the job search (the coordinator's decision under delegation).
+      Pensioners stay in PUBLIC_REVENUE, and children are not classed on
+      their own: Capital keeps orphans, the aged and those unable to work in
+      pauperism, apart from the lumpen.
     - OWNERSHIP: distributions received.
     - PUBLIC_REVENUE: transfers received.
     Each relation is an accounting sum, not a classifier, so Amendment AM
@@ -98,7 +114,9 @@ ADR342_class_as_a_hypergraph:
     measured. With no core and
     periphery (the abroad mirror of PER-378 is not built) the bribe reads
     near zero. Until these land the split between PROLETARIAT and
-    LABOUR_ARISTOCRACY is weak.
+    LABOUR_ARISTOCRACY is weak. The rule-of-thirds bands are computed today
+    only on the County Review roster of Wayne, so LUMPEN reads zero elsewhere
+    until the bands are carried to every place.
 
     THE GRAIN. Economy places, the residence of each representative
     household. Amounts are not apportioned to the counties a place pools.
@@ -122,8 +140,6 @@ ADR342_class_as_a_hypergraph:
     then moves a class's amounts, so class composition changes through play
     instead of being authored.
   open_questions:
-    - 'Which distribution the lumpen''s bottom 50% is of: income, wealth, or hours back.'
-    - 'What counts as excluded from labour relations: whether children and retirees outside the labour force count.'
     - 'Wage or value for the MIM reading beyond the per-member hours test, until stored hours per household are published.'
   verification: |
     The setting off keeps the shipped world's pinned digests. The setting on
@@ -131,6 +147,8 @@ ADR342_class_as_a_hypergraph:
     cells' persons, and six CLASS hyperedges per place with every household
     group of the place as a member of each.
   related:
+    - ADR302_household_roster_and_counting
+    - ADR305_rule_of_thirds_anchoring_law
     - ADR316_attributed_membership_is_served
     - ADR317_field_and_particles
     - ADR322_whose_hours

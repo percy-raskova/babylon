@@ -1651,6 +1651,9 @@ const STORED_SERVICE_RECEIPTS_PER_PERIOD: usize = 196_608;
 /// `MAX_COMPANY_BASIS_MOVEMENTS` had before it was raised, for the same reason.
 const STORED_COMPANY_BASIS_MOVEMENTS: usize = 1_769_472;
 
+/// Family 30, equipment wear: a period stores one receipt for each installed cohort it wore, so the family takes
+/// the cohorts' bound.
+///
 /// Canonical collection limit for an admitted zero-based receipt family.
 /// Callers must first require `index < RECEIPT_FAMILY_COUNT`.
 #[must_use]
@@ -1659,6 +1662,7 @@ pub const fn receipt_row_limit(index: usize) -> usize {
         6 => babylon_material_circuit::MAX_HANDLING_RECEIPTS_PER_PERIOD,
         10 => babylon_material_circuit::MAX_MONEY_TRANSFERS_PER_PERIOD,
         19 => STORED_SERVICE_RECEIPTS_PER_PERIOD,
+        30 => babylon_material_circuit::MAX_INSTALLED_EQUIPMENT_COHORTS,
         11 | 27 | 28 | 40 => babylon_material_circuit::MAX_STAFFING_MEMBERS,
         15 => babylon_material_circuit::MAX_REPLENISHMENT_POLICIES,
         18 | 24 => babylon_material_circuit::MAX_MONETARY_ACCOUNTS,

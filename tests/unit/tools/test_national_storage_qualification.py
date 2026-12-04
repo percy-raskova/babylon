@@ -557,12 +557,12 @@ def test_collector_v3_refuses_old_wrapper_and_malformed_descriptor_claims(fault)
 @pytest.mark.parametrize(
     "version,field,maximum",
     [
-        (3, "canonical_receipt_bytes", 925_434_745),
-        (3, "receipt_storage_bytes", 925_437_040),
-        (4, "canonical_receipt_bytes", 947_585_922),
-        (4, "receipt_storage_bytes", 947_588_276),
-        (5, "canonical_receipt_bytes", 947_585_922),
-        (5, "receipt_storage_bytes", 947_588_276),
+        (3, "canonical_receipt_bytes", 1_006_175_097),
+        (3, "receipt_storage_bytes", 1_006_177_392),
+        (4, "canonical_receipt_bytes", 1_028_326_274),
+        (4, "receipt_storage_bytes", 1_028_328_628),
+        (5, "canonical_receipt_bytes", 1_028_326_274),
+        (5, "receipt_storage_bytes", 1_028_328_628),
     ],
 )
 def test_current_receipt_cap_boundary(version, field, maximum):

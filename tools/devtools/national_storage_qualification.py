@@ -352,8 +352,9 @@ class PackageClaim(FrozenRecord):
             raise ValueError("lookup packed bytes exceed current Rust bound")
         company = self.receipt_storage_version >= 4
         family_count = {3: 37, 4: 39, 5: 41}[self.receipt_storage_version]
-        canonical_limit = 947_585_922 if company else 925_434_745
-        stored_limit = 947_588_276 if company else 925_437_040
+        # A wear receipt for every installed cohort: 458,752 more rows of 176 bytes (80,740,352) than before.
+        canonical_limit = 1_028_326_274 if company else 1_006_175_097
+        stored_limit = 1_028_328_628 if company else 1_006_177_392
         limits = (
             (self.canonical_register_bytes, 1_000_000_000),
             (self.canonical_receipt_bytes, canonical_limit),

@@ -7,7 +7,7 @@ use crate::economic_catalog::CatalogCapacity;
 use crate::national_economy::{GameMachines, GameProcurement};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
-use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
@@ -353,34 +353,39 @@ fn processes_with_machines(builder: &Builder<'_>, actors: &[ActorContext]) -> Re
 /// machine_life_batches(...)` (the batches its workers run in `machine_life_periods`).
 /// Under schema 7 and earlier every trade shares the one definition of today.
 fn definitions(builder: &Builder<'_>) -> Result<BTreeMap<EconomicFunction, EquipmentDefinition>> {
-    definitions_by(builder, false)
+    definitions_by(builder, None)
 }
 
-/// The definitions of a workplace's own technique (PER-378): the core's, and with the periphery technique on, the
-/// periphery's, whose machines under schema 8 serve the periphery recipe's batches (its hours a batch in place of
-/// the core's, and `b"\0periphery"` after the trade key in the identity); before schema 8 they are the core's.
+/// The definitions of a workplace's own technique (PER-378): the core's, and with the periphery technique on, each
+/// periphery region's, whose machines under schema 8 serve that region's batches (its hours a batch in place of the
+/// core's, and `b"\0periphery\0"` and the region's key after the trade key in the identity); before schema 8 they
+/// are the core's.
 struct SiteDefinitions {
     core: BTreeMap<EconomicFunction, EquipmentDefinition>,
-    periphery: BTreeMap<EconomicFunction, EquipmentDefinition>,
+    periphery: BTreeMap<ForeignCounterpart, BTreeMap<EconomicFunction, EquipmentDefinition>>,
 }
 
 impl SiteDefinitions {
     fn of(builder: &Builder<'_>) -> Result<Self> {
         Ok(Self {
             core: definitions(builder)?,
-            periphery: if builder.policy.periphery_technique.is_some() {
-                definitions_by(builder, true)?
-            } else {
-                BTreeMap::new()
+            periphery: match &builder.policy.periphery_technique {
+                Some(technique) => technique
+                    .periphery_regions()
+                    .map(|region| Ok((region, definitions_by(builder, Some(region))?)))
+                    .collect::<Result<_>>()?,
+                None => BTreeMap::new(),
             },
         })
     }
 
     fn get(&self, builder: &Builder<'_>, actor: &ActorContext) -> Result<&EquipmentDefinition> {
-        let found = if technique::periphery(builder.policy, actor.location) {
-            &self.periphery
-        } else {
-            &self.core
+        let found = match technique::periphery_region(builder.policy, actor.location) {
+            Some(region) => self
+                .periphery
+                .get(&region)
+                .ok_or(NationalOpeningError::Policy)?,
+            None => &self.core,
         };
         found
             .get(&actor.function)
@@ -388,13 +393,15 @@ impl SiteDefinitions {
     }
 
     fn values(&self) -> impl Iterator<Item = &EquipmentDefinition> {
-        self.core.values().chain(self.periphery.values())
+        self.core
+            .values()
+            .chain(self.periphery.values().flat_map(BTreeMap::values))
     }
 }
 
 fn definitions_by(
     builder: &Builder<'_>,
-    periphery: bool,
+    periphery: Option<ForeignCounterpart>,
 ) -> Result<BTreeMap<EconomicFunction, EquipmentDefinition>> {
     let good = builder.commodity("equipment")?;
     let policy = builder.policy;
@@ -450,8 +457,10 @@ fn definitions_by(
                 if recipe.labor_hours_per_batch == 0 {
                     return Err(NationalOpeningError::Policy);
                 }
-                let per_batch = match &policy.periphery_technique {
-                    Some(technique) if periphery => technique.hours(recipe.labor_hours_per_batch),
+                let per_batch = match (&policy.periphery_technique, periphery) {
+                    (Some(technique), Some(region)) => {
+                        technique.hours(recipe.labor_hours_per_batch, region)
+                    }
                     _ => recipe.labor_hours_per_batch,
                 };
                 let batches = hours.div_ceil(per_batch);
@@ -465,8 +474,9 @@ fn definitions_by(
                 identity.extend_from_slice(&good.good_id.as_bytes());
                 identity.extend_from_slice(&good.unit_id.as_bytes());
                 identity.extend_from_slice(function.source_key().as_bytes());
-                if periphery {
-                    identity.extend_from_slice(b"\0periphery");
+                if let Some(region) = periphery {
+                    identity.extend_from_slice(b"\0periphery\0");
+                    identity.extend_from_slice(region.as_str().as_bytes());
                 }
                 found.insert(*function, make(identity, batches, service)?);
             }

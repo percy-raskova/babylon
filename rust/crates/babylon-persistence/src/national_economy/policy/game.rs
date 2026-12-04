@@ -180,8 +180,9 @@ pub struct GamePeripheryTechnique {
     /// A place abroad is periphery when its output per worker, in basis points of the United States', is under
     /// this.
     pub periphery_below: u16,
-    /// The periphery recipe's hours of labour a batch, in basis points of the core recipe's (10,000 or more).
-    pub labour: u32,
+    /// The price distortion factor between the periphery's prices and the core's, in basis points (10,000 or
+    /// more): how much the periphery's output a worker at market prices understates it at world prices.
+    pub price_distortion: u32,
     /// Each region's output per worker in basis points of the United States', as the data gives it.
     pub output_per_worker: BTreeMap<ForeignCounterpart, u16>,
 }
@@ -200,11 +201,26 @@ impl GamePeripheryTechnique {
         }
     }
 
-    /// The periphery recipe's hours of labour a batch: `ceil(core x labour_bps / 10,000)`.
+    /// The periphery regions, in wire order.
+    pub fn periphery_regions(&self) -> impl Iterator<Item = ForeignCounterpart> + '_ {
+        ForeignCounterpart::ALL
+            .into_iter()
+            .filter(|c| self.periphery(EconomicLocation::Foreign(*c)))
+    }
+
+    /// A periphery region's hours of labour a batch, each region by its own output a worker at world prices:
+    /// `ceil(core x 10,000 x 10,000 / (output_per_worker_bps x price_distortion_bps))`. A region with no figure
+    /// (never admitted) keeps the core's hours.
     #[must_use]
-    pub fn hours(&self, core: u64) -> u64 {
-        u64::try_from((u128::from(core) * u128::from(self.labour)).div_ceil(10_000))
-            .unwrap_or(u64::MAX)
+    pub fn hours(&self, core: u64, region: ForeignCounterpart) -> u64 {
+        let Some(&output) = self.output_per_worker.get(&region) else {
+            return core;
+        };
+        let world = u128::from(output) * u128::from(self.price_distortion);
+        if world == 0 {
+            return core;
+        }
+        u64::try_from((u128::from(core) * 100_000_000).div_ceil(world)).unwrap_or(u64::MAX)
     }
 }
 

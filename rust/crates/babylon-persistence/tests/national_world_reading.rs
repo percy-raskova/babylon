@@ -37,14 +37,14 @@ const REBUILT: &[u8] =
 /// snapshot of 2026-09-20; members by `international_counterpart_reference_2024`; Taiwan and a few small
 /// territories have no World Bank row and are left out). GDP a person at market exchange rates stands in for
 /// output a worker until labour-force figures are in. The threshold of 3,000 falls in the gap between Japan
-/// (3,922) and Russia (1,766). The labour share is the inverse of the eight periphery regions' output a person
-/// taken together (834) lifted to world prices by the price distortion factor of Hickel, Sullivan and Zoomkawala
-/// (2021, New Political Economy, Figure 3: about 1.83 in 2017, read off the chart): 10,000 / (834 x 1.83 / 10,000),
-/// about 6.55 times the core's hours a batch. One share serves every periphery region.
+/// (3,922) and Russia (1,766). Each periphery region's hours a batch are the inverse of its own output a worker at
+/// world prices: its figure here lifted by the price distortion factor of Hickel, Sullivan and Zoomkawala (2021,
+/// New Political Economy, Figure 3: about 1.83 in 2017, read off the chart), so India's batch takes about 18 times
+/// the core's hours and China's about 3.5 times.
 const PERIPHERY: &[u8] = b"
 [abroad.periphery_technique]
 periphery_below_bps = 3000
-labour_bps = 65502
+price_distortion_bps = 18300
 [abroad.periphery_technique.output_per_worker_bps]
 canada = 6385
 european_union = 5027
@@ -247,20 +247,21 @@ fn installed(
 }
 
 /// `[abroad.periphery_technique]` (PER-378): on, every workplace in a region under the threshold is installed on its
-/// trade's periphery recipe, `ceil(core hours x 65,502 / 10,000)` hours a batch; every other workplace, at
+/// trade's periphery recipe of its region, `ceil(core hours x 10^8 / (output_per_worker_bps x 18,300))` hours a
+/// batch; every other workplace, at
 /// home, in a dependency or in a region at or over the threshold, keeps its recipe.
 #[test]
 fn periphery_regions_make_by_the_periphery_technique_with_the_switch_on() {
-    let periphery = [
-        ForeignCounterpart::Mexico,
-        ForeignCounterpart::China,
-        ForeignCounterpart::Russia,
-        ForeignCounterpart::India,
-        ForeignCounterpart::LatinAmericaCaribbean,
-        ForeignCounterpart::WestAsiaNorthAfrica,
-        ForeignCounterpart::SubSaharanAfrica,
-        ForeignCounterpart::RemainingAsiaPacific,
-    ];
+    let periphery = BTreeMap::from([
+        (ForeignCounterpart::Mexico, 1_623_u64),
+        (ForeignCounterpart::China, 1_543),
+        (ForeignCounterpart::Russia, 1_766),
+        (ForeignCounterpart::India, 301),
+        (ForeignCounterpart::LatinAmericaCaribbean, 1_113),
+        (ForeignCounterpart::WestAsiaNorthAfrica, 1_188),
+        (ForeignCounterpart::SubSaharanAfrica, 183),
+        (ForeignCounterpart::RemainingAsiaPacific, 818),
+    ]);
     for defines in [SHIPPED, REBUILT] {
         let off = installed(&capture(defines));
         let mut on_defines = defines.to_vec();
@@ -274,14 +275,20 @@ fn periphery_regions_make_by_the_periphery_technique_with_the_switch_on() {
         let mut moved = 0;
         for (at, &(recipe, hours)) in &off {
             let (on_recipe, on_hours) = on[at];
-            let in_periphery =
-                matches!(at.0, EconomicLocation::Foreign(c) if periphery.contains(&c));
-            if in_periphery && hours > 0 {
-                assert_eq!(on_recipe, recipe + 1_000, "the periphery recipe at {at:?}");
+            let region = match at.0 {
+                EconomicLocation::Foreign(c) => periphery.get_key_value(&c),
+                _ => None,
+            };
+            if let (Some((&region, &output)), true) = (region, hours > 0) {
+                assert_eq!(
+                    on_recipe,
+                    recipe + 1_000 * u16::from(region as u8),
+                    "the region's periphery recipe at {at:?}"
+                );
                 assert_eq!(
                     on_hours,
-                    (hours * 65_502).div_ceil(10_000),
-                    "the periphery's hours at {at:?}"
+                    (hours * 100_000_000).div_ceil(output * 18_300),
+                    "the region's hours at {at:?}"
                 );
                 moved += 1;
             } else {

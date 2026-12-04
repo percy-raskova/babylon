@@ -1,14 +1,34 @@
 //! The technique a workplace makes by (PER-378, `[abroad.periphery_technique]`, an experiment switch): the core's,
-//! the country's recipe, or abroad in a periphery region the periphery's, the same recipe with more hours of
+//! the country's recipe, or abroad in a periphery region that region's own, the same recipe with more hours of
 //! labour a batch. Off, every workplace makes by the core technique and nothing here changes the opening.
 use super::{templates, NationalOpeningError, Result};
 use crate::economic_catalog::{RecipeTemplate, RecipeTemplateId};
 use crate::national_economy::NationalGamePolicy;
 use babylon_kernel::economic_identity::EconomicFunction;
-use babylon_kernel::economic_location::EconomicLocation;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 
-/// A periphery recipe's id is its core recipe's plus this, above every id the pace appends.
+/// A periphery recipe's id is its core recipe's plus this times its region's code (1 to 12), above every id the
+/// pace appends.
 const PERIPHERY_RECIPE_OFFSET: u16 = 1_000;
+
+/// The periphery region a place makes in, or `None` for a core place.
+pub(super) fn periphery_region(
+    policy: &NationalGamePolicy,
+    location: EconomicLocation,
+) -> Option<ForeignCounterpart> {
+    match location {
+        EconomicLocation::Foreign(region) if periphery(policy, location) => Some(region),
+        _ => None,
+    }
+}
+
+fn periphery_id(core: RecipeTemplateId, region: ForeignCounterpart) -> Result<RecipeTemplateId> {
+    PERIPHERY_RECIPE_OFFSET
+        .checked_mul(u16::from(region as u8))
+        .and_then(|offset| core.0.checked_add(offset))
+        .map(RecipeTemplateId)
+        .ok_or(NationalOpeningError::Arithmetic)
+}
 
 /// Whether a place makes by the periphery technique.
 pub(super) fn periphery(policy: &NationalGamePolicy, location: EconomicLocation) -> bool {
@@ -35,10 +55,15 @@ pub(super) fn hours(
     if core == 0 {
         return Err(NationalOpeningError::Policy);
     }
-    Ok(match &policy.periphery_technique {
-        Some(technique) if technique.periphery(location) => technique.hours(core),
-        _ => core,
-    })
+    Ok(
+        match (
+            &policy.periphery_technique,
+            periphery_region(policy, location),
+        ) {
+            (Some(technique), Some(region)) => technique.hours(core, region),
+            _ => core,
+        },
+    )
 }
 
 /// The recipe a workplace of the trade in the place is installed on.
@@ -51,17 +76,14 @@ pub(super) fn recipe_id(
     location: EconomicLocation,
 ) -> Result<RecipeTemplateId> {
     let core = templates::recipe_id(policy.trades, function)?;
-    if !periphery(policy, location) {
-        return Ok(core);
+    match periphery_region(policy, location) {
+        Some(region) => periphery_id(core, region),
+        None => Ok(core),
     }
-    core.0
-        .checked_add(PERIPHERY_RECIPE_OFFSET)
-        .map(RecipeTemplateId)
-        .ok_or(NationalOpeningError::Arithmetic)
 }
 
-/// The periphery recipes, one for each core recipe with labour, appended only with the switch on: the core's in
-/// everything but its id and its hours of labour a batch.
+/// The periphery recipes, one for each periphery region and core recipe, appended only with the switch on: the
+/// core's in everything but its id and its region's hours of labour a batch.
 ///
 /// # Errors
 /// `Arithmetic` past the id space.
@@ -72,20 +94,16 @@ pub(super) fn periphery_templates(
     let Some(technique) = &policy.periphery_technique else {
         return Ok(vec![]);
     };
-    core.iter()
-        .map(|template| {
+    let mut found = Vec::new();
+    for region in technique.periphery_regions() {
+        for template in core {
             let mut periphery = template.clone();
-            periphery.id = RecipeTemplateId(
-                template
-                    .id
-                    .0
-                    .checked_add(PERIPHERY_RECIPE_OFFSET)
-                    .ok_or(NationalOpeningError::Arithmetic)?,
-            );
+            periphery.id = periphery_id(template.id, region)?;
             if let Some(labor) = periphery.labor.as_mut() {
-                labor.hours_per_batch = technique.hours(labor.hours_per_batch);
+                labor.hours_per_batch = technique.hours(labor.hours_per_batch, region);
             }
-            Ok(periphery)
-        })
-        .collect()
+            found.push(periphery);
+        }
+    }
+    Ok(found)
 }

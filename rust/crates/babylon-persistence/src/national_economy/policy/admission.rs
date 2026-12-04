@@ -414,21 +414,23 @@ fn abroad_ownership(
 struct RawPeripheryTechnique {
     #[serde(rename = "periphery_below_bps")]
     periphery_below: u16,
-    #[serde(rename = "labour_bps")]
-    labour: u32,
+    #[serde(rename = "price_distortion_bps")]
+    price_distortion: u32,
     #[serde(rename = "output_per_worker_bps")]
     output_per_worker: BTreeMap<String, u16>,
 }
 
-/// The periphery technique: a threshold in 1..=10,000, a labour share of 10,000 to 100,000 basis points (at
-/// most ten times the core's hours), and an output per worker for each of the twelve regions.
+/// The periphery technique: a threshold in 1..=10,000, a price distortion factor of 10,000 to 100,000 basis
+/// points, and an output per worker above 0 for each of the twelve regions.
 fn periphery_technique(
     abroad: Option<&mut RawAbroad>,
 ) -> Result<Option<GamePeripheryTechnique>, Error> {
     let Some(raw) = abroad.and_then(|table| table.periphery_technique.take()) else {
         return Ok(None);
     };
-    if !(1..=10_000).contains(&raw.periphery_below) || !(10_000..=100_000).contains(&raw.labour) {
+    if !(1..=10_000).contains(&raw.periphery_below)
+        || !(10_000..=100_000).contains(&raw.price_distortion)
+    {
         return Err(Error::Profile("periphery_technique".to_owned()));
     }
     if raw.output_per_worker.len() != ForeignCounterpart::ALL.len() {
@@ -440,12 +442,15 @@ fn periphery_technique(
         .map(|(key, bps)| {
             let counterpart =
                 ForeignCounterpart::from_key(&key).ok_or_else(|| Error::Profile(key.clone()))?;
+            if bps == 0 {
+                return Err(Error::Profile(key));
+            }
             Ok((counterpart, bps))
         })
         .collect::<Result<BTreeMap<_, _>, Error>>()?;
     Ok(Some(GamePeripheryTechnique {
         periphery_below: raw.periphery_below,
-        labour: raw.labour,
+        price_distortion: raw.price_distortion,
         output_per_worker,
     }))
 }

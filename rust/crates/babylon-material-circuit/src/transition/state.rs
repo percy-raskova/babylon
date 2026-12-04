@@ -1821,6 +1821,8 @@ pub(crate) fn close_household_finance(
             aid: support.aid,
         },
     )?;
+    // Where the market policy asks, each workplace sets its fund for equipment aside before its owners are paid.
+    crate::equipment::fund::set_aside(catalog, state, costs)?;
     finance.distribute(catalog, state, costs, money_transfers)?;
     finance.follow_receipts(catalog, state)?;
     Ok((households, collections))

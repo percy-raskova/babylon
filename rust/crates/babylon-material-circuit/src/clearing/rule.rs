@@ -70,6 +70,15 @@ pub struct MarketClearingPolicy {
     /// seller's posted price), or its cash where that is less, instead of its whole cash. The bid has no limit
     /// price; the rungs of its wants and their reserves are as before. `false` keeps the whole purse and bytes.
     pub households_budget_each_need: bool,
+    /// A fund for equipment before the owners are paid (PER-370): at the close, before a workplace pays its
+    /// owners, it sets aside the least of its net income of the period where that is above zero, the price of
+    /// the machines its standing plan asks beyond those it holds, has on order and replaces, and its cash above
+    /// the cash floor of its equipment policy. Its owners are paid, by the fraction, cap and floor as they stand, of
+    /// the period's net income less the fund, from its cash above their floor less the fund; what was retained
+    /// before is not paid out. The equipment decision expands from the fund, or from the retained earnings
+    /// after the owners were paid where those are more, and does not read `expansion_earnings_fraction_bps`.
+    /// `false` keeps the payout, the budget and bytes.
+    pub equipment_fund_before_payout: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

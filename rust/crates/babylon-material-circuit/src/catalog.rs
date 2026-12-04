@@ -617,6 +617,7 @@ mod tests {
             equipment_without_opening_ceiling: false,
             equipment_from_realized_surplus: false,
             public_budgets_follow_receipts: false,
+            equipment_advance_at_order: false,
             restock_by_shares: false,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
@@ -1358,8 +1359,8 @@ mod tests {
     /// Sets one flag of a market policy.
     type SetFlag = fn(&mut crate::MarketClearingPolicy);
 
-    /// The six flags of PER-379 and the flag of PER-380 with the version each writes.
-    fn equipment_and_growth_flags() -> [(SetFlag, u16); 7] {
+    /// The six flags of PER-379, the flag of PER-380 and the advance on equipment with the version each writes.
+    fn equipment_and_growth_flags() -> [(SetFlag, u16); 8] {
         [
             (|policy| policy.equipment_from_free_cash = true, 15),
             (|policy| policy.equipment_from_any_maker = true, 16),
@@ -1368,6 +1369,7 @@ mod tests {
             (|policy| policy.equipment_without_opening_ceiling = true, 19),
             (|policy| policy.equipment_from_realized_surplus = true, 20),
             (|policy| policy.public_budgets_follow_receipts = true, 21),
+            (|policy| policy.equipment_advance_at_order = true, 22),
         ]
     }
 
@@ -1390,7 +1392,7 @@ mod tests {
         }
         digests.sort_unstable();
         digests.dedup();
-        assert_eq!(digests.len(), 8, "no flag and each flag give eight digests");
+        assert_eq!(digests.len(), 9, "no flag and each flag give nine digests");
     }
 
     #[test]
@@ -1407,14 +1409,14 @@ mod tests {
         let spare_bytes = crate::wire::catalog_bytes(&spare).expect("bytes");
         let bytes = crate::wire::catalog_bytes(&all).expect("bytes");
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
-        for (slot, version) in [14_u16, 15, 16, 17, 18, 19, 20, 21, 8]
+        for (slot, version) in [14_u16, 15, 16, 17, 18, 19, 20, 21, 22, 8]
             .into_iter()
             .enumerate()
         {
             let at = head + 2 * slot;
             assert_eq!(bytes[at..at + 2], version.to_be_bytes());
         }
-        assert_eq!(&bytes[head + 16..], &spare_bytes[head..]);
+        assert_eq!(&bytes[head + 18..], &spare_bytes[head..]);
     }
 
     #[test]

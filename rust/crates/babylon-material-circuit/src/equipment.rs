@@ -1,6 +1,7 @@
 //! Actual productive equipment; money alone supplies no productive capacity.
 mod choice;
 
+pub(crate) mod advance;
 pub(crate) mod delivery;
 
 mod installation;
@@ -23,6 +24,9 @@ pub use installation::equipment_installation_id;
 
 pub(crate) use installation::{install, work_requests};
 
+pub use advance::{
+    equipment_advance_order_id, equipment_advance_return_order_id, EQUIPMENT_ADVANCE_PARTS,
+};
 pub use investment::equipment_purchase_order_id;
 
 pub(crate) use investment::invest;

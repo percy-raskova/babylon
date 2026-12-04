@@ -83,6 +83,7 @@ pub struct Rules {
     pub paid_at_delivery: bool,
     pub without_ceiling: bool,
     pub from_surplus: bool,
+    pub advance: bool,
 }
 
 /// The world as a test writes it.
@@ -223,6 +224,7 @@ impl World {
                 equipment_without_opening_ceiling: self.rules.without_ceiling,
                 equipment_from_realized_surplus: self.rules.from_surplus,
                 public_budgets_follow_receipts: false,
+                equipment_advance_at_order: self.rules.advance,
                 restock_by_shares: false,
                 adjustments: Vec::new(),
                 household_shares: Vec::new(),

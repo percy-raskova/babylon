@@ -57,7 +57,7 @@ fn stored_sizes(target: &DisposableTarget, tick: u64) -> (i32, i32, i32) {
             "SELECT pg_catalog.octet_length(register_storage_bytes), \
              pg_catalog.octet_length(receipt_storage_bytes), \
              pg_catalog.octet_length(lookup_delta_bytes), \
-             pg_catalog.substring(receipt_storage_bytes FROM 1 FOR 24) \
+             pg_catalog.substring(receipt_storage_bytes, 1, 24) \
              FROM babylon_state.material_tick_v3 WHERE campaign_id=$1::uuid AND resolve_tick=$2",
             &[
                 campaign().as_uuid(),

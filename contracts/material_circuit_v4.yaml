@@ -163,6 +163,9 @@ catalog_row_field_order:
   # A market policy that sets restock_moves_to_other_makers (PER-370) adds no tail either: it writes u16 25 after
   # version 24 where that is written and before every other version (catalog version 25), then the bytes the
   # same catalog writes without it.
+  # A market policy that sets public_budgets_spend_idle_cash (PER-380) adds no tail either: it writes u16 26 after
+  # version 25 where that is written and before every other version (catalog version 26), then the bytes the
+  # same catalog writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -427,6 +430,17 @@ market_clearing:
     where that is more, and its unfunded is requested less paid. In period 1 the funding is as without the
     flag. No public account borrows: an account spends at most its cash. A catalog that does not set the flag
     keeps the cap it was opened with and pays each row its amount in order up to that cap
+  PER380_public_budgets_spend_idle_cash: >-
+    one asking and no stored field. At each close, after the taxes and the payouts of the close, the period_cap
+    of each public budget that spends capped in order becomes what its account received in the period, as
+    PER380_public_budgets_follow_receipts counts it, plus floor(idle / 13), where idle is the account's cash
+    above its cash_floor less the sum of its standing rows' amount_per_period, and nothing when that is
+    negative: a year of four-week periods spends the idle cash down. Without public_budgets_follow_receipts
+    the cap is never under the sum of the rows' amount_per_period, so no row is offered less than its amount;
+    with it the cap is the receipts and the idle share alone. From the second period the funding at the open
+    offers the cap to the rows and pays them as part (2) of PER380_public_budgets_follow_receipts does, whether
+    or not that flag is set. A budget in proportion is left as it is. No public account borrows. A catalog
+    that does not set the flag keeps the budgets as they are
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

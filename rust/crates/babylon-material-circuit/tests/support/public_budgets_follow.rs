@@ -12,6 +12,8 @@ use babylon_material_circuit::{
 struct World {
     /// Whether the market policy sets `public_budgets_follow_receipts`.
     follows: bool,
+    /// Whether it sets `public_budgets_spend_idle_cash`.
+    spends: bool,
     /// The workplace's cash, which is its retained earnings.
     earnings: i128,
     /// The most the workplace pays its owner in a period.
@@ -49,6 +51,7 @@ fn world(given: &World) -> (MaterialCatalog, MaterialCircuitState) {
             households_budget_each_need: false,
             equipment_fund_before_payout: false,
             restock_moves_to_other_makers: false,
+            public_budgets_spend_idle_cash: given.spends,
             restock_by_shares: false,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
@@ -148,6 +151,7 @@ fn total(state: &MaterialCircuitState) -> Currency {
 fn a_budget_follows_what_the_account_received_and_its_balance_floats() {
     let (catalog, state) = world(&World {
         follows: true,
+        spends: false,
         earnings: 30,
         payout_cap: 12,
         cash: 100,
@@ -195,6 +199,7 @@ fn a_budget_follows_what_the_account_received_and_its_balance_floats() {
 fn without_the_flag_the_account_spends_its_opening_cap_every_period() {
     let (catalog, state) = world(&World {
         follows: false,
+        spends: false,
         earnings: 30,
         payout_cap: 12,
         cash: 100,
@@ -213,6 +218,7 @@ fn without_the_flag_the_account_spends_its_opening_cap_every_period() {
 fn a_budget_above_the_rows_offers_them_more_in_their_proportions() {
     let (catalog, state) = world(&World {
         follows: true,
+        spends: false,
         earnings: 80,
         payout_cap: 80,
         cash: 0,
@@ -235,6 +241,7 @@ fn a_budget_above_the_rows_offers_them_more_in_their_proportions() {
 fn the_account_s_cash_above_its_floor_bounds_what_the_budget_offers() {
     let (catalog, state) = world(&World {
         follows: true,
+        spends: false,
         earnings: 80,
         payout_cap: 80,
         cash: 0,
@@ -254,6 +261,7 @@ fn the_account_s_cash_above_its_floor_bounds_what_the_budget_offers() {
 fn the_budget_the_close_wrote_survives_the_state_s_bytes() {
     let (catalog, state) = world(&World {
         follows: true,
+        spends: false,
         earnings: 30,
         payout_cap: 12,
         cash: 100,
@@ -271,4 +279,89 @@ fn the_budget_the_close_wrote_survives_the_state_s_bytes() {
         advance(&catalog, &first.state),
         advance(&catalog, &restored)
     );
+}
+
+#[test]
+fn an_account_spends_its_idle_cash_down_beside_what_it_received() {
+    let (catalog, state) = world(&World {
+        follows: false,
+        spends: true,
+        earnings: 30,
+        payout_cap: 12,
+        cash: 1_000,
+        floor: 0,
+    });
+    // The first period spends the opening's cap, as without the flag.
+    let first = advance(&catalog, &state);
+    assert_eq!(rows(&first), [(30, 30, 0), (10, 10, 0)]);
+    assert_eq!(public_cash(&first.state), super::money(972));
+    // 972 held, 40 a period of the rows: a thirteenth of 932 is 71, beside the twelve received.
+    assert_eq!(cap(&first.state), super::money(83));
+    let second = advance(&catalog, &first.state);
+    assert_eq!(rows(&second), [(63, 63, 0), (20, 20, 0)]);
+    assert_eq!(public_cash(&second.state), super::money(901));
+    assert_eq!(cap(&second.state), super::money(12 + 861 / 13));
+    let third = advance(&catalog, &second.state);
+    assert_eq!(rows(&third), [(59, 59, 0), (19, 19, 0)]);
+    for t in [&first, &second, &third] {
+        assert_eq!(total(&t.state), total(&state), "money is exact");
+    }
+}
+
+#[test]
+fn an_account_with_no_idle_cash_pays_its_rows_as_without_the_flag() {
+    let given = |spends| World {
+        follows: false,
+        spends,
+        earnings: 30,
+        payout_cap: 12,
+        cash: 100,
+        floor: 0,
+    };
+    let (asking, state) = world(&given(true));
+    let (plain, _) = world(&given(false));
+    let (mut on, mut off) = (state.clone(), state);
+    for _ in 0..3 {
+        let (next_on, next_off) = (advance(&asking, &on), advance(&plain, &off));
+        // 100 held is never forty above one period of the rows by more than a thirteenth can lift over the rows.
+        assert_eq!(rows(&next_on), [(30, 30, 0), (10, 10, 0)]);
+        assert_eq!(rows(&next_on), rows(&next_off));
+        assert_eq!(public_cash(&next_on.state), public_cash(&next_off.state));
+        (on, off) = (next_on.state, next_off.state);
+    }
+}
+
+#[test]
+fn the_floor_of_the_account_is_not_idle() {
+    let (catalog, state) = world(&World {
+        follows: false,
+        spends: true,
+        earnings: 30,
+        payout_cap: 12,
+        cash: 1_000,
+        floor: 900,
+    });
+    let first = advance(&catalog, &state);
+    // 972 held, 900 kept, 40 a period of the rows: 32 idle, two of it beside the twelve; the rows' forty stand.
+    assert_eq!(cap(&first.state), super::money(40));
+    let second = advance(&catalog, &first.state);
+    assert_eq!(rows(&second), [(30, 30, 0), (10, 10, 0)]);
+}
+
+#[test]
+fn beside_budgets_that_follow_receipts_the_idle_share_is_added_to_them() {
+    let (catalog, state) = world(&World {
+        follows: true,
+        spends: true,
+        earnings: 30,
+        payout_cap: 12,
+        cash: 100,
+        floor: 0,
+    });
+    let first = advance(&catalog, &state);
+    // 72 held, 40 a period of the rows: two of the idle 32 beside the twelve received.
+    assert_eq!(cap(&first.state), super::money(14));
+    let second = advance(&catalog, &first.state);
+    assert_eq!(rows(&second), [(30, 11, 19), (10, 3, 7)]);
+    assert_eq!(total(&second.state), total(&state), "money is exact");
 }

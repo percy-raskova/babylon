@@ -76,6 +76,10 @@ const EQUIPMENT_FUND_CATALOG_SCHEMA_VERSION: u16 = 24;
 /// after 24 and before every other version, then every byte the same catalog writes without it.
 const RESTOCK_MOVES_CATALOG_SCHEMA_VERSION: u16 = 25;
 
+/// Public accounts spend their idle cash (PER-380): a market policy that sets the flag writes this version after
+/// 25 and before every other version, then every byte the same catalog writes without it.
+const IDLE_PUBLIC_CASH_CATALOG_SCHEMA_VERSION: u16 = 26;
+
 fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
     catalog
         .market_clearing
@@ -371,6 +375,10 @@ fn append_tail_versions(
             (
                 policy.restock_moves_to_other_makers,
                 RESTOCK_MOVES_CATALOG_SCHEMA_VERSION,
+            ),
+            (
+                policy.public_budgets_spend_idle_cash,
+                IDLE_PUBLIC_CASH_CATALOG_SCHEMA_VERSION,
             ),
         ] {
             if asked {

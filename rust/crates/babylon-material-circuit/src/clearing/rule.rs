@@ -86,6 +86,13 @@ pub struct MarketClearingPolicy {
     /// has left divides it among the buyers in proportion to what each asked. Each purchase is part of the
     /// buyer's one order with that maker. `false` keeps the shares alone and bytes.
     pub restock_moves_to_other_makers: bool,
+    /// Public accounts spend their idle cash (PER-380): at each close a public account that spends in order up to a
+    /// cap is given, as its budget for the next period, what it received in the closed period (as
+    /// `public_budgets_follow_receipts` counts it) and a thirteenth of its cash above its floor and one period of
+    /// its standing rows. Without `public_budgets_follow_receipts` the budget is never under the rows' amounts,
+    /// so no row is offered less than its amount. The funding offers the budget to the rows in their proportions,
+    /// as far as the account's cash pays. No stored field is added. `false` keeps the budgets and bytes.
+    pub public_budgets_spend_idle_cash: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

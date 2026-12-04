@@ -24,10 +24,59 @@ pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {
         .is_some_and(|policy| policy.public_budgets_follow_receipts)
 }
 
+/// The periods over which an account spends down its cash above its floor: a year of four-week periods.
+const SPEND_DOWN_PERIODS: i128 = 13;
+
+/// Whether the catalog's market policy has public accounts spend their idle cash.
+pub(crate) fn spends_idle_cash(catalog: &MaterialCatalog) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.public_budgets_spend_idle_cash)
+}
+
 /// Whether the funding at the open of `period` reads the budget the close before wrote. The first period has
 /// no close before it and spends the opening's cap.
 pub(super) fn applies(catalog: &MaterialCatalog, period: u64) -> bool {
-    period > 1 && asked_for(catalog)
+    period > 1 && (asked_for(catalog) || spends_idle_cash(catalog))
+}
+
+/// The budget of an account that spends its idle cash (PER-380): what it received, and a thirteenth, rounded
+/// down, of its free cash above one period of its standing rows. Where budgets do not follow receipts
+/// (`follows` false) the budget is never under the rows' amounts, so that no row is offered less than it asks.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn idle_cash_budget(
+    received: Currency,
+    standing: Currency,
+    free: Currency,
+    follows: bool,
+) -> Result<Currency> {
+    let idle = free
+        .micro_units()
+        .checked_sub(standing.micro_units())
+        .ok_or(MaterialCircuitError::Arithmetic)?
+        .max(0);
+    let budget = received
+        .micro_units()
+        .checked_add(idle / SPEND_DOWN_PERIODS)
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    let least = if follows { 0 } else { standing.micro_units() };
+    Ok(Currency::from_micro_units(budget.max(least)))
+}
+
+/// The sum of each account's standing rows' amounts.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn standing(rows: &[PublicAllocation]) -> Result<BTreeMap<PublicAccountId, Currency>> {
+    let mut sums = BTreeMap::new();
+    for row in rows {
+        let sum = sums.entry(row.public_account).or_insert_with(super::zero);
+        *sum = super::add(*sum, row.amount_per_period)?;
+    }
+    Ok(sums)
 }
 
 /// What `budget` offers each standing row of one account, in the rows' order: `floor(budget x amount / sum of
@@ -121,7 +170,7 @@ pub(super) fn write_budgets(
 
 #[cfg(test)]
 mod tests {
-    use super::{offers, received, write_budgets};
+    use super::{idle_cash_budget, offers, received, standing, write_budgets};
     use crate::{
         AccountId, CompanyDistributionReceipt, CompanyId, DistributionReceipt,
         FinalDemandPrincipalId, MaterialCircuitError, PublicAccountId, PublicAllocation,
@@ -149,6 +198,49 @@ mod tests {
 
     fn micros(offered: &[Currency]) -> Vec<i128> {
         offered.iter().map(|c| c.micro_units()).collect()
+    }
+
+    #[test]
+    fn idle_cash_above_one_period_of_the_rows_is_spent_a_thirteenth_a_period() {
+        // 1,040 free, 40 standing: 1,000 idle, 76 of it this period, beside the 12 received.
+        let budget = idle_cash_budget(money(12), money(40), money(1_040), false).expect("budget");
+        assert_eq!(budget, money(88));
+        // Free cash at or under one period of the rows is not idle.
+        for free in [0, 39, 40, 52] {
+            assert_eq!(
+                idle_cash_budget(money(90), money(40), money(free), false),
+                Ok(money(90))
+            );
+        }
+    }
+
+    #[test]
+    fn the_budget_is_never_under_the_rows_unless_budgets_follow_receipts() {
+        assert_eq!(
+            idle_cash_budget(money(12), money(40), money(100), false),
+            Ok(money(40)),
+            "twelve received and four of the idle sixty: the rows' forty stand"
+        );
+        assert_eq!(
+            idle_cash_budget(money(12), money(40), money(100), true),
+            Ok(money(16)),
+            "following receipts, the budget is the receipts and the idle share"
+        );
+        assert_eq!(
+            idle_cash_budget(money(0), money(40), money(0), true),
+            Ok(money(0))
+        );
+    }
+
+    #[test]
+    fn the_standing_amounts_add_by_account() {
+        let other = PublicAllocation {
+            public_account: account(2),
+            ..row(7)
+        };
+        let sums = standing(&[row(300), row(100), other]).expect("sums");
+        assert_eq!(sums.get(&account(1)), Some(&money(400)));
+        assert_eq!(sums.get(&account(2)), Some(&money(7)));
     }
 
     #[test]

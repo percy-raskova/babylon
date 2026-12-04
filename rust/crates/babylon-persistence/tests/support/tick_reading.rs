@@ -211,6 +211,15 @@ impl TickReaders {
                 public_accounts::line(state, stepped)
             ),
         ]);
+        say(&[format!(
+            "TICK-NO-CASH {period}: workplaces holding under one dollar after the close, of all of the kind: {}",
+            self.circuit
+                .without_cash(state)
+                .iter()
+                .map(|(kind, (all, without))| format!("{kind} {without} of {all}"))
+                .collect::<Vec<_>>()
+                .join("; ")
+        )]);
         reader(|| self.providers.close(&self.holders, stepped, state));
         reader(|| site_money::close(stepped, state));
         reader(|| {

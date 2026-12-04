@@ -76,6 +76,8 @@ mod shared_custom_count;
 mod shared_custom_rows;
 #[path = "support/supply_chain.rs"]
 mod supply_chain;
+#[path = "support/tick_reading.rs"]
+mod tick_reading;
 #[path = "support/where_it_stops.rs"]
 mod where_it_stops;
 #[path = "support/work_limits.rs"]
@@ -97,6 +99,7 @@ use money_circuit::{Carried, CircuitFacts, CircuitOpen, Made};
 use plan_terms::{PlanFacts, PlanOpen, PriceBase};
 use reproduction::ReproductionRun;
 use supply_chain::{ChainSite, Names};
+use tick_reading::TickReaders;
 use where_it_stops::{StopsCarried, StopsOpen};
 use work_limits::{Customers, LimitFacts, RunOpen};
 
@@ -3345,6 +3348,32 @@ fn captured_with_ways(makers: u8) -> (CapturedEconomicCatalog, Census) {
     let ways = catalog.opening().logistics.supplier_routes.len();
     println!("COUNT WAYS: {makers} makers a home process; {ways} supply ways in the opening");
     (catalog, census)
+}
+
+/// The adjusted country on the real tick for `BABYLON_TICK_PERIODS` periods (thirteen unless set), with the
+/// bench's tables printed of each close (PER-370). Nothing is asserted but that no period is refused.
+#[test]
+#[ignore = "PER-370: the adjusted country on the tick with the bench's readers, about a minute a period"]
+fn the_adjusted_country_is_read_on_the_tick() {
+    let periods = std::env::var("BABYLON_TICK_PERIODS").map_or(13, |text| {
+        text.parse()
+            .expect("BABYLON_TICK_PERIODS is a count of periods")
+    });
+    let opening = captured_with_adjustment(Adjustment::On);
+    // The session's name seeds what the tick draws, and the run's course follows it from the third period:
+    // the default is the name of the plain run of `national_adjusted_tick`, whose course this then repeats.
+    let name = std::env::var("BABYLON_TICK_SESSION")
+        .unwrap_or_else(|_| "adjusted/national-tick".to_owned());
+    let mut live = opened_session(captured_with_adjustment(Adjustment::On), &name);
+    let mut readers = TickReaders::read(opening.opening(), live.catalog());
+    drop(opening);
+    readers.open(&live);
+    for period in 1..=periods {
+        if let Err(error) = readers.close(&mut live, period) {
+            println!("TICK REFUSED period {period} {error}");
+            std::process::exit(1);
+        }
+    }
 }
 
 /// What a side file writes in its `[economy_adjustment]` table (PER-371).

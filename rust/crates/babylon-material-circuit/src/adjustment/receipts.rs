@@ -4,7 +4,8 @@ use super::standing::StopHold;
 use babylon_kernel::currency::Currency;
 
 use crate::{
-    AccountId, FinalDemandPrincipalId, GoodId, SiteId, StaffingMemberId, StaffingPoolId, UnitId,
+    AccountId, FinalDemandPrincipalId, GoodId, OrderId, SiteId, StaffingMemberId, StaffingPoolId,
+    UnitId,
 };
 
 /// What the rules of ADR314 did at one close, in the order they acted.
@@ -26,6 +27,28 @@ pub enum AdjustmentReceipt {
     OwnerSpare(OwnerSpareReceipt),
     /// What a goods seller offered and sold at its markets, and the plan it made for the price it posted (A1).
     GoodsOffer(GoodsOfferReceipt),
+    /// A maker paid back the advance of units of an equipment order that were withdrawn or lost (PER-379).
+    AdvanceReturn(AdvanceReturnReceipt),
+}
+
+/// The advance a maker paid back at one close on the units of one equipment order that were withdrawn from
+/// it or lost on the way. The money moved through the principal `equipment_advance_return_order_id` gives
+/// the order and the period: reserved from the maker's cash and settled to the buyer, the units at the
+/// advance of one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AdvanceReturnReceipt {
+    /// The period that closed.
+    pub period: u64,
+    /// The equipment order.
+    pub order_id: OrderId,
+    /// The maker, which paid.
+    pub maker_site_id: SiteId,
+    /// The buyer, which was paid.
+    pub buyer_site_id: SiteId,
+    /// The units whose advance came back.
+    pub units: u64,
+    /// The advance of one unit.
+    pub advance_per_unit: Currency,
 }
 
 /// What one goods seller offered and sold of a product at its goods markets in the period that closed, when a

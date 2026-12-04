@@ -9,7 +9,8 @@ mod payment_tests;
 mod join;
 
 pub(super) use join::{
-    advances, validate_installation, validate_investment, validate_wear, EquipmentPayment,
+    advances, validate_installation, validate_investment, validate_wear, with_returns,
+    EquipmentPayment,
 };
 
 #[path = "equipment_receipt/codec.rs"]

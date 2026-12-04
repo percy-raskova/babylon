@@ -1950,6 +1950,11 @@ fn company_receipt_format(
             .as_ref()
             .filter(|policy| policy.equipment_advance_at_order && policy.equipment_paid_at_delivery)
             .map(|_| equipment_receipt::advances(&transition.investment));
+        let advances = equipment_receipt::with_returns(
+            advances,
+            &transition.adjustments,
+            &transition.money_transfers,
+        )?;
         super::basis_receipt::validate(
             &transition.company_basis,
             &transition.income,
@@ -2834,6 +2839,11 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
     if format != MaterialReceiptFormat::Site && !without_company {
         // A reader without the catalog: format 23 may carry advances, each held to its own rule.
         let advances = opening.then(|| equipment_receipt::advances(&result.investment));
+        let advances = equipment_receipt::with_returns(
+            advances,
+            &result.adjustments,
+            &result.money_transfers,
+        )?;
         super::basis_receipt::validate(
             &result.company_basis,
             &result.income,

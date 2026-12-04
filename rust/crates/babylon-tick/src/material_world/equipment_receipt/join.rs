@@ -5,9 +5,9 @@ use super::InstallationReceipt;
 use super::InvestmentReceipt;
 use super::MaterialWorldError;
 use babylon_material_circuit::{
-    AccountId, IncomeReceipt, MemberLaborUseReceipt, MoneyLocation, MoneyTransferPurpose,
-    MoneyTransferReceipt, OrderId, OutboundOrderId, ProductionReceipt, SiteId,
-    EQUIPMENT_ADVANCE_PARTS,
+    AccountId, AdjustmentReceipt, IncomeReceipt, MemberLaborUseReceipt, MoneyLocation,
+    MoneyTransferPurpose, MoneyTransferReceipt, OrderId, OutboundOrderId, ProductionReceipt,
+    SiteId, EQUIPMENT_ADVANCE_PARTS,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -166,6 +166,75 @@ pub(crate) fn advances(rows: &[InvestmentReceipt]) -> BTreeSet<(OutboundOrderId,
             )
         })
         .collect()
+}
+
+/// Adds to the settlements no sale explains those of the advances makers paid back in the period, each by the
+/// identity of its return and the buyer paid. A row's money is its units at its advance of one: reserved
+/// from the maker's cash under that identity and settled from it to the buyer, in as many postings as the
+/// close made.
+///
+/// # Errors
+/// `Wire` for a row where no advance is paid, two rows of one order, or money that is not the row's.
+pub(crate) fn with_returns(
+    advances: Option<BTreeSet<(OutboundOrderId, SiteId)>>,
+    rows: &[AdjustmentReceipt],
+    money: &[MoneyTransferReceipt],
+) -> Result<Option<BTreeSet<(OutboundOrderId, SiteId)>>> {
+    let mut returns = rows
+        .iter()
+        .filter_map(|row| match row {
+            AdjustmentReceipt::AdvanceReturn(r) => Some(r),
+            _ => None,
+        })
+        .peekable();
+    let Some(mut explained) = advances else {
+        return if returns.peek().is_none() {
+            Ok(None)
+        } else {
+            Err(MaterialWorldError::Wire)
+        };
+    };
+    for r in returns {
+        let id = OutboundOrderId::Delivery(
+            babylon_material_circuit::equipment_advance_return_order_id(r.order_id, r.period),
+        );
+        let expected = r
+            .advance_per_unit
+            .micro_units()
+            .checked_mul(i128::from(r.units))
+            .ok_or(MaterialWorldError::Arithmetic)?;
+        let reserve = MoneyLocation::PurchaseReserve(id);
+        let (mut reserved, mut settled) = (0_i128, 0_i128);
+        for m in money {
+            let (sum, from, to) = match m.purpose {
+                MoneyTransferPurpose::PurchaseReservation(of) if of == id => (
+                    &mut reserved,
+                    MoneyLocation::Cash(AccountId::Site(r.maker_site_id)),
+                    reserve,
+                ),
+                MoneyTransferPurpose::DeliverySettlement(of) if of == id => (
+                    &mut settled,
+                    reserve,
+                    MoneyLocation::Cash(AccountId::Site(r.buyer_site_id)),
+                ),
+                _ => continue,
+            };
+            let amount = m.credit.delta.micro_units();
+            if (m.debit.location, m.credit.location) != (from, to)
+                || amount <= 0
+                || m.debit.delta.micro_units() != -amount
+            {
+                return Err(MaterialWorldError::Wire);
+            }
+            *sum = sum
+                .checked_add(amount)
+                .ok_or(MaterialWorldError::Arithmetic)?;
+        }
+        if (reserved, settled) != (expected, expected) || !explained.insert((id, r.buyer_site_id)) {
+            return Err(MaterialWorldError::Wire);
+        }
+    }
+    Ok(Some(explained))
 }
 
 /// The money of the period's equipment orders. Paid at the order, an order's whole price is reserved from

@@ -12,11 +12,13 @@
 
 use super::Result;
 use crate::{
-    AccountId, CircuitAccounting, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    MonetaryBook, MoneyTransferReceipt, OrderId, OrderRow, OutboundOrderId, PurchaseEscrow,
+    AccountId, AdvanceReturnReceipt, CircuitAccounting, MaterialCatalog, MaterialCircuitError,
+    MaterialCircuitState, MonetaryBook, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt,
+    OrderId, OrderRow, OutboundOrderId, PurchaseEscrow,
 };
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
+use std::collections::BTreeMap;
 
 /// The share of an order's price its buyer advances: one part in two.
 pub const EQUIPMENT_ADVANCE_PARTS: i128 = 2;
@@ -199,6 +201,72 @@ pub(crate) fn pay_back_lost(
         return Ok(());
     }
     Err(MaterialCircuitError::EquipmentInvariant)
+}
+
+/// The advances paid back in the close of `opening`'s period, read from the principals they were paid
+/// through: for each order that stood at the opening, the money settled under the identity of its return in
+/// this period is whole units at its advance of one. An order the close did not pay back has no receipt.
+///
+/// # Errors
+/// `EquipmentInvariant` for money under a return's identity that is not whole units of the order's advance
+/// from its maker to its buyer; `Arithmetic` on overflow.
+pub(crate) fn returned(
+    opening: &MaterialCircuitState,
+    transfers: &[MoneyTransferReceipt],
+) -> Result<Vec<AdvanceReturnReceipt>> {
+    let CircuitAccounting::Monetary(economy) = &opening.accounting else {
+        return Ok(Vec::new());
+    };
+    returned_on(&opening.orders, &economy.book, opening.period, transfers)
+}
+
+/// `returned`, of the orders and the book of an opening and its period.
+fn returned_on(
+    orders: &[OrderRow],
+    book: &MonetaryBook,
+    period: u64,
+    transfers: &[MoneyTransferReceipt],
+) -> Result<Vec<AdvanceReturnReceipt>> {
+    let mut settled = BTreeMap::<OutboundOrderId, (AccountId, i128)>::new();
+    for transfer in transfers {
+        let (MoneyTransferPurpose::DeliverySettlement(id), MoneyLocation::Cash(paid)) =
+            (transfer.purpose, transfer.credit.location)
+        else {
+            continue;
+        };
+        let entry = settled.entry(id).or_insert((paid, 0));
+        if entry.0 != paid {
+            return Err(MaterialCircuitError::EquipmentInvariant);
+        }
+        entry.1 = entry
+            .1
+            .checked_add(transfer.credit.delta.micro_units())
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    let mut receipts = Vec::new();
+    for order in orders {
+        let a_unit = of_a_unit(book, order.order_id);
+        if a_unit <= 0 {
+            continue;
+        }
+        let id =
+            OutboundOrderId::Delivery(equipment_advance_return_order_id(order.order_id, period));
+        let Some(&(paid, money)) = settled.get(&id) else {
+            continue;
+        };
+        if paid != AccountId::Site(order.buyer_site_id) || money <= 0 || money % a_unit != 0 {
+            return Err(MaterialCircuitError::EquipmentInvariant);
+        }
+        receipts.push(AdvanceReturnReceipt {
+            period,
+            order_id: order.order_id,
+            maker_site_id: order.supplier_site_id,
+            buyer_site_id: order.buyer_site_id,
+            units: u64::try_from(money / a_unit).map_err(|_| MaterialCircuitError::Arithmetic)?,
+            advance_per_unit: Currency::from_micro_units(a_unit),
+        });
+    }
+    Ok(receipts)
 }
 
 /// The records of the advances against the orders they belong to: each is the order's buyer's and maker's,
@@ -385,5 +453,55 @@ mod tests {
         assert_ne!(record, order);
         assert_ne!(equipment_advance_order_id(record), record);
         assert_ne!(equipment_advance_order_id(record), order);
+    }
+
+    #[test]
+    fn the_advance_paid_back_in_a_close_has_a_receipt_of_its_order_units_and_advance() {
+        // Three units advanced at 10. In period 4 the maker pays one back for a unit lost and one for a unit
+        // withdrawn; the book of the opening still holds the record of the advance.
+        let new = order(OrderId::from_bytes([5; 32]), 3);
+        let mut money = book(30, 0);
+        let mut paid = Vec::new();
+        super::pay(
+            &[],
+            &mut money,
+            &new,
+            Currency::from_micro_units(20),
+            &mut paid,
+        )
+        .expect("the advance");
+        let opening = money.clone();
+        let mut transfers = Vec::new();
+        for _ in 0..2 {
+            assert_eq!(
+                super::pay_back(&mut money, &new, 1, 4, &mut transfers),
+                Ok(1)
+            );
+        }
+        let receipts = super::returned_on(std::slice::from_ref(&new), &opening, 4, &transfers)
+            .expect("the returns read");
+        assert_eq!(
+            receipts,
+            vec![crate::AdvanceReturnReceipt {
+                period: 4,
+                order_id: new.order_id,
+                maker_site_id: new.supplier_site_id,
+                buyer_site_id: new.buyer_site_id,
+                units: 2,
+                advance_per_unit: Currency::from_micro_units(10),
+            }]
+        );
+        // The same money read as another period's, or with no order, is nobody's return.
+        assert_eq!(
+            super::returned_on(std::slice::from_ref(&new), &opening, 5, &transfers),
+            Ok(vec![])
+        );
+        assert_eq!(super::returned_on(&[], &opening, 4, &transfers), Ok(vec![]));
+        // An order with no advance has none to pay back.
+        let plain = order(OrderId::from_bytes([6; 32]), 3);
+        assert_eq!(
+            super::returned_on(std::slice::from_ref(&plain), &opening, 4, &transfers),
+            Ok(vec![])
+        );
     }
 }

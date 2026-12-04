@@ -18,6 +18,8 @@ babylon-material-circuit = { path = "../babylon-material-circuit" }
 # BSL has no author-visible draw.
 babylon-kernel = { path = "../babylon-kernel" }
 babylon-practice-contract = { path = "../babylon-practice-contract" }
+# The class reading folds one period through the recorded-labor ledger (ADR342).
+babylon-recorded-labor = { path = "../babylon-recorded-labor" }
 
 [dev-dependencies]
 serde = { version = "1", features = ["derive"] }

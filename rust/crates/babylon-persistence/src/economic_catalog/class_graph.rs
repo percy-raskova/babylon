@@ -194,6 +194,9 @@ fn classes(scope: &str, opening: &EconomicOpening) -> Result<Vec<HyperedgeSeed>>
                             ("class/persons", 0),
                             ("class/hours", 0),
                             ("class/income", 0),
+                            ("class/hours-commanded", 0),
+                            ("class/hours-unknown", 0),
+                            ("class/units-unmeasured", 0),
                         ],
                     )
                 })
@@ -211,7 +214,11 @@ fn classes(scope: &str, opening: &EconomicOpening) -> Result<Vec<HyperedgeSeed>>
                         },
                     },
                     integer("class/county-fips", fips)?,
-                ],
+                ]
+                .into_iter()
+                // Until the first period's reading, no place has been banded.
+                .chain((relation == "LUMPEN").then(|| integer("class/banded", 0)).transpose()?)
+                .collect(),
             });
         }
     }

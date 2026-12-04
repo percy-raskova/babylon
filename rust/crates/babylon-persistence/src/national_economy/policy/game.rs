@@ -90,6 +90,11 @@ pub struct NationalGamePolicy {
     pub equipment_ways: Option<u8>,
     /// Whether the opening seeds the class hypergraph of ADR342 (`[class_hypergraph]`); off when absent.
     pub class_hypergraph: bool,
+    /// An owning class abroad (`[abroad] owning_class`, PER-378, an experiment switch; off when absent): each
+    /// place abroad opens a household of owners, `private_owner_households_bps` of its households and their share
+    /// of its persons, which holds the private claims on the place's workplaces; the pooled household keeps the
+    /// rest and the whole workforce. Off, the pooled household is both workforce and owner.
+    pub abroad_owning_class: bool,
     /// Whether the opening asks for the adjusted economy (`[economy_adjustment]`, PER-371): the seven
     /// adjustment rules of ADR314, plans from spare money and the mends of PER-370, PER-378 and PER-379.
     /// Off when absent; admitted under schema 8 only.

@@ -12,6 +12,7 @@ use super::money_circuit::{self, Carried, CircuitFacts, CircuitOpen};
 use super::plan_terms::{self, PlanFacts, PlanOpen, PriceBase};
 use super::provider_plans::ProviderFacts;
 use super::public_accounts;
+use super::site_money;
 use super::where_it_stops::{self, StopsCarried, StopsOpen};
 use super::work_limits::{self, Customers, LimitFacts, RunOpen};
 use babylon_bsl::structural_verbs::CollectingSink;
@@ -210,6 +211,7 @@ impl TickReaders {
             ),
         ]);
         reader(|| self.providers.close(&self.holders, stepped, state));
+        reader(|| site_money::close(stepped, state));
         reader(|| {
             money_by_holder::close(
                 &self.holders,

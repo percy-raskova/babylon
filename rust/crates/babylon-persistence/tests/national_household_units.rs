@@ -76,6 +76,8 @@ mod reproduction;
 mod shared_custom_count;
 #[path = "support/shared_custom_rows.rs"]
 mod shared_custom_rows;
+#[path = "support/site_money.rs"]
+mod site_money;
 #[path = "support/supply_chain.rs"]
 mod supply_chain;
 #[path = "support/tick_reading.rs"]

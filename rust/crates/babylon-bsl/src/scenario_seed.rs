@@ -98,12 +98,34 @@ pub struct EdgeSeed {
     pub attributes: Vec<SeedAttribute>,
 }
 
+/// One member of a seeded hyperedge and the values its membership carries (ADR316).
+///
+/// A member with no values hydrates as a bare member item. A member with values hydrates as an
+/// annotated `(member ...)` item, so its hyperedge type's declared membership fields are written
+/// whole or refused.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemberSeed {
+    pub local_name: String,
+    pub attributes: Vec<SeedAttribute>,
+}
+
+impl MemberSeed {
+    /// A member whose membership carries no value.
+    #[must_use]
+    pub fn bare(local_name: &str) -> Self {
+        Self {
+            local_name: local_name.to_owned(),
+            attributes: Vec::new(),
+        }
+    }
+}
+
 /// A native public hyperedge, without pairwise expansion of its membership.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HyperedgeSeed {
     pub local_name: String,
     pub hyperedge_type: String,
-    pub members: Vec<String>,
+    pub members: Vec<MemberSeed>,
     pub attributes: Vec<SeedAttribute>,
 }
 
@@ -202,15 +224,24 @@ fn validate_hyperedges(
         if row.members.is_empty() {
             return Err(super::err("native hyperedge requires members"));
         }
-        row.members.sort();
-        if row.members.windows(2).any(|pair| pair[0] == pair[1])
-            || row.members.iter().any(|name| !nodes.contains(name))
+        row.members.sort_by(|a, b| a.local_name.cmp(&b.local_name));
+        if row
+            .members
+            .windows(2)
+            .any(|pair| pair[0].local_name == pair[1].local_name)
+            || row
+                .members
+                .iter()
+                .any(|member| !nodes.contains(&member.local_name))
         {
             return Err(super::err(
                 "native hyperedge has duplicate or absent members",
             ));
         }
         add_values(values, row.members.len())?;
+        for member in &mut row.members {
+            validate_attributes(&mut member.attributes, values)?;
+        }
         validate_attributes(&mut row.attributes, values)?;
     }
     Ok(())
@@ -280,6 +311,23 @@ fn attribute(row: &SeedAttribute) -> SExpr {
         SExpr::Atom(Atom::QName(row.field.clone())),
         SExpr::Atom(row.value.atom()),
     ])
+}
+/// A bare member item, or `(member <NodeType/TYPE> <name> (<qname> <value>)*)` when the
+/// membership carries values.
+fn member_item(row: &MemberSeed, node_types: &HashMap<&str, &str>) -> Result<SExpr, ScenarioError> {
+    if row.attributes.is_empty() {
+        return Ok(symbol(&row.local_name));
+    }
+    let node_type = node_types
+        .get(row.local_name.as_str())
+        .ok_or_else(|| super::err("native hyperedge member names an absent node"))?;
+    let mut item = vec![
+        symbol("member"),
+        enum_ref("NodeType", node_type),
+        symbol(&row.local_name),
+    ];
+    item.extend(row.attributes.iter().map(attribute));
+    Ok(SExpr::List(item))
 }
 fn node_form(row: &NodeSeed) -> Vec<SExpr> {
     let mut form = vec![
@@ -462,9 +510,16 @@ impl Hydration {
         graph: &mut dyn GraphSubstrate,
     ) -> Result<(), ScenarioError> {
         let mut attrs = HashSet::new();
+        let node_types: HashMap<&str, &str> = seed
+            .nodes
+            .iter()
+            .map(|node| (node.local_name.as_str(), node.node_type.as_str()))
+            .collect();
         for row in &seed.hyperedges {
             let mut members = vec![symbol("members")];
-            members.extend(row.members.iter().map(|name| symbol(name)));
+            for member in &row.members {
+                members.push(member_item(member, &node_types)?);
+            }
             let form = vec![
                 symbol("hyperedge"),
                 symbol(&row.local_name),

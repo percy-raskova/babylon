@@ -4,11 +4,12 @@ use babylon_bsl::scenario;
 use babylon_bsl::scenario::LoadedScenario;
 use babylon_bsl::scenario_seed;
 use babylon_bsl::scenario_seed::{
-    EdgeSeed, GraphSeed, HyperedgeSeed, NodeSeed, SeedAttribute, SeedValue,
+    EdgeSeed, GraphSeed, HyperedgeSeed, MemberSeed, NodeSeed, SeedAttribute, SeedValue,
 };
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_graph::stable_state;
+use babylon_graph::substrate::GraphSubstrate;
 
 use babylon_kernel::currency::Currency;
 
@@ -74,7 +75,7 @@ fn typed_nodes_edges_and_native_membership_equal_authored_instances() {
         vec![HyperedgeSeed {
             local_name: "sector".to_owned(),
             hyperedge_type: "ECONOMIC_SECTOR".to_owned(),
-            members: vec!["workers-a".to_owned(), "workers-b".to_owned()],
+            members: vec![MemberSeed::bare("workers-a"), MemberSeed::bare("workers-b")],
             attributes: vec![],
         }],
     )
@@ -222,4 +223,171 @@ fn native_seed_admits_the_measured_national_actor_count_with_a_finite_ceiling() 
     let mut duplicate = rows(179_772);
     duplicate[179_771] = duplicate[0].clone();
     assert!(GraphSeed::try_new(duplicate, vec![], vec![]).is_err());
+}
+
+const MEMBERSHIP_DECLARATIONS: &str = r"
+(scenario capture/membership
+ (defvocabulary NodeType (BUSINESS HOUSEHOLD))
+ (defvocabulary HyperedgeType (WORKFORCE))
+ (deffield workforce/employed int extensive :member NodeType/HOUSEHOLD)
+ (deffield workforce/wages real extensive :member NodeType/HOUSEHOLD))";
+
+fn bare(kind: &str, name: &str) -> NodeSeed {
+    NodeSeed {
+        local_name: name.to_owned(),
+        node_type: kind.to_owned(),
+        attributes: vec![],
+    }
+}
+
+fn member(name: &str, values: &[(&str, SeedValue)]) -> MemberSeed {
+    MemberSeed {
+        local_name: name.to_owned(),
+        attributes: values
+            .iter()
+            .map(|(field, value)| SeedAttribute {
+                field: (*field).to_owned(),
+                value: value.clone(),
+            })
+            .collect(),
+    }
+}
+
+fn workforce(members: Vec<MemberSeed>) -> Result<GraphSeed, Box<scenario::ScenarioError>> {
+    GraphSeed::try_new(
+        vec![
+            bare("BUSINESS", "plant"),
+            bare("HOUSEHOLD", "home-b"),
+            bare("HOUSEHOLD", "home-a"),
+        ],
+        vec![],
+        vec![HyperedgeSeed {
+            local_name: "plant-workforce".to_owned(),
+            hyperedge_type: "WORKFORCE".to_owned(),
+            members,
+            attributes: vec![],
+        }],
+    )
+    .map_err(Box::new)
+}
+
+#[test]
+fn seeded_member_values_equal_authored_member_items() {
+    let wages = SeedValue::Scaled(ScaledLit {
+        kind: ScaledKind::Ratio,
+        unscaled: 25,
+        scale: 1,
+    });
+    let seed = workforce(vec![
+        member(
+            "home-b",
+            &[
+                ("workforce/wages", SeedValue::Integer(0)),
+                ("workforce/employed", SeedValue::Integer(3)),
+            ],
+        ),
+        member("plant", &[]),
+        member(
+            "home-a",
+            &[
+                ("workforce/employed", SeedValue::Integer(7)),
+                ("workforce/wages", wages),
+            ],
+        ),
+    ])
+    .expect("the authored fixture satisfies the constructor invariants");
+    let mut typed = HypergraphStore::new();
+    let loaded =
+        scenario_seed::load_scenario_with_seed(MEMBERSHIP_DECLARATIONS, None, &seed, &mut typed)
+            .expect("a membership written whole hydrates");
+    let authored = MEMBERSHIP_DECLARATIONS
+        .strip_suffix(')')
+        .expect("the declarations close one scenario form")
+        .to_owned()
+        + r"
+ (node home-a NodeType/HOUSEHOLD)
+ (node home-b NodeType/HOUSEHOLD)
+ (node plant NodeType/BUSINESS)
+ (hyperedge plant-workforce HyperedgeType/WORKFORCE
+  (members
+   (member NodeType/HOUSEHOLD home-a (workforce/employed 7) (workforce/wages 2.5r))
+   (member NodeType/HOUSEHOLD home-b (workforce/employed 3) (workforce/wages 0))
+   plant)))";
+    let mut text = HypergraphStore::new();
+    let authored =
+        scenario::load_scenario(&authored, &mut text).expect("the authored scenario compiles");
+    assert_eq!(
+        graph_bytes(&typed, &loaded),
+        graph_bytes(&text, &authored),
+        "a seeded membership value must hydrate exactly as the authored member item"
+    );
+    let (&hyperedge, _) = loaded
+        .hyperedge_content_ids
+        .iter()
+        .next()
+        .expect("the workforce hyperedge is minted");
+    let home_a = loaded
+        .node_content_ids
+        .iter()
+        .find(|(_, name)| name.as_str() == "home-a")
+        .map(|(id, _)| *id)
+        .expect("the household is minted");
+    let wages = typed
+        .membership_attribute(hyperedge, home_a, "workforce/wages")
+        .expect("the seeded membership value is stored");
+    assert!(
+        (wages - 2.5).abs() < f64::EPSILON,
+        "the seeded wages reach the membership slot, found {wages}"
+    );
+}
+
+#[test]
+fn seeded_memberships_are_written_whole() {
+    let partial = workforce(vec![
+        member("home-a", &[("workforce/employed", SeedValue::Integer(1))]),
+        member(
+            "home-b",
+            &[
+                ("workforce/employed", SeedValue::Integer(1)),
+                ("workforce/wages", SeedValue::Integer(0)),
+            ],
+        ),
+        member("plant", &[]),
+    ])
+    .expect("the constructor does not read declarations");
+    let error = scenario_seed::load_scenario_with_seed(
+        MEMBERSHIP_DECLARATIONS,
+        None,
+        &partial,
+        &mut HypergraphStore::new(),
+    )
+    .expect_err("a missing membership field refuses");
+    assert_eq!(error.code, Some("E-LOAD-047"), "{}", error.message);
+    let bare_household = workforce(vec![
+        member("home-a", &[]),
+        member("home-b", &[]),
+        member("plant", &[]),
+    ])
+    .expect("the constructor does not read declarations");
+    let error = scenario_seed::load_scenario_with_seed(
+        MEMBERSHIP_DECLARATIONS,
+        None,
+        &bare_household,
+        &mut HypergraphStore::new(),
+    )
+    .expect_err("a bare member of a type with membership fields refuses");
+    assert_eq!(error.code, Some("E-LOAD-047"), "{}", error.message);
+    let twice = workforce(vec![
+        member(
+            "home-a",
+            &[
+                ("workforce/employed", SeedValue::Integer(1)),
+                ("workforce/employed", SeedValue::Integer(2)),
+            ],
+        ),
+        member("plant", &[]),
+    ]);
+    assert!(twice.is_err(), "a membership field seeded twice refuses");
+    let duplicate = workforce(vec![member("plant", &[]), member("plant", &[])]);
+    assert!(duplicate.is_err(), "a member seeded twice refuses");
 }

@@ -7,9 +7,9 @@ use super::super::ProductionProjectionError;
 use babylon_kernel::currency::Currency;
 
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, FinalDemandOrder, MaterialCatalog, MaterialCircuitState,
-    MonetaryCircuit, MoneyLocation, MoneyTransferPurpose, OrderAccessMode, OrderId, OrderRow,
-    OutboundOrderId, PurchaseEscrow, RecurringEconomy,
+    AccountId, CircuitAccounting, FinalDemandOrder, HouseholdPurchasePolicy, MaterialCatalog,
+    MaterialCircuitState, MonetaryCircuit, MoneyLocation, MoneyTransferPurpose, OrderAccessMode,
+    OrderId, OrderRow, OutboundOrderId, PurchaseEscrow, RecurringEconomy,
 };
 
 use babylon_tick::material_world::MaterialTickReceipts;
@@ -127,14 +127,12 @@ pub(in crate::production_projection) fn join(
     Ok(orders)
 }
 
-pub(in crate::production_projection) fn admit_households(
+/// The goods purchase policies that owe a household-demand receipt: those of a product that is not a period
+/// service and of which the account holds a stock row.
+fn owing_policies<'a>(
     catalog: &MaterialCatalog,
-    prior: &MaterialCircuitState,
-    receipts: &MaterialTickReceipts,
-    orders: &mut PeriodOrders,
-    admissions: &mut BTreeMap<OutboundOrderId, PurchaseEscrow>,
-) -> Result<()> {
-    let offers = offer_index(prior)?;
+    prior: &'a MaterialCircuitState,
+) -> Vec<&'a HouseholdPurchasePolicy> {
     let policies = recurring(prior)
         .map(|rows| rows.household_purchases.as_slice())
         .unwrap_or_default();
@@ -149,10 +147,31 @@ pub(in crate::production_projection) fn admit_households(
         })
         .map(|r| (r.good_id, r.unit_id))
         .collect();
+    // The writer leaves a policy alone whose account holds no stock row of the product (a bare want): such a
+    // policy owes no receipt, and a receipt that names it is refused below as one nothing expects.
+    let stocked: BTreeSet<_> = recurring(prior)
+        .map(|rows| rows.household_stocks.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .map(|r| (r.principal_id, r.good_id, r.unit_id))
+        .collect();
     let policies: Vec<_> = policies
         .iter()
         .filter(|r| !services.contains(&(r.good_id, r.unit_id)))
+        .filter(|r| stocked.contains(&(r.principal_id, r.good_id, r.unit_id)))
         .collect();
+    policies
+}
+
+pub(in crate::production_projection) fn admit_households(
+    catalog: &MaterialCatalog,
+    prior: &MaterialCircuitState,
+    receipts: &MaterialTickReceipts,
+    orders: &mut PeriodOrders,
+    admissions: &mut BTreeMap<OutboundOrderId, PurchaseEscrow>,
+) -> Result<()> {
+    let offers = offer_index(prior)?;
+    let policies = owing_policies(catalog, prior);
     let mut expected: BTreeMap<_, _> = policies
         .iter()
         .map(|row| {

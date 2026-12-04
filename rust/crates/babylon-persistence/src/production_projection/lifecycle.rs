@@ -4,6 +4,9 @@ mod investment;
 
 mod services;
 
+#[cfg(test)]
+mod household_receipt_tests;
+
 #[path = "lifecycle/period.rs"]
 mod period;
 

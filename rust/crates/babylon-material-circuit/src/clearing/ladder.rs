@@ -85,12 +85,12 @@ impl Reading {
                 .checked_sub(reserve)
                 .and_then(|left| left.checked_sub(spent))
                 .ok_or(MaterialCircuitError::Arithmetic)?;
-            // The need's rung spends no more than its budget; the rungs after it see the purse less what the
-            // need spent, so every total still falls or stays as the price rises.
-            let room = match self.need_budget {
-                Some(budget) if at == 0 => left.min(budget),
-                _ => left,
-            };
+            // The need's rung spends no more than its budget, and a need the budget does not fill holds all of
+            // it: the rungs after it never see what its last unit left over. So every total still falls or
+            // stays as the price rises, and no want is reached in a short market that the posted price does
+            // not reach.
+            let budget = self.need_budget.filter(|_| at == 0);
+            let room = budget.map_or(left, |budget| left.min(budget));
             let quantity = if room <= 0 {
                 0
             } else {
@@ -98,7 +98,11 @@ impl Reading {
                     .map_err(|_| MaterialCircuitError::Arithmetic)?
             };
             // `quantity x p` is at most `room`, so it cannot overflow.
-            spent += i128::from(quantity) * p;
+            spent += if budget.is_some() && quantity < wanted {
+                room.max(0)
+            } else {
+                i128::from(quantity) * p
+            };
             quantities.push(quantity);
         }
         Ok(quantities)
@@ -358,15 +362,29 @@ mod tests {
 
     #[test]
     fn a_want_of_the_same_product_still_bids_the_money_its_reserve_leaves() {
-        // The need's budget is 50; the comfort of the same product may touch all but 900 of the purse. With
-        // four on offer the need is priced out above 50 and the comfort pays up to 100 / 5 for its units.
+        // The need's budget is 50; the comfort of the same product may touch all but 900 of the purse, and
+        // the need holds its 50 of that. With four on offer each rung pays for two just above 50 / 3.
         let bids = [budgeted(
             bid(1_000 * M, None, &[(5, 0), (5, 900 * M)]),
             50 * M,
         )];
         let (price, quantities, _) = run(4, 10 * M, &bids);
-        assert_eq!(price, 20 * M + 1);
+        assert_eq!(price, 16_666_667);
         assert_eq!(quantities, vec![vec![2, 2]]);
+    }
+
+    #[test]
+    fn a_need_cut_short_leaves_its_wants_no_more_than_the_posted_price_does() {
+        // At the posted price of 10 the need takes 50 and the comfort reaches nothing with the 5 left. At 26
+        // the need buys one unit for 26 of its 50: the 24 it does not spend are not the comfort's.
+        let bids = [budgeted(bid(55 * M, None, &[(5, 0), (5, 0)]), 50 * M)];
+        assert_eq!(run(100, 10 * M, &bids).1, vec![vec![5, 0]]);
+        let asked = demand_at_price(
+            Currency::from_micro_units(10 * M),
+            &bids,
+            Currency::from_micro_units(26 * M),
+        );
+        assert_eq!(asked, Ok(1));
     }
 
     #[test]

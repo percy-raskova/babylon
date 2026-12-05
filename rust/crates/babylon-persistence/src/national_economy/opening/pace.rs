@@ -4,7 +4,7 @@
 //! Whole numbers only: every division names its rounding (up for a pace, so that a paced seller can make what it is
 //! asked and the room on top).
 use super::custom::Counted;
-use super::{markets, templates, ActorContext, Builder, NationalOpeningError, Result};
+use super::{markets, technique, templates, ActorContext, Builder, NationalOpeningError, Result};
 use crate::economic_catalog::RecipeTemplateId;
 use crate::national_economy::grain::FinancialDomainId;
 use crate::national_economy::{GameHandling, DEMAND_PRODUCTS};
@@ -407,14 +407,15 @@ pub(super) fn shop_handling(
 }
 
 /// Appends one template for each trade and area whose units a batch differ from the country's (the trade's hours,
-/// machines and inputs a batch, its own output), in the order of trade and then area key, and installs each paced
-/// site's process on its area's template.
+/// machines and inputs a batch, its own output), in the order of trade, area key and technique, and installs each
+/// paced site's process on its area's template of its technique.
 fn install_paces(
     builder: &mut Builder<'_>,
     services: &BTreeMap<(&'static str, AreaKey), u64>,
 ) -> Result<()> {
     let trades = builder.policy.trades.functions();
-    let mut wanted = BTreeMap::<(usize, AreaKey), (EconomicFunction, u64)>::new();
+    let mut wanted =
+        BTreeMap::<(usize, AreaKey, bool), (EconomicFunction, EconomicLocation, u64)>::new();
     let mut sites = Vec::new();
     for actor in builder.actors.values().filter(|a| a.process_id.is_some()) {
         let recipe = builder
@@ -437,12 +438,18 @@ fn install_paces(
             .iter()
             .position(|f| *f == actor.function)
             .ok_or(NationalOpeningError::Policy)?;
-        wanted.insert((position, area), (actor.function, units));
-        sites.push((actor.site_id, (position, area), units));
+        let at = (
+            position,
+            area,
+            technique::periphery(builder.policy, actor.location),
+        );
+        wanted.insert(at, (actor.function, actor.location, units));
+        sites.push((actor.site_id, at, units));
     }
     let mut ids = BTreeMap::new();
-    for (index, (&at, &(function, units))) in wanted.iter().enumerate() {
-        let base_id = templates::recipe_id(builder.policy.trades, function)?;
+    for (index, (&at, &(function, location, units))) in wanted.iter().enumerate() {
+        // A periphery site's area takes the periphery recipe (PER-378); every other the country's.
+        let base_id = technique::recipe_id(builder.policy, function, location)?;
         let mut template = builder
             .opening
             .recipes

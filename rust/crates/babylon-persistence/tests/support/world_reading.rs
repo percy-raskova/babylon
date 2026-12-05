@@ -61,11 +61,16 @@ pub struct WorldPeriod {
     pub sales: BTreeMap<(usize, usize), (i128, u128)>,
     /// (payer's economy, payee's economy) -> cash paid across, by kind.
     pub cash: BTreeMap<(usize, usize, &'static str), i128>,
+    /// The counties' household members at work at the close, after the period's moves.
+    pub counties_at_work: u64,
+    /// Each workplace's hours worked, wages accrued and output at its opening price.
+    pub by_site: BTreeMap<SiteId, (u128, i128, i128)>,
 }
 
 /// Who and where, read once from the opening; and what is carried between closes.
 pub struct World {
     sites: BTreeMap<SiteId, usize>,
+    functions: BTreeMap<SiteId, &'static str>,
     households: BTreeMap<FinalDemandPrincipalId, usize>,
     others: BTreeMap<AccountId, usize>,
     outputs: BTreeMap<ProcessId, (SiteId, GoodId, UnitId, u64)>,
@@ -99,6 +104,11 @@ impl World {
             .sites
             .iter()
             .map(|s| (s.site_id, economy_of(s.location)))
+            .collect();
+        let functions = opening
+            .sites
+            .iter()
+            .map(|s| (s.site_id, s.function.source_key()))
             .collect();
         let households = opening
             .households
@@ -146,6 +156,7 @@ impl World {
         }
         let mut world = Self {
             sites,
+            functions,
             households,
             others,
             outputs,
@@ -247,6 +258,7 @@ impl World {
             p.output[self.of(AccountId::Site(site))] += value;
             *site_output.entry(site).or_default() += value;
         }
+        p.by_site = by_site(&site_hours, wage_accruals, &site_output);
         let snapshot = book(after).book.snapshot();
         for a in &snapshot.accounts {
             p.money[self.of(a.id)] += a.cash.micro_units();
@@ -392,6 +404,42 @@ fn border_lines(out: &mut String, tag: &str, p: &WorldPeriod) {
     }
 }
 
+/// The counties against abroad in one line: members at work; what they pay abroad and the direct hours it buys;
+/// what abroad pays them and the hours it buys; and the cash that crosses otherwise, net into the counties.
+fn county_line(out: &mut String, tag: &str, p: &WorldPeriod) {
+    let (mut bought, mut bought_hours, mut sold, mut sold_hours) = (0_i128, 0_u128, 0_i128, 0_u128);
+    for ((buyer, seller), (paid, hours)) in &p.sales {
+        if *buyer == COUNTIES && *seller != COUNTIES {
+            bought += paid;
+            bought_hours += hours;
+        } else if *seller == COUNTIES && *buyer != COUNTIES {
+            sold += paid;
+            sold_hours += hours;
+        }
+    }
+    let mut net: BTreeMap<&str, i128> = BTreeMap::new();
+    for ((from, to, kind), paid) in &p.cash {
+        if *to == COUNTIES && *from != COUNTIES {
+            *net.entry(kind).or_default() += paid;
+        } else if *from == COUNTIES && *to != COUNTIES {
+            *net.entry(kind).or_default() -= paid;
+        }
+    }
+    let cash: Vec<String> = net.iter().map(|(k, v)| format!("{k} {}", bn(*v))).collect();
+    let _ = writeln!(
+        out,
+        "COUNTIES {tag} {} at_work {} bought_abroad {} hours {}m sold_abroad {} hours {}m balance {} cash_in {}",
+        p.period,
+        p.counties_at_work,
+        bn(bought),
+        bought_hours / 1_000_000,
+        bn(sold),
+        sold_hours / 1_000_000,
+        bn(sold - bought),
+        cash.join(", ")
+    );
+}
+
 /// Unequal exchange, direct: per pair of economies over the whole run, the hours each side's money buys of the
 /// other's labour, and their ratio. Above 1, the first economy gets more hours a dollar than it gives.
 fn exchange_lines(out: &mut String, tag: &str, world: &World) {
@@ -478,8 +526,63 @@ pub fn report(world: &World, tag: &str) -> String {
     for p in &world.periods {
         economy_lines(&mut out, tag, p, base);
         border_lines(&mut out, tag, p);
+        county_line(&mut out, tag, p);
     }
     exchange_lines(&mut out, tag, world);
     summary_lines(&mut out, tag, world);
+    trade_lines(&mut out, tag, world);
     out
+}
+
+fn by_site(
+    hours: &BTreeMap<SiteId, u128>,
+    wage_accruals: &[WageAccrualReceipt],
+    output: &BTreeMap<SiteId, i128>,
+) -> BTreeMap<SiteId, (u128, i128, i128)> {
+    let mut found: BTreeMap<SiteId, (u128, i128, i128)> = BTreeMap::new();
+    for (site, h) in hours {
+        found.entry(*site).or_default().0 += h;
+    }
+    for r in wage_accruals {
+        if let AccountId::Site(site) = r.employer {
+            found.entry(site).or_default().1 += r.amount.micro_units();
+        }
+    }
+    for (site, o) in output {
+        found.entry(*site).or_default().2 += o;
+    }
+    found
+}
+
+/// Each workplace abroad's hours, wages and output by trade in the first, second and last period, with its wages
+/// over its output.
+fn trade_lines(out: &mut String, tag: &str, world: &World) {
+    let last = world.periods.len().saturating_sub(1);
+    for index in [0, 1, last] {
+        let Some(p) = world.periods.get(index) else {
+            continue;
+        };
+        for (site, (hours, wages, output)) in &p.by_site {
+            let economy = world.sites.get(site).copied().unwrap_or(0);
+            if economy == COUNTIES {
+                continue;
+            }
+            let ratio = if *output > 0 {
+                fixed(*wages * 100, *output, 2)
+            } else {
+                "-".into()
+            };
+            let _ = writeln!(
+                out,
+                "TRADE {tag} {} {:<24} {:<24} hours {:>10}m wages {:>10} output {:>10} wages/output {:>8}%",
+                p.period,
+                name(economy),
+                world.functions.get(site).copied().unwrap_or("?"),
+                hours / 1_000_000,
+                bn(*wages),
+                bn(*output),
+                ratio,
+            );
+        }
+    }
 }

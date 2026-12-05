@@ -796,6 +796,8 @@ fn want_opening() -> (MaterialCatalog, MaterialCircuitState) {
         restart_prices_unoffered_input_free: false,
         owners_put_in_wages: false,
         equipment_on_order_at_opening: false,
+        merchants_plan_room: false,
+        merchants_plan_held_back: false,
         restock_by_shares: false,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),

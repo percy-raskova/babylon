@@ -24,6 +24,9 @@ mod moved_restocking;
 #[path = "market_clearing/plans.rs"]
 mod plans;
 
+#[path = "market_clearing/merchant_plans.rs"]
+mod merchant_plans;
+
 #[path = "market_clearing/owners_bound.rs"]
 mod owners_bound;
 

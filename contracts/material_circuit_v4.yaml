@@ -178,6 +178,12 @@ catalog_row_field_order:
   # A market policy that sets equipment_on_order_at_opening (PER-370) adds no tail either: it writes u16 33 after
   # version 32 where that is written and before every other version (catalog version 33), then the bytes the
   # same catalog writes without it.
+  # A market policy that sets merchants_plan_room (PER-370) adds no tail either: it writes u16 34 after version 33
+  # where that is written and before every other version (catalog version 34), then the bytes the same catalog
+  # writes without it.
+  # A market policy that sets merchants_plan_held_back (PER-370) adds no tail either: it writes u16 35 after
+  # version 34 where that is written and before every other version (catalog version 35), then the bytes the
+  # same catalog writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -502,6 +508,19 @@ market_clearing:
     conserved: the advance moves from the buyer to the maker and stands as the buyer's asset and the maker's debt.
     At the first close the order is the last close's order: it is sent and funded as any other, and its units not
     sent are withdrawn where any maker fills an order. A catalog that does not set the flag opens with no order
+  PER370_merchants_plan_room: >-
+    one asking and no stored field. Where it is set, a merchant's plan of the next period's handling hours reads
+    each product's units (what it handled, what waits for it, what buyers were priced out of and what a price
+    that stepped down gains) raised by 3,000 parts in a million, ceil(units x 1,003,000 / 1,000,000), before
+    they are turned into the product's block hours; 3,000 is the room the national opening paces its shops with.
+    A catalog that does not set the flag plans the units themselves
+  PER370_merchants_plan_held_back: >-
+    one asking and no stored field. Where it is set, a merchant's plan of the next period's handling hours adds,
+    for each product whose handling row is a block of more than one unit, one hour for each order after the first
+    that the product's household-goods market took at the close (each rung of each bid is an order): the hours
+    the offer holds back so that orders charged their block hours apart never take more than the shop holds. A
+    product with no household-goods market adds nothing. A catalog that does not set the flag plans the units'
+    hours alone
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

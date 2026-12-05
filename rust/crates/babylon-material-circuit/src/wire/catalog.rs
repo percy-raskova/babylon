@@ -96,6 +96,14 @@ const OWNER_WAGES_CATALOG_SCHEMA_VERSION: u16 = 32;
 /// every other version, then every byte the same catalog writes without it.
 const ON_ORDER_AT_OPENING_CATALOG_SCHEMA_VERSION: u16 = 33;
 
+/// `merchants_plan_room`: a market policy that sets the flag writes this version after 33 and before every other
+/// version, then every byte the same catalog writes without it.
+const PLAN_ROOM_CATALOG_SCHEMA_VERSION: u16 = 34;
+
+/// `merchants_plan_held_back`: a market policy that sets the flag writes this version after 34 and before every
+/// other version, then every byte the same catalog writes without it.
+const PLAN_HELD_BACK_CATALOG_SCHEMA_VERSION: u16 = 35;
+
 fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
     catalog
         .market_clearing
@@ -411,6 +419,11 @@ fn append_tail_versions(
             (
                 policy.equipment_on_order_at_opening,
                 ON_ORDER_AT_OPENING_CATALOG_SCHEMA_VERSION,
+            ),
+            (policy.merchants_plan_room, PLAN_ROOM_CATALOG_SCHEMA_VERSION),
+            (
+                policy.merchants_plan_held_back,
+                PLAN_HELD_BACK_CATALOG_SCHEMA_VERSION,
             ),
         ] {
             if asked {

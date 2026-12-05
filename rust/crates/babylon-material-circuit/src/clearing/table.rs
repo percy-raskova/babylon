@@ -315,6 +315,18 @@ impl MarketTable {
             .map(|row| ((row.key.1, row.key.2, row.key.3), row.priced_out))
     }
 
+    /// The orders a seller's product's household-goods market took: one for each rung of each bid, as the offer
+    /// counted them when it held hours back. 0 where the product had no such market.
+    pub(crate) fn household_orders(&self, key: Product) -> u64 {
+        self.row(MarketMoment::HouseholdGoods, key.0, key.1, key.2)
+            .map_or(0, |row| {
+                row.bids
+                    .iter()
+                    .map(|bid| u64::try_from(bid.rungs.len()).unwrap_or(u64::MAX))
+                    .fold(0_u64, u64::saturating_add)
+            })
+    }
+
     fn row(
         &self,
         moment: MarketMoment,

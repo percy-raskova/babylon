@@ -3400,7 +3400,7 @@ fn captured_with_adjustment(written: Adjustment) -> CapturedEconomicCatalog {
 }
 
 /// The rules the setting of PER-371 asks for, as the bench names them: parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14,
-/// 15 and 16.
+/// 15, 16, 17 and 18.
 fn adjusted_parts() -> Parts {
     Parts::ANY_MAKER
         .and(Parts::PAID_AT_DELIVERY)
@@ -3416,10 +3416,12 @@ fn adjusted_parts() -> Parts {
         .and(Parts::RESTART_UNOFFERED)
         .and(Parts::OWNER_WAGES)
         .and(Parts::ON_ORDER_AT_OPENING)
+        .and(Parts::PLAN_ROOM)
+        .and(Parts::PLAN_HELD_BACK)
 }
 
 /// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
-/// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15 and 16, and its supply ways are those of
+/// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 and 18, and its supply ways are those of
 /// `[equipment_ways] makers = 3`.
 #[test]
 fn the_setting_asks_what_the_mended_bench_asks() {
@@ -3429,7 +3431,7 @@ fn the_setting_asks_what_the_mended_bench_asks() {
     let set = RuleSet::CountryMended(adjusted_parts());
     assert_eq!(
         set.name(),
-        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order"
+        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back"
     );
     let bench = country_rules::market_policy(ways, set)
         .expect("the bench builds its policy")
@@ -3719,7 +3721,9 @@ fn the_mended_country_counts_the_parts_asked_for() {
             "14" => Parts::RESTART_UNOFFERED,
             "15" => Parts::OWNER_WAGES,
             "16" => Parts::ON_ORDER_AT_OPENING,
-            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 16"),
+            "17" => Parts::PLAN_ROOM,
+            "18" => Parts::PLAN_HELD_BACK,
+            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 18"),
         });
     }
     let periods = std::env::var("COUNT_PERIODS").map_or(13, |text| {

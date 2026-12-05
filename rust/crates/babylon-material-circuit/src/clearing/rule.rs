@@ -10,6 +10,11 @@ use crate::{
 };
 use babylon_kernel::currency::Currency;
 
+/// The room a merchant plans its handling with where `merchants_plan_room` is asked, in parts in a million of the
+/// units it plans for: the room the national opening paces its shops with (`room_ppm` of the scenario's opening
+/// side file, which a test of the opening holds equal to it).
+pub const MERCHANTS_PLAN_ROOM_PPM: u64 = 3_000;
+
 /// The products that clear by price, in the order in which a buyer's purse reaches them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
@@ -116,6 +121,17 @@ pub struct MarketClearingPolicy {
     /// order (its ceiling, the buyer's free cash, its maker, and the money at the order). Read only when the
     /// opening is compiled. `false` opens with no order and keeps bytes.
     pub equipment_on_order_at_opening: bool,
+    /// A merchant plans its next period's handling with room (PER-370): each product's units, what it handled
+    /// and what buyers were priced out of, are raised by `MERCHANTS_PLAN_ROOM_PPM` parts in a million, rounded up,
+    /// before they are turned into hours, as the national opening paces its shops. `false` plans the units
+    /// themselves and keeps bytes.
+    pub merchants_plan_room: bool,
+    /// A merchant plans the hours its offer holds back (PER-370): beside the hours of a product handled in blocks
+    /// of more than one unit, one hour for each order after the first that the product's household-goods market
+    /// of the closed period took (a rung of a bid is an order), since the offer holds those hours back so that
+    /// orders charged apart never take more than the shop holds. `false` plans the units' hours alone and keeps
+    /// bytes.
+    pub merchants_plan_held_back: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

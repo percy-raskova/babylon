@@ -930,6 +930,9 @@ fn planned_hours(
             )
         })
         .collect();
+    let policy = catalog.market_clearing.as_ref();
+    let room = policy.is_some_and(|policy| policy.merchants_plan_room);
+    let held_back = policy.is_some_and(|policy| policy.merchants_plan_held_back);
     let merchandise = handling_quantities(state, wanted, dispatches, sold, gains)?;
     for (key, quantity) in merchandise {
         let Some(merchant) = merchants.get(&key.0) else {
@@ -938,11 +941,17 @@ fn planned_hours(
         let coefficient = coefficients
             .get(&key)
             .ok_or(MaterialCircuitError::MerchantInvariant)?;
-        let requested = crate::transition::merchant_admission::block_hours(
+        let quantity = if room { with_room(quantity)? } else { quantity };
+        let mut requested = crate::transition::merchant_admission::block_hours(
             coefficient.0,
             coefficient.1,
             quantity,
         )?;
+        if held_back && coefficient.1 > 1 {
+            requested = requested
+                .checked_add(wanted.markets.household_orders(key).saturating_sub(1))
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
         add_hours(
             &mut hours,
             merchant.site_id,
@@ -963,6 +972,16 @@ fn planned_hours(
         )?;
     }
     Ok(hours)
+}
+
+/// Units raised by the merchants' planning room: `ceil(quantity x (1,000,000 + MERCHANTS_PLAN_ROOM_PPM) /
+/// 1,000,000)`.
+fn with_room(quantity: u64) -> Result<u64, MaterialCircuitError> {
+    const MILLION: u128 = 1_000_000;
+    let raised = u128::from(quantity)
+        .checked_mul(MILLION + u128::from(crate::MERCHANTS_PLAN_ROOM_PPM))
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    u64::try_from(raised.div_ceil(MILLION)).map_err(|_| MaterialCircuitError::Arithmetic)
 }
 
 fn install_attendance_plans(

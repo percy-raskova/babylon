@@ -69,6 +69,19 @@ pub(crate) struct Request {
     pub(crate) floor: Currency,
     /// The tier of a want; `None` for a need and for a business.
     pub(crate) tier: Option<WantTier>,
+    /// The most a struck workplace bids for: the share of its ask that the hours it kept can use (PER-395).
+    /// `None` bids the whole ask. The ask itself stays whole, so its provider keeps planning for it.
+    pub(crate) most: Option<u64>,
+}
+impl Request {
+    /// What the request bids for of `units`: all of them, or no more than its `most`.
+    pub(crate) fn capped(&self, units: u64) -> u64 {
+        self.most.map_or(units, |most| units.min(most))
+    }
+    /// What the request asks and does not bid for: its provider plans for it all the same.
+    pub(crate) fn held(&self) -> u64 {
+        self.requested - self.capped(self.requested)
+    }
 }
 /// What a request asks now: its own part and the units the carry moved into it from the household's earlier
 /// providers (C6). The requests are read through shared references for the whole phase, so the moved units
@@ -124,6 +137,7 @@ pub(crate) fn requests(
                 p.cash_floor
             },
             tier: None,
+            most: None,
         });
     }
     let mut dealing = Dealing::default();
@@ -174,6 +188,7 @@ pub(crate) fn requests(
             requested,
             floor: Currency::from_micro_units(0),
             tier: None,
+            most: None,
         });
     }
     want_requests(catalog, state, (r, custom), &mut result)?;
@@ -244,6 +259,7 @@ fn want_requests(
                 requested,
                 floor: Currency::from_micro_units(0),
                 tier: Some(want.tier),
+                most: None,
             });
         }
     }
@@ -571,8 +587,9 @@ pub(super) fn funded_at_quotes(
             };
             let usable = cash.saturating_sub(request.floor.micro_units()).max(0);
             let usable = household_share(&mut scratch_custom, request, usable)?;
-            let quantity = u64::try_from((usable / price).min(i128::from(request.requested)))
-                .map_err(|_| MaterialCircuitError::Arithmetic)?;
+            let quantity =
+                u64::try_from((usable / price).min(i128::from(request.capped(request.requested))))
+                    .map_err(|_| MaterialCircuitError::Arithmetic)?;
             scratch.insert(
                 request.buyer,
                 cash.saturating_sub(price.saturating_mul(i128::from(quantity))),
@@ -615,8 +632,10 @@ pub(crate) fn kept_share(asked: u64, (kept, rolls): (u64, u64)) -> Result<u64> {
 }
 
 /// Services follow the hours worked (PER-395): where the market policy asks, each request of a workplace whose
-/// people withheld hours this period asks only the share its hours kept can use. `kept` holds `(kept, rolls)` for
-/// each workplace with hours withheld; a household's request and every other workplace's are left as they are.
+/// people withheld hours this period bids for no more than the share its hours kept can use. It still asks the
+/// whole, and what it holds back is planned for by its provider, so the provider keeps its people for the
+/// workplace's return. `kept` holds `(kept, rolls)` for each workplace with hours withheld; a household's request
+/// and every other workplace's are left as they are.
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
@@ -637,7 +656,7 @@ pub(crate) fn follow_hours_kept(
             continue;
         };
         if let Some(&hours) = kept.get(&site) {
-            request.requested = kept_share(request.requested, hours)?;
+            request.most = Some(kept_share(request.requested, hours)?);
         }
     }
     Ok(())
@@ -709,7 +728,7 @@ fn price_stage_market(
         for request in members {
             let affordable = purse(request, custom)?.micro_units() / posted.micro_units();
             quantities.push(
-                u64::try_from(affordable.min(i128::from(request.requested)))
+                u64::try_from(affordable.min(i128::from(request.capped(request.requested))))
                     .map_err(|_| MaterialCircuitError::Arithmetic)?,
             );
         }
@@ -719,7 +738,7 @@ fn price_stage_market(
     let mut bidders = vec![];
     for (index, request) in members.iter().enumerate() {
         let money = purse(request, custom)?;
-        let wanted = asked(custom, request)?;
+        let wanted = request.capped(asked(custom, request)?);
         // A household's need spends at most its posted cost where the policy asks (PER-378).
         let budgeted = clearing::budget::asked_for(catalog)
             && matches!(request.buyer, AccountId::Household(_))
@@ -981,6 +1000,7 @@ fn clear_stage_market(
             )?);
             add(request.buyer, quantity)?;
         }
+        hold_for_plan(markets, moment, members, supply)?;
         return Ok(StageCleared { price, bought });
     }
     let cleared = super::tiers::price_market(
@@ -1000,10 +1020,29 @@ fn clear_stage_market(
         )?);
         add(taken.request.buyer, taken.quantity)?;
     }
+    hold_for_plan(markets, moment, members, supply)?;
     Ok(StageCleared {
         price: cleared.price,
         bought,
     })
+}
+
+/// What a market's struck workplaces asked and did not bid for is booked for its provider's next plan
+/// (PER-395). A product left out of the order of paying plans from what was asked already.
+fn hold_for_plan(
+    markets: &mut MarketTable,
+    moment: MarketMoment,
+    members: &[&Request],
+    supply: Option<u64>,
+) -> Result<()> {
+    let held = members
+        .iter()
+        .try_fold(0_u64, |sum, request| sum.checked_add(request.held()))
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    let Some(first) = members.first().filter(|_| supply.is_some() && held > 0) else {
+        return Ok(());
+    };
+    markets.hold(moment, (first.provider, first.good, first.unit), held)
 }
 
 /// What one stage's markets share: its limit index, its moment and its output.
@@ -1235,7 +1274,7 @@ mod tests {
     }
 
     #[test]
-    fn a_struck_workplace_asks_only_what_its_kept_hours_use() {
+    fn a_struck_workplace_bids_only_for_what_its_kept_hours_use() {
         assert_eq!(kept_share(10, (1, 4)).expect("it fits"), 2);
         assert_eq!(kept_share(10, (0, 4)).expect("it fits"), 0);
         assert_eq!(kept_share(10, (4, 4)).expect("it fits"), 10);
@@ -1251,6 +1290,7 @@ mod tests {
             requested: 9,
             floor: Currency::from_micro_units(0),
             tier: None,
+            most: None,
         };
         let mut asked = vec![
             request(AccountId::Site(struck)),
@@ -1258,9 +1298,13 @@ mod tests {
             request(AccountId::Site(fixture::s())),
         ];
         let kept = BTreeMap::from([(struck, (1, 3))]);
-        let requested = |rows: &[Request]| rows.iter().map(|row| row.requested).collect::<Vec<_>>();
+        let bids = |rows: &[Request]| {
+            rows.iter()
+                .map(|row| (row.requested, row.capped(row.requested), row.held()))
+                .collect::<Vec<_>>()
+        };
         follow_hours_kept(&catalog, &mut asked, &kept).expect("the policy does not ask");
-        assert_eq!(requested(&asked), [9, 9, 9]);
+        assert_eq!(bids(&asked), [(9, 9, 0), (9, 9, 0), (9, 9, 0)]);
         let mut definition = (*catalog).clone();
         definition
             .market_clearing
@@ -1269,7 +1313,8 @@ mod tests {
             .services_follow_hours_worked = true;
         let asking = MaterialCatalog::try_new(definition).expect("the catalog stays valid");
         follow_hours_kept(&asking, &mut asked, &kept).expect("the requests follow the hours");
-        assert_eq!(requested(&asked), [3, 9, 9]);
+        // The struck workplace still asks 9; it bids for 3 and holds 6 back for its provider's plan.
+        assert_eq!(bids(&asked), [(9, 3, 6), (9, 9, 0), (9, 9, 0)]);
     }
 
     #[test]

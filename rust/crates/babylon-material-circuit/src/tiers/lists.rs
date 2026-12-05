@@ -832,6 +832,7 @@ mod opening_tests {
             requested,
             floor: Currency::from_micro_units(0),
             tier,
+            most: None,
         }
     }
 

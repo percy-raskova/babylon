@@ -78,6 +78,8 @@ struct MarketRow {
     /// The bids, as rungs, so that what they could pay for at another price can be read; empty for a
     /// market no rule reads that way.
     bids: Vec<LadderBid>,
+    /// What struck workplaces asked and did not bid for, which the seller plans for all the same (PER-395).
+    held: u64,
 }
 
 /// The markets of one close, in the order they cleared.
@@ -169,8 +171,42 @@ impl MarketTable {
             quote,
             sold,
             bids: bid_rows,
+            held: 0,
         });
         Ok(())
+    }
+
+    /// Units struck workplaces asked of a market and did not bid for (PER-395): its seller plans for them.
+    ///
+    /// # Errors
+    /// `MarketClearingInvariant` for a market with no row; `Arithmetic` on overflow.
+    pub(crate) fn hold(
+        &mut self,
+        moment: MarketMoment,
+        seller: Product,
+        quantity: u64,
+    ) -> Result<(), MaterialCircuitError> {
+        let at = *self
+            .by_key
+            .get(&(moment, seller.0, seller.1, seller.2))
+            .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
+        let row = &mut self.rows[at];
+        row.held = row
+            .held
+            .checked_add(quantity)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        Ok(())
+    }
+
+    /// What struck workplaces held back of a market, 0 for a market with no row.
+    pub(crate) fn held(
+        &self,
+        moment: MarketMoment,
+        site: SiteId,
+        good: GoodId,
+        unit: UnitId,
+    ) -> u64 {
+        self.row(moment, site, good, unit).map_or(0, |row| row.held)
     }
 
     /// Units a market sold after it cleared, at its price, of what it had left on offer (PER-370, restocking

@@ -540,10 +540,12 @@ market_clearing:
     does not set the flag counts every installed machine as held
   PER395_services_follow_hours_worked: >-
     one asking and no stored field. Where it is set, a workplace whose people withheld hours at the period's
-    orders (PF2) asks each provider of a service it uses for its share of the requirement times the hours it kept
-    over its hours on the rolls, floor(share x kept / rolls), its hours on the rolls being every member's hours
-    as the period opens and its hours kept those less the hours withheld. A workplace with no hours withheld, a
-    household and a catalog that does not set the flag ask for the whole share
+    orders (PF2) still asks each provider of a service it uses for its whole share, but bids for, is admitted
+    and is offered elsewhere no more than its share times the hours it kept over its hours on the rolls,
+    floor(share x kept / rolls), its hours on the rolls being every member's hours as the period opens and its
+    hours kept those less the hours withheld. What it asked and did not bid for is added to the demand at the
+    quote that the provider's next plan reads. A workplace with no hours withheld, a household and a catalog
+    that does not set the flag bid for the whole share
   PER370_limits_share_the_margin: >-
     one asking and no stored field. Where it is set, the figure a maker's process gives for one of its inputs is
     the input's quote times the receipts of a batch at the maker's posted price less the wages of a batch, over

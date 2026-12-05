@@ -15,8 +15,10 @@ Historical cases test causal signatures and counterfactual behavior. Bevy offers
 Linear project P-PER-1 tracks the v1 goal, a playable country, in four
 milestones (the Director's ruling of 2026-12-03):
 
-1. **The country holds.** The national economy supplies for 260 periods
-   (PER-370). Then the circuit becomes composable BSL phases (PER-377, ADR339).
+1. **The country holds.** The economy is good enough for a game: six
+   criteria pass over 52 periods on the real tick (ADR343, PER-370). The
+   260-period proof stays as the later proof, not the gate. Then the circuit
+   becomes composable BSL phases (PER-377, ADR339).
 1. **Interface stage 3** (PER-372).
 1. **The pay fight** (PER-371, PER-375, PER-376).
 1. **A Wayne organizer campaign on the country** (PER-366, PER-369).

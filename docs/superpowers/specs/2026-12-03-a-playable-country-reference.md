@@ -174,7 +174,8 @@ None of these is settled here.
 
 ## 6. The hard dependency
 
-Milestone 1 now requires the economy to hold for 260 periods. It does not yet.
+Since 2026-12-05 milestone 1 is ADR343's good-enough bar (52 periods); holding
+for 260 periods is the later proof (D4, T1). It does not hold yet.
 The best buildable-only stack loses about 1.1% a period, and no run passes
 period 22 until the equipment cohort table stops filling. The PER-370 repair
 thread owns this. T1, T2, T8 and T9 cannot pass before it lands.

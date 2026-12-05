@@ -728,6 +728,7 @@ fn opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
         equipment_on_order_at_opening: false,
         merchants_plan_room: false,
         merchants_plan_held_back: false,
+        equipment_ordered_ahead: false,
         restock_by_shares: false,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
@@ -857,6 +858,7 @@ fn opening_with_two_rows() -> (MaterialCatalog, MaterialCircuitState) {
         equipment_on_order_at_opening: false,
         merchants_plan_room: false,
         merchants_plan_held_back: false,
+        equipment_ordered_ahead: false,
         restock_by_shares: false,
         adjustments: Vec::new(),
         household_shares: [(s(), 6), (second, 4)]

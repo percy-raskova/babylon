@@ -184,6 +184,9 @@ catalog_row_field_order:
   # A market policy that sets merchants_plan_held_back (PER-370) adds no tail either: it writes u16 35 after
   # version 34 where that is written and before every other version (catalog version 35), then the bytes the
   # same catalog writes without it.
+  # A market policy that sets equipment_ordered_ahead (PER-370) adds no tail either: it writes u16 36 after
+  # version 35 where that is written and before every other version (catalog version 36), then the bytes the
+  # same catalog writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -521,6 +524,14 @@ market_clearing:
     the offer holds back so that orders charged their block hours apart never take more than the shop holds. A
     product with no household-goods market adds nothing. A catalog that does not set the flag plans the units'
     hours alone
+  PER370_equipment_ordered_ahead: >-
+    one asking and no stored field. Where it is set, a purchase decision counts as not held the machines of a
+    process whose service its plan uses up in the next two periods: each of those periods the plan's batches are
+    taken from the process's installed cohorts in the order wear takes them, each cohort for its nameplate
+    (units x batches a unit a period) or the service it has left where that is less, a cohort not yet usable
+    that period left out; a cohort whose service is all taken ends and its units are counted once. The order
+    asks for them as for any gap, bounded by its ceiling, the buyer's free cash and its budget. A catalog that
+    does not set the flag counts every installed machine as held
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

@@ -77,6 +77,7 @@ pub fn market_policy(
         equipment_on_order_at_opening: false,
         merchants_plan_room: false,
         merchants_plan_held_back: false,
+        equipment_ordered_ahead: false,
         restock_by_shares: false,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
@@ -117,6 +118,7 @@ fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet) {
     policy.equipment_on_order_at_opening = parts.has(Parts::ON_ORDER_AT_OPENING);
     policy.merchants_plan_room = parts.has(Parts::PLAN_ROOM);
     policy.merchants_plan_held_back = parts.has(Parts::PLAN_HELD_BACK);
+    policy.equipment_ordered_ahead = parts.has(Parts::EQUIPMENT_AHEAD);
 }
 
 /// The adjustment rules of a set, in the order of `AdjustmentRule`. The stop rule needs the seekers, so

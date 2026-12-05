@@ -345,6 +345,7 @@ impl Fixture {
                     equipment_on_order_at_opening: false,
                     merchants_plan_room: self.plan_room,
                     merchants_plan_held_back: self.plan_held_back,
+                    equipment_ordered_ahead: false,
                     restock_by_shares: false,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

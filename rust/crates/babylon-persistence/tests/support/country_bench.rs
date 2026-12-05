@@ -227,14 +227,17 @@ impl Parts {
     pub const PLAN_ROOM: Self = Self(65536);
     /// Merchants plan the hours their offer holds back (PER-370, asked as "18").
     pub const PLAN_HELD_BACK: Self = Self(131_072);
+    /// Machines are ordered ahead of their end (PER-370, asked as "19").
+    pub const EQUIPMENT_AHEAD: Self = Self(262_144);
     /// The rules after the twelfth, each with the suffix it adds to a set's name.
-    const LATEST: [(Self, &'static str); 6] = [
+    const LATEST: [(Self, &'static str); 7] = [
         (Self::RESTART_SUPPLIERS, "-every-supplier"),
         (Self::RESTART_UNOFFERED, "-unoffered-free"),
         (Self::OWNER_WAGES, "-owner-wages"),
         (Self::ON_ORDER_AT_OPENING, "-on-order"),
         (Self::PLAN_ROOM, "-plan-room"),
         (Self::PLAN_HELD_BACK, "-held-back"),
+        (Self::EQUIPMENT_AHEAD, "-ahead"),
     ];
 
     /// Both sets of rules.

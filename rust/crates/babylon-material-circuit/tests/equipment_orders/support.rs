@@ -96,6 +96,7 @@ pub struct Rules {
     pub advance: bool,
     pub fund: bool,
     pub on_order_at_opening: bool,
+    pub ahead: bool,
 }
 
 /// How the buyer pays its owner, the household: all its earnings, within a cap and above a cash floor.
@@ -118,6 +119,8 @@ pub struct World {
     pub maximum_purchase: u64,
     /// The batches of the standing plan; a machine runs two a period and a batch takes one hour.
     pub plan: u64,
+    /// The service the installed machines have left; `None` for a whole life of 300 batches a machine.
+    pub service_left: Option<u64>,
     /// The wage of an hour.
     pub wage: i128,
     pub rules: Rules,
@@ -146,6 +149,7 @@ impl World {
             replacement_target: 2,
             maximum_purchase: 1,
             plan: 2,
+            service_left: None,
             wage: 2,
             rules: Rules::default(),
             grant: 0,
@@ -227,6 +231,7 @@ impl World {
             equipment_on_order_at_opening: self.rules.on_order_at_opening,
             merchants_plan_room: false,
             merchants_plan_held_back: false,
+            equipment_ordered_ahead: self.rules.ahead,
             restock_by_shares: false,
             adjustments: Vec::new(),
             household_shares: Vec::new(),
@@ -515,7 +520,7 @@ impl World {
             id: cohort,
             process_id: process(),
             units: self.installed,
-            remaining_service_batches: 300 * self.installed,
+            remaining_service_batches: self.service_left.unwrap_or(300 * self.installed),
             usable_from_period: 1,
         });
         let carried = installed

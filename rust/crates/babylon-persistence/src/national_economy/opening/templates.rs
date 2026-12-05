@@ -171,6 +171,7 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
         equipment_on_order_at_opening: false,
         merchants_plan_room: false,
         merchants_plan_held_back: false,
+        equipment_ordered_ahead: false,
         restock_by_shares: true,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),

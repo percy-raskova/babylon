@@ -132,6 +132,11 @@ pub struct MarketClearingPolicy {
     /// orders charged apart never take more than the shop holds. `false` plans the units' hours alone and keeps
     /// bytes.
     pub merchants_plan_held_back: bool,
+    /// Machines are ordered ahead (PER-370): a purchase decision counts the machines whose service the process's
+    /// plan uses up within the next two periods, its cohorts taken in the order wear takes them, as not held, so
+    /// it orders them before they end, on the terms of any order (its ceiling, the buyer's free cash and its
+    /// budget). `false` orders a machine once it has ended and keeps bytes.
+    pub equipment_ordered_ahead: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

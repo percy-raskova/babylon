@@ -3418,10 +3418,11 @@ fn adjusted_parts() -> Parts {
         .and(Parts::ON_ORDER_AT_OPENING)
         .and(Parts::PLAN_ROOM)
         .and(Parts::PLAN_HELD_BACK)
+        .and(Parts::EQUIPMENT_AHEAD)
 }
 
 /// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
-/// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17 and 18, and its supply ways are those of
+/// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 and 19, and its supply ways are those of
 /// `[equipment_ways] makers = 3`.
 #[test]
 fn the_setting_asks_what_the_mended_bench_asks() {
@@ -3431,7 +3432,7 @@ fn the_setting_asks_what_the_mended_bench_asks() {
     let set = RuleSet::CountryMended(adjusted_parts());
     assert_eq!(
         set.name(),
-        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back"
+        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead"
     );
     let bench = country_rules::market_policy(ways, set)
         .expect("the bench builds its policy")
@@ -3723,7 +3724,8 @@ fn the_mended_country_counts_the_parts_asked_for() {
             "16" => Parts::ON_ORDER_AT_OPENING,
             "17" => Parts::PLAN_ROOM,
             "18" => Parts::PLAN_HELD_BACK,
-            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 18"),
+            "19" => Parts::EQUIPMENT_AHEAD,
+            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 19"),
         });
     }
     let periods = std::env::var("COUNT_PERIODS").map_or(13, |text| {

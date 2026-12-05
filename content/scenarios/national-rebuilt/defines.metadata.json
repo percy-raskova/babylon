@@ -934,7 +934,7 @@
     },
     "census_text_sha256": "c656ba398cc533dc5dce7b8b63731936f9af3fd2666bc129fd9ab325b6f8d901",
     "pay_sha256": "c88289b106d37a723ab0756e5127b1f71fa665e2b92ba50873d3bc5ed0f03267",
-    "template_sha256": "2627e27a361c70004d91d66838b90b4645973965f6ff698f68e63913a3ec9088"
+    "template_sha256": "38841529cfba39c8264a84e0e8c837aee743eb505b68675194cafe8efd6a629d"
   },
   "issue": "PER-371",
   "jobs_as_written": {
@@ -7858,7 +7858,7 @@
       }
     ]
   },
-  "scenario_bytes": 43171,
+  "scenario_bytes": 43342,
   "settings": {
     "choices": {
       "accounts_margin_floor": {

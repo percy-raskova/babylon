@@ -225,6 +225,12 @@ const FIELDS_43: &[Field] = &[
 const FIELDS_44: &[Field] = &[f(8, K::FinalDemandPrincipal)];
 // A public program: the paying account, and after the key the household paid. The key is kept raw.
 const FIELDS_45: &[Field] = &[f(8, K::PublicAccount), f(73, K::FinalDemandPrincipal)];
+/// Hours withheld (format 24): the member, its workplace and its payee.
+const FIELDS_47: &[Field] = &[
+    f(0, K::StaffingMember),
+    f(32, K::Site),
+    f(64, K::FinalDemandPrincipal),
+];
 pub(super) fn fields(tag: u8) -> Result<&'static [Field]> {
     Ok(match tag {
         1 | 17 => FIELDS_1,
@@ -269,6 +275,7 @@ pub(super) fn fields(tag: u8) -> Result<&'static [Field]> {
         45 => FIELDS_45,
         // An adjustment's identities depend on its kind: the row is kept whole.
         46 => &[],
+        47 => FIELDS_47,
         _ => return Err(Error::Family),
     })
 }

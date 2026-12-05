@@ -10,6 +10,9 @@ pub enum MaterialReceiptFormat {
     /// Format 23: the families of format 22 and, after them, the market's receipt, the households' want and
     /// tier rows, the public program receipts and what the adjustment rules did.
     OpeningRecords,
+    /// Format 24: the families of format 23 and, after them, what the orders of the period did (ADR323): hours
+    /// withheld. Written only by a period that has orders.
+    Orders,
 }
 const COMPANY_WIDTHS: [usize; RECEIPT_FAMILY_COUNT + 2] = {
     let mut result = [0; RECEIPT_FAMILY_COUNT + 2];
@@ -48,6 +51,17 @@ const OPENING_WIDTHS: [usize; HOUSEHOLD_WIDTHS.len() + 5] = {
     result
 };
 
+const ORDERS_WIDTHS: [usize; OPENING_WIDTHS.len() + 1] = {
+    let mut result = [0; OPENING_WIDTHS.len() + 1];
+    let mut i = 0;
+    while i < OPENING_WIDTHS.len() {
+        result[i] = OPENING_WIDTHS[i];
+        i += 1;
+    }
+    result[OPENING_WIDTHS.len()] = super::order_receipt::WITHHELD_BYTES;
+    result
+};
+
 impl MaterialReceiptFormat {
     #[must_use]
     pub const fn domain(self) -> &'static [u8] {
@@ -56,6 +70,7 @@ impl MaterialReceiptFormat {
             Self::Company => b"babylon.material-tick-receipts.v21\0",
             Self::HouseholdLifecycle => b"babylon.material-tick-receipts.v22\0",
             Self::OpeningRecords => b"babylon.material-tick-receipts.v23\0",
+            Self::Orders => b"babylon.material-tick-receipts.v24\0",
         }
     }
     #[must_use]
@@ -65,6 +80,7 @@ impl MaterialReceiptFormat {
             Self::Company => 21,
             Self::HouseholdLifecycle => 22,
             Self::OpeningRecords => 23,
+            Self::Orders => 24,
         }
     }
     #[must_use]
@@ -74,6 +90,7 @@ impl MaterialReceiptFormat {
             Self::Company => &COMPANY_WIDTHS,
             Self::HouseholdLifecycle => &HOUSEHOLD_WIDTHS,
             Self::OpeningRecords => &OPENING_WIDTHS,
+            Self::Orders => &ORDERS_WIDTHS,
         }
     }
     #[must_use]
@@ -88,6 +105,11 @@ impl MaterialReceiptFormat {
                 register::MAX_MATERIAL_TICK_RECEIPT_BYTES
                     - 50 * (OPENING_WIDTHS.len() - HOUSEHOLD_WIDTHS.len())
             }
+            // Format 24 gives up the same room for its one more family.
+            Self::Orders => {
+                register::MAX_MATERIAL_TICK_RECEIPT_BYTES
+                    - 50 * (ORDERS_WIDTHS.len() - HOUSEHOLD_WIDTHS.len())
+            }
         }
     }
     /// The most rows a zero-based family may hold in this format: the register's limit for the families of
@@ -97,24 +119,40 @@ impl MaterialReceiptFormat {
         const MARKETS: usize = HOUSEHOLD_WIDTHS.len();
         match (self, index.wrapping_sub(MARKETS)) {
             // One market an offer row at two moments at most; two tier rows a household account.
-            (Self::OpeningRecords, 0 | 2) => {
+            (Self::OpeningRecords | Self::Orders, 0 | 2) => {
                 2 * babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS
             }
-            (Self::OpeningRecords, 1) => babylon_material_circuit::MAX_HOUSEHOLD_WANTS,
-            (Self::OpeningRecords, 3) => babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS,
-            (Self::OpeningRecords, 4) => super::adjustment_receipt::MAX_ADJUSTMENTS_PER_PERIOD,
+            (Self::OpeningRecords | Self::Orders, 1) => {
+                babylon_material_circuit::MAX_HOUSEHOLD_WANTS
+            }
+            (Self::OpeningRecords | Self::Orders, 3) => {
+                babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS
+            }
+            (Self::OpeningRecords | Self::Orders, 4) => {
+                super::adjustment_receipt::MAX_ADJUSTMENTS_PER_PERIOD
+            }
+            // One withheld row a member on the rolls, as the member receipts are limited.
+            (Self::Orders, 5) => babylon_material_circuit::MAX_STAFFING_MEMBERS,
             _ => register::receipt_row_limit(index),
         }
     }
-    /// Whether the format carries the opening's records (format 23).
+    /// Whether the format carries the opening's records (formats 23 and 24).
     #[must_use]
     pub const fn carries_opening_records(self) -> bool {
-        matches!(self, Self::OpeningRecords)
+        matches!(self, Self::OpeningRecords | Self::Orders)
     }
-    /// Whether the format carries the household lifecycle families (formats 22 and 23).
+    /// Whether the format carries the household lifecycle families (formats 22, 23 and 24).
     #[must_use]
     pub const fn carries_lifecycle(self) -> bool {
-        matches!(self, Self::HouseholdLifecycle | Self::OpeningRecords)
+        matches!(
+            self,
+            Self::HouseholdLifecycle | Self::OpeningRecords | Self::Orders
+        )
+    }
+    /// Whether the format carries what the orders of the period did (format 24).
+    #[must_use]
+    pub const fn carries_orders(self) -> bool {
+        matches!(self, Self::Orders)
     }
     #[must_use]
     pub fn identify(bytes: &[u8]) -> Option<Self> {
@@ -123,6 +161,7 @@ impl MaterialReceiptFormat {
             Self::Company,
             Self::HouseholdLifecycle,
             Self::OpeningRecords,
+            Self::Orders,
         ]
         .into_iter()
         .find(|format| bytes.starts_with(format.domain()))

@@ -669,6 +669,26 @@ opening_records_receipts:
     than its canonical one; format 23 gives up that room for its five new families, so its largest register
     stored raw fits the same column bound as format 22.
   maximum_stored_bytes: 1028328628
+order_receipts:
+  version: 24
+  activation: The close had the orders of its period (ADR323) and the world writes format 23. A period without
+    orders writes its earlier format, byte for byte. Only hours withheld are carried; a close with any other kind
+    of order is refused.
+  domain: "babylon.material-tick-receipts.v24\0"
+  family_count: 47
+  layout: The 46 families of format 23 in their order and widths, followed by the one family below.
+  families:
+    - {tag: 47, name: withheld, width: 112, maximum_rows: 131072}
+  withheld:
+    row: Member 32, workplace 32, payee 32, the member's hours on the rolls u64, the hours withheld u64. The
+      period is the register's. Rows are in member order, no member twice, and no more withheld than on the
+      rolls.
+    join: The member has a staffing receipt at the row's workplace and payee, whose hours on the rolls are the
+      row's; its labor use offered the hours on the rolls less those withheld.
+  maximum_complete_bytes: 1028325974
+  maximum_complete_basis: The format 22 maximum less 300 bytes, as format 23 gives up the room of its new
+    families' longer stored headers.
+  maximum_stored_bytes: 1028328628
 persistence:
   material_rows: babylon_state.material_tick_v3
   register_storage: Compiled section layouts, typed lookup references, exact columns and opening-relative XOR.
@@ -693,6 +713,7 @@ persistence:
     company_receipt: "BabylonReceiptStorageV4\0"
     household_lifecycle_receipt: "BabylonReceiptStorageV5\0"
     opening_records_receipt: "BabylonReceiptStorageV6\0"
+    order_receipt: "BabylonReceiptStorageV7\0"
   canonical_reconstruction: Shared runtime and full-observer decoder verifies original bytes before envelope checks.
   checkpoint_storage:
     relation: babylon_state.checkpoint_section_v1

@@ -35,6 +35,7 @@ use babylon_material_circuit::HouseholdWantReceipt;
 use babylon_material_circuit::MarketClearingReceipt;
 use babylon_material_circuit::PublicProgramReceipt;
 use babylon_material_circuit::ResidentWorkforceAttrition;
+use babylon_material_circuit::WithheldReceipt;
 use babylon_practice_contract::CityPdCaseSource;
 use babylon_practice_contract::OrganizerPartnerFacts;
 use babylon_practice_contract::PublicVenueHistory;
@@ -1885,6 +1886,11 @@ macro_rules! encode_receipt_family_rows {
             43 => opening_receipt::encode_tiers(&$source.household_tiers, $tick, &mut $bytes)?,
             44 => opening_receipt::encode_programs(&$source.public_programs, $tick, &mut $bytes)?,
             45 => adjustment_receipt::encode(&$source.adjustments, $tick, &mut $bytes)?,
+            46 => super::order_receipt::encode(
+                &super::order_receipt::withheld_of(&$source.orders)?,
+                $tick,
+                &mut $bytes,
+            )?,
             _ => unreachable!("the material receipt family tags are closed"),
         }
     };
@@ -1914,16 +1920,23 @@ fn company_receipt_format(
     if has_opening_rows && !opening {
         return Err(MaterialWorldError::Wire);
     }
-    // No format carries what the orders of a period did (ADR323); the tick gives a close none.
-    if !transition.orders.is_empty() {
-        return Err(MaterialWorldError::Wire);
+    // Only format 24 carries what the orders of a period did (ADR323), and only hours withheld, in a world
+    // that writes the opening's records.
+    let orders = !transition.orders.is_empty();
+    if orders {
+        if !opening {
+            return Err(MaterialWorldError::Wire);
+        }
+        super::order_receipt::withheld_of(&transition.orders)?;
     }
     let lifecycle = super::lifecycle_receipt::validate_close(
         &transition.state,
         &transition.household_lifecycle,
     )?;
     let company = lifecycle || !catalog.company_payouts.is_empty();
-    let format = if opening {
+    let format = if orders {
+        MaterialReceiptFormat::Orders
+    } else if opening {
         MaterialReceiptFormat::OpeningRecords
     } else if lifecycle {
         MaterialReceiptFormat::HouseholdLifecycle
@@ -2096,6 +2109,7 @@ fn receipt_families(
             transition.household_tiers.len(),
             transition.public_programs.len(),
             transition.adjustments.len(),
+            transition.orders.len(),
         ])
         .zip(format.widths().iter().copied())
         .collect();
@@ -2145,6 +2159,33 @@ fn encode_receipt_families(
     Ok(bytes)
 }
 
+/// The workforce's joins on encode: the lifecycle's members, the hours withheld by order (PF2) and each member's
+/// rolls, use and pay.
+fn validate_workforce_joins(
+    transition: &MaterialCircuitTransition,
+    agency_paid: &[AgencyPaidReceipt],
+) -> Result<(), MaterialWorldError> {
+    super::lifecycle_receipt::validate_workforce(
+        &transition.household_lifecycle,
+        &transition.staffing_members,
+        &transition.resident_workforce_attrition,
+    )?;
+    let withheld = super::order_receipt::validate_join(
+        &super::order_receipt::withheld_of(&transition.orders)?,
+        &transition.staffing_members,
+        &transition.member_labor_use,
+    )?;
+    workforce_receipt::validate_join(
+        &transition.resident_workforce_attrition,
+        &transition.staffing_members,
+        &transition.member_labor_use,
+        &transition.labor_use,
+        &transition.wage_accruals,
+        agency_paid,
+        &withheld,
+    )
+}
+
 /// Encode a complete material transition as canonical receipt evidence.
 ///
 /// # Errors
@@ -2169,19 +2210,7 @@ pub fn encode_material_receipts(
     let families = receipt_families(transition, agency_paid.len(), format)?;
     monetary_receipt::validate_order(&transition.wage_accruals, &transition.labor_use)?;
     agency_paid_receipt::validate_cancellations(&transition.money_transfers)?;
-    super::lifecycle_receipt::validate_workforce(
-        &transition.household_lifecycle,
-        &transition.staffing_members,
-        &transition.resident_workforce_attrition,
-    )?;
-    workforce_receipt::validate_join(
-        &transition.resident_workforce_attrition,
-        &transition.staffing_members,
-        &transition.member_labor_use,
-        &transition.labor_use,
-        &transition.wage_accruals,
-        &agency_paid,
-    )?;
+    validate_workforce_joins(transition, &agency_paid)?;
     agency_paid_receipt::validate(
         &agency_paid,
         &transition.wage_accruals,
@@ -2271,6 +2300,8 @@ pub struct MaterialTickReceipts {
     pub investment: Vec<InvestmentReceipt>,
     pub staffing_members: Vec<StaffingMemberReceipt>,
     pub member_labor_use: Vec<MemberLaborUseReceipt>,
+    /// The hours withheld by order this period (ADR323), in member order; empty unless format 24.
+    pub withheld: Vec<WithheldReceipt>,
     pub public_budgets: Vec<PublicBudgetReceipt>,
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
@@ -2427,6 +2458,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         household_tiers: Vec::new(),
         public_programs: Vec::new(),
         adjustments: Vec::new(),
+        withheld: Vec::new(),
     };
     for (index, &width) in format.widths().iter().enumerate() {
         let tag = u8::try_from(index + 1).map_err(|_| MaterialWorldError::Arithmetic)?;
@@ -2497,6 +2529,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
             44 => result.household_tiers.try_reserve_exact(count),
             45 => result.public_programs.try_reserve_exact(count),
             46 => result.adjustments.try_reserve_exact(count),
+            47 => result.withheld.try_reserve_exact(count),
 
             _ => return Err(MaterialWorldError::Wire),
         }
@@ -2518,6 +2551,9 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
                 46 => result
                     .adjustments
                     .push(adjustment_receipt::decode(&mut cursor, resolve_tick)?),
+                47 => result
+                    .withheld
+                    .push(super::order_receipt::decode(&mut cursor, resolve_tick)?),
                 41 => result
                     .resident_workforce_attrition
                     .push(super::lifecycle_receipt::decode_attrition(&mut cursor)?),
@@ -2808,6 +2844,12 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         &result.staffing_members,
         &result.resident_workforce_attrition,
     )?;
+    super::order_receipt::validate_family(&result.withheld, resolve_tick)?;
+    let withheld = super::order_receipt::validate_join(
+        &result.withheld,
+        &result.staffing_members,
+        &result.member_labor_use,
+    )?;
     workforce_receipt::validate_join(
         &result.resident_workforce_attrition,
         &result.staffing_members,
@@ -2815,6 +2857,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         &result.labor_use,
         &result.wage_accruals,
         &result.agency_paid,
+        &withheld,
     )?;
     agency_paid_receipt::validate(
         &result.agency_paid,

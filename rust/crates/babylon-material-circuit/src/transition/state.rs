@@ -2088,6 +2088,33 @@ pub fn close_material_period_with_inputs(
     )
 }
 
+/// `close_material_period_with_inputs` with the orders of the period (ADR323): the close a tick makes when its
+/// period has orders. With `PeriodOrders::none(opening.period)` it is that entry, byte for byte.
+///
+/// # Errors
+/// `Order(..)` for an order the opening refuses (`orders::validate`), else as `close_material_period_with_inputs`.
+pub fn close_material_period_with_ordered_inputs(
+    catalog: &MaterialCatalog,
+    opening: &MaterialCircuitState,
+    inputs: &PeriodCloseInputs<'_>,
+    orders: &PeriodOrders,
+) -> Result<ClosedMaterialPeriod, OrderedCloseError> {
+    if inputs.standing.is_none() && asks_for(catalog, AdjustmentRule::StopWithoutPay) {
+        return Err(MaterialCircuitError::MarketClearingInvariant.into());
+    }
+    crate::orders::validate(catalog, opening, orders)?;
+    let mut closed = close_with_rules(
+        catalog,
+        opening,
+        (inputs.aid, inputs.collections, inputs.agency),
+        (inputs.previous, inputs.selections),
+        inputs.standing,
+        Some(orders),
+    )?;
+    closed.orders = (!orders.is_empty()).then(|| orders.clone());
+    Ok(closed)
+}
+
 /// The inputs of the support closes: aid, collections and agency attendance.
 type SupportInputs<'a> = (
     &'a [AidResolveInput],

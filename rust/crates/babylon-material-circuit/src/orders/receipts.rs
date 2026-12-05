@@ -1,8 +1,11 @@
 //! What each order did, in the order the orders acted (ADR323). Derived: each figure is read from the close.
 
 use super::model::{AboveRollsCause, FundPaymentOrder, StaffingOrder, WageShareOrder};
-use crate::{FinalDemandPrincipalId, SiteId, StaffingMemberId, StaffingPoolId, UnitId};
+use crate::{
+    FinalDemandPrincipalId, MaterialCircuitError, SiteId, StaffingMemberId, StaffingPoolId, UnitId,
+};
 use babylon_kernel::currency::Currency;
+use std::collections::BTreeMap;
 
 /// One receipt of an order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -152,14 +155,14 @@ pub struct WageShareReceipt {
 /// `Arithmetic` on overflow.
 pub(crate) fn withheld_by_site(
     receipts: &[OrderReceipt],
-) -> Result<std::collections::BTreeMap<crate::SiteId, u64>, crate::MaterialCircuitError> {
-    let mut sites = std::collections::BTreeMap::new();
+) -> Result<BTreeMap<SiteId, u64>, MaterialCircuitError> {
+    let mut sites = BTreeMap::new();
     for receipt in receipts {
         if let OrderReceipt::Withheld(row) = receipt {
             let sum: &mut u64 = sites.entry(row.site_id).or_insert(0);
             *sum = sum
                 .checked_add(row.withheld_hours)
-                .ok_or(crate::MaterialCircuitError::Arithmetic)?;
+                .ok_or(MaterialCircuitError::Arithmetic)?;
         }
     }
     Ok(sites)

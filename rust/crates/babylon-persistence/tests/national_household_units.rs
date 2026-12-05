@@ -30,6 +30,7 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+use strike_reading::StrikeReading;
 use uuid::Uuid;
 
 #[path = "support/capacity_chain.rs"]
@@ -78,6 +79,8 @@ mod shared_custom_count;
 mod shared_custom_rows;
 #[path = "support/site_money.rs"]
 mod site_money;
+#[path = "support/strike_reading.rs"]
+mod strike_reading;
 #[path = "support/supply_chain.rs"]
 mod supply_chain;
 #[path = "support/tick_reading.rs"]
@@ -3377,6 +3380,53 @@ fn the_adjusted_country_is_read_on_the_tick() {
     readers.open(&live);
     for period in 1..=periods {
         if let Err(error) = readers.close(&mut live, period) {
+            println!("TICK REFUSED period {period} {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
+/// A stoppage at one workplace of the adjusted country on the real tick (ADR343, criterion 4; PER-395). The
+/// workplace's people withhold every hour from `BABYLON_STRIKE_FROM` (period 6 unless set) for
+/// `BABYLON_STRIKE_PERIODS` periods (three unless set); `BABYLON_STRIKE=off` runs the same periods without it,
+/// for the paired run. The run is `BABYLON_TICK_PERIODS` long (twenty unless set) under `BABYLON_TICK_SESSION`.
+/// Each period prints the tick readers' tables and a `STRIKE-READ` line of the workplace, its suppliers and its
+/// buyers. Nothing is asserted but that no period is refused and a workplace is found.
+#[test]
+#[ignore = "PER-395: a strike on the tick, about a minute a period; run twice, with and without the strike"]
+fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
+    let number = |name: &str, default: u64| {
+        std::env::var(name).map_or(default, |text| {
+            text.parse()
+                .unwrap_or_else(|_| panic!("{name} is a count of periods"))
+        })
+    };
+    let periods = number("BABYLON_TICK_PERIODS", 20);
+    let from = number("BABYLON_STRIKE_FROM", 6);
+    let length = number("BABYLON_STRIKE_PERIODS", 3);
+    let striking = std::env::var("BABYLON_STRIKE").map_or(true, |text| text != "off");
+    let name = std::env::var("BABYLON_TICK_SESSION")
+        .unwrap_or_else(|_| "adjusted/national-tick".to_owned());
+    let opening = captured_with_adjustment(Adjustment::On);
+    let mut live = opened_session(captured_with_adjustment(Adjustment::On), &name);
+    let mut readers = TickReaders::read(opening.opening(), live.catalog());
+    drop(opening);
+    readers.open(&live);
+    let mut strike = StrikeReading::default();
+    for period in 1..=periods {
+        strike.open(&live);
+        if period == from {
+            strike
+                .choose(&live)
+                .expect("a workplace that pays wages buys from and sells to other workplaces");
+        }
+        let struck_now = striking && period >= from && period < from + length;
+        let orders = struck_now.then(|| strike.orders(&live, period)).flatten();
+        if let Err(error) =
+            readers.close_with_orders(&mut live, period, orders.as_ref(), |receipts| {
+                strike.read(period, receipts, struck_now);
+            })
+        {
             println!("TICK REFUSED period {period} {error}");
             std::process::exit(1);
         }

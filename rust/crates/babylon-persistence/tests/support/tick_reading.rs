@@ -17,7 +17,7 @@ use super::where_it_stops::{self, StopsCarried, StopsOpen};
 use super::work_limits::{self, Customers, LimitFacts, RunOpen};
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_material_circuit::{
-    AdjustmentReceipt, HiringLimit, MaterialCatalog, ProcessId, RestartTest, StopHold,
+    AdjustmentReceipt, HiringLimit, MaterialCatalog, PeriodOrders, ProcessId, RestartTest, StopHold,
 };
 use babylon_persistence::economic_catalog::EconomicOpening;
 use babylon_tick::material_world::{self, MaterialTickReceipts};
@@ -161,6 +161,18 @@ impl TickReaders {
 
     /// Advances the tick one period and prints every reader's tables of it. A refusal is the error's text.
     pub fn close(&mut self, live: &mut Session, period: u64) -> Result<(), String> {
+        self.close_with_orders(live, period, None, |_| {})
+    }
+
+    /// `close` with the orders of the period (ADR323), and `observe` shown the period's receipts before the
+    /// readers take them.
+    pub fn close_with_orders(
+        &mut self,
+        live: &mut Session,
+        period: u64,
+        orders: Option<&PeriodOrders>,
+        observe: impl FnOnce(&MaterialTickReceipts),
+    ) -> Result<(), String> {
         let started = Instant::now();
         let state = live.material().state();
         let opens = Opens {
@@ -180,10 +192,11 @@ impl TickReaders {
         )
         .map_err(|error| format!("at the organizer's actions: {error:?}"))?;
         let tick = live
-            .prepare_advance(&actions)
+            .prepare_advance_with_orders(&actions, None, orders)
             .map_err(|error| format!("at prepare_advance: {error:?}"))?;
         let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
             .map_err(|error| format!("at the receipts' decode: {error:?}"))?;
+        observe(&receipts);
         live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
             Ok::<_, &str>(ReplayCommitDisposition::Committed)
         })

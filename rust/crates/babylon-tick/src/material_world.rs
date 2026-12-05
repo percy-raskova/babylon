@@ -12,6 +12,7 @@ pub(crate) mod county_review_execution;
 #[cfg(test)]
 mod county_review_tests;
 mod opening_receipt;
+mod order_receipt;
 
 mod aid_receipt;
 

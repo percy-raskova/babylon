@@ -3,8 +3,8 @@ use super::super::equipment::Definitions;
 use super::{PeriodOrders, ProductionProjectionError, Result};
 use babylon_material_circuit::EquipmentDefinition;
 use babylon_material_circuit::{
-    AccountId, InvestmentReceipt, MaterialCatalog, MaterialCircuitState, OrderAccessMode, OrderRow,
-    OutboundOrderId, PurchaseEscrow,
+    AccountId, GoodId, InvestmentReceipt, MaterialCatalog, MaterialCircuitState, OrderAccessMode,
+    OrderRow, OutboundOrderId, PurchaseEscrow, SiteId, SupplierRoute, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use std::collections::BTreeMap;
@@ -29,6 +29,7 @@ pub(super) fn admit(
         .map(|r| (r.process_id, r))
         .collect();
     let offers = super::offer_index(prior)?;
+    let rules = OrderRules::of(catalog);
     for r in &receipt.investment {
         r.validate().map_err(|_| ProductionProjectionError::State)?;
         let policy = policies
@@ -39,8 +40,12 @@ pub(super) fn admit(
             || r.order_id
                 != babylon_material_circuit::equipment_purchase_order_id(prior.period, r.process_id)
             || r.site_id != binding.site_id
-            || r.supplier_site_id != policy.supplier_site_id
-            || r.admitted_units > policy.maximum_purchase_per_period
+            || !rules.is_a_maker(
+                (r.site_id, r.supplier_site_id),
+                policy.supplier_site_id,
+                (definition.equipment_good_id, definition.equipment_unit_id),
+            )
+            || r.admitted_units > rules.most(policy.maximum_purchase_per_period)
             || Some(&r.unit_price)
                 != offers.get(&(
                     r.supplier_site_id,
@@ -60,6 +65,55 @@ pub(super) fn admit(
     }
     Ok(())
 }
+/// What the catalog's market policy lets an equipment order be: of the policy's own maker and within the
+/// policy's units a period, or, where the policy asks, of any maker the buyer's site has a supply way to
+/// (`equipment_from_any_maker`) and of as many units as were asked (`equipment_without_opening_ceiling`).
+pub(super) struct OrderRules<'a> {
+    /// The supply ways of the catalog, where any maker may fill an order.
+    pub(super) any_maker: Option<&'a [SupplierRoute]>,
+    pub(super) without_ceiling: bool,
+}
+
+impl<'a> OrderRules<'a> {
+    fn of(catalog: &'a MaterialCatalog) -> Self {
+        let policy = catalog.market_clearing.as_ref();
+        Self {
+            any_maker: policy
+                .is_some_and(|policy| policy.equipment_from_any_maker)
+                .then_some(catalog.supplier_routes.as_slice()),
+            without_ceiling: policy.is_some_and(|policy| policy.equipment_without_opening_ceiling),
+        }
+    }
+
+    /// Whether the receipt's maker is one the writer could have chosen: the policy's own, or, where any maker
+    /// fills an order, one the buyer's site has a supply way to for the machine and that is not the buyer.
+    /// Which of them the writer chose is the receipt's to say.
+    pub(super) fn is_a_maker(
+        &self,
+        (buyer, maker): (SiteId, SiteId),
+        stored: SiteId,
+        machine: (GoodId, UnitId),
+    ) -> bool {
+        let Some(ways) = self.any_maker else {
+            return maker == stored;
+        };
+        maker != buyer
+            && ways.iter().any(|way| {
+                (way.buyer_site_id, way.supplier_site_id) == (buyer, maker)
+                    && (way.good_id, way.unit_id) == machine
+            })
+    }
+
+    /// The most units one period's order admits under the policy's ceiling, or any where it is set aside.
+    pub(super) const fn most(&self, ceiling: u64) -> u64 {
+        if self.without_ceiling {
+            u64::MAX
+        } else {
+            ceiling
+        }
+    }
+}
+
 fn admit_positive(
     r: &InvestmentReceipt,
     definition: &EquipmentDefinition,

@@ -7,13 +7,11 @@
 //! owner no claim beyond the ownership it holds.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::result::Result as StdResult;
 
 use babylon_kernel::currency::Currency;
 
-use super::{
-    all_by, economy_of, money_to_put_in, product_of, put_in, rows_at, turned_of, CloseTables,
-    Result,
-};
+use super::restart::{self, CloseTables};
 use crate::adjustment::bound::HiringBound;
 use crate::adjustment::policy;
 use crate::adjustment::receipts::{AdjustmentReceipt, RestartReceipt, RestartTest};
@@ -21,6 +19,8 @@ use crate::{
     AccountId, CircuitAccounting, MaterialCatalog, MaterialCircuitError, MaterialCircuitTransition,
     ProcessId, SiteId, UnitId,
 };
+
+type Result<T> = StdResult<T, MaterialCircuitError>;
 
 /// A workplace holds no cash when it holds under one dollar, in millionths of a dollar.
 const NO_CASH: i128 = 1_000_000;
@@ -86,7 +86,7 @@ fn stocked_inputs(
     site: SiteId,
     process: ProcessId,
 ) -> Vec<(u64, u64)> {
-    rows_at(&tables.plant.inputs, &process)
+    restart::rows_at(&tables.plant.inputs, &process)
         .iter()
         .filter(|(good, unit, _)| !crate::services::is_service(catalog, *good, *unit))
         .map(|&(good, unit, per_batch)| {
@@ -105,14 +105,14 @@ fn asks(
     (tables, bound): (&CloseTables, &HiringBound),
     (sites, tested): (&BTreeSet<SiteId>, &BTreeSet<SiteId>),
 ) -> Result<Vec<Ask>> {
-    let (economy, _) = economy_of(&transition.state)?;
+    let (economy, _) = restart::economy_of(&transition.state)?;
     let wages = crate::recurring::spare_money::wages(economy, transition.state.period)?;
     let asked_hours: BTreeMap<(SiteId, UnitId), u64> = bound
         .rows
         .iter()
         .map(|row| ((row.site_id, row.unit_id), row.asked_hours))
         .collect();
-    let labour = all_by(
+    let labour = restart::all_by(
         &catalog.labor_coefficients,
         |row| row.process_id,
         |row| (row.unit_id, row.quantity_per_batch),
@@ -122,19 +122,19 @@ fn asks(
         let Some(&process) = tables.plant.process_at.get(&site) else {
             continue;
         };
-        let shared = product_of(tables, site)
+        let shared = restart::product_of(tables, site)
             .is_some_and(|(good, unit)| policy::is_shared_service(catalog, good, unit));
         let cash = economy.book.cash(AccountId::Site(site))?.micro_units();
         if shared || cash >= NO_CASH {
             continue;
         }
-        let turned = turned_of(tables, site, None)?;
+        let turned = restart::turned_of(tables, site, None)?;
         let batches = batches_held(&stocked_inputs(catalog, tables, site, process));
         if turned == 0 || batches == 0 {
             continue;
         }
         let mut per_unit: BTreeMap<UnitId, u64> = BTreeMap::new();
-        for &(unit, hours) in rows_at(&labour, &process) {
+        for &(unit, hours) in restart::rows_at(&labour, &process) {
             let sum = per_unit.entry(unit).or_insert(0);
             *sum = sum
                 .checked_add(hours)
@@ -149,7 +149,7 @@ fn asks(
             })
             .collect();
         let (reserve, a_batch) = wage_reserve(&units, batches)?;
-        if let Some(money) = money_to_put_in(reserve, cash) {
+        if let Some(money) = restart::money_to_put_in(reserve, cash) {
             asks.push(Ask {
                 site,
                 a_batch,
@@ -190,7 +190,7 @@ pub(super) fn put_in_wages(
             let CircuitAccounting::Monetary(economy) = &mut transition.state.accounting else {
                 return Err(MaterialCircuitError::MonetaryInvariant);
             };
-            let transfer = put_in(
+            let transfer = restart::put_in(
                 &mut economy.book,
                 &mut economy.costs,
                 owner,

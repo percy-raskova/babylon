@@ -2,10 +2,7 @@
 //! would place before the first period for the machines whose service its opening plan uses up in it.
 
 use super::support::{self, Rules, World};
-use babylon_material_circuit::{
-    equipment_advance_order_id, equipment_purchase_order_id, order_equipment_at_opening,
-    CircuitAccounting, MaterialCircuitState, OutboundOrderId,
-};
+use babylon_material_circuit::{CircuitAccounting, MaterialCircuitState, OutboundOrderId};
 
 /// A buyer whose `installed` machines all end in the first period: their service left is the plan's batches,
 /// two a machine.
@@ -66,12 +63,13 @@ fn the_opening_orders_the_machines_its_plan_ends_in_the_first_period_with_their_
     let mut state = opening(&world, 2);
     let before = total(&state);
     let transfers =
-        order_equipment_at_opening(&world.catalog(), &mut state).expect("the opening orders");
+        babylon_material_circuit::order_equipment_at_opening(&world.catalog(), &mut state)
+            .expect("the opening orders");
     assert_eq!(state.orders.len(), 1);
     let order = &state.orders[0];
     assert_eq!(
         order.order_id,
-        equipment_purchase_order_id(0, support::process())
+        babylon_material_circuit::equipment_purchase_order_id(0, support::process())
     );
     assert_eq!(
         (order.buyer_site_id, order.supplier_site_id, order.ordered),
@@ -85,7 +83,9 @@ fn the_opening_orders_the_machines_its_plan_ends_in_the_first_period_with_their_
     assert_eq!(
         principal(
             &state,
-            OutboundOrderId::Delivery(equipment_advance_order_id(order.order_id))
+            OutboundOrderId::Delivery(babylon_material_circuit::equipment_advance_order_id(
+                order.order_id
+            ))
         ),
         Some((1, 10))
     );
@@ -100,7 +100,10 @@ fn the_opening_orders_the_machines_its_plan_ends_in_the_first_period_with_their_
     let sent = closed
         .orders
         .iter()
-        .find(|row| row.order_id == equipment_purchase_order_id(0, support::process()))
+        .find(|row| {
+            row.order_id
+                == babylon_material_circuit::equipment_purchase_order_id(0, support::process())
+        })
         .expect("the opening's order stands while its machine travels");
     assert_eq!(sent.shipped, 1);
     assert_eq!(total(&closed), before, "money is conserved over the close");
@@ -113,7 +116,8 @@ fn without_the_flag_the_opening_is_untouched() {
     let mut state = opening(&world, 2);
     let before = state.clone();
     let transfers =
-        order_equipment_at_opening(&world.catalog(), &mut state).expect("nothing to order");
+        babylon_material_circuit::order_equipment_at_opening(&world.catalog(), &mut state)
+            .expect("nothing to order");
     assert_eq!(transfers.len(), 0);
     assert_eq!(state, before);
 }
@@ -123,7 +127,8 @@ fn machines_that_outlast_the_first_period_are_not_ordered() {
     let world = ending(40, 1, Rules::default());
     let mut state = opening(&world, 3);
     let before = state.clone();
-    order_equipment_at_opening(&world.catalog(), &mut state).expect("nothing to order");
+    babylon_material_circuit::order_equipment_at_opening(&world.catalog(), &mut state)
+        .expect("nothing to order");
     assert_eq!(state, before);
 }
 
@@ -131,8 +136,9 @@ fn machines_that_outlast_the_first_period_are_not_ordered() {
 fn an_order_not_paid_at_delivery_reserves_its_price_from_free_cash() {
     let world = ending(30, 1, Rules::default());
     let mut state = opening(&world, 2);
-    order_equipment_at_opening(&world.catalog(), &mut state).expect("the opening orders");
-    let id = equipment_purchase_order_id(0, support::process());
+    babylon_material_circuit::order_equipment_at_opening(&world.catalog(), &mut state)
+        .expect("the opening orders");
+    let id = babylon_material_circuit::equipment_purchase_order_id(0, support::process());
     assert_eq!(state.orders.len(), 1);
     assert_eq!(
         principal(&state, OutboundOrderId::Delivery(id)),
@@ -142,8 +148,11 @@ fn an_order_not_paid_at_delivery_reserves_its_price_from_free_cash() {
     // Cash short of one machine orders nothing.
     let mut poor = opening(&ending(15, 1, Rules::default()), 2);
     let before = poor.clone();
-    order_equipment_at_opening(&ending(15, 1, Rules::default()).catalog(), &mut poor)
-        .expect("nothing to order");
+    babylon_material_circuit::order_equipment_at_opening(
+        &ending(15, 1, Rules::default()).catalog(),
+        &mut poor,
+    )
+    .expect("nothing to order");
     assert_eq!(poor, before);
 }
 
@@ -152,7 +161,8 @@ fn the_ceiling_holds_one_periods_order_unless_it_is_set_aside() {
     // Three machines end; the policy buys one a period.
     let held = ending(100, 3, Rules::default());
     let mut state = opening(&held, 6);
-    order_equipment_at_opening(&held.catalog(), &mut state).expect("the opening orders");
+    babylon_material_circuit::order_equipment_at_opening(&held.catalog(), &mut state)
+        .expect("the opening orders");
     assert_eq!(state.orders[0].ordered, 1);
     let freed = ending(
         100,
@@ -163,6 +173,7 @@ fn the_ceiling_holds_one_periods_order_unless_it_is_set_aside() {
         },
     );
     let mut state = opening(&freed, 6);
-    order_equipment_at_opening(&freed.catalog(), &mut state).expect("the opening orders");
+    babylon_material_circuit::order_equipment_at_opening(&freed.catalog(), &mut state)
+        .expect("the opening orders");
     assert_eq!(state.orders[0].ordered, 3);
 }

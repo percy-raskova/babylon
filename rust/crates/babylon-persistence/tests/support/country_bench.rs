@@ -6,7 +6,6 @@ use super::country_fund;
 use super::country_rules;
 use super::country_seekers::{self, SeekerRows, Wages};
 use babylon_kernel::currency::Currency;
-use babylon_material_circuit::order_equipment_at_opening;
 use babylon_material_circuit::{
     self as engine, AdjustmentReceipt, CircuitAccounting, ClosedMaterialPeriod,
     FinalDemandPrincipalId, HouseholdLifecycleReceipt, LaborCapacityRow, MarketClearingReceipt,
@@ -1067,7 +1066,7 @@ impl CountryBench {
             .map_err(engine_failed(period, BenchStage::Open))?;
         if state.orders.is_empty() {
             // The set's policy may ask for machines on order that the opening's own did not place.
-            order_equipment_at_opening(&catalog, &mut state)
+            babylon_material_circuit::order_equipment_at_opening(&catalog, &mut state)
                 .map_err(engine_failed(period, BenchStage::Open))?;
         }
         let (staffing, mut members) =

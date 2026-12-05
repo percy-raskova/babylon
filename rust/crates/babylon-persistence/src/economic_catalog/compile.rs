@@ -2,7 +2,6 @@
 //! adjudicate a period or retain another mutable state owner.
 use super::{CatalogAccounting, CatalogCapacity, EconomicCatalogError, EconomicOpening};
 use babylon_kernel::currency::Currency;
-use babylon_material_circuit::order_equipment_at_opening;
 use babylon_material_circuit::CapacityReservations;
 use babylon_material_circuit::CapacitySupply;
 use babylon_material_circuit::HouseholdTimeAccounting;
@@ -64,7 +63,7 @@ impl EconomicOpening {
         append_catalog_policies(self, &mut catalog, &state)?;
         let catalog = MaterialCatalog::try_new(catalog)?;
         // The opening's own transfers have no receipt: the advance moves money between two of its accounts.
-        order_equipment_at_opening(&catalog, &mut state)?;
+        babylon_material_circuit::order_equipment_at_opening(&catalog, &mut state)?;
         let encoding = babylon_material_circuit::encode_material_circuit_state(&catalog, &state)?;
         drop(state);
         let state = babylon_material_circuit::decode_material_circuit_state(&catalog, &encoding)?;

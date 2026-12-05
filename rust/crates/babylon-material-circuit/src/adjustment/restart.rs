@@ -6,9 +6,7 @@
 //! would pay and on whether the inputs of one batch can be had; its owner puts in the money from the owner's
 //! own spare; and the bound of the next period is reckoned again, so that a restarted workplace may hire at
 //! once. The money is capital: never paid back, never earnings. Where the policy asks, owners then put in the wages
-//! of a workplace without cash that the restart did not test (`wages`), before the bound is reckoned again.
-
-mod wages;
+//! of a workplace without cash that the restart did not test (`restart_wages`), before the bound is reckoned again.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -22,6 +20,7 @@ use super::receipts::{
     RestingPriceToCostReceipt,
 };
 use super::rest::{self, Product};
+use super::restart_wages;
 use super::standing::{StopHold, WorkplaceStanding, WorkplaceStandingRow};
 use crate::custom::SharedCustom;
 use crate::{
@@ -38,7 +37,7 @@ pub const RESTART_QUIET_PERIODS: u64 = 3;
 
 /// One line of a workplace: a product, what one batch of it costs, makes and sells for. A maker has one line, a
 /// merchant one for each good it handles.
-struct Line {
+pub(super) struct Line {
     good: GoodId,
     unit: UnitId,
     /// Whether the line is a maker's: it reads every market receipt of the site and every input of its process.
@@ -178,7 +177,9 @@ pub(crate) fn put_in(
     Ok(receipt)
 }
 
-fn economy_of(state: &MaterialCircuitState) -> Result<(&MonetaryCircuit, &RecurringEconomy)> {
+pub(super) fn economy_of(
+    state: &MaterialCircuitState,
+) -> Result<(&MonetaryCircuit, &RecurringEconomy)> {
     match &state.accounting {
         CircuitAccounting::Monetary(economy) => economy
             .recurring
@@ -203,7 +204,7 @@ fn first_by<T, K: Ord, V>(
 }
 
 /// Every row of each key, in row order: what a `filter` over the rows returned.
-fn all_by<T, K: Ord, V>(
+pub(super) fn all_by<T, K: Ord, V>(
     rows: &[T],
     key: impl Fn(&T) -> K,
     value: impl Fn(&T) -> V,
@@ -216,7 +217,7 @@ fn all_by<T, K: Ord, V>(
 }
 
 /// The rows of a table at a key, or none.
-fn rows_at<'a, K: Ord, V>(table: &'a BTreeMap<K, Vec<V>>, key: &K) -> &'a [V] {
+pub(super) fn rows_at<'a, K: Ord, V>(table: &'a BTreeMap<K, Vec<V>>, key: &K) -> &'a [V] {
     table.get(key).map_or(&[], Vec::as_slice)
 }
 
@@ -273,15 +274,15 @@ impl OfferTables {
 }
 
 /// What the restart reads of the catalog and of the recurring economy's policies: they stand through the close.
-struct PlantTables {
+pub(super) struct PlantTables {
     /// The process of the first production policy of each site.
-    process_at: BTreeMap<SiteId, ProcessId>,
+    pub(super) process_at: BTreeMap<SiteId, ProcessId>,
     /// The batches planned by the first production policy of each process.
     planned: BTreeMap<ProcessId, u64>,
     /// The hours of one batch of each process, row by row.
     labor: BTreeMap<ProcessId, Vec<u64>>,
     /// The input coefficients of each process: good, unit and units a batch.
-    inputs: BTreeMap<ProcessId, Vec<(GoodId, UnitId, u64)>>,
+    pub(super) inputs: BTreeMap<ProcessId, Vec<(GoodId, UnitId, u64)>>,
     /// The handling coefficients of each site: good, unit and hours a unit.
     handling: BTreeMap<SiteId, Vec<(GoodId, UnitId, u64, u64)>>,
     /// The rows of the service inputs of each (buyer, good, unit), one a provider, in provider order.
@@ -472,9 +473,9 @@ impl PeriodTables {
 }
 
 /// What the restart reads of the state's own books: they stand through the restart.
-struct LedgerTables {
+pub(super) struct LedgerTables {
     /// The units each site holds of each product.
-    held: BTreeMap<Product, u64>,
+    pub(super) held: BTreeMap<Product, u64>,
     /// The holder of the first ownership claim of each workplace.
     holder: BTreeMap<SiteId, AccountId>,
     /// The sites named as recipients of an operating grant by some public allocation.
@@ -526,11 +527,11 @@ impl LedgerTables {
 /// them, the first row of a key where the read took the first and every row of a key, in row order, where it
 /// summed. It is made before the restart's first read, and the offers are made again when a price was raised;
 /// nothing else the restart reads is changed before the last test of a workplace.
-struct CloseTables {
+pub(super) struct CloseTables {
     offers: OfferTables,
-    plant: PlantTables,
+    pub(super) plant: PlantTables,
     period: PeriodTables,
-    ledger: LedgerTables,
+    pub(super) ledger: LedgerTables,
 }
 
 impl CloseTables {
@@ -550,7 +551,7 @@ impl CloseTables {
     }
 
     /// The holder of a workplace's ownership claim: the first claim of the state's rows.
-    fn holder_of(&self, site: SiteId) -> Option<AccountId> {
+    pub(super) fn holder_of(&self, site: SiteId) -> Option<AccountId> {
         self.ledger.holder.get(&site).copied()
     }
 }
@@ -687,7 +688,7 @@ fn lines_of(
 
 /// The product a workplace makes or handles, as `output_of` reads it: the first output of its process, or the
 /// first good a merchant handles.
-fn product_of(tables: &CloseTables, site: SiteId) -> Option<(GoodId, UnitId)> {
+pub(super) fn product_of(tables: &CloseTables, site: SiteId) -> Option<(GoodId, UnitId)> {
     let plant = &tables.plant;
     if let Some(process) = plant.process_at.get(&site) {
         return plant
@@ -1133,7 +1134,7 @@ fn taken_by_others(
 
 /// What was turned away of a line: a maker's, every market receipt of the site; a merchant's, those of its own
 /// good. The quantity each market wanted at the quote less what it sold.
-fn turned_of(tables: &CloseTables, site: SiteId, line: Option<&Line>) -> Result<u64> {
+pub(super) fn turned_of(tables: &CloseTables, site: SiteId, line: Option<&Line>) -> Result<u64> {
     rows_at(&tables.period.clearings, &site)
         .iter()
         .filter(|&&(good, unit, _, _)| {
@@ -1323,9 +1324,9 @@ pub(crate) fn restart_stopped(
         &mut moved,
     )?;
     transition.adjustments.extend(receipts);
-    if wages::asked(catalog) {
+    if restart_wages::asked(catalog) {
         let tested: BTreeSet<SiteId> = tried.iter().map(|row| row.site).collect();
-        moved |= wages::put_in_wages(
+        moved |= restart_wages::put_in_wages(
             catalog,
             transition,
             (&tables, bound),
@@ -1461,7 +1462,7 @@ fn bound_again(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{CashAccount, FinalDemandPrincipalId};
+    use crate::{CashAccount, FinalDemandPrincipalId, MoneyTransferPurpose};
 
     fn site(byte: u8) -> SiteId {
         SiteId::from_bytes([byte; 32])
@@ -2788,9 +2789,7 @@ mod tests {
                 .iter()
                 .filter(|row| {
                     row.purpose
-                        == crate::MoneyTransferPurpose::Cash(
-                            CashTransferPurpose::CapitalContribution,
-                        )
+                        == MoneyTransferPurpose::Cash(CashTransferPurpose::CapitalContribution)
                 })
                 .collect();
             assert_eq!(contributions.len(), 1, "one contribution and no debt");

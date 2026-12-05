@@ -774,6 +774,8 @@ pub(in crate::transition) struct OutboundReceipts {
     pub delivery_payments: Vec<DeliveryPaymentReceipt>,
     /// What the restocking pass decided beyond the rows' stored figures in this close; set after the pass.
     pub restock_sizings: Vec<RestockSizingReceipt>,
+    /// What happened to bills between businesses at restocking in this close (PER-393); set after the pass.
+    pub bills: Vec<crate::BillReceipt>,
 }
 
 pub(in crate::transition) fn dispatch_orders(
@@ -862,6 +864,7 @@ pub(in crate::transition) fn dispatch_orders_with_aid(
         local_transfers,
         delivery_payments: Vec::new(),
         restock_sizings: Vec::new(),
+        bills: Vec::new(),
     })
 }
 

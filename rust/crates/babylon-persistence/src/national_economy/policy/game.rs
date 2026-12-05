@@ -95,6 +95,10 @@ pub struct NationalGamePolicy {
     /// of its persons, which holds the private claims on the place's workplaces; the pooled household keeps the
     /// rest and the whole workforce. Off, the pooled household is both workforce and owner.
     pub abroad_owning_class: bool,
+    /// Bills between businesses (`[credit] bills`, PER-393, an experiment switch; off when absent): at restocking a
+    /// maker sells to a business buyer on terms out of its cash above its payroll floor. Not part of the adjusted
+    /// economy's setting.
+    pub credit_bills: bool,
     /// Whether the opening asks for the adjusted economy (`[economy_adjustment]`, PER-371): the seven
     /// adjustment rules of ADR314, plans from spare money and the mends of PER-370, PER-378 and PER-379.
     /// Off when absent; admitted under schema 8 only.

@@ -34,6 +34,9 @@ pub enum AdjustmentReceipt {
     /// What the restocking pass decided of one row beyond its stored figures: the target and the most a
     /// purchase buys as it sized them, and what the row asked of its maker for the buyer's other makers.
     RestockSizing(RestockSizingReceipt),
+    /// What happened to the bill of one maker and one buyer: drawn at restocking, returned for goods not sent,
+    /// cancelled against a bill the other way, paid, made overdue or written off at the open (PER-393).
+    Bill(crate::BillReceipt),
 }
 
 /// What one restocking row's decision used in place of its stored policy at one close. Written only where the

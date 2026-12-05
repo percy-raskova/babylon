@@ -204,6 +204,12 @@ pub(super) struct Accepted<'a> {
     pub(super) moving: Option<Moving>,
     /// By the row's index in the policies: what it asked of its maker in the pass that moves unmet restocking.
     pub(super) moved_asks: BTreeMap<usize, u64>,
+    /// Bills between businesses (PER-393): the rows a maker's payroll floor is read from, `None` when off.
+    pub(super) credit: Option<Vec<ReplenishmentPolicy>>,
+    /// The credit drawn for each order of the pass.
+    pub(super) drawn: crate::financial::BillsDrawn,
+    /// What happened to bills in the pass.
+    pub(super) bills: Vec<crate::BillReceipt>,
 }
 
 /// One buyer's order of one good, dealt over its rows at the start of the pass.
@@ -348,6 +354,54 @@ pub(super) fn accept(
     )
 }
 
+/// Bills between businesses (PER-393): what the maker of a row may extend its buyer on terms now; nothing when
+/// the policy does not ask for bills.
+fn credit_room(
+    state: &MaterialCircuitState,
+    accepted: &Accepted<'_>,
+    policy: &ReplenishmentPolicy,
+) -> Result<i128, MaterialCircuitError> {
+    match &accepted.credit {
+        Some(rows) => crate::financial::credit::room(
+            state,
+            rows,
+            policy.supplier_site_id,
+            policy.buyer_site_id,
+        ),
+        None => Ok(0),
+    }
+}
+
+/// Fund and record one accepted order of a policy whose buyer's own purse was `own`: what the order costs beyond
+/// it is drawn on terms of its maker first.
+fn accept_on_terms(
+    state: &mut MaterialCircuitState,
+    accepted: &mut Accepted<'_>,
+    policy: &ReplenishmentPolicy,
+    id: OrderId,
+    sale: (u64, Currency),
+    own: i128,
+) -> Result<(), MaterialCircuitError> {
+    let cost = i128::from(sale.0)
+        .checked_mul(sale.1.micro_units())
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    let drawn = cost.saturating_sub(own.max(0));
+    if drawn > 0 {
+        crate::financial::credit::draw(
+            state,
+            policy.supplier_site_id,
+            policy.buyer_site_id,
+            drawn,
+            accepted.transfers,
+            &mut accepted.bills,
+        )?;
+        accepted
+            .drawn
+            .insert(id, (policy.supplier_site_id, policy.buyer_site_id, drawn));
+    }
+    accept(state, accepted, policy, id, sale)
+}
+
 fn procurement_receipt(
     period: u64,
     policy: &ReplenishmentPolicy,
@@ -386,7 +440,11 @@ fn restock_at_posted_price(
 ) -> Result<(), MaterialCircuitError> {
     let held = position(policy, on_hand, &accepted.pending)?;
     let price = posted_price(state, policy)?;
-    let affordable = spendable(state, policy)? / price.micro_units();
+    let own = spendable(state, policy)?;
+    let purse = own
+        .checked_add(credit_room(state, accepted, policy)?)
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    let affordable = purse / price.micro_units();
     let quantity = u64::try_from(affordable.min(i128::from(held.desired)))
         .map_err(|_| MaterialCircuitError::Arithmetic)?;
     let receipt = procurement_receipt(state.period, policy, &held, (quantity, price));
@@ -395,7 +453,7 @@ fn restock_at_posted_price(
     if quantity == 0 {
         return Ok(());
     }
-    accept(state, accepted, policy, id, (quantity, price))
+    accept_on_terms(state, accepted, policy, id, (quantity, price), own)
 }
 
 /// What a restocking pass reads besides the state it changes.
@@ -405,6 +463,55 @@ pub(super) struct Market<'a> {
     index: &'a LimitIndex,
     pub(super) offer: Offer<'a>,
     pub(super) table: &'a mut MarketTable,
+}
+
+/// Bills between businesses (PER-393): the maker of one market deals what it may extend on terms over its bidders
+/// in proportion to what their own purses fall short of their wants at the quote, and each bid's purse grows by
+/// its share. A bidder with nothing of its own and no share leaves the market.
+fn on_terms(
+    state: &MaterialCircuitState,
+    accepted: &Accepted<'_>,
+    members: &[(usize, &ReplenishmentPolicy)],
+    held: &[Position],
+    quote: Currency,
+    bidders: &mut Vec<usize>,
+    bids: &mut Vec<MarketBid>,
+) -> Result<(), MaterialCircuitError> {
+    let mut shortfalls = Vec::with_capacity(bids.len());
+    let mut rooms = Vec::with_capacity(bids.len());
+    for (bid, &slot) in bids.iter().zip(bidders.iter()) {
+        let want = i128::from(held[slot].desired)
+            .checked_mul(quote.micro_units())
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        rooms.push(credit_room(state, accepted, members[slot].1)?);
+        shortfalls.push(if rooms.last() == Some(&0) {
+            0
+        } else {
+            want.saturating_sub(bid.purse.micro_units()).max(0)
+        });
+    }
+    // One maker sells in a market; a buyer that owes it an overdue bill has no room and no share.
+    let room = rooms.iter().copied().max().unwrap_or(0);
+    let shares = crate::financial::credit::deal(room, &shortfalls)?;
+    for (bid, share) in bids.iter_mut().zip(shares) {
+        bid.purse = Currency::from_micro_units(
+            bid.purse
+                .micro_units()
+                .checked_add(share)
+                .ok_or(MaterialCircuitError::Arithmetic)?,
+        );
+    }
+    let mut kept = 0;
+    for at in 0..bids.len() {
+        if bids[at].purse.micro_units() > 0 {
+            bids.swap(kept, at);
+            bidders.swap(kept, at);
+            kept += 1;
+        }
+    }
+    bids.truncate(kept);
+    bidders.truncate(kept);
+    Ok(())
 }
 
 /// Clear one market of restocking: every business that buys this seller's product bids for it, the
@@ -427,6 +534,7 @@ fn restock_at_market_price(
     let mut bidders = vec![];
     let mut held = vec![];
     let mut available = vec![None; members.len()];
+    let mut own = vec![0_i128; members.len()];
     for (slot, &(index, policy)) in members.iter().enumerate() {
         let mut position = position(policy, on_hand, &accepted.pending)?;
         let key = (policy.buyer_site_id, policy.good_id, policy.unit_id);
@@ -439,7 +547,8 @@ fn restock_at_market_price(
             position.desired = position.desired.min(allowed).min(policy.maximum_purchase);
         }
         let purse = spendable(state, policy)?;
-        if position.desired > 0 && purse > 0 {
+        own[slot] = purse;
+        if position.desired > 0 && (purse > 0 || accepted.credit.is_some()) {
             bids.push(MarketBid {
                 wanted: position.desired,
                 purse: Currency::from_micro_units(purse),
@@ -455,6 +564,17 @@ fn restock_at_market_price(
             bidders.push(slot);
         }
         held.push(position);
+    }
+    if accepted.credit.is_some() {
+        on_terms(
+            state,
+            accepted,
+            members,
+            &held,
+            quote,
+            &mut bidders,
+            &mut bids,
+        )?;
     }
     let outcome = crate::clearing::clear_market(supply, quote, &bids)?;
     market.table.record(
@@ -488,7 +608,7 @@ fn restock_at_market_price(
         }
         accepted.receipts.push((index, receipt));
         if sold[slot] > 0 {
-            accept(state, accepted, policy, id, (sold[slot], price))?;
+            accept_on_terms(state, accepted, policy, id, (sold[slot], price), own[slot])?;
         }
         if let Some(allowed) = available[slot] {
             let key = (policy.buyer_site_id, policy.good_id, policy.unit_id);
@@ -506,7 +626,15 @@ pub(crate) type Restocked = (
     BTreeSet<OrderId>,
     Vec<ProcurementReceipt>,
     Vec<RestockSizingReceipt>,
+    OnTerms,
 );
+
+/// What a restocking pass did on terms (PER-393): the credit drawn for each order and the bills' receipts.
+#[derive(Default)]
+pub(crate) struct OnTerms {
+    pub(crate) drawn: crate::financial::BillsDrawn,
+    pub(crate) bills: Vec<crate::BillReceipt>,
+}
 
 /// Restock every business from its policies.
 ///
@@ -522,7 +650,7 @@ pub(crate) fn replenish(
     markets: &mut MarketTable,
 ) -> Result<Restocked, MaterialCircuitError> {
     if !active(state) {
-        return Ok((BTreeSet::new(), Vec::new(), Vec::new()));
+        return Ok((BTreeSet::new(), Vec::new(), Vec::new(), OnTerms::default()));
     }
     let (on_hand, pending) = stock_position(state, deferred_local)?;
     let mut policies: Vec<ReplenishmentPolicy> = economy_of(state)?.1.replenishment.clone();
@@ -548,6 +676,9 @@ pub(crate) fn replenish(
         shares,
         moving: moved::asked_for(catalog).then(Moving::default),
         moved_asks: BTreeMap::new(),
+        credit: crate::financial::credit::asked_for(catalog).then(|| policies.clone()),
+        drawn: BTreeMap::new(),
+        bills: Vec::new(),
     };
     let mut at_posted_price = vec![];
     let mut by_market: BTreeMap<_, Vec<usize>> = BTreeMap::new();
@@ -620,20 +751,29 @@ pub(crate) fn replenish(
         accepted.ids,
         receipts.into_iter().map(|(_, receipt)| receipt).collect(),
         sizings,
+        OnTerms {
+            drawn: accepted.drawn,
+            bills: accepted.bills,
+        },
     ))
 }
 
 /// What the pass after a sale did not send is cancelled: its money returns to the buyer and the
 /// order shrinks to what moved, so that a buyer counts only goods in transit as arriving. An order
 /// of which nothing moved leaves no row.
+///
+/// Bills between businesses (PER-393): out of the money refunded, the buyer pays its maker back at once the credit
+/// drawn for the order, as far as the refund goes.
 pub(crate) fn cancel_unsent(
     state: &mut MaterialCircuitState,
     accepted: &BTreeSet<OrderId>,
+    terms: &mut OnTerms,
     transfers: &mut Vec<MoneyTransferReceipt>,
 ) -> Result<(), MaterialCircuitError> {
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         return Ok(());
     };
+    let mut refunded = Vec::new();
     for order in &mut state.orders {
         if !accepted.contains(&order.order_id) {
             continue;
@@ -648,10 +788,27 @@ pub(crate) fn cancel_unsent(
         let movement = economy
             .book
             .cancel_purchase_units(OutboundOrderId::Delivery(order.order_id), unsent)?;
+        if let Some(&(maker, buyer, drawn)) = terms.drawn.get(&order.order_id) {
+            refunded.push((
+                maker,
+                buyer,
+                drawn.min(movement.transfer.credit.delta.micro_units()),
+            ));
+        }
         transfers.push(movement.transfer);
         order.ordered = order.shipped;
     }
     state.orders.retain(|order| order.ordered > 0);
+    for (maker, buyer, amount) in refunded {
+        crate::financial::credit::return_unsent(
+            state,
+            maker,
+            buyer,
+            amount,
+            transfers,
+            &mut terms.bills,
+        )?;
+    }
     Ok(())
 }
 

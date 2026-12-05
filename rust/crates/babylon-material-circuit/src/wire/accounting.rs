@@ -136,6 +136,7 @@ pub(super) fn ordered_rows<T, K: Ord>(
 pub(super) fn decode(
     cursor: &mut Cursor<'_>,
     extended: bool,
+    billed: bool,
 ) -> Result<CircuitAccounting, MaterialCircuitError> {
     match cursor.u8()? {
         0 => return Ok(CircuitAccounting::PhysicalControl),
@@ -214,7 +215,7 @@ pub(super) fn decode(
     ordered_rows(&member_labor, |row| (row.period, row.member_id))?;
     let recurring = super::recurring::decode(cursor)?;
     let costs = super::valuation::decode(cursor)?;
-    let financial = super::financial::decode(cursor, extended)?;
+    let financial = super::financial::decode(cursor, extended, billed)?;
     let household_time = super::household_time::decode(cursor)?;
     let aid = super::aid::decode(cursor)?;
     Ok(CircuitAccounting::Monetary(Box::new(MonetaryCircuit {

@@ -18,6 +18,9 @@ mod restock_support;
 #[path = "market_clearing/restocking.rs"]
 mod restocking;
 
+#[path = "market_clearing/bills.rs"]
+mod bills;
+
 #[path = "market_clearing/moved_restocking.rs"]
 mod moved_restocking;
 

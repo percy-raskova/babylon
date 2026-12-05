@@ -232,6 +232,7 @@ impl World {
             merchants_plan_room: false,
             merchants_plan_held_back: false,
             equipment_ordered_ahead: self.rules.ahead,
+            limits_share_the_margin: false,
             restock_by_shares: false,
             adjustments: Vec::new(),
             household_shares: Vec::new(),

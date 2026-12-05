@@ -137,6 +137,14 @@ pub struct MarketClearingPolicy {
     /// it orders them before they end, on the terms of any order (its ceiling, the buyer's free cash and its
     /// budget). `false` orders a machine once it has ended and keeps bytes.
     pub equipment_ordered_ahead: bool,
+    /// A maker's limits share one batch's margin (PER-370): the highest price a maker pays for an input is the
+    /// input's quote times what a batch earns at its posted price less its wages, over what the batch's inputs cost
+    /// at their quotes (the input at the quote it is bid at, each other input at its cheapest seller's), rounded
+    /// down, so its limits for all the inputs of a batch together never pass what the batch earns less its wages;
+    /// where the inputs all cost nothing, what the batch earns less its wages over its units of input. A limit is
+    /// still never under the quote. `false` leaves each input the whole margin the other inputs leave at their
+    /// quotes and keeps bytes.
+    pub limits_share_the_margin: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

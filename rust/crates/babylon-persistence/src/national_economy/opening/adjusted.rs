@@ -23,8 +23,8 @@ pub const ADJUSTED_EQUIPMENT_MAKERS: u8 = 3;
 /// Turn the adjusted economy on in a market policy: the seven rules, plans from spare money, and the mends
 /// of PER-370, PER-378 and PER-379, public accounts that spend their idle cash (PER-380), the restart rules of PER-370,
 /// owners who put in the wages of a workplace without cash (PER-370), machines on order at the opening (PER-370),
-/// merchants who plan with room and with the hours their offer holds back (PER-370) and machines ordered ahead of
-/// their end (PER-370).
+/// merchants who plan with room and with the hours their offer holds back (PER-370), machines ordered ahead of
+/// their end (PER-370) and a maker's limits that share one batch's margin (PER-370).
 /// It leaves `equipment_from_realized_surplus` and
 /// `public_budgets_follow_receipts` as they are, with every term the scenario wrote (the paying order, the
 /// shares, the reaches and the wants).
@@ -49,4 +49,5 @@ pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
     policy.merchants_plan_room = true;
     policy.merchants_plan_held_back = true;
     policy.equipment_ordered_ahead = true;
+    policy.limits_share_the_margin = true;
 }

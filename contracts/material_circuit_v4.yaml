@@ -172,9 +172,12 @@ catalog_row_field_order:
   # A market policy that sets restart_prices_unoffered_input_free (PER-370) adds no tail either: it writes u16 28 after
   # version 27 where that is written and before every other version (catalog version 28), then the bytes the
   # same catalog writes without it.
-  # A market policy that sets owners_put_in_wages (PER-370) adds no tail either: it writes u16 32 after version 28
-  # where that is written and before every other version (catalog version 32), then the bytes the same catalog
-  # writes without it.
+  # A market policy that sets limits_share_the_margin (PER-370) adds no tail either: it writes u16 30 after
+  # version 28 where that is written and before every other version (catalog version 30), then the bytes
+  # the same catalog writes without it.
+  # A market policy that sets owners_put_in_wages (PER-370) adds no tail either: it writes u16 32 after version 30
+  # or 28 where that is written and before every other version (catalog version 32), then the bytes the same
+  # catalog writes without it.
   # A market policy that sets equipment_on_order_at_opening (PER-370) adds no tail either: it writes u16 33 after
   # version 32 where that is written and before every other version (catalog version 33), then the bytes the
   # same catalog writes without it.
@@ -532,6 +535,14 @@ market_clearing:
     that period left out; a cohort whose service is all taken ends and its units are counted once. The order
     asks for them as for any gap, bounded by its ceiling, the buyer's free cash and its budget. A catalog that
     does not set the flag counts every installed machine as held
+  PER370_limits_share_the_margin: >-
+    one asking and no stored field. Where it is set, the figure a maker's process gives for one of its inputs is
+    the input's quote times the receipts of a batch at the maker's posted price less the wages of a batch, over
+    what the batch's inputs cost at their quotes (the input at its quote, each other input at its cheapest
+    seller's posted price), rounded down; where that cost is nothing, the receipts less the wages over the units
+    of input a batch takes, rounded down. The limit is still never under the quote. A catalog that does not set
+    the flag gives the receipts less the wages and the other inputs at their cheapest, over the units of the
+    input a batch takes
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

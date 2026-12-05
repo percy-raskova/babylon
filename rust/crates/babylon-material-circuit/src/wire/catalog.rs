@@ -89,7 +89,11 @@ const RESTART_SUPPLIERS_CATALOG_SCHEMA_VERSION: u16 = 27;
 /// 27 and before every other version, then every byte the same catalog writes without it.
 const RESTART_UNOFFERED_CATALOG_SCHEMA_VERSION: u16 = 28;
 
-/// `owners_put_in_wages`: a market policy that sets the flag writes this version after 28 and before every
+/// `limits_share_the_margin`: a market policy that sets the flag writes this version after 28 and before every
+/// other version, then every byte the same catalog writes without it.
+const SHARED_MARGIN_CATALOG_SCHEMA_VERSION: u16 = 30;
+
+/// `owners_put_in_wages`: a market policy that sets the flag writes this version after 30 or 28 and before every
 /// other version, then every byte the same catalog writes without it.
 const OWNER_WAGES_CATALOG_SCHEMA_VERSION: u16 = 32;
 
@@ -344,7 +348,7 @@ fn append_policy(out: &mut Vec<u8>, policy: &CapacitySupply) -> Result<(), Mater
 
 /// The flags of a market policy that write a version and nothing else, each with its version, in the order they
 /// are written.
-fn flag_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 19] {
+fn flag_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 20] {
     [
         (
             policy.equipment_from_free_cash,
@@ -401,6 +405,10 @@ fn flag_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 19] {
         (
             policy.restart_prices_unoffered_input_free,
             RESTART_UNOFFERED_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.limits_share_the_margin,
+            SHARED_MARGIN_CATALOG_SCHEMA_VERSION,
         ),
         (
             policy.owners_put_in_wages,

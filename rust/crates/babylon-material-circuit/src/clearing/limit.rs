@@ -3,7 +3,8 @@
 //! A maker pays up to what one batch of its product earns at its own posted price, less its wages
 //! and its other inputs. A merchant pays up to its own posted price less the wages of handling.
 //! The limit is never under the input's posted price, and a buyer with no selling price of its own
-//! never outbids.
+//! never outbids. Where the market policy sets `limits_share_the_margin`, a maker's inputs share one
+//! batch's margin in proportion to what they cost at their quotes.
 
 use std::collections::BTreeMap;
 
@@ -129,7 +130,7 @@ fn limit_in(
     let mut best: Option<i128> = None;
     for &position in index.outputs.get(&buyer).into_iter().flatten() {
         let output = &catalog.process_outputs[position];
-        let figure = maker_figure(books, recurring, funded, output, (good, unit))?;
+        let figure = maker_figure(books, recurring, funded, output, (good, unit), quote)?;
         best = best.max(figure);
     }
     best = best.max(merchant_figure(books, recurring, funded, product)?);
@@ -189,13 +190,16 @@ fn cheapest_supplier(
         .unwrap_or(0)
 }
 
-/// What one batch of this process leaves to pay for the input, per unit of the input.
+/// What one batch of this process leaves to pay for the input, per unit of the input. Where the market
+/// policy sets `limits_share_the_margin`, the input's share of the batch's margin at `quote`
+/// (`shared_figure`).
 fn maker_figure(
     books: (&MaterialCatalog, &LimitIndex),
     recurring: &RecurringEconomy,
     funded: Funded<'_>,
     output: &ProcessOutput,
     input: (GoodId, UnitId),
+    quote: Currency,
 ) -> Result<Option<i128>, MaterialCircuitError> {
     let (catalog, index) = books;
     let coefficients = || index.coefficients(catalog, output.process_id);
@@ -209,22 +213,23 @@ fn maker_figure(
         .micro_units()
         .checked_mul(i128::from(output.quantity_per_batch))
         .ok_or(MaterialCircuitError::Arithmetic)?;
-    let mut costs = 0_i128;
+    let mut wages = 0_i128;
     for labor in catalog
         .labor_coefficients
         .iter()
         .filter(|l| l.process_id == output.process_id)
     {
-        let wages = wage_of_hours(
+        let paid = wage_of_hours(
             funded,
             output.site_id,
             labor.unit_id,
             labor.quantity_per_batch,
         )?;
-        costs = costs
-            .checked_add(wages)
+        wages = wages
+            .checked_add(paid)
             .ok_or(MaterialCircuitError::Arithmetic)?;
     }
+    let mut costs = wages;
     for other in coefficients().filter(|c| (c.good_id, c.unit_id) != input) {
         let each = cheapest_supplier(
             index,
@@ -240,14 +245,64 @@ fn maker_figure(
             .checked_add(spent)
             .ok_or(MaterialCircuitError::Arithmetic)?;
     }
-    let left = receipts
-        .checked_sub(costs)
-        .ok_or(MaterialCircuitError::Arithmetic)?;
     let per_batch = i128::from(taken.quantity_per_batch);
     if per_batch == 0 {
         return Err(MaterialCircuitError::Arithmetic);
     }
+    if shares_the_margin(catalog) {
+        let earned = receipts
+            .checked_sub(wages)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let inputs = costs
+            .checked_sub(wages)
+            .and_then(|others| {
+                quote
+                    .micro_units()
+                    .checked_mul(per_batch)?
+                    .checked_add(others)
+            })
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let units = coefficients()
+            .try_fold(0_i128, |sum, c| {
+                sum.checked_add(i128::from(c.quantity_per_batch))
+            })
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        return shared_figure(earned, inputs, quote.micro_units(), units).map(Some);
+    }
+    let left = receipts
+        .checked_sub(costs)
+        .ok_or(MaterialCircuitError::Arithmetic)?;
     Ok(Some(left.div_euclid(per_batch)))
+}
+
+/// Whether the catalog's market policy asks that a maker's inputs share one batch's margin.
+fn shares_the_margin(catalog: &MaterialCatalog) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.limits_share_the_margin)
+}
+
+/// An input's share of one batch's margin, per unit (`limits_share_the_margin`): its `quote` times what the
+/// batch `earned` less its wages, over what the batch's `inputs` cost at their quotes, rounded down, so the
+/// shares of all the inputs of a batch, each times its units, add to no more than `earned`. Where the inputs
+/// cost nothing, `earned` over the batch's `units` of input, rounded down.
+fn shared_figure(
+    earned: i128,
+    inputs: i128,
+    quote: i128,
+    units: i128,
+) -> Result<i128, MaterialCircuitError> {
+    if inputs > 0 {
+        return quote
+            .checked_mul(earned)
+            .map(|share| share.div_euclid(inputs))
+            .ok_or(MaterialCircuitError::Arithmetic);
+    }
+    if units == 0 {
+        return Err(MaterialCircuitError::Arithmetic);
+    }
+    Ok(earned.div_euclid(units))
 }
 
 /// A site with a price of its own for the same product pays that price less its handling wages.
@@ -282,7 +337,7 @@ pub(crate) mod tests {
     use crate::{
         CapacitySupply, CommodityDefinition, CommodityKind, CorridorId, FinalDemandPrincipalId,
         InputOutputCoefficient, LaborCoefficient, LaborCompensation, LogisticsNodeId,
-        MaterialCatalogDefinition, MemberLaborUseReceipt, MerchantHandling,
+        MarketClearingPolicy, MaterialCatalogDefinition, MemberLaborUseReceipt, MerchantHandling,
         MerchantHandlingCoefficient, MerchantRole, PricePolicy, ProcessId, ReplenishmentPolicy,
         SellerOffer, SiteLogisticsNode, StaffingMemberId,
     };
@@ -605,6 +660,134 @@ pub(crate) mod tests {
         .expect("the limit reads");
         // The maker's figure of the example above: floor(($320 - $30 - $30) / 2).
         assert_eq!(limit, dollars(130));
+    }
+
+    /// Whether the market policy asks that a maker's inputs share one batch's margin.
+    #[derive(Clone, Copy)]
+    enum Margin {
+        Shared,
+        EachInput,
+    }
+
+    /// The world with site 7 also buying good 1 from site 5 at `good_1` and good 2 at `good_2` from both its
+    /// suppliers, under a market policy that sets `limits_share_the_margin` or not.
+    fn buying_both(
+        margin: Margin,
+        good_1: Currency,
+        good_2: Currency,
+    ) -> (MaterialCatalog, RecurringEconomy) {
+        let (catalog, mut recurring) = world();
+        let mut definition: MaterialCatalogDefinition = (*catalog).clone();
+        definition.market_clearing = Some(MarketClearingPolicy {
+            plans_from_spare_money: false,
+            service_inputs_from_the_market: false,
+            equipment_from_free_cash: false,
+            equipment_from_any_maker: false,
+            inputs_follow_labour: false,
+            equipment_paid_at_delivery: false,
+            equipment_without_opening_ceiling: false,
+            equipment_from_realized_surplus: false,
+            public_budgets_follow_receipts: false,
+            equipment_advance_at_order: false,
+            households_budget_each_need: false,
+            equipment_fund_before_payout: false,
+            restock_moves_to_other_makers: false,
+            public_budgets_spend_idle_cash: false,
+            restart_reads_every_supplier: false,
+            restart_prices_unoffered_input_free: false,
+            owners_put_in_wages: false,
+            equipment_on_order_at_opening: false,
+            merchants_plan_room: false,
+            merchants_plan_held_back: false,
+            equipment_ordered_ahead: false,
+            limits_share_the_margin: matches!(margin, Margin::Shared),
+            restock_by_shares: false,
+            household_shares: Vec::new(),
+            seller_reaches: Vec::new(),
+            adjustments: Vec::new(),
+            paying_order: vec![(good(1), units())],
+            household_wants: vec![],
+        });
+        for row in &mut recurring.offers {
+            if row.good_id == good(2) {
+                row.unit_price = good_2;
+            }
+        }
+        recurring.offers.push(offer(5, 1, good_1));
+        recurring
+            .offers
+            .sort_by_key(|o| (o.site_id, o.good_id, o.unit_id));
+        recurring.replenishment.push(ReplenishmentPolicy {
+            buyer_site_id: site(7),
+            supplier_site_id: site(5),
+            good_id: good(1),
+            unit_id: units(),
+            target_stock: 1,
+            maximum_purchase: 1,
+            cash_floor: dollars(0),
+        });
+        (
+            MaterialCatalog::try_new(definition).expect("the policy is valid"),
+            recurring,
+        )
+    }
+
+    /// Site 7's limits for goods 1 and 2, each at the quote of its cheapest seller.
+    fn limits_of(
+        world: &(MaterialCatalog, RecurringEconomy),
+        quotes: (Currency, Currency),
+    ) -> (i128, i128) {
+        let (catalog, recurring) = world;
+        let index = LimitIndex::new(catalog, recurring);
+        let limit = |item: u8, quote: Currency| {
+            limit_in(
+                (catalog, &index),
+                recurring,
+                &|s, u| Ok(funded(s, u)),
+                (site(7), good(item), units()),
+                quote,
+            )
+            .expect("the limit reads")
+            .micro_units()
+        };
+        (limit(1, quotes.0), limit(2, quotes.1))
+    }
+
+    #[test]
+    fn a_makers_limits_share_one_batchs_margin() {
+        // A batch earns $320 less $30 of wages: $290. Its inputs cost 2 x $50 + 1 x $30 = $130 at their quotes.
+        // Good 1: floor($50 x $290 / $130); good 2: floor($30 x $290 / $130).
+        let shared = buying_both(Margin::Shared, dollars(50), dollars(30));
+        let (good_1, good_2) = limits_of(&shared, (dollars(50), dollars(30)));
+        assert_eq!((good_1, good_2), (111_538_461, 66_923_076));
+        assert!(2 * good_1 + good_2 <= dollars(290).micro_units());
+        // Each input alone takes what the others leave: ($290 - $30) / 2 and $290 - 2 x $50.
+        let each = buying_both(Margin::EachInput, dollars(50), dollars(30));
+        assert_eq!(
+            limits_of(&each, (dollars(50), dollars(30))),
+            (dollars(130).micro_units(), dollars(190).micro_units())
+        );
+    }
+
+    #[test]
+    fn a_shared_limit_is_never_under_the_quote() {
+        // At $200 for good 1 the inputs cost $430, more than the $290 a batch earns less wages.
+        let shared = buying_both(Margin::Shared, dollars(200), dollars(30));
+        let (good_1, good_2) = limits_of(&shared, (dollars(200), dollars(30)));
+        assert_eq!(
+            (good_1, good_2),
+            (dollars(200).micro_units(), dollars(30).micro_units())
+        );
+    }
+
+    #[test]
+    fn inputs_that_cost_nothing_share_the_margin_by_units() {
+        // Three units of input a batch: floor($290 / 3) each.
+        let shared = buying_both(Margin::Shared, dollars(0), dollars(0));
+        assert_eq!(
+            limits_of(&shared, (dollars(0), dollars(0))),
+            (96_666_666, 96_666_666)
+        );
     }
 
     /// Today's scanning functions, kept as the oracle of the index.

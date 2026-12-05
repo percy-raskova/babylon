@@ -762,6 +762,30 @@ mod tests {
             Ok("national-world-v12")
         );
     }
+    /// The game's input is the rebuilt country with the adjusted economy asked for, assembled as the
+    /// adjusted tests assembled it by hand: defines, side file and setting, a line apart.
+    #[test]
+    fn the_game_s_input_is_the_adjusted_country_on_twelve_trades() {
+        let game = super::super::preset::national_game_catalog_input();
+        assert_eq!(compiler_for(&game), Ok("national-world-v13"));
+        let kind = SourceArtifactKind::NationalGamePolicy;
+        let defines = source(&game, kind).expect("the game's defines");
+        let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
+        assert!(policy.economy_adjustment);
+        let mut by_hand =
+            include_bytes!("../../../../../content/scenarios/national-rebuilt/defines.toml")
+                .to_vec();
+        by_hand.push(b'\n');
+        by_hand.extend_from_slice(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/opening-custom.toml"
+        ));
+        by_hand.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
+        assert_eq!(defines, by_hand);
+        assert_eq!(
+            Ok(game),
+            super::super::preset::national_catalog_input_for(&by_hand)
+        );
+    }
     #[test]
     fn previous_national_world_compiler_is_refused() {
         let catalog =

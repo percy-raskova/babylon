@@ -17,7 +17,7 @@ use super::where_it_stops::{self, StopsCarried, StopsOpen};
 use super::work_limits::{self, Customers, LimitFacts, RunOpen};
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_material_circuit::{
-    AdjustmentReceipt, HiringLimit, MaterialCatalog, ProcessId, RestartTest, StopHold,
+    AdjustmentReceipt, HiringLimit, MaterialCatalog, PeriodOrders, ProcessId, RestartTest, StopHold,
 };
 use babylon_persistence::economic_catalog::EconomicOpening;
 use babylon_tick::material_world::{self, MaterialTickReceipts};
@@ -91,6 +91,9 @@ struct Kind {
     failed: u64,
     no_buyer: u64,
     restarted: u64,
+    /// Workplaces without cash whose owners were asked for wages, and those whose owners put them in.
+    without_cash: u64,
+    wages_put_in: u64,
 }
 
 const fn limit_index(limit: HiringLimit) -> usize {
@@ -158,6 +161,18 @@ impl TickReaders {
 
     /// Advances the tick one period and prints every reader's tables of it. A refusal is the error's text.
     pub fn close(&mut self, live: &mut Session, period: u64) -> Result<(), String> {
+        self.close_with_orders(live, period, None, |_| {})
+    }
+
+    /// `close` with the orders of the period (ADR323), and `observe` shown the period's receipts before the
+    /// readers take them.
+    pub fn close_with_orders(
+        &mut self,
+        live: &mut Session,
+        period: u64,
+        orders: Option<&PeriodOrders>,
+        observe: impl FnOnce(&MaterialTickReceipts),
+    ) -> Result<(), String> {
         let started = Instant::now();
         let state = live.material().state();
         let opens = Opens {
@@ -177,10 +192,11 @@ impl TickReaders {
         )
         .map_err(|error| format!("at the organizer's actions: {error:?}"))?;
         let tick = live
-            .prepare_advance(&actions)
+            .prepare_advance_with_orders(&actions, None, orders)
             .map_err(|error| format!("at prepare_advance: {error:?}"))?;
         let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
             .map_err(|error| format!("at the receipts' decode: {error:?}"))?;
+        observe(&receipts);
         live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
             Ok::<_, &str>(ReplayCommitDisposition::Committed)
         })
@@ -211,6 +227,15 @@ impl TickReaders {
                 public_accounts::line(state, stepped)
             ),
         ]);
+        say(&[format!(
+            "TICK-NO-CASH {period}: workplaces holding under one dollar after the close, of all of the kind: {}",
+            self.circuit
+                .without_cash(state)
+                .iter()
+                .map(|(kind, (all, without))| format!("{kind} {without} of {all}"))
+                .collect::<Vec<_>>()
+                .join("; ")
+        )]);
         reader(|| self.providers.close(&self.holders, stepped, state));
         reader(|| site_money::close(stepped, state));
         reader(|| {
@@ -293,6 +318,11 @@ impl TickReaders {
                     kind.could_not_pay += u64::from(stop.could_not_pay);
                     kind.held += u64::from(stop.hold == StopHold::Held);
                 }
+                AdjustmentReceipt::Restart(restart) if restart.test == RestartTest::WithoutCash => {
+                    let kind = kinds.entry(self.circuit.kind(restart.site_id)).or_default();
+                    kind.without_cash += 1;
+                    kind.wages_put_in += u64::from(restart.money.micro_units() > 0);
+                }
                 AdjustmentReceipt::Restart(restart) => {
                     let kind = kinds.entry(self.circuit.kind(restart.site_id)).or_default();
                     kind.restarts += 1;
@@ -313,7 +343,7 @@ impl TickReaders {
                     kind.closing_hours / u128::from(closing)
                 };
                 format!(
-                    "{TAG} {period} {name}: at work at the open {} and at the close {} (of the counties {} to {}, of abroad {} to {}, of a dependency {} to {}), hired {}, let go {}; hours a job {hours_a_job}; bound on hiring: workplaces {}, hours asked {}, cut by capacity {}, by inputs {}, by money {}, by another rule {}; stop rule: read {}, could not pay {}, held {}; restart receipts {}, failed {}, passed with no owner's money {}, restarted {}",
+                    "{TAG} {period} {name}: at work at the open {} and at the close {} (of the counties {} to {}, of abroad {} to {}, of a dependency {} to {}), hired {}, let go {}; hours a job {hours_a_job}; bound on hiring: workplaces {}, hours asked {}, cut by capacity {}, by inputs {}, by money {}, by another rule {}; stop rule: read {}, could not pay {}, held {}; restart receipts {}, failed {}, passed with no owner's money {}, restarted {}; without cash, owners asked for wages {}, put them in {}",
                     kind.opening.iter().sum::<u64>(),
                     closing,
                     kind.opening[0],
@@ -337,6 +367,8 @@ impl TickReaders {
                     kind.failed,
                     kind.no_buyer,
                     kind.restarted,
+                    kind.without_cash,
+                    kind.wages_put_in,
                 )
             })
             .collect()

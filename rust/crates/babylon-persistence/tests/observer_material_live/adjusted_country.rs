@@ -17,11 +17,6 @@ use postgres::NoTls;
 use std::time::Instant;
 use uuid::Uuid;
 
-const DEFINES: &[u8] =
-    include_bytes!("../../../../../content/scenarios/national-rebuilt/defines.toml");
-const OPENING_CUSTOM: &[u8] =
-    include_bytes!("../../../../../content/scenarios/national-rebuilt/opening-custom.toml");
-
 /// By the third close the country has wants, benefits, moves between places and a returned advance.
 const PERIODS: u64 = 3;
 
@@ -30,12 +25,7 @@ fn campaign() -> CampaignId {
 }
 
 fn foundation() -> MaterialRuntimeFoundation {
-    let mut text = DEFINES.to_vec();
-    text.push(b'\n');
-    text.extend_from_slice(OPENING_CUSTOM);
-    text.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
-    let input = economic_catalog::national_catalog_input_for(&text)
-        .expect("the defines, the side file and the setting parse");
+    let input = economic_catalog::national_game_catalog_input();
     CapturedEconomicCatalog::capture_national_campaign(input, campaign())
         .expect("the national campaign")
         .create_foundation(

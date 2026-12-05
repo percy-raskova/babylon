@@ -849,7 +849,7 @@ struct Seller {
     /// failed, no buyer, restarted.
     could_not_pay: u64,
     held: u64,
-    restarts: [u64; 4],
+    restarts: [u64; 5],
 }
 
 const fn limit_index(limit: HiringLimit) -> usize {
@@ -982,6 +982,7 @@ fn adjustments(facts: &HolderFacts, open: &HolderOpen, stepped: &BenchPeriod, su
                     RestartTest::Failed => 1,
                     RestartTest::NoBuyer => 2,
                     RestartTest::Restarted => 3,
+                    RestartTest::WithoutCash => 4,
                 }] += 1;
             }
             AdjustmentReceipt::GoodsOffer(row) => {
@@ -1074,7 +1075,7 @@ fn seller_lines(period: u64, sums: &Sellers, posted: &Postings) -> Vec<String> {
             );
         }
         lines.push(format!(
-            "MONEY-BY-HOLDER {period} C {name} BOUND ON HIRING for the next period: asked {} hours, allowed {}; by the engine's limit{cuts} stop rule: {} could not pay, {} held back; restart tests: {} failed, {} passed with no owner's money, {} restarted",
+            "MONEY-BY-HOLDER {period} C {name} BOUND ON HIRING for the next period: asked {} hours, allowed {}; by the engine's limit{cuts} stop rule: {} could not pay, {} held back; restart tests: {} failed, {} passed with no owner's money, {} restarted; without cash, owners asked for wages {}",
             seller.asked_hours,
             seller.allowed_hours,
             seller.could_not_pay,
@@ -1082,6 +1083,7 @@ fn seller_lines(period: u64, sums: &Sellers, posted: &Postings) -> Vec<String> {
             seller.restarts[1],
             seller.restarts[2],
             seller.restarts[3],
+            seller.restarts[4],
         ));
         lines.push(format!(
             "MONEY-BY-HOLDER {period} C {name} PAID at settlement for what it sold {}; products with no price at the open {}",

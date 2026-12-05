@@ -1585,17 +1585,21 @@ pub fn rules_record(bench: &BenchReceipts<'_>) -> Value {
                     RestartTest::Restarted => restarts[0] += 1,
                     RestartTest::Failed => restarts[1] += 1,
                     RestartTest::NoBuyer => restarts[2] += 1,
-                    RestartTest::NotTested => {}
+                    RestartTest::NotTested | RestartTest::WithoutCash => {}
                 }
-                restart_money += r.money.micro_units();
+                if r.test != RestartTest::WithoutCash {
+                    restart_money += r.money.micro_units();
+                }
             }
             AdjustmentReceipt::OwnerSpare(_) => owner_spare += 1,
             AdjustmentReceipt::GoodsOffer(r) => {
                 offers[0] += 1;
                 offers[1] += u64::from(r.planned_gain > 0);
             }
-            // An advance paid back is no rule's row.
-            AdjustmentReceipt::AdvanceReturn(_) | AdjustmentReceipt::DeliveryPayment(_) => {}
+            // An advance paid back, a delivery paid and a restocking row sized are no rule's row.
+            AdjustmentReceipt::AdvanceReturn(_)
+            | AdjustmentReceipt::DeliveryPayment(_)
+            | AdjustmentReceipt::RestockSizing(_) => {}
         }
     }
     let rows = u64::try_from(bench.public_programs.len()).expect("few rows");
@@ -1697,7 +1701,7 @@ pub fn public_record(
                         RestartTest::Failed => restarts[at][0] += 1,
                         RestartTest::NoBuyer => restarts[at][1] += 1,
                         RestartTest::Restarted => restarts[at][2] += 1,
-                        RestartTest::NotTested => {}
+                        RestartTest::NotTested | RestartTest::WithoutCash => {}
                     }
                 }
             }

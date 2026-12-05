@@ -1684,6 +1684,11 @@ fn the_side_file_switches_shared_custom_on() {
         (table.room_ppm, table.country_pace),
         (Some(3000), Some(true))
     );
+    // Merchants that plan with room (PER-370) plan with the room the opening paces its shops with.
+    assert_eq!(
+        table.room_ppm.map(u64::from),
+        Some(babylon_material_circuit::MERCHANTS_PLAN_ROOM_PPM)
+    );
     // The recorder's table: eight products for each place, each pair once, rows sorted by place then product.
     assert!(
         !table.demand.is_empty(),

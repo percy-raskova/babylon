@@ -1,4 +1,6 @@
 //! Exact committed material presentation using one captured economic opening.
+pub(crate) mod causes;
+
 pub(crate) mod context;
 
 pub(crate) mod diagnostics;
@@ -38,6 +40,8 @@ mod outbound;
 
 pub(crate) mod prices;
 
+#[cfg(test)]
+mod adjusted_country_tests;
 #[cfg(test)]
 mod prices_tests;
 

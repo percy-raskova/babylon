@@ -15,6 +15,7 @@ use crate::material_world::workforce_receipt::ATTENDANCE_BYTES;
 use crate::material_world::workforce_receipt::STAFFING_BYTES;
 use crate::material_world::ReceiptCursor;
 use babylon_material_circuit::{AccountId, EmploymentTerms, LaborUseReceipt, WageAccrualReceipt};
+use std::collections::BTreeMap;
 fn staffing() -> StaffingMemberReceipt {
     StaffingMemberReceipt {
         period: 1,
@@ -166,6 +167,7 @@ fn member_receipts_authenticate_payee_and_earned_wages_against_the_aggregate() {
             std::slice::from_ref(&aggregate),
             wages,
             &[],
+            &BTreeMap::new(),
         )
     };
     validate(
@@ -188,6 +190,29 @@ fn member_receipts_authenticate_payee_and_earned_wages_against_the_aggregate() {
         std::slice::from_ref(&wage)
     )
     .is_err());
+    // Hours withheld by order (PF2): a member offers the hours on its rolls less those withheld.
+    let with_withheld = |staff: &StaffingMemberReceipt, hours: u64| {
+        workforce_receipt::validate_join(
+            &[],
+            std::slice::from_ref(staff),
+            std::slice::from_ref(&work),
+            std::slice::from_ref(&aggregate),
+            std::slice::from_ref(&wage),
+            &[],
+            &BTreeMap::from([(staff.member.member_id(), hours)]),
+        )
+    };
+    assert!(with_withheld(&staff, 1).is_err());
+    let mut doubled = staff.clone();
+    doubled.opening_employed = 2;
+    assert!(validate(
+        std::slice::from_ref(&doubled),
+        std::slice::from_ref(&work),
+        std::slice::from_ref(&wage)
+    )
+    .is_err());
+    with_withheld(&doubled, 4)
+        .expect("the rolls less the hours withheld are what the member offered");
     let mut false_wage = wage;
     false_wage.amount = Currency::from_micro_units(10);
     assert!(validate(&[staff], &[work], &[false_wage]).is_err());

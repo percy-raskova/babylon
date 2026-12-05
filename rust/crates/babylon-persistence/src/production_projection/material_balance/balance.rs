@@ -407,6 +407,7 @@ pub(in crate::production_projection) fn add_transport(
         check_movement(
             before,
             row,
+            &joined.shrunk,
             &movements.remove(&row.order_id).unwrap_or_default(),
         )?;
     }
@@ -580,9 +581,13 @@ pub(in crate::production_projection) fn add_final_demand(
     Ok(())
 }
 
+/// Whether an order moved as the period's receipts say: it closes ordering what it opened ordering less what the
+/// period's rules took off it after it moved (`shrunk`), and its shipped, delivered, lost and realized units grew
+/// by its movement.
 pub(in crate::production_projection) fn check_movement(
     prior: &OrderRow,
     current: &OrderRow,
+    shrunk: &BTreeMap<OrderId, u64>,
     movement: &Movement,
 ) -> Result<(), ProductionProjectionError> {
     let shipped = movement
@@ -597,7 +602,7 @@ pub(in crate::production_projection) fn check_movement(
         .realized
         .checked_add(movement.local_transferred)
         .ok_or(ProductionProjectionError::Arithmetic)?;
-    if prior.ordered != current.ordered
+    if super::super::outbound::ordered_at_close(prior, shrunk) != Some(current.ordered)
         || prior.access_mode != current.access_mode
         || current.shipped.checked_sub(prior.shipped) != Some(shipped)
         || current.delivered.checked_sub(prior.delivered) != Some(delivered)

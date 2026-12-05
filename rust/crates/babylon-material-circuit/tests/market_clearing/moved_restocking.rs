@@ -4,8 +4,8 @@
 use super::restock_support::{Buyer, Restock, Supplier};
 use super::support;
 use babylon_material_circuit::{
-    CircuitAccounting, MaterialCircuitState, MaterialCircuitTransition, MoneyTransferPurpose,
-    OutboundOrderId,
+    AdjustmentReceipt, CircuitAccounting, MaterialCircuitState, MaterialCircuitTransition,
+    MoneyTransferPurpose, OrderId, OutboundOrderId,
 };
 
 /// The posted price of every maker, in dollars.
@@ -52,6 +52,20 @@ fn rows(closed: &MaterialCircuitTransition) -> Vec<(u64, u64)> {
         .collect()
 }
 
+/// The sizing rows of the close: the order, the target as the pass read it and the ask moved to the row.
+fn moved_asks(closed: &MaterialCircuitTransition) -> Vec<(OrderId, u64, u64)> {
+    closed
+        .adjustments
+        .iter()
+        .filter_map(|row| match row {
+            AdjustmentReceipt::RestockSizing(sizing) => {
+                Some((sizing.order_id, sizing.target_stock, sizing.moved_ask))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// The money reserved for restocking orders, in dollars.
 fn reserved(closed: &MaterialCircuitTransition) -> i128 {
     closed
@@ -92,6 +106,13 @@ fn what_a_short_maker_did_not_sell_is_bought_of_the_other() {
     // Without the switch the second maker sells its row's cap and no more.
     let (_, off) = close(&fixture(false, [10, 1000], vec![buyer(1_000_000, 100)]));
     assert_eq!(rows(&off), vec![(60, 10), (40, 40)]);
+    // The second row says what it asked beyond its own part, and no other row says anything.
+    let second = &closed.procurement[1];
+    assert_eq!(
+        moved_asks(&closed),
+        vec![(second.order_id, second.target_stock, 50)]
+    );
+    assert_eq!(moved_asks(&off), vec![]);
 }
 
 #[test]
@@ -114,6 +135,7 @@ fn nothing_moves_where_every_maker_is_short() {
     let (_, on) = close(&fixture(true, [10, 20], vec![buyer(1_000_000, 100)]));
     let (_, off) = close(&fixture(false, [10, 20], vec![buyer(1_000_000, 100)]));
     assert_eq!(rows(&on), vec![(60, 10), (40, 20)]);
+    assert_eq!(moved_asks(&on), vec![]);
     assert_eq!(on.procurement, off.procurement);
     assert_eq!(on.money_transfers, off.money_transfers);
     assert_eq!(on.state, off.state);

@@ -12,6 +12,7 @@ use crate::valuation::CostClose;
 use crate::LocalRetailFulfillmentReceipt;
 use crate::MaintenanceReceipt;
 use crate::MaterialCatalog;
+use crate::RestockSizingReceipt;
 use crate::ServiceMarketReceipt;
 use crate::{
     AccountId, CircuitAccounting, GoodId, HouseholdDemandReceipt, LocalTransferReceipt,
@@ -201,6 +202,8 @@ pub(super) struct Accepted<'a> {
     pub(super) shares: BTreeMap<StockKey, Shared>,
     /// What the pass that moves unmet restocking reads of this one (`restock_moves_to_other_makers`).
     pub(super) moving: Option<Moving>,
+    /// By the row's index in the policies: what it asked of its maker in the pass that moves unmet restocking.
+    pub(super) moved_asks: BTreeMap<usize, u64>,
 }
 
 /// One buyer's order of one good, dealt over its rows at the start of the pass.
@@ -497,6 +500,14 @@ fn restock_at_market_price(
     Ok(())
 }
 
+/// What a restocking pass gives: the orders it made, a receipt a row, and what it decided of a row beyond the
+/// row's stored figures.
+pub(crate) type Restocked = (
+    BTreeSet<OrderId>,
+    Vec<ProcurementReceipt>,
+    Vec<RestockSizingReceipt>,
+);
+
 /// Restock every business from its policies.
 ///
 /// Without a market policy each policy orders what its cash affords at the posted price. With one,
@@ -509,14 +520,15 @@ pub(crate) fn replenish(
     transfers: &mut Vec<MoneyTransferReceipt>,
     costs: &CostClose,
     markets: &mut MarketTable,
-) -> Result<(BTreeSet<OrderId>, Vec<ProcurementReceipt>), MaterialCircuitError> {
+) -> Result<Restocked, MaterialCircuitError> {
     if !active(state) {
-        return Ok((BTreeSet::new(), Vec::new()));
+        return Ok((BTreeSet::new(), Vec::new(), Vec::new()));
     }
     let (on_hand, pending) = stock_position(state, deferred_local)?;
     let mut policies: Vec<ReplenishmentPolicy> = economy_of(state)?.1.replenishment.clone();
     // Inputs follow the labour employed (PER-379): the pass reads the rows sized to the labour the plan asks.
-    if super::sizing::asked_for(catalog) {
+    let stored = super::sizing::asked_for(catalog).then(|| policies.clone());
+    if stored.is_some() {
         super::sizing::size(catalog, state, &mut policies)?;
     }
     let shares = if catalog
@@ -535,6 +547,7 @@ pub(crate) fn replenish(
         transfers,
         shares,
         moving: moved::asked_for(catalog).then(Moving::default),
+        moved_asks: BTreeMap::new(),
     };
     let mut at_posted_price = vec![];
     let mut by_market: BTreeMap<_, Vec<usize>> = BTreeMap::new();
@@ -586,9 +599,27 @@ pub(crate) fn replenish(
     state.orders.sort_by_key(|row| row.order_id);
     let mut receipts = accepted.receipts;
     receipts.sort_by_key(|&(index, _)| index);
+    let sizings = receipts
+        .iter()
+        .filter_map(|(index, receipt)| {
+            let read = &policies[*index];
+            let kept = stored.as_ref().map_or(read, |rows| &rows[*index]);
+            let moved_ask = accepted.moved_asks.get(index).copied().unwrap_or(0);
+            let sized = (read.target_stock, read.maximum_purchase)
+                != (kept.target_stock, kept.maximum_purchase);
+            (sized || moved_ask > 0).then_some(RestockSizingReceipt {
+                period: receipt.period,
+                order_id: receipt.order_id,
+                target_stock: read.target_stock,
+                maximum_purchase: read.maximum_purchase,
+                moved_ask,
+            })
+        })
+        .collect();
     Ok((
         accepted.ids,
         receipts.into_iter().map(|(_, receipt)| receipt).collect(),
+        sizings,
     ))
 }
 
@@ -930,6 +961,9 @@ fn planned_hours(
             )
         })
         .collect();
+    let policy = catalog.market_clearing.as_ref();
+    let room = policy.is_some_and(|policy| policy.merchants_plan_room);
+    let held_back = policy.is_some_and(|policy| policy.merchants_plan_held_back);
     let merchandise = handling_quantities(state, wanted, dispatches, sold, gains)?;
     for (key, quantity) in merchandise {
         let Some(merchant) = merchants.get(&key.0) else {
@@ -938,11 +972,17 @@ fn planned_hours(
         let coefficient = coefficients
             .get(&key)
             .ok_or(MaterialCircuitError::MerchantInvariant)?;
-        let requested = crate::transition::merchant_admission::block_hours(
+        let quantity = if room { with_room(quantity)? } else { quantity };
+        let mut requested = crate::transition::merchant_admission::block_hours(
             coefficient.0,
             coefficient.1,
             quantity,
         )?;
+        if held_back && coefficient.1 > 1 {
+            requested = requested
+                .checked_add(wanted.markets.household_orders(key).saturating_sub(1))
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
         add_hours(
             &mut hours,
             merchant.site_id,
@@ -963,6 +1003,16 @@ fn planned_hours(
         )?;
     }
     Ok(hours)
+}
+
+/// Units raised by the merchants' planning room: `ceil(quantity x (1,000,000 + MERCHANTS_PLAN_ROOM_PPM) /
+/// 1,000,000)`.
+fn with_room(quantity: u64) -> Result<u64, MaterialCircuitError> {
+    const MILLION: u128 = 1_000_000;
+    let raised = u128::from(quantity)
+        .checked_mul(MILLION + u128::from(crate::MERCHANTS_PLAN_ROOM_PPM))
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    u64::try_from(raised.div_ceil(MILLION)).map_err(|_| MaterialCircuitError::Arithmetic)
 }
 
 fn install_attendance_plans(

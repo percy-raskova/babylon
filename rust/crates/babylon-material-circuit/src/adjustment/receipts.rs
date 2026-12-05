@@ -31,6 +31,28 @@ pub enum AdjustmentReceipt {
     AdvanceReturn(AdvanceReturnReceipt),
     /// A buyer funded units of an equipment order paid at delivery, and what of them the maker sent (PER-379).
     DeliveryPayment(DeliveryPaymentReceipt),
+    /// What the restocking pass decided of one row beyond its stored figures: the target and the most a
+    /// purchase buys as it sized them, and what the row asked of its maker for the buyer's other makers.
+    RestockSizing(RestockSizingReceipt),
+}
+
+/// What one restocking row's decision used in place of its stored policy at one close. Written only where the
+/// pass sized the row to the labour employed (`inputs_follow_labour`) to a figure other than the stored one, or
+/// the row asked its maker for what the buyer's other makers did not sell (`restock_moves_to_other_makers`).
+/// The procurement receipt of `order_id` holds `target_stock` as its target, and what it asked is no more than
+/// `maximum_purchase` and `moved_ask` together.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RestockSizingReceipt {
+    /// The period that closed.
+    pub period: u64,
+    /// The row's procurement order of the period.
+    pub order_id: OrderId,
+    /// The row's target stock as the pass read it.
+    pub target_stock: u64,
+    /// The most one purchase of the row buys as the pass read it.
+    pub maximum_purchase: u64,
+    /// What the row asked of its maker in the pass that moves unmet restocking, added to what it asked.
+    pub moved_ask: u64,
 }
 
 /// The money one buyer put behind one equipment order paid at delivery at one close. Before the makers
@@ -117,7 +139,8 @@ pub struct RestingPriceToCostReceipt {
     pub raised: Currency,
 }
 
-/// What the restart's test made of a workplace that employed nobody: the bench writes 0 to 3 in this order.
+/// What the restart's test made of a workplace that employed nobody, and what owners who put in wages made of a
+/// workplace without cash: the bench writes 0 to 4 in this order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RestartTest {
     /// Not tested: it works, or it has not been quiet long enough.
@@ -129,6 +152,10 @@ pub enum RestartTest {
     NoBuyer,
     /// Its owner put money in.
     Restarted,
+    /// Not tested by the restart: it held under one dollar, held the stocked inputs of a batch and turned buyers
+    /// away, so its owner was asked for the wages its inputs on hand can use (`owners_put_in_wages`). `money` is
+    /// what the owner put in: 0 when its spare did not cover the wages.
+    WithoutCash,
 }
 
 /// The restart's test of one workplace at one close. A workplace that was not tested has no receipt.
@@ -144,9 +171,9 @@ pub struct RestartReceipt {
     pub inputs_short: bool,
     /// The owner whose money it was tested against; `None` when it did not pass.
     pub owner: Option<AccountId>,
-    /// The money the owner put in; 0 unless restarted.
+    /// The money the owner put in; 0 unless restarted or put in for wages.
     pub money: Currency,
-    /// The cost of one batch.
+    /// The cost of one batch; for a workplace without cash, the wages of one batch.
     pub batch_cost: Currency,
     /// The units its buyers could pay for at its price and were not sold.
     pub turned: u64,

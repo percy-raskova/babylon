@@ -4,7 +4,8 @@ use crate::AdjustmentRule;
 use crate::MaintenanceBinding;
 use crate::{
     AidMandate, AidTransport, HouseholdNeed, HouseholdTimeCommitment, HouseholdTimePolicy,
-    HouseholdWant, MaterialCatalogDefinition, MaterialCircuitError, ServiceInputPolicy,
+    HouseholdWant, MarketClearingPolicy, MaterialCatalogDefinition, MaterialCircuitError,
+    ServiceInputPolicy,
 };
 use crate::{CapacitySupply, CompanyConditionOrder};
 
@@ -79,6 +80,38 @@ const RESTOCK_MOVES_CATALOG_SCHEMA_VERSION: u16 = 25;
 /// Public accounts spend their idle cash (PER-380): a market policy that sets the flag writes this version after
 /// 25 and before every other version, then every byte the same catalog writes without it.
 const IDLE_PUBLIC_CASH_CATALOG_SCHEMA_VERSION: u16 = 26;
+
+/// `restart_reads_every_supplier`: a market policy that sets the flag writes this version after
+/// 26 and before every other version, then every byte the same catalog writes without it.
+const RESTART_SUPPLIERS_CATALOG_SCHEMA_VERSION: u16 = 27;
+
+/// `restart_prices_unoffered_input_free`: a market policy that sets the flag writes this version after
+/// 27 and before every other version, then every byte the same catalog writes without it.
+const RESTART_UNOFFERED_CATALOG_SCHEMA_VERSION: u16 = 28;
+
+/// `limits_share_the_margin`: a market policy that sets the flag writes this version after 28 and before every
+/// other version, then every byte the same catalog writes without it.
+const SHARED_MARGIN_CATALOG_SCHEMA_VERSION: u16 = 30;
+
+/// `owners_put_in_wages`: a market policy that sets the flag writes this version after 30 or 28 and before every
+/// other version, then every byte the same catalog writes without it.
+const OWNER_WAGES_CATALOG_SCHEMA_VERSION: u16 = 32;
+
+/// `equipment_on_order_at_opening`: a market policy that sets the flag writes this version after 32 and before
+/// every other version, then every byte the same catalog writes without it.
+const ON_ORDER_AT_OPENING_CATALOG_SCHEMA_VERSION: u16 = 33;
+
+/// `merchants_plan_room`: a market policy that sets the flag writes this version after 33 and before every other
+/// version, then every byte the same catalog writes without it.
+const PLAN_ROOM_CATALOG_SCHEMA_VERSION: u16 = 34;
+
+/// `merchants_plan_held_back`: a market policy that sets the flag writes this version after 34 and before every
+/// other version, then every byte the same catalog writes without it.
+const PLAN_HELD_BACK_CATALOG_SCHEMA_VERSION: u16 = 35;
+
+/// `equipment_ordered_ahead`: a market policy that sets the flag writes this version after 35 and before every
+/// other version, then every byte the same catalog writes without it.
+const AHEAD_CATALOG_SCHEMA_VERSION: u16 = 36;
 
 fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
     catalog
@@ -313,6 +346,87 @@ fn append_policy(out: &mut Vec<u8>, policy: &CapacitySupply) -> Result<(), Mater
     Ok(())
 }
 
+/// The flags of a market policy that write a version and nothing else, each with its version, in the order they
+/// are written.
+fn flag_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 20] {
+    [
+        (
+            policy.equipment_from_free_cash,
+            FREE_CASH_EQUIPMENT_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_from_any_maker,
+            ANY_MAKER_EQUIPMENT_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.inputs_follow_labour,
+            INPUTS_FOLLOW_LABOUR_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_paid_at_delivery,
+            EQUIPMENT_PAID_AT_DELIVERY_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_without_opening_ceiling,
+            EQUIPMENT_WITHOUT_CEILING_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_from_realized_surplus,
+            EQUIPMENT_FROM_SURPLUS_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.public_budgets_follow_receipts,
+            BUDGETS_FOLLOW_RECEIPTS_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_advance_at_order,
+            EQUIPMENT_ADVANCE_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.households_budget_each_need,
+            NEED_BUDGET_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_fund_before_payout,
+            EQUIPMENT_FUND_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.restock_moves_to_other_makers,
+            RESTOCK_MOVES_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.public_budgets_spend_idle_cash,
+            IDLE_PUBLIC_CASH_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.restart_reads_every_supplier,
+            RESTART_SUPPLIERS_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.restart_prices_unoffered_input_free,
+            RESTART_UNOFFERED_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.limits_share_the_margin,
+            SHARED_MARGIN_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.owners_put_in_wages,
+            OWNER_WAGES_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.equipment_on_order_at_opening,
+            ON_ORDER_AT_OPENING_CATALOG_SCHEMA_VERSION,
+        ),
+        (policy.merchants_plan_room, PLAN_ROOM_CATALOG_SCHEMA_VERSION),
+        (
+            policy.merchants_plan_held_back,
+            PLAN_HELD_BACK_CATALOG_SCHEMA_VERSION,
+        ),
+        (policy.equipment_ordered_ahead, AHEAD_CATALOG_SCHEMA_VERSION),
+    ]
+}
+
 /// Canonical bytes for one validated catalog.
 ///
 /// # Errors
@@ -331,56 +445,7 @@ fn append_tail_versions(
         out.extend_from_slice(&MARKET_INPUTS_CATALOG_SCHEMA_VERSION.to_be_bytes());
     }
     if let Some(policy) = &catalog.market_clearing {
-        for (asked, version) in [
-            (
-                policy.equipment_from_free_cash,
-                FREE_CASH_EQUIPMENT_CATALOG_SCHEMA_VERSION,
-            ),
-            (
-                policy.equipment_from_any_maker,
-                ANY_MAKER_EQUIPMENT_CATALOG_SCHEMA_VERSION,
-            ),
-            (
-                policy.inputs_follow_labour,
-                INPUTS_FOLLOW_LABOUR_CATALOG_SCHEMA_VERSION,
-            ),
-            (
-                policy.equipment_paid_at_delivery,
-                EQUIPMENT_PAID_AT_DELIVERY_CATALOG_SCHEMA_VERSION,
-            ),
-            (
-                policy.equipment_without_opening_ceiling,
-                EQUIPMENT_WITHOUT_CEILING_CATALOG_SCHEMA_VERSION,
-            ),
-            (
-                policy.equipment_from_realized_surplus,
-                EQUIPMENT_FROM_SURPLUS_CATALOG_SCHEMA_VERSION,
-            ),
-            (
-                policy.public_budgets_follow_receipts,
-                BUDGETS_FOLLOW_RECEIPTS_CATALOG_SCHEMA_VERSION,
-            ),
-            (
-                policy.equipment_advance_at_order,
-                EQUIPMENT_ADVANCE_CATALOG_SCHEMA_VERSION,
-            ),
-            (
-                policy.households_budget_each_need,
-                NEED_BUDGET_CATALOG_SCHEMA_VERSION,
-            ),
-            (
-                policy.equipment_fund_before_payout,
-                EQUIPMENT_FUND_CATALOG_SCHEMA_VERSION,
-            ),
-            (
-                policy.restock_moves_to_other_makers,
-                RESTOCK_MOVES_CATALOG_SCHEMA_VERSION,
-            ),
-            (
-                policy.public_budgets_spend_idle_cash,
-                IDLE_PUBLIC_CASH_CATALOG_SCHEMA_VERSION,
-            ),
-        ] {
+        for (asked, version) in flag_versions(policy) {
             if asked {
                 out.extend_from_slice(&version.to_be_bytes());
             }

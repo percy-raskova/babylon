@@ -210,6 +210,7 @@ pub(in crate::material_world) fn validate_join(
     labor: &[LaborUseReceipt],
     wages: &[WageAccrualReceipt],
     agency: &[AgencyPaidReceipt],
+    withheld: &std::collections::BTreeMap<babylon_material_circuit::StaffingMemberId, u64>,
 ) -> Result<(), MaterialWorldError> {
     use std::collections::{BTreeMap, BTreeSet};
     if staffing
@@ -245,10 +246,14 @@ pub(in crate::material_world) fn validate_join(
             let claim = staff.get(&row.member_id).ok_or(MaterialWorldError::Wire)?;
             if (claim.site_id, claim.unit_id, claim.member.household_id())
                 != (row.site_id, row.unit_id, row.payee)
+                // A member offers its hours on the rolls, less any its people withheld by order (PF2).
                 || claim
                     .opening_employed
                     .checked_add(removed.get(&row.member_id).copied().unwrap_or(0))
                     .and_then(|n| n.checked_mul(claim.hours_per_person))
+                    .and_then(|rolls| {
+                        rolls.checked_sub(withheld.get(&row.member_id).copied().unwrap_or(0))
+                    })
                     != Some(row.available_hours)
             {
                 return Err(MaterialWorldError::Wire);

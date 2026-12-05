@@ -166,6 +166,30 @@ catalog_row_field_order:
   # A market policy that sets public_budgets_spend_idle_cash (PER-380) adds no tail either: it writes u16 26 after
   # version 25 where that is written and before every other version (catalog version 26), then the bytes the
   # same catalog writes without it.
+  # A market policy that sets restart_reads_every_supplier (PER-370) adds no tail either: it writes u16 27 after
+  # version 26 where that is written and before every other version (catalog version 27), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets restart_prices_unoffered_input_free (PER-370) adds no tail either: it writes u16 28 after
+  # version 27 where that is written and before every other version (catalog version 28), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets limits_share_the_margin (PER-370) adds no tail either: it writes u16 30 after
+  # version 28 where that is written and before every other version (catalog version 30), then the bytes
+  # the same catalog writes without it.
+  # A market policy that sets owners_put_in_wages (PER-370) adds no tail either: it writes u16 32 after version 30
+  # or 28 where that is written and before every other version (catalog version 32), then the bytes the same
+  # catalog writes without it.
+  # A market policy that sets equipment_on_order_at_opening (PER-370) adds no tail either: it writes u16 33 after
+  # version 32 where that is written and before every other version (catalog version 33), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets merchants_plan_room (PER-370) adds no tail either: it writes u16 34 after version 33
+  # where that is written and before every other version (catalog version 34), then the bytes the same catalog
+  # writes without it.
+  # A market policy that sets merchants_plan_held_back (PER-370) adds no tail either: it writes u16 35 after
+  # version 34 where that is written and before every other version (catalog version 35), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets equipment_ordered_ahead (PER-370) adds no tail either: it writes u16 36 after
+  # version 35 where that is written and before every other version (catalog version 36), then the bytes the
+  # same catalog writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -443,6 +467,82 @@ market_clearing:
     offers the cap to the rows and pays them as part (2) of PER380_public_budgets_follow_receipts does, whether
     or not that flag is set. A budget in proportion is left as it is. No public account borrows. A catalog
     that does not set the flag keeps the budgets as they are
+  PER370_restart_reads_every_supplier: >-
+    one asking and no stored field. The restart's test of a stopped workplace's inputs, for an input that is a
+    good the workplace lacks, reads the supplier of each of the workplace's replenishment rows of that good
+    (each supplier once, in the rows' order) and sums, over them, the units the supplier holds of the good in
+    the closing inventory and, where the supplier offered hours and made the good in the closed period, what it
+    plans to make for the next period (capped at nameplate and its own bound) less what its other buyers took;
+    a supplier that neither holds nor makes the good counts for nothing and does not fail the test. For a
+    service, a provider that did not work or perform counts for nothing in the shared availability instead of
+    failing the test. The input can be had when the sum covers what one batch lacks. A catalog that does not
+    set the flag reads a good's first replenishment row alone and fails on a supplier that does not make it
+  PER370_restart_prices_unoffered_input_free: >-
+    one asking and no stored field. One batch's cost of a maker, as the restart and the raise of resting prices
+    read it, counts at price zero an input that has no service input row of the workplace, no offer of any
+    seller and no replenishment row of the workplace (a deposit drawn from the workplace's own stock). The
+    test of inputs is unchanged: the workplace must hold what one batch takes of it. A catalog that does not
+    set the flag gives such a maker no cost and so no test
+  PER370_owners_put_in_wages: >-
+    one asking and no stored field, read only where the restart is asked. At the end of the restart, after its
+    owners have put in their money, each workplace in site order that the restart did not test at this close,
+    that has a production process, that does not make a service the market shares, that holds under one dollar
+    after the restart, whose markets of the closed period turned away buyers who could pay at its quote, and
+    whose stocked inputs on hand feed at least one batch (a process with no stocked input is not limited by
+    them), asks the holder of its first ownership claim for the wages of the hours its plan asks for the next
+    period that those inputs can use: for each labour unit of its process, the lesser of the hours the bound of
+    this close was asked and the batches the inputs feed at the unit's hours a batch, at the wage the bound reads,
+    less the cash it holds. The owner pays it as capital, with a capital contribution and its cost book, out of
+    what is left of its spare after the restart, all or nothing; an owner whose spare does not cover it puts in
+    nothing. Nothing is paid back, no interest runs and no claim is made. Each workplace that asked has a restart
+    receipt of test 4 (without cash) that names the owner, the money put in (0 when the owner put in nothing),
+    the wages of one batch and the units turned away. When money went in, the bound of the next period is
+    reckoned again. A catalog that does not set the flag puts in no wages
+  PER370_equipment_on_order_at_opening: >-
+    one asking and no stored field, read once, where the opening is compiled into its first state; no close reads
+    it. Each investment policy in the catalog's order whose process's cohorts, taken in the order wear takes them
+    (a cohort usable after the first period left out), each for the lesser of its machines times the batches a
+    machine runs a period and the service it has left, are used up by the opening plan's batches, orders the
+    machines of the cohorts so used up, within the policy's units a period unless equipment_without_opening_ceiling
+    is set. The order is the one the purchase decision would place: under the identity of a purchase of period 0
+    for the process, for the units the buyer's cash above the policy's cash floor (and above the need of a period
+    where equipment_from_free_cash is set) pays for at the price, from the maker equipment_from_any_maker would
+    choose where that is set (the cheapest whose spare stock covers it, else the one with the most spare stock;
+    its spare stock taken by the units), else the policy's own maker at its posted price. A policy that pays
+    equipment at delivery reserves nothing; one that does not reserves the whole price under the order; where the
+    advance at order is asked, the buyer pays it as at any order. No order is placed for no unit. Money is
+    conserved: the advance moves from the buyer to the maker and stands as the buyer's asset and the maker's debt.
+    At the first close the order is the last close's order: it is sent and funded as any other, and its units not
+    sent are withdrawn where any maker fills an order. A catalog that does not set the flag opens with no order
+  PER370_merchants_plan_room: >-
+    one asking and no stored field. Where it is set, a merchant's plan of the next period's handling hours reads
+    each product's units (what it handled, what waits for it, what buyers were priced out of and what a price
+    that stepped down gains) raised by 3,000 parts in a million, ceil(units x 1,003,000 / 1,000,000), before
+    they are turned into the product's block hours; 3,000 is the room the national opening paces its shops with.
+    A catalog that does not set the flag plans the units themselves
+  PER370_merchants_plan_held_back: >-
+    one asking and no stored field. Where it is set, a merchant's plan of the next period's handling hours adds,
+    for each product whose handling row is a block of more than one unit, one hour for each order after the first
+    that the product's household-goods market took at the close (each rung of each bid is an order): the hours
+    the offer holds back so that orders charged their block hours apart never take more than the shop holds. A
+    product with no household-goods market adds nothing. A catalog that does not set the flag plans the units'
+    hours alone
+  PER370_equipment_ordered_ahead: >-
+    one asking and no stored field. Where it is set, a purchase decision counts as not held the machines of a
+    process whose service its plan uses up in the next two periods: each of those periods the plan's batches are
+    taken from the process's installed cohorts in the order wear takes them, each cohort for its nameplate
+    (units x batches a unit a period) or the service it has left where that is less, a cohort not yet usable
+    that period left out; a cohort whose service is all taken ends and its units are counted once. The order
+    asks for them as for any gap, bounded by its ceiling, the buyer's free cash and its budget. A catalog that
+    does not set the flag counts every installed machine as held
+  PER370_limits_share_the_margin: >-
+    one asking and no stored field. Where it is set, the figure a maker's process gives for one of its inputs is
+    the input's quote times the receipts of a batch at the maker's posted price less the wages of a batch, over
+    what the batch's inputs cost at their quotes (the input at its quote, each other input at its cheapest
+    seller's posted price), rounded down; where that cost is nothing, the receipts less the wages over the units
+    of input a batch takes, rounded down. The limit is still never under the quote. A catalog that does not set
+    the flag gives the receipts less the wages and the other inputs at their cheapest, over the units of the
+    input a batch takes
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of
@@ -580,6 +680,16 @@ period_orders:
     wages (paying into a fund in the making and dues an employer collects; a member's own dues at the close come
     later); both are mutual aid; the orders have a digest of their own (domain babylon.period-orders.v1); the
     state's digest reads only what they change; empty orders close as the entry without orders, byte for byte
+  ADR323_withheld: >-
+    an order of hours withheld names a household's place at a workplace (its staffing member, whose terms are a
+    wage) and the share, 1 to 10000 basis points, of that member's hours on the rolls that it withholds, rounded
+    down; the hours offered are the rolls' less the withheld; withheld hours are never planned, attended, paid or
+    used, and the people stay on the rolls: the member rows keep the rolls' hours, so the resting price and the
+    restart's test do not act on withheld hours; the stop rule reads the offered hours, leaves the persons whose
+    hours were withheld (whole persons, rounded down) out of those it employs and raises its limit by them; the
+    restart does not count a workplace with hours withheld as quiet or busy in that close; its receipt has the
+    rolls' hours and the hours withheld; ordinary staffing still separates struck people as it separates anyone
+    whose workplace plans fewer hours
 
 # Households buy in tiers (O7, O8). A catalog without wants has none of this: no list, no record, today's bytes.
 household_tiers:

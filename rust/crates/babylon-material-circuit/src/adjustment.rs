@@ -5,6 +5,7 @@ mod policy;
 mod receipts;
 mod rest;
 mod restart;
+mod restart_wages;
 mod standing;
 
 pub(crate) use bound::{batches_within, bound_hiring, HiringBound};
@@ -16,7 +17,7 @@ pub(crate) use policy::{admit, asks, is_shared_service};
 pub use receipts::{
     AdjustmentReceipt, AdvanceReturnReceipt, DeliveryPaymentReceipt, GoodsOfferReceipt,
     HiringBoundReceipt, HiringLimit, OwnerSpareReceipt, PlaceMoveReceipt, RestartReceipt,
-    RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt, StopReceipt,
+    RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt, RestockSizingReceipt, StopReceipt,
 };
 pub(crate) use rest::resting_among;
 #[cfg(test)]
@@ -24,6 +25,6 @@ pub(crate) use rest::rests;
 pub(crate) use restart::restart_stopped;
 pub use restart::RESTART_QUIET_PERIODS;
 #[cfg(test)]
-pub(crate) use standing::{judge, SiteTest};
+pub(crate) use standing::{judge, judge_struck, SiteTest};
 pub(crate) use standing::{test_workplaces, StopRound};
 pub use standing::{StopHold, WorkplaceStanding, WorkplaceStandingRow};

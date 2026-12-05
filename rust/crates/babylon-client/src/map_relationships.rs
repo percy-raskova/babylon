@@ -1246,6 +1246,7 @@ mod tests {
                     observed_contexts: Vec::new(),
                     national_observed_contexts: Vec::new(),
                     process_attributions: Vec::new(),
+                    workplace_causes: Vec::new(),
                     provenance: Vec::new(),
                 }),
             }),

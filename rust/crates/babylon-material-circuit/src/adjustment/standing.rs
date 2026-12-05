@@ -194,6 +194,27 @@ pub(crate) fn judge(previous: StopHold, test: &SiteTest) -> Result<Verdict, Mate
     })
 }
 
+/// `judge` of a workplace whose people withheld hours this period (PF2): a struck workplace is not a stopped one.
+/// The persons struck, `struck` (hours withheld over the hours of a person, rounded down), are left out of those
+/// it employs, and any limit is raised by them, so the rule neither frees nor holds it on hours withheld.
+///
+/// # Errors
+/// `Arithmetic` when `struck` passes `employed`, or as `judge`.
+pub(crate) fn judge_struck(
+    previous: StopHold,
+    test: &SiteTest,
+    struck: u64,
+) -> Result<Verdict, MaterialCircuitError> {
+    let arithmetic = MaterialCircuitError::Arithmetic;
+    let employed = test.employed.checked_sub(struck).ok_or(arithmetic)?;
+    let verdict = judge(previous, &SiteTest { employed, ..*test })?;
+    let limit = verdict
+        .limit
+        .map(|limit| limit.checked_add(struck).ok_or(arithmetic))
+        .transpose()?;
+    Ok(Verdict { limit, ..verdict })
+}
+
 /// What the stop rule decided at one close.
 pub(crate) struct StopRound {
     /// What is remembered after it.
@@ -264,7 +285,7 @@ fn persons_by_site(
 }
 
 /// Test every workplace of the staffing state at the close of `period`, from the period's member labor
-/// receipts and the closed state's cash.
+/// receipts, the closed state's cash, and the hours withheld at each workplace (PF2).
 ///
 /// # Errors
 /// A circuit refusal for arithmetic or a workplace without an account; a staffing refusal for pools of one
@@ -276,6 +297,7 @@ pub(crate) fn test_workplaces(
     opening: &StaffingState,
     wages: &BTreeMap<SiteId, i128>,
     previous: &WorkplaceStanding,
+    withheld: &BTreeMap<SiteId, u64>,
 ) -> Result<StopRound, PlaceStaffingError> {
     let hours = hours_by_site(uses, period)?;
     let persons = persons_by_site(opening)?;
@@ -299,7 +321,13 @@ pub(crate) fn test_workplaces(
             hours_per_person,
             rate: wages.get(&site).copied().unwrap_or(0),
         };
-        let verdict = judge(previous.hold_of(site), &test)?;
+        let struck = match withheld.get(&site) {
+            Some(hours) => hours
+                .checked_div(hours_per_person)
+                .ok_or(MaterialCircuitError::Arithmetic)?,
+            None => 0,
+        };
+        let verdict = judge_struck(previous.hold_of(site), &test, struck)?;
         if let Some(limit) = verdict.limit {
             limits.insert(site, limit);
         }

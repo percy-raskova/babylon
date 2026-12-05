@@ -3420,6 +3420,7 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
                 .choose(&live)
                 .expect("a workplace that pays wages buys from and sells to other workplaces");
         }
+        strike.at_open(period, &live);
         let struck_now = striking && period >= from && period < from + length;
         let orders = struck_now.then(|| strike.orders(&live, period)).flatten();
         if let Err(error) =

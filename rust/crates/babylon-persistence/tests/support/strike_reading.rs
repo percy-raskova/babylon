@@ -41,6 +41,11 @@ struct Trade {
     employed: BTreeMap<SiteId, u64>,
 }
 
+fn short_good(good: GoodId) -> String {
+    let bytes = good.as_bytes();
+    format!("{:02x}{:02x}", bytes[0], bytes[1])
+}
+
 fn short(site: SiteId) -> String {
     let bytes = site.as_bytes();
     format!(
@@ -147,6 +152,74 @@ impl StrikeReading {
             withheld,
             ..PeriodOrders::none(period)
         })
+    }
+
+    /// Prints what the workplace opens the period with, once it is chosen: for each of its processes the batches
+    /// committed, its capacity, the hours its people offer and the batches they cover, and each stored input's
+    /// stock and the batches it covers.
+    pub fn at_open(&self, period: u64, live: &Session) {
+        let Some(struck) = &self.struck else {
+            return;
+        };
+        let (catalog, state) = (live.catalog(), live.material().state());
+        let hours: u64 = state
+            .labor
+            .iter()
+            .filter(|row| row.site_id == struck.site && row.period == state.period)
+            .map(|row| row.available)
+            .sum();
+        for output in catalog
+            .process_outputs
+            .iter()
+            .filter(|row| row.site_id == struck.site)
+        {
+            let process = output.process_id;
+            let committed: u64 = state
+                .production_commitments
+                .iter()
+                .filter(|row| row.process_id == process && row.period == state.period)
+                .map(|row| row.planned_batches)
+                .sum();
+            let capacity: u64 = state
+                .capacities
+                .iter()
+                .filter(|row| row.process_id == process && row.period == state.period)
+                .map(|row| row.available_batches)
+                .sum();
+            let labor = catalog
+                .labor_coefficients
+                .iter()
+                .find(|row| row.process_id == process)
+                .map_or(0, |row| row.quantity_per_batch);
+            let inputs: Vec<String> = catalog
+                .input_coefficients
+                .iter()
+                .filter(|row| row.process_id == process)
+                .map(|row| {
+                    let stock = state
+                        .inventory
+                        .iter()
+                        .find(|stock| {
+                            stock.site_id == struck.site
+                                && stock.good_id == row.good_id
+                                && stock.unit_id == row.unit_id
+                        })
+                        .map_or(0, |stock| stock.quantity);
+                    format!(
+                        "{}:{stock}/{}={}",
+                        short_good(row.good_id),
+                        row.quantity_per_batch,
+                        stock / row.quantity_per_batch.max(1)
+                    )
+                })
+                .collect();
+            println!(
+                "{TAG}-OPEN p{period} {} committed={committed} capacity={capacity} hours={hours} hour_batches={} | inputs {}",
+                short(struck.site),
+                hours / labor.max(1),
+                inputs.join(" ")
+            );
+        }
     }
 
     /// Prints the workplace's cash as a period closed, once it is chosen.
@@ -391,11 +464,16 @@ fn service_line(period: u64, site: SiteId, receipts: &MaterialTickReceipts) -> S
     let buyer = AccountId::Site(site);
     let (mut asked, mut admitted, mut performed, mut used, mut expired, mut paid) =
         (0_u64, 0_u64, 0_u64, 0_u64, 0_u64, 0_i128);
+    let mut by_good: BTreeMap<GoodId, (u64, u64, u64)> = BTreeMap::new();
     for row in receipts
         .service_performance
         .iter()
         .filter(|row| row.buyer == buyer)
     {
+        let good = by_good.entry(row.good_id).or_default();
+        good.0 += row.requested_quantity;
+        good.1 += row.admitted_quantity;
+        good.2 += row.performed_quantity;
         asked += row.requested_quantity;
         admitted += row.admitted_quantity;
         performed += row.performed_quantity;
@@ -403,9 +481,14 @@ fn service_line(period: u64, site: SiteId, receipts: &MaterialTickReceipts) -> S
         expired += row.expired_quantity;
         paid += i128::from(row.admitted_quantity) * row.unit_price.micro_units();
     }
+    let goods: Vec<String> = by_good
+        .iter()
+        .map(|(good, (a, b, c))| format!("{}:{a}/{b}/{c}", short_good(*good)))
+        .collect();
     format!(
-        "{TAG}-SERVICES p{period} {} | asked={asked} admitted={admitted} performed={performed} used={used} expired={expired} paid_dollars={}",
+        "{TAG}-SERVICES p{period} {} | asked={asked} admitted={admitted} performed={performed} used={used} expired={expired} paid_dollars={} | by good asked/admitted/performed {}",
         short(site),
-        paid / 1_000_000
+        paid / 1_000_000,
+        goods.join(" ")
     )
 }

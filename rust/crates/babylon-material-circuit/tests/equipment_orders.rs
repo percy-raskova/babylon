@@ -23,3 +23,9 @@ mod advance;
 
 #[path = "equipment_orders/fund.rs"]
 mod fund;
+
+#[path = "equipment_orders/at_opening.rs"]
+mod at_opening;
+
+#[path = "equipment_orders/ahead.rs"]
+mod ahead;

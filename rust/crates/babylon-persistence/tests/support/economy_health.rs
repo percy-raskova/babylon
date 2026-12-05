@@ -1585,9 +1585,11 @@ pub fn rules_record(bench: &BenchReceipts<'_>) -> Value {
                     RestartTest::Restarted => restarts[0] += 1,
                     RestartTest::Failed => restarts[1] += 1,
                     RestartTest::NoBuyer => restarts[2] += 1,
-                    RestartTest::NotTested => {}
+                    RestartTest::NotTested | RestartTest::WithoutCash => {}
                 }
-                restart_money += r.money.micro_units();
+                if r.test != RestartTest::WithoutCash {
+                    restart_money += r.money.micro_units();
+                }
             }
             AdjustmentReceipt::OwnerSpare(_) => owner_spare += 1,
             AdjustmentReceipt::GoodsOffer(r) => {
@@ -1699,7 +1701,7 @@ pub fn public_record(
                         RestartTest::Failed => restarts[at][0] += 1,
                         RestartTest::NoBuyer => restarts[at][1] += 1,
                         RestartTest::Restarted => restarts[at][2] += 1,
-                        RestartTest::NotTested => {}
+                        RestartTest::NotTested | RestartTest::WithoutCash => {}
                     }
                 }
             }

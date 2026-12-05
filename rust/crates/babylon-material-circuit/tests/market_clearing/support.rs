@@ -186,6 +186,10 @@ pub(crate) struct Fixture {
     pub wage_taxes: Vec<u16>,
     /// A household's bid for a need spends at most the posted cost of what it asks (PER-378).
     pub need_budget: bool,
+    /// The retailer plans its handling with room (PER-370).
+    pub plan_room: bool,
+    /// The retailer plans the hours its offer holds back (PER-370).
+    pub plan_held_back: bool,
 }
 
 /// The public account that takes the `row`th wage tax of a fixture.
@@ -219,6 +223,8 @@ impl Fixture {
             wage: None,
             wage_taxes: vec![],
             need_budget: false,
+            plan_room: false,
+            plan_held_back: false,
         }
     }
 
@@ -333,6 +339,14 @@ impl Fixture {
                     equipment_fund_before_payout: false,
                     restock_moves_to_other_makers: false,
                     public_budgets_spend_idle_cash: false,
+                    restart_reads_every_supplier: false,
+                    restart_prices_unoffered_input_free: false,
+                    owners_put_in_wages: false,
+                    equipment_on_order_at_opening: false,
+                    merchants_plan_room: self.plan_room,
+                    merchants_plan_held_back: self.plan_held_back,
+                    equipment_ordered_ahead: false,
+                    limits_share_the_margin: false,
                     restock_by_shares: false,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

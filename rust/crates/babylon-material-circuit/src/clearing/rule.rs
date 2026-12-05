@@ -10,6 +10,11 @@ use crate::{
 };
 use babylon_kernel::currency::Currency;
 
+/// The room a merchant plans its handling with where `merchants_plan_room` is asked, in parts in a million of the
+/// units it plans for: the room the national opening paces its shops with (`room_ppm` of the scenario's opening
+/// side file, which a test of the opening holds equal to it).
+pub const MERCHANTS_PLAN_ROOM_PPM: u64 = 3_000;
+
 /// The products that clear by price, in the order in which a buyer's purse reaches them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
@@ -93,6 +98,53 @@ pub struct MarketClearingPolicy {
     /// so no row is offered less than its amount. The funding offers the budget to the rows in their proportions,
     /// as far as the account's cash pays. No stored field is added. `false` keeps the budgets and bytes.
     pub public_budgets_spend_idle_cash: bool,
+    /// The restart's test of inputs reads every supplier (PER-370): a stopped workplace's input can be had from any
+    /// of the suppliers its restocking rows name, each counted for the stock it holds and for what it plans to make
+    /// less what its other buyers took, and a supplier that neither holds nor makes it counts for nothing instead
+    /// of failing the test; a service's idle provider likewise counts for nothing. `false` reads a good's first
+    /// restocking row alone, fails on an idle supplier, and keeps bytes.
+    pub restart_reads_every_supplier: bool,
+    /// The restart prices an input nobody offers at nothing (PER-370): a batch's cost counts an input that has no
+    /// restocking row and no offer anywhere (a resource deposit) as free, so a maker that draws on one is tested
+    /// for restart like every other. `false` leaves such a maker untested and keeps bytes.
+    pub restart_prices_unoffered_input_free: bool,
+    /// Owners put in the wages of a workplace without cash (PER-370), where the restart is asked: at the close, a
+    /// maker that holds under one dollar, holds the stocked inputs of at least one batch and turned buyers away at
+    /// its quote, and that the restart did not test, gets from the holder of its ownership claim, out of what is
+    /// left of the owner's spare after the restart, the wages of the hours its plan asks for the next period that
+    /// its inputs on hand can use, less its cash. It is capital put in, as the restart's is: never paid back,
+    /// never earnings, no new claim. An owner whose spare does not cover it puts in nothing. `false` keeps bytes.
+    pub owners_put_in_wages: bool,
+    /// The opening has machines on order (PER-370): each process that buys machines opens with the order the
+    /// purchase decision would place before the first period for the machines whose service its opening plan
+    /// uses up in that period, under the identity of period 0, on the terms the policy asks of every equipment
+    /// order (its ceiling, the buyer's free cash, its maker, and the money at the order). Read only when the
+    /// opening is compiled. `false` opens with no order and keeps bytes.
+    pub equipment_on_order_at_opening: bool,
+    /// A merchant plans its next period's handling with room (PER-370): each product's units, what it handled
+    /// and what buyers were priced out of, are raised by `MERCHANTS_PLAN_ROOM_PPM` parts in a million, rounded up,
+    /// before they are turned into hours, as the national opening paces its shops. `false` plans the units
+    /// themselves and keeps bytes.
+    pub merchants_plan_room: bool,
+    /// A merchant plans the hours its offer holds back (PER-370): beside the hours of a product handled in blocks
+    /// of more than one unit, one hour for each order after the first that the product's household-goods market
+    /// of the closed period took (a rung of a bid is an order), since the offer holds those hours back so that
+    /// orders charged apart never take more than the shop holds. `false` plans the units' hours alone and keeps
+    /// bytes.
+    pub merchants_plan_held_back: bool,
+    /// Machines are ordered ahead (PER-370): a purchase decision counts the machines whose service the process's
+    /// plan uses up within the next two periods, its cohorts taken in the order wear takes them, as not held, so
+    /// it orders them before they end, on the terms of any order (its ceiling, the buyer's free cash and its
+    /// budget). `false` orders a machine once it has ended and keeps bytes.
+    pub equipment_ordered_ahead: bool,
+    /// A maker's limits share one batch's margin (PER-370): the highest price a maker pays for an input is the
+    /// input's quote times what a batch earns at its posted price less its wages, over what the batch's inputs cost
+    /// at their quotes (the input at the quote it is bid at, each other input at its cheapest seller's), rounded
+    /// down, so its limits for all the inputs of a batch together never pass what the batch earns less its wages;
+    /// where the inputs all cost nothing, what the batch earns less its wages over its units of input. A limit is
+    /// still never under the quote. `false` leaves each input the whole margin the other inputs leave at their
+    /// quotes and keeps bytes.
+    pub limits_share_the_margin: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

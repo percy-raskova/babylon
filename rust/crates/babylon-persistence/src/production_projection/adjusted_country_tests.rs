@@ -1,10 +1,13 @@
 //! The observer's period-lifecycle reader over periods of the adjusted country made in memory: no PostgreSQL.
 use super::history::OrderHistory;
 use super::lifecycle;
+use super::ProductionProjectionError;
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::economic_content::EconomicContentAdmission;
 use crate::identity::CampaignId;
 use crate::material_runtime::MaterialRuntimeFoundation;
+use crate::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
+use crate::production_observation::ProductionSnapshot;
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_kernel::content_digest;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
@@ -84,10 +87,47 @@ fn the_reader_admits_the_adjusted_country() {
     }
 }
 
+/// What the live session does with a period's projection after it is built: it attaches the observed contexts,
+/// then validates the evidence the client hashes (`production_evidence_digest`, with the period as the resolve
+/// tick). The first step that refuses, named; `None` where every step admits the period.
+fn evidence_refusal(
+    admission: &EconomicContentAdmission,
+    period: u64,
+    projected: Result<ProductionSnapshot, ProductionProjectionError>,
+) -> Option<String> {
+    let mut production = match projected {
+        Ok(production) => production,
+        Err(error) => return Some(format!("projection {error:?}")),
+    };
+    if let Err(error) = super::context::attach_observed_context(
+        admission,
+        ObserverVisibility::FullObserver,
+        &mut production,
+    ) {
+        return Some(format!("attribution {error:?}"));
+    }
+    let mut snapshot = ObserverEconomySnapshot {
+        campaign_id: "adjusted/national-lifecycle".to_owned(),
+        resolve_tick: period,
+        foundation_digest: String::new(),
+        nominal_world_hash: None,
+        tick_content_hash: None,
+        envelope_digest: None,
+        visibility: ObserverVisibility::FullObserver,
+        counties: Vec::new(),
+        production: Some(production),
+    };
+    snapshot
+        .production_evidence_digest()
+        .err()
+        .map(|error| format!("evidence {error:?}"))
+}
+
 /// The observer reads every committed period of the adjusted country as the live session's progress reads it:
 /// the period reader, the order history it records, then the whole current projection from the admission's view
-/// and catalog, every stage from the metadata to the freight. A projection that refuses is named with its period
-/// and its error, and the next period is still read; set `BABYLON_TIMINGS=1` to see the refusing stage.
+/// and catalog, every stage from the metadata to the freight, the observed contexts and the evidence the client
+/// validates. A period that refuses is named with its step and error, and the next period is still read; set
+/// `BABYLON_TIMINGS=1` to see the refusing stage or evidence family.
 /// `BABYLON_LIFECYCLE_PERIODS` sets how many periods (two unless set).
 #[test]
 #[ignore = "PER-371: the adjusted country in memory, two foundations and a minute or more a period"]
@@ -134,9 +174,9 @@ fn the_observer_projects_the_adjusted_country() {
             Some((&receipts, digest)),
             &history,
         );
-        if let Err(error) = projected {
-            eprintln!("OBSERVER-REFUSED period {period}: {error:?}");
-            refused.push((period, error));
+        if let Some(refusal) = evidence_refusal(&admission, period, projected) {
+            eprintln!("OBSERVER-REFUSED period {period}: {refusal}");
+            refused.push((period, refusal));
         } else {
             eprintln!("OBSERVER-READ period {period}");
         }

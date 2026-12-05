@@ -1390,6 +1390,10 @@ attribution rows arrive with the code, not before. The numbers stay in the scena
   Tax receipts and the county's cash need not be: relief paid to different households is spent
   differently, and that changes what the county collects. The difference is a result to report, not
   an error.
+  Where public budgets follow their receipts (PER-380), the close sets the spending limit from the
+  county's own receipts and cash, so it matches the no-contact run in every period where those still
+  match, and its difference after that is reported with them. The review still has no say in it.
+  (PER-371)
 - The City PD: its payroll is its positions times a period's hours times the wage. The grant of the
   workplace that employs the force is never smaller than that payroll. Every line, grant and worker
   is what it was before.

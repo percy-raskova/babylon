@@ -145,7 +145,10 @@ fn restart_receipt_rows(restart: &RestartReceipt, rows: &mut Rows) {
             human_numbers::currency(restart.batch_cost.micro_units()),
         ));
     }
-    if matches!(restart.test, RestartTest::Restarted | RestartTest::WithoutCash) {
+    if matches!(
+        restart.test,
+        RestartTest::Restarted | RestartTest::WithoutCash
+    ) {
         rows.push((
             "Owner put in".to_owned(),
             human_numbers::currency(restart.money.micro_units()),

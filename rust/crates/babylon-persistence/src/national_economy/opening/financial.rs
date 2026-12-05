@@ -330,13 +330,7 @@ fn ownership(
         }
     }
     for (owner, share) in remote {
-        private_claims(
-            builder,
-            actor,
-            FinancialDomainId::detailed(owner),
-            share,
-            private_owners,
-        )?;
+        remote_owners_claims(builder, actor, owner, share, private_owners)?;
     }
     let cash_floor = payroll(builder, actor)?;
     let site = builder
@@ -484,6 +478,33 @@ fn private_owners(builder: &Builder<'_>) -> Result<PrivateOwners> {
     Ok(by_location)
 }
 
+/// The claims a place's owners hold across a border: a place abroad, or a county held as one domain, through its
+/// one domain; a county split among catchment domains through the owners of all of them, by their households.
+fn remote_owners_claims(
+    builder: &mut Builder<'_>,
+    actor: &ActorContext,
+    owner: EconomicLocation,
+    total_shares: u64,
+    private_owners: &PrivateOwners,
+) -> Result<()> {
+    let detailed = FinancialDomainId::detailed(owner);
+    if private_owners.contains_key(&detailed) || !matches!(owner, EconomicLocation::County(_)) {
+        return private_claims(builder, actor, detailed, total_shares, private_owners);
+    }
+    let mut recipients: Vec<_> = private_owners
+        .iter()
+        .filter(|(domain, _)| domain.location == owner)
+        .flat_map(|(_, rows)| rows.iter().copied())
+        .collect();
+    if recipients.is_empty() {
+        return Err(NationalOpeningError::Grain(
+            NationalGrainError::MissingOwnerBudget(detailed),
+        ));
+    }
+    recipients.sort_unstable_by_key(|row| row.0);
+    claims_among(builder, actor, &recipients, total_shares)
+}
+
 fn private_claims(
     builder: &mut Builder<'_>,
     actor: &ActorContext,
@@ -496,6 +517,16 @@ fn private_claims(
         .ok_or(NationalOpeningError::Grain(
             NationalGrainError::MissingOwnerBudget(location),
         ))?;
+    claims_among(builder, actor, recipients, total_shares)
+}
+
+/// `total_shares` of the actor's workplace apportioned among owning households by their households.
+fn claims_among(
+    builder: &mut Builder<'_>,
+    actor: &ActorContext,
+    recipients: &[(FinalDemandPrincipalId, u64)],
+    total_shares: u64,
+) -> Result<()> {
     let weights: Vec<_> = recipients.iter().map(|row| row.1).collect();
     let shares = crate::national_resident_allocation::apportion(total_shares, &weights)
         .map_err(NationalOpeningError::Workforce)?;

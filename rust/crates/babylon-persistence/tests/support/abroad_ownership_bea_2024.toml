@@ -1,0 +1,678 @@
+# The ownership table abroad from data (PER-378), read by `tests/national_world_reading.rs` under
+# `WORLD_OWNERSHIP=bea`. Not shipped.
+#
+# Data: BEA direct investment positions on a historical-cost basis, 2024, millions of dollars, fetched from
+# bea.gov 2026-12-05 into babylon-data/bea/international/:
+#   usdia-positionbyaccountforselectedcountries-2020-2024.xlsx (US position abroad by host country; total
+#   6,826,786), and fdius-ubo-fp-country-2020-2024.xlsx (foreign position in the US by country of ultimate
+#   beneficial owner; total 5,707,721, of which 165,140 is owned by the US itself and left out). GDP is World Bank
+#   NY.GDP.MKTP.CD 2024 (snapshot of 2026-09-20). Countries go to regions by
+#   international_counterpart_reference_2024 (Bermuda with remaining Europe, Turkey and Egypt with West Asia and
+#   North Africa). BEA's "Europe, Other" in the owner table goes with the European Union, and its "Africa, Other"
+#   in the host table with Sub-Saharan Africa: BEA does not split them.
+#
+# Guesses:
+#   1. A share is the position over three times the issuer's GDP (a capital-output ratio of 3). BEA positions are
+#      book values; this is the denominator that turns them into a fraction of the issuer's workplaces.
+#   2. Every private trade carries the same share: BEA's country tables do not split by industry.
+#   3. The US owners are the ten counties whose private workplaces open with the most cash, each by that cash.
+#      BEA says nothing about which US owners hold the claims.
+#   4. Host-country positions follow the first foreign affiliate: the Netherlands, Luxembourg, Ireland, the UK,
+#      Bermuda and the UK Caribbean islands hold holding companies whose own workplaces are elsewhere, so the
+#      European Union, remaining Europe and Latin America read high and the regions behind them low.
+# Income is not wired, it follows from the shares. BEA's 2024 income: US investment abroad 601.9 billion
+# (no country split in these files), foreign investment in the US 310.9 billion.
+
+# Counties' owners abroad: each region's US direct investment position (BEA, 2024) over three times its GDP,
+# split among the ten owner counties by their private workplaces' opening cash.
+[[abroad.ownership]]
+issuer = "foreign:canada"
+owner = "county:06037"
+share_bps = 125
+
+[[abroad.ownership]]
+issuer = "foreign:canada"
+owner = "county:06085"
+share_bps = 102
+
+[[abroad.ownership]]
+issuer = "foreign:canada"
+owner = "county:06065"
+share_bps = 72
+
+[[abroad.ownership]]
+issuer = "foreign:canada"
+owner = "county:12071"
+share_bps = 63
+
+[[abroad.ownership]]
+issuer = "foreign:canada"
+owner = "county:12086"
+share_bps = 62
+
+[[abroad.ownership]]
+issuer = "foreign:canada"
+owner = "county:25017"
+share_bps = 61
+
+[[abroad.ownership]]
+issuer = "foreign:canada"
+owner = "county:13135"
+share_bps = 50
+
+[[abroad.ownership]]
+issuer = "foreign:canada"
+owner = "county:48215"
+share_bps = 47
+
+[[abroad.ownership]]
+issuer = "foreign:canada"
+owner = "county:34003"
+share_bps = 47
+
+[[abroad.ownership]]
+issuer = "foreign:canada"
+owner = "county:06067"
+share_bps = 46
+
+[[abroad.ownership]]
+issuer = "foreign:china"
+owner = "county:06037"
+share_bps = 4
+
+[[abroad.ownership]]
+issuer = "foreign:china"
+owner = "county:06085"
+share_bps = 3
+
+[[abroad.ownership]]
+issuer = "foreign:china"
+owner = "county:06065"
+share_bps = 2
+
+[[abroad.ownership]]
+issuer = "foreign:china"
+owner = "county:12071"
+share_bps = 2
+
+[[abroad.ownership]]
+issuer = "foreign:china"
+owner = "county:12086"
+share_bps = 2
+
+[[abroad.ownership]]
+issuer = "foreign:china"
+owner = "county:25017"
+share_bps = 2
+
+[[abroad.ownership]]
+issuer = "foreign:china"
+owner = "county:13135"
+share_bps = 2
+
+[[abroad.ownership]]
+issuer = "foreign:china"
+owner = "county:48215"
+share_bps = 2
+
+[[abroad.ownership]]
+issuer = "foreign:china"
+owner = "county:34003"
+share_bps = 2
+
+[[abroad.ownership]]
+issuer = "foreign:china"
+owner = "county:06067"
+share_bps = 1
+
+[[abroad.ownership]]
+issuer = "foreign:european_union"
+owner = "county:06037"
+share_bps = 85
+
+[[abroad.ownership]]
+issuer = "foreign:european_union"
+owner = "county:06085"
+share_bps = 69
+
+[[abroad.ownership]]
+issuer = "foreign:european_union"
+owner = "county:06065"
+share_bps = 49
+
+[[abroad.ownership]]
+issuer = "foreign:european_union"
+owner = "county:12071"
+share_bps = 42
+
+[[abroad.ownership]]
+issuer = "foreign:european_union"
+owner = "county:12086"
+share_bps = 42
+
+[[abroad.ownership]]
+issuer = "foreign:european_union"
+owner = "county:25017"
+share_bps = 41
+
+[[abroad.ownership]]
+issuer = "foreign:european_union"
+owner = "county:13135"
+share_bps = 34
+
+[[abroad.ownership]]
+issuer = "foreign:european_union"
+owner = "county:48215"
+share_bps = 31
+
+[[abroad.ownership]]
+issuer = "foreign:european_union"
+owner = "county:34003"
+share_bps = 31
+
+[[abroad.ownership]]
+issuer = "foreign:european_union"
+owner = "county:06067"
+share_bps = 31
+
+[[abroad.ownership]]
+issuer = "foreign:india"
+owner = "county:06037"
+share_bps = 10
+
+[[abroad.ownership]]
+issuer = "foreign:india"
+owner = "county:06085"
+share_bps = 8
+
+[[abroad.ownership]]
+issuer = "foreign:india"
+owner = "county:06065"
+share_bps = 5
+
+[[abroad.ownership]]
+issuer = "foreign:india"
+owner = "county:12071"
+share_bps = 5
+
+[[abroad.ownership]]
+issuer = "foreign:india"
+owner = "county:12086"
+share_bps = 5
+
+[[abroad.ownership]]
+issuer = "foreign:india"
+owner = "county:25017"
+share_bps = 5
+
+[[abroad.ownership]]
+issuer = "foreign:india"
+owner = "county:13135"
+share_bps = 4
+
+[[abroad.ownership]]
+issuer = "foreign:india"
+owner = "county:48215"
+share_bps = 4
+
+[[abroad.ownership]]
+issuer = "foreign:india"
+owner = "county:34003"
+share_bps = 3
+
+[[abroad.ownership]]
+issuer = "foreign:india"
+owner = "county:06067"
+share_bps = 3
+
+[[abroad.ownership]]
+issuer = "foreign:japan"
+owner = "county:06037"
+share_bps = 9
+
+[[abroad.ownership]]
+issuer = "foreign:japan"
+owner = "county:06085"
+share_bps = 7
+
+[[abroad.ownership]]
+issuer = "foreign:japan"
+owner = "county:06065"
+share_bps = 5
+
+[[abroad.ownership]]
+issuer = "foreign:japan"
+owner = "county:12071"
+share_bps = 4
+
+[[abroad.ownership]]
+issuer = "foreign:japan"
+owner = "county:12086"
+share_bps = 4
+
+[[abroad.ownership]]
+issuer = "foreign:japan"
+owner = "county:25017"
+share_bps = 4
+
+[[abroad.ownership]]
+issuer = "foreign:japan"
+owner = "county:13135"
+share_bps = 4
+
+[[abroad.ownership]]
+issuer = "foreign:japan"
+owner = "county:48215"
+share_bps = 3
+
+[[abroad.ownership]]
+issuer = "foreign:japan"
+owner = "county:34003"
+share_bps = 3
+
+[[abroad.ownership]]
+issuer = "foreign:japan"
+owner = "county:06067"
+share_bps = 3
+
+[[abroad.ownership]]
+issuer = "foreign:latin_america_caribbean"
+owner = "county:06037"
+share_bps = 90
+
+[[abroad.ownership]]
+issuer = "foreign:latin_america_caribbean"
+owner = "county:06085"
+share_bps = 73
+
+[[abroad.ownership]]
+issuer = "foreign:latin_america_caribbean"
+owner = "county:06065"
+share_bps = 52
+
+[[abroad.ownership]]
+issuer = "foreign:latin_america_caribbean"
+owner = "county:12071"
+share_bps = 45
+
+[[abroad.ownership]]
+issuer = "foreign:latin_america_caribbean"
+owner = "county:12086"
+share_bps = 44
+
+[[abroad.ownership]]
+issuer = "foreign:latin_america_caribbean"
+owner = "county:25017"
+share_bps = 44
+
+[[abroad.ownership]]
+issuer = "foreign:latin_america_caribbean"
+owner = "county:13135"
+share_bps = 36
+
+[[abroad.ownership]]
+issuer = "foreign:latin_america_caribbean"
+owner = "county:48215"
+share_bps = 34
+
+[[abroad.ownership]]
+issuer = "foreign:latin_america_caribbean"
+owner = "county:34003"
+share_bps = 33
+
+[[abroad.ownership]]
+issuer = "foreign:latin_america_caribbean"
+owner = "county:06067"
+share_bps = 33
+
+[[abroad.ownership]]
+issuer = "foreign:mexico"
+owner = "county:06037"
+share_bps = 54
+
+[[abroad.ownership]]
+issuer = "foreign:mexico"
+owner = "county:06085"
+share_bps = 44
+
+[[abroad.ownership]]
+issuer = "foreign:mexico"
+owner = "county:06065"
+share_bps = 31
+
+[[abroad.ownership]]
+issuer = "foreign:mexico"
+owner = "county:12071"
+share_bps = 27
+
+[[abroad.ownership]]
+issuer = "foreign:mexico"
+owner = "county:12086"
+share_bps = 26
+
+[[abroad.ownership]]
+issuer = "foreign:mexico"
+owner = "county:25017"
+share_bps = 26
+
+[[abroad.ownership]]
+issuer = "foreign:mexico"
+owner = "county:13135"
+share_bps = 22
+
+[[abroad.ownership]]
+issuer = "foreign:mexico"
+owner = "county:48215"
+share_bps = 20
+
+[[abroad.ownership]]
+issuer = "foreign:mexico"
+owner = "county:34003"
+share_bps = 20
+
+[[abroad.ownership]]
+issuer = "foreign:mexico"
+owner = "county:06067"
+share_bps = 20
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_asia_pacific"
+owner = "county:06037"
+share_bps = 56
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_asia_pacific"
+owner = "county:06085"
+share_bps = 45
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_asia_pacific"
+owner = "county:06065"
+share_bps = 32
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_asia_pacific"
+owner = "county:12071"
+share_bps = 28
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_asia_pacific"
+owner = "county:12086"
+share_bps = 27
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_asia_pacific"
+owner = "county:25017"
+share_bps = 27
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_asia_pacific"
+owner = "county:13135"
+share_bps = 22
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_asia_pacific"
+owner = "county:48215"
+share_bps = 21
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_asia_pacific"
+owner = "county:34003"
+share_bps = 21
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_asia_pacific"
+owner = "county:06067"
+share_bps = 21
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_europe"
+owner = "county:06037"
+share_bps = 167
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_europe"
+owner = "county:06085"
+share_bps = 137
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_europe"
+owner = "county:06065"
+share_bps = 97
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_europe"
+owner = "county:12071"
+share_bps = 84
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_europe"
+owner = "county:12086"
+share_bps = 82
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_europe"
+owner = "county:25017"
+share_bps = 81
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_europe"
+owner = "county:13135"
+share_bps = 67
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_europe"
+owner = "county:48215"
+share_bps = 62
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_europe"
+owner = "county:34003"
+share_bps = 62
+
+[[abroad.ownership]]
+issuer = "foreign:remaining_europe"
+owner = "county:06067"
+share_bps = 62
+
+[[abroad.ownership]]
+issuer = "foreign:russia"
+owner = "county:06037"
+share_bps = 2
+
+[[abroad.ownership]]
+issuer = "foreign:russia"
+owner = "county:06085"
+share_bps = 1
+
+[[abroad.ownership]]
+issuer = "foreign:russia"
+owner = "county:06065"
+share_bps = 1
+
+[[abroad.ownership]]
+issuer = "foreign:russia"
+owner = "county:12071"
+share_bps = 1
+
+[[abroad.ownership]]
+issuer = "foreign:russia"
+owner = "county:12086"
+share_bps = 1
+
+[[abroad.ownership]]
+issuer = "foreign:russia"
+owner = "county:25017"
+share_bps = 1
+
+[[abroad.ownership]]
+issuer = "foreign:russia"
+owner = "county:13135"
+share_bps = 1
+
+[[abroad.ownership]]
+issuer = "foreign:russia"
+owner = "county:48215"
+share_bps = 1
+
+[[abroad.ownership]]
+issuer = "foreign:russia"
+owner = "county:34003"
+share_bps = 1
+
+[[abroad.ownership]]
+issuer = "foreign:sub_saharan_africa"
+owner = "county:06037"
+share_bps = 11
+
+[[abroad.ownership]]
+issuer = "foreign:sub_saharan_africa"
+owner = "county:06085"
+share_bps = 9
+
+[[abroad.ownership]]
+issuer = "foreign:sub_saharan_africa"
+owner = "county:06065"
+share_bps = 7
+
+[[abroad.ownership]]
+issuer = "foreign:sub_saharan_africa"
+owner = "county:12071"
+share_bps = 6
+
+[[abroad.ownership]]
+issuer = "foreign:sub_saharan_africa"
+owner = "county:12086"
+share_bps = 6
+
+[[abroad.ownership]]
+issuer = "foreign:sub_saharan_africa"
+owner = "county:25017"
+share_bps = 5
+
+[[abroad.ownership]]
+issuer = "foreign:sub_saharan_africa"
+owner = "county:13135"
+share_bps = 5
+
+[[abroad.ownership]]
+issuer = "foreign:sub_saharan_africa"
+owner = "county:48215"
+share_bps = 4
+
+[[abroad.ownership]]
+issuer = "foreign:sub_saharan_africa"
+owner = "county:34003"
+share_bps = 4
+
+[[abroad.ownership]]
+issuer = "foreign:sub_saharan_africa"
+owner = "county:06067"
+share_bps = 4
+
+[[abroad.ownership]]
+issuer = "foreign:west_asia_north_africa"
+owner = "county:06037"
+share_bps = 11
+
+[[abroad.ownership]]
+issuer = "foreign:west_asia_north_africa"
+owner = "county:06085"
+share_bps = 9
+
+[[abroad.ownership]]
+issuer = "foreign:west_asia_north_africa"
+owner = "county:06065"
+share_bps = 6
+
+[[abroad.ownership]]
+issuer = "foreign:west_asia_north_africa"
+owner = "county:12071"
+share_bps = 6
+
+[[abroad.ownership]]
+issuer = "foreign:west_asia_north_africa"
+owner = "county:12086"
+share_bps = 6
+
+[[abroad.ownership]]
+issuer = "foreign:west_asia_north_africa"
+owner = "county:25017"
+share_bps = 5
+
+[[abroad.ownership]]
+issuer = "foreign:west_asia_north_africa"
+owner = "county:13135"
+share_bps = 4
+
+[[abroad.ownership]]
+issuer = "foreign:west_asia_north_africa"
+owner = "county:48215"
+share_bps = 4
+
+[[abroad.ownership]]
+issuer = "foreign:west_asia_north_africa"
+owner = "county:34003"
+share_bps = 4
+
+[[abroad.ownership]]
+issuer = "foreign:west_asia_north_africa"
+owner = "county:06067"
+share_bps = 4
+
+# Owners abroad in the counties: each region's ultimate owners' position in the US (BEA, 2024) over three
+# times US GDP.
+[[abroad.ownership]]
+issuer = "counties"
+owner = "foreign:canada"
+share_bps = 92
+
+[[abroad.ownership]]
+issuer = "counties"
+owner = "foreign:china"
+share_bps = 5
+
+[[abroad.ownership]]
+issuer = "counties"
+owner = "foreign:european_union"
+share_bps = 251
+
+[[abroad.ownership]]
+issuer = "counties"
+owner = "foreign:india"
+share_bps = 2
+
+[[abroad.ownership]]
+issuer = "counties"
+owner = "foreign:japan"
+share_bps = 93
+
+[[abroad.ownership]]
+issuer = "counties"
+owner = "foreign:latin_america_caribbean"
+share_bps = 15
+
+[[abroad.ownership]]
+issuer = "counties"
+owner = "foreign:mexico"
+share_bps = 7
+
+[[abroad.ownership]]
+issuer = "counties"
+owner = "foreign:remaining_asia_pacific"
+share_bps = 37
+
+[[abroad.ownership]]
+issuer = "counties"
+owner = "foreign:remaining_europe"
+share_bps = 117
+
+[[abroad.ownership]]
+issuer = "counties"
+owner = "foreign:sub_saharan_africa"
+share_bps = 1
+
+[[abroad.ownership]]
+issuer = "counties"
+owner = "foreign:west_asia_north_africa"
+share_bps = 10

@@ -7,7 +7,8 @@
 //! `WORLD_OUT` names a file for the print; without it the print goes to standard output. `WORLD_ABROAD_OWNERS=on`
 //! turns on the experiment switch `[abroad] owning_class`; `WORLD_PERIPHERY=on` turns on `[abroad.periphery_technique]`
 //! with the designed table `PERIPHERY` below; `WORLD_OWNERSHIP=on` adds the designed table `OWNERSHIP` below
-//! (`[[abroad.ownership]]`).
+//! (`[[abroad.ownership]]`), `WORLD_OWNERSHIP=bea` the table from BEA's positions
+//! (`support/abroad_ownership_bea_2024.toml`).
 //!
 //! `cargo test --release -p babylon-persistence --test national_world_reading -- --ignored --nocapture`
 #[path = "support/world_reading.rs"]
@@ -36,6 +37,8 @@ const REBUILT: &[u8] =
     include_bytes!("../../../../content/scenarios/national-rebuilt/defines.toml");
 const OPENING_CUSTOM: &[u8] =
     include_bytes!("../../../../content/scenarios/national-rebuilt/opening-custom.toml");
+/// The ownership table abroad from BEA's 2024 positions; the file says what is data and what is a guess.
+const OWNERSHIP_BEA: &[u8] = include_bytes!("support/abroad_ownership_bea_2024.toml");
 
 /// The periphery table from data, except its labour share. Output per worker is each region's GDP over its
 /// population against the United States' (World Bank NY.GDP.MKTP.CD and SP.POP.TOTL, 2024, current US dollars,
@@ -165,10 +168,13 @@ fn read_the_world_economy_by_economy_on_the_tick() {
     if periphery {
         defines.extend_from_slice(PERIPHERY);
     }
-    let ownership = std::env::var("WORLD_OWNERSHIP").is_ok_and(|v| v == "on");
-    if ownership {
-        defines.extend_from_slice(OWNERSHIP);
+    let ownership = std::env::var("WORLD_OWNERSHIP").unwrap_or_default();
+    match ownership.as_str() {
+        "on" => defines.extend_from_slice(OWNERSHIP),
+        "bea" => defines.extend_from_slice(OWNERSHIP_BEA),
+        _ => {}
     }
+    let ownership = !ownership.is_empty() && ownership != "off";
     let which = [
         (owners, "owners"),
         (periphery, "periphery"),

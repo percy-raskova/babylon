@@ -220,6 +220,12 @@ pub use production_projection::households::{
     ProductionHouseholdKind, ProductionHouseholdServiceAccount,
 };
 
+pub use production_projection::causes::{
+    ProductionHiringCut, ProductionHiringLimit, ProductionInputShort, ProductionPlanFall,
+    ProductionRestartCause, ProductionRestartOutcome, ProductionServiceFall, ProductionStopCause,
+    ProductionWorkplaceCause,
+};
+
 pub use production_projection::prices::{
     CompletedGoodsPrice, GoodsPriceBasis, GoodsPriceReason, ProductionGoodsPriceAccount,
 };

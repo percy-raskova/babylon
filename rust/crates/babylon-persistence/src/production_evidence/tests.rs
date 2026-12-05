@@ -30,6 +30,7 @@ use crate::production_observation::ProductionStaffingAccount;
 use crate::production_projection;
 use crate::production_projection::staffing;
 use crate::runtime;
+use crate::CompletedHouseholdBalance;
 use crate::GoodsPriceBasis;
 use crate::GoodsPriceReason;
 use crate::ProductionHouseholdKind;
@@ -444,6 +445,35 @@ fn collective_resident_goods_preserve_person_needs_without_inventing_households(
     household.kind = ProductionHouseholdKind::CollectiveResidence;
     household.household_count = 0;
     assert!(observation.production_evidence_digest().is_ok());
+}
+
+fn household_balance(observation: &mut ObserverEconomySnapshot) -> &mut CompletedHouseholdBalance {
+    observation
+        .production
+        .as_mut()
+        .expect("the fixture set the optional field before this borrow")
+        .household_accounts[0]
+        .completed
+        .as_mut()
+        .expect("the fixture set the optional field before this borrow")
+}
+
+#[test]
+fn a_unit_asked_of_two_sellers_passes_the_need_once_asked_but_not_once_admitted() {
+    let mut observation = full_disclosure();
+    // Four desired: the unit the first seller could not sell is asked again of the next, five asked in all.
+    let balance = household_balance(&mut observation);
+    assert_eq!((balance.desired, balance.requested), (4, 4));
+    balance.requested = 5;
+    assert!(observation.production_evidence_digest().is_ok());
+    // Five admitted of a need of four counts a unit twice.
+    let balance = household_balance(&mut observation);
+    balance.admitted = 5;
+    balance.expired = 2;
+    assert_eq!(
+        observation.production_evidence_digest(),
+        Err(ProductionEvidenceError::InvalidIdentity)
+    );
 }
 
 #[test]

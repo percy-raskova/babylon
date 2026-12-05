@@ -137,6 +137,12 @@ pub struct MarketClearingPolicy {
     /// it orders them before they end, on the terms of any order (its ceiling, the buyer's free cash and its
     /// budget). `false` orders a machine once it has ended and keeps bytes.
     pub equipment_ordered_ahead: bool,
+    /// Services follow the hours worked (PER-395): a workplace whose people withheld hours this period (PF2) asks
+    /// its service providers only for the share of its requirement that the hours it kept can use, its
+    /// requirement times its hours kept over its hours on the rolls, rounded down, so it does not pay for services
+    /// that no one is at work to use. A workplace with no hours withheld asks for its whole requirement. `false`
+    /// asks for the whole requirement and keeps bytes.
+    pub services_follow_hours_worked: bool,
     /// A maker's limits share one batch's margin (PER-370): the highest price a maker pays for an input is the
     /// input's quote times what a batch earns at its posted price less its wages, over what the batch's inputs cost
     /// at their quotes (the input at the quote it is bid at, each other input at its cheapest seller's), rounded

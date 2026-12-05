@@ -302,6 +302,7 @@ impl Restock {
                     merchants_plan_room: false,
                     merchants_plan_held_back: false,
                     equipment_ordered_ahead: false,
+                    services_follow_hours_worked: false,
                     limits_share_the_margin: false,
                     restock_by_shares: self.by_shares,
                     household_shares: Vec::new(),

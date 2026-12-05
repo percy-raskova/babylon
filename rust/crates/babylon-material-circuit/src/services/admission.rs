@@ -598,6 +598,51 @@ fn household_share(custom: &mut SharedCustom, request: &Request, usable: i128) -
         .micro_units())
 }
 
+/// What a request asks once it follows the hours its workplace kept: `floor(asked x kept / rolls)`; the whole ask
+/// where nothing is on the rolls.
+///
+/// # Errors
+/// `Arithmetic` when the result does not fit.
+pub(crate) fn kept_share(asked: u64, (kept, rolls): (u64, u64)) -> Result<u64> {
+    if rolls == 0 {
+        return Ok(asked);
+    }
+    let share = u128::from(asked)
+        .checked_mul(u128::from(kept.min(rolls)))
+        .ok_or(MaterialCircuitError::Arithmetic)?
+        / u128::from(rolls);
+    u64::try_from(share).map_err(|_| MaterialCircuitError::Arithmetic)
+}
+
+/// Services follow the hours worked (PER-395): where the market policy asks, each request of a workplace whose
+/// people withheld hours this period asks only the share its hours kept can use. `kept` holds `(kept, rolls)` for
+/// each workplace with hours withheld; a household's request and every other workplace's are left as they are.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(crate) fn follow_hours_kept(
+    catalog: &MaterialCatalog,
+    requests: &mut [Request],
+    kept: &BTreeMap<SiteId, (u64, u64)>,
+) -> Result<()> {
+    let asked = catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.services_follow_hours_worked);
+    if !asked || kept.is_empty() {
+        return Ok(());
+    }
+    for request in requests {
+        let AccountId::Site(site) = request.buyer else {
+            continue;
+        };
+        if let Some(&hours) = kept.get(&site) {
+            request.requested = kept_share(request.requested, hours)?;
+        }
+    }
+    Ok(())
+}
+
 /// The posted cost of what each provider of a shared product is asked by a household, its need and wants
 /// in the period's requests, for the purse's split (C5).
 pub(crate) fn register_asks(
@@ -1187,6 +1232,44 @@ mod tests {
                 })
         };
         (of(need), of(comfort))
+    }
+
+    #[test]
+    fn a_struck_workplace_asks_only_what_its_kept_hours_use() {
+        assert_eq!(kept_share(10, (1, 4)).expect("it fits"), 2);
+        assert_eq!(kept_share(10, (0, 4)).expect("it fits"), 0);
+        assert_eq!(kept_share(10, (4, 4)).expect("it fits"), 10);
+        assert_eq!(kept_share(10, (0, 0)).expect("it fits"), 10);
+        let (catalog, _) = fixture::two_clinics_to_play(10_000, (1, 1));
+        let struck = SiteId::from_bytes([42; 32]);
+        let request = |buyer| Request {
+            order_id: OrderId::from_bytes([1; 32]),
+            buyer,
+            provider: fixture::s(),
+            good: fixture::g(),
+            unit: fixture::u(),
+            requested: 9,
+            floor: Currency::from_micro_units(0),
+            tier: None,
+        };
+        let mut asked = vec![
+            request(AccountId::Site(struck)),
+            request(AccountId::Household(fixture::h())),
+            request(AccountId::Site(fixture::s())),
+        ];
+        let kept = BTreeMap::from([(struck, (1, 3))]);
+        let requested = |rows: &[Request]| rows.iter().map(|row| row.requested).collect::<Vec<_>>();
+        follow_hours_kept(&catalog, &mut asked, &kept).expect("the policy does not ask");
+        assert_eq!(requested(&asked), [9, 9, 9]);
+        let mut definition = (*catalog).clone();
+        definition
+            .market_clearing
+            .as_mut()
+            .expect("the world has a market policy")
+            .services_follow_hours_worked = true;
+        let asking = MaterialCatalog::try_new(definition).expect("the catalog stays valid");
+        follow_hours_kept(&asking, &mut asked, &kept).expect("the requests follow the hours");
+        assert_eq!(requested(&asked), [3, 9, 9]);
     }
 
     #[test]

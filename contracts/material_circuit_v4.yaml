@@ -190,6 +190,9 @@ catalog_row_field_order:
   # A market policy that sets equipment_ordered_ahead (PER-370) adds no tail either: it writes u16 36 after
   # version 35 where that is written and before every other version (catalog version 36), then the bytes the
   # same catalog writes without it.
+  # A market policy that sets services_follow_hours_worked (PER-395) adds no tail either: it writes u16 37 after
+  # version 36 where that is written and before every other version (catalog version 37), then the bytes the
+  # same catalog writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -535,6 +538,12 @@ market_clearing:
     that period left out; a cohort whose service is all taken ends and its units are counted once. The order
     asks for them as for any gap, bounded by its ceiling, the buyer's free cash and its budget. A catalog that
     does not set the flag counts every installed machine as held
+  PER395_services_follow_hours_worked: >-
+    one asking and no stored field. Where it is set, a workplace whose people withheld hours at the period's
+    orders (PF2) asks each provider of a service it uses for its share of the requirement times the hours it kept
+    over its hours on the rolls, floor(share x kept / rolls), its hours on the rolls being every member's hours
+    as the period opens and its hours kept those less the hours withheld. A workplace with no hours withheld, a
+    household and a catalog that does not set the flag ask for the whole share
   PER370_limits_share_the_margin: >-
     one asking and no stored field. Where it is set, the figure a maker's process gives for one of its inputs is
     the input's quote times the receipts of a batch at the maker's posted price less the wages of a batch, over

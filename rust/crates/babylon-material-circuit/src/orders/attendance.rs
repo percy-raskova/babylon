@@ -19,6 +19,54 @@ pub(crate) fn withheld_hours(capacity: u64, share_bps: u16) -> Result<u64, Mater
     u64::try_from(hours).map_err(|_| MaterialCircuitError::Arithmetic)
 }
 
+/// The hours each workplace whose people withheld hours had on its rolls as the period opened, and the hours it
+/// kept (PF2): every member it employs counted at its rolls' hours, less the hours its `Withheld` receipts take.
+/// Only a workplace with hours withheld has a row: `(kept, rolls)`. Read before attendance changes the rows.
+///
+/// # Errors
+/// `Arithmetic` on overflow; `PayrollInvariant` without monetary accounting where hours were withheld.
+pub(crate) fn kept_hours_by_site(
+    state: &MaterialCircuitState,
+    receipts: &[OrderReceipt],
+) -> Result<BTreeMap<SiteId, (u64, u64)>, MaterialCircuitError> {
+    let withheld = super::receipts::withheld_by_site(receipts)?;
+    if withheld.values().all(|hours| *hours == 0) {
+        return Ok(BTreeMap::new());
+    }
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Err(MaterialCircuitError::PayrollInvariant);
+    };
+    let site_of: BTreeMap<StaffingMemberId, SiteId> = economy
+        .employment
+        .iter()
+        .map(|terms| (terms.member_id, terms.site_id))
+        .collect();
+    let mut rolls: BTreeMap<SiteId, u64> = BTreeMap::new();
+    for row in economy
+        .member_labor
+        .iter()
+        .filter(|row| row.period == state.period)
+    {
+        let Some(site) = site_of.get(&row.member_id) else {
+            continue;
+        };
+        if withheld.contains_key(site) {
+            let sum = rolls.entry(*site).or_insert(0);
+            *sum = sum
+                .checked_add(row.available_hours)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+    }
+    withheld
+        .into_iter()
+        .filter(|(_, hours)| *hours > 0)
+        .map(|(site, hours)| {
+            let on_rolls = rolls.get(&site).copied().unwrap_or(0).max(hours);
+            Ok((site, (on_rolls - hours, on_rolls)))
+        })
+        .collect()
+}
+
 /// What the orders of the period ask of the attendance close.
 pub(crate) struct OrderedHours {
     withheld_bps: BTreeMap<StaffingMemberId, u16>,

@@ -78,6 +78,7 @@ pub fn market_policy(
         merchants_plan_room: false,
         merchants_plan_held_back: false,
         equipment_ordered_ahead: false,
+        services_follow_hours_worked: false,
         limits_share_the_margin: false,
         restock_by_shares: false,
         household_shares: Vec::new(),

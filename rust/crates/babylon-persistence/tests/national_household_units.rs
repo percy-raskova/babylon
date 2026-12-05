@@ -3430,6 +3430,7 @@ fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
             println!("TICK REFUSED period {period} {error}");
             std::process::exit(1);
         }
+        strike.cash(period, &live);
     }
 }
 

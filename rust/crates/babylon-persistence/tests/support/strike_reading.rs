@@ -8,7 +8,8 @@
 
 use super::household_accounts::Session;
 use babylon_material_circuit::{
-    CircuitAccounting, GoodId, LaborCompensation, OrderId, PeriodOrders, SiteId, WithheldOrder,
+    AccountId, AdjustmentReceipt, CircuitAccounting, GoodId, LaborCompensation, MoneyLocation,
+    MoneyTransferReceipt, OrderId, PeriodOrders, RestartTest, SiteId, StopHold, WithheldOrder,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use std::collections::{BTreeMap, BTreeSet};
@@ -148,6 +149,33 @@ impl StrikeReading {
         })
     }
 
+    /// Prints the workplace's cash as a period closed, once it is chosen.
+    pub fn cash(&self, period: u64, live: &Session) {
+        let Some(struck) = &self.struck else {
+            return;
+        };
+        let CircuitAccounting::Monetary(economy) = &live.material().state().accounting else {
+            return;
+        };
+        let cash_of = |site: &SiteId| {
+            economy
+                .book
+                .cash(AccountId::Site(*site))
+                .map_or(0, |cash| cash.micro_units() / 1_000_000)
+        };
+        let broke =
+            |sites: &BTreeSet<SiteId>| sites.iter().filter(|site| cash_of(site) < 1).count();
+        println!(
+            "{TAG}-CASH p{period} {} cash_dollars={} | suppliers cash_dollars={} without_cash={} | buyers cash_dollars={} without_cash={}",
+            short(struck.site),
+            cash_of(&struck.site),
+            struck.suppliers.iter().map(cash_of).sum::<i128>(),
+            broke(&struck.suppliers),
+            struck.buyers.iter().map(cash_of).sum::<i128>(),
+            broke(&struck.buyers),
+        );
+    }
+
     /// Reads a closed period's receipts and prints its line once a workplace is chosen.
     pub fn read(&mut self, period: u64, receipts: &MaterialTickReceipts, struck_now: bool) {
         for row in &receipts.procurement {
@@ -176,6 +204,12 @@ impl StrikeReading {
         }
         if let Some(struck) = &self.struck {
             println!("{}", line(period, struck, &trade, struck_now, receipts));
+            println!("{}", why_line(period, struck, receipts));
+            println!(
+                "{}",
+                money_line(period, struck.site, &receipts.money_transfers)
+            );
+            println!("{}", service_line(period, struck.site, receipts));
         }
         self.last = Some(trade);
     }
@@ -226,5 +260,152 @@ fn line(
         handed(&|s, b, g| struck.buyers.contains(&b) && s != b && struck.goods.contains(&g)),
         made(&struck.buyers),
         employed(&struck.buyers),
+    )
+}
+
+/// What the rules made of the struck workplace and its buyers at a close: its plan, its stop and restart, its bound
+/// on hiring, the orders for its goods and for its own inputs, and how its buyers' restarts went.
+fn why_line(period: u64, struck: &Struck, receipts: &MaterialTickReceipts) -> String {
+    let site = struck.site;
+    let (mut sold, mut unshipped, mut stock, mut buffer, mut planned) = (0, 0, 0, 0, 0);
+    for plan in receipts
+        .production_plans
+        .iter()
+        .filter(|row| row.site_id == site)
+    {
+        sold += plan.dispatched_quantity;
+        unshipped += plan.unshipped_quantity;
+        stock += plan.closing_output_stock;
+        buffer += plan.output_buffer;
+        planned += plan.planned_batches;
+    }
+    let mut own = Vec::new();
+    let mut buyer_restarts: BTreeMap<&str, u64> = BTreeMap::new();
+    let (mut buyers_turned, mut buyers_inputs_short, mut buyers_held) = (0_u64, 0_u64, 0_u64);
+    for row in &receipts.adjustments {
+        match row {
+            AdjustmentReceipt::Stop(stop) if stop.site_id == site => own.push(format!(
+                "stop could_not_pay={} held={} limit={:?}",
+                stop.could_not_pay,
+                stop.hold == StopHold::Held,
+                stop.limit
+            )),
+            AdjustmentReceipt::Stop(stop)
+                if struck.buyers.contains(&stop.site_id) && stop.hold == StopHold::Held =>
+            {
+                buyers_held += 1;
+            }
+            AdjustmentReceipt::Restart(restart) if restart.site_id == site => own.push(format!(
+                "restart {:?} inputs_short={} turned={} money={}",
+                restart.test,
+                restart.inputs_short,
+                restart.turned,
+                restart.money.micro_units()
+            )),
+            AdjustmentReceipt::Restart(restart) if struck.buyers.contains(&restart.site_id) => {
+                let name = match restart.test {
+                    RestartTest::NotTested => "not_tested",
+                    RestartTest::Failed => "failed",
+                    RestartTest::NoBuyer => "no_buyer",
+                    RestartTest::Restarted => "restarted",
+                    RestartTest::WithoutCash => "without_cash",
+                };
+                *buyer_restarts.entry(name).or_default() += 1;
+                buyers_turned += restart.turned;
+                buyers_inputs_short += u64::from(restart.inputs_short);
+            }
+            AdjustmentReceipt::HiringBound(bound) if bound.site_id == site => own.push(format!(
+                "bound asked={} bound={} limit={:?}",
+                bound.asked_hours, bound.bound_hours, bound.limit
+            )),
+            _ => {}
+        }
+    }
+    let (mut wanted_of_it, mut had_of_it, mut asking) = (0, 0, 0);
+    let (mut it_wanted, mut it_had) = (0, 0);
+    for order in &receipts.procurement {
+        if order.supplier_site_id == site {
+            wanted_of_it += order.desired_quantity;
+            had_of_it += order.admitted_quantity;
+            asking += u64::from(order.desired_quantity > 0);
+        }
+        if order.buyer_site_id == site {
+            it_wanted += order.desired_quantity;
+            it_had += order.admitted_quantity;
+        }
+    }
+    let making_buyers = receipts
+        .production
+        .iter()
+        .filter(|row| struck.buyers.contains(&row.site_id) && row.produced_batches > 0)
+        .map(|row| row.site_id)
+        .collect::<BTreeSet<_>>()
+        .len();
+    format!(
+        "{TAG}-WHY p{period} {} | plan: sold={sold} unshipped={unshipped} stock={stock} buffer={buffer} planned={planned} | {} | orders for its goods: {asking} buyers wanted {wanted_of_it} had {had_of_it} | its inputs: wanted {it_wanted} had {it_had} | buyers making {making_buyers} of {}, held {buyers_held}, restarts {:?}, turned {buyers_turned}, failed for inputs {buyers_inputs_short}",
+        short(site),
+        if own.is_empty() { "no rule acted".to_owned() } else { own.join("; ") },
+        struck.buyers.len(),
+        buyer_restarts,
+    )
+}
+
+/// The workplace's own cash moved at a close, in whole dollars, by purpose: what came in and what went out.
+fn money_line(period: u64, site: SiteId, transfers: &[MoneyTransferReceipt]) -> String {
+    let here = MoneyLocation::Cash(AccountId::Site(site));
+    let mut flows: BTreeMap<String, (i128, i128)> = BTreeMap::new();
+    for transfer in transfers {
+        let named = format!("{:?}", transfer.purpose);
+        let purpose = if named.starts_with("Cash(") {
+            named
+        } else {
+            named.split('(').take(2).collect::<Vec<_>>().join("(")
+        };
+        for posting in [&transfer.debit, &transfer.credit] {
+            if posting.location == here {
+                let delta = posting.delta.micro_units();
+                let row = flows.entry(purpose.clone()).or_default();
+                if delta >= 0 {
+                    row.0 += delta;
+                } else {
+                    row.1 -= delta;
+                }
+            }
+        }
+    }
+    let listed: Vec<String> = flows
+        .iter()
+        .map(|(purpose, (came, went))| {
+            format!("{purpose} in={} out={}", came / 1_000_000, went / 1_000_000)
+        })
+        .collect();
+    format!(
+        "{TAG}-MONEY p{period} {} | {}",
+        short(site),
+        listed.join("; ")
+    )
+}
+
+/// The services the workplace bought at a close: asked, admitted, performed, used and expired, and what was paid.
+fn service_line(period: u64, site: SiteId, receipts: &MaterialTickReceipts) -> String {
+    let buyer = AccountId::Site(site);
+    let (mut asked, mut admitted, mut performed, mut used, mut expired, mut paid) =
+        (0_u64, 0_u64, 0_u64, 0_u64, 0_u64, 0_i128);
+    for row in receipts
+        .service_performance
+        .iter()
+        .filter(|row| row.buyer == buyer)
+    {
+        asked += row.requested_quantity;
+        admitted += row.admitted_quantity;
+        performed += row.performed_quantity;
+        used += row.used_quantity;
+        expired += row.expired_quantity;
+        paid += i128::from(row.admitted_quantity) * row.unit_price.micro_units();
+    }
+    format!(
+        "{TAG}-SERVICES p{period} {} | asked={asked} admitted={admitted} performed={performed} used={used} expired={expired} paid_dollars={}",
+        short(site),
+        paid / 1_000_000
     )
 }

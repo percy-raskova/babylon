@@ -3,7 +3,9 @@
 //! (`babylon_tick::profit_rate`). The reading is never tuned and never asserted; the tendency test asserts what
 //! Marx's law would show and is ignored until capital techniques can raise the composition (PER-388).
 //!
-//! `PROFIT_DEFINES` chooses the defines: `shipped` (the default) or `rebuilt`. `PROFIT_PERIODS` sets how many
+//! `PROFIT_DEFINES` chooses the defines: `mended` (the default: the rebuilt country with its opening side file
+//! and `[economy_adjustment]` on, as `national_adjusted_tick.rs` builds it), `rebuilt` (the defines alone) or
+//! `shipped` (the schema 7 country). `PROFIT_PERIODS` sets how many
 //! closes (52 for the reading, 260 for the tendency). `PROFIT_OUT` names a file for the print; without it the
 //! print goes to standard output.
 //!
@@ -14,6 +16,7 @@ use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{MaterialCatalog, SiteId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog, EconomicOpening};
+use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_recorded_labor::{AgencyHours, PeriodView, ReceiptView};
 use babylon_tick::material_replay::MaterialReplaySession;
@@ -29,10 +32,24 @@ use std::fmt::Write as _;
 const SHIPPED: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
 const REBUILT: &[u8] =
     include_bytes!("../../../../content/scenarios/national-rebuilt/defines.toml");
+const OPENING_CUSTOM: &[u8] =
+    include_bytes!("../../../../content/scenarios/national-rebuilt/opening-custom.toml");
 
 const HOUR: u128 = 1_000_000;
 
-fn capture(defines: &[u8]) -> CapturedEconomicCatalog {
+fn capture(which: &str) -> CapturedEconomicCatalog {
+    if which == "mended" {
+        let mut text = REBUILT.to_vec();
+        text.push(b'\n');
+        text.extend_from_slice(OPENING_CUSTOM);
+        text.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
+        let input = economic_catalog::national_catalog_input_for(&text)
+            .expect("the defines, the side file and the setting parse");
+        let campaign = CampaignId::from_uuid(uuid::Uuid::from_u128(0x0026_1205_0394));
+        return CapturedEconomicCatalog::capture_national_campaign(input, campaign)
+            .expect("the national campaign");
+    }
+    let defines = if which == "rebuilt" { REBUILT } else { SHIPPED };
     let input = economic_catalog::national_catalog_input_for(defines).expect("the defines parse");
     CapturedEconomicCatalog::capture(input, None).expect("the national world captures")
 }
@@ -285,13 +302,12 @@ struct Run {
     periods: Vec<(ProfitRatePeriod, Summed)>,
 }
 
-fn defines_from_env() -> (String, &'static [u8]) {
-    let which = std::env::var("PROFIT_DEFINES").unwrap_or_else(|_| "shipped".into());
-    let defines = match which.as_str() {
-        "rebuilt" => REBUILT,
-        _ => SHIPPED,
-    };
-    (which, defines)
+fn defines_from_env() -> String {
+    match std::env::var("PROFIT_DEFINES").as_deref() {
+        Ok("rebuilt") => "rebuilt".into(),
+        Ok("shipped") => "shipped".into(),
+        _ => "mended".into(),
+    }
 }
 
 fn periods_from_env(default: u64) -> u64 {
@@ -302,8 +318,8 @@ fn periods_from_env(default: u64) -> u64 {
 }
 
 fn run(periods: u64) -> Run {
-    let (which, defines) = defines_from_env();
-    let capture = capture(defines);
+    let which = defines_from_env();
+    let capture = capture(&which);
     let mut live = session(&capture);
     let labels = Labels::read(capture.opening(), live.catalog());
     let mut reading = ProfitRateReading::open(live.catalog(), live.material().state())

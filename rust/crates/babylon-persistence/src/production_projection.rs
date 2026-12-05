@@ -1,4 +1,6 @@
 //! Exact committed material presentation using one captured economic opening.
+pub(crate) mod causes;
+
 pub(crate) mod context;
 
 pub(crate) mod diagnostics;

@@ -5,6 +5,7 @@ use crate::CompletedMaterialBalance;
 use crate::ProductionGoodsPriceAccount;
 use crate::ProductionHouseholdAccount;
 use crate::ProductionHouseholdServiceAccount;
+use crate::ProductionWorkplaceCause;
 use babylon_kernel::clock::CampaignDuration;
 use babylon_kernel::economic_location::EconomicLocation;
 use serde::{Deserialize, Serialize};
@@ -58,6 +59,11 @@ pub struct ProductionSnapshot {
     pub process_attributions: Vec<DesignedProcessAttribution>,
     /// Declared assumptions and source artifact identifiers.
     pub provenance: Vec<String>,
+    /// Why work changed at the selected close (ADR343, criterion 5): one row a workplace that the stop rule, the
+    /// restart or the bound on hiring acted on, that could not get an input in full, or whose plan fell. Empty at
+    /// foundation and where nothing acted; left out of the record when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workplace_causes: Vec<ProductionWorkplaceCause>,
 }
 
 /// The exact authored BUSINESS node in an admitted cohort foundation.

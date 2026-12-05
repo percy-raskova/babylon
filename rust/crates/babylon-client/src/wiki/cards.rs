@@ -19,4 +19,7 @@ pub mod business_procurement;
 pub mod business_sites;
 pub mod business_staff;
 pub mod business_stock;
+pub mod business_work_change;
+pub mod country_work_change;
+pub mod county_work_change;
 pub mod organization_report;

@@ -3,6 +3,7 @@
 //!
 //! `TRACE_REGION` names the region (default `india`), `TRACE_PERIODS` the closes (default 3), `TRACE_OUT` a
 //! file prefix: the print goes to `<prefix>-off.txt` and `<prefix>-on.txt`, or to standard output without it.
+//! `TRACE_BASKET=engel` adds the reading's designed periphery basket.
 //!
 //! `cargo test --release -p babylon-persistence --test national_periphery_trace -- --ignored --nocapture`
 use babylon_bsl::structural_verbs::CollectingSink;
@@ -51,6 +52,17 @@ fn capture(on: bool) -> CapturedEconomicCatalog {
     defines.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
     if on {
         defines.extend_from_slice(PERIPHERY);
+        if std::env::var("TRACE_BASKET").is_ok_and(|v| v == "engel") {
+            defines.extend_from_slice(b"
+[abroad.periphery_technique.need_weight_bps]
+food = 5000
+housing = 7000
+utility = 7000
+materials = 8000
+household_services = 10000
+public_provision = 10000
+");
+        }
     }
     let input = economic_catalog::national_catalog_input_for(&defines).expect("the defines parse");
     CapturedEconomicCatalog::capture_national_campaign(

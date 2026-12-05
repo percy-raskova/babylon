@@ -409,17 +409,6 @@ fn reserve_retail_labor(builder: &mut Builder<'_>, site: SiteId, retail_hours: u
 /// residence's household-based rows left out), a need on the customers' persons and households.
 fn retail_hours(builder: &Builder<'_>, accounts: &[usize]) -> Result<u64> {
     let policy = builder.policy;
-    let mut persons = 0_u64;
-    let mut households = 0_u64;
-    for &index in accounts {
-        let row = &builder.opening.households[index];
-        persons = persons
-            .checked_add(row.persons)
-            .ok_or(NationalOpeningError::Arithmetic)?;
-        households = households
-            .checked_add(row.households)
-            .ok_or(NationalOpeningError::Arithmetic)?;
-    }
     let mut units = BTreeMap::<String, u64>::new();
     let mut add = |key: &String, quantity: u64| -> Result<()> {
         if !matches!(builder.commodity(key)?.kind, CommodityKind::Storable { .. }) {
@@ -432,11 +421,15 @@ fn retail_hours(builder: &Builder<'_>, accounts: &[usize]) -> Result<u64> {
         Ok(())
     };
     for need in &policy.household_needs {
-        let count = match need.basis {
-            HouseholdNeedBasis::Persons => persons,
-            HouseholdNeedBasis::Households => households,
-        };
-        add(&need.key, super::quantity(count, need.units_per_basis)?)?;
+        for &index in accounts {
+            let row = &builder.opening.households[index];
+            let count = match need.basis {
+                HouseholdNeedBasis::Persons => row.persons,
+                HouseholdNeedBasis::Households => row.households,
+            };
+            let per = super::technique::need_units(builder, row.location, row.kind, need)?;
+            add(&need.key, super::quantity(count, per)?)?;
+        }
     }
     for want in &policy.household_wants {
         for &index in accounts {
@@ -510,7 +503,10 @@ pub(super) fn purchases(
         }
         add(
             &need.key,
-            super::quantity(count(need.basis), need.units_per_basis)?,
+            super::quantity(
+                count(need.basis),
+                super::technique::need_units(builder, household.location, household.kind, need)?,
+            )?,
             0,
         )?;
     }

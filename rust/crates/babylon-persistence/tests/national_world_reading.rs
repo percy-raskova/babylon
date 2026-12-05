@@ -8,7 +8,8 @@
 //! turns on the experiment switch `[abroad] owning_class`; `WORLD_PERIPHERY=on` turns on `[abroad.periphery_technique]`
 //! with the designed table `PERIPHERY` below; `WORLD_OWNERSHIP=on` adds the designed table `OWNERSHIP` below
 //! (`[[abroad.ownership]]`), `WORLD_OWNERSHIP=bea` the table from BEA's positions
-//! (`support/abroad_ownership_bea_2024.toml`).
+//! (`support/abroad_ownership_bea_2024.toml`). `WORLD_BASKET=engel` adds the designed basket `PERIPHERY_NEEDS`
+//! to the periphery switch; without it every need per head falls with the region's whole factor.
 //!
 //! `cargo test --release -p babylon-persistence --test national_world_reading -- --ignored --nocapture`
 #[path = "support/world_reading.rs"]
@@ -66,6 +67,22 @@ latin_america_caribbean = 1113
 remaining_asia_pacific = 818
 india = 301
 sub_saharan_africa = 183
+";
+
+/// A designed basket for the periphery (PER-378), not data: how far each need per head falls with a region's
+/// factor, in basis points of the factor. The drive holds no consumption by category for other countries, so
+/// the weights follow Engel's law in rough income elasticities: food falls least (half the factor), housing and
+/// utility at seven tenths, materials at eight tenths, household services and public provision with the whole
+/// factor. It errs toward too little food in the periphery (real food per head differs far less than half
+/// India's factor of about 18) and too much of services.
+const PERIPHERY_NEEDS: &[u8] = b"
+[abroad.periphery_technique.need_weight_bps]
+food = 5000
+housing = 7000
+utility = 7000
+materials = 8000
+household_services = 10000
+public_provision = 10000
 ";
 
 fn capture(defines: &[u8]) -> CapturedEconomicCatalog {
@@ -167,6 +184,9 @@ fn read_the_world_economy_by_economy_on_the_tick() {
     let periphery = std::env::var("WORLD_PERIPHERY").is_ok_and(|v| v == "on");
     if periphery {
         defines.extend_from_slice(PERIPHERY);
+        if std::env::var("WORLD_BASKET").is_ok_and(|v| v == "engel") {
+            defines.extend_from_slice(PERIPHERY_NEEDS);
+        }
     }
     let ownership = std::env::var("WORLD_OWNERSHIP").unwrap_or_default();
     match ownership.as_str() {

@@ -103,21 +103,19 @@ pub(super) fn compile(
         .filter(|n| n.basis == HouseholdNeedBasis::Persons)
         .cloned()
         .collect();
-    Ok((
-        commodities,
-        labels,
-        recipes,
-        vec![
-            HouseholdTemplate {
-                id: HouseholdTemplateId(1),
-                needs,
-            },
-            HouseholdTemplate {
-                id: HouseholdTemplateId(2),
-                needs: person_needs,
-            },
-        ],
-    ))
+    let periphery_households = technique::periphery_households(policy, periphery_hours, &needs)?;
+    let mut households = vec![
+        HouseholdTemplate {
+            id: HouseholdTemplateId(1),
+            needs,
+        },
+        HouseholdTemplate {
+            id: HouseholdTemplateId(2),
+            needs: person_needs,
+        },
+    ];
+    households.extend(periphery_households);
+    Ok((commodities, labels, recipes, households))
 }
 fn commodity(policy: &NationalGamePolicy, key: &str, quantity: u64) -> Result<CommodityAmount> {
     let good = policy

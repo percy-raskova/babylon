@@ -9,12 +9,15 @@
 //! switch while its hours a batch rise: exchange equal in money, unequal in hours.
 use super::build::Builder;
 use super::{markets, templates, NationalOpeningError, Result};
-use crate::economic_catalog::{RecipeTemplate, RecipeTemplateId};
-use crate::national_economy::{GameProfile, GameProfileWage, NationalGamePolicy};
+use crate::economic_catalog::{
+    HouseholdNeedCoefficient, HouseholdTemplate, HouseholdTemplateId, RecipeTemplate, RecipeTemplateId,
+};
+use crate::national_economy::{GameNeed, GameProfile, GameProfileWage, NationalGamePolicy};
 use crate::national_trade_pay::NationalTradePayReference;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_material_circuit::HouseholdKind;
 use std::collections::BTreeMap;
 
 /// Each periphery region's technique, worked out once when the opening starts.
@@ -33,6 +36,106 @@ const PPM: u128 = 1_000_000;
 /// A periphery recipe's id is its core recipe's plus this times its region's code (1 to 12), above every id the
 /// pace appends.
 const PERIPHERY_RECIPE_OFFSET: u16 = 1_000;
+
+/// A periphery region's household template id is this plus its region's code (1 to 12), past the core's two.
+const PERIPHERY_HOUSEHOLD_OFFSET: u16 = 100;
+
+/// The household template of a periphery region's ordinary households.
+pub(super) fn household_template(region: ForeignCounterpart) -> HouseholdTemplateId {
+    HouseholdTemplateId(PERIPHERY_HOUSEHOLD_OFFSET + u16::from(region as u8))
+}
+
+/// A need per head in a periphery region: the core's over the need's part of the region's factor,
+/// `round(units x 10^6 / f)` with `f = 10^6 + (factor - 10^6) x weight / 10,000`, never under one unit.
+fn periphery_need(units: u64, factor: u128, weight: u16) -> Result<u64> {
+    let divisor = PPM + factor.saturating_sub(PPM) * u128::from(weight) / 10_000;
+    let scaled = (u128::from(units) * PPM + divisor / 2) / divisor;
+    u64::try_from(scaled.max(1)).map_err(|_| NationalOpeningError::Arithmetic)
+}
+
+/// A household need per basis at a place: the core's, or for an ordinary household of a periphery region the
+/// core's lowered by the need's weight of the region's factor. Every rule that sizes a household's needs (its
+/// template, its opening pantry and cash, its purchase rows, its shop's stock and hours) reads it here.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn need_units(
+    builder: &Builder<'_>,
+    location: EconomicLocation,
+    kind: HouseholdKind,
+    need: &GameNeed,
+) -> Result<u64> {
+    let policy = builder.policy;
+    let (Some(technique), Some(region), HouseholdKind::Ordinary) = (
+        &policy.periphery_technique,
+        periphery_region(policy, location),
+        kind,
+    ) else {
+        return Ok(need.units_per_basis);
+    };
+    let Some(&factor) = builder.periphery_hours.factor_ppm.get(&region) else {
+        return Ok(need.units_per_basis);
+    };
+    let weight = technique.need_weight.get(&need.key).copied().unwrap_or(10_000);
+    periphery_need(need.units_per_basis, factor, weight)
+}
+
+/// The household template of a household at a place: a periphery region's own for its ordinary households,
+/// else the core's (`core`).
+pub(super) fn template_at(
+    builder: &Builder<'_>,
+    location: EconomicLocation,
+    kind: HouseholdKind,
+    core: HouseholdTemplateId,
+) -> HouseholdTemplateId {
+    match (periphery_region(builder.policy, location), kind) {
+        (Some(region), HouseholdKind::Ordinary)
+            if builder.periphery_hours.factor_ppm.contains_key(&region) =>
+        {
+            household_template(region)
+        }
+        _ => core,
+    }
+}
+
+/// The household templates of the periphery regions, appended only with the switch on: the core's ordinary
+/// needs, each per head lowered by its weight of the region's factor (`need_weight_bps`). `core` is in the
+/// policy's need order.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn periphery_households(
+    policy: &NationalGamePolicy,
+    hours: &PeripheryHours,
+    core: &[HouseholdNeedCoefficient],
+) -> Result<Vec<HouseholdTemplate>> {
+    let Some(technique) = &policy.periphery_technique else {
+        return Ok(vec![]);
+    };
+    let mut found = Vec::new();
+    for region in technique.periphery_regions() {
+        let Some(&factor) = hours.factor_ppm.get(&region) else {
+            continue;
+        };
+        let needs = policy
+            .household_needs
+            .iter()
+            .zip(core)
+            .map(|(need, coefficient)| {
+                let weight = technique.need_weight.get(&need.key).copied().unwrap_or(10_000);
+                Ok(HouseholdNeedCoefficient {
+                    units_per_basis: periphery_need(coefficient.units_per_basis, factor, weight)?,
+                    ..coefficient.clone()
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        found.push(HouseholdTemplate {
+            id: household_template(region),
+            needs,
+        });
+    }
+    Ok(found)
+}
 
 /// The periphery region a place makes in, or `None` for a core place.
 pub(super) fn periphery_region(
@@ -153,70 +256,6 @@ pub(super) fn calibrate(
         }
     }
     Ok(found)
-}
-
-/// The money and goods of a periphery region's people and its shop at the opening, lowered by the region's
-/// calibrated average factor so they match its makers' output at its own technique: each person's opening cash
-/// (so a household's cash falls by the factor whatever its persons), and the stock, its carrying amount and the
-/// cash of each workplace with no recipe (the region's distribution, which keeps its shop). Nothing changes with
-/// the switch off or in a core place.
-///
-/// # Errors
-/// `Arithmetic` on overflow.
-pub(super) fn rescale_periphery(builder: &mut Builder<'_>) -> Result<()> {
-    let policy = builder.policy;
-    let factors = builder.periphery_hours.factor_ppm.clone();
-    let lowered = |amount: Currency, factor: u128| -> Result<Currency> {
-        let micros =
-            u128::try_from(amount.micro_units()).map_err(|_| NationalOpeningError::Arithmetic)?;
-        let scaled = micros
-            .checked_mul(PPM)
-            .ok_or(NationalOpeningError::Arithmetic)?
-            / factor;
-        Ok(Currency::from_micro_units(
-            i128::try_from(scaled).map_err(|_| NationalOpeningError::Arithmetic)?,
-        ))
-    };
-    for household in &mut builder.opening.households {
-        let Some(factor) =
-            periphery_region(policy, household.location).and_then(|r| factors.get(&r))
-        else {
-            continue;
-        };
-        if household.persons == 0 {
-            continue;
-        }
-        let persons = i128::from(household.persons);
-        let each = Currency::from_micro_units(household.opening_cash.micro_units() / persons);
-        let rest = household.opening_cash.micro_units() % persons;
-        let each = lowered(each, *factor)?.micro_units();
-        let rest = lowered(Currency::from_micro_units(rest), *factor)?.micro_units();
-        household.opening_cash = Currency::from_micro_units(
-            each.checked_mul(persons)
-                .and_then(|cash| cash.checked_add(rest))
-                .ok_or(NationalOpeningError::Arithmetic)?,
-        );
-    }
-    for site in &mut builder.opening.sites {
-        let Some(factor) = periphery_region(policy, site.location).and_then(|r| factors.get(&r))
-        else {
-            continue;
-        };
-        if policy.recipes.contains_key(&site.function) {
-            continue;
-        }
-        site.opening_cash = lowered(site.opening_cash, *factor)?;
-        for stock in &mut site.opening_stock {
-            let quantity = u128::from(stock.amount.quantity)
-                .checked_mul(PPM)
-                .ok_or(NationalOpeningError::Arithmetic)?
-                / factor;
-            stock.amount.quantity =
-                u64::try_from(quantity).map_err(|_| NationalOpeningError::Arithmetic)?;
-            stock.total_cost = lowered(stock.total_cost, *factor)?;
-        }
-    }
-    Ok(())
 }
 
 /// A trade's calibrated hours a batch in a periphery region, or `None` where it has no own price (public

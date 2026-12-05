@@ -414,7 +414,10 @@ pub(super) fn needs_cost(
             HouseholdNeedBasis::Persons => household.persons,
             HouseholdNeedBasis::Households => household.households,
         };
-        let units = super::quantity(count, need.units_per_basis)?;
+        let units = super::quantity(
+            count,
+            super::technique::need_units(builder, household.location, household.kind, need)?,
+        )?;
         let good = builder.commodity(&need.key)?;
         let rows = purchases(builder)?
             .get(&(household.principal_id, good.good_id, good.unit_id))

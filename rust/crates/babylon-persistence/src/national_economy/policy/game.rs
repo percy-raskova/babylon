@@ -185,6 +185,10 @@ pub struct GamePeripheryTechnique {
     pub price_distortion: u32,
     /// Each region's output per worker in basis points of the United States', as the data gives it.
     pub output_per_worker: BTreeMap<ForeignCounterpart, u16>,
+    /// How far each household need per head falls with a periphery region's factor, in basis points of the
+    /// factor (`need_weight_bps`, by good): a need at 10,000 (every need the table leaves out) is the core's
+    /// divided by the whole factor, one at 0 is the core's. A designed default, not data.
+    pub need_weight: BTreeMap<String, u16>,
 }
 
 impl GamePeripheryTechnique {

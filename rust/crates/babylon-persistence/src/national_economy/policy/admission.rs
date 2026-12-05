@@ -418,12 +418,16 @@ struct RawPeripheryTechnique {
     price_distortion: u32,
     #[serde(rename = "output_per_worker_bps")]
     output_per_worker: BTreeMap<String, u16>,
+    #[serde(rename = "need_weight_bps", default)]
+    need_weight: BTreeMap<String, u16>,
 }
 
 /// The periphery technique: a threshold in 1..=10,000, a price distortion factor of 10,000 to 100,000 basis
-/// points, and an output per worker above 0 for each of the twelve regions.
+/// points, an output per worker above 0 for each of the twelve regions, and need weights of at most 10,000 for
+/// household needs the scenario has.
 fn periphery_technique(
     abroad: Option<&mut RawAbroad>,
+    household_needs: &[GameNeed],
 ) -> Result<Option<GamePeripheryTechnique>, Error> {
     let Some(raw) = abroad.and_then(|table| table.periphery_technique.take()) else {
         return Ok(None);
@@ -448,10 +452,16 @@ fn periphery_technique(
             Ok((counterpart, bps))
         })
         .collect::<Result<BTreeMap<_, _>, Error>>()?;
+    for (key, bps) in &raw.need_weight {
+        if *bps > 10_000 || !household_needs.iter().any(|need| need.key == *key) {
+            return Err(Error::Profile(key.clone()));
+        }
+    }
     Ok(Some(GamePeripheryTechnique {
         periphery_below: raw.periphery_below,
         price_distortion: raw.price_distortion,
         output_per_worker,
+        need_weight: raw.need_weight,
     }))
 }
 
@@ -551,6 +561,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
     let recipes = recipes(raw.process, &commodities, trades)?;
     let household_needs = needs(raw.household_needs, &commodities)?;
+    let periphery_technique = periphery_technique(raw.abroad.as_mut(), &household_needs)?;
     let counterparts = counterparts(raw.counterpart, trades, &commodities, &crossing_services)?;
     let dependency = dependency(raw.dependency, trades, &commodities, &crossing_services)?;
     let keys = builder_keys::admit(
@@ -628,7 +639,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         equipment_ways: equipment_ways(raw.equipment_ways.take(), trades)?,
         class_hypergraph: raw.class_hypergraph.is_some_and(|table| table.enabled),
         abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
-        periphery_technique: periphery_technique(raw.abroad.as_mut())?,
+        periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         economy_adjustment: economy_adjustment(raw.economy_adjustment.take(), trades)?,
         map_basis: keys.map_basis,

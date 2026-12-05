@@ -232,7 +232,7 @@ pub(super) fn household_identity(
                 HouseholdNeedBasis::Persons => persons,
                 HouseholdNeedBasis::Households => households,
             },
-            need.units_per_basis,
+            super::technique::need_units(builder, location, kind, need)?,
         )?;
         let price = good
             .price
@@ -257,6 +257,16 @@ pub(super) fn household_identity(
         }
     }
     let (principal_id, subject) = identity;
+    let template = super::technique::template_at(
+        builder,
+        location,
+        kind,
+        HouseholdTemplateId(if kind == HouseholdKind::CollectiveResidence {
+            2
+        } else {
+            1
+        }),
+    );
     if builder
         .household_keys
         .insert(principal_id, budget)
@@ -271,11 +281,7 @@ pub(super) fn household_identity(
         location,
         persons,
         households,
-        template: HouseholdTemplateId(if kind == HouseholdKind::CollectiveResidence {
-            2
-        } else {
-            1
-        }),
+        template,
         opening_stock: stock,
         opening_cash: super::amount(builder.policy.working_capital_periods, period_needs_cost)?,
     });

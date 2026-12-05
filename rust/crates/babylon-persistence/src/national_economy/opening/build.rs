@@ -303,7 +303,7 @@ impl<'a> Builder<'a> {
         external::world(&mut builder, world)?;
         super::cash::apply(&mut builder)?;
         markets::wire(&mut builder)?;
-            actors::validate_people(&builder.opening)?;
+        actors::validate_people(&builder.opening)?;
         financial::wire(&mut builder)?;
         fund::wire(&mut builder)?;
         routes::finish(&mut builder)?;

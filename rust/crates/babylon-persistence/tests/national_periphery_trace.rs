@@ -53,7 +53,8 @@ fn capture(on: bool) -> CapturedEconomicCatalog {
     if on {
         defines.extend_from_slice(PERIPHERY);
         if std::env::var("TRACE_BASKET").is_ok_and(|v| v == "engel") {
-            defines.extend_from_slice(b"
+            defines.extend_from_slice(
+                b"
 [abroad.periphery_technique.need_weight_bps]
 food = 5000
 housing = 7000
@@ -61,7 +62,8 @@ utility = 7000
 materials = 8000
 household_services = 10000
 public_provision = 10000
-");
+",
+            );
         }
     }
     let input = economic_catalog::national_catalog_input_for(&defines).expect("the defines parse");

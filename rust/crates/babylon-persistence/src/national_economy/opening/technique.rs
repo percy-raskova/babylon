@@ -10,7 +10,8 @@
 use super::build::Builder;
 use super::{markets, templates, NationalOpeningError, Result};
 use crate::economic_catalog::{
-    HouseholdNeedCoefficient, HouseholdTemplate, HouseholdTemplateId, RecipeTemplate, RecipeTemplateId,
+    HouseholdNeedCoefficient, HouseholdTemplate, HouseholdTemplateId, RecipeTemplate,
+    RecipeTemplateId,
 };
 use crate::national_economy::{GameNeed, GameProfile, GameProfileWage, NationalGamePolicy};
 use crate::national_trade_pay::NationalTradePayReference;
@@ -76,7 +77,11 @@ pub(super) fn need_units(
     let Some(&factor) = builder.periphery_hours.factor_ppm.get(&region) else {
         return Ok(need.units_per_basis);
     };
-    let weight = technique.need_weight.get(&need.key).copied().unwrap_or(10_000);
+    let weight = technique
+        .need_weight
+        .get(&need.key)
+        .copied()
+        .unwrap_or(10_000);
     periphery_need(need.units_per_basis, factor, weight)
 }
 
@@ -122,7 +127,11 @@ pub(super) fn periphery_households(
             .iter()
             .zip(core)
             .map(|(need, coefficient)| {
-                let weight = technique.need_weight.get(&need.key).copied().unwrap_or(10_000);
+                let weight = technique
+                    .need_weight
+                    .get(&need.key)
+                    .copied()
+                    .unwrap_or(10_000);
                 Ok(HouseholdNeedCoefficient {
                     units_per_basis: periphery_need(coefficient.units_per_basis, factor, weight)?,
                     ..coefficient.clone()

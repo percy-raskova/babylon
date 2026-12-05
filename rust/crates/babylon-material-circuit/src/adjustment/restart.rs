@@ -1288,7 +1288,12 @@ pub(crate) fn restart_stopped(
         tables.offers = OfferTables::of(recurring);
     }
     let sites = workplaces(&transition.state)?;
+    // A workplace whose people withheld hours this period is not counted quiet or busy (PF2): its count stays.
+    let struck = crate::orders::withheld_by_site(&transition.orders)?;
     for site in &sites {
+        if struck.get(site).is_some_and(|hours| *hours > 0) {
+            continue;
+        }
         let did = made_or_sold(&tables, *site)?;
         count(standing.row_mut(*site), did)?;
     }

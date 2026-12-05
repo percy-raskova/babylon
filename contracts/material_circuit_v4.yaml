@@ -680,6 +680,16 @@ period_orders:
     wages (paying into a fund in the making and dues an employer collects; a member's own dues at the close come
     later); both are mutual aid; the orders have a digest of their own (domain babylon.period-orders.v1); the
     state's digest reads only what they change; empty orders close as the entry without orders, byte for byte
+  ADR323_withheld: >-
+    an order of hours withheld names a household's place at a workplace (its staffing member, whose terms are a
+    wage) and the share, 1 to 10000 basis points, of that member's hours on the rolls that it withholds, rounded
+    down; the hours offered are the rolls' less the withheld; withheld hours are never planned, attended, paid or
+    used, and the people stay on the rolls: the member rows keep the rolls' hours, so the resting price and the
+    restart's test do not act on withheld hours; the stop rule reads the offered hours, leaves the persons whose
+    hours were withheld (whole persons, rounded down) out of those it employs and raises its limit by them; the
+    restart does not count a workplace with hours withheld as quiet or busy in that close; its receipt has the
+    rolls' hours and the hours withheld; ordinary staffing still separates struck people as it separates anyone
+    whose workplace plans fewer hours
 
 # Households buy in tiers (O7, O8). A catalog without wants has none of this: no list, no record, today's bytes.
 household_tiers:

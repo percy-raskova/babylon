@@ -145,3 +145,22 @@ pub struct WageShareReceipt {
     /// The index of its transfer, when money moved.
     pub transfer_ordinal: Option<u32>,
 }
+
+/// The hours withheld at each workplace in a close's order receipts (PF2): the sum of its `Withheld` receipts.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(crate) fn withheld_by_site(
+    receipts: &[OrderReceipt],
+) -> Result<std::collections::BTreeMap<crate::SiteId, u64>, crate::MaterialCircuitError> {
+    let mut sites = std::collections::BTreeMap::new();
+    for receipt in receipts {
+        if let OrderReceipt::Withheld(row) = receipt {
+            let sum: &mut u64 = sites.entry(row.site_id).or_insert(0);
+            *sum = sum
+                .checked_add(row.withheld_hours)
+                .ok_or(crate::MaterialCircuitError::Arithmetic)?;
+        }
+    }
+    Ok(sites)
+}

@@ -931,6 +931,7 @@ impl ClosedMaterialPeriod {
         else {
             return Err(MaterialCircuitError::MarketClearingInvariant.into());
         };
+        let withheld = crate::orders::withheld_by_site(&self.transition.orders)?;
         let round = crate::adjustment::test_workplaces(
             economy,
             &self.transition.member_labor_use,
@@ -938,6 +939,7 @@ impl ClosedMaterialPeriod {
             opening,
             wages,
             standing,
+            &withheld,
         )?;
         Ok(Some(round))
     }
@@ -1707,12 +1709,17 @@ pub(crate) fn close_funded_production(
     // a labor row to the hours attended, which follow the seller's plan, and the plan follows last period's custom.
     // The same reaches serve every household's goods, services and list.
     let mut custom = SharedCustom::open(catalog, state)?;
-    let attendance = crate::payments::fund_attendance(
-        state,
-        money_transfers,
-        wage_accruals,
-        &OrderedHours::none(),
-    )?;
+    // Hours withheld (PF2): read from the member rows of the period before anything changes them, then kept off
+    // the clock. Without orders every member offers its capacity.
+    let hours = match orders {
+        Some(orders) => {
+            ordered.extend(crate::orders::withheld_receipts(state, orders)?);
+            OrderedHours::of(orders)
+        }
+        None => OrderedHours::none(),
+    };
+    let attendance =
+        crate::payments::fund_attendance(state, money_transfers, wage_accruals, &hours)?;
     costs.admit_attendance(attendance);
     if let Some(orders) = orders {
         ordered.extend(crate::orders::take_wage_shares(

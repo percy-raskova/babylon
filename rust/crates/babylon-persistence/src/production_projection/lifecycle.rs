@@ -5,6 +5,9 @@ mod investment;
 mod services;
 
 #[cfg(test)]
+mod service_receipt_tests;
+
+#[cfg(test)]
 mod investment_receipt_tests;
 
 #[cfg(test)]

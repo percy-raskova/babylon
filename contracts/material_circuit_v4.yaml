@@ -395,7 +395,9 @@ market_clearing:
     of its rows less what they were sold) is asked of its makers of the good whose market sold at the posted
     price and that have units left on offer, split over them by their rows' maximum_purchase (largest
     remainder, the earlier row on a tie) and past those maximums, and cut, every ask in the same proportion
-    and rounded down, to the buyer's cash above the rows' cash_floor at the posted prices. A maker asked for
+    and rounded down, to the buyer's cash above the rows' cash_floor at the posted prices: the asks of all the
+    goods a buyer asks for in a round are cut together against that one cash, less what the buyer spent in the
+    pass, and the floor is the largest among the rows that ask. A maker asked for
     no more than it has left sells every ask; one asked for more sells each buyer floor(left x its ask / the
     asks) and sells no more in the pass, so no buyer comes before another by an identifier. What a buyer is
     still not sold is asked again of its makers that are left, until nothing moves. A purchase is at the

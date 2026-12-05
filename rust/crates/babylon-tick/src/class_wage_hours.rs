@@ -84,9 +84,9 @@ pub fn read_wage_hours(
 
 /// The period's receipts that name the order behind a hand-over to a household.
 #[derive(Clone, Copy)]
-struct Orders<'a> {
-    fulfillments: &'a [LocalRetailFulfillmentReceipt],
-    services: &'a [ServicePerformanceReceipt],
+pub(crate) struct Orders<'a> {
+    pub(crate) fulfillments: &'a [LocalRetailFulfillmentReceipt],
+    pub(crate) services: &'a [ServicePerformanceReceipt],
 }
 
 /// The two runs' hand-overs into household stock, split by the money that paid for each.
@@ -141,7 +141,10 @@ fn add(total: &mut u128, amount: u128) -> Result<(), WageHoursError> {
 }
 
 /// The order whose money paid for what a hand-over brought to a household: its receipt's own.
-fn order_of(orders: Orders<'_>, handed: &Handed) -> Result<OutboundOrderId, WageHoursError> {
+pub(crate) fn order_of(
+    orders: Orders<'_>,
+    handed: &Handed,
+) -> Result<OutboundOrderId, WageHoursError> {
     let ordinal = handed.receipt.ordinal;
     match handed.receipt.family {
         LaborReceiptFamily::LocalFulfillments => orders
@@ -158,7 +161,7 @@ fn order_of(orders: Orders<'_>, handed: &Handed) -> Result<OutboundOrderId, Wage
 }
 
 /// The view of the period: the state before, the transition's own receipts, no agency.
-fn view_of<'a>(
+pub(crate) fn view_of<'a>(
     before: &'a MaterialCircuitState,
     transition: &'a MaterialCircuitTransition,
 ) -> PeriodView<'a> {

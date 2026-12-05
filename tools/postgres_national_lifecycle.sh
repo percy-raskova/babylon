@@ -491,7 +491,7 @@ national_input_paths() {
     printf '%s\0' "${absolute#"$REPO_ROOT/"}"
     count=$((count + 1))
   done < <(sed -n '/^    let rows: .* = &\[/,/^    \];/ { s/.*include_bytes!("\([^"]*\)").*/\1/p; }' "$preset")
-  [ "$count" -eq 15 ] || return 1
+  [ "$count" -eq 18 ] || return 1
 }
 
 national_input_manifest() {

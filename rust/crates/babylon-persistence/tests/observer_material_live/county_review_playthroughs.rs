@@ -1491,8 +1491,10 @@ fn assert_nobody_paid_when_relief_ends(run: &Run) -> Option<u64> {
     ended
 }
 
-/// The figures no player move can touch: the first class, the spending limit and every tax rate
-/// (whoever receives the tax), compared period by period across runs.
+/// The figures no player move can touch: the first class and every tax rate (whoever receives the
+/// tax), compared period by period across runs. The spending limit is closed to the review as well,
+/// but where public budgets follow their receipts (PER-380) the close sets it from the county's own
+/// receipts and cash, which the twins may differ in. It is compared in `assert_limit_follows_money`.
 fn untouchable(run: &Run) -> Vec<Value> {
     run.periods
         .iter()
@@ -1509,7 +1511,6 @@ fn untouchable(run: &Run) -> Vec<Value> {
             let rates = &period.observed.tax_rates;
             json!({"period": period.tick,
                 "first_class_micros": micros_string(period.observed.facts.first_class_micros),
-                "spending_limit_micros": micros_string(period.observed.facts.spending_limit_micros),
                 "first_class_requested": first_class, "tax_rates": rates})
         })
         .collect()
@@ -1529,8 +1530,28 @@ fn assert_untouchable_alike(runs: &[&Run]) {
             assert_eq!(
                 left,
                 right,
-                "{}: the first class, the spending limit and the tax rates match the no-contact run",
+                "{}: the first class and the tax rates match the no-contact run",
                 run.line.name()
+            );
+        }
+        assert_limit_follows_money(runs[0], run);
+    }
+}
+
+/// The review cannot move the spending limit by itself: in every period where the county's cash
+/// and tax receipts match the no-contact run's, so does its limit. Once they part, the difference is
+/// measured and reported (`difference`), as the county review design does for cash and receipts.
+fn assert_limit_follows_money(none: &Run, run: &Run) {
+    for (left, right) in none.periods.iter().zip(&run.periods) {
+        let (a, b) = (&left.observed.facts, &right.observed.facts);
+        if a.cash_micros == b.cash_micros && total_tax(left) == total_tax(right) {
+            assert_eq!(
+                a.spending_limit_micros,
+                b.spending_limit_micros,
+                "{}: period {}: the spending limit matches the no-contact run while the county's \
+                 cash and tax receipts do",
+                run.line.name(),
+                left.tick
             );
         }
     }
@@ -1549,15 +1570,18 @@ fn total_tax(period: &Period) -> i128 {
         .sum()
 }
 
-/// The difference in the county's cash and tax receipts between two runs, period by period.
+/// The difference in the county's cash, tax receipts and spending limit between two runs, period by
+/// period.
 fn difference(left: &Run, right: &Run) -> Vec<Value> {
     left.periods
         .iter()
         .zip(&right.periods)
         .map(|(a, b)| {
+            let (x, y) = (&a.observed.facts, &b.observed.facts);
             json!({"period": a.tick,
-                "cash_micros": micros_string(b.observed.facts.cash_micros - a.observed.facts.cash_micros),
-                "tax_collected_micros": micros_string(total_tax(b) - total_tax(a))})
+                "cash_micros": micros_string(y.cash_micros - x.cash_micros),
+                "tax_collected_micros": micros_string(total_tax(b) - total_tax(a)),
+                "spending_limit_micros": micros_string(y.spending_limit_micros - x.spending_limit_micros)})
         })
         .collect()
 }

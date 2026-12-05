@@ -39,6 +39,8 @@ mod outbound;
 pub(crate) mod prices;
 
 #[cfg(test)]
+mod adjusted_country_tests;
+#[cfg(test)]
 mod prices_tests;
 
 #[cfg(test)]

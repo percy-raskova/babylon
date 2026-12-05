@@ -134,7 +134,7 @@ pub(super) fn period_facts(
         moves: labor.moves.clone(),
         cash_micros: cash.micro_units(),
         cash_floor_micros: budget.cash_floor.micro_units(),
-        spending_limit_micros: budget.period_cap.micro_units(),
+        spending_limit_micros: labor.spending_limit_micros,
         first_class_micros: first_class,
     })
 }

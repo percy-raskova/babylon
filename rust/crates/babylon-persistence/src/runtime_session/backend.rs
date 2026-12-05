@@ -13,7 +13,7 @@ use super::{
     RuntimeSessionErrorCode, RuntimeSessionPreset, RuntimeSessionTail, RuntimeSessionTarget,
     SessionBackend,
 };
-use crate::economic_catalog::CapturedEconomicCatalog;
+use crate::economic_catalog::{CapturedEconomicCatalog, EconomicCatalogError};
 use crate::economic_content::EconomicContentAdmission;
 use crate::identity::CampaignId;
 use crate::material_runtime;
@@ -274,15 +274,17 @@ pub(super) fn open(
     ))
 }
 
-fn new_foundation(
+/// The country a national preset founds, captured; none for the other presets. A new national game
+/// plays the adjusted country on the twelve trades (PER-371); the observer-only national economy
+/// stays the shipped ten-trade world.
+fn national_catalog(
     preset: RuntimeSessionPreset,
-    defines_path: &Path,
     campaign: CampaignId,
-) -> Result<MaterialRuntimeFoundation, RuntimeSessionErrorCode> {
-    let national = match preset {
+) -> Option<Result<CapturedEconomicCatalog, EconomicCatalogError>> {
+    match preset {
         RuntimeSessionPreset::NationalWorld => {
             Some(CapturedEconomicCatalog::capture_national_campaign(
-                crate::economic_catalog::national_catalog_input(),
+                crate::economic_catalog::national_game_catalog_input(),
                 campaign,
             ))
         }
@@ -291,7 +293,15 @@ fn new_foundation(
             None,
         )),
         _ => None,
-    };
+    }
+}
+
+fn new_foundation(
+    preset: RuntimeSessionPreset,
+    defines_path: &Path,
+    campaign: CampaignId,
+) -> Result<MaterialRuntimeFoundation, RuntimeSessionErrorCode> {
+    let national = national_catalog(preset, campaign);
     if let Some(captured) = national {
         let captured = captured.map_err(|error| {
             eprintln!("National source admission refused: {error}");
@@ -406,6 +416,36 @@ mod defines_tests {
         assert!(source.city_pd_config().is_none());
         assert!(foundation.initial_register().organizer_state().is_none());
         assert!(foundation.initial_register().city_pd().is_none());
+    }
+
+    /// A new national game is the adjusted country: the game's input, with the campaign's organizer.
+    /// The capture is read, not founded: the foundation of this country takes minutes.
+    #[test]
+    fn national_world_new_captures_the_adjusted_country() {
+        use crate::economic_catalog::SourceArtifactKind;
+        let captured = national_catalog(
+            RuntimeSessionPreset::NationalWorld,
+            CampaignId::from_uuid(Uuid::from_u128(31)),
+        )
+        .expect("a national preset")
+        .expect("the game's sources admit");
+        assert_eq!(captured.compiler_version(), "national-world-v13");
+        let kind = SourceArtifactKind::NationalGamePolicy;
+        let game = crate::economic_catalog::national_game_catalog_input();
+        let asked = game
+            .sources
+            .iter()
+            .find(|source| source.kind() == kind)
+            .expect("the game's defines");
+        assert_eq!(captured.source(kind), Some(asked.bytes()));
+        let text = std::str::from_utf8(asked.bytes()).expect("the defines are text");
+        assert!(text.ends_with("\n[economy_adjustment]\nenabled = true\n"));
+        assert!(captured.organizer_config().is_some());
+        assert!(national_catalog(
+            RuntimeSessionPreset::Standard,
+            CampaignId::from_uuid(Uuid::from_u128(31)),
+        )
+        .is_none());
     }
 
     #[test]

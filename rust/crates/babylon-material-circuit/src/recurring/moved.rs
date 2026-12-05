@@ -317,6 +317,9 @@ pub(super) fn move_unmet(
             .desired_quantity
             .checked_add(asked)
             .ok_or(MaterialCircuitError::Arithmetic)?;
+        if asked > 0 {
+            accepted.moved_asks.insert(index, asked);
+        }
         if units == 0 {
             continue;
         }

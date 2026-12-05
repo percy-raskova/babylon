@@ -30,6 +30,7 @@ use crate::production_observation::ProductionStaffingAccount;
 use crate::production_projection;
 use crate::production_projection::staffing;
 use crate::runtime;
+use crate::CompletedHouseholdBalance;
 use crate::GoodsPriceBasis;
 use crate::GoodsPriceReason;
 use crate::ProductionHouseholdKind;
@@ -444,6 +445,35 @@ fn collective_resident_goods_preserve_person_needs_without_inventing_households(
     household.kind = ProductionHouseholdKind::CollectiveResidence;
     household.household_count = 0;
     assert!(observation.production_evidence_digest().is_ok());
+}
+
+fn household_balance(observation: &mut ObserverEconomySnapshot) -> &mut CompletedHouseholdBalance {
+    observation
+        .production
+        .as_mut()
+        .expect("the fixture set the optional field before this borrow")
+        .household_accounts[0]
+        .completed
+        .as_mut()
+        .expect("the fixture set the optional field before this borrow")
+}
+
+#[test]
+fn a_unit_asked_of_two_sellers_passes_the_need_once_asked_but_not_once_admitted() {
+    let mut observation = full_disclosure();
+    // Four desired: the unit the first seller could not sell is asked again of the next, five asked in all.
+    let balance = household_balance(&mut observation);
+    assert_eq!((balance.desired, balance.requested), (4, 4));
+    balance.requested = 5;
+    assert!(observation.production_evidence_digest().is_ok());
+    // Five admitted of a need of four counts a unit twice.
+    let balance = household_balance(&mut observation);
+    balance.admitted = 5;
+    balance.expired = 2;
+    assert_eq!(
+        observation.production_evidence_digest(),
+        Err(ProductionEvidenceError::InvalidIdentity)
+    );
 }
 
 #[test]
@@ -1448,7 +1478,7 @@ fn shared_freight_tuple_identity_covers_all_exact_fields() {
         .clone();
     let identity = crate::production_observation::freight_order_identity(&original)
         .expect("the fixture freight order has an identity");
-    for field in 0..13 {
+    for field in 0..14 {
         let mut changed = original.clone();
         match field {
             0 => changed.supplier_relation_id = Some("different".into()),
@@ -1469,9 +1499,10 @@ fn shared_freight_tuple_identity_covers_all_exact_fields() {
             6 => changed.unit_id.push_str("different"),
             7 => changed.requested ^= 1,
             8 => changed.dispatched ^= 1,
-            9 => changed.remaining_unshipped ^= 1,
-            10 => changed.grams_per_unit ^= 1,
-            11 => changed.requested_grams = u128::MAX,
+            9 => changed.withdrawn ^= 1,
+            10 => changed.remaining_unshipped ^= 1,
+            11 => changed.grams_per_unit ^= 1,
+            12 => changed.requested_grams = u128::MAX,
             _ => changed.reserved_grams ^= 1,
         }
         assert_ne!(
@@ -1555,7 +1586,7 @@ fn freight_factoring_preserves_every_occurrence_without_expanded_owned_vectors()
 fn rekeyed_freight_tuple_with_invalid_arithmetic_refuses_admission() {
     use crate::production_observation::FreightOrderIndex;
     let original = committed();
-    for fault in 0..6 {
+    for fault in 0..7 {
         let mut changed = original.clone();
         let production = changed
             .production
@@ -1576,6 +1607,7 @@ fn rekeyed_freight_tuple_with_invalid_arithmetic_refuses_admission() {
                 definition.order.requested_grams = u128::from(u64::MAX) * 2;
                 definition.order.reserved_grams = u64::MAX;
             }
+            5 => definition.order.withdrawn += 1,
             _ => {
                 definition.order.grams_per_unit = 0;
                 definition.order.requested_grams = 0;
@@ -1604,6 +1636,71 @@ fn rekeyed_freight_tuple_with_invalid_arithmetic_refuses_admission() {
             Err(ProductionEvidenceError::InvalidIdentity)
         );
     }
+}
+
+/// Give freight order definition `index` the identity of its tuple and point its references at it.
+fn rekey_freight_order(production: &mut ProductionSnapshot, index: usize) {
+    let definition = &mut production.freight_order_definitions[index];
+    let prior = std::mem::replace(
+        &mut definition.id,
+        crate::production_observation::freight_order_identity(&definition.order)
+            .expect("the fixture freight order has an identity"),
+    );
+    let id = definition.id.clone();
+    for account in &mut production.freight_capacity_accounts {
+        for reservation in account
+            .completed
+            .iter_mut()
+            .flat_map(|completed| &mut completed.reservations)
+        {
+            for reference in reservation.orders.iter_mut().filter(|r| **r == prior) {
+                reference.clone_from(&id);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_freight_order_cut_after_it_moved_closes_short_by_its_withdrawn_units() {
+    use crate::production_observation::FreightOrderIndex;
+    let original = committed();
+    let production = original
+        .production
+        .as_ref()
+        .expect("the fixture observation carries its production section");
+    let index = production
+        .freight_order_definitions
+        .iter()
+        .position(|definition| definition.order.remaining_unshipped > 0)
+        .expect("the fixture holds an order with units left to send");
+    // An order the period took nothing off keeps the bytes, and so the identity, it had before.
+    let encoded = serde_json::to_string(&production.freight_order_definitions[index].order)
+        .expect("the value serializes to JSON");
+    assert!(!encoded.contains("withdrawn"));
+    // The period withdraws every unit it did not send: the order closes with none left to send.
+    let mut changed = original.clone();
+    let production = changed
+        .production
+        .as_mut()
+        .expect("the fixture set the optional field before this borrow");
+    let order = &mut production.freight_order_definitions[index].order;
+    order.withdrawn = order.remaining_unshipped;
+    order.remaining_unshipped = 0;
+    rekey_freight_order(production, index);
+    assert!(FreightOrderIndex::try_new(production).is_ok());
+    assert!(changed.production_evidence_digest().is_ok());
+    // Withdrawn units the order did not hold are refused.
+    let production = changed
+        .production
+        .as_mut()
+        .expect("the fixture set the optional field before this borrow");
+    production.freight_order_definitions[index].order.withdrawn += 1;
+    rekey_freight_order(production, index);
+    assert!(FreightOrderIndex::try_new(production).is_err());
+    assert_eq!(
+        changed.production_evidence_digest(),
+        Err(ProductionEvidenceError::InvalidIdentity)
+    );
 }
 
 #[test]

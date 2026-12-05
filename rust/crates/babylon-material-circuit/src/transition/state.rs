@@ -1281,7 +1281,7 @@ pub(crate) fn dispatch_and_replenish(
         )?;
     }
     crate::payments::settle_deliveries(state, money_transfers)?;
-    let (new_orders, procurement) = crate::recurring::firms::replenish(
+    let (new_orders, procurement, sizings) = crate::recurring::firms::replenish(
         catalog,
         state,
         &outbound.local_transfers,
@@ -1289,6 +1289,7 @@ pub(crate) fn dispatch_and_replenish(
         costs,
         markets,
     )?;
+    outbound.restock_sizings = sizings;
     let mut aid = crate::aid::prepare(
         catalog,
         state,
@@ -2202,6 +2203,15 @@ fn close_with_rules(
             .iter()
             .copied()
             .map(AdjustmentReceipt::DeliveryPayment),
+    );
+    // What restocking decided beyond the rows' stored figures, in the order of the rows.
+    adjustments.extend(
+        close
+            .outbound
+            .restock_sizings
+            .iter()
+            .copied()
+            .map(AdjustmentReceipt::RestockSizing),
     );
     let mut transition = MaterialCircuitTransition {
         household_lifecycle,

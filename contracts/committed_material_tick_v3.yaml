@@ -643,6 +643,7 @@ opening_records_receipts:
       8: goods_offer
       9: advance_return
       10: delivery_payment
+      11: restock_sizing
     advance_return: Order 32, maker 32, buyer 32, units u64, advance per unit i128. The money under the
       identity of the order's return in the period, reserved from the maker's cash and settled to the buyer,
       is each exactly the units at the advance of one.
@@ -652,6 +653,14 @@ opening_records_receipts:
       price; its refunds are the units not sent at that price, plus whole units for any lost on the way. For
       an order placed in the same period, the unit price plus the advance is the order's price and the
       advance is the one reserved and settled at the order.
+    restock_sizing: Order 32, target stock u64, maximum purchase u64, moved ask u64. What one restocking
+      row's decision used in place of its stored policy. Written only where the pass sized the row to the
+      labour employed to a target or a maximum other than the stored one, or the row asked its maker for what
+      the buyer's other makers did not sell; one row an order at most. The order is a procurement receipt of
+      the period. That receipt's target stock is this target; what it asked, less the moved ask, is no more
+      than this maximum and no more than this target less the stock on hand and inbound. A procurement
+      receipt without such a row holds its stored policy's target and maximum the same way. A row that says
+      the stored figures and no moved ask is refused.
     place_move: The staffing member receipts are the decision before any move. A member closes with its
       receipt's persons, plus those who came to work with it and less those who left its people looking for
       work.

@@ -1653,3 +1653,40 @@ def test_a_refused_economy_status_carries_the_clients_words(
         "password = <redacted> | the archive reader refused row 10"
     )
     assert "s3cret" not in said and "other" not in said
+
+
+def test_a_mismatched_economy_status_names_the_field(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    status = {
+        "record": "economy-status",
+        "schema_version": 2,
+        "campaign_id": str(CAMPAIGN),
+        "resolve_tick": 1,
+        "foundation_digest": "d" * 64,
+        "tick_content_hash": "a" * 64,
+        "visibility": "full_observer",
+        "duration": {"kind": "continuous"},
+        "county_count": 3144,
+        "exact_national_roster": True,
+        "domestic_household_locations": 3143,
+        "households_cover_national_roster": True,
+        "completed_material_balance": True,
+    }
+
+    def answered(args: list[str], **_kwargs: Any) -> Any:
+        return launcher.subprocess.CompletedProcess(args, 0, stdout=json.dumps(status), stderr="")
+
+    monkeypatch.setattr(launcher.subprocess, "run", answered)
+    with pytest.raises(launcher.ObserverLaunchError) as refusal:
+        launcher._national_economy_status(
+            tmp_path / "client",
+            tmp_path,
+            {"BABYLON_SESSION_STDIO": "1"},
+            CAMPAIGN,
+            ("d" * 64, {"tick_content_hash": "a" * 64}),
+        )
+    assert str(refusal.value) == (
+        "national economic snapshot has incomplete scope or mismatched identity: "
+        "domestic_household_locations is 3143, expected 3144"
+    )

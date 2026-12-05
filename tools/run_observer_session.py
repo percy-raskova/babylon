@@ -794,12 +794,20 @@ def _national_economy_status(
         "households_cover_national_roster": True,
         "completed_material_balance": True,
     }
-    if not isinstance(status, dict) or any(
-        type(status.get(key)) is not type(value) or status[key] != value
-        for key, value in exact.items()
-    ):
+    if not isinstance(status, dict):
         raise ObserverLaunchError(
-            "national economic snapshot has incomplete scope or mismatched identity"
+            "national economic snapshot has incomplete scope or mismatched identity: "
+            "the status is not an object"
+        )
+    wrong = [
+        key
+        for key, value in exact.items()
+        if type(status.get(key)) is not type(value) or status[key] != value
+    ]
+    if wrong:
+        shown = "; ".join(f"{key} is {status.get(key)!r}, expected {exact[key]!r}" for key in wrong)
+        raise ObserverLaunchError(
+            f"national economic snapshot has incomplete scope or mismatched identity: {shown}"
         )
     positive = (
         "household_cohorts",
@@ -821,7 +829,9 @@ def _national_economy_status(
         raise ObserverLaunchError("national economic snapshot lacks authenticated hash evidence")
     if status["nominal_world_hash"] != expected[1]["world_hash"]:
         raise ObserverLaunchError(
-            "national economic snapshot has incomplete scope or mismatched identity"
+            "national economic snapshot has incomplete scope or mismatched identity: "
+            f"nominal_world_hash is {status['nominal_world_hash']}, "
+            f"tick 1 recorded {expected[1]['world_hash']}"
         )
     if type(status.get("read_elapsed_us")) is not int or status["read_elapsed_us"] < 0:
         raise ObserverLaunchError("national economic snapshot has invalid read timing")

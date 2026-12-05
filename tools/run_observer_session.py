@@ -771,8 +771,8 @@ def _national_economy_status(
     )
     if result.returncode != 0:
         said = " | ".join(result.stderr.strip().splitlines()[-STATUS_STDERR_LINES:])
-        for secret in reader.values():
-            if secret:
+        for key, secret in reader.items():
+            if key.endswith("_DSN") and secret:
                 said = said.replace(secret, "<reader setting>")
         said = re.sub(r"(password\s*=\s*)\S+", r"\1<redacted>", said)
         raise ObserverLaunchError(

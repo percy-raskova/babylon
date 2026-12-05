@@ -1622,7 +1622,10 @@ def test_partial_spawn_is_observed_before_second_spawn_failure_and_reaped(monkey
 def test_a_refused_economy_status_carries_the_clients_words(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    reader = {"BABYLON_OBSERVER_DSN": "host=db user=observer password=s3cret"}
+    reader = {
+        "BABYLON_OBSERVER_DSN": "host=db user=observer password=s3cret",
+        "BABYLON_SESSION_STDIO": "1",
+    }
 
     def refused(args: list[str], **_kwargs: Any) -> Any:
         return launcher.subprocess.CompletedProcess(
@@ -1631,7 +1634,7 @@ def test_a_refused_economy_status_carries_the_clients_words(
             stdout="",
             stderr=(
                 "startup refused: host=db user=observer password=s3cret\n"
-                "password = other\nthe archive reader refused a row\n"
+                "password = other\nthe archive reader refused row 10\n"
             ),
         )
 
@@ -1647,6 +1650,6 @@ def test_a_refused_economy_status_carries_the_clients_words(
     said = str(refusal.value)
     assert said == (
         "national economy status refused (exit 2): startup refused: <reader setting> | "
-        "password = <redacted> | the archive reader refused a row"
+        "password = <redacted> | the archive reader refused row 10"
     )
     assert "s3cret" not in said and "other" not in said

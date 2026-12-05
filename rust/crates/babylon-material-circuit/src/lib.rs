@@ -47,6 +47,7 @@ mod production;
 mod recurring;
 mod services;
 mod staffing;
+pub mod technique;
 mod tiers;
 mod transition;
 mod valuation;
@@ -121,6 +122,7 @@ pub use staffing::{
     StaffingPoolId, StaffingPoolState, StaffingReceipt, StaffingState, StaffingTransition,
     StaffingWorkRequest, StaffingWorkSource, MAX_STAFFING_MEMBERS,
 };
+pub use technique::MechanizationRange;
 pub use valuation::{
     CapitalAccount, CompanyBasisAsset, CompanyBasisMovement, CompanySale, EquityCarryingValue,
     FreightCarryingValue, HistoricalCostBook, HistoricalCostSnapshot, IncomeReceipt,

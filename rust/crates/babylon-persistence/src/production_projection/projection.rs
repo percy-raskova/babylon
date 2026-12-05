@@ -59,6 +59,14 @@ pub(crate) fn project_economic_current(
     let prior = opening.map(MaterialWorldRegister::state);
     let done = receipt.map(|(r, _)| r);
     let mut events = Vec::new();
+    let workplace_causes = receipt.map_or_else(Vec::new, |(receipt, _)| {
+        let batches = super::causes::batches(catalog);
+        super::causes::project(
+            receipt,
+            |g, u| metadata.labels(g, u),
+            |process| batches.get(&process).copied(),
+        )
+    });
     if let Some((receipt, digest)) = receipt {
         diagnostics::timed_projection(Stage::Events, tick, || {
             events::project_events(&metadata, order_history, receipt, digest, &mut events)
@@ -117,6 +125,7 @@ pub(crate) fn project_economic_current(
         merchant_handling_accounts,final_demand_accounts,household_accounts,household_service_accounts,
         goods_price_accounts,maintenance_account,labor_accounts,material_balance,
         staffing_accounts:vec![],observed_contexts:vec![],national_observed_contexts:vec![],process_attributions:vec![],
+        workplace_causes,
         provenance:vec![
             format!("Designed {} economic circuit.",view.duration),
             "Recipes, opening stock, purchase policies, workforce schedules and capacity quantities are Designed.".into(),

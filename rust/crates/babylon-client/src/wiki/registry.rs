@@ -18,5 +18,8 @@ pub const WIKI_CARDS: &[CardSpec] = &[
     super::cards::business_hours::SPEC,
     super::cards::business_money_flows::SPEC,
     super::cards::business_procurement::SPEC,
+    super::cards::business_work_change::SPEC,
     super::cards::organization_report::SPEC,
+    super::cards::country_work_change::SPEC,
+    super::cards::county_work_change::SPEC,
 ];

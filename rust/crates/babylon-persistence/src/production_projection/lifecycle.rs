@@ -1,5 +1,8 @@
 //! Period-local order witnesses, including admissions absent from both snapshots.
 //! These joins authenticate receipts; they do not allocate, plan, or replay work.
+mod equipment_pay;
+mod input_shares;
+
 mod investment;
 
 mod services;

@@ -1,6 +1,6 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
-use super::{investment, services};
+use super::{equipment_pay, investment, services};
 
 use super::super::ProductionProjectionError;
 
@@ -123,8 +123,10 @@ pub(in crate::production_projection) fn join(
             return Err(ProductionProjectionError::State);
         }
     }
+    equipment_pay::withdraw(catalog, prior, receipts, &mut orders)?;
     reconcile(prior, current, &mut orders)?;
-    check_purchases(prior, current, receipts, &orders, &admissions)?;
+    let equipment = equipment_pay::check(catalog, prior, current, receipts, &orders)?;
+    check_purchases(prior, current, receipts, &orders, (&admissions, &equipment))?;
     Ok(orders)
 }
 
@@ -172,6 +174,8 @@ pub(in crate::production_projection) fn admit_households(
     admissions: &mut BTreeMap<OutboundOrderId, PurchaseEscrow>,
 ) -> Result<()> {
     let offers = offer_index(prior)?;
+    // Every member of a household goods market pays its price: the posted one, or the short market's own.
+    let cleared = cleared_prices(receipts, MarketMoment::HouseholdGoods)?;
     let policies = owing_policies(catalog, prior);
     let mut expected: BTreeMap<_, _> = policies
         .iter()
@@ -196,9 +200,11 @@ pub(in crate::production_projection) fn admit_households(
         let policy = expected
             .remove(&(key.0, key.1, key.2, row.retailer_site_id))
             .ok_or(ProductionProjectionError::State)?;
-        let price = *offers
-            .get(&(policy.retailer_site_id, row.good_id, row.unit_id))
+        let seller = (policy.retailer_site_id, row.good_id, row.unit_id);
+        let posted = offers
+            .get(&seller)
             .ok_or(ProductionProjectionError::State)?;
+        let price = *cleared.get(&seller).unwrap_or(posted);
         if row.period != prior.period
             || row.order_id
                 != babylon_material_circuit::household_order_id(
@@ -251,8 +257,19 @@ pub(in crate::production_projection) fn admit_households(
     if !expected.is_empty() {
         return Err(ProductionProjectionError::State);
     }
-    // A want of a good is sold by a seller the account holds a purchase row for, stocked or not.
-    let sellers = recurring(prior)
+    super::wants::admit_goods(
+        catalog,
+        prior.period,
+        &want_sellers(prior),
+        &offers,
+        &receipts.household_wants,
+        (orders, admissions),
+    )
+}
+
+/// A want of a good is sold by a seller the account holds a purchase row for, stocked or not.
+fn want_sellers(prior: &MaterialCircuitState) -> BTreeSet<(AccountId, OfferKey)> {
+    recurring(prior)
         .map(|rows| rows.household_purchases.as_slice())
         .unwrap_or_default()
         .iter()
@@ -262,15 +279,7 @@ pub(in crate::production_projection) fn admit_households(
                 (r.retailer_site_id, r.good_id, r.unit_id),
             )
         })
-        .collect();
-    super::wants::admit_goods(
-        catalog,
-        prior.period,
-        &sellers,
-        &offers,
-        &receipts.household_wants,
-        (orders, admissions),
-    )
+        .collect()
 }
 
 pub(in crate::production_projection) type OfferKey = (SiteId, GoodId, UnitId);
@@ -322,7 +331,7 @@ pub(in crate::production_projection) fn admit_firms(
         return Err(ProductionProjectionError::State);
     }
     let mut sizings = restock_sizings(receipts)?;
-    let cleared = restocking_prices(receipts)?;
+    let cleared = cleared_prices(receipts, MarketMoment::Restocking)?;
     for row in &receipts.procurement {
         let key = (
             row.buyer_site_id,
@@ -388,11 +397,15 @@ pub(in crate::production_projection) fn admit_firms(
     Ok(())
 }
 
-/// The price each short market of restocking cleared at, by the seller's product: one row a market.
-fn restocking_prices(receipts: &MaterialTickReceipts) -> Result<BTreeMap<OfferKey, Currency>> {
+/// The prices the short markets of one moment cleared at, by the seller's product, one row a market: a market
+/// that was not short cleared at its posted price and has no receipt.
+fn cleared_prices(
+    receipts: &MaterialTickReceipts,
+    moment: MarketMoment,
+) -> Result<BTreeMap<OfferKey, Currency>> {
     let mut cleared = BTreeMap::new();
     for row in &receipts.market_clearings {
-        if row.moment == MarketMoment::Restocking
+        if row.moment == moment
             && cleared
                 .insert((row.site_id, row.good_id, row.unit_id), row.clearing_price)
                 .is_some()
@@ -751,30 +764,47 @@ pub(in crate::production_projection) fn check_cash(
     Ok(())
 }
 
+/// Check the period's purchase principals. Those of equipment paid at delivery (`equipment`: each order's own,
+/// its advance's record and its advance paid back) were checked by `equipment_pay::check` and are left out here,
+/// with their orders and their money.
 pub(in crate::production_projection) fn check_purchases(
     prior: &MaterialCircuitState,
     current: &MaterialCircuitState,
     receipts: &MaterialTickReceipts,
     orders: &PeriodOrders,
-    admissions: &BTreeMap<OutboundOrderId, PurchaseEscrow>,
+    (admissions, equipment): (
+        &BTreeMap<OutboundOrderId, PurchaseEscrow>,
+        &BTreeSet<OutboundOrderId>,
+    ),
 ) -> Result<()> {
     let (Some(before), Some(after)) = (monetary(prior), monetary(current)) else {
         return Ok(());
     };
     check_cash(before, after, receipts)?;
-    let mut closing: BTreeMap<_, _> = after.book.purchases().map(|row| (row.order, row)).collect();
+    let mut closing: BTreeMap<_, _> = after
+        .book
+        .purchases()
+        .filter(|row| !equipment.contains(&row.order))
+        .map(|row| (row.order, row))
+        .collect();
     let mut principals: BTreeMap<_, _> = before
         .book
         .purchases()
+        .filter(|row| !equipment.contains(&row.order))
         .cloned()
         .map(|row| (row.order, row))
         .collect();
     for (id, row) in admissions {
-        if principals.insert(*id, row.clone()).is_some() {
+        if equipment.contains(id) || principals.insert(*id, row.clone()).is_some() {
             return Err(ProductionProjectionError::State);
         }
     }
-    if principals.len()
+    let paid_at_delivery = orders
+        .deliveries
+        .keys()
+        .filter(|id| equipment.contains(&OutboundOrderId::Delivery(**id)))
+        .count();
+    if principals.len() + paid_at_delivery
         != orders.deliveries.len() + orders.final_orders.len() + orders.services.len()
     {
         return Err(ProductionProjectionError::State);
@@ -783,6 +813,7 @@ pub(in crate::production_projection) fn check_purchases(
         .orders
         .iter()
         .map(|row| OutboundOrderId::Delivery(row.order_id))
+        .filter(|id| !equipment.contains(id))
         .chain(
             current
                 .final_demand_orders
@@ -802,7 +833,7 @@ pub(in crate::production_projection) fn check_purchases(
     if active.iter().ne(closing.keys()) {
         return Err(ProductionProjectionError::State);
     }
-    let mut amounts = purchase_amounts(receipts, &principals)?;
+    let mut amounts = purchase_amounts(receipts, &principals, equipment)?;
     for (id, mut principal) in principals {
         principal = advance_purchase(
             principal,
@@ -824,9 +855,12 @@ pub(in crate::production_projection) fn check_purchases(
     Ok(())
 }
 
+/// The money each principal moved in the period: reserved, settled and refunded. The principals of `checked`
+/// are left out.
 pub(in crate::production_projection) fn purchase_amounts(
     receipts: &MaterialTickReceipts,
     principals: &BTreeMap<OutboundOrderId, PurchaseEscrow>,
+    checked: &BTreeSet<OutboundOrderId>,
 ) -> Result<BTreeMap<OutboundOrderId, [i128; 3]>> {
     let mut amounts = BTreeMap::<_, [i128; 3]>::new();
     for row in &receipts.money_transfers {
@@ -836,6 +870,9 @@ pub(in crate::production_projection) fn purchase_amounts(
             MoneyTransferPurpose::PurchaseRefund(id) => (id, 2),
             _ => continue,
         };
+        if checked.contains(&id) {
+            continue;
+        }
         let principal = principals
             .get(&id)
             .ok_or(ProductionProjectionError::State)?;

@@ -433,20 +433,27 @@ fn requests(
         .filter(|r| matches!(r.kind, CommodityKind::PeriodService { .. }))
         .map(|r| (r.good_id, r.unit_id))
         .collect();
+    // A business's row asks its share of the requirement, capped by the row's figures; where inputs follow the
+    // labour employed, its share of the whole requirement, which nothing caps.
+    let shares = if super::input_shares::asked_for(catalog) {
+        Some(super::input_shares::of(catalog, prior)?)
+    } else {
+        None
+    };
     let mut limits = BTreeMap::<Key, u64>::new();
     for p in &catalog.service_inputs {
-        if limits
-            .insert(
-                (
-                    AccountId::Site(p.buyer_site_id),
-                    p.provider_site_id,
-                    p.good_id,
-                    p.unit_id,
-                ),
-                p.quantity_per_period.min(p.maximum_purchase),
-            )
-            .is_some()
-        {
+        let key = (
+            AccountId::Site(p.buyer_site_id),
+            p.provider_site_id,
+            p.good_id,
+            p.unit_id,
+        );
+        let limit = shares
+            .as_ref()
+            .map_or(p.quantity_per_period.min(p.maximum_purchase), |shares| {
+                shares.get(&key).copied().unwrap_or(0)
+            });
+        if limits.insert(key, limit).is_some() {
             return Err(ProductionProjectionError::State);
         }
     }

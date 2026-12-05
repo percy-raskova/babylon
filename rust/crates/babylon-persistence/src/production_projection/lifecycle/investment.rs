@@ -1,5 +1,6 @@
 //! Actual funded equipment purchase claims are joined to captured supplier policy.
 use super::super::equipment::Definitions;
+use super::equipment_pay::Terms;
 use super::{PeriodOrders, ProductionProjectionError, Result};
 use babylon_material_circuit::EquipmentDefinition;
 use babylon_material_circuit::{
@@ -57,7 +58,10 @@ pub(super) fn admit(
             return Err(ProductionProjectionError::State);
         }
         if r.admitted_units > 0 {
-            admit_positive(r, definition, orders, admissions)?;
+            // An order paid at delivery reserves nothing when it is placed (PER-379): `equipment_pay` reads its
+            // money.
+            let escrow = !Terms::of(catalog).at_delivery;
+            admit_positive(r, definition, orders, escrow.then_some(admissions))?;
         }
     }
     if !policies.is_empty() {
@@ -118,7 +122,7 @@ fn admit_positive(
     r: &InvestmentReceipt,
     definition: &EquipmentDefinition,
     orders: &mut PeriodOrders,
-    admissions: &mut BTreeMap<OutboundOrderId, PurchaseEscrow>,
+    admissions: Option<&mut BTreeMap<OutboundOrderId, PurchaseEscrow>>,
 ) -> Result<()> {
     let order = OrderRow {
         order_id: r.order_id,
@@ -135,6 +139,9 @@ fn admit_positive(
     };
     orders.deliveries.insert(r.order_id, (order.clone(), order));
     orders.after_outbound.insert(r.order_id);
+    let Some(admissions) = admissions else {
+        return Ok(());
+    };
     let id = OutboundOrderId::Delivery(r.order_id);
     let purchase = PurchaseEscrow::new(
         id,

@@ -1242,6 +1242,7 @@ impl PreparedMaterialWorld {
                 )?;
             }
         }
+        county_review::hold_cap_to_lines(&config, catalog, &mut state)?;
         self.register = MaterialWorldRegister::build(
             catalog,
             period,

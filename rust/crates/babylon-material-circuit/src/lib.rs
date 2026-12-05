@@ -9,8 +9,9 @@ mod adjustment;
 pub use adjustment::{
     AdjustmentReceipt, AdjustmentRule, AdvanceReturnReceipt, DeliveryPaymentReceipt,
     GoodsOfferReceipt, HiringBoundReceipt, HiringLimit, OwnerSpareReceipt, PlaceMoveReceipt,
-    RestartReceipt, RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt, StopHold,
-    StopReceipt, WorkplaceStanding, WorkplaceStandingRow, RESTART_QUIET_PERIODS,
+    RestartReceipt, RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt,
+    RestockSizingReceipt, StopHold, StopReceipt, WorkplaceStanding, WorkplaceStandingRow,
+    RESTART_QUIET_PERIODS,
 };
 mod agency_attendance;
 pub use agency_attendance::{

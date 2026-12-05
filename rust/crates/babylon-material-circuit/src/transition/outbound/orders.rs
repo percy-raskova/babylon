@@ -1,7 +1,7 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::residual;
-use crate::DeliveryPaymentReceipt;
+use crate::{DeliveryPaymentReceipt, RestockSizingReceipt};
 
 use super::super::BTreeMap;
 use super::super::CapacityKey;
@@ -772,6 +772,8 @@ pub(in crate::transition) struct OutboundReceipts {
     pub local_transfers: Vec<LocalTransferReceipt>,
     /// What buyers funded of equipment paid at delivery in this close; set after the pass.
     pub delivery_payments: Vec<DeliveryPaymentReceipt>,
+    /// What the restocking pass decided beyond the rows' stored figures in this close; set after the pass.
+    pub restock_sizings: Vec<RestockSizingReceipt>,
 }
 
 pub(in crate::transition) fn dispatch_orders(
@@ -859,6 +861,7 @@ pub(in crate::transition) fn dispatch_orders_with_aid(
         local_fulfillments: local,
         local_transfers,
         delivery_payments: Vec::new(),
+        restock_sizings: Vec::new(),
     })
 }
 

@@ -53,7 +53,8 @@ proportions.
    below the rows `unfunded` measures the distance to the standing row.
 3. *The county review* (`babylon-tick`, `county_review_execution.rs`) shows `period_cap` as the account's
    spending limit. Under the flag that figure is the next period's budget. A campaign with a county review
-   and this flag was not built or tested.
+   and this flag was first played live under PER-371: the county pays the lines it announced, and the twins'
+   limits match until their cash or tax receipts part (`county_review_playthroughs.rs`).
 
 ## Measured
 

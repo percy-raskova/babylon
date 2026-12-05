@@ -19,6 +19,11 @@ ADR343_the_economy_is_good_enough_for_a_game:
         Director, 2026-12-05 01:00Z: "agreed - lets make it canon". This
         accepts the draft as written.
     - >-
+        Director, 2026-12-05 11:59Z, in this record's thread, on the pacing
+        criterion: "lets raise the bar to 15% so we can move on". Asked
+        whether the one-turn limit rises too, the Director chose "Also allow
+        one turn up to 6%" on a decision card at 12:00Z. See G6.
+    - >-
         Director, 2026-12-04 23:36Z, on pacing: "capitalism itself is
         inherently unstable and prone to internally generated crises. So ...
         if the economy slumps over a longer period of time, it's fun. My
@@ -53,9 +58,9 @@ ADR343_the_economy_is_good_enough_for_a_game:
 
     1. It plays. A new game opens on the mended country, a turn completes,
        and money is conserved every turn.
-    2. It's paced. With nobody acting, no single turn loses more than 3% of
-       jobs and no year more than 10%. The first two years stay within 10%
-       of the opening.
+    2. It's paced. With nobody acting, no single turn loses more than 6% of
+       jobs and no year more than 15%. The first two years stay within 15%
+       of the opening. (Amended 2026-12-05 from 3%, 10% and 10%; see G6.)
     3. It can turn. At least one fall recovers by itself. A slump is fine, a
        one-way slide is not.
     4. It answers. A strike at one workplace measurably moves that
@@ -95,6 +100,18 @@ ADR343_the_economy_is_good_enough_for_a_game:
     Every number above (52 periods, three names, 3% a turn, 10% a year,
     10% over the first two years) is the coordinator's proposal, accepted
     with the draft, not measured. The Director may revise any of them.
+
+    G6. AMENDMENT, 2026-12-05. The Director raised criterion 2's limits to
+    6% a turn, 15% a year (13 periods) and 15% below the opening over the
+    first two years (26 periods). Measured at the time, on the tick over 52
+    periods under the three names, on the mends then on draft PR #1151
+    (switches 25 to 36), counties' members at work: worst turn -5.10%,
+    -4.99% and -5.01%, each at period 3; worst 13 periods -9.56%, -11.10%
+    and -10.36%; lowest of the first 26 periods -11.92%, -13.12% and
+    -13.43% below the opening. Criterion 2 passes on that stack under the
+    amended limits and failed under the old ones. The one-turn figure is
+    the period-3 dip, which criterion 3's recovery follows (35% to 41% of
+    the fall regained by period 7).
   consequences: |
     Economy work is judged against G1, not against a flat 260-period line.
     Work on a below-the-line item does not block milestone 1 and may go on

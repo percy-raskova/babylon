@@ -3,8 +3,8 @@
 use super::{lifecycle, ProductionProjectionError};
 use babylon_material_circuit::ProductionReceipt;
 use babylon_material_circuit::{
-    AccountId, CommodityKind, GoodId, MaterialCatalog, MaterialCircuitState, ProcessId, SiteId,
-    UnitId,
+    AccountId, CommodityKind, GoodId, MaterialCatalog, MaterialCircuitState, OrderId, ProcessId,
+    SiteId, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use std::collections::{BTreeMap, BTreeSet};
@@ -60,6 +60,14 @@ pub(super) fn validate(
     }
     let mut performed = BTreeMap::<OutputKey, u64>::new();
     let mut grants = BTreeMap::<GrantKey, u64>::new();
+    // A household's want orders, named by its stored want rows: what they performed is used whole, before
+    // the need reads its own part of the account's grant.
+    let want_orders: BTreeSet<OrderId> = receipt
+        .household_wants
+        .iter()
+        .map(|want| want.order_id)
+        .collect();
+    let mut wants = BTreeMap::<GrantKey, u64>::new();
     let mut used = BTreeMap::<GrantKey, u64>::new();
     let mut seen = BTreeSet::new();
     for row in &receipt.service_performance {
@@ -76,8 +84,15 @@ pub(super) fn validate(
             (row.provider_site_id, row.good_id, row.unit_id),
             row.performed_quantity,
         )?;
+        let granted = if matches!(row.buyer, AccountId::Household(_))
+            && want_orders.contains(&row.order_id)
+        {
+            &mut wants
+        } else {
+            &mut grants
+        };
         add(
-            &mut grants,
+            granted,
             (row.buyer, row.good_id, row.unit_id),
             row.performed_quantity,
         )?;
@@ -89,6 +104,9 @@ pub(super) fn validate(
     }
     validate_outputs(catalog, prior, receipt, &production, &kinds, performed)?;
     let mut expected_use = recipe_use(catalog, &production, &kinds)?;
+    for (&key, &want) in &wants {
+        add(&mut expected_use, key, want)?;
+    }
     household_use(catalog, prior, receipt, &kinds, &grants, &mut expected_use)?;
     if nonzero(used) != nonzero(expected_use) {
         return Err(ProductionProjectionError::State);

@@ -1655,8 +1655,10 @@ fn counted(period: &BenchPeriod) -> [u64; 8] {
             AdjustmentReceipt::Restart(_) => 5,
             AdjustmentReceipt::OwnerSpare(_) => 6,
             AdjustmentReceipt::GoodsOffer(_) => 7,
-            // An advance paid back is no rule's row: the `rules` column has no key for it.
-            AdjustmentReceipt::AdvanceReturn(_) | AdjustmentReceipt::DeliveryPayment(_) => continue,
+            // An advance paid back, a delivery paid and a restocking row sized are no rule's row: the `rules` column has no key for it.
+            AdjustmentReceipt::AdvanceReturn(_)
+            | AdjustmentReceipt::DeliveryPayment(_)
+            | AdjustmentReceipt::RestockSizing(_) => continue,
         };
         counts[at] += 1;
     }

@@ -510,6 +510,16 @@ pub struct ProductionFreightOrderDefinition {
     pub order: ProductionFreightCapacityOrder,
 }
 
+/// Whether no unit was taken off an order after it moved: such a count is left out, so an order the period
+/// did not shrink keeps the bytes and the identity it had before the count was recorded.
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde calls `skip_serializing_if` with a reference"
+)]
+const fn withdrew_nothing(units: &u64) -> bool {
+    *units == 0
+}
+
 /// One order's opening request and actual committed dispatch for a reservation.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -523,7 +533,12 @@ pub struct ProductionFreightCapacityOrder {
     pub unit_id: String,
     pub requested: u64,
     pub dispatched: u64,
-    /// Ordered minus shipped, distinct from the route's undelivered backlog.
+    /// Units the period's rules took off the order after it moved: a restocking order's unsent units cancelled
+    /// (the writer's `recurring::firms::cancel_unsent`) or an equipment order's unsent units withdrawn
+    /// (`equipment::makers::withdraw_unsent`). Left out when zero.
+    #[serde(default, skip_serializing_if = "withdrew_nothing")]
+    pub withdrawn: u64,
+    /// Ordered minus shipped at the close, distinct from the route's undelivered backlog.
     pub remaining_unshipped: u64,
     pub grams_per_unit: u64,
     pub requested_grams: u128,

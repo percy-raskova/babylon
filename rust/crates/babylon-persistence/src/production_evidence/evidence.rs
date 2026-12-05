@@ -942,7 +942,10 @@ pub(crate) fn validate_households(rows: &ProductionSnapshot, period: u64) -> Res
                     && done.fulfilled.checked_add(done.expired) == Some(done.admitted)
                     && done.fulfilled <= done.received
                     && done.admitted <= done.requested
-                    && done.requested <= done.desired => {}
+                    // A unit a short seller could not sell is asked again of the household's next seller (the
+                    // writer's carry in `recurring::households`), so it stands in both asks and the summed ask
+                    // can pass the need; each unit is admitted once, so what was admitted cannot.
+                    && done.admitted <= done.desired => {}
             _ => return Err(ProductionEvidenceError::InvalidIdentity),
         }
     }

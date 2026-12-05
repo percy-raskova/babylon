@@ -124,7 +124,8 @@ fn restart_rows(result: &PeriodResult, w: Workplace, rows: &mut Rows) {
             | AdjustmentReceipt::OwnerSpare(_)
             | AdjustmentReceipt::GoodsOffer(_)
             | AdjustmentReceipt::AdvanceReturn(_)
-            | AdjustmentReceipt::DeliveryPayment(_) => {}
+            | AdjustmentReceipt::DeliveryPayment(_)
+            | AdjustmentReceipt::RestockSizing(_) => {}
         }
     }
     rows.push((
@@ -254,7 +255,8 @@ pub fn moves(result: &PeriodResult) -> impl Iterator<Item = &PlaceMoveReceipt> {
             | AdjustmentReceipt::OwnerSpare(_)
             | AdjustmentReceipt::GoodsOffer(_)
             | AdjustmentReceipt::AdvanceReturn(_)
-            | AdjustmentReceipt::DeliveryPayment(_) => None,
+            | AdjustmentReceipt::DeliveryPayment(_)
+            | AdjustmentReceipt::RestockSizing(_) => None,
         })
 }
 
@@ -275,7 +277,8 @@ fn stop_of(result: &PeriodResult, w: Workplace) -> Option<&StopReceipt> {
             | AdjustmentReceipt::OwnerSpare(_)
             | AdjustmentReceipt::GoodsOffer(_)
             | AdjustmentReceipt::AdvanceReturn(_)
-            | AdjustmentReceipt::DeliveryPayment(_) => None,
+            | AdjustmentReceipt::DeliveryPayment(_)
+            | AdjustmentReceipt::RestockSizing(_) => None,
         })
 }
 
@@ -349,7 +352,8 @@ fn bounds_of(result: &PeriodResult, w: Workplace) -> impl Iterator<Item = &Hirin
             | AdjustmentReceipt::OwnerSpare(_)
             | AdjustmentReceipt::GoodsOffer(_)
             | AdjustmentReceipt::AdvanceReturn(_)
-            | AdjustmentReceipt::DeliveryPayment(_) => None,
+            | AdjustmentReceipt::DeliveryPayment(_)
+            | AdjustmentReceipt::RestockSizing(_) => None,
         })
 }
 
@@ -896,7 +900,8 @@ mod tests {
                     | AdjustmentReceipt::OwnerSpare(_)
                     | AdjustmentReceipt::GoodsOffer(_)
                     | AdjustmentReceipt::AdvanceReturn(_)
-                    | AdjustmentReceipt::DeliveryPayment(_) => None,
+                    | AdjustmentReceipt::DeliveryPayment(_)
+                    | AdjustmentReceipt::RestockSizing(_) => None,
                 })
                 .collect();
             assert_eq!(stops.len(), 8, "period {}", result.period);

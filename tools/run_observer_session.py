@@ -159,6 +159,10 @@ def distribution_environment(root: Path, environment: Mapping[str, str]) -> dict
     return common
 
 
+# The last lines of a refused economy status that a launch error carries.
+STATUS_STDERR_LINES = 20
+
+
 class ObserverLaunchError(ValueError):
     """A launcher refusal safe to display without credentials."""
 
@@ -762,9 +766,18 @@ def _national_economy_status(
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
         timeout=RUNTIME_SHUTDOWN_GRACE_SECONDS,
     )
+    if result.returncode != 0:
+        said = " | ".join(result.stderr.strip().splitlines()[-STATUS_STDERR_LINES:])
+        for secret in reader.values():
+            if secret:
+                said = said.replace(secret, "<reader setting>")
+        said = re.sub(r"(password\s*=\s*)\S+", r"\1<redacted>", said)
+        raise ObserverLaunchError(
+            f"national economy status refused (exit {result.returncode}): {said or 'no stderr'}"
+        )
     status = json.loads(result.stdout)
     exact = {
         "record": "economy-status",

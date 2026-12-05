@@ -11,13 +11,14 @@ mod receipts;
 mod validate;
 
 pub(crate) use apply::{pay_funds, take_wage_shares};
-pub(crate) use attendance::OrderedHours;
+pub(crate) use attendance::{withheld_receipts, OrderedHours};
 pub use digest::period_orders_digest;
 pub use error::{OrderKind, OrderedCloseError, PeriodOrderError};
 pub use model::{
     AboveRollsCause, AboveRollsOrder, FloorOrder, FundPaymentOrder, PeriodOrders, RateOrder,
     StaffingOrder, StaffingOrderKind, WageShareOrder, WithheldOrder,
 };
+pub(crate) use receipts::withheld_by_site;
 pub use receipts::{
     AboveRollsReceipt, FloorHeld, FloorReceipt, FundPaymentReceipt, OrderReceipt, RateReceipt,
     StaffingOrderReceipt, WageShareReceipt, WithheldReceipt,

@@ -2,7 +2,9 @@
 
 use super::error::{OrderKind, PeriodOrderError};
 use super::model::PeriodOrders;
-use crate::{AccountId, CircuitAccounting, MaterialCatalog, MaterialCircuitState};
+use crate::{
+    AccountId, CircuitAccounting, LaborCompensation, MaterialCatalog, MaterialCircuitState,
+};
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
 
@@ -34,7 +36,6 @@ pub(crate) fn canonical(orders: &PeriodOrders) -> Result<(), PeriodOrderError> {
 fn first_not_built(orders: &PeriodOrders) -> Option<OrderKind> {
     [
         (!orders.rates.is_empty(), OrderKind::Rate),
-        (!orders.withheld.is_empty(), OrderKind::Withheld),
         (!orders.above_rolls.is_empty(), OrderKind::AboveRolls),
         (!orders.floors.is_empty(), OrderKind::Floor),
         (!orders.moves.is_empty(), OrderKind::Staffing),
@@ -67,6 +68,25 @@ pub(crate) fn validate(
     canonical(orders)?;
     if let Some(kind) = first_not_built(orders) {
         return Err(PeriodOrderError::NotBuilt(kind));
+    }
+    // Hours withheld (PF2): each names a member on the rolls whose terms are a wage, and a share of 1 to 10_000.
+    for order in &orders.withheld {
+        let terms = economy
+            .employment
+            .iter()
+            .find(|row| row.member_id == order.member_id)
+            .ok_or(PeriodOrderError::UnknownMember(order.member_id))?;
+        if !matches!(terms.compensation, LaborCompensation::Wage(_)) {
+            return Err(PeriodOrderError::NotAWage {
+                member_id: order.member_id,
+            });
+        }
+        if order.share_bps == 0 || order.share_bps > 10_000 {
+            return Err(PeriodOrderError::ShareOutOfRange {
+                member_id: order.member_id,
+                share_bps: order.share_bps,
+            });
+        }
     }
     let household_known = |household| {
         opening

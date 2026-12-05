@@ -25,6 +25,6 @@ pub(crate) use rest::rests;
 pub(crate) use restart::restart_stopped;
 pub use restart::RESTART_QUIET_PERIODS;
 #[cfg(test)]
-pub(crate) use standing::{judge, SiteTest};
+pub(crate) use standing::{judge, judge_struck, SiteTest};
 pub(crate) use standing::{test_workplaces, StopRound};
 pub use standing::{StopHold, WorkplaceStanding, WorkplaceStandingRow};

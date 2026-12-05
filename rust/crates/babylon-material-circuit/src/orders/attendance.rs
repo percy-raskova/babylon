@@ -1,6 +1,10 @@
 //! What the orders change in the funded attendance: the hours each member offers and the least hours a plan pays.
 
-use crate::{MaterialCircuitError, SiteId, StaffingMemberId, UnitId};
+use super::model::PeriodOrders;
+use super::receipts::{OrderReceipt, WithheldReceipt};
+use crate::{
+    CircuitAccounting, MaterialCircuitError, MaterialCircuitState, SiteId, StaffingMemberId, UnitId,
+};
 use std::collections::BTreeMap;
 
 /// `floor(capacity * share_bps / 10_000)`, in u128. Designed (PF2, call 8): whole hours, rounded down.
@@ -32,6 +36,19 @@ impl OrderedHours {
         }
     }
 
+    /// The orders' withheld shares (PF2); hours above the rolls and floors stay empty until they are built.
+    pub(crate) fn of(orders: &PeriodOrders) -> Self {
+        Self {
+            withheld_bps: orders
+                .withheld
+                .iter()
+                .map(|order| (order.member_id, order.share_bps))
+                .collect(),
+            above: BTreeMap::new(),
+            paid_floor: BTreeMap::new(),
+        }
+    }
+
     /// `capacity - withheld_hours(capacity, bps) + above` of the member.
     ///
     /// # Errors
@@ -56,4 +73,51 @@ impl OrderedHours {
     pub(crate) fn paid_floor(&self, site: SiteId, unit: UnitId) -> u64 {
         self.paid_floor.get(&(site, unit)).copied().unwrap_or(0)
     }
+}
+
+/// One receipt per withheld order, in key order: the member's hours on the rolls this period (its labor row, read
+/// before the close changes anything) and the hours withheld of them. The orders were validated: every member has
+/// terms.
+///
+/// # Errors
+/// `PayrollInvariant` for a member with no terms or no labor row of the period; `Arithmetic` on overflow.
+pub(crate) fn withheld_receipts(
+    state: &MaterialCircuitState,
+    orders: &PeriodOrders,
+) -> Result<Vec<OrderReceipt>, MaterialCircuitError> {
+    if orders.withheld.is_empty() {
+        return Ok(Vec::new());
+    }
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Err(MaterialCircuitError::PayrollInvariant);
+    };
+    let rolls: BTreeMap<StaffingMemberId, u64> = economy
+        .member_labor
+        .iter()
+        .filter(|row| row.period == state.period)
+        .map(|row| (row.member_id, row.available_hours))
+        .collect();
+    orders
+        .withheld
+        .iter()
+        .map(|order| {
+            let terms = economy
+                .employment
+                .iter()
+                .find(|row| row.member_id == order.member_id)
+                .ok_or(MaterialCircuitError::PayrollInvariant)?;
+            let rolls_hours = rolls
+                .get(&order.member_id)
+                .copied()
+                .ok_or(MaterialCircuitError::PayrollInvariant)?;
+            Ok(OrderReceipt::Withheld(WithheldReceipt {
+                period: state.period,
+                member_id: order.member_id,
+                site_id: terms.site_id,
+                payee: terms.payee,
+                rolls_hours,
+                withheld_hours: withheld_hours(rolls_hours, order.share_bps)?,
+            }))
+        })
+        .collect()
 }

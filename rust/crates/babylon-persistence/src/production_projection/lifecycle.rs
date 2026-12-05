@@ -7,6 +7,8 @@ mod investment;
 
 mod services;
 
+mod unsent;
+
 mod wants;
 
 #[cfg(test)]

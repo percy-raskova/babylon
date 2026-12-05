@@ -1,6 +1,6 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
-use super::{equipment_pay, investment, services};
+use super::{equipment_pay, investment, services, unsent};
 
 use super::super::ProductionProjectionError;
 
@@ -123,10 +123,17 @@ pub(in crate::production_projection) fn join(
             return Err(ProductionProjectionError::State);
         }
     }
+    let cancelled = unsent::cancel(catalog, prior, receipts, &mut orders)?;
     equipment_pay::withdraw(catalog, prior, receipts, &mut orders)?;
     reconcile(prior, current, &mut orders)?;
     let equipment = equipment_pay::check(catalog, prior, current, receipts, &orders)?;
-    check_purchases(prior, current, receipts, &orders, (&admissions, &equipment))?;
+    check_purchases(
+        prior,
+        current,
+        receipts,
+        &orders,
+        (&admissions, &equipment, &cancelled),
+    )?;
     Ok(orders)
 }
 
@@ -766,15 +773,17 @@ pub(in crate::production_projection) fn check_cash(
 
 /// Check the period's purchase principals. Those of equipment paid at delivery (`equipment`: each order's own,
 /// its advance's record and its advance paid back) were checked by `equipment_pay::check` and are left out here,
-/// with their orders and their money.
+/// with their orders and their money. An admission cut to what moved (`cancelled`, by `unsent::cancel`) holds the
+/// units sent, having reserved the units admitted and refunded the units cut.
 pub(in crate::production_projection) fn check_purchases(
     prior: &MaterialCircuitState,
     current: &MaterialCircuitState,
     receipts: &MaterialTickReceipts,
     orders: &PeriodOrders,
-    (admissions, equipment): (
+    (admissions, equipment, cancelled): (
         &BTreeMap<OutboundOrderId, PurchaseEscrow>,
         &BTreeSet<OutboundOrderId>,
+        &BTreeMap<OutboundOrderId, u64>,
     ),
 ) -> Result<()> {
     let (Some(before), Some(after)) = (monetary(prior), monetary(current)) else {
@@ -795,7 +804,12 @@ pub(in crate::production_projection) fn check_purchases(
         .map(|row| (row.order, row))
         .collect();
     for (id, row) in admissions {
-        if equipment.contains(id) || principals.insert(*id, row.clone()).is_some() {
+        let mut row = row.clone();
+        row.quantity = row
+            .quantity
+            .checked_sub(cancelled.get(id).copied().unwrap_or(0))
+            .ok_or(ProductionProjectionError::State)?;
+        if equipment.contains(id) || principals.insert(*id, row).is_some() {
             return Err(ProductionProjectionError::State);
         }
     }
@@ -835,10 +849,13 @@ pub(in crate::production_projection) fn check_purchases(
     }
     let mut amounts = purchase_amounts(receipts, &principals, equipment)?;
     for (id, mut principal) in principals {
+        let admitted = admissions
+            .contains_key(&id)
+            .then(|| cancelled.get(&id).copied().unwrap_or(0));
         principal = advance_purchase(
             principal,
             orders,
-            admissions.contains_key(&id),
+            admitted,
             amounts.remove(&id).unwrap_or_default(),
         )?;
         match closing.remove(&id) {
@@ -905,10 +922,12 @@ pub(in crate::production_projection) fn purchase_amounts(
     Ok(amounts)
 }
 
+/// One principal carried through the period's money. `admitted` is `Some` for a principal admitted in the
+/// period, with the units cut from it after the pass (reserved at admission, then refunded); `None` otherwise.
 pub(in crate::production_projection) fn advance_purchase(
     mut principal: PurchaseEscrow,
     orders: &PeriodOrders,
-    admitted: bool,
+    admitted: Option<u64>,
     amounts: [i128; 3],
 ) -> Result<PurchaseEscrow> {
     let id = principal.order;
@@ -963,8 +982,16 @@ pub(in crate::production_projection) fn advance_purchase(
             .checked_mul(i128::from(quantity))
             .ok_or(ProductionProjectionError::Arithmetic)
     };
+    let cut = admitted.unwrap_or(0);
     let expected = [
-        if admitted { amount(quantity)? } else { 0 },
+        match admitted {
+            Some(units) => amount(
+                quantity
+                    .checked_add(units)
+                    .ok_or(ProductionProjectionError::Arithmetic)?,
+            )?,
+            None => 0,
+        },
         amount(
             delivered
                 .checked_sub(principal.delivered)
@@ -973,7 +1000,9 @@ pub(in crate::production_projection) fn advance_purchase(
         amount(
             refunded
                 .checked_sub(principal.refunded)
-                .ok_or(ProductionProjectionError::State)?,
+                .ok_or(ProductionProjectionError::State)?
+                .checked_add(cut)
+                .ok_or(ProductionProjectionError::Arithmetic)?,
         )?,
     ];
     if amounts != expected {

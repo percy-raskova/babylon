@@ -16,7 +16,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Final, Literal
 from uuid import UUID, uuid4
 
 import psycopg
@@ -161,6 +161,14 @@ def distribution_environment(root: Path, environment: Mapping[str, str]) -> dict
 
 # The last lines of a refused economy status that a launch error carries.
 STATUS_STDERR_LINES = 20
+# Where each national preset's households live, as (domestic locations, one in every county). The
+# shipped ten-trade world keeps a location in every county; a new national game opens the rebuilt
+# country, whose households live in the map's 187 pooled places, each at its hub county (opening
+# stage 5, O15; PER-371).
+HOUSEHOLD_LOCATIONS: Final[Mapping[str, tuple[int, bool]]] = {
+    "national-economy": (3144, True),
+    "national-world": (187, False),
+}
 
 
 class ObserverLaunchError(ValueError):
@@ -757,6 +765,7 @@ def _national_economy_status(
     reader: Mapping[str, str],
     campaign: UUID,
     expected: tuple[str, dict[str, object]],
+    preset: str = "national-world",
 ) -> dict[str, object]:
     """Read the authenticated economic consumer after a real process restart."""
     result = subprocess.run(
@@ -790,8 +799,8 @@ def _national_economy_status(
         "duration": {"kind": "continuous"},
         "county_count": 3144,
         "exact_national_roster": True,
-        "domestic_household_locations": 3144,
-        "households_cover_national_roster": True,
+        "domestic_household_locations": HOUSEHOLD_LOCATIONS[preset][0],
+        "households_cover_national_roster": HOUSEHOLD_LOCATIONS[preset][1],
         "completed_material_balance": True,
     }
     if not isinstance(status, dict):
@@ -888,8 +897,8 @@ def check_installation(
             "installation check native reader disagrees with the committed period"
         )
     economy_snapshot = (
-        _national_economy_status(client, root, reader, campaign, first)
-        if target.preset in ("national-world", "national-economy")
+        _national_economy_status(client, root, reader, campaign, first, target.preset)
+        if target.preset in HOUSEHOLD_LOCATIONS
         else None
     )
     print(

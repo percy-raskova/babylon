@@ -950,6 +950,7 @@ def _smoke_transcript_children(
     ready_changes: dict[str, object] | None = None,
     row_changes: tuple[str, dict[str, object]] | None = None,
     durable_tick: object = 1,
+    preset: str = "national-world",
 ) -> list[list[str]]:
     """Keep the real launcher/session code; replace only native process boundaries."""
     calls: list[list[str]] = []
@@ -1032,7 +1033,7 @@ def _smoke_transcript_children(
         if args[-2:] == ["economy", "status"]:
             assert args[1:4] == ["--headless", "--campaign", str(CAMPAIGN)]
             return launcher.subprocess.CompletedProcess(
-                args, 0, stdout=json.dumps(economic_report or _national_snapshot_report())
+                args, 0, stdout=json.dumps(economic_report or _national_snapshot_report(preset))
             )
         assert args[1:] == ["--headless", "--campaign", str(CAMPAIGN), "tick", "status"]
         return launcher.subprocess.CompletedProcess(
@@ -1089,7 +1090,11 @@ def test_smoke_request_preserves_selected_preset_through_new_restart_and_readbac
     capsys: pytest.CaptureFixture[str],
     preset: str | None,
 ) -> None:
-    calls = _smoke_transcript_children(monkeypatch, tmp_path)
+    calls = _smoke_transcript_children(
+        monkeypatch,
+        tmp_path,
+        preset=preset if preset in launcher.HOUSEHOLD_LOCATIONS else "national-world",
+    )
     defines = tmp_path / "captured defines.toml"
     args = ["--smoke", "--no-build", "--defines", str(defines)]
     if preset is not None:
@@ -1173,7 +1178,8 @@ def test_preparation_refuses_database_before_reader_mutations(
     )
 
 
-def _national_snapshot_report() -> dict[str, object]:
+def _national_snapshot_report(preset: str = "national-world") -> dict[str, object]:
+    locations, every_county = launcher.HOUSEHOLD_LOCATIONS[preset]
     return {
         "record": "economy-status",
         "schema_version": 2,
@@ -1187,8 +1193,8 @@ def _national_snapshot_report() -> dict[str, object]:
         "duration": {"kind": "continuous"},
         "county_count": 3144,
         "exact_national_roster": True,
-        "domestic_household_locations": 3144,
-        "households_cover_national_roster": True,
+        "domestic_household_locations": locations,
+        "households_cover_national_roster": every_county,
         "external_household_locations": 18,
         "household_cohorts": 6324,
         "sites": 60634,
@@ -1209,10 +1215,10 @@ def test_national_smoke_requires_the_authenticated_economic_snapshot(
     capsys: pytest.CaptureFixture[str],
     preset: str,
 ) -> None:
-    _smoke_transcript_children(monkeypatch, tmp_path)
+    _smoke_transcript_children(monkeypatch, tmp_path, preset=preset)
     assert launcher.main(["--smoke", "--no-build", "--preset", preset]) == 0
     report = json.loads(capsys.readouterr().out)
-    assert report["economy_snapshot"] == _national_snapshot_report()
+    assert report["economy_snapshot"] == _national_snapshot_report(preset)
     assert set(report["lifecycle_timings_us"]) == {"opening", "advance_commit_ack", "reopen"}
     assert all(
         type(value) is int and value >= 0 for value in report["lifecycle_timings_us"].values()
@@ -1228,8 +1234,9 @@ def test_national_smoke_requires_the_authenticated_economic_snapshot(
         ("schema_version", 3),
         ("county_count", 83),
         ("exact_national_roster", False),
-        ("domestic_household_locations", 3143),
-        ("households_cover_national_roster", False),
+        ("domestic_household_locations", 186),
+        ("domestic_household_locations", 3144),
+        ("households_cover_national_roster", True),
         ("campaign_id", str(UUID(int=9))),
         ("resolve_tick", 0),
         ("foundation_digest", "e" * 64),
@@ -1669,7 +1676,7 @@ def test_a_mismatched_economy_status_names_the_field(
         "duration": {"kind": "continuous"},
         "county_count": 3144,
         "exact_national_roster": True,
-        "domestic_household_locations": 3143,
+        "domestic_household_locations": 3144,
         "households_cover_national_roster": True,
         "completed_material_balance": True,
     }
@@ -1688,5 +1695,6 @@ def test_a_mismatched_economy_status_names_the_field(
         )
     assert str(refusal.value) == (
         "national economic snapshot has incomplete scope or mismatched identity: "
-        "domestic_household_locations is 3143, expected 3144"
+        "domestic_household_locations is 3144, expected 187; "
+        "households_cover_national_roster is True, expected False"
     )

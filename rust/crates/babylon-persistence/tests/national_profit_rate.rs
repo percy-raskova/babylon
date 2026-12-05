@@ -28,6 +28,7 @@ use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use uuid::Uuid;
 
 const SHIPPED: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
 const REBUILT: &[u8] =
@@ -45,7 +46,7 @@ fn capture(which: &str) -> CapturedEconomicCatalog {
         text.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
         let input = economic_catalog::national_catalog_input_for(&text)
             .expect("the defines, the side file and the setting parse");
-        let campaign = CampaignId::from_uuid(uuid::Uuid::from_u128(0x0026_1205_0394));
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1205_0394));
         return CapturedEconomicCatalog::capture_national_campaign(input, campaign)
             .expect("the national campaign");
     }

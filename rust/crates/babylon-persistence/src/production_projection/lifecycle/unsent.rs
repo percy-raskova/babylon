@@ -24,14 +24,20 @@ pub(super) fn cancel(
     if catalog.market_clearing.is_none() || super::monetary(prior).is_none() {
         return Ok(BTreeMap::new());
     }
-    cut(
+    let cancelled = cut(
         receipts
             .procurement
             .iter()
             .filter(|row| row.admitted_quantity > 0)
             .map(|row| row.order_id),
         &mut orders.deliveries,
-    )
+    )?;
+    for (id, &units) in &cancelled {
+        if let OutboundOrderId::Delivery(order) = id {
+            super::shrink(&mut orders.shrunk, *order, units)?;
+        }
+    }
+    Ok(cancelled)
 }
 
 /// Each accepted order shrinks to what it sent; the units it did not send, by order.
@@ -130,6 +136,7 @@ mod tests {
             early_retired: BTreeSet::new(),
             after_outbound: BTreeSet::new(),
             expired: BTreeMap::new(),
+            shrunk: BTreeMap::new(),
         };
         let id = OutboundOrderId::Delivery(row.order_id);
         // Admitted for ten at seven a unit, cut to the four sent.

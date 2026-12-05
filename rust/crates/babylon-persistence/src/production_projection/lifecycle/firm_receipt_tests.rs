@@ -188,6 +188,7 @@ fn admitted(
         early_retired: BTreeSet::new(),
         after_outbound: BTreeSet::new(),
         expired: BTreeMap::new(),
+        shrunk: BTreeMap::new(),
     };
     period::admit_firms(prior, receipts, &mut orders, &mut BTreeMap::new())
 }

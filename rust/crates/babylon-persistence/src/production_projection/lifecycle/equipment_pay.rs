@@ -174,6 +174,9 @@ pub(super) fn withdraw(
         };
         let kept = unsent.checked_sub(returned).ok_or(refused())?;
         after.ordered = after.shipped.checked_add(kept).ok_or(refused())?;
+        if returned > 0 {
+            super::shrink(&mut orders.shrunk, *id, returned)?;
+        }
     }
     Ok(())
 }

@@ -46,6 +46,7 @@ fn admitted(
         early_retired: BTreeSet::new(),
         after_outbound: BTreeSet::new(),
         expired: BTreeMap::new(),
+        shrunk: BTreeMap::new(),
     };
     let mut admissions = BTreeMap::new();
     period::admit_households(catalog, prior, receipts, &mut orders, &mut admissions)?;

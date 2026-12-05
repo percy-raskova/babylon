@@ -5,8 +5,8 @@ use super::lifecycle::PeriodOrders;
 use super::ProductionProjectionError;
 use crate::production_observation::ProductionOutboundKind;
 use babylon_material_circuit::{
-    GoodId, MaterialCatalog, MaterialCircuitState, OrderId, OutboundOrderId, RouteId, SiteId,
-    SupplierRoute, SupplierTransport, UnitId,
+    GoodId, MaterialCatalog, MaterialCircuitState, OrderId, OrderRow, OutboundOrderId, RouteId,
+    SiteId, SupplierRoute, SupplierTransport, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use std::collections::BTreeMap;
@@ -163,7 +163,7 @@ fn delivery_facts(
             || order.buyer_site_id != closing.buyer_site_id
             || order.good_id != closing.good_id
             || order.unit_id != closing.unit_id
-            || order.ordered != closing.ordered
+            || ordered_at_close(order, &orders.shrunk) != Some(closing.ordered)
             || order.access_mode != closing.access_mode
             || order.shipped.checked_add(quantity) != Some(closing.shipped)
         {
@@ -193,6 +193,17 @@ fn delivery_facts(
         return Err(ProductionProjectionError::State);
     }
     Ok(facts)
+}
+
+/// What an order closes the period ordering: what it opened ordering, less what the period's rules took off it
+/// after it moved (a restocking order cut to what was sent, an equipment order's unsent units withdrawn).
+pub(in crate::production_projection) fn ordered_at_close(
+    order: &OrderRow,
+    shrunk: &BTreeMap<OrderId, u64>,
+) -> Option<u64> {
+    order
+        .ordered
+        .checked_sub(shrunk.get(&order.order_id).copied().unwrap_or(0))
 }
 
 fn final_facts(
@@ -274,4 +285,38 @@ pub(super) fn identity(id: OutboundOrderId) -> Result<(OrderId, ProductionOutbou
         OutboundOrderId::LocalFinalDemand(id) => (id, ProductionOutboundKind::LocalFinalDemand),
         OutboundOrderId::Service(_) => return Err(ProductionProjectionError::State),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ordered_at_close;
+    use babylon_material_circuit::{GoodId, OrderAccessMode, OrderId, OrderRow, SiteId, UnitId};
+    use std::collections::BTreeMap;
+
+    fn order(id: u8, ordered: u64) -> OrderRow {
+        OrderRow {
+            order_id: OrderId::from_bytes([id; 32]),
+            access_mode: OrderAccessMode::CommoditySale,
+            buyer_site_id: SiteId::from_bytes([1; 32]),
+            supplier_site_id: SiteId::from_bytes([2; 32]),
+            good_id: GoodId::from_bytes([3; 32]),
+            unit_id: UnitId::from_bytes([4; 32]),
+            ordered,
+            shipped: 0,
+            lost: 0,
+            delivered: 0,
+            realized: 0,
+        }
+    }
+
+    #[test]
+    fn an_order_closes_ordering_what_the_period_did_not_take_off_it() {
+        let shrunk = BTreeMap::from([(OrderId::from_bytes([7; 32]), 6)]);
+        // Cut from ten to the four sent.
+        assert_eq!(ordered_at_close(&order(7, 10), &shrunk), Some(4));
+        // An order no rule cut closes as it opened.
+        assert_eq!(ordered_at_close(&order(8, 10), &shrunk), Some(10));
+        // More taken off than was ordered is no close at all.
+        assert_eq!(ordered_at_close(&order(7, 5), &shrunk), None);
+    }
 }

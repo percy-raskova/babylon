@@ -30,7 +30,7 @@ mod household_receipt_tests;
 mod period;
 
 pub(super) use period::{join, recurring};
-use period::{monetary, offer_index, Result};
+use period::{monetary, offer_index, shrink, Result};
 pub(crate) use period::{validate_period, PeriodOrders};
 
 use super::ProductionProjectionError;

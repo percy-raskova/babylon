@@ -33,6 +33,11 @@ pub(crate) struct PeriodOrders {
     /// Positive investment admissions occur after both outbound passes.
     pub after_outbound: BTreeSet<OrderId>,
     pub expired: BTreeMap<OrderId, u64>,
+    /// The units the period's rules took off an order after it moved, so that its closing row orders that much
+    /// less than its opening row: a restocking order cut to what was sent (the writer's
+    /// `recurring::firms::cancel_unsent`) and an equipment order's units not sent withdrawn where any maker fills
+    /// an order (the writer's `equipment::makers::withdraw_unsent`).
+    pub shrunk: BTreeMap<OrderId, u64>,
 }
 
 pub(in crate::production_projection) fn recurring(
@@ -51,6 +56,18 @@ pub(in crate::production_projection) fn monetary(
         CircuitAccounting::Monetary(book) => Some(book),
         CircuitAccounting::PhysicalControl => None,
     }
+}
+
+/// Add `units` to what the period's rules took off order `id` after it moved.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn shrink(shrunk: &mut BTreeMap<OrderId, u64>, id: OrderId, units: u64) -> Result<()> {
+    let taken = shrunk.entry(id).or_default();
+    *taken = taken
+        .checked_add(units)
+        .ok_or(ProductionProjectionError::Arithmetic)?;
+    Ok(())
 }
 
 pub(in crate::production_projection) fn join(
@@ -82,6 +99,7 @@ pub(in crate::production_projection) fn join(
         early_retired: BTreeSet::new(),
         after_outbound: BTreeSet::new(),
         expired: BTreeMap::new(),
+        shrunk: BTreeMap::new(),
     };
     for row in &prior.orders {
         if orders

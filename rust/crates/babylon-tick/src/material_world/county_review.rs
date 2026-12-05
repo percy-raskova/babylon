@@ -13,8 +13,9 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, AdjustmentReceipt, CircuitAccounting, FinalDemandPrincipalId,
     HouseholdContributionUse, HouseholdKind, HouseholdTimeAccounting, LaborCompensation,
-    MaterialCircuitState, MaterialCircuitTransition, MonetaryCircuit, PublicAccountId,
-    PublicAllocation, PublicTransferTreatment, SiteId, StaffingMemberId, TaxBasis, UnitId,
+    MaterialCatalog, MaterialCircuitState, MaterialCircuitTransition, MonetaryCircuit,
+    PublicAccountId, PublicAllocation, PublicSpendingRule, PublicTransferTreatment, SiteId,
+    StaffingMemberId, TaxBasis, UnitId,
 };
 use babylon_practice_contract::{
     CountyReviewConfig, CountyReviewError, CountyReviewGroup, CountyReviewState, CrewMove,
@@ -144,6 +145,9 @@ pub struct CountyLaborFacts {
     pub groups: Vec<CountyGroupLabor>,
     /// The close's moves between configured crews, sorted by the crew left and the host.
     pub moves: Vec<CrewMove>,
+    /// The county account's spending cap as the close left it. The session reads it here, not from
+    /// the register's state, because the county's own write holds the cap to its lines (`hold_cap_to_lines`).
+    pub spending_limit_micros: i128,
 }
 
 fn index(value: usize) -> Result<u32, CountyReviewRegisterError> {
@@ -636,6 +640,7 @@ pub(super) fn labor_facts(
         CircuitAccounting::PhysicalControl => return Err(CountyReviewRegisterError::Economy.into()),
     };
     let moves = crew_moves(&register.config, transition)?;
+    let spending_limit_micros = closed_cap(&register.config, &transition.state)?;
     let crews = (0..register.config.crews.len())
         .map(|position| {
             let facts = crew_facts(register, transition, position)?;
@@ -653,7 +658,68 @@ pub(super) fn labor_facts(
         crews,
         groups,
         moves,
+        spending_limit_micros,
     })
+}
+
+/// The county account's budget cap in `state`.
+fn closed_cap(
+    config: &CountyReviewConfig,
+    state: &MaterialCircuitState,
+) -> Result<i128, MaterialWorldError> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Err(CountyReviewRegisterError::Economy.into());
+    };
+    let account = PublicAccountId::from_bytes(config.public_account_id);
+    let budget = economy
+        .financial
+        .public_budgets
+        .iter()
+        .find(|budget| budget.public_account == account)
+        .ok_or(CountyReviewRegisterError::PublicAccount)?;
+    Ok(budget.period_cap.micro_units())
+}
+
+/// The county keeps its word where public budgets follow receipts or spend idle cash (PER-380): the funding
+/// that opens the next period offers a capped account its whole cap, shared over its rows, so the cap the
+/// close wrote would pay the session's lines more than it announced. The county's capped budget is held to
+/// the sum of its rows, so each row is offered its own amount. The session still reads the cap the close
+/// wrote as its spending limit (`CountyLaborFacts::spending_limit_micros`); spending the county's idle cash
+/// is the session's choice. Without either rule nothing changes.
+pub(super) fn hold_cap_to_lines(
+    config: &CountyReviewConfig,
+    catalog: &MaterialCatalog,
+    state: &mut MaterialCircuitState,
+) -> Result<(), MaterialWorldError> {
+    let follows = catalog.market_clearing.as_ref().is_some_and(|policy| {
+        policy.public_budgets_follow_receipts || policy.public_budgets_spend_idle_cash
+    });
+    if !follows {
+        return Ok(());
+    }
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        return Err(CountyReviewRegisterError::Economy.into());
+    };
+    let account = PublicAccountId::from_bytes(config.public_account_id);
+    let rows = economy
+        .financial
+        .public_allocations
+        .iter()
+        .filter(|row| row.public_account == account)
+        .try_fold(0_i128, |sum, row| {
+            sum.checked_add(row.amount_per_period.micro_units())
+        })
+        .ok_or(CountyReviewRegisterError::Arithmetic)?;
+    let budget = economy
+        .financial
+        .public_budgets
+        .iter_mut()
+        .find(|budget| budget.public_account == account)
+        .ok_or(CountyReviewRegisterError::PublicAccount)?;
+    if budget.rule == PublicSpendingRule::CappedInOrder {
+        budget.period_cap = Currency::from_micro_units(rows);
+    }
+    Ok(())
 }
 
 /// Replaces the household support rows of the configured groups with the session's lines, at

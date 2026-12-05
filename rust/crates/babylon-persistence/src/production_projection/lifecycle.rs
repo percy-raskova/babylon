@@ -4,11 +4,16 @@ mod investment;
 
 mod services;
 
+mod wants;
+
 #[cfg(test)]
 mod service_receipt_tests;
 
 #[cfg(test)]
 mod investment_receipt_tests;
+
+#[cfg(test)]
+mod want_receipt_tests;
 
 #[cfg(test)]
 mod firm_receipt_tests;

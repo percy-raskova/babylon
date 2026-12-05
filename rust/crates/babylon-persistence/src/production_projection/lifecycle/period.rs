@@ -251,7 +251,26 @@ pub(in crate::production_projection) fn admit_households(
     if !expected.is_empty() {
         return Err(ProductionProjectionError::State);
     }
-    Ok(())
+    // A want of a good is sold by a seller the account holds a purchase row for, stocked or not.
+    let sellers = recurring(prior)
+        .map(|rows| rows.household_purchases.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .map(|r| {
+            (
+                AccountId::Household(r.principal_id),
+                (r.retailer_site_id, r.good_id, r.unit_id),
+            )
+        })
+        .collect();
+    super::wants::admit_goods(
+        catalog,
+        prior.period,
+        &sellers,
+        &offers,
+        &receipts.household_wants,
+        (orders, admissions),
+    )
 }
 
 pub(in crate::production_projection) type OfferKey = (SiteId, GoodId, UnitId);

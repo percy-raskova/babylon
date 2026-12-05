@@ -111,7 +111,11 @@ impl<'a> FreightOrderIndex<'a> {
 
 fn validate_quantities(order: &ProductionFreightCapacityOrder) -> Result<(), FreightOrderError> {
     if order.grams_per_unit == 0
-        || order.requested.checked_sub(order.dispatched) != Some(order.remaining_unshipped)
+        || order
+            .requested
+            .checked_sub(order.dispatched)
+            .and_then(|unsent| unsent.checked_sub(order.withdrawn))
+            != Some(order.remaining_unshipped)
         || order.requested_grams != u128::from(order.requested) * u128::from(order.grams_per_unit)
         || order.dispatched.checked_mul(order.grams_per_unit) != Some(order.reserved_grams)
     {

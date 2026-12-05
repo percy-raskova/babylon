@@ -25,6 +25,8 @@ pub(super) struct OutboundFact {
     pub transport: Option<SupplierTransport>,
     pub requested: u64,
     pub quantity: u64,
+    /// What the period's rules took off the order after it moved.
+    pub withdrawn: u64,
     pub remaining: u64,
     pub grams_per_unit: u64,
 }
@@ -182,6 +184,7 @@ fn delivery_facts(
                 .checked_sub(order.shipped)
                 .ok_or(ProductionProjectionError::State)?,
             quantity,
+            withdrawn: orders.shrunk.get(&order.order_id).copied().unwrap_or(0),
             remaining: closing
                 .ordered
                 .checked_sub(closing.shipped)
@@ -266,6 +269,7 @@ fn final_facts(
                 .checked_sub(order.fulfilled)
                 .ok_or(ProductionProjectionError::State)?,
             quantity,
+            withdrawn: 0,
             remaining: closing
                 .ordered
                 .checked_sub(closing.fulfilled)

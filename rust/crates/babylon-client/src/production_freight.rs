@@ -921,6 +921,7 @@ pub(crate) mod tests {
                                 unit_id: "kg".into(),
                                 requested,
                                 dispatched,
+                                withdrawn: 0,
                                 remaining_unshipped: requested - dispatched,
                             };
                             let id = babylon_persistence::production_observation::freight_order_identity(&order).expect("the fixture freight order has an identity");

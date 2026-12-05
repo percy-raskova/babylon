@@ -221,13 +221,68 @@ pub(super) fn project(
             )
         })
     };
+    let people = People::of(receipts);
     let mut rows: BTreeMap<SiteId, ProductionWorkplaceCause> = BTreeMap::new();
+    adjustments(&mut rows, receipts);
+    inputs_short(&mut rows, receipts, &labels);
+    plans_fell(&mut rows, receipts, &people);
+    services_fell(&mut rows, receipts, &people, (&labels, &batch));
+    rows.into_values()
+        .map(|mut cause| {
+            cause.hiring_cuts.sort_unstable();
+            cause.inputs_short.sort_unstable();
+            cause.plans_fell.sort_unstable();
+            cause.services_fell.sort_unstable();
+            cause
+        })
+        .collect()
+}
+
+/// Each workplace's people at the open and at the close, and the hours they offered at the open.
+struct People(BTreeMap<SiteId, (u64, u64, u64)>);
+
+impl People {
+    fn of(receipts: &MaterialTickReceipts) -> Self {
+        let mut people: BTreeMap<SiteId, (u64, u64, u64)> = BTreeMap::new();
+        for row in &receipts.staffing_members {
+            let (open, close, hours) = people.entry(row.site_id).or_default();
+            *open = open.saturating_add(row.opening_employed);
+            *close = close.saturating_add(row.closing_employed);
+            *hours =
+                hours.saturating_add(row.opening_employed.saturating_mul(row.hours_per_person));
+        }
+        Self(people)
+    }
+
+    /// It employed people as the period opened.
+    fn staffed(&self, site: SiteId) -> bool {
+        self.0.get(&site).is_some_and(|&(open, _, _)| open > 0)
+    }
+
+    /// It let people go at this close.
+    fn shed(&self, site: SiteId) -> bool {
+        self.0
+            .get(&site)
+            .is_some_and(|&(open, close, _)| close < open)
+    }
+
+    /// The hours its people offered at the open.
+    fn hours(&self, site: SiteId) -> u64 {
+        self.0.get(&site).map_or(0, |&(_, _, hours)| hours)
+    }
+}
+
+/// The stop rule, the restart and the bounds on hiring, as they acted.
+fn adjustments(
+    rows: &mut BTreeMap<SiteId, ProductionWorkplaceCause>,
+    receipts: &MaterialTickReceipts,
+) {
     for receipt in &receipts.adjustments {
         match receipt {
             AdjustmentReceipt::Stop(stop)
                 if stop.could_not_pay || stop.hold == StopHold::Held || stop.limit.is_some() =>
             {
-                row(&mut rows, stop.site_id).stop = Some(ProductionStopCause {
+                row(rows, stop.site_id).stop = Some(ProductionStopCause {
                     could_not_pay: stop.could_not_pay,
                     held: stop.hold == StopHold::Held,
                     limit: stop.limit,
@@ -235,7 +290,7 @@ pub(super) fn project(
             }
             AdjustmentReceipt::Restart(restart) => {
                 if let Some(outcome) = restart_outcome(restart.test) {
-                    row(&mut rows, restart.site_id).restart = Some(ProductionRestartCause {
+                    row(rows, restart.site_id).restart = Some(ProductionRestartCause {
                         outcome,
                         inputs_short: restart.inputs_short,
                         turned: restart.turned,
@@ -245,7 +300,7 @@ pub(super) fn project(
             }
             AdjustmentReceipt::HiringBound(bound) if bound.bound_hours < bound.asked_hours => {
                 if let Some(limit) = hiring_limit(bound.limit) {
-                    row(&mut rows, bound.site_id)
+                    row(rows, bound.site_id)
                         .hiring_cuts
                         .push(ProductionHiringCut {
                             unit_id: michigan_economy::digest_hex(&bound.unit_id.as_bytes()),
@@ -258,10 +313,18 @@ pub(super) fn project(
             _ => {}
         }
     }
+}
+
+/// The inputs a workplace ordered and could not get in full.
+fn inputs_short(
+    rows: &mut BTreeMap<SiteId, ProductionWorkplaceCause>,
+    receipts: &MaterialTickReceipts,
+    labels: &impl Fn(GoodId, UnitId) -> (String, String),
+) {
     for order in &receipts.procurement {
         if order.admitted_quantity < order.desired_quantity {
             let (good, unit) = labels(order.good_id, order.unit_id);
-            row(&mut rows, order.buyer_site_id)
+            row(rows, order.buyer_site_id)
                 .inputs_short
                 .push(ProductionInputShort {
                     good_id: michigan_economy::digest_hex(&order.good_id.as_bytes()),
@@ -277,26 +340,14 @@ pub(super) fn project(
                 });
         }
     }
-    let mut people: BTreeMap<SiteId, (u64, u64, u64)> = BTreeMap::new();
-    for row in &receipts.staffing_members {
-        let (open, close, hours) = people.entry(row.site_id).or_default();
-        *open = open.saturating_add(row.opening_employed);
-        *close = close.saturating_add(row.closing_employed);
-        *hours = hours.saturating_add(row.opening_employed.saturating_mul(row.hours_per_person));
-    }
-    let staffed = |site: SiteId| people.get(&site).is_some_and(|&(open, _, _)| open > 0);
-    let shed = |site: SiteId| {
-        people
-            .get(&site)
-            .is_some_and(|&(open, close, _)| close < open)
-    };
-    let could = |site: SiteId, process: ProcessId| {
-        let (labour, output) = batch(process).filter(|&(labour, _)| labour > 0)?;
-        let hours = people.get(&site).map_or(0, |&(_, _, hours)| hours);
-        Some((hours / labour).saturating_mul(output))
-    };
-    let fell =
-        |site: SiteId, planned: u64, made: u64| planned < made || (planned == 0 && staffed(site));
+}
+
+/// Plans of goods below what they made, or of nothing where people are employed.
+fn plans_fell(
+    rows: &mut BTreeMap<SiteId, ProductionWorkplaceCause>,
+    receipts: &MaterialTickReceipts,
+    people: &People,
+) {
     let mut produced: BTreeMap<(SiteId, ProcessId), u64> = BTreeMap::new();
     for made in &receipts.production {
         let sum = produced.entry((made.site_id, made.process_id)).or_default();
@@ -307,45 +358,50 @@ pub(super) fn project(
             .get(&(plan.site_id, plan.process_id))
             .copied()
             .unwrap_or(0);
-        if fell(plan.site_id, plan.planned_batches, made) {
-            row(&mut rows, plan.site_id)
-                .plans_fell
-                .push(ProductionPlanFall {
-                    process_id: michigan_economy::digest_hex(&plan.process_id.as_bytes()),
-                    produced_batches: made,
-                    planned_batches: plan.planned_batches,
-                    sold: plan.dispatched_quantity,
-                    unshipped: plan.unshipped_quantity,
-                    closing_stock: plan.closing_output_stock,
-                    buffer: plan.output_buffer,
-                });
+        if plan.planned_batches < made
+            || (plan.planned_batches == 0 && people.staffed(plan.site_id))
+        {
+            row(rows, plan.site_id).plans_fell.push(ProductionPlanFall {
+                process_id: michigan_economy::digest_hex(&plan.process_id.as_bytes()),
+                produced_batches: made,
+                planned_batches: plan.planned_batches,
+                sold: plan.dispatched_quantity,
+                unshipped: plan.unshipped_quantity,
+                closing_stock: plan.closing_output_stock,
+                buffer: plan.output_buffer,
+            });
         }
     }
+}
+
+/// Services of a workplace that let people go, or that plan nothing where people are employed.
+fn services_fell(
+    rows: &mut BTreeMap<SiteId, ProductionWorkplaceCause>,
+    receipts: &MaterialTickReceipts,
+    people: &People,
+    (labels, batch): (
+        &impl Fn(GoodId, UnitId) -> (String, String),
+        &impl Fn(ProcessId) -> Option<(u64, u64)>,
+    ),
+) {
     for market in &receipts.service_markets {
-        if shed(market.site_id) || (market.planned_quantity == 0 && staffed(market.site_id)) {
+        let site = market.site_id;
+        if people.shed(site) || (market.planned_quantity == 0 && people.staffed(site)) {
             let (good, unit) = labels(market.good_id, market.unit_id);
-            row(&mut rows, market.site_id)
-                .services_fell
-                .push(ProductionServiceFall {
-                    process_id: michigan_economy::digest_hex(&market.process_id.as_bytes()),
-                    good,
-                    unit,
-                    could: could(market.site_id, market.process_id),
-                    made: market.performed_quantity,
-                    planned: market.planned_quantity,
-                    asked: market.requested_quantity,
-                });
+            let could = batch(market.process_id)
+                .filter(|&(labour, _)| labour > 0)
+                .map(|(labour, output)| (people.hours(site) / labour).saturating_mul(output));
+            row(rows, site).services_fell.push(ProductionServiceFall {
+                process_id: michigan_economy::digest_hex(&market.process_id.as_bytes()),
+                good,
+                unit,
+                could,
+                made: market.performed_quantity,
+                planned: market.planned_quantity,
+                asked: market.requested_quantity,
+            });
         }
     }
-    rows.into_values()
-        .map(|mut cause| {
-            cause.hiring_cuts.sort_unstable();
-            cause.inputs_short.sort_unstable();
-            cause.plans_fell.sort_unstable();
-            cause.services_fell.sort_unstable();
-            cause
-        })
-        .collect()
 }
 
 #[cfg(test)]

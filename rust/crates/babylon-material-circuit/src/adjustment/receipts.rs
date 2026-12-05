@@ -139,7 +139,8 @@ pub struct RestingPriceToCostReceipt {
     pub raised: Currency,
 }
 
-/// What the restart's test made of a workplace that employed nobody: the bench writes 0 to 3 in this order.
+/// What the restart's test made of a workplace that employed nobody, and what owners who put in wages made of a
+/// workplace without cash: the bench writes 0 to 4 in this order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RestartTest {
     /// Not tested: it works, or it has not been quiet long enough.
@@ -151,6 +152,10 @@ pub enum RestartTest {
     NoBuyer,
     /// Its owner put money in.
     Restarted,
+    /// Not tested by the restart: it held under one dollar, held the stocked inputs of a batch and turned buyers
+    /// away, so its owner was asked for the wages its inputs on hand can use (`owners_put_in_wages`). `money` is
+    /// what the owner put in: 0 when its spare did not cover the wages.
+    WithoutCash,
 }
 
 /// The restart's test of one workplace at one close. A workplace that was not tested has no receipt.
@@ -166,9 +171,9 @@ pub struct RestartReceipt {
     pub inputs_short: bool,
     /// The owner whose money it was tested against; `None` when it did not pass.
     pub owner: Option<AccountId>,
-    /// The money the owner put in; 0 unless restarted.
+    /// The money the owner put in; 0 unless restarted or put in for wages.
     pub money: Currency,
-    /// The cost of one batch.
+    /// The cost of one batch; for a workplace without cash, the wages of one batch.
     pub batch_cost: Currency,
     /// The units its buyers could pay for at its price and were not sold.
     pub turned: u64,

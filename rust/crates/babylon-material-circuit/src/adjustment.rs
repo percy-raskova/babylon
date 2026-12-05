@@ -5,6 +5,7 @@ mod policy;
 mod receipts;
 mod rest;
 mod restart;
+mod restart_wages;
 mod standing;
 
 pub(crate) use bound::{batches_within, bound_hiring, HiringBound};

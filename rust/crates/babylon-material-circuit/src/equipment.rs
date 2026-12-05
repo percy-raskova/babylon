@@ -4,6 +4,8 @@ mod choice;
 pub(crate) mod fund;
 
 pub(crate) mod advance;
+
+mod ahead;
 pub(crate) mod delivery;
 
 mod installation;
@@ -11,6 +13,8 @@ mod installation;
 mod investment;
 
 mod makers;
+
+mod opening;
 
 mod model;
 
@@ -30,6 +34,8 @@ pub use advance::{
     equipment_advance_order_id, equipment_advance_return_order_id, EQUIPMENT_ADVANCE_PARTS,
 };
 pub use investment::equipment_purchase_order_id;
+
+pub use opening::order_equipment_at_opening;
 
 pub(crate) use investment::invest;
 

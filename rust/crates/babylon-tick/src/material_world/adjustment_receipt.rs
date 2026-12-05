@@ -150,6 +150,7 @@ fn put_fields(row: &AdjustmentReceipt, out: &mut Vec<u8>) {
                 RestartTest::Failed => 1,
                 RestartTest::NoBuyer => 2,
                 RestartTest::Restarted => 3,
+                RestartTest::WithoutCash => 4,
             });
             out.push(u8::from(r.inputs_short));
             match r.owner {
@@ -320,6 +321,7 @@ fn restart(cursor: &mut ReceiptCursor<'_>, period: u64) -> Result<AdjustmentRece
         [1] => RestartTest::Failed,
         [2] => RestartTest::NoBuyer,
         [3] => RestartTest::Restarted,
+        [4] => RestartTest::WithoutCash,
         _ => return Err(MaterialWorldError::Wire),
     };
     let inputs_short = flag(cursor)?;
@@ -666,6 +668,16 @@ mod tests {
                 money: Currency::from_micro_units(0),
                 batch_cost: Currency::from_micro_units(0),
                 turned: 0,
+            }),
+            AdjustmentReceipt::Restart(RestartReceipt {
+                period: 5,
+                site_id,
+                test: RestartTest::WithoutCash,
+                inputs_short: false,
+                owner: Some(AccountId::Site(SiteId::from_bytes([9; 32]))),
+                money: Currency::from_micro_units(48_000_000),
+                batch_cost: Currency::from_micro_units(12_000_000),
+                turned: 7,
             }),
             AdjustmentReceipt::OwnerSpare(OwnerSpareReceipt {
                 period: 5,

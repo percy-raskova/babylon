@@ -101,6 +101,9 @@ struct Evidence {
     surplus: BTreeMap<SiteId, i128>,
     /// Whether the expansion is paid from the fund set aside before the owners were paid (PER-370).
     from_fund: bool,
+    /// Where the market policy orders machines ahead (PER-370), the periods within which a machine the plan uses
+    /// up counts as not held.
+    ahead: Option<u64>,
 }
 impl Evidence {
     /// The price a machine is reckoned at before a maker is chosen: the cheapest posted to the buyer by a
@@ -206,6 +209,7 @@ impl Evidence {
             from_surplus: super::surplus::asked_for(catalog),
             surplus: BTreeMap::new(),
             from_fund: super::fund::asked_for(catalog),
+            ahead: super::ahead::asked_for(catalog).then_some(super::ahead::AHEAD_PERIODS),
         };
         if super::makers::asked_for(catalog) {
             result.makers = Some(Makers::read(catalog, state, content, &result.offers)?);
@@ -244,13 +248,25 @@ impl Evidence {
     ) -> Result<Position> {
         let (b, d) = content.definition(p.process_id)?;
         let key = (b.site_id, d.equipment_good_id, d.equipment_unit_id);
-        let installed = sum(
-            installed_units[super::cohorts_for(installed_units, p.process_id)]
-                .iter()
-                .map(|c| c.units),
-        )?;
+        let mine = &installed_units[super::cohorts_for(installed_units, p.process_id)];
+        let installed = sum(mine.iter().map(|c| c.units))?;
+        // Ordered ahead (PER-370): the machines the plan ends within the next periods are not held.
+        let ending = if let Some(periods) = self.ahead {
+            super::ahead::ending_within(
+                mine,
+                self.period,
+                periods,
+                d.batches_per_unit_per_period,
+                self.plans
+                    .get(&p.process_id)
+                    .map_or(0, |plan| plan.planned_batches),
+            )?
+        } else {
+            0
+        };
         let pending = self.pending.get(&p.process_id).copied().unwrap_or(0);
         let used = installed
+            .saturating_sub(ending)
             .checked_add(pending)
             .ok_or(MaterialCircuitError::Arithmetic)?;
         let need = target.saturating_sub(used);

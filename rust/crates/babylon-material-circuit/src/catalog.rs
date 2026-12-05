@@ -631,6 +631,14 @@ mod tests {
             equipment_fund_before_payout: false,
             restock_moves_to_other_makers: false,
             public_budgets_spend_idle_cash: false,
+            restart_reads_every_supplier: false,
+            restart_prices_unoffered_input_free: false,
+            owners_put_in_wages: false,
+            equipment_on_order_at_opening: false,
+            merchants_plan_room: false,
+            merchants_plan_held_back: false,
+            equipment_ordered_ahead: false,
+            limits_share_the_margin: false,
             restock_by_shares: false,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
@@ -1374,8 +1382,10 @@ mod tests {
 
     /// The six flags of PER-379, the flag of PER-380, the advance on equipment, the budget for each need and the
     /// fund before the owners are paid, restocking that moves to other makers, and public accounts that spend their
-    /// idle cash, with the version each writes.
-    fn equipment_and_growth_flags() -> [(SetFlag, u16); 12] {
+    /// idle cash, the two rules of the restart, owners who put in wages, machines on order at the opening, and the
+    /// merchants' plan with room and with the hours their offer holds back, and machines ordered ahead, with the
+    /// version each writes.
+    fn equipment_and_growth_flags() -> [(SetFlag, u16); 20] {
         [
             (|policy| policy.equipment_from_free_cash = true, 15),
             (|policy| policy.equipment_from_any_maker = true, 16),
@@ -1389,6 +1399,17 @@ mod tests {
             (|policy| policy.equipment_fund_before_payout = true, 24),
             (|policy| policy.restock_moves_to_other_makers = true, 25),
             (|policy| policy.public_budgets_spend_idle_cash = true, 26),
+            (|policy| policy.restart_reads_every_supplier = true, 27),
+            (
+                |policy| policy.restart_prices_unoffered_input_free = true,
+                28,
+            ),
+            (|policy| policy.limits_share_the_margin = true, 30),
+            (|policy| policy.owners_put_in_wages = true, 32),
+            (|policy| policy.equipment_on_order_at_opening = true, 33),
+            (|policy| policy.merchants_plan_room = true, 34),
+            (|policy| policy.merchants_plan_held_back = true, 35),
+            (|policy| policy.equipment_ordered_ahead = true, 36),
         ]
     }
 
@@ -1411,11 +1432,7 @@ mod tests {
         }
         digests.sort_unstable();
         digests.dedup();
-        assert_eq!(
-            digests.len(),
-            13,
-            "no flag and each flag give thirteen digests"
-        );
+        assert_eq!(digests.len(), 21, "no flag and each flag give 21 digests");
     }
 
     #[test]
@@ -1432,14 +1449,17 @@ mod tests {
         let spare_bytes = crate::wire::catalog_bytes(&spare).expect("bytes");
         let bytes = crate::wire::catalog_bytes(&all).expect("bytes");
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
-        for (slot, version) in [14_u16, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 8]
-            .into_iter()
-            .enumerate()
+        for (slot, version) in [
+            14_u16, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 32, 33, 34, 35, 36,
+            8,
+        ]
+        .into_iter()
+        .enumerate()
         {
             let at = head + 2 * slot;
             assert_eq!(bytes[at..at + 2], version.to_be_bytes());
         }
-        assert_eq!(&bytes[head + 26..], &spare_bytes[head..]);
+        assert_eq!(&bytes[head + 42..], &spare_bytes[head..]);
     }
 
     #[test]

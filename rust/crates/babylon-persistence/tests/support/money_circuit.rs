@@ -6,11 +6,12 @@
 //! down; ordered maps only.
 use super::country_bench::BenchPeriod;
 use super::economy_health;
+use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_material_circuit::{
-    AccountId, CashTransferPurpose, CommodityKind, FinalDemandPrincipalId, GoodId, MaterialCatalog,
-    MaterialCircuitState, MoneyLocation, MoneyTransferPurpose, OrderId, OutboundOrderId, ProcessId,
-    SiteId, UnitId,
+    AccountId, CashTransferPurpose, CircuitAccounting, CommodityKind, FinalDemandPrincipalId,
+    GoodId, MaterialCatalog, MaterialCircuitState, MoneyLocation, MoneyTransferPurpose, OrderId,
+    OutboundOrderId, ProcessId, SiteId, UnitId,
 };
 use babylon_persistence::economic_catalog::EconomicOpening;
 use std::collections::{BTreeMap, BTreeSet};
@@ -328,6 +329,24 @@ impl CircuitFacts {
     /// The name of the kind of holder a workplace is.
     pub fn kind(&self, site: SiteId) -> &'static str {
         self.holder(AccountId::Site(site)).name()
+    }
+
+    /// The workplaces of each kind and those of them holding under one dollar of cash.
+    pub fn without_cash(&self, state: &MaterialCircuitState) -> BTreeMap<&'static str, (u64, u64)> {
+        let mut kinds = BTreeMap::new();
+        let CircuitAccounting::Monetary(economy) = &state.accounting else {
+            return kinds;
+        };
+        for site in self.sites.keys() {
+            let cash = economy
+                .book
+                .cash(AccountId::Site(*site))
+                .map_or(0, Currency::micro_units);
+            let entry: &mut (u64, u64) = kinds.entry(self.kind(*site)).or_default();
+            entry.0 += 1;
+            entry.1 += u64::from(cash < 1_000_000);
+        }
+        kinds
     }
 
     /// Whether a workplace is one of the counties'.

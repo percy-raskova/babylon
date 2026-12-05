@@ -95,6 +95,7 @@ pub(crate) fn material_receipts(period: u64) -> MaterialTickReceipts {
         household_tiers: Vec::new(),
         public_programs: Vec::new(),
         adjustments: Vec::new(),
+        withheld: Vec::new(),
     }
 }
 

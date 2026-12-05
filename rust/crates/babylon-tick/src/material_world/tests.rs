@@ -17,9 +17,11 @@ use babylon_material_circuit::MaterialCatalog;
 use babylon_material_circuit::MaterialCircuitState;
 use babylon_material_circuit::MaterialCircuitTransition;
 use babylon_material_circuit::MemberLaborUseReceipt;
+use babylon_material_circuit::OrderReceipt;
 use babylon_material_circuit::SiteId;
 use babylon_material_circuit::StaffingMemberId;
 use babylon_material_circuit::UnitId;
+use babylon_material_circuit::WithheldReceipt;
 use material_world::MaterialWorldRegister;
 
 // A merchant's two physical handoffs share the same explicit handling account.
@@ -965,6 +967,134 @@ fn a_state_with_the_extension_writes_format_23_and_one_without_keeps_its_bytes()
     assert_eq!(decoded.adjustments.len(), 0);
     let earlier_rows = material_world::decode_material_receipts(&before).expect("it decodes");
     assert_eq!(decoded, earlier_rows);
+}
+
+/// A format 23 world (the public-program extension on) for the tests of format 24.
+fn opening_records_world() -> (MaterialCatalog, MaterialCircuitTransition) {
+    use babylon_kernel::currency::Currency;
+    use babylon_material_circuit::{PublicAccountId, PublicBudget, PublicSpendingRule};
+    let (catalog, mut transition) = round2_agency_transition(true, false);
+    let CircuitAccounting::Monetary(economy) = &mut transition.state.accounting else {
+        panic!("the agency circuit is monetary");
+    };
+    economy.financial.public_budgets.push(PublicBudget {
+        public_account: PublicAccountId::from_bytes([240; 32]),
+        period_cap: Currency::from_micro_units(0),
+        cash_floor: Currency::from_micro_units(0),
+        rule: PublicSpendingRule::CashInProportion,
+    });
+    (catalog, transition)
+}
+
+/// A withheld receipt of the first member that uses labor, withholding `hours` of what its use offered.
+fn withheld_row(transition: &MaterialCircuitTransition, hours: u64) -> WithheldReceipt {
+    let used = transition
+        .member_labor_use
+        .first()
+        .expect("the world has a member that uses labor");
+    WithheldReceipt {
+        period: used.period,
+        member_id: used.member_id,
+        site_id: used.site_id,
+        payee: used.payee,
+        rolls_hours: used.available_hours + hours,
+        withheld_hours: hours,
+    }
+}
+
+#[test]
+fn format_24_carries_hours_withheld_after_the_families_of_format_23() {
+    let format = MaterialReceiptFormat::Orders;
+    assert_eq!(format.version(), 24);
+    assert_eq!(
+        format.maximum_bytes(),
+        MAX_MATERIAL_TICK_RECEIPT_BYTES - 300
+    );
+    let opening = MaterialReceiptFormat::OpeningRecords.widths();
+    assert_eq!(&format.widths()[..opening.len()], opening);
+    assert_eq!(&format.widths()[opening.len()..], &[112]);
+    assert!(format.carries_opening_records() && format.carries_lifecycle());
+    assert!(format.carries_orders());
+    assert!(!MaterialReceiptFormat::OpeningRecords.carries_orders());
+
+    let (catalog, mut transition) = opening_records_world();
+    let before = material_world::encode_material_receipts(&catalog, 1, &transition)
+        .expect("the world encodes without orders");
+    assert_eq!(
+        MaterialReceiptFormat::identify(&before),
+        Some(MaterialReceiptFormat::OpeningRecords)
+    );
+    // A member whose use offered all of its rolls withheld nothing: the join holds, and the row is kept.
+    let row = withheld_row(&transition, 0);
+    transition.orders.push(OrderReceipt::Withheld(row));
+    let bytes = material_world::encode_material_receipts(&catalog, 1, &transition)
+        .expect("a close with hours withheld encodes in format 24");
+    assert_eq!(
+        MaterialReceiptFormat::identify(&bytes),
+        Some(MaterialReceiptFormat::Orders)
+    );
+    let decoded = material_world::decode_material_receipts(&bytes).expect("format 24 decodes");
+    assert_eq!(decoded.withheld, vec![row]);
+    let earlier = material_world::decode_material_receipts(&before).expect("format 23 decodes");
+    assert_eq!(
+        material_world::MaterialTickReceipts {
+            withheld: Vec::new(),
+            ..decoded
+        },
+        earlier
+    );
+}
+
+#[test]
+fn format_24_refuses_withheld_hours_the_member_still_offered_and_other_orders() {
+    let (catalog, transition) = opening_records_world();
+    // Withheld hours that the member's use still offered: the rolls less the hours withheld are more than it offered.
+    let mut more = transition.clone();
+    let mut row = withheld_row(&more, 5);
+    row.withheld_hours = 3;
+    more.orders.push(OrderReceipt::Withheld(row));
+    assert_eq!(
+        material_world::encode_material_receipts(&catalog, 1, &more),
+        Err(MaterialWorldError::Wire)
+    );
+    // A row of another period.
+    let mut other = transition.clone();
+    let mut row = withheld_row(&other, 0);
+    row.period += 1;
+    other.orders.push(OrderReceipt::Withheld(row));
+    assert_eq!(
+        material_world::encode_material_receipts(&catalog, 1, &other),
+        Err(MaterialWorldError::Wire)
+    );
+    // A payment from a fund has no family.
+    let mut paid = transition;
+    paid.orders.push(OrderReceipt::FundPayment(
+        babylon_material_circuit::FundPaymentReceipt {
+            period: 1,
+            order: babylon_material_circuit::FundPaymentOrder {
+                organization: babylon_material_circuit::OrganizationAccountId::from_bytes([7; 32]),
+                household: FinalDemandPrincipalId::from_bytes([8; 32]),
+                amount: babylon_kernel::currency::Currency::from_micro_units(1),
+            },
+            transfer_ordinal: 0,
+        },
+    ));
+    assert_eq!(
+        material_world::encode_material_receipts(&catalog, 1, &paid),
+        Err(MaterialWorldError::Wire)
+    );
+}
+
+#[test]
+fn a_world_without_opening_records_refuses_orders() {
+    let (catalog, mut transition) = round2_agency_transition(true, false);
+    assert!(!transition.state.has_public_program_extension());
+    let row = withheld_row(&transition, 0);
+    transition.orders.push(OrderReceipt::Withheld(row));
+    assert_eq!(
+        material_world::encode_material_receipts(&catalog, 1, &transition),
+        Err(MaterialWorldError::Wire)
+    );
 }
 
 #[test]

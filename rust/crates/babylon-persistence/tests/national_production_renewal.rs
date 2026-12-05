@@ -91,6 +91,7 @@ fn receipts(period: u64) -> MaterialTickReceipts {
         household_tiers: Vec::new(),
         public_programs: Vec::new(),
         adjustments: Vec::new(),
+        withheld: Vec::new(),
     }
 }
 fn recurring(retailer: u8) -> RecurringEconomy {

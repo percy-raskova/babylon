@@ -1006,6 +1006,7 @@ fn tick_receipts(period: u64, transition: &mut MaterialCircuitTransition) -> Mat
         household_tiers: transition.household_tiers.clone(),
         public_programs: transition.public_programs.clone(),
         adjustments: transition.adjustments.clone(),
+        withheld: Vec::new(),
     }
 }
 

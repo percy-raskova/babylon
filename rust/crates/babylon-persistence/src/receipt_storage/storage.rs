@@ -24,6 +24,8 @@ const COMPANY_DOMAIN: &[u8] = b"BabylonReceiptStorageV4\0";
 const HOUSEHOLD_DOMAIN: &[u8] = b"BabylonReceiptStorageV5\0";
 /// Receipt format 23: the families of format 22, then the opening's records and the adjustments.
 const OPENING_DOMAIN: &[u8] = b"BabylonReceiptStorageV6\0";
+/// Receipt format 24: the families of format 23, then what the orders of the period did (hours withheld).
+const ORDERS_DOMAIN: &[u8] = b"BabylonReceiptStorageV7\0";
 /// The storage domain of a receipt format.
 const fn storage_domain(format: MaterialReceiptFormat) -> &'static [u8] {
     match format {
@@ -31,6 +33,7 @@ const fn storage_domain(format: MaterialReceiptFormat) -> &'static [u8] {
         MaterialReceiptFormat::Company => COMPANY_DOMAIN,
         MaterialReceiptFormat::HouseholdLifecycle => HOUSEHOLD_DOMAIN,
         MaterialReceiptFormat::OpeningRecords => OPENING_DOMAIN,
+        MaterialReceiptFormat::Orders => ORDERS_DOMAIN,
     }
 }
 
@@ -50,7 +53,8 @@ const fn storage_budget(format: MaterialReceiptFormat) -> usize {
         // the room of its new families' longer stored headers (`MaterialReceiptFormat::maximum_bytes`).
         MaterialReceiptFormat::Company
         | MaterialReceiptFormat::HouseholdLifecycle
-        | MaterialReceiptFormat::OpeningRecords => MAX_RECEIPT_STORAGE_BYTES,
+        | MaterialReceiptFormat::OpeningRecords
+        | MaterialReceiptFormat::Orders => MAX_RECEIPT_STORAGE_BYTES,
     }
 }
 
@@ -187,8 +191,8 @@ pub(crate) fn unpack_row(
     prefix: usize,
 ) -> Result<Vec<u8>> {
     let fields = layout::fields(tag)?;
-    // The widths of format 23 are a superset: its first families are those of every earlier format.
-    let width = *MaterialReceiptFormat::OpeningRecords
+    // The widths of format 24 are a superset: its first families are those of every earlier format.
+    let width = *MaterialReceiptFormat::Orders
         .widths()
         .get(usize::from(tag).checked_sub(1).ok_or(Error::Family)?)
         .ok_or(Error::Family)?;
@@ -446,6 +450,8 @@ pub(crate) fn decode_header(cursor: &mut Cursor<'_>, lookup: &TypedLookup) -> Re
         MaterialReceiptFormat::HouseholdLifecycle
     } else if domain == OPENING_DOMAIN {
         MaterialReceiptFormat::OpeningRecords
+    } else if domain == ORDERS_DOMAIN {
+        MaterialReceiptFormat::Orders
     } else {
         return Err(Error::Domain);
     };

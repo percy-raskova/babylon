@@ -44,7 +44,8 @@ use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     AgencyAttendanceInput, AidResolveInput, AidTransport, CircuitAccounting, ClosedMaterialPeriod,
     FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    MaterialCircuitTransition, OrganizationAccountId, PeriodCloseInputs, UnitId,
+    MaterialCircuitTransition, OrganizationAccountId, PeriodCloseInputs, PeriodOrderError,
+    PeriodOrders, UnitId,
 };
 use babylon_practice_contract::{OrderedPracticeActionBatch, OrganizerCommitment};
 use std::fmt::Formatter;
@@ -77,6 +78,9 @@ pub enum MaterialBaseError {
         error: ContractError,
     },
     Period,
+    /// The orders of the period were refused by the close (ADR323), or given to a catalog whose people do not
+    /// look for work in their place.
+    Order(PeriodOrderError),
     MissingCandidate,
     /// Accepted gift did not match its captured material mandate exactly.
     AidMandateMismatch,
@@ -122,6 +126,8 @@ pub(crate) struct MaterialBaseInputs<'a> {
     pub(crate) labor: &'a StaffingComposition,
     pub(crate) commitment: Option<&'a OrganizerCommitment>,
     pub(crate) venue_sources: &'a [AdmittedPublicVenueSource],
+    /// The orders of the period (ADR323), when it has any; the register stores what they did.
+    pub(crate) orders: Option<&'a PeriodOrders>,
 }
 impl MaterialBaseInputs<'_> {
     fn agency_inputs(
@@ -305,6 +311,12 @@ impl MaterialBaseInputs<'_> {
             return Err(MaterialStaffingError::NodeBinding.into());
         }
         if !self.catalog.seeks_in_place() {
+            // The orders of a period are carried only where people look for work in their place (the country).
+            if self.orders.is_some() {
+                return Err(MaterialBaseError::Order(
+                    PeriodOrderError::StaffingWithoutSeekers,
+                ));
+            }
             return Ok(
                 babylon_material_circuit::close_material_period_with_portfolios(
                     self.catalog,
@@ -318,14 +330,29 @@ impl MaterialBaseInputs<'_> {
             );
         }
         let standing = material_staffing::read_standing(graph, context, self.labor)?;
-        Ok(babylon_material_circuit::close_material_period_with_inputs(
-            self.catalog,
-            self.opening.state(),
-            &PeriodCloseInputs {
-                standing: Some(&standing),
-                ..inputs
-            },
-        )?)
+        let inputs = PeriodCloseInputs {
+            standing: Some(&standing),
+            ..inputs
+        };
+        match self.orders {
+            None => Ok(babylon_material_circuit::close_material_period_with_inputs(
+                self.catalog,
+                self.opening.state(),
+                &inputs,
+            )?),
+            Some(orders) => babylon_material_circuit::close_material_period_with_ordered_inputs(
+                self.catalog,
+                self.opening.state(),
+                &inputs,
+                orders,
+            )
+            .map_err(|error| match error {
+                babylon_material_circuit::OrderedCloseError::Order(order) => {
+                    MaterialBaseError::Order(order)
+                }
+                babylon_material_circuit::OrderedCloseError::Circuit(circuit) => circuit.into(),
+            }),
+        }
     }
 
     /// The staffing and the finish of a closed period: by place for a catalog that seeks in place, else
@@ -826,6 +853,19 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
         actions: &OrderedPracticeActionBatch,
         commitment: Option<&OrganizerCommitment>,
     ) -> Result<PreparedMaterialTick<G>, MaterialReplayError> {
+        self.prepare_advance_with_orders(actions, commitment, None)
+    }
+
+    /// Prepare the current action batch with the orders of the period (ADR323): for now only hours withheld,
+    /// which the register stores as receipts of the period. `None` is `prepare_advance_with_organizer`.
+    /// # Errors
+    /// As `prepare_advance_with_organizer`, and `MaterialBase(Order(..))` for orders the close refuses.
+    pub fn prepare_advance_with_orders(
+        &self,
+        actions: &OrderedPracticeActionBatch,
+        commitment: Option<&OrganizerCommitment>,
+        orders: Option<&PeriodOrders>,
+    ) -> Result<PreparedMaterialTick<G>, MaterialReplayError> {
         if self.duration.complete(self.completed_tick()) {
             return Err(MaterialReplayError::Horizon);
         }
@@ -841,6 +881,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
                 labor: &self.labor,
                 commitment,
                 venue_sources: &self.venue_sources,
+                orders,
             },
         )?;
         if self.material.city_pd().map(|pd| &pd.config)

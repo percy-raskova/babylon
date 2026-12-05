@@ -32,6 +32,11 @@ meta:
   # is now ADR352 in this block. Amendment AM keeps ADR300 on
   # codex/households-and-homes. ADR353-359 stay free for this lane.
 decisions:
+  ADR343_the_economy_is_good_enough_for_a_game:
+    title: The economy is good enough for a game when six criteria pass over 52 periods; then the Wayne organizer campaign becomes the main line
+    status: accepted
+    date: '2026-12-05'
+    file: ADR343_the_economy_is_good_enough_for_a_game.yaml
   ADR342_class_as_a_hypergraph:
     title: Class is a hypergraph of relations to revenue, read each period from the households' own relations
     status: proposed

@@ -85,7 +85,7 @@ pub fn rule_rows(history: &[PeriodResult], index: usize, pick: &Pick) -> Result<
     Ok(rows)
 }
 
-/// "not tested", "tested, failed", "tested, no owner's money", "restarted".
+/// "not tested", "tested, failed", "tested, no owner's money", "restarted", "owner asked for wages".
 #[must_use]
 pub const fn test_words(test: RestartTest) -> &'static str {
     match test {
@@ -93,6 +93,7 @@ pub const fn test_words(test: RestartTest) -> &'static str {
         RestartTest::Failed => "tested, failed",
         RestartTest::NoBuyer => "tested, no owner's money",
         RestartTest::Restarted => "restarted",
+        RestartTest::WithoutCash => "owner asked for wages",
     }
 }
 
@@ -144,7 +145,7 @@ fn restart_receipt_rows(restart: &RestartReceipt, rows: &mut Rows) {
             human_numbers::currency(restart.batch_cost.micro_units()),
         ));
     }
-    if restart.test == RestartTest::Restarted {
+    if matches!(restart.test, RestartTest::Restarted | RestartTest::WithoutCash) {
         rows.push((
             "Owner put in".to_owned(),
             human_numbers::currency(restart.money.micro_units()),
@@ -1067,6 +1068,7 @@ mod tests {
             (RestartTest::Failed, "tested, failed"),
             (RestartTest::NoBuyer, "tested, no owner's money"),
             (RestartTest::Restarted, "restarted"),
+            (RestartTest::WithoutCash, "owner asked for wages"),
         ];
         for (test, said) in words {
             assert_eq!(test_words(test), said);
@@ -1080,7 +1082,7 @@ mod tests {
             );
             assert_eq!(
                 row_of(&rows, "Owner put in").is_some(),
-                test == RestartTest::Restarted
+                matches!(test, RestartTest::Restarted | RestartTest::WithoutCash)
             );
         }
         let mut failed = restart_of(1, RestartTest::Failed);

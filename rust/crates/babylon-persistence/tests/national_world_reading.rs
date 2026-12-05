@@ -25,7 +25,7 @@ use babylon_persistence::national_economy;
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world;
+use babylon_tick::material_world::{self, PlaceMoves};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
 use uuid::Uuid;
@@ -121,7 +121,7 @@ fn advance(live: &mut MaterialReplaySession<HypergraphStore>, world: &mut World)
         Ok::<_, &str>(ReplayCommitDisposition::Committed)
     })
     .expect("the period publishes");
-    let moves = material_world::PlaceMoves::new(&receipts.adjustments).expect("the period's moves");
+    let moves = PlaceMoves::new(&receipts.adjustments).expect("the period's moves");
     let mut at_work = 0_u64;
     for row in &receipts.staffing_members {
         if row.member.residence().to_string().starts_with("county:") {

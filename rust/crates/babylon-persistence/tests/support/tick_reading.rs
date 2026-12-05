@@ -91,6 +91,9 @@ struct Kind {
     failed: u64,
     no_buyer: u64,
     restarted: u64,
+    /// Workplaces without cash whose owners were asked for wages, and those whose owners put them in.
+    without_cash: u64,
+    wages_put_in: u64,
 }
 
 const fn limit_index(limit: HiringLimit) -> usize {
@@ -302,6 +305,11 @@ impl TickReaders {
                     kind.could_not_pay += u64::from(stop.could_not_pay);
                     kind.held += u64::from(stop.hold == StopHold::Held);
                 }
+                AdjustmentReceipt::Restart(restart) if restart.test == RestartTest::WithoutCash => {
+                    let kind = kinds.entry(self.circuit.kind(restart.site_id)).or_default();
+                    kind.without_cash += 1;
+                    kind.wages_put_in += u64::from(restart.money.micro_units() > 0);
+                }
                 AdjustmentReceipt::Restart(restart) => {
                     let kind = kinds.entry(self.circuit.kind(restart.site_id)).or_default();
                     kind.restarts += 1;
@@ -322,7 +330,7 @@ impl TickReaders {
                     kind.closing_hours / u128::from(closing)
                 };
                 format!(
-                    "{TAG} {period} {name}: at work at the open {} and at the close {} (of the counties {} to {}, of abroad {} to {}, of a dependency {} to {}), hired {}, let go {}; hours a job {hours_a_job}; bound on hiring: workplaces {}, hours asked {}, cut by capacity {}, by inputs {}, by money {}, by another rule {}; stop rule: read {}, could not pay {}, held {}; restart receipts {}, failed {}, passed with no owner's money {}, restarted {}",
+                    "{TAG} {period} {name}: at work at the open {} and at the close {} (of the counties {} to {}, of abroad {} to {}, of a dependency {} to {}), hired {}, let go {}; hours a job {hours_a_job}; bound on hiring: workplaces {}, hours asked {}, cut by capacity {}, by inputs {}, by money {}, by another rule {}; stop rule: read {}, could not pay {}, held {}; restart receipts {}, failed {}, passed with no owner's money {}, restarted {}; without cash, owners asked for wages {}, put them in {}",
                     kind.opening.iter().sum::<u64>(),
                     closing,
                     kind.opening[0],
@@ -346,6 +354,8 @@ impl TickReaders {
                     kind.failed,
                     kind.no_buyer,
                     kind.restarted,
+                    kind.without_cash,
+                    kind.wages_put_in,
                 )
             })
             .collect()

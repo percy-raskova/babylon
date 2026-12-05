@@ -219,10 +219,13 @@ impl Parts {
     pub const RESTART_SUPPLIERS: Self = Self(4096);
     /// The restart prices an input nobody offers at nothing (PER-370, asked as "14").
     pub const RESTART_UNOFFERED: Self = Self(8192);
+    /// Owners put in the wages of a workplace without cash (PER-370, asked as "15").
+    pub const OWNER_WAGES: Self = Self(16384);
     /// The rules after the twelfth, each with the suffix it adds to a set's name.
-    const LATEST: [(Self, &'static str); 2] = [
+    const LATEST: [(Self, &'static str); 3] = [
         (Self::RESTART_SUPPLIERS, "-every-supplier"),
         (Self::RESTART_UNOFFERED, "-unoffered-free"),
+        (Self::OWNER_WAGES, "-owner-wages"),
     ];
 
     /// Both sets of rules.

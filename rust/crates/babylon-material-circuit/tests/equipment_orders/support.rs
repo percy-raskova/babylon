@@ -222,6 +222,7 @@ impl World {
             public_budgets_spend_idle_cash: false,
             restart_reads_every_supplier: false,
             restart_prices_unoffered_input_free: false,
+            owners_put_in_wages: false,
             restock_by_shares: false,
             adjustments: Vec::new(),
             household_shares: Vec::new(),

@@ -103,6 +103,13 @@ pub struct MarketClearingPolicy {
     /// restocking row and no offer anywhere (a resource deposit) as free, so a maker that draws on one is tested
     /// for restart like every other. `false` leaves such a maker untested and keeps bytes.
     pub restart_prices_unoffered_input_free: bool,
+    /// Owners put in the wages of a workplace without cash (PER-370), where the restart is asked: at the close, a
+    /// maker that holds under one dollar, holds the stocked inputs of at least one batch and turned buyers away at
+    /// its quote, and that the restart did not test, gets from the holder of its ownership claim, out of what is
+    /// left of the owner's spare after the restart, the wages of the hours its plan asks for the next period that
+    /// its inputs on hand can use, less its cash. It is capital put in, as the restart's is: never paid back,
+    /// never earnings, no new claim. An owner whose spare does not cover it puts in nothing. `false` keeps bytes.
+    pub owners_put_in_wages: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

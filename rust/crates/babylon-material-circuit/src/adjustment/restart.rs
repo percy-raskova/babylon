@@ -5,7 +5,10 @@
 //! its quiet periods; a workplace that employed nobody for three quiet periods is tested on what its buyers
 //! would pay and on whether the inputs of one batch can be had; its owner puts in the money from the owner's
 //! own spare; and the bound of the next period is reckoned again, so that a restarted workplace may hire at
-//! once. The money is capital: never paid back, never earnings.
+//! once. The money is capital: never paid back, never earnings. Where the policy asks, owners then put in the wages
+//! of a workplace without cash that the restart did not test (`wages`), before the bound is reckoned again.
+
+mod wages;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
@@ -1320,6 +1323,16 @@ pub(crate) fn restart_stopped(
         &mut moved,
     )?;
     transition.adjustments.extend(receipts);
+    if wages::asked(catalog) {
+        let tested: BTreeSet<SiteId> = tried.iter().map(|row| row.site).collect();
+        moved |= wages::put_in_wages(
+            catalog,
+            transition,
+            (&tables, bound),
+            (&sites, &tested),
+            &mut spares,
+        )?;
+    }
     if moved {
         bound_again(catalog, transition, bound)?;
     }
@@ -1708,6 +1721,7 @@ mod tests {
                     public_budgets_spend_idle_cash: false,
                     restart_reads_every_supplier: false,
                     restart_prices_unoffered_input_free: false,
+                    owners_put_in_wages: false,
                     restock_by_shares: false,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),
@@ -2607,6 +2621,236 @@ mod tests {
                 .book
                 .total_cash_and_reserves()?;
             assert_eq!(money_after, money_before, "the money is conserved");
+            Ok(())
+        }
+
+        fn maker_process() -> ProcessId {
+            ProcessId::from_bytes([60; 32])
+        }
+
+        fn owner() -> AccountId {
+            AccountId::Household(FinalDemandPrincipalId::from_bytes([9; 32]))
+        }
+
+        /// The first workplace is a maker without cash: a batch of A takes one unit of B and two hours, it holds
+        /// three units of B, ten units of A were turned away at $3, and its plan asks ten hours of the next
+        /// period. Its owner holds `owner_cash`; the catalog puts in wages when `asking`.
+        fn maker_without_cash(
+            asking: bool,
+            owner_cash: i128,
+        ) -> Result<(MaterialCatalog, MaterialCircuitTransition, HiringBound)> {
+            let (maker, process) = (workplace(1), maker_process());
+            let mut definition = catalog(2).into_definition();
+            definition.commodities.push(CommodityDefinition {
+                good_id: second_good(),
+                unit_id: unit(),
+                kind: CommodityKind::Storable { grams_per_unit: 1 },
+            });
+            definition
+                .commodities
+                .sort_by_key(|row| (row.good_id, row.unit_id));
+            definition.merchants.retain(|row| row.site_id != maker);
+            definition
+                .handling_coefficients
+                .retain(|row| row.site_id != maker);
+            definition.process_outputs.push(crate::ProcessOutput {
+                process_id: process,
+                site_id: maker,
+                good_id: good(),
+                unit_id: unit(),
+                quantity_per_batch: 1,
+            });
+            definition.labor_coefficients.push(crate::LaborCoefficient {
+                process_id: process,
+                unit_id: hours(),
+                quantity_per_batch: 2,
+            });
+            definition
+                .input_coefficients
+                .push(crate::InputOutputCoefficient {
+                    process_id: process,
+                    good_id: second_good(),
+                    unit_id: unit(),
+                    quantity_per_batch: 1,
+                });
+            if let Some(policy) = definition.market_clearing.as_mut() {
+                policy.owners_put_in_wages = asking;
+            }
+            let catalog = MaterialCatalog::try_new(definition)?;
+            let mut state = state(2);
+            let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+                panic!("the fixture is monetary");
+            };
+            economy.book = MonetaryBook::open(vec![
+                CashAccount {
+                    id: owner(),
+                    cash: Currency::from_micro_units(owner_cash),
+                },
+                CashAccount {
+                    id: AccountId::Site(maker),
+                    cash: Currency::from_micro_units(0),
+                },
+                CashAccount {
+                    id: AccountId::Site(workplace(2)),
+                    cash: Currency::from_micro_units(dollars(5)),
+                },
+            ])?;
+            economy.costs =
+                HistoricalCostBook::open(&economy.book, vec![], vec![], vec![], vec![])?;
+            economy
+                .recurring
+                .as_mut()
+                .expect("the fixture is recurring")
+                .production
+                .push(crate::ProductionDemandPolicy {
+                    process_id: process,
+                    site_id: maker,
+                    output_buffer: 0,
+                    planned_batches: 5,
+                });
+            let mut transition = transition(state);
+            stock_of_b(&mut transition, maker, 3);
+            turn_away(&mut transition, good(), 10, dollars(3));
+            let bound = HiringBound {
+                next_period: 2,
+                process: BTreeMap::new(),
+                rows: vec![crate::adjustment::HiringBoundReceipt {
+                    period: 2,
+                    site_id: maker,
+                    unit_id: hours(),
+                    asked_hours: 10,
+                    bound_hours: 0,
+                    limit: crate::adjustment::HiringLimit::Money,
+                }],
+                cuts: BTreeMap::from([((maker, hours()), 10)]),
+            };
+            Ok((catalog, transition, bound))
+        }
+
+        /// The close's restart, and the receipts of workplaces without cash it wrote.
+        fn close_without_cash(
+            catalog: &MaterialCatalog,
+            transition: &mut MaterialCircuitTransition,
+            bound: &mut HiringBound,
+        ) -> Result<Vec<RestartReceipt>> {
+            let mut standing = WorkplaceStanding::opening();
+            let custom = SharedCustom::open(catalog, &transition.state)?;
+            restart_stopped(catalog, transition, &mut standing, bound, (2, &custom))?;
+            Ok(transition
+                .adjustments
+                .iter()
+                .filter_map(|row| match row {
+                    AdjustmentReceipt::Restart(r) if r.test == RestartTest::WithoutCash => Some(*r),
+                    _ => None,
+                })
+                .collect())
+        }
+
+        fn cash_of(transition: &MaterialCircuitTransition, account: AccountId) -> Result<i128> {
+            Ok(economy_of(&transition.state)?
+                .0
+                .book
+                .cash(account)?
+                .micro_units())
+        }
+
+        /// Three batches of B are held, so six of the ten hours asked are paid at $1: the owner puts in $6 as
+        /// capital, and the money is conserved.
+        #[test]
+        fn a_workplace_without_cash_gets_its_wages_from_its_owner() -> Result<()> {
+            let (catalog, mut transition, mut bound) = maker_without_cash(true, dollars(1_000))?;
+            let before = economy_of(&transition.state)?
+                .0
+                .book
+                .total_cash_and_reserves()?;
+            let receipts = close_without_cash(&catalog, &mut transition, &mut bound)?;
+            assert_eq!(
+                receipts,
+                vec![RestartReceipt {
+                    period: 1,
+                    site_id: workplace(1),
+                    test: RestartTest::WithoutCash,
+                    inputs_short: false,
+                    owner: Some(owner()),
+                    money: Currency::from_micro_units(dollars(6)),
+                    batch_cost: Currency::from_micro_units(dollars(2)),
+                    turned: 10,
+                }]
+            );
+            assert_eq!(
+                cash_of(&transition, AccountId::Site(workplace(1)))?,
+                dollars(6)
+            );
+            assert_eq!(cash_of(&transition, owner())?, dollars(994));
+            let contributions: Vec<&MoneyTransferReceipt> = transition
+                .money_transfers
+                .iter()
+                .filter(|row| {
+                    row.purpose
+                        == crate::MoneyTransferPurpose::Cash(
+                            CashTransferPurpose::CapitalContribution,
+                        )
+                })
+                .collect();
+            assert_eq!(contributions.len(), 1, "one contribution and no debt");
+            let after = economy_of(&transition.state)?
+                .0
+                .book
+                .total_cash_and_reserves()?;
+            assert_eq!(after, before, "the money is conserved");
+            Ok(())
+        }
+
+        /// An owner whose spare does not cover the wages puts in nothing, and the receipt says so.
+        #[test]
+        fn an_owner_without_the_cash_puts_in_no_wages() -> Result<()> {
+            let (catalog, mut transition, mut bound) = maker_without_cash(true, dollars(5))?;
+            let receipts = close_without_cash(&catalog, &mut transition, &mut bound)?;
+            assert_eq!(receipts.len(), 1);
+            assert_eq!(receipts[0].money.micro_units(), 0);
+            assert_eq!(receipts[0].owner, Some(owner()));
+            assert_eq!(cash_of(&transition, AccountId::Site(workplace(1)))?, 0);
+            assert_eq!(cash_of(&transition, owner())?, dollars(5));
+            assert_eq!(transition.money_transfers.len(), 0, "no money moved");
+            Ok(())
+        }
+
+        /// Without the flag, or with a dollar of cash, no stock of B or nobody turned away, nothing is asked.
+        #[test]
+        fn only_a_workplace_without_cash_holding_inputs_and_turning_buyers_away_asks() -> Result<()>
+        {
+            let (catalog, mut transition, mut bound) = maker_without_cash(false, dollars(1_000))?;
+            assert_eq!(
+                close_without_cash(&catalog, &mut transition, &mut bound)?,
+                []
+            );
+            assert_eq!(cash_of(&transition, AccountId::Site(workplace(1)))?, 0);
+            let (catalog, mut transition, mut bound) = maker_without_cash(true, dollars(1_000))?;
+            let CircuitAccounting::Monetary(economy) = &mut transition.state.accounting else {
+                panic!("the fixture is monetary");
+            };
+            economy.book.transfer_cash(
+                owner(),
+                AccountId::Site(workplace(1)),
+                Currency::from_micro_units(dollars(1)),
+                CashTransferPurpose::CapitalContribution,
+            )?;
+            assert_eq!(
+                close_without_cash(&catalog, &mut transition, &mut bound)?,
+                []
+            );
+            let (catalog, mut transition, mut bound) = maker_without_cash(true, dollars(1_000))?;
+            transition.state.inventory.clear();
+            assert_eq!(
+                close_without_cash(&catalog, &mut transition, &mut bound)?,
+                []
+            );
+            let (catalog, mut transition, mut bound) = maker_without_cash(true, dollars(1_000))?;
+            transition.market_clearings.clear();
+            assert_eq!(
+                close_without_cash(&catalog, &mut transition, &mut bound)?,
+                []
+            );
             Ok(())
         }
     }

@@ -172,6 +172,9 @@ catalog_row_field_order:
   # A market policy that sets restart_prices_unoffered_input_free (PER-370) adds no tail either: it writes u16 28 after
   # version 27 where that is written and before every other version (catalog version 28), then the bytes the
   # same catalog writes without it.
+  # A market policy that sets owners_put_in_wages (PER-370) adds no tail either: it writes u16 32 after version 28
+  # where that is written and before every other version (catalog version 32), then the bytes the same catalog
+  # writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -465,6 +468,21 @@ market_clearing:
     seller and no replenishment row of the workplace (a deposit drawn from the workplace's own stock). The
     test of inputs is unchanged: the workplace must hold what one batch takes of it. A catalog that does not
     set the flag gives such a maker no cost and so no test
+  PER370_owners_put_in_wages: >-
+    one asking and no stored field, read only where the restart is asked. At the end of the restart, after its
+    owners have put in their money, each workplace in site order that the restart did not test at this close,
+    that has a production process, that does not make a service the market shares, that holds under one dollar
+    after the restart, whose markets of the closed period turned away buyers who could pay at its quote, and
+    whose stocked inputs on hand feed at least one batch (a process with no stocked input is not limited by
+    them), asks the holder of its first ownership claim for the wages of the hours its plan asks for the next
+    period that those inputs can use: for each labour unit of its process, the lesser of the hours the bound of
+    this close was asked and the batches the inputs feed at the unit's hours a batch, at the wage the bound reads,
+    less the cash it holds. The owner pays it as capital, with a capital contribution and its cost book, out of
+    what is left of its spare after the restart, all or nothing; an owner whose spare does not cover it puts in
+    nothing. Nothing is paid back, no interest runs and no claim is made. Each workplace that asked has a restart
+    receipt of test 4 (without cash) that names the owner, the money put in (0 when the owner put in nothing),
+    the wages of one batch and the units turned away. When money went in, the bound of the next period is
+    reckoned again. A catalog that does not set the flag puts in no wages
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

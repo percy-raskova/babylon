@@ -1,0 +1,120 @@
+ADR343_the_economy_is_good_enough_for_a_game:
+  title: The economy is good enough for a game when six criteria pass over 52 periods; then the Wayne organizer campaign becomes the main line
+  date: '2026-12-05'
+  status: accepted
+  issue: PER-370
+  evidence_class: Designed
+  authority:
+    - >-
+        Director, 2026-12-05 00:59Z, in the project chat, asking for this
+        bar: "lets really define what \"good enough for a game\" looks like
+        because I do see your point: we aren't making a spreadsheet, we're
+        making a video game, and at some point we have to continue designing
+        the game".
+    - >-
+        The coordinator, 2026-12-05 00:59Z, in the project chat, posted the
+        draft recorded in the decision below as "a draft to argue with".
+        Every number in it is the coordinator's proposal.
+    - >-
+        Director, 2026-12-05 01:00Z: "agreed - lets make it canon". This
+        accepts the draft as written.
+    - >-
+        Director, 2026-12-04 23:36Z, on pacing: "capitalism itself is
+        inherently unstable and prone to internally generated crises. So ...
+        if the economy slumps over a longer period of time, it's fun. My
+        concern is I don't want the gameplay to be like, turn 3, unemployment
+        has shot up to 200 million ... we need pacing in addition to
+        realism."
+    - >-
+        Director, 2026-12-04 23:34Z, on the periphery: "the global capitalist
+        imperialist system requires the periphery. You can't just say, oh,
+        we'll get the main country stable ... the periphery ... is what keeps
+        the imperial core stable".
+  context: |
+    Milestone 1, "The country holds", has asked the economy to hold for 260
+    periods (20 years) with nobody playing. On 2026-12-04 the Director
+    accepted four bars for it: Survival, Recovery, Balance and
+    Responsiveness, all over 260 periods. Two days of repair work have not
+    reached that line, the scope of economy work has kept growing (credit,
+    population abroad, government and laws), and no turn of the game has been
+    played on the mended country.
+
+    The Director asked what "good enough for a game" means, so that game
+    design can resume on an economy that is fit to design on rather than
+    finished. Two of the Director's rulings of the previous evening shape the
+    answer. A slump over a longer period is fun and an early cliff is not:
+    "we need pacing in addition to realism". And the periphery is not an
+    add-on to the core: "the global capitalist imperialist system requires
+    the periphery", which is why criterion 6 sits above the line.
+  decision: |
+    G1. THE BAR. The economy is good enough for a game when, over 4 years
+    (52 periods) on the real tick, under three session names, all six of
+    these pass:
+
+    1. It plays. A new game opens on the mended country, a turn completes,
+       and money is conserved every turn.
+    2. It's paced. With nobody acting, no single turn loses more than 3% of
+       jobs and no year more than 10%. The first two years stay within 10%
+       of the opening.
+    3. It can turn. At least one fall recovers by itself. A slump is fine, a
+       one-way slide is not.
+    4. It answers. A strike at one workplace measurably moves that
+       workplace's suppliers and buyers within a few turns, and the effect
+       fades after it ends.
+    5. It explains itself. In god mode you can see why a fall is happening:
+       who stopped, who is short of what.
+    6. Imperialism shows. The periphery survives, hours per dollar differ
+       between core and periphery from data, and profit flows back.
+
+    G2. BELOW THE LINE. Not required for good enough, and carried on in the
+    background afterward:
+    - the full 260-period proof;
+    - credit;
+    - population and class dynamics abroad;
+    - government and laws;
+    - exact per-country investment figures;
+    - removing the switches.
+
+    G3. THE STOP RULE. The day the six pass, the economy stops being the
+    main line and the Wayne organizer campaign (milestone 4) becomes it.
+    Economy work continues only where play exposes a problem.
+
+    G4. RELATION TO THE EARLIER BARS. The four bars of 2026-12-04 (Survival,
+    Recovery, Balance, Responsiveness) and the 260-period target remain the
+    later proof. They are no longer the gate for moving on. Milestone 1 is
+    done when G1 passes. ADR341's D3 (a v1 campaign runs 260 periods) is
+    unchanged; its D4 and T1, the economy supplying through all 260
+    periods, are that later proof.
+
+    G5. WHAT WAS NOT ANSWERED ONE BY ONE. The coordinator asked the Director
+    to rule on two points: whether credit belongs above the line (the
+    coordinator leaned below, with its design kept ready to pull up if play
+    needs it), and whether 4 years is the right horizon for this bar, with
+    the 20-year run kept as the later proof. The Director's "agreed"
+    accepted the draft as a whole. Neither point was answered separately.
+    Every number above (52 periods, three names, 3% a turn, 10% a year,
+    10% over the first two years) is the coordinator's proposal, accepted
+    with the draft, not measured. The Director may revise any of them.
+  consequences: |
+    Economy work is judged against G1, not against a flat 260-period line.
+    Work on a below-the-line item does not block milestone 1 and may go on
+    in the background. Pulling an item above the line needs the Director.
+
+    Credit was called essential by the Director on 2026-12-05 00:55Z and its
+    design continues (PER-393). Under this record it does not gate moving on.
+
+    Once G1 passes, new economy work needs a problem found in play.
+  verification:
+    - >-
+        A 52-period run on the real tick under each of three session names
+        passes criteria 1, 2, 3 and 6, nobody acting.
+    - >-
+        A paired run, same seed with and without a strike at one workplace,
+        passes criterion 4.
+    - >-
+        A fall in one of those runs can be explained from the god-mode pages
+        alone (criterion 5).
+  related:
+    - ADR339_material_circuit_as_composable_phases
+    - ADR340_events_are_the_schema_agenda_items_god_mode_pages
+    - ADR341_a_playable_country_for_v1

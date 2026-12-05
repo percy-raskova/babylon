@@ -70,6 +70,7 @@ pub fn market_policy(
         households_budget_each_need: false,
         equipment_fund_before_payout: false,
         restock_moves_to_other_makers: false,
+        public_budgets_spend_idle_cash: false,
         restock_by_shares: false,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
@@ -103,6 +104,7 @@ fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet) {
     policy.households_budget_each_need = parts.has(Parts::NEED_BUDGET);
     policy.equipment_fund_before_payout = parts.has(Parts::EQUIPMENT_FUND);
     policy.restock_moves_to_other_makers = parts.has(Parts::RESTOCK_MOVES);
+    policy.public_budgets_spend_idle_cash = parts.has(Parts::IDLE_PUBLIC_CASH);
 }
 
 /// The adjustment rules of a set, in the order of `AdjustmentRule`. The stop rule needs the seekers, so

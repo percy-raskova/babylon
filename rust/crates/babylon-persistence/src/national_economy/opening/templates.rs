@@ -164,6 +164,7 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
         households_budget_each_need: false,
         equipment_fund_before_payout: false,
         restock_moves_to_other_makers: false,
+        public_budgets_spend_idle_cash: false,
         restock_by_shares: true,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),

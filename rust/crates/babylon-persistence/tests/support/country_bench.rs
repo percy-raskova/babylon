@@ -6,6 +6,7 @@ use super::country_fund;
 use super::country_rules;
 use super::country_seekers::{self, SeekerRows, Wages};
 use babylon_kernel::currency::Currency;
+use babylon_material_circuit::order_equipment_at_opening;
 use babylon_material_circuit::{
     self as engine, AdjustmentReceipt, CircuitAccounting, ClosedMaterialPeriod,
     FinalDemandPrincipalId, HouseholdLifecycleReceipt, LaborCapacityRow, MarketClearingReceipt,
@@ -221,11 +222,14 @@ impl Parts {
     pub const RESTART_UNOFFERED: Self = Self(8192);
     /// Owners put in the wages of a workplace without cash (PER-370, asked as "15").
     pub const OWNER_WAGES: Self = Self(16384);
+    /// The opening has machines on order (PER-370, asked as "16").
+    pub const ON_ORDER_AT_OPENING: Self = Self(32768);
     /// The rules after the twelfth, each with the suffix it adds to a set's name.
-    const LATEST: [(Self, &'static str); 3] = [
+    const LATEST: [(Self, &'static str); 4] = [
         (Self::RESTART_SUPPLIERS, "-every-supplier"),
         (Self::RESTART_UNOFFERED, "-unoffered-free"),
         (Self::OWNER_WAGES, "-owner-wages"),
+        (Self::ON_ORDER_AT_OPENING, "-on-order"),
     ];
 
     /// Both sets of rules.
@@ -1061,6 +1065,11 @@ impl CountryBench {
         definition.market_clearing = country_rules::market_policy(opening, set)?;
         let catalog = MaterialCatalog::try_new(definition)
             .map_err(engine_failed(period, BenchStage::Open))?;
+        if state.orders.is_empty() {
+            // The set's policy may ask for machines on order that the opening's own did not place.
+            order_equipment_at_opening(&catalog, &mut state)
+                .map_err(engine_failed(period, BenchStage::Open))?;
+        }
         let (staffing, mut members) =
             opening_staffing(opening, period).map_err(staffing_error(period, BenchStage::Open))?;
         let places = opening_places(opening)?;

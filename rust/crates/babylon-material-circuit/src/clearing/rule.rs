@@ -110,6 +110,12 @@ pub struct MarketClearingPolicy {
     /// its inputs on hand can use, less its cash. It is capital put in, as the restart's is: never paid back,
     /// never earnings, no new claim. An owner whose spare does not cover it puts in nothing. `false` keeps bytes.
     pub owners_put_in_wages: bool,
+    /// The opening has machines on order (PER-370): each process that buys machines opens with the order the
+    /// purchase decision would place before the first period for the machines whose service its opening plan
+    /// uses up in that period, under the identity of period 0, on the terms the policy asks of every equipment
+    /// order (its ceiling, the buyer's free cash, its maker, and the money at the order). Read only when the
+    /// opening is compiled. `false` opens with no order and keeps bytes.
+    pub equipment_on_order_at_opening: bool,
     /// A buyer with several makers of a good deals its gap over its rows in proportion to their
     /// caps (largest remainder), instead of filling them one after another in the order of the
     /// makers' ids. `false` keeps today's order of filling and bytes. Never encoded.

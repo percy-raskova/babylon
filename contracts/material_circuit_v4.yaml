@@ -175,6 +175,9 @@ catalog_row_field_order:
   # A market policy that sets owners_put_in_wages (PER-370) adds no tail either: it writes u16 32 after version 28
   # where that is written and before every other version (catalog version 32), then the bytes the same catalog
   # writes without it.
+  # A market policy that sets equipment_on_order_at_opening (PER-370) adds no tail either: it writes u16 33 after
+  # version 32 where that is written and before every other version (catalog version 33), then the bytes the
+  # same catalog writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -483,6 +486,22 @@ market_clearing:
     receipt of test 4 (without cash) that names the owner, the money put in (0 when the owner put in nothing),
     the wages of one batch and the units turned away. When money went in, the bound of the next period is
     reckoned again. A catalog that does not set the flag puts in no wages
+  PER370_equipment_on_order_at_opening: >-
+    one asking and no stored field, read once, where the opening is compiled into its first state; no close reads
+    it. Each investment policy in the catalog's order whose process's cohorts, taken in the order wear takes them
+    (a cohort usable after the first period left out), each for the lesser of its machines times the batches a
+    machine runs a period and the service it has left, are used up by the opening plan's batches, orders the
+    machines of the cohorts so used up, within the policy's units a period unless equipment_without_opening_ceiling
+    is set. The order is the one the purchase decision would place: under the identity of a purchase of period 0
+    for the process, for the units the buyer's cash above the policy's cash floor (and above the need of a period
+    where equipment_from_free_cash is set) pays for at the price, from the maker equipment_from_any_maker would
+    choose where that is set (the cheapest whose spare stock covers it, else the one with the most spare stock;
+    its spare stock taken by the units), else the policy's own maker at its posted price. A policy that pays
+    equipment at delivery reserves nothing; one that does not reserves the whole price under the order; where the
+    advance at order is asked, the buyer pays it as at any order. No order is placed for no unit. Money is
+    conserved: the advance moves from the buyer to the maker and stands as the buyer's asset and the maker's debt.
+    At the first close the order is the last close's order: it is sent and funded as any other, and its units not
+    sent are withdrawn where any maker fills an order. A catalog that does not set the flag opens with no order
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

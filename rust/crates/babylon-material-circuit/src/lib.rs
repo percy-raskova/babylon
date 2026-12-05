@@ -64,12 +64,12 @@ pub use clearing::{
 };
 pub use equipment::{
     equipment_advance_order_id, equipment_advance_return_order_id, equipment_installation_id,
-    equipment_purchase_order_id, EquipmentAssetId, EquipmentBinding, EquipmentCarryingValue,
-    EquipmentCohortId, EquipmentDefinition, EquipmentDefinitionId, EquipmentPosition,
-    EquipmentWearReceipt, InstallationDecisionReceipt, InstallationId, InstallationInput,
-    InstallationPolicy, InstallationReceipt, InstallationTarget, InstalledEquipmentCohort,
-    InvestmentPolicy, InvestmentReceipt, PendingInstallation, ProductiveEquipment,
-    RollingProcessSupply, EQUIPMENT_ADVANCE_PARTS,
+    equipment_purchase_order_id, order_equipment_at_opening, EquipmentAssetId, EquipmentBinding,
+    EquipmentCarryingValue, EquipmentCohortId, EquipmentDefinition, EquipmentDefinitionId,
+    EquipmentPosition, EquipmentWearReceipt, InstallationDecisionReceipt, InstallationId,
+    InstallationInput, InstallationPolicy, InstallationReceipt, InstallationTarget,
+    InstalledEquipmentCohort, InvestmentPolicy, InvestmentReceipt, PendingInstallation,
+    ProductiveEquipment, RollingProcessSupply, EQUIPMENT_ADVANCE_PARTS,
 };
 mod portfolio;
 pub use financial::{

@@ -298,6 +298,7 @@ impl Restock {
                     restart_reads_every_supplier: false,
                     restart_prices_unoffered_input_free: false,
                     owners_put_in_wages: false,
+                    equipment_on_order_at_opening: false,
                     restock_by_shares: self.by_shares,
                     household_shares: Vec::new(),
                     seller_reaches: Vec::new(),

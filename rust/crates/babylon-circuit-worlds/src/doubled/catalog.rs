@@ -204,6 +204,7 @@ fn market_clearing(world: &World, rules: &[AdjustmentRule]) -> MarketClearingPol
         restart_reads_every_supplier: false,
         restart_prices_unoffered_input_free: false,
         owners_put_in_wages: false,
+        equipment_on_order_at_opening: false,
         restock_by_shares: false,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),

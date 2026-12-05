@@ -92,6 +92,10 @@ const RESTART_UNOFFERED_CATALOG_SCHEMA_VERSION: u16 = 28;
 /// other version, then every byte the same catalog writes without it.
 const OWNER_WAGES_CATALOG_SCHEMA_VERSION: u16 = 32;
 
+/// `equipment_on_order_at_opening`: a market policy that sets the flag writes this version after 32 and before
+/// every other version, then every byte the same catalog writes without it.
+const ON_ORDER_AT_OPENING_CATALOG_SCHEMA_VERSION: u16 = 33;
+
 fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
     catalog
         .market_clearing
@@ -403,6 +407,10 @@ fn append_tail_versions(
             (
                 policy.owners_put_in_wages,
                 OWNER_WAGES_CATALOG_SCHEMA_VERSION,
+            ),
+            (
+                policy.equipment_on_order_at_opening,
+                ON_ORDER_AT_OPENING_CATALOG_SCHEMA_VERSION,
             ),
         ] {
             if asked {

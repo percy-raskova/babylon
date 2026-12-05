@@ -95,6 +95,7 @@ pub struct Rules {
     pub from_surplus: bool,
     pub advance: bool,
     pub fund: bool,
+    pub on_order_at_opening: bool,
 }
 
 /// How the buyer pays its owner, the household: all its earnings, within a cap and above a cash floor.
@@ -223,6 +224,7 @@ impl World {
             restart_reads_every_supplier: false,
             restart_prices_unoffered_input_free: false,
             owners_put_in_wages: false,
+            equipment_on_order_at_opening: self.rules.on_order_at_opening,
             restock_by_shares: false,
             adjustments: Vec::new(),
             household_shares: Vec::new(),

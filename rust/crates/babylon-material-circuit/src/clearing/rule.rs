@@ -152,6 +152,10 @@ pub struct MarketClearingPolicy {
     /// of makers that ran dry can restart on whatever little is made. A market short by less, and `false`, let
     /// every buyer bid together; `false` keeps bytes.
     pub services_serve_workplaces_first: bool,
+    /// Bills between businesses (PER-393, credit step 1): at restocking a maker sells to a business buyer on terms
+    /// out of its cash above its payroll floor, and the bill falls due at the next close's open, before wages.
+    /// `false` sells for cash alone and keeps bytes.
+    pub bills_between_businesses: bool,
     /// A maker's limits share one batch's margin (PER-370): the highest price a maker pays for an input is the
     /// input's quote times what a batch earns at its posted price less its wages, over what the batch's inputs cost
     /// at their quotes (the input at the quote it is bid at, each other input at its cheapest seller's), rounded

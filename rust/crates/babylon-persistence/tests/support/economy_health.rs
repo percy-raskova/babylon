@@ -1599,7 +1599,8 @@ pub fn rules_record(bench: &BenchReceipts<'_>) -> Value {
             // An advance paid back, a delivery paid and a restocking row sized are no rule's row.
             AdjustmentReceipt::AdvanceReturn(_)
             | AdjustmentReceipt::DeliveryPayment(_)
-            | AdjustmentReceipt::RestockSizing(_) => {}
+            | AdjustmentReceipt::RestockSizing(_)
+            | AdjustmentReceipt::Bill(_) => {}
         }
     }
     let rows = u64::try_from(bench.public_programs.len()).expect("few rows");

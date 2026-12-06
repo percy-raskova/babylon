@@ -95,12 +95,23 @@ pub struct NationalGamePolicy {
     /// of its persons, which holds the private claims on the place's workplaces; the pooled household keeps the
     /// rest and the whole workforce. Off, the pooled household is both workforce and owner.
     pub abroad_owning_class: bool,
+    /// Credit between accounts (`[credit]`, PER-393); every instrument off when absent.
+    pub credit: GameCreditPolicy,
     /// Whether the opening asks for the adjusted economy (`[economy_adjustment]`, PER-371): the seven
     /// adjustment rules of ADR314, plans from spare money and the mends of PER-370, PER-378 and PER-379.
     /// Off when absent; admitted under schema 8 only.
     pub economy_adjustment: bool,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
+}
+
+/// Credit between accounts (`[credit]`, PER-393): each instrument is an experiment switch, off when absent, and none
+/// is part of the adjusted economy's setting.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GameCreditPolicy {
+    /// Bills between businesses (`bills`): at restocking a maker sells to a business buyer on terms out of its cash
+    /// above its payroll floor.
+    pub bills: bool,
 }
 
 /// Designed allocation of the initially mixed ages within each published band.

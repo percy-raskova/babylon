@@ -58,6 +58,7 @@ fn location() -> EconomicLocation {
 
 /// The catalog: every seller is a merchant of the good, under a market policy that rests prices and steps
 /// them down.
+#[allow(clippy::too_many_lines, reason = "a fixture builds its whole catalog")]
 fn catalog(sites: &[SiteId]) -> MaterialCatalog {
     MaterialCatalog::try_new(MaterialCatalogDefinition {
         company_portfolios: None,
@@ -160,6 +161,7 @@ fn policy() -> MarketClearingPolicy {
         equipment_ordered_ahead: false,
         services_follow_hours_worked: false,
         services_serve_workplaces_first: false,
+        bills_between_businesses: false,
         limits_share_the_margin: false,
         restock_by_shares: false,
         household_shares: Vec::new(),

@@ -870,6 +870,7 @@ mod opening_tests {
             equipment_ordered_ahead: false,
             services_follow_hours_worked: false,
             services_serve_workplaces_first: false,
+            bills_between_businesses: false,
             limits_share_the_margin: false,
             restock_by_shares: false,
             household_shares: Vec::new(),

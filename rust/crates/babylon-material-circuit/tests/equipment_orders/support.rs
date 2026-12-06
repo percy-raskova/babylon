@@ -234,6 +234,7 @@ impl World {
             equipment_ordered_ahead: self.rules.ahead,
             services_follow_hours_worked: false,
             services_serve_workplaces_first: false,
+            bills_between_businesses: false,
             limits_share_the_margin: false,
             restock_by_shares: false,
             adjustments: Vec::new(),

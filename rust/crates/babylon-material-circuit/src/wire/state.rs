@@ -29,8 +29,8 @@ pub const MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES: &[u8] = b"babylon.material-circui
 
 /// SHA-256 of the current language-neutral material circuit contract source.
 pub const MATERIAL_CIRCUIT_SOURCE_SHA256: [u8; 32] = [
-    49, 252, 78, 195, 67, 245, 207, 56, 35, 105, 119, 87, 108, 101, 18, 235, 161, 205, 48, 179,
-    254, 25, 73, 41, 53, 115, 13, 2, 166, 137, 152, 238,
+    245, 32, 120, 84, 118, 195, 11, 76, 90, 241, 9, 22, 242, 50, 82, 174, 20, 195, 116, 149, 6, 95,
+    217, 129, 89, 247, 31, 185, 209, 99, 186, 218,
 ];
 
 /// Published schema version of one canonical material-circuit state frame.
@@ -41,11 +41,20 @@ pub const MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION: u16 = 24;
 pub const MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION: u16 = 25;
 /// With a lifecycle book and with the tail of the financial rows.
 pub const MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION: u16 = 26;
+/// Without a lifecycle book; with the tail of the financial rows and the bills between businesses after it.
+pub const MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION: u16 = 27;
+/// With a lifecycle book, the tail of the financial rows and the bills between businesses after it.
+pub const MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION: u16 = 28;
 fn state_version(state: &MaterialCircuitState) -> u16 {
-    match (
-        state.household_lifecycle().is_some(),
-        state.has_public_program_extension(),
-    ) {
+    let lifecycle = state.household_lifecycle().is_some();
+    if state.has_bills() {
+        return if lifecycle {
+            MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION
+        } else {
+            MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION
+        };
+    }
+    match (lifecycle, state.has_public_program_extension()) {
         (false, false) => SCHEMA_VERSION,
         (true, false) => MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION,
         (false, true) => MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,
@@ -651,6 +660,8 @@ pub fn decode_material_circuit_state_for_encoding(
             | MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION
             | MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION
             | MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION
+            | MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION
+            | MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION
     ) {
         return Err(MaterialCircuitError::WireVersion);
     }
@@ -679,6 +690,13 @@ pub fn decode_material_circuit_state_for_encoding(
                 version,
                 MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION
                     | MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION
+                    | MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION
+                    | MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION
+            ),
+            matches!(
+                version,
+                MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION
+                    | MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION
             ),
         )?,
     };

@@ -2,7 +2,7 @@
 use super::accounting;
 use super::Cursor;
 use crate::{
-    CapitalContributionOrder, ContributionId, DistributionPolicy, FinalDemandPrincipalId,
+    Bill, CapitalContributionOrder, ContributionId, DistributionPolicy, FinalDemandPrincipalId,
     FinancialInstitutions, InstitutionLocation, LayoffRecord, MaterialCircuitError, OwnershipClaim,
     PublicAccountId, PublicAllocation, PublicBudget, PublicProgram, PublicProgramKey,
     PublicProgramTerms, PublicSpendingRule, PublicTransferTreatment, SiteId, StaffingMemberId,
@@ -20,13 +20,21 @@ pub(super) fn append(out: &mut Vec<u8>, f: &FinancialInstitutions) -> Result<()>
     append_public_budgets(out, &f.public_budgets)?;
     append_public_allocations(out, &f.public_allocations)?;
     append_contributions(out, &f.contributions)?;
-    if f.has_public_program_extension() {
+    if f.has_public_program_extension() || f.has_bills() {
         append_tail(out, f)?;
+    }
+    if f.has_bills() {
+        append_bills(out, &f.bills)?;
     }
     Ok(())
 }
-/// `extended` is true only under state versions 25 and 26, which carry the tail.
-pub(super) fn decode(c: &mut Cursor<'_>, extended: bool) -> Result<FinancialInstitutions> {
+/// `extended` is true under state versions 25 to 28, which carry the tail; `billed` only under 27 and 28, which
+/// carry the bills after it.
+pub(super) fn decode(
+    c: &mut Cursor<'_>,
+    extended: bool,
+    billed: bool,
+) -> Result<FinancialInstitutions> {
     let mut f = FinancialInstitutions {
         locations: decode_locations(c)?,
         ownership: decode_ownership(c)?,
@@ -37,11 +45,39 @@ pub(super) fn decode(c: &mut Cursor<'_>, extended: bool) -> Result<FinancialInst
         contributions: decode_contributions(c)?,
         programs: vec![],
         layoffs: vec![],
+        bills: vec![],
     };
     if extended {
         decode_tail(c, &mut f)?;
     }
+    if billed {
+        f.bills = decode_bills(c)?;
+        if f.bills.is_empty() {
+            return Err(MaterialCircuitError::WireNoncanonical);
+        }
+    }
     Ok(f)
+}
+/// Per bill (PER-393): the maker and the buyer, 32 bytes each, then what is due and what is overdue, `i128` each.
+fn append_bills(out: &mut Vec<u8>, rows: &[Bill]) -> Result<()> {
+    super::append_rows(out, rows, |b, r| {
+        b.extend_from_slice(&r.creditor.as_bytes());
+        b.extend_from_slice(&r.debtor.as_bytes());
+        b.extend_from_slice(&r.due.micro_units().to_be_bytes());
+        b.extend_from_slice(&r.overdue.micro_units().to_be_bytes());
+    })
+}
+fn decode_bills(c: &mut Cursor<'_>) -> Result<Vec<Bill>> {
+    let rows = super::decode_rows(c, |b| {
+        Ok(Bill {
+            creditor: SiteId::from_bytes(b.array()?),
+            debtor: SiteId::from_bytes(b.array()?),
+            due: accounting::decode_currency(b)?,
+            overdue: accounting::decode_currency(b)?,
+        })
+    })?;
+    accounting::ordered_rows(&rows, |r| (r.creditor, r.debtor))?;
+    Ok(rows)
 }
 /// The tail after the financial rows: one `u32` count equal to the budgets' and one `u8` rule for each
 /// budget in its order; then the programs and the layoff records, each a `u32` count.

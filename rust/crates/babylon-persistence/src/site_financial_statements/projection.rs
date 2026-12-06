@@ -297,6 +297,10 @@ pub(crate) fn category(
                 | CashTransferPurpose::HouseholdTransfer
                 | CashTransferPurpose::TransportService
                 | CashTransferPurpose::MutualAid => CashFlowCategory::Operating,
+                // Trade credit and its payment are the financing of a sale on terms (PER-393).
+                CashTransferPurpose::TradeCredit | CashTransferPurpose::TradeCreditPayment => {
+                    CashFlowCategory::Financing
+                }
             }
         }
         _ => return Err(SiteStatementsError::InvalidTransfer),

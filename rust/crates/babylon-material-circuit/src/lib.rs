@@ -75,13 +75,13 @@ pub use equipment::{
 };
 mod portfolio;
 pub use financial::{
-    validate_company_distributions, validate_distribution_receipts, CapitalContributionOrder,
-    CapitalContributionReceipt, CompanyDistributionReceipt, CompanyPayoutPolicy, ContributionId,
-    DistributionPolicy, DistributionReceipt, FinancialInstitutions, InstitutionLocation,
-    LayoffRecord, OwnershipClaim, PublicAllocation, PublicBudget, PublicBudgetReceipt,
-    PublicProgram, PublicProgramKey, PublicProgramReceipt, PublicProgramTerms, PublicSpendingRule,
-    PublicTransferTreatment, TaxBasis, TaxPolicy, TaxReceipt, MAX_LAYOFF_HALF_PERIODS,
-    MAX_LAYOFF_PERIODS, MAX_PROGRAM_SHARE_BPS,
+    validate_company_distributions, validate_distribution_receipts, Bill, BillEvent, BillReceipt,
+    CapitalContributionOrder, CapitalContributionReceipt, CompanyDistributionReceipt,
+    CompanyPayoutPolicy, ContributionId, DistributionPolicy, DistributionReceipt,
+    FinancialInstitutions, InstitutionLocation, LayoffRecord, OwnershipClaim, PublicAllocation,
+    PublicBudget, PublicBudgetReceipt, PublicProgram, PublicProgramKey, PublicProgramReceipt,
+    PublicProgramTerms, PublicSpendingRule, PublicTransferTreatment, TaxBasis, TaxPolicy,
+    TaxReceipt, MAX_LAYOFF_HALF_PERIODS, MAX_LAYOFF_PERIODS, MAX_PROGRAM_SHARE_BPS,
 };
 pub use household_time::{
     consume_household_contributions, HouseholdContributionReceipt, HouseholdContributionUse,
@@ -142,6 +142,8 @@ pub use transition::{
 pub use wire::{
     decode_material_circuit_state, decode_material_circuit_state_for_encoding,
     encode_material_circuit_state, material_circuit_state_digest, DecodedMaterialCircuitState,
+    MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_SOURCE_SHA256,

@@ -1661,7 +1661,8 @@ fn counted(period: &BenchPeriod) -> [u64; 8] {
             // An advance paid back, a delivery paid and a restocking row sized are no rule's row: the `rules` column has no key for it.
             AdjustmentReceipt::AdvanceReturn(_)
             | AdjustmentReceipt::DeliveryPayment(_)
-            | AdjustmentReceipt::RestockSizing(_) => continue,
+            | AdjustmentReceipt::RestockSizing(_)
+            | AdjustmentReceipt::Bill(_) => continue,
         };
         counts[at] += 1;
     }
@@ -3447,6 +3448,10 @@ fn captured_with_adjustment(written: Adjustment) -> CapturedEconomicCatalog {
     let enabled = matches!(written, Adjustment::On);
     let mut side = OPENING_CUSTOM.to_vec();
     side.extend_from_slice(format!("\n[economy_adjustment]\nenabled = {enabled}\n").as_bytes());
+    // Bills between businesses (PER-393) for a measuring run: `BABYLON_TICK_BILLS=on`.
+    if std::env::var("BABYLON_TICK_BILLS").is_ok_and(|text| text == "on") {
+        side.extend_from_slice(b"\n[credit]\nbills = true\n");
+    }
     let input = economic_catalog::national_catalog_input_for(&joined_with(&side))
         .expect("the defines, the side file and the setting parse");
     CapturedEconomicCatalog::capture_national_campaign(input, campaign())

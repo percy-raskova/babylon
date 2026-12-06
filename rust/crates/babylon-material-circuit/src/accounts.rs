@@ -225,6 +225,10 @@ pub enum CashTransferPurpose {
     CapitalContribution,
     TransportService,
     MutualAid,
+    /// A maker advances a business buyer the price of goods it buys of the maker, on a bill (PER-393).
+    TradeCredit,
+    /// A buyer pays a maker on a bill (PER-393).
+    TradeCreditPayment,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -643,7 +643,9 @@ market_clearing:
     period left, which it takes before the reach spends the rest. The step is recorded pending with m. At the
     start of each later purchase decision a pending step takes effect where the process's cohorts with service
     left, rescaled to m, run at least its standing plan: the step becomes k+1, its factor m, the mark clears, and
-    each such cohort's service becomes max(1, floor(r x m / mf)); carrying values are untouched. So a process takes
+    each such cohort's service becomes max(1, floor(r x m / mf)); carrying values are untouched. A cohort of u
+    units holds at most u x S0, or floor(u x S0 x mf / 10^9) where that is more at the factor its process stands
+    at: a step with m above 10^9 lengthens its service past the catalog's. So a process takes
     at most one step a period and only forward. A catalog that does not set the switch writes no range and never
     steps
   A6_spare_money: >-

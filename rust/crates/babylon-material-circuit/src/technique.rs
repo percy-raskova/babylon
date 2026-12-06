@@ -809,6 +809,27 @@ impl MachineRate {
                 .max(self.service_per_unit.min(1)),
         )
     }
+
+    /// The most service a cohort of `units` machines may hold at the rate: its catalog life `units × S0`, or
+    /// `floor(units × S0 × mf_k / 10^9)` where that is more. A cohort installed at the rate holds `units × S_k`
+    /// and a cohort rescaled to it at a step `floor(remaining × mf_k / mf_{k-1})`, neither more: so a step whose
+    /// factor is above one (a mild step at a low wage) lengthens a machine's service past its catalog life.
+    ///
+    /// # Errors
+    /// Refuses an overflow.
+    pub fn life(&self, units: u64) -> Result<u64> {
+        let catalog = units
+            .checked_mul(self.service_per_unit)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        if self.factor_ppb <= FACTOR_ONE_PPB {
+            return Ok(catalog);
+        }
+        let stepped = u128::from(catalog)
+            .checked_mul(u128::from(self.factor_ppb))
+            .ok_or(MaterialCircuitError::Arithmetic)?
+            / u128::from(FACTOR_ONE_PPB);
+        u64::try_from(stepped).map_err(|_| MaterialCircuitError::Arithmetic)
+    }
 }
 
 #[cfg(test)]

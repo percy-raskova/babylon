@@ -249,6 +249,26 @@ fn cohorts_service_is_rescaled_at_the_step() {
 }
 
 #[test]
+fn a_mild_step_lengthens_a_machine_s_service_and_the_next_close_admits_it() {
+    // A low wage gives a step whose machine runs fewer batches a period (a factor above one): two machines with
+    // their full 600 batches of service left live as many periods at 1.2 and hold floor(600 × 1.2) = 720, more
+    // than their catalog life of 600. The next close reads the cohort at the process's stored factor.
+    let mut world = at_its_bound(0, PRICE);
+    world.installed = 2;
+    let pending = technique(0, 1_000_000_000, Some(1_200_000_000));
+    let stepped = closed(
+        &world.catalog(),
+        &standing(&world, 1, Some(pending), Some(4)),
+    );
+    assert_eq!(techniques(&stepped), [technique(1, 1_200_000_000, None)]);
+    let cohorts = &stepped.state.capacity_reservations.equipment.cohorts;
+    assert_eq!(cohorts[0].remaining_service_batches, 720);
+    let next = advance_material_circuit(&world.catalog(), &stepped.state)
+        .expect("the next close admits the stepped cohort");
+    assert_eq!(techniques(&next)[0].machine_factor_ppb, 1_200_000_000);
+}
+
+#[test]
 fn one_step_a_period_and_never_past_max_steps() {
     // A step decided is pending: the process stays at step 0 in the period it decides.
     let world = at_its_bound(PRICE, PRICE);

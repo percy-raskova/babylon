@@ -2070,7 +2070,7 @@ fn a_state_with_the_public_tail_is_walked_and_its_tail_stored_whole() {
 
 #[test]
 fn a_stored_section_past_the_tail_is_refused() {
-    let mut wire = 76_u16.to_be_bytes().to_vec();
+    let mut wire = 77_u16.to_be_bytes().to_vec();
     wire.extend_from_slice(&[0; 128]);
     assert!(matches!(
         register::stored_section(&mut Cursor::new(&wire)),

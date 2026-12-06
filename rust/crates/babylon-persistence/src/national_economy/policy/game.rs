@@ -90,8 +90,11 @@ pub struct NationalGamePolicy {
     pub equipment_ways: Option<u8>,
     /// Whether the opening seeds the class hypergraph of ADR342 (`[class_hypergraph]`); off when absent.
     pub class_hypergraph: bool,
-    /// The `[abroad]` table's experiment switches (PER-378); each off when absent.
-    pub abroad: GameAbroadSwitches,
+    /// An owning class abroad (`[abroad] owning_class`, PER-378, an experiment switch; off when absent): each
+    /// place abroad opens a household of owners, `private_owner_households_bps` of its households and their share
+    /// of its persons, which holds the private claims on the place's workplaces; the pooled household keeps the
+    /// rest and the whole workforce. Off, the pooled household is both workforce and owner.
+    pub abroad_owning_class: bool,
     /// A periphery technique abroad (`[abroad.periphery_technique]`, PER-378, an experiment switch; `None` when
     /// absent): the places abroad whose output per worker is under the threshold make every product by a second
     /// recipe of their trade, the core recipe with more hours of labour a batch.
@@ -206,23 +209,6 @@ pub struct GamePeripheryTechnique {
     /// the claim in the periphery's dollars, and the factor turns it into the labour those dollars command, so the
     /// deeper a region's super-exploitation the more of its workplaces' profit flows back to the core.
     pub tribute_follows_factor: bool,
-}
-
-/// The `[abroad]` table's experiment switches (PER-378), each off when absent.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct GameAbroadSwitches {
-    /// An owning class abroad (`owning_class`): each place abroad opens a household of owners,
-    /// `private_owner_households_bps` of its households and their share of its persons, which holds the private
-    /// claims on the place's workplaces; the pooled household keeps the rest and the whole workforce. Off, the
-    /// pooled household is both workforce and owner.
-    pub owning_class: bool,
-    /// Abroad's trades make without leisure (`no_leisure_input`; designed, not data): each of the twelve foreign
-    /// regions makes by its own copy of each recipe with the leisure input left out (the US dependencies keep the
-    /// core's). Every goods recipe takes a little leisure (under one percent of what its inputs cost), and a
-    /// region's leisure, staffed a period behind what its buyers ask, rationed it so that every goods trade swung
-    /// with it and one stopped the European Union's extraction outright. Leisure still sells to the region's
-    /// households.
-    pub no_leisure_input: bool,
 }
 
 impl GamePeripheryTechnique {

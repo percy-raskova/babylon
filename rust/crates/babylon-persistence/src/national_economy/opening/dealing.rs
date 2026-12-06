@@ -4,7 +4,7 @@
 //! dealing reads no price and no want amount, and of a recipe only whether a trade buys the service at all.
 use super::markets::{self, Preferences, ProviderLocations, Providers};
 use super::routes::{self, Network};
-use super::{technique, ActorContext, Builder, NationalOpeningError, Result};
+use super::{ActorContext, Builder, NationalOpeningError, Result};
 use crate::national_economy::{GameCommodity, NationalGamePolicy};
 use crate::national_transport::CargoClass;
 
@@ -688,9 +688,7 @@ fn buyers(
             .recipes
             .get(&actor.function)
             .ok_or(NationalOpeningError::Policy)?;
-        for key in recipe.inputs.keys().filter(|key| {
-            services.contains(*key) && technique::uses_input(builder.policy, actor.location, key)
-        }) {
+        for key in recipe.inputs.keys().filter(|key| services.contains(*key)) {
             found
                 .sites
                 .entry(key.clone())
@@ -1253,8 +1251,7 @@ pub(super) fn exports(
                     .policy
                     .recipes
                     .get(&actor.function)
-                    .is_some_and(|recipe| recipe.inputs.contains_key(key))
-                && technique::uses_input(builder.policy, actor.location, key);
+                    .is_some_and(|recipe| recipe.inputs.contains_key(key));
             if !buys {
                 continue;
             }

@@ -832,9 +832,6 @@ pub(super) fn required_input(
         .get(&actor.function)
         .ok_or(NationalOpeningError::Policy)?;
     let coefficient = *recipe.inputs.get(key).ok_or(NationalOpeningError::Policy)?;
-    if !technique::uses_input(builder.policy, actor.location, key) {
-        return Ok(0);
-    }
     let batches = super::quantity(actor.force, builder.policy.work_hours_per_person)?
         / technique::hours(builder, actor.function, actor.location)?;
     super::quantity(batches, coefficient)
@@ -858,11 +855,7 @@ fn producers(
             .get(&actor.function)
             .ok_or(NationalOpeningError::Policy)?
             .clone();
-        for key in recipe
-            .inputs
-            .keys()
-            .filter(|key| technique::uses_input(builder.policy, actor.location, key))
-        {
+        for key in recipe.inputs.keys() {
             let good = builder.commodity(key)?.clone();
             if good.price.is_none() {
                 continue;

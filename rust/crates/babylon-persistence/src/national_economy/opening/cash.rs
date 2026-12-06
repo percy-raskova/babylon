@@ -51,7 +51,7 @@ pub(super) fn apply(builder: &mut Builder<'_>) -> Result<()> {
         let Some(row) = micros.get(local.as_str()) else {
             if owner_abroad(
                 &builder.household_keys,
-                builder.policy.abroad.owning_class,
+                builder.policy.abroad_owning_class,
                 household,
             ) {
                 owners_abroad.push(index);

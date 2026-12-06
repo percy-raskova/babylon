@@ -3,8 +3,8 @@ use super::builder_keys::{
     RawPlaceGrant, RawProgram, RawWant,
 };
 use super::{
-    GameAbroadSwitches, GameCommodity, GameCreditPolicy, GameDependencyProfile,
-    GameEquipmentPolicy, GameFinancialPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
+    GameCommodity, GameCreditPolicy, GameDependencyProfile, GameEquipmentPolicy,
+    GameFinancialPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
     GameHouseholdTimePolicy, GameJourneyTiming, GameMachines, GameMarketPolicy, GameNeed,
     GameOwnershipClaim, GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile,
     GameProfileWage, GameRecipe, GameServiceReach, GameWages, InitialAgeDistribution,
@@ -341,8 +341,6 @@ struct RawClassHypergraph {
 struct RawAbroad {
     #[serde(default)]
     owning_class: bool,
-    #[serde(default)]
-    no_leisure_input: bool,
     periphery_technique: Option<RawPeripheryTechnique>,
     ownership: Option<Vec<RawOwnershipClaim>>,
 }
@@ -672,7 +670,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         opening_custom: keys.opening_custom,
         equipment_ways: equipment_ways(raw.equipment_ways.take(), trades)?,
         class_hypergraph: raw.class_hypergraph.is_some_and(|table| table.enabled),
-        abroad: abroad_switches(raw.abroad.as_ref()),
+        abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         credit: raw.credit.map(GameCreditPolicy::from).unwrap_or_default(),
@@ -680,14 +678,6 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         map_basis: keys.map_basis,
         counterparts,
         dependency,
-    })
-}
-
-/// The `[abroad]` table's experiment switches, each off when the table or its key is absent.
-fn abroad_switches(abroad: Option<&RawAbroad>) -> GameAbroadSwitches {
-    abroad.map_or_else(GameAbroadSwitches::default, |table| GameAbroadSwitches {
-        owning_class: table.owning_class,
-        no_leisure_input: table.no_leisure_input,
     })
 }
 

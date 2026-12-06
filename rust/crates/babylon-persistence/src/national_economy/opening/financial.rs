@@ -470,7 +470,7 @@ fn private_owners(builder: &Builder<'_>) -> Result<PrivateOwners> {
             .ok_or(NationalOpeningError::Identity)?;
         // With an owning class abroad (PER-378), abroad's owners hold its claims and the pooled household none.
         let pooled_owns =
-            *key == HouseholdBudgetKey::PooledExternal && !builder.policy.abroad.owning_class;
+            *key == HouseholdBudgetKey::PooledExternal && !builder.policy.abroad_owning_class;
         if key.owner_exposure() || pooled_owns {
             by_location
                 .entry(builder.domain(AccountId::Household(row.principal_id), row.location)?)

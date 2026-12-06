@@ -184,10 +184,7 @@ fn workplace_asks(
             .ok_or(NationalOpeningError::Policy)?;
         for (key, coefficient) in &recipe.inputs {
             let good = builder.commodity(key)?;
-            if good.price.is_none()
-                || !matches!(good.kind, CommodityKind::PeriodService { .. })
-                || !technique::uses_input(builder.policy, actor.location, key)
-            {
+            if good.price.is_none() || !matches!(good.kind, CommodityKind::PeriodService { .. }) {
                 continue;
             }
             let required = markets::required_input(builder, actor, key)?;

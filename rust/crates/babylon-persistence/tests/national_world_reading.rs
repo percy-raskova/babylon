@@ -12,7 +12,7 @@
 //! to the periphery switch; without it every need per head falls with the region's whole factor.
 //! `WORLD_FOLLOWS_STAFF=on` (adjusted only) turns on the experiment switch `[economy_adjustment]
 //! equipment_follows_staff`; `WORLD_FACTOR_CAP=<bps>` bounds the periphery's factor (`factor_cap_bps`);
-//! `WORLD_TRIBUTE=on` turns on `tribute_follows_factor`, `WORLD_NO_LEISURE=on` `[abroad] no_leisure_input`. `WORLD_OWNERSHIP_SCALE`, `WORLD_OWNERSHIP_SCALE_OUT` and
+//! `WORLD_TRIBUTE=on` turns on `tribute_follows_factor`. `WORLD_OWNERSHIP_SCALE`, `WORLD_OWNERSHIP_SCALE_OUT` and
 //! `WORLD_OWNERSHIP_SCALE_BY` scale the BEA table's shares (probes; see `ownership_scaled`).
 //!
 //! `cargo test --release -p babylon-persistence --test national_world_reading -- --ignored --nocapture`
@@ -247,15 +247,8 @@ fn read_the_world_economy_by_economy_on_the_tick() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(13);
     let owners = std::env::var("WORLD_ABROAD_OWNERS").is_ok_and(|v| v == "on");
-    let no_leisure = std::env::var("WORLD_NO_LEISURE").is_ok_and(|v| v == "on");
-    if owners || no_leisure {
-        defines.extend_from_slice(b"\n[abroad]\n");
-    }
     if owners {
-        defines.extend_from_slice(b"owning_class = true\n");
-    }
-    if no_leisure {
-        defines.extend_from_slice(b"no_leisure_input = true\n");
+        defines.extend_from_slice(b"\n[abroad]\nowning_class = true\n");
     }
     let periphery = std::env::var("WORLD_PERIPHERY").is_ok_and(|v| v == "on");
     if periphery {
@@ -576,45 +569,6 @@ fn the_tribute_follows_the_periphery_factor() {
         }
     }
     assert!(periphery > 0 && core > 0, "claims in both regions");
-}
-
-/// `[abroad] no_leisure_input` (PER-378): every workplace abroad, in a core region or the periphery, makes by its
-/// region's recipe with no leisure input; every workplace in the counties keeps the leisure its recipe takes.
-#[test]
-fn abroad_makes_without_leisure_with_the_switch_on() {
-    let mut defines = REBUILT.to_vec();
-    defines.extend_from_slice(&periphery_table(None, false));
-    defines.extend_from_slice(b"\n[abroad]\nno_leisure_input = true\n");
-    let capture = capture(&defines);
-    let opening = capture.opening();
-    let leisure = opening
-        .commodity_labels
-        .iter()
-        .find(|label| label.key == "leisure")
-        .expect("a leisure good")
-        .good_id;
-    let recipes: BTreeMap<_, _> = opening.recipes.iter().map(|r| (r.id, r)).collect();
-    let (mut abroad, mut home) = (0, 0);
-    for site in &opening.sites {
-        for process in &site.processes {
-            let takes = recipes[&process.recipe]
-                .inputs
-                .iter()
-                .any(|input| input.good_id == leisure);
-            match site.location {
-                EconomicLocation::Foreign(_) => {
-                    assert!(!takes, "{:?} abroad takes leisure", site.site_id);
-                    abroad += 1;
-                }
-                EconomicLocation::County(_) if site.function == EconomicFunction::Food => {
-                    assert!(takes, "{:?} at home lost its leisure", site.site_id);
-                    home += 1;
-                }
-                _ => {}
-            }
-        }
-    }
-    assert!(abroad > 0 && home > 0, "workplaces abroad and at home");
 }
 
 /// A designed ownership table abroad, not data: Wayne's owners hold 40% of Mexico's food workplaces, Japan's owners

@@ -447,11 +447,7 @@ fn process(
         planned_batches: context.planned_batches,
         output_buffer: if stored_output { output_units } else { 0 },
     };
-    for (key, coefficient) in recipe
-        .inputs
-        .iter()
-        .filter(|(key, _)| technique::uses_input(builder.policy, context.location, key))
-    {
+    for (key, coefficient) in &recipe.inputs {
         let good = builder.commodity(key)?;
         let needed = super::quantity(context.planned_batches, *coefficient)?;
         if let Some(price) = &good.price {

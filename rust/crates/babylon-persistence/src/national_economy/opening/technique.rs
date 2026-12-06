@@ -511,63 +511,27 @@ pub(super) fn recipe_id(
     location: EconomicLocation,
 ) -> Result<RecipeTemplateId> {
     let core = templates::recipe_id(policy.trades, function)?;
-    match regional_recipe(policy, location) {
+    match periphery_region(policy, location) {
         Some(region) => periphery_id(core, region),
         None => Ok(core),
     }
 }
 
-/// Whether a workplace at `location` takes the recipe input `key`: every input, except leisure at a place abroad
-/// with `[abroad] no_leisure_input` (its region's recipe leaves it out).
-pub(super) fn uses_input(
-    policy: &NationalGamePolicy,
-    location: EconomicLocation,
-    key: &str,
-) -> bool {
-    !(policy.abroad.no_leisure_input
-        && key == "leisure"
-        && matches!(location, EconomicLocation::Foreign(_)))
-}
-
-/// The region whose own copy of each recipe a place makes by: a periphery region's (its hours), or with
-/// `[abroad] no_leisure_input` any region abroad's (no leisure input); `None` for the core's recipes.
-fn regional_recipe(
-    policy: &NationalGamePolicy,
-    location: EconomicLocation,
-) -> Option<ForeignCounterpart> {
-    match location {
-        EconomicLocation::Foreign(region) if policy.abroad.no_leisure_input => Some(region),
-        _ => periphery_region(policy, location),
-    }
-}
-
-/// The regions' own recipes, one for each region and core recipe: for each periphery region (with the periphery
-/// technique on) the core's in everything but its id and its region's hours of labour a batch; with
-/// `[abroad] no_leisure_input` for every foreign region, and with the leisure input left out. None with both off.
+/// The periphery recipes, one for each periphery region and core recipe, appended only with the switch on: the
+/// core's in everything but its id and its region's hours of labour a batch.
 ///
 /// # Errors
-/// `Policy` for a scenario with no leisure good under `no_leisure_input`; `Arithmetic` past the id space.
+/// `Arithmetic` past the id space.
 pub(super) fn periphery_templates(
     policy: &NationalGamePolicy,
     hours: &PeripheryHours,
     core: &[RecipeTemplate],
 ) -> Result<Vec<RecipeTemplate>> {
-    let leisure = if policy.abroad.no_leisure_input {
-        Some(
-            policy
-                .commodities
-                .get("leisure")
-                .ok_or(NationalOpeningError::Policy)?
-                .good_id,
-        )
-    } else {
-        None
+    let Some(technique) = &policy.periphery_technique else {
+        return Ok(vec![]);
     };
     let mut found = Vec::new();
-    for region in ForeignCounterpart::ALL {
-        if regional_recipe(policy, EconomicLocation::Foreign(region)).is_none() {
-            continue;
-        }
+    for region in technique.periphery_regions() {
         for function in policy.recipes.keys() {
             let id = templates::recipe_id(policy.trades, *function)?;
             let Some(template) = core.iter().find(|template| template.id == id) else {
@@ -580,9 +544,6 @@ pub(super) fn periphery_templates(
                 hours.hours.get(&(region, *function)),
             ) {
                 labor.hours_per_batch = *own;
-            }
-            if let Some(good) = leisure {
-                periphery.inputs.retain(|input| input.good_id != good);
             }
             found.push(periphery);
         }

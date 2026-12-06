@@ -24,6 +24,7 @@ pub(crate) fn canonicalize(f: &mut FinancialInstitutions) {
     f.contributions.sort_by_key(|r| r.id);
     f.programs.sort_by(|a, b| a.key.cmp(&b.key));
     f.layoffs.sort_by_key(|r| r.member_id);
+    super::bills::canonicalize(&mut f.bills);
     for program in &mut f.programs {
         if program.own_amounts.len() == program.recipients.len() {
             // An own amount stays with its recipient.
@@ -75,6 +76,7 @@ pub(crate) fn validate(state: &MaterialCircuitState) -> Result<()> {
     };
     let f = &e.financial;
     structure(f)?;
+    super::bills::validate(&e.book, &f.bills)?;
     let snapshot = e.book.snapshot();
     let institutions: BTreeSet<_> = snapshot
         .accounts

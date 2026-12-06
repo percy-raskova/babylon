@@ -280,7 +280,15 @@ const LAYOUTS: &[(u16, Layout)] = &[
             (242, Identity(K::Unit))
         ]
     ), // aid.freight
+    fixed!(
+        BILLS_SECTION,
+        96,
+        babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS,
+        [(0, Identity(K::Site)), (32, Identity(K::Site))]
+    ), // financial.bills (state versions 27 and 28)
 ];
+/// The bills between businesses (PER-393), after the public programs' tail in a state of version 27 or 28.
+pub(super) const BILLS_SECTION: u16 = 76;
 pub(super) fn layout(id: u16) -> Option<Layout> {
     LAYOUTS
         .iter()

@@ -1,4 +1,5 @@
 //! Designed, cash-funded public/ownership policy in the existing atomic close.
+mod bills;
 mod close;
 mod company;
 mod cut;
@@ -23,6 +24,12 @@ pub(crate) use layoffs::{
 };
 
 pub use model::*;
+
+pub(crate) use bills::Drawn as BillsDrawn;
+pub use bills::{Bill, BillEvent, BillReceipt};
+pub(crate) mod credit {
+    pub(crate) use super::bills::{asked_for, deal, draw, return_unsent, room, settle};
+}
 
 pub use receipts::validate_distribution_receipts;
 

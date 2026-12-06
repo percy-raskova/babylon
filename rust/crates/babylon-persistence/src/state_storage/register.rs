@@ -664,7 +664,7 @@ pub(crate) fn array32(c: &mut Cursor<'_>) -> Result<[u8; 32], StorageError> {
 
 pub(crate) fn stored_section(c: &mut Cursor<'_>) -> Result<StoredSection, StorageError> {
     let id = u16::try_from(c.number(2)?).map_err(|_| StorageError::Bounds)?;
-    if id > super::tail::SECTION {
+    if id > super::layout::BILLS_SECTION {
         return Err(StorageError::Layout);
     }
     let mode = c.tag(&[0, 1, 2, 3, 4, 5])?;

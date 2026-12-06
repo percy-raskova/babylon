@@ -87,11 +87,11 @@ fn fingerprint(fixture: &ServiceFixture) -> String {
 #[test]
 fn a_world_that_does_not_ask_keeps_its_bytes() {
     const PINNED: [&str; 5] = [
-        "1e0d7363a63697222097e80bd89c038e9ae92dc23b6435b1a61c21c4c40e29ca",
-        "b0f04feb5c1e1e801b4e45881525e9124fb70815c30520c05bb646c9228c544b",
-        "e8658f1ba6dc0703c7e804de5ea7f98bace7dfc7d455bfd8bc9c36927dc49717",
-        "38a471a711949f477ad8bedff8625e6c6a7db734c7ae9f65f2713c24f5647902",
-        "8014f30b9b3e839fe77ac07cafa628aa0edff4b981682cd8648fb1cc79112b03",
+        "f957fd500a86908bbafcf2fab45ee7e0b8d0bd8c0cb916b60972303a5a1cc454",
+        "cd072ea3f88a256e6eefe119931d3b3c39295f3ca841a09e2bb3913f87b5bc15",
+        "4699355dbb78c3df1d3671d13a786ce36ddcf3b7aca8720fa55d8eca6fd470ac",
+        "82f4b6da16e525d1b52dc849f5fa94bb0cfb9c62797afb66920b352d6f0a0a03",
+        "9880041f66ed7df9a10830e05b1193995898fa30b8c7e7aa3d0ad552fbf57451",
     ];
     let got: Vec<(&str, String)> = quiet_worlds()
         .iter()

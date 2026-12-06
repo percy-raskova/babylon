@@ -601,6 +601,14 @@ impl MaterialCircuitState {
         };
         e.recurring.as_deref()
     }
+    /// Version 27 or 28: bills between businesses (PER-393).
+    #[must_use]
+    pub fn has_bills(&self) -> bool {
+        let CircuitAccounting::Monetary(e) = &self.accounting else {
+            return false;
+        };
+        e.financial.has_bills()
+    }
     /// Version 25 or 26: a budget in proportion, a program or a layoff record.
     #[must_use]
     pub fn has_public_program_extension(&self) -> bool {

@@ -76,6 +76,22 @@ pub(crate) fn validate(catalog: &MaterialCatalog, state: &MaterialCircuitState) 
             *total = super::add(*total, value)?;
         }
     }
+    // A bill between businesses is its maker's asset and its buyer's debt (PER-393).
+    for bill in &economy.financial.bills {
+        let owed = super::add(bill.due, bill.overdue)?;
+        for (account, value) in [
+            (AccountId::Site(bill.creditor), owed),
+            (
+                AccountId::Site(bill.debtor),
+                super::sub(super::zero(), owed)?,
+            ),
+        ] {
+            let total = net_assets
+                .get_mut(&account)
+                .ok_or(MaterialCircuitError::ValuationInvariant)?;
+            *total = super::add(*total, value)?;
+        }
+    }
     for (account, assets) in net_assets {
         let row = &costs.accounts[&account];
         if assets

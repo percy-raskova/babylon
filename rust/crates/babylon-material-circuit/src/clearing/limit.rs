@@ -700,6 +700,7 @@ pub(crate) mod tests {
             merchants_plan_room: false,
             merchants_plan_held_back: false,
             equipment_ordered_ahead: false,
+            bills_between_businesses: false,
             limits_share_the_margin: matches!(margin, Margin::Shared),
             restock_by_shares: false,
             household_shares: Vec::new(),

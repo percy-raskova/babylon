@@ -125,7 +125,8 @@ fn restart_rows(result: &PeriodResult, w: Workplace, rows: &mut Rows) {
             | AdjustmentReceipt::GoodsOffer(_)
             | AdjustmentReceipt::AdvanceReturn(_)
             | AdjustmentReceipt::DeliveryPayment(_)
-            | AdjustmentReceipt::RestockSizing(_) => {}
+            | AdjustmentReceipt::RestockSizing(_)
+            | AdjustmentReceipt::Bill(_) => {}
         }
     }
     rows.push((
@@ -256,7 +257,8 @@ pub fn moves(result: &PeriodResult) -> impl Iterator<Item = &PlaceMoveReceipt> {
             | AdjustmentReceipt::GoodsOffer(_)
             | AdjustmentReceipt::AdvanceReturn(_)
             | AdjustmentReceipt::DeliveryPayment(_)
-            | AdjustmentReceipt::RestockSizing(_) => None,
+            | AdjustmentReceipt::RestockSizing(_)
+            | AdjustmentReceipt::Bill(_) => None,
         })
 }
 
@@ -278,7 +280,8 @@ fn stop_of(result: &PeriodResult, w: Workplace) -> Option<&StopReceipt> {
             | AdjustmentReceipt::GoodsOffer(_)
             | AdjustmentReceipt::AdvanceReturn(_)
             | AdjustmentReceipt::DeliveryPayment(_)
-            | AdjustmentReceipt::RestockSizing(_) => None,
+            | AdjustmentReceipt::RestockSizing(_)
+            | AdjustmentReceipt::Bill(_) => None,
         })
 }
 
@@ -353,7 +356,8 @@ fn bounds_of(result: &PeriodResult, w: Workplace) -> impl Iterator<Item = &Hirin
             | AdjustmentReceipt::GoodsOffer(_)
             | AdjustmentReceipt::AdvanceReturn(_)
             | AdjustmentReceipt::DeliveryPayment(_)
-            | AdjustmentReceipt::RestockSizing(_) => None,
+            | AdjustmentReceipt::RestockSizing(_)
+            | AdjustmentReceipt::Bill(_) => None,
         })
 }
 
@@ -901,7 +905,8 @@ mod tests {
                     | AdjustmentReceipt::GoodsOffer(_)
                     | AdjustmentReceipt::AdvanceReturn(_)
                     | AdjustmentReceipt::DeliveryPayment(_)
-                    | AdjustmentReceipt::RestockSizing(_) => None,
+                    | AdjustmentReceipt::RestockSizing(_)
+                    | AdjustmentReceipt::Bill(_) => None,
                 })
                 .collect();
             assert_eq!(stops.len(), 8, "period {}", result.period);

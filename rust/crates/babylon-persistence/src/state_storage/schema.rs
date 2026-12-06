@@ -156,9 +156,14 @@ impl StateParser<'_> {
         self.record(tail::SECTION, start, None);
         Ok(())
     }
-    fn accounting(&mut self, lifecycle: bool, extended: bool) -> Result<(), StorageError> {
+    fn accounting(
+        &mut self,
+        lifecycle: bool,
+        extended: bool,
+        billed: bool,
+    ) -> Result<(), StorageError> {
         if !self.branch(23)? {
-            if lifecycle || extended {
+            if lifecycle || extended || billed {
                 return Err(StorageError::Framing);
             }
             return Ok(());
@@ -172,6 +177,9 @@ impl StateParser<'_> {
         }
         if extended {
             self.public_tail()?;
+        }
+        if billed {
+            self.rows(layout::BILLS_SECTION)?;
         }
         let start = self.cursor.pos;
         let time = self.cursor.tag(if lifecycle { &[2] } else { &[0, 1] })?;
@@ -194,7 +202,7 @@ impl StateParser<'_> {
         // The domain is NUL-terminated and followed by the published version.
         self.cursor.expect(&[0])?;
         let version = self.cursor.number(2)?;
-        let (lifecycle, extended, techniques) = versions(version)?;
+        let (lifecycle, extended, billed, techniques) = versions(version)?;
         // The admitting catalog digest authenticates the definitions this frame
         // was encoded against; the definitions themselves live in the catalog.
         self.cursor.take(32)?;
@@ -222,17 +230,21 @@ impl StateParser<'_> {
         self.rows(60)?;
         self.rows(61)?;
         self.rows(65)?;
-        self.accounting(lifecycle, extended)?;
+        self.accounting(lifecycle, extended, billed)?;
         if techniques {
             self.rows(layout::TECHNIQUES)?;
         }
         self.cursor.done()
     }
 }
-/// Whether a state of this version carries the lifecycle section, the public programs' tail and the rows of the
-/// processes' techniques.
-fn versions(version: usize) -> Result<(bool, bool, bool), StorageError> {
+/// Whether a state of this version carries the lifecycle section, the public programs' tail, the bills and the rows
+/// of the processes' techniques.
+fn versions(version: usize) -> Result<(bool, bool, bool, bool), StorageError> {
     use babylon_material_circuit::{
+        MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION as BILLS,
+        MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION as BILLS_TECHNIQUES,
+        MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION as LIFECYCLE_BILLS,
+        MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION as LIFECYCLE_BILLS_TECHNIQUES,
         MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION as LIFECYCLE_PROGRAMS,
         MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION as LIFECYCLE_PROGRAMS_TECHNIQUES,
         MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION as LIFECYCLE,
@@ -242,14 +254,18 @@ fn versions(version: usize) -> Result<(bool, bool, bool), StorageError> {
         MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION as TECHNIQUES,
     };
     match u16::try_from(version).map_err(|_| StorageError::Version)? {
-        STATE_VERSION => Ok((false, false, false)),
-        LIFECYCLE => Ok((true, false, false)),
-        PROGRAMS => Ok((false, true, false)),
-        LIFECYCLE_PROGRAMS => Ok((true, true, false)),
-        TECHNIQUES => Ok((false, false, true)),
-        LIFECYCLE_TECHNIQUES => Ok((true, false, true)),
-        PROGRAMS_TECHNIQUES => Ok((false, true, true)),
-        LIFECYCLE_PROGRAMS_TECHNIQUES => Ok((true, true, true)),
+        STATE_VERSION => Ok((false, false, false, false)),
+        LIFECYCLE => Ok((true, false, false, false)),
+        PROGRAMS => Ok((false, true, false, false)),
+        LIFECYCLE_PROGRAMS => Ok((true, true, false, false)),
+        BILLS => Ok((false, true, true, false)),
+        LIFECYCLE_BILLS => Ok((true, true, true, false)),
+        TECHNIQUES => Ok((false, false, false, true)),
+        LIFECYCLE_TECHNIQUES => Ok((true, false, false, true)),
+        PROGRAMS_TECHNIQUES => Ok((false, true, false, true)),
+        LIFECYCLE_PROGRAMS_TECHNIQUES => Ok((true, true, false, true)),
+        BILLS_TECHNIQUES => Ok((false, true, true, true)),
+        LIFECYCLE_BILLS_TECHNIQUES => Ok((true, true, true, true)),
         _ => Err(StorageError::Version),
     }
 }

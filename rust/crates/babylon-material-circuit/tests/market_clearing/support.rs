@@ -348,6 +348,7 @@ impl Fixture {
                     equipment_ordered_ahead: false,
                     mechanize_on_reinvest: false,
                     mechanization: Vec::new(),
+                    bills_between_businesses: false,
                     limits_share_the_margin: false,
                     restock_by_shares: false,
                     household_shares: Vec::new(),

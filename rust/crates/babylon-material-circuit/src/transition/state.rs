@@ -12,6 +12,7 @@ pub(crate) struct MaterialContext<'a> {
 use super::merchant_admission;
 use super::outbound;
 use crate::portfolio::CompanyInvestment;
+use crate::BillReceipt;
 use crate::CompanyBasisMovement;
 use crate::CompanyPortfolioRegister;
 use crate::CompanyPortfolioSelection;
@@ -1284,7 +1285,7 @@ pub(crate) fn dispatch_and_replenish(
         )?;
     }
     crate::payments::settle_deliveries(state, money_transfers)?;
-    let (new_orders, procurement, sizings) = crate::recurring::firms::replenish(
+    let (new_orders, procurement, sizings, mut terms) = crate::recurring::firms::replenish(
         catalog,
         state,
         &outbound.local_transfers,
@@ -1342,8 +1343,9 @@ pub(crate) fn dispatch_and_replenish(
     // With a market policy, a buyer paid the price of the market for goods the pass could not
     // carry: those are cancelled and refunded, so that only goods in transit count as arriving.
     if catalog.market_clearing.is_some() {
-        crate::recurring::firms::cancel_unsent(state, &new_orders, money_transfers)?;
+        crate::recurring::firms::cancel_unsent(state, &new_orders, &mut terms, money_transfers)?;
     }
+    outbound.bills = terms.bills;
     crate::payments::settle_deliveries(state, money_transfers)?;
     Ok((outbound, procurement))
 }
@@ -1677,6 +1679,8 @@ pub(crate) struct FundedProductionReceipts {
     markets: MarketTable,
     /// What the orders of the period did in this part of the close.
     orders: Vec<OrderReceipt>,
+    /// What the open did to bills between businesses (PER-393).
+    bills: Vec<BillReceipt>,
 }
 
 #[allow(
@@ -1696,6 +1700,12 @@ pub(crate) fn close_funded_production(
     let MaterialContext { catalog, state } = context;
     crate::payments::settle_deliveries(state, money_transfers)?;
     crate::recurring::firms::retire_resolved_purchases(state)?;
+    // Bills between businesses fall due at the open, before wages (PER-393).
+    let bills = if state.has_bills() {
+        crate::financial::credit::settle(state, money_transfers)?
+    } else {
+        Vec::new()
+    };
     let finance = FinancialClose::opening(catalog, state, costs, money_transfers)?;
     let mut ordered = Vec::new();
     if let Some(orders) = orders {
@@ -1783,6 +1793,7 @@ pub(crate) fn close_funded_production(
         household_sale,
         markets,
         orders: ordered,
+        bills,
     })
 }
 
@@ -2247,6 +2258,16 @@ fn close_with_rules(
             .iter()
             .copied()
             .map(AdjustmentReceipt::RestockSizing),
+    );
+    // What the open and restocking did to bills between businesses, in that order (PER-393).
+    adjustments.extend(
+        close
+            .funded
+            .bills
+            .iter()
+            .chain(&close.outbound.bills)
+            .copied()
+            .map(AdjustmentReceipt::Bill),
     );
     let mut transition = MaterialCircuitTransition {
         household_lifecycle,

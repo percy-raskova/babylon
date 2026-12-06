@@ -3,11 +3,12 @@ use super::builder_keys::{
     RawPlaceGrant, RawProgram, RawWant,
 };
 use super::{
-    GameCommodity, GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy,
-    GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming,
-    GameMachines, GameMarketPolicy, GameMechanization, GameNeed, GamePrice, GameProcurement,
-    GameProfile, GameProfileWage, GameRecipe, GameServiceReach, GameWages, InitialAgeDistribution,
-    NationalGamePolicy, NationalGamePolicyError, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameCommodity, GameCreditPolicy, GameDependencyProfile, GameEquipmentPolicy,
+    GameFinancialPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
+    GameHouseholdTimePolicy, GameJourneyTiming, GameMachines, GameMarketPolicy, GameMechanization,
+    GameNeed, GamePrice, GameProcurement, GameProfile, GameProfileWage, GameRecipe,
+    GameServiceReach, GameWages, InitialAgeDistribution, NationalGamePolicy,
+    NationalGamePolicyError, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainGeneration;
@@ -73,6 +74,7 @@ struct RawPolicy {
     equipment_ways: Option<RawEquipmentWays>,
     class_hypergraph: Option<RawClassHypergraph>,
     abroad: Option<RawAbroad>,
+    credit: Option<RawCredit>,
     economy_adjustment: Option<RawEconomyAdjustment>,
     mechanization: Option<RawMechanization>,
     counterpart: BTreeMap<String, RawProfile>,
@@ -340,6 +342,19 @@ struct RawAbroad {
     owning_class: bool,
 }
 
+/// The `[credit]` table as written (PER-393): experiment switches of credit.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCredit {
+    bills: bool,
+}
+
+impl From<RawCredit> for GameCreditPolicy {
+    fn from(raw: RawCredit) -> Self {
+        Self { bills: raw.bills }
+    }
+}
+
 /// The `[economy_adjustment]` table as written (PER-371): the one campaign setting of the adjusted economy, and
 /// the experiment switch of mechanization on reinvestment (PER-388), absent in the shipped game.
 #[derive(Deserialize)]
@@ -475,10 +490,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let wages = wages(&raw, trades)?;
     let grain = grain(&raw.grain)?;
     validate_organizer(&raw.organizer)?;
-    let county_review_terms = raw.county_review.map(RawCountyReview::admit).transpose()?;
-    if let Some(terms) = &county_review_terms {
-        validate_county_review(terms, &raw.organizer)?;
-    }
+    let county_review_terms = county_review(raw.county_review, &raw.organizer)?;
     validate_aid(&raw.aid)?;
     let households = households(&raw.households, trades)?;
     let mut commodities = commodities(raw.commodity, trades)?;
@@ -562,6 +574,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         equipment_ways: equipment_ways(raw.equipment_ways.take(), trades)?,
         class_hypergraph: raw.class_hypergraph.is_some_and(|table| table.enabled),
         abroad_owning_class: raw.abroad.is_some_and(|table| table.owning_class),
+        credit: raw.credit.map(GameCreditPolicy::from).unwrap_or_default(),
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         map_basis: keys.map_basis,
@@ -653,6 +666,18 @@ fn companies(
         })
         .transpose()
         .map_err(|_| Error::Shape)
+}
+
+/// The `[county_review]` table admitted, checked against the organizer's hearing where it is written.
+fn county_review(
+    raw: Option<RawCountyReview>,
+    organizer: &GameOrganizerPolicy,
+) -> Result<Option<GameCountyReviewPolicy>, Error> {
+    let terms = raw.map(RawCountyReview::admit).transpose()?;
+    if let Some(terms) = &terms {
+        validate_county_review(terms, organizer)?;
+    }
+    Ok(terms)
 }
 
 /// The review's county and its two body labels repeat the hearing's and the local partner's; the

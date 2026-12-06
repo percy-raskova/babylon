@@ -281,13 +281,22 @@ const LAYOUTS: &[(u16, Layout)] = &[
         ]
     ), // aid.freight
     fixed!(
+        BILLS_SECTION,
+        96,
+        babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS,
+        [(0, Identity(K::Site)), (32, Identity(K::Site))]
+    ), // financial.bills (state versions 27, 28, 33 and 34)
+    fixed!(
         TECHNIQUES,
         35,
         babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::Process))]
     ), // equipment.techniques: process, step u16, pending u8
 ];
-/// The rows of the processes' techniques (PER-388), the state's last section where its version names them.
+/// The bills between businesses (PER-393), after the public programs' tail in a state of version 27, 28, 33 or 34.
+pub(super) const BILLS_SECTION: u16 = 76;
+/// The rows of the processes' techniques (PER-388), the state's last section where its version names them: after
+/// the bills where the version names those too.
 pub(super) const TECHNIQUES: u16 = 77;
 /// The highest section a stored state names.
 pub(super) const LAST_SECTION: u16 = TECHNIQUES;

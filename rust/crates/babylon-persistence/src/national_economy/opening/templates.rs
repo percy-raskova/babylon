@@ -174,6 +174,7 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
         equipment_ordered_ahead: false,
         mechanize_on_reinvest: false,
         mechanization: Vec::new(),
+        bills_between_businesses: false,
         limits_share_the_margin: false,
         restock_by_shares: true,
         household_shares: Vec::new(),
@@ -183,6 +184,7 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
     if policy.economy_adjustment {
         super::adjusted::adjust_market_clearing(&mut clearing);
     }
+    clearing.bills_between_businesses = policy.credit.bills;
     Ok(Some(clearing))
 }
 

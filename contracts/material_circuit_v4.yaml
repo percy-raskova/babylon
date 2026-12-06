@@ -4,10 +4,14 @@ meta:
   household_lifecycle_schema_version: 24
   public_programs_schema_version: 25
   lifecycle_public_programs_schema_version: 26
+  bills_schema_version: 27
+  lifecycle_bills_schema_version: 28
   techniques_schema_version: 29
   lifecycle_techniques_schema_version: 30
   public_programs_techniques_schema_version: 31
   lifecycle_public_programs_techniques_schema_version: 32
+  bills_techniques_schema_version: 33
+  lifecycle_bills_techniques_schema_version: 34
   evidence_class: Designed
   rust_owner: babylon-material-circuit
 
@@ -106,8 +110,8 @@ state_field_order:
   - capacity_reservations
   - accounting
   # Written only where a process stands off its catalog technique (PER-388), after every other byte of the frame:
-  # the version is 27, 28, 29 or 30 where 22, 24, 25 or 26 is written without them. A state without rows writes
-  # the version and bytes it writes without mechanization.
+  # the version is 29, 30, 31, 32, 33 or 34 where 22, 24, 25, 26, 27 or 28 is written without them. A state
+  # without rows writes the version and bytes it writes without mechanization.
   - techniques
 
 accounting_field_order:
@@ -198,8 +202,11 @@ catalog_row_field_order:
   # A market policy that sets equipment_ordered_ahead (PER-370) adds no tail either: it writes u16 36 after
   # version 35 where that is written and before every other version (catalog version 36), then the bytes the
   # same catalog writes without it.
-  # A market policy that sets mechanize_on_reinvest (PER-388) writes u16 39 after version 36 where that is
-  # written and before every other version (catalog version 39), then the bytes the same catalog writes without
+  # A market policy that sets bills_between_businesses (PER-393) adds no tail either: it writes u16 38 after
+  # version 36 where that is written and before every other version (catalog version 38), then the bytes the
+  # same catalog writes without it. Version 37 is held for services_follow_hours_worked.
+  # A market policy that sets mechanize_on_reinvest (PER-388) writes u16 39 after version 38, else 36, where that
+  # is written and before every other version (catalog version 39), then the bytes the same catalog writes without
   # it, then a tail after every other tail: the count of its mechanization ranges as u32 and each range's
   # process_id, hours_cut_bps u16, workers_per_machine_cut_bps u16 and max_steps u16, in process order.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
@@ -548,6 +555,23 @@ market_clearing:
     that period left out; a cohort whose service is all taken ends and its units are counted once. The order
     asks for them as for any gap, bounded by its ceiling, the buyer's free cash and its budget. A catalog that
     does not set the flag counts every installed machine as held
+  PER393_bills_between_businesses: >-
+    one asking; its stored field is the bills (financial_institutions.bills). Where it is set, at restocking a
+    maker sells to a business buyer on terms. In a market of restocking the maker deals what it may extend over
+    its bidders in proportion to what their own purses (cash above the row's floor) fall short of their wants at
+    the quote, by largest remainder, and each bid's purse grows by its share; a row bought at a posted price adds
+    what its maker may extend to its own purse. What a maker may extend is its cash above its payroll floor (the
+    highest cash floor of its own restocking rows, nothing without one), and nothing to a buyer that owes it an
+    overdue bill. What an order costs beyond the buyer's own purse is drawn: the maker pays it to the buyer as
+    Cash(TradeCredit) before the order is funded, and the bill due of the pair grows by it. Of the units the pass
+    did not send, the buyer pays the credit back at once out of the refund as Cash(TradeCreditPayment). At the
+    next open, before the financial opening and wages, the bills of two businesses that owe each other cancel by
+    the smaller of what each owes (overdue first); then each debtor in site order pays in cash what its cash pays,
+    overdue before due, its makers in site order, as Cash(TradeCreditPayment); what is still due becomes
+    overdue and stays owed until paid (writing it off waits for its own income lines). A bill is its maker's
+    asset and its buyer's debt in the net assets the cost book reconciles. Every event writes an adjustment row
+    of kind 12. The pass that moves unmet restocking to other makers stays on cash. A catalog that does not set
+    the flag sells for cash alone
   PER370_limits_share_the_margin: >-
     one asking and no stored field. Where it is set, the figure a maker's process gives for one of its inputs is
     the input's quote times the receipts of a batch at the maker's posted price less the wages of a batch, over
@@ -1448,9 +1472,14 @@ financial_institutions:
   authority: ADR266
   evidence_class: Designed
   field_order: [locations, ownership, distributions, taxes, public_budgets, public_allocations, contributions,
-                tail_if_extended]
-  tail: Written only under schema versions 25 and 26 (a state with a budget in proportion, a program, or a payer with
-    two tax rows, or a layoff record), after the contributions. A u32 count equal to the count of
+                tail_if_extended, bills_if_billed]
+  bills: Written only under schema versions 27, 28, 33 and 34, which also always carry the tail, after it. A u32
+    count and one row a pair of maker and buyer, in (creditor, debtor) order, never empty; a state without bills is
+    written under 22 to 26 (29 to 32 with techniques) as before. Row [creditor_site_id, debtor_site_id, due_i128,
+    overdue_i128]: two distinct sites with accounts, neither part negative, not both 0. Version 27 has no lifecycle
+    book, 28 has one (PER-393); 33 and 34 are 27 and 28 with the techniques' rows after the bills (PER-388).
+  tail: Written only under schema versions 25 to 28 and 31 to 34 (a state with a budget in proportion, a program,
+    or a payer with two tax rows, or a layoff record), after the contributions. A u32 count equal to the count of
     public_budgets and one budget_rule_u8 for each budget in its order; then the programs (u32 count, rows of
     public_programs below, in key order); then a u32 count of layoff records (layoff_records below), in member
     order. A state

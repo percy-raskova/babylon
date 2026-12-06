@@ -75,6 +75,10 @@ impl Buyer {
     }
 }
 
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each bool is one policy switch a case sets"
+)]
 #[derive(Clone)]
 pub(crate) struct Restock {
     pub suppliers: Vec<Supplier>,
@@ -90,6 +94,10 @@ pub(crate) struct Restock {
     pub caps: Vec<u64>,
     /// The policy's switch: inputs follow the labour employed (PER-379).
     pub follow_labour: bool,
+    /// The policy's switch: bills between businesses (PER-393).
+    pub bills: bool,
+    /// Each supplier's cash at the opening.
+    pub supplier_cash: Currency,
 }
 
 pub(crate) fn supplier_site(index: usize) -> SiteId {
@@ -151,6 +159,8 @@ impl Restock {
             moves: false,
             caps: vec![],
             follow_labour: false,
+            bills: false,
+            supplier_cash: support::dollars(1_000),
         }
     }
 
@@ -304,6 +314,7 @@ impl Restock {
                     equipment_ordered_ahead: false,
                     mechanize_on_reinvest: false,
                     mechanization: Vec::new(),
+                    bills_between_businesses: self.bills,
                     limits_share_the_margin: false,
                     restock_by_shares: self.by_shares,
                     household_shares: Vec::new(),
@@ -439,7 +450,7 @@ impl Restock {
         for index in 0..self.suppliers.len() {
             accounts.push(CashAccount {
                 id: AccountId::Site(supplier_site(index)),
-                cash: support::dollars(1_000),
+                cash: self.supplier_cash,
             });
         }
         for (index, buyer) in self.buyers.iter().enumerate() {

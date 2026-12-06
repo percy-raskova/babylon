@@ -642,6 +642,7 @@ mod tests {
             equipment_ordered_ahead: false,
             mechanize_on_reinvest: false,
             mechanization: Vec::new(),
+            bills_between_businesses: false,
             limits_share_the_margin: false,
             restock_by_shares: false,
             household_shares: Vec::new(),
@@ -1388,8 +1389,8 @@ mod tests {
     /// fund before the owners are paid, restocking that moves to other makers, and public accounts that spend their
     /// idle cash, the two rules of the restart, owners who put in wages, machines on order at the opening, and the
     /// merchants' plan with room and with the hours their offer holds back, and machines ordered ahead, with the
-    /// version each writes.
-    fn equipment_and_growth_flags() -> [(SetFlag, u16); 20] {
+    /// version each writes, and bills between businesses.
+    fn equipment_and_growth_flags() -> [(SetFlag, u16); 21] {
         [
             (|policy| policy.equipment_from_free_cash = true, 15),
             (|policy| policy.equipment_from_any_maker = true, 16),
@@ -1414,6 +1415,7 @@ mod tests {
             (|policy| policy.merchants_plan_room = true, 34),
             (|policy| policy.merchants_plan_held_back = true, 35),
             (|policy| policy.equipment_ordered_ahead = true, 36),
+            (|policy| policy.bills_between_businesses = true, 38),
         ]
     }
 
@@ -1436,7 +1438,7 @@ mod tests {
         }
         digests.sort_unstable();
         digests.dedup();
-        assert_eq!(digests.len(), 21, "no flag and each flag give 21 digests");
+        assert_eq!(digests.len(), 22, "no flag and each flag give 22 digests");
     }
 
     #[test]
@@ -1455,7 +1457,7 @@ mod tests {
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
         for (slot, version) in [
             14_u16, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 32, 33, 34, 35, 36,
-            8,
+            38, 8,
         ]
         .into_iter()
         .enumerate()
@@ -1463,7 +1465,7 @@ mod tests {
             let at = head + 2 * slot;
             assert_eq!(bytes[at..at + 2], version.to_be_bytes());
         }
-        assert_eq!(&bytes[head + 42..], &spare_bytes[head..]);
+        assert_eq!(&bytes[head + 44..], &spare_bytes[head..]);
     }
 
     fn process(n: u8) -> crate::ProcessId {
@@ -1572,6 +1574,38 @@ mod tests {
         digests.sort_unstable();
         digests.dedup();
         assert_eq!(digests.len(), 4);
+    }
+
+    #[test]
+    fn with_bills_the_mechanization_version_follows_thirty_eight_and_its_ranges_stay_last() {
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        let mut billing = with_machines();
+        billing
+            .market_clearing
+            .as_mut()
+            .expect("a market policy")
+            .bills_between_businesses = true;
+        let billing_only = MaterialCatalog::try_new(billing.clone()).expect("valid");
+        let billing_bytes = crate::wire::catalog_bytes(&billing_only).expect("bytes");
+        assert_eq!(billing_bytes[head..head + 2], 38_u16.to_be_bytes());
+        let mut tail = 1_u32.to_be_bytes().to_vec();
+        tail.extend_from_slice(&process(3).as_bytes());
+        tail.extend_from_slice(&1_000_u16.to_be_bytes());
+        tail.extend_from_slice(&1_500_u16.to_be_bytes());
+        tail.extend_from_slice(&13_u16.to_be_bytes());
+        let both = mechanizing(billing, vec![range(3, 1_000, 1_500, 13)]);
+        let both = MaterialCatalog::try_new(both).expect("valid");
+        let bytes = crate::wire::catalog_bytes(&both).expect("bytes");
+        // 38 then 39, in rising version order, then the bytes the billing catalog writes after its 38.
+        assert_eq!(bytes[head..head + 2], 38_u16.to_be_bytes());
+        assert_eq!(bytes[head + 2..head + 4], 39_u16.to_be_bytes());
+        assert_eq!(
+            &bytes[head + 4..bytes.len() - tail.len()],
+            &billing_bytes[head + 2..]
+        );
+        // The mechanization ranges stay the very last bytes.
+        assert_eq!(&bytes[bytes.len() - tail.len()..], &tail[..]);
+        assert_ne!(both.catalog_digest(), billing_only.catalog_digest());
     }
 
     #[test]

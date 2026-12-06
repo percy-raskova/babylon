@@ -2099,6 +2099,8 @@ fn with_techniques(bytes: &[u8], rows: &[u8]) -> (Vec<u8>, u16, usize) {
         24 => 30,
         25 => 31,
         26 => 32,
+        27 => 33,
+        28 => 34,
         other => panic!("the opening state is of version {other}"),
     };
     let length = u64::from_be_bytes(bytes[state - 8..state].try_into().expect("8 bytes"))
@@ -2123,7 +2125,7 @@ fn a_state_with_techniques_is_stored_and_restored() {
         rows.push(pending);
     }
     let (bytes, version, at) = with_techniques(&base, &rows);
-    assert!(matches!(version, 27..=30));
+    assert!(matches!(version, 29..=32));
     let parsed = schema::sections(&bytes).expect("a state with techniques is walked");
     let whole = parsed
         .iter()
@@ -2175,4 +2177,84 @@ fn a_state_with_techniques_is_stored_and_restored() {
         schema::sections(&unnamed).is_err(),
         "today's version has none"
     );
+}
+
+#[test]
+fn a_state_with_bills_and_techniques_is_stored_with_the_rows_after_the_bills() {
+    let base = crate::organizer_runtime::county_review_tests::session(
+        "state-bills-techniques-sections",
+        NationalOpponent::CityPd,
+    )
+    .material()
+    .canonical_bytes()
+    .to_vec();
+    // One bill of a maker on its buyer, after the public programs' tail: creditor, debtor, due, overdue.
+    let mut bills = 1_u32.to_be_bytes().to_vec();
+    bills.extend_from_slice(&[51; 32]);
+    bills.extend_from_slice(&[52; 32]);
+    bills.extend_from_slice(&50_000_000_i128.to_be_bytes());
+    bills.extend_from_slice(&0_i128.to_be_bytes());
+    let tail = super::tail::tests::tail(budget_count(&base));
+    let (billed, programs, at) = with_tail(&base, &[tail.as_slice(), &bills].concat());
+    let billed_version: u16 = match programs {
+        25 => 27,
+        26 => 28,
+        other => panic!("the tail's version is {other}"),
+    };
+    let mut billed = billed;
+    billed[at..at + 2].copy_from_slice(&billed_version.to_be_bytes());
+    let parsed = schema::sections(&billed).expect("a state with bills is walked");
+    assert!(parsed
+        .iter()
+        .any(|section| section.id == layout::BILLS_SECTION));
+    let mut rows = 1_u32.to_be_bytes().to_vec();
+    rows.extend_from_slice(&[41; 32]);
+    rows.extend_from_slice(&2_u16.to_be_bytes());
+    rows.push(1);
+    let (bytes, version, at) = with_techniques(&billed, &rows);
+    assert!(matches!(version, 33 | 34));
+    let parsed = schema::sections(&bytes).expect("a state with bills and techniques is walked");
+    let whole = parsed
+        .iter()
+        .flat_map(|section| section.raw(&bytes).iter().copied())
+        .collect::<Vec<_>>();
+    assert_eq!(whole, bytes, "the sections cover the register");
+    let position = |id: u16| {
+        parsed
+            .iter()
+            .position(|section| section.id == id)
+            .expect("the section is walked")
+    };
+    let (billed_at, techniques_at) = (
+        position(layout::BILLS_SECTION),
+        position(layout::TECHNIQUES),
+    );
+    assert_eq!(parsed[billed_at - 1].id, 75, "the bills follow the tail");
+    assert!(billed_at < techniques_at, "the bills come before the rows");
+    assert_eq!(parsed[techniques_at + 1].id, 69, "the rows end the state");
+    assert_eq!(parsed[billed_at].raw(&bytes), bills);
+    assert_eq!(parsed[techniques_at].raw(&bytes), rows);
+    // Each section is stored and restored to its own bytes.
+    let mut lookup = TypedLookup::default();
+    for (index, raw) in [(billed_at, &bills), (techniques_at, &rows)] {
+        let selected = register::block(&bytes, &parsed[index], None, &mut lookup)
+            .expect("the rows are stored");
+        let mut wire = Vec::new();
+        register::append_block(&mut wire, &bytes, &parsed[index], &selected)
+            .expect("the stored rows are framed");
+        let stored = register::stored_section(&mut Cursor::new(&wire)).expect("read back");
+        assert_eq!(stored.id, parsed[index].id);
+        assert_eq!(
+            &restore_section(&stored, None, &lookup, lookup.entries().len())
+                .expect("the rows are restored"),
+            raw
+        );
+    }
+    // The version names both: the billed version without rows, or the rows' version without bills, is refused.
+    let mut unrowed = bytes.clone();
+    unrowed[at..at + 2].copy_from_slice(&billed_version.to_be_bytes());
+    assert!(schema::sections(&unrowed).is_err());
+    let mut unbilled = bytes;
+    unbilled[at..at + 2].copy_from_slice(&(version - 2).to_be_bytes());
+    assert!(schema::sections(&unbilled).is_err());
 }

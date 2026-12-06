@@ -29,8 +29,8 @@ pub const MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES: &[u8] = b"babylon.material-circui
 
 /// SHA-256 of the current language-neutral material circuit contract source.
 pub const MATERIAL_CIRCUIT_SOURCE_SHA256: [u8; 32] = [
-    254, 212, 160, 89, 250, 48, 9, 152, 230, 120, 73, 103, 186, 206, 215, 156, 209, 62, 128, 228,
-    205, 95, 64, 85, 82, 34, 215, 103, 20, 154, 117, 137,
+    125, 31, 115, 129, 74, 43, 67, 10, 220, 12, 5, 26, 76, 114, 66, 165, 4, 30, 33, 93, 103, 131,
+    55, 35, 140, 181, 19, 194, 67, 59, 154, 90,
 ];
 
 /// Published schema version of one canonical material-circuit state frame.
@@ -41,7 +41,12 @@ pub const MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION: u16 = 24;
 pub const MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION: u16 = 25;
 /// With a lifecycle book and with the tail of the financial rows.
 pub const MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION: u16 = 26;
-/// Each version above with the rows of the processes' techniques (PER-388) as the frame's last tail: 22 becomes 29.
+/// Without a lifecycle book; with the tail of the financial rows and the bills between businesses after it.
+pub const MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION: u16 = 27;
+/// With a lifecycle book, the tail of the financial rows and the bills between businesses after it.
+pub const MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION: u16 = 28;
+/// Each version from 22 to 26 with the rows of the processes' techniques (PER-388) as the frame's last tail: 22
+/// becomes 29.
 pub const MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 29;
 /// 24 with the techniques' rows.
 pub const MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 30;
@@ -49,38 +54,81 @@ pub const MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 30;
 pub const MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 31;
 /// 26 with the techniques' rows.
 pub const MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 32;
+/// 27 with the techniques' rows after the bills.
+pub const MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 33;
+/// 28 with the techniques' rows after the bills.
+pub const MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 34;
 fn state_version(state: &MaterialCircuitState) -> u16 {
-    version_of(
-        state.household_lifecycle().is_some(),
-        state.has_public_program_extension(),
-        !state.capacity_reservations.equipment.techniques.is_empty(),
-    )
+    let bills = state.has_bills();
+    version_of(Extensions {
+        lifecycle: state.household_lifecycle().is_some(),
+        programs: bills || state.has_public_program_extension(),
+        bills,
+        techniques: !state.capacity_reservations.equipment.techniques.is_empty(),
+    })
 }
 
-/// The version a frame writes for its extensions: the lifecycle book, the public programs' tail and the rows of
-/// the processes' techniques.
-const fn version_of(lifecycle: bool, programs: bool, techniques: bool) -> u16 {
-    match (lifecycle, programs, techniques) {
-        (false, false, false) => SCHEMA_VERSION,
-        (true, false, false) => MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION,
-        (false, true, false) => MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,
-        (true, true, false) => MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,
-        (false, false, true) => MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION,
-        (true, false, true) => MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION,
-        (false, true, true) => MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION,
-        (true, true, true) => {
+/// The extensions a frame carries past its base fields. Bills always carry the programs' tail, so a frame with
+/// bills names its programs as well.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag is one optional section of the frame, and together they name its version"
+)]
+struct Extensions {
+    /// The lifecycle book.
+    lifecycle: bool,
+    /// The public programs' tail of the financial rows.
+    programs: bool,
+    /// The bills between businesses after the programs' tail.
+    bills: bool,
+    /// The rows of the processes' techniques, the frame's last tail.
+    techniques: bool,
+}
+
+/// The version a frame writes for its extensions.
+const fn version_of(extensions: Extensions) -> u16 {
+    let Extensions {
+        lifecycle,
+        programs,
+        bills,
+        techniques,
+    } = extensions;
+    match (lifecycle, programs || bills, bills, techniques) {
+        (false, false, _, false) => SCHEMA_VERSION,
+        (true, false, _, false) => MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION,
+        (false, true, false, false) => MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,
+        (true, true, false, false) => {
+            MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION
+        }
+        (false, true, true, false) => MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
+        (true, true, true, false) => MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION,
+        (false, false, _, true) => MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION,
+        (true, false, _, true) => MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION,
+        (false, true, false, true) => {
+            MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION
+        }
+        (true, true, false, true) => {
             MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION
+        }
+        (false, true, true, true) => MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION,
+        (true, true, true, true) => {
+            MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION
         }
     }
 }
 
-/// The extensions a version names, as `version_of` writes them: (lifecycle, programs, techniques).
-fn extensions_of(version: u16) -> Option<(bool, bool, bool)> {
-    (0_u8..8)
-        .map(|bits| (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0))
-        .find(|&(lifecycle, programs, techniques)| {
-            version_of(lifecycle, programs, techniques) == version
+/// The extensions a version names, as `version_of` writes them, with the programs named wherever the bills are.
+fn extensions_of(version: u16) -> Option<Extensions> {
+    (0_u8..16)
+        .map(|bits| Extensions {
+            lifecycle: bits & 1 != 0,
+            programs: bits & 2 != 0,
+            bills: bits & 4 != 0,
+            techniques: bits & 8 != 0,
         })
+        .filter(|extensions| extensions.programs || !extensions.bills)
+        .find(|&extensions| version_of(extensions) == version)
 }
 
 pub(crate) const SCHEMA_VERSION: u16 = MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION;
@@ -710,8 +758,12 @@ pub fn decode_material_circuit_state_for_encoding(
         return Err(MaterialCircuitError::WireDomain);
     }
     let version = cursor.u16()?;
-    let (_, programs, techniques) =
-        extensions_of(version).ok_or(MaterialCircuitError::WireVersion)?;
+    let Extensions {
+        programs,
+        bills,
+        techniques,
+        ..
+    } = extensions_of(version).ok_or(MaterialCircuitError::WireVersion)?;
     if cursor.array::<32>()? != catalog.catalog_digest() {
         return Err(MaterialCircuitError::WireDomain);
     }
@@ -731,7 +783,7 @@ pub fn decode_material_circuit_state_for_encoding(
         final_demand_orders: decode_final_demand_orders(&mut cursor)?,
         maintenance_service: decode_maintenance_service(&mut cursor)?,
         capacity_reservations: capacity::decode(&mut cursor)?,
-        accounting: accounting::decode(&mut cursor, programs)?,
+        accounting: accounting::decode(&mut cursor, programs, bills)?,
     };
     if techniques {
         state.capacity_reservations.equipment.techniques = decode_techniques(&mut cursor)?;
@@ -868,31 +920,44 @@ impl<'a> Cursor<'a> {
 
 #[cfg(test)]
 mod version_tests {
-    use super::{extensions_of, version_of};
+    use super::{extensions_of, version_of, Extensions};
+
+    /// The extensions of `[lifecycle, programs, bills, techniques]`.
+    const fn extensions([lifecycle, programs, bills, techniques]: [bool; 4]) -> Extensions {
+        Extensions {
+            lifecycle,
+            programs,
+            bills,
+            techniques,
+        }
+    }
 
     #[test]
     fn each_extension_names_its_own_version_and_back() {
         let mut seen = Vec::new();
-        for (lifecycle, programs, versions) in [
-            (false, false, [22, 29]),
-            (true, false, [24, 30]),
-            (false, true, [25, 31]),
-            (true, true, [26, 32]),
+        for (lifecycle, programs, bills, versions) in [
+            (false, false, false, [22, 29]),
+            (true, false, false, [24, 30]),
+            (false, true, false, [25, 31]),
+            (true, true, false, [26, 32]),
+            (false, true, true, [27, 33]),
+            (true, true, true, [28, 34]),
         ] {
             for (techniques, version) in [false, true].into_iter().zip(versions) {
-                assert_eq!(version_of(lifecycle, programs, techniques), version);
-                assert_eq!(
-                    extensions_of(version),
-                    Some((lifecycle, programs, techniques))
-                );
+                let named = extensions([lifecycle, programs, bills, techniques]);
+                assert_eq!(version_of(named), version);
+                assert_eq!(extensions_of(version), Some(named));
                 seen.push(version);
             }
         }
-        for unnamed in [0, 21, 23, 27, 28, 33, u16::MAX] {
+        // Bills carry the programs' tail, so bills without programs name the same version as with them.
+        assert_eq!(version_of(extensions([false, false, true, true])), 33);
+        assert_eq!(version_of(extensions([true, false, true, false])), 28);
+        for unnamed in [0, 21, 23, 35, u16::MAX] {
             assert_eq!(extensions_of(unnamed), None);
         }
         seen.sort_unstable();
         seen.dedup();
-        assert_eq!(seen.len(), 8);
+        assert_eq!(seen.len(), 12);
     }
 }

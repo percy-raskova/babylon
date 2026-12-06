@@ -1,14 +1,16 @@
 //! The step each process stands at along its mechanization range (PER-388): sparse rows at the end of the state,
 //! written only where there are any, under their own state versions.
 
-use super::support::{buyer, hours, process, staffed, Rules, World};
+use super::support::{buyer, hours, maker, money, process, staffed, Rules, World};
 use babylon_material_circuit::{
     advance_material_circuit, close_material_period, decode_material_circuit_state,
-    encode_material_circuit_state, AccountId, InstallationTarget, MaterialCatalog,
-    MaterialCircuitError, MaterialCircuitState, ProcessTechnique, ProductionCommitment,
-    StaffingPolicy, StaffingPoolBinding, StaffingPoolId, StaffingPoolState, StaffingState,
-    StaffingWorkSource, MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES, MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
-    MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION,
+    encode_material_circuit_state, AccountId, Bill, CircuitAccounting, HistoricalCostBook,
+    InstallationTarget, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
+    ProcessTechnique, ProductionCommitment, StaffingPolicy, StaffingPoolBinding, StaffingPoolId,
+    StaffingPoolState, StaffingState, StaffingWorkSource,
+    MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES,
+    MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION,
 };
 
 /// Where the state's version is written.
@@ -116,6 +118,73 @@ fn each_technique_version_round_trips() {
         assert_eq!(decoded, state);
         assert_eq!(encoded(&catalog, &decoded), bytes);
     }
+}
+
+/// `state` with a bill of $50 the buyer owes the first maker, the maker's asset and the buyer's debt in their
+/// retained earnings (PER-393).
+fn with_a_bill(state: &MaterialCircuitState) -> MaterialCircuitState {
+    let mut state = state.clone();
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("the world is monetary")
+    };
+    let owed = 50_000_000;
+    let mut costs = economy.costs.snapshot();
+    for (site, value) in [(maker(0), owed), (buyer(), -owed)] {
+        let row = costs
+            .accounts
+            .iter_mut()
+            .find(|row| row.account == AccountId::Site(site))
+            .expect("the site has a capital account");
+        row.retained_earnings = money(row.retained_earnings.micro_units() + value);
+    }
+    economy.costs = HistoricalCostBook::from_snapshot(costs).expect("the book opens");
+    economy.financial.bills = vec![Bill {
+        creditor: maker(0),
+        debtor: buyer(),
+        due: money(owed),
+        overdue: money(0),
+    }];
+    state
+}
+
+#[test]
+fn a_state_with_bills_and_techniques_writes_the_rows_after_the_bills() {
+    let world = mechanizing();
+    let catalog = world.catalog();
+    let billed = with_a_bill(&world.state());
+    let billed_bytes = encoded(&catalog, &billed);
+    assert_eq!(
+        version(&billed_bytes),
+        MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION
+    );
+    let rows = vec![technique(3, true)];
+    let state = with(&billed, rows.clone());
+    let bytes = encoded(&catalog, &state);
+    assert_eq!(
+        version(&bytes),
+        MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION
+    );
+    assert_eq!(MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION, 33);
+    // Every byte but the version is the billed state's, then the rows as the frame's last tail.
+    let rows_tail = tail(&rows);
+    assert_eq!(bytes[..VERSION_AT], billed_bytes[..VERSION_AT]);
+    assert_eq!(
+        bytes[VERSION_AT + 2..bytes.len() - rows_tail.len()],
+        billed_bytes[VERSION_AT + 2..]
+    );
+    assert_eq!(bytes[bytes.len() - rows_tail.len()..], rows_tail[..]);
+    let decoded = decode_material_circuit_state(&catalog, &bytes).expect("the state decodes");
+    assert_eq!(decoded, state);
+    assert_eq!(encoded(&catalog, &decoded), bytes);
+    // The billed version without its rows, or the rows' version without its bills, is refused.
+    let mut short = bytes.clone();
+    short[VERSION_AT..VERSION_AT + 2]
+        .copy_from_slice(&MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION.to_be_bytes());
+    assert!(decode_material_circuit_state(&catalog, &short).is_err());
+    let mut unbilled = bytes;
+    unbilled[VERSION_AT..VERSION_AT + 2]
+        .copy_from_slice(&MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION.to_be_bytes());
+    assert!(decode_material_circuit_state(&catalog, &unbilled).is_err());
 }
 
 #[test]

@@ -88,6 +88,7 @@ fn financial() -> FinancialInstitutions {
         contributions: vec![],
         programs: vec![],
         layoffs: vec![],
+        bills: vec![],
     }
 }
 fn opening(cash: [i128; 5]) -> (MaterialCatalog, MaterialCircuitState) {
@@ -874,6 +875,7 @@ fn company_world(rules: Vec<AdjustmentRule>) -> (MaterialCatalog, MaterialCircui
             equipment_ordered_ahead: false,
             mechanize_on_reinvest: false,
             mechanization: Vec::new(),
+            bills_between_businesses: false,
             limits_share_the_margin: false,
             restock_by_shares: false,
             household_shares: Vec::new(),

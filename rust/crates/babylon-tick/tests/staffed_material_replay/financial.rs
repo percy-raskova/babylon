@@ -92,6 +92,7 @@ fn financial_session() -> Session {
         }],
         programs: vec![],
         layoffs: vec![],
+        bills: vec![],
         contributions: vec![CapitalContributionOrder {
             id: ContributionId::from_bytes([7; 32]),
             due_period: 2,

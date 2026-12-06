@@ -310,6 +310,8 @@ fn cash_kind(purpose: CashTransferPurpose) -> &'static str {
         CashTransferPurpose::CapitalContribution => "contributions",
         CashTransferPurpose::TransportService => "transport",
         CashTransferPurpose::MutualAid => "mutual aid",
+        CashTransferPurpose::TradeCredit => "trade credit",
+        CashTransferPurpose::TradeCreditPayment => "bills paid",
     }
 }
 

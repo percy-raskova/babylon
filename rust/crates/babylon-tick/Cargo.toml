@@ -22,6 +22,8 @@ babylon-practice-contract = { path = "../babylon-practice-contract" }
 babylon-recorded-labor = { path = "../babylon-recorded-labor" }
 
 [dev-dependencies]
+# The profit-rate reading values the doubled world's opening at its recipes.
+babylon-circuit-worlds = { path = "../babylon-circuit-worlds" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

@@ -134,7 +134,7 @@ pub(in crate::production_projection) fn budgets(
             return Err(ProductionProjectionError::State);
         }
     }
-    for (key, _) in process_labor(catalog)?.into_values() {
+    for (key, _) in process_labor(catalog, state)?.into_values() {
         result.entry(key).or_insert(0);
     }
     for merchant in &catalog.merchants {
@@ -158,7 +158,7 @@ pub(in crate::production_projection) fn completed_totals(
     available: &Budgets,
     equipment: &EquipmentFacts,
 ) -> Result<Totals, ProductionProjectionError> {
-    let sources = process_labor(catalog)?;
+    let sources = process_labor(catalog, opening)?;
     let mut processes = BTreeMap::<ProcessId, (Principal, u64, u64)>::new();
     for plan in &opening.production_commitments {
         let (key, coefficient) = sources
@@ -242,16 +242,19 @@ pub(in crate::production_projection) fn add_handling_time(
     Ok(())
 }
 
-/// One checked immutable lookup replaces a coefficient scan for every process.
+/// One checked immutable lookup replaces a coefficient scan for every process: a batch's hours at the step the
+/// process stands at in `state` (PER-388).
 pub(in crate::production_projection) fn process_labor(
     catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
 ) -> Result<BTreeMap<ProcessId, (Principal, u64)>, ProductionProjectionError> {
-    let mut coefficients: BTreeMap<_, _> = catalog
-        .labor_coefficients
+    let rows = babylon_material_circuit::technique::labour_rows(catalog, state)
+        .map_err(ProductionProjectionError::of_technique)?;
+    let mut coefficients: BTreeMap<_, _> = rows
         .iter()
         .map(|row| (row.process_id, (row.unit_id, row.quantity_per_batch)))
         .collect();
-    if coefficients.len() != catalog.labor_coefficients.len() {
+    if coefficients.len() != rows.len() {
         return Err(ProductionProjectionError::State);
     }
     let mut result = BTreeMap::new();

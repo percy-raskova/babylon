@@ -5,8 +5,8 @@
 
 use crate::michigan_economy;
 use babylon_material_circuit::{
-    AdjustmentReceipt, GoodId, HiringLimit, MaterialCatalog, ProcessId, RestartTest, SiteId,
-    StopHold, UnitId,
+    AdjustmentReceipt, GoodId, HiringLimit, MaterialCatalog, MaterialCircuitState, ProcessId,
+    RestartTest, SiteId, StopHold, UnitId,
 };
 use babylon_tick::material_world::MaterialTickReceipts;
 use serde::{Deserialize, Serialize};
@@ -152,10 +152,20 @@ pub struct ProductionServiceFall {
     pub asked: u64,
 }
 
-/// Each process's labour hours and output a batch, for a process with one labour coefficient and one output.
-pub(super) fn batches(catalog: &MaterialCatalog) -> BTreeMap<ProcessId, (u64, u64)> {
+/// Each process's labour hours and output a batch, for a process with one labour coefficient and one output; the
+/// hours at the step the process stands at in `state` (PER-388).
+///
+/// # Errors
+/// A step the state does not stand on, or an overflow.
+pub(super) fn batches(
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
+) -> Result<BTreeMap<ProcessId, (u64, u64)>, super::ProductionProjectionError> {
     let mut labour: BTreeMap<ProcessId, Option<u64>> = BTreeMap::new();
-    for row in &catalog.labor_coefficients {
+    for row in babylon_material_circuit::technique::labour_rows(catalog, state)
+        .map_err(super::ProductionProjectionError::of_technique)?
+        .iter()
+    {
         labour
             .entry(row.process_id)
             .and_modify(|hours| *hours = None)
@@ -168,10 +178,10 @@ pub(super) fn batches(catalog: &MaterialCatalog) -> BTreeMap<ProcessId, (u64, u6
             .and_modify(|units| *units = None)
             .or_insert(Some(row.quantity_per_batch));
     }
-    labour
+    Ok(labour
         .into_iter()
         .filter_map(|(process, hours)| Some((process, (hours?, output.get(&process).copied()??))))
-        .collect()
+        .collect())
 }
 
 const fn restart_outcome(test: RestartTest) -> Option<ProductionRestartOutcome> {

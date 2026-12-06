@@ -11,7 +11,7 @@
 //! (`support/abroad_ownership_bea_2024.toml`). `WORLD_BASKET=engel` adds the designed basket `PERIPHERY_NEEDS`
 //! to the periphery switch; without it every need per head falls with the region's whole factor.
 //! `WORLD_FOLLOWS_STAFF=on` (adjusted only) turns on the experiment switch `[economy_adjustment]
-//! equipment_follows_staff`.
+//! equipment_follows_staff`; `WORLD_FACTOR_CAP=<bps>` bounds the periphery's factor (`factor_cap_bps`).
 //!
 //! `cargo test --release -p babylon-persistence --test national_world_reading -- --ignored --nocapture`
 #[path = "support/world_reading.rs"]
@@ -70,6 +70,22 @@ remaining_asia_pacific = 818
 india = 301
 sub_saharan_africa = 183
 ";
+
+/// The periphery table, with `factor_cap_bps = cap` when a cap is named.
+fn periphery_capped(cap: Option<&str>) -> Vec<u8> {
+    let text = std::str::from_utf8(PERIPHERY).expect("the table is text");
+    cap.map_or_else(
+        || text.to_owned(),
+        |cap| {
+            text.replacen(
+                "price_distortion_bps = 18300\n",
+                &format!("price_distortion_bps = 18300\nfactor_cap_bps = {cap}\n"),
+                1,
+            )
+        },
+    )
+    .into_bytes()
+}
 
 /// A designed basket for the periphery (PER-378), not data: how far each need per head falls with a region's
 /// factor, in basis points of the factor. The drive holds no consumption by category for other countries, so
@@ -188,7 +204,9 @@ fn read_the_world_economy_by_economy_on_the_tick() {
     }
     let periphery = std::env::var("WORLD_PERIPHERY").is_ok_and(|v| v == "on");
     if periphery {
-        defines.extend_from_slice(PERIPHERY);
+        defines.extend_from_slice(&periphery_capped(
+            std::env::var("WORLD_FACTOR_CAP").ok().as_deref(),
+        ));
         if std::env::var("WORLD_BASKET").is_ok_and(|v| v == "engel") {
             defines.extend_from_slice(PERIPHERY_NEEDS);
         }
@@ -433,6 +451,35 @@ fn periphery_regions_make_by_the_periphery_technique_with_the_switch_on() {
             }
         }
     }
+}
+
+/// PER-378: `factor_cap_bps` bounds a periphery region's factor: every periphery trade's hours are at most the core's
+/// times the cap, Sub-Saharan Africa's (whose calibrated factor is above eight) fall, and every other place keeps
+/// its hours.
+#[test]
+fn a_factor_cap_bounds_the_periphery_hours() {
+    let mut uncapped = REBUILT.to_vec();
+    uncapped.extend_from_slice(PERIPHERY);
+    let mut capped = REBUILT.to_vec();
+    capped.extend_from_slice(&periphery_capped(Some("80000")));
+    let (free, bound) = (installed(&capture(&uncapped)), installed(&capture(&capped)));
+    let core = installed(&capture(REBUILT));
+    let mut lowered = 0;
+    for (at, &(_, hours, _)) in &core {
+        let (free_hours, bound_hours) = (free[at].1, bound[at].1);
+        assert!(
+            bound_hours <= hours * 8,
+            "capped at {at:?}: {bound_hours} over 8 x {hours}"
+        );
+        assert!(
+            bound_hours <= free_hours,
+            "the cap never raises hours at {at:?}"
+        );
+        if at.0 == EconomicLocation::Foreign(ForeignCounterpart::SubSaharanAfrica) && hours > 0 {
+            lowered += usize::from(bound_hours < free_hours);
+        }
+    }
+    assert!(lowered > 0, "Sub-Saharan Africa's hours fall to the cap");
 }
 
 /// A designed ownership table abroad, not data: Wayne's owners hold 40% of Mexico's food workplaces, Japan's owners

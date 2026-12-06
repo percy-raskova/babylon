@@ -200,6 +200,10 @@ pub struct GamePeripheryTechnique {
     /// factor (`need_weight_bps`, by good): a need at 10,000 (every need the table leaves out) is the core's
     /// divided by the whole factor, one at 0 is the core's. A designed default, not data.
     pub need_weight: BTreeMap<String, u16>,
+    /// The most a periphery region's factor may be, in basis points of the core's hours (`factor_cap_bps`, an
+    /// experiment switch; a designed bound, not data): a region whose calibrated factor is above it works at it.
+    /// `None` leaves every factor as calibrated.
+    pub factor_cap: Option<u32>,
 }
 
 impl GamePeripheryTechnique {

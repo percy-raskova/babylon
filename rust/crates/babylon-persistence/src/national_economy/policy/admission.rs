@@ -422,11 +422,13 @@ struct RawPeripheryTechnique {
     output_per_worker: BTreeMap<String, u16>,
     #[serde(rename = "need_weight_bps", default)]
     need_weight: BTreeMap<String, u16>,
+    #[serde(rename = "factor_cap_bps", default)]
+    factor_cap: Option<u32>,
 }
 
 /// The periphery technique: a threshold in 1..=10,000, a price distortion factor of 10,000 to 100,000 basis
-/// points, an output per worker above 0 for each of the twelve regions, and need weights of at most 10,000 for
-/// household needs the scenario has.
+/// points, an output per worker above 0 for each of the twelve regions, need weights of at most 10,000 for
+/// household needs the scenario has, and a factor cap, if any, of 10,000 to 1,000,000 basis points.
 fn periphery_technique(
     abroad: Option<&mut RawAbroad>,
     household_needs: &[GameNeed],
@@ -436,6 +438,9 @@ fn periphery_technique(
     };
     if !(1..=10_000).contains(&raw.periphery_below)
         || !(10_000..=100_000).contains(&raw.price_distortion)
+        || raw
+            .factor_cap
+            .is_some_and(|cap| !(10_000..=1_000_000).contains(&cap))
     {
         return Err(Error::Profile("periphery_technique".to_owned()));
     }
@@ -464,6 +469,7 @@ fn periphery_technique(
         price_distortion: raw.price_distortion,
         output_per_worker,
         need_weight: raw.need_weight,
+        factor_cap: raw.factor_cap,
     }))
 }
 

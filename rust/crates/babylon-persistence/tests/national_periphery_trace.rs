@@ -4,7 +4,8 @@
 //! `TRACE_REGION` names the region (default `india`), `TRACE_PERIODS` the closes (default 3), `TRACE_OUT` a
 //! file prefix: the print goes to `<prefix>-off.txt` and `<prefix>-on.txt`, or to standard output without it.
 //! `TRACE_BASKET=engel` adds the reading's designed periphery basket; `TRACE_SWITCH=on` or `off` traces one side.
-//! `TRACE_FOLLOWS_STAFF=on` turns on `[economy_adjustment] equipment_follows_staff`.
+//! `TRACE_FOLLOWS_STAFF=on` turns on `[economy_adjustment] equipment_follows_staff`; `TRACE_FACTOR_CAP=<bps>` sets
+//! `factor_cap_bps`.
 //!
 //! `cargo test --release -p babylon-persistence --test national_periphery_trace -- --ignored --nocapture`
 use babylon_bsl::structural_verbs::CollectingSink;
@@ -55,7 +56,16 @@ fn capture(on: bool) -> CapturedEconomicCatalog {
         defines.extend_from_slice(b"equipment_follows_staff = true\n");
     }
     if on {
-        defines.extend_from_slice(PERIPHERY);
+        let table = std::str::from_utf8(PERIPHERY).expect("the table is text");
+        let table = match std::env::var("TRACE_FACTOR_CAP") {
+            Ok(cap) => table.replacen(
+                "price_distortion_bps = 18300\n",
+                &format!("price_distortion_bps = 18300\nfactor_cap_bps = {cap}\n"),
+                1,
+            ),
+            Err(_) => table.to_owned(),
+        };
+        defines.extend_from_slice(table.as_bytes());
         if std::env::var("TRACE_BASKET").is_ok_and(|v| v == "engel") {
             defines.extend_from_slice(
                 b"

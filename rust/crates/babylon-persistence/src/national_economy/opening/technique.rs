@@ -287,7 +287,9 @@ fn core_hours(policy: &NationalGamePolicy, function: EconomicFunction) -> Result
 /// region then works at that one factor, `ceil(core x factor)`: a trade calibrated apart from its buyers would be
 /// staffed for more or less than the region's own workplaces buy of it (business services, calibrated at about
 /// half the factor of the trades that buy them, made twice what they sold and stopped every trade by period 5).
-/// Where nothing is calibrated (before schema 8) the table's hours stand.
+/// With `factor_cap_bps` (an experiment switch) a region's factor is at most the cap: a designed bound, so that
+/// the poorest region (Sub-Saharan Africa, about 11 times the core's hours) is still sharply super-exploited but
+/// not past what its economy can carry. Where nothing is calibrated (before schema 8) the table's hours stand.
 ///
 /// # Errors
 /// `Policy` for a trade with no recipe or a region with no profile; `Arithmetic` on overflow; the own price's
@@ -327,7 +329,10 @@ pub(super) fn calibrate(
             cores.push((*function, core));
         }
         if let Some(factor) = weighted.checked_div(weight) {
-            let factor = factor.max(PPM);
+            let factor = technique
+                .factor_cap
+                .map_or(factor, |cap| factor.min(u128::from(cap) * 100))
+                .max(PPM);
             for (function, core) in cores {
                 let hours = (u128::from(core) * factor).div_ceil(PPM);
                 found.hours.insert(

@@ -180,7 +180,6 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
         equipment_ordered_ahead: false,
         services_follow_hours_worked: false,
         services_serve_workplaces_first: false,
-        equipment_follows_staff: false,
         bills_between_businesses: false,
         limits_share_the_margin: false,
         restock_by_shares: true,
@@ -190,7 +189,6 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
     };
     if policy.economy_adjustment {
         super::adjusted::adjust_market_clearing(&mut clearing);
-        clearing.equipment_follows_staff = policy.equipment.follows_staff;
     }
     clearing.bills_between_businesses = policy.credit.bills;
     Ok(Some(clearing))

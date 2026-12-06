@@ -97,7 +97,6 @@ pub struct Rules {
     pub fund: bool,
     pub on_order_at_opening: bool,
     pub ahead: bool,
-    pub follows_staff: bool,
 }
 
 /// How the buyer pays its owner, the household: all its earnings, within a cap and above a cash floor.
@@ -133,8 +132,6 @@ pub struct World {
     pub payout: Option<Payout>,
     /// The cash floor of the buyer's equipment policy.
     pub equipment_floor: i128,
-    /// The hours the buyer's one member offers each period: the staff that can work its machines.
-    pub staff_hours: u64,
 }
 
 impl World {
@@ -159,7 +156,6 @@ impl World {
             retained: 0,
             payout: None,
             equipment_floor: 0,
-            staff_hours: 0,
         }
     }
 
@@ -238,7 +234,6 @@ impl World {
             equipment_ordered_ahead: self.rules.ahead,
             services_follow_hours_worked: false,
             services_serve_workplaces_first: false,
-            equipment_follows_staff: self.rules.follows_staff,
             bills_between_businesses: false,
             limits_share_the_margin: false,
             restock_by_shares: false,
@@ -547,7 +542,7 @@ impl World {
                 site_id: buyer(),
                 unit_id: hours(),
                 period,
-                available: self.staff_hours,
+                available: 0,
             })
             .collect();
         let recurring = self.recurring();

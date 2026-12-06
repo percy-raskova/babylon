@@ -4,8 +4,7 @@
 //! `TRACE_REGION` names the region (default `india`), `TRACE_PERIODS` the closes (default 3), `TRACE_OUT` a
 //! file prefix: the print goes to `<prefix>-off.txt` and `<prefix>-on.txt`, or to standard output without it.
 //! `TRACE_BASKET=engel` adds the reading's designed periphery basket; `TRACE_SWITCH=on` or `off` traces one side.
-//! `TRACE_FOLLOWS_STAFF=on` turns on `[economy_adjustment] equipment_follows_staff`; `TRACE_FACTOR_CAP=<bps>` sets
-//! `factor_cap_bps`. `TRACE_OWNERSHIP=bea` adds the reading's BEA ownership table and `TRACE_SESSION` names the
+//! `TRACE_FACTOR_CAP=<bps>` sets `factor_cap_bps`. `TRACE_OWNERSHIP=bea` adds the reading's BEA ownership table and `TRACE_SESSION` names the
 //! session (default `periphery/trace`, seed 319), so a trace under `adjusted/tick-third` follows that reading's run;
 //! `TRACE_FROM` prints periods from that close on (default 1).
 //!
@@ -56,9 +55,6 @@ fn capture(on: bool) -> CapturedEconomicCatalog {
     defines.push(b'\n');
     defines.extend_from_slice(OPENING_CUSTOM);
     defines.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
-    if std::env::var("TRACE_FOLLOWS_STAFF").is_ok_and(|v| v == "on") {
-        defines.extend_from_slice(b"equipment_follows_staff = true\n");
-    }
     if on {
         let table = std::str::from_utf8(PERIPHERY).expect("the table is text");
         let table = match std::env::var("TRACE_FACTOR_CAP") {

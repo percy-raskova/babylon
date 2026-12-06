@@ -152,12 +152,6 @@ pub struct MarketClearingPolicy {
     /// of makers that ran dry can restart on whatever little is made. A market short by less, and `false`, let
     /// every buyer bid together; `false` keeps bytes.
     pub services_serve_workplaces_first: bool,
-    /// Machines follow the staff (PER-378): the machines a purchase decision aims to hold, its plan's or its
-    /// replacement target where that is more, are no more than the batches its site's staff can work this period
-    /// (what its members offered at each labour unit over the process's hours a batch, the fewest) over the batches
-    /// a machine serves, rounded up; a process with no labour is not capped. So a provider asked for more than its
-    /// people can make orders no machines for the rest. `false` aims at the whole and keeps bytes.
-    pub equipment_follows_staff: bool,
     /// Bills between businesses (PER-393, credit step 1): at restocking a maker sells to a business buyer on terms
     /// out of its cash above its payroll floor, and the bill falls due at the next close's open, before wages.
     /// `false` sells for cash alone and keeps bytes.

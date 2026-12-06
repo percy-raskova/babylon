@@ -29,6 +29,3 @@ mod at_opening;
 
 #[path = "equipment_orders/ahead.rs"]
 mod ahead;
-
-#[path = "equipment_orders/follows_staff.rs"]
-mod follows_staff;

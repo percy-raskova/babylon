@@ -520,10 +520,6 @@ pub struct GameEquipmentPolicy {
     pub installation_inputs: BTreeMap<String, u64>,
     pub installation_workforce_hours_bps: u16,
     pub expansion_earnings_fraction_bps: u16,
-    /// Whether machines follow the staff (`[economy_adjustment] equipment_follows_staff`, PER-378, an experiment
-    /// switch outside the best stack): the machines a purchase decision aims at are no more than its site's staff
-    /// can work. Off when absent, and where the adjusted economy is not asked for.
-    pub follows_staff: bool,
 }
 
 /// Machines of the scenario.

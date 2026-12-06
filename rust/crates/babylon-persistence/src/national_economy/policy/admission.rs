@@ -494,24 +494,17 @@ impl From<RawCredit> for GameCreditPolicy {
 #[serde(deny_unknown_fields)]
 struct RawEconomyAdjustment {
     enabled: bool,
-    /// Machines follow the staff (PER-378, an experiment switch); off when absent.
-    #[serde(default)]
-    equipment_follows_staff: bool,
 }
 
-/// Whether the adjusted economy is asked for, and whether its machines follow the staff: the table is admitted
-/// under schema 8 only.
-fn economy_adjustment(
-    raw: Option<RawEconomyAdjustment>,
-    trades: TradeSet,
-) -> Result<(bool, bool), Error> {
+/// Whether the adjusted economy is asked for: the table is admitted under schema 8 only.
+fn economy_adjustment(raw: Option<RawEconomyAdjustment>, trades: TradeSet) -> Result<bool, Error> {
     let Some(raw) = raw else {
-        return Ok((false, false));
+        return Ok(false);
     };
     if trades != TradeSet::Twelve {
         return Err(Error::Profile("economy_adjustment".to_owned()));
     }
-    Ok((raw.enabled, raw.enabled && raw.equipment_follows_staff))
+    Ok(raw.enabled)
 }
 
 /// The most makers a process may be given a way to.
@@ -616,8 +609,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         &household_needs,
         &crossing_services,
     )?;
-    let adjustment = economy_adjustment(raw.economy_adjustment.take(), trades)?;
-    let equipment = equipment(raw.equipment, &commodities, trades, adjustment.1)?;
+    let equipment = equipment(raw.equipment, &commodities, trades)?;
     let source_digest = content_digest::sha256_of(source.as_bytes());
     let grain_identity_policy_digest =
         grain_identity_digest(raw.companies.as_ref(), source_digest)?;
@@ -674,7 +666,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         credit: raw.credit.map(GameCreditPolicy::from).unwrap_or_default(),
-        economy_adjustment: adjustment.0,
+        economy_adjustment: economy_adjustment(raw.economy_adjustment.take(), trades)?,
         map_basis: keys.map_basis,
         counterparts,
         dependency,
@@ -898,7 +890,6 @@ fn equipment(
     raw: RawEquipment,
     goods: &BTreeMap<String, GameCommodity>,
     trades: TradeSet,
-    follows_staff: bool,
 ) -> Result<GameEquipmentPolicy, Error> {
     let machines = machines(&raw, trades)?;
     if raw.installation_hours_per_unit == 0
@@ -920,7 +911,6 @@ fn equipment(
         installation_inputs: raw.installation_inputs,
         installation_workforce_hours_bps: raw.installation_workforce_hours_bps,
         expansion_earnings_fraction_bps: raw.expansion_earnings_fraction_bps,
-        follows_staff,
     })
 }
 

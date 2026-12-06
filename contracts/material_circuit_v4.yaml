@@ -199,9 +199,6 @@ catalog_row_field_order:
   # A market policy that sets services_serve_workplaces_first (PER-395) adds no tail either: it writes u16 39 after
   # version 38 where that is written and before every other version (catalog version 39), then the bytes the
   # same catalog writes without it.
-  # A market policy that sets equipment_follows_staff (PER-378) adds no tail either: it writes u16 40 after
-  # version 39 where that is written and before every other version (catalog version 40), then the bytes the
-  # same catalog writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -565,14 +562,6 @@ market_clearing:
     one each to them in request order. The households then bid for what is left as before. The market's row
     and its receipt read the whole market: its supply, sales and demand at the quote include the workplaces'.
     A market short by less, and a catalog that does not set the flag, let every buyer bid together
-  PER378_equipment_follows_staff: >-
-    one asking and no stored field. Where it is set, the machines a purchase decision aims to hold (its plan's,
-    ceil(planned batches / batches a machine serves a period), or its replacement target where that is more) and
-    the replacement target it asks to restore are each no more than ceil(b / batches a machine serves a period),
-    b the batches its site's staff can work: at each labour unit of its process with hours a batch, floor(hours
-    the members employed at the site and unit offered in the closing period / the process's hours a batch at the
-    unit), the fewest. A process with no labour is not capped. The reach past the plan from realized surplus is
-    added after the cap. A catalog that does not set the flag aims at the whole
   PER393_bills_between_businesses: >-
     one asking; its stored field is the bills (financial_institutions.bills). Where it is set, at restocking a
     maker sells to a business buyer on terms. In a market of restocking the maker deals what it may extend over

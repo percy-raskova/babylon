@@ -1243,7 +1243,6 @@ fn market_policy_opening(
         equipment_ordered_ahead: false,
         services_follow_hours_worked: false,
         services_serve_workplaces_first: false,
-        equipment_follows_staff: false,
         bills_between_businesses: false,
         limits_share_the_margin: false,
         restock_by_shares: false,

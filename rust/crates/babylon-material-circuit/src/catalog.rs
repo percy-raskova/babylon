@@ -640,7 +640,6 @@ mod tests {
             equipment_ordered_ahead: false,
             services_follow_hours_worked: false,
             services_serve_workplaces_first: false,
-            equipment_follows_staff: false,
             bills_between_businesses: false,
             limits_share_the_margin: false,
             restock_by_shares: false,
@@ -1388,9 +1387,9 @@ mod tests {
     /// fund before the owners are paid, restocking that moves to other makers, and public accounts that spend their
     /// idle cash, the two rules of the restart, owners who put in wages, machines on order at the opening, and the
     /// merchants' plan with room and with the hours their offer holds back, machines ordered ahead, services
-    /// that follow the hours worked, bills between businesses, workplaces' standing orders first, and machines
-    /// that follow the staff, with the version each writes.
-    fn equipment_and_growth_flags() -> [(SetFlag, u16); 24] {
+    /// that follow the hours worked, bills between businesses, and workplaces' standing orders first, with the
+    /// version each writes.
+    fn equipment_and_growth_flags() -> [(SetFlag, u16); 23] {
         [
             (|policy| policy.equipment_from_free_cash = true, 15),
             (|policy| policy.equipment_from_any_maker = true, 16),
@@ -1418,7 +1417,6 @@ mod tests {
             (|policy| policy.services_follow_hours_worked = true, 37),
             (|policy| policy.bills_between_businesses = true, 38),
             (|policy| policy.services_serve_workplaces_first = true, 39),
-            (|policy| policy.equipment_follows_staff = true, 40),
         ]
     }
 
@@ -1441,7 +1439,7 @@ mod tests {
         }
         digests.sort_unstable();
         digests.dedup();
-        assert_eq!(digests.len(), 25, "no flag and each flag give 25 digests");
+        assert_eq!(digests.len(), 24, "no flag and each flag give 24 digests");
     }
 
     #[test]
@@ -1460,7 +1458,7 @@ mod tests {
         let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
         for (slot, version) in [
             14_u16, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30, 32, 33, 34, 35, 36,
-            37, 38, 39, 40, 8,
+            37, 38, 39, 8,
         ]
         .into_iter()
         .enumerate()
@@ -1468,7 +1466,7 @@ mod tests {
             let at = head + 2 * slot;
             assert_eq!(bytes[at..at + 2], version.to_be_bytes());
         }
-        assert_eq!(&bytes[head + 50..], &spare_bytes[head..]);
+        assert_eq!(&bytes[head + 48..], &spare_bytes[head..]);
     }
 
     #[test]

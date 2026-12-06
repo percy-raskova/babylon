@@ -56,10 +56,6 @@ fn aim(without_ceiling: bool, planned: u64, batches_per_unit: u64, p: &Investmen
         wanted.min(p.maximum_installed_units)
     }
 }
-/// Machines no more than `most` where there is a most (PER-378, machines follow the staff).
-fn within(most: Option<u64>, machines: u64) -> u64 {
-    most.map_or(machines, |most| machines.min(most))
-}
 /// Whether a process may aim past its plan (PER-379, accumulation): its plan is some batches and no fewer than
 /// its installed equipment runs, and its output on hand above its accepted orders is within its buffer.
 fn at_its_bound_and_sold(planned: u64, capacity: u64, unsold: u64, buffer: u64) -> bool {
@@ -108,8 +104,6 @@ struct Evidence {
     /// Where the market policy orders machines ahead (PER-370), the periods within which a machine the plan uses
     /// up counts as not held.
     ahead: Option<u64>,
-    /// Where machines follow the staff (PER-378), the most machines each process with labour may aim to hold.
-    workable: Option<BTreeMap<ProcessId, u64>>,
 }
 impl Evidence {
     /// The price a machine is reckoned at before a maker is chosen: the cheapest posted to the buyer by a
@@ -159,24 +153,8 @@ impl Evidence {
     }
     /// The machines a process aims to hold: those its plan needs, or its replacement target where that is more,
     /// and no more than the policy's most machines unless the market policy sets that ceiling aside.
-    /// Where machines follow the staff, no more than its staff can work.
     fn target(&self, planned: u64, batches_per_unit: u64, p: &InvestmentPolicy) -> u64 {
-        within(
-            self.most(p),
-            aim(self.without_ceiling, planned, batches_per_unit, p),
-        )
-    }
-    /// The replacement target a process asks for: the policy's, or where machines follow the staff no more than
-    /// its staff can work.
-    fn replacement_target(&self, p: &InvestmentPolicy) -> u64 {
-        within(self.most(p), p.replacement_target_units)
-    }
-    /// The most machines a process's staff can work, where machines follow the staff and it has labour.
-    fn most(&self, p: &InvestmentPolicy) -> Option<u64> {
-        self.workable
-            .as_ref()
-            .and_then(|workable| workable.get(&p.process_id))
-            .copied()
+        aim(self.without_ceiling, planned, batches_per_unit, p)
     }
     fn new(
         catalog: &MaterialCatalog,
@@ -232,11 +210,6 @@ impl Evidence {
             surplus: BTreeMap::new(),
             from_fund: super::fund::asked_for(catalog),
             ahead: super::ahead::asked_for(catalog).then_some(super::ahead::AHEAD_PERIODS),
-            workable: if super::staff::asked_for(catalog) {
-                Some(super::staff::workable(catalog, state, content)?)
-            } else {
-                None
-            },
         };
         if super::makers::asked_for(catalog) {
             result.makers = Some(Makers::read(catalog, state, content, &result.offers)?);
@@ -316,12 +289,12 @@ impl Evidence {
         })
     }
 }
-/// The units asked to replace and then to expand, of a replacement target, a target and what is held towards it. One period's
+/// The units asked to replace and then to expand, of a target and what is held towards it. One period's
 /// order is of no more than the policy's units a period, unless the opening's ceilings are set aside.
 fn asked(
     without_ceiling: bool,
     p: &InvestmentPolicy,
-    (replace_to, target): (u64, u64),
+    target: u64,
     held: u64,
 ) -> Result<(u64, u64)> {
     let most = if without_ceiling {
@@ -329,7 +302,7 @@ fn asked(
     } else {
         p.maximum_purchase_per_period
     };
-    let replacement = replace_to.saturating_sub(held).min(most);
+    let replacement = p.replacement_target_units.saturating_sub(held).min(most);
     let expansion = target
         .saturating_sub(
             held.checked_add(replacement)
@@ -395,13 +368,7 @@ pub(super) fn plan_needs(
             .map_or(0, |r| r.planned_batches);
         let target = evidence.target(planned, d.batches_per_unit_per_period, p);
         let held = evidence.position(content, &position.cohorts, p, target)?;
-        let replace_to = evidence.replacement_target(p);
-        let (_, expansion) = asked(
-            evidence.without_ceiling,
-            p,
-            (replace_to, target),
-            held.total,
-        )?;
+        let (_, expansion) = asked(evidence.without_ceiling, p, target, held.total)?;
         let want = (b.site_id, d.equipment_good_id, d.equipment_unit_id);
         let price = evidence
             .reckoning_price(p, want)
@@ -458,13 +425,7 @@ fn decision(
         .checked_add(evidence.rise(costs, &reach)?)
         .ok_or(MaterialCircuitError::Arithmetic)?;
     let position = evidence.position(content, cohorts, p, target)?;
-    let replace_to = evidence.replacement_target(p);
-    let (replacement, requested) = asked(
-        evidence.without_ceiling,
-        p,
-        (replace_to, target),
-        position.total,
-    )?;
+    let (replacement, requested) = asked(evidence.without_ceiling, p, target, position.total)?;
     let (eligible, fraction) = earnings(evidence.from_fund, p, costs, b.site_id)?;
     let available = *evidence.earnings.entry(b.site_id).or_insert(eligible);
     let budget = available.min(fraction);
@@ -615,7 +576,7 @@ pub(crate) fn invest(
 
 #[cfg(test)]
 mod tests {
-    use super::{aim, asked, at_its_bound_and_sold, machines_paid_for, within};
+    use super::{aim, asked, at_its_bound_and_sold, machines_paid_for};
     use crate::{InvestmentPolicy, ProcessId, SiteId};
     use babylon_kernel::currency::Currency;
 
@@ -650,33 +611,8 @@ mod tests {
     #[test]
     fn one_periods_order_is_within_the_policys_units_unless_the_ceilings_are_set_aside() {
         // Five aimed at and none held: two to replace and three to expand, of which the policy lets one.
-        let replace_to = policy().replacement_target_units;
-        assert_eq!(asked(false, &policy(), (replace_to, 5), 0), Ok((1, 0)));
-        assert_eq!(asked(true, &policy(), (replace_to, 5), 0), Ok((2, 3)));
-    }
-
-    #[test]
-    fn machines_that_follow_the_staff_ask_for_no_more_than_it_can_work() {
-        // The staff can work one machine: the aim of five and the replacement target of two fall to one, so one
-        // is replaced and none is added; with no cap the whole is asked for.
-        let p = policy();
-        let aimed = aim(true, 5, 1, &p);
-        assert_eq!(aimed, 5);
-        let (replace_to, target) = (
-            within(Some(1), p.replacement_target_units),
-            within(Some(1), aimed),
-        );
-        assert_eq!((replace_to, target), (1, 1));
-        assert_eq!(asked(true, &p, (replace_to, target), 0), Ok((1, 0)));
-        assert_eq!(
-            asked(true, &p, (within(None, 2), within(None, aimed)), 0),
-            Ok((2, 3))
-        );
-        // A staff that can work none asks for none.
-        assert_eq!(
-            asked(true, &p, (within(Some(0), 2), within(Some(0), aimed)), 0),
-            Ok((0, 0))
-        );
+        assert_eq!(asked(false, &policy(), 5, 0), Ok((1, 0)));
+        assert_eq!(asked(true, &policy(), 5, 0), Ok((2, 3)));
     }
 
     #[test]

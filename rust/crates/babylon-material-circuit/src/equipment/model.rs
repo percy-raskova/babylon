@@ -93,10 +93,26 @@ pub struct ProductiveEquipment {
 }
 
 /// Installed cohorts and work in progress; only these quantities change.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Clone, PartialEq, Eq, Default)]
 pub struct EquipmentPosition {
     pub cohorts: Vec<InstalledEquipmentCohort>,
     pub pending: Vec<PendingInstallation>,
+    /// The step of each process off its catalog technique (PER-388), in process order: only a step above 0 or a
+    /// step pending. Empty without mechanization.
+    pub techniques: Vec<crate::ProcessTechnique>,
+}
+
+/// The techniques are shown only where there are any, so a position without mechanization reads as before.
+impl std::fmt::Debug for EquipmentPosition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut out = f.debug_struct("EquipmentPosition");
+        out.field("cohorts", &self.cohorts)
+            .field("pending", &self.pending);
+        if !self.techniques.is_empty() {
+            out.field("techniques", &self.techniques);
+        }
+        out.finish()
+    }
 }
 
 /// One explicit carrying row per physical asset, including an explicit zero cost.

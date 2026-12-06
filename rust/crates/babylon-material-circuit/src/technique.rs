@@ -31,6 +31,15 @@ pub struct MechanizationRange {
     pub max_steps: u16,
 }
 
+/// The step one process stands at along its range: state, sparse. A process at step 0 with nothing pending has no
+/// row; `pending` is a step decided and waiting for its machines, which takes the process to `step + 1`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ProcessTechnique {
+    pub process_id: ProcessId,
+    pub step: u16,
+    pub pending: bool,
+}
+
 /// The cut in basis points, refused at 0 or at 10,000 and above.
 fn cut(bps: u16) -> Result<u64> {
     let bps = u64::from(bps);
@@ -177,6 +186,61 @@ pub(crate) fn validate_ranges(
         })
     {
         return Err(MaterialCircuitError::MarketClearingInvariant);
+    }
+    Ok(())
+}
+
+/// The canonical rows of the processes' techniques: in process order, a step of 0 with nothing pending left out.
+pub(crate) fn canonicalize(rows: &mut Vec<ProcessTechnique>) {
+    rows.retain(|row| row.step > 0 || row.pending);
+    rows.sort_by_key(|row| row.process_id);
+}
+
+/// The range of a process under the catalog's switch, if it has one.
+#[must_use]
+pub fn range_of(
+    catalog: &crate::MaterialCatalog,
+    process: ProcessId,
+) -> Option<&MechanizationRange> {
+    let policy = catalog
+        .market_clearing
+        .as_ref()
+        .filter(|policy| policy.mechanize_on_reinvest)?;
+    policy
+        .mechanization
+        .binary_search_by_key(&process, |row| row.process_id)
+        .ok()
+        .map(|index| &policy.mechanization[index])
+}
+
+/// The processes' techniques of a state stand on its catalog: each process once and in order, each with a range
+/// under the catalog's switch, its step within the range and a pending step short of its last.
+///
+/// # Errors
+/// Refuses too many rows, a process twice, or any other row with `EquipmentInvariant`.
+pub(crate) fn validate_techniques(
+    catalog: &crate::MaterialCatalog,
+    state: &crate::MaterialCircuitState,
+) -> Result<()> {
+    let rows = &state.capacity_reservations.equipment.techniques;
+    if rows.len() > crate::MAX_MATERIAL_CIRCUIT_ROWS {
+        return Err(MaterialCircuitError::RowLimit);
+    }
+    if rows
+        .windows(2)
+        .any(|pair| pair[0].process_id >= pair[1].process_id)
+    {
+        return Err(MaterialCircuitError::DuplicateRow);
+    }
+    for row in rows {
+        let range =
+            range_of(catalog, row.process_id).ok_or(MaterialCircuitError::EquipmentInvariant)?;
+        if row.step > range.max_steps
+            || (row.pending && row.step >= range.max_steps)
+            || (row.step == 0 && !row.pending)
+        {
+            return Err(MaterialCircuitError::EquipmentInvariant);
+        }
     }
     Ok(())
 }

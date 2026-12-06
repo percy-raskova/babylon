@@ -29,8 +29,8 @@ pub const MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES: &[u8] = b"babylon.material-circui
 
 /// SHA-256 of the current language-neutral material circuit contract source.
 pub const MATERIAL_CIRCUIT_SOURCE_SHA256: [u8; 32] = [
-    48, 116, 111, 167, 68, 12, 134, 156, 251, 141, 231, 252, 78, 170, 235, 35, 235, 134, 42, 104,
-    12, 86, 18, 100, 49, 33, 249, 183, 117, 92, 155, 253,
+    249, 153, 196, 137, 52, 86, 176, 107, 214, 18, 133, 149, 77, 194, 134, 235, 119, 91, 191, 195,
+    182, 11, 175, 13, 205, 23, 4, 159, 206, 136, 66, 61,
 ];
 
 /// Published schema version of one canonical material-circuit state frame.
@@ -41,16 +41,46 @@ pub const MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION: u16 = 24;
 pub const MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION: u16 = 25;
 /// With a lifecycle book and with the tail of the financial rows.
 pub const MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION: u16 = 26;
+/// Each version above with the rows of the processes' techniques (PER-388) as the frame's last tail: 22 becomes 27.
+pub const MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 27;
+/// 24 with the techniques' rows.
+pub const MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 28;
+/// 25 with the techniques' rows.
+pub const MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 29;
+/// 26 with the techniques' rows.
+pub const MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 30;
 fn state_version(state: &MaterialCircuitState) -> u16 {
-    match (
+    version_of(
         state.household_lifecycle().is_some(),
         state.has_public_program_extension(),
-    ) {
-        (false, false) => SCHEMA_VERSION,
-        (true, false) => MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION,
-        (false, true) => MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,
-        (true, true) => MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,
+        !state.capacity_reservations.equipment.techniques.is_empty(),
+    )
+}
+
+/// The version a frame writes for its extensions: the lifecycle book, the public programs' tail and the rows of
+/// the processes' techniques.
+const fn version_of(lifecycle: bool, programs: bool, techniques: bool) -> u16 {
+    match (lifecycle, programs, techniques) {
+        (false, false, false) => SCHEMA_VERSION,
+        (true, false, false) => MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION,
+        (false, true, false) => MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,
+        (true, true, false) => MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,
+        (false, false, true) => MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION,
+        (true, false, true) => MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION,
+        (false, true, true) => MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION,
+        (true, true, true) => {
+            MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION
+        }
     }
+}
+
+/// The extensions a version names, as `version_of` writes them: (lifecycle, programs, techniques).
+fn extensions_of(version: u16) -> Option<(bool, bool, bool)> {
+    (0_u8..8)
+        .map(|bits| (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0))
+        .find(|&(lifecycle, programs, techniques)| {
+            version_of(lifecycle, programs, techniques) == version
+        })
 }
 
 pub(crate) const SCHEMA_VERSION: u16 = MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION;
@@ -572,8 +602,43 @@ fn encode_canonical_state(
     append_maintenance_service(&mut output, canonical.maintenance_service);
     capacity::append(&mut output, &canonical.capacity_reservations)?;
     accounting::append(&mut output, &canonical.accounting)?;
-
+    append_techniques(
+        &mut output,
+        &canonical.capacity_reservations.equipment.techniques,
+    )?;
     Ok(output)
+}
+
+/// The rows of the processes' techniques as the frame's last tail, only where there are any (PER-388): the count
+/// as u32, then each row's process, step as u16 and pending as u8.
+fn append_techniques(
+    output: &mut Vec<u8>,
+    rows: &[crate::ProcessTechnique],
+) -> Result<(), MaterialCircuitError> {
+    if rows.is_empty() {
+        return Ok(());
+    }
+    append_rows(output, rows, |b, row| {
+        b.extend_from_slice(&row.process_id.as_bytes());
+        b.extend_from_slice(&row.step.to_be_bytes());
+        b.push(u8::from(row.pending));
+    })
+}
+
+fn decode_techniques(
+    cursor: &mut Cursor<'_>,
+) -> Result<Vec<crate::ProcessTechnique>, MaterialCircuitError> {
+    decode_rows(cursor, |bytes| {
+        Ok(crate::ProcessTechnique {
+            process_id: ProcessId::from_bytes(bytes.array()?),
+            step: bytes.u16()?,
+            pending: match bytes.u8()? {
+                0 => false,
+                1 => true,
+                _ => return Err(MaterialCircuitError::WireEnum),
+            },
+        })
+    })
 }
 
 fn append_maintenance_service(output: &mut Vec<u8>, service: Option<MaintenanceService>) {
@@ -645,19 +710,12 @@ pub fn decode_material_circuit_state_for_encoding(
         return Err(MaterialCircuitError::WireDomain);
     }
     let version = cursor.u16()?;
-    if !matches!(
-        version,
-        SCHEMA_VERSION
-            | MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION
-            | MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION
-            | MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION
-    ) {
-        return Err(MaterialCircuitError::WireVersion);
-    }
+    let (_, programs, techniques) =
+        extensions_of(version).ok_or(MaterialCircuitError::WireVersion)?;
     if cursor.array::<32>()? != catalog.catalog_digest() {
         return Err(MaterialCircuitError::WireDomain);
     }
-    let state = MaterialCircuitState {
+    let mut state = MaterialCircuitState {
         period: cursor.u64()?,
         service_connections: services::decode_connections(&mut cursor)?,
         service_orders: services::decode_orders(&mut cursor)?,
@@ -673,15 +731,11 @@ pub fn decode_material_circuit_state_for_encoding(
         final_demand_orders: decode_final_demand_orders(&mut cursor)?,
         maintenance_service: decode_maintenance_service(&mut cursor)?,
         capacity_reservations: capacity::decode(&mut cursor)?,
-        accounting: accounting::decode(
-            &mut cursor,
-            matches!(
-                version,
-                MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION
-                    | MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION
-            ),
-        )?,
+        accounting: accounting::decode(&mut cursor, programs)?,
     };
+    if techniques {
+        state.capacity_reservations.equipment.techniques = decode_techniques(&mut cursor)?;
+    }
     cursor.finish()?;
     if state_version(&state) != version {
         return Err(MaterialCircuitError::WireVersion);
@@ -809,5 +863,36 @@ impl<'a> Cursor<'a> {
         } else {
             Err(CursorError::Trailing)
         }
+    }
+}
+
+#[cfg(test)]
+mod version_tests {
+    use super::{extensions_of, version_of};
+
+    #[test]
+    fn each_extension_names_its_own_version_and_back() {
+        let mut seen = Vec::new();
+        for (lifecycle, programs, versions) in [
+            (false, false, [22, 27]),
+            (true, false, [24, 28]),
+            (false, true, [25, 29]),
+            (true, true, [26, 30]),
+        ] {
+            for (techniques, version) in [false, true].into_iter().zip(versions) {
+                assert_eq!(version_of(lifecycle, programs, techniques), version);
+                assert_eq!(
+                    extensions_of(version),
+                    Some((lifecycle, programs, techniques))
+                );
+                seen.push(version);
+            }
+        }
+        for unnamed in [0, 21, 23, 31, u16::MAX] {
+            assert_eq!(extensions_of(unnamed), None);
+        }
+        seen.sort_unstable();
+        seen.dedup();
+        assert_eq!(seen.len(), 8);
     }
 }

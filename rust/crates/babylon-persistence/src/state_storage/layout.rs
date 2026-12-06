@@ -280,7 +280,17 @@ const LAYOUTS: &[(u16, Layout)] = &[
             (242, Identity(K::Unit))
         ]
     ), // aid.freight
+    fixed!(
+        TECHNIQUES,
+        35,
+        babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS,
+        [(0, Identity(K::Process))]
+    ), // equipment.techniques: process, step u16, pending u8
 ];
+/// The rows of the processes' techniques (PER-388), the state's last section where its version names them.
+pub(super) const TECHNIQUES: u16 = 76;
+/// The highest section a stored state names.
+pub(super) const LAST_SECTION: u16 = TECHNIQUES;
 pub(super) fn layout(id: u16) -> Option<Layout> {
     LAYOUTS
         .iter()

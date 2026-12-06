@@ -2070,10 +2070,109 @@ fn a_state_with_the_public_tail_is_walked_and_its_tail_stored_whole() {
 
 #[test]
 fn a_stored_section_past_the_tail_is_refused() {
-    let mut wire = 76_u16.to_be_bytes().to_vec();
+    let mut wire = (layout::LAST_SECTION + 1).to_be_bytes().to_vec();
     wire.extend_from_slice(&[0; 128]);
     assert!(matches!(
         register::stored_section(&mut Cursor::new(&wire)),
         Err(StorageError::Layout)
     ));
+}
+
+/// The same register under the version that carries the processes' techniques, with `rows` put at the end of the
+/// state and the state's length restated.
+fn with_techniques(bytes: &[u8], rows: &[u8]) -> (Vec<u8>, u16, usize) {
+    let parsed = schema::sections(bytes).expect("the opening register is walked");
+    let state = parsed
+        .iter()
+        .find(|section| section.id == 1)
+        .expect("the state's header")
+        .start;
+    let end = parsed
+        .iter()
+        .find(|section| section.id == 69)
+        .expect("the frame after the state")
+        .start;
+    let version = state + babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES.len() + 1;
+    let old = u16::from_be_bytes(bytes[version..version + 2].try_into().expect("2 bytes"));
+    let new: u16 = match old {
+        22 => 27,
+        24 => 28,
+        25 => 29,
+        26 => 30,
+        other => panic!("the opening state is of version {other}"),
+    };
+    let length = u64::from_be_bytes(bytes[state - 8..state].try_into().expect("8 bytes"))
+        + u64::try_from(rows.len()).expect("a short tail");
+    let mut out = [&bytes[..end], rows, &bytes[end..]].concat();
+    out[state - 8..state].copy_from_slice(&length.to_be_bytes());
+    out[version..version + 2].copy_from_slice(&new.to_be_bytes());
+    (out, new, version)
+}
+
+#[test]
+fn a_state_with_techniques_is_stored_and_restored() {
+    let base = opening(MichiganContentPreset::FourWeekStandard)
+        .initial_register()
+        .canonical_bytes()
+        .to_vec();
+    // Two processes: one a step along its range, one with a step pending.
+    let mut rows = 2_u32.to_be_bytes().to_vec();
+    for (process, step, pending) in [([41_u8; 32], 3_u16, 0_u8), ([42; 32], 0, 1)] {
+        rows.extend_from_slice(&process);
+        rows.extend_from_slice(&step.to_be_bytes());
+        rows.push(pending);
+    }
+    let (bytes, version, at) = with_techniques(&base, &rows);
+    assert!(matches!(version, 27..=30));
+    let parsed = schema::sections(&bytes).expect("a state with techniques is walked");
+    let whole = parsed
+        .iter()
+        .flat_map(|section| section.raw(&bytes).iter().copied())
+        .collect::<Vec<_>>();
+    assert_eq!(whole, bytes, "the sections cover the register");
+    let index = parsed
+        .iter()
+        .position(|section| section.id == 76)
+        .expect("the techniques' section");
+    assert_eq!(parsed[index + 1].id, 69, "the rows end the state");
+    assert_eq!(parsed[index].raw(&bytes), rows);
+    assert_eq!(parsed[index].count, Some(2));
+    let shape = layout::layout(76).expect("the techniques' layout");
+    assert_eq!(shape.width, 35);
+    let mut lookup = TypedLookup::default();
+    let selected =
+        register::block(&bytes, &parsed[index], None, &mut lookup).expect("the rows are stored");
+    let mut wire = Vec::new();
+    register::append_block(&mut wire, &bytes, &parsed[index], &selected)
+        .expect("the stored rows are framed");
+    let stored =
+        register::stored_section(&mut Cursor::new(&wire)).expect("section 76 is read back");
+    assert_eq!(stored.id, 76);
+    assert_eq!(
+        lookup
+            .entries()
+            .iter()
+            .filter(|entry| entry.kind == IdentityKind::Process)
+            .count(),
+        2,
+        "each row's process is interned"
+    );
+    assert_eq!(
+        restore_section(&stored, None, &lookup, lookup.entries().len())
+            .expect("the rows are restored"),
+        rows
+    );
+    // The version says whether rows are there: neither missing nor unnamed rows are walked.
+    let mut missing = base.clone();
+    missing[at..at + 2].copy_from_slice(&version.to_be_bytes());
+    assert!(
+        schema::sections(&missing).is_err(),
+        "version {version} has rows"
+    );
+    let mut unnamed = bytes.clone();
+    unnamed[at..at + 2].copy_from_slice(&base[at..at + 2]);
+    assert!(
+        schema::sections(&unnamed).is_err(),
+        "today's version has none"
+    );
 }

@@ -50,6 +50,7 @@ pub(super) fn room_for_a_cohort(position: &EquipmentPosition) -> Result<()> {
 pub(crate) fn canonicalize_position(position: &mut crate::EquipmentPosition) {
     position.cohorts.sort_by_key(|r| (r.process_id, r.id));
     position.pending.sort_by_key(|r| (r.process_id, r.id));
+    crate::technique::canonicalize(&mut position.techniques);
 }
 
 pub(crate) fn canonicalize(e: &mut ProductiveEquipment) {
@@ -365,6 +366,7 @@ mod tests {
         let mut position = EquipmentPosition {
             cohorts: cohorts(MAX_MATERIAL_CIRCUIT_ROWS + 1),
             pending: vec![],
+            techniques: vec![],
         };
         assert_eq!(row_limits(&content(), &position), Ok(()));
         assert_eq!(room_for_a_cohort(&position), Ok(()));
@@ -388,6 +390,7 @@ mod tests {
         let mut position = EquipmentPosition {
             cohorts: vec![],
             pending: pending(MAX_MATERIAL_CIRCUIT_ROWS),
+            techniques: vec![],
         };
         assert_eq!(row_limits(&content(), &position), Ok(()));
         position.pending = pending(MAX_MATERIAL_CIRCUIT_ROWS + 1);

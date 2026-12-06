@@ -475,6 +475,7 @@ pub(crate) fn canonical_state(
     crate::maintenance::validate(catalog, &canonical)?;
     crate::payments::validate(catalog, &canonical)?;
     crate::capacity::validate(catalog, &canonical)?;
+    crate::technique::validate_techniques(catalog, &canonical)?;
     crate::aid::validate(catalog, &canonical)?;
     crate::valuation::validate(catalog, &canonical)?;
     if canonical.period == 0

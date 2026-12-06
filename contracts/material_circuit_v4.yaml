@@ -4,6 +4,10 @@ meta:
   household_lifecycle_schema_version: 24
   public_programs_schema_version: 25
   lifecycle_public_programs_schema_version: 26
+  techniques_schema_version: 27
+  lifecycle_techniques_schema_version: 28
+  public_programs_techniques_schema_version: 29
+  lifecycle_public_programs_techniques_schema_version: 30
   evidence_class: Designed
   rust_owner: babylon-material-circuit
 
@@ -101,6 +105,10 @@ state_field_order:
   - maintenance_service
   - capacity_reservations
   - accounting
+  # Written only where a process stands off its catalog technique (PER-388), after every other byte of the frame:
+  # the version is 27, 28, 29 or 30 where 22, 24, 25 or 26 is written without them. A state without rows writes
+  # the version and bytes it writes without mechanization.
+  - techniques
 
 accounting_field_order:
   physical_control: [accounting_mode_u8]
@@ -221,6 +229,7 @@ catalog_canonical_keys:
   service_inputs: [buyer_site_id, good_id, unit_id, provider_site_id]
   household_needs: [principal_id, good_id, unit_id]
   household_wants: [principal_id, tier_u8, good_id, unit_id]
+  mechanization: [process_id]
 
 # Market policy (the price of a short market). A catalog carries it only by asking: the order of paying below.
 # Without it every catalog and state byte is the one of before. With it, in a period in which a private seller
@@ -813,6 +822,7 @@ row_field_order:
   production_commitments: [process_id, site_id, period, planned_batches]
   final_demand_principals: [id, economic_location]
   final_demand_orders: [order_id, retailer_site_id, demand_principal_id, good_id, unit_id, ordered, fulfilled]
+  techniques: [process_id, step_u16, pending_boolean_u8]
 
 optional_field_order:
   maintenance_binding: [provider_site_id, consumer_process_id, spare_good_id, spare_unit_id, labor_unit_id,
@@ -846,6 +856,7 @@ canonical_keys:
   handling_coefficients: [site_id, good_id, unit_id]
   final_demand_principals: [id]
   final_demand_orders: [order_id]
+  techniques: [process_id]
 
 admission:
   - each economic site has exactly one captured logistics access point; distinct sites may share that point

@@ -12,12 +12,12 @@ use babylon_material_circuit::{
     InstallationTarget, InstalledEquipmentCohort, InstitutionLocation, InventoryRow,
     InvestmentPolicy, LaborCapacityRow, LaborCoefficient, LaborCompensation, LogisticsNodeId,
     MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState,
-    MemberLaborCapacityRow, MonetaryBook, MonetaryCircuit, OwnershipClaim, PricePolicy, ProcessId,
-    ProcessOutput, ProductionDemandPolicy, ProductiveEquipment, PublicAccountId, PublicAllocation,
-    PublicBudget, PublicSpendingRule, PublicTransferTreatment, RecurringEconomy,
-    RollingCapacitySupply, RollingProcessSupply, RouteId, RouteStage, RouteStageCapacity,
-    SellerOffer, SharedCapacitySupply, SiteId, SiteLogisticsNode, StaffingMemberId,
-    StockCarryingValue, SupplierRoute, SupplierTransport, UnitId,
+    MechanizationRange, MemberLaborCapacityRow, MonetaryBook, MonetaryCircuit, OwnershipClaim,
+    PricePolicy, ProcessId, ProcessOutput, ProductionDemandPolicy, ProductiveEquipment,
+    PublicAccountId, PublicAllocation, PublicBudget, PublicSpendingRule, PublicTransferTreatment,
+    RecurringEconomy, RollingCapacitySupply, RollingProcessSupply, RouteId, RouteStage,
+    RouteStageCapacity, SellerOffer, SharedCapacitySupply, SiteId, SiteLogisticsNode,
+    StaffingMemberId, StockCarryingValue, SupplierRoute, SupplierTransport, UnitId,
 };
 
 pub fn money(micros: i128) -> Currency {
@@ -97,6 +97,19 @@ pub struct Rules {
     pub fund: bool,
     pub on_order_at_opening: bool,
     pub ahead: bool,
+    /// Mechanization on reinvestment (PER-388), with `mechanization_range` for the buyer's process.
+    pub mechanize: bool,
+}
+
+/// The buyer's process's mechanization range where `Rules::mechanize` is set: steps of a tenth of the hours and
+/// a fifth of the workers a machine needs, up to 13.
+pub fn mechanization_range() -> MechanizationRange {
+    MechanizationRange {
+        process_id: process(),
+        hours_cut_bps: 1_000,
+        workers_per_machine_cut_bps: 2_000,
+        max_steps: 13,
+    }
 }
 
 /// How the buyer pays its owner, the household: all its earnings, within a cap and above a cash floor.
@@ -232,8 +245,12 @@ impl World {
             merchants_plan_room: false,
             merchants_plan_held_back: false,
             equipment_ordered_ahead: self.rules.ahead,
-            mechanize_on_reinvest: false,
-            mechanization: Vec::new(),
+            mechanize_on_reinvest: self.rules.mechanize,
+            mechanization: if self.rules.mechanize {
+                vec![mechanization_range()]
+            } else {
+                Vec::new()
+            },
             limits_share_the_margin: false,
             restock_by_shares: false,
             adjustments: Vec::new(),
@@ -595,6 +612,7 @@ impl World {
                 equipment: EquipmentPosition {
                     cohorts: installed.into_iter().collect(),
                     pending: vec![],
+                    techniques: vec![],
                 },
                 future: vec![],
             },

@@ -181,6 +181,7 @@ fn installed_equipment_cohorts_have_a_bound_of_their_own_on_the_wire() {
             .map(installed_cohort)
             .collect(),
         pending: vec![],
+        techniques: vec![],
     };
     let mut bytes = Vec::new();
     wire::equipment::append_position(&mut bytes, &position)
@@ -202,6 +203,7 @@ fn installed_equipment_cohorts_have_a_bound_of_their_own_on_the_wire() {
     let over = EquipmentPosition {
         cohorts: vec![installed_cohort(0); crate::MAX_INSTALLED_EQUIPMENT_COHORTS + 1],
         pending: vec![],
+        techniques: vec![],
     };
     let mut kept = vec![7, 8, 9];
     assert_eq!(
@@ -223,6 +225,7 @@ fn installations_in_work_keep_the_general_bound_on_the_wire() {
     let over = EquipmentPosition {
         cohorts: vec![],
         pending: vec![pending; MAX_MATERIAL_CIRCUIT_ROWS + 1],
+        techniques: vec![],
     };
     assert_eq!(
         wire::equipment::append_position(&mut Vec::new(), &over),

@@ -29,3 +29,6 @@ mod at_opening;
 
 #[path = "equipment_orders/ahead.rs"]
 mod ahead;
+
+#[path = "equipment_orders/techniques.rs"]
+mod techniques;

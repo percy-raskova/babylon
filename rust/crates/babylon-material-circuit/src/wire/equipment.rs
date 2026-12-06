@@ -105,5 +105,6 @@ pub(super) fn decode_position(
                 remaining_hours: b.u64()?,
             })
         })?,
+        techniques: Vec::new(),
     })
 }

@@ -194,7 +194,7 @@ impl StateParser<'_> {
         // The domain is NUL-terminated and followed by the published version.
         self.cursor.expect(&[0])?;
         let version = self.cursor.number(2)?;
-        let (lifecycle, extended) = versions(version)?;
+        let (lifecycle, extended, techniques) = versions(version)?;
         // The admitting catalog digest authenticates the definitions this frame
         // was encoded against; the definitions themselves live in the catalog.
         self.cursor.take(32)?;
@@ -223,21 +223,33 @@ impl StateParser<'_> {
         self.rows(61)?;
         self.rows(65)?;
         self.accounting(lifecycle, extended)?;
+        if techniques {
+            self.rows(layout::TECHNIQUES)?;
+        }
         self.cursor.done()
     }
 }
-/// Whether a state of this version carries the lifecycle section and the public programs' tail.
-fn versions(version: usize) -> Result<(bool, bool), StorageError> {
+/// Whether a state of this version carries the lifecycle section, the public programs' tail and the rows of the
+/// processes' techniques.
+fn versions(version: usize) -> Result<(bool, bool, bool), StorageError> {
     use babylon_material_circuit::{
         MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION as LIFECYCLE_PROGRAMS,
+        MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION as LIFECYCLE_PROGRAMS_TECHNIQUES,
         MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION as LIFECYCLE,
+        MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION as LIFECYCLE_TECHNIQUES,
         MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION as PROGRAMS,
+        MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION as PROGRAMS_TECHNIQUES,
+        MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION as TECHNIQUES,
     };
     match u16::try_from(version).map_err(|_| StorageError::Version)? {
-        STATE_VERSION => Ok((false, false)),
-        LIFECYCLE => Ok((true, false)),
-        PROGRAMS => Ok((false, true)),
-        LIFECYCLE_PROGRAMS => Ok((true, true)),
+        STATE_VERSION => Ok((false, false, false)),
+        LIFECYCLE => Ok((true, false, false)),
+        PROGRAMS => Ok((false, true, false)),
+        LIFECYCLE_PROGRAMS => Ok((true, true, false)),
+        TECHNIQUES => Ok((false, false, true)),
+        LIFECYCLE_TECHNIQUES => Ok((true, false, true)),
+        PROGRAMS_TECHNIQUES => Ok((false, true, true)),
+        LIFECYCLE_PROGRAMS_TECHNIQUES => Ok((true, true, true)),
         _ => Err(StorageError::Version),
     }
 }

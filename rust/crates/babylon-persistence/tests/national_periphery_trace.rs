@@ -4,6 +4,7 @@
 //! `TRACE_REGION` names the region (default `india`), `TRACE_PERIODS` the closes (default 3), `TRACE_OUT` a
 //! file prefix: the print goes to `<prefix>-off.txt` and `<prefix>-on.txt`, or to standard output without it.
 //! `TRACE_BASKET=engel` adds the reading's designed periphery basket; `TRACE_SWITCH=on` or `off` traces one side.
+//! `TRACE_FOLLOWS_STAFF=on` turns on `[economy_adjustment] equipment_follows_staff`.
 //!
 //! `cargo test --release -p babylon-persistence --test national_periphery_trace -- --ignored --nocapture`
 use babylon_bsl::structural_verbs::CollectingSink;
@@ -50,6 +51,9 @@ fn capture(on: bool) -> CapturedEconomicCatalog {
     defines.push(b'\n');
     defines.extend_from_slice(OPENING_CUSTOM);
     defines.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
+    if std::env::var("TRACE_FOLLOWS_STAFF").is_ok_and(|v| v == "on") {
+        defines.extend_from_slice(b"equipment_follows_staff = true\n");
+    }
     if on {
         defines.extend_from_slice(PERIPHERY);
         if std::env::var("TRACE_BASKET").is_ok_and(|v| v == "engel") {

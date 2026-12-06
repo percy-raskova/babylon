@@ -3,12 +3,13 @@ use super::builder_keys::{
     RawPlaceGrant, RawProgram, RawWant,
 };
 use super::{
-    GameCommodity, GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy,
-    GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming,
-    GameMachines, GameMarketPolicy, GameNeed, GameOwnershipClaim, GamePeripheryTechnique,
-    GamePrice, GameProcurement, GameProfile, GameProfileWage, GameRecipe, GameServiceReach,
-    GameWages, InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError,
-    OwnershipIssuer, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameCommodity, GameCreditPolicy, GameDependencyProfile, GameEquipmentPolicy,
+    GameFinancialPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
+    GameHouseholdTimePolicy, GameJourneyTiming, GameMachines, GameMarketPolicy, GameNeed,
+    GameOwnershipClaim, GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile,
+    GameProfileWage, GameRecipe, GameServiceReach, GameWages, InitialAgeDistribution,
+    NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer, MAX_POLICY_BYTES,
+    MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainGeneration;
@@ -74,6 +75,7 @@ struct RawPolicy {
     equipment_ways: Option<RawEquipmentWays>,
     class_hypergraph: Option<RawClassHypergraph>,
     abroad: Option<RawAbroad>,
+    credit: Option<RawCredit>,
     economy_adjustment: Option<RawEconomyAdjustment>,
     counterpart: BTreeMap<String, RawProfile>,
     dependency: RawDependency,
@@ -465,22 +467,42 @@ fn periphery_technique(
     }))
 }
 
+/// The `[credit]` table as written (PER-393): experiment switches of credit.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawCredit {
+    bills: bool,
+}
+
+impl From<RawCredit> for GameCreditPolicy {
+    fn from(raw: RawCredit) -> Self {
+        Self { bills: raw.bills }
+    }
+}
+
 /// The `[economy_adjustment]` table as written (PER-371): the one campaign setting of the adjusted economy.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawEconomyAdjustment {
     enabled: bool,
+    /// Machines follow the staff (PER-378, an experiment switch); off when absent.
+    #[serde(default)]
+    equipment_follows_staff: bool,
 }
 
-/// Whether the adjusted economy is asked for: the table is admitted under schema 8 only.
-fn economy_adjustment(raw: Option<RawEconomyAdjustment>, trades: TradeSet) -> Result<bool, Error> {
+/// Whether the adjusted economy is asked for, and whether its machines follow the staff: the table is admitted
+/// under schema 8 only.
+fn economy_adjustment(
+    raw: Option<RawEconomyAdjustment>,
+    trades: TradeSet,
+) -> Result<(bool, bool), Error> {
     let Some(raw) = raw else {
-        return Ok(false);
+        return Ok((false, false));
     };
     if trades != TradeSet::Twelve {
         return Err(Error::Profile("economy_adjustment".to_owned()));
     }
-    Ok(raw.enabled)
+    Ok((raw.enabled, raw.enabled && raw.equipment_follows_staff))
 }
 
 /// The most makers a process may be given a way to.
@@ -585,7 +607,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         &household_needs,
         &crossing_services,
     )?;
-    let equipment = equipment(raw.equipment, &commodities, trades)?;
+    let adjustment = economy_adjustment(raw.economy_adjustment.take(), trades)?;
+    let equipment = equipment(raw.equipment, &commodities, trades, adjustment.1)?;
     let source_digest = content_digest::sha256_of(source.as_bytes());
     let grain_identity_policy_digest =
         grain_identity_digest(raw.companies.as_ref(), source_digest)?;
@@ -641,7 +664,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
-        economy_adjustment: economy_adjustment(raw.economy_adjustment.take(), trades)?,
+        credit: raw.credit.map(GameCreditPolicy::from).unwrap_or_default(),
+        economy_adjustment: adjustment.0,
         map_basis: keys.map_basis,
         counterparts,
         dependency,
@@ -865,6 +889,7 @@ fn equipment(
     raw: RawEquipment,
     goods: &BTreeMap<String, GameCommodity>,
     trades: TradeSet,
+    follows_staff: bool,
 ) -> Result<GameEquipmentPolicy, Error> {
     let machines = machines(&raw, trades)?;
     if raw.installation_hours_per_unit == 0
@@ -886,6 +911,7 @@ fn equipment(
         installation_inputs: raw.installation_inputs,
         installation_workforce_hours_bps: raw.installation_workforce_hours_bps,
         expansion_earnings_fraction_bps: raw.expansion_earnings_fraction_bps,
+        follows_staff,
     })
 }
 

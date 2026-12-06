@@ -58,6 +58,7 @@ fn location() -> EconomicLocation {
 
 /// The catalog: every seller is a merchant of the good, under a market policy that rests prices and steps
 /// them down.
+#[allow(clippy::too_many_lines, reason = "a fixture builds its whole catalog")]
 fn catalog(sites: &[SiteId]) -> MaterialCatalog {
     MaterialCatalog::try_new(MaterialCatalogDefinition {
         company_portfolios: None,
@@ -127,38 +128,47 @@ fn catalog(sites: &[SiteId]) -> MaterialCatalog {
         household_time_policy: vec![],
         service_inputs: vec![],
         household_needs: vec![],
-        market_clearing: Some(MarketClearingPolicy {
-            paying_order: vec![(good(), unit())],
-            household_wants: vec![],
-            plans_from_spare_money: false,
-            service_inputs_from_the_market: false,
-            equipment_from_free_cash: false,
-            equipment_from_any_maker: false,
-            inputs_follow_labour: false,
-            equipment_paid_at_delivery: false,
-            equipment_without_opening_ceiling: false,
-            equipment_from_realized_surplus: false,
-            public_budgets_follow_receipts: false,
-            equipment_advance_at_order: false,
-            households_budget_each_need: false,
-            equipment_fund_before_payout: false,
-            restock_moves_to_other_makers: false,
-            public_budgets_spend_idle_cash: false,
-            restart_reads_every_supplier: false,
-            restart_prices_unoffered_input_free: false,
-            owners_put_in_wages: false,
-            equipment_on_order_at_opening: false,
-            merchants_plan_room: false,
-            merchants_plan_held_back: false,
-            equipment_ordered_ahead: false,
-            limits_share_the_margin: false,
-            restock_by_shares: false,
-            household_shares: Vec::new(),
-            seller_reaches: Vec::new(),
-            adjustments: vec![AdjustmentRule::RestingPrice, AdjustmentRule::GoodsStepDown],
-        }),
+        market_clearing: Some(policy()),
     })
     .expect("the fixture catalog is valid")
+}
+
+/// The market policy: prices rest and step down; no other rule is asked.
+fn policy() -> MarketClearingPolicy {
+    MarketClearingPolicy {
+        paying_order: vec![(good(), unit())],
+        household_wants: vec![],
+        plans_from_spare_money: false,
+        service_inputs_from_the_market: false,
+        equipment_from_free_cash: false,
+        equipment_from_any_maker: false,
+        inputs_follow_labour: false,
+        equipment_paid_at_delivery: false,
+        equipment_without_opening_ceiling: false,
+        equipment_from_realized_surplus: false,
+        public_budgets_follow_receipts: false,
+        equipment_advance_at_order: false,
+        households_budget_each_need: false,
+        equipment_fund_before_payout: false,
+        restock_moves_to_other_makers: false,
+        public_budgets_spend_idle_cash: false,
+        restart_reads_every_supplier: false,
+        restart_prices_unoffered_input_free: false,
+        owners_put_in_wages: false,
+        equipment_on_order_at_opening: false,
+        merchants_plan_room: false,
+        merchants_plan_held_back: false,
+        equipment_ordered_ahead: false,
+        services_follow_hours_worked: false,
+        services_serve_workplaces_first: false,
+        equipment_follows_staff: false,
+        bills_between_businesses: false,
+        limits_share_the_margin: false,
+        restock_by_shares: false,
+        household_shares: Vec::new(),
+        seller_reaches: Vec::new(),
+        adjustments: vec![AdjustmentRule::RestingPrice, AdjustmentRule::GoodsStepDown],
+    }
 }
 
 /// The recurring rows: each seller posts a price that may move, restocks from the next seller and plans no

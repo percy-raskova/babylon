@@ -88,6 +88,97 @@ fn a_short_utility_is_priced_in_its_stage() {
     assert_eq!((market.bidders, market.served_bidders), (3, 3));
 }
 
+/// The utility's rows: whether the buyer is a workplace, the price and the units admitted, in order.
+fn utility_summary(closed: &MaterialCircuitTransition) -> Vec<(bool, i128, u64)> {
+    let mut summary: Vec<_> = rows_of(closed, UTILITY)
+        .iter()
+        .map(|row| {
+            (
+                matches!(row.buyer, AccountId::Site(_)),
+                row.unit_price.micro_units(),
+                row.admitted_quantity,
+            )
+        })
+        .collect();
+    summary.sort_unstable();
+    summary
+}
+
+/// PER-395: a market short by less than half clears as one with workplaces first asked for: 240 of 300 is the
+/// market of `a_short_utility_is_priced_in_its_stage`, and it clears the same.
+#[test]
+fn a_market_short_by_less_than_half_clears_as_one() {
+    let mut fixture = ServiceFixture::new(
+        &[support::dollars(400), support::dollars(600)],
+        &[vec![(UTILITY, 100)], vec![(UTILITY, 100)]],
+    );
+    fixture.utility_capacity = 240;
+    fixture.business = Some(support::dollars(40_000));
+    let without = utility_summary(&close(&fixture));
+    fixture.workplaces_first = true;
+    assert_eq!(utility_summary(&close(&fixture)), without);
+}
+
+/// PER-395: in a market badly short (140 of 300), the business gets its 100 units at the posted price before
+/// anyone bids, and the two households bid for the 40 left; the market's receipt reads the whole market.
+#[test]
+fn a_workplace_is_served_at_the_posted_price_before_the_households_bid() {
+    let mut fixture = ServiceFixture::new(
+        &[support::dollars(400), support::dollars(600)],
+        &[vec![(UTILITY, 100)], vec![(UTILITY, 100)]],
+    );
+    fixture.utility_capacity = 140;
+    fixture.business = Some(support::dollars(40_000));
+    fixture.workplaces_first = true;
+    let closed = close(&fixture);
+    assert_eq!(
+        utility_summary(&closed),
+        vec![
+            (false, 24_000_001, 16),
+            (false, 24_000_001, 24),
+            (true, 4_000_000, 100)
+        ]
+    );
+    assert_eq!(settled(&closed), paid(&rows_of(&closed, UTILITY)));
+    assert_eq!(closed.market_clearings.len(), 1);
+    let market = &closed.market_clearings[0];
+    assert_eq!(
+        (market.supply, market.demand_at_quote, market.sold_quantity),
+        (140, 300, 140)
+    );
+    assert_eq!((market.bidders, market.served_bidders), (3, 3));
+}
+
+/// PER-395: where workplaces alone ask for more than the supply, each gets its share of it at the posted price
+/// and the households get nothing.
+#[test]
+fn workplaces_that_ask_for_more_than_the_supply_share_it() {
+    let mut fixture = ServiceFixture::new(&[support::dollars(600)], &[vec![(UTILITY, 100)]]);
+    fixture.utility_capacity = 60;
+    fixture.business = Some(support::dollars(40_000));
+    fixture.workplaces_first = true;
+    let closed = close(&fixture);
+    let rows = rows_of(&closed, UTILITY);
+    let mut summary: Vec<_> = rows
+        .iter()
+        .map(|row| {
+            (
+                matches!(row.buyer, AccountId::Site(_)),
+                row.unit_price.micro_units(),
+                row.admitted_quantity,
+            )
+        })
+        .collect();
+    summary.sort_unstable();
+    assert_eq!(summary, vec![(false, 4_000_000, 0), (true, 4_000_000, 60)]);
+    let market = &closed.market_clearings[0];
+    assert_eq!(
+        (market.supply, market.demand_at_quote, market.sold_quantity),
+        (60, 200, 60)
+    );
+    assert_eq!((market.bidders, market.served_bidders), (2, 1));
+}
+
 #[test]
 fn utility_is_paid_before_the_local_service() {
     let mut fixture = ServiceFixture::new(

@@ -22,6 +22,8 @@ pub(crate) mod need;
 
 mod receipts;
 
+mod staff;
+
 mod surplus;
 
 mod validation;

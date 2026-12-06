@@ -103,12 +103,23 @@ pub struct NationalGamePolicy {
     /// owns what share of which workplaces across a border. Present, it replaces the designed pair of claims
     /// between Wayne and Japan and Canada and Wayne (`cross_border_ownership_bps`).
     pub abroad_ownership: Option<Vec<GameOwnershipClaim>>,
+    /// Credit between accounts (`[credit]`, PER-393); every instrument off when absent.
+    pub credit: GameCreditPolicy,
     /// Whether the opening asks for the adjusted economy (`[economy_adjustment]`, PER-371): the seven
     /// adjustment rules of ADR314, plans from spare money and the mends of PER-370, PER-378 and PER-379.
     /// Off when absent; admitted under schema 8 only.
     pub economy_adjustment: bool,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
+}
+
+/// Credit between accounts (`[credit]`, PER-393): each instrument is an experiment switch, off when absent, and none
+/// is part of the adjusted economy's setting.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct GameCreditPolicy {
+    /// Bills between businesses (`bills`): at restocking a maker sells to a business buyer on terms out of its cash
+    /// above its payroll floor.
+    pub bills: bool,
 }
 
 /// Designed allocation of the initially mixed ages within each published band.
@@ -500,6 +511,10 @@ pub struct GameEquipmentPolicy {
     pub installation_inputs: BTreeMap<String, u64>,
     pub installation_workforce_hours_bps: u16,
     pub expansion_earnings_fraction_bps: u16,
+    /// Whether machines follow the staff (`[economy_adjustment] equipment_follows_staff`, PER-378, an experiment
+    /// switch outside the best stack): the machines a purchase decision aims at are no more than its site's staff
+    /// can work. Off when absent, and where the adjusted economy is not asked for.
+    pub follows_staff: bool,
 }
 
 /// Machines of the scenario.

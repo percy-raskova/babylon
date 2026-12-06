@@ -824,16 +824,10 @@ fn authored_time_policy_permutation_preserves_paid_result() {
     );
 }
 
-/// The second period of the attendance control with a want of the recipient's, a wage tax on the
-/// recipient and a shelf price that a small wage reaches.
-fn taxed_opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
-    let (catalog, opening) = control::opening();
-    let first = control::close(&catalog, &opening, &[], &[control::collection(1)])
-        .expect("the authored attendance scenario is valid");
-    let (catalog, mut second) = control::controlled_opening(catalog, first.state);
-    let cheap = Currency::from_micro_units(50_000);
-    let mut definition = catalog.into_definition();
-    definition.market_clearing = Some(MarketClearingPolicy {
+/// The market policy of `taxed_opening_with_a_want`: no switch, materials then food in the order of paying, and the
+/// recipient's want of materials.
+fn want_policy() -> MarketClearingPolicy {
+    MarketClearingPolicy {
         plans_from_spare_money: false,
         service_inputs_from_the_market: false,
         equipment_from_free_cash: false,
@@ -855,6 +849,10 @@ fn taxed_opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
         merchants_plan_room: false,
         merchants_plan_held_back: false,
         equipment_ordered_ahead: false,
+        services_follow_hours_worked: false,
+        services_serve_workplaces_first: false,
+        equipment_follows_staff: false,
+        bills_between_businesses: false,
         limits_share_the_margin: false,
         restock_by_shares: false,
         household_shares: Vec::new(),
@@ -876,7 +874,19 @@ fn taxed_opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
             units_per_basis: 1,
             scale_bps: babylon_material_circuit::WANT_SCALE_ONE_BPS,
         }],
-    });
+    }
+}
+
+/// The second period of the attendance control with a want of the recipient's, a wage tax on the
+/// recipient and a shelf price that a small wage reaches.
+fn taxed_opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
+    let (catalog, opening) = control::opening();
+    let first = control::close(&catalog, &opening, &[], &[control::collection(1)])
+        .expect("the authored attendance scenario is valid");
+    let (catalog, mut second) = control::controlled_opening(catalog, first.state);
+    let cheap = Currency::from_micro_units(50_000);
+    let mut definition = catalog.into_definition();
+    definition.market_clearing = Some(want_policy());
     let catalog = MaterialCatalog::try_new(definition).expect("the fixture catalog is valid");
     let recipient = control::recipient();
     let CircuitAccounting::Monetary(economy) = &mut second.accounting else {

@@ -10,6 +10,8 @@
 //! (`[[abroad.ownership]]`), `WORLD_OWNERSHIP=bea` the table from BEA's positions
 //! (`support/abroad_ownership_bea_2024.toml`). `WORLD_BASKET=engel` adds the designed basket `PERIPHERY_NEEDS`
 //! to the periphery switch; without it every need per head falls with the region's whole factor.
+//! `WORLD_FOLLOWS_STAFF=on` (adjusted only) turns on the experiment switch `[economy_adjustment]
+//! equipment_follows_staff`.
 //!
 //! `cargo test --release -p babylon-persistence --test national_world_reading -- --ignored --nocapture`
 #[path = "support/world_reading.rs"]
@@ -172,6 +174,9 @@ fn read_the_world_economy_by_economy_on_the_tick() {
         defines.push(b'\n');
         defines.extend_from_slice(OPENING_CUSTOM);
         defines.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
+        if std::env::var("WORLD_FOLLOWS_STAFF").is_ok_and(|v| v == "on") {
+            defines.extend_from_slice(b"equipment_follows_staff = true\n");
+        }
     }
     let periods: u64 = std::env::var("WORLD_PERIODS")
         .ok()

@@ -8,13 +8,13 @@ mod game;
 
 pub use game::{
     CashRow, DemandRow, GameAidPolicy, GameCityPdPolicy, GameCommodity, GameCountyReviewPolicy,
-    GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy, GameFundPolicy, GameHandling,
-    GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdSupportClaimant,
-    GameHouseholdTimePolicy, GameJourneyTiming, GameLuxuryScale, GameMachines, GameMapBasis,
-    GameMarketPolicy, GameNeed, GameOrganizerPolicy, GameOwnershipClaim, GamePeripheryTechnique,
-    GamePlaceGrant, GamePrice, GameProcurement, GameProfile, GameProfileWage, GameProgram,
-    GameProgramRecipients, GameProgramTerms, GameRecipe, GameServiceReach, GameWages, GameWant,
-    InitialAgeDistribution, NationalGamePolicy, NationalGamePolicyError, OpeningCustom,
-    OwnershipIssuer, ResidentOpeningCounts, VenueLogReader, DEMAND_PRODUCTS,
-    MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameCreditPolicy, GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy,
+    GameFundPolicy, GameHandling, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
+    GameHouseholdSupportClaimant, GameHouseholdTimePolicy, GameJourneyTiming, GameLuxuryScale,
+    GameMachines, GameMapBasis, GameMarketPolicy, GameNeed, GameOrganizerPolicy,
+    GameOwnershipClaim, GamePeripheryTechnique, GamePlaceGrant, GamePrice, GameProcurement,
+    GameProfile, GameProfileWage, GameProgram, GameProgramRecipients, GameProgramTerms, GameRecipe,
+    GameServiceReach, GameWages, GameWant, InitialAgeDistribution, NationalGamePolicy,
+    NationalGamePolicyError, OpeningCustom, OwnershipIssuer, ResidentOpeningCounts, VenueLogReader,
+    DEMAND_PRODUCTS, MAX_GAME_PROGRAM_SHARE_BPS, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };

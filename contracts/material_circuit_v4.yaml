@@ -561,8 +561,12 @@ market_clearing:
     and the cut e of the workers a machine needs, each in basis points above 0 and under 10000, and the last step,
     1 to 64; a range only under the switch, for a process with machines, each process once. Step k has the hours
     factor hf_k = floor(hf_(k-1) x (10000 - d) / 10000) and the machine factor
-    mf_k = floor(mf_(k-1) x (10000 - e) / (10000 - d)), both parts per billion from 10^9 at step 0. A catalog
-    that does not set the switch writes no range and never steps
+    mf_k = floor(mf_(k-1) x (10000 - e) / (10000 - d)), both parts per billion from 10^9 at step 0. A batch of a
+    process at step k takes h_k = max(1, floor(h_0 x hf_k / 10^9)) hours, h_0 the catalog's labour coefficient:
+    production's labour requests and use, the wages a batch carries into its output, the need of a period, the
+    hiring bound, the restart and its owners' wages, spare money, the sizing of restocking, the reach of a seller
+    and the limit price of a maker all read h_k. A catalog that does not set the switch writes no range and never
+    steps
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

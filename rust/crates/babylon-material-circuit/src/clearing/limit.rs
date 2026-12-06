@@ -10,8 +10,9 @@ use std::collections::BTreeMap;
 
 use crate::valuation::CostClose;
 use crate::{
-    CircuitAccounting, GoodId, InputOutputCoefficient, MaterialCatalog, MaterialCircuitError,
-    MaterialCircuitState, ProcessId, ProcessOutput, RecurringEconomy, SiteId, UnitId,
+    CircuitAccounting, GoodId, InputOutputCoefficient, LaborCoefficient, MaterialCatalog,
+    MaterialCircuitError, MaterialCircuitState, ProcessId, ProcessOutput, RecurringEconomy, SiteId,
+    UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -29,6 +30,9 @@ pub(crate) struct LimitIndex {
     inputs: BTreeMap<ProcessId, Vec<usize>>,
     outputs: BTreeMap<SiteId, Vec<usize>>,
     merchants: BTreeMap<SiteId, usize>,
+    /// The labour of a batch of each process, unit and hours, row by row: the catalog's, or at the step the
+    /// process stands at where the index is of a state (PER-388).
+    labour: BTreeMap<ProcessId, Vec<(UnitId, u64)>>,
 }
 
 impl LimitIndex {
@@ -63,18 +67,39 @@ impl LimitIndex {
         for (position, row) in catalog.merchants.iter().enumerate() {
             index.merchants.entry(row.site_id).or_insert(position);
         }
+        index.labour = Self::labour_of(&catalog.labor_coefficients);
         index
     }
 
-    /// The index of a state's recurring rows; empty when the state has none (no limit is read then).
-    pub(crate) fn of_state(catalog: &MaterialCatalog, state: &MaterialCircuitState) -> Self {
-        match &state.accounting {
-            CircuitAccounting::Monetary(economy) => economy
-                .recurring
-                .as_ref()
-                .map_or_else(Self::default, |recurring| Self::new(catalog, recurring)),
-            CircuitAccounting::PhysicalControl => Self::default(),
+    fn labour_of(rows: &[LaborCoefficient]) -> BTreeMap<ProcessId, Vec<(UnitId, u64)>> {
+        let mut labour: BTreeMap<ProcessId, Vec<(UnitId, u64)>> = BTreeMap::new();
+        for row in rows {
+            labour
+                .entry(row.process_id)
+                .or_default()
+                .push((row.unit_id, row.quantity_per_batch));
         }
+        labour
+    }
+
+    /// The index of a state's recurring rows, its labour at the steps the state's processes stand at; empty when
+    /// the state has none (no limit is read then).
+    ///
+    /// # Errors
+    /// Refuses what `technique::labour_rows` refuses.
+    pub(crate) fn of_state(
+        catalog: &MaterialCatalog,
+        state: &MaterialCircuitState,
+    ) -> Result<Self, MaterialCircuitError> {
+        let CircuitAccounting::Monetary(economy) = &state.accounting else {
+            return Ok(Self::default());
+        };
+        let Some(recurring) = economy.recurring.as_ref() else {
+            return Ok(Self::default());
+        };
+        let mut index = Self::new(catalog, recurring);
+        index.labour = Self::labour_of(&crate::technique::labour_rows(catalog, state)?);
+        Ok(index)
     }
 
     fn coefficients<'a>(
@@ -214,17 +239,8 @@ fn maker_figure(
         .checked_mul(i128::from(output.quantity_per_batch))
         .ok_or(MaterialCircuitError::Arithmetic)?;
     let mut wages = 0_i128;
-    for labor in catalog
-        .labor_coefficients
-        .iter()
-        .filter(|l| l.process_id == output.process_id)
-    {
-        let paid = wage_of_hours(
-            funded,
-            output.site_id,
-            labor.unit_id,
-            labor.quantity_per_batch,
-        )?;
+    for &(unit, hours) in index.labour.get(&output.process_id).into_iter().flatten() {
+        let paid = wage_of_hours(funded, output.site_id, unit, hours)?;
         wages = wages
             .checked_add(paid)
             .ok_or(MaterialCircuitError::Arithmetic)?;
@@ -648,7 +664,7 @@ pub(crate) mod tests {
                 member_row(2, LaborCompensation::WorkingOwner, 10),
             ],
         );
-        let index = LimitIndex::of_state(&catalog, &state);
+        let index = LimitIndex::of_state(&catalog, &state).expect("the index");
         let limit = limit_price(
             &catalog,
             &index,

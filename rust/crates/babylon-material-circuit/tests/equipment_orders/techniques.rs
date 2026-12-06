@@ -1,11 +1,13 @@
 //! The step each process stands at along its mechanization range (PER-388): sparse rows at the end of the state,
 //! written only where there are any, under their own state versions.
 
-use super::support::{process, Rules, World};
+use super::support::{buyer, hours, process, Rules, World};
 use babylon_material_circuit::{
-    decode_material_circuit_state, encode_material_circuit_state, MaterialCatalog,
-    MaterialCircuitError, MaterialCircuitState, ProcessTechnique,
-    MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES, MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
+    advance_material_circuit, close_material_period, decode_material_circuit_state,
+    encode_material_circuit_state, AccountId, CircuitAccounting, MaterialCatalog,
+    MaterialCircuitError, MaterialCircuitState, ProcessTechnique, ProductionCommitment,
+    StaffingPolicy, StaffingPoolBinding, StaffingPoolId, StaffingPoolState, StaffingState,
+    StaffingWorkSource, MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES, MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION,
 };
 
@@ -171,4 +173,123 @@ fn a_step_zero_row_that_is_not_pending_is_noncanonical() {
         Err(MaterialCircuitError::WireVersion),
         "no rows is today's version"
     );
+}
+
+/// A mechanizing world whose batch takes ten hours at step 0, at `step`: its one machine has one batch of service
+/// left, so it runs one batch a period at any step; cash for its wages, and a free cash rule to read its need.
+fn ten_hour_batches(step: u16) -> (MaterialCatalog, MaterialCircuitState) {
+    let mut world = mechanizing();
+    world.cash = 1_000;
+    world.batch_hours = 10;
+    world.service_left = Some(1);
+    world.output_buffer = 5;
+    world.rules.free_cash = true;
+    let mut state = with(
+        &world.state(),
+        (step > 0)
+            .then(|| technique(step, false))
+            .into_iter()
+            .collect(),
+    );
+    state.capacities[0].available_batches = 1;
+    (world.catalog(), state)
+}
+
+/// The world's one staffing pool: the buyer's labour, for its process's production and installation.
+fn pool(employed: u64) -> StaffingState {
+    let binding = StaffingPoolBinding::try_new(
+        StaffingPoolId::from_bytes([1; 32]),
+        buyer(),
+        hours(),
+        employed,
+        StaffingPolicy::one_period(1).expect("a policy"),
+        vec![
+            StaffingWorkSource::Production(process()),
+            StaffingWorkSource::Installation(process()),
+        ],
+    )
+    .expect("a binding");
+    StaffingState::try_new(
+        1,
+        vec![StaffingPoolState::try_new(binding, employed, 0, 0).expect("a pool")],
+    )
+    .expect("a staffing state")
+}
+
+/// The hours the closed period asks of the buyer's production for the next.
+fn production_hours(catalog: &MaterialCatalog, state: &MaterialCircuitState) -> u64 {
+    let closed = close_material_period(catalog, state).expect("the close");
+    let bindings: Vec<_> = pool(0)
+        .pools()
+        .iter()
+        .map(|row| row.binding().clone())
+        .collect();
+    closed
+        .staffing_requests(catalog, &bindings)
+        .expect("the requests")
+        .into_iter()
+        .find(|row| row.work_source() == StaffingWorkSource::Production(process()))
+        .expect("the production request")
+        .hours()
+}
+
+#[test]
+fn a_stepped_process_asks_fewer_hours_per_batch() {
+    // One batch of ten hours; a step cuts a tenth: nine, then floor(10 × 0.81) = 8.
+    for (step, hours) in [(0, 10), (1, 9), (2, 8)] {
+        let (catalog, state) = ten_hour_batches(step);
+        assert_eq!(production_hours(&catalog, &state), hours, "step {step}");
+    }
+}
+
+#[test]
+fn a_stepped_batch_books_the_wages_of_its_hours() {
+    let capitalized = |step| {
+        let (catalog, mut state) = ten_hour_batches(step);
+        state.labor[0].available = 100;
+        let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+            panic!("the world has money");
+        };
+        economy.member_labor[0].available_hours = 100;
+        economy
+            .recurring
+            .as_mut()
+            .expect("the world's recurring rows")
+            .attendance[0]
+            .planned_hours = 100;
+        state.production_commitments.push(ProductionCommitment {
+            process_id: process(),
+            site_id: buyer(),
+            period: 1,
+            planned_batches: 1,
+        });
+        let closed = advance_material_circuit(&catalog, &state).expect("the close");
+        assert_eq!(closed.production[0].produced_batches, 1);
+        closed
+            .income
+            .iter()
+            .find(|row| row.account == AccountId::Site(buyer()))
+            .expect("the buyer's income")
+            .statement
+            .productive_labor_capitalized
+            .micro_units()
+    };
+    // A batch of ten hours at a wage of 2, then of nine.
+    assert_eq!(capitalized(0), 20);
+    assert_eq!(capitalized(1), 18);
+}
+
+#[test]
+fn the_need_counts_stepped_hours() {
+    let free_cash = |step| {
+        let (catalog, state) = ten_hour_batches(step);
+        advance_material_circuit(&catalog, &state)
+            .expect("the close")
+            .investment[0]
+            .free_cash
+            .micro_units()
+    };
+    // Cash of 1,000 less the need of one batch: ten hours at 2, then nine.
+    assert_eq!(free_cash(0), 980);
+    assert_eq!(free_cash(1), 982);
 }

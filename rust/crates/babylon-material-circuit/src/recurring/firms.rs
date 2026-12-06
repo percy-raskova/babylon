@@ -570,7 +570,7 @@ pub(crate) fn replenish(
         }
     }
     if !by_market.is_empty() {
-        let index = LimitIndex::of_state(catalog, state);
+        let index = LimitIndex::of_state(catalog, state)?;
         let mut market = Market {
             catalog,
             costs,

@@ -15,6 +15,7 @@ use crate::AidMandate;
 use crate::EquipmentWearReceipt;
 use crate::GoodId;
 use crate::HouseholdConsumptionReceipt;
+use crate::LaborCoefficient;
 use crate::LaborUseReceipt;
 use crate::LocalTransferReceipt;
 use crate::MaintenanceReceipt;
@@ -145,9 +146,10 @@ impl CostClose {
         })
     }
 
+    /// A batch's output at cost: its inputs and the wages of `labor`, the batch's labour at its process's step.
     pub(crate) fn output(
         &mut self,
-        catalog: &MaterialCatalog,
+        labor: &LaborCoefficient,
         output: &ProcessOutput,
         batches: u64,
         inputs: Currency,
@@ -158,11 +160,9 @@ impl CostClose {
         let Some(active) = &mut self.active else {
             return Ok(());
         };
-        let labor_index = catalog
-            .labor_coefficients
-            .binary_search_by_key(&output.process_id, |r| r.process_id)
-            .map_err(|_| MaterialCircuitError::ProcessInvariant)?;
-        let labor = &catalog.labor_coefficients[labor_index];
+        if labor.process_id != output.process_id {
+            return Err(MaterialCircuitError::ProcessInvariant);
+        }
         let hours = labor
             .quantity_per_batch
             .checked_mul(batches)

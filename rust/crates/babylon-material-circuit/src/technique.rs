@@ -5,8 +5,9 @@
 //! factors are parts per billion, taken one step at a time and rounded down, and recomputed from the step each
 //! time; neither is stored. Every function here is pure exact integer arithmetic and refuses overflow.
 
-use crate::{EquipmentDefinition, MaterialCircuitError, ProcessId};
+use crate::{EquipmentDefinition, LaborCoefficient, MaterialCircuitError, ProcessId};
 use babylon_kernel::currency::Currency;
+use std::borrow::Cow;
 
 type Result<T> = std::result::Result<T, MaterialCircuitError>;
 
@@ -243,6 +244,78 @@ pub(crate) fn validate_techniques(
         }
     }
     Ok(())
+}
+
+/// The step a process stands at and whether a step is pending: step 0 with nothing pending where it has no row.
+#[must_use]
+pub fn standing(position: &crate::EquipmentPosition, process: ProcessId) -> ProcessTechnique {
+    position
+        .techniques
+        .binary_search_by_key(&process, |row| row.process_id)
+        .map_or(
+            ProcessTechnique {
+                process_id: process,
+                step: 0,
+                pending: false,
+            },
+            |index| position.techniques[index],
+        )
+}
+
+/// A catalog's labour row at a step of its process: its hours of a batch are `hours` at the step.
+fn stepped(
+    catalog: &crate::MaterialCatalog,
+    row: &LaborCoefficient,
+    step: u16,
+) -> Result<LaborCoefficient> {
+    if step == 0 {
+        return Ok(row.clone());
+    }
+    let range =
+        range_of(catalog, row.process_id).ok_or(MaterialCircuitError::EquipmentInvariant)?;
+    Ok(LaborCoefficient {
+        quantity_per_batch: hours(range, row.quantity_per_batch, step)?,
+        ..row.clone()
+    })
+}
+
+/// The labour of a batch of a process at the step it stands at in a state; `None` where the catalog has no labour
+/// row for it. At step 0 it is the catalog's row.
+///
+/// # Errors
+/// Refuses a step without a range, or what `hours` refuses.
+pub fn labour(
+    catalog: &crate::MaterialCatalog,
+    state: &crate::MaterialCircuitState,
+    process: ProcessId,
+) -> Result<Option<LaborCoefficient>> {
+    let rows = &catalog.labor_coefficients;
+    let Ok(index) = rows.binary_search_by_key(&process, |row| row.process_id) else {
+        return Ok(None);
+    };
+    let step = standing(&state.capacity_reservations.equipment, process).step;
+    stepped(catalog, &rows[index], step).map(Some)
+}
+
+/// The catalog's labour rows at the steps a state's processes stand at, in the catalog's order: the catalog's
+/// own rows, borrowed, where no process has stepped.
+///
+/// # Errors
+/// Refuses what `labour` refuses.
+pub fn labour_rows<'a>(
+    catalog: &'a crate::MaterialCatalog,
+    state: &crate::MaterialCircuitState,
+) -> Result<Cow<'a, [LaborCoefficient]>> {
+    let position = &state.capacity_reservations.equipment;
+    if position.techniques.iter().all(|row| row.step == 0) {
+        return Ok(Cow::Borrowed(&catalog.labor_coefficients));
+    }
+    catalog
+        .labor_coefficients
+        .iter()
+        .map(|row| stepped(catalog, row, standing(position, row.process_id).step))
+        .collect::<Result<Vec<_>>>()
+        .map(Cow::Owned)
 }
 
 /// What a machine of a process runs at its step: its batches a period and its service, scaled by the machine

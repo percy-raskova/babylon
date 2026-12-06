@@ -510,7 +510,7 @@ mod tests {
     fn seat(requested: u64) -> Result<Seat> {
         let (catalog, state) = unlimited_world();
         let costs = CostClose::new(&state, &catalog);
-        let index = LimitIndex::of_state(&catalog, &state);
+        let index = LimitIndex::of_state(&catalog, &state)?;
         let request = request(requested);
         let buyer = Buyer {
             key: request.order_id,

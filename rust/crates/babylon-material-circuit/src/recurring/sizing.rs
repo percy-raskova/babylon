@@ -103,7 +103,7 @@ fn asked_batches(
     let wages = super::spare_money::wages(economy, state.period)?;
     let prices = crate::equipment::need::input_prices(catalog, state)?;
     let mut per_batch = BTreeMap::new();
-    for row in &catalog.labor_coefficients {
+    for row in crate::technique::labour_rows(catalog, state)?.iter() {
         if let Some(&site) = sites.get(&row.process_id) {
             let wage = wages.get(&(site, row.unit_id)).copied().unwrap_or(0);
             add_cost(&mut per_batch, row.process_id, row.quantity_per_batch, wage)?;
@@ -197,7 +197,7 @@ pub(crate) fn size(
     let asked = asked_batches(catalog, state, &stored)?;
     let needs = needs(
         &catalog.process_outputs,
-        &catalog.labor_coefficients,
+        &crate::technique::labour_rows(catalog, state)?,
         &stored,
         |process| asked.get(&process).copied().unwrap_or(0),
     )?;

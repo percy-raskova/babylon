@@ -304,7 +304,13 @@ pub(super) struct PlantTables {
 }
 
 impl PlantTables {
-    fn of(catalog: &MaterialCatalog, recurring: &RecurringEconomy) -> Self {
+    /// The tables of a catalog and a recurring economy, with `labour` the catalog's labour rows at the steps their
+    /// processes stand at (PER-388).
+    fn of(
+        catalog: &MaterialCatalog,
+        recurring: &RecurringEconomy,
+        labour: &[crate::LaborCoefficient],
+    ) -> Self {
         let policy = catalog.market_clearing.as_ref();
         Self {
             suppliers: all_by(
@@ -324,11 +330,7 @@ impl PlantTables {
                 |row| row.process_id,
                 |row| row.planned_batches,
             ),
-            labor: all_by(
-                &catalog.labor_coefficients,
-                |row| row.process_id,
-                |row| row.quantity_per_batch,
-            ),
+            labor: all_by(labour, |row| row.process_id, |row| row.quantity_per_batch),
             inputs: all_by(
                 &catalog.input_coefficients,
                 |row| row.process_id,
@@ -539,7 +541,11 @@ impl CloseTables {
         let (economy, recurring) = economy_of(&transition.state)?;
         Ok(Self {
             offers: OfferTables::of(recurring),
-            plant: PlantTables::of(catalog, recurring),
+            plant: PlantTables::of(
+                catalog,
+                recurring,
+                &crate::technique::labour_rows(catalog, &transition.state)?,
+            ),
             period: PeriodTables::of(transition),
             ledger: LedgerTables::of(&transition.state, economy)?,
         })

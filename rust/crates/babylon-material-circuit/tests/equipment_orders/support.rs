@@ -52,7 +52,8 @@ pub fn unit() -> UnitId {
     UnitId::from_bytes([7; 32])
 }
 
-fn hours() -> UnitId {
+/// The unit of the buyer's labour.
+pub fn hours() -> UnitId {
     UnitId::from_bytes([8; 32])
 }
 
@@ -145,6 +146,10 @@ pub struct World {
     pub payout: Option<Payout>,
     /// The cash floor of the buyer's equipment policy.
     pub equipment_floor: i128,
+    /// The hours a batch of the buyer's process takes.
+    pub batch_hours: u64,
+    /// The output the buyer's plan keeps on hand: its next plan makes up to it.
+    pub output_buffer: u64,
 }
 
 impl World {
@@ -169,6 +174,8 @@ impl World {
             retained: 0,
             payout: None,
             equipment_floor: 0,
+            batch_hours: 1,
+            output_buffer: 0,
         }
     }
 
@@ -317,7 +324,7 @@ impl World {
             labor_coefficients: vec![LaborCoefficient {
                 process_id: process(),
                 unit_id: hours(),
-                quantity_per_batch: 1,
+                quantity_per_batch: self.batch_hours,
             }],
             commodities: [machine(), output()]
                 .into_iter()
@@ -461,7 +468,7 @@ impl World {
             production: vec![ProductionDemandPolicy {
                 process_id: process(),
                 site_id: buyer(),
-                output_buffer: 0,
+                output_buffer: self.output_buffer,
                 planned_batches: self.plan,
             }],
             attendance: vec![AttendancePlan {

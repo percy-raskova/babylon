@@ -260,8 +260,7 @@ fn people_can_make(
     next_period: u64,
 ) -> Result<Option<u64>> {
     let mut per_batch: BTreeMap<UnitId, u64> = BTreeMap::new();
-    for row in catalog
-        .labor_coefficients
+    for row in crate::technique::labour_rows(catalog, state)?
         .iter()
         .filter(|row| row.process_id == market.process_id)
     {

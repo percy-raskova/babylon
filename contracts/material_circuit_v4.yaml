@@ -4,6 +4,14 @@ meta:
   household_lifecycle_schema_version: 24
   public_programs_schema_version: 25
   lifecycle_public_programs_schema_version: 26
+  bills_schema_version: 27
+  lifecycle_bills_schema_version: 28
+  techniques_schema_version: 29
+  lifecycle_techniques_schema_version: 30
+  public_programs_techniques_schema_version: 31
+  lifecycle_public_programs_techniques_schema_version: 32
+  bills_techniques_schema_version: 33
+  lifecycle_bills_techniques_schema_version: 34
   evidence_class: Designed
   rust_owner: babylon-material-circuit
 
@@ -101,6 +109,12 @@ state_field_order:
   - maintenance_service
   - capacity_reservations
   - accounting
+  # Written only where a process stands off its catalog technique or an industry has built or opened a step
+  # (PER-388), after every other byte of the frame: the techniques' rows, then the frontiers' rows. The version is
+  # 29, 30, 31, 32, 33 or 34 where 22, 24, 25, 26, 27 or 28 is written without them. A state without rows writes
+  # the version and bytes it writes without mechanization.
+  - techniques
+  - frontiers
 
 accounting_field_order:
   physical_control: [accounting_mode_u8]
@@ -199,6 +213,12 @@ catalog_row_field_order:
   # A market policy that sets services_serve_workplaces_first (PER-395) adds no tail either: it writes u16 39 after
   # version 38 where that is written and before every other version (catalog version 39), then the bytes the
   # same catalog writes without it.
+  # A market policy that sets mechanize_on_reinvest (PER-388) writes u16 40 after every flag version (36 to 39)
+  # where that is written and before every other version (catalog version 40), then the bytes the same catalog
+  # writes without it, then a tail after every other tail: the count of its mechanization ranges as u32 and each
+  # range's process_id, hours_cut_bps u16, cost_cut_bps u16 and max_steps u16, in process order; then the count of
+  # its industries as u32 and each industry's definition_id, opening_units u64 and unlock_share_bps u16, in
+  # definition order.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -226,6 +246,8 @@ catalog_canonical_keys:
   service_inputs: [buyer_site_id, good_id, unit_id, provider_site_id]
   household_needs: [principal_id, good_id, unit_id]
   household_wants: [principal_id, tier_u8, good_id, unit_id]
+  mechanization: [process_id]
+  mechanization_industries: [definition_id]
 
 # Market policy (the price of a short market). A catalog carries it only by asking: the order of paying below.
 # Without it every catalog and state byte is the one of before. With it, in a period in which a private seller
@@ -587,6 +609,45 @@ market_clearing:
     of input a batch takes, rounded down. The limit is still never under the quote. A catalog that does not set
     the flag gives the receipts less the wages and the other inputs at their cheapest, over the units of the
     input a batch takes
+  PER388_mechanize_on_reinvest: >-
+    a switch, a range for each process that may step and a row for each industry, captured Designed content. A
+    range holds the cut d of a batch's hours and the cut g of what a unit costs, in basis points with
+    0 < g < d < 10000, and the last step, 1 to 64; a range only under the switch, for a process with machines whose
+    equipment definition has an industry row, each process once. An industry row holds an equipment definition of
+    the catalog, its installed units at the opening (above 0) and its unlock share in basis points (1 to 10000),
+    each definition once. Step k has the hours factor hf_k = floor(hf_(k-1) x (10000 - d) / 10000), parts per
+    billion from 10^9 at step 0. A batch of a process at step k takes h_k = max(1, floor(h_0 x hf_k / 10^9)) hours,
+    h_0 the catalog's labour coefficient: production's labour requests and use, the wages a batch carries into its
+    output, the need of a period, the hiring bound, the restart and its owners' wages, spare money, the sizing of
+    restocking, the reach of a seller and the limit price of a maker all read h_k. A process's machines run with
+    the cumulative machine factor mf stored with its row (10^9 at step 0): cohort c of units u_c and service left
+    r_c contributes x_c = min(u_c x B0 x mf, r_c x 10^9) in u128, the process runs floor(sum x_c / 10^9), and
+    cohort c's share is cum_c - cum_(c-1), cum_c = floor(sum_(j<=c) x_j / 10^9) in cohort order, a cohort not yet
+    usable contributing nothing; capacity, wear, a process's bound and the machines ordered ahead read the shares.
+    A new cohort's service is units x max(1, floor(S0 x mf / 10^9)). The machines a plan of b batches needs are
+    ceil(b x 10^9 / (B0 x mf)) at the factor the process aims at, the pending factor while a step is pending: the
+    purchase target, the need of a plan and the installation target read them. At step 0 every reading is the
+    catalog's. Every unit of an industry's machines that finishes installation, new or a replacement, adds to its
+    built_since_open; at the close of installation each industry whose count reaches
+    ceil(unlock_share x opening_units / 10000) and that has opened fewer steps than the most last step of its
+    processes' ranges opens one step and keeps the excess. The purchase decision, before its reach past the plan,
+    considers a step for each process with a range that is not pending, short of its last step and under the
+    steps its industry has opened, whether or not it stands at its bound. With w the site's wage of an hour of the
+    process's labour and p the price the decision reckons a machine at (both above 0, else no step), its next
+    factor is m = floor(10000 x p x 10^9 x mf / A), A = w x S0 x mf x ((10000 - g) x h_k - 10000 x h_(k+1)) +
+    (10000 - g) x p x 10^9 in i128: the largest factor at which a unit's labour and wear cost at least
+    (1 - g) of today's, so the step cuts it by at most g. No step where A <= 0, m = 0, m x (10000 - d) >=
+    10000 x mf, a number overflows i128 or m overflows u64. The step pays where w x (h_k - h_(k+1)) x S_k x S_(k+1)
+    > p x (S_k - S_(k+1)), S the service of a new machine at mf and at m; its cost is max(0, units_for(plan, m) -
+    the units of the process's installed cohorts with service left) x p, at most the site's net income of the
+    period left, which it takes before the reach spends the rest. The step is recorded pending with m. At the
+    start of each later purchase decision a pending step takes effect where the process's cohorts with service
+    left, rescaled to m, run at least its standing plan: the step becomes k+1, its factor m, the mark clears, and
+    each such cohort's service becomes max(1, floor(r x m / mf)); carrying values are untouched. A cohort of u
+    units holds at most u x S0, or floor(u x S0 x mf / 10^9) where that is more at the factor its process stands
+    at: a step with m above 10^9 lengthens its service past the catalog's. So a process takes
+    at most one step a period and only forward. A catalog that does not set the switch writes no range and never
+    steps
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of
@@ -846,6 +907,8 @@ row_field_order:
   production_commitments: [process_id, site_id, period, planned_batches]
   final_demand_principals: [id, economic_location]
   final_demand_orders: [order_id, retailer_site_id, demand_principal_id, good_id, unit_id, ordered, fulfilled]
+  techniques: [process_id, step_u16, pending_boolean_u8, machine_factor_ppb_u64, pending_machine_factor_ppb_u64]
+  frontiers: [definition_id, open_steps_u16, built_since_open_u64]
 
 optional_field_order:
   maintenance_binding: [provider_site_id, consumer_process_id, spare_good_id, spare_unit_id, labor_unit_id,
@@ -879,6 +942,8 @@ canonical_keys:
   handling_coefficients: [site_id, good_id, unit_id]
   final_demand_principals: [id]
   final_demand_orders: [order_id]
+  techniques: [process_id]
+  frontiers: [definition_id]
 
 admission:
   - each economic site has exactly one captured logistics access point; distinct sites may share that point
@@ -1451,12 +1516,13 @@ financial_institutions:
   evidence_class: Designed
   field_order: [locations, ownership, distributions, taxes, public_budgets, public_allocations, contributions,
                 tail_if_extended, bills_if_billed]
-  bills: Written only under schema versions 27 and 28, which also always carry the tail, after it. A u32 count and
-    one row a pair of maker and buyer, in (creditor, debtor) order, never empty; a state without bills is written
-    under 22 to 26 as before. Row [creditor_site_id, debtor_site_id, due_i128, overdue_i128]: two distinct sites with
-    accounts, neither part negative, not both 0. Version 27 has no lifecycle book, 28 has one (PER-393).
-  tail: Written only under schema versions 25 to 28 (a state with a budget in proportion, a program, or a payer with
-    two tax rows, or a layoff record), after the contributions. A u32 count equal to the count of
+  bills: Written only under schema versions 27, 28, 33 and 34, which also always carry the tail, after it. A u32
+    count and one row a pair of maker and buyer, in (creditor, debtor) order, never empty; a state without bills is
+    written under 22 to 26 (29 to 32 with techniques) as before. Row [creditor_site_id, debtor_site_id, due_i128,
+    overdue_i128]: two distinct sites with accounts, neither part negative, not both 0. Version 27 has no lifecycle
+    book, 28 has one (PER-393); 33 and 34 are 27 and 28 with the techniques' rows after the bills (PER-388).
+  tail: Written only under schema versions 25 to 28 and 31 to 34 (a state with a budget in proportion, a program,
+    or a payer with two tax rows, or a layoff record), after the contributions. A u32 count equal to the count of
     public_budgets and one budget_rule_u8 for each budget in its order; then the programs (u32 count, rows of
     public_programs below, in key order); then a u32 count of layoff records (layoff_records below), in member
     order. A state

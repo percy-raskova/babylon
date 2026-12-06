@@ -11,7 +11,7 @@ pub use game::{
     GameCreditPolicy, GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy,
     GameFundPolicy, GameHandling, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
     GameHouseholdSupportClaimant, GameHouseholdTimePolicy, GameJourneyTiming, GameLuxuryScale,
-    GameMachines, GameMapBasis, GameMarketPolicy, GameNeed, GameOrganizerPolicy,
+    GameMachines, GameMapBasis, GameMarketPolicy, GameMechanization, GameNeed, GameOrganizerPolicy,
     GameOwnershipClaim, GamePeripheryTechnique, GamePlaceGrant, GamePrice, GameProcurement,
     GameProfile, GameProfileWage, GameProgram, GameProgramRecipients, GameProgramTerms, GameRecipe,
     GameServiceReach, GameWages, GameWant, InitialAgeDistribution, NationalGamePolicy,

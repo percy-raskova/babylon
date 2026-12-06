@@ -849,6 +849,9 @@ fn want_policy() -> MarketClearingPolicy {
         merchants_plan_room: false,
         merchants_plan_held_back: false,
         equipment_ordered_ahead: false,
+        mechanize_on_reinvest: false,
+        mechanization: Vec::new(),
+        mechanization_industries: Vec::new(),
         services_follow_hours_worked: false,
         services_serve_workplaces_first: false,
         bills_between_businesses: false,
@@ -887,7 +890,6 @@ fn taxed_opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
     let mut definition = catalog.into_definition();
     definition.market_clearing = Some(want_policy());
     let catalog = MaterialCatalog::try_new(definition).expect("the fixture catalog is valid");
-    let recipient = control::recipient();
     let CircuitAccounting::Monetary(economy) = &mut second.accounting else {
         panic!("the control is monetary")
     };
@@ -915,7 +917,7 @@ fn taxed_opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
         .expect("the control has households")
         .household_purchases
         .push(HouseholdPurchasePolicy {
-            principal_id: recipient,
+            principal_id: control::recipient(),
             retailer_site_id: control::site(control::RETAILER),
             good_id: control::good(control::MATERIALS),
             unit_id: control::unit(control::MATERIALS),
@@ -924,7 +926,7 @@ fn taxed_opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
             enabled: true,
         });
     economy.financial.taxes.push(TaxPolicy {
-        payer: AccountId::Household(recipient),
+        payer: AccountId::Household(control::recipient()),
         public_recipient: match control::public() {
             AccountId::Public(id) => id,
             _ => unreachable!(),

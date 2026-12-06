@@ -239,11 +239,11 @@ fn maintenance_hours(
         .iter()
         .filter(|work| work.site_id == binding.provider_site_id)
     {
-        let coefficient = catalog
-            .labor_coefficients
-            .iter()
-            .find(|row| row.process_id == work.process_id)
-            .ok_or(ProductionProjectionError::State)?;
+        // A batch's hours at the step the process stood at through the period (PER-388).
+        let coefficient =
+            babylon_material_circuit::technique::labour(catalog, prior, work.process_id)
+                .map_err(ProductionProjectionError::of_technique)?
+                .ok_or(ProductionProjectionError::State)?;
         if coefficient.unit_id == binding.labor_unit_id {
             productive = work
                 .produced_batches

@@ -1216,7 +1216,7 @@ pub(super) fn admit_stage(
     let (markets, costs, lists, custom) = books;
     let owed = funded_receipts(catalog, state, phase, performance)?;
     let phase_books = Stage {
-        index: LimitIndex::of_state(catalog, state),
+        index: LimitIndex::of_state(catalog, state)?,
         moment: match phase {
             ServiceStage::UtilityProvision => MarketMoment::Utility,
             ServiceStage::LocalServiceProvision => MarketMoment::LocalService,

@@ -4,21 +4,26 @@ use super::{
     ProductiveEquipment, Result,
 };
 use babylon_material_circuit::{
-    EquipmentCohortId, EquipmentPosition, InstallationTarget, InstalledEquipmentCohort, ProcessId,
+    technique, EquipmentCohortId, EquipmentPosition, InstallationTarget, InstalledEquipmentCohort,
+    MaterialCatalog, ProcessId,
 };
 use std::collections::BTreeMap;
 
 type Units = BTreeMap<ProcessId, u64>;
 
 pub(super) fn validate(
+    catalog: &MaterialCatalog,
     prior: &MaterialCircuitState,
     position: &EquipmentPosition,
     equipment: &ProductiveEquipment,
     receipt: &MaterialTickReceipts,
-    held_machines_installed: bool,
     definitions: &Definitions<'_>,
     post_wear: &BTreeMap<EquipmentCohortId, InstalledEquipmentCohort>,
 ) -> Result<()> {
+    let held_machines_installed = catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.equipment_from_realized_surplus);
     let plans: BTreeMap<_, _> = super::super::lifecycle::recurring(prior)
         .into_iter()
         .flat_map(|r| &r.production)
@@ -53,13 +58,15 @@ pub(super) fn validate(
         let planned = plans.get(&r.process_id).copied();
         let target = match policy.target {
             InstallationTarget::FixedUnits(n) => n,
+            // A plan's machines at the rate its process aims at: one step on while a step is pending (PER-388).
             InstallationTarget::ProductionPlan { replacement_units } => {
                 let batches = planned.ok_or(ProductionProjectionError::State)?;
                 if definition.batches_per_unit_per_period == 0 {
                     return Err(ProductionProjectionError::State);
                 }
-                batches
-                    .div_ceil(definition.batches_per_unit_per_period)
+                technique::aim(catalog, position, r.process_id, definition)
+                    .and_then(|rate| rate.units_for(batches))
+                    .map_err(ProductionProjectionError::of_technique)?
                     .max(replacement_units)
             }
         };

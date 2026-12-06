@@ -17,10 +17,10 @@ use super::receipts::{HiringBoundReceipt, HiringLimit};
 use crate::production::ProcessLaborRequest;
 use crate::services::ServiceInputPolicy;
 use crate::{
-    AccountId, CircuitAccounting, GoodId, InputOutputCoefficient, MaintenanceReceipt,
-    MaterialCatalog, MaterialCircuitError, MaterialCircuitState, MerchantHandlingCoefficient,
-    MonetaryCircuit, ProcessId, ProcessOutput, RecurringEconomy, ServicePerformanceReceipt, SiteId,
-    UnitId,
+    AccountId, CircuitAccounting, GoodId, InputOutputCoefficient, LaborCoefficient,
+    MaintenanceReceipt, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
+    MerchantHandlingCoefficient, MonetaryCircuit, ProcessId, ProcessOutput, RecurringEconomy,
+    ServicePerformanceReceipt, SiteId, UnitId,
 };
 
 /// One seller's product: the site, the good and the unit.
@@ -179,14 +179,16 @@ struct Tables<'a> {
 }
 
 impl<'a> Tables<'a> {
+    /// The tables of a close, with `rows` the catalog's labour rows at the steps their processes stand at
+    /// (PER-388).
     fn of(
         catalog: &'a MaterialCatalog,
-        recurring: &RecurringEconomy,
+        (recurring, rows): (&RecurringEconomy, &[LaborCoefficient]),
         performance: &'a [ServicePerformanceReceipt],
         next_period: u64,
     ) -> Self {
         let mut labor: BTreeMap<(ProcessId, UnitId), Vec<u64>> = BTreeMap::new();
-        for row in &catalog.labor_coefficients {
+        for row in rows {
             labor
                 .entry((row.process_id, row.unit_id))
                 .or_default()
@@ -649,7 +651,8 @@ pub(crate) fn bound_hiring(
         let Some(recurring) = economy.recurring.as_ref() else {
             return Ok(bound);
         };
-        let tables = Tables::of(catalog, recurring, performance, next_period);
+        let labour = crate::technique::labour_rows(catalog, state)?;
+        let tables = Tables::of(catalog, (recurring, &labour), performance, next_period);
         let market = market_plans(catalog, state, &tables, next_period)?;
         let reading = Reading {
             catalog,

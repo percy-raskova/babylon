@@ -927,7 +927,8 @@ pub(crate) fn production_history(
                         expected.material_catalog(),
                         history.register(expected).state(),
                         history.receipt.as_ref().map(|(r, _)| r.as_ref()),
-                    ),
+                    )
+                    .map_err(|_| ObserverEconomyError::InvalidProjection)?,
                     process,
                 )
                 .map_err(|_| ObserverEconomyError::InvalidProjection)?;

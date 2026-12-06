@@ -50,6 +50,7 @@ pub(super) fn room_for_a_cohort(position: &EquipmentPosition) -> Result<()> {
 pub(crate) fn canonicalize_position(position: &mut crate::EquipmentPosition) {
     position.cohorts.sort_by_key(|r| (r.process_id, r.id));
     position.pending.sort_by_key(|r| (r.process_id, r.id));
+    crate::technique::canonicalize(position);
 }
 
 pub(crate) fn canonicalize(e: &mut ProductiveEquipment) {
@@ -159,7 +160,7 @@ pub(crate) fn validate(
         return Err(MaterialCircuitError::DuplicateRow);
     }
     validate_definitions(catalog, state, content)?;
-    validate_assets(state, content, position)?;
+    validate_assets(catalog, state, content, position)?;
     validate_policies(catalog, state, content)
 }
 
@@ -211,16 +212,15 @@ fn validate_definitions(
 }
 
 fn validate_assets(
+    catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
     e: &ProductiveEquipment,
     position: &EquipmentPosition,
 ) -> Result<()> {
     for c in &position.cohorts {
         let (_, d) = e.definition(c.process_id)?;
-        let life = c
-            .units
-            .checked_mul(d.service_batches_per_unit)
-            .ok_or(MaterialCircuitError::Arithmetic)?;
+        // A cohort's life at the factor its process stands at: past its catalog life after a mild step (PER-388).
+        let life = crate::technique::rate(catalog, position, c.process_id, d)?.life(c.units)?;
         c.units
             .checked_mul(d.batches_per_unit_per_period)
             .ok_or(MaterialCircuitError::Arithmetic)?;
@@ -365,6 +365,8 @@ mod tests {
         let mut position = EquipmentPosition {
             cohorts: cohorts(MAX_MATERIAL_CIRCUIT_ROWS + 1),
             pending: vec![],
+            techniques: vec![],
+            frontiers: Vec::new(),
         };
         assert_eq!(row_limits(&content(), &position), Ok(()));
         assert_eq!(room_for_a_cohort(&position), Ok(()));
@@ -388,6 +390,8 @@ mod tests {
         let mut position = EquipmentPosition {
             cohorts: vec![],
             pending: pending(MAX_MATERIAL_CIRCUIT_ROWS),
+            techniques: vec![],
+            frontiers: Vec::new(),
         };
         assert_eq!(row_limits(&content(), &position), Ok(()));
         position.pending = pending(MAX_MATERIAL_CIRCUIT_ROWS + 1);

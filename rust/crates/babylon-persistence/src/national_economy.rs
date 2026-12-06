@@ -31,7 +31,7 @@ pub use policy::{
     GameCreditPolicy, GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy,
     GameFundPolicy, GameHandling, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
     GameHouseholdSupportClaimant, GameHouseholdTimePolicy, GameJourneyTiming, GameLuxuryScale,
-    GameMachines, GameMapBasis, GameMarketPolicy, GameNeed, GameOwnershipClaim,
+    GameMachines, GameMapBasis, GameMarketPolicy, GameMechanization, GameNeed, GameOwnershipClaim,
     GamePeripheryTechnique, GamePlaceGrant, GamePrice, GameProcurement, GameProfile,
     GameProfileWage, GameProgram, GameProgramRecipients, GameProgramTerms, GameRecipe,
     GameServiceReach, GameWages, GameWant, InitialAgeDistribution, NationalGamePolicy,

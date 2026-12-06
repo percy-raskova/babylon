@@ -26,6 +26,8 @@ mod lifecycle;
 
 mod markets;
 
+mod mechanization;
+
 mod pace;
 
 mod routes;

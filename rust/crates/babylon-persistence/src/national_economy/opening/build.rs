@@ -303,6 +303,9 @@ impl<'a> Builder<'a> {
         external::world(&mut builder, world)?;
         super::cash::apply(&mut builder)?;
         markets::wire(&mut builder)?;
+        // Under the switch, each trade's mechanization range (PER-388): after the markets, which set the national
+        // wages, the prices and the machines it is derived from.
+        super::mechanization::wire(&mut builder)?;
         actors::validate_people(&builder.opening)?;
         financial::wire(&mut builder)?;
         fund::wire(&mut builder)?;

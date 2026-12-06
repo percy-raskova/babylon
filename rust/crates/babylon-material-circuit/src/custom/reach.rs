@@ -43,11 +43,7 @@ pub fn seller_reach(
         .find(|row| row.site_id == site && row.good_id == good && row.unit_id == unit)
         .ok_or(MaterialCircuitError::ProcessInvariant)?;
     let machines = capacity::process_available(catalog, state, output.process_id, site, period)?;
-    let coefficient = catalog
-        .labor_coefficients
-        .binary_search_by_key(&output.process_id, |row| row.process_id)
-        .ok()
-        .map(|index| &catalog.labor_coefficients[index])
+    let coefficient = crate::technique::labour(catalog, state, output.process_id)?
         .ok_or(MaterialCircuitError::ProcessInvariant)?;
     let people = hours_of(coefficient.unit_id)
         .checked_div(coefficient.quantity_per_batch)

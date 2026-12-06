@@ -173,14 +173,16 @@ struct Tables<'a> {
     merchant_unit: BTreeMap<SiteId, UnitId>,
     /// The process that makes each product, the labor of each process and the inputs of each process.
     process_of: BTreeMap<StockKey, &'a ProcessOutput>,
-    labor_of: BTreeMap<ProcessId, &'a LaborCoefficient>,
+    labor_of: BTreeMap<ProcessId, LaborCoefficient>,
     inputs_of: BTreeMap<ProcessId, Vec<&'a InputOutputCoefficient>>,
 }
 
 impl<'a> Tables<'a> {
+    /// The tables of a close, with `labour` the catalog's labour rows at the steps their processes stand at
+    /// (PER-388).
     fn of(
         catalog: &'a MaterialCatalog,
-        recurring: &RecurringEconomy,
+        (recurring, labour): (&RecurringEconomy, &[LaborCoefficient]),
         hours: &BTreeMap<(SiteId, UnitId), u64>,
         procurement: &'a [ProcurementReceipt],
     ) -> Self {
@@ -217,8 +219,10 @@ impl<'a> Tables<'a> {
                 .or_insert(row);
         }
         let mut labor_of = BTreeMap::new();
-        for row in &catalog.labor_coefficients {
-            labor_of.entry(row.process_id).or_insert(row);
+        for row in labour {
+            labor_of
+                .entry(row.process_id)
+                .or_insert_with(|| row.clone());
         }
         let mut inputs_of: BTreeMap<ProcessId, Vec<&InputOutputCoefficient>> = BTreeMap::new();
         for row in &catalog.input_coefficients {
@@ -660,6 +664,7 @@ pub(crate) fn extend(
     sites.dedup();
     let inventory = crate::production::planning_inventory(catalog, state, next_period)?;
     let nameplate = nameplates(catalog, state, &sites, next_period)?;
+    let labour = crate::technique::labour_rows(catalog, state)?;
     let period = state.period;
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         return Ok(extension);
@@ -674,7 +679,7 @@ pub(crate) fn extend(
         prices: input_prices(recurring, wage),
         inventory,
         nameplate,
-        tables: Tables::of(catalog, recurring, hours, wanted.procurement),
+        tables: Tables::of(catalog, (recurring, &labour), hours, wanted.procurement),
     };
     // The unpaid products of each site, in key order: `unpaid` is sorted by site first.
     let mut by_site: BTreeMap<SiteId, Vec<(StockKey, u64)>> = BTreeMap::new();

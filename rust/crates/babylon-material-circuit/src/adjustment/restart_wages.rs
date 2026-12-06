@@ -113,7 +113,7 @@ fn asks(
         .map(|row| ((row.site_id, row.unit_id), row.asked_hours))
         .collect();
     let labour = restart::all_by(
-        &catalog.labor_coefficients,
+        &crate::technique::labour_rows(catalog, &transition.state)?,
         |row| row.process_id,
         |row| (row.unit_id, row.quantity_per_batch),
     );

@@ -1552,10 +1552,14 @@ pub(crate) fn organizer_workplace_facts(
         .iter()
         .find(|row| row.process_id == process_id)
         .map_or(0, |receipt| receipt.produced_batches);
-    let labor = catalog
-        .labor_coefficients
-        .iter()
-        .find(|row| row.process_id == process_id)
+    // The hours of a batch at the step the process stood at through the period (PER-388).
+    let labor = babylon_material_circuit::technique::labour(catalog, opening, process_id)
+        .map_err(|error| match error {
+            babylon_material_circuit::MaterialCircuitError::Arithmetic => {
+                MaterialWorldError::Arithmetic
+            }
+            _ => MaterialWorldError::Wire,
+        })?
         .ok_or(MaterialWorldError::Wire)?;
     let (maintenance_enabled_batches, maintenance_consumed_batches, maintenance_expired_batches) =
         match (

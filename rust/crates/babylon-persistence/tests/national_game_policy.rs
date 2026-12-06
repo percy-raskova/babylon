@@ -5,9 +5,9 @@ use babylon_material_circuit::WantTier;
 use babylon_material_circuit::{CommodityKind, HouseholdNeedBasis, ServiceStage};
 use babylon_persistence::national_economy;
 use babylon_persistence::national_economy::{
-    GameHandling, GameLuxuryScale, GameMachines, GameMapBasis, GamePlaceGrant, GameProcurement,
-    GameProfileWage, GameProgramRecipients, GameProgramTerms, GameWages, NationalGamePolicy,
-    NationalGamePolicyError, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameHandling, GameLuxuryScale, GameMachines, GameMapBasis, GameMechanization, GamePlaceGrant,
+    GameProcurement, GameProfileWage, GameProgramRecipients, GameProgramTerms, GameWages,
+    NationalGamePolicy, NationalGamePolicyError, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use babylon_persistence::national_household_allocation::HouseholdBudgetKey;
 use std::collections::{BTreeMap, BTreeSet};
@@ -1893,6 +1893,90 @@ fn the_economy_adjustment_setting_is_off_unless_the_defines_turn_it_on() {
             NationalGamePolicyError::Profile("economy_adjustment".to_owned()),
         );
     }
+}
+
+const MECHANIZATION: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../content/scenarios/national-rebuilt/mechanization.toml"
+));
+
+/// PER-388: mechanization on reinvestment is admitted only with its switch and its table together, the switch
+/// under `[economy_adjustment]` and the table the side file `mechanization.toml`, both of the rebuilt country.
+#[test]
+fn mechanization_is_admitted_only_with_the_switch() {
+    let adjusted =
+        |switch: &str| format!("{TWELVE}\n[economy_adjustment]\nenabled = true\n{switch}");
+    let designed = GameMechanization {
+        hours_cut_bps: 1_000,
+        cost_cut_bps: 200,
+        unlock_share_bps: 1_000,
+        floor_hours_bps: 2_500,
+    };
+    let on = format!(
+        "{}\n{MECHANIZATION}",
+        adjusted("mechanize_on_reinvest = true\n")
+    );
+    assert_eq!(
+        NationalGamePolicy::parse(&on)
+            .expect("the switch and its table parse")
+            .mechanization,
+        Some(designed)
+    );
+    for shipped in [SOURCE, TWELVE] {
+        assert_eq!(
+            NationalGamePolicy::parse(shipped)
+                .expect("national policy")
+                .mechanization,
+            None
+        );
+    }
+    let off = adjusted("mechanize_on_reinvest = false\n");
+    assert_eq!(
+        NationalGamePolicy::parse(&off)
+            .expect("the switch off parses")
+            .mechanization,
+        None
+    );
+    let refused = NationalGamePolicyError::Profile("mechanization".to_owned());
+    // The switch without its table, and the table without the switch, absent or off.
+    expect_error_on(&adjusted("mechanize_on_reinvest = true\n"), refused.clone());
+    expect_error_on(
+        &format!("{}\n{MECHANIZATION}", adjusted("")),
+        refused.clone(),
+    );
+    expect_error_on(&format!("{off}\n{MECHANIZATION}"), refused.clone());
+    expect_error_on(&format!("{TWELVE}\n{MECHANIZATION}"), refused.clone());
+    // A table that is not Designed, or whose terms leave their bounds.
+    let table = |old: &str, new: &str| {
+        format!(
+            "{}\n{}",
+            adjusted("mechanize_on_reinvest = true\n"),
+            replace_once(MECHANIZATION, old, new)
+        )
+    };
+    expect_error_on(
+        &table(
+            "evidence_class = \"Designed\"",
+            "evidence_class = \"Observed\"",
+        ),
+        NationalGamePolicyError::Evidence,
+    );
+    for (key, written) in [
+        ("hours_cut_bps = 1000", "hours_cut_bps = 0"),
+        ("hours_cut_bps = 1000", "hours_cut_bps = 10000"),
+        ("floor_hours_bps = 2500", "floor_hours_bps = 0"),
+        ("floor_hours_bps = 2500", "floor_hours_bps = 10000"),
+        ("cost_cut_bps = 200", "cost_cut_bps = 0"),
+        ("cost_cut_bps = 200", "cost_cut_bps = 1000"),
+        ("unlock_share_bps = 1000", "unlock_share_bps = 0"),
+        ("unlock_share_bps = 1000", "unlock_share_bps = 10001"),
+    ] {
+        expect_error_on(&table(key, written), refused.clone());
+    }
+    assert!(
+        NationalGamePolicy::parse(&format!("{on}cut = 1\n")).is_err(),
+        "an unknown key in the table refuses"
+    );
 }
 
 /// ADR342: the class hypergraph is one campaign setting, off unless the defines turn it on.

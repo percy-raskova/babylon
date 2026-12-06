@@ -25,9 +25,10 @@ use super::standing::{StopHold, WorkplaceStanding, WorkplaceStandingRow};
 use crate::custom::SharedCustom;
 use crate::{
     AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
-    HistoricalCostBook, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    MaterialCircuitTransition, MonetaryBook, MonetaryCircuit, MoneyTransferReceipt, PricePolicy,
-    ProcessId, PublicTransferTreatment, RecurringEconomy, ServiceInputPolicy, SiteId, UnitId,
+    HistoricalCostBook, LaborCoefficient, MaterialCatalog, MaterialCircuitError,
+    MaterialCircuitState, MaterialCircuitTransition, MonetaryBook, MonetaryCircuit,
+    MoneyTransferReceipt, PricePolicy, ProcessId, PublicTransferTreatment, RecurringEconomy,
+    ServiceInputPolicy, SiteId, UnitId,
 };
 
 type Result<T> = StdResult<T, MaterialCircuitError>;
@@ -304,7 +305,13 @@ pub(super) struct PlantTables {
 }
 
 impl PlantTables {
-    fn of(catalog: &MaterialCatalog, recurring: &RecurringEconomy) -> Self {
+    /// The tables of a catalog and a recurring economy, with `labour` the catalog's labour rows at the steps their
+    /// processes stand at (PER-388).
+    fn of(
+        catalog: &MaterialCatalog,
+        recurring: &RecurringEconomy,
+        labour: &[LaborCoefficient],
+    ) -> Self {
         let policy = catalog.market_clearing.as_ref();
         Self {
             suppliers: all_by(
@@ -324,11 +331,7 @@ impl PlantTables {
                 |row| row.process_id,
                 |row| row.planned_batches,
             ),
-            labor: all_by(
-                &catalog.labor_coefficients,
-                |row| row.process_id,
-                |row| row.quantity_per_batch,
-            ),
+            labor: all_by(labour, |row| row.process_id, |row| row.quantity_per_batch),
             inputs: all_by(
                 &catalog.input_coefficients,
                 |row| row.process_id,
@@ -539,7 +542,11 @@ impl CloseTables {
         let (economy, recurring) = economy_of(&transition.state)?;
         Ok(Self {
             offers: OfferTables::of(recurring),
-            plant: PlantTables::of(catalog, recurring),
+            plant: PlantTables::of(
+                catalog,
+                recurring,
+                &crate::technique::labour_rows(catalog, &transition.state)?,
+            ),
             period: PeriodTables::of(transition),
             ledger: LedgerTables::of(&transition.state, economy)?,
         })
@@ -1732,6 +1739,9 @@ mod tests {
                     merchants_plan_room: false,
                     merchants_plan_held_back: false,
                     equipment_ordered_ahead: false,
+                    mechanize_on_reinvest: false,
+                    mechanization: Vec::new(),
+                    mechanization_industries: Vec::new(),
                     services_follow_hours_worked: false,
                     services_serve_workplaces_first: false,
                     bills_between_businesses: false,
@@ -1939,7 +1949,7 @@ mod tests {
                 unit_id: unit(),
                 quantity_per_batch: 1,
             });
-            definition.labor_coefficients.push(crate::LaborCoefficient {
+            definition.labor_coefficients.push(LaborCoefficient {
                 process_id: process(),
                 unit_id: hours(),
                 quantity_per_batch: 1,
@@ -2037,7 +2047,7 @@ mod tests {
                 unit_id: unit(),
                 quantity_per_batch: 1,
             });
-            definition.labor_coefficients.push(crate::LaborCoefficient {
+            definition.labor_coefficients.push(LaborCoefficient {
                 process_id: ProcessId::from_bytes([51; 32]),
                 unit_id: hours(),
                 quantity_per_batch: 1,
@@ -2674,7 +2684,7 @@ mod tests {
                 unit_id: unit(),
                 quantity_per_batch: 1,
             });
-            definition.labor_coefficients.push(crate::LaborCoefficient {
+            definition.labor_coefficients.push(LaborCoefficient {
                 process_id: process,
                 unit_id: hours(),
                 quantity_per_batch: 2,

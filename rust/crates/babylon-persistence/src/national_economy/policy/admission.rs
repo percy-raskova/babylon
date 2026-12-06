@@ -5,8 +5,8 @@ use super::builder_keys::{
 use super::{
     GameCommodity, GameCreditPolicy, GameDependencyProfile, GameEquipmentPolicy,
     GameFinancialPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
-    GameHouseholdTimePolicy, GameJourneyTiming, GameMachines, GameMarketPolicy, GameNeed,
-    GameOwnershipClaim, GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile,
+    GameHouseholdTimePolicy, GameJourneyTiming, GameMachines, GameMarketPolicy, GameMechanization,
+    GameNeed, GameOwnershipClaim, GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile,
     GameProfileWage, GameRecipe, GameServiceReach, GameWages, InitialAgeDistribution,
     NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer, MAX_POLICY_BYTES,
     MAX_POLICY_BYTES_SCHEMA_8,
@@ -77,6 +77,7 @@ struct RawPolicy {
     abroad: Option<RawAbroad>,
     credit: Option<RawCredit>,
     economy_adjustment: Option<RawEconomyAdjustment>,
+    mechanization: Option<RawMechanization>,
     counterpart: BTreeMap<String, RawProfile>,
     dependency: RawDependency,
 }
@@ -489,15 +490,17 @@ impl From<RawCredit> for GameCreditPolicy {
     }
 }
 
-/// The `[economy_adjustment]` table as written (PER-371): the one campaign setting of the adjusted economy.
+/// The `[economy_adjustment]` table as written (PER-371): the one campaign setting of the adjusted economy, and
+/// the experiment switch of mechanization on reinvestment (PER-388), absent in the shipped game.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawEconomyAdjustment {
     enabled: bool,
+    mechanize_on_reinvest: Option<bool>,
 }
 
 /// Whether the adjusted economy is asked for: the table is admitted under schema 8 only.
-fn economy_adjustment(raw: Option<RawEconomyAdjustment>, trades: TradeSet) -> Result<bool, Error> {
+fn economy_adjustment(raw: Option<&RawEconomyAdjustment>, trades: TradeSet) -> Result<bool, Error> {
     let Some(raw) = raw else {
         return Ok(false);
     };
@@ -505,6 +508,54 @@ fn economy_adjustment(raw: Option<RawEconomyAdjustment>, trades: TradeSet) -> Re
         return Err(Error::Profile("economy_adjustment".to_owned()));
     }
     Ok(raw.enabled)
+}
+
+/// The `[mechanization]` table as written (PER-388): the side file `mechanization.toml` of the rebuilt country.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawMechanization {
+    evidence_class: String,
+    hours_cut_bps: u16,
+    cost_cut_bps: u16,
+    unlock_share_bps: u16,
+    floor_hours_bps: u16,
+}
+
+/// The terms of mechanization on reinvestment: `Some` exactly where the switch of `[economy_adjustment]` is on
+/// (a table admitted under schema 8 only), with its table `Designed`, its hours cut and its floor above 0 and under
+/// 10,000, its cost cut above 0 and under the hours cut, and its unlock share 1 to 10,000.
+///
+/// # Errors
+/// `Profile("mechanization")` for the switch without its table, the table without the switch, or a term out of
+/// its bounds; `Evidence` for a table that is not `Designed`.
+fn mechanization(
+    raw: Option<RawMechanization>,
+    adjustment: Option<&RawEconomyAdjustment>,
+) -> Result<Option<GameMechanization>, Error> {
+    let refused = || Error::Profile("mechanization".to_owned());
+    let switch = adjustment.and_then(|table| table.mechanize_on_reinvest) == Some(true);
+    let raw = match (raw, switch) {
+        (None, false) => return Ok(None),
+        (Some(raw), true) => raw,
+        _ => return Err(refused()),
+    };
+    if raw.evidence_class != "Designed" {
+        return Err(Error::Evidence);
+    }
+    let within = |bps: u16| (1..10_000).contains(&bps);
+    if !within(raw.hours_cut_bps)
+        || !within(raw.floor_hours_bps)
+        || !(1..raw.hours_cut_bps).contains(&raw.cost_cut_bps)
+        || !(1..=10_000).contains(&raw.unlock_share_bps)
+    {
+        return Err(refused());
+    }
+    Ok(Some(GameMechanization {
+        hours_cut_bps: raw.hours_cut_bps,
+        cost_cut_bps: raw.cost_cut_bps,
+        unlock_share_bps: raw.unlock_share_bps,
+        floor_hours_bps: raw.floor_hours_bps,
+    }))
 }
 
 /// The most makers a process may be given a way to.
@@ -666,7 +717,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         periphery_technique,
         abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         credit: raw.credit.map(GameCreditPolicy::from).unwrap_or_default(),
-        economy_adjustment: economy_adjustment(raw.economy_adjustment.take(), trades)?,
+        economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
+        mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         map_basis: keys.map_basis,
         counterparts,
         dependency,
@@ -758,19 +810,24 @@ fn companies(
         .map_err(|_| Error::Shape)
 }
 
+/// The `[county_review]` table admitted, checked against the organizer's hearing where it is written.
+fn county_review(
+    raw: Option<RawCountyReview>,
+    organizer: &GameOrganizerPolicy,
+) -> Result<Option<GameCountyReviewPolicy>, Error> {
+    let terms = raw.map(RawCountyReview::admit).transpose()?;
+    if let Some(terms) = &terms {
+        validate_county_review(terms, organizer)?;
+    }
+    Ok(terms)
+}
+
 /// The review's county and its two body labels repeat the hearing's and the local partner's; the
 /// capture reads the names from those, so a table that disagrees with them is refused here.
 /// The organizer's, the county review's and the aid's terms checked; the county review's admitted.
 fn review_and_aid(raw: &mut RawPolicy) -> Result<Option<GameCountyReviewPolicy>, Error> {
     validate_organizer(&raw.organizer)?;
-    let terms = raw
-        .county_review
-        .take()
-        .map(RawCountyReview::admit)
-        .transpose()?;
-    if let Some(terms) = &terms {
-        validate_county_review(terms, &raw.organizer)?;
-    }
+    let terms = county_review(raw.county_review.take(), &raw.organizer)?;
     validate_aid(&raw.aid)?;
     Ok(terms)
 }

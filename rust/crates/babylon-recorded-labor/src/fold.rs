@@ -174,6 +174,7 @@ pub fn fold_period(
     circulation::freight_arrivals(&mut frame, view)?;
     production::execute(&mut frame, catalog, view)?;
     auxiliary::maintenance_and_installation(&mut frame, catalog, view)?;
+    auxiliary::remeasure_stepped(&mut frame, catalog, view)?;
     circulation::outbound(&mut frame, catalog, view)?;
     auxiliary::aid_dispatch(&mut frame, catalog, view)?;
     circulation::consume(&mut frame, view)?;

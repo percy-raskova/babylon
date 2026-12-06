@@ -123,7 +123,7 @@ pub(crate) fn of_sites(
         .iter()
         .map(|row| (row.process_id, row.site_id))
         .collect();
-    for row in &catalog.labor_coefficients {
+    for row in crate::technique::labour_rows(catalog, state)?.iter() {
         let Some(&site) = sites.get(&row.process_id) else {
             continue;
         };

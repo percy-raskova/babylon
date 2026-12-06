@@ -35,6 +35,8 @@ const REBUILT: &[u8] =
     include_bytes!("../../../../content/scenarios/national-rebuilt/defines.toml");
 const OPENING_CUSTOM: &[u8] =
     include_bytes!("../../../../content/scenarios/national-rebuilt/opening-custom.toml");
+const MECHANIZATION: &[u8] =
+    include_bytes!("../../../../content/scenarios/national-rebuilt/mechanization.toml");
 
 const HOUR: u128 = 1_000_000;
 
@@ -44,6 +46,10 @@ fn capture(which: &str) -> CapturedEconomicCatalog {
         text.push(b'\n');
         text.extend_from_slice(OPENING_CUSTOM);
         text.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
+        if mechanize_from_env() {
+            text.extend_from_slice(b"mechanize_on_reinvest = true\n\n");
+            text.extend_from_slice(MECHANIZATION);
+        }
         let input = economic_catalog::national_catalog_input_for(&text)
             .expect("the defines, the side file and the setting parse");
         let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1205_0394));
@@ -311,6 +317,26 @@ fn defines_from_env() -> String {
     }
 }
 
+/// `PROFIT_MECHANIZE=1` turns on mechanization on reinvestment (PER-388) in the mended country.
+fn mechanize_from_env() -> bool {
+    std::env::var("PROFIT_MECHANIZE").as_deref() == Ok("1")
+}
+
+/// The processes standing past step 0, the steps they stand at in all, and those with a step pending.
+fn steps(live: &MaterialReplaySession<HypergraphStore>) -> (usize, u64, usize) {
+    let rows = &live
+        .material()
+        .state()
+        .capacity_reservations
+        .equipment
+        .techniques;
+    (
+        rows.iter().filter(|row| row.step > 0).count(),
+        rows.iter().map(|row| u64::from(row.step)).sum(),
+        rows.iter().filter(|row| row.pending).count(),
+    )
+}
+
 fn periods_from_env(default: u64) -> u64 {
     std::env::var("PROFIT_PERIODS")
         .ok()
@@ -351,15 +377,20 @@ fn run(periods: u64) -> Run {
     for _ in 0..periods {
         let period = advance(&mut live, &mut reading);
         let summed = sum(&labels, &period);
+        let (stepped, steps_taken, pending) = steps(&live);
         eprintln!(
-            "profit rate: closed period {} r_capital(world) {}",
+            "profit rate: closed period {} r_capital(world) {} stepped {stepped} steps {steps_taken} pending {pending}",
             period.period,
             rate(summed.world.profit_rate_on_capital())
         );
         read.push((period, summed));
     }
     Run {
-        tag: format!("tick-{which}"),
+        tag: if mechanize_from_env() {
+            format!("tick-{which}-mechanized")
+        } else {
+            format!("tick-{which}")
+        },
         head,
         periods: read,
     }

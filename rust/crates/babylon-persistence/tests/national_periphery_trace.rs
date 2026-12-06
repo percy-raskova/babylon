@@ -271,6 +271,56 @@ fn buyer_lines(out: &mut String, period: u64, x: &MaterialTickReceipts, r: &Regi
         e[2] += p.target_stock;
         e[3] += p.on_hand;
     }
+    let mut equipment: BTreeMap<String, [u64; 7]> = BTreeMap::new();
+    for i in &x.investment {
+        if !r.sites.contains_key(&i.supplier_site_id) {
+            continue;
+        }
+        let buyer = r
+            .everywhere
+            .get(&i.site_id)
+            .cloned()
+            .unwrap_or_else(|| "?".into());
+        let e = equipment.entry(buyer).or_default();
+        e[0] += i.installed_units;
+        e[1] += i.pending_units;
+        e[2] += i.outstanding_inbound_units;
+        e[3] += i.replacement_requested_units;
+        e[4] += i.expansion_requested_units;
+        e[5] += i.admitted_units;
+        e[6] += i.captured_plan_batches;
+    }
+    for (buyer, [installed, pending, inbound, replace, expand, admitted, plan]) in equipment {
+        let _ = writeln!(
+            out,
+            "P{period} equipment buyer {buyer:<44} installed {installed:>12} pending {pending:>12} inbound {inbound:>12} replace {replace:>10} expand {expand:>10} admitted {admitted:>10} plan {plan:>12}"
+        );
+    }
+    let mut services: BTreeMap<(String, String), [u64; 3]> = BTreeMap::new();
+    for o in &x.service_performance {
+        let Some(provider) = r.sites.get(&o.provider_site_id) else {
+            continue;
+        };
+        let buyer = match o.buyer {
+            AccountId::Site(site) => r
+                .everywhere
+                .get(&site)
+                .cloned()
+                .unwrap_or_else(|| "?".into()),
+            AccountId::Household(h) if r.households.contains(&h) => "region households".into(),
+            other => format!("{other:?}").chars().take(24).collect(),
+        };
+        let e = services.entry((provider.clone(), buyer)).or_default();
+        e[0] += o.requested_quantity;
+        e[1] += o.admitted_quantity;
+        e[2] += o.performed_quantity;
+    }
+    for ((provider, buyer), [requested, admitted, performed]) in services {
+        let _ = writeln!(
+            out,
+            "P{period} service buyer {provider:<22} {buyer:<44} requested {requested:>14} admitted {admitted:>14} performed {performed:>14}"
+        );
+    }
     for ((good, buyer), [desired, admitted, target, on_hand]) in rows {
         let _ = writeln!(
             out,

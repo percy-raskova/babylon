@@ -13,12 +13,14 @@ use crate::economic_catalog::{
     HouseholdNeedCoefficient, HouseholdTemplate, HouseholdTemplateId, RecipeTemplate,
     RecipeTemplateId,
 };
-use crate::national_economy::{GameNeed, GameProfile, GameProfileWage, NationalGamePolicy};
+use crate::national_economy::{
+    GameNeed, GamePeripheryTechnique, GameProfile, GameProfileWage, NationalGamePolicy,
+};
 use crate::national_trade_pay::NationalTradePayReference;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
-use babylon_material_circuit::HouseholdKind;
+use babylon_material_circuit::{HouseholdKind, HouseholdNeedBasis};
 use std::collections::BTreeMap;
 
 /// Each periphery region's technique, worked out once when the opening starts.
@@ -46,27 +48,87 @@ pub(super) fn household_template(region: ForeignCounterpart) -> HouseholdTemplat
     HouseholdTemplateId(PERIPHERY_HOUSEHOLD_OFFSET + u16::from(region as u8))
 }
 
+/// The divisor a periphery region's factor lowers a good of `weight` by: `10^6 + (factor - 10^6) x weight / 10,000`.
+fn lowering_divisor(factor: u128, weight: u16) -> u128 {
+    PPM + factor.saturating_sub(PPM) * u128::from(weight) / 10_000
+}
+
 /// A need per head in a periphery region: the core's over the need's part of the region's factor,
 /// `round(units x 10^6 / f)` with `f = 10^6 + (factor - 10^6) x weight / 10,000`, never under one unit.
 fn periphery_need(units: u64, factor: u128, weight: u16) -> Result<u64> {
-    let divisor = PPM + factor.saturating_sub(PPM) * u128::from(weight) / 10_000;
+    let divisor = lowering_divisor(factor, weight);
     let scaled = (u128::from(units) * PPM + divisor / 2) / divisor;
     u64::try_from(scaled.max(1)).map_err(|_| NationalOpeningError::Arithmetic)
 }
 
-/// A household need per basis at a place: the core's, or for an ordinary household of a periphery region the
-/// core's lowered by the need's weight of the region's factor. Every rule that sizes a household's needs (its
-/// template, its opening pantry and cash, its purchase rows, its shop's stock and hours) reads it here.
+/// A household need's basis and units per basis at a place: the core's, or for an ordinary household of a
+/// periphery region the core's lowered by the need's weight of the region's factor (`periphery_row`). Every
+/// rule that sizes a household's needs (its template, its opening pantry and cash, its purchase rows, its shop's
+/// stock and hours) reads it here, and counts the household's persons or households by the basis it returns.
 ///
 /// # Errors
-/// `Arithmetic` on overflow.
-pub(super) fn need_units(
+/// `Policy` for a region with no profile; `Arithmetic` on overflow.
+pub(super) fn need_row(
     builder: &Builder<'_>,
     location: EconomicLocation,
     kind: HouseholdKind,
     need: &GameNeed,
-) -> Result<u64> {
-    basket_units(builder, location, kind, &need.key, need.units_per_basis)
+) -> Result<(HouseholdNeedBasis, u64)> {
+    let policy = builder.policy;
+    let (Some(technique), Some(region), HouseholdKind::Ordinary) = (
+        &policy.periphery_technique,
+        periphery_region(policy, location),
+        kind,
+    ) else {
+        return Ok((need.basis, need.units_per_basis));
+    };
+    let Some(&factor) = builder.periphery_hours.factor_ppm.get(&region) else {
+        return Ok((need.basis, need.units_per_basis));
+    };
+    periphery_row(policy, technique, region, factor, need)
+}
+
+/// A periphery region's row of a need: per head `periphery_need`, except a need per head that the lowering
+/// takes under one unit, which one unit a head would keep at the core's. That need is stated per household,
+/// `periphery_need` of its units times the region's profile's persons a household, so it falls with the factor as
+/// far as a whole unit a household allows (public provision, one unit a head, is the one such need of the rebuilt
+/// scenario).
+fn periphery_row(
+    policy: &NationalGamePolicy,
+    technique: &GamePeripheryTechnique,
+    region: ForeignCounterpart,
+    factor: u128,
+    need: &GameNeed,
+) -> Result<(HouseholdNeedBasis, u64)> {
+    let weight = technique
+        .need_weight
+        .get(&need.key)
+        .copied()
+        .unwrap_or(10_000);
+    let divisor = lowering_divisor(factor, weight);
+    if need.basis != HouseholdNeedBasis::Persons
+        || u128::from(need.units_per_basis) * PPM >= divisor
+    {
+        return Ok((
+            need.basis,
+            periphery_need(need.units_per_basis, factor, weight)?,
+        ));
+    }
+    let size = policy
+        .counterparts
+        .get(&region)
+        .ok_or(NationalOpeningError::Policy)?
+        .persons_per_household;
+    Ok((
+        HouseholdNeedBasis::Households,
+        periphery_need(
+            need.units_per_basis
+                .checked_mul(size)
+                .ok_or(NationalOpeningError::Arithmetic)?,
+            factor,
+            weight,
+        )?,
+    ))
 }
 
 /// Units per basis of a good in a household's basket, need or want, at a place: the core's `units`, or for
@@ -138,13 +200,11 @@ pub(super) fn periphery_households(
             .iter()
             .zip(core)
             .map(|(need, coefficient)| {
-                let weight = technique
-                    .need_weight
-                    .get(&need.key)
-                    .copied()
-                    .unwrap_or(10_000);
+                let (basis, units_per_basis) =
+                    periphery_row(policy, technique, region, factor, need)?;
                 Ok(HouseholdNeedCoefficient {
-                    units_per_basis: periphery_need(coefficient.units_per_basis, factor, weight)?,
+                    basis,
+                    units_per_basis,
                     ..coefficient.clone()
                 })
             })
@@ -322,6 +382,34 @@ fn own_hours(
     ))
 }
 
+/// How far a periphery workplace's technique lowers what a worker carries: its hours a batch over the core's, as
+/// `(core, own)`; for a trade with no recipe (distribution and transport), the region's calibrated average factor.
+/// `None` at a core place, where nothing is calibrated, or where the own hours are not above the core's.
+///
+/// # Errors
+/// `Policy` for a recipe with no hours.
+fn lowering(
+    builder: &Builder<'_>,
+    function: EconomicFunction,
+    location: EconomicLocation,
+) -> Result<Option<(u128, u128)>> {
+    let Some(region) = periphery_region(builder.policy, location) else {
+        return Ok(None);
+    };
+    let (by, over) = if builder.policy.recipes.contains_key(&function) {
+        (
+            u128::from(core_hours(builder.policy, function)?),
+            u128::from(hours(builder, function, location)?),
+        )
+    } else {
+        match builder.periphery_hours.factor_ppm.get(&region) {
+            Some(factor) => (PPM, *factor),
+            None => return Ok(None),
+        }
+    };
+    Ok((by < over).then_some((by, over)))
+}
+
 /// A periphery workplace's wage an hour: the data's lowered by its hours a batch over the core's, so its wage bill
 /// a batch is the core technique's; for a trade with no recipe (distribution and transport), lowered by the
 /// region's calibrated average factor. A core place's wage unchanged. At least one millionth.
@@ -334,23 +422,9 @@ pub(super) fn periphery_wage(
     location: EconomicLocation,
     wage: Currency,
 ) -> Result<Currency> {
-    let Some(region) = periphery_region(builder.policy, location) else {
+    let Some((by, over)) = lowering(builder, function, location)? else {
         return Ok(wage);
     };
-    let (by, over) = if builder.policy.recipes.contains_key(&function) {
-        (
-            u128::from(core_hours(builder.policy, function)?),
-            u128::from(hours(builder, function, location)?),
-        )
-    } else {
-        match builder.periphery_hours.factor_ppm.get(&region) {
-            Some(factor) => (PPM, *factor),
-            None => return Ok(wage),
-        }
-    };
-    if by >= over {
-        return Ok(wage);
-    }
     let lowered = u128::try_from(wage.micro_units())
         .map_err(|_| NationalOpeningError::Arithmetic)?
         .checked_mul(by)
@@ -361,6 +435,33 @@ pub(super) fn periphery_wage(
             .map_err(|_| NationalOpeningError::Arithmetic)?
             .max(1),
     ))
+}
+
+/// A periphery workplace's machines when machines are counted by workers: the core's for its workers lowered by
+/// the same factor as its wage, so its machines a batch are the core technique's and its workers each work fewer
+/// (a less machine-heavy technique). Without it a periphery region opens with the core's machines a worker while
+/// its makers of machines make a batch in more hours, so replacing them asks more machines than it can make. A
+/// core place's machines unchanged; at least one where the core's count has any.
+///
+/// # Errors
+/// `Policy` for a recipe with no hours; `Arithmetic` on overflow.
+pub(super) fn periphery_machines(
+    builder: &Builder<'_>,
+    function: EconomicFunction,
+    location: EconomicLocation,
+    machines: u64,
+) -> Result<u64> {
+    let Some((by, over)) = lowering(builder, function, location)? else {
+        return Ok(machines);
+    };
+    if machines == 0 {
+        return Ok(0);
+    }
+    let lowered = u128::from(machines)
+        .checked_mul(by)
+        .ok_or(NationalOpeningError::Arithmetic)?
+        .div_ceil(over);
+    u64::try_from(lowered).map_err(|_| NationalOpeningError::Arithmetic)
 }
 
 /// The recipe a workplace of the trade in the place is installed on.
@@ -411,4 +512,28 @@ pub(super) fn periphery_templates(
         }
     }
     Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{lowering_divisor, periphery_need, PPM};
+
+    #[test]
+    fn a_need_falls_by_its_weight_of_the_factor_and_keeps_one_unit() {
+        // A factor of 3.5: a need of full weight falls by 3.5, of half weight by 2.25, of none not at all.
+        let factor = 3_500_000;
+        assert_eq!(lowering_divisor(factor, 10_000), 3_500_000);
+        assert_eq!(lowering_divisor(factor, 5_000), 2_250_000);
+        assert_eq!(lowering_divisor(factor, 0), PPM);
+        assert_eq!(periphery_need(28, factor, 10_000), Ok(8));
+        assert_eq!(periphery_need(28, factor, 5_000), Ok(12));
+        assert_eq!(periphery_need(28, factor, 0), Ok(28));
+        // One unit a head cannot fall per head: it keeps one, so it is stated per household instead.
+        assert_eq!(periphery_need(1, factor, 10_000), Ok(1));
+        // Per household of four: 4 / 3.5 rounds to 1, a quarter of a unit a head; of seven, 2.
+        assert_eq!(periphery_need(4, factor, 10_000), Ok(1));
+        assert_eq!(periphery_need(7, factor, 10_000), Ok(2));
+        // A factor under the core's lowers nothing.
+        assert_eq!(periphery_need(28, PPM / 2, 10_000), Ok(28));
+    }
 }

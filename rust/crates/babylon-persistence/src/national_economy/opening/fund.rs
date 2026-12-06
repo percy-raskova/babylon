@@ -407,17 +407,16 @@ pub(super) fn needs_cost(
     let collective = household.kind == HouseholdKind::CollectiveResidence;
     let mut cost = Currency::from_micro_units(0);
     for need in &builder.policy.household_needs {
-        if collective && need.basis == HouseholdNeedBasis::Households {
+        let (basis, per) =
+            super::technique::need_row(builder, household.location, household.kind, need)?;
+        if collective && basis == HouseholdNeedBasis::Households {
             continue;
         }
-        let count = match need.basis {
+        let count = match basis {
             HouseholdNeedBasis::Persons => household.persons,
             HouseholdNeedBasis::Households => household.households,
         };
-        let units = super::quantity(
-            count,
-            super::technique::need_units(builder, household.location, household.kind, need)?,
-        )?;
+        let units = super::quantity(count, per)?;
         let good = builder.commodity(&need.key)?;
         let rows = purchases(builder)?
             .get(&(household.principal_id, good.good_id, good.unit_id))

@@ -221,18 +221,17 @@ pub(super) fn household_identity(
     let mut stock = vec![];
     let mut period_needs_cost = Currency::from_micro_units(0);
     for need in &builder.policy.household_needs {
-        if kind == HouseholdKind::CollectiveResidence
-            && need.basis == HouseholdNeedBasis::Households
-        {
+        let (basis, per) = super::technique::need_row(builder, location, kind, need)?;
+        if kind == HouseholdKind::CollectiveResidence && basis == HouseholdNeedBasis::Households {
             continue;
         }
         let good = builder.commodity(&need.key)?;
         let units = super::quantity(
-            match need.basis {
+            match basis {
                 HouseholdNeedBasis::Persons => persons,
                 HouseholdNeedBasis::Households => households,
             },
-            super::technique::need_units(builder, location, kind, need)?,
+            per,
         )?;
         let price = good
             .price

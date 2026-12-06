@@ -423,11 +423,11 @@ fn retail_hours(builder: &Builder<'_>, accounts: &[usize]) -> Result<u64> {
     for need in &policy.household_needs {
         for &index in accounts {
             let row = &builder.opening.households[index];
-            let count = match need.basis {
+            let (basis, per) = super::technique::need_row(builder, row.location, row.kind, need)?;
+            let count = match basis {
                 HouseholdNeedBasis::Persons => row.persons,
                 HouseholdNeedBasis::Households => row.households,
             };
-            let per = super::technique::need_units(builder, row.location, row.kind, need)?;
             add(&need.key, super::quantity(count, per)?)?;
         }
     }
@@ -508,17 +508,12 @@ pub(super) fn purchases(
         Ok(())
     };
     for need in &builder.policy.household_needs {
-        if collective && need.basis == HouseholdNeedBasis::Households {
+        let (basis, per) =
+            super::technique::need_row(builder, household.location, household.kind, need)?;
+        if collective && basis == HouseholdNeedBasis::Households {
             continue;
         }
-        add(
-            &need.key,
-            super::quantity(
-                count(need.basis),
-                super::technique::need_units(builder, household.location, household.kind, need)?,
-            )?,
-            0,
-        )?;
+        add(&need.key, super::quantity(count(basis), per)?, 0)?;
     }
     for want in &builder.policy.household_wants {
         if collective && want.basis == HouseholdNeedBasis::Households {

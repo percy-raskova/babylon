@@ -65,6 +65,8 @@ pub struct WorldPeriod {
     pub counties_at_work: u64,
     /// Each workplace's hours worked, wages accrued and output at its opening price.
     pub by_site: BTreeMap<SiteId, (u128, i128, i128)>,
+    /// (the counties' selling trade, buyer's economy abroad) -> paid at delivery.
+    pub exports: BTreeMap<(&'static str, usize), i128>,
 }
 
 /// Who and where, read once from the opening; and what is carried between closes.
@@ -295,6 +297,7 @@ impl World {
                         }
                         _ => 0,
                     };
+                    self.export(&mut p, to, (a, b), amount);
                     let row = p.sales.entry((a, b)).or_default();
                     row.0 += amount;
                     row.1 += hours;
@@ -310,6 +313,22 @@ impl World {
         }
         self.note(after);
         self.periods.push(p);
+    }
+}
+
+impl World {
+    /// A delivery a counties' workplace sold abroad, by its trade and the buyer's economy.
+    fn export(
+        &self,
+        p: &mut WorldPeriod,
+        seller: AccountId,
+        (buyer, at): (usize, usize),
+        paid: i128,
+    ) {
+        if let (AccountId::Site(site), true) = (seller, at == COUNTIES && buyer != COUNTIES) {
+            let trade = self.functions.get(&site).copied().unwrap_or("?");
+            *p.exports.entry((trade, buyer)).or_default() += paid;
+        }
     }
 }
 
@@ -533,6 +552,7 @@ pub fn report(world: &World, tag: &str) -> String {
     exchange_lines(&mut out, tag, world);
     summary_lines(&mut out, tag, world);
     trade_lines(&mut out, tag, world);
+    county_trade_lines(&mut out, tag, world);
     out
 }
 
@@ -554,6 +574,46 @@ fn by_site(
         found.entry(*site).or_default().2 += o;
     }
     found
+}
+
+/// The counties' hours, wages and output by trade in each of the first eight periods, summed over their
+/// workplaces.
+fn county_trade_lines(out: &mut String, tag: &str, world: &World) {
+    for p in world.periods.iter().take(8) {
+        let mut by_trade: BTreeMap<&str, (u128, i128, i128)> = BTreeMap::new();
+        for (site, (hours, wages, output)) in &p.by_site {
+            if world.sites.get(site).copied() != Some(COUNTIES) {
+                continue;
+            }
+            let row = by_trade
+                .entry(world.functions.get(site).copied().unwrap_or("?"))
+                .or_default();
+            row.0 += hours;
+            row.1 += wages;
+            row.2 += output;
+        }
+        for (trade, (hours, wages, output)) in by_trade {
+            let _ = writeln!(
+                out,
+                "CTRADE {tag} {} {:<24} hours {:>10}m wages {:>10} output {:>10}",
+                p.period,
+                trade,
+                hours / 1_000_000,
+                bn(wages),
+                bn(output),
+            );
+        }
+        for ((trade, buyer), paid) in &p.exports {
+            let _ = writeln!(
+                out,
+                "CEXPORT {tag} {} {:<24} -> {:<24} paid {:>10}",
+                p.period,
+                trade,
+                name(*buyer),
+                bn(*paid),
+            );
+        }
+    }
 }
 
 /// Each workplace abroad's hours, wages and output by trade in the first, second and last period, with its wages

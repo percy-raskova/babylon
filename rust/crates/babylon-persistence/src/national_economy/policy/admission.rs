@@ -424,6 +424,8 @@ struct RawPeripheryTechnique {
     need_weight: BTreeMap<String, u16>,
     #[serde(rename = "factor_cap_bps", default)]
     factor_cap: Option<u32>,
+    #[serde(default)]
+    tribute_follows_factor: bool,
 }
 
 /// The periphery technique: a threshold in 1..=10,000, a price distortion factor of 10,000 to 100,000 basis
@@ -470,6 +472,7 @@ fn periphery_technique(
         output_per_worker,
         need_weight: raw.need_weight,
         factor_cap: raw.factor_cap,
+        tribute_follows_factor: raw.tribute_follows_factor,
     }))
 }
 

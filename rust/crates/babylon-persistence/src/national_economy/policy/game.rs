@@ -204,6 +204,11 @@ pub struct GamePeripheryTechnique {
     /// experiment switch; a designed bound, not data): a region whose calibrated factor is above it works at it.
     /// `None` leaves every factor as calibrated.
     pub factor_cap: Option<u32>,
+    /// Whether the counties' owners hold a periphery workplace by the ownership table's share times the region's
+    /// hours factor (`tribute_follows_factor`, an experiment switch; designed, not data): BEA's book value counts
+    /// the claim in the periphery's dollars, and the factor turns it into the labour those dollars command, so the
+    /// deeper a region's super-exploitation the more of its workplaces' profit flows back to the core.
+    pub tribute_follows_factor: bool,
 }
 
 impl GamePeripheryTechnique {

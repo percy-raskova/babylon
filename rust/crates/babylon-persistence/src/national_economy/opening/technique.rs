@@ -445,6 +445,35 @@ pub(super) fn periphery_wage(
     ))
 }
 
+/// The share of a workplace at `issuer` that owners at `owner` hold, given the ownership table's `share`: with
+/// `tribute_follows_factor` (an experiment switch) a county's share of a periphery region's workplace is the
+/// table's times the region's calibrated factor, `share x factor / 10^6` (the deeper the region's
+/// super-exploitation, the more of its profit flows back to the core); every other share is the table's.
+pub(in crate::national_economy) fn tribute_share(
+    builder: &Builder<'_>,
+    issuer: EconomicLocation,
+    owner: EconomicLocation,
+    share: u64,
+) -> u64 {
+    let follows = builder
+        .policy
+        .periphery_technique
+        .as_ref()
+        .is_some_and(|technique| technique.tribute_follows_factor);
+    let (true, EconomicLocation::Foreign(region), EconomicLocation::County(_)) =
+        (follows, issuer, owner)
+    else {
+        return share;
+    };
+    builder
+        .periphery_hours
+        .factor_ppm
+        .get(&region)
+        .map_or(share, |factor| {
+            u64::try_from(u128::from(share) * factor / PPM).unwrap_or(u64::MAX)
+        })
+}
+
 /// A periphery workplace's machines when machines are counted by workers: the core's for its workers lowered by
 /// the same factor as its wage, so its machines a batch are the core technique's and its workers each work fewer
 /// (a less machine-heavy technique). Without it a periphery region opens with the core's machines a worker while

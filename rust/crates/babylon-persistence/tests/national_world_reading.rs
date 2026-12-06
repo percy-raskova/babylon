@@ -11,7 +11,9 @@
 //! (`support/abroad_ownership_bea_2024.toml`). `WORLD_BASKET=engel` adds the designed basket `PERIPHERY_NEEDS`
 //! to the periphery switch; without it every need per head falls with the region's whole factor.
 //! `WORLD_FOLLOWS_STAFF=on` (adjusted only) turns on the experiment switch `[economy_adjustment]
-//! equipment_follows_staff`; `WORLD_FACTOR_CAP=<bps>` bounds the periphery's factor (`factor_cap_bps`).
+//! equipment_follows_staff`; `WORLD_FACTOR_CAP=<bps>` bounds the periphery's factor (`factor_cap_bps`);
+//! `WORLD_TRIBUTE=on` turns on `tribute_follows_factor`. `WORLD_OWNERSHIP_SCALE`, `WORLD_OWNERSHIP_SCALE_OUT` and
+//! `WORLD_OWNERSHIP_SCALE_BY` scale the BEA table's shares (probes; see `ownership_scaled`).
 //!
 //! `cargo test --release -p babylon-persistence --test national_world_reading -- --ignored --nocapture`
 #[path = "support/world_reading.rs"]
@@ -32,6 +34,7 @@ use babylon_tick::material_replay::MaterialReplaySession;
 use babylon_tick::material_world::{self, PlaceMoves};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use uuid::Uuid;
 use world_reading::World;
 
@@ -71,20 +74,65 @@ india = 301
 sub_saharan_africa = 183
 ";
 
+/// A scale named by `var`, in hundredths (`250` is 2.5 times), 100 when unset.
+fn scale_var(var: &str) -> u32 {
+    std::env::var(var)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(100)
+}
+
+/// The BEA ownership table with the counties' shares of each region abroad times `inward` and owners abroad's
+/// shares of the counties times `outward`, both in hundredths (a probe of how much the profit flowing back
+/// carries the counties; `WORLD_OWNERSHIP_SCALE`, `WORLD_OWNERSHIP_SCALE_OUT`). `by` names a region's own inward
+/// scale in place of `inward`, as `china=280,india=800` (`WORLD_OWNERSHIP_SCALE_BY`).
+fn ownership_scaled(inward: u32, outward: u32, by: &str) -> Vec<u8> {
+    let text = std::str::from_utf8(OWNERSHIP_BEA).expect("the table is text");
+    let by: BTreeMap<&str, u32> = by
+        .split(',')
+        .filter_map(|pair| pair.split_once('='))
+        .map(|(region, scale)| (region, scale.parse().expect("a scale")))
+        .collect();
+    let mut scale = outward;
+    let mut out = String::new();
+    for line in text.lines() {
+        if let Some(issuer) = line.strip_prefix("issuer = ") {
+            scale = issuer
+                .trim_matches('"')
+                .strip_prefix("foreign:")
+                .map_or(outward, |region| by.get(region).copied().unwrap_or(inward));
+        }
+        if let Some(bps) = line.strip_prefix("share_bps = ") {
+            let bps: u32 = bps.parse().expect("a share");
+            let _ = writeln!(out, "share_bps = {}", bps * scale / 100);
+        } else {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out.into_bytes()
+}
+
 /// The periphery table, with `factor_cap_bps = cap` when a cap is named.
 fn periphery_capped(cap: Option<&str>) -> Vec<u8> {
-    let text = std::str::from_utf8(PERIPHERY).expect("the table is text");
-    cap.map_or_else(
-        || text.to_owned(),
-        |cap| {
-            text.replacen(
-                "price_distortion_bps = 18300\n",
-                &format!("price_distortion_bps = 18300\nfactor_cap_bps = {cap}\n"),
-                1,
-            )
-        },
-    )
-    .into_bytes()
+    periphery_table(cap, false)
+}
+
+/// The periphery table, with `factor_cap_bps = cap` when a cap is named and `tribute_follows_factor = true` when
+/// `tribute`.
+fn periphery_table(cap: Option<&str>, tribute: bool) -> Vec<u8> {
+    let mut extra = cap.map_or_else(String::new, |cap| format!("factor_cap_bps = {cap}\n"));
+    if tribute {
+        extra.push_str("tribute_follows_factor = true\n");
+    }
+    std::str::from_utf8(PERIPHERY)
+        .expect("the table is text")
+        .replacen(
+            "price_distortion_bps = 18300\n",
+            &format!("price_distortion_bps = 18300\n{extra}"),
+            1,
+        )
+        .into_bytes()
 }
 
 /// A designed basket for the periphery (PER-378), not data: how far each need per head falls with a region's
@@ -204,8 +252,9 @@ fn read_the_world_economy_by_economy_on_the_tick() {
     }
     let periphery = std::env::var("WORLD_PERIPHERY").is_ok_and(|v| v == "on");
     if periphery {
-        defines.extend_from_slice(&periphery_capped(
+        defines.extend_from_slice(&periphery_table(
             std::env::var("WORLD_FACTOR_CAP").ok().as_deref(),
+            std::env::var("WORLD_TRIBUTE").is_ok_and(|v| v == "on"),
         ));
         if std::env::var("WORLD_BASKET").is_ok_and(|v| v == "engel") {
             defines.extend_from_slice(PERIPHERY_NEEDS);
@@ -214,7 +263,11 @@ fn read_the_world_economy_by_economy_on_the_tick() {
     let ownership = std::env::var("WORLD_OWNERSHIP").unwrap_or_default();
     match ownership.as_str() {
         "on" => defines.extend_from_slice(OWNERSHIP),
-        "bea" => defines.extend_from_slice(OWNERSHIP_BEA),
+        "bea" => defines.extend_from_slice(&ownership_scaled(
+            scale_var("WORLD_OWNERSHIP_SCALE"),
+            scale_var("WORLD_OWNERSHIP_SCALE_OUT"),
+            &std::env::var("WORLD_OWNERSHIP_SCALE_BY").unwrap_or_default(),
+        )),
         _ => {}
     }
     let ownership = !ownership.is_empty() && ownership != "off";
@@ -480,6 +533,42 @@ fn a_factor_cap_bounds_the_periphery_hours() {
         }
     }
     assert!(lowered > 0, "Sub-Saharan Africa's hours fall to the cap");
+}
+
+/// `tribute_follows_factor` (PER-378): the counties' owners hold a periphery workplace by the BEA table's share
+/// times the region's hours factor (Sub-Saharan Africa's, about eleven times the core's, uncapped here), and a
+/// core region's workplace by the table's share alone.
+#[test]
+fn the_tribute_follows_the_periphery_factor() {
+    let mut plain = REBUILT.to_vec();
+    plain.extend_from_slice(&periphery_table(None, false));
+    plain.extend_from_slice(OWNERSHIP_BEA);
+    let mut tribute = REBUILT.to_vec();
+    tribute.extend_from_slice(&periphery_table(None, true));
+    tribute.extend_from_slice(OWNERSHIP_BEA);
+    let (before, after) = (holdings(&capture(&plain)), holdings(&capture(&tribute)));
+    let by_counties = |held: &BTreeMap<EconomicLocation, u64>| -> u64 {
+        held.iter()
+            .filter(|(at, _)| matches!(at, EconomicLocation::County(_)))
+            .map(|(_, shares)| shares)
+            .sum()
+    };
+    let (mut periphery, mut core) = (0, 0);
+    for (site, (at, _, held)) in &before {
+        let (was, now) = (by_counties(held), by_counties(&after[site].2));
+        match at {
+            EconomicLocation::Foreign(ForeignCounterpart::SubSaharanAfrica) if was > 0 => {
+                assert!(now >= was * 5, "{site:?}: {now} under five times {was}");
+                periphery += 1;
+            }
+            EconomicLocation::Foreign(ForeignCounterpart::Canada) if was > 0 => {
+                assert_eq!(now, was, "{site:?}: a core region's claim is the table's");
+                core += 1;
+            }
+            _ => {}
+        }
+    }
+    assert!(periphery > 0 && core > 0, "claims in both regions");
 }
 
 /// A designed ownership table abroad, not data: Wayne's owners hold 40% of Mexico's food workplaces, Japan's owners

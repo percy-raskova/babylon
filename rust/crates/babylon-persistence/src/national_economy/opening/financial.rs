@@ -1,5 +1,5 @@
 //! Explicit budget and ownership opening assumptions, separate from source class.
-use super::{fund, templates, ActorContext, Builder, NationalOpeningError, Result};
+use super::{fund, technique, templates, ActorContext, Builder, NationalOpeningError, Result};
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::{NationalGamePolicy, OwnershipIssuer};
 use crate::national_household_allocation::HouseholdBudgetKey;
@@ -434,7 +434,13 @@ fn remote_claims(
             OwnershipIssuer::Abroad(place) => actor.location == place,
         })
         .filter(|row| row.trade.is_none_or(|trade| trade == actor.function))
-        .map(|row| (row.owner, u64::from(row.share_bps)))
+        .map(|row| {
+            let share = u64::from(row.share_bps);
+            (
+                row.owner,
+                technique::tribute_share(builder, actor.location, row.owner, share),
+            )
+        })
         .collect()
 }
 

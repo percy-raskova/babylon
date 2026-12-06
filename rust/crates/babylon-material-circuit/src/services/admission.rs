@@ -989,7 +989,7 @@ fn clear_stage_market(
     let (index, moment, supply) = pricing;
     let (markets, costs, lists, custom) = books;
     let (order_ids, performance, movements) = out;
-    let served = super::first::serve(catalog, state, members, supply, custom)?;
+    let served = super::first::serve(catalog, state, members, supply, (&*lists, &*custom))?;
     let mut first_bought = BTreeMap::new();
     if let Some(first) = &served {
         for &(request, quantity) in &first.orders {

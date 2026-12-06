@@ -144,12 +144,13 @@ pub struct MarketClearingPolicy {
     /// the provider keeps its people for the workplace's return. A workplace with no hours withheld bids for its
     /// whole requirement. `false` bids for the whole requirement and keeps bytes.
     pub services_follow_hours_worked: bool,
-    /// Workplaces' standing orders first (PER-395): in a service market with a supply, each workplace's request
-    /// for a service it uses is served at the posted price before anyone bids, as far as its cash above its
-    /// floor pays; where they ask for more than is on offer, each gets its share of the supply by what it asked.
-    /// The households and their wants then bid for what is left as before, and can still be gouged on it. So a
-    /// workplace is never outbid for its inputs in a shortage, and a cycle of makers that ran dry can restart on
-    /// whatever little is made. `false` lets every buyer bid together and keeps bytes.
+    /// Workplaces' standing orders first (PER-395): in a service market whose supply covers less than half of what
+    /// its buyers ask, each workplace's request for a service it uses is served at the posted price before anyone
+    /// bids, as far as its cash above its floor pays; where they ask for more than is on offer, each gets its
+    /// share of the supply by what it asked. The households and their wants then bid for what is left as before,
+    /// and can still be gouged on it. So a workplace is not outbid for its inputs when little is made, and a cycle
+    /// of makers that ran dry can restart on whatever little is made. A market short by less, and `false`, let
+    /// every buyer bid together; `false` keeps bytes.
     pub services_serve_workplaces_first: bool,
     /// A maker's limits share one batch's margin (PER-370): the highest price a maker pays for an input is the
     /// input's quote times what a batch earns at its posted price less its wages, over what the batch's inputs cost

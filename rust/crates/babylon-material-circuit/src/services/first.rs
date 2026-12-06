@@ -1,6 +1,6 @@
-//! Workplaces' standing orders first (PER-395): in a service market with a supply, each workplace's request for a
-//! service it uses is served at the posted price before anyone bids, so no workplace is outbid for its inputs in a
-//! shortage. The households and their wants bid for what is left.
+//! Workplaces' standing orders first (PER-395): in a service market badly short of what its buyers ask, each
+//! workplace's request for a service it uses is served at the posted price before anyone bids, so no workplace is
+//! outbid for its inputs when little is made. The households and their wants bid for what is left.
 
 use super::admission::{self, Request};
 use super::MaterialCircuitError;
@@ -8,6 +8,7 @@ use super::MaterialCircuitState;
 use super::Result;
 use crate::clearing::{FirstRow, MarketMoment, MarketOutcome, MarketTable};
 use crate::custom::SharedCustom;
+use crate::tiers::HouseholdLists;
 use crate::{AccountId, CircuitAccounting, MaterialCatalog};
 use babylon_kernel::currency::Currency;
 
@@ -25,6 +26,10 @@ pub(super) struct Served<'a> {
     pub(super) row: FirstRow,
 }
 
+/// A market serves its workplaces first only where it is badly short: where its supply covers less than this share,
+/// in parts per million, of what its buyers ask. A market short by less clears as one, as it always did.
+pub(crate) const FIRST_BELOW_PPM: u64 = 500_000;
+
 /// Whether the market policy serves workplaces' standing orders first.
 pub(super) fn asked_for(catalog: &MaterialCatalog) -> bool {
     catalog
@@ -33,10 +38,10 @@ pub(super) fn asked_for(catalog: &MaterialCatalog) -> bool {
         .is_some_and(|policy| policy.services_serve_workplaces_first)
 }
 
-/// Serve a market's workplaces first, where the policy asks and the market has a supply: each workplace's request
-/// gets, at the posted price, what it asks (no more than its kept hours use) as far as its cash above its floor
-/// pays, or where they ask for more than the supply, its share of the supply by what it can pay for. `None`
-/// leaves the market to bid as one.
+/// Serve a market's workplaces first, where the policy asks and the market has a supply that covers less than
+/// `FIRST_BELOW_PPM` of what its buyers ask: each workplace's request gets, at the posted price, what it asks (no
+/// more than its kept hours use) as far as its cash above its floor pays, or where they ask for more than the
+/// supply, its share of the supply by what it can pay for. `None` leaves the market to bid as one.
 ///
 /// # Errors
 /// `MonetaryInvariant` without a monetary economy; `PurchaseInvariant` for a provider that posts no price; the
@@ -46,8 +51,9 @@ pub(super) fn serve<'a>(
     state: &MaterialCircuitState,
     members: &[&'a Request],
     supply: Option<u64>,
-    custom: &SharedCustom,
+    tables: (&HouseholdLists, &SharedCustom),
 ) -> Result<Option<Served<'a>>> {
+    let custom = tables.1;
     let Some(supply) = supply.filter(|_| asked_for(catalog)) else {
         return Ok(None);
     };
@@ -58,6 +64,10 @@ pub(super) fn serve<'a>(
     let Some(first) = workplaces.first() else {
         return Ok(None);
     };
+    let asks = super::tiers::market_asks(state, members, tables)?.asks;
+    if u128::from(supply) * 1_000_000 >= u128::from(asks) * u128::from(FIRST_BELOW_PPM) {
+        return Ok(None);
+    }
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         return Err(MaterialCircuitError::MonetaryInvariant);
     };

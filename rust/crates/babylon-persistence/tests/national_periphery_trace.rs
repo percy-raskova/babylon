@@ -5,7 +5,9 @@
 //! file prefix: the print goes to `<prefix>-off.txt` and `<prefix>-on.txt`, or to standard output without it.
 //! `TRACE_BASKET=engel` adds the reading's designed periphery basket; `TRACE_SWITCH=on` or `off` traces one side.
 //! `TRACE_FOLLOWS_STAFF=on` turns on `[economy_adjustment] equipment_follows_staff`; `TRACE_FACTOR_CAP=<bps>` sets
-//! `factor_cap_bps`.
+//! `factor_cap_bps`. `TRACE_OWNERSHIP=bea` adds the reading's BEA ownership table and `TRACE_SESSION` names the
+//! session (default `periphery/trace`, seed 319), so a trace under `adjusted/tick-third` follows that reading's run;
+//! `TRACE_FROM` prints periods from that close on (default 1).
 //!
 //! `cargo test --release -p babylon-persistence --test national_periphery_trace -- --ignored --nocapture`
 use babylon_bsl::structural_verbs::CollectingSink;
@@ -27,6 +29,8 @@ const REBUILT: &[u8] =
     include_bytes!("../../../../content/scenarios/national-rebuilt/defines.toml");
 const OPENING_CUSTOM: &[u8] =
     include_bytes!("../../../../content/scenarios/national-rebuilt/opening-custom.toml");
+/// The BEA ownership table of `national_world_reading`.
+const OWNERSHIP_BEA: &[u8] = include_bytes!("support/abroad_ownership_bea_2024.toml");
 /// The data table of `national_world_reading`.
 const PERIPHERY: &[u8] = b"
 [abroad.periphery_technique]
@@ -80,6 +84,9 @@ public_provision = 10000
             );
         }
     }
+    if std::env::var("TRACE_OWNERSHIP").is_ok_and(|v| v == "bea") {
+        defines.extend_from_slice(OWNERSHIP_BEA);
+    }
     let input = economic_catalog::national_catalog_input_for(&defines).expect("the defines parse");
     CapturedEconomicCatalog::capture_national_campaign(
         input,
@@ -89,9 +96,10 @@ public_provision = 10000
 }
 
 fn session(capture: CapturedEconomicCatalog) -> MaterialReplaySession<HypergraphStore> {
+    let name = std::env::var("TRACE_SESSION").unwrap_or_else(|_| "periphery/trace".into());
     capture
         .create_foundation(
-            ReplaySessionId::try_from("periphery/trace").expect("session identity"),
+            ReplaySessionId::try_from(name.as_str()).expect("session identity"),
             ReplaySeed::new(319),
         )
         .expect("the foundation")
@@ -447,6 +455,10 @@ fn trace_one_periphery_region() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(3);
+    let from: u64 = std::env::var("TRACE_FROM")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(1);
     let sides: &[bool] = match std::env::var("TRACE_SWITCH").as_deref() {
         Ok("on") => &[true],
         Ok("off") => &[false],
@@ -460,7 +472,9 @@ fn trace_one_periphery_region() {
         let mut live = session(capture);
         for _ in 0..periods {
             let receipts = advance(&mut live);
-            period_lines(&mut out, live.completed_tick(), &receipts, &r);
+            if live.completed_tick() >= from {
+                period_lines(&mut out, live.completed_tick(), &receipts, &r);
+            }
         }
         let tag = if on { "on" } else { "off" };
         match std::env::var("TRACE_OUT") {

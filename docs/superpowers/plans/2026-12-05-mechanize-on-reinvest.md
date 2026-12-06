@@ -80,7 +80,7 @@ Notation: d = `hours_cut_bps`, e = `workers_per_machine_cut_bps`, both over 10,0
 
 **Catalog.** `MarketClearingPolicy` gains `mechanize_on_reinvest: bool` and
 `mechanization: Vec<MechanizationRange { process_id, hours_cut_bps: u16, workers_per_machine_cut_bps: u16,
-max_steps: u16 }>`, sorted by process. A policy with the flag set writes version **37** after 36
+max_steps: u16 }>`, sorted by process. A policy with the flag set writes version **39** after 36 (37 and 38 are held by PER-395 and PER-393)
 (`AHEAD_CATALOG_SCHEMA_VERSION`); versions 29 and 31 stay unused. The ranges are a tail at the very end of the
 catalog bytes (not in `flag_versions`, whose test assumes no tail). Validation refuses: ranges without the flag;
 a range for a process with no equipment binding; duplicate or unsorted ranges; d or e of 0 or ≥ 10,000;
@@ -88,14 +88,14 @@ a range for a process with no equipment binding; duplicate or unsorted ranges; d
 
 **State.** `EquipmentPosition` gains `techniques: Vec<ProcessTechnique { process_id, step: u16, pending: bool
 }>`, sparse (only step > 0 or pending). Encoded after `accounting` at the end of the state frame only when not
-empty; a new bit in `state_version` adds **27** (base), **28** (lifecycle), **29** (public programs), **30**
+empty; a new bit in `state_version` adds **29** (base), **30** (lifecycle), **31** (public programs), **32**
 (both), following 24–26. An empty list writes today's version and bytes. Validation refuses rows when the
 catalog flag is off; step > `max_steps`; step 0 not pending; pending at `max_steps`; unsorted rows.
 
 **Persistence storage.** `state_storage/schema.rs::versions` returns three booleans; after `accounting`,
-`if techniques { self.rows(76)? }`. `layout.rs` row 76: width 35 (process 32, step u16, pending u8), max
+`if techniques { self.rows(77)? }`. `layout.rs` row 77: width 35 (process 32, step u16, pending u8), max
 `MAX_MATERIAL_CIRCUIT_ROWS`, field `(0, Identity(K::Process))`. `register.rs:667`: highest stored section id
-from `tail::SECTION` (75) to a named 76. Existing stored bytes unchanged; no database CHECK change; nothing
+from `tail::SECTION` (75) to a named 77 (76 is held by PER-393). Existing stored bytes unchanged; no database CHECK change; nothing
 under `tests/baselines/` changes, so no baseline ceremony. Contract files and `MATERIAL_CIRCUIT_SOURCE_SHA256`
 change in the same commit as the code.
 
@@ -156,11 +156,11 @@ validation and wire readers stay at step 0.
    `units_for_is_the_least_fleet_that_runs_the_plan`, `rescale_keeps_a_machine_s_life_in_periods`,
    `the_step_pays_only_when_the_next_unit_cost_is_lower`. Implement `MechanizationRange`, `hours_factor`,
    `machine_factor`, `hours`, `MachineRate`, `shares`, `units_for`, `service_per_unit`, `rescale`, `step_pays`.
-2. **Catalog switch and ranges (version 37).** RED: `the_mechanization_version_follows_thirty_six_and_its_ranges_end_the_bytes`,
+2. **Catalog switch and ranges (version 39).** RED: `the_mechanization_version_follows_thirty_six_and_its_ranges_end_the_bytes`,
    `ranges_without_the_switch_are_refused`, `a_range_for_a_process_without_machines_is_refused`,
    `a_range_outside_its_bounds_is_refused`. Every hand-built policy sets `false` and `vec![]` (incl.
    `babylon-circuit-worlds/src/doubled/catalog.rs`). Contract and digest.
-3. **Sparse state rows, versions 27–30, storage section 76.** RED: `a_state_without_techniques_writes_todays_version_and_bytes`,
+3. **Sparse state rows, versions 29–32, storage section 77.** RED: `a_state_without_techniques_writes_todays_version_and_bytes`,
    `each_technique_version_round_trips`, `technique_rows_under_a_catalog_without_the_switch_are_refused`,
    `a_step_zero_row_that_is_not_pending_is_noncanonical`; persistence
    `a_state_with_techniques_is_stored_and_restored`.

@@ -190,6 +190,10 @@ catalog_row_field_order:
   # A market policy that sets equipment_ordered_ahead (PER-370) adds no tail either: it writes u16 36 after
   # version 35 where that is written and before every other version (catalog version 36), then the bytes the
   # same catalog writes without it.
+  # A market policy that sets mechanize_on_reinvest (PER-388) writes u16 37 after version 36 where that is
+  # written and before every other version (catalog version 37), then the bytes the same catalog writes without
+  # it, then a tail after every other tail: the count of its mechanization ranges as u32 and each range's
+  # process_id, hours_cut_bps u16, workers_per_machine_cut_bps u16 and max_steps u16, in process order.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -543,6 +547,13 @@ market_clearing:
     of input a batch takes, rounded down. The limit is still never under the quote. A catalog that does not set
     the flag gives the receipts less the wages and the other inputs at their cheapest, over the units of the
     input a batch takes
+  PER388_mechanize_on_reinvest: >-
+    a switch and a range for each process that may step, captured Designed content: the cut d of a batch's hours
+    and the cut e of the workers a machine needs, each in basis points above 0 and under 10000, and the last step,
+    1 to 64; a range only under the switch, for a process with machines, each process once. Step k has the hours
+    factor hf_k = floor(hf_(k-1) x (10000 - d) / 10000) and the machine factor
+    mf_k = floor(mf_(k-1) x (10000 - e) / (10000 - d)), both parts per billion from 10^9 at step 0. A catalog
+    that does not set the switch writes no range and never steps
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

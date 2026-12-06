@@ -146,6 +146,41 @@ pub fn step_pays(
     Ok(saving > wear)
 }
 
+/// A market policy's ranges are admitted only under its switch, each for a process with machines, each process
+/// once in order, each cut above 0 and under 10,000, and each range of 1 to `MAX_MECHANIZATION_STEPS` steps.
+///
+/// # Errors
+/// Refuses any other policy with `MarketClearingInvariant`.
+pub(crate) fn validate_ranges(
+    policy: &crate::MarketClearingPolicy,
+    equipment: Option<&crate::ProductiveEquipment>,
+) -> Result<()> {
+    let ranges = &policy.mechanization;
+    let bound = |row: &MechanizationRange| {
+        equipment.is_some_and(|content| {
+            content
+                .bindings
+                .binary_search_by_key(&row.process_id, |binding| binding.process_id)
+                .is_ok()
+        })
+    };
+    if (!policy.mechanize_on_reinvest && !ranges.is_empty())
+        || ranges
+            .windows(2)
+            .any(|pair| pair[0].process_id >= pair[1].process_id)
+        || ranges.iter().any(|row| {
+            cut(row.hours_cut_bps).is_err()
+                || cut(row.workers_per_machine_cut_bps).is_err()
+                || row.max_steps == 0
+                || row.max_steps > MAX_MECHANIZATION_STEPS
+                || !bound(row)
+        })
+    {
+        return Err(MaterialCircuitError::MarketClearingInvariant);
+    }
+    Ok(())
+}
+
 /// What a machine of a process runs at its step: its batches a period and its service, scaled by the machine
 /// factor. At step 0 every reading is the catalog's exactly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

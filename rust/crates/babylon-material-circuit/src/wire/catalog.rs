@@ -113,6 +113,37 @@ const PLAN_HELD_BACK_CATALOG_SCHEMA_VERSION: u16 = 35;
 /// other version, then every byte the same catalog writes without it.
 const AHEAD_CATALOG_SCHEMA_VERSION: u16 = 36;
 
+/// `mechanize_on_reinvest`: a market policy that sets the switch writes this version after 36 and before every
+/// other version, then every byte the same catalog writes without it, then its mechanization ranges as the very
+/// last tail.
+const MECHANIZATION_CATALOG_SCHEMA_VERSION: u16 = 37;
+
+/// The bytes of a market policy's mechanization ranges, written last where its switch is set: the count of ranges
+/// as u32, then each range's process, hours cut, workers-per-machine cut and last step, in process order.
+fn append_mechanization(
+    out: &mut Vec<u8>,
+    catalog: &MaterialCatalogDefinition,
+) -> Result<(), MaterialCircuitError> {
+    let Some(policy) = catalog
+        .market_clearing
+        .as_ref()
+        .filter(|policy| policy.mechanize_on_reinvest)
+    else {
+        return Ok(());
+    };
+    super::state::append_bounded_rows(
+        out,
+        &policy.mechanization,
+        crate::MAX_MATERIAL_CIRCUIT_ROWS,
+        |b, row| {
+            b.extend_from_slice(&row.process_id.as_bytes());
+            b.extend_from_slice(&row.hours_cut_bps.to_be_bytes());
+            b.extend_from_slice(&row.workers_per_machine_cut_bps.to_be_bytes());
+            b.extend_from_slice(&row.max_steps.to_be_bytes());
+        },
+    )
+}
+
 fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
     catalog
         .market_clearing
@@ -450,6 +481,9 @@ fn append_tail_versions(
                 out.extend_from_slice(&version.to_be_bytes());
             }
         }
+        if policy.mechanize_on_reinvest {
+            out.extend_from_slice(&MECHANIZATION_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
     }
     let blocks = catalog
         .handling_coefficients
@@ -555,6 +589,17 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
             append_wants(&mut out, &policy.household_wants)?;
         }
     }
+    append_tails(&mut out, catalog, (blocks, scales, shares))?;
+    Ok(out)
+}
+
+/// The tails after the body, in order: handling blocks, want scales and shares where their versions were written,
+/// then the mechanization ranges where the switch is set.
+fn append_tails(
+    out: &mut Vec<u8>,
+    catalog: &MaterialCatalogDefinition,
+    (blocks, scales, shares): (bool, bool, bool),
+) -> Result<(), MaterialCircuitError> {
     if blocks {
         let count = u32::try_from(catalog.handling_coefficients.len())
             .map_err(|_| MaterialCircuitError::WireLimit)?;
@@ -564,10 +609,10 @@ pub(crate) fn bytes(catalog: &MaterialCatalogDefinition) -> Result<Vec<u8>, Mate
         }
     }
     if scales {
-        append_want_scales(&mut out, catalog)?;
+        append_want_scales(out, catalog)?;
     }
     if shares {
-        append_shares(&mut out, catalog)?;
+        append_shares(out, catalog)?;
     }
-    Ok(out)
+    append_mechanization(out, catalog)
 }

@@ -5,8 +5,8 @@ use crate::model::{LaborBasis, LaborNode, LaborReceiptFamily, ReceiptRef, Record
 use crate::services;
 use crate::view::PeriodView;
 use babylon_material_circuit::{
-    CommodityKind, EquipmentWearReceipt, GoodId, MaintenanceReceipt, MaterialCatalog,
-    ProcessOutput, ProductionReceipt, ServiceStage, UnitId,
+    technique, CommodityKind, EquipmentWearReceipt, GoodId, MaintenanceReceipt, MaterialCatalog,
+    MaterialCircuitState, ProcessOutput, ProductionReceipt, ServiceStage, UnitId,
 };
 use std::collections::BTreeMap;
 
@@ -60,17 +60,17 @@ fn inputs(frame: &mut Frame, catalog: &MaterialCatalog, batch: &Batch<'_>) -> Re
 fn output(
     frame: &mut Frame,
     catalog: &MaterialCatalog,
+    before: &MaterialCircuitState,
     batch: &Batch<'_>,
     inputs: LaborBasis,
     maintenance: Option<&MaintenanceReceipt>,
     wear: &[(usize, &EquipmentWearReceipt)],
 ) -> Result<()> {
     let process = batch.row.process_id;
-    let labor = catalog
-        .labor_coefficients
-        .binary_search_by_key(&process, |r| r.process_id)
-        .map(|i| &catalog.labor_coefficients[i])
-        .map_err(|_| RecordedLaborError::UnknownProcess)?;
+    // The hours of a batch at the step its process stood at through the period (PER-388).
+    let labor = technique::labour(catalog, before, process)
+        .map_err(auxiliary::refused)?
+        .ok_or(RecordedLaborError::UnknownProcess)?;
     let hours = labor
         .quantity_per_batch
         .checked_mul(batch.row.produced_batches)
@@ -142,6 +142,7 @@ pub fn execute(frame: &mut Frame, catalog: &MaterialCatalog, view: &PeriodView<'
                 output(
                     frame,
                     catalog,
+                    view.before,
                     batch,
                     debit,
                     view.receipts.maintenance,

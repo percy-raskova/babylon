@@ -109,6 +109,8 @@ struct Evidence {
     /// Where the market policy orders machines ahead (PER-370), the periods within which a machine the plan uses
     /// up counts as not held.
     ahead: Option<u64>,
+    /// Where the market policy lets a business mechanize (PER-388), each site's wage of an hour of each labour.
+    wages: Option<BTreeMap<(SiteId, UnitId), i128>>,
 }
 impl Evidence {
     /// The price a machine is reckoned at before a maker is chosen: the cheapest posted to the buyer by a
@@ -133,28 +135,74 @@ impl Evidence {
         let Some(price) = reach.price else {
             return Ok(0);
         };
+        if !self.from_surplus || !self.sold_at_bound(reach) {
+            return Ok(0);
+        }
+        let left = self.surplus_left(costs, reach.site)?;
+        let units = machines_paid_for(*left, price)?;
+        *left -= i128::from(units)
+            .checked_mul(price.micro_units())
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        Ok(units)
+    }
+    /// Whether a process stands at its equipment's bound and its output on hand above its accepted orders is
+    /// within its buffer.
+    fn sold_at_bound(&self, reach: &Reach) -> bool {
         let unsold = self
             .observed_stock
             .get(&reach.output)
             .copied()
             .unwrap_or(0)
             .saturating_sub(self.accepted.get(&reach.output).copied().unwrap_or(0));
-        if !self.from_surplus
-            || !at_its_bound_and_sold(reach.planned, reach.capacity, unsold, reach.buffer)
-        {
-            return Ok(0);
-        }
-        let left = match self.surplus.entry(reach.site) {
+        at_its_bound_and_sold(reach.planned, reach.capacity, unsold, reach.buffer)
+    }
+    /// A site's net income of the closed period not yet spent on machines: what a step (PER-388) and then the
+    /// reach past the plan (PER-379) draw on.
+    fn surplus_left(&mut self, costs: &CostClose, site: SiteId) -> Result<&mut i128> {
+        Ok(match self.surplus.entry(site) {
             std::collections::btree_map::Entry::Occupied(row) => row.into_mut(),
             std::collections::btree_map::Entry::Vacant(row) => {
-                row.insert(costs.period_surplus(reach.site)?.micro_units())
+                row.insert(costs.period_surplus(site)?.micro_units())
             }
+        })
+    }
+    /// Considers a step along a process's range where the market policy lets a business mechanize (PER-388):
+    /// where it pays and the site's surplus left covers its machines, the surplus pays them and the step is
+    /// recorded pending in `position`.
+    fn mechanize(
+        &mut self,
+        (catalog, costs): (&MaterialCatalog, &CostClose),
+        position: &mut EquipmentPosition,
+        (process, definition): (ProcessId, &super::EquipmentDefinition),
+        reach: &Reach,
+    ) -> Result<()> {
+        let Some(wages) = &self.wages else {
+            return Ok(());
         };
-        let units = machines_paid_for(*left, price)?;
-        *left -= i128::from(units)
-            .checked_mul(price.micro_units())
-            .ok_or(MaterialCircuitError::Arithmetic)?;
-        Ok(units)
+        let candidate = super::mechanize::Candidate {
+            process,
+            definition,
+            planned: reach.planned,
+            at_bound_and_sold: self.sold_at_bound(reach),
+            wage: catalog
+                .labor_coefficients
+                .binary_search_by_key(&process, |row| row.process_id)
+                .ok()
+                .and_then(|index| {
+                    wages
+                        .get(&(reach.site, catalog.labor_coefficients[index].unit_id))
+                        .copied()
+                }),
+            price: reach.price,
+        };
+        if let Some(cost) = super::mechanize::cost_of_step(catalog, position, &candidate)? {
+            let left = self.surplus_left(costs, reach.site)?;
+            if cost <= *left {
+                *left -= cost;
+                super::mechanize::record(position, process);
+            }
+        }
+        Ok(())
     }
     /// The machines a process aims to hold: those its plan needs, or its replacement target where that is more,
     /// and no more than the policy's most machines unless the market policy sets that ceiling aside.
@@ -215,6 +263,11 @@ impl Evidence {
             surplus: BTreeMap::new(),
             from_fund: super::fund::asked_for(catalog),
             ahead: super::ahead::asked_for(catalog).then_some(super::ahead::AHEAD_PERIODS),
+            wages: if super::mechanize::asked_for(catalog) {
+                Some(crate::recurring::spare_money::wages(m, state.period)?)
+            } else {
+                None
+            },
         };
         if super::makers::asked_for(catalog) {
             result.makers = Some(Makers::read(catalog, state, content, &result.offers)?);
@@ -405,7 +458,7 @@ struct Position {
 }
 fn decision(
     (catalog, content): (&MaterialCatalog, &ProductiveEquipment),
-    position: &EquipmentPosition,
+    position: &mut EquipmentPosition,
     p: &InvestmentPolicy,
     evidence: &mut Evidence,
     book: &MonetaryBook,
@@ -413,7 +466,6 @@ fn decision(
     portfolios: &CompanyInvestment,
 ) -> Result<InvestmentReceipt> {
     let (b, d) = content.definition(p.process_id)?;
-    let cohorts = &position.cohorts;
     let plan = evidence.plans.get(&p.process_id);
     let planned = plan.map_or(0, |r| r.planned_batches);
     let buffer = plan.map_or(0, |r| r.output_buffer);
@@ -427,11 +479,14 @@ fn decision(
     let reach = Reach {
         site: b.site_id,
         planned,
-        capacity: super::surplus::runs(cohorts, p.process_id, &rate)?,
+        capacity: super::surplus::runs(&position.cohorts, p.process_id, &rate)?,
         output: key,
         buffer,
         price: evidence.reckoning_price(p, (b.site_id, machine.0, machine.1)),
     };
+    // A step along the process's range is paid from the surplus first (PER-388); the target then aims at its
+    // machines.
+    evidence.mechanize((catalog, costs), position, (p.process_id, d), &reach)?;
     let target = evidence
         .target(
             planned,
@@ -440,7 +495,7 @@ fn decision(
         )?
         .checked_add(evidence.rise(costs, &reach)?)
         .ok_or(MaterialCircuitError::Arithmetic)?;
-    let position = evidence.position(content, (cohorts, &rate), p, target)?;
+    let position = evidence.position(content, (&position.cohorts, &rate), p, target)?;
     let (replacement, requested) = asked(evidence.without_ceiling, p, target, position.total)?;
     let (eligible, fraction) = earnings(evidence.from_fund, p, costs, b.site_id)?;
     let available = *evidence.earnings.entry(b.site_id).or_insert(eligible);
@@ -511,6 +566,8 @@ pub(crate) fn invest(
     transfers: &mut Vec<MoneyTransferReceipt>,
     portfolios: &CompanyInvestment,
 ) -> Result<Vec<InvestmentReceipt>> {
+    // A step decided at an earlier close takes effect before any decision reads the process (PER-388).
+    super::mechanize::take_effect(catalog, state)?;
     let Some(content) = catalog.equipment_content() else {
         return Ok(vec![]);
     };
@@ -520,7 +577,7 @@ pub(crate) fn invest(
     if super::makers::asked_for(catalog) {
         super::makers::withdraw_unsent(content, state, transfers)?;
     }
-    let position = super::position(state).clone();
+    let mut position = super::position(state).clone();
     let mut evidence = Evidence::new(catalog, state, content, &position, &BTreeSet::new())?;
     let CircuitAccounting::Monetary(m) = &mut state.accounting else {
         return Err(MaterialCircuitError::EquipmentInvariant);
@@ -531,7 +588,7 @@ pub(crate) fn invest(
     for p in &content.investment_policies {
         let row = decision(
             (catalog, content),
-            &position,
+            &mut position,
             p,
             &mut evidence,
             &m.book,
@@ -587,6 +644,10 @@ pub(crate) fn invest(
         receipts.push(row);
     }
     state.orders.sort_by_key(|o| o.order_id);
+    // The steps the decisions recorded (PER-388).
+    if evidence.wages.is_some() {
+        super::position_mut(state).techniques = position.techniques;
+    }
     Ok(receipts)
 }
 

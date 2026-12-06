@@ -572,8 +572,17 @@ market_clearing:
     machines ordered ahead read the shares. A new cohort's service is units x max(1, floor(S0 x mf_k / 10^9)). The
     machines a plan of b batches needs are ceil(b x 10^9 / (B0 x mf)) at the step the process aims at, one past
     the step it stands at while a step is pending: the purchase target, the need of a plan and the installation
-    target read them. At step 0 every reading is the catalog's. A catalog that does not set the switch writes no
-    range and never steps
+    target read them. At step 0 every reading is the catalog's. The purchase decision, before its reach past the
+    plan, considers a step for a process with a range that is not pending and is short of its last step, at its
+    bound with its output sold (as the reach reads them): the step pays where w x (h_k - h_(k+1)) x S_k x S_(k+1)
+    > p x (S_k - S_(k+1)) in i128, w the site's wage of an hour of the process's labour (none or under 1 never
+    pays), p the price the decision reckons a machine at; its cost is (units_for(plan, k+1) - units_for(plan, k))
+    x p, at most the site's net income of the period left, which it takes before the reach spends the rest. The
+    step is recorded pending, and the purchase and installation targets aim at step k+1. At the start of each
+    later purchase decision a pending step takes effect where the process's cohorts with service left, rescaled
+    to k+1, run at least its standing plan at k+1: the step becomes k+1, the mark clears, and each such cohort's
+    service becomes max(1, floor(r x mf_(k+1) / mf_k)); carrying values are untouched. So a process takes at most
+    one step a period and only forward. A catalog that does not set the switch writes no range and never steps
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

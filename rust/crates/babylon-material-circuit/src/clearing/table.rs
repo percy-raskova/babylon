@@ -78,6 +78,21 @@ struct MarketRow {
     /// The bids, as rungs, so that what they could pay for at another price can be read; empty for a
     /// market no rule reads that way.
     bids: Vec<LadderBid>,
+    /// What struck workplaces asked and did not bid for, which the seller plans for all the same (PER-395).
+    held: u64,
+}
+
+/// What a market's workplaces asked at the posted price and were served before its bidders (PER-395).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FirstRow {
+    /// What they could pay for at the posted price.
+    pub(crate) asked: u64,
+    /// What they were served.
+    pub(crate) served: u64,
+    /// How many of them could pay for something.
+    pub(crate) bidders: u32,
+    /// How many of them were served something.
+    pub(crate) served_bidders: u32,
 }
 
 /// The markets of one close, in the order they cleared.
@@ -169,8 +184,110 @@ impl MarketTable {
             quote,
             sold,
             bids: bid_rows,
+            held: 0,
         });
         Ok(())
+    }
+
+    /// Units struck workplaces asked of a market and did not bid for (PER-395): its seller plans for them.
+    ///
+    /// # Errors
+    /// `MarketClearingInvariant` for a market with no row; `Arithmetic` on overflow.
+    pub(crate) fn hold(
+        &mut self,
+        moment: MarketMoment,
+        seller: Product,
+        quantity: u64,
+    ) -> Result<(), MaterialCircuitError> {
+        let at = *self
+            .by_key
+            .get(&(moment, seller.0, seller.1, seller.2))
+            .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
+        let row = &mut self.rows[at];
+        row.held = row
+            .held
+            .checked_add(quantity)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        Ok(())
+    }
+
+    /// What workplaces were served before a market's bidders (PER-395), added to its row so that it reads as one
+    /// market: its supply, its sales, its demand at the quote and what was priced out. A market that is short once
+    /// they are added carries a receipt of the whole.
+    ///
+    /// # Errors
+    /// `MarketClearingInvariant` for a market with no row or a receipt that does not hold; `Arithmetic` on
+    /// overflow.
+    pub(crate) fn add_first(
+        &mut self,
+        period: u64,
+        moment: MarketMoment,
+        seller: Product,
+        first: FirstRow,
+    ) -> Result<(), MaterialCircuitError> {
+        let at = *self
+            .by_key
+            .get(&(moment, seller.0, seller.1, seller.2))
+            .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
+        let short = first.asked.saturating_sub(first.served);
+        let total = self.priced_out_by_product.entry(seller).or_insert(0);
+        *total = total
+            .checked_add(short)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let row = &mut self.rows[at];
+        let add = |a: u64, b: u64| a.checked_add(b).ok_or(MaterialCircuitError::Arithmetic);
+        row.supply = add(row.supply, first.served)?;
+        row.sold = add(row.sold, first.served)?;
+        row.priced_out = add(row.priced_out, short)?;
+        if first.bidders > 0 || row.demand.is_some() {
+            row.demand = Some(add(row.demand.unwrap_or(0), first.asked)?);
+        }
+        let demand = row.demand.unwrap_or(0);
+        if demand <= row.supply {
+            return Ok(());
+        }
+        let count = |a: u32, b: u32| a.checked_add(b).ok_or(MaterialCircuitError::Arithmetic);
+        let receipt = match row.receipt.take() {
+            Some(mut receipt) => {
+                receipt.bidders = count(receipt.bidders, first.bidders)?;
+                receipt.served_bidders = count(receipt.served_bidders, first.served_bidders)?;
+                receipt
+            }
+            None => MarketClearingReceipt {
+                period,
+                moment,
+                site_id: seller.0,
+                good_id: seller.1,
+                unit_id: seller.2,
+                quote_price: row.quote,
+                clearing_price: row.price,
+                supply: 0,
+                demand_at_quote: 0,
+                sold_quantity: 0,
+                bidders: first.bidders,
+                served_bidders: first.served_bidders,
+            },
+        };
+        let receipt = MarketClearingReceipt {
+            supply: row.supply,
+            demand_at_quote: demand,
+            sold_quantity: row.sold,
+            ..receipt
+        };
+        receipt.validate()?;
+        row.receipt = Some(receipt);
+        Ok(())
+    }
+
+    /// What struck workplaces held back of a market, 0 for a market with no row.
+    pub(crate) fn held(
+        &self,
+        moment: MarketMoment,
+        site: SiteId,
+        good: GoodId,
+        unit: UnitId,
+    ) -> u64 {
+        self.row(moment, site, good, unit).map_or(0, |row| row.held)
     }
 
     /// Units a market sold after it cleared, at its price, of what it had left on offer (PER-370, restocking

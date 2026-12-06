@@ -190,9 +190,15 @@ catalog_row_field_order:
   # A market policy that sets equipment_ordered_ahead (PER-370) adds no tail either: it writes u16 36 after
   # version 35 where that is written and before every other version (catalog version 36), then the bytes the
   # same catalog writes without it.
+  # A market policy that sets services_follow_hours_worked (PER-395) adds no tail either: it writes u16 37 after
+  # version 36 where that is written and before every other version (catalog version 37), then the bytes the
+  # same catalog writes without it.
   # A market policy that sets bills_between_businesses (PER-393) adds no tail either: it writes u16 38 after
-  # version 36 where that is written and before every other version (catalog version 38), then the bytes the
-  # same catalog writes without it. Version 37 is held for services_follow_hours_worked.
+  # version 37 where that is written and before every other version (catalog version 38), then the bytes the
+  # same catalog writes without it.
+  # A market policy that sets services_serve_workplaces_first (PER-395) adds no tail either: it writes u16 39 after
+  # version 38 where that is written and before every other version (catalog version 39), then the bytes the
+  # same catalog writes without it.
   # A catalog with a handling row of more than one unit writes u16 10 right after the domain bytes and their 0,
   # before every version above (catalog version 10), then every byte the same catalog writes without it, then a
   # tail: the count of handling rows as u32 and each row's units as u64 big-endian, in the rows' canonical order.
@@ -538,6 +544,24 @@ market_clearing:
     that period left out; a cohort whose service is all taken ends and its units are counted once. The order
     asks for them as for any gap, bounded by its ceiling, the buyer's free cash and its budget. A catalog that
     does not set the flag counts every installed machine as held
+  PER395_services_follow_hours_worked: >-
+    one asking and no stored field. Where it is set, a workplace whose people withheld hours at the period's
+    orders (PF2) still asks each provider of a service it uses for its whole share, but bids for, is admitted
+    and is offered elsewhere no more than its share times the hours it kept over its hours on the rolls,
+    floor(share x kept / rolls), its hours on the rolls being every member's hours as the period opens and its
+    hours kept those less the hours withheld. What it asked and did not bid for is added to the demand at the
+    quote that the provider's next plan reads. A workplace with no hours withheld, a household and a catalog
+    that does not set the flag bid for the whole share
+  PER395_services_serve_workplaces_first: >-
+    one asking and no stored field. Where it is set, in each service market with a supply that covers less than
+    half of what its bidders ask (supply x 1000000 < asks x 500000, the asks read as the stage's shortage reads
+    them), every workplace's request (a business's, not a household's need or want) is served at the posted
+    price before anyone bids:
+    each gets what it bids for, as far as its cash above its floor pays at the posted price, or where together
+    they could pay for more than the supply, floor(supply x its part / their parts), the units left over handed
+    one each to them in request order. The households then bid for what is left as before. The market's row
+    and its receipt read the whole market: its supply, sales and demand at the quote include the workplaces'.
+    A market short by less, and a catalog that does not set the flag, let every buyer bid together
   PER393_bills_between_businesses: >-
     one asking; its stored field is the bills (financial_institutions.bills). Where it is set, at restocking a
     maker sells to a business buyer on terms. In a market of restocking the maker deals what it may extend over

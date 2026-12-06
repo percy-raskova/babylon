@@ -163,7 +163,12 @@ pub(super) fn rematch(
         let Some(rows) = sellers.get(&(request.good, request.unit)) else {
             continue;
         };
-        let mut unmet = short.get(&request.order_id).copied().unwrap_or(0);
+        // What a struck workplace held back is not offered elsewhere either (PER-395).
+        let mut unmet = short
+            .get(&request.order_id)
+            .copied()
+            .unwrap_or(0)
+            .saturating_sub(request.held());
         for &(price, site) in rows {
             if unmet == 0 {
                 break;
@@ -188,6 +193,7 @@ pub(super) fn rematch(
                 requested: take,
                 floor: request.floor,
                 tier: None,
+                most: None,
             };
             receipts.push(admission::book_order(
                 state,

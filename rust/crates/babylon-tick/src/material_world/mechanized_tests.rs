@@ -2,15 +2,14 @@
 //! hours it performed are its batches at the step it stood at through the period.
 
 use babylon_material_circuit::{
-    advance_material_circuit, CommodityKind, IndustryFrontier, MaterialCatalog, ProcessTechnique,
-    ProductionCommitment,
+    CommodityKind, IndustryFrontier, MaterialCatalog, ProcessTechnique, ProductionCommitment,
 };
 use babylon_practice_contract::{
     OrganizerConfig, OrganizerPartner, OrganizerPartnerPolicy, OrganizerTimeBindingMode,
     ORGANIZER_SCHEMA_VERSION,
 };
 
-use super::register::organizer_workplace_facts;
+use super::register;
 
 #[allow(
     dead_code,
@@ -19,7 +18,7 @@ use super::register::organizer_workplace_facts;
 #[path = "../../../babylon-material-circuit/tests/equipment_orders/support.rs"]
 mod support;
 
-use support::{buyer, definition, process, staffed, Rules, World};
+use support::{Rules, World};
 
 /// An organizer whose workplace is the world's buyer's process.
 fn organizer() -> OrganizerConfig {
@@ -41,7 +40,7 @@ fn organizer() -> OrganizerConfig {
         input_authority_id: [8; 16],
         organization_label: "Fixture organizing collective".to_owned(),
         workplace_id: 104,
-        workplace_process_id: process().as_bytes(),
+        workplace_process_id: support::process().as_bytes(),
         workplace_label: "Fixture workplace".to_owned(),
         workplace_partner: partner(102, 9),
         neighborhood_partner: partner(103, 10),
@@ -80,11 +79,11 @@ fn organizer_facts_count_stepped_hours() {
             mechanize: true,
             ..Rules::default()
         };
-        let mut opening = staffed(world.state(), 100);
+        let mut opening = support::staffed(world.state(), 100);
         let position = &mut opening.capacity_reservations.equipment;
         position.techniques = (step > 0)
             .then_some(ProcessTechnique {
-                process_id: process(),
+                process_id: support::process(),
                 step,
                 pending: false,
                 machine_factor_ppb: 888_888_888,
@@ -94,24 +93,29 @@ fn organizer_facts_count_stepped_hours() {
             .collect();
         position.frontiers = (step > 0)
             .then_some(IndustryFrontier {
-                definition_id: definition(),
+                definition_id: support::definition(),
                 open_steps: step,
                 built_since_open: 0,
             })
             .into_iter()
             .collect();
         opening.production_commitments.push(ProductionCommitment {
-            process_id: process(),
-            site_id: buyer(),
+            process_id: support::process(),
+            site_id: support::buyer(),
             period: 1,
             planned_batches: 1,
         });
         let catalog = world.catalog();
-        let transition = advance_material_circuit(&catalog, &opening).expect("the close");
+        let transition = babylon_material_circuit::advance_material_circuit(&catalog, &opening)
+            .expect("the close");
         assert_eq!(transition.production[0].produced_batches, 1, "step {step}");
-        let facts =
-            organizer_workplace_facts(&organizer(), &in_kilograms(catalog), &opening, &transition)
-                .expect("the organizer's facts");
+        let facts = register::organizer_workplace_facts(
+            &organizer(),
+            &in_kilograms(catalog),
+            &opening,
+            &transition,
+        )
+        .expect("the organizer's facts");
         assert_eq!(facts.performed_labor_hours, hours, "step {step}");
         assert_eq!(facts.output_kg, 1, "step {step}");
     }

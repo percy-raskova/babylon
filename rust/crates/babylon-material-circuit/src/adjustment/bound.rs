@@ -17,10 +17,10 @@ use super::receipts::{HiringBoundReceipt, HiringLimit};
 use crate::production::ProcessLaborRequest;
 use crate::services::ServiceInputPolicy;
 use crate::{
-    AccountId, CircuitAccounting, GoodId, InputOutputCoefficient, MaintenanceReceipt,
-    MaterialCatalog, MaterialCircuitError, MaterialCircuitState, MerchantHandlingCoefficient,
-    MonetaryCircuit, ProcessId, ProcessOutput, RecurringEconomy, ServicePerformanceReceipt, SiteId,
-    UnitId,
+    AccountId, CircuitAccounting, GoodId, InputOutputCoefficient, LaborCoefficient,
+    MaintenanceReceipt, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
+    MerchantHandlingCoefficient, MonetaryCircuit, ProcessId, ProcessOutput, RecurringEconomy,
+    ServicePerformanceReceipt, SiteId, UnitId,
 };
 
 /// One seller's product: the site, the good and the unit.
@@ -183,7 +183,7 @@ impl<'a> Tables<'a> {
     /// (PER-388).
     fn of(
         catalog: &'a MaterialCatalog,
-        (recurring, rows): (&RecurringEconomy, &[crate::LaborCoefficient]),
+        (recurring, rows): (&RecurringEconomy, &[LaborCoefficient]),
         performance: &'a [ServicePerformanceReceipt],
         next_period: u64,
     ) -> Self {

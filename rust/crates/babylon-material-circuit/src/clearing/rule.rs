@@ -6,7 +6,8 @@
 
 use crate::{
     AdjustmentRule, FinalDemandPrincipalId, GoodId, HouseholdPurchaseShare, HouseholdWant,
-    MaterialCircuitError, SellerOpeningReach, SiteId, UnitId,
+    MaterialCircuitError, MechanizationIndustry, MechanizationRange, SellerOpeningReach, SiteId,
+    UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -145,11 +146,11 @@ pub struct MarketClearingPolicy {
     pub mechanize_on_reinvest: bool,
     /// The mechanization range of each process that may step, in process order, each process once and each with
     /// machines. Empty without `mechanize_on_reinvest`.
-    pub mechanization: Vec<crate::MechanizationRange>,
+    pub mechanization: Vec<MechanizationRange>,
     /// The industry of each equipment definition a range's process is bound to, in definition order: the machines
     /// it held at the opening and the share of them it must build to open each next step. Empty without
     /// `mechanize_on_reinvest`.
-    pub mechanization_industries: Vec<crate::MechanizationIndustry>,
+    pub mechanization_industries: Vec<MechanizationIndustry>,
     /// Services follow the hours worked (PER-395): a workplace whose people withheld hours this period (PF2) bids
     /// to its service providers only for the share of its requirement that the hours it kept can use, its
     /// requirement times its hours kept over its hours on the rolls, rounded down, so it does not pay for services

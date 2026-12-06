@@ -550,8 +550,9 @@ impl MaterialCatalogDefinition {
 mod tests {
     use super::*;
     use crate::{
-        adjustment, AdjustmentRule, FinalDemandPrincipalId, HouseholdNeedBasis, HouseholdWant,
-        MarketClearingPolicy, SellerOpeningReach, WantTier,
+        adjustment, AdjustmentRule, EquipmentDefinitionId, FinalDemandPrincipalId,
+        HouseholdNeedBasis, HouseholdWant, MarketClearingPolicy, MechanizationIndustry,
+        MechanizationRange, ProcessId, SellerOpeningReach, WantTier,
     };
     use babylon_kernel::currency::Currency;
 
@@ -1477,15 +1478,15 @@ mod tests {
         assert_eq!(&bytes[head + 48..], &spare_bytes[head..]);
     }
 
-    fn process(n: u8) -> crate::ProcessId {
-        crate::ProcessId::from_bytes([n; 32])
+    fn process(n: u8) -> ProcessId {
+        ProcessId::from_bytes([n; 32])
     }
 
     /// A market policy over two goods and a process 3 that runs on machines of good 2.
     fn with_machines() -> MaterialCatalogDefinition {
         let mut definition = base();
         definition.market_clearing = Some(policy(&[1, 2]));
-        let machine = crate::EquipmentDefinitionId::from_bytes([6; 32]);
+        let machine = EquipmentDefinitionId::from_bytes([6; 32]);
         definition.capacity_policy =
             CapacitySupply::Rolling(Box::new(crate::RollingCapacitySupply {
                 processes: RollingProcessSupply::Equipment(Box::new(ProductiveEquipment {
@@ -1512,8 +1513,8 @@ mod tests {
         definition
     }
 
-    fn range(n: u8, d: u16, g: u16, max_steps: u16) -> crate::MechanizationRange {
-        crate::MechanizationRange {
+    fn range(n: u8, d: u16, g: u16, max_steps: u16) -> MechanizationRange {
+        MechanizationRange {
             process_id: process(n),
             hours_cut_bps: d,
             cost_cut_bps: g,
@@ -1522,9 +1523,9 @@ mod tests {
     }
 
     /// The industry of the machines of `with_machines`: ten at the opening, a tenth to open each step.
-    fn industry(opening_units: u64, unlock_share_bps: u16) -> crate::MechanizationIndustry {
-        crate::MechanizationIndustry {
-            definition_id: crate::EquipmentDefinitionId::from_bytes([6; 32]),
+    fn industry(opening_units: u64, unlock_share_bps: u16) -> MechanizationIndustry {
+        MechanizationIndustry {
+            definition_id: EquipmentDefinitionId::from_bytes([6; 32]),
             opening_units,
             unlock_share_bps,
         }
@@ -1533,7 +1534,7 @@ mod tests {
     /// `definition` with the switch set, these ranges, and the industry of its machines where there are ranges.
     fn mechanizing(
         definition: MaterialCatalogDefinition,
-        ranges: Vec<crate::MechanizationRange>,
+        ranges: Vec<MechanizationRange>,
     ) -> MaterialCatalogDefinition {
         let industries = if ranges.is_empty() {
             vec![]
@@ -1545,8 +1546,8 @@ mod tests {
 
     fn with_industries(
         mut definition: MaterialCatalogDefinition,
-        ranges: Vec<crate::MechanizationRange>,
-        industries: Vec<crate::MechanizationIndustry>,
+        ranges: Vec<MechanizationRange>,
+        industries: Vec<MechanizationIndustry>,
     ) -> MaterialCatalogDefinition {
         let policy = definition
             .market_clearing
@@ -1719,8 +1720,8 @@ mod tests {
             vec![industry(10, 0)],
             vec![industry(10, 10_001)],
             vec![industry(10, 1_000), industry(10, 1_000)],
-            vec![crate::MechanizationIndustry {
-                definition_id: crate::EquipmentDefinitionId::from_bytes([9; 32]),
+            vec![MechanizationIndustry {
+                definition_id: EquipmentDefinitionId::from_bytes([9; 32]),
                 ..industry(10, 1_000)
             }],
         ] {

@@ -21,7 +21,7 @@ use crate::michigan_economy;
 use crate::michigan_material::MichiganDeliveryPreset;
 #[cfg(test)]
 use crate::michigan_material::MichiganMaterialCatalog;
-use babylon_material_circuit::{MaterialCatalog, MaterialCircuitState};
+use babylon_material_circuit::{MaterialCatalog, MaterialCircuitError, MaterialCircuitState};
 use diagnostics::Stage;
 use history::OrderHistory;
 use metadata::Metadata;
@@ -40,9 +40,9 @@ pub(crate) type Result<T> = StdResult<T, ProductionProjectionError>;
 impl ProductionProjectionError {
     /// A refusal of the mechanization arithmetic (PER-388): an overflow is the projection's own, any other a step
     /// the states do not stand on.
-    pub(crate) fn of_technique(error: babylon_material_circuit::MaterialCircuitError) -> Self {
+    pub(crate) fn of_technique(error: MaterialCircuitError) -> Self {
         match error {
-            babylon_material_circuit::MaterialCircuitError::Arithmetic => Self::Arithmetic,
+            MaterialCircuitError::Arithmetic => Self::Arithmetic,
             _ => Self::State,
         }
     }

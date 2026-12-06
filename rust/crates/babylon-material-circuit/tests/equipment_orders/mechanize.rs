@@ -5,9 +5,8 @@
 //! recorded pending with its factor and takes effect at a later close once the machines run the plan. An industry
 //! opens each next step after it has built a tenth of its opening fleet.
 
-use super::support::{buyer, definition, hours, process, staffed, Rules, World};
+use super::support::{self, Rules, World};
 use babylon_material_circuit::{
-    advance_material_circuit, close_material_period, encode_material_circuit_state,
     IndustryFrontier, InstallationTarget, MaterialCatalog, MaterialCircuitState,
     MaterialCircuitTransition, ProcessTechnique, StaffingPolicy, StaffingPoolBinding,
     StaffingPoolId, StaffingPoolState, StaffingState, StaffingWorkSource,
@@ -39,7 +38,7 @@ fn at_its_bound(grant: i128, price: i128) -> World {
 
 fn frontier(open_steps: u16, built_since_open: u64) -> IndustryFrontier {
     IndustryFrontier {
-        definition_id: definition(),
+        definition_id: support::definition(),
         open_steps,
         built_since_open,
     }
@@ -48,7 +47,7 @@ fn frontier(open_steps: u16, built_since_open: u64) -> IndustryFrontier {
 /// A row at `step` and `factor`, with a step pending at `pending` where given.
 fn technique(step: u16, factor: u64, pending: Option<u64>) -> ProcessTechnique {
     ProcessTechnique {
-        process_id: process(),
+        process_id: support::process(),
         step,
         pending: pending.is_some(),
         machine_factor_ppb: factor,
@@ -80,7 +79,7 @@ fn opened(world: &World) -> MaterialCircuitState {
 }
 
 fn closed(catalog: &MaterialCatalog, state: &MaterialCircuitState) -> MaterialCircuitTransition {
-    advance_material_circuit(catalog, state).expect("the close")
+    babylon_material_circuit::advance_material_circuit(catalog, state).expect("the close")
 }
 
 fn techniques(closed: &MaterialCircuitTransition) -> &[ProcessTechnique] {
@@ -105,7 +104,8 @@ fn a_business_at_its_bound_with_surplus_records_a_pending_step() {
     assert_eq!(closed.investment[0].expansion_requested_units, 1);
     let mut off = world;
     off.rules.mechanize = false;
-    let without = advance_material_circuit(&off.catalog(), &off.state()).expect("the close");
+    let without = babylon_material_circuit::advance_material_circuit(&off.catalog(), &off.state())
+        .expect("the close");
     assert_eq!(without.investment[0].expansion_requested_units, 0);
 }
 
@@ -263,7 +263,7 @@ fn a_mild_step_lengthens_a_machine_s_service_and_the_next_close_admits_it() {
     assert_eq!(techniques(&stepped), [technique(1, 1_200_000_000, None)]);
     let cohorts = &stepped.state.capacity_reservations.equipment.cohorts;
     assert_eq!(cohorts[0].remaining_service_batches, 720);
-    let next = advance_material_circuit(&world.catalog(), &stepped.state)
+    let next = babylon_material_circuit::advance_material_circuit(&world.catalog(), &stepped.state)
         .expect("the next close admits the stepped cohort");
     assert_eq!(techniques(&next)[0].machine_factor_ppb, 1_200_000_000);
 }
@@ -307,7 +307,11 @@ fn building(
     world.installation_hours = 1;
     let mut state = world.state();
     state.capacity_reservations.equipment.frontiers = frontier.into_iter().collect();
-    let closed = advance_material_circuit(&world.catalog(), &staffed(state, 1)).expect("the close");
+    let closed = babylon_material_circuit::advance_material_circuit(
+        &world.catalog(),
+        &support::staffed(state, 1),
+    )
+    .expect("the close");
     assert!(
         closed
             .state
@@ -367,13 +371,13 @@ fn replacements_count_toward_the_next_step() {
 fn pool(employed: u64) -> StaffingState {
     let binding = StaffingPoolBinding::try_new(
         StaffingPoolId::from_bytes([1; 32]),
-        buyer(),
-        hours(),
+        support::buyer(),
+        support::hours(),
         employed,
         StaffingPolicy::one_period(1).expect("a policy"),
         vec![
-            StaffingWorkSource::Production(process()),
-            StaffingWorkSource::Installation(process()),
+            StaffingWorkSource::Production(support::process()),
+            StaffingWorkSource::Installation(support::process()),
         ],
     )
     .expect("a binding");
@@ -397,7 +401,9 @@ fn the_step_releases_workers_to_the_reserve() {
             state = standing(&world, 1, Some(row), Some(4));
         }
         let catalog = world.catalog();
-        let closed = close_material_period(&catalog, &staffed(state, 20)).expect("the close");
+        let closed =
+            babylon_material_circuit::close_material_period(&catalog, &support::staffed(state, 20))
+                .expect("the close");
         let people = pool(20);
         let bindings: Vec<_> = people
             .pools()
@@ -459,7 +465,8 @@ fn without_the_switch_every_byte_is_the_same() {
     assert_eq!(with.income, without.income);
     let digest = MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES.len() + 3;
     let bytes = |catalog: &MaterialCatalog, state: &MaterialCircuitState| {
-        encode_material_circuit_state(catalog, state).expect("the state encodes")
+        babylon_material_circuit::encode_material_circuit_state(catalog, state)
+            .expect("the state encodes")
     };
     let (a, b) = (
         bytes(&on.catalog(), &with.state),

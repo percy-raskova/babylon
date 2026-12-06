@@ -2,14 +2,12 @@
 //! (PER-388): sparse rows at the end of the state, written only where there are any, under their own state
 //! versions. A process's machine factor is stored with its row.
 
-use super::support::{buyer, definition, hours, maker, money, process, staffed, Rules, World};
+use super::support::{self, Rules, World};
 use babylon_material_circuit::{
-    advance_material_circuit, close_material_period, decode_material_circuit_state,
-    encode_material_circuit_state, AccountId, Bill, CircuitAccounting, HistoricalCostBook,
-    IndustryFrontier, InstallationTarget, MaterialCatalog, MaterialCircuitError,
-    MaterialCircuitState, ProcessTechnique, ProductionCommitment, StaffingPolicy,
-    StaffingPoolBinding, StaffingPoolId, StaffingPoolState, StaffingState, StaffingWorkSource,
-    MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
+    AccountId, Bill, CircuitAccounting, HistoricalCostBook, IndustryFrontier, InstallationTarget,
+    MaterialCatalog, MaterialCircuitError, MaterialCircuitState, ProcessId, ProcessTechnique,
+    ProductionCommitment, StaffingPolicy, StaffingPoolBinding, StaffingPoolId, StaffingPoolState,
+    StaffingState, StaffingWorkSource, MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES,
     MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION,
 };
@@ -70,7 +68,7 @@ fn with_frontier(
 
 fn frontier(open_steps: u16, built_since_open: u64) -> IndustryFrontier {
     IndustryFrontier {
-        definition_id: definition(),
+        definition_id: support::definition(),
         open_steps,
         built_since_open,
     }
@@ -84,7 +82,7 @@ fn factor(step: u16) -> u64 {
 
 fn technique(step: u16, pending: bool) -> ProcessTechnique {
     ProcessTechnique {
-        process_id: process(),
+        process_id: support::process(),
         step,
         pending,
         machine_factor_ppb: factor(step),
@@ -114,7 +112,8 @@ fn tail(state: &MaterialCircuitState) -> Vec<u8> {
 }
 
 fn encoded(catalog: &MaterialCatalog, state: &MaterialCircuitState) -> Vec<u8> {
-    encode_material_circuit_state(catalog, state).expect("the state encodes")
+    babylon_material_circuit::encode_material_circuit_state(catalog, state)
+        .expect("the state encodes")
 }
 
 #[test]
@@ -164,7 +163,8 @@ fn each_technique_version_round_trips() {
             without[VERSION_AT + 2..],
             "every other byte is the state's without the rows"
         );
-        let decoded = decode_material_circuit_state(&catalog, &bytes).expect("the state decodes");
+        let decoded = babylon_material_circuit::decode_material_circuit_state(&catalog, &bytes)
+            .expect("the state decodes");
         assert_eq!(decoded, state);
         assert_eq!(encoded(&catalog, &decoded), bytes);
     }
@@ -179,20 +179,20 @@ fn with_a_bill(state: &MaterialCircuitState) -> MaterialCircuitState {
     };
     let owed = 50_000_000;
     let mut costs = economy.costs.snapshot();
-    for (site, value) in [(maker(0), owed), (buyer(), -owed)] {
+    for (site, value) in [(support::maker(0), owed), (support::buyer(), -owed)] {
         let row = costs
             .accounts
             .iter_mut()
             .find(|row| row.account == AccountId::Site(site))
             .expect("the site has a capital account");
-        row.retained_earnings = money(row.retained_earnings.micro_units() + value);
+        row.retained_earnings = support::money(row.retained_earnings.micro_units() + value);
     }
     economy.costs = HistoricalCostBook::from_snapshot(costs).expect("the book opens");
     economy.financial.bills = vec![Bill {
-        creditor: maker(0),
-        debtor: buyer(),
-        due: money(owed),
-        overdue: money(0),
+        creditor: support::maker(0),
+        debtor: support::buyer(),
+        due: support::money(owed),
+        overdue: support::money(0),
     }];
     state
 }
@@ -222,18 +222,19 @@ fn a_state_with_bills_and_techniques_writes_the_rows_after_the_bills() {
         billed_bytes[VERSION_AT + 2..]
     );
     assert_eq!(bytes[bytes.len() - rows_tail.len()..], rows_tail[..]);
-    let decoded = decode_material_circuit_state(&catalog, &bytes).expect("the state decodes");
+    let decoded = babylon_material_circuit::decode_material_circuit_state(&catalog, &bytes)
+        .expect("the state decodes");
     assert_eq!(decoded, state);
     assert_eq!(encoded(&catalog, &decoded), bytes);
     // The billed version without its rows, or the rows' version without its bills, is refused.
     let mut short = bytes.clone();
     short[VERSION_AT..VERSION_AT + 2]
         .copy_from_slice(&MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION.to_be_bytes());
-    assert!(decode_material_circuit_state(&catalog, &short).is_err());
+    assert!(babylon_material_circuit::decode_material_circuit_state(&catalog, &short).is_err());
     let mut unbilled = bytes;
     unbilled[VERSION_AT..VERSION_AT + 2]
         .copy_from_slice(&MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION.to_be_bytes());
-    assert!(decode_material_circuit_state(&catalog, &unbilled).is_err());
+    assert!(babylon_material_circuit::decode_material_circuit_state(&catalog, &unbilled).is_err());
 }
 
 #[test]
@@ -244,7 +245,7 @@ fn technique_rows_under_a_catalog_without_the_switch_are_refused() {
         with_frontier(&plain.state(), vec![], Some(frontier(0, 1))),
     ] {
         assert_eq!(
-            encode_material_circuit_state(&plain.catalog(), &refused),
+            babylon_material_circuit::encode_material_circuit_state(&plain.catalog(), &refused),
             Err(MaterialCircuitError::EquipmentInvariant)
         );
     }
@@ -285,15 +286,19 @@ fn technique_rows_under_a_catalog_without_the_switch_are_refused() {
         with_frontier(&world.state(), vec![], Some(frontier(14, 0))),
     ] {
         assert!(
-            encode_material_circuit_state(&catalog, &refused).is_err(),
+            babylon_material_circuit::encode_material_circuit_state(&catalog, &refused).is_err(),
             "{:?}",
             refused.capacity_reservations.equipment
         );
     }
     let mut other = technique(1, false);
-    other.process_id = babylon_material_circuit::ProcessId::from_bytes([2; 32]);
+    other.process_id = ProcessId::from_bytes([2; 32]);
     assert!(
-        encode_material_circuit_state(&catalog, &with(&world.state(), vec![other])).is_err(),
+        babylon_material_circuit::encode_material_circuit_state(
+            &catalog,
+            &with(&world.state(), vec![other])
+        )
+        .is_err(),
         "a process without a range"
     );
 }
@@ -310,7 +315,7 @@ fn a_step_zero_row_that_is_not_pending_is_noncanonical() {
     zero[step..step + 2].copy_from_slice(&0_u16.to_be_bytes());
     zero[step + 3..step + 11].copy_from_slice(&1_000_000_000_u64.to_be_bytes());
     assert_eq!(
-        decode_material_circuit_state(&catalog, &zero).map(|_| ()),
+        babylon_material_circuit::decode_material_circuit_state(&catalog, &zero).map(|_| ()),
         Err(MaterialCircuitError::WireNoncanonical)
     );
     // Encoding such a row leaves it out: a step of 0 and nothing pending is the catalog's technique. So is a
@@ -330,14 +335,14 @@ fn a_step_zero_row_that_is_not_pending_is_noncanonical() {
     let mut unnamed = bytes.clone();
     unnamed[VERSION_AT..VERSION_AT + 2]
         .copy_from_slice(&MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION.to_be_bytes());
-    assert!(decode_material_circuit_state(&catalog, &unnamed).is_err());
+    assert!(babylon_material_circuit::decode_material_circuit_state(&catalog, &unnamed).is_err());
     let mut empty = encoded(&catalog, &world.state());
     empty[VERSION_AT..VERSION_AT + 2]
         .copy_from_slice(&MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION.to_be_bytes());
-    assert!(decode_material_circuit_state(&catalog, &empty).is_err());
+    assert!(babylon_material_circuit::decode_material_circuit_state(&catalog, &empty).is_err());
     empty.extend_from_slice(&[0; 8]);
     assert_eq!(
-        decode_material_circuit_state(&catalog, &empty).map(|_| ()),
+        babylon_material_circuit::decode_material_circuit_state(&catalog, &empty).map(|_| ()),
         Err(MaterialCircuitError::WireVersion),
         "no rows is today's version"
     );
@@ -367,13 +372,13 @@ fn ten_hour_batches(step: u16) -> (MaterialCatalog, MaterialCircuitState) {
 fn pool(employed: u64) -> StaffingState {
     let binding = StaffingPoolBinding::try_new(
         StaffingPoolId::from_bytes([1; 32]),
-        buyer(),
-        hours(),
+        support::buyer(),
+        support::hours(),
         employed,
         StaffingPolicy::one_period(1).expect("a policy"),
         vec![
-            StaffingWorkSource::Production(process()),
-            StaffingWorkSource::Installation(process()),
+            StaffingWorkSource::Production(support::process()),
+            StaffingWorkSource::Installation(support::process()),
         ],
     )
     .expect("a binding");
@@ -386,7 +391,8 @@ fn pool(employed: u64) -> StaffingState {
 
 /// The hours the closed period asks of the buyer's production for the next.
 fn production_hours(catalog: &MaterialCatalog, state: &MaterialCircuitState) -> u64 {
-    let closed = close_material_period(catalog, state).expect("the close");
+    let closed =
+        babylon_material_circuit::close_material_period(catalog, state).expect("the close");
     let bindings: Vec<_> = pool(0)
         .pools()
         .iter()
@@ -396,7 +402,7 @@ fn production_hours(catalog: &MaterialCatalog, state: &MaterialCircuitState) -> 
         .staffing_requests(catalog, &bindings)
         .expect("the requests")
         .into_iter()
-        .find(|row| row.work_source() == StaffingWorkSource::Production(process()))
+        .find(|row| row.work_source() == StaffingWorkSource::Production(support::process()))
         .expect("the production request")
         .hours()
 }
@@ -414,19 +420,20 @@ fn a_stepped_process_asks_fewer_hours_per_batch() {
 fn a_stepped_batch_books_the_wages_of_its_hours() {
     let capitalized = |step| {
         let (catalog, state) = ten_hour_batches(step);
-        let mut state = staffed(state, 100);
+        let mut state = support::staffed(state, 100);
         state.production_commitments.push(ProductionCommitment {
-            process_id: process(),
-            site_id: buyer(),
+            process_id: support::process(),
+            site_id: support::buyer(),
             period: 1,
             planned_batches: 1,
         });
-        let closed = advance_material_circuit(&catalog, &state).expect("the close");
+        let closed = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+            .expect("the close");
         assert_eq!(closed.production[0].produced_batches, 1);
         closed
             .income
             .iter()
-            .find(|row| row.account == AccountId::Site(buyer()))
+            .find(|row| row.account == AccountId::Site(support::buyer()))
             .expect("the buyer's income")
             .statement
             .productive_labor_capitalized
@@ -441,7 +448,7 @@ fn a_stepped_batch_books_the_wages_of_its_hours() {
 fn the_need_counts_stepped_hours() {
     let free_cash = |step| {
         let (catalog, state) = ten_hour_batches(step);
-        advance_material_circuit(&catalog, &state)
+        babylon_material_circuit::advance_material_circuit(&catalog, &state)
             .expect("the close")
             .investment[0]
             .free_cash
@@ -474,7 +481,8 @@ fn a_stepped_fleet_runs_fewer_batches() {
         let mut world = World::new(40);
         world.installed = 2;
         let (catalog, state) = fleet(&mut world, step, batches);
-        let closed = advance_material_circuit(&catalog, &state).expect("the close");
+        let closed = babylon_material_circuit::advance_material_circuit(&catalog, &state)
+            .expect("the close");
         assert_eq!(
             closed.state.capacities[0].available_batches, batches,
             "step {step}"
@@ -492,14 +500,15 @@ fn wear_follows_the_cohort_shares() {
     world.replacement_target = 3;
     world.plan = 5;
     let (catalog, state) = fleet(&mut world, 1, 5);
-    let mut state = staffed(state, 5);
+    let mut state = support::staffed(state, 5);
     state.production_commitments.push(ProductionCommitment {
-        process_id: process(),
-        site_id: buyer(),
+        process_id: support::process(),
+        site_id: support::buyer(),
         period: 1,
         planned_batches: 5,
     });
-    let closed = advance_material_circuit(&catalog, &state).expect("the close");
+    let closed =
+        babylon_material_circuit::advance_material_circuit(&catalog, &state).expect("the close");
     assert_eq!(closed.production[0].produced_batches, 5);
     let used: Vec<u64> = closed
         .equipment_wear
@@ -519,7 +528,11 @@ fn a_new_cohort_gets_the_stepped_service() {
         world.installation = InstallationTarget::FixedUnits(2);
         world.installation_hours = 1;
         let (catalog, state) = fleet(&mut world, step, if step == 0 { 2 } else { 1 });
-        let closed = advance_material_circuit(&catalog, &staffed(state, 1)).expect("the close");
+        let closed = babylon_material_circuit::advance_material_circuit(
+            &catalog,
+            &support::staffed(state, 1),
+        )
+        .expect("the close");
         let cohorts = &closed.state.capacity_reservations.equipment.cohorts;
         assert_eq!(cohorts.len(), 2, "step {step}");
         let new = cohorts
@@ -540,7 +553,8 @@ fn a_pending_step_aims_the_installation_at_the_new_rate() {
         };
         world.rules.mechanize = true;
         let state = with(&world.state(), row.into_iter().collect());
-        let closed = advance_material_circuit(&world.catalog(), &state).expect("the close");
+        let closed = babylon_material_circuit::advance_material_circuit(&world.catalog(), &state)
+            .expect("the close");
         assert_eq!(
             closed.installation_decisions[0].target_units, target,
             "{row:?}"

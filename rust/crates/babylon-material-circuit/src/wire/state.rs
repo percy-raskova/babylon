@@ -16,9 +16,10 @@ use crate::transition;
 use crate::MaintenanceService;
 use crate::MaterialCatalog;
 use crate::{
-    CapacityRow, CorridorCapacity, CorridorId, FreightLotId, GoodId, InputOutputCoefficient,
-    InventoryRow, LaborCapacityRow, LaborCoefficient, MaterialCircuitError, MaterialCircuitState,
-    OrderAccessMode, OrderId, OrderRow, ProcessId, ProcessOutput, ProductionCommitment, RouteId,
+    CapacityRow, CorridorCapacity, CorridorId, EquipmentDefinitionId, EquipmentPosition,
+    FreightLotId, GoodId, IndustryFrontier, InputOutputCoefficient, InventoryRow, LaborCapacityRow,
+    LaborCoefficient, MaterialCircuitError, MaterialCircuitState, OrderAccessMode, OrderId,
+    OrderRow, ProcessId, ProcessOutput, ProcessTechnique, ProductionCommitment, RouteId,
     RouteStage, RouteStageCapacity, RoutedFreightLot, SiteId, SiteLogisticsNode, SupplierRoute,
     UnitId, MAX_MATERIAL_CIRCUIT_ROWS,
 };
@@ -663,7 +664,7 @@ fn encode_canonical_state(
 /// open steps as u16 and machines built since the last opening as u64.
 fn append_techniques(
     output: &mut Vec<u8>,
-    position: &crate::EquipmentPosition,
+    position: &EquipmentPosition,
 ) -> Result<(), MaterialCircuitError> {
     if position.techniques.is_empty() && position.frontiers.is_empty() {
         return Ok(());
@@ -684,9 +685,9 @@ fn append_techniques(
 
 fn decode_techniques(
     cursor: &mut Cursor<'_>,
-) -> Result<Vec<crate::ProcessTechnique>, MaterialCircuitError> {
+) -> Result<Vec<ProcessTechnique>, MaterialCircuitError> {
     decode_rows(cursor, |bytes| {
-        Ok(crate::ProcessTechnique {
+        Ok(ProcessTechnique {
             process_id: ProcessId::from_bytes(bytes.array()?),
             step: bytes.u16()?,
             pending: match bytes.u8()? {
@@ -702,10 +703,10 @@ fn decode_techniques(
 
 fn decode_frontiers(
     cursor: &mut Cursor<'_>,
-) -> Result<Vec<crate::IndustryFrontier>, MaterialCircuitError> {
+) -> Result<Vec<IndustryFrontier>, MaterialCircuitError> {
     decode_rows(cursor, |bytes| {
-        Ok(crate::IndustryFrontier {
-            definition_id: crate::EquipmentDefinitionId::from_bytes(bytes.array()?),
+        Ok(IndustryFrontier {
+            definition_id: EquipmentDefinitionId::from_bytes(bytes.array()?),
             open_steps: bytes.u16()?,
             built_since_open: bytes.u64()?,
         })

@@ -9,12 +9,17 @@
 //! exact integer arithmetic and refuses overflow.
 
 use crate::{
-    EquipmentDefinition, EquipmentDefinitionId, LaborCoefficient, MaterialCircuitError, ProcessId,
+    CapacitySupply, EquipmentDefinition, EquipmentDefinitionId, EquipmentPosition,
+    InstalledEquipmentCohort, InstalledProcessCapacity, LaborCoefficient, MarketClearingPolicy,
+    MaterialCatalog, MaterialCircuitError, MaterialCircuitState, ProcessId, ProductiveEquipment,
+    RollingProcessSupply,
 };
 use babylon_kernel::currency::Currency;
 use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::result::Result as StdResult;
 
-type Result<T> = std::result::Result<T, MaterialCircuitError>;
+type Result<T> = StdResult<T, MaterialCircuitError>;
 
 /// One, as a factor in parts per billion.
 pub const FACTOR_ONE_PPB: u64 = 1_000_000_000;
@@ -256,8 +261,8 @@ pub fn unlock_threshold(industry: &MechanizationIndustry) -> Result<u64> {
 /// # Errors
 /// Refuses any other policy with `MarketClearingInvariant`.
 pub(crate) fn validate_ranges(
-    policy: &crate::MarketClearingPolicy,
-    equipment: Option<&crate::ProductiveEquipment>,
+    policy: &MarketClearingPolicy,
+    equipment: Option<&ProductiveEquipment>,
 ) -> Result<()> {
     let (ranges, industries) = (&policy.mechanization, &policy.mechanization_industries);
     let industry = |definition: EquipmentDefinitionId| {
@@ -310,7 +315,7 @@ pub(crate) fn validate_ranges(
 
 /// The canonical rows of the processes' techniques and the industries' frontiers: in key order, a process at step 0
 /// with nothing pending and an industry with no step open and nothing built left out.
-pub(crate) fn canonicalize(position: &mut crate::EquipmentPosition) {
+pub(crate) fn canonicalize(position: &mut EquipmentPosition) {
     position
         .techniques
         .retain(|row| row.step > 0 || row.pending);
@@ -322,7 +327,7 @@ pub(crate) fn canonicalize(position: &mut crate::EquipmentPosition) {
 }
 
 /// The catalog's market policy where it sets the switch.
-fn switched(catalog: &crate::MaterialCatalog) -> Option<&crate::MarketClearingPolicy> {
+fn switched(catalog: &MaterialCatalog) -> Option<&MarketClearingPolicy> {
     catalog
         .market_clearing
         .as_ref()
@@ -331,10 +336,7 @@ fn switched(catalog: &crate::MaterialCatalog) -> Option<&crate::MarketClearingPo
 
 /// The range of a process under the catalog's switch, if it has one.
 #[must_use]
-pub fn range_of(
-    catalog: &crate::MaterialCatalog,
-    process: ProcessId,
-) -> Option<&MechanizationRange> {
+pub fn range_of(catalog: &MaterialCatalog, process: ProcessId) -> Option<&MechanizationRange> {
     let policy = switched(catalog)?;
     policy
         .mechanization
@@ -346,7 +348,7 @@ pub fn range_of(
 /// The industry row of an equipment definition under the catalog's switch, if it has one.
 #[must_use]
 pub fn industry_of(
-    catalog: &crate::MaterialCatalog,
+    catalog: &MaterialCatalog,
     definition: EquipmentDefinitionId,
 ) -> Option<&MechanizationIndustry> {
     let policy = switched(catalog)?;
@@ -358,10 +360,8 @@ pub fn industry_of(
 }
 
 /// The last step each industry may open: the most `max_steps` of the ranges of its processes.
-fn industry_caps(
-    catalog: &crate::MaterialCatalog,
-) -> std::collections::BTreeMap<EquipmentDefinitionId, u16> {
-    let mut caps = std::collections::BTreeMap::new();
+fn industry_caps(catalog: &MaterialCatalog) -> BTreeMap<EquipmentDefinitionId, u16> {
+    let mut caps = BTreeMap::new();
     let (Some(policy), Some(content)) = (switched(catalog), catalog.equipment_content()) else {
         return caps;
     };
@@ -388,8 +388,8 @@ fn industry_caps(
 /// # Errors
 /// Refuses too many rows, a key twice, or any other row with `EquipmentInvariant`.
 pub(crate) fn validate_techniques(
-    catalog: &crate::MaterialCatalog,
-    state: &crate::MaterialCircuitState,
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
 ) -> Result<()> {
     let position = &state.capacity_reservations.equipment;
     let (rows, frontiers) = (&position.techniques, &position.frontiers);
@@ -443,7 +443,7 @@ pub(crate) fn validate_techniques(
 /// The step a process stands at, its factor and whether a step is pending: step 0 at the catalog's factor with
 /// nothing pending where it has no row.
 #[must_use]
-pub fn standing(position: &crate::EquipmentPosition, process: ProcessId) -> ProcessTechnique {
+pub fn standing(position: &EquipmentPosition, process: ProcessId) -> ProcessTechnique {
     position
         .techniques
         .binary_search_by_key(&process, |row| row.process_id)
@@ -462,7 +462,7 @@ pub fn standing(position: &crate::EquipmentPosition, process: ProcessId) -> Proc
 /// How far an industry has opened its range: no step open and nothing built where it has no row.
 #[must_use]
 pub fn frontier(
-    position: &crate::EquipmentPosition,
+    position: &EquipmentPosition,
     definition: EquipmentDefinitionId,
 ) -> IndustryFrontier {
     position
@@ -484,8 +484,8 @@ pub fn frontier(
 /// # Errors
 /// Refuses an overflow.
 pub(crate) fn count_built(
-    catalog: &crate::MaterialCatalog,
-    position: &mut crate::EquipmentPosition,
+    catalog: &MaterialCatalog,
+    position: &mut EquipmentPosition,
     definition: EquipmentDefinitionId,
     units: u64,
 ) -> Result<()> {
@@ -521,8 +521,8 @@ pub(crate) fn count_built(
 /// # Errors
 /// Refuses an overflow.
 pub(crate) fn open_steps(
-    catalog: &crate::MaterialCatalog,
-    position: &mut crate::EquipmentPosition,
+    catalog: &MaterialCatalog,
+    position: &mut EquipmentPosition,
 ) -> Result<()> {
     let caps = industry_caps(catalog);
     for index in 0..position.frontiers.len() {
@@ -546,7 +546,7 @@ pub(crate) fn open_steps(
 
 /// A catalog's labour row at a step of its process: its hours of a batch are `hours` at the step.
 fn stepped(
-    catalog: &crate::MaterialCatalog,
+    catalog: &MaterialCatalog,
     row: &LaborCoefficient,
     step: u16,
 ) -> Result<LaborCoefficient> {
@@ -567,8 +567,8 @@ fn stepped(
 /// # Errors
 /// Refuses a step without a range, or what `hours` refuses.
 pub fn labour(
-    catalog: &crate::MaterialCatalog,
-    state: &crate::MaterialCircuitState,
+    catalog: &MaterialCatalog,
+    state: &MaterialCircuitState,
     process: ProcessId,
 ) -> Result<Option<LaborCoefficient>> {
     let rows = &catalog.labor_coefficients;
@@ -585,8 +585,8 @@ pub fn labour(
 /// # Errors
 /// Refuses what `labour` refuses.
 pub fn labour_rows<'a>(
-    catalog: &'a crate::MaterialCatalog,
-    state: &crate::MaterialCircuitState,
+    catalog: &'a MaterialCatalog,
+    state: &MaterialCircuitState,
 ) -> Result<Cow<'a, [LaborCoefficient]>> {
     let position = &state.capacity_reservations.equipment;
     if position.techniques.iter().all(|row| row.step == 0) {
@@ -605,8 +605,8 @@ pub fn labour_rows<'a>(
 /// # Errors
 /// Refuses a factor off the catalog's for a process without a range, or a factor of 0.
 pub fn rate(
-    catalog: &crate::MaterialCatalog,
-    position: &crate::EquipmentPosition,
+    catalog: &MaterialCatalog,
+    position: &EquipmentPosition,
     process: ProcessId,
     definition: &EquipmentDefinition,
 ) -> Result<MachineRate> {
@@ -623,8 +623,8 @@ pub fn rate(
 /// # Errors
 /// Refuses what `rate` refuses.
 pub fn aim(
-    catalog: &crate::MaterialCatalog,
-    position: &crate::EquipmentPosition,
+    catalog: &MaterialCatalog,
+    position: &EquipmentPosition,
     process: ProcessId,
     definition: &EquipmentDefinition,
 ) -> Result<MachineRate> {
@@ -644,16 +644,16 @@ pub fn aim(
 /// # Errors
 /// Refuses a missing binding, a step without a range, or an overflowing aggregate.
 pub fn process_capacities(
-    catalog: &crate::MaterialCatalog,
-    position: &crate::EquipmentPosition,
+    catalog: &MaterialCatalog,
+    position: &EquipmentPosition,
     period: u64,
-) -> Result<Vec<crate::InstalledProcessCapacity>> {
-    let crate::CapacitySupply::Rolling(rows) = &catalog.capacity_policy else {
+) -> Result<Vec<InstalledProcessCapacity>> {
+    let CapacitySupply::Rolling(rows) = &catalog.capacity_policy else {
         return Ok(Vec::new());
     };
     match &rows.processes {
-        crate::RollingProcessSupply::CapturedNameplate(rows) => Ok(rows.clone()),
-        crate::RollingProcessSupply::Equipment(content) => {
+        RollingProcessSupply::CapturedNameplate(rows) => Ok(rows.clone()),
+        RollingProcessSupply::Equipment(content) => {
             content.capacities_at(&position.cohorts, period, |process, definition| {
                 rate(catalog, position, process, definition)
             })
@@ -663,7 +663,7 @@ pub fn process_capacities(
 
 /// A process's cohorts as (units, service left), a cohort not usable by `period` running nothing.
 #[must_use]
-pub fn usable(cohorts: &[crate::InstalledEquipmentCohort], period: u64) -> Vec<(u64, u64)> {
+pub fn usable(cohorts: &[InstalledEquipmentCohort], period: u64) -> Vec<(u64, u64)> {
     cohorts
         .iter()
         .map(|cohort| {

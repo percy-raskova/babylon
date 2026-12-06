@@ -25,9 +25,10 @@ use super::standing::{StopHold, WorkplaceStanding, WorkplaceStandingRow};
 use crate::custom::SharedCustom;
 use crate::{
     AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, GoodId,
-    HistoricalCostBook, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    MaterialCircuitTransition, MonetaryBook, MonetaryCircuit, MoneyTransferReceipt, PricePolicy,
-    ProcessId, PublicTransferTreatment, RecurringEconomy, ServiceInputPolicy, SiteId, UnitId,
+    HistoricalCostBook, LaborCoefficient, MaterialCatalog, MaterialCircuitError,
+    MaterialCircuitState, MaterialCircuitTransition, MonetaryBook, MonetaryCircuit,
+    MoneyTransferReceipt, PricePolicy, ProcessId, PublicTransferTreatment, RecurringEconomy,
+    ServiceInputPolicy, SiteId, UnitId,
 };
 
 type Result<T> = StdResult<T, MaterialCircuitError>;
@@ -309,7 +310,7 @@ impl PlantTables {
     fn of(
         catalog: &MaterialCatalog,
         recurring: &RecurringEconomy,
-        labour: &[crate::LaborCoefficient],
+        labour: &[LaborCoefficient],
     ) -> Self {
         let policy = catalog.market_clearing.as_ref();
         Self {
@@ -1948,7 +1949,7 @@ mod tests {
                 unit_id: unit(),
                 quantity_per_batch: 1,
             });
-            definition.labor_coefficients.push(crate::LaborCoefficient {
+            definition.labor_coefficients.push(LaborCoefficient {
                 process_id: process(),
                 unit_id: hours(),
                 quantity_per_batch: 1,
@@ -2046,7 +2047,7 @@ mod tests {
                 unit_id: unit(),
                 quantity_per_batch: 1,
             });
-            definition.labor_coefficients.push(crate::LaborCoefficient {
+            definition.labor_coefficients.push(LaborCoefficient {
                 process_id: ProcessId::from_bytes([51; 32]),
                 unit_id: hours(),
                 quantity_per_batch: 1,
@@ -2683,7 +2684,7 @@ mod tests {
                 unit_id: unit(),
                 quantity_per_batch: 1,
             });
-            definition.labor_coefficients.push(crate::LaborCoefficient {
+            definition.labor_coefficients.push(LaborCoefficient {
                 process_id: process,
                 unit_id: hours(),
                 quantity_per_batch: 2,

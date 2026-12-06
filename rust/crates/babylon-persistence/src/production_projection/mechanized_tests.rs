@@ -18,7 +18,7 @@ use crate::production_observation::ProductionLaborAccount;
 #[path = "../../../babylon-material-circuit/tests/equipment_orders/support.rs"]
 mod support;
 
-use support::{buyer, definition, hours, process, staffed, Rules, World};
+use support::{Rules, World};
 
 /// The cumulative machine factor of a step, as a business whose every step left a machine 8/9 of the batches it
 /// ran before would hold it.
@@ -28,7 +28,7 @@ fn factor(step: u16) -> u64 {
 
 fn technique(step: u16, pending: bool) -> ProcessTechnique {
     ProcessTechnique {
-        process_id: process(),
+        process_id: support::process(),
         step,
         pending,
         machine_factor_ppb: factor(step),
@@ -61,15 +61,15 @@ fn opening(
     position.techniques = vec![row];
     // The industry has opened the step the row stands at, or the one pending.
     position.frontiers = vec![IndustryFrontier {
-        definition_id: definition(),
+        definition_id: support::definition(),
         open_steps: row.step + u16::from(row.pending),
         built_since_open: 0,
     }];
     state.capacities[0].available_batches = capacity;
-    let mut state = staffed(state, hours);
+    let mut state = support::staffed(state, hours);
     state.production_commitments.push(ProductionCommitment {
-        process_id: process(),
-        site_id: buyer(),
+        process_id: support::process(),
+        site_id: support::buyer(),
         period: 1,
         planned_batches: batches,
     });
@@ -103,8 +103,8 @@ fn used_hours(catalog: &MaterialCatalog, state: MaterialCircuitState) -> u64 {
         super::labor::project_labor_accounts(catalog, &current, Some(&prior), Some(&receipt))
             .expect("the period projects");
     let (site, unit) = (
-        michigan_economy::digest_hex(&buyer().as_bytes()),
-        michigan_economy::digest_hex(&hours().as_bytes()),
+        michigan_economy::digest_hex(&support::buyer().as_bytes()),
+        michigan_economy::digest_hex(&support::hours().as_bytes()),
     );
     accounts
         .iter()

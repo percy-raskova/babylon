@@ -9,15 +9,13 @@
 mod support;
 
 use babylon_material_circuit::{
-    advance_material_circuit, EquipmentCohortId, IndustryFrontier, InstallationTarget,
-    MaterialCatalog, MaterialCircuitState, MaterialCircuitTransition, ProcessTechnique,
-    ProductionCommitment,
+    EquipmentCohortId, IndustryFrontier, InstallationTarget, MaterialCatalog, MaterialCircuitState,
+    MaterialCircuitTransition, ProcessTechnique, ProductionCommitment,
 };
 use babylon_recorded_labor::{
-    fold_period, opening_book, Carry, FoldedPeriod, LaborNode, PeriodView, ReceiptView,
-    MICROS_PER_HOUR, MICROS_PER_UNIT,
+    Carry, FoldedPeriod, LaborNode, PeriodView, ReceiptView, MICROS_PER_HOUR, MICROS_PER_UNIT,
 };
-use support::{buyer, definition, process, staffed, Rules, World};
+use support::{Rules, World};
 
 /// The cumulative machine factor of a step, as a business whose every step left a machine 8/9 of the batches it
 /// ran before would hold it.
@@ -27,7 +25,7 @@ fn factor(step: u16) -> u64 {
 
 fn technique(step: u16, pending: bool) -> ProcessTechnique {
     ProcessTechnique {
-        process_id: process(),
+        process_id: support::process(),
         step,
         pending,
         machine_factor_ppb: factor(step),
@@ -37,7 +35,7 @@ fn technique(step: u16, pending: bool) -> ProcessTechnique {
 
 fn frontier(open_steps: u16, built_since_open: u64) -> IndustryFrontier {
     IndustryFrontier {
-        definition_id: definition(),
+        definition_id: support::definition(),
         open_steps,
         built_since_open,
     }
@@ -73,10 +71,10 @@ fn standing(world: &World, rows: Vec<ProcessTechnique>, capacity: u64) -> Materi
 
 /// The state with `hours` of labour and a commitment to make `batches` in its first period.
 fn producing(state: MaterialCircuitState, hours: u64, batches: u64) -> MaterialCircuitState {
-    let mut state = staffed(state, hours);
+    let mut state = support::staffed(state, hours);
     state.production_commitments.push(ProductionCommitment {
-        process_id: process(),
-        site_id: buyer(),
+        process_id: support::process(),
+        site_id: support::buyer(),
         period: 1,
         planned_batches: batches,
     });
@@ -121,9 +119,12 @@ fn folded(
     before: &MaterialCircuitState,
     carry: Carry,
 ) -> (MaterialCircuitTransition, FoldedPeriod) {
-    let closed = advance_material_circuit(catalog, before).expect("the close");
-    let book = opening_book(catalog, before, carry).expect("the opening book");
-    let folded = fold_period(&book, catalog, &view(before, &closed), carry).expect("the fold");
+    let closed =
+        babylon_material_circuit::advance_material_circuit(catalog, before).expect("the close");
+    let book =
+        babylon_recorded_labor::opening_book(catalog, before, carry).expect("the opening book");
+    let folded = babylon_recorded_labor::fold_period(&book, catalog, &view(before, &closed), carry)
+        .expect("the fold");
     (closed, folded)
 }
 
@@ -133,7 +134,7 @@ fn production_hours(folded: &FoldedPeriod) -> u128 {
         .edges
         .iter()
         .filter(|edge| {
-            edge.destination == LaborNode::process(process())
+            edge.destination == LaborNode::process(support::process())
                 && matches!(edge.source, LaborNode::Work { .. })
         })
         .map(|edge| edge.basis.recorded_micro_hours)

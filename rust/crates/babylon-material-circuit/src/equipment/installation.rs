@@ -11,6 +11,7 @@ use super::ProcessId;
 use super::ProductiveEquipment;
 use super::Result;
 use crate::inventory::InventoryLedger;
+use crate::technique::MachineRate;
 use crate::valuation::CostClose;
 use crate::CompanyBasisAsset;
 use crate::{AccountId, EquipmentPosition, MaterialCatalog, SiteId, StaffingWorkSource, UnitId};
@@ -254,7 +255,7 @@ pub(crate) fn install(
 fn finish_project(
     position: &mut EquipmentPosition,
     project: &PendingInstallation,
-    rate: &crate::technique::MachineRate,
+    rate: &MachineRate,
     next: u64,
     costs: &mut CostClose,
 ) -> Result<()> {

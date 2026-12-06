@@ -6,7 +6,10 @@ use super::ProductiveEquipment;
 use super::Result;
 use crate::inventory::InventoryLedger;
 use crate::ProcessId;
-use crate::{CircuitAccounting, EquipmentPosition, MaterialCircuitError, MaterialCircuitState};
+use crate::{
+    CircuitAccounting, EquipmentPosition, MaterialCatalog, MaterialCircuitError,
+    MaterialCircuitState,
+};
 
 /// A temporary eligibility mask, not a stock reservation or another durable owner.
 /// Uncovered pledges remain available to mask prospective inbound units too.
@@ -44,7 +47,7 @@ pub(super) fn planned_batches(state: &MaterialCircuitState, process: ProcessId) 
 }
 
 pub(super) fn decision(
-    catalog: &crate::MaterialCatalog,
+    catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
     content: &ProductiveEquipment,
     position: &EquipmentPosition,

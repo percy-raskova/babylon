@@ -705,6 +705,7 @@ impl CapturedEconomicCatalog {
 mod tests {
     use super::*;
     use crate::michigan_material::MichiganMaterialCatalog;
+    use uuid::Uuid;
 
     #[test]
     fn missing_or_changed_captured_detail_cannot_reload_the_embedded_fixture() {
@@ -828,7 +829,7 @@ mod tests {
         use babylon_material_circuit::RollingProcessSupply;
         let input = super::super::preset::national_mechanized_game_catalog_input()
             .expect("the experiment's input");
-        let campaign = CampaignId::from_uuid(uuid::Uuid::from_u128(0x0026_1631_7036));
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
         let captured = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
             .expect("the mechanized country captures");
         let opening = captured.view().opening;

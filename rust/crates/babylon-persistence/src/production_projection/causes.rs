@@ -3,6 +3,7 @@
 //! made, a service sold where people were let go, and a plan of nothing where people are employed.
 //! Read from the period's receipts; nothing is rerun. Only a workplace one of these touched has a row.
 
+use super::ProductionProjectionError;
 use crate::michigan_economy;
 use babylon_material_circuit::{
     AdjustmentReceipt, GoodId, HiringLimit, MaterialCatalog, MaterialCircuitState, ProcessId,
@@ -160,10 +161,10 @@ pub struct ProductionServiceFall {
 pub(super) fn batches(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
-) -> Result<BTreeMap<ProcessId, (u64, u64)>, super::ProductionProjectionError> {
+) -> Result<BTreeMap<ProcessId, (u64, u64)>, ProductionProjectionError> {
     let mut labour: BTreeMap<ProcessId, Option<u64>> = BTreeMap::new();
     for row in babylon_material_circuit::technique::labour_rows(catalog, state)
-        .map_err(super::ProductionProjectionError::of_technique)?
+        .map_err(ProductionProjectionError::of_technique)?
         .iter()
     {
         labour

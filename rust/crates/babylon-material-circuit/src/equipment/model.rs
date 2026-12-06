@@ -1,7 +1,8 @@
 //! Captured productive instruments, finite installation work and purchase intent.
 use crate::InstalledProcessCapacity;
-use crate::{GoodId, ProcessId, SiteId, UnitId};
+use crate::{GoodId, IndustryFrontier, ProcessId, ProcessTechnique, SiteId, UnitId};
 use babylon_kernel::currency::Currency;
+use std::fmt::{Debug, Formatter, Result as FmtResult};
 
 crate::model::identity_type!(EquipmentDefinitionId);
 crate::model::identity_type!(EquipmentCohortId);
@@ -99,16 +100,16 @@ pub struct EquipmentPosition {
     pub pending: Vec<PendingInstallation>,
     /// The step of each process off its catalog technique (PER-388), in process order: only a step above 0 or a
     /// step pending. Empty without mechanization.
-    pub techniques: Vec<crate::ProcessTechnique>,
+    pub techniques: Vec<ProcessTechnique>,
     /// How far each industry has opened its mechanization range (PER-388), in definition order: only an industry
     /// with a step open or machines built toward one. Empty without mechanization.
-    pub frontiers: Vec<crate::IndustryFrontier>,
+    pub frontiers: Vec<IndustryFrontier>,
 }
 
 /// The techniques and frontiers are shown only where there are any, so a position without mechanization reads as
 /// before.
-impl std::fmt::Debug for EquipmentPosition {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl Debug for EquipmentPosition {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
         let mut out = f.debug_struct("EquipmentPosition");
         out.field("cohorts", &self.cohorts)
             .field("pending", &self.pending);

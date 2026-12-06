@@ -1079,6 +1079,56 @@ mod tests {
         assert_eq!(verdict.limit, Some(5));
     }
 
+    #[test]
+    fn the_stop_rule_neither_frees_nor_holds_on_struck_hours() {
+        let test = |employed, available, attended, unattended| SiteTest {
+            available,
+            attended,
+            unattended,
+            bill: 0,
+            cash: 0,
+            employed,
+            hours_per_person: 10,
+            rate: 10_000_000,
+        };
+        // Two of four struck; of the other twenty hours ten were paid: the two it paid and the two struck.
+        let partly =
+            adjustment::judge_struck(StopHold::Free, &test(4, 20, 10, 10), 2).expect("a verdict");
+        assert_eq!(
+            (partly.could_not_pay, partly.hold, partly.limit),
+            (true, StopHold::Held, Some(3))
+        );
+        assert_eq!(
+            adjustment::judge(StopHold::Free, &test(4, 20, 10, 10))
+                .expect("a verdict")
+                .limit,
+            Some(1)
+        );
+        // All struck, free before: still free and not limited.
+        let all =
+            adjustment::judge_struck(StopHold::Free, &test(4, 0, 0, 0), 4).expect("a verdict");
+        assert_eq!(
+            (all.could_not_pay, all.hold, all.limit),
+            (false, StopHold::Free, None)
+        );
+        // All struck, held before: still held, and its money's hires come on top of the four struck.
+        let held = adjustment::judge_struck(
+            StopHold::Held,
+            &SiteTest {
+                cash: 500_000_000,
+                ..test(4, 0, 0, 0)
+            },
+            4,
+        )
+        .expect("a verdict");
+        assert_eq!(
+            (held.could_not_pay, held.hold, held.limit),
+            (false, StopHold::Held, Some(9))
+        );
+        // More struck than employed is refused.
+        assert!(adjustment::judge_struck(StopHold::Free, &test(4, 0, 0, 0), 5).is_err());
+    }
+
     /// The size test of the staffing in places. Its pools and members are numbered from a `u32`.
     mod size {
         use super::*;

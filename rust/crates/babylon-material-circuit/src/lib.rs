@@ -9,8 +9,9 @@ mod adjustment;
 pub use adjustment::{
     AdjustmentReceipt, AdjustmentRule, AdvanceReturnReceipt, DeliveryPaymentReceipt,
     GoodsOfferReceipt, HiringBoundReceipt, HiringLimit, OwnerSpareReceipt, PlaceMoveReceipt,
-    RestartReceipt, RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt, StopHold,
-    StopReceipt, WorkplaceStanding, WorkplaceStandingRow, RESTART_QUIET_PERIODS,
+    RestartReceipt, RestartTest, RestingPriceReceipt, RestingPriceToCostReceipt,
+    RestockSizingReceipt, StopHold, StopReceipt, WorkplaceStanding, WorkplaceStandingRow,
+    RESTART_QUIET_PERIODS,
 };
 mod agency_attendance;
 pub use agency_attendance::{
@@ -61,15 +62,16 @@ pub use catalog::{MaterialCatalog, MaterialCatalogDefinition};
 pub use clearing::{
     clear_ladder_market, clear_market, BidRung, LadderBid, LadderOutcome, MarketBid,
     MarketClearingPolicy, MarketClearingReceipt, MarketMoment, MarketOutcome,
+    MERCHANTS_PLAN_ROOM_PPM,
 };
 pub use equipment::{
     equipment_advance_order_id, equipment_advance_return_order_id, equipment_installation_id,
-    equipment_purchase_order_id, EquipmentAssetId, EquipmentBinding, EquipmentCarryingValue,
-    EquipmentCohortId, EquipmentDefinition, EquipmentDefinitionId, EquipmentPosition,
-    EquipmentWearReceipt, InstallationDecisionReceipt, InstallationId, InstallationInput,
-    InstallationPolicy, InstallationReceipt, InstallationTarget, InstalledEquipmentCohort,
-    InvestmentPolicy, InvestmentReceipt, PendingInstallation, ProductiveEquipment,
-    RollingProcessSupply, EQUIPMENT_ADVANCE_PARTS,
+    equipment_purchase_order_id, order_equipment_at_opening, EquipmentAssetId, EquipmentBinding,
+    EquipmentCarryingValue, EquipmentCohortId, EquipmentDefinition, EquipmentDefinitionId,
+    EquipmentPosition, EquipmentWearReceipt, InstallationDecisionReceipt, InstallationId,
+    InstallationInput, InstallationPolicy, InstallationReceipt, InstallationTarget,
+    InstalledEquipmentCohort, InvestmentPolicy, InvestmentReceipt, PendingInstallation,
+    ProductiveEquipment, RollingProcessSupply, EQUIPMENT_ADVANCE_PARTS,
 };
 mod portfolio;
 pub use financial::{
@@ -133,9 +135,9 @@ pub use tiers::{
 pub use transition::{
     advance_material_circuit, advance_material_circuit_with_aid, close_material_period,
     close_material_period_with_aid, close_material_period_with_inputs,
-    close_material_period_with_orders, close_material_period_with_portfolios,
-    close_material_period_with_standing, close_material_period_with_support, ClosedMaterialPeriod,
-    PeriodCloseInputs,
+    close_material_period_with_ordered_inputs, close_material_period_with_orders,
+    close_material_period_with_portfolios, close_material_period_with_standing,
+    close_material_period_with_support, ClosedMaterialPeriod, PeriodCloseInputs,
 };
 pub use wire::{
     decode_material_circuit_state, decode_material_circuit_state_for_encoding,

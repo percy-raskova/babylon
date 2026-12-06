@@ -8,7 +8,7 @@ use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
     self as engine, AccountId, AdjustmentReceipt, CircuitAccounting, EmploymentTerms,
     FinalDemandPrincipalId, GoodId, LaborCompensation, MaterialCircuitState,
-    MemberLaborCapacityRow, PoolMembers, PublicSpendingRule, RestartTest, SiteId,
+    MemberLaborCapacityRow, OutboundOrderId, PoolMembers, PublicSpendingRule, RestartTest, SiteId,
     StaffingMemberState, StopHold, TaxBasis, TaxPolicy, UnitId, MAX_STAFFING_MEMBERS,
 };
 use babylon_persistence::economic_catalog;
@@ -30,6 +30,7 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+use strike_reading::StrikeReading;
 use uuid::Uuid;
 
 #[path = "support/capacity_chain.rs"]
@@ -78,6 +79,8 @@ mod shared_custom_count;
 mod shared_custom_rows;
 #[path = "support/site_money.rs"]
 mod site_money;
+#[path = "support/strike_reading.rs"]
+mod strike_reading;
 #[path = "support/supply_chain.rs"]
 mod supply_chain;
 #[path = "support/tick_reading.rs"]
@@ -1655,8 +1658,10 @@ fn counted(period: &BenchPeriod) -> [u64; 8] {
             AdjustmentReceipt::Restart(_) => 5,
             AdjustmentReceipt::OwnerSpare(_) => 6,
             AdjustmentReceipt::GoodsOffer(_) => 7,
-            // An advance paid back is no rule's row: the `rules` column has no key for it.
-            AdjustmentReceipt::AdvanceReturn(_) | AdjustmentReceipt::DeliveryPayment(_) => continue,
+            // An advance paid back, a delivery paid and a restocking row sized are no rule's row: the `rules` column has no key for it.
+            AdjustmentReceipt::AdvanceReturn(_)
+            | AdjustmentReceipt::DeliveryPayment(_)
+            | AdjustmentReceipt::RestockSizing(_) => continue,
         };
         counts[at] += 1;
     }
@@ -1871,6 +1876,7 @@ fn one_period_with_all_six_rules_closes() {
                 RestartTest::Failed => restarts[1] += 1,
                 RestartTest::NoBuyer => restarts[2] += 1,
                 RestartTest::Restarted => restarts[3] += 1,
+                RestartTest::WithoutCash => {}
             },
             _ => {}
         }
@@ -3380,6 +3386,53 @@ fn the_adjusted_country_is_read_on_the_tick() {
     }
 }
 
+/// A stoppage at one workplace of the adjusted country on the real tick (ADR343, criterion 4; PER-395). The
+/// workplace's people withhold every hour from `BABYLON_STRIKE_FROM` (period 6 unless set) for
+/// `BABYLON_STRIKE_PERIODS` periods (three unless set); `BABYLON_STRIKE=off` runs the same periods without it,
+/// for the paired run. The run is `BABYLON_TICK_PERIODS` long (twenty unless set) under `BABYLON_TICK_SESSION`.
+/// Each period prints the tick readers' tables and a `STRIKE-READ` line of the workplace, its suppliers and its
+/// buyers. Nothing is asserted but that no period is refused and a workplace is found.
+#[test]
+#[ignore = "PER-395: a strike on the tick, about a minute a period; run twice, with and without the strike"]
+fn a_strike_moves_its_suppliers_and_buyers_on_the_tick() {
+    let number = |name: &str, default: u64| {
+        std::env::var(name).map_or(default, |text| {
+            text.parse()
+                .unwrap_or_else(|_| panic!("{name} is a count of periods"))
+        })
+    };
+    let periods = number("BABYLON_TICK_PERIODS", 20);
+    let from = number("BABYLON_STRIKE_FROM", 6);
+    let length = number("BABYLON_STRIKE_PERIODS", 3);
+    let striking = std::env::var("BABYLON_STRIKE").map_or(true, |text| text != "off");
+    let name = std::env::var("BABYLON_TICK_SESSION")
+        .unwrap_or_else(|_| "adjusted/national-tick".to_owned());
+    let opening = captured_with_adjustment(Adjustment::On);
+    let mut live = opened_session(captured_with_adjustment(Adjustment::On), &name);
+    let mut readers = TickReaders::read(opening.opening(), live.catalog());
+    drop(opening);
+    readers.open(&live);
+    let mut strike = StrikeReading::default();
+    for period in 1..=periods {
+        strike.open(&live);
+        if period == from {
+            strike
+                .choose(&live)
+                .expect("a workplace that pays wages buys from and sells to other workplaces");
+        }
+        let struck_now = striking && period >= from && period < from + length;
+        let orders = struck_now.then(|| strike.orders(&live, period)).flatten();
+        if let Err(error) =
+            readers.close_with_orders(&mut live, period, orders.as_ref(), |receipts| {
+                strike.read(period, receipts, struck_now);
+            })
+        {
+            println!("TICK REFUSED period {period} {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
 /// What a side file writes in its `[economy_adjustment]` table (PER-371).
 #[derive(Clone, Copy)]
 enum Adjustment {
@@ -3398,7 +3451,8 @@ fn captured_with_adjustment(written: Adjustment) -> CapturedEconomicCatalog {
         .expect("the national campaign")
 }
 
-/// The rules the setting of PER-371 asks for, as the bench names them: parts 1, 2, 3, 4, 5, 8, 9, 10, 11 and 12.
+/// The rules the setting of PER-371 asks for, as the bench names them: parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14,
+/// 15, 16, 17 and 18.
 fn adjusted_parts() -> Parts {
     Parts::ANY_MAKER
         .and(Parts::PAID_AT_DELIVERY)
@@ -3410,10 +3464,19 @@ fn adjusted_parts() -> Parts {
         .and(Parts::EQUIPMENT_FUND)
         .and(Parts::RESTOCK_MOVES)
         .and(Parts::IDLE_PUBLIC_CASH)
+        .and(Parts::RESTART_SUPPLIERS)
+        .and(Parts::RESTART_UNOFFERED)
+        .and(Parts::OWNER_WAGES)
+        .and(Parts::ON_ORDER_AT_OPENING)
+        .and(Parts::PLAN_ROOM)
+        .and(Parts::PLAN_HELD_BACK)
+        .and(Parts::EQUIPMENT_AHEAD)
+        .and(Parts::SHARED_MARGIN)
 }
 
 /// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
-/// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11 and 12, and its supply ways are those of `[equipment_ways] makers = 3`.
+/// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19 and 20, and its supply ways are those of
+/// `[equipment_ways] makers = 3`.
 #[test]
 fn the_setting_asks_what_the_mended_bench_asks() {
     let (ways, _census) = captured_with_ways(3);
@@ -3422,7 +3485,7 @@ fn the_setting_asks_what_the_mended_bench_asks() {
     let set = RuleSet::CountryMended(adjusted_parts());
     assert_eq!(
         set.name(),
-        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash"
+        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin"
     );
     let bench = country_rules::market_policy(ways, set)
         .expect("the bench builds its policy")
@@ -3440,6 +3503,74 @@ fn the_setting_asks_what_the_mended_bench_asks() {
         adjusted.logistics.supplier_routes == ways.logistics.supplier_routes,
         "the setting's supply ways are those of three makers"
     );
+}
+
+/// The money of a compiled opening: every account's cash and every reserve.
+fn compiled_money(compiled: &CompiledEconomicOpening) -> i128 {
+    let CircuitAccounting::Monetary(economy) = &compiled.state.accounting else {
+        panic!("the country is monetary");
+    };
+    economy
+        .book
+        .total_cash_and_reserves()
+        .expect("the book totals")
+        .micro_units()
+}
+
+/// PER-370: under the setting the opening has machines on order. Each is the purchase of period 0 of a process
+/// with an investment policy, paid at delivery with its advance on record; the same opening without the flag has
+/// no order, and the advances move no money out of the opening's total.
+#[test]
+fn the_setting_opens_with_machines_on_order() {
+    let adjusted = captured_with_adjustment(Adjustment::On);
+    let with = adjusted.opening().compile().expect("the opening compiles");
+    let mut quiet = adjusted.opening().clone();
+    quiet
+        .market_clearing
+        .as_mut()
+        .expect("the setting writes a market policy")
+        .equipment_on_order_at_opening = false;
+    let without = quiet
+        .compile()
+        .expect("the opening compiles without the flag");
+    assert_eq!(without.state.orders.len(), 0, "no order without the flag");
+    assert_eq!(
+        compiled_money(&with),
+        compiled_money(&without),
+        "money is conserved"
+    );
+    let policies = &with
+        .catalog
+        .equipment_content()
+        .expect("the country has machines")
+        .investment_policies;
+    let ids: BTreeSet<_> = policies
+        .iter()
+        .map(|policy| engine::equipment_purchase_order_id(0, policy.process_id))
+        .collect();
+    let CircuitAccounting::Monetary(economy) = &with.state.accounting else {
+        panic!("the country is monetary");
+    };
+    let mut advance = 0_i128;
+    for order in &with.state.orders {
+        assert!(ids.contains(&order.order_id), "a purchase of period 0");
+        assert_eq!((order.shipped, order.delivered), (0, 0));
+        let record = economy
+            .book
+            .purchase(OutboundOrderId::Delivery(
+                engine::equipment_advance_order_id(order.order_id),
+            ))
+            .map_or(0, |row| row.unit_price.micro_units());
+        advance += record * i128::from(order.ordered);
+    }
+    let units: u64 = with.state.orders.iter().map(|order| order.ordered).sum();
+    println!(
+        "OPENING-ORDERS {} orders of {} buying processes for {units} machines; advances {} micro-dollars",
+        with.state.orders.len(),
+        policies.len(),
+        advance
+    );
+    assert!(units > 0, "the opening has machines on order");
 }
 
 /// The wage terms and the member hours of a bench's state.
@@ -3640,7 +3771,15 @@ fn the_mended_country_counts_the_parts_asked_for() {
             "10" => Parts::EQUIPMENT_FUND,
             "11" => Parts::RESTOCK_MOVES,
             "12" => Parts::IDLE_PUBLIC_CASH,
-            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 12"),
+            "13" => Parts::RESTART_SUPPLIERS,
+            "14" => Parts::RESTART_UNOFFERED,
+            "15" => Parts::OWNER_WAGES,
+            "16" => Parts::ON_ORDER_AT_OPENING,
+            "17" => Parts::PLAN_ROOM,
+            "18" => Parts::PLAN_HELD_BACK,
+            "19" => Parts::EQUIPMENT_AHEAD,
+            "20" => Parts::SHARED_MARGIN,
+            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 20"),
         });
     }
     let periods = std::env::var("COUNT_PERIODS").map_or(13, |text| {

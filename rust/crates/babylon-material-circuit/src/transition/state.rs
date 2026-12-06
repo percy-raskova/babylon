@@ -931,6 +931,7 @@ impl ClosedMaterialPeriod {
         else {
             return Err(MaterialCircuitError::MarketClearingInvariant.into());
         };
+        let withheld = crate::orders::withheld_by_site(&self.transition.orders)?;
         let round = crate::adjustment::test_workplaces(
             economy,
             &self.transition.member_labor_use,
@@ -938,6 +939,7 @@ impl ClosedMaterialPeriod {
             opening,
             wages,
             standing,
+            &withheld,
         )?;
         Ok(Some(round))
     }
@@ -1281,7 +1283,7 @@ pub(crate) fn dispatch_and_replenish(
         )?;
     }
     crate::payments::settle_deliveries(state, money_transfers)?;
-    let (new_orders, procurement) = crate::recurring::firms::replenish(
+    let (new_orders, procurement, sizings) = crate::recurring::firms::replenish(
         catalog,
         state,
         &outbound.local_transfers,
@@ -1289,6 +1291,7 @@ pub(crate) fn dispatch_and_replenish(
         costs,
         markets,
     )?;
+    outbound.restock_sizings = sizings;
     let mut aid = crate::aid::prepare(
         catalog,
         state,
@@ -1706,12 +1709,17 @@ pub(crate) fn close_funded_production(
     // a labor row to the hours attended, which follow the seller's plan, and the plan follows last period's custom.
     // The same reaches serve every household's goods, services and list.
     let mut custom = SharedCustom::open(catalog, state)?;
-    let attendance = crate::payments::fund_attendance(
-        state,
-        money_transfers,
-        wage_accruals,
-        &OrderedHours::none(),
-    )?;
+    // Hours withheld (PF2): read from the member rows of the period before anything changes them, then kept off
+    // the clock. Without orders every member offers its capacity.
+    let hours = match orders {
+        Some(orders) => {
+            ordered.extend(crate::orders::withheld_receipts(state, orders)?);
+            OrderedHours::of(orders)
+        }
+        None => OrderedHours::none(),
+    };
+    let attendance =
+        crate::payments::fund_attendance(state, money_transfers, wage_accruals, &hours)?;
     costs.admit_attendance(attendance);
     if let Some(orders) = orders {
         ordered.extend(crate::orders::take_wage_shares(
@@ -2080,6 +2088,33 @@ pub fn close_material_period_with_inputs(
     )
 }
 
+/// `close_material_period_with_inputs` with the orders of the period (ADR323): the close a tick makes when its
+/// period has orders. With `PeriodOrders::none(opening.period)` it is that entry, byte for byte.
+///
+/// # Errors
+/// `Order(..)` for an order the opening refuses (`orders::validate`), else as `close_material_period_with_inputs`.
+pub fn close_material_period_with_ordered_inputs(
+    catalog: &MaterialCatalog,
+    opening: &MaterialCircuitState,
+    inputs: &PeriodCloseInputs<'_>,
+    orders: &PeriodOrders,
+) -> Result<ClosedMaterialPeriod, OrderedCloseError> {
+    if inputs.standing.is_none() && asks_for(catalog, AdjustmentRule::StopWithoutPay) {
+        return Err(MaterialCircuitError::MarketClearingInvariant.into());
+    }
+    crate::orders::validate(catalog, opening, orders)?;
+    let mut closed = close_with_rules(
+        catalog,
+        opening,
+        (inputs.aid, inputs.collections, inputs.agency),
+        (inputs.previous, inputs.selections),
+        inputs.standing,
+        Some(orders),
+    )?;
+    closed.orders = (!orders.is_empty()).then(|| orders.clone());
+    Ok(closed)
+}
+
 /// The inputs of the support closes: aid, collections and agency attendance.
 type SupportInputs<'a> = (
     &'a [AidResolveInput],
@@ -2202,6 +2237,15 @@ fn close_with_rules(
             .iter()
             .copied()
             .map(AdjustmentReceipt::DeliveryPayment),
+    );
+    // What restocking decided beyond the rows' stored figures, in the order of the rows.
+    adjustments.extend(
+        close
+            .outbound
+            .restock_sizings
+            .iter()
+            .copied()
+            .map(AdjustmentReceipt::RestockSizing),
     );
     let mut transition = MaterialCircuitTransition {
         household_lifecycle,

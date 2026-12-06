@@ -643,6 +643,7 @@ opening_records_receipts:
       8: goods_offer
       9: advance_return
       10: delivery_payment
+      11: restock_sizing
     advance_return: Order 32, maker 32, buyer 32, units u64, advance per unit i128. The money under the
       identity of the order's return in the period, reserved from the maker's cash and settled to the buyer,
       is each exactly the units at the advance of one.
@@ -652,6 +653,14 @@ opening_records_receipts:
       price; its refunds are the units not sent at that price, plus whole units for any lost on the way. For
       an order placed in the same period, the unit price plus the advance is the order's price and the
       advance is the one reserved and settled at the order.
+    restock_sizing: Order 32, target stock u64, maximum purchase u64, moved ask u64. What one restocking
+      row's decision used in place of its stored policy. Written only where the pass sized the row to the
+      labour employed to a target or a maximum other than the stored one, or the row asked its maker for what
+      the buyer's other makers did not sell; one row an order at most. The order is a procurement receipt of
+      the period. That receipt's target stock is this target; what it asked, less the moved ask, is no more
+      than this maximum and no more than this target less the stock on hand and inbound. A procurement
+      receipt without such a row holds its stored policy's target and maximum the same way. A row that says
+      the stored figures and no moved ask is refused.
     place_move: The staffing member receipts are the decision before any move. A member closes with its
       receipt's persons, plus those who came to work with it and less those who left its people looking for
       work.
@@ -659,6 +668,26 @@ opening_records_receipts:
   maximum_complete_basis: The format 22 maximum less 250 bytes. Stored, a family's header is 50 bytes longer
     than its canonical one; format 23 gives up that room for its five new families, so its largest register
     stored raw fits the same column bound as format 22.
+  maximum_stored_bytes: 1028328628
+order_receipts:
+  version: 24
+  activation: The close had the orders of its period (ADR323) and the world writes format 23. A period without
+    orders writes its earlier format, byte for byte. Only hours withheld are carried; a close with any other kind
+    of order is refused.
+  domain: "babylon.material-tick-receipts.v24\0"
+  family_count: 47
+  layout: The 46 families of format 23 in their order and widths, followed by the one family below.
+  families:
+    - {tag: 47, name: withheld, width: 112, maximum_rows: 131072}
+  withheld:
+    row: Member 32, workplace 32, payee 32, the member's hours on the rolls u64, the hours withheld u64. The
+      period is the register's. Rows are in member order, no member twice, and no more withheld than on the
+      rolls.
+    join: The member has a staffing receipt at the row's workplace and payee, whose hours on the rolls are the
+      row's; its labor use offered the hours on the rolls less those withheld.
+  maximum_complete_bytes: 1028325974
+  maximum_complete_basis: The format 22 maximum less 300 bytes, as format 23 gives up the room of its new
+    families' longer stored headers.
   maximum_stored_bytes: 1028328628
 persistence:
   material_rows: babylon_state.material_tick_v3
@@ -684,6 +713,7 @@ persistence:
     company_receipt: "BabylonReceiptStorageV4\0"
     household_lifecycle_receipt: "BabylonReceiptStorageV5\0"
     opening_records_receipt: "BabylonReceiptStorageV6\0"
+    order_receipt: "BabylonReceiptStorageV7\0"
   canonical_reconstruction: Shared runtime and full-observer decoder verifies original bytes before envelope checks.
   checkpoint_storage:
     relation: babylon_state.checkpoint_section_v1

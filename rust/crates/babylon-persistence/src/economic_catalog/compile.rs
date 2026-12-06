@@ -42,7 +42,9 @@ impl EconomicOpening {
     /// Compile exact input rows into their catalog and opening state.
     /// # Errors
     /// Refuses ambiguous identities, inconsistent principals, overflow or an
-    /// engine invariant. Monetary opening orders require a separate funded import.
+    /// engine invariant. Monetary opening orders require a separate funded import; the one exception is the
+    /// machines a market policy asks the opening to have on order (`equipment_on_order_at_opening`, PER-370),
+    /// which the engine places on the compiled state as its purchase decision would.
     pub fn compile(&self) -> Result<CompiledEconomicOpening> {
         let mut catalog = empty_catalog();
         catalog.market_clearing.clone_from(&self.market_clearing);
@@ -60,6 +62,8 @@ impl EconomicOpening {
         state.accounting = compile_accounting(self, &state, member_labor)?;
         append_catalog_policies(self, &mut catalog, &state)?;
         let catalog = MaterialCatalog::try_new(catalog)?;
+        // The opening's own transfers have no receipt: the advance moves money between two of its accounts.
+        babylon_material_circuit::order_equipment_at_opening(&catalog, &mut state)?;
         let encoding = babylon_material_circuit::encode_material_circuit_state(&catalog, &state)?;
         drop(state);
         let state = babylon_material_circuit::decode_material_circuit_state(&catalog, &encoding)?;

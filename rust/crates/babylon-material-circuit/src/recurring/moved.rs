@@ -8,7 +8,8 @@
 //! - what a buyer was not sold of its dealt order (the parts of its rows less what they were sold) is asked of
 //!   its makers of the good that still have units on offer and whose market cleared at the posted price,
 //!   split over them by their rows' caps (largest remainder), and no more than its cash above the rows' floor
-//!   pays at the posted prices (each ask cut in the same proportion);
+//!   pays at the posted prices: the asks of all the buyer's goods in a round are paid from that one purse, and
+//!   each is cut in the same proportion;
 //! - a maker asked for no more than it has left sells every ask; one asked for more divides what it has left
 //!   among the buyers in proportion to what each asked, rounded down, and sells no more in this pass;
 //! - what a buyer was still not sold is asked again of its makers that are left, until nothing moves.
@@ -127,6 +128,26 @@ struct Wanting {
     rows: Vec<(usize, StockKey)>,
 }
 
+/// What one buyer asks in a round over all its goods: each row with its good and maker, the units asked of it,
+/// the maker's posted price, and the least its rows may spend.
+struct Asking {
+    rows: Vec<(StockKey, usize, StockKey)>,
+    parts: Vec<u64>,
+    quotes: Vec<i128>,
+    purse: i128,
+}
+
+impl Asking {
+    const fn new() -> Self {
+        Self {
+            rows: Vec::new(),
+            parts: Vec::new(),
+            quotes: Vec::new(),
+            purse: i128::MAX,
+        }
+    }
+}
+
 /// The pass as it stands between rounds.
 struct Pass {
     wanting: BTreeMap<StockKey, Wanting>,
@@ -190,6 +211,8 @@ impl Pass {
         policies: &[ReplenishmentPolicy],
     ) -> Result<bool> {
         let mut asks: BTreeMap<StockKey, Vec<(StockKey, usize, u64)>> = BTreeMap::new();
+        // A buyer's asks of all its goods are paid from one purse, so they are cut together.
+        let mut buyers: BTreeMap<SiteId, Asking> = BTreeMap::new();
         for (&key, wanting) in &self.wanting {
             let open: Vec<_> = wanting
                 .rows
@@ -204,18 +227,20 @@ impl Pass {
                 .iter()
                 .map(|&(index, _)| policies[index].maximum_purchase)
                 .collect();
-            let quotes: Vec<i128> = open
-                .iter()
-                .map(|(_, seller)| self.quotes[seller].micro_units())
-                .collect();
-            let mut parts = split(wanting.unmet, &weights);
-            let mut purse = i128::MAX;
-            for &(index, _) in &open {
-                purse = purse.min(firms::spendable(state, &policies[index])?);
+            let asking = buyers.entry(key.0).or_insert_with(Asking::new);
+            for (&(index, seller), part) in open.iter().zip(split(wanting.unmet, &weights)) {
+                asking.purse = asking.purse.min(firms::spendable(state, &policies[index])?);
+                asking.rows.push((key, index, seller));
+                asking.parts.push(part);
+                asking.quotes.push(self.quotes[&seller].micro_units());
             }
-            let purse = purse.saturating_sub(self.spent.get(&key.0).copied().unwrap_or(0));
-            within_purse(&mut parts, &quotes, purse)?;
-            for (&(index, seller), part) in open.iter().zip(parts) {
+        }
+        for (buyer, mut asking) in buyers {
+            let purse = asking
+                .purse
+                .saturating_sub(self.spent.get(&buyer).copied().unwrap_or(0));
+            within_purse(&mut asking.parts, &asking.quotes, purse)?;
+            for (&(key, index, seller), part) in asking.rows.iter().zip(asking.parts) {
                 if part > 0 {
                     asks.entry(seller).or_default().push((key, index, part));
                 }
@@ -292,6 +317,9 @@ pub(super) fn move_unmet(
             .desired_quantity
             .checked_add(asked)
             .ok_or(MaterialCircuitError::Arithmetic)?;
+        if asked > 0 {
+            accepted.moved_asks.insert(index, asked);
+        }
         if units == 0 {
             continue;
         }
@@ -358,6 +386,15 @@ mod tests {
         let mut none = vec![10, 20];
         within_purse(&mut none, &[3, 2], 0).expect("cut");
         assert_eq!(none, vec![0, 0]);
+    }
+
+    #[test]
+    fn a_buyer_s_asks_of_two_goods_are_cut_from_one_purse() {
+        // Ten units of each of two goods at 3: together they cost 60, and a purse of 30 pays half of each.
+        // Cut one good at a time, each would have fitted the purse and the two together would not.
+        let mut asks = vec![10, 10];
+        within_purse(&mut asks, &[3, 3], 30).expect("cut");
+        assert_eq!(asks, vec![5, 5]);
     }
 
     #[test]

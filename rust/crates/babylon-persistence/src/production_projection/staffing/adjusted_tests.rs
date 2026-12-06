@@ -11,11 +11,6 @@ use babylon_tick::material_world;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
-const DEFINES: &[u8] =
-    include_bytes!("../../../../../../content/scenarios/national-rebuilt/defines.toml");
-const OPENING_CUSTOM: &[u8] =
-    include_bytes!("../../../../../../content/scenarios/national-rebuilt/opening-custom.toml");
-
 /// The periods read: people move between pools in each.
 const PERIODS: u64 = 3;
 
@@ -25,12 +20,7 @@ const PERIODS: u64 = 3;
 #[test]
 #[ignore = "PER-371 step 8: three periods of the adjusted country, about four minutes"]
 fn the_adjusted_country_s_staffing_accounts_carry_its_moves() {
-    let mut text = DEFINES.to_vec();
-    text.push(b'\n');
-    text.extend_from_slice(OPENING_CUSTOM);
-    text.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
-    let input = economic_catalog::national_catalog_input_for(&text)
-        .expect("the defines, the side file and the setting parse");
+    let input = economic_catalog::national_game_catalog_input();
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
     let foundation = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
         .expect("the national campaign")

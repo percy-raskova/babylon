@@ -17,7 +17,7 @@ mod national;
 mod places;
 mod preset;
 
-pub use preset::{national_catalog_input, national_catalog_input_for};
+pub use preset::{national_catalog_input, national_catalog_input_for, national_game_catalog_input};
 mod session;
 mod sources;
 mod view;

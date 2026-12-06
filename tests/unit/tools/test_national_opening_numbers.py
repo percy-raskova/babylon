@@ -29,9 +29,10 @@ ReferenceBuildError = county.ReferenceBuildError
 F = Fraction
 # The twelve-trade fixture was retired onto the rebuilt scenario (Task 14a). Its facts and its
 # hand-made sections live on in the builder's template, and these digests are what they were
-# while the fixture stood beside it (each test then compared the two directly).
+# while the fixture stood beside it (each test then compared the two directly). The hand-made
+# digest has moved once since: a county relief session takes one hour, not two (PER-371).
 FACT_LINES_SHA256 = "0ce653990e2c874956df07ac48c0dd3e2248fe427e03ca21f7ff78c1adc1bcf1"
-HAND_MADE_SHA256 = "c8c83c7b7f37be4d97eb7fcbfc9df9eb212c4bf6f3c7030f6b0455be39a9b5de"
+HAND_MADE_SHA256 = "e6bbcedbd7a474398cbd50441402ba1c1674315a4d68eba8198324d9f9e46f84"
 TEMPLATE_TEXT = mk.TEMPLATE.read_text(encoding="utf-8")
 SETTINGS = r.Settings()
 

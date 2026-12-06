@@ -4,7 +4,7 @@
 
 use super::restock_support::{Buyer, Restock, Supplier};
 use super::support;
-use babylon_material_circuit::MaterialCircuitTransition;
+use babylon_material_circuit::{AdjustmentReceipt, MaterialCircuitTransition};
 
 /// A maker whose rows were written for forty batches a period (a batch takes one hour at $5 and one unit of the
 /// input at $100) and whose standing plan is of `plan` batches, with `cash` dollars, at suppliers with the caps
@@ -41,12 +41,44 @@ fn rows(closed: &MaterialCircuitTransition) -> Vec<(u64, u64)> {
         .collect()
 }
 
+/// The sizing rows of the close: the target and the most a purchase buys as the pass read them, and the ask
+/// moved to the row, with whether the row names the receipt at the same place.
+fn sizings(closed: &MaterialCircuitTransition) -> Vec<(u64, u64, u64)> {
+    let rows: Vec<_> = closed
+        .adjustments
+        .iter()
+        .filter_map(|row| match row {
+            AdjustmentReceipt::RestockSizing(sizing) => Some(*sizing),
+            _ => None,
+        })
+        .collect();
+    for sizing in &rows {
+        assert!(closed
+            .procurement
+            .iter()
+            .any(|row| row.order_id == sizing.order_id && row.period == sizing.period));
+    }
+    rows.iter()
+        .map(|row| (row.target_stock, row.maximum_purchase, row.moved_ask))
+        .collect()
+}
+
 #[test]
 fn without_the_flag_the_rows_are_the_openings() {
-    assert_eq!(
-        rows(&written_for_forty(10, 1_000_000, &[40], false)),
-        [(80, 40)]
-    );
+    let closed = written_for_forty(10, 1_000_000, &[40], false);
+    assert_eq!(rows(&closed), [(80, 40)]);
+    assert_eq!(sizings(&closed), []);
+}
+
+#[test]
+fn a_row_sized_to_other_figures_than_the_stored_ones_says_so() {
+    // Ten batches are a quarter of the opening's forty: the pass read a target of 20 and at most 10.
+    let closed = written_for_forty(10, 1_000_000, &[40], true);
+    assert_eq!(sizings(&closed), [(20, 10, 0)]);
+    // A plan of the opening's forty batches sizes the row to its stored figures: nothing is said.
+    let closed = written_for_forty(40, 1_000_000, &[40], true);
+    assert_eq!(rows(&closed), [(80, 40)]);
+    assert_eq!(sizings(&closed), []);
 }
 
 #[test]

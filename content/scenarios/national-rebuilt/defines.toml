@@ -1136,12 +1136,14 @@ visit_hours = 1
 # The county review. The county ranks its households by the wage tax each paid and pays relief
 # units down that list; the organizer can reach one household in a named position per period. The
 # price of a unit is derived from the opening, not written here. The two body labels repeat the
-# labels the hearing already uses and are checked against them.
+# labels the hearing already uses and are checked against them. A session takes one hour: at the
+# county's observed average wage two hours cost more than a unit (a person-period of food) is worth, so
+# no household would ask for one.
 [county_review]
 evidence_class = "Designed"
 county = "26163"
 first_session_period = 4
-session_hours = 2
+session_hours = 1
 bring_hours = 2
 administration_label = "Wayne County administration"
 claimants_body_label = "Wayne Relief Claimants Assembly"

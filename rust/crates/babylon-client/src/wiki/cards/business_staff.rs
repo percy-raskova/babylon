@@ -30,9 +30,6 @@ const NO_BOUND_SITE: &str =
 const NO_STAFFING_ROWS: &str =
     "The committed period publishes no staffing rows for the bound site.";
 
-/// The honest line when the committed observation is not the one requested.
-const SNAPSHOT_DRIFT: &str = "The economic snapshot did not match the page's committed identity: ";
-
 /// The card's complete declaration: one file, one registry line.
 pub const SPEC: CardSpec = CardSpec {
     kind: KIND,
@@ -66,7 +63,7 @@ fn card_outcome(
     request: &CardRequest,
     site: SiteId,
 ) -> CardOutcome {
-    if let Some(drift) = identity_drift(snapshot, request) {
+    if let Some(drift) = access::snapshot_drift(snapshot, request) {
         return CardOutcome::Refused(drift);
     }
     let accounts = match snapshot.production.as_ref() {
@@ -74,35 +71,6 @@ fn card_outcome(
         None => Vec::new(),
     };
     rows_or_missing(&accounts)
-}
-
-/// Name every snapshot identity field that drifted from the page request, so
-/// the refusal states what is wrong instead of only that something is.
-#[must_use]
-fn identity_drift(snapshot: &ObserverEconomySnapshot, request: &CardRequest) -> Option<String> {
-    let mut drifted: Vec<&str> = Vec::new();
-    if snapshot.campaign_id != request.campaign.as_uuid().to_string() {
-        drifted.push("campaign");
-    }
-    if snapshot.resolve_tick != request.tick {
-        drifted.push("period");
-    }
-    if crate::cli::identity_bytes(&snapshot.foundation_digest) != Some(request.foundation) {
-        drifted.push("foundation");
-    }
-    if snapshot
-        .tick_content_hash
-        .as_deref()
-        .and_then(crate::cli::identity_bytes)
-        != request.tick_hash
-    {
-        drifted.push("tick identity");
-    }
-    if drifted.is_empty() {
-        None
-    } else {
-        Some(format!("{SNAPSHOT_DRIFT}{}.", drifted.join(", ")))
-    }
 }
 
 /// The bound site's staffing accounts, in the order the read returned them.
@@ -191,7 +159,6 @@ pub(crate) fn compose(accounts: &[&ProductionStaffingAccount]) -> Vec<Vec<Dossie
 mod tests {
     use super::*;
     use crate::test_support::EnvVarGuard;
-    use babylon_kernel::clock::CampaignDuration;
     use babylon_persistence::identity::CampaignId;
     use babylon_persistence::observer_reader::ObserverVisibility;
     use babylon_persistence::production_observation::ProductionStaffingSubject;
@@ -281,7 +248,7 @@ mod tests {
         let elsewhere = account([9; 32], "Flint Foundry", 40, 30, 10);
         let production = ProductionSnapshot {
             staffing_accounts: vec![here, elsewhere],
-            ..empty_production()
+            ..access::empty_production()
         };
         let shown = staffing_at_site(&production, SiteId::from_bytes([4; 32]));
         let labels: Vec<&str> = shown
@@ -322,14 +289,14 @@ mod tests {
     #[test]
     fn a_drifted_snapshot_identity_names_the_drifted_field() {
         let request = request();
-        assert_eq!(identity_drift(&snapshot(&request), &request), None);
+        assert_eq!(access::snapshot_drift(&snapshot(&request), &request), None);
         let drifted = ObserverEconomySnapshot {
             resolve_tick: request.tick + 1,
             foundation_digest: crate::dossier::hex_bytes([0x11; 32]),
             ..snapshot(&request)
         };
         assert_eq!(
-            identity_drift(&drifted, &request).as_deref(),
+            access::snapshot_drift(&drifted, &request).as_deref(),
             Some(
                 "The economic snapshot did not match the page's committed identity: \
                  period, foundation."
@@ -368,38 +335,6 @@ mod tests {
                 );
             }
             other => panic!("expected a named refusal, got {other:?}"),
-        }
-    }
-
-    /// A production projection with every row collection empty; tests replace
-    /// only the collection they pin.
-    fn empty_production() -> ProductionSnapshot {
-        ProductionSnapshot {
-            scenario_label: "michigan".to_owned(),
-            duration: CampaignDuration::Continuous,
-            content_authority_sha256: String::new(),
-            physical_edges: Vec::new(),
-            road_source: None,
-            sites: Vec::new(),
-            routes: Vec::new(),
-            physical_routes: Vec::new(),
-            freight: Vec::new(),
-            freight_capacity_accounts: Vec::new(),
-            freight_order_definitions: Vec::new(),
-            events: Vec::new(),
-            merchant_handling_accounts: Vec::new(),
-            final_demand_accounts: Vec::new(),
-            household_accounts: Vec::new(),
-            household_service_accounts: Vec::new(),
-            goods_price_accounts: Vec::new(),
-            maintenance_account: None,
-            labor_accounts: Vec::new(),
-            staffing_accounts: Vec::new(),
-            material_balance: None,
-            observed_contexts: Vec::new(),
-            national_observed_contexts: Vec::new(),
-            process_attributions: Vec::new(),
-            provenance: Vec::new(),
         }
     }
 }

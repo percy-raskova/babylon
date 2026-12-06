@@ -1,6 +1,7 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::residual;
+use crate::BillReceipt;
 use crate::{DeliveryPaymentReceipt, RestockSizingReceipt};
 
 use super::super::BTreeMap;
@@ -775,7 +776,7 @@ pub(in crate::transition) struct OutboundReceipts {
     /// What the restocking pass decided beyond the rows' stored figures in this close; set after the pass.
     pub restock_sizings: Vec<RestockSizingReceipt>,
     /// What happened to bills between businesses at restocking in this close (PER-393); set after the pass.
-    pub bills: Vec<crate::BillReceipt>,
+    pub bills: Vec<BillReceipt>,
 }
 
 pub(in crate::transition) fn dispatch_orders(

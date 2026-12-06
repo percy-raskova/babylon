@@ -1,6 +1,7 @@
 //! What the rules of ADR314 did at one close.
 
 use super::standing::StopHold;
+use crate::BillReceipt;
 use babylon_kernel::currency::Currency;
 
 use crate::{
@@ -36,7 +37,7 @@ pub enum AdjustmentReceipt {
     RestockSizing(RestockSizingReceipt),
     /// What happened to the bill of one maker and one buyer: drawn at restocking, returned for goods not sent,
     /// cancelled against a bill the other way, paid, made overdue or written off at the open (PER-393).
-    Bill(crate::BillReceipt),
+    Bill(BillReceipt),
 }
 
 /// What one restocking row's decision used in place of its stored policy at one close. Written only where the

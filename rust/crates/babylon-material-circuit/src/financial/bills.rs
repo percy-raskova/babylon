@@ -18,6 +18,7 @@
 //! so the conservation of money is unchanged. No premium is charged until a bank rate exists.
 
 use super::Result;
+use crate::OrderId;
 use crate::{
     AccountId, CashTransferPurpose, CircuitAccounting, MaterialCatalog, MaterialCircuitError,
     MaterialCircuitState, MonetaryBook, MoneyTransferReceipt, ReplenishmentPolicy, SiteId,
@@ -426,7 +427,7 @@ pub(crate) fn settle(
 }
 
 /// The businesses a pass extended credit to, by order: the maker, the buyer and the credit drawn for the order.
-pub(crate) type Drawn = BTreeMap<crate::OrderId, (SiteId, SiteId, i128)>;
+pub(crate) type Drawn = BTreeMap<OrderId, (SiteId, SiteId, i128)>;
 
 #[cfg(test)]
 mod tests {

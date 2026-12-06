@@ -1,5 +1,7 @@
 //! Finite procurement and subsequent plans derived from the same market close.
 
+use crate::financial::BillsDrawn;
+use crate::BillReceipt;
 use std::collections::{BTreeMap, BTreeSet};
 
 use babylon_kernel::currency::Currency;
@@ -207,9 +209,9 @@ pub(super) struct Accepted<'a> {
     /// Bills between businesses (PER-393): the rows a maker's payroll floor is read from, `None` when off.
     pub(super) credit: Option<Vec<ReplenishmentPolicy>>,
     /// The credit drawn for each order of the pass.
-    pub(super) drawn: crate::financial::BillsDrawn,
+    pub(super) drawn: BillsDrawn,
     /// What happened to bills in the pass.
-    pub(super) bills: Vec<crate::BillReceipt>,
+    pub(super) bills: Vec<BillReceipt>,
 }
 
 /// One buyer's order of one good, dealt over its rows at the start of the pass.
@@ -632,8 +634,8 @@ pub(crate) type Restocked = (
 /// What a restocking pass did on terms (PER-393): the credit drawn for each order and the bills' receipts.
 #[derive(Default)]
 pub(crate) struct OnTerms {
-    pub(crate) drawn: crate::financial::BillsDrawn,
-    pub(crate) bills: Vec<crate::BillReceipt>,
+    pub(crate) drawn: BillsDrawn,
+    pub(crate) bills: Vec<BillReceipt>,
 }
 
 /// Restock every business from its policies.

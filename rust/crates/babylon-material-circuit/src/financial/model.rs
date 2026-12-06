@@ -1,4 +1,5 @@
 //! Captured claims and budgets; identity does not infer class or jurisdiction.
+use super::Bill;
 use crate::{
     AccountId, CompanyId, FinalDemandPrincipalId, MaterialCircuitError, PublicAccountId, SiteId,
     StaffingMemberId,
@@ -124,7 +125,7 @@ pub struct FinancialInstitutions {
     pub layoffs: Vec<LayoffRecord>,
     /// Bills between businesses (PER-393): one record a pair of maker and buyer, in their order. Empty unless the
     /// market policy asks for bills.
-    pub bills: Vec<super::Bill>,
+    pub bills: Vec<Bill>,
 }
 /// The most half periods an after-layoff program may pay for.
 pub const MAX_LAYOFF_HALF_PERIODS: u16 = 26;

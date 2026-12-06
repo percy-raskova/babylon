@@ -12,6 +12,7 @@ pub(crate) struct MaterialContext<'a> {
 use super::merchant_admission;
 use super::outbound;
 use crate::portfolio::CompanyInvestment;
+use crate::BillReceipt;
 use crate::CompanyBasisMovement;
 use crate::CompanyPortfolioRegister;
 use crate::CompanyPortfolioSelection;
@@ -1678,7 +1679,7 @@ pub(crate) struct FundedProductionReceipts {
     /// What the orders of the period did in this part of the close.
     orders: Vec<OrderReceipt>,
     /// What the open did to bills between businesses (PER-393).
-    bills: Vec<crate::BillReceipt>,
+    bills: Vec<BillReceipt>,
 }
 
 #[allow(

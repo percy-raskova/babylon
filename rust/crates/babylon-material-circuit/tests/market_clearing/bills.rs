@@ -4,6 +4,9 @@
 use super::restock_support::{self, Buyer, Restock, Supplier, WAGE};
 use super::support;
 use babylon_kernel::currency::Currency;
+use babylon_material_circuit::HistoricalCostBook;
+use babylon_material_circuit::MonetaryCircuit;
+use babylon_material_circuit::SiteId;
 use babylon_material_circuit::{
     AccountId, AdjustmentReceipt, Bill, BillEvent, CashTransferPurpose, CircuitAccounting,
     MaterialCircuitState, MaterialCircuitTransition, MoneyTransferPurpose,
@@ -28,21 +31,21 @@ fn fixture(bills: bool, buyer_cash: i128) -> Restock {
     fixture
 }
 
-fn economy(state: &MaterialCircuitState) -> &babylon_material_circuit::MonetaryCircuit {
+fn economy(state: &MaterialCircuitState) -> &MonetaryCircuit {
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         panic!("the fixture is monetary")
     };
     economy
 }
 
-fn economy_mut(state: &mut MaterialCircuitState) -> &mut babylon_material_circuit::MonetaryCircuit {
+fn economy_mut(state: &mut MaterialCircuitState) -> &mut MonetaryCircuit {
     let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
         panic!("the fixture is monetary")
     };
     economy
 }
 
-fn cash(state: &MaterialCircuitState, site: babylon_material_circuit::SiteId) -> i128 {
+fn cash(state: &MaterialCircuitState, site: SiteId) -> i128 {
     economy(state)
         .book
         .cash(AccountId::Site(site))
@@ -180,8 +183,7 @@ fn with_bills(fixture: &Restock, mut rows: Vec<Bill>) -> MaterialCircuitState {
                 Currency::from_micro_units(row.retained_earnings.micro_units() + value);
         }
     }
-    economy.costs =
-        babylon_material_circuit::HistoricalCostBook::from_snapshot(costs).expect("the book opens");
+    economy.costs = HistoricalCostBook::from_snapshot(costs).expect("the book opens");
     rows.sort_by_key(|b| (b.creditor, b.debtor));
     economy.financial.bills = rows;
     opening

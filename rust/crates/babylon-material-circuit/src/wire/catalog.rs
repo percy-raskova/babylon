@@ -109,14 +109,22 @@ const PLAN_ROOM_CATALOG_SCHEMA_VERSION: u16 = 34;
 /// other version, then every byte the same catalog writes without it.
 const PLAN_HELD_BACK_CATALOG_SCHEMA_VERSION: u16 = 35;
 
+/// `services_follow_hours_worked`: a market policy that sets the flag writes this version after 36 and before
+/// every other version, then every byte the same catalog writes without it.
+const HOURS_WORKED_CATALOG_SCHEMA_VERSION: u16 = 37;
+
+/// `services_serve_workplaces_first`: a market policy that sets the flag writes this version after 38 and before
+/// every other version, then every byte the same catalog writes without it.
+const WORKPLACES_FIRST_CATALOG_SCHEMA_VERSION: u16 = 39;
+
 /// `equipment_ordered_ahead`: a market policy that sets the flag writes this version after 35 and before every
 /// other version, then every byte the same catalog writes without it.
 const AHEAD_CATALOG_SCHEMA_VERSION: u16 = 36;
 
-/// `mechanize_on_reinvest`: a market policy that sets the switch writes this version after 36 and 38 and before
-/// every other version, then every byte the same catalog writes without it, then its mechanization ranges as the
+/// `mechanize_on_reinvest`: a market policy that sets the switch writes this version after every flag version
+/// (36 to 39) and before every other version, then every byte the same catalog writes without it, then its mechanization ranges as the
 /// very last tail.
-const MECHANIZATION_CATALOG_SCHEMA_VERSION: u16 = 39;
+const MECHANIZATION_CATALOG_SCHEMA_VERSION: u16 = 40;
 
 /// The bytes of a market policy's mechanization ranges, written last where its switch is set: the count of ranges
 /// as u32, then each range's process, hours cut, workers-per-machine cut and last step, in process order.
@@ -144,9 +152,8 @@ fn append_mechanization(
     )
 }
 
-/// `bills_between_businesses`: a market policy that sets the flag writes this version after 36 and before every
-/// other version, then every byte the same catalog writes without it. Version 37 is held by another flag's
-/// branch (`services_follow_hours_worked`).
+/// `bills_between_businesses`: a market policy that sets the flag writes this version after 37 and before every
+/// other version, then every byte the same catalog writes without it.
 const BILLS_CATALOG_SCHEMA_VERSION: u16 = 38;
 
 fn has_shares(catalog: &MaterialCatalogDefinition) -> bool {
@@ -384,7 +391,7 @@ fn append_policy(out: &mut Vec<u8>, policy: &CapacitySupply) -> Result<(), Mater
 
 /// The flags of a market policy that write a version and nothing else, each with its version, in the order they
 /// are written.
-fn flag_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 21] {
+fn flag_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 23] {
     [
         (
             policy.equipment_from_free_cash,
@@ -461,8 +468,16 @@ fn flag_versions(policy: &MarketClearingPolicy) -> [(bool, u16); 21] {
         ),
         (policy.equipment_ordered_ahead, AHEAD_CATALOG_SCHEMA_VERSION),
         (
+            policy.services_follow_hours_worked,
+            HOURS_WORKED_CATALOG_SCHEMA_VERSION,
+        ),
+        (
             policy.bills_between_businesses,
             BILLS_CATALOG_SCHEMA_VERSION,
+        ),
+        (
+            policy.services_serve_workplaces_first,
+            WORKPLACES_FIRST_CATALOG_SCHEMA_VERSION,
         ),
     ]
 }

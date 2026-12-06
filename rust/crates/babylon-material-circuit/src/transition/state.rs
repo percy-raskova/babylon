@@ -1729,6 +1729,8 @@ pub(crate) fn close_funded_production(
         }
         None => OrderedHours::none(),
     };
+    // What each struck workplace kept of its hours, read before attendance changes the member rows (PER-395).
+    let kept = crate::orders::kept_hours_by_site(state, &ordered)?;
     let attendance =
         crate::payments::fund_attendance(state, money_transfers, wage_accruals, &hours)?;
     costs.admit_attendance(attendance);
@@ -1774,6 +1776,7 @@ pub(crate) fn close_funded_production(
         collection_donor,
         lists,
         custom,
+        &kept,
     )?;
     let productive = execute_production_stages(
         catalog,

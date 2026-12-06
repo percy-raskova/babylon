@@ -145,6 +145,21 @@ pub struct MarketClearingPolicy {
     /// The mechanization range of each process that may step, in process order, each process once and each with
     /// machines. Empty without `mechanize_on_reinvest`.
     pub mechanization: Vec<crate::MechanizationRange>,
+    /// Services follow the hours worked (PER-395): a workplace whose people withheld hours this period (PF2) bids
+    /// to its service providers only for the share of its requirement that the hours it kept can use, its
+    /// requirement times its hours kept over its hours on the rolls, rounded down, so it does not pay for services
+    /// that no one is at work to use. It still asks the whole, and each provider plans for what it held back, so
+    /// the provider keeps its people for the workplace's return. A workplace with no hours withheld bids for its
+    /// whole requirement. `false` bids for the whole requirement and keeps bytes.
+    pub services_follow_hours_worked: bool,
+    /// Workplaces' standing orders first (PER-395): in a service market whose supply covers less than half of what
+    /// its buyers ask, each workplace's request for a service it uses is served at the posted price before anyone
+    /// bids, as far as its cash above its floor pays; where they ask for more than is on offer, each gets its
+    /// share of the supply by what it asked. The households and their wants then bid for what is left as before,
+    /// and can still be gouged on it. So a workplace is not outbid for its inputs when little is made, and a cycle
+    /// of makers that ran dry can restart on whatever little is made. A market short by less, and `false`, let
+    /// every buyer bid together; `false` keeps bytes.
+    pub services_serve_workplaces_first: bool,
     /// Bills between businesses (PER-393, credit step 1): at restocking a maker sells to a business buyer on terms
     /// out of its cash above its payroll floor, and the bill falls due at the next close's open, before wages.
     /// `false` sells for cash alone and keeps bytes.

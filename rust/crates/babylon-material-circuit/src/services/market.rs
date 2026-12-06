@@ -324,8 +324,11 @@ fn planned_quantity(
     let funded = priced
         .demand_at_quote(moment, key.0, key.1, key.2)
         .unwrap_or(0);
+    // What a struck workplace held back is planned for: it comes back to the same provider (PER-395).
+    let held = priced.held(moment, key.0, key.1, key.2);
     let wanted = owed
         .checked_add(funded)
+        .and_then(|wanted| wanted.checked_add(held))
         .ok_or(MaterialCircuitError::Arithmetic)?;
     Ok(wanted.max(future))
 }

@@ -20,5 +20,5 @@ pub use rule::{
     clear_market, MarketBid, MarketClearingPolicy, MarketOutcome, MERCHANTS_PLAN_ROOM_PPM,
 };
 pub(crate) use supply::{sale_commitments, Offer};
-pub(crate) use table::MarketTable;
+pub(crate) use table::{FirstRow, MarketTable};
 pub use table::{MarketClearingReceipt, MarketMoment};

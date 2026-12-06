@@ -140,6 +140,8 @@ pub(crate) struct ServiceFixture {
     pub second_price: Currency,
     /// Whether the policy lets inputs follow the labour employed (PER-379).
     pub inputs_follow_labour: bool,
+    /// Whether the policy serves workplaces' standing orders first (PER-395).
+    pub workplaces_first: bool,
 }
 
 impl ServiceFixture {
@@ -172,6 +174,7 @@ impl ServiceFixture {
             business_floor: support::money(0),
             second_price: second_posted(),
             inputs_follow_labour: false,
+            workplaces_first: false,
         }
     }
 
@@ -462,6 +465,8 @@ impl ServiceFixture {
                     equipment_ordered_ahead: false,
                     mechanize_on_reinvest: false,
                     mechanization: Vec::new(),
+                    services_follow_hours_worked: false,
+                    services_serve_workplaces_first: self.workplaces_first,
                     bills_between_businesses: false,
                     limits_share_the_margin: false,
                     restock_by_shares: false,

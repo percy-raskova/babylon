@@ -127,7 +127,7 @@ fn business_seat(request: &Request, cash: i128, limit: Option<Currency>) -> Seat
     Seat {
         bid: LadderBid {
             rungs: vec![BidRung {
-                wanted: request.requested,
+                wanted: request.capped(request.requested),
                 reserve: Currency::from_micro_units(0),
             }],
             purse: Currency::from_micro_units(
@@ -387,7 +387,11 @@ pub(super) fn market_asks(
         } else {
             let request = buyer.need.ok_or(MaterialCircuitError::ServiceInvariant)?;
             let money = cash.saturating_sub(request.floor.micro_units()).max(0);
-            (request.requested, Currency::from_micro_units(money), None)
+            (
+                request.capped(request.requested),
+                Currency::from_micro_units(money),
+                None,
+            )
         };
         if wanted > 0 && purse.micro_units() > 0 {
             asked.asks = asked
@@ -504,6 +508,7 @@ mod tests {
             requested,
             floor: Currency::from_micro_units(0),
             tier: None,
+            most: None,
         }
     }
 

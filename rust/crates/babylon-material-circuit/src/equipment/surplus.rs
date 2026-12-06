@@ -14,6 +14,7 @@ use super::{
     Result,
 };
 use crate::inventory::InventoryLedger;
+use crate::technique::MachineRate;
 use crate::{
     CircuitAccounting, EquipmentPosition, GoodId, MaterialCatalog, MaterialCircuitError,
     MaterialCircuitState, ProcessId, SiteId, UnitId,
@@ -27,26 +28,21 @@ pub(crate) fn asked_for(catalog: &MaterialCatalog) -> bool {
         .is_some_and(|policy| policy.equipment_from_realized_surplus)
 }
 
-/// The batches a process's installed cohorts run in a period: each cohort's nameplate, or the service it has
-/// left where that is less.
+/// The batches a process's installed cohorts run in a period at `rate`: each cohort's nameplate, or the service
+/// it has left where that is less, the process rounded once (PER-388).
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
 pub(super) fn runs(
     cohorts: &[InstalledEquipmentCohort],
     process: ProcessId,
-    batches_per_unit: u64,
+    rate: &MachineRate,
 ) -> Result<u64> {
-    cohorts[super::cohorts_for(cohorts, process)]
+    let rows: Vec<(u64, u64)> = cohorts[super::cohorts_for(cohorts, process)]
         .iter()
-        .try_fold(0_u64, |total, cohort| {
-            cohort
-                .units
-                .checked_mul(batches_per_unit)
-                .map(|nameplate| nameplate.min(cohort.remaining_service_batches))
-                .and_then(|batches| total.checked_add(batches))
-                .ok_or(MaterialCircuitError::Arithmetic)
-        })
+        .map(|cohort| (cohort.units, cohort.remaining_service_batches))
+        .collect();
+    rate.capacity(&rows)
 }
 
 /// Whether a plan stands at the bound its installed equipment sets: some batches, and no fewer than the
@@ -78,6 +74,7 @@ fn raised(decision: &mut InstallationDecisionReceipt, extra: u64) -> Result<()> 
 /// # Errors
 /// `EquipmentInvariant` for a process without a definition; `Arithmetic` on overflow.
 pub(super) fn install_held(
+    catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
     content: &ProductiveEquipment,
     position: &EquipmentPosition,
@@ -122,7 +119,7 @@ pub(super) fn install_held(
         let capacity = runs(
             &position.cohorts,
             policy.process_id,
-            definition.batches_per_unit_per_period,
+            &crate::technique::rate(catalog, position, policy.process_id, definition)?,
         )?;
         if *units == 0
             || !matches!(policy.target, InstallationTarget::ProductionPlan { .. })
@@ -138,9 +135,25 @@ pub(super) fn install_held(
 #[cfg(test)]
 mod tests {
     use super::{at_bound, raised, runs};
+    use crate::technique::MachineRate;
     use crate::{
-        EquipmentCohortId, InstallationDecisionReceipt, InstalledEquipmentCohort, ProcessId, SiteId,
+        EquipmentCohortId, EquipmentDefinition, EquipmentDefinitionId, GoodId,
+        InstallationDecisionReceipt, InstalledEquipmentCohort, ProcessId, SiteId, UnitId,
     };
+
+    /// The rate at step 0 of a machine of `batches` a period.
+    fn rate(batches: u64) -> MachineRate {
+        let definition = EquipmentDefinition {
+            id: EquipmentDefinitionId::from_bytes([1; 32]),
+            equipment_good_id: GoodId::from_bytes([1; 32]),
+            equipment_unit_id: UnitId::from_bytes([1; 32]),
+            batches_per_unit_per_period: batches,
+            service_batches_per_unit: 300,
+            installation_labor_unit_id: UnitId::from_bytes([2; 32]),
+            installation_hours_per_unit: 1,
+        };
+        MachineRate::new(&definition, None, 0).expect("a rate")
+    }
 
     fn cohort(units: u64, remaining_service_batches: u64) -> InstalledEquipmentCohort {
         InstalledEquipmentCohort {
@@ -170,8 +183,14 @@ mod tests {
     fn cohorts_run_their_nameplate_or_the_service_left() {
         let cohorts = [cohort(2, 100), cohort(3, 4)];
         // Two machines at five batches run ten; three worn ones have four batches left.
-        assert_eq!(runs(&cohorts, ProcessId::from_bytes([1; 32]), 5), Ok(14));
-        assert_eq!(runs(&cohorts, ProcessId::from_bytes([9; 32]), 5), Ok(0));
+        assert_eq!(
+            runs(&cohorts, ProcessId::from_bytes([1; 32]), &rate(5)),
+            Ok(14)
+        );
+        assert_eq!(
+            runs(&cohorts, ProcessId::from_bytes([9; 32]), &rate(5)),
+            Ok(0)
+        );
     }
 
     #[test]

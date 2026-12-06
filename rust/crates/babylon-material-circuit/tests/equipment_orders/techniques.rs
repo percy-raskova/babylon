@@ -1,10 +1,10 @@
 //! The step each process stands at along its mechanization range (PER-388): sparse rows at the end of the state,
 //! written only where there are any, under their own state versions.
 
-use super::support::{buyer, hours, process, Rules, World};
+use super::support::{buyer, hours, process, staffed, Rules, World};
 use babylon_material_circuit::{
     advance_material_circuit, close_material_period, decode_material_circuit_state,
-    encode_material_circuit_state, AccountId, CircuitAccounting, MaterialCatalog,
+    encode_material_circuit_state, AccountId, InstallationTarget, MaterialCatalog,
     MaterialCircuitError, MaterialCircuitState, ProcessTechnique, ProductionCommitment,
     StaffingPolicy, StaffingPoolBinding, StaffingPoolId, StaffingPoolState, StaffingState,
     StaffingWorkSource, MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES, MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
@@ -14,8 +14,17 @@ use babylon_material_circuit::{
 /// Where the state's version is written.
 const VERSION_AT: usize = MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES.len() + 1;
 
-fn mechanizing() -> World {
+/// Ten machines with four batches of service left between them run four batches a period at every step of the
+/// range, so a state's capacity row stands whatever step its rows name.
+fn plain() -> World {
     let mut world = World::new(40);
+    world.installed = 10;
+    world.service_left = Some(4);
+    world
+}
+
+fn mechanizing() -> World {
+    let mut world = plain();
     world.rules = Rules {
         mechanize: true,
         ..Rules::default()
@@ -65,7 +74,7 @@ fn encoded(catalog: &MaterialCatalog, state: &MaterialCircuitState) -> Vec<u8> {
 
 #[test]
 fn a_state_without_techniques_writes_todays_version_and_bytes() {
-    let plain = World::new(40);
+    let plain = plain();
     let switch = mechanizing();
     let plain_bytes = encoded(&plain.catalog(), &plain.state());
     let catalog = switch.catalog();
@@ -111,7 +120,7 @@ fn each_technique_version_round_trips() {
 
 #[test]
 fn technique_rows_under_a_catalog_without_the_switch_are_refused() {
-    let plain = World::new(40);
+    let plain = plain();
     assert_eq!(
         encode_material_circuit_state(
             &plain.catalog(),
@@ -179,19 +188,19 @@ fn a_step_zero_row_that_is_not_pending_is_noncanonical() {
 /// left, so it runs one batch a period at any step; cash for its wages, and a free cash rule to read its need.
 fn ten_hour_batches(step: u16) -> (MaterialCatalog, MaterialCircuitState) {
     let mut world = mechanizing();
+    world.installed = 1;
     world.cash = 1_000;
     world.batch_hours = 10;
     world.service_left = Some(1);
     world.output_buffer = 5;
     world.rules.free_cash = true;
-    let mut state = with(
+    let state = with(
         &world.state(),
         (step > 0)
             .then(|| technique(step, false))
             .into_iter()
             .collect(),
     );
-    state.capacities[0].available_batches = 1;
     (world.catalog(), state)
 }
 
@@ -245,18 +254,8 @@ fn a_stepped_process_asks_fewer_hours_per_batch() {
 #[test]
 fn a_stepped_batch_books_the_wages_of_its_hours() {
     let capitalized = |step| {
-        let (catalog, mut state) = ten_hour_batches(step);
-        state.labor[0].available = 100;
-        let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
-            panic!("the world has money");
-        };
-        economy.member_labor[0].available_hours = 100;
-        economy
-            .recurring
-            .as_mut()
-            .expect("the world's recurring rows")
-            .attendance[0]
-            .planned_hours = 100;
+        let (catalog, state) = ten_hour_batches(step);
+        let mut state = staffed(state, 100);
         state.production_commitments.push(ProductionCommitment {
             process_id: process(),
             site_id: buyer(),
@@ -292,4 +291,100 @@ fn the_need_counts_stepped_hours() {
     // Cash of 1,000 less the need of one batch: ten hours at 2, then nine.
     assert_eq!(free_cash(0), 980);
     assert_eq!(free_cash(1), 982);
+}
+
+/// A mechanizing world at `step` with the installed cohorts given, and its capacity row the batches they run at
+/// that step.
+fn fleet(world: &mut World, step: u16, capacity: u64) -> (MaterialCatalog, MaterialCircuitState) {
+    world.rules.mechanize = true;
+    let mut state = with(
+        &world.state(),
+        (step > 0)
+            .then(|| technique(step, false))
+            .into_iter()
+            .collect(),
+    );
+    state.capacities[0].available_batches = capacity;
+    (world.catalog(), state)
+}
+
+#[test]
+fn a_stepped_fleet_runs_fewer_batches() {
+    // Two machines of two batches: four a period at step 0, floor(4 × 0.888…) = 3 at step 1.
+    for (step, batches) in [(0, 4), (1, 3)] {
+        let mut world = World::new(40);
+        world.installed = 2;
+        let (catalog, state) = fleet(&mut world, step, batches);
+        let closed = advance_material_circuit(&catalog, &state).expect("the close");
+        assert_eq!(
+            closed.state.capacities[0].available_batches, batches,
+            "step {step}"
+        );
+    }
+}
+
+#[test]
+fn wear_follows_the_cohort_shares() {
+    // Three cohorts of one machine at step 1 each run 1.777… batches: the process runs floor(5.33) = 5, the
+    // cohorts' shares 1, 2 and 2 as the running sum is rounded.
+    let mut world = World::new(1_000);
+    world.cohorts = vec![(1, 300), (1, 300), (1, 300)];
+    world.installed = 3;
+    world.replacement_target = 3;
+    world.plan = 5;
+    let (catalog, state) = fleet(&mut world, 1, 5);
+    let mut state = staffed(state, 5);
+    state.production_commitments.push(ProductionCommitment {
+        process_id: process(),
+        site_id: buyer(),
+        period: 1,
+        planned_batches: 5,
+    });
+    let closed = advance_material_circuit(&catalog, &state).expect("the close");
+    assert_eq!(closed.production[0].produced_batches, 5);
+    let used: Vec<u64> = closed
+        .equipment_wear
+        .iter()
+        .map(|row| row.used_batches)
+        .collect();
+    assert_eq!(used, vec![1, 2, 2]);
+}
+
+#[test]
+fn a_new_cohort_gets_the_stepped_service() {
+    // A machine on hand is installed in an hour and is usable next period: its service is 300 at step 0 and
+    // floor(300 × 0.888…) = 266 at step 1, so it lives as many periods at either step.
+    for (step, service) in [(0, 300), (1, 266)] {
+        let mut world = World::new(1_000);
+        world.machines_on_hand = 1;
+        world.installation = InstallationTarget::FixedUnits(2);
+        world.installation_hours = 1;
+        let (catalog, state) = fleet(&mut world, step, if step == 0 { 2 } else { 1 });
+        let closed = advance_material_circuit(&catalog, &staffed(state, 1)).expect("the close");
+        let cohorts = &closed.state.capacity_reservations.equipment.cohorts;
+        assert_eq!(cohorts.len(), 2, "step {step}");
+        let new = cohorts
+            .iter()
+            .find(|row| row.usable_from_period == 2)
+            .expect("the new cohort");
+        assert_eq!(new.remaining_service_batches, service, "step {step}");
+    }
+}
+
+#[test]
+fn a_pending_step_aims_the_installation_at_the_new_rate() {
+    // A plan of two batches needs one machine of two batches at step 0, and two at step 1, where one runs 1.777….
+    for (row, target) in [(None, 1), (Some(technique(0, true)), 2)] {
+        let mut world = World::new(1_000);
+        world.installation = InstallationTarget::ProductionPlan {
+            replacement_units: 0,
+        };
+        world.rules.mechanize = true;
+        let state = with(&world.state(), row.into_iter().collect());
+        let closed = advance_material_circuit(&world.catalog(), &state).expect("the close");
+        assert_eq!(
+            closed.installation_decisions[0].target_units, target,
+            "{row:?}"
+        );
+    }
 }

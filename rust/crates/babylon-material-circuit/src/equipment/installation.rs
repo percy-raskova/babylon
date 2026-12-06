@@ -61,10 +61,10 @@ fn start_projects(
     let mut decisions = content
         .installation_policies
         .iter()
-        .map(|p| super::choice::decision(state, content, position, p))
+        .map(|p| super::choice::decision(catalog, state, content, position, p))
         .collect::<Result<Vec<_>>>()?;
     if super::surplus::asked_for(catalog) {
-        super::surplus::install_held(state, content, position, eligible, &mut decisions)?;
+        super::surplus::install_held(catalog, state, content, position, eligible, &mut decisions)?;
     }
     for (policy, decision) in content.installation_policies.iter().zip(&mut decisions) {
         let (binding, d) = content.definition(policy.process_id)?;
@@ -231,7 +231,8 @@ pub(crate) fn install(
         row.validate()?;
         receipts.push(row);
         if p.remaining_hours == 0 {
-            finish_project(&mut position, &p, d, next, costs)?;
+            let rate = crate::technique::rate(catalog, &position, p.process_id, d)?;
+            finish_project(&mut position, &p, &rate, next, costs)?;
         } else {
             position.pending.push(p);
         }
@@ -245,17 +246,19 @@ pub(crate) fn install(
         decisions: admission.decisions,
     })
 }
+/// A finished installation's machines as a cohort usable from `next`: their service is a new machine's at the
+/// rate of the step their process stands at (PER-388).
 fn finish_project(
     position: &mut EquipmentPosition,
     project: &PendingInstallation,
-    definition: &EquipmentDefinition,
+    rate: &crate::technique::MachineRate,
     next: u64,
     costs: &mut CostClose,
 ) -> Result<()> {
     super::validation::room_for_a_cohort(position)?;
     let life = project
         .units
-        .checked_mul(definition.service_batches_per_unit)
+        .checked_mul(rate.service_per_unit()?)
         .ok_or(MaterialCircuitError::Arithmetic)?;
     let id = EquipmentCohortId::from_bytes(project.id.as_bytes());
     costs.installation_complete(project.id, id)?;
@@ -293,7 +296,7 @@ pub(crate) fn work_requests(
                 .ok_or(MaterialCircuitError::Arithmetic)
         })?;
         let materials = material_requirements(content, d);
-        let decision = super::choice::decision(state, content, position, p)?;
+        let decision = super::choice::decision(catalog, state, content, position, p)?;
         let possible = materials.iter().fold(
             p.maximum_started_units_per_period
                 .min(decision.requested_units),

@@ -318,6 +318,83 @@ pub fn labour_rows<'a>(
         .map(Cow::Owned)
 }
 
+/// The rate of a process's machine at the step it stands at.
+///
+/// # Errors
+/// Refuses a step without a range, or what `machine_factor` refuses.
+pub fn rate(
+    catalog: &crate::MaterialCatalog,
+    position: &crate::EquipmentPosition,
+    process: ProcessId,
+    definition: &EquipmentDefinition,
+) -> Result<MachineRate> {
+    MachineRate::new(
+        definition,
+        range_of(catalog, process),
+        standing(position, process).step,
+    )
+}
+
+/// The rate a process aims its machines at: one step on from where it stands while a step is pending, else the
+/// rate it stands at. The purchase target, the need of a plan and the installation target read it.
+///
+/// # Errors
+/// Refuses what `rate` refuses.
+pub fn aim(
+    catalog: &crate::MaterialCatalog,
+    position: &crate::EquipmentPosition,
+    process: ProcessId,
+    definition: &EquipmentDefinition,
+) -> Result<MachineRate> {
+    let row = standing(position, process);
+    let step = if row.pending {
+        row.step
+            .checked_add(1)
+            .ok_or(MaterialCircuitError::Arithmetic)?
+    } else {
+        row.step
+    };
+    MachineRate::new(definition, range_of(catalog, process), step)
+}
+
+/// Each process's batches of `period` from its installed cohorts usable by then, at the step it stands at; a
+/// catalog of captured nameplates gives its rows.
+///
+/// # Errors
+/// Refuses a missing binding, a step without a range, or an overflowing aggregate.
+pub fn process_capacities(
+    catalog: &crate::MaterialCatalog,
+    position: &crate::EquipmentPosition,
+    period: u64,
+) -> Result<Vec<crate::InstalledProcessCapacity>> {
+    let crate::CapacitySupply::Rolling(rows) = &catalog.capacity_policy else {
+        return Ok(Vec::new());
+    };
+    match &rows.processes {
+        crate::RollingProcessSupply::CapturedNameplate(rows) => Ok(rows.clone()),
+        crate::RollingProcessSupply::Equipment(content) => {
+            content.capacities_at(&position.cohorts, period, |process, definition| {
+                rate(catalog, position, process, definition)
+            })
+        }
+    }
+}
+
+/// A process's cohorts as (units, service left), a cohort not usable by `period` running nothing.
+#[must_use]
+pub fn usable(cohorts: &[crate::InstalledEquipmentCohort], period: u64) -> Vec<(u64, u64)> {
+    cohorts
+        .iter()
+        .map(|cohort| {
+            if cohort.usable_from_period <= period {
+                (cohort.units, cohort.remaining_service_batches)
+            } else {
+                (0, 0)
+            }
+        })
+        .collect()
+}
+
 /// What a machine of a process runs at its step: its batches a period and its service, scaled by the machine
 /// factor. At step 0 every reading is the catalog's exactly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

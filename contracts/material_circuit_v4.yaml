@@ -565,8 +565,15 @@ market_clearing:
     process at step k takes h_k = max(1, floor(h_0 x hf_k / 10^9)) hours, h_0 the catalog's labour coefficient:
     production's labour requests and use, the wages a batch carries into its output, the need of a period, the
     hiring bound, the restart and its owners' wages, spare money, the sizing of restocking, the reach of a seller
-    and the limit price of a maker all read h_k. A catalog that does not set the switch writes no range and never
-    steps
+    and the limit price of a maker all read h_k. A process's machines at step k run with the machine factor mf_k:
+    cohort c of units u_c and service left r_c contributes x_c = min(u_c x B0 x mf_k, r_c x 10^9) in u128, the
+    process runs floor(sum x_c / 10^9), and cohort c's share is cum_c - cum_(c-1), cum_c = floor(sum_(j<=c) x_j /
+    10^9) in cohort order, a cohort not yet usable contributing nothing; capacity, wear, a process's bound and the
+    machines ordered ahead read the shares. A new cohort's service is units x max(1, floor(S0 x mf_k / 10^9)). The
+    machines a plan of b batches needs are ceil(b x 10^9 / (B0 x mf)) at the step the process aims at, one past
+    the step it stands at while a step is pending: the purchase target, the need of a plan and the installation
+    target read them. At step 0 every reading is the catalog's. A catalog that does not set the switch writes no
+    range and never steps
   A6_spare_money: >-
     a workplace that holds more money than one period of what it pays out plans for what was asked of it and
     not paid for at its posted price, as far as that spare money carries; what a period pays out is the wages of

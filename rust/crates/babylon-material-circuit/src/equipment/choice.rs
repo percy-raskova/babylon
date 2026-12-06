@@ -44,6 +44,7 @@ pub(super) fn planned_batches(state: &MaterialCircuitState, process: ProcessId) 
 }
 
 pub(super) fn decision(
+    catalog: &crate::MaterialCatalog,
     state: &MaterialCircuitState,
     content: &ProductiveEquipment,
     position: &EquipmentPosition,
@@ -53,10 +54,13 @@ pub(super) fn decision(
     let planned = planned_batches(state, p.process_id);
     let target = match p.target {
         InstallationTarget::FixedUnits(units) => units,
-        InstallationTarget::ProductionPlan { replacement_units } => planned
-            .ok_or(MaterialCircuitError::EquipmentInvariant)?
-            .div_ceil(definition.batches_per_unit_per_period)
-            .max(replacement_units),
+        // A plan's machines at the rate its process aims at: one step on while a step is pending (PER-388).
+        InstallationTarget::ProductionPlan { replacement_units } => {
+            let planned = planned.ok_or(MaterialCircuitError::EquipmentInvariant)?;
+            crate::technique::aim(catalog, position, p.process_id, definition)?
+                .units_for(planned)?
+                .max(replacement_units)
+        }
     };
     let installed = position.cohorts[super::cohorts_for(&position.cohorts, p.process_id)]
         .iter()

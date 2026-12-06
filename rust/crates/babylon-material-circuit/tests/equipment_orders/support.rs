@@ -150,6 +150,13 @@ pub struct World {
     pub batch_hours: u64,
     /// The output the buyer's plan keeps on hand: its next plan makes up to it.
     pub output_buffer: u64,
+    /// The installed cohorts as (units, service left) where not empty, in place of the one of `installed`.
+    pub cohorts: Vec<(u64, u64)>,
+    /// The machines the buyer holds uninstalled.
+    pub machines_on_hand: u64,
+    /// What the buyer's installation policy aims at, and the hours a machine takes to install.
+    pub installation: InstallationTarget,
+    pub installation_hours: u64,
 }
 
 impl World {
@@ -176,6 +183,10 @@ impl World {
             equipment_floor: 0,
             batch_hours: 1,
             output_buffer: 0,
+            cohorts: Vec::new(),
+            machines_on_hand: 0,
+            installation: InstallationTarget::FixedUnits(0),
+            installation_hours: 3,
         }
     }
 
@@ -188,7 +199,7 @@ impl World {
                 batches_per_unit_per_period: 2,
                 service_batches_per_unit: 300,
                 installation_labor_unit_id: hours(),
-                installation_hours_per_unit: 3,
+                installation_hours_per_unit: self.installation_hours,
             }],
             bindings: vec![EquipmentBinding {
                 process_id: process(),
@@ -198,7 +209,7 @@ impl World {
             installation_inputs: vec![],
             installation_policies: vec![InstallationPolicy {
                 process_id: process(),
-                target: InstallationTarget::FixedUnits(0),
+                target: self.installation,
                 maximum_started_units_per_period: 1,
                 maximum_hours_per_period: 2,
             }],
@@ -496,6 +507,26 @@ impl World {
             unit_id: unit(),
             quantity: 0,
         }];
+        if self.machines_on_hand > 0 {
+            stocks.insert(
+                0,
+                StockCarryingValue {
+                    owner: AccountId::Site(buyer()),
+                    good_id: machine(),
+                    unit_id: unit(),
+                    amount: money(0),
+                },
+            );
+            inventory.insert(
+                0,
+                InventoryRow {
+                    site_id: buyer(),
+                    good_id: machine(),
+                    unit_id: unit(),
+                    quantity: self.machines_on_hand,
+                },
+            );
+        }
         for (index, row) in self.makers.iter().enumerate() {
             stocks.push(StockCarryingValue {
                 owner: AccountId::Site(maker(index)),
@@ -541,15 +572,28 @@ impl World {
 
     pub fn state(&self) -> MaterialCircuitState {
         let book = self.book();
-        let cohort = EquipmentCohortId::from_bytes([1; 32]);
         let (stocks, inventory) = self.stocks();
-        let installed = (self.installed > 0).then_some(InstalledEquipmentCohort {
-            id: cohort,
+        let installed: Vec<InstalledEquipmentCohort> = if self.cohorts.is_empty() {
+            (self.installed > 0)
+                .then_some((
+                    self.installed,
+                    self.service_left.unwrap_or(300 * self.installed),
+                ))
+                .into_iter()
+                .collect::<Vec<_>>()
+        } else {
+            self.cohorts.clone()
+        }
+        .into_iter()
+        .enumerate()
+        .map(|(index, (units, remaining))| InstalledEquipmentCohort {
+            id: EquipmentCohortId::from_bytes([1 + u8::try_from(index).expect("few cohorts"); 32]),
             process_id: process(),
-            units: self.installed,
-            remaining_service_batches: self.service_left.unwrap_or(300 * self.installed),
+            units,
+            remaining_service_batches: remaining,
             usable_from_period: 1,
-        });
+        })
+        .collect();
         let carried = installed
             .iter()
             .map(|row| EquipmentCarryingValue {
@@ -605,7 +649,10 @@ impl World {
                 site_id: buyer(),
                 process_id: process(),
                 period: 1,
-                available_batches: 2 * self.installed,
+                available_batches: installed
+                    .iter()
+                    .map(|row| (2 * row.units).min(row.remaining_service_batches))
+                    .sum(),
             }],
             labor,
             production_commitments: vec![],
@@ -649,4 +696,20 @@ pub fn owner_cash(state: &MaterialCircuitState) -> i128 {
         .cash(owner())
         .expect("the owner has an account")
         .micro_units()
+}
+
+/// The state with `hours` of the buyer's labour in its first period, offered, attended and planned.
+pub fn staffed(mut state: MaterialCircuitState, hours: u64) -> MaterialCircuitState {
+    state.labor[0].available = hours;
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("the world has money");
+    };
+    economy.member_labor[0].available_hours = hours;
+    economy
+        .recurring
+        .as_mut()
+        .expect("the world's recurring rows")
+        .attendance[0]
+        .planned_hours = hours;
+    state
 }

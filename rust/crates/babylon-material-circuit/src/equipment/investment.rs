@@ -9,6 +9,7 @@ use super::ProductiveEquipment;
 use super::Result;
 use crate::inventory::InventoryLedger;
 use crate::portfolio::CompanyInvestment;
+use crate::technique::MachineRate;
 use crate::valuation::CostClose;
 use crate::{
     AccountId, CircuitAccounting, EquipmentPosition, MaterialCatalog, MonetaryBook,
@@ -44,17 +45,21 @@ fn add<K: Ord>(map: &mut BTreeMap<K, u64>, key: K, value: u64) -> Result<()> {
         .ok_or(MaterialCircuitError::Arithmetic)?;
     Ok(())
 }
-/// The machines a plan aims to hold: `ceil(planned / batches_per_unit)`, or the replacement target where that is
-/// more; capped at the policy's most machines unless `without_ceiling`. A reach past the plan is added to it.
-fn aim(without_ceiling: bool, planned: u64, batches_per_unit: u64, p: &InvestmentPolicy) -> u64 {
-    let wanted = planned
-        .div_ceil(batches_per_unit)
-        .max(p.replacement_target_units);
-    if without_ceiling {
+/// The machines a plan aims to hold: the least that run it at `rate` (at step 0, `ceil(planned / batches_per_unit)`),
+/// or the replacement target where that is more; capped at the policy's most machines unless `without_ceiling`. A
+/// reach past the plan is added to it.
+fn aim(
+    without_ceiling: bool,
+    planned: u64,
+    rate: &MachineRate,
+    p: &InvestmentPolicy,
+) -> Result<u64> {
+    let wanted = rate.units_for(planned)?.max(p.replacement_target_units);
+    Ok(if without_ceiling {
         wanted
     } else {
         wanted.min(p.maximum_installed_units)
-    }
+    })
 }
 /// Whether a process may aim past its plan (PER-379, accumulation): its plan is some batches and no fewer than
 /// its installed equipment runs, and its output on hand above its accepted orders is within its buffer.
@@ -153,8 +158,8 @@ impl Evidence {
     }
     /// The machines a process aims to hold: those its plan needs, or its replacement target where that is more,
     /// and no more than the policy's most machines unless the market policy sets that ceiling aside.
-    fn target(&self, planned: u64, batches_per_unit: u64, p: &InvestmentPolicy) -> u64 {
-        aim(self.without_ceiling, planned, batches_per_unit, p)
+    fn target(&self, planned: u64, rate: &MachineRate, p: &InvestmentPolicy) -> Result<u64> {
+        aim(self.without_ceiling, planned, rate, p)
     }
     fn new(
         catalog: &MaterialCatalog,
@@ -239,10 +244,11 @@ impl Evidence {
         super::choice::protect_sales(&mut result.inbound, &mut pledges);
         Ok(result)
     }
+    /// What a process holds towards `target`, its cohorts running at `rate`, the step it stands at.
     fn position(
         &mut self,
         content: &ProductiveEquipment,
-        installed_units: &[InstalledEquipmentCohort],
+        (installed_units, rate): (&[InstalledEquipmentCohort], &MachineRate),
         p: &InvestmentPolicy,
         target: u64,
     ) -> Result<Position> {
@@ -256,7 +262,7 @@ impl Evidence {
                 mine,
                 self.period,
                 periods,
-                d.batches_per_unit_per_period,
+                rate,
                 self.plans
                     .get(&p.process_id)
                     .map_or(0, |plan| plan.planned_batches),
@@ -366,8 +372,13 @@ pub(super) fn plan_needs(
             .plans
             .get(&p.process_id)
             .map_or(0, |r| r.planned_batches);
-        let target = evidence.target(planned, d.batches_per_unit_per_period, p);
-        let held = evidence.position(content, &position.cohorts, p, target)?;
+        let target = evidence.target(
+            planned,
+            &crate::technique::aim(catalog, position, p.process_id, d)?,
+            p,
+        )?;
+        let rate = crate::technique::rate(catalog, position, p.process_id, d)?;
+        let held = evidence.position(content, (&position.cohorts, &rate), p, target)?;
         let (_, expansion) = asked(evidence.without_ceiling, p, target, held.total)?;
         let want = (b.site_id, d.equipment_good_id, d.equipment_unit_id);
         let price = evidence
@@ -393,7 +404,7 @@ struct Position {
     total: u64,
 }
 fn decision(
-    content: &ProductiveEquipment,
+    (catalog, content): (&MaterialCatalog, &ProductiveEquipment),
     position: &EquipmentPosition,
     p: &InvestmentPolicy,
     evidence: &mut Evidence,
@@ -412,19 +423,24 @@ fn decision(
         .ok_or(MaterialCircuitError::EquipmentInvariant)?;
     let key = (b.site_id, output.good_id, output.unit_id);
     let machine = (d.equipment_good_id, d.equipment_unit_id);
+    let rate = crate::technique::rate(catalog, position, p.process_id, d)?;
     let reach = Reach {
         site: b.site_id,
         planned,
-        capacity: super::surplus::runs(cohorts, p.process_id, d.batches_per_unit_per_period)?,
+        capacity: super::surplus::runs(cohorts, p.process_id, &rate)?,
         output: key,
         buffer,
         price: evidence.reckoning_price(p, (b.site_id, machine.0, machine.1)),
     };
     let target = evidence
-        .target(planned, d.batches_per_unit_per_period, p)
+        .target(
+            planned,
+            &crate::technique::aim(catalog, position, p.process_id, d)?,
+            p,
+        )?
         .checked_add(evidence.rise(costs, &reach)?)
         .ok_or(MaterialCircuitError::Arithmetic)?;
-    let position = evidence.position(content, cohorts, p, target)?;
+    let position = evidence.position(content, (cohorts, &rate), p, target)?;
     let (replacement, requested) = asked(evidence.without_ceiling, p, target, position.total)?;
     let (eligible, fraction) = earnings(evidence.from_fund, p, costs, b.site_id)?;
     let available = *evidence.earnings.entry(b.site_id).or_insert(eligible);
@@ -514,7 +530,7 @@ pub(crate) fn invest(
     let mut receipts = Vec::with_capacity(content.investment_policies.len());
     for p in &content.investment_policies {
         let row = decision(
-            content,
+            (catalog, content),
             &position,
             p,
             &mut evidence,
@@ -577,8 +593,26 @@ pub(crate) fn invest(
 #[cfg(test)]
 mod tests {
     use super::{aim, asked, at_its_bound_and_sold, machines_paid_for};
-    use crate::{InvestmentPolicy, ProcessId, SiteId};
+    use crate::technique::MachineRate;
+    use crate::{
+        EquipmentDefinition, EquipmentDefinitionId, GoodId, InvestmentPolicy, ProcessId, SiteId,
+        UnitId,
+    };
     use babylon_kernel::currency::Currency;
+
+    /// The rate at step 0 of a machine of `batches` a period.
+    fn rate(batches: u64) -> MachineRate {
+        let definition = EquipmentDefinition {
+            id: EquipmentDefinitionId::from_bytes([1; 32]),
+            equipment_good_id: GoodId::from_bytes([1; 32]),
+            equipment_unit_id: UnitId::from_bytes([1; 32]),
+            batches_per_unit_per_period: batches,
+            service_batches_per_unit: 300,
+            installation_labor_unit_id: UnitId::from_bytes([2; 32]),
+            installation_hours_per_unit: 1,
+        };
+        MachineRate::new(&definition, None, 0).expect("a rate")
+    }
 
     /// A policy that replaces up to two machines and was written with two as the most.
     fn policy() -> InvestmentPolicy {
@@ -627,17 +661,17 @@ mod tests {
     #[test]
     fn the_ceiling_caps_the_aim_of_a_plan_past_it() {
         // Seven batches at two a machine need four machines.
-        assert_eq!(aim(false, 7, 2, &policy()), 2);
+        assert_eq!(aim(false, 7, &rate(2), &policy()), Ok(2));
     }
 
     #[test]
     fn without_the_ceiling_the_plan_sets_the_aim() {
-        assert_eq!(aim(true, 7, 2, &policy()), 4);
+        assert_eq!(aim(true, 7, &rate(2), &policy()), Ok(4));
     }
 
     #[test]
     fn a_small_plan_aims_at_the_replacement_target_either_way() {
-        assert_eq!(aim(false, 1, 2, &policy()), 2);
-        assert_eq!(aim(true, 1, 2, &policy()), 2);
+        assert_eq!(aim(false, 1, &rate(2), &policy()), Ok(2));
+        assert_eq!(aim(true, 1, &rate(2), &policy()), Ok(2));
     }
 }

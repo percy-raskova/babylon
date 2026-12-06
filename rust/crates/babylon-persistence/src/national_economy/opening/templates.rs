@@ -224,13 +224,11 @@ pub(super) fn want_quantity(
 
 /// The wants of every household account of the opening, in canonical order (principal, tier, good,
 /// unit), each scaled by the account's luxury scale, if the scenario names one, and in a periphery region
-/// lowered as its needs are (`technique::basket_units`) and, for a service, scaled to what the region's own
-/// providers can serve (`technique::service_want_scales`). The opening's purchase rows are not scaled by it.
+/// lowered as its needs are (`technique::basket_units`).
 /// A want on the households of a collective residence is left out, as a household need is.
 pub(super) fn household_wants(builder: &Builder<'_>) -> Result<Vec<HouseholdWant>> {
     let policy = builder.policy;
     let scales = &builder.luxury_scales;
-    let services = technique::service_want_scales(builder)?;
     let mut rows = Vec::new();
     for household in &builder.opening.households {
         for want in &policy.household_wants {
@@ -256,13 +254,7 @@ pub(super) fn household_wants(builder: &Builder<'_>) -> Result<Vec<HouseholdWant
                     &want.key,
                     want.units_per_basis,
                 )?,
-                scale_bps: technique::want_scale_at(
-                    builder,
-                    &services,
-                    (household.location, household.kind),
-                    &want.key,
-                    want_scale(want, scales.get(&household.principal_id).copied()),
-                ),
+                scale_bps: want_scale(want, scales.get(&household.principal_id).copied()),
             });
         }
     }

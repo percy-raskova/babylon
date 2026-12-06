@@ -435,58 +435,6 @@ fn periphery_regions_make_by_the_periphery_technique_with_the_switch_on() {
     }
 }
 
-/// PER-378: with the periphery switch on, a periphery region's ordinary households want of a service no more than
-/// its own providers can serve (a designed rule): every want row of a household in a periphery region has a scale at
-/// most its scale with the switch off, some are lower, and every other row keeps its scale.
-#[test]
-fn periphery_households_want_services_no_more_than_their_region_serves() {
-    let periphery = [
-        ForeignCounterpart::Mexico,
-        ForeignCounterpart::China,
-        ForeignCounterpart::Russia,
-        ForeignCounterpart::India,
-        ForeignCounterpart::LatinAmericaCaribbean,
-        ForeignCounterpart::WestAsiaNorthAfrica,
-        ForeignCounterpart::SubSaharanAfrica,
-        ForeignCounterpart::RemainingAsiaPacific,
-    ];
-    let rows = |capture: &CapturedEconomicCatalog| {
-        let opening = capture.opening();
-        let places: BTreeMap<_, _> = opening
-            .households
-            .iter()
-            .map(|row| (row.principal_id, row.location))
-            .collect();
-        opening
-            .market_clearing
-            .as_ref()
-            .expect("the rebuilt world clears by price")
-            .household_wants
-            .iter()
-            .map(|want| (places[&want.principal_id], want.good_id, want.scale_bps))
-            .collect::<Vec<_>>()
-    };
-    let off = rows(&capture(REBUILT));
-    let mut on_defines = REBUILT.to_vec();
-    on_defines.extend_from_slice(PERIPHERY);
-    let on = rows(&capture(&on_defines));
-    assert_eq!(off.len(), on.len(), "the same want rows");
-    let mut lowered = 0;
-    for (&(place, good, off_scale), &(on_place, on_good, on_scale)) in off.iter().zip(&on) {
-        assert_eq!((place, good), (on_place, on_good), "the same row");
-        if matches!(place, EconomicLocation::Foreign(c) if periphery.contains(&c)) {
-            assert!(on_scale <= off_scale, "a periphery want rises at {place:?}");
-            lowered += usize::from(on_scale < off_scale);
-        } else {
-            assert_eq!(on_scale, off_scale, "unchanged at {place:?}");
-        }
-    }
-    assert!(
-        lowered > 0,
-        "some periphery wants of a service are scaled down"
-    );
-}
-
 /// A designed ownership table abroad, not data: Wayne's owners hold 40% of Mexico's food workplaces, Japan's owners
 /// 5% of every private food workplace in the counties, and the European Union's owners 10% of every private
 /// workplace in Canada.

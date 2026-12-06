@@ -856,6 +856,7 @@ fn taxed_opening_with_a_want() -> (MaterialCatalog, MaterialCircuitState) {
         merchants_plan_held_back: false,
         equipment_ordered_ahead: false,
         services_follow_hours_worked: false,
+        services_serve_workplaces_first: false,
         limits_share_the_margin: false,
         restock_by_shares: false,
         household_shares: Vec::new(),

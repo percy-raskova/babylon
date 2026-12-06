@@ -82,6 +82,19 @@ struct MarketRow {
     held: u64,
 }
 
+/// What a market's workplaces asked at the posted price and were served before its bidders (PER-395).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FirstRow {
+    /// What they could pay for at the posted price.
+    pub(crate) asked: u64,
+    /// What they were served.
+    pub(crate) served: u64,
+    /// How many of them could pay for something.
+    pub(crate) bidders: u32,
+    /// How many of them were served something.
+    pub(crate) served_bidders: u32,
+}
+
 /// The markets of one close, in the order they cleared.
 #[derive(Debug, Default)]
 pub(crate) struct MarketTable {
@@ -195,6 +208,74 @@ impl MarketTable {
             .held
             .checked_add(quantity)
             .ok_or(MaterialCircuitError::Arithmetic)?;
+        Ok(())
+    }
+
+    /// What workplaces were served before a market's bidders (PER-395), added to its row so that it reads as one
+    /// market: its supply, its sales, its demand at the quote and what was priced out. A market that is short once
+    /// they are added carries a receipt of the whole.
+    ///
+    /// # Errors
+    /// `MarketClearingInvariant` for a market with no row or a receipt that does not hold; `Arithmetic` on
+    /// overflow.
+    pub(crate) fn add_first(
+        &mut self,
+        period: u64,
+        moment: MarketMoment,
+        seller: Product,
+        first: FirstRow,
+    ) -> Result<(), MaterialCircuitError> {
+        let at = *self
+            .by_key
+            .get(&(moment, seller.0, seller.1, seller.2))
+            .ok_or(MaterialCircuitError::MarketClearingInvariant)?;
+        let short = first.asked.saturating_sub(first.served);
+        let total = self.priced_out_by_product.entry(seller).or_insert(0);
+        *total = total
+            .checked_add(short)
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+        let row = &mut self.rows[at];
+        let add = |a: u64, b: u64| a.checked_add(b).ok_or(MaterialCircuitError::Arithmetic);
+        row.supply = add(row.supply, first.served)?;
+        row.sold = add(row.sold, first.served)?;
+        row.priced_out = add(row.priced_out, short)?;
+        if first.bidders > 0 || row.demand.is_some() {
+            row.demand = Some(add(row.demand.unwrap_or(0), first.asked)?);
+        }
+        let demand = row.demand.unwrap_or(0);
+        if demand <= row.supply {
+            return Ok(());
+        }
+        let count = |a: u32, b: u32| a.checked_add(b).ok_or(MaterialCircuitError::Arithmetic);
+        let receipt = match row.receipt.take() {
+            Some(mut receipt) => {
+                receipt.bidders = count(receipt.bidders, first.bidders)?;
+                receipt.served_bidders = count(receipt.served_bidders, first.served_bidders)?;
+                receipt
+            }
+            None => MarketClearingReceipt {
+                period,
+                moment,
+                site_id: seller.0,
+                good_id: seller.1,
+                unit_id: seller.2,
+                quote_price: row.quote,
+                clearing_price: row.price,
+                supply: 0,
+                demand_at_quote: 0,
+                sold_quantity: 0,
+                bidders: first.bidders,
+                served_bidders: first.served_bidders,
+            },
+        };
+        let receipt = MarketClearingReceipt {
+            supply: row.supply,
+            demand_at_quote: demand,
+            sold_quantity: row.sold,
+            ..receipt
+        };
+        receipt.validate()?;
+        row.receipt = Some(receipt);
         Ok(())
     }
 

@@ -3454,7 +3454,7 @@ fn captured_with_adjustment(written: Adjustment) -> CapturedEconomicCatalog {
 }
 
 /// The rules the setting of PER-371 asks for, as the bench names them: parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14,
-/// 15, 16, 17, 18, 19, 20 and 21.
+/// 15, 16, 17, 18, 19, 20, 21 and 22.
 fn adjusted_parts() -> Parts {
     Parts::ANY_MAKER
         .and(Parts::PAID_AT_DELIVERY)
@@ -3475,10 +3475,11 @@ fn adjusted_parts() -> Parts {
         .and(Parts::EQUIPMENT_AHEAD)
         .and(Parts::SHARED_MARGIN)
         .and(Parts::HOURS_WORKED)
+        .and(Parts::WORKPLACES_FIRST)
 }
 
 /// PER-371: with the setting on, the opening's market policy is the one the bench builds for the mended country
-/// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20 and 21, and its supply ways are those of
+/// with parts 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21 and 22, and its supply ways are those of
 /// `[equipment_ways] makers = 3`.
 #[test]
 fn the_setting_asks_what_the_mended_bench_asks() {
@@ -3488,7 +3489,7 @@ fn the_setting_asks_what_the_mended_bench_asks() {
     let set = RuleSet::CountryMended(adjusted_parts());
     assert_eq!(
         set.name(),
-        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin-hours-worked"
+        "country-mended-parts-1-2-3-4-no-ceiling-advance-need-budget-fund-moves-idle-cash-every-supplier-unoffered-free-owner-wages-on-order-plan-room-held-back-ahead-shared-margin-hours-worked-workplaces-first"
     );
     let bench = country_rules::market_policy(ways, set)
         .expect("the bench builds its policy")
@@ -3783,7 +3784,8 @@ fn the_mended_country_counts_the_parts_asked_for() {
             "19" => Parts::EQUIPMENT_AHEAD,
             "20" => Parts::SHARED_MARGIN,
             "21" => Parts::HOURS_WORKED,
-            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 21"),
+            "22" => Parts::WORKPLACES_FIRST,
+            other => panic!("COUNT_PARTS names {other}, which is not one of 1 to 22"),
         });
     }
     let periods = std::env::var("COUNT_PERIODS").map_or(13, |text| {

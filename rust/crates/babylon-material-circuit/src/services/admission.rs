@@ -953,7 +953,22 @@ fn pass_on_market(
     Ok(())
 }
 
-/// Price one stage market, fund the orders its buyers bought and book their receipts.
+/// Add units to what an account bought at a market.
+fn add_bought(
+    bought: &mut BTreeMap<AccountId, u64>,
+    buyer: AccountId,
+    quantity: u64,
+) -> Result<()> {
+    let total = bought.entry(buyer).or_default();
+    *total = total
+        .checked_add(quantity)
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    Ok(())
+}
+
+/// Price one stage market, fund the orders its buyers bought and book their receipts. Where the policy serves
+/// workplaces first (PER-395), their orders are funded at the posted price before the rest of the market bids for
+/// what they left.
 fn clear_stage_market(
     context: (&MaterialCatalog, &mut MaterialCircuitState),
     pricing: (&LimitIndex, MarketMoment, Option<u64>),
@@ -974,14 +989,86 @@ fn clear_stage_market(
     let (index, moment, supply) = pricing;
     let (markets, costs, lists, custom) = books;
     let (order_ids, performance, movements) = out;
-    let mut bought = BTreeMap::<AccountId, u64>::new();
-    let mut add = |buyer: AccountId, quantity: u64| -> Result<()> {
-        let total = bought.entry(buyer).or_default();
-        *total = total
-            .checked_add(quantity)
-            .ok_or(MaterialCircuitError::Arithmetic)?;
-        Ok(())
+    let served = super::first::serve(catalog, state, members, supply, custom)?;
+    let mut first_bought = BTreeMap::new();
+    if let Some(first) = &served {
+        for &(request, quantity) in &first.orders {
+            performance.push(book_order(
+                state,
+                order_ids,
+                request,
+                (asked(custom, request)?, quantity, first.posted),
+                movements,
+            )?);
+            add_bought(&mut first_bought, request.buyer, quantity)?;
+        }
+    }
+    let books = (&mut *markets, costs, &mut *lists, &mut *custom);
+    let out = (&mut *order_ids, &mut *performance, &mut *movements);
+    let mut cleared = match &served {
+        Some(first) if first.rest.is_empty() => {
+            let supply = supply.ok_or(MaterialCircuitError::MarketClearingInvariant)?;
+            super::first::record_alone(state.period, markets, moment, supply, first)?;
+            StageCleared {
+                price: first.posted,
+                bought: BTreeMap::new(),
+            }
+        }
+        Some(first) => {
+            let cleared = price_bidders(
+                (catalog, state),
+                (index, moment, Some(first.left)),
+                &first.rest,
+                books,
+                out,
+            )?;
+            let any = first.orders[0].0;
+            markets.add_first(
+                state.period,
+                moment,
+                (any.provider, any.good, any.unit),
+                first.row,
+            )?;
+            cleared
+        }
+        None => price_bidders(
+            (catalog, state),
+            (index, moment, supply),
+            members,
+            books,
+            out,
+        )?,
     };
+    for (buyer, quantity) in first_bought {
+        add_bought(&mut cleared.bought, buyer, quantity)?;
+    }
+    hold_for_plan(markets, moment, members, supply)?;
+    Ok(cleared)
+}
+
+/// Price the bidders of one stage market at what is on offer to them, fund the orders they bought and book their
+/// receipts.
+fn price_bidders(
+    context: (&MaterialCatalog, &mut MaterialCircuitState),
+    pricing: (&LimitIndex, MarketMoment, Option<u64>),
+    members: &[&Request],
+    books: (
+        &mut MarketTable,
+        &CostClose,
+        &mut HouseholdLists,
+        &mut SharedCustom,
+    ),
+    out: (
+        &mut BTreeSet<OrderId>,
+        &mut Vec<ServicePerformanceReceipt>,
+        &mut Vec<MoneyTransferReceipt>,
+    ),
+) -> Result<StageCleared> {
+    let (catalog, state) = context;
+    let (index, moment, supply) = pricing;
+    let (markets, costs, lists, custom) = books;
+    let (order_ids, performance, movements) = out;
+    let mut bought = BTreeMap::<AccountId, u64>::new();
     if lists.is_empty() {
         let (price, quantities) = price_stage_market(
             (catalog, state, costs, index),
@@ -998,9 +1085,8 @@ fn clear_stage_market(
                 (asked(custom, request)?, quantity, price),
                 movements,
             )?);
-            add(request.buyer, quantity)?;
+            add_bought(&mut bought, request.buyer, quantity)?;
         }
-        hold_for_plan(markets, moment, members, supply)?;
         return Ok(StageCleared { price, bought });
     }
     let cleared = super::tiers::price_market(
@@ -1018,9 +1104,8 @@ fn clear_stage_market(
             (taken.requested, taken.quantity, cleared.price),
             movements,
         )?);
-        add(taken.request.buyer, taken.quantity)?;
+        add_bought(&mut bought, taken.request.buyer, taken.quantity)?;
     }
-    hold_for_plan(markets, moment, members, supply)?;
     Ok(StageCleared {
         price: cleared.price,
         bought,

@@ -110,7 +110,8 @@ fn a_mechanized_period_projects() {
     let stepped = opening(&world, technique(1, false), 5, 45, 5);
     assert_eq!(used_hours(&world.catalog(), stepped), 45);
     // Two machines make two batches of ten hours while the step is pending and a third is installed in an hour;
-    // the step takes effect at the close, each cohort's service remeasured, the new one's 300 to 266.
+    // the step takes effect at the close, each cohort's service remeasured, the new one's 300 to 266. The three run
+    // the plan at step 2 as well, so the next step, costing no machine, is decided pending at once.
     let mut world = mechanizing();
     world.installed = 2;
     world.replacement_target = 3;
@@ -121,7 +122,7 @@ fn a_mechanized_period_projects() {
     let (_, current, _) = closed(&world.catalog(), taking.clone());
     assert_eq!(
         current.capacity_reservations.equipment.techniques,
-        [technique(1, false)]
+        [technique(1, true)]
     );
     assert_eq!(used_hours(&world.catalog(), taking), 21);
 }

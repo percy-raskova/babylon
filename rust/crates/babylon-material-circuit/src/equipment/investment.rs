@@ -183,7 +183,12 @@ impl Evidence {
             process,
             definition,
             planned: reach.planned,
-            at_bound_and_sold: self.sold_at_bound(reach),
+            installed: sum(
+                position.cohorts[super::cohorts_for(&position.cohorts, process)]
+                    .iter()
+                    .filter(|cohort| cohort.remaining_service_batches > 0)
+                    .map(|cohort| cohort.units),
+            )?,
             wage: catalog
                 .labor_coefficients
                 .binary_search_by_key(&process, |row| row.process_id)

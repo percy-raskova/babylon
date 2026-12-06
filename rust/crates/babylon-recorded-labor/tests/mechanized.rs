@@ -140,14 +140,15 @@ fn a_stepped_process_records_fewer_direct_hours_per_batch() {
 #[test]
 fn a_step_remeasures_cohorts_and_keeps_their_hours() {
     // Two machines with 600 batches of service left take the pending step at the close: floor(600 × 0.888…) = 533
-    // batches, carrying the 600 opening units they held.
+    // batches, carrying the 600 opening units they held. The two run the plan at step 2 as well, so the next step,
+    // costing no machine, is decided pending at once.
     let mut world = mechanizing(0);
     world.installed = 2;
     let before = standing(&world, vec![technique(0, true)], 4);
     let (closed, folded) = folded(&world.catalog(), &before, Carry::OpeningUnits);
     assert_eq!(
         closed.state.capacity_reservations.equipment.techniques,
-        [technique(1, false)]
+        [technique(1, true)]
     );
     let node = LaborNode::equipment(EquipmentCohortId::from_bytes([1; 32]));
     let cohort = folded.closing[&node];
@@ -160,7 +161,8 @@ fn a_step_remeasures_cohorts_and_keeps_their_hours() {
 #[test]
 fn the_fold_conserves_hours_across_a_step() {
     // Two machines make the plan of two batches at step 0 and a third, on hand, is installed in an hour; at the
-    // close the pending step takes effect over all three, the new one's 300 batches remeasured to 266.
+    // close the pending step takes effect over all three, the new one's 300 batches remeasured to 266. The three
+    // run the plan at step 2, so the next step, costing no machine, is decided pending at once.
     let mut world = mechanizing(1_000);
     world.installed = 2;
     world.replacement_target = 3;
@@ -172,7 +174,7 @@ fn the_fold_conserves_hours_across_a_step() {
         let (closed, folded) = folded(&world.catalog(), &before, carry);
         assert_eq!(
             closed.state.capacity_reservations.equipment.techniques,
-            [technique(1, false)]
+            [technique(1, true)]
         );
         assert_eq!(closed.production[0].produced_batches, 2);
         let new = closed

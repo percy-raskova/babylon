@@ -57,10 +57,17 @@ Notation: d = `hours_cut_bps`, e = `workers_per_machine_cut_bps`, both over 10,0
    tested without division: w × (h_k − h_{k+1}) × S_k × S_{k+1} > p × (S_k − S_{k+1}), in i128. Materials
    cancel. If w ≤ 0 or no price, no step.
 8. **When a step is considered.** All must hold: the policy sets the switch; the process is not pending and is
-   below `max_steps`; it stands at its bound and sold its output (`at_its_bound_and_sold`, as `rise`); the step
-   pays (rule 7); the site's surplus covers the extra machines: extra = units_for(planned, k+1) −
-   units_for(planned, k), cost = extra × p ≤ the site's surplus left (the `Evidence.surplus` entry that `rise`
-   draws on, from `costs.period_surplus`). The step is paid first; `rise` then spends what remains.
+   below `max_steps`; the step pays (rule 7); the site's surplus covers the extra machines: extra =
+   max(0, units_for(planned, k+1) − installed), installed the units of the process's cohorts with service left
+   (the machines it already holds that run the plan at the next step are not bought again), cost = extra × p ≤ the
+   site's surplus left (the `Evidence.surplus` entry that `rise` draws on, from `costs.period_surplus`). The step
+   is paid first; `rise` then spends what remains.
+   **Ruling (2026-12-06, Director's economy delegation):** any business with surplus may mechanize, not only one
+   at its bound that sold its output; the full-capacity gate (`at_its_bound_and_sold`) applies to `rise` alone.
+   `Evidence::mechanize` runs in every purchase `decision`, one per investment policy, before `rise` and outside
+   any bound branch, so every process with machines, a policy and a range is considered each close. A business
+   whose idle machines run the plan at the next step steps at no machine cost, so after a step takes effect its
+   idle fleet can carry the next step pending in the same close.
    **Decided (lead):** the rule does not require `equipment_from_realized_surplus`. Mechanizing is its own
    reinvestment act out of realized surplus and must work on the adjusted stack, where that flag is off.
 9. **Timing: pending, then taking effect.** The decision writes `pending = true` and does not change the step.

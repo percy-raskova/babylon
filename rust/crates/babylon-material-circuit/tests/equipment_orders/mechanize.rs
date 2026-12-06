@@ -1,6 +1,6 @@
-//! Mechanization on reinvestment (PER-388): a business at its equipment's bound that sold what it made takes a
+//! Mechanization on reinvestment (PER-388): a business, at its equipment's bound or with machines idle, takes a
 //! step along its process's range when the step lowers what a unit costs it and its realized surplus pays for the
-//! machines the step needs. The step is recorded pending and takes effect at a later close once the machines run
+//! machines the step needs beyond those it holds. The step is recorded pending and takes effect at a later close once the machines run
 //! the plan.
 
 use super::support::{buyer, hours, process, staffed, Rules, World};
@@ -69,6 +69,31 @@ fn a_business_at_its_bound_with_surplus_records_a_pending_step() {
 }
 
 #[test]
+fn a_business_with_idle_machines_and_surplus_steps_when_it_pays() {
+    // Three machines run six batches; the plan is three, so the business is under its bound with machines idle.
+    // At step 1 the plan needs ceil(3 / 1.777…) = 2 machines, which it holds: the step costs no machine.
+    let mut world = at_its_bound(100, 20);
+    world.installed = 3;
+    world.plan = 3;
+    let closed = closed(&world.catalog(), &world.state());
+    assert_eq!(techniques(&closed), [technique(0, true)]);
+    assert_eq!(closed.investment[0].expansion_requested_units, 0);
+}
+
+#[test]
+fn a_step_needs_no_machines_the_business_already_holds() {
+    // Three machines run six batches and the plan is four. At step 0 the plan needs two machines and at step 1
+    // three: the extra machine is one the business already holds, so a surplus of 19, short of a machine at 20,
+    // pays the step.
+    let mut world = at_its_bound(19, 20);
+    world.installed = 3;
+    world.plan = 4;
+    let closed = closed(&world.catalog(), &world.state());
+    assert_eq!(techniques(&closed), [technique(0, true)]);
+    assert_eq!(closed.investment[0].expansion_requested_units, 0);
+}
+
+#[test]
 fn no_step_when_the_next_unit_cost_is_not_lower() {
     // At 5,000 a machine the wear a step adds, 5,000 / 266 - 5,000 / 300 = 2.13 a batch, is more than the 2 its
     // hour saves; the grant would pay for the machine.
@@ -96,11 +121,13 @@ fn the_step_takes_effect_once_the_fleet_runs_the_plan_and_output_does_not_fall()
     let waiting = closed(&one.catalog(), &standing(&one, technique(0, true), 2));
     assert_eq!(techniques(&waiting), [technique(0, true)]);
     assert_eq!(waiting.state.capacities[0].available_batches, 2);
-    // Two machines run three batches at step 1: the step takes effect and the plan of two still runs.
+    // Two machines run three batches at step 1: the step takes effect and the plan of two still runs. Its two
+    // machines, idle past the plan, run it at step 2 as well, so the next step costs no machine and is decided at
+    // once.
     let mut two = at_its_bound(0, 20);
     two.installed = 2;
     let stepped = closed(&two.catalog(), &standing(&two, technique(0, true), 4));
-    assert_eq!(techniques(&stepped), [technique(1, false)]);
+    assert_eq!(techniques(&stepped), [technique(1, true)]);
     assert_eq!(stepped.state.capacities[0].available_batches, 3);
 }
 

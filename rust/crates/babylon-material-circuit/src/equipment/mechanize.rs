@@ -1,10 +1,10 @@
 //! Mechanization on reinvestment (PER-388): where the market policy sets `mechanize_on_reinvest`, a business may
 //! take its process one step along its range out of its realized surplus.
 //!
-//! The purchase decision considers a step for a process that stands at its equipment's bound and sold what it
-//! made, is not already stepping and is short of its range's last step: the step is taken where it lowers what a
-//! unit costs at the site's wage and the machine's price, and the site's surplus left pays for the machines the
-//! plan needs at the step beyond those it needs now. The step is paid before the surplus reaches for more machines.
+//! The purchase decision considers a step for each process with a range that is not already stepping and is
+//! short of its range's last step, whether or not it stands at its equipment's bound: the step is taken where it
+//! lowers what a unit costs at the site's wage and the machine's price, and the site's surplus left pays for the
+//! machines the plan needs at the step beyond those the process holds installed. The step is paid before the surplus reaches for more machines.
 //! It is recorded pending and does not change the recipe: the purchase and installation targets aim at the step's
 //! machines. At a later close, before any decision, a pending step takes effect once the process's installed
 //! machines at the step run its standing plan: the step advances by one and each cohort's service is rescaled so
@@ -100,8 +100,8 @@ pub(super) struct Candidate<'a> {
     pub(super) definition: &'a EquipmentDefinition,
     /// The batches of its standing plan.
     pub(super) planned: u64,
-    /// Whether it stands at its equipment's bound and sold what it made.
-    pub(super) at_bound_and_sold: bool,
+    /// The machines it holds installed with service left.
+    pub(super) installed: u64,
     /// The site's wage of an hour of the process's labour, if it has one.
     pub(super) wage: Option<i128>,
     /// The price the decision reckons a machine at, if there is one.
@@ -109,9 +109,9 @@ pub(super) struct Candidate<'a> {
 }
 
 /// What the step one on from where a process stands costs in machines, where the process may take it and it
-/// pays: the plan's machines at the step beyond those at the step it stands at, at the machine's price. `None`
-/// for a process with no range, a step pending or at its last step, one not at its bound with its output sold,
-/// no wage or price, or a step that does not lower what a unit costs.
+/// pays: the machines its plan needs at the step beyond those it holds installed, at the machine's price. A
+/// business with idle machines that run the plan at the step buys none. `None` for a process with no range, a
+/// step pending or at its last step, no wage or price, or a step that does not lower what a unit costs.
 ///
 /// # Errors
 /// `Arithmetic` on overflow; what the range's arithmetic refuses.
@@ -127,7 +127,7 @@ pub(super) fn cost_of_step(
     let (Some(wage), Some(price)) = (candidate.wage, candidate.price) else {
         return Ok(None);
     };
-    if row.pending || row.step >= range.max_steps || !candidate.at_bound_and_sold {
+    if row.pending || row.step >= range.max_steps {
         return Ok(None);
     }
     let Ok(labour) = catalog
@@ -156,7 +156,7 @@ pub(super) fn cost_of_step(
     }
     let extra = then
         .units_for(candidate.planned)?
-        .saturating_sub(now.units_for(candidate.planned)?);
+        .saturating_sub(candidate.installed);
     i128::from(extra)
         .checked_mul(price.micro_units().max(0))
         .map(Some)

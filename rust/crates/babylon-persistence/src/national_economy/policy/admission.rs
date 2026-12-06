@@ -381,13 +381,14 @@ fn economy_adjustment(raw: Option<&RawEconomyAdjustment>, trades: TradeSet) -> R
 struct RawMechanization {
     evidence_class: String,
     hours_cut_bps: u16,
-    first_step_rise_bps: u16,
+    cost_cut_bps: u16,
+    unlock_share_bps: u16,
     floor_hours_bps: u16,
 }
 
 /// The terms of mechanization on reinvestment: `Some` exactly where the switch of `[economy_adjustment]` is on
-/// (a table admitted under schema 8 only), with its table `Designed`, its cut and its floor above 0 and under
-/// 10,000.
+/// (a table admitted under schema 8 only), with its table `Designed`, its hours cut and its floor above 0 and under
+/// 10,000, its cost cut above 0 and under the hours cut, and its unlock share 1 to 10,000.
 ///
 /// # Errors
 /// `Profile("mechanization")` for the switch without its table, the table without the switch, or a term out of
@@ -407,12 +408,17 @@ fn mechanization(
         return Err(Error::Evidence);
     }
     let within = |bps: u16| (1..10_000).contains(&bps);
-    if !within(raw.hours_cut_bps) || !within(raw.floor_hours_bps) {
+    if !within(raw.hours_cut_bps)
+        || !within(raw.floor_hours_bps)
+        || !(1..raw.hours_cut_bps).contains(&raw.cost_cut_bps)
+        || !(1..=10_000).contains(&raw.unlock_share_bps)
+    {
         return Err(refused());
     }
     Ok(Some(GameMechanization {
         hours_cut_bps: raw.hours_cut_bps,
-        first_step_rise_bps: raw.first_step_rise_bps,
+        cost_cut_bps: raw.cost_cut_bps,
+        unlock_share_bps: raw.unlock_share_bps,
         floor_hours_bps: raw.floor_hours_bps,
     }))
 }

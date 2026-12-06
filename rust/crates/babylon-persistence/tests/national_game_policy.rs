@@ -1908,7 +1908,8 @@ fn mechanization_is_admitted_only_with_the_switch() {
         |switch: &str| format!("{TWELVE}\n[economy_adjustment]\nenabled = true\n{switch}");
     let designed = GameMechanization {
         hours_cut_bps: 1_000,
-        first_step_rise_bps: 1_000,
+        cost_cut_bps: 200,
+        unlock_share_bps: 1_000,
         floor_hours_bps: 2_500,
     };
     let on = format!(
@@ -1965,6 +1966,10 @@ fn mechanization_is_admitted_only_with_the_switch() {
         ("hours_cut_bps = 1000", "hours_cut_bps = 10000"),
         ("floor_hours_bps = 2500", "floor_hours_bps = 0"),
         ("floor_hours_bps = 2500", "floor_hours_bps = 10000"),
+        ("cost_cut_bps = 200", "cost_cut_bps = 0"),
+        ("cost_cut_bps = 200", "cost_cut_bps = 1000"),
+        ("unlock_share_bps = 1000", "unlock_share_bps = 0"),
+        ("unlock_share_bps = 1000", "unlock_share_bps = 10001"),
     ] {
         expect_error_on(&table(key, written), refused.clone());
     }

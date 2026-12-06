@@ -3,7 +3,7 @@
 //! a new machine's service at that step, and the cohorts tracked to the close remeasured where the step changed.
 
 use babylon_material_circuit::{
-    InstallationTarget, MaterialCatalog, MaterialCircuitState, ProcessTechnique,
+    IndustryFrontier, InstallationTarget, MaterialCatalog, MaterialCircuitState, ProcessTechnique,
     ProductionCommitment,
 };
 use babylon_tick::material_world::{self, MaterialTickReceipts, MaterialWorldRegister};
@@ -18,13 +18,21 @@ use crate::production_observation::ProductionLaborAccount;
 #[path = "../../../babylon-material-circuit/tests/equipment_orders/support.rs"]
 mod support;
 
-use support::{buyer, hours, process, staffed, Rules, World};
+use support::{buyer, definition, hours, process, staffed, Rules, World};
+
+/// The cumulative machine factor of a step, as a business whose every step left a machine 8/9 of the batches it
+/// ran before would hold it.
+fn factor(step: u16) -> u64 {
+    (0..step).fold(1_000_000_000, |factor, _| factor * 8_000 / 9_000)
+}
 
 fn technique(step: u16, pending: bool) -> ProcessTechnique {
     ProcessTechnique {
         process_id: process(),
         step,
         pending,
+        machine_factor_ppb: factor(step),
+        pending_machine_factor_ppb: if pending { factor(step + 1) } else { 0 },
     }
 }
 
@@ -49,7 +57,14 @@ fn opening(
     batches: u64,
 ) -> MaterialCircuitState {
     let mut state = world.state();
-    state.capacity_reservations.equipment.techniques = vec![row];
+    let position = &mut state.capacity_reservations.equipment;
+    position.techniques = vec![row];
+    // The industry has opened the step the row stands at, or the one pending.
+    position.frontiers = vec![IndustryFrontier {
+        definition_id: definition(),
+        open_steps: row.step + u16::from(row.pending),
+        built_since_open: 0,
+    }];
     state.capacities[0].available_batches = capacity;
     let mut state = staffed(state, hours);
     state.production_commitments.push(ProductionCommitment {
@@ -110,8 +125,9 @@ fn a_mechanized_period_projects() {
     let stepped = opening(&world, technique(1, false), 5, 45, 5);
     assert_eq!(used_hours(&world.catalog(), stepped), 45);
     // Two machines make two batches of ten hours while the step is pending and a third is installed in an hour;
-    // the step takes effect at the close, each cohort's service remeasured, the new one's 300 to 266. The three run
-    // the plan at step 2 as well, so the next step, costing no machine, is decided pending at once.
+    // the step takes effect at the close at its stored factor, each cohort's service remeasured, the new one's 300
+    // to 266. The machine installed opens a second step, a tenth of the industry's ten opening machines, but the
+    // next step's machines, at the world's cheap labour, cost more than the period's surplus: none is decided.
     let mut world = mechanizing();
     world.installed = 2;
     world.replacement_target = 3;
@@ -122,7 +138,11 @@ fn a_mechanized_period_projects() {
     let (_, current, _) = closed(&world.catalog(), taking.clone());
     assert_eq!(
         current.capacity_reservations.equipment.techniques,
-        [technique(1, true)]
+        [technique(1, false)]
+    );
+    assert_eq!(
+        current.capacity_reservations.equipment.frontiers[0].open_steps,
+        2
     );
     assert_eq!(used_hours(&world.catalog(), taking), 21);
 }

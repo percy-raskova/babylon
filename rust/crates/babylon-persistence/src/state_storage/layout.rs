@@ -288,18 +288,26 @@ const LAYOUTS: &[(u16, Layout)] = &[
     ), // financial.bills (state versions 27, 28, 33 and 34)
     fixed!(
         TECHNIQUES,
-        35,
+        51,
         babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::Process))]
-    ), // equipment.techniques: process, step u16, pending u8
+    ), // equipment.techniques: process, step u16, pending u8, machine factor u64, pending machine factor u64
+    fixed!(
+        FRONTIERS,
+        42,
+        babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS,
+        [(0, Identity(K::EquipmentDefinition))]
+    ), // equipment.frontiers: definition, open steps u16, built since open u64
 ];
 /// The bills between businesses (PER-393), after the public programs' tail in a state of version 27, 28, 33 or 34.
 pub(super) const BILLS_SECTION: u16 = 76;
 /// The rows of the processes' techniques (PER-388), the state's last section where its version names them: after
 /// the bills where the version names those too.
 pub(super) const TECHNIQUES: u16 = 77;
+/// The rows of the industries' frontiers (PER-388), right after the techniques' rows wherever those are.
+pub(super) const FRONTIERS: u16 = 78;
 /// The highest section a stored state names.
-pub(super) const LAST_SECTION: u16 = TECHNIQUES;
+pub(super) const LAST_SECTION: u16 = FRONTIERS;
 pub(super) fn layout(id: u16) -> Option<Layout> {
     LAYOUTS
         .iter()

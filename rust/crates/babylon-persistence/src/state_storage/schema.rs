@@ -233,6 +233,7 @@ impl StateParser<'_> {
         self.accounting(lifecycle, extended, billed)?;
         if techniques {
             self.rows(layout::TECHNIQUES)?;
+            self.rows(layout::FRONTIERS)?;
         }
         self.cursor.done()
     }

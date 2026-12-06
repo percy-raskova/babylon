@@ -2111,20 +2111,50 @@ fn with_techniques(bytes: &[u8], rows: &[u8]) -> (Vec<u8>, u16, usize) {
     (out, new, version)
 }
 
+/// The techniques' rows of `rows` (process byte, step, pending, factor, pending factor), as the state writes them.
+fn technique_rows(rows: &[(u8, u16, u8, u64, u64)]) -> Vec<u8> {
+    let mut out = u32::try_from(rows.len())
+        .expect("few rows")
+        .to_be_bytes()
+        .to_vec();
+    for &(process, step, pending, factor, pending_factor) in rows {
+        out.extend_from_slice(&[process; 32]);
+        out.extend_from_slice(&step.to_be_bytes());
+        out.push(pending);
+        out.extend_from_slice(&factor.to_be_bytes());
+        out.extend_from_slice(&pending_factor.to_be_bytes());
+    }
+    out
+}
+
+/// The frontiers' rows of `rows` (definition byte, open steps, built since open), as the state writes them.
+fn frontier_rows(rows: &[(u8, u16, u64)]) -> Vec<u8> {
+    let mut out = u32::try_from(rows.len())
+        .expect("few rows")
+        .to_be_bytes()
+        .to_vec();
+    for &(definition, open, built) in rows {
+        out.extend_from_slice(&[definition; 32]);
+        out.extend_from_slice(&open.to_be_bytes());
+        out.extend_from_slice(&built.to_be_bytes());
+    }
+    out
+}
+
 #[test]
 fn a_state_with_techniques_is_stored_and_restored() {
     let base = opening(MichiganContentPreset::FourWeekStandard)
         .initial_register()
         .canonical_bytes()
         .to_vec();
-    // Two processes: one a step along its range, one with a step pending.
-    let mut rows = 2_u32.to_be_bytes().to_vec();
-    for (process, step, pending) in [([41_u8; 32], 3_u16, 0_u8), ([42; 32], 0, 1)] {
-        rows.extend_from_slice(&process);
-        rows.extend_from_slice(&step.to_be_bytes());
-        rows.push(pending);
-    }
-    let (bytes, version, at) = with_techniques(&base, &rows);
+    // Two processes: one a step along its range at its own factor, one with a step pending; and their industry,
+    // three steps open and five machines built toward the next.
+    let rows = technique_rows(&[
+        (41, 3, 0, 700_000_000, 0),
+        (42, 0, 1, 1_000_000_000, 943_396_226),
+    ]);
+    let frontiers = frontier_rows(&[(43, 3, 5)]);
+    let (bytes, version, at) = with_techniques(&base, &[rows.as_slice(), &frontiers].concat());
     assert!(matches!(version, 29..=32));
     let parsed = schema::sections(&bytes).expect("a state with techniques is walked");
     let whole = parsed
@@ -2136,34 +2166,49 @@ fn a_state_with_techniques_is_stored_and_restored() {
         .iter()
         .position(|section| section.id == layout::TECHNIQUES)
         .expect("the techniques' section");
-    assert_eq!(parsed[index + 1].id, 69, "the rows end the state");
+    assert_eq!(parsed[index + 1].id, layout::FRONTIERS);
+    assert_eq!(parsed[index + 2].id, 69, "the rows end the state");
     assert_eq!(parsed[index].raw(&bytes), rows);
     assert_eq!(parsed[index].count, Some(2));
-    let shape = layout::layout(layout::TECHNIQUES).expect("the techniques' layout");
-    assert_eq!(shape.width, 35);
-    let mut lookup = TypedLookup::default();
-    let selected =
-        register::block(&bytes, &parsed[index], None, &mut lookup).expect("the rows are stored");
-    let mut wire = Vec::new();
-    register::append_block(&mut wire, &bytes, &parsed[index], &selected)
-        .expect("the stored rows are framed");
-    let stored =
-        register::stored_section(&mut Cursor::new(&wire)).expect("section 77 is read back");
-    assert_eq!(stored.id, layout::TECHNIQUES);
+    assert_eq!(parsed[index + 1].raw(&bytes), frontiers);
+    assert_eq!(parsed[index + 1].count, Some(1));
+    let width = |id| layout::layout(id).expect("the layout").width;
     assert_eq!(
+        (width(layout::TECHNIQUES), width(layout::FRONTIERS)),
+        (51, 42)
+    );
+    let mut lookup = TypedLookup::default();
+    for (at_section, raw, id) in [
+        (index, &rows, layout::TECHNIQUES),
+        (index + 1, &frontiers, layout::FRONTIERS),
+    ] {
+        let selected = register::block(&bytes, &parsed[at_section], None, &mut lookup)
+            .expect("the rows are stored");
+        let mut wire = Vec::new();
+        register::append_block(&mut wire, &bytes, &parsed[at_section], &selected)
+            .expect("the stored rows are framed");
+        let stored =
+            register::stored_section(&mut Cursor::new(&wire)).expect("the section is read back");
+        assert_eq!(stored.id, id);
+        assert_eq!(
+            &restore_section(&stored, None, &lookup, lookup.entries().len())
+                .expect("the rows are restored"),
+            raw
+        );
+    }
+    let interned = |kind| {
         lookup
             .entries()
             .iter()
-            .filter(|entry| entry.kind == IdentityKind::Process)
-            .count(),
+            .filter(|entry| entry.kind == kind)
+            .count()
+    };
+    assert_eq!(
+        interned(IdentityKind::Process),
         2,
         "each row's process is interned"
     );
-    assert_eq!(
-        restore_section(&stored, None, &lookup, lookup.entries().len())
-            .expect("the rows are restored"),
-        rows
-    );
+    assert_eq!(interned(IdentityKind::EquipmentDefinition), 1);
     // The version says whether rows are there: neither missing nor unnamed rows are walked.
     let mut missing = base.clone();
     missing[at..at + 2].copy_from_slice(&version.to_be_bytes());
@@ -2177,6 +2222,9 @@ fn a_state_with_techniques_is_stored_and_restored() {
         schema::sections(&unnamed).is_err(),
         "today's version has none"
     );
+    // The techniques' rows without the frontiers' are not a state.
+    let (short, _, _) = with_techniques(&base, &rows);
+    assert!(schema::sections(&short).is_err());
 }
 
 #[test]
@@ -2207,11 +2255,9 @@ fn a_state_with_bills_and_techniques_is_stored_with_the_rows_after_the_bills() {
     assert!(parsed
         .iter()
         .any(|section| section.id == layout::BILLS_SECTION));
-    let mut rows = 1_u32.to_be_bytes().to_vec();
-    rows.extend_from_slice(&[41; 32]);
-    rows.extend_from_slice(&2_u16.to_be_bytes());
-    rows.push(1);
-    let (bytes, version, at) = with_techniques(&billed, &rows);
+    let rows = technique_rows(&[(41, 2, 1, 800_000_000, 750_000_000)]);
+    let frontiers = frontier_rows(&[(43, 3, 0)]);
+    let (bytes, version, at) = with_techniques(&billed, &[rows.as_slice(), &frontiers].concat());
     assert!(matches!(version, 33 | 34));
     let parsed = schema::sections(&bytes).expect("a state with bills and techniques is walked");
     let whole = parsed
@@ -2231,12 +2277,18 @@ fn a_state_with_bills_and_techniques_is_stored_with_the_rows_after_the_bills() {
     );
     assert_eq!(parsed[billed_at - 1].id, 75, "the bills follow the tail");
     assert!(billed_at < techniques_at, "the bills come before the rows");
-    assert_eq!(parsed[techniques_at + 1].id, 69, "the rows end the state");
+    assert_eq!(parsed[techniques_at + 1].id, layout::FRONTIERS);
+    assert_eq!(parsed[techniques_at + 2].id, 69, "the rows end the state");
     assert_eq!(parsed[billed_at].raw(&bytes), bills);
     assert_eq!(parsed[techniques_at].raw(&bytes), rows);
+    assert_eq!(parsed[techniques_at + 1].raw(&bytes), frontiers);
     // Each section is stored and restored to its own bytes.
     let mut lookup = TypedLookup::default();
-    for (index, raw) in [(billed_at, &bills), (techniques_at, &rows)] {
+    for (index, raw) in [
+        (billed_at, &bills),
+        (techniques_at, &rows),
+        (techniques_at + 1, &frontiers),
+    ] {
         let selected = register::block(&bytes, &parsed[index], None, &mut lookup)
             .expect("the rows are stored");
         let mut wire = Vec::new();

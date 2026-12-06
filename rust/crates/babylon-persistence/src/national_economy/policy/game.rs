@@ -123,9 +123,11 @@ pub struct GameCreditPolicy {
 pub struct GameMechanization {
     /// What a step cuts from the hours of a batch, over 10,000.
     pub hours_cut_bps: u16,
-    /// The rise of a trade's wage against the machine's price from its opening, over 10,000, below which its
-    /// first step does not pay.
-    pub first_step_rise_bps: u16,
+    /// What a step cuts from what a unit costs at a business's prices of the moment, over 10,000; under the hours
+    /// cut.
+    pub cost_cut_bps: u16,
+    /// The share of an industry's opening fleet it must build to open each next step, over 10,000.
+    pub unlock_share_bps: u16,
     /// The least share of its opening hours a batch may fall to, over 10,000.
     pub floor_hours_bps: u16,
 }

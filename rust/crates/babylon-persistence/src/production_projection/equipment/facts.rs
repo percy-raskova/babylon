@@ -153,8 +153,9 @@ pub(in crate::production_projection) fn validate(
     Ok(facts)
 }
 
-/// Where a process's step took effect at the close, each of its tracked cohorts' service is rescaled to the step,
-/// keeping at least one batch, as the engine rescales it (PER-388).
+/// Where a process's step took effect at the close, each of its tracked cohorts' service is rescaled from the
+/// factor it stood at to the factor stored for the step, keeping at least one batch, as the engine rescales it
+/// (PER-388).
 fn remeasure(
     catalog: &MaterialCatalog,
     prior: &EquipmentPosition,
@@ -162,20 +163,22 @@ fn remeasure(
     cohorts: &mut BTreeMap<EquipmentCohortId, InstalledEquipmentCohort>,
 ) -> Result<()> {
     for row in &closing.techniques {
-        let from = technique::standing(prior, row.process_id).step;
-        if from == row.step {
+        let from = technique::standing(prior, row.process_id);
+        if from.step == row.step {
             continue;
         }
-        let range =
-            technique::range_of(catalog, row.process_id).ok_or(ProductionProjectionError::State)?;
+        technique::range_of(catalog, row.process_id).ok_or(ProductionProjectionError::State)?;
         for cohort in cohorts
             .values_mut()
             .filter(|cohort| cohort.process_id == row.process_id)
         {
-            cohort.remaining_service_batches =
-                technique::rescale(range, cohort.remaining_service_batches, from, row.step)
-                    .map_err(ProductionProjectionError::of_technique)?
-                    .max(1);
+            cohort.remaining_service_batches = technique::rescale(
+                cohort.remaining_service_batches,
+                from.machine_factor_ppb,
+                row.machine_factor_ppb,
+            )
+            .map_err(ProductionProjectionError::of_technique)?
+            .max(1);
         }
     }
     Ok(())

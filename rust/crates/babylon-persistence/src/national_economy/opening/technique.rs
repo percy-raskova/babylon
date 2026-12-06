@@ -170,15 +170,14 @@ fn household_region(
 }
 
 /// The scale a periphery region's ordinary households' wants of each service take, in basis points (PER-378, a
-/// designed rule, not data): what the region's own providers of the service make in a period at the opening over
-/// what its households want of it, at most 10,000 and at least 1. The periphery's service sectors are as small as
-/// the data staffs them because its super-exploited workers buy few services, so its households want no more of a
-/// service than its own sector makes. Without it every periphery region's households wanted about 1,000 times what
-/// its leisure sector makes; Sub-Saharan Africa's sector planned to that, ordered 200 times its machines, and the
-/// region's makers of machines hired many times their staff to fill the orders. Only what the sector makes is
-/// counted: taking out what workplaces use and households need of it first cut every region's wants of business
-/// services, housing, utilities and household services by 40 to 70% and dragged India and two other regions down.
-/// Empty with the switch off; a service a region's households want none of has no entry.
+/// designed rule, not data): what the region's own providers of the service make in a period at the opening, less
+/// what its workplaces use of it and its households need of it, over what its households want of it, at most
+/// 10,000 and at least 1. The periphery's service sectors are as small as the data staffs them because its
+/// super-exploited workers buy few services, so its households want no more of a service than its own sector can
+/// serve. Without it Sub-Saharan Africa's households wanted about 940 times what its leisure sector makes; the
+/// sector planned to that, ordered 200 times its machines, and the region's makers of machines hired many times
+/// their staff to fill the orders. Empty with the switch off; a service a region's households want none of has no
+/// entry.
 ///
 /// # Errors
 /// `Policy` for a good outside the scenario; `Arithmetic` on overflow.
@@ -196,8 +195,8 @@ pub(super) fn service_want_scales(
             CommodityKind::Storable { .. }
         ))
     };
-    let (mut made, mut wanted) = (
-        BTreeMap::<(ForeignCounterpart, &str), u128>::new(),
+    let (mut room, mut wanted) = (
+        BTreeMap::<(ForeignCounterpart, &str), i128>::new(),
         BTreeMap::<(ForeignCounterpart, &str), u128>::new(),
     );
     for actor in builder.actors.values() {
@@ -208,20 +207,40 @@ pub(super) fn service_want_scales(
         ) else {
             continue;
         };
+        let units = builder
+            .paced_units
+            .get(&actor.site_id)
+            .copied()
+            .unwrap_or(recipe.output_units_per_batch);
+        let batches = i128::from(actor.planned_batches);
         if service(&recipe.output)? {
-            let units = builder
-                .paced_units
-                .get(&actor.site_id)
-                .copied()
-                .unwrap_or(recipe.output_units_per_batch);
-            *made.entry((region, recipe.output.as_str())).or_default() +=
-                u128::from(actor.planned_batches) * u128::from(units);
+            *room.entry((region, recipe.output.as_str())).or_default() +=
+                batches * i128::from(units);
+        }
+        for (key, per) in &recipe.inputs {
+            if service(key)? {
+                // A paced site's inputs a batch move with its units a batch.
+                *room.entry((region, key.as_str())).or_default() -=
+                    batches * i128::from(*per) * i128::from(units)
+                        / i128::from(recipe.output_units_per_batch.max(1));
+            }
         }
     }
     for household in &builder.opening.households {
         let Some(region) = household_region(builder, household.location, household.kind) else {
             continue;
         };
+        let count = |basis: HouseholdNeedBasis| match basis {
+            HouseholdNeedBasis::Persons => household.persons,
+            HouseholdNeedBasis::Households => household.households,
+        };
+        for need in &policy.household_needs {
+            if service(&need.key)? {
+                let (basis, per) = need_row(builder, household.location, household.kind, need)?;
+                *room.entry((region, need.key.as_str())).or_default() -=
+                    i128::from(super::quantity(count(basis), per)?);
+            }
+        }
         for want in &policy.household_wants {
             if service(&want.key)? {
                 let per = basket_units(
@@ -231,19 +250,17 @@ pub(super) fn service_want_scales(
                     &want.key,
                     want.units_per_basis,
                 )?;
-                let count = match want.basis {
-                    HouseholdNeedBasis::Persons => household.persons,
-                    HouseholdNeedBasis::Households => household.households,
-                };
                 let scale = builder.luxury_scales.get(&household.principal_id).copied();
-                *wanted.entry((region, want.key.as_str())).or_default() +=
-                    u128::from(templates::want_quantity(want, per, count, scale)?);
+                *wanted.entry((region, want.key.as_str())).or_default() += u128::from(
+                    templates::want_quantity(want, per, count(want.basis), scale)?,
+                );
             }
         }
     }
     for ((region, key), want) in wanted.into_iter().filter(|(_, want)| *want > 0) {
-        let made = made.get(&(region, key)).copied().unwrap_or(0);
-        let bps = (made.saturating_mul(10_000) / want).clamp(1, 10_000);
+        let left = u128::try_from(room.get(&(region, key)).copied().unwrap_or(0).max(0))
+            .map_err(|_| NationalOpeningError::Arithmetic)?;
+        let bps = (left.saturating_mul(10_000) / want).clamp(1, 10_000);
         scales.insert(
             (region, key.to_owned()),
             u32::try_from(bps).map_err(|_| NationalOpeningError::Arithmetic)?,

@@ -4,15 +4,24 @@
 > superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax.
 
 **Goal:** When a business reinvests realized surplus, it may take one step along a mechanization range for its
-process. A step cuts labour hours per batch by d and workers per machine by e. There is no capital tech tree.
-The switch is off by default; with it off every byte is the same.
+process. A step cuts labour hours per batch by d and, at the business's prices of that moment, what a unit costs
+by g; its industry opens each next step by building machines. There is no capital tech tree. The switch is off
+by default; with it off every byte is the same.
 
 **Ruling.** The Director dropped the capital tech tree on 2026-12-05 ("yes! lets do it") and chose (card,
 23:34Z) "Small steps, opening near the edge": each step cuts hours per unit 10%; the first step pays once wages
 rise about 10% against machine prices from each industry's opening; hours can fall to a quarter of the opening.
 Thread calls (Director told, may overrule): the whole process steps (no vintages) and must buy the extra
-machines first; steps only go forward. Parameters are captured catalog content (`Designed`; derived at the
-national opening). The switch is not added to `adjust_market_clearing` (the best stack).
+machines first; steps only go forward. Parameters are captured catalog content (`Designed`). The switch is not
+added to `adjust_market_clearing` (the best stack).
+
+**Ruling (2026-12-06, the Director's economy delegation): cheaper steps, paced by building.** Measured: wages
+fall against machine prices on the tick, so steps fixed at the opening (labour-saving, capital-using, paying only
+after a wage rise) never paid; no business stepped in 52 periods. Following Capital (competition and extra
+surplus value drive firms to cheaper methods whatever wages do), each step now cuts unit cost at today's prices,
+its machine intensity worked out from the business's own wage and machine price when it decides; and an
+industry's next step opens only after it has built enough machines. This replaces the opening derivation of e
+and the first-step rise.
 
 **Branch.** `claude/project-thread-7naejr` from `dev`.
 
@@ -29,82 +38,77 @@ move as a result, never by imposition.
 
 ## The rule
 
-Notation: d = `hours_cut_bps`, e = `workers_per_machine_cut_bps`, both over 10,000. Step k runs from 0 to
-`max_steps`. A step's machine factor f = (1-e)/(1-d).
+Notation: d = `hours_cut_bps`, g = `cost_cut_bps` (0 < g < d < 10,000), both over 10,000. Step k runs from 0 to
+`max_steps`. A step's machine factor f = (1−e)/(1−d) is the batches a machine runs after it over those before.
 
-1. **Factors, in parts per billion (ppb), applied one step at a time and rounded down.**
-   - Hours factor: hf_0 = 10^9, hf_k = floor(hf_{k-1} × (10000-d) / 10000).
-   - Machine factor: mf_0 = 10^9, mf_k = floor(mf_{k-1} × (10000-e) / (10000-d)).
-   - Recomputed from k each time; neither is stored. Validation caps `max_steps` at 64.
-2. **Hours per batch:** h_k = max(1, floor(h_0 × hf_k / 10^9)), h_0 the catalog's
-   `LaborCoefficient.quantity_per_batch`.
-3. **Machine capacity is rounded once per process, not per machine.**
-   - Cohort c contributes x_c = min(units_c × B0 × mf_k, remaining_c × 10^9), in u128.
-   - Process capacity is floor(Σ x_c / 10^9).
-   - Cohort c's share is cum_c − cum_{c−1}, cum_c = floor(Σ_{j≤c} x_j / 10^9), in canonical cohort order.
-     Production's allocation of wear among cohorts uses the same shares.
-   - At k = 0 this equals Σ min(units × B0, remaining) exactly.
-   - Why: the rebuilt opening gives capital goods B0 = 1; rounding each machine down would make a stepped
-     machine run 0 batches.
-4. **Machines a plan needs:** units_for(b, k) = ceil(b × 10^9 / (B0 × mf_k)). At k = 0 this is `b.div_ceil(B0)`.
-5. **Service per new machine:** S_k = max(1, floor(S0 × mf_k / 10^9)). A machine's life in periods is
-   unchanged; so wear per batch rises with a step (otherwise a step would always pay).
-6. **Existing cohorts at the step:** remaining_service_batches becomes floor(remaining × mf_{k+1} / mf_k), at the
-   close where the step takes effect. Carrying values are not touched.
-7. **When the step pays.** w = the site's wage per hour for the process's labour unit
-   (`recurring::spare_money::wages`), p = the machine price the decision reckons at
-   (`Evidence::reckoning_price`). The step from k to k+1 pays when w×h_{k+1} + p/S_{k+1} < w×h_k + p/S_k,
-   tested without division: w × (h_k − h_{k+1}) × S_k × S_{k+1} > p × (S_k − S_{k+1}), in i128. Materials
-   cancel. If w ≤ 0 or no price, no step.
-8. **When a step is considered.** All must hold: the policy sets the switch; the process is not pending and is
-   below `max_steps`; the step pays (rule 7); the site's surplus covers the extra machines: extra =
-   max(0, units_for(planned, k+1) − installed), installed the units of the process's cohorts with service left
-   (the machines it already holds that run the plan at the next step are not bought again), cost = extra × p ≤ the
-   site's surplus left (the `Evidence.surplus` entry that `rise` draws on, from `costs.period_surplus`). The step
-   is paid first; `rise` then spends what remains.
-   **Ruling (2026-12-06, Director's economy delegation):** any business with surplus may mechanize, not only one
-   at its bound that sold its output; the full-capacity gate (`at_its_bound_and_sold`) applies to `rise` alone.
-   `Evidence::mechanize` runs in every purchase `decision`, one per investment policy, before `rise` and outside
-   any bound branch, so every process with machines, a policy and a range is considered each close. A business
-   whose idle machines run the plan at the next step steps at no machine cost, so after a step takes effect its
-   idle fleet can carry the next step pending in the same close.
-   **Decided (lead):** the rule does not require `equipment_from_realized_surplus`. Mechanizing is its own
-   reinvestment act out of realized surplus and must work on the adjusted stack, where that flag is off.
-9. **Timing: pending, then taking effect.** The decision writes `pending = true` and does not change the step.
-   While pending, the purchase target, `plan_needs` and the installation target aim at units_for(planned, k+1).
-   At the start of `equipment::invest` in each later close, before any decision, the pending step takes effect
-   when the process's installed cohorts (remaining > 0), at step k+1, run at least its standing planned
-   batches: step becomes k+1, pending clears, cohorts are rescaled (rule 6). So at most one step per period, and
-   output does not fall at the step. A pending step whose machines never arrive stays pending (measured in
-   Task 10).
-10. **Displaced labour** leaves through the existing path: next period's plan asks `batches × h_{k+1}` hours
-    (`production::derive_shared_labor_requests`, called at `transition/state.rs:687`), then
-    `staffing/transition.rs::advance_pool` moves `employed − target` to the reserve
-    (`StaffingReceipt.separations`); under `SeekingInPlace`, `staffing/place.rs::staff_places`. No new code for
-    the release.
+1. **Hours factor, derived from k:** hf_0 = 10^9 ppb, hf_k = floor(hf_{k-1} × (10000−d) / 10000);
+   h_k = max(1, floor(h_0 × hf_k / 10^9)), h_0 the catalog's `LaborCoefficient.quantity_per_batch`.
+2. **Machine factor, stored.** Each `ProcessTechnique` row stores the cumulative machine factor mf (ppb, u64) of
+   the step it stands at (10^9 at step 0) and, while a step is pending, `pending_machine_factor_ppb`. Every reader
+   of a machine's rate (`technique::rate`, `aim`, `process_capacities`, `rescale`, the recorded-labour fold, the
+   tick, the persistence projections) reads the stored factor.
+3. **Capacity, shares, units, service** as before, at the stored factor: cohort c contributes
+   x_c = min(units_c × B0 × mf, remaining_c × 10^9) in u128; capacity floor(Σ x_c / 10^9); shares by the running
+   sum; units_for(b) = ceil(b × 10^9 / (B0 × mf)); a new machine's service S = max(1, floor(S0 × mf / 10^9)).
+4. **The step's factor, at today's prices.** With w the site's wage of an hour of the process's labour
+   (`recurring::spare_money::wages`) and p the machine price the decision reckons at (`Evidence::reckoning_price`),
+   a batch at the step it stands at costs L + W, L = w × h_k, W = p / (S0 × mf / 10^9) (materials cancel). The next
+   cumulative factor m is the largest with w × h_{k+1} + p / (S0 × m / 10^9) ≥ (1−g)(L + W):
+   `m = floor(10^4 × p × 10^9 × mf / A)`, `A = w × S0 × mf × ((10^4−g) × h_k − 10^4 × h_{k+1}) + (10^4−g) × p × 10^9`,
+   in i128 (`technique::next_machine_factor`). Rounding down makes the step cut the cost by at most g; one ppb more
+   would cut it by more than g. With h_{k+1} = (1−d) h_k exactly this is f = W / ((d−g) L + (1−g) W): low wages
+   give a mild step (f near or above 1, few extra machines), high wages a heavy one. No step where w ≤ 0, no
+   price, A ≤ 0, m = 0 (e ≥ 1), m × (10^4−d) ≥ 10^4 × mf (e ≤ 0), or on overflow of i128 or u64.
+5. **The profit test stays:** `step_pays` with the derived services S_k (at mf) and S_{k+1} (at m):
+   w × (h_k − h_{k+1}) × S_k × S_{k+1} > p × (S_k − S_{k+1}).
+6. **When a step is considered.** All must hold: the switch; the process has a range, is not pending and is below
+   `max_steps`; k < its industry's `open_steps` (rule 8); a factor exists (rule 4) and the step pays (rule 5); the
+   site's surplus left pays the extra machines, max(0, units_for(planned, at m) − installed units with service
+   left), before `rise` spends the rest. Any business with surplus may mechanize; the full-capacity gate applies to
+   `rise` alone; the rule does not require `equipment_from_realized_surplus`.
+7. **Timing: pending, then taking effect.** The decision writes `pending = true` and the pending factor m. While
+   pending, the purchase target, `plan_needs` and the installation target aim at m. At the start of
+   `equipment::invest` in each later close, a pending step takes effect when the process's installed cohorts with
+   service left, rescaled to m, run its standing plan: the step becomes k+1, mf becomes m, the pending mark and
+   factor clear, and each cohort's remaining service becomes max(1, floor(remaining × m / mf)). One step a period,
+   forward only.
+8. **Paced by building.** An industry is the `EquipmentDefinition` a process is bound to (one per trade under
+   schema 8). Sparse state rows `IndustryFrontier { definition_id, open_steps: u16, built_since_open: u64 }`.
+   Every unit that finishes installation in the industry (new or replacement; `equipment/installation.rs`, where
+   `finish_project` installs a cohort) adds to `built_since_open`. At the end of installation each close, an
+   industry whose count reaches ceil(`unlock_share_bps` × `opening_units` / 10^4) (at least 1) and whose
+   `open_steps` is below the most `max_steps` of its processes' ranges opens one step (at most one a close) and
+   keeps the excess. The opening has `open_steps = 0` everywhere (no period-1 cascade).
+9. **Displaced labour** leaves through the existing path: the next plan asks `batches × h_{k+1}` hours and
+   staffing moves `employed − target` to the reserve.
 
 ## Storage, versions and ceremony
 
-**Catalog.** `MarketClearingPolicy` gains `mechanize_on_reinvest: bool` and
-`mechanization: Vec<MechanizationRange { process_id, hours_cut_bps: u16, workers_per_machine_cut_bps: u16,
-max_steps: u16 }>`, sorted by process. A policy with the flag set writes version **39** after 36 (37 and 38 are held by PER-395 and PER-393)
-(`AHEAD_CATALOG_SCHEMA_VERSION`); versions 29 and 31 stay unused. The ranges are a tail at the very end of the
-catalog bytes (not in `flag_versions`, whose test assumes no tail). Validation refuses: ranges without the flag;
-a range for a process with no equipment binding; duplicate or unsorted ranges; d or e of 0 or ≥ 10,000;
-`max_steps` of 0 or > 64.
+**Catalog.** `MarketClearingPolicy` gains `mechanize_on_reinvest: bool`,
+`mechanization: Vec<MechanizationRange { process_id, hours_cut_bps: u16, cost_cut_bps: u16, max_steps: u16 }>`
+(by process) and `mechanization_industries: Vec<MechanizationIndustry { definition_id, opening_units: u64,
+unlock_share_bps: u16 }>` (by definition). A policy with the switch writes catalog version **40**, after every flag
+version (36 to 39; 37 and 39 are PER-395's, 38 PER-393's), and the ranges then the industries as a tail at the
+very end of the catalog bytes. Validation refuses: ranges or industries without the switch; a range for a process
+with no equipment binding or whose definition has no industry row; duplicate or unsorted rows; d of 0 or
+≥ 10,000; g of 0 or ≥ d; `max_steps` of 0 or > 64; an industry of a definition not in the catalog, with
+`opening_units` 0, or `unlock_share_bps` outside 1..=10,000.
 
-**State.** `EquipmentPosition` gains `techniques: Vec<ProcessTechnique { process_id, step: u16, pending: bool
-}>`, sparse (only step > 0 or pending). Encoded after `accounting` at the end of the state frame only when not
-empty; a new bit in `state_version` adds **29** (base), **30** (lifecycle), **31** (public programs), **32**
-(both), following 24–26. An empty list writes today's version and bytes. Validation refuses rows when the
-catalog flag is off; step > `max_steps`; step 0 not pending; pending at `max_steps`; unsorted rows.
+**State.** `EquipmentPosition` gains `techniques: Vec<ProcessTechnique { process_id, step: u16, pending: bool,
+machine_factor_ppb: u64, pending_machine_factor_ppb: u64 }>` and `frontiers: Vec<IndustryFrontier>`, both
+sparse. Encoded after `accounting` at the end of the state frame when either is not empty (techniques, then
+frontiers); a bit in `state_version` gives **29**–**34** for 22, 24–28. Both empty writes today's version and
+bytes. Validation refuses: rows when the switch is off; step > `max_steps`; step 0 not pending; pending at
+`max_steps`; a factor of 0, or other than 10^9 at step 0; a pending factor without pending or none with it; a
+step (or pending step) past its industry's `open_steps`; a frontier without an industry row or open past its
+ranges' `max_steps`; unsorted rows. This PR is unreleased: the row encoding changed in place.
 
-**Persistence storage.** `state_storage/schema.rs::versions` returns three booleans; after `accounting`,
-`if techniques { self.rows(77)? }`. `layout.rs` row 77: width 35 (process 32, step u16, pending u8), max
-`MAX_MATERIAL_CIRCUIT_ROWS`, field `(0, Identity(K::Process))`. `register.rs:667`: highest stored section id
-from `tail::SECTION` (75) to a named 77 (76 is held by PER-393). Existing stored bytes unchanged; no database CHECK change; nothing
-under `tests/baselines/` changes, so no baseline ceremony. Contract files and `MATERIAL_CIRCUIT_SOURCE_SHA256`
-change in the same commit as the code.
+**Persistence storage.** `state_storage/schema.rs`: after `accounting`, `if techniques { rows(77); rows(78) }`.
+`layout.rs` row 77: width 51 (process 32, step u16, pending u8, factor u64, pending factor u64), field
+`(0, Identity(K::Process))`; row 78 (`FRONTIERS`, the highest stored section): width 42 (definition 32, open
+steps u16, built u64), field `(0, Identity(K::EquipmentDefinition))`. Existing stored bytes unchanged; nothing
+under `tests/baselines/` changes, so no baseline ceremony. Contract text and `MATERIAL_CIRCUIT_SOURCE_SHA256`
+change with the code.
 
 **No receipt change.** The step is read from the states before and after a close.
 
@@ -118,21 +122,18 @@ shipped `game.toml`. Admission refuses the switch without the table and the tabl
 [mechanization]
 evidence_class = "Designed"
 hours_cut_bps = 1000
-first_step_rise_bps = 1000
+cost_cut_bps = 200
+unlock_share_bps = 1000
 floor_hours_bps = 2500
 ```
 
-**Opening derivation** (`opening/mechanization.rs`), per business (equipment binding) of a private trade.
-**Ruling (2026-12-06):** each business's first step is set from its own opening, not its trade's national
-average. r0 = (its recipe's `labor.hours_per_batch` × the wage its `opening.employment` terms pay for that labour
-unit at its site) / its wear per batch; the wear is ceil(p / its definition's `service_batches_per_unit`), p the
-price `Evidence::reckoning_price` reads at period 0: the cheapest opening offer of a maker it has a supplier route
-to (not itself) where `equipment_from_any_maker`, else the offer of its `InvestmentPolicy.supplier_site_id`. Every
-wage term of a site carries its one wage at the opening, so the mean `recurring::spare_money::wages` reads is that
-wage. A business with no wage term (working owners and unpaid family only) or no machine price gets no range: it
-could not reckon a step. R = r0 × (10000 + rise) / 10000; e = d(1+R)/(1+Rd) rounded up in bps so the first
-step never pays below a 10% rise; `max_steps` = largest k with hf_k ≥ `floor_hours_bps` × 10^5 (13 at d = 1000).
-Each later step needs the wage-to-machine ratio 1/(1−e) higher.
+**Opening** (`opening/mechanization.rs`, ruling of 2026-12-06): writes only the ranges and the industries. Each
+business (equipment binding) of a private trade whose recipe asks labour gets a range {d, g, `max_steps`},
+`max_steps` the largest k with hf_k ≥ `floor_hours_bps` × 10^5 (13 at d = 1000). Each industry of a ranged process
+gets a row with `opening_units` = the units of every installed opening cohort of every process bound to its
+definition and `unlock_share_bps`; a range whose industry holds no machine at the opening is left out. Nothing of
+a step's machines is derived at the opening. Admission bounds: d and floor in 1..=9999, g in 1..d, unlock share
+in 1..=10000.
 
 ## Readers that must read the stepped value
 
@@ -169,7 +170,7 @@ validation and wire readers stay at step 0.
    `units_for_is_the_least_fleet_that_runs_the_plan`, `rescale_keeps_a_machine_s_life_in_periods`,
    `the_step_pays_only_when_the_next_unit_cost_is_lower`. Implement `MechanizationRange`, `hours_factor`,
    `machine_factor`, `hours`, `MachineRate`, `shares`, `units_for`, `service_per_unit`, `rescale`, `step_pays`.
-2. **Catalog switch and ranges (version 39).** RED: `the_mechanization_version_follows_thirty_six_and_its_ranges_end_the_bytes`,
+2. **Catalog switch and ranges (version 39, now 40 after PER-395's 39).** RED: `the_mechanization_version_follows_thirty_six_and_its_ranges_end_the_bytes`,
    `ranges_without_the_switch_are_refused`, `a_range_for_a_process_without_machines_is_refused`,
    `a_range_outside_its_bounds_is_refused`. Every hand-built policy sets `false` and `vec![]` (incl.
    `babylon-circuit-worlds/src/doubled/catalog.rs`). Contract and digest.
@@ -199,7 +200,8 @@ validation and wire readers stay at step 0.
 9. **National opening and admission.** RED: `mechanization_is_admitted_only_with_the_switch`,
    `the_first_step_pays_only_above_a_tenth_rise`, `max_steps_holds_hours_at_a_quarter`,
    `the_national_game_captures_todays_bytes`. Ranges written only under the switch.
-   **As built.** `NationalGamePolicy.mechanization: Option<GameMechanization>` is `Some` exactly when
+   **As built (superseded by the cheaper-steps rule of 2026-12-06 above: the opening no longer derives e).**
+   `NationalGamePolicy.mechanization: Option<GameMechanization>` is `Some` exactly when
    `[economy_adjustment] mechanize_on_reinvest = true` and the `[mechanization]` table are both written
    (`Profile("mechanization")` otherwise; `Evidence` for a table not `Designed`; cut and floor in 1..=9999).
    The ranges are written in `opening/build.rs` right after `markets::wire`, by `opening/mechanization.rs::wire`,

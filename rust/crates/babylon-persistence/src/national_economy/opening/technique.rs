@@ -20,7 +20,7 @@ use crate::national_trade_pay::NationalTradePayReference;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
-use babylon_material_circuit::{HouseholdKind, HouseholdNeedBasis};
+use babylon_material_circuit::{CommodityKind, HouseholdKind, HouseholdNeedBasis};
 use std::collections::BTreeMap;
 
 /// Each periphery region's technique, worked out once when the opening starts.
@@ -156,6 +156,135 @@ pub(super) fn basket_units(
     };
     let weight = technique.need_weight.get(key).copied().unwrap_or(10_000);
     periphery_need(units, factor, weight)
+}
+
+/// The periphery region of an ordinary household whose region is calibrated; `None` for every other household.
+fn household_region(
+    builder: &Builder<'_>,
+    location: EconomicLocation,
+    kind: HouseholdKind,
+) -> Option<ForeignCounterpart> {
+    periphery_region(builder.policy, location).filter(|region| {
+        kind == HouseholdKind::Ordinary && builder.periphery_hours.factor_ppm.contains_key(region)
+    })
+}
+
+/// The scale a periphery region's ordinary households' wants of each service take, in basis points (PER-378, a
+/// designed rule, not data): what the region's own providers of the service make in a period at the opening, less
+/// what its workplaces use of it and its households need of it, over what its households want of it, at most
+/// 10,000 and at least 1. The periphery's service sectors are as small as the data staffs them because its
+/// super-exploited workers buy few services, so its households want no more of a service than its own sector can
+/// serve. Without it Sub-Saharan Africa's households wanted about 940 times what its leisure sector makes; the
+/// sector planned to that, ordered 200 times its machines, and the region's makers of machines hired many times
+/// their staff to fill the orders. Empty with the switch off; a service a region's households want none of has no
+/// entry.
+///
+/// # Errors
+/// `Policy` for a good outside the scenario; `Arithmetic` on overflow.
+pub(super) fn service_want_scales(
+    builder: &Builder<'_>,
+) -> Result<BTreeMap<(ForeignCounterpart, String), u32>> {
+    let policy = builder.policy;
+    let mut scales = BTreeMap::new();
+    if policy.periphery_technique.is_none() {
+        return Ok(scales);
+    }
+    let service = |key: &str| -> Result<bool> {
+        Ok(!matches!(
+            builder.commodity(key)?.kind,
+            CommodityKind::Storable { .. }
+        ))
+    };
+    let (mut room, mut wanted) = (
+        BTreeMap::<(ForeignCounterpart, &str), i128>::new(),
+        BTreeMap::<(ForeignCounterpart, &str), u128>::new(),
+    );
+    for actor in builder.actors.values() {
+        let (Some(region), Some(recipe)) = (
+            periphery_region(policy, actor.location)
+                .filter(|region| builder.periphery_hours.factor_ppm.contains_key(region)),
+            policy.recipes.get(&actor.function),
+        ) else {
+            continue;
+        };
+        let units = builder
+            .paced_units
+            .get(&actor.site_id)
+            .copied()
+            .unwrap_or(recipe.output_units_per_batch);
+        let batches = i128::from(actor.planned_batches);
+        if service(&recipe.output)? {
+            *room.entry((region, recipe.output.as_str())).or_default() +=
+                batches * i128::from(units);
+        }
+        for (key, per) in &recipe.inputs {
+            if service(key)? {
+                // A paced site's inputs a batch move with its units a batch.
+                *room.entry((region, key.as_str())).or_default() -=
+                    batches * i128::from(*per) * i128::from(units)
+                        / i128::from(recipe.output_units_per_batch.max(1));
+            }
+        }
+    }
+    for household in &builder.opening.households {
+        let Some(region) = household_region(builder, household.location, household.kind) else {
+            continue;
+        };
+        let count = |basis: HouseholdNeedBasis| match basis {
+            HouseholdNeedBasis::Persons => household.persons,
+            HouseholdNeedBasis::Households => household.households,
+        };
+        for need in &policy.household_needs {
+            if service(&need.key)? {
+                let (basis, per) = need_row(builder, household.location, household.kind, need)?;
+                *room.entry((region, need.key.as_str())).or_default() -=
+                    i128::from(super::quantity(count(basis), per)?);
+            }
+        }
+        for want in &policy.household_wants {
+            if service(&want.key)? {
+                let per = basket_units(
+                    builder,
+                    household.location,
+                    household.kind,
+                    &want.key,
+                    want.units_per_basis,
+                )?;
+                let scale = builder.luxury_scales.get(&household.principal_id).copied();
+                *wanted.entry((region, want.key.as_str())).or_default() += u128::from(
+                    templates::want_quantity(want, per, count(want.basis), scale)?,
+                );
+            }
+        }
+    }
+    for ((region, key), want) in wanted.into_iter().filter(|(_, want)| *want > 0) {
+        let left = u128::try_from(room.get(&(region, key)).copied().unwrap_or(0).max(0))
+            .map_err(|_| NationalOpeningError::Arithmetic)?;
+        let bps = (left.saturating_mul(10_000) / want).clamp(1, 10_000);
+        scales.insert(
+            (region, key.to_owned()),
+            u32::try_from(bps).map_err(|_| NationalOpeningError::Arithmetic)?,
+        );
+    }
+    Ok(scales)
+}
+
+/// A household's want scale at a place: `base` (the scenario's luxury scale or one), times its region's scale of
+/// the good (`service_want_scales`) for an ordinary household of a periphery region, at least 1.
+pub(super) fn want_scale_at(
+    builder: &Builder<'_>,
+    scales: &BTreeMap<(ForeignCounterpart, String), u32>,
+    (location, kind): (EconomicLocation, HouseholdKind),
+    key: &str,
+    base: u32,
+) -> u32 {
+    household_region(builder, location, kind)
+        .and_then(|region| scales.get(&(region, key.to_owned())))
+        .map_or(base, |scale| {
+            u32::try_from(u64::from(base) * u64::from(*scale) / 10_000)
+                .unwrap_or(u32::MAX)
+                .max(1)
+        })
 }
 
 /// The household template of a household at a place: a periphery region's own for its ordinary households,

@@ -122,9 +122,15 @@ first_step_rise_bps = 1000
 floor_hours_bps = 2500
 ```
 
-**Opening derivation** (`opening/mechanization.rs`, new), per trade with a process and machines:
-r0 = (`labor_hours_per_batch` × `national_wages[trade]`) / `equipment::wear_per_batch(trade)` (the terms of
-`markets.rs::batch_cost`); R = r0 × (10000 + rise) / 10000; e = d(1+R)/(1+Rd) rounded up in bps so the first
+**Opening derivation** (`opening/mechanization.rs`), per business (equipment binding) of a private trade.
+**Ruling (2026-12-06):** each business's first step is set from its own opening, not its trade's national
+average. r0 = (its recipe's `labor.hours_per_batch` × the wage its `opening.employment` terms pay for that labour
+unit at its site) / its wear per batch; the wear is ceil(p / its definition's `service_batches_per_unit`), p the
+price `Evidence::reckoning_price` reads at period 0: the cheapest opening offer of a maker it has a supplier route
+to (not itself) where `equipment_from_any_maker`, else the offer of its `InvestmentPolicy.supplier_site_id`. Every
+wage term of a site carries its one wage at the opening, so the mean `recurring::spare_money::wages` reads is that
+wage. A business with no wage term (working owners and unpaid family only) or no machine price gets no range: it
+could not reckon a step. R = r0 × (10000 + rise) / 10000; e = d(1+R)/(1+Rd) rounded up in bps so the first
 step never pays below a 10% rise; `max_steps` = largest k with hf_k ≥ `floor_hours_bps` × 10^5 (13 at d = 1000).
 Each later step needs the wage-to-machine ratio 1/(1−e) higher.
 
@@ -199,9 +205,13 @@ validation and wire readers stay at step 0.
    The ranges are written in `opening/build.rs` right after `markets::wire`, by `opening/mechanization.rs::wire`,
    not where `adjust_market_clearing` is applied (`templates::market_clearing`, in `Builder::new`): the wages,
    prices and machines they are derived from do not exist yet there. Every process with an equipment binding of a
-   private trade (one with a margin and a national wage) gets its trade's range; a trade whose batch has no labour
-   or no wear, whose cut would reach 10,000, or whose floor allows no step gets none. On the shipped rebuilt
-   country this gives 6,705 ranges, `max_steps` 13, cuts e from 2,824 to 8,482 bps.
+   private trade (one with a margin) gets a range from its own business's opening (ruling of 2026-12-06, above);
+   a business whose batch has no labour or no wear, with no wage or no machine price, whose cut would reach
+   10,000, or whose floor allows no step gets none. On the shipped rebuilt country this gives 6,350 ranges (337
+   businesses pay no wage, 18 have no maker's price; under the trade-wide rule it was 6,705), `max_steps` 13,
+   cuts e from 1,246 to 9,692 bps. `no_mechanized_business_finds_its_first_step_paying_at_the_opening` reads the
+   captured opening independently and finds none of the 6,350 paying at period 0 (under the trade-wide rule
+   3,796 of 6,705 paid and 39 had no price).
    **How an experiment turns it on.** The game's captured input never reads `mechanization.toml`, so its
    defines bytes stay sha256 `9ced8d6e…73d9d` (pinned by `the_national_game_captures_todays_bytes`).
    `economic_catalog::national_mechanized_game_catalog_input()` returns the experiment's input: the game's

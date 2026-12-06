@@ -842,6 +842,138 @@ mod tests {
             assert!((1_001..10_000).contains(&row.workers_per_machine_cut_bps));
         }
     }
+    /// The price a business reckons a machine at in period 0 (`Evidence::reckoning_price`): the cheapest opening
+    /// offer of a maker it has a way to where any maker may fill an order, else its dealt maker's.
+    fn opening_machine_price(
+        opening: &EconomicOpening,
+        content: &babylon_material_circuit::ProductiveEquipment,
+        (site, process): (SiteId, babylon_material_circuit::ProcessId),
+        (good, unit): (
+            babylon_material_circuit::GoodId,
+            babylon_material_circuit::UnitId,
+        ),
+    ) -> Option<Currency> {
+        let offer = |maker: SiteId| {
+            opening
+                .policies
+                .offers
+                .iter()
+                .find(|row| (row.site_id, row.good_id, row.unit_id) == (maker, good, unit))
+                .map(|row| row.unit_price)
+        };
+        let any_maker = opening
+            .market_clearing
+            .as_ref()
+            .is_some_and(|policy| policy.equipment_from_any_maker);
+        if any_maker {
+            opening
+                .logistics
+                .supplier_routes
+                .iter()
+                .filter(|row| {
+                    row.buyer_site_id == site
+                        && row.supplier_site_id != site
+                        && (row.good_id, row.unit_id) == (good, unit)
+                })
+                .filter_map(|row| offer(row.supplier_site_id))
+                .min()
+        } else {
+            content
+                .investment_policies
+                .iter()
+                .find(|row| row.process_id == process)
+                .and_then(|row| offer(row.supplier_site_id))
+        }
+    }
+    /// PER-388: each business's first step is set from its own opening. At the wage its workers are paid at the
+    /// opening and the cheapest machine posted to it by a maker it has a way to, no ranged business finds the first
+    /// step paying in period 0.
+    #[test]
+    fn no_mechanized_business_finds_its_first_step_paying_at_the_opening() {
+        use crate::economic_catalog::CatalogCapacity;
+        use babylon_material_circuit::technique::{self, step_pays, MachineRate};
+        use babylon_material_circuit::{LaborCompensation, RollingProcessSupply};
+        let input = super::super::preset::national_mechanized_game_catalog_input()
+            .expect("the experiment's input");
+        let campaign = CampaignId::from_uuid(uuid::Uuid::from_u128(0x0026_1631_7036));
+        let captured = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
+            .expect("the mechanized country captures");
+        let opening = captured.view().opening;
+        let policy = opening.market_clearing.as_ref().expect("the market policy");
+        let CatalogCapacity::Rolling(RollingProcessSupply::Equipment(content)) = &opening.capacity
+        else {
+            panic!("the national opening's machines");
+        };
+        let (mut paying, mut unpriced) = (Vec::new(), Vec::new());
+        for range in &policy.mechanization {
+            let binding = content
+                .bindings
+                .iter()
+                .find(|row| row.process_id == range.process_id)
+                .expect("a ranged process has machines");
+            let definition = content
+                .definitions
+                .iter()
+                .find(|row| row.id == binding.definition_id)
+                .expect("its machine");
+            let site = opening
+                .sites
+                .iter()
+                .find(|row| row.site_id == binding.site_id)
+                .expect("its site");
+            let installed = site
+                .processes
+                .iter()
+                .find(|row| row.process_id == range.process_id)
+                .expect("its process");
+            let labour = opening
+                .recipes
+                .iter()
+                .find(|row| row.id == installed.recipe)
+                .and_then(|row| row.labor.clone())
+                .expect("its labour");
+            let wage = opening
+                .employment
+                .iter()
+                .filter(|row| (row.site_id, row.unit_id) == (site.site_id, labour.unit_id))
+                .filter_map(|row| match row.compensation {
+                    LaborCompensation::Wage(rate) => Some(rate),
+                    _ => None,
+                })
+                .max()
+                .expect("a ranged business pays a wage");
+            let machine = (definition.equipment_good_id, definition.equipment_unit_id);
+            let price =
+                opening_machine_price(opening, content, (site.site_id, range.process_id), machine);
+            let Some(price) = price else {
+                unpriced.push(range.process_id);
+                continue;
+            };
+            let service = |step| {
+                MachineRate::new(definition, Some(range), step)
+                    .and_then(|rate| rate.service_per_unit())
+                    .expect("service")
+            };
+            let hours = labour.hours_per_batch;
+            if step_pays(
+                wage,
+                price,
+                [hours, technique::hours(range, hours, 1).expect("hours")],
+                [service(0), service(1)],
+            )
+            .expect("the test")
+            {
+                paying.push(range.process_id);
+            }
+        }
+        assert_ne!(policy.mechanization.len(), 0);
+        assert_eq!(
+            (paying.len(), unpriced.len()),
+            (0, 0),
+            "of {} ranged businesses",
+            policy.mechanization.len()
+        );
+    }
     #[test]
     fn previous_national_world_compiler_is_refused() {
         let catalog =

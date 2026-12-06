@@ -1,13 +1,13 @@
 //! Mechanization on reinvestment at the national opening (PER-388): where the scenario turns the switch on, each
-//! trade with a recipe, a wage and machines gets a range, written into the market policy for every process of the
-//! trade that has machines.
+//! business of a private trade with machines, a wage and a machine price gets a range for its process, written
+//! into the market policy.
 //!
-//! A trade's range is derived from the side file's `Designed` terms and its opening (the terms of
-//! `markets::batch_cost`): r0 = the labour of a batch at the trade's national wage over the wear a batch puts on its
-//! machine, R = r0 x (10,000 + `first_step_rise_bps`) / 10,000. The step k to k + 1 pays where the machine factor
-//! `(1 - e) / (1 - d)` stands above `1 / (1 + r d)`, r the wage-to-machine ratio of the time; so
-//! `e = d (1 + R) / (1 + R d)`, rounded up in basis points, makes the first step pay only once r passes R. Each
-//! later step needs r higher by `1 / (1 - e)`. `max_steps` is the last step whose hours factor holds at
+//! A business's range is derived from the side file's `Designed` terms and its own opening (ruling of
+//! 2026-12-06): r0 = the labour of a batch at the wage it pays over the wear a batch puts on its machine at the
+//! price it reckons a machine at, R = r0 x (10,000 + `first_step_rise_bps`) / 10,000. The step k to k + 1 pays
+//! where the machine factor `(1 - e) / (1 - d)` stands above `1 / (1 + r d)`, r the wage-to-machine ratio of the
+//! time; so `e = d (1 + R) / (1 + R d)`, rounded up in basis points, makes the first step pay only once r passes
+//! R. Each later step needs r higher by `1 / (1 - e)`. `max_steps` is the last step whose hours factor holds at
 //! `floor_hours_bps` of the opening. Every number is whole and checked.
 use super::{amount, Builder, Result};
 use crate::economic_catalog::CatalogCapacity;
@@ -17,7 +17,7 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::technique::{
     self, MechanizationRange, FACTOR_ONE_PPB, MAX_MECHANIZATION_STEPS,
 };
-use babylon_material_circuit::{ProcessId, RollingProcessSupply};
+use babylon_material_circuit::{LaborCompensation, ProcessId, RollingProcessSupply, SiteId};
 use std::collections::BTreeMap;
 
 /// One, in basis points.
@@ -84,36 +84,35 @@ pub(super) fn derive(
     Ok((steps > 0).then_some((e, steps)))
 }
 
-/// Under the switch, each trade's range for every process of the trade with machines, written into the market
-/// policy with the switch; nothing where the scenario does not turn it on. Read after the markets are wired: the
-/// national wages, the prices and the machines are set.
+/// Under the switch, each business's range for its process with machines, written into the market policy with
+/// the switch; nothing where the scenario does not turn it on. Read after the markets are wired: the wages, the
+/// prices and the machines are set.
+///
+/// A business's range is derived from its own opening, as its first decision will read it: the labour of a batch
+/// of its recipe at the wage its workers of that labour are paid (`opening.employment`, every term of a site
+/// carrying its one wage, so the mean the tick reads is that wage), and the wear a batch puts on its machine at the
+/// price it reckons a machine at, over its machine's batches of service, rounded up. That price is the cheapest
+/// posted by a maker it has a way to where any maker may fill an order, else its dealt maker's. A business of a
+/// private trade with no wage or no such price gets no range: it could not reckon a step.
 ///
 /// # Errors
-/// `Policy` for a switch without a market policy or machines, a trade without a wage; `Arithmetic` on overflow.
+/// `Policy` for a switch without a market policy or machines, a process without a site, recipe or trade;
+/// `Arithmetic` on overflow.
 pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     let Some(terms) = builder.policy.mechanization else {
         return Ok(());
     };
-    let mut trades = BTreeMap::new();
-    for (function, recipe) in &builder.policy.recipes {
-        if recipe.margin_bps.is_none() {
-            continue;
-        }
-        let wage = builder
-            .national_wages
-            .get(function)
-            .ok_or(NationalOpeningError::Policy)?;
-        let labour = amount(recipe.labor_hours_per_batch, *wage)?;
-        let wear = super::equipment::wear_per_batch(builder, *function)?;
-        if let Some(found) = derive(terms, labour, wear)? {
-            trades.insert(*function, found);
-        }
-    }
     let functions: BTreeMap<ProcessId, _> = builder
         .actors
         .values()
         .filter_map(|actor| Some((actor.process_id?, actor.function)))
         .collect();
+    let any_maker = builder
+        .opening
+        .market_clearing
+        .as_ref()
+        .ok_or(NationalOpeningError::Policy)?
+        .equipment_from_any_maker;
     let CatalogCapacity::Rolling(RollingProcessSupply::Equipment(content)) =
         &builder.opening.capacity
     else {
@@ -124,7 +123,59 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
         let function = functions
             .get(&binding.process_id)
             .ok_or(NationalOpeningError::Policy)?;
-        if let Some(&(e, max_steps)) = trades.get(function) {
+        if builder
+            .policy
+            .recipes
+            .get(function)
+            .is_none_or(|recipe| recipe.margin_bps.is_none())
+        {
+            continue;
+        }
+        let definition = content
+            .definitions
+            .iter()
+            .find(|row| row.id == binding.definition_id)
+            .ok_or(NationalOpeningError::Policy)?;
+        let Some(labour) = labour_of(builder, binding.site_id, binding.process_id)? else {
+            continue;
+        };
+        let machine = (definition.equipment_good_id, definition.equipment_unit_id);
+        let price = if any_maker {
+            builder
+                .opening
+                .logistics
+                .supplier_routes
+                .iter()
+                .filter(|row| {
+                    row.buyer_site_id == binding.site_id
+                        && row.supplier_site_id != binding.site_id
+                        && (row.good_id, row.unit_id) == machine
+                })
+                .filter_map(|row| builder.offer(row.supplier_site_id, machine.0, machine.1))
+                .map(|offer| offer.unit_price)
+                .min()
+        } else {
+            content
+                .investment_policies
+                .iter()
+                .find(|row| row.process_id == binding.process_id)
+                .and_then(|row| builder.offer(row.supplier_site_id, machine.0, machine.1))
+                .map(|offer| offer.unit_price)
+        };
+        let Some(price) = price.map(Currency::micro_units) else {
+            continue;
+        };
+        let service = i128::from(definition.service_batches_per_unit);
+        if service == 0 || price < 0 {
+            return Err(NationalOpeningError::Arithmetic);
+        }
+        let wear = Currency::from_micro_units(
+            price
+                .checked_add(service - 1)
+                .ok_or(NationalOpeningError::Arithmetic)?
+                / service,
+        );
+        if let Some((e, max_steps)) = derive(terms, labour, wear)? {
             ranges.push(MechanizationRange {
                 process_id: binding.process_id,
                 hours_cut_bps: terms.hours_cut_bps,
@@ -142,6 +193,47 @@ pub(super) fn wire(builder: &mut Builder<'_>) -> Result<()> {
     policy.mechanize_on_reinvest = true;
     policy.mechanization = ranges;
     Ok(())
+}
+
+/// The labour of a batch of a site's process at the wage the site pays its workers of that labour: `None` where
+/// its recipe asks no labour or the site pays no wage for it.
+///
+/// # Errors
+/// `Policy` for a process without a site or recipe; `Arithmetic` on overflow.
+fn labour_of(builder: &Builder<'_>, site: SiteId, process: ProcessId) -> Result<Option<Currency>> {
+    let seed = builder
+        .sites
+        .get(&site)
+        .and_then(|&index| builder.opening.sites.get(index))
+        .ok_or(NationalOpeningError::Policy)?;
+    let installed = seed
+        .processes
+        .iter()
+        .find(|row| row.process_id == process)
+        .ok_or(NationalOpeningError::Policy)?;
+    let Some(labour) = builder
+        .opening
+        .recipes
+        .iter()
+        .find(|row| row.id == installed.recipe)
+        .ok_or(NationalOpeningError::Policy)?
+        .labor
+        .as_ref()
+    else {
+        return Ok(None);
+    };
+    let wage = builder
+        .opening
+        .employment
+        .iter()
+        .filter(|row| (row.site_id, row.unit_id) == (site, labour.unit_id))
+        .filter_map(|row| match row.compensation {
+            LaborCompensation::Wage(rate) => Some(rate),
+            LaborCompensation::WorkingOwner | LaborCompensation::UnpaidFamily => None,
+        })
+        .max();
+    wage.map(|wage| amount(labour.hours_per_batch, wage))
+        .transpose()
 }
 
 #[cfg(test)]

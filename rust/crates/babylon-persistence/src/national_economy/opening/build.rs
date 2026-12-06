@@ -627,11 +627,7 @@ fn wire_wants(builder: &mut Builder<'_>) -> Result<()> {
     if builder.opening.market_clearing.is_none() {
         return Ok(());
     }
-    let wants = templates::household_wants(
-        builder.policy,
-        &builder.opening.households,
-        &builder.luxury_scales,
-    )?;
+    let wants = templates::household_wants(builder)?;
     if let Some(clearing) = builder.opening.market_clearing.as_mut() {
         clearing.household_wants = wants;
     }

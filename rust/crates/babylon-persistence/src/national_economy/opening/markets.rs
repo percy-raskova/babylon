@@ -444,7 +444,17 @@ fn retail_hours(builder: &Builder<'_>, accounts: &[usize]) -> Result<u64> {
                 HouseholdNeedBasis::Households => row.households,
             };
             let scale = builder.luxury_scales.get(&row.principal_id).copied();
-            add(&want.key, templates::want_quantity(want, count, scale)?)?;
+            let per = super::technique::basket_units(
+                builder,
+                row.location,
+                row.kind,
+                &want.key,
+                want.units_per_basis,
+            )?;
+            add(
+                &want.key,
+                templates::want_quantity(want, per, count, scale)?,
+            )?;
         }
     }
     units.into_iter().try_fold(0_u64, |hours, (key, total)| {
@@ -514,10 +524,17 @@ pub(super) fn purchases(
         if collective && want.basis == HouseholdNeedBasis::Households {
             continue;
         }
+        let per = super::technique::basket_units(
+            builder,
+            household.location,
+            household.kind,
+            &want.key,
+            want.units_per_basis,
+        )?;
         add(
             &want.key,
             0,
-            templates::want_quantity(want, count(want.basis), scale)?,
+            templates::want_quantity(want, per, count(want.basis), scale)?,
         )?;
     }
     Ok(rows)

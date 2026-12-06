@@ -3,7 +3,7 @@
 //!
 //! `TRACE_REGION` names the region (default `india`), `TRACE_PERIODS` the closes (default 3), `TRACE_OUT` a
 //! file prefix: the print goes to `<prefix>-off.txt` and `<prefix>-on.txt`, or to standard output without it.
-//! `TRACE_BASKET=engel` adds the reading's designed periphery basket.
+//! `TRACE_BASKET=engel` adds the reading's designed periphery basket; `TRACE_SWITCH=on` or `off` traces one side.
 //!
 //! `cargo test --release -p babylon-persistence --test national_periphery_trace -- --ignored --nocapture`
 use babylon_bsl::structural_verbs::CollectingSink;
@@ -119,6 +119,8 @@ fn usd(micros: i128) -> String {
 
 struct Region {
     sites: BTreeMap<SiteId, String>,
+    /// Every workplace's place and trade, to name a buyer of the region's goods.
+    everywhere: BTreeMap<SiteId, String>,
     households: BTreeSet<FinalDemandPrincipalId>,
     goods: BTreeMap<GoodId, String>,
 }
@@ -130,6 +132,17 @@ fn region(opening: &EconomicOpening, at: EconomicLocation) -> Region {
             .iter()
             .filter(|s| s.location == at)
             .map(|s| (s.site_id, s.function.source_key().to_string()))
+            .collect(),
+        everywhere: opening
+            .sites
+            .iter()
+            .map(|s| {
+                let place = match s.location {
+                    EconomicLocation::County(_) => "counties".to_owned(),
+                    other => other.to_string(),
+                };
+                (s.site_id, format!("{place}/{}", s.function.source_key()))
+            })
             .collect(),
         households: opening
             .households
@@ -234,7 +247,40 @@ fn opening_lines(out: &mut String, opening: &EconomicOpening, r: &Region) {
     }
 }
 
+/// The region's sales of goods to businesses by buyer (place and trade, the counties together): what each
+/// asked for, what was admitted, and its stock target and stock on hand.
+fn buyer_lines(out: &mut String, period: u64, x: &MaterialTickReceipts, r: &Region) {
+    let mut rows: BTreeMap<(String, String), [u64; 4]> = BTreeMap::new();
+    for p in &x.procurement {
+        if !r.sites.contains_key(&p.supplier_site_id) {
+            continue;
+        }
+        let good = r
+            .goods
+            .get(&p.good_id)
+            .cloned()
+            .unwrap_or_else(|| "?".into());
+        let buyer = r
+            .everywhere
+            .get(&p.buyer_site_id)
+            .cloned()
+            .unwrap_or_else(|| "?".into());
+        let e = rows.entry((good, buyer)).or_default();
+        e[0] += p.desired_quantity;
+        e[1] += p.admitted_quantity;
+        e[2] += p.target_stock;
+        e[3] += p.on_hand;
+    }
+    for ((good, buyer), [desired, admitted, target, on_hand]) in rows {
+        let _ = writeln!(
+            out,
+            "P{period} buyer {good:<14} {buyer:<44} desired {desired:>12} admitted {admitted:>12} target {target:>12} on_hand {on_hand:>12}"
+        );
+    }
+}
+
 fn period_lines(out: &mut String, period: u64, x: &MaterialTickReceipts, r: &Region) {
+    buyer_lines(out, period, x, r);
     let name = |site: &SiteId| r.sites.get(site).map(String::as_str);
     let mut wages: BTreeMap<SiteId, (u64, i128)> = BTreeMap::new();
     for w in &x.wage_accruals {
@@ -337,7 +383,12 @@ fn trace_one_periphery_region() {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(3);
-    for on in [false, true] {
+    let sides: &[bool] = match std::env::var("TRACE_SWITCH").as_deref() {
+        Ok("on") => &[true],
+        Ok("off") => &[false],
+        _ => &[false, true],
+    };
+    for &on in sides {
         let capture = capture(on);
         let r = region(capture.opening(), at);
         let mut out = String::new();

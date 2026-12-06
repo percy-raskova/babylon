@@ -66,23 +66,34 @@ pub(super) fn need_units(
     kind: HouseholdKind,
     need: &GameNeed,
 ) -> Result<u64> {
+    basket_units(builder, location, kind, &need.key, need.units_per_basis)
+}
+
+/// Units per basis of a good in a household's basket, need or want, at a place: the core's `units`, or for
+/// an ordinary household of a periphery region the core's lowered by the good's weight of the region's factor.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(super) fn basket_units(
+    builder: &Builder<'_>,
+    location: EconomicLocation,
+    kind: HouseholdKind,
+    key: &str,
+    units: u64,
+) -> Result<u64> {
     let policy = builder.policy;
     let (Some(technique), Some(region), HouseholdKind::Ordinary) = (
         &policy.periphery_technique,
         periphery_region(policy, location),
         kind,
     ) else {
-        return Ok(need.units_per_basis);
+        return Ok(units);
     };
     let Some(&factor) = builder.periphery_hours.factor_ppm.get(&region) else {
-        return Ok(need.units_per_basis);
+        return Ok(units);
     };
-    let weight = technique
-        .need_weight
-        .get(&need.key)
-        .copied()
-        .unwrap_or(10_000);
-    periphery_need(need.units_per_basis, factor, weight)
+    let weight = technique.need_weight.get(key).copied().unwrap_or(10_000);
+    periphery_need(units, factor, weight)
 }
 
 /// The household template of a household at a place: a periphery region's own for its ordinary households,

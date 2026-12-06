@@ -70,6 +70,30 @@ pub fn national_game_catalog_input() -> EconomicCatalogInput {
     national_input(Some(&rows.join(&b'\n')), TradeSet::Twelve)
 }
 
+/// The game's country with mechanization on reinvestment turned on (PER-388), an experiment's input: the
+/// game's defines with `mechanize_on_reinvest = true` added to their last table, `[economy_adjustment]`, and
+/// the side file `mechanization.toml` after it. The game never reads the side file, so its captured input and
+/// its digest stay as shipped.
+///
+/// # Errors
+/// `Source(NationalGamePolicy)` for defines that do not parse, or a game input without them.
+pub fn national_mechanized_game_catalog_input() -> Result<EconomicCatalogInput, EconomicCatalogError>
+{
+    let game = national_game_catalog_input();
+    let mut defines = game
+        .sources
+        .iter()
+        .find(|source| source.kind() == Kind::NationalGamePolicy)
+        .ok_or(EconomicCatalogError::Source(Kind::NationalGamePolicy))?
+        .bytes()
+        .to_vec();
+    defines.extend_from_slice(b"mechanize_on_reinvest = true\n\n");
+    defines.extend_from_slice(include_bytes!(
+        "../../../../../content/scenarios/national-rebuilt/mechanization.toml"
+    ));
+    national_catalog_input_for(&defines)
+}
+
 /// The shipped sources in the catalog's order, with the caller's defines in place of the shipped
 /// ones when it gives any, and for the twelve trades the version 2 cohort table and mapping and,
 /// last, the pay table.

@@ -185,8 +185,25 @@ validation and wire readers stay at step 0.
    `facts.rs` rescales tracked cohorts of a process whose step changed before comparing with `closing`.
 9. **National opening and admission.** RED: `mechanization_is_admitted_only_with_the_switch`,
    `the_first_step_pays_only_above_a_tenth_rise`, `max_steps_holds_hours_at_a_quarter`,
-   `the_national_game_captures_todays_bytes`. Ranges written where `adjust_market_clearing` is applied
-   (`build.rs:331`), only under the switch.
+   `the_national_game_captures_todays_bytes`. Ranges written only under the switch.
+   **As built.** `NationalGamePolicy.mechanization: Option<GameMechanization>` is `Some` exactly when
+   `[economy_adjustment] mechanize_on_reinvest = true` and the `[mechanization]` table are both written
+   (`Profile("mechanization")` otherwise; `Evidence` for a table not `Designed`; cut and floor in 1..=9999).
+   The ranges are written in `opening/build.rs` right after `markets::wire`, by `opening/mechanization.rs::wire`,
+   not where `adjust_market_clearing` is applied (`templates::market_clearing`, in `Builder::new`): the wages,
+   prices and machines they are derived from do not exist yet there. Every process with an equipment binding of a
+   private trade (one with a margin and a national wage) gets its trade's range; a trade whose batch has no labour
+   or no wear, whose cut would reach 10,000, or whose floor allows no step gets none. On the shipped rebuilt
+   country this gives 6,705 ranges, `max_steps` 13, cuts e from 2,824 to 8,482 bps.
+   **How an experiment turns it on.** The game's captured input never reads `mechanization.toml`, so its
+   defines bytes stay sha256 `9ced8d6e…73d9d` (pinned by `the_national_game_captures_todays_bytes`).
+   `economic_catalog::national_mechanized_game_catalog_input()` returns the experiment's input: the game's
+   `NationalGamePolicy` bytes (defines, `opening-custom.toml`, `game.toml`, a line apart) followed by
+   `mechanize_on_reinvest = true\n\n` (a key of `game.toml`'s last table, `[economy_adjustment]`) and the bytes
+   of `content/scenarios/national-rebuilt/mechanization.toml`; every other source is the game's. Task 10's
+   `PROFIT_MECHANIZE=1` captures that input in place of `national_game_catalog_input()`. The policy's
+   `source_digest` changes with the bytes; the grain identity does not, since the rebuilt country's
+   `[companies]` names its inherited digest.
 10. **Measurement, 52 periods, switch on vs off,** on `babylon-persistence/tests/national_profit_rate.rs` from
     PR #1154 (merge its branch locally, never push it here unless #1154 has merged). `PROFIT_MECHANIZE=1` appends
     the switch and `mechanization.toml`. Report c/v, s/v, r, people at work, processes stepped and pending,

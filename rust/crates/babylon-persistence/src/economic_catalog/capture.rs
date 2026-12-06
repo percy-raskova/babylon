@@ -786,6 +786,62 @@ mod tests {
             super::super::preset::national_catalog_input_for(&by_hand)
         );
     }
+    /// PER-388: the game's captured input does not read the mechanization side file; its bytes and digest are
+    /// today's. The experiment's input is the game's with the switch and the side file appended, and only it asks
+    /// for mechanization.
+    #[test]
+    fn the_national_game_captures_todays_bytes() {
+        let kind = SourceArtifactKind::NationalGamePolicy;
+        let game = super::super::preset::national_game_catalog_input();
+        let defines = source(&game, kind).expect("the game's defines");
+        assert_eq!(
+            crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
+            "9ced8d6e249d2b8ca57398f99a0016dd74bf3eca655fe5abe3c64bc794f73d9d"
+        );
+        let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
+        assert_eq!(policy.mechanization, None);
+        let mechanized = super::super::preset::national_mechanized_game_catalog_input()
+            .expect("the experiment's input");
+        let with = source(&mechanized, kind).expect("the experiment's defines");
+        let mut by_hand = defines.to_vec();
+        by_hand.extend_from_slice(b"mechanize_on_reinvest = true\n\n");
+        by_hand.extend_from_slice(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/mechanization.toml"
+        ));
+        assert_eq!(with, by_hand);
+        let policy = NationalGamePolicy::from_captured_bytes(with).expect("the experiment parses");
+        assert!(policy.economy_adjustment);
+        assert!(policy.mechanization.is_some());
+        for (shipped, experiment) in game.sources.iter().zip(&mechanized.sources) {
+            if shipped.kind() != kind {
+                assert_eq!(shipped, experiment, "{:?}", shipped.kind());
+            }
+        }
+    }
+    /// PER-388: the experiment's country opens with the switch and a range for every process of a private trade
+    /// with machines, each a tenth of the hours a step, to a quarter of them in thirteen steps.
+    #[test]
+    fn the_mechanized_country_opens_with_a_range_for_each_trade_with_machines() {
+        let input = super::super::preset::national_mechanized_game_catalog_input()
+            .expect("the experiment's input");
+        let campaign = CampaignId::from_uuid(uuid::Uuid::from_u128(0x0026_1631_7036));
+        let captured = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
+            .expect("the mechanized country captures");
+        let policy = captured
+            .view()
+            .opening
+            .market_clearing
+            .as_ref()
+            .expect("the market policy");
+        assert!(policy.mechanize_on_reinvest);
+        assert_ne!(policy.mechanization.len(), 0);
+        for row in &policy.mechanization {
+            assert_eq!((row.hours_cut_bps, row.max_steps), (1_000, 13));
+            // A trade's cut in the workers a machine needs stands above its cut in hours: its machines run fewer
+            // batches at a step.
+            assert!((1_001..10_000).contains(&row.workers_per_machine_cut_bps));
+        }
+    }
     #[test]
     fn previous_national_world_compiler_is_refused() {
         let catalog =

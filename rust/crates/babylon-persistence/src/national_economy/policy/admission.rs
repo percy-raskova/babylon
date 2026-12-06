@@ -5,8 +5,8 @@ use super::builder_keys::{
 use super::{
     GameCommodity, GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy,
     GameHouseholdLifecyclePolicy, GameHouseholdPolicy, GameHouseholdTimePolicy, GameJourneyTiming,
-    GameMachines, GameMarketPolicy, GameNeed, GamePrice, GameProcurement, GameProfile,
-    GameProfileWage, GameRecipe, GameServiceReach, GameWages, InitialAgeDistribution,
+    GameMachines, GameMarketPolicy, GameMechanization, GameNeed, GamePrice, GameProcurement,
+    GameProfile, GameProfileWage, GameRecipe, GameServiceReach, GameWages, InitialAgeDistribution,
     NationalGamePolicy, NationalGamePolicyError, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalGrainError;
@@ -74,6 +74,7 @@ struct RawPolicy {
     class_hypergraph: Option<RawClassHypergraph>,
     abroad: Option<RawAbroad>,
     economy_adjustment: Option<RawEconomyAdjustment>,
+    mechanization: Option<RawMechanization>,
     counterpart: BTreeMap<String, RawProfile>,
     dependency: RawDependency,
 }
@@ -339,15 +340,17 @@ struct RawAbroad {
     owning_class: bool,
 }
 
-/// The `[economy_adjustment]` table as written (PER-371): the one campaign setting of the adjusted economy.
+/// The `[economy_adjustment]` table as written (PER-371): the one campaign setting of the adjusted economy, and
+/// the experiment switch of mechanization on reinvestment (PER-388), absent in the shipped game.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawEconomyAdjustment {
     enabled: bool,
+    mechanize_on_reinvest: Option<bool>,
 }
 
 /// Whether the adjusted economy is asked for: the table is admitted under schema 8 only.
-fn economy_adjustment(raw: Option<RawEconomyAdjustment>, trades: TradeSet) -> Result<bool, Error> {
+fn economy_adjustment(raw: Option<&RawEconomyAdjustment>, trades: TradeSet) -> Result<bool, Error> {
     let Some(raw) = raw else {
         return Ok(false);
     };
@@ -355,6 +358,48 @@ fn economy_adjustment(raw: Option<RawEconomyAdjustment>, trades: TradeSet) -> Re
         return Err(Error::Profile("economy_adjustment".to_owned()));
     }
     Ok(raw.enabled)
+}
+
+/// The `[mechanization]` table as written (PER-388): the side file `mechanization.toml` of the rebuilt country.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawMechanization {
+    evidence_class: String,
+    hours_cut_bps: u16,
+    first_step_rise_bps: u16,
+    floor_hours_bps: u16,
+}
+
+/// The terms of mechanization on reinvestment: `Some` exactly where the switch of `[economy_adjustment]` is on
+/// (a table admitted under schema 8 only), with its table `Designed`, its cut and its floor above 0 and under
+/// 10,000.
+///
+/// # Errors
+/// `Profile("mechanization")` for the switch without its table, the table without the switch, or a term out of
+/// its bounds; `Evidence` for a table that is not `Designed`.
+fn mechanization(
+    raw: Option<RawMechanization>,
+    adjustment: Option<&RawEconomyAdjustment>,
+) -> Result<Option<GameMechanization>, Error> {
+    let refused = || Error::Profile("mechanization".to_owned());
+    let switch = adjustment.and_then(|table| table.mechanize_on_reinvest) == Some(true);
+    let raw = match (raw, switch) {
+        (None, false) => return Ok(None),
+        (Some(raw), true) => raw,
+        _ => return Err(refused()),
+    };
+    if raw.evidence_class != "Designed" {
+        return Err(Error::Evidence);
+    }
+    let within = |bps: u16| (1..10_000).contains(&bps);
+    if !within(raw.hours_cut_bps) || !within(raw.floor_hours_bps) {
+        return Err(refused());
+    }
+    Ok(Some(GameMechanization {
+        hours_cut_bps: raw.hours_cut_bps,
+        first_step_rise_bps: raw.first_step_rise_bps,
+        floor_hours_bps: raw.floor_hours_bps,
+    }))
 }
 
 /// The most makers a process may be given a way to.
@@ -517,7 +562,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         equipment_ways: equipment_ways(raw.equipment_ways.take(), trades)?,
         class_hypergraph: raw.class_hypergraph.is_some_and(|table| table.enabled),
         abroad_owning_class: raw.abroad.is_some_and(|table| table.owning_class),
-        economy_adjustment: economy_adjustment(raw.economy_adjustment.take(), trades)?,
+        economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
+        mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         map_basis: keys.map_basis,
         counterparts,
         dependency,

@@ -8,7 +8,7 @@ use babylon_practice_contract::OrganizerSharingBasis;
 
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
-use babylon_kernel::economic_location::ForeignCounterpart;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::geography::CountyGeoid;
 
 use crate::national_household_allocation::HouseholdBudgetKey;
@@ -95,6 +95,14 @@ pub struct NationalGamePolicy {
     /// of its persons, which holds the private claims on the place's workplaces; the pooled household keeps the
     /// rest and the whole workforce. Off, the pooled household is both workforce and owner.
     pub abroad_owning_class: bool,
+    /// A periphery technique abroad (`[abroad.periphery_technique]`, PER-378, an experiment switch; `None` when
+    /// absent): the places abroad whose output per worker is under the threshold make every product by a second
+    /// recipe of their trade, the core recipe with more hours of labour a batch.
+    pub periphery_technique: Option<GamePeripheryTechnique>,
+    /// The ownership table abroad (`[[abroad.ownership]]`, PER-378, an experiment switch; `None` when absent): who
+    /// owns what share of which workplaces across a border. Present, it replaces the designed pair of claims
+    /// between Wayne and Japan and Canada and Wayne (`cross_border_ownership_bps`).
+    pub abroad_ownership: Option<Vec<GameOwnershipClaim>>,
     /// Credit between accounts (`[credit]`, PER-393); every instrument off when absent.
     pub credit: GameCreditPolicy,
     /// Whether the opening asks for the adjusted economy (`[economy_adjustment]`, PER-371): the seven
@@ -156,6 +164,113 @@ pub struct GamePrice {
     pub minimum: Currency,
     pub maximum: Currency,
     pub step: Currency,
+}
+
+/// Whose workplaces a row of the ownership table abroad claims a share of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnershipIssuer {
+    /// Every private workplace of the trade in the counties.
+    Counties,
+    /// Every private workplace of the trade in one place abroad: a region or a dependency.
+    Abroad(EconomicLocation),
+}
+
+/// A row of the ownership table abroad (PER-378): the owners of `owner` hold `share_bps` of each private workplace
+/// of `trade` (every private trade when `None`) at `issuer`. The issuer's own owners keep what no row takes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameOwnershipClaim {
+    pub issuer: OwnershipIssuer,
+    pub trade: Option<EconomicFunction>,
+    pub owner: EconomicLocation,
+    pub share_bps: u16,
+}
+
+/// The periphery technique of PER-378: two techniques a trade, the core's and the periphery's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GamePeripheryTechnique {
+    /// A place abroad is periphery when its output per worker, in basis points of the United States', is under
+    /// this.
+    pub periphery_below: u16,
+    /// The price distortion factor between the periphery's prices and the core's, in basis points (10,000 or
+    /// more): how much the periphery's output a worker at market prices understates it at world prices.
+    pub price_distortion: u32,
+    /// Each region's output per worker in basis points of the United States', as the data gives it.
+    pub output_per_worker: BTreeMap<ForeignCounterpart, u16>,
+    /// How far each household need per head falls with a periphery region's factor, in basis points of the
+    /// factor (`need_weight_bps`, by good): a need at 10,000 (every need the table leaves out) is the core's
+    /// divided by the whole factor, one at 0 is the core's. A designed default, not data.
+    pub need_weight: BTreeMap<String, u16>,
+}
+
+impl GamePeripheryTechnique {
+    /// Whether a place makes by the periphery technique: a region under the threshold. The counties and the
+    /// dependencies make by the core technique.
+    #[must_use]
+    pub fn periphery(&self, location: EconomicLocation) -> bool {
+        match location {
+            EconomicLocation::Foreign(counterpart) => self
+                .output_per_worker
+                .get(&counterpart)
+                .is_some_and(|bps| *bps < self.periphery_below),
+            EconomicLocation::County(_) | EconomicLocation::Dependency(_) => false,
+        }
+    }
+
+    /// The periphery regions, in wire order.
+    pub fn periphery_regions(&self) -> impl Iterator<Item = ForeignCounterpart> + '_ {
+        ForeignCounterpart::ALL
+            .into_iter()
+            .filter(|c| self.periphery(EconomicLocation::Foreign(*c)))
+    }
+
+    /// A periphery region's hours of labour a batch, each region by its own output a worker at world prices:
+    /// `ceil(core x 10,000 x 10,000 / (output_per_worker_bps x price_distortion_bps))`. A region with no figure
+    /// (never admitted) keeps the core's hours.
+    #[must_use]
+    pub fn hours(&self, core: u64, region: ForeignCounterpart) -> u64 {
+        let Some(&output) = self.output_per_worker.get(&region) else {
+            return core;
+        };
+        let world = u128::from(output) * u128::from(self.price_distortion);
+        if world == 0 {
+            return core;
+        }
+        u64::try_from((u128::from(core) * 100_000_000).div_ceil(world)).unwrap_or(u64::MAX)
+    }
+
+    /// A periphery region's hours a batch calibrated against the opening's own gap: the table's hours scaled by
+    /// the region's own price at the core's hours over the national price,
+    /// `ceil(core x 10^8 x own / (output_per_worker_bps x price_distortion_bps x national))`, never under the
+    /// core's. A region with no figure, or a price that is not positive, keeps the table's hours.
+    #[must_use]
+    pub fn calibrated_hours(
+        &self,
+        core: u64,
+        region: ForeignCounterpart,
+        own: Currency,
+        national: Currency,
+    ) -> u64 {
+        let (Ok(own), Ok(national)) = (
+            u128::try_from(own.micro_units()),
+            u128::try_from(national.micro_units()),
+        ) else {
+            return self.hours(core, region);
+        };
+        let Some(&output) = self.output_per_worker.get(&region) else {
+            return core;
+        };
+        let world = u128::from(output) * u128::from(self.price_distortion) * national;
+        if world == 0 || own == 0 {
+            return self.hours(core, region);
+        }
+        u128::from(core)
+            .checked_mul(100_000_000)
+            .and_then(|n| n.checked_mul(own))
+            .map_or(u64::MAX, |n| {
+                u64::try_from(n.div_ceil(world)).unwrap_or(u64::MAX)
+            })
+            .max(core)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -396,6 +511,10 @@ pub struct GameEquipmentPolicy {
     pub installation_inputs: BTreeMap<String, u64>,
     pub installation_workforce_hours_bps: u16,
     pub expansion_earnings_fraction_bps: u16,
+    /// Whether machines follow the staff (`[economy_adjustment] equipment_follows_staff`, PER-378, an experiment
+    /// switch outside the best stack): the machines a purchase decision aims at are no more than its site's staff
+    /// can work. Off when absent, and where the adjusted economy is not asked for.
+    pub follows_staff: bool,
 }
 
 /// Machines of the scenario.

@@ -2,7 +2,9 @@
 use super::custom::{self, SharedDealt};
 use super::dealing::{self, Dealt, Exports, Need};
 use super::routes::Network;
-use super::{actors, pace, templates, ActorContext, Builder, NationalOpeningError, Result};
+use super::{
+    actors, pace, technique, templates, ActorContext, Builder, NationalOpeningError, Result,
+};
 use crate::national_economy::grain::FinancialDomainId;
 
 use crate::economic_catalog::{
@@ -356,6 +358,12 @@ fn local_retailers(builder: &mut Builder<'_>) -> Result<Retailers> {
 }
 
 fn reserve_retail_labor(builder: &mut Builder<'_>, site: SiteId, retail_hours: u64) -> Result<()> {
+    let (function, location) = builder
+        .actors
+        .get(&site)
+        .map(|actor| (actor.function, actor.location))
+        .ok_or(NationalOpeningError::Identity)?;
+    let hours = technique::hours(builder, function, location)?;
     let actor = builder
         .actors
         .get_mut(&site)
@@ -367,8 +375,7 @@ fn reserve_retail_labor(builder: &mut Builder<'_>, site: SiteId, retail_hours: u
             .get(&actor.function)
             .ok_or(NationalOpeningError::Policy)?;
         let available = super::quantity(actor.employed, builder.policy.work_hours_per_person)?;
-        actor.planned_batches =
-            available.saturating_sub(retail_hours) / recipe.labor_hours_per_batch;
+        actor.planned_batches = available.saturating_sub(retail_hours) / hours;
         let output_buffer = if matches!(
             builder
                 .policy
@@ -402,17 +409,6 @@ fn reserve_retail_labor(builder: &mut Builder<'_>, site: SiteId, retail_hours: u
 /// residence's household-based rows left out), a need on the customers' persons and households.
 fn retail_hours(builder: &Builder<'_>, accounts: &[usize]) -> Result<u64> {
     let policy = builder.policy;
-    let mut persons = 0_u64;
-    let mut households = 0_u64;
-    for &index in accounts {
-        let row = &builder.opening.households[index];
-        persons = persons
-            .checked_add(row.persons)
-            .ok_or(NationalOpeningError::Arithmetic)?;
-        households = households
-            .checked_add(row.households)
-            .ok_or(NationalOpeningError::Arithmetic)?;
-    }
     let mut units = BTreeMap::<String, u64>::new();
     let mut add = |key: &String, quantity: u64| -> Result<()> {
         if !matches!(builder.commodity(key)?.kind, CommodityKind::Storable { .. }) {
@@ -425,11 +421,15 @@ fn retail_hours(builder: &Builder<'_>, accounts: &[usize]) -> Result<u64> {
         Ok(())
     };
     for need in &policy.household_needs {
-        let count = match need.basis {
-            HouseholdNeedBasis::Persons => persons,
-            HouseholdNeedBasis::Households => households,
-        };
-        add(&need.key, super::quantity(count, need.units_per_basis)?)?;
+        for &index in accounts {
+            let row = &builder.opening.households[index];
+            let (basis, per) = super::technique::need_row(builder, row.location, row.kind, need)?;
+            let count = match basis {
+                HouseholdNeedBasis::Persons => row.persons,
+                HouseholdNeedBasis::Households => row.households,
+            };
+            add(&need.key, super::quantity(count, per)?)?;
+        }
     }
     for want in &policy.household_wants {
         for &index in accounts {
@@ -444,7 +444,17 @@ fn retail_hours(builder: &Builder<'_>, accounts: &[usize]) -> Result<u64> {
                 HouseholdNeedBasis::Households => row.households,
             };
             let scale = builder.luxury_scales.get(&row.principal_id).copied();
-            add(&want.key, templates::want_quantity(want, count, scale)?)?;
+            let per = super::technique::basket_units(
+                builder,
+                row.location,
+                row.kind,
+                &want.key,
+                want.units_per_basis,
+            )?;
+            add(
+                &want.key,
+                templates::want_quantity(want, per, count, scale)?,
+            )?;
         }
     }
     units.into_iter().try_fold(0_u64, |hours, (key, total)| {
@@ -498,23 +508,28 @@ pub(super) fn purchases(
         Ok(())
     };
     for need in &builder.policy.household_needs {
-        if collective && need.basis == HouseholdNeedBasis::Households {
+        let (basis, per) =
+            super::technique::need_row(builder, household.location, household.kind, need)?;
+        if collective && basis == HouseholdNeedBasis::Households {
             continue;
         }
-        add(
-            &need.key,
-            super::quantity(count(need.basis), need.units_per_basis)?,
-            0,
-        )?;
+        add(&need.key, super::quantity(count(basis), per)?, 0)?;
     }
     for want in &builder.policy.household_wants {
         if collective && want.basis == HouseholdNeedBasis::Households {
             continue;
         }
+        let per = super::technique::basket_units(
+            builder,
+            household.location,
+            household.kind,
+            &want.key,
+            want.units_per_basis,
+        )?;
         add(
             &want.key,
             0,
-            templates::want_quantity(want, count(want.basis), scale)?,
+            templates::want_quantity(want, per, count(want.basis), scale)?,
         )?;
     }
     Ok(rows)
@@ -818,7 +833,7 @@ pub(super) fn required_input(
         .ok_or(NationalOpeningError::Policy)?;
     let coefficient = *recipe.inputs.get(key).ok_or(NationalOpeningError::Policy)?;
     let batches = super::quantity(actor.force, builder.policy.work_hours_per_person)?
-        / recipe.labor_hours_per_batch;
+        / technique::hours(builder, actor.function, actor.location)?;
     super::quantity(batches, coefficient)
 }
 
@@ -1241,10 +1256,11 @@ pub(super) fn procure(
     Ok(())
 }
 /// A workplace's opening price (O5, schema 8, and P3 of the pace): the national price plus its labor part at its own
-/// wage, over the units its own batch makes, `floor((p x n x 10_000 + (w_site - w_nation) x L x (10_000 +
-/// margin_bps)) / (10_000 x n_s))`, `L` and `n` the country's recipe and `n_s` the site's units a batch (the
-/// argument `site_units`); with `n_s == n` that is `p + floor((w_site - w_nation) x L x (10_000 + margin_bps) /
-/// (10_000 x n))`. The floor is toward negative infinity (`div_euclid`) where the site's wage is below the nation's.
+/// wage and its own hours, over the units its own batch makes, `floor((p x n x 10_000 + (w_site x L_s - w_nation x
+/// L) x (10_000 + margin_bps)) / (10_000 x n_s))`, `L` and `n` the country's recipe and `(n_s, L_s)` the site's
+/// units and hours a batch (the argument `site`; `L_s` is above `L` only under the periphery technique, PER-378);
+/// with `n_s == n` and `L_s == L` that is `p + floor((w_site - w_nation) x L x (10_000 + margin_bps) / (10_000 x
+/// n))`. The floor is toward negative infinity (`div_euclid`) where the site's labor costs less than the nation's.
 ///
 /// # Errors
 /// `Price(trade)` for a result not above 0; `Policy` for a recipe with no margin or no output;
@@ -1255,7 +1271,7 @@ pub(super) fn own_price(
     site_wage: Currency,
     national_wage: Currency,
     recipe: &GameRecipe,
-    site_units: u64,
+    (site_units, site_hours): (u64, u64),
 ) -> Result<Currency> {
     let margin = recipe.margin_bps.ok_or(NationalOpeningError::Policy)?;
     let (country, own) = (
@@ -1267,8 +1283,13 @@ pub(super) fn own_price(
     }
     let labor = site_wage
         .micro_units()
-        .checked_sub(national_wage.micro_units())
-        .and_then(|gap| gap.checked_mul(i128::from(recipe.labor_hours_per_batch)))
+        .checked_mul(i128::from(site_hours))
+        .zip(
+            national_wage
+                .micro_units()
+                .checked_mul(i128::from(recipe.labor_hours_per_batch)),
+        )
+        .and_then(|(own, nation)| own.checked_sub(nation))
         .and_then(|part| part.checked_mul(10_000 + i128::from(margin)))
         .ok_or(NationalOpeningError::Arithmetic)?;
     let national_batch = national
@@ -1437,7 +1458,10 @@ pub(super) fn site_price(builder: &Builder<'_>, actor: &ActorContext) -> Result<
             actor.wage,
             *wage,
             recipe,
-            pace::price_units(builder, actor)?,
+            (
+                pace::price_units(builder, actor)?,
+                technique::hours(builder, actor.function, actor.location)?,
+            ),
         )?,
     )
 }
@@ -1989,7 +2013,7 @@ mod own_price_controls {
                 micros(40_000_000),
                 micros(30_000_000),
                 &recipe(),
-                100
+                (100, 16)
             ),
             Ok(micros(6_824_000))
         );
@@ -2001,7 +2025,7 @@ mod own_price_controls {
                 micros(30_000_000),
                 micros(30_000_000),
                 &recipe(),
-                100
+                (100, 16)
             ),
             Ok(micros(5_000_000))
         );
@@ -2012,7 +2036,7 @@ mod own_price_controls {
                 micros(29_990_000),
                 micros(30_000_000),
                 &recipe(),
-                100
+                (100, 16)
             ),
             Ok(micros(5_000_000 - 1_824))
         );
@@ -2024,9 +2048,26 @@ mod own_price_controls {
                 micros(29_999_999),
                 micros(30_000_000),
                 &recipe(),
-                100
+                (100, 16)
             ),
             Ok(micros(4_999_999))
+        );
+    }
+
+    #[test]
+    fn a_periphery_site_prices_its_own_hours() {
+        // Twice the hours at a third of the wage: $5.00 + floor(($10.00 x 32 - $30.00 x 16) x 11,400 /
+        // 1,000,000) = $5.00 - $1.824.
+        assert_eq!(
+            own_price(
+                EconomicFunction::Food,
+                micros(5_000_000),
+                micros(10_000_000),
+                micros(30_000_000),
+                &recipe(),
+                (100, 32)
+            ),
+            Ok(micros(5_000_000 - 1_824_000))
         );
     }
 
@@ -2040,7 +2081,7 @@ mod own_price_controls {
                 micros(0),
                 micros(40_000_000),
                 &recipe(),
-                100
+                (100, 16)
             ),
             Err(NationalOpeningError::Price(EconomicFunction::Food))
         );
@@ -2055,7 +2096,7 @@ mod own_price_controls {
                 micros(40_000_000),
                 micros(30_000_000),
                 &public,
-                100
+                (100, 16)
             ),
             Err(NationalOpeningError::Policy)
         );
@@ -2078,7 +2119,7 @@ mod own_price_controls {
                 micros(site),
                 micros(0),
                 &batch,
-                own,
+                (own, 97),
             )
         };
         // floor(21,673,250,000,000 / 12,540,000) at 1,254 units a batch; today's figure at 1,000.

@@ -338,11 +338,11 @@ fn installed(
 /// `[abroad.periphery_technique]` (PER-378): on, every workplace in a region under the threshold is installed on its
 /// trade's periphery recipe of its region; every other workplace, at home, in a dependency or in a region at or over
 /// the threshold, keeps its recipe and its wage. In the shipped world a periphery batch takes the table's
-/// `ceil(core hours x 10^8 / (output_per_worker_bps x 18,300))` hours. In the rebuilt world those hours are
-/// calibrated against the gap the opening already has, so they lie between the core's and the table's (a trade with
-/// no own price takes the region's average factor). Either way the wage an hour falls by the hours a batch over the
-/// core's, so the wage bill a batch stays the core's; in the rebuilt world a trade with no batch hours has its wage
-/// lowered by the region's average factor.
+/// `ceil(core hours x 10^8 / (output_per_worker_bps x 18,300))` hours. In the rebuilt world the region's one factor
+/// is calibrated against the gap the opening already has, so every trade's hours lie between the core's and the
+/// table's and are the core's times that one factor, up to rounding. Either way the wage an hour falls by the hours
+/// a batch over the core's, so the wage bill a batch stays the core's; in the rebuilt world a trade with no batch
+/// hours has its wage lowered by the region's factor.
 #[test]
 fn periphery_regions_make_by_the_periphery_technique_with_the_switch_on() {
     let periphery = BTreeMap::from([
@@ -366,6 +366,7 @@ fn periphery_regions_make_by_the_periphery_technique_with_the_switch_on() {
             "the same workplaces"
         );
         let (mut moved, mut calibrated) = (0, 0);
+        let mut by_region: BTreeMap<ForeignCounterpart, Vec<(u64, u64)>> = BTreeMap::new();
         for (at, &(recipe, hours, wage)) in &off {
             let (on_recipe, on_hours, on_wage) = on[at];
             let region = match at.0 {
@@ -387,6 +388,7 @@ fn periphery_regions_make_by_the_periphery_technique_with_the_switch_on() {
                         "calibrated hours at {at:?}: {on_hours} outside {hours}..={table}"
                     );
                     calibrated += usize::from(on_hours < table);
+                    by_region.entry(region).or_default().push((hours, on_hours));
                 }
                 if on_hours > hours {
                     assert_eq!(
@@ -417,6 +419,18 @@ fn periphery_regions_make_by_the_periphery_technique_with_the_switch_on() {
         assert!(moved > 0, "some workplaces make by the periphery technique");
         if defines == REBUILT {
             assert!(calibrated > 0, "the rebuilt opening's own gap is taken out");
+            // One factor a region: `on = ceil(hours x f)`, so two trades' cross products differ by less than the
+            // larger of their core hours.
+            for (region, rows) in &by_region {
+                for &(a, on_a) in rows {
+                    for &(b, on_b) in rows {
+                        assert!(
+                            (on_a * b).abs_diff(on_b * a) < a.max(b),
+                            "one factor in {region:?}: {a} -> {on_a}, {b} -> {on_b}"
+                        );
+                    }
+                }
+            }
         }
     }
 }

@@ -279,11 +279,15 @@ fn core_hours(policy: &NationalGamePolicy, function: EconomicFunction) -> Result
 
 /// Each periphery region's hours a batch of each trade; empty with the switch off.
 ///
-/// Under schema 8 (a private trade, a wage as a fraction of the nation's and the pay table) the region's own
-/// price at the core's hours is found as the opening would post it, and the table's hours are scaled by it over
-/// the national price: `ceil(core x 10^8 x own / (output_per_worker_bps x price_distortion_bps x national))`, never
-/// under the core's. A trade with no own price (public provision) takes the region's calibrated average factor;
-/// where nothing is calibrated (before schema 8) the table's hours stand.
+/// Under schema 8 (a private trade, a wage as a fraction of the nation's and the pay table) the region's factor
+/// is calibrated from its trades: each private trade's own price at the core's hours is found as the opening would
+/// post it, its hours are the table's scaled by it over the national price, `ceil(core x 10^8 x own /
+/// (output_per_worker_bps x price_distortion_bps x national))`, never under the core's, and the factor is those
+/// hours over the core's, averaged by the region's weight of each trade, never under one. Every trade of the
+/// region then works at that one factor, `ceil(core x factor)`: a trade calibrated apart from its buyers would be
+/// staffed for more or less than the region's own workplaces buy of it (business services, calibrated at about
+/// half the factor of the trades that buy them, made twice what they sold and stopped every trade by period 5).
+/// Where nothing is calibrated (before schema 8) the table's hours stand.
 ///
 /// # Errors
 /// `Policy` for a trade with no recipe or a region with no profile; `Arithmetic` on overflow; the own price's
@@ -309,23 +313,22 @@ pub(super) fn calibrate(
             .zip(profile.function_weights_bps.iter().copied())
             .collect();
         let (mut weighted, mut weight) = (0_u128, 0_u128);
-        let mut uncalibrated = Vec::new();
+        let mut cores = Vec::new();
         for function in policy.recipes.keys() {
             let core = core_hours(policy, *function)?;
-            let hours = if let Some(hours) = own_hours(policy, pay, profile, *function, region)? {
+            if let Some(hours) = own_hours(policy, pay, profile, *function, region)? {
                 let w = u128::from(weights.get(function).copied().unwrap_or(0));
                 weighted += w * u128::from(hours) * PPM / u128::from(core);
                 weight += w;
-                hours
-            } else {
-                uncalibrated.push((*function, core));
-                technique.hours(core, region)
-            };
-            found.hours.insert((region, *function), hours);
+            }
+            found
+                .hours
+                .insert((region, *function), technique.hours(core, region));
+            cores.push((*function, core));
         }
         if let Some(factor) = weighted.checked_div(weight) {
             let factor = factor.max(PPM);
-            for (function, core) in uncalibrated {
+            for (function, core) in cores {
                 let hours = (u128::from(core) * factor).div_ceil(PPM);
                 found.hours.insert(
                     (region, function),

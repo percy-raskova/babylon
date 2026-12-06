@@ -962,7 +962,7 @@ pub(crate) fn restore_sections(
         return Err(StorageError::DigestMismatch);
     }
     let count = cursor.number(2)?;
-    if count > 76 {
+    if count > usize::from(super::layout::LAST_SECTION) + 1 {
         return Err(StorageError::Count);
     }
     let mut restored_length = 0_usize;

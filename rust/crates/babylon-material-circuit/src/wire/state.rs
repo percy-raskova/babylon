@@ -29,8 +29,8 @@ pub const MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES: &[u8] = b"babylon.material-circui
 
 /// SHA-256 of the current language-neutral material circuit contract source.
 pub const MATERIAL_CIRCUIT_SOURCE_SHA256: [u8; 32] = [
-    249, 153, 196, 137, 52, 86, 176, 107, 214, 18, 133, 149, 77, 194, 134, 235, 119, 91, 191, 195,
-    182, 11, 175, 13, 205, 23, 4, 159, 206, 136, 66, 61,
+    208, 120, 120, 249, 190, 255, 87, 109, 71, 110, 27, 195, 166, 44, 164, 22, 21, 90, 0, 147, 176,
+    68, 20, 72, 148, 194, 49, 47, 167, 215, 68, 200,
 ];
 
 /// Published schema version of one canonical material-circuit state frame.
@@ -41,14 +41,14 @@ pub const MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION: u16 = 24;
 pub const MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION: u16 = 25;
 /// With a lifecycle book and with the tail of the financial rows.
 pub const MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION: u16 = 26;
-/// Each version above with the rows of the processes' techniques (PER-388) as the frame's last tail: 22 becomes 27.
-pub const MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 27;
+/// Each version above with the rows of the processes' techniques (PER-388) as the frame's last tail: 22 becomes 29.
+pub const MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 29;
 /// 24 with the techniques' rows.
-pub const MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 28;
+pub const MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 30;
 /// 25 with the techniques' rows.
-pub const MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 29;
+pub const MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 31;
 /// 26 with the techniques' rows.
-pub const MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 30;
+pub const MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 32;
 fn state_version(state: &MaterialCircuitState) -> u16 {
     version_of(
         state.household_lifecycle().is_some(),
@@ -874,10 +874,10 @@ mod version_tests {
     fn each_extension_names_its_own_version_and_back() {
         let mut seen = Vec::new();
         for (lifecycle, programs, versions) in [
-            (false, false, [22, 27]),
-            (true, false, [24, 28]),
-            (false, true, [25, 29]),
-            (true, true, [26, 30]),
+            (false, false, [22, 29]),
+            (true, false, [24, 30]),
+            (false, true, [25, 31]),
+            (true, true, [26, 32]),
         ] {
             for (techniques, version) in [false, true].into_iter().zip(versions) {
                 assert_eq!(version_of(lifecycle, programs, techniques), version);
@@ -888,7 +888,7 @@ mod version_tests {
                 seen.push(version);
             }
         }
-        for unnamed in [0, 21, 23, 31, u16::MAX] {
+        for unnamed in [0, 21, 23, 27, 28, 33, u16::MAX] {
             assert_eq!(extensions_of(unnamed), None);
         }
         seen.sort_unstable();

@@ -2095,10 +2095,10 @@ fn with_techniques(bytes: &[u8], rows: &[u8]) -> (Vec<u8>, u16, usize) {
     let version = state + babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES.len() + 1;
     let old = u16::from_be_bytes(bytes[version..version + 2].try_into().expect("2 bytes"));
     let new: u16 = match old {
-        22 => 27,
-        24 => 28,
-        25 => 29,
-        26 => 30,
+        22 => 29,
+        24 => 30,
+        25 => 31,
+        26 => 32,
         other => panic!("the opening state is of version {other}"),
     };
     let length = u64::from_be_bytes(bytes[state - 8..state].try_into().expect("8 bytes"))
@@ -2132,12 +2132,12 @@ fn a_state_with_techniques_is_stored_and_restored() {
     assert_eq!(whole, bytes, "the sections cover the register");
     let index = parsed
         .iter()
-        .position(|section| section.id == 76)
+        .position(|section| section.id == layout::TECHNIQUES)
         .expect("the techniques' section");
     assert_eq!(parsed[index + 1].id, 69, "the rows end the state");
     assert_eq!(parsed[index].raw(&bytes), rows);
     assert_eq!(parsed[index].count, Some(2));
-    let shape = layout::layout(76).expect("the techniques' layout");
+    let shape = layout::layout(layout::TECHNIQUES).expect("the techniques' layout");
     assert_eq!(shape.width, 35);
     let mut lookup = TypedLookup::default();
     let selected =
@@ -2146,8 +2146,8 @@ fn a_state_with_techniques_is_stored_and_restored() {
     register::append_block(&mut wire, &bytes, &parsed[index], &selected)
         .expect("the stored rows are framed");
     let stored =
-        register::stored_section(&mut Cursor::new(&wire)).expect("section 76 is read back");
-    assert_eq!(stored.id, 76);
+        register::stored_section(&mut Cursor::new(&wire)).expect("section 77 is read back");
+    assert_eq!(stored.id, layout::TECHNIQUES);
     assert_eq!(
         lookup
             .entries()

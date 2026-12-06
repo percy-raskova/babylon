@@ -116,7 +116,7 @@ const AHEAD_CATALOG_SCHEMA_VERSION: u16 = 36;
 /// `mechanize_on_reinvest`: a market policy that sets the switch writes this version after 36 and before every
 /// other version, then every byte the same catalog writes without it, then its mechanization ranges as the very
 /// last tail.
-const MECHANIZATION_CATALOG_SCHEMA_VERSION: u16 = 37;
+const MECHANIZATION_CATALOG_SCHEMA_VERSION: u16 = 39;
 
 /// The bytes of a market policy's mechanization ranges, written last where its switch is set: the count of ranges
 /// as u32, then each range's process, hours cut, workers-per-machine cut and last step, in process order.

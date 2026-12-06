@@ -288,7 +288,7 @@ const LAYOUTS: &[(u16, Layout)] = &[
     ), // equipment.techniques: process, step u16, pending u8
 ];
 /// The rows of the processes' techniques (PER-388), the state's last section where its version names them.
-pub(super) const TECHNIQUES: u16 = 76;
+pub(super) const TECHNIQUES: u16 = 77;
 /// The highest section a stored state names.
 pub(super) const LAST_SECTION: u16 = TECHNIQUES;
 pub(super) fn layout(id: u16) -> Option<Layout> {

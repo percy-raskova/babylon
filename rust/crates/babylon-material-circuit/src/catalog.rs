@@ -1537,7 +1537,7 @@ mod tests {
         let asking = mechanizing(with_machines(), vec![range(3, 1_000, 1_500, 13)]);
         let asking = MaterialCatalog::try_new(asking).expect("valid");
         let bytes = crate::wire::catalog_bytes(&asking).expect("bytes");
-        assert_eq!(bytes[head..head + 2], 37_u16.to_be_bytes());
+        assert_eq!(bytes[head..head + 2], 39_u16.to_be_bytes());
         assert_eq!(
             &bytes[head + 2..bytes.len() - tail.len()],
             &plain_bytes[head..]
@@ -1554,7 +1554,7 @@ mod tests {
         assert_eq!(&both_bytes[head + 2..], &bytes[head..]);
         let switch = MaterialCatalog::try_new(mechanizing(with_machines(), vec![])).expect("valid");
         let switch_bytes = crate::wire::catalog_bytes(&switch).expect("bytes");
-        assert_eq!(switch_bytes[head..head + 2], 37_u16.to_be_bytes());
+        assert_eq!(switch_bytes[head..head + 2], 39_u16.to_be_bytes());
         assert_eq!(
             &switch_bytes[head + 2..switch_bytes.len() - 4],
             &plain_bytes[head..]

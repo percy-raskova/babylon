@@ -93,7 +93,7 @@ fn each_technique_version_round_trips() {
             version(&bytes),
             MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION
         );
-        assert_eq!(MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION, 27);
+        assert_eq!(MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION, 29);
         let rows_tail = tail(&rows);
         assert_eq!(bytes[bytes.len() - rows_tail.len()..], rows_tail[..]);
         assert_eq!(

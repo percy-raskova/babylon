@@ -14,6 +14,8 @@ mod investment;
 
 mod makers;
 
+pub(crate) mod mechanize;
+
 mod opening;
 
 mod model;

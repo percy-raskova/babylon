@@ -47,6 +47,7 @@ mod production;
 mod recurring;
 mod services;
 mod staffing;
+pub mod technique;
 mod tiers;
 mod transition;
 mod valuation;
@@ -121,6 +122,9 @@ pub use staffing::{
     StaffingPoolId, StaffingPoolState, StaffingReceipt, StaffingState, StaffingTransition,
     StaffingWorkRequest, StaffingWorkSource, MAX_STAFFING_MEMBERS,
 };
+pub use technique::{
+    IndustryFrontier, MechanizationIndustry, MechanizationRange, ProcessTechnique,
+};
 pub use valuation::{
     CapitalAccount, CompanyBasisAsset, CompanyBasisMovement, CompanySale, EquityCarryingValue,
     FreightCarryingValue, HistoricalCostBook, HistoricalCostSnapshot, IncomeReceipt,
@@ -143,9 +147,15 @@ pub use wire::{
     decode_material_circuit_state, decode_material_circuit_state_for_encoding,
     encode_material_circuit_state, material_circuit_state_digest, DecodedMaterialCircuitState,
     MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_LIFECYCLE_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_LIFECYCLE_STATE_SCHEMA_VERSION,
-    MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_SOURCE_SHA256,
-    MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES, MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_PUBLIC_PROGRAMS_TECHNIQUES_STATE_SCHEMA_VERSION,
+    MATERIAL_CIRCUIT_SOURCE_SHA256, MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES,
+    MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION,
 };

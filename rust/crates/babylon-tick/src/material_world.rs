@@ -35,6 +35,9 @@ mod installation_decision;
 
 mod maintenance_receipt;
 
+#[cfg(test)]
+mod mechanized_tests;
+
 mod monetary_receipt;
 
 pub(crate) mod organizer_collection;

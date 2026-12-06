@@ -12,12 +12,13 @@ use babylon_material_circuit::{
     InstallationTarget, InstalledEquipmentCohort, InstitutionLocation, InventoryRow,
     InvestmentPolicy, LaborCapacityRow, LaborCoefficient, LaborCompensation, LogisticsNodeId,
     MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState,
-    MemberLaborCapacityRow, MonetaryBook, MonetaryCircuit, OwnershipClaim, PricePolicy, ProcessId,
-    ProcessOutput, ProductionDemandPolicy, ProductiveEquipment, PublicAccountId, PublicAllocation,
-    PublicBudget, PublicSpendingRule, PublicTransferTreatment, RecurringEconomy,
-    RollingCapacitySupply, RollingProcessSupply, RouteId, RouteStage, RouteStageCapacity,
-    SellerOffer, SharedCapacitySupply, SiteId, SiteLogisticsNode, StaffingMemberId,
-    StockCarryingValue, SupplierRoute, SupplierTransport, UnitId,
+    MechanizationIndustry, MechanizationRange, MemberLaborCapacityRow, MonetaryBook,
+    MonetaryCircuit, OwnershipClaim, PricePolicy, ProcessId, ProcessOutput, ProductionDemandPolicy,
+    ProductiveEquipment, PublicAccountId, PublicAllocation, PublicBudget, PublicSpendingRule,
+    PublicTransferTreatment, RecurringEconomy, RollingCapacitySupply, RollingProcessSupply,
+    RouteId, RouteStage, RouteStageCapacity, SellerOffer, SharedCapacitySupply, SiteId,
+    SiteLogisticsNode, StaffingMemberId, StockCarryingValue, SupplierRoute, SupplierTransport,
+    UnitId,
 };
 
 pub fn money(micros: i128) -> Currency {
@@ -52,7 +53,8 @@ pub fn unit() -> UnitId {
     UnitId::from_bytes([7; 32])
 }
 
-fn hours() -> UnitId {
+/// The unit of the buyer's labour.
+pub fn hours() -> UnitId {
     UnitId::from_bytes([8; 32])
 }
 
@@ -68,7 +70,7 @@ fn owner() -> AccountId {
     AccountId::Household(household())
 }
 
-fn definition() -> EquipmentDefinitionId {
+pub fn definition() -> EquipmentDefinitionId {
     EquipmentDefinitionId::from_bytes([1; 32])
 }
 
@@ -97,6 +99,19 @@ pub struct Rules {
     pub fund: bool,
     pub on_order_at_opening: bool,
     pub ahead: bool,
+    /// Mechanization on reinvestment (PER-388), with `mechanization_range` for the buyer's process.
+    pub mechanize: bool,
+}
+
+/// The buyer's process's mechanization range where `Rules::mechanize` is set: steps of a tenth of the hours, each
+/// set to cut what a unit costs by 2%, up to 13.
+pub fn mechanization_range() -> MechanizationRange {
+    MechanizationRange {
+        process_id: process(),
+        hours_cut_bps: 1_000,
+        cost_cut_bps: 200,
+        max_steps: 13,
+    }
 }
 
 /// How the buyer pays its owner, the household: all its earnings, within a cap and above a cash floor.
@@ -132,6 +147,20 @@ pub struct World {
     pub payout: Option<Payout>,
     /// The cash floor of the buyer's equipment policy.
     pub equipment_floor: i128,
+    /// The hours a batch of the buyer's process takes.
+    pub batch_hours: u64,
+    /// The output the buyer's plan keeps on hand: its next plan makes up to it.
+    pub output_buffer: u64,
+    /// The installed cohorts as (units, service left) where not empty, in place of the one of `installed`.
+    pub cohorts: Vec<(u64, u64)>,
+    /// The machines the buyer holds uninstalled.
+    pub machines_on_hand: u64,
+    /// What the buyer's installation policy aims at, and the hours a machine takes to install.
+    pub installation: InstallationTarget,
+    pub installation_hours: u64,
+    /// The machines of the buyer's industry at the opening, where it mechanizes: it opens a step each time it has
+    /// built a tenth of them, rounded up.
+    pub opening_units: u64,
 }
 
 impl World {
@@ -156,6 +185,13 @@ impl World {
             retained: 0,
             payout: None,
             equipment_floor: 0,
+            batch_hours: 1,
+            output_buffer: 0,
+            cohorts: Vec::new(),
+            machines_on_hand: 0,
+            installation: InstallationTarget::FixedUnits(0),
+            installation_hours: 3,
+            opening_units: 10,
         }
     }
 
@@ -168,7 +204,7 @@ impl World {
                 batches_per_unit_per_period: 2,
                 service_batches_per_unit: 300,
                 installation_labor_unit_id: hours(),
-                installation_hours_per_unit: 3,
+                installation_hours_per_unit: self.installation_hours,
             }],
             bindings: vec![EquipmentBinding {
                 process_id: process(),
@@ -178,7 +214,7 @@ impl World {
             installation_inputs: vec![],
             installation_policies: vec![InstallationPolicy {
                 process_id: process(),
-                target: InstallationTarget::FixedUnits(0),
+                target: self.installation,
                 maximum_started_units_per_period: 1,
                 maximum_hours_per_period: 2,
             }],
@@ -232,6 +268,21 @@ impl World {
             merchants_plan_room: false,
             merchants_plan_held_back: false,
             equipment_ordered_ahead: self.rules.ahead,
+            mechanize_on_reinvest: self.rules.mechanize,
+            mechanization: if self.rules.mechanize {
+                vec![mechanization_range()]
+            } else {
+                Vec::new()
+            },
+            mechanization_industries: if self.rules.mechanize {
+                vec![MechanizationIndustry {
+                    definition_id: definition(),
+                    opening_units: self.opening_units,
+                    unlock_share_bps: 1_000,
+                }]
+            } else {
+                Vec::new()
+            },
             services_follow_hours_worked: false,
             services_serve_workplaces_first: false,
             bills_between_businesses: false,
@@ -301,7 +352,7 @@ impl World {
             labor_coefficients: vec![LaborCoefficient {
                 process_id: process(),
                 unit_id: hours(),
-                quantity_per_batch: 1,
+                quantity_per_batch: self.batch_hours,
             }],
             commodities: [machine(), output()]
                 .into_iter()
@@ -445,7 +496,7 @@ impl World {
             production: vec![ProductionDemandPolicy {
                 process_id: process(),
                 site_id: buyer(),
-                output_buffer: 0,
+                output_buffer: self.output_buffer,
                 planned_batches: self.plan,
             }],
             attendance: vec![AttendancePlan {
@@ -473,6 +524,26 @@ impl World {
             unit_id: unit(),
             quantity: 0,
         }];
+        if self.machines_on_hand > 0 {
+            stocks.insert(
+                0,
+                StockCarryingValue {
+                    owner: AccountId::Site(buyer()),
+                    good_id: machine(),
+                    unit_id: unit(),
+                    amount: money(0),
+                },
+            );
+            inventory.insert(
+                0,
+                InventoryRow {
+                    site_id: buyer(),
+                    good_id: machine(),
+                    unit_id: unit(),
+                    quantity: self.machines_on_hand,
+                },
+            );
+        }
         for (index, row) in self.makers.iter().enumerate() {
             stocks.push(StockCarryingValue {
                 owner: AccountId::Site(maker(index)),
@@ -518,15 +589,28 @@ impl World {
 
     pub fn state(&self) -> MaterialCircuitState {
         let book = self.book();
-        let cohort = EquipmentCohortId::from_bytes([1; 32]);
         let (stocks, inventory) = self.stocks();
-        let installed = (self.installed > 0).then_some(InstalledEquipmentCohort {
-            id: cohort,
+        let installed: Vec<InstalledEquipmentCohort> = if self.cohorts.is_empty() {
+            (self.installed > 0)
+                .then_some((
+                    self.installed,
+                    self.service_left.unwrap_or(300 * self.installed),
+                ))
+                .into_iter()
+                .collect::<Vec<_>>()
+        } else {
+            self.cohorts.clone()
+        }
+        .into_iter()
+        .enumerate()
+        .map(|(index, (units, remaining))| InstalledEquipmentCohort {
+            id: EquipmentCohortId::from_bytes([1 + u8::try_from(index).expect("few cohorts"); 32]),
             process_id: process(),
-            units: self.installed,
-            remaining_service_batches: self.service_left.unwrap_or(300 * self.installed),
+            units,
+            remaining_service_batches: remaining,
             usable_from_period: 1,
-        });
+        })
+        .collect();
         let carried = installed
             .iter()
             .map(|row| EquipmentCarryingValue {
@@ -582,7 +666,10 @@ impl World {
                 site_id: buyer(),
                 process_id: process(),
                 period: 1,
-                available_batches: 2 * self.installed,
+                available_batches: installed
+                    .iter()
+                    .map(|row| (2 * row.units).min(row.remaining_service_batches))
+                    .sum(),
             }],
             labor,
             production_commitments: vec![],
@@ -595,7 +682,7 @@ impl World {
             capacity_reservations: CapacityReservations {
                 equipment: EquipmentPosition {
                     cohorts: installed.into_iter().collect(),
-                    pending: vec![],
+                    ..EquipmentPosition::default()
                 },
                 future: vec![],
             },
@@ -625,4 +712,20 @@ pub fn owner_cash(state: &MaterialCircuitState) -> i128 {
         .cash(owner())
         .expect("the owner has an account")
         .micro_units()
+}
+
+/// The state with `hours` of the buyer's labour in its first period, offered, attended and planned.
+pub fn staffed(mut state: MaterialCircuitState, hours: u64) -> MaterialCircuitState {
+    state.labor[0].available = hours;
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        panic!("the world has money");
+    };
+    economy.member_labor[0].available_hours = hours;
+    economy
+        .recurring
+        .as_mut()
+        .expect("the world's recurring rows")
+        .attendance[0]
+        .planned_hours = hours;
+    state
 }

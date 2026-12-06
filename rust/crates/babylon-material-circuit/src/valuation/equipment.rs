@@ -27,7 +27,14 @@ impl CostClose {
         }
         let (binding, definition) = content.definition(process)?;
         let site = binding.site_id;
-        let rate = definition.batches_per_unit_per_period;
+        // Each cohort's batches of the period at the process's step, the process rounded once (PER-388).
+        let shares = {
+            let position = crate::equipment::position(state);
+            let cohorts =
+                &position.cohorts[crate::equipment::cohorts_for(&position.cohorts, process)];
+            crate::technique::rate(catalog, position, process, definition)?
+                .shares(&crate::technique::usable(cohorts, period))?
+        };
         let active = self
             .active
             .as_mut()
@@ -36,21 +43,14 @@ impl CostClose {
         let mut total = super::zero();
         let position = crate::equipment::position_mut(state);
         let range = crate::equipment::cohorts_for(&position.cohorts, process);
-        for cohort in &mut position.cohorts[range] {
+        for (cohort, share) in position.cohorts[range].iter_mut().zip(shares) {
             if remaining == 0 {
                 break;
             }
             if cohort.usable_from_period > period {
                 continue;
             }
-            let used = remaining
-                .min(
-                    cohort
-                        .units
-                        .checked_mul(rate)
-                        .ok_or(MaterialCircuitError::Arithmetic)?,
-                )
-                .min(cohort.remaining_service_batches);
+            let used = remaining.min(share);
             if used == 0 {
                 continue;
             }

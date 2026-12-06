@@ -7,8 +7,9 @@ use super::super::ProductionProjectionError;
 use babylon_kernel::currency::Currency;
 
 use babylon_material_circuit::{
-    CapacitySupply, CircuitAccounting, EquipmentAssetId, EquipmentBinding, EquipmentDefinition,
-    EquipmentDefinitionId, GoodId, MaterialCatalog, MaterialCircuitState, ProcessId,
+    technique, CapacitySupply, CircuitAccounting, EquipmentAssetId, EquipmentBinding,
+    EquipmentCohortId, EquipmentDefinition, EquipmentDefinitionId, EquipmentPosition, GoodId,
+    InstalledEquipmentCohort, MaterialCatalog, MaterialCircuitState, ProcessId,
     ProductiveEquipment, RollingProcessSupply, SiteId, UnitId,
 };
 
@@ -115,28 +116,27 @@ pub(in crate::production_projection) fn validate(
     let closing = &current.capacity_reservations.equipment;
     let definitions = Definitions::new(equipment)?;
     let mut assets = asset_book(prior)?;
-    let mut cohorts = wear::reconcile(prior, position, receipt, &definitions, &mut assets)?;
+    let mut cohorts =
+        wear::reconcile(catalog, prior, position, receipt, &definitions, &mut assets)?;
     decisions::validate(
+        catalog,
         prior,
         position,
         equipment,
         receipt,
-        catalog
-            .market_clearing
-            .as_ref()
-            .is_some_and(|policy| policy.equipment_from_realized_surplus),
         &definitions,
         &cohorts,
     )?;
     let (pending, facts) = installation::reconcile(
+        catalog,
         prior,
-        position,
         equipment,
         receipt,
         &definitions,
         &mut assets,
         &mut cohorts,
     )?;
+    remeasure(catalog, position, closing, &mut cohorts)?;
     let closing_cohorts: BTreeMap<_, _> =
         closing.cohorts.iter().map(|r| (r.id, r.clone())).collect();
     let closing_pending: BTreeMap<_, _> =
@@ -151,6 +151,37 @@ pub(in crate::production_projection) fn validate(
     }
     validate_capacity(catalog, current)?;
     Ok(facts)
+}
+
+/// Where a process's step took effect at the close, each of its tracked cohorts' service is rescaled from the
+/// factor it stood at to the factor stored for the step, keeping at least one batch, as the engine rescales it
+/// (PER-388).
+fn remeasure(
+    catalog: &MaterialCatalog,
+    prior: &EquipmentPosition,
+    closing: &EquipmentPosition,
+    cohorts: &mut BTreeMap<EquipmentCohortId, InstalledEquipmentCohort>,
+) -> Result<()> {
+    for row in &closing.techniques {
+        let from = technique::standing(prior, row.process_id);
+        if from.step == row.step {
+            continue;
+        }
+        technique::range_of(catalog, row.process_id).ok_or(ProductionProjectionError::State)?;
+        for cohort in cohorts
+            .values_mut()
+            .filter(|cohort| cohort.process_id == row.process_id)
+        {
+            cohort.remaining_service_batches = technique::rescale(
+                cohort.remaining_service_batches,
+                from.machine_factor_ppb,
+                row.machine_factor_ppb,
+            )
+            .map_err(ProductionProjectionError::of_technique)?
+            .max(1);
+        }
+    }
+    Ok(())
 }
 
 pub(in crate::production_projection) fn asset_book(
@@ -196,16 +227,19 @@ pub(in crate::production_projection) fn validate_capacity(
     catalog: &MaterialCatalog,
     state: &MaterialCircuitState,
 ) -> Result<()> {
-    let CapacitySupply::Rolling(supply) = &catalog.capacity_policy else {
+    let CapacitySupply::Rolling(_) = &catalog.capacity_policy else {
         return Err(ProductionProjectionError::State);
     };
-    let expected: BTreeMap<_, _> = supply
-        .processes
-        .capacities(&state.capacity_reservations.equipment.cohorts, state.period)
-        .map_err(|_| ProductionProjectionError::State)?
-        .into_iter()
-        .map(|r| ((r.site_id, r.process_id), r.batches_per_period))
-        .collect();
+    // Each process's batches at the step it stands at (PER-388).
+    let expected: BTreeMap<_, _> = technique::process_capacities(
+        catalog,
+        &state.capacity_reservations.equipment,
+        state.period,
+    )
+    .map_err(|_| ProductionProjectionError::State)?
+    .into_iter()
+    .map(|r| ((r.site_id, r.process_id), r.batches_per_period))
+    .collect();
     let actual: BTreeMap<_, _> = state
         .capacities
         .iter()

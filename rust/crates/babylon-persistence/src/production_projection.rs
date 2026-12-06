@@ -30,6 +30,9 @@ pub(crate) mod lifecycle;
 
 mod maintenance;
 
+#[cfg(test)]
+mod mechanized_tests;
+
 pub(crate) mod material_balance;
 
 mod merchants;

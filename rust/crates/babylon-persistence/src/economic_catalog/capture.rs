@@ -705,6 +705,7 @@ impl CapturedEconomicCatalog {
 mod tests {
     use super::*;
     use crate::michigan_material::MichiganMaterialCatalog;
+    use uuid::Uuid;
 
     #[test]
     fn missing_or_changed_captured_detail_cannot_reload_the_embedded_fixture() {
@@ -785,6 +786,93 @@ mod tests {
             Ok(game),
             super::super::preset::national_catalog_input_for(&by_hand)
         );
+    }
+    /// PER-388: the game's captured input does not read the mechanization side file; its bytes and digest are
+    /// today's. The experiment's input is the game's with the switch and the side file appended, and only it asks
+    /// for mechanization.
+    #[test]
+    fn the_national_game_captures_todays_bytes() {
+        let kind = SourceArtifactKind::NationalGamePolicy;
+        let game = super::super::preset::national_game_catalog_input();
+        let defines = source(&game, kind).expect("the game's defines");
+        assert_eq!(
+            crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
+            "9ced8d6e249d2b8ca57398f99a0016dd74bf3eca655fe5abe3c64bc794f73d9d"
+        );
+        let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
+        assert_eq!(policy.mechanization, None);
+        let mechanized = super::super::preset::national_mechanized_game_catalog_input()
+            .expect("the experiment's input");
+        let with = source(&mechanized, kind).expect("the experiment's defines");
+        let mut by_hand = defines.to_vec();
+        by_hand.extend_from_slice(b"mechanize_on_reinvest = true\n\n");
+        by_hand.extend_from_slice(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/mechanization.toml"
+        ));
+        assert_eq!(with, by_hand);
+        let policy = NationalGamePolicy::from_captured_bytes(with).expect("the experiment parses");
+        assert!(policy.economy_adjustment);
+        assert!(policy.mechanization.is_some());
+        for (shipped, experiment) in game.sources.iter().zip(&mechanized.sources) {
+            if shipped.kind() != kind {
+                assert_eq!(shipped, experiment, "{:?}", shipped.kind());
+            }
+        }
+    }
+    /// PER-388: the experiment's country opens with the switch, a range for every process of a private trade
+    /// with machines, each a tenth of the hours and 2% of a unit's cost a step, to a quarter of the hours in
+    /// thirteen steps, and a row for each of their industries holding its fleet at the opening. No industry has
+    /// opened a step and no process stands off its catalog technique.
+    #[test]
+    fn the_mechanized_country_opens_with_a_range_for_each_trade_with_machines() {
+        use crate::economic_catalog::CatalogCapacity;
+        use babylon_material_circuit::RollingProcessSupply;
+        let input = super::super::preset::national_mechanized_game_catalog_input()
+            .expect("the experiment's input");
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
+        let captured = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
+            .expect("the mechanized country captures");
+        let opening = captured.view().opening;
+        let policy = opening.market_clearing.as_ref().expect("the market policy");
+        assert!(policy.mechanize_on_reinvest);
+        assert_ne!(policy.mechanization.len(), 0);
+        let CatalogCapacity::Rolling(RollingProcessSupply::Equipment(content)) = &opening.capacity
+        else {
+            panic!("the national opening's machines");
+        };
+        let definition_of = |process| {
+            content
+                .bindings
+                .iter()
+                .find(|row| row.process_id == process)
+                .expect("a ranged process has machines")
+                .definition_id
+        };
+        for row in &policy.mechanization {
+            assert_eq!(
+                (row.hours_cut_bps, row.cost_cut_bps, row.max_steps),
+                (1_000, 200, 13)
+            );
+            let definition = definition_of(row.process_id);
+            assert!(policy
+                .mechanization_industries
+                .iter()
+                .any(|industry| industry.definition_id == definition));
+        }
+        for industry in &policy.mechanization_industries {
+            let fleet: u64 = opening
+                .equipment_position
+                .cohorts
+                .iter()
+                .filter(|cohort| definition_of(cohort.process_id) == industry.definition_id)
+                .map(|cohort| cohort.units)
+                .sum();
+            assert_eq!(industry.opening_units, fleet);
+            assert!(fleet > 0);
+            assert_eq!(industry.unlock_share_bps, 1_000);
+        }
+        assert_eq!(opening.equipment_position.techniques, []);
+        assert_eq!(opening.equipment_position.frontiers, []);
     }
     #[test]
     fn previous_national_world_compiler_is_refused() {

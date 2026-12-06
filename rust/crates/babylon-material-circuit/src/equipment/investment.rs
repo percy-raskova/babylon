@@ -9,6 +9,7 @@ use super::ProductiveEquipment;
 use super::Result;
 use crate::inventory::InventoryLedger;
 use crate::portfolio::CompanyInvestment;
+use crate::technique::MachineRate;
 use crate::valuation::CostClose;
 use crate::{
     AccountId, CircuitAccounting, EquipmentPosition, MaterialCatalog, MonetaryBook,
@@ -44,17 +45,21 @@ fn add<K: Ord>(map: &mut BTreeMap<K, u64>, key: K, value: u64) -> Result<()> {
         .ok_or(MaterialCircuitError::Arithmetic)?;
     Ok(())
 }
-/// The machines a plan aims to hold: `ceil(planned / batches_per_unit)`, or the replacement target where that is
-/// more; capped at the policy's most machines unless `without_ceiling`. A reach past the plan is added to it.
-fn aim(without_ceiling: bool, planned: u64, batches_per_unit: u64, p: &InvestmentPolicy) -> u64 {
-    let wanted = planned
-        .div_ceil(batches_per_unit)
-        .max(p.replacement_target_units);
-    if without_ceiling {
+/// The machines a plan aims to hold: the least that run it at `rate` (at step 0, `ceil(planned / batches_per_unit)`),
+/// or the replacement target where that is more; capped at the policy's most machines unless `without_ceiling`. A
+/// reach past the plan is added to it.
+fn aim(
+    without_ceiling: bool,
+    planned: u64,
+    rate: &MachineRate,
+    p: &InvestmentPolicy,
+) -> Result<u64> {
+    let wanted = rate.units_for(planned)?.max(p.replacement_target_units);
+    Ok(if without_ceiling {
         wanted
     } else {
         wanted.min(p.maximum_installed_units)
-    }
+    })
 }
 /// Whether a process may aim past its plan (PER-379, accumulation): its plan is some batches and no fewer than
 /// its installed equipment runs, and its output on hand above its accepted orders is within its buffer.
@@ -104,6 +109,8 @@ struct Evidence {
     /// Where the market policy orders machines ahead (PER-370), the periods within which a machine the plan uses
     /// up counts as not held.
     ahead: Option<u64>,
+    /// Where the market policy lets a business mechanize (PER-388), each site's wage of an hour of each labour.
+    wages: Option<BTreeMap<(SiteId, UnitId), i128>>,
 }
 impl Evidence {
     /// The price a machine is reckoned at before a maker is chosen: the cheapest posted to the buyer by a
@@ -128,33 +135,84 @@ impl Evidence {
         let Some(price) = reach.price else {
             return Ok(0);
         };
-        let unsold = self
-            .observed_stock
-            .get(&reach.output)
-            .copied()
-            .unwrap_or(0)
-            .saturating_sub(self.accepted.get(&reach.output).copied().unwrap_or(0));
-        if !self.from_surplus
-            || !at_its_bound_and_sold(reach.planned, reach.capacity, unsold, reach.buffer)
-        {
+        if !self.from_surplus || !self.sold_at_bound(reach) {
             return Ok(0);
         }
-        let left = match self.surplus.entry(reach.site) {
-            std::collections::btree_map::Entry::Occupied(row) => row.into_mut(),
-            std::collections::btree_map::Entry::Vacant(row) => {
-                row.insert(costs.period_surplus(reach.site)?.micro_units())
-            }
-        };
+        let left = self.surplus_left(costs, reach.site)?;
         let units = machines_paid_for(*left, price)?;
         *left -= i128::from(units)
             .checked_mul(price.micro_units())
             .ok_or(MaterialCircuitError::Arithmetic)?;
         Ok(units)
     }
+    /// Whether a process stands at its equipment's bound and its output on hand above its accepted orders is
+    /// within its buffer.
+    fn sold_at_bound(&self, reach: &Reach) -> bool {
+        let unsold = self
+            .observed_stock
+            .get(&reach.output)
+            .copied()
+            .unwrap_or(0)
+            .saturating_sub(self.accepted.get(&reach.output).copied().unwrap_or(0));
+        at_its_bound_and_sold(reach.planned, reach.capacity, unsold, reach.buffer)
+    }
+    /// A site's net income of the closed period not yet spent on machines: what a step (PER-388) and then the
+    /// reach past the plan (PER-379) draw on.
+    fn surplus_left(&mut self, costs: &CostClose, site: SiteId) -> Result<&mut i128> {
+        Ok(match self.surplus.entry(site) {
+            std::collections::btree_map::Entry::Occupied(row) => row.into_mut(),
+            std::collections::btree_map::Entry::Vacant(row) => {
+                row.insert(costs.period_surplus(site)?.micro_units())
+            }
+        })
+    }
+    /// Considers a step along a process's range where the market policy lets a business mechanize (PER-388):
+    /// where it pays and the site's surplus left covers its machines, the surplus pays them and the step is
+    /// recorded pending in `position`.
+    fn mechanize(
+        &mut self,
+        (catalog, costs): (&MaterialCatalog, &CostClose),
+        position: &mut EquipmentPosition,
+        (process, definition): (ProcessId, &super::EquipmentDefinition),
+        reach: &Reach,
+    ) -> Result<()> {
+        let Some(wages) = &self.wages else {
+            return Ok(());
+        };
+        let candidate = super::mechanize::Candidate {
+            process,
+            definition,
+            planned: reach.planned,
+            installed: sum(
+                position.cohorts[super::cohorts_for(&position.cohorts, process)]
+                    .iter()
+                    .filter(|cohort| cohort.remaining_service_batches > 0)
+                    .map(|cohort| cohort.units),
+            )?,
+            wage: catalog
+                .labor_coefficients
+                .binary_search_by_key(&process, |row| row.process_id)
+                .ok()
+                .and_then(|index| {
+                    wages
+                        .get(&(reach.site, catalog.labor_coefficients[index].unit_id))
+                        .copied()
+                }),
+            price: reach.price,
+        };
+        if let Some((factor, cost)) = super::mechanize::step_of(catalog, position, &candidate)? {
+            let left = self.surplus_left(costs, reach.site)?;
+            if cost <= *left {
+                *left -= cost;
+                super::mechanize::record(position, process, factor);
+            }
+        }
+        Ok(())
+    }
     /// The machines a process aims to hold: those its plan needs, or its replacement target where that is more,
     /// and no more than the policy's most machines unless the market policy sets that ceiling aside.
-    fn target(&self, planned: u64, batches_per_unit: u64, p: &InvestmentPolicy) -> u64 {
-        aim(self.without_ceiling, planned, batches_per_unit, p)
+    fn target(&self, planned: u64, rate: &MachineRate, p: &InvestmentPolicy) -> Result<u64> {
+        aim(self.without_ceiling, planned, rate, p)
     }
     fn new(
         catalog: &MaterialCatalog,
@@ -210,6 +268,11 @@ impl Evidence {
             surplus: BTreeMap::new(),
             from_fund: super::fund::asked_for(catalog),
             ahead: super::ahead::asked_for(catalog).then_some(super::ahead::AHEAD_PERIODS),
+            wages: if super::mechanize::asked_for(catalog) {
+                Some(crate::recurring::spare_money::wages(m, state.period)?)
+            } else {
+                None
+            },
         };
         if super::makers::asked_for(catalog) {
             result.makers = Some(Makers::read(catalog, state, content, &result.offers)?);
@@ -239,10 +302,11 @@ impl Evidence {
         super::choice::protect_sales(&mut result.inbound, &mut pledges);
         Ok(result)
     }
+    /// What a process holds towards `target`, its cohorts running at `rate`, the step it stands at.
     fn position(
         &mut self,
         content: &ProductiveEquipment,
-        installed_units: &[InstalledEquipmentCohort],
+        (installed_units, rate): (&[InstalledEquipmentCohort], &MachineRate),
         p: &InvestmentPolicy,
         target: u64,
     ) -> Result<Position> {
@@ -256,7 +320,7 @@ impl Evidence {
                 mine,
                 self.period,
                 periods,
-                d.batches_per_unit_per_period,
+                rate,
                 self.plans
                     .get(&p.process_id)
                     .map_or(0, |plan| plan.planned_batches),
@@ -366,8 +430,13 @@ pub(super) fn plan_needs(
             .plans
             .get(&p.process_id)
             .map_or(0, |r| r.planned_batches);
-        let target = evidence.target(planned, d.batches_per_unit_per_period, p);
-        let held = evidence.position(content, &position.cohorts, p, target)?;
+        let target = evidence.target(
+            planned,
+            &crate::technique::aim(catalog, position, p.process_id, d)?,
+            p,
+        )?;
+        let rate = crate::technique::rate(catalog, position, p.process_id, d)?;
+        let held = evidence.position(content, (&position.cohorts, &rate), p, target)?;
         let (_, expansion) = asked(evidence.without_ceiling, p, target, held.total)?;
         let want = (b.site_id, d.equipment_good_id, d.equipment_unit_id);
         let price = evidence
@@ -393,8 +462,8 @@ struct Position {
     total: u64,
 }
 fn decision(
-    content: &ProductiveEquipment,
-    position: &EquipmentPosition,
+    (catalog, content): (&MaterialCatalog, &ProductiveEquipment),
+    position: &mut EquipmentPosition,
     p: &InvestmentPolicy,
     evidence: &mut Evidence,
     book: &MonetaryBook,
@@ -402,7 +471,6 @@ fn decision(
     portfolios: &CompanyInvestment,
 ) -> Result<InvestmentReceipt> {
     let (b, d) = content.definition(p.process_id)?;
-    let cohorts = &position.cohorts;
     let plan = evidence.plans.get(&p.process_id);
     let planned = plan.map_or(0, |r| r.planned_batches);
     let buffer = plan.map_or(0, |r| r.output_buffer);
@@ -412,19 +480,27 @@ fn decision(
         .ok_or(MaterialCircuitError::EquipmentInvariant)?;
     let key = (b.site_id, output.good_id, output.unit_id);
     let machine = (d.equipment_good_id, d.equipment_unit_id);
+    let rate = crate::technique::rate(catalog, position, p.process_id, d)?;
     let reach = Reach {
         site: b.site_id,
         planned,
-        capacity: super::surplus::runs(cohorts, p.process_id, d.batches_per_unit_per_period)?,
+        capacity: super::surplus::runs(&position.cohorts, p.process_id, &rate)?,
         output: key,
         buffer,
         price: evidence.reckoning_price(p, (b.site_id, machine.0, machine.1)),
     };
+    // A step along the process's range is paid from the surplus first (PER-388); the target then aims at its
+    // machines.
+    evidence.mechanize((catalog, costs), position, (p.process_id, d), &reach)?;
     let target = evidence
-        .target(planned, d.batches_per_unit_per_period, p)
+        .target(
+            planned,
+            &crate::technique::aim(catalog, position, p.process_id, d)?,
+            p,
+        )?
         .checked_add(evidence.rise(costs, &reach)?)
         .ok_or(MaterialCircuitError::Arithmetic)?;
-    let position = evidence.position(content, cohorts, p, target)?;
+    let position = evidence.position(content, (&position.cohorts, &rate), p, target)?;
     let (replacement, requested) = asked(evidence.without_ceiling, p, target, position.total)?;
     let (eligible, fraction) = earnings(evidence.from_fund, p, costs, b.site_id)?;
     let available = *evidence.earnings.entry(b.site_id).or_insert(eligible);
@@ -495,6 +571,8 @@ pub(crate) fn invest(
     transfers: &mut Vec<MoneyTransferReceipt>,
     portfolios: &CompanyInvestment,
 ) -> Result<Vec<InvestmentReceipt>> {
+    // A step decided at an earlier close takes effect before any decision reads the process (PER-388).
+    super::mechanize::take_effect(catalog, state)?;
     let Some(content) = catalog.equipment_content() else {
         return Ok(vec![]);
     };
@@ -504,7 +582,7 @@ pub(crate) fn invest(
     if super::makers::asked_for(catalog) {
         super::makers::withdraw_unsent(content, state, transfers)?;
     }
-    let position = super::position(state).clone();
+    let mut position = super::position(state).clone();
     let mut evidence = Evidence::new(catalog, state, content, &position, &BTreeSet::new())?;
     let CircuitAccounting::Monetary(m) = &mut state.accounting else {
         return Err(MaterialCircuitError::EquipmentInvariant);
@@ -514,8 +592,8 @@ pub(crate) fn invest(
     let mut receipts = Vec::with_capacity(content.investment_policies.len());
     for p in &content.investment_policies {
         let row = decision(
-            content,
-            &position,
+            (catalog, content),
+            &mut position,
             p,
             &mut evidence,
             &m.book,
@@ -571,14 +649,36 @@ pub(crate) fn invest(
         receipts.push(row);
     }
     state.orders.sort_by_key(|o| o.order_id);
+    // The steps the decisions recorded (PER-388).
+    if evidence.wages.is_some() {
+        super::position_mut(state).techniques = position.techniques;
+    }
     Ok(receipts)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{aim, asked, at_its_bound_and_sold, machines_paid_for};
-    use crate::{InvestmentPolicy, ProcessId, SiteId};
+    use crate::technique::MachineRate;
+    use crate::{
+        EquipmentDefinition, EquipmentDefinitionId, GoodId, InvestmentPolicy, ProcessId, SiteId,
+        UnitId,
+    };
     use babylon_kernel::currency::Currency;
+
+    /// The rate at step 0 of a machine of `batches` a period.
+    fn rate(batches: u64) -> MachineRate {
+        let definition = EquipmentDefinition {
+            id: EquipmentDefinitionId::from_bytes([1; 32]),
+            equipment_good_id: GoodId::from_bytes([1; 32]),
+            equipment_unit_id: UnitId::from_bytes([1; 32]),
+            batches_per_unit_per_period: batches,
+            service_batches_per_unit: 300,
+            installation_labor_unit_id: UnitId::from_bytes([2; 32]),
+            installation_hours_per_unit: 1,
+        };
+        MachineRate::catalog(&definition)
+    }
 
     /// A policy that replaces up to two machines and was written with two as the most.
     fn policy() -> InvestmentPolicy {
@@ -627,17 +727,17 @@ mod tests {
     #[test]
     fn the_ceiling_caps_the_aim_of_a_plan_past_it() {
         // Seven batches at two a machine need four machines.
-        assert_eq!(aim(false, 7, 2, &policy()), 2);
+        assert_eq!(aim(false, 7, &rate(2), &policy()), Ok(2));
     }
 
     #[test]
     fn without_the_ceiling_the_plan_sets_the_aim() {
-        assert_eq!(aim(true, 7, 2, &policy()), 4);
+        assert_eq!(aim(true, 7, &rate(2), &policy()), Ok(4));
     }
 
     #[test]
     fn a_small_plan_aims_at_the_replacement_target_either_way() {
-        assert_eq!(aim(false, 1, 2, &policy()), 2);
-        assert_eq!(aim(true, 1, 2, &policy()), 2);
+        assert_eq!(aim(false, 1, &rate(2), &policy()), Ok(2));
+        assert_eq!(aim(true, 1, &rate(2), &policy()), Ok(2));
     }
 }

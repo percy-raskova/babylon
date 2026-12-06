@@ -101,6 +101,10 @@ pub struct NationalGamePolicy {
     /// adjustment rules of ADR314, plans from spare money and the mends of PER-370, PER-378 and PER-379.
     /// Off when absent; admitted under schema 8 only.
     pub economy_adjustment: bool,
+    /// Mechanization on reinvestment (PER-388), an experiment switch: `Some` exactly where `[economy_adjustment]
+    /// mechanize_on_reinvest = true` and the side file's `[mechanization]` table are both written; absent in the
+    /// shipped game. The opening derives each trade's range from it.
+    pub mechanization: Option<GameMechanization>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
 }
@@ -112,6 +116,20 @@ pub struct GameCreditPolicy {
     /// Bills between businesses (`bills`): at restocking a maker sells to a business buyer on terms out of its cash
     /// above its payroll floor.
     pub bills: bool,
+}
+
+/// The `Designed` terms of mechanization on reinvestment (PER-388), from `mechanization.toml`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameMechanization {
+    /// What a step cuts from the hours of a batch, over 10,000.
+    pub hours_cut_bps: u16,
+    /// What a step cuts from what a unit costs at a business's prices of the moment, over 10,000; under the hours
+    /// cut.
+    pub cost_cut_bps: u16,
+    /// The share of an industry's opening fleet it must build to open each next step, over 10,000.
+    pub unlock_share_bps: u16,
+    /// The least share of its opening hours a batch may fall to, over 10,000.
+    pub floor_hours_bps: u16,
 }
 
 /// Designed allocation of the initially mixed ages within each published band.

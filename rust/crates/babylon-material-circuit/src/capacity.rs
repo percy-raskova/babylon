@@ -58,6 +58,7 @@ pub(crate) fn canonicalize_position(reservations: &mut CapacityReservations) {
         .equipment
         .pending
         .sort_by_key(|r| (r.process_id, r.id));
+    crate::technique::canonicalize(&mut reservations.equipment);
     reservations
         .future
         .sort_by_key(|r| (r.departure_period, r.corridor_id));
@@ -154,11 +155,7 @@ fn installed_processes(
     state: &MaterialCircuitState,
     period: u64,
 ) -> Result<Vec<InstalledProcessCapacity>> {
-    let CapacitySupply::Rolling(rows) = &catalog.capacity_policy else {
-        return Ok(Vec::new());
-    };
-    rows.processes
-        .capacities(&state.capacity_reservations.equipment.cohorts, period)
+    crate::technique::process_capacities(catalog, &state.capacity_reservations.equipment, period)
 }
 
 fn departure_horizons(
@@ -208,19 +205,14 @@ pub(crate) fn process_available(
                     if b.site_id != site {
                         return Err(MaterialCircuitError::EquipmentInvariant);
                     }
-                    let cohorts = &state.capacity_reservations.equipment.cohorts;
-                    cohorts[crate::equipment::cohorts_for(cohorts, process)]
-                        .iter()
-                        .filter(|c| c.usable_from_period <= period)
-                        .try_fold(0_u64, |total, c| {
-                            let nameplate = c
-                                .units
-                                .checked_mul(d.batches_per_unit_per_period)
-                                .ok_or(MaterialCircuitError::Arithmetic)?;
-                            total
-                                .checked_add(nameplate.min(c.remaining_service_batches))
-                                .ok_or(MaterialCircuitError::Arithmetic)
-                        })
+                    let position = &state.capacity_reservations.equipment;
+                    let cohorts = &position.cohorts;
+                    crate::technique::rate(catalog, position, process, d)?.capacity(
+                        &crate::technique::usable(
+                            &cohorts[crate::equipment::cohorts_for(cohorts, process)],
+                            period,
+                        ),
+                    )
                 }
             };
         }

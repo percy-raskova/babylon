@@ -1,11 +1,16 @@
 //! Mechanization on reinvestment (PER-388): the arithmetic of one process's step along its range.
 //!
-//! A step cuts the labour hours of a batch by `hours_cut_bps` and the workers a machine needs by
-//! `workers_per_machine_cut_bps`, so each machine runs `(1 - e) / (1 - d)` of the batches it ran before. Both
-//! factors are parts per billion, taken one step at a time and rounded down, and recomputed from the step each
-//! time; neither is stored. Every function here is pure exact integer arithmetic and refuses overflow.
+//! A step cuts the labour hours of a batch by `hours_cut_bps` (d) and is set, when a business decides it, to cut
+//! what a unit costs it at today's wage and machine price by `cost_cut_bps` (g): the step's machine factor, the
+//! batches a machine runs after it over those it ran before, is worked out from the business's own prices at that
+//! moment. Low wages give a mild step, high wages a heavy one. The hours factor is recomputed from the step; the
+//! machine factor, which differs by step and business, is stored with the process's row. A process's industry, its
+//! equipment definition, opens its next step only after it has built enough machines. Every function here is pure
+//! exact integer arithmetic and refuses overflow.
 
-use crate::{EquipmentDefinition, LaborCoefficient, MaterialCircuitError, ProcessId};
+use crate::{
+    EquipmentDefinition, EquipmentDefinitionId, LaborCoefficient, MaterialCircuitError, ProcessId,
+};
 use babylon_kernel::currency::Currency;
 use std::borrow::Cow;
 
@@ -26,19 +31,42 @@ pub struct MechanizationRange {
     pub process_id: ProcessId,
     /// d: what one step cuts from the hours of a batch, over 10,000.
     pub hours_cut_bps: u16,
-    /// e: what one step cuts from the workers a machine needs, over 10,000.
-    pub workers_per_machine_cut_bps: u16,
+    /// g: what one step cuts from what a unit costs at the prices of the moment it is decided, over 10,000; under d.
+    pub cost_cut_bps: u16,
     /// The last step of the range.
     pub max_steps: u16,
 }
 
+/// One industry's terms: the machines of one equipment definition. `opening_units` is the industry's installed
+/// fleet at the opening; it opens its next step each time it has built `unlock_share_bps` of that fleet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MechanizationIndustry {
+    pub definition_id: EquipmentDefinitionId,
+    pub opening_units: u64,
+    pub unlock_share_bps: u16,
+}
+
 /// The step one process stands at along its range: state, sparse. A process at step 0 with nothing pending has no
-/// row; `pending` is a step decided and waiting for its machines, which takes the process to `step + 1`.
+/// row. `machine_factor_ppb` is the cumulative machine factor of the step it stands at (10^9 at step 0);
+/// `pending` is a step decided and waiting for its machines, which takes the process to `step + 1` at the
+/// cumulative factor `pending_machine_factor_ppb` (0 where nothing is pending).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ProcessTechnique {
     pub process_id: ProcessId,
     pub step: u16,
     pub pending: bool,
+    pub machine_factor_ppb: u64,
+    pub pending_machine_factor_ppb: u64,
+}
+
+/// How far one industry has opened its range: state, sparse. A business of the industry may consider the step from
+/// k to k + 1 only where k is under `open_steps`. `built_since_open` counts the machines the industry finished
+/// installing since it last opened a step. An industry with no step open and nothing built has no row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct IndustryFrontier {
+    pub definition_id: EquipmentDefinitionId,
+    pub open_steps: u16,
+    pub built_since_open: u64,
 }
 
 /// The cut in basis points, refused at 0 or at 10,000 and above.
@@ -80,19 +108,6 @@ pub fn hours_factor(range: &MechanizationRange, step: u16) -> Result<u64> {
     })
 }
 
-/// The machine factor of a step in parts per billion: `mf_0 = 10^9`,
-/// `mf_k = floor(mf_{k-1} × (10000 − e) / (10000 − d))`.
-///
-/// # Errors
-/// Refuses a cut of 0 or of 10,000 and above, a step past `MAX_MECHANIZATION_STEPS`, or a factor that overflows.
-pub fn machine_factor(range: &MechanizationRange, step: u16) -> Result<u64> {
-    let d = cut(range.hours_cut_bps)?;
-    let e = cut(range.workers_per_machine_cut_bps)?;
-    (0..bounded(step)?).try_fold(FACTOR_ONE_PPB, |factor, _| {
-        scaled(factor, BPS_ONE - e, BPS_ONE - d)
-    })
-}
-
 /// The hours of a batch at a step: `h_k = max(1, floor(h_0 × hf_k / 10^9))`, `h_0` the catalog's
 /// `quantity_per_batch`; step 0 is `h_0` itself, and a batch of no hours stays at none.
 ///
@@ -105,20 +120,82 @@ pub fn hours(range: &MechanizationRange, base: u64, step: u16) -> Result<u64> {
     Ok(scaled(base, hours_factor(range, step)?, FACTOR_ONE_PPB)?.max(base.min(1)))
 }
 
-/// The remaining service of a cohort when the step `to` takes effect over `from`:
-/// `floor(remaining × mf_to / mf_from)`, so the machine's life in periods is unchanged.
+/// The remaining service of a cohort when a step takes its process from the cumulative machine factor `from` to
+/// `to`: `floor(remaining × to / from)`, so the machine's life in periods is unchanged.
 ///
 /// # Errors
-/// Refuses what `machine_factor` refuses, or a factor of 0 at `from`.
-pub fn rescale(range: &MechanizationRange, remaining: u64, from: u16, to: u16) -> Result<u64> {
+/// Refuses a factor of 0 at `from`, or an overflow.
+pub fn rescale(remaining: u64, from: u64, to: u64) -> Result<u64> {
     if from == to {
         return Ok(remaining);
     }
-    scaled(
-        remaining,
-        machine_factor(range, to)?,
-        machine_factor(range, from)?,
-    )
+    scaled(remaining, to, from)
+}
+
+/// What a business reads to work out its next step: the hours of a batch at the step it stands at and at the
+/// next (`hours`), its machine's service at step 0 (`service`), the cumulative machine factor it stands at
+/// (`factor_ppb`), its wage of an hour and the price it reckons a machine at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StepReckoning {
+    pub hours: [u64; 2],
+    pub service: u64,
+    pub factor_ppb: u64,
+    pub wage: Currency,
+    pub price: Currency,
+}
+
+/// The cumulative machine factor of the next step, worked out so the step cuts what a unit costs at today's prices
+/// by g and never by more.
+///
+/// At the step it stands at, at the cumulative factor mf, a batch costs L + W: `L = w × h_k` the labour,
+/// W = p / (S0 × mf / 10^9) the wear, materials cancelling. At the next step it costs
+/// w × h_{k+1} + p / (S0 × m / 10^9), m the cumulative factor sought. Setting that to (1 − g)(L + W) and clearing
+/// the fractions: `m ≤ 10^4 × p × 10^9 × mf / A`,
+/// `A = w × S0 × mf × ((10^4 − g) × h_k − 10^4 × h_{k+1}) + (10^4 − g) × p × 10^9`. m is that bound rounded down,
+/// the largest factor whose cost is still at least (1 − g)(L + W): so the step cuts the cost by at most g, and one
+/// part per billion more would cut it by more. The step's own factor is m / mf = (1 − e) / (1 − d). `None` for no
+/// wage, no price, a step that cannot cut g (A ≤ 0), e ≥ 1 (m = 0), e ≤ 0 (m × (10^4 − d) ≥ 10^4 × mf), or a number
+/// past i128 or a factor past u64: the business takes no step.
+///
+/// # Errors
+/// Refuses a range whose cuts are out of bounds.
+pub fn next_machine_factor(range: &MechanizationRange, at: &StepReckoning) -> Result<Option<u64>> {
+    let hours_cut = i128::from(cut(range.hours_cut_bps)?);
+    let cost_cut = i128::from(cut(range.cost_cut_bps)?);
+    let (wage, price) = (at.wage.micro_units(), at.price.micro_units());
+    if wage <= 0 || price <= 0 || at.service == 0 || at.factor_ppb == 0 {
+        return Ok(None);
+    }
+    let one = i128::from(BPS_ONE);
+    let billion = i128::from(FACTOR_ONE_PPB);
+    let (now, next) = (i128::from(at.hours[0]), i128::from(at.hours[1]));
+    let factor = i128::from(at.factor_ppb);
+    let keep = one - cost_cut;
+    let bound = keep
+        .checked_mul(now)
+        .and_then(|v| v.checked_sub(one.checked_mul(next)?))
+        .and_then(|v| v.checked_mul(wage))
+        .and_then(|v| v.checked_mul(i128::from(at.service)))
+        .and_then(|v| v.checked_mul(factor))
+        .and_then(|v| v.checked_add(keep.checked_mul(price)?.checked_mul(billion)?));
+    let numerator = one
+        .checked_mul(price)
+        .and_then(|v| v.checked_mul(billion))
+        .and_then(|v| v.checked_mul(factor));
+    let (Some(bound), Some(numerator)) = (bound, numerator) else {
+        return Ok(None);
+    };
+    if bound <= 0 {
+        return Ok(None);
+    }
+    let stepped = numerator / bound;
+    let Some(heavy) = stepped.checked_mul(one - hours_cut) else {
+        return Ok(None);
+    };
+    if stepped == 0 || heavy >= one * factor {
+        return Ok(None);
+    }
+    Ok(u64::try_from(stepped).ok())
 }
 
 /// Whether the step from k to k + 1 pays: `w × h_{k+1} + p / S_{k+1} < w × h_k + p / S_k`, tested without
@@ -156,8 +233,25 @@ pub fn step_pays(
     Ok(saving > wear)
 }
 
-/// A market policy's ranges are admitted only under its switch, each for a process with machines, each process
-/// once in order, each cut above 0 and under 10,000, and each range of 1 to `MAX_MECHANIZATION_STEPS` steps.
+/// The machines an industry must build to open its next step: `ceil(unlock_share_bps × opening_units / 10^4)`,
+/// at least one.
+///
+/// # Errors
+/// Refuses an overflow.
+pub fn unlock_threshold(industry: &MechanizationIndustry) -> Result<u64> {
+    let product = u128::from(industry.unlock_share_bps)
+        .checked_mul(u128::from(industry.opening_units))
+        .ok_or(MaterialCircuitError::Arithmetic)?;
+    u64::try_from(product.div_ceil(u128::from(BPS_ONE)))
+        .map(|n| n.max(1))
+        .map_err(|_| MaterialCircuitError::Arithmetic)
+}
+
+/// A market policy's ranges and industries are admitted only under its switch. Each range is for a process with
+/// machines, each process once in order, with d above 0 and under 10,000, g above 0 and under d, and 1 to
+/// `MAX_MECHANIZATION_STEPS` steps, and its process's equipment definition has an industry row. Each industry row is
+/// for a definition of the catalog, each definition once in order, with an opening fleet above 0 and an unlock
+/// share of 1 to 10,000 basis points.
 ///
 /// # Errors
 /// Refuses any other policy with `MarketClearingInvariant`.
@@ -165,25 +259,48 @@ pub(crate) fn validate_ranges(
     policy: &crate::MarketClearingPolicy,
     equipment: Option<&crate::ProductiveEquipment>,
 ) -> Result<()> {
-    let ranges = &policy.mechanization;
+    let (ranges, industries) = (&policy.mechanization, &policy.mechanization_industries);
+    let industry = |definition: EquipmentDefinitionId| {
+        industries
+            .binary_search_by_key(&definition, |row| row.definition_id)
+            .is_ok()
+    };
     let bound = |row: &MechanizationRange| {
         equipment.is_some_and(|content| {
             content
                 .bindings
                 .binary_search_by_key(&row.process_id, |binding| binding.process_id)
+                .is_ok_and(|index| industry(content.bindings[index].definition_id))
+        })
+    };
+    let defined = |row: &MechanizationIndustry| {
+        equipment.is_some_and(|content| {
+            content
+                .definitions
+                .binary_search_by_key(&row.definition_id, |definition| definition.id)
                 .is_ok()
         })
     };
-    if (!policy.mechanize_on_reinvest && !ranges.is_empty())
+    if (!policy.mechanize_on_reinvest && (!ranges.is_empty() || !industries.is_empty()))
         || ranges
             .windows(2)
             .any(|pair| pair[0].process_id >= pair[1].process_id)
         || ranges.iter().any(|row| {
             cut(row.hours_cut_bps).is_err()
-                || cut(row.workers_per_machine_cut_bps).is_err()
+                || row.cost_cut_bps == 0
+                || row.cost_cut_bps >= row.hours_cut_bps
                 || row.max_steps == 0
                 || row.max_steps > MAX_MECHANIZATION_STEPS
                 || !bound(row)
+        })
+        || industries
+            .windows(2)
+            .any(|pair| pair[0].definition_id >= pair[1].definition_id)
+        || industries.iter().any(|row| {
+            row.opening_units == 0
+                || row.unlock_share_bps == 0
+                || u64::from(row.unlock_share_bps) > BPS_ONE
+                || !defined(row)
         })
     {
         return Err(MaterialCircuitError::MarketClearingInvariant);
@@ -191,10 +308,25 @@ pub(crate) fn validate_ranges(
     Ok(())
 }
 
-/// The canonical rows of the processes' techniques: in process order, a step of 0 with nothing pending left out.
-pub(crate) fn canonicalize(rows: &mut Vec<ProcessTechnique>) {
-    rows.retain(|row| row.step > 0 || row.pending);
-    rows.sort_by_key(|row| row.process_id);
+/// The canonical rows of the processes' techniques and the industries' frontiers: in key order, a process at step 0
+/// with nothing pending and an industry with no step open and nothing built left out.
+pub(crate) fn canonicalize(position: &mut crate::EquipmentPosition) {
+    position
+        .techniques
+        .retain(|row| row.step > 0 || row.pending);
+    position.techniques.sort_by_key(|row| row.process_id);
+    position
+        .frontiers
+        .retain(|row| row.open_steps > 0 || row.built_since_open > 0);
+    position.frontiers.sort_by_key(|row| row.definition_id);
+}
+
+/// The catalog's market policy where it sets the switch.
+fn switched(catalog: &crate::MaterialCatalog) -> Option<&crate::MarketClearingPolicy> {
+    catalog
+        .market_clearing
+        .as_ref()
+        .filter(|policy| policy.mechanize_on_reinvest)
 }
 
 /// The range of a process under the catalog's switch, if it has one.
@@ -203,10 +335,7 @@ pub fn range_of(
     catalog: &crate::MaterialCatalog,
     process: ProcessId,
 ) -> Option<&MechanizationRange> {
-    let policy = catalog
-        .market_clearing
-        .as_ref()
-        .filter(|policy| policy.mechanize_on_reinvest)?;
+    let policy = switched(catalog)?;
     policy
         .mechanization
         .binary_search_by_key(&process, |row| row.process_id)
@@ -214,31 +343,96 @@ pub fn range_of(
         .map(|index| &policy.mechanization[index])
 }
 
-/// The processes' techniques of a state stand on its catalog: each process once and in order, each with a range
-/// under the catalog's switch, its step within the range and a pending step short of its last.
+/// The industry row of an equipment definition under the catalog's switch, if it has one.
+#[must_use]
+pub fn industry_of(
+    catalog: &crate::MaterialCatalog,
+    definition: EquipmentDefinitionId,
+) -> Option<&MechanizationIndustry> {
+    let policy = switched(catalog)?;
+    policy
+        .mechanization_industries
+        .binary_search_by_key(&definition, |row| row.definition_id)
+        .ok()
+        .map(|index| &policy.mechanization_industries[index])
+}
+
+/// The last step each industry may open: the most `max_steps` of the ranges of its processes.
+fn industry_caps(
+    catalog: &crate::MaterialCatalog,
+) -> std::collections::BTreeMap<EquipmentDefinitionId, u16> {
+    let mut caps = std::collections::BTreeMap::new();
+    let (Some(policy), Some(content)) = (switched(catalog), catalog.equipment_content()) else {
+        return caps;
+    };
+    for range in &policy.mechanization {
+        if let Ok(index) = content
+            .bindings
+            .binary_search_by_key(&range.process_id, |binding| binding.process_id)
+        {
+            let cap = caps
+                .entry(content.bindings[index].definition_id)
+                .or_insert(0);
+            *cap = range.max_steps.max(*cap);
+        }
+    }
+    caps
+}
+
+/// The processes' techniques and the industries' frontiers of a state stand on its catalog. Each process once and
+/// in order, with a range under the catalog's switch, its step within the range, a factor above 0 that is the
+/// catalog's at step 0, a pending step short of its last with a pending factor above 0 and none without, and its
+/// step (and the pending one) open in its industry. Each industry once and in order, with an industry row, and no
+/// more steps open than its processes' ranges have.
 ///
 /// # Errors
-/// Refuses too many rows, a process twice, or any other row with `EquipmentInvariant`.
+/// Refuses too many rows, a key twice, or any other row with `EquipmentInvariant`.
 pub(crate) fn validate_techniques(
     catalog: &crate::MaterialCatalog,
     state: &crate::MaterialCircuitState,
 ) -> Result<()> {
-    let rows = &state.capacity_reservations.equipment.techniques;
-    if rows.len() > crate::MAX_MATERIAL_CIRCUIT_ROWS {
+    let position = &state.capacity_reservations.equipment;
+    let (rows, frontiers) = (&position.techniques, &position.frontiers);
+    if rows.len() > crate::MAX_MATERIAL_CIRCUIT_ROWS
+        || frontiers.len() > crate::MAX_MATERIAL_CIRCUIT_ROWS
+    {
         return Err(MaterialCircuitError::RowLimit);
     }
     if rows
         .windows(2)
         .any(|pair| pair[0].process_id >= pair[1].process_id)
+        || frontiers
+            .windows(2)
+            .any(|pair| pair[0].definition_id >= pair[1].definition_id)
     {
         return Err(MaterialCircuitError::DuplicateRow);
+    }
+    let caps = industry_caps(catalog);
+    for row in frontiers {
+        if industry_of(catalog, row.definition_id).is_none()
+            || row.open_steps > caps.get(&row.definition_id).copied().unwrap_or(0)
+        {
+            return Err(MaterialCircuitError::EquipmentInvariant);
+        }
     }
     for row in rows {
         let range =
             range_of(catalog, row.process_id).ok_or(MaterialCircuitError::EquipmentInvariant)?;
+        let (_, definition) = catalog
+            .equipment_content()
+            .ok_or(MaterialCircuitError::EquipmentInvariant)?
+            .definition(row.process_id)?;
+        let reached = row
+            .step
+            .checked_add(u16::from(row.pending))
+            .ok_or(MaterialCircuitError::Arithmetic)?;
         if row.step > range.max_steps
             || (row.pending && row.step >= range.max_steps)
             || (row.step == 0 && !row.pending)
+            || row.machine_factor_ppb == 0
+            || (row.step == 0 && row.machine_factor_ppb != FACTOR_ONE_PPB)
+            || row.pending != (row.pending_machine_factor_ppb > 0)
+            || reached > frontier(position, definition.id).open_steps
         {
             return Err(MaterialCircuitError::EquipmentInvariant);
         }
@@ -246,7 +440,8 @@ pub(crate) fn validate_techniques(
     Ok(())
 }
 
-/// The step a process stands at and whether a step is pending: step 0 with nothing pending where it has no row.
+/// The step a process stands at, its factor and whether a step is pending: step 0 at the catalog's factor with
+/// nothing pending where it has no row.
 #[must_use]
 pub fn standing(position: &crate::EquipmentPosition, process: ProcessId) -> ProcessTechnique {
     position
@@ -257,9 +452,96 @@ pub fn standing(position: &crate::EquipmentPosition, process: ProcessId) -> Proc
                 process_id: process,
                 step: 0,
                 pending: false,
+                machine_factor_ppb: FACTOR_ONE_PPB,
+                pending_machine_factor_ppb: 0,
             },
             |index| position.techniques[index],
         )
+}
+
+/// How far an industry has opened its range: no step open and nothing built where it has no row.
+#[must_use]
+pub fn frontier(
+    position: &crate::EquipmentPosition,
+    definition: EquipmentDefinitionId,
+) -> IndustryFrontier {
+    position
+        .frontiers
+        .binary_search_by_key(&definition, |row| row.definition_id)
+        .map_or(
+            IndustryFrontier {
+                definition_id: definition,
+                open_steps: 0,
+                built_since_open: 0,
+            },
+            |index| position.frontiers[index],
+        )
+}
+
+/// Machines of an industry finished installing: they count toward the industry's next step where the catalog's
+/// switch gives the industry a row.
+///
+/// # Errors
+/// Refuses an overflow.
+pub(crate) fn count_built(
+    catalog: &crate::MaterialCatalog,
+    position: &mut crate::EquipmentPosition,
+    definition: EquipmentDefinitionId,
+    units: u64,
+) -> Result<()> {
+    if units == 0 || industry_of(catalog, definition).is_none() {
+        return Ok(());
+    }
+    match position
+        .frontiers
+        .binary_search_by_key(&definition, |row| row.definition_id)
+    {
+        Ok(index) => {
+            let row = &mut position.frontiers[index];
+            row.built_since_open = row
+                .built_since_open
+                .checked_add(units)
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+        Err(index) => position.frontiers.insert(
+            index,
+            IndustryFrontier {
+                definition_id: definition,
+                open_steps: 0,
+                built_since_open: units,
+            },
+        ),
+    }
+    Ok(())
+}
+
+/// At the close, each industry that has built its unlock share of its opening fleet since it last opened a step,
+/// and has a step left to open, opens one more: one at most a close, its count carrying the excess.
+///
+/// # Errors
+/// Refuses an overflow.
+pub(crate) fn open_steps(
+    catalog: &crate::MaterialCatalog,
+    position: &mut crate::EquipmentPosition,
+) -> Result<()> {
+    let caps = industry_caps(catalog);
+    for index in 0..position.frontiers.len() {
+        let row = position.frontiers[index];
+        let industry = industry_of(catalog, row.definition_id)
+            .ok_or(MaterialCircuitError::EquipmentInvariant)?;
+        let threshold = unlock_threshold(industry)?;
+        if row.built_since_open < threshold
+            || row.open_steps >= caps.get(&row.definition_id).copied().unwrap_or(0)
+        {
+            continue;
+        }
+        position.frontiers[index] = IndustryFrontier {
+            open_steps: row.open_steps + 1,
+            built_since_open: row.built_since_open - threshold,
+            ..row
+        };
+    }
+    Ok(())
 }
 
 /// A catalog's labour row at a step of its process: its hours of a batch are `hours` at the step.
@@ -318,25 +600,25 @@ pub fn labour_rows<'a>(
         .map(Cow::Owned)
 }
 
-/// The rate of a process's machine at the step it stands at.
+/// The rate of a process's machine at the step it stands at, from the factor stored with its row.
 ///
 /// # Errors
-/// Refuses a step without a range, or what `machine_factor` refuses.
+/// Refuses a factor off the catalog's for a process without a range, or a factor of 0.
 pub fn rate(
     catalog: &crate::MaterialCatalog,
     position: &crate::EquipmentPosition,
     process: ProcessId,
     definition: &EquipmentDefinition,
 ) -> Result<MachineRate> {
-    MachineRate::new(
-        definition,
-        range_of(catalog, process),
-        standing(position, process).step,
-    )
+    let row = standing(position, process);
+    if row.machine_factor_ppb != FACTOR_ONE_PPB && range_of(catalog, process).is_none() {
+        return Err(MaterialCircuitError::EquipmentInvariant);
+    }
+    MachineRate::new(definition, row.machine_factor_ppb)
 }
 
-/// The rate a process aims its machines at: one step on from where it stands while a step is pending, else the
-/// rate it stands at. The purchase target, the need of a plan and the installation target read it.
+/// The rate a process aims its machines at: the pending step's factor while a step is pending, else the rate it
+/// stands at. The purchase target, the need of a plan and the installation target read it.
 ///
 /// # Errors
 /// Refuses what `rate` refuses.
@@ -347,14 +629,13 @@ pub fn aim(
     definition: &EquipmentDefinition,
 ) -> Result<MachineRate> {
     let row = standing(position, process);
-    let step = if row.pending {
-        row.step
-            .checked_add(1)
-            .ok_or(MaterialCircuitError::Arithmetic)?
-    } else {
-        row.step
-    };
-    MachineRate::new(definition, range_of(catalog, process), step)
+    if !row.pending {
+        return rate(catalog, position, process, definition);
+    }
+    if range_of(catalog, process).is_none() {
+        return Err(MaterialCircuitError::EquipmentInvariant);
+    }
+    MachineRate::new(definition, row.pending_machine_factor_ppb)
 }
 
 /// Each process's batches of `period` from its installed cohorts usable by then, at the step it stands at; a
@@ -405,26 +686,29 @@ pub struct MachineRate {
 }
 
 impl MachineRate {
-    /// The rate of a definition's machine at a step of its process's range; without a range only step 0 is
-    /// admitted.
+    /// The rate of a definition's machine at a cumulative machine factor: `FACTOR_ONE_PPB` is the catalog's.
     ///
     /// # Errors
-    /// Refuses a step without a range, or what `machine_factor` refuses.
-    pub fn new(
-        definition: &EquipmentDefinition,
-        range: Option<&MechanizationRange>,
-        step: u16,
-    ) -> Result<Self> {
-        let factor_ppb = match range {
-            Some(range) => machine_factor(range, step)?,
-            None if step == 0 => FACTOR_ONE_PPB,
-            None => return Err(MaterialCircuitError::EquipmentInvariant),
-        };
+    /// Refuses a factor of 0.
+    pub fn new(definition: &EquipmentDefinition, factor_ppb: u64) -> Result<Self> {
+        if factor_ppb == 0 {
+            return Err(MaterialCircuitError::EquipmentInvariant);
+        }
         Ok(Self {
             batches_per_unit: definition.batches_per_unit_per_period,
             service_per_unit: definition.service_batches_per_unit,
             factor_ppb,
         })
+    }
+
+    /// The rate of a definition's machine at the catalog's technique, step 0.
+    #[must_use]
+    pub const fn catalog(definition: &EquipmentDefinition) -> Self {
+        Self {
+            batches_per_unit: definition.batches_per_unit_per_period,
+            service_per_unit: definition.service_batches_per_unit,
+            factor_ppb: FACTOR_ONE_PPB,
+        }
     }
 
     /// The machine factor of the rate in parts per billion.
@@ -532,11 +816,11 @@ mod tests {
     use super::*;
     use crate::{EquipmentDefinitionId, GoodId, UnitId};
 
-    fn range(d: u16, e: u16) -> MechanizationRange {
+    fn range(d: u16, g: u16) -> MechanizationRange {
         MechanizationRange {
             process_id: ProcessId::from_bytes([1; 32]),
             hours_cut_bps: d,
-            workers_per_machine_cut_bps: e,
+            cost_cut_bps: g,
             max_steps: MAX_MECHANIZATION_STEPS,
         }
     }
@@ -553,48 +837,45 @@ mod tests {
         }
     }
 
+    fn rate(batches: u64, service: u64, factor: u64) -> MachineRate {
+        MachineRate::new(&machine(batches, service), factor).expect("a rate")
+    }
+
     #[test]
     fn step_zero_is_the_catalog_exactly() {
-        let r = range(1_000, 2_000);
+        let r = range(1_000, 200);
         assert_eq!(hours_factor(&r, 0), Ok(FACTOR_ONE_PPB));
-        assert_eq!(machine_factor(&r, 0), Ok(FACTOR_ONE_PPB));
         for base in [0_u64, 1, 7, 40, u64::MAX] {
             assert_eq!(hours(&r, base, 0), Ok(base));
         }
-        let rate = MachineRate::new(&machine(7, 300), Some(&r), 0).expect("a rate");
-        assert_eq!(
-            rate,
-            MachineRate::new(&machine(7, 300), None, 0).expect("a rate")
-        );
+        let at_zero = rate(7, 300, FACTOR_ONE_PPB);
+        assert_eq!(at_zero, MachineRate::catalog(&machine(7, 300)));
         let cohorts = [(3, 1_000), (2, 5), (4, 0), (1, 6)];
-        assert_eq!(rate.shares(&cohorts), Ok(vec![21, 5, 0, 6]));
-        assert_eq!(rate.capacity(&cohorts), Ok(32));
+        assert_eq!(at_zero.shares(&cohorts), Ok(vec![21, 5, 0, 6]));
+        assert_eq!(at_zero.capacity(&cohorts), Ok(32));
         for b in 0..50 {
-            assert_eq!(rate.units_for(b), Ok(b.div_ceil(7)));
+            assert_eq!(at_zero.units_for(b), Ok(b.div_ceil(7)));
         }
-        assert_eq!(rate.service_per_unit(), Ok(300));
-        assert_eq!(rescale(&r, 123, 0, 0), Ok(123));
+        assert_eq!(at_zero.service_per_unit(), Ok(300));
+        assert_eq!(rescale(123, FACTOR_ONE_PPB, FACTOR_ONE_PPB), Ok(123));
         assert_eq!(
-            rate.shares(&[(u64::MAX, 1)]),
+            at_zero.shares(&[(u64::MAX, 1)]),
             Err(MaterialCircuitError::Arithmetic),
             "an overflowing nameplate is refused at step 0 as the catalog's reading refuses it"
         );
         assert_eq!(
-            MachineRate::new(&machine(7, 300), None, 1),
+            MachineRate::new(&machine(7, 300), 0),
             Err(MaterialCircuitError::EquipmentInvariant)
         );
     }
 
     #[test]
-    fn factors_step_down_and_round_down() {
-        let r = range(1_000, 2_000);
+    fn hours_factors_step_down_and_round_down() {
+        let r = range(1_000, 200);
         // hf_1 = 10^9 × 9000 / 10000; hf_2 = 900_000_000 × 0.9.
         assert_eq!(hours_factor(&r, 1), Ok(900_000_000));
         assert_eq!(hours_factor(&r, 2), Ok(810_000_000));
-        // mf_1 = floor(10^9 × 8000 / 9000), mf_2 = floor(888_888_888 × 8000 / 9000).
-        assert_eq!(machine_factor(&r, 1), Ok(888_888_888));
-        assert_eq!(machine_factor(&r, 2), Ok(790_123_456));
-        let odd = range(3_333, 4_000);
+        let odd = range(3_333, 200);
         // hf_1 = floor(10^9 × 6667 / 10000) = 666_700_000; hf_2 = floor(666_700_000 × 6667 / 10000).
         assert_eq!(hours_factor(&odd, 2), Ok(444_488_890));
         let mut before = FACTOR_ONE_PPB;
@@ -611,23 +892,14 @@ mod tests {
             Err(MaterialCircuitError::EquipmentInvariant)
         );
         assert_eq!(
-            hours_factor(&range(0, 2_000), 1),
+            hours_factor(&range(0, 200), 1),
             Err(MaterialCircuitError::EquipmentInvariant)
-        );
-        assert_eq!(
-            machine_factor(&range(1_000, 10_000), 1),
-            Err(MaterialCircuitError::EquipmentInvariant)
-        );
-        assert_eq!(
-            machine_factor(&range(9_999, 1), MAX_MECHANIZATION_STEPS),
-            Err(MaterialCircuitError::Arithmetic),
-            "a factor that outgrows a u64 is refused"
         );
     }
 
     #[test]
     fn the_hours_floor_of_a_quarter_allows_thirteen_tenth_steps() {
-        let r = range(1_000, 2_000);
+        let r = range(1_000, 200);
         let quarter = 2_500 * 100_000;
         let last = (0..=MAX_MECHANIZATION_STEPS)
             .take_while(|&k| hours_factor(&r, k).expect("a factor") >= quarter)
@@ -639,10 +911,15 @@ mod tests {
 
     #[test]
     fn cohort_shares_sum_to_the_process_capacity() {
-        let r = range(1_000, 2_000);
         let cohorts = [(3, 1_000), (2, 5), (4, 0), (1, 6), (5, 17), (9, 1_000_000)];
-        for step in 0..=13 {
-            let rate = MachineRate::new(&machine(7, 300), Some(&r), step).expect("a rate");
+        for factor in [
+            FACTOR_ONE_PPB,
+            888_888_888,
+            790_123_456,
+            1_234_567_891,
+            3_000_000_001,
+        ] {
+            let rate = rate(7, 300, factor);
             let shares = rate.shares(&cohorts).expect("shares");
             assert_eq!(shares.len(), cohorts.len());
             let sum: u64 = shares.iter().sum();
@@ -663,8 +940,7 @@ mod tests {
 
     #[test]
     fn one_machine_of_one_batch_keeps_its_share_across_cohorts() {
-        let r = range(1_000, 2_000);
-        let rate = MachineRate::new(&machine(1, 50), Some(&r), 1).expect("a rate");
+        let rate = rate(1, 50, 888_888_888);
         // Each machine runs 0.888… batches: rounded each, three machines would run nothing.
         let cohorts = [(1, 50), (1, 50), (1, 50)];
         assert_eq!(rate.shares(&cohorts), Ok(vec![0, 1, 1]));
@@ -675,10 +951,14 @@ mod tests {
 
     #[test]
     fn units_for_is_the_least_fleet_that_runs_the_plan() {
-        let r = range(1_000, 2_000);
-        for (batches_per_unit, step) in [(1, 1), (7, 1), (7, 4), (12, 13), (1, 13)] {
-            let rate = MachineRate::new(&machine(batches_per_unit, u64::MAX), Some(&r), step)
-                .expect("a rate");
+        for (batches_per_unit, factor) in [
+            (1, 888_888_888),
+            (7, 888_888_888),
+            (7, 492_000_123),
+            (12, 77_000_000),
+            (1, 1_400_000_000),
+        ] {
+            let rate = rate(batches_per_unit, u64::MAX, factor);
             for b in 1..200 {
                 let n = rate.units_for(b).expect("units");
                 assert!(rate.capacity(&[(n, u64::MAX)]).expect("capacity") >= b);
@@ -686,24 +966,20 @@ mod tests {
             }
             assert_eq!(rate.units_for(0), Ok(0));
         }
-        let rate = MachineRate::new(&machine(1, 50), Some(&r), 1).expect("a rate");
         // ceil(8 × 10^9 / 888_888_888) = 10 machines for 8 batches.
-        assert_eq!(rate.units_for(8), Ok(10));
+        assert_eq!(rate(1, 50, 888_888_888).units_for(8), Ok(10));
         assert_eq!(
-            MachineRate::new(&machine(0, 50), Some(&r), 1)
-                .expect("a rate")
-                .units_for(1),
+            rate(0, 50, 888_888_888).units_for(1),
             Err(MaterialCircuitError::EquipmentInvariant)
         );
     }
 
     #[test]
     fn rescale_keeps_a_machine_s_life_in_periods() {
-        let r = range(1_000, 2_000);
         // A machine of 10 batches a period and 1,000 batches of service lives 100 periods.
-        let before = MachineRate::new(&machine(10, 1_000), Some(&r), 0).expect("a rate");
-        let after = MachineRate::new(&machine(10, 1_000), Some(&r), 1).expect("a rate");
-        let remaining = rescale(&r, 1_000, 0, 1).expect("rescaled");
+        let before = rate(10, 1_000, FACTOR_ONE_PPB);
+        let after = rate(10, 1_000, 888_888_888);
+        let remaining = rescale(1_000, FACTOR_ONE_PPB, 888_888_888).expect("rescaled");
         assert_eq!(remaining, 888);
         assert_eq!(
             after.service_per_unit(),
@@ -715,13 +991,16 @@ mod tests {
         assert_eq!(u128::from(remaining), hundred);
         assert_eq!(before.service_per_unit(), Ok(1_000));
         assert_eq!(
-            rescale(&r, 888, 1, 2),
+            rescale(888, 888_888_888, 790_123_456),
             Ok(789),
             "floor(888 × 790_123_456 / 888_888_888)"
         );
-        assert_eq!(after.service_per_unit().map(|s| s > 0), Ok(true));
-        let tiny = MachineRate::new(&machine(10, 1), Some(&r), 3).expect("a rate");
-        assert_eq!(tiny.service_per_unit(), Ok(1), "never under one batch");
+        assert_eq!(rescale(1, 0, 5), Err(MaterialCircuitError::Arithmetic));
+        assert_eq!(
+            rate(10, 1, 300_000_000).service_per_unit(),
+            Ok(1),
+            "never under one batch"
+        );
     }
 
     #[test]
@@ -757,5 +1036,159 @@ mod tests {
             ),
             Err(MaterialCircuitError::Arithmetic)
         );
+    }
+
+    /// A batch's labour and wear at wage `w` and machine price `p`, `h` hours and the cumulative factor `m` of a
+    /// machine of `service` batches at step 0: the cost (w·h·S0·m + p·10^9) / (S0·m), as numerator and
+    /// denominator.
+    fn unit_cost(w: i128, p: i128, h: u64, service: u64, m: u64) -> (i128, i128) {
+        let denominator = i128::from(service) * i128::from(m);
+        (
+            w * i128::from(h) * denominator + p * i128::from(FACTOR_ONE_PPB),
+            denominator,
+        )
+    }
+
+    /// Whether `a` is at least `share.0 / share.1` of `b`, both costs as (numerator, denominator).
+    fn at_least(a: (i128, i128), b: (i128, i128), share: (i128, i128)) -> bool {
+        a.0 * b.1 * share.1 >= share.0 * b.0 * a.1
+    }
+
+    /// $1,000 machines of 100 batches of service and 2 batches a period; a batch of 10 hours that a tenth's cut
+    /// takes to 9; a cut of 2% in what a unit costs.
+    fn reckoning(wage: i128, factor_ppb: u64) -> StepReckoning {
+        StepReckoning {
+            hours: [10, 9],
+            service: 100,
+            factor_ppb,
+            wage: Currency::from_micro_units(wage),
+            price: Currency::from_micro_units(1_000_000_000),
+        }
+    }
+
+    #[test]
+    fn the_derived_step_cuts_the_unit_cost_by_g_and_never_more() {
+        let r = range(1_000, 200);
+        // At $1 an hour labour and wear are $10 a batch each; at $10 labour is $100. From the catalog's factor and
+        // from one a step already took.
+        for (wage, factor) in [
+            (1_000_000, FACTOR_ONE_PPB),
+            (10_000_000, FACTOR_ONE_PPB),
+            (1_000_000, 943_396_226),
+            (10_000_000, 561_797_752),
+        ] {
+            let at = reckoning(wage, factor);
+            let m = next_machine_factor(&r, &at)
+                .expect("the arithmetic")
+                .expect("a step");
+            let p = at.price.micro_units();
+            let now = unit_cost(wage, p, 10, 100, factor);
+            let next = unit_cost(wage, p, 9, 100, m);
+            // The cut is at most g: the next cost is at least 98% of today's.
+            assert!(at_least(next, now, (9_800, 10_000)), "wage {wage}");
+            // One part per billion more would cut it by more than g.
+            let more = unit_cost(wage, p, 9, 100, m + 1);
+            assert!(!at_least(more, now, (9_800, 10_000)), "wage {wage}");
+            // So the cut is g to within a millionth of the cost: the next cost is at most 98.0001% of today's.
+            assert!(at_least(now, next, (1_000_000, 980_001)), "wage {wage}");
+            // 0 < e < 1: the step's own factor is under 1 / (1 − d) and above 0.
+            assert!(u128::from(m) * 9_000 < u128::from(factor) * 10_000);
+            assert!(m > 0);
+        }
+        // f = W / ((d − g) L + (1 − g) W): 10 / 10.6 at $1 and 10 / 17.8 at $10, rounded down.
+        let low = next_machine_factor(&r, &reckoning(1_000_000, FACTOR_ONE_PPB));
+        assert_eq!(low, Ok(Some(943_396_226)));
+        let high = next_machine_factor(&r, &reckoning(10_000_000, FACTOR_ONE_PPB));
+        assert_eq!(high, Ok(Some(561_797_752)));
+    }
+
+    #[test]
+    fn a_low_wage_gives_fewer_extra_machines_than_a_high_wage() {
+        let r = range(1_000, 200);
+        let factor = |wage| {
+            next_machine_factor(&r, &reckoning(wage, FACTOR_ONE_PPB))
+                .expect("the arithmetic")
+                .expect("a step")
+        };
+        let plan = 100;
+        let today = rate(2, 100, FACTOR_ONE_PPB).units_for(plan).expect("units");
+        let low = rate(2, 100, factor(1_000_000))
+            .units_for(plan)
+            .expect("units");
+        let high = rate(2, 100, factor(10_000_000))
+            .units_for(plan)
+            .expect("units");
+        assert_eq!((today, low, high), (50, 54, 90));
+        // The lower the wage, the milder the step: the factor rises as the wage falls.
+        let mut before = 0;
+        for wage in [100_000_000, 10_000_000, 3_000_000, 1_000_000, 100_000, 1] {
+            let now = factor(wage);
+            assert!(now > before, "wage {wage}");
+            before = now;
+        }
+        assert!(
+            before > FACTOR_ONE_PPB,
+            "a wage near nothing asks fewer machines than today"
+        );
+    }
+
+    #[test]
+    fn no_step_without_a_wage_or_a_price_or_a_factor_in_bounds() {
+        let r = range(1_000, 200);
+        let at = reckoning(1_000_000, FACTOR_ONE_PPB);
+        for refused in [
+            StepReckoning {
+                wage: Currency::from_micro_units(0),
+                ..at
+            },
+            StepReckoning {
+                price: Currency::from_micro_units(0),
+                ..at
+            },
+            // An hour that does not fall, against a machine so cheap that wear alone cannot give 2%.
+            StepReckoning {
+                hours: [1, 1],
+                price: Currency::from_micro_units(1_000_000),
+                ..at
+            },
+            // Labour so dear against a machine nearly free that halving the hours cuts far more than 2%: only a factor
+            // under one part per billion, e reaching 1, would hold the cut to 2%.
+            StepReckoning {
+                hours: [10, 5],
+                wage: Currency::from_micro_units(100_000_000),
+                price: Currency::from_micro_units(1),
+                ..at
+            },
+            StepReckoning {
+                wage: Currency::from_micro_units(i128::MAX / 2),
+                ..at
+            },
+        ] {
+            assert_eq!(next_machine_factor(&r, &refused), Ok(None), "{refused:?}");
+        }
+        assert_eq!(
+            next_machine_factor(&range(1_000, 0), &at),
+            Err(MaterialCircuitError::EquipmentInvariant)
+        );
+        // An hour that does not fall against a dear machine: the 2% comes from the machine running more batches.
+        let harder = StepReckoning {
+            hours: [1, 1],
+            ..at
+        };
+        let factor = next_machine_factor(&range(1_000, 200), &harder).expect("the arithmetic");
+        assert!(factor.is_some_and(|m| m > FACTOR_ONE_PPB));
+    }
+
+    #[test]
+    fn an_industry_s_unlock_share_is_rounded_up() {
+        let industry = |opening_units, unlock_share_bps| MechanizationIndustry {
+            definition_id: EquipmentDefinitionId::from_bytes([2; 32]),
+            opening_units,
+            unlock_share_bps,
+        };
+        assert_eq!(unlock_threshold(&industry(100, 1_000)), Ok(10));
+        assert_eq!(unlock_threshold(&industry(101, 1_000)), Ok(11));
+        assert_eq!(unlock_threshold(&industry(3, 1_000)), Ok(1));
+        assert_eq!(unlock_threshold(&industry(7, 10_000)), Ok(7));
     }
 }

@@ -200,11 +200,11 @@ impl Evidence {
                 }),
             price: reach.price,
         };
-        if let Some(cost) = super::mechanize::cost_of_step(catalog, position, &candidate)? {
+        if let Some((factor, cost)) = super::mechanize::step_of(catalog, position, &candidate)? {
             let left = self.surplus_left(costs, reach.site)?;
             if cost <= *left {
                 *left -= cost;
-                super::mechanize::record(position, process);
+                super::mechanize::record(position, process, factor);
             }
         }
         Ok(())
@@ -677,7 +677,7 @@ mod tests {
             installation_labor_unit_id: UnitId::from_bytes([2; 32]),
             installation_hours_per_unit: 1,
         };
-        MachineRate::new(&definition, None, 0).expect("a rate")
+        MachineRate::catalog(&definition)
     }
 
     /// A policy that replaces up to two machines and was written with two as the most.

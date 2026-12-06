@@ -29,7 +29,8 @@ pub const MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES: &[u8] = b"babylon.material-circui
 
 /// SHA-256 of the current language-neutral material circuit contract source.
 pub const MATERIAL_CIRCUIT_SOURCE_SHA256: [u8; 32] = [
-    227, 97, 21, 155, 2, 226, 247, 24, 210, 187, 118, 47, 172, 248, 22, 253, 146, 91, 123, 226, 240, 123, 66, 174, 36, 209, 145, 28, 90, 195, 114, 248,
+    41, 111, 98, 38, 146, 142, 243, 80, 19, 118, 231, 116, 0, 193, 204, 117, 224, 16, 113, 125, 42,
+    44, 180, 20, 109, 166, 194, 245, 125, 35, 202, 191,
 ];
 
 /// Published schema version of one canonical material-circuit state frame.
@@ -44,8 +45,8 @@ pub const MATERIAL_CIRCUIT_LIFECYCLE_PUBLIC_PROGRAMS_STATE_SCHEMA_VERSION: u16 =
 pub const MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION: u16 = 27;
 /// With a lifecycle book, the tail of the financial rows and the bills between businesses after it.
 pub const MATERIAL_CIRCUIT_LIFECYCLE_BILLS_STATE_SCHEMA_VERSION: u16 = 28;
-/// Each version from 22 to 26 with the rows of the processes' techniques (PER-388) as the frame's last tail: 22
-/// becomes 29.
+/// Each version from 22 to 26 with the rows of the processes' techniques and the industries' frontiers (PER-388)
+/// as the frame's last tail: 22 becomes 29.
 pub const MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 29;
 /// 24 with the techniques' rows.
 pub const MATERIAL_CIRCUIT_LIFECYCLE_TECHNIQUES_STATE_SCHEMA_VERSION: u16 = 30;
@@ -63,7 +64,10 @@ fn state_version(state: &MaterialCircuitState) -> u16 {
         lifecycle: state.household_lifecycle().is_some(),
         programs: bills || state.has_public_program_extension(),
         bills,
-        techniques: !state.capacity_reservations.equipment.techniques.is_empty(),
+        techniques: {
+            let position = &state.capacity_reservations.equipment;
+            !position.techniques.is_empty() || !position.frontiers.is_empty()
+        },
     })
 }
 
@@ -649,26 +653,32 @@ fn encode_canonical_state(
     append_maintenance_service(&mut output, canonical.maintenance_service);
     capacity::append(&mut output, &canonical.capacity_reservations)?;
     accounting::append(&mut output, &canonical.accounting)?;
-    append_techniques(
-        &mut output,
-        &canonical.capacity_reservations.equipment.techniques,
-    )?;
+    append_techniques(&mut output, &canonical.capacity_reservations.equipment)?;
     Ok(output)
 }
 
-/// The rows of the processes' techniques as the frame's last tail, only where there are any (PER-388): the count
-/// as u32, then each row's process, step as u16 and pending as u8.
+/// The rows of the processes' techniques and the industries' frontiers as the frame's last tail, only where there
+/// are any (PER-388): the count of techniques as u32, then each row's process, step as u16, pending as u8, machine
+/// factor as u64 and pending machine factor as u64; then the count of frontiers as u32 and each row's definition,
+/// open steps as u16 and machines built since the last opening as u64.
 fn append_techniques(
     output: &mut Vec<u8>,
-    rows: &[crate::ProcessTechnique],
+    position: &crate::EquipmentPosition,
 ) -> Result<(), MaterialCircuitError> {
-    if rows.is_empty() {
+    if position.techniques.is_empty() && position.frontiers.is_empty() {
         return Ok(());
     }
-    append_rows(output, rows, |b, row| {
+    append_rows(output, &position.techniques, |b, row| {
         b.extend_from_slice(&row.process_id.as_bytes());
         b.extend_from_slice(&row.step.to_be_bytes());
         b.push(u8::from(row.pending));
+        b.extend_from_slice(&row.machine_factor_ppb.to_be_bytes());
+        b.extend_from_slice(&row.pending_machine_factor_ppb.to_be_bytes());
+    })?;
+    append_rows(output, &position.frontiers, |b, row| {
+        b.extend_from_slice(&row.definition_id.as_bytes());
+        b.extend_from_slice(&row.open_steps.to_be_bytes());
+        b.extend_from_slice(&row.built_since_open.to_be_bytes());
     })
 }
 
@@ -684,6 +694,20 @@ fn decode_techniques(
                 1 => true,
                 _ => return Err(MaterialCircuitError::WireEnum),
             },
+            machine_factor_ppb: bytes.u64()?,
+            pending_machine_factor_ppb: bytes.u64()?,
+        })
+    })
+}
+
+fn decode_frontiers(
+    cursor: &mut Cursor<'_>,
+) -> Result<Vec<crate::IndustryFrontier>, MaterialCircuitError> {
+    decode_rows(cursor, |bytes| {
+        Ok(crate::IndustryFrontier {
+            definition_id: crate::EquipmentDefinitionId::from_bytes(bytes.array()?),
+            open_steps: bytes.u16()?,
+            built_since_open: bytes.u64()?,
         })
     })
 }
@@ -786,6 +810,7 @@ pub fn decode_material_circuit_state_for_encoding(
     };
     if techniques {
         state.capacity_reservations.equipment.techniques = decode_techniques(&mut cursor)?;
+        state.capacity_reservations.equipment.frontiers = decode_frontiers(&mut cursor)?;
     }
     cursor.finish()?;
     if state_version(&state) != version {

@@ -59,7 +59,7 @@ impl ProductiveEquipment {
         period: u64,
     ) -> Result<Vec<InstalledProcessCapacity>> {
         self.capacities_at(cohorts, period, |_, definition| {
-            MachineRate::new(definition, None, 0)
+            Ok(MachineRate::catalog(definition))
         })
     }
 

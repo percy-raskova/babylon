@@ -58,7 +58,7 @@ pub(crate) fn canonicalize_position(reservations: &mut CapacityReservations) {
         .equipment
         .pending
         .sort_by_key(|r| (r.process_id, r.id));
-    crate::technique::canonicalize(&mut reservations.equipment.techniques);
+    crate::technique::canonicalize(&mut reservations.equipment);
     reservations
         .future
         .sort_by_key(|r| (r.departure_period, r.corridor_id));

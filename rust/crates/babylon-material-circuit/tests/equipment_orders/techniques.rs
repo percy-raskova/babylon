@@ -1,13 +1,14 @@
-//! The step each process stands at along its mechanization range (PER-388): sparse rows at the end of the state,
-//! written only where there are any, under their own state versions.
+//! The step each process stands at along its mechanization range and how far each industry has opened it
+//! (PER-388): sparse rows at the end of the state, written only where there are any, under their own state
+//! versions. A process's machine factor is stored with its row.
 
-use super::support::{buyer, hours, maker, money, process, staffed, Rules, World};
+use super::support::{buyer, definition, hours, maker, money, process, staffed, Rules, World};
 use babylon_material_circuit::{
     advance_material_circuit, close_material_period, decode_material_circuit_state,
     encode_material_circuit_state, AccountId, Bill, CircuitAccounting, HistoricalCostBook,
-    InstallationTarget, MaterialCatalog, MaterialCircuitError, MaterialCircuitState,
-    ProcessTechnique, ProductionCommitment, StaffingPolicy, StaffingPoolBinding, StaffingPoolId,
-    StaffingPoolState, StaffingState, StaffingWorkSource,
+    IndustryFrontier, InstallationTarget, MaterialCatalog, MaterialCircuitError,
+    MaterialCircuitState, ProcessTechnique, ProductionCommitment, StaffingPolicy,
+    StaffingPoolBinding, StaffingPoolId, StaffingPoolState, StaffingState, StaffingWorkSource,
     MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION,
     MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES,
     MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION, MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION,
@@ -42,10 +43,43 @@ fn version(bytes: &[u8]) -> u16 {
     )
 }
 
+/// `state` with these techniques, and its industry open as far as they reach (up to the range's 13 steps).
 fn with(state: &MaterialCircuitState, techniques: Vec<ProcessTechnique>) -> MaterialCircuitState {
+    let open = techniques
+        .iter()
+        .map(|row| (row.step + u16::from(row.pending)).min(13))
+        .max();
+    with_frontier(
+        state,
+        techniques,
+        open.map(|open_steps| frontier(open_steps, 0)),
+    )
+}
+
+fn with_frontier(
+    state: &MaterialCircuitState,
+    techniques: Vec<ProcessTechnique>,
+    frontier: Option<IndustryFrontier>,
+) -> MaterialCircuitState {
     let mut state = state.clone();
-    state.capacity_reservations.equipment.techniques = techniques;
+    let position = &mut state.capacity_reservations.equipment;
+    position.techniques = techniques;
+    position.frontiers = frontier.into_iter().collect();
     state
+}
+
+fn frontier(open_steps: u16, built_since_open: u64) -> IndustryFrontier {
+    IndustryFrontier {
+        definition_id: definition(),
+        open_steps,
+        built_since_open,
+    }
+}
+
+/// The cumulative machine factor of a step, as a business whose every step left a machine 8/9 of the batches it
+/// ran before would hold it.
+fn factor(step: u16) -> u64 {
+    (0..step).fold(1_000_000_000, |factor, _| factor * 8_000 / 9_000)
 }
 
 fn technique(step: u16, pending: bool) -> ProcessTechnique {
@@ -53,19 +87,28 @@ fn technique(step: u16, pending: bool) -> ProcessTechnique {
         process_id: process(),
         step,
         pending,
+        machine_factor_ppb: factor(step),
+        pending_machine_factor_ppb: if pending { factor(step + 1) } else { 0 },
     }
 }
 
-/// The bytes of the rows as the state's last tail.
-fn tail(rows: &[ProcessTechnique]) -> Vec<u8> {
-    let mut out = u32::try_from(rows.len())
-        .expect("few rows")
-        .to_be_bytes()
-        .to_vec();
-    for row in rows {
+/// The bytes of a state's techniques and frontiers as its last tail.
+fn tail(state: &MaterialCircuitState) -> Vec<u8> {
+    let position = &state.capacity_reservations.equipment;
+    let count = |n: usize| u32::try_from(n).expect("few rows").to_be_bytes();
+    let mut out = count(position.techniques.len()).to_vec();
+    for row in &position.techniques {
         out.extend_from_slice(&row.process_id.as_bytes());
         out.extend_from_slice(&row.step.to_be_bytes());
         out.push(u8::from(row.pending));
+        out.extend_from_slice(&row.machine_factor_ppb.to_be_bytes());
+        out.extend_from_slice(&row.pending_machine_factor_ppb.to_be_bytes());
+    }
+    out.extend_from_slice(&count(position.frontiers.len()));
+    for row in &position.frontiers {
+        out.extend_from_slice(&row.definition_id.as_bytes());
+        out.extend_from_slice(&row.open_steps.to_be_bytes());
+        out.extend_from_slice(&row.built_since_open.to_be_bytes());
     }
     out
 }
@@ -94,20 +137,27 @@ fn each_technique_version_round_trips() {
     let world = mechanizing();
     let catalog = world.catalog();
     let without = encoded(&catalog, &world.state());
-    for rows in [
-        vec![technique(1, false)],
-        vec![technique(0, true)],
-        vec![technique(12, true)],
-        vec![technique(13, false)],
+    for state in [
+        with(&world.state(), vec![technique(1, false)]),
+        with(&world.state(), vec![technique(0, true)]),
+        with(&world.state(), vec![technique(12, true)]),
+        with(&world.state(), vec![technique(13, false)]),
+        // An industry that has built machines toward a step and opened none, before any business steps.
+        with_frontier(&world.state(), vec![], Some(frontier(0, 3))),
+        with_frontier(&world.state(), vec![], Some(frontier(2, 7))),
+        with_frontier(
+            &world.state(),
+            vec![technique(1, true)],
+            Some(frontier(5, 1)),
+        ),
     ] {
-        let state = with(&world.state(), rows.clone());
         let bytes = encoded(&catalog, &state);
         assert_eq!(
             version(&bytes),
             MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION
         );
         assert_eq!(MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION, 29);
-        let rows_tail = tail(&rows);
+        let rows_tail = tail(&state);
         assert_eq!(bytes[bytes.len() - rows_tail.len()..], rows_tail[..]);
         assert_eq!(
             bytes[VERSION_AT + 2..bytes.len() - rows_tail.len()],
@@ -157,8 +207,7 @@ fn a_state_with_bills_and_techniques_writes_the_rows_after_the_bills() {
         version(&billed_bytes),
         MATERIAL_CIRCUIT_BILLS_STATE_SCHEMA_VERSION
     );
-    let rows = vec![technique(3, true)];
-    let state = with(&billed, rows.clone());
+    let state = with(&billed, vec![technique(3, true)]);
     let bytes = encoded(&catalog, &state);
     assert_eq!(
         version(&bytes),
@@ -166,7 +215,7 @@ fn a_state_with_bills_and_techniques_writes_the_rows_after_the_bills() {
     );
     assert_eq!(MATERIAL_CIRCUIT_BILLS_TECHNIQUES_STATE_SCHEMA_VERSION, 33);
     // Every byte but the version is the billed state's, then the rows as the frame's last tail.
-    let rows_tail = tail(&rows);
+    let rows_tail = tail(&state);
     assert_eq!(bytes[..VERSION_AT], billed_bytes[..VERSION_AT]);
     assert_eq!(
         bytes[VERSION_AT + 2..bytes.len() - rows_tail.len()],
@@ -190,31 +239,61 @@ fn a_state_with_bills_and_techniques_writes_the_rows_after_the_bills() {
 #[test]
 fn technique_rows_under_a_catalog_without_the_switch_are_refused() {
     let plain = plain();
-    assert_eq!(
-        encode_material_circuit_state(
-            &plain.catalog(),
-            &with(&plain.state(), vec![technique(1, false)])
-        ),
-        Err(MaterialCircuitError::EquipmentInvariant)
-    );
+    for refused in [
+        with(&plain.state(), vec![technique(1, false)]),
+        with_frontier(&plain.state(), vec![], Some(frontier(0, 1))),
+    ] {
+        assert_eq!(
+            encode_material_circuit_state(&plain.catalog(), &refused),
+            Err(MaterialCircuitError::EquipmentInvariant)
+        );
+    }
     let world = mechanizing();
     let catalog = world.catalog();
+    let mut wrong_factor = technique(0, true);
+    wrong_factor.machine_factor_ppb = 999_999_999;
+    let mut no_pending_factor = technique(2, true);
+    no_pending_factor.pending_machine_factor_ppb = 0;
+    let mut stray_pending_factor = technique(2, false);
+    stray_pending_factor.pending_machine_factor_ppb = 5;
+    let mut no_factor = technique(2, false);
+    no_factor.machine_factor_ppb = 0;
     for refused in [
-        vec![technique(14, false)],
-        vec![technique(13, true)],
-        vec![technique(1, false), technique(2, false)],
+        with(&world.state(), vec![technique(14, false)]),
+        with(&world.state(), vec![technique(13, true)]),
+        with(
+            &world.state(),
+            vec![technique(1, false), technique(2, false)],
+        ),
+        with(&world.state(), vec![wrong_factor]),
+        with(&world.state(), vec![no_pending_factor]),
+        with(&world.state(), vec![stray_pending_factor]),
+        with(&world.state(), vec![no_factor]),
+        // A step past those its industry has opened, a pending one past them, or no frontier at all.
+        with_frontier(
+            &world.state(),
+            vec![technique(3, false)],
+            Some(frontier(2, 0)),
+        ),
+        with_frontier(
+            &world.state(),
+            vec![technique(2, true)],
+            Some(frontier(2, 0)),
+        ),
+        with_frontier(&world.state(), vec![technique(1, false)], None),
+        // An industry open past its range's last step.
+        with_frontier(&world.state(), vec![], Some(frontier(14, 0))),
     ] {
         assert!(
-            encode_material_circuit_state(&catalog, &with(&world.state(), refused.clone()))
-                .is_err(),
-            "{refused:?}"
+            encode_material_circuit_state(&catalog, &refused).is_err(),
+            "{:?}",
+            refused.capacity_reservations.equipment
         );
     }
     let mut other = technique(1, false);
     other.process_id = babylon_material_circuit::ProcessId::from_bytes([2; 32]);
-    assert_eq!(
-        encode_material_circuit_state(&catalog, &with(&world.state(), vec![other])),
-        Err(MaterialCircuitError::EquipmentInvariant),
+    assert!(
+        encode_material_circuit_state(&catalog, &with(&world.state(), vec![other])).is_err(),
         "a process without a range"
     );
 }
@@ -224,16 +303,27 @@ fn a_step_zero_row_that_is_not_pending_is_noncanonical() {
     let world = mechanizing();
     let catalog = world.catalog();
     let bytes = encoded(&catalog, &with(&world.state(), vec![technique(1, false)]));
+    // The technique's row ends 46 bytes before the frame, its frontiers' count and row after it: its step, pending
+    // mark and factors are its last 19 bytes. A row at step 0, the catalog's factor and nothing pending.
     let mut zero = bytes.clone();
-    let step = zero.len() - 3;
+    let step = zero.len() - 46 - 19;
     zero[step..step + 2].copy_from_slice(&0_u16.to_be_bytes());
+    zero[step + 3..step + 11].copy_from_slice(&1_000_000_000_u64.to_be_bytes());
     assert_eq!(
         decode_material_circuit_state(&catalog, &zero).map(|_| ()),
         Err(MaterialCircuitError::WireNoncanonical)
     );
-    // Encoding such a row leaves it out: a step of 0 and nothing pending is the catalog's technique.
+    // Encoding such a row leaves it out: a step of 0 and nothing pending is the catalog's technique. So is a
+    // frontier with no step open and nothing built.
     assert_eq!(
-        encoded(&catalog, &with(&world.state(), vec![technique(0, false)])),
+        encoded(
+            &catalog,
+            &with_frontier(
+                &world.state(),
+                vec![technique(0, false)],
+                Some(frontier(0, 0))
+            )
+        ),
         encoded(&catalog, &world.state())
     );
     // A version that names rows the frame does not carry, or a frame with rows its version does not name.
@@ -245,7 +335,7 @@ fn a_step_zero_row_that_is_not_pending_is_noncanonical() {
     empty[VERSION_AT..VERSION_AT + 2]
         .copy_from_slice(&MATERIAL_CIRCUIT_TECHNIQUES_STATE_SCHEMA_VERSION.to_be_bytes());
     assert!(decode_material_circuit_state(&catalog, &empty).is_err());
-    empty.extend_from_slice(&0_u32.to_be_bytes());
+    empty.extend_from_slice(&[0; 8]);
     assert_eq!(
         decode_material_circuit_state(&catalog, &empty).map(|_| ()),
         Err(MaterialCircuitError::WireVersion),

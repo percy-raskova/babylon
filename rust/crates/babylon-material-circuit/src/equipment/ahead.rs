@@ -97,7 +97,7 @@ mod tests {
             installation_labor_unit_id: UnitId::from_bytes([2; 32]),
             installation_hours_per_unit: 1,
         };
-        MachineRate::new(&definition, None, 0).expect("a rate")
+        MachineRate::catalog(&definition)
     }
 
     fn cohort(

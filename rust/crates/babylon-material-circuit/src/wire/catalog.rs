@@ -122,12 +122,14 @@ const WORKPLACES_FIRST_CATALOG_SCHEMA_VERSION: u16 = 39;
 const AHEAD_CATALOG_SCHEMA_VERSION: u16 = 36;
 
 /// `mechanize_on_reinvest`: a market policy that sets the switch writes this version after every flag version
-/// (36 to 39) and before every other version, then every byte the same catalog writes without it, then its mechanization ranges as the
-/// very last tail.
+/// (36 to 39) and before every other version, then every byte the same catalog writes without it, then its
+/// mechanization ranges and industries as the very last tail.
 const MECHANIZATION_CATALOG_SCHEMA_VERSION: u16 = 40;
 
-/// The bytes of a market policy's mechanization ranges, written last where its switch is set: the count of ranges
-/// as u32, then each range's process, hours cut, workers-per-machine cut and last step, in process order.
+/// The bytes of a market policy's mechanization ranges and industries, written last where its switch is set: the
+/// count of ranges as u32, then each range's process, hours cut, cost cut and last step, in process order; then the
+/// count of industries as u32 and each industry's definition, opening fleet as u64 and unlock share as u16, in
+/// definition order.
 fn append_mechanization(
     out: &mut Vec<u8>,
     catalog: &MaterialCatalogDefinition,
@@ -146,8 +148,18 @@ fn append_mechanization(
         |b, row| {
             b.extend_from_slice(&row.process_id.as_bytes());
             b.extend_from_slice(&row.hours_cut_bps.to_be_bytes());
-            b.extend_from_slice(&row.workers_per_machine_cut_bps.to_be_bytes());
+            b.extend_from_slice(&row.cost_cut_bps.to_be_bytes());
             b.extend_from_slice(&row.max_steps.to_be_bytes());
+        },
+    )?;
+    super::state::append_bounded_rows(
+        out,
+        &policy.mechanization_industries,
+        crate::MAX_MATERIAL_CIRCUIT_ROWS,
+        |b, row| {
+            b.extend_from_slice(&row.definition_id.as_bytes());
+            b.extend_from_slice(&row.opening_units.to_be_bytes());
+            b.extend_from_slice(&row.unlock_share_bps.to_be_bytes());
         },
     )
 }

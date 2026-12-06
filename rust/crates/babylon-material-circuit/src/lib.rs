@@ -122,7 +122,9 @@ pub use staffing::{
     StaffingPoolId, StaffingPoolState, StaffingReceipt, StaffingState, StaffingTransition,
     StaffingWorkRequest, StaffingWorkSource, MAX_STAFFING_MEMBERS,
 };
-pub use technique::{MechanizationRange, ProcessTechnique};
+pub use technique::{
+    IndustryFrontier, MechanizationIndustry, MechanizationRange, ProcessTechnique,
+};
 pub use valuation::{
     CapitalAccount, CompanyBasisAsset, CompanyBasisMovement, CompanySale, EquityCarryingValue,
     FreightCarryingValue, HistoricalCostBook, HistoricalCostSnapshot, IncomeReceipt,

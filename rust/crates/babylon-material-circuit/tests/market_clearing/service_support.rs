@@ -465,6 +465,7 @@ impl ServiceFixture {
                     equipment_ordered_ahead: false,
                     mechanize_on_reinvest: false,
                     mechanization: Vec::new(),
+                    mechanization_industries: Vec::new(),
                     services_follow_hours_worked: false,
                     services_serve_workplaces_first: self.workplaces_first,
                     bills_between_businesses: false,

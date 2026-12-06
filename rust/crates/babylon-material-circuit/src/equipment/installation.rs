@@ -233,10 +233,13 @@ pub(crate) fn install(
         if p.remaining_hours == 0 {
             let rate = crate::technique::rate(catalog, &position, p.process_id, d)?;
             finish_project(&mut position, &p, &rate, next, costs)?;
+            // Every machine installed, new or a replacement, counts toward its industry's next step (PER-388).
+            crate::technique::count_built(catalog, &mut position, d.id, p.units)?;
         } else {
             position.pending.push(p);
         }
     }
+    crate::technique::open_steps(catalog, &mut position)?;
     super::canonicalize_position(&mut position);
     *super::position_mut(state) = position;
     inventory::publish_inventory(state, inventory);

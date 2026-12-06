@@ -314,6 +314,7 @@ impl Restock {
                     equipment_ordered_ahead: false,
                     mechanize_on_reinvest: false,
                     mechanization: Vec::new(),
+                    mechanization_industries: Vec::new(),
                     services_follow_hours_worked: false,
                     services_serve_workplaces_first: false,
                     bills_between_businesses: self.bills,

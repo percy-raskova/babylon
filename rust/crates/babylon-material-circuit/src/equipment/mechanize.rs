@@ -1,15 +1,17 @@
 //! Mechanization on reinvestment (PER-388): where the market policy sets `mechanize_on_reinvest`, a business may
 //! take its process one step along its range out of its realized surplus.
 //!
-//! The purchase decision considers a step for each process with a range that is not already stepping and is
-//! short of its range's last step, whether or not it stands at its equipment's bound: the step is taken where it
-//! lowers what a unit costs at the site's wage and the machine's price, and the site's surplus left pays for the
-//! machines the plan needs at the step beyond those the process holds installed. The step is paid before the surplus reaches for more machines.
-//! It is recorded pending and does not change the recipe: the purchase and installation targets aim at the step's
-//! machines. At a later close, before any decision, a pending step takes effect once the process's installed
-//! machines at the step run its standing plan: the step advances by one and each cohort's service is rescaled so
-//! its life in periods is unchanged. The released hours leave through the plan of the next period. Every number
-//! is whole.
+//! The purchase decision considers a step for each process with a range that is not already stepping, is short
+//! of its range's last step and stands under the steps its industry has opened, whether or not it stands at its
+//! equipment's bound. The step's machine factor is worked out from the site's wage and the machine's price so the
+//! step cuts what a unit costs by the range's cost cut (`technique::next_machine_factor`); it is taken where it
+//! still pays (`technique::step_pays`) and the site's surplus left pays for the machines the plan needs at the step
+//! beyond those the process holds installed. The step is paid before the surplus reaches for more machines.
+//! It is recorded pending with its factor and does not change the recipe: the purchase and installation targets
+//! aim at the step's machines. At a later close, before any decision, a pending step takes effect once the
+//! process's installed machines at the step run its standing plan: the step advances by one, its factor becomes
+//! the process's, and each cohort's service is rescaled so its life in periods is unchanged. The released hours
+//! leave through the plan of the next period. Every number is whole.
 
 use std::collections::BTreeMap;
 
@@ -61,22 +63,23 @@ pub(crate) fn take_effect(
             continue;
         }
         let (_, definition) = content.definition(row.process_id)?;
-        let range = technique::range_of(catalog, row.process_id)
-            .ok_or(MaterialCircuitError::EquipmentInvariant)?;
+        if technique::range_of(catalog, row.process_id).is_none() {
+            return Err(MaterialCircuitError::EquipmentInvariant);
+        }
+        let (from, to) = (row.machine_factor_ppb, row.pending_machine_factor_ppb);
         let next = row
             .step
             .checked_add(1)
             .ok_or(MaterialCircuitError::Arithmetic)?;
         let span = super::cohorts_for(&position.cohorts, row.process_id);
-        let rescale = |remaining: u64| -> Result<u64> {
-            Ok(technique::rescale(range, remaining, row.step, next)?.max(1))
-        };
+        let rescale =
+            |remaining: u64| -> Result<u64> { Ok(technique::rescale(remaining, from, to)?.max(1)) };
         let installed = position.cohorts[span.clone()]
             .iter()
             .filter(|cohort| cohort.remaining_service_batches > 0)
             .map(|cohort| Ok((cohort.units, rescale(cohort.remaining_service_batches)?)))
             .collect::<Result<Vec<_>>>()?;
-        let runs = MachineRate::new(definition, Some(range), next)?.capacity(&installed)?;
+        let runs = MachineRate::new(definition, to)?.capacity(&installed)?;
         if runs < plans.get(&row.process_id).copied().unwrap_or(0) {
             continue;
         }
@@ -88,6 +91,8 @@ pub(crate) fn take_effect(
         position.techniques[index] = ProcessTechnique {
             step: next,
             pending: false,
+            machine_factor_ppb: to,
+            pending_machine_factor_ppb: 0,
             ..row
         };
     }
@@ -108,18 +113,20 @@ pub(super) struct Candidate<'a> {
     pub(super) price: Option<Currency>,
 }
 
-/// What the step one on from where a process stands costs in machines, where the process may take it and it
-/// pays: the machines its plan needs at the step beyond those it holds installed, at the machine's price. A
-/// business with idle machines that run the plan at the step buys none. `None` for a process with no range, a
-/// step pending or at its last step, no wage or price, or a step that does not lower what a unit costs.
+/// The step one on from where a process stands, where the process may take it and it pays: its cumulative machine
+/// factor, worked out from the site's wage and the machine's price, and what it costs in machines, those the plan
+/// needs at the step beyond those the process holds installed, at the machine's price. A business with idle
+/// machines that run the plan at the step buys none. `None` for a process with no range, a step pending or at its
+/// last step, a step its industry has not opened, no labour row, wage or price, a step whose factor cannot be
+/// worked out, or one that does not lower what a unit costs.
 ///
 /// # Errors
 /// `Arithmetic` on overflow; what the range's arithmetic refuses.
-pub(super) fn cost_of_step(
+pub(super) fn step_of(
     catalog: &MaterialCatalog,
     position: &EquipmentPosition,
     candidate: &Candidate<'_>,
-) -> Result<Option<i128>> {
+) -> Result<Option<(u64, i128)>> {
     let Some(range) = technique::range_of(catalog, candidate.process) else {
         return Ok(None);
     };
@@ -127,7 +134,10 @@ pub(super) fn cost_of_step(
     let (Some(wage), Some(price)) = (candidate.wage, candidate.price) else {
         return Ok(None);
     };
-    if row.pending || row.step >= range.max_steps {
+    if row.pending
+        || row.step >= range.max_steps
+        || row.step >= technique::frontier(position, candidate.definition.id).open_steps
+    {
         return Ok(None);
     }
     let Ok(labour) = catalog
@@ -141,15 +151,30 @@ pub(super) fn cost_of_step(
         .step
         .checked_add(1)
         .ok_or(MaterialCircuitError::Arithmetic)?;
-    let now = MachineRate::new(candidate.definition, Some(range), row.step)?;
-    let then = MachineRate::new(candidate.definition, Some(range), next)?;
+    let hours = [
+        technique::hours(range, base, row.step)?,
+        technique::hours(range, base, next)?,
+    ];
+    let wage = Currency::from_micro_units(wage);
+    let Some(factor) = technique::next_machine_factor(
+        range,
+        &technique::StepReckoning {
+            hours,
+            service: candidate.definition.service_batches_per_unit,
+            factor_ppb: row.machine_factor_ppb,
+            wage,
+            price,
+        },
+    )?
+    else {
+        return Ok(None);
+    };
+    let now = MachineRate::new(candidate.definition, row.machine_factor_ppb)?;
+    let then = MachineRate::new(candidate.definition, factor)?;
     if !technique::step_pays(
-        Currency::from_micro_units(wage),
+        wage,
         price,
-        [
-            technique::hours(range, base, row.step)?,
-            technique::hours(range, base, next)?,
-        ],
+        hours,
         [now.service_per_unit()?, then.service_per_unit()?],
     )? {
         return Ok(None);
@@ -159,23 +184,30 @@ pub(super) fn cost_of_step(
         .saturating_sub(candidate.installed);
     i128::from(extra)
         .checked_mul(price.micro_units().max(0))
-        .map(Some)
+        .map(|cost| Some((factor, cost)))
         .ok_or(MaterialCircuitError::Arithmetic)
 }
 
-/// A step decided for a process: pending, one on from the step it stands at.
-pub(super) fn record(position: &mut EquipmentPosition, process: ProcessId) {
+/// A step decided for a process: pending at the cumulative machine factor `factor`, one on from the step it stands
+/// at.
+pub(super) fn record(position: &mut EquipmentPosition, process: ProcessId, factor: u64) {
     match position
         .techniques
         .binary_search_by_key(&process, |row| row.process_id)
     {
-        Ok(index) => position.techniques[index].pending = true,
+        Ok(index) => {
+            let row = &mut position.techniques[index];
+            row.pending = true;
+            row.pending_machine_factor_ppb = factor;
+        }
         Err(index) => position.techniques.insert(
             index,
             ProcessTechnique {
                 process_id: process,
                 step: 0,
                 pending: true,
+                machine_factor_ppb: technique::FACTOR_ONE_PPB,
+                pending_machine_factor_ppb: factor,
             },
         ),
     }

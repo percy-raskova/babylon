@@ -12,12 +12,13 @@ use babylon_material_circuit::{
     InstallationTarget, InstalledEquipmentCohort, InstitutionLocation, InventoryRow,
     InvestmentPolicy, LaborCapacityRow, LaborCoefficient, LaborCompensation, LogisticsNodeId,
     MarketClearingPolicy, MaterialCatalog, MaterialCatalogDefinition, MaterialCircuitState,
-    MechanizationRange, MemberLaborCapacityRow, MonetaryBook, MonetaryCircuit, OwnershipClaim,
-    PricePolicy, ProcessId, ProcessOutput, ProductionDemandPolicy, ProductiveEquipment,
-    PublicAccountId, PublicAllocation, PublicBudget, PublicSpendingRule, PublicTransferTreatment,
-    RecurringEconomy, RollingCapacitySupply, RollingProcessSupply, RouteId, RouteStage,
-    RouteStageCapacity, SellerOffer, SharedCapacitySupply, SiteId, SiteLogisticsNode,
-    StaffingMemberId, StockCarryingValue, SupplierRoute, SupplierTransport, UnitId,
+    MechanizationIndustry, MechanizationRange, MemberLaborCapacityRow, MonetaryBook,
+    MonetaryCircuit, OwnershipClaim, PricePolicy, ProcessId, ProcessOutput, ProductionDemandPolicy,
+    ProductiveEquipment, PublicAccountId, PublicAllocation, PublicBudget, PublicSpendingRule,
+    PublicTransferTreatment, RecurringEconomy, RollingCapacitySupply, RollingProcessSupply,
+    RouteId, RouteStage, RouteStageCapacity, SellerOffer, SharedCapacitySupply, SiteId,
+    SiteLogisticsNode, StaffingMemberId, StockCarryingValue, SupplierRoute, SupplierTransport,
+    UnitId,
 };
 
 pub fn money(micros: i128) -> Currency {
@@ -69,7 +70,7 @@ fn owner() -> AccountId {
     AccountId::Household(household())
 }
 
-fn definition() -> EquipmentDefinitionId {
+pub fn definition() -> EquipmentDefinitionId {
     EquipmentDefinitionId::from_bytes([1; 32])
 }
 
@@ -102,13 +103,13 @@ pub struct Rules {
     pub mechanize: bool,
 }
 
-/// The buyer's process's mechanization range where `Rules::mechanize` is set: steps of a tenth of the hours and
-/// a fifth of the workers a machine needs, up to 13.
+/// The buyer's process's mechanization range where `Rules::mechanize` is set: steps of a tenth of the hours, each
+/// set to cut what a unit costs by 2%, up to 13.
 pub fn mechanization_range() -> MechanizationRange {
     MechanizationRange {
         process_id: process(),
         hours_cut_bps: 1_000,
-        workers_per_machine_cut_bps: 2_000,
+        cost_cut_bps: 200,
         max_steps: 13,
     }
 }
@@ -157,6 +158,9 @@ pub struct World {
     /// What the buyer's installation policy aims at, and the hours a machine takes to install.
     pub installation: InstallationTarget,
     pub installation_hours: u64,
+    /// The machines of the buyer's industry at the opening, where it mechanizes: it opens a step each time it has
+    /// built a tenth of them, rounded up.
+    pub opening_units: u64,
 }
 
 impl World {
@@ -187,6 +191,7 @@ impl World {
             machines_on_hand: 0,
             installation: InstallationTarget::FixedUnits(0),
             installation_hours: 3,
+            opening_units: 10,
         }
     }
 
@@ -266,6 +271,15 @@ impl World {
             mechanize_on_reinvest: self.rules.mechanize,
             mechanization: if self.rules.mechanize {
                 vec![mechanization_range()]
+            } else {
+                Vec::new()
+            },
+            mechanization_industries: if self.rules.mechanize {
+                vec![MechanizationIndustry {
+                    definition_id: definition(),
+                    opening_units: self.opening_units,
+                    unlock_share_bps: 1_000,
+                }]
             } else {
                 Vec::new()
             },
@@ -668,8 +682,7 @@ impl World {
             capacity_reservations: CapacityReservations {
                 equipment: EquipmentPosition {
                     cohorts: installed.into_iter().collect(),
-                    pending: vec![],
-                    techniques: vec![],
+                    ..EquipmentPosition::default()
                 },
                 future: vec![],
             },

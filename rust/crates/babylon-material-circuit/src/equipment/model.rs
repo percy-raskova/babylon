@@ -100,9 +100,13 @@ pub struct EquipmentPosition {
     /// The step of each process off its catalog technique (PER-388), in process order: only a step above 0 or a
     /// step pending. Empty without mechanization.
     pub techniques: Vec<crate::ProcessTechnique>,
+    /// How far each industry has opened its mechanization range (PER-388), in definition order: only an industry
+    /// with a step open or machines built toward one. Empty without mechanization.
+    pub frontiers: Vec<crate::IndustryFrontier>,
 }
 
-/// The techniques are shown only where there are any, so a position without mechanization reads as before.
+/// The techniques and frontiers are shown only where there are any, so a position without mechanization reads as
+/// before.
 impl std::fmt::Debug for EquipmentPosition {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut out = f.debug_struct("EquipmentPosition");
@@ -110,6 +114,9 @@ impl std::fmt::Debug for EquipmentPosition {
             .field("pending", &self.pending);
         if !self.techniques.is_empty() {
             out.field("techniques", &self.techniques);
+        }
+        if !self.frontiers.is_empty() {
+            out.field("frontiers", &self.frontiers);
         }
         out.finish()
     }

@@ -21,35 +21,37 @@ pub(crate) fn refused(error: MaterialCircuitError) -> RecordedLaborError {
     }
 }
 
-/// The steps a process stood at before the period and stands at after it.
+/// The step a process stood at before the period and stands at after it, each with its stored machine factor.
 fn steps(
     before: &MaterialCircuitState,
     after: &MaterialCircuitState,
     process: ProcessId,
-) -> (u16, u16) {
+) -> [(u16, u64); 2] {
     let step = |state: &MaterialCircuitState| {
-        technique::standing(&state.capacity_reservations.equipment, process).step
+        let row = technique::standing(&state.capacity_reservations.equipment, process);
+        (row.step, row.machine_factor_ppb)
     };
-    (step(before), step(after))
+    [step(before), step(after)]
 }
 
 /// The service a process's machine holds after the close where `quantity` stood before it: unchanged where its
-/// step did not change, else rescaled to the step taken, keeping at least one batch.
+/// step did not change, else rescaled from the factor it stood at to the factor of the step taken, keeping at least
+/// one batch.
 ///
 /// # Errors
 /// A step without a range, or an overflow: `RecordedLaborError`.
 fn remeasured(
     catalog: &MaterialCatalog,
-    (from, to): (u16, u16),
+    [(from, from_factor), (to, to_factor)]: [(u16, u64); 2],
     process: ProcessId,
     quantity: u64,
 ) -> Result<u64> {
     if from == to {
         return Ok(quantity);
     }
-    let range = technique::range_of(catalog, process)
+    technique::range_of(catalog, process)
         .ok_or(RecordedLaborError::ReceiptMismatch("mechanization"))?;
-    Ok(technique::rescale(range, quantity, from, to)
+    Ok(technique::rescale(quantity, from_factor, to_factor)
         .map_err(refused)?
         .max(1))
 }
@@ -68,7 +70,7 @@ pub fn remeasure_stepped(
     let assets = &view.after.capacity_reservations.equipment;
     for row in &assets.techniques {
         let steps = steps(view.before, view.after, row.process_id);
-        if steps.0 == steps.1 {
+        if steps[0].0 == steps[1].0 {
             continue;
         }
         for cohort in assets

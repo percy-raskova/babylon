@@ -2,7 +2,7 @@
 //! hours it performed are its batches at the step it stood at through the period.
 
 use babylon_material_circuit::{
-    advance_material_circuit, CommodityKind, MaterialCatalog, ProcessTechnique,
+    advance_material_circuit, CommodityKind, IndustryFrontier, MaterialCatalog, ProcessTechnique,
     ProductionCommitment,
 };
 use babylon_practice_contract::{
@@ -19,7 +19,7 @@ use super::register::organizer_workplace_facts;
 #[path = "../../../babylon-material-circuit/tests/equipment_orders/support.rs"]
 mod support;
 
-use support::{buyer, process, staffed, Rules, World};
+use support::{buyer, definition, process, staffed, Rules, World};
 
 /// An organizer whose workplace is the world's buyer's process.
 fn organizer() -> OrganizerConfig {
@@ -81,11 +81,22 @@ fn organizer_facts_count_stepped_hours() {
             ..Rules::default()
         };
         let mut opening = staffed(world.state(), 100);
-        opening.capacity_reservations.equipment.techniques = (step > 0)
+        let position = &mut opening.capacity_reservations.equipment;
+        position.techniques = (step > 0)
             .then_some(ProcessTechnique {
                 process_id: process(),
                 step,
                 pending: false,
+                machine_factor_ppb: 888_888_888,
+                pending_machine_factor_ppb: 0,
+            })
+            .into_iter()
+            .collect();
+        position.frontiers = (step > 0)
+            .then_some(IndustryFrontier {
+                definition_id: definition(),
+                open_steps: step,
+                built_since_open: 0,
             })
             .into_iter()
             .collect();

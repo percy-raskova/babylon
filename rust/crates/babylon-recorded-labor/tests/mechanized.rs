@@ -9,20 +9,37 @@
 mod support;
 
 use babylon_material_circuit::{
-    advance_material_circuit, EquipmentCohortId, InstallationTarget, MaterialCatalog,
-    MaterialCircuitState, MaterialCircuitTransition, ProcessTechnique, ProductionCommitment,
+    advance_material_circuit, EquipmentCohortId, IndustryFrontier, InstallationTarget,
+    MaterialCatalog, MaterialCircuitState, MaterialCircuitTransition, ProcessTechnique,
+    ProductionCommitment,
 };
 use babylon_recorded_labor::{
     fold_period, opening_book, Carry, FoldedPeriod, LaborNode, PeriodView, ReceiptView,
     MICROS_PER_HOUR, MICROS_PER_UNIT,
 };
-use support::{buyer, process, staffed, Rules, World};
+use support::{buyer, definition, process, staffed, Rules, World};
+
+/// The cumulative machine factor of a step, as a business whose every step left a machine 8/9 of the batches it
+/// ran before would hold it.
+fn factor(step: u16) -> u64 {
+    (0..step).fold(1_000_000_000, |factor, _| factor * 8_000 / 9_000)
+}
 
 fn technique(step: u16, pending: bool) -> ProcessTechnique {
     ProcessTechnique {
         process_id: process(),
         step,
         pending,
+        machine_factor_ppb: factor(step),
+        pending_machine_factor_ppb: if pending { factor(step + 1) } else { 0 },
+    }
+}
+
+fn frontier(open_steps: u16, built_since_open: u64) -> IndustryFrontier {
+    IndustryFrontier {
+        definition_id: definition(),
+        open_steps,
+        built_since_open,
     }
 }
 
@@ -37,10 +54,19 @@ fn mechanizing(cash: i128) -> World {
     world
 }
 
-/// The world's state with the buyer's process standing at `rows`, its capacity row `capacity` batches.
+/// The world's state with the buyer's process standing at `rows`, its industry open as far as they reach, and its
+/// capacity row `capacity` batches.
 fn standing(world: &World, rows: Vec<ProcessTechnique>, capacity: u64) -> MaterialCircuitState {
     let mut state = world.state();
-    state.capacity_reservations.equipment.techniques = rows;
+    let position = &mut state.capacity_reservations.equipment;
+    position.frontiers = rows
+        .iter()
+        .map(|row| row.step + u16::from(row.pending))
+        .max()
+        .map(|open| frontier(open, 0))
+        .into_iter()
+        .collect();
+    position.techniques = rows;
     state.capacities[0].available_batches = capacity;
     state
 }
@@ -139,16 +165,16 @@ fn a_stepped_process_records_fewer_direct_hours_per_batch() {
 
 #[test]
 fn a_step_remeasures_cohorts_and_keeps_their_hours() {
-    // Two machines with 600 batches of service left take the pending step at the close: floor(600 × 0.888…) = 533
-    // batches, carrying the 600 opening units they held. The two run the plan at step 2 as well, so the next step,
-    // costing no machine, is decided pending at once.
+    // Two machines with 600 batches of service left take the pending step at its stored factor at the close:
+    // floor(600 × 0.888…) = 533 batches, carrying the 600 opening units they held. Their industry has opened no
+    // second step.
     let mut world = mechanizing(0);
     world.installed = 2;
     let before = standing(&world, vec![technique(0, true)], 4);
     let (closed, folded) = folded(&world.catalog(), &before, Carry::OpeningUnits);
     assert_eq!(
         closed.state.capacity_reservations.equipment.techniques,
-        [technique(1, true)]
+        [technique(1, false)]
     );
     let node = LaborNode::equipment(EquipmentCohortId::from_bytes([1; 32]));
     let cohort = folded.closing[&node];
@@ -161,8 +187,8 @@ fn a_step_remeasures_cohorts_and_keeps_their_hours() {
 #[test]
 fn the_fold_conserves_hours_across_a_step() {
     // Two machines make the plan of two batches at step 0 and a third, on hand, is installed in an hour; at the
-    // close the pending step takes effect over all three, the new one's 300 batches remeasured to 266. The three
-    // run the plan at step 2, so the next step, costing no machine, is decided pending at once.
+    // close the pending step takes effect over all three at its stored factor, the new one's 300 batches remeasured
+    // to 266. The machine installed opens the industry's second step, a tenth of its ten machines at the opening.
     let mut world = mechanizing(1_000);
     world.installed = 2;
     world.replacement_target = 3;
@@ -172,10 +198,10 @@ fn the_fold_conserves_hours_across_a_step() {
     let before = producing(standing(&world, vec![technique(0, true)], 4), 100, 2);
     for carry in [Carry::Hours, Carry::OpeningUnits] {
         let (closed, folded) = folded(&world.catalog(), &before, carry);
-        assert_eq!(
-            closed.state.capacity_reservations.equipment.techniques,
-            [technique(1, true)]
-        );
+        let position = &closed.state.capacity_reservations.equipment;
+        assert_eq!(position.techniques[0].step, 1);
+        assert_eq!(position.techniques[0].machine_factor_ppb, factor(1));
+        assert_eq!(position.frontiers, [frontier(2, 0)]);
         assert_eq!(closed.production[0].produced_batches, 2);
         let new = closed
             .state

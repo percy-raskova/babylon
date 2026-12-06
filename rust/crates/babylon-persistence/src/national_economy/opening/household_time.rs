@@ -131,7 +131,7 @@ fn eligibility(
             }
             EconomicLocation::Foreign(_) | EconomicLocation::Dependency(_) => {
                 let owners_abroad =
-                    builder.policy.abroad_owning_class && key == HouseholdBudgetKey::NoEarnerOwner;
+                    builder.policy.abroad.owning_class && key == HouseholdBudgetKey::NoEarnerOwner;
                 if key != HouseholdBudgetKey::PooledExternal && !owners_abroad {
                     return Err(NationalOpeningError::Identity);
                 }

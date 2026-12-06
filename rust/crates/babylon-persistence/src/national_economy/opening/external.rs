@@ -141,7 +141,7 @@ fn add(
 /// down; none where the switch is off or where the share leaves the pooled household with no household or with
 /// fewer persons than its workforce needs. Owners work no shift: the workforce stays in the pooled household.
 fn owning_class(builder: &Builder<'_>, persons: u64, households: u64) -> Result<(u64, u64)> {
-    if !builder.policy.abroad_owning_class {
+    if !builder.policy.abroad.owning_class {
         return Ok((0, 0));
     }
     let share = u128::from(builder.policy.households.private_owner_households_bps);

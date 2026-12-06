@@ -7,11 +7,11 @@ mod builder_keys;
 mod game;
 
 pub use game::{
-    CashRow, DemandRow, GameAidPolicy, GameCityPdPolicy, GameCommodity, GameCountyReviewPolicy,
-    GameCreditPolicy, GameDependencyProfile, GameEquipmentPolicy, GameFinancialPolicy,
-    GameFundPolicy, GameHandling, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
-    GameHouseholdSupportClaimant, GameHouseholdTimePolicy, GameJourneyTiming, GameLuxuryScale,
-    GameMachines, GameMapBasis, GameMarketPolicy, GameNeed, GameOrganizerPolicy,
+    CashRow, DemandRow, GameAbroadSwitches, GameAidPolicy, GameCityPdPolicy, GameCommodity,
+    GameCountyReviewPolicy, GameCreditPolicy, GameDependencyProfile, GameEquipmentPolicy,
+    GameFinancialPolicy, GameFundPolicy, GameHandling, GameHouseholdLifecyclePolicy,
+    GameHouseholdPolicy, GameHouseholdSupportClaimant, GameHouseholdTimePolicy, GameJourneyTiming,
+    GameLuxuryScale, GameMachines, GameMapBasis, GameMarketPolicy, GameNeed, GameOrganizerPolicy,
     GameOwnershipClaim, GamePeripheryTechnique, GamePlaceGrant, GamePrice, GameProcurement,
     GameProfile, GameProfileWage, GameProgram, GameProgramRecipients, GameProgramTerms, GameRecipe,
     GameServiceReach, GameWages, GameWant, InitialAgeDistribution, NationalGamePolicy,

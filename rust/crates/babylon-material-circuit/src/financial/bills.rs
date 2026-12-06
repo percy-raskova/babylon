@@ -434,12 +434,12 @@ mod tests {
 
     #[test]
     fn deal_splits_by_shortfall_and_never_passes_one() {
-        assert_eq!(deal(100, &[30, 20]).unwrap(), vec![30, 20]);
-        assert_eq!(deal(10, &[30, 20]).unwrap(), vec![6, 4]);
-        assert_eq!(deal(7, &[1, 1, 1]).unwrap(), vec![1, 1, 1]);
-        assert_eq!(deal(2, &[1, 1, 1]).unwrap(), vec![1, 1, 0]);
-        assert_eq!(deal(0, &[5, 5]).unwrap(), vec![0, 0]);
-        assert_eq!(deal(5, &[0, -3, 10]).unwrap(), vec![0, 0, 5]);
+        assert_eq!(deal(100, &[30, 20]).expect("deal"), vec![30, 20]);
+        assert_eq!(deal(10, &[30, 20]).expect("deal"), vec![6, 4]);
+        assert_eq!(deal(7, &[1, 1, 1]).expect("deal"), vec![1, 1, 1]);
+        assert_eq!(deal(2, &[1, 1, 1]).expect("deal"), vec![1, 1, 0]);
+        assert_eq!(deal(0, &[5, 5]).expect("deal"), vec![0, 0]);
+        assert_eq!(deal(5, &[0, -3, 10]).expect("deal"), vec![0, 0, 5]);
     }
 
     #[test]
@@ -450,7 +450,7 @@ mod tests {
             due: money(10),
             overdue: money(4),
         };
-        reduce(&mut bill, 6).unwrap();
+        reduce(&mut bill, 6).expect("reduce");
         assert_eq!((bill.due, bill.overdue), (money(8), money(0)));
     }
 }

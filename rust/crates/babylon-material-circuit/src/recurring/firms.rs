@@ -730,12 +730,36 @@ pub(crate) fn replenish(
     state.orders.sort_by_key(|row| row.order_id);
     let mut receipts = accepted.receipts;
     receipts.sort_by_key(|&(index, _)| index);
-    let sizings = receipts
+    let sizings = sizing_receipts(
+        &receipts,
+        &policies,
+        stored.as_deref(),
+        &accepted.moved_asks,
+    );
+    Ok((
+        accepted.ids,
+        receipts.into_iter().map(|(_, receipt)| receipt).collect(),
+        sizings,
+        OnTerms {
+            drawn: accepted.drawn,
+            bills: accepted.bills,
+        },
+    ))
+}
+
+/// The rows a restocking pass sized to the labour asked, or asked again of other makers, as receipts.
+fn sizing_receipts(
+    receipts: &[(usize, ProcurementReceipt)],
+    policies: &[ReplenishmentPolicy],
+    stored: Option<&[ReplenishmentPolicy]>,
+    moved_asks: &BTreeMap<usize, u64>,
+) -> Vec<RestockSizingReceipt> {
+    receipts
         .iter()
         .filter_map(|(index, receipt)| {
             let read = &policies[*index];
-            let kept = stored.as_ref().map_or(read, |rows| &rows[*index]);
-            let moved_ask = accepted.moved_asks.get(index).copied().unwrap_or(0);
+            let kept = stored.map_or(read, |rows| &rows[*index]);
+            let moved_ask = moved_asks.get(index).copied().unwrap_or(0);
             let sized = (read.target_stock, read.maximum_purchase)
                 != (kept.target_stock, kept.maximum_purchase);
             (sized || moved_ask > 0).then_some(RestockSizingReceipt {
@@ -746,16 +770,7 @@ pub(crate) fn replenish(
                 moved_ask,
             })
         })
-        .collect();
-    Ok((
-        accepted.ids,
-        receipts.into_iter().map(|(_, receipt)| receipt).collect(),
-        sizings,
-        OnTerms {
-            drawn: accepted.drawn,
-            bills: accepted.bills,
-        },
-    ))
+        .collect()
 }
 
 /// What the pass after a sale did not send is cancelled: its money returns to the buyer and the

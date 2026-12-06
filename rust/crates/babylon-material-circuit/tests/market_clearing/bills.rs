@@ -98,8 +98,8 @@ fn off_a_buyer_short_of_cash_buys_what_its_cash_pays() {
     let (_, opening) = fixture.build();
     let closed = close(&fixture, &opening);
     assert_eq!(admitted(&closed), 2);
-    assert!(bills(&closed).is_empty());
-    assert!(economy(&closed.state).financial.bills.is_empty());
+    assert_eq!(bills(&closed).len(), 0);
+    assert_eq!(economy(&closed.state).financial.bills.len(), 0);
 }
 
 #[test]

@@ -182,7 +182,7 @@ pub(super) fn market_clearing(policy: &NationalGamePolicy) -> Result<Option<Mark
     if policy.economy_adjustment {
         super::adjusted::adjust_market_clearing(&mut clearing);
     }
-    clearing.bills_between_businesses = policy.credit_bills;
+    clearing.bills_between_businesses = policy.credit.bills;
     Ok(Some(clearing))
 }
 

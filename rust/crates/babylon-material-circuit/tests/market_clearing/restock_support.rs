@@ -75,6 +75,10 @@ impl Buyer {
     }
 }
 
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each bool is one policy switch a case sets"
+)]
 #[derive(Clone)]
 pub(crate) struct Restock {
     pub suppliers: Vec<Supplier>,

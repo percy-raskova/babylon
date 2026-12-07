@@ -1,6 +1,55 @@
-# The ownership table abroad from data (PER-378), read by `tests/national_world_reading.rs` under
-# `WORLD_OWNERSHIP=bea`. Not shipped.
-#
+# The economy abroad in the game's best stack (PER-378, good-enough criterion 6): the periphery technique with its
+# factor cap and tribute, the periphery's basket, and the ownership claims across a border from BEA's positions.
+# The game captures this file between the opening's side file and `game.toml`. Each table is an experiment
+# switch under the flag policy, on here because it passed criteria 2 and 6 over 52 periods under three session
+# names (2026-12-06); `tests/national_world_reading.rs` reads the game with `WORLD_DEFINES=game`.
+
+# The periphery technique. Output per worker is each region's GDP over its population against the United
+# States' (World Bank NY.GDP.MKTP.CD and SP.POP.TOTL, 2024, current US dollars, snapshot of 2026-09-20; members
+# by international_counterpart_reference_2024; Taiwan and a few small territories have no World Bank row and
+# are left out). GDP a person at market exchange rates stands in for output a worker until labour-force figures
+# are in. The threshold of 3,000 falls in the gap between Japan (3,922) and Russia (1,766). Each periphery
+# region's hours a batch are the inverse of its own output a worker at world prices: its figure lifted by the
+# price distortion factor of Hickel, Sullivan and Zoomkawala (2021, New Political Economy, Figure 3: about 1.83
+# in 2017, read off the chart); one factor per region, the trades' weighted average.
+# Designed, not data: `factor_cap_bps` bounds a region's factor at 8 times the core's hours (Sub-Saharan Africa
+# calibrates near 11 and stops without it), and `tribute_follows_factor` multiplies the counties' owners' share
+# of a periphery workplace by its region's factor (BEA's book value counts the claim in the periphery's dollars;
+# the factor turns it into the labour those dollars command).
+[abroad.periphery_technique]
+periphery_below_bps = 3000
+price_distortion_bps = 18300
+factor_cap_bps = 80000
+tribute_follows_factor = true
+
+[abroad.periphery_technique.output_per_worker_bps]
+canada = 6385
+european_union = 5027
+remaining_europe = 4452
+japan = 3922
+russia = 1766
+mexico = 1623
+china = 1543
+west_asia_north_africa = 1188
+latin_america_caribbean = 1113
+remaining_asia_pacific = 818
+india = 301
+sub_saharan_africa = 183
+
+# The periphery's basket, designed, not data (percy approved a smaller basket 2026-12-05): how far each need per
+# head falls with a region's factor, in basis points of the factor. The drive holds no consumption by category
+# for other countries, so the weights follow Engel's law in rough income elasticities: food falls least (half
+# the factor), housing and utility at seven tenths, materials at eight tenths, household services and public
+# provision with the whole factor.
+[abroad.periphery_technique.need_weight_bps]
+food = 5000
+housing = 7000
+utility = 7000
+materials = 8000
+household_services = 10000
+public_provision = 10000
+
+# The ownership claims across a border.
 # Data: BEA direct investment positions on a historical-cost basis, 2024, millions of dollars, fetched from
 # bea.gov 2026-12-05 into babylon-data/bea/international/:
 #   usdia-positionbyaccountforselectedcountries-2020-2024.xlsx (US position abroad by host country; total

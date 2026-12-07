@@ -28,8 +28,8 @@ const REBUILT: &[u8] =
     include_bytes!("../../../../content/scenarios/national-rebuilt/defines.toml");
 const OPENING_CUSTOM: &[u8] =
     include_bytes!("../../../../content/scenarios/national-rebuilt/opening-custom.toml");
-/// The BEA ownership table of `national_world_reading`.
-const OWNERSHIP_BEA: &[u8] = include_bytes!("support/abroad_ownership_bea_2024.toml");
+/// The economy abroad's tables in the game; their BEA ownership claims are the reading's `WORLD_OWNERSHIP=bea`.
+const ABROAD: &str = include_str!("../../../../content/scenarios/national-rebuilt/abroad.toml");
 /// The data table of `national_world_reading`.
 const PERIPHERY: &[u8] = b"
 [abroad.periphery_technique]
@@ -81,7 +81,10 @@ public_provision = 10000
         }
     }
     if std::env::var("TRACE_OWNERSHIP").is_ok_and(|v| v == "bea") {
-        defines.extend_from_slice(OWNERSHIP_BEA);
+        let claims = ABROAD
+            .find("[[abroad.ownership]]")
+            .expect("the game's abroad tables hold the claims");
+        defines.extend_from_slice(&ABROAD.as_bytes()[claims..]);
     }
     let input = economic_catalog::national_catalog_input_for(&defines).expect("the defines parse");
     CapturedEconomicCatalog::capture_national_campaign(

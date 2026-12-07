@@ -763,8 +763,9 @@ mod tests {
             Ok("national-world-v12")
         );
     }
-    /// The game's input is the rebuilt country with the adjusted economy asked for, assembled as the
-    /// adjusted tests assembled it by hand: defines, side file and setting, a line apart.
+    /// The game's input is the rebuilt country with the economy abroad's tables and the adjusted economy asked
+    /// for, assembled by hand: defines, side file, abroad's tables and setting, a line apart. The best stack
+    /// holds the periphery technique, with its cap and tribute, and the ownership claims across a border.
     #[test]
     fn the_game_s_input_is_the_adjusted_country_on_twelve_trades() {
         let game = super::super::preset::national_game_catalog_input();
@@ -773,12 +774,23 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert!(policy.economy_adjustment);
+        let technique = policy
+            .periphery_technique
+            .as_ref()
+            .expect("the periphery technique");
+        assert_eq!(technique.factor_cap, Some(80_000));
+        assert!(technique.tribute_follows_factor);
+        assert!(policy.abroad_ownership.is_some());
         let mut by_hand =
             include_bytes!("../../../../../content/scenarios/national-rebuilt/defines.toml")
                 .to_vec();
         by_hand.push(b'\n');
         by_hand.extend_from_slice(include_bytes!(
             "../../../../../content/scenarios/national-rebuilt/opening-custom.toml"
+        ));
+        by_hand.push(b'\n');
+        by_hand.extend_from_slice(include_bytes!(
+            "../../../../../content/scenarios/national-rebuilt/abroad.toml"
         ));
         by_hand.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
         assert_eq!(defines, by_hand);
@@ -797,7 +809,7 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         assert_eq!(
             crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "9ced8d6e249d2b8ca57398f99a0016dd74bf3eca655fe5abe3c64bc794f73d9d"
+            "6a501b97d3cccc4fdc54d71a525820398ca89c3439da6b2c78c90f6649e344ba"
         );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);

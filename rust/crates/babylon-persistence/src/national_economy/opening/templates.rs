@@ -1,8 +1,9 @@
 //! Compact shared recipes and household needs; no site gets its own template copy.
-use super::{markets, Builder, NationalOpeningError, Result};
+use super::technique::PeripheryHours;
+use super::{markets, technique, Builder, NationalOpeningError, Result};
 use crate::economic_catalog::{
-    CommodityAmount, CommodityLabel, EconomicHouseholdSeed, HouseholdNeedCoefficient,
-    HouseholdTemplate, HouseholdTemplateId, LaborRequirement, RecipeTemplate, RecipeTemplateId,
+    CommodityAmount, CommodityLabel, HouseholdNeedCoefficient, HouseholdTemplate,
+    HouseholdTemplateId, LaborRequirement, RecipeTemplate, RecipeTemplateId,
 };
 use crate::national_economy::grain::{FinancialDomainId, ReservePosition};
 use crate::national_economy::{GameHandling, GameWant, NationalGamePolicy};
@@ -34,7 +35,11 @@ pub(super) fn recipe_id(trades: TradeSet, function: EconomicFunction) -> Result<
     ))
 }
 
-pub(super) fn compile(policy: &NationalGamePolicy, unit: UnitId) -> Result<Templates> {
+pub(super) fn compile(
+    policy: &NationalGamePolicy,
+    unit: UnitId,
+    periphery_hours: &PeripheryHours,
+) -> Result<Templates> {
     let commodities = policy
         .commodities
         .values()
@@ -74,6 +79,9 @@ pub(super) fn compile(policy: &NationalGamePolicy, unit: UnitId) -> Result<Templ
             })
         })
         .collect::<Result<Vec<_>>>()?;
+    let mut recipes = recipes;
+    let periphery = technique::periphery_templates(policy, periphery_hours, &recipes)?;
+    recipes.extend(periphery);
     let needs = policy
         .household_needs
         .iter()
@@ -95,21 +103,19 @@ pub(super) fn compile(policy: &NationalGamePolicy, unit: UnitId) -> Result<Templ
         .filter(|n| n.basis == HouseholdNeedBasis::Persons)
         .cloned()
         .collect();
-    Ok((
-        commodities,
-        labels,
-        recipes,
-        vec![
-            HouseholdTemplate {
-                id: HouseholdTemplateId(1),
-                needs,
-            },
-            HouseholdTemplate {
-                id: HouseholdTemplateId(2),
-                needs: person_needs,
-            },
-        ],
-    ))
+    let periphery_households = technique::periphery_households(policy, periphery_hours, &needs)?;
+    let mut households = vec![
+        HouseholdTemplate {
+            id: HouseholdTemplateId(1),
+            needs,
+        },
+        HouseholdTemplate {
+            id: HouseholdTemplateId(2),
+            needs: person_needs,
+        },
+    ];
+    households.extend(periphery_households);
+    Ok((commodities, labels, recipes, households))
 }
 fn commodity(policy: &NationalGamePolicy, key: &str, quantity: u64) -> Result<CommodityAmount> {
     let good = policy
@@ -199,11 +205,16 @@ pub(super) fn want_scale(want: &GameWant, scale_bps: Option<u32>) -> u32 {
         .unwrap_or(WANT_SCALE_ONE_BPS)
 }
 
-/// What an account wants of one row, as the engine counts it: `floor(units_per_basis x count x bps /
-/// 10_000)`, with `count` the account's persons or households by the row's basis. It equals
-/// `HouseholdWant::quantity` on the same figures.
-pub(super) fn want_quantity(want: &GameWant, count: u64, scale_bps: Option<u32>) -> Result<u64> {
-    let rows = super::quantity(count, want.units_per_basis)?;
+/// What an account wants of one row, as the engine counts it: `floor(units x count x bps / 10_000)`, with
+/// `units` the row's units per basis at the account's place (`technique::basket_units`) and `count` the
+/// account's persons or households by the row's basis. It equals `HouseholdWant::quantity` on the same figures.
+pub(super) fn want_quantity(
+    want: &GameWant,
+    units: u64,
+    count: u64,
+    scale_bps: Option<u32>,
+) -> Result<u64> {
+    let rows = super::quantity(count, units)?;
     let bps = want_scale(want, scale_bps);
     if bps == WANT_SCALE_ONE_BPS {
         return Ok(rows);
@@ -213,15 +224,14 @@ pub(super) fn want_quantity(want: &GameWant, count: u64, scale_bps: Option<u32>)
 }
 
 /// The wants of every household account of the opening, in canonical order (principal, tier, good,
-/// unit). `scales` holds the luxury scale of each account named in the scenario's luxury scales.
+/// unit), each scaled by the account's luxury scale, if the scenario names one, and in a periphery region
+/// lowered as its needs are (`technique::basket_units`).
 /// A want on the households of a collective residence is left out, as a household need is.
-pub(super) fn household_wants(
-    policy: &NationalGamePolicy,
-    households: &[EconomicHouseholdSeed],
-    scales: &BTreeMap<FinalDemandPrincipalId, u32>,
-) -> Result<Vec<HouseholdWant>> {
+pub(super) fn household_wants(builder: &Builder<'_>) -> Result<Vec<HouseholdWant>> {
+    let policy = builder.policy;
+    let scales = &builder.luxury_scales;
     let mut rows = Vec::new();
-    for household in households {
+    for household in &builder.opening.households {
         for want in &policy.household_wants {
             if household.kind == HouseholdKind::CollectiveResidence
                 && want.basis == HouseholdNeedBasis::Households
@@ -238,7 +248,13 @@ pub(super) fn household_wants(
                 good_id: good.good_id,
                 unit_id: good.unit_id,
                 basis: want.basis,
-                units_per_basis: want.units_per_basis,
+                units_per_basis: technique::basket_units(
+                    builder,
+                    household.location,
+                    household.kind,
+                    &want.key,
+                    want.units_per_basis,
+                )?,
                 scale_bps: want_scale(want, scales.get(&household.principal_id).copied()),
             });
         }
@@ -415,7 +431,7 @@ mod tests {
                 persons,
             };
             assert_eq!(
-                want_quantity(&game, persons, Some(bps)).ok(),
+                want_quantity(&game, game.units_per_basis, persons, Some(bps)).ok(),
                 engine.quantity(&cohort).ok(),
                 "{units_per_basis} x {persons} at {bps} ({tier:?})"
             );
@@ -426,16 +442,8 @@ mod tests {
             basis: HouseholdNeedBasis::Persons,
             units_per_basis: 2,
         };
-        assert_eq!(want_quantity(&luxury, 5, Some(12_500)), Ok(12));
-        assert_eq!(want_quantity(&luxury, 5, None), Ok(10));
-        assert!(want_quantity(
-            &GameWant {
-                units_per_basis: u64::MAX,
-                ..luxury
-            },
-            2,
-            None
-        )
-        .is_err());
+        assert_eq!(want_quantity(&luxury, 2, 5, Some(12_500)), Ok(12));
+        assert_eq!(want_quantity(&luxury, 2, 5, None), Ok(10));
+        assert!(want_quantity(&luxury, u64::MAX, 2, None).is_err());
     }
 }

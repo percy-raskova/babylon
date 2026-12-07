@@ -101,7 +101,12 @@ fn add(
         let workforce = employed[index]
             .checked_add(reserve[index])
             .ok_or(NationalOpeningError::Arithmetic)?;
-        let wage = foreign_wage(builder, profile, function)?;
+        let wage = super::technique::periphery_wage(
+            builder,
+            function,
+            location,
+            foreign_wage(builder, profile, function)?,
+        )?;
         let context = ActorContext {
             site_id,
             function,

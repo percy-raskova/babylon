@@ -6,9 +6,10 @@ use super::{
     GameCommodity, GameCreditPolicy, GameDependencyProfile, GameEquipmentPolicy,
     GameFinancialPolicy, GameHouseholdLifecyclePolicy, GameHouseholdPolicy,
     GameHouseholdTimePolicy, GameJourneyTiming, GameMachines, GameMarketPolicy, GameMechanization,
-    GameNeed, GamePrice, GameProcurement, GameProfile, GameProfileWage, GameRecipe,
-    GameServiceReach, GameWages, InitialAgeDistribution, NationalGamePolicy,
-    NationalGamePolicyError, MAX_POLICY_BYTES, MAX_POLICY_BYTES_SCHEMA_8,
+    GameNeed, GameOwnershipClaim, GamePeripheryTechnique, GamePrice, GameProcurement, GameProfile,
+    GameProfileWage, GameRecipe, GameServiceReach, GameWages, InitialAgeDistribution,
+    NationalGamePolicy, NationalGamePolicyError, OwnershipIssuer, MAX_POLICY_BYTES,
+    MAX_POLICY_BYTES_SCHEMA_8,
 };
 use crate::national_economy::grain::NationalGrainError;
 use crate::national_economy::grain::NationalGrainGeneration;
@@ -16,7 +17,7 @@ use crate::national_economy::grain::NationalGrainPolicy;
 use crate::national_transport::CargoClass;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
-use babylon_kernel::economic_location::ForeignCounterpart;
+use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_material_circuit::{CompanyConditionOrder, CompanyPortfolioPolicy};
 
 use super::GameOrganizerPolicy;
@@ -339,7 +340,141 @@ struct RawClassHypergraph {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawAbroad {
+    #[serde(default)]
     owning_class: bool,
+    periphery_technique: Option<RawPeripheryTechnique>,
+    ownership: Option<Vec<RawOwnershipClaim>>,
+}
+
+/// A row of `[[abroad.ownership]]` as written (PER-378).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawOwnershipClaim {
+    issuer: String,
+    trade: Option<String>,
+    owner: String,
+    share_bps: u16,
+}
+
+/// The ownership table abroad: each row's issuer is `counties` or a place abroad, its trade one of the set or
+/// every private trade, its owner a place other than the issuer (abroad when the issuer is the counties), and its
+/// share above 0; the shares a row set's issuer and trade give away come to at most 10,000.
+fn abroad_ownership(
+    abroad: Option<&mut RawAbroad>,
+    trades: TradeSet,
+) -> Result<Option<Vec<GameOwnershipClaim>>, Error> {
+    let Some(rows) = abroad.and_then(|table| table.ownership.take()) else {
+        return Ok(None);
+    };
+    let bad = || Error::Profile("abroad.ownership".to_owned());
+    let mut claims = Vec::with_capacity(rows.len());
+    for row in rows {
+        let issuer = if row.issuer == "counties" {
+            OwnershipIssuer::Counties
+        } else {
+            match row.issuer.parse::<EconomicLocation>().map_err(|_| bad())? {
+                EconomicLocation::County(_) => return Err(bad()),
+                place => OwnershipIssuer::Abroad(place),
+            }
+        };
+        let owner = row.owner.parse::<EconomicLocation>().map_err(|_| bad())?;
+        let trade = row
+            .trade
+            .map(|key| trades.from_source_key(&key).ok_or_else(bad))
+            .transpose()?;
+        let at_home = matches!(owner, EconomicLocation::County(_));
+        if row.share_bps == 0
+            || issuer == OwnershipIssuer::Abroad(owner)
+            || (issuer == OwnershipIssuer::Counties && at_home)
+        {
+            return Err(bad());
+        }
+        claims.push(GameOwnershipClaim {
+            issuer,
+            trade,
+            owner,
+            share_bps: row.share_bps,
+        });
+    }
+    for claim in &claims {
+        for function in trades.functions() {
+            let given: u32 = claims
+                .iter()
+                .filter(|c| c.issuer == claim.issuer && c.trade.is_none_or(|t| t == *function))
+                .map(|c| u32::from(c.share_bps))
+                .sum();
+            if given > 10_000 {
+                return Err(bad());
+            }
+        }
+    }
+    Ok(Some(claims))
+}
+
+/// The `[abroad.periphery_technique]` table as written (PER-378).
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawPeripheryTechnique {
+    #[serde(rename = "periphery_below_bps")]
+    periphery_below: u16,
+    #[serde(rename = "price_distortion_bps")]
+    price_distortion: u32,
+    #[serde(rename = "output_per_worker_bps")]
+    output_per_worker: BTreeMap<String, u16>,
+    #[serde(rename = "need_weight_bps", default)]
+    need_weight: BTreeMap<String, u16>,
+    #[serde(rename = "factor_cap_bps", default)]
+    factor_cap: Option<u32>,
+    #[serde(default)]
+    tribute_follows_factor: bool,
+}
+
+/// The periphery technique: a threshold in 1..=10,000, a price distortion factor of 10,000 to 100,000 basis
+/// points, an output per worker above 0 for each of the twelve regions, need weights of at most 10,000 for
+/// household needs the scenario has, and a factor cap, if any, of 10,000 to 1,000,000 basis points.
+fn periphery_technique(
+    abroad: Option<&mut RawAbroad>,
+    household_needs: &[GameNeed],
+) -> Result<Option<GamePeripheryTechnique>, Error> {
+    let Some(raw) = abroad.and_then(|table| table.periphery_technique.take()) else {
+        return Ok(None);
+    };
+    if !(1..=10_000).contains(&raw.periphery_below)
+        || !(10_000..=100_000).contains(&raw.price_distortion)
+        || raw
+            .factor_cap
+            .is_some_and(|cap| !(10_000..=1_000_000).contains(&cap))
+    {
+        return Err(Error::Profile("periphery_technique".to_owned()));
+    }
+    if raw.output_per_worker.len() != ForeignCounterpart::ALL.len() {
+        return Err(Error::Shape);
+    }
+    let output_per_worker = raw
+        .output_per_worker
+        .into_iter()
+        .map(|(key, bps)| {
+            let counterpart =
+                ForeignCounterpart::from_key(&key).ok_or_else(|| Error::Profile(key.clone()))?;
+            if bps == 0 {
+                return Err(Error::Profile(key));
+            }
+            Ok((counterpart, bps))
+        })
+        .collect::<Result<BTreeMap<_, _>, Error>>()?;
+    for (key, bps) in &raw.need_weight {
+        if *bps > 10_000 || !household_needs.iter().any(|need| need.key == *key) {
+            return Err(Error::Profile(key.clone()));
+        }
+    }
+    Ok(Some(GamePeripheryTechnique {
+        periphery_below: raw.periphery_below,
+        price_distortion: raw.price_distortion,
+        output_per_worker,
+        need_weight: raw.need_weight,
+        factor_cap: raw.factor_cap,
+        tribute_follows_factor: raw.tribute_follows_factor,
+    }))
 }
 
 /// The `[credit]` table as written (PER-393): experiment switches of credit.
@@ -495,14 +630,13 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let trades = trade_set(raw.schema_version);
     let wages = wages(&raw, trades)?;
     let grain = grain(&raw.grain)?;
-    validate_organizer(&raw.organizer)?;
-    let county_review_terms = county_review(raw.county_review, &raw.organizer)?;
-    validate_aid(&raw.aid)?;
+    let county_review_terms = review_and_aid(&mut raw)?;
     let households = households(&raw.households, trades)?;
     let mut commodities = commodities(raw.commodity, trades)?;
     let crossing_services = crossing_services(&mut raw.markets, trades, &commodities)?;
     let recipes = recipes(raw.process, &commodities, trades)?;
     let household_needs = needs(raw.household_needs, &commodities)?;
+    let periphery_technique = periphery_technique(raw.abroad.as_mut(), &household_needs)?;
     let counterparts = counterparts(raw.counterpart, trades, &commodities, &crossing_services)?;
     let dependency = dependency(raw.dependency, trades, &commodities, &crossing_services)?;
     let keys = builder_keys::admit(
@@ -579,7 +713,9 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         opening_custom: keys.opening_custom,
         equipment_ways: equipment_ways(raw.equipment_ways.take(), trades)?,
         class_hypergraph: raw.class_hypergraph.is_some_and(|table| table.enabled),
-        abroad_owning_class: raw.abroad.is_some_and(|table| table.owning_class),
+        abroad_owning_class: raw.abroad.as_ref().is_some_and(|table| table.owning_class),
+        periphery_technique,
+        abroad_ownership: abroad_ownership(raw.abroad.as_mut(), trades)?,
         credit: raw.credit.map(GameCreditPolicy::from).unwrap_or_default(),
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
@@ -688,6 +824,14 @@ fn county_review(
 
 /// The review's county and its two body labels repeat the hearing's and the local partner's; the
 /// capture reads the names from those, so a table that disagrees with them is refused here.
+/// The organizer's, the county review's and the aid's terms checked; the county review's admitted.
+fn review_and_aid(raw: &mut RawPolicy) -> Result<Option<GameCountyReviewPolicy>, Error> {
+    validate_organizer(&raw.organizer)?;
+    let terms = county_review(raw.county_review.take(), &raw.organizer)?;
+    validate_aid(&raw.aid)?;
+    Ok(terms)
+}
+
 fn validate_county_review(
     terms: &GameCountyReviewPolicy,
     organizer: &GameOrganizerPolicy,

@@ -1,6 +1,8 @@
 //! Designed opening instruments with finite use, real sourcing and installation.
 use super::ways::Ways;
-use super::{dealing, markets, routes, ActorContext, Builder, NationalOpeningError, Result};
+use super::{
+    dealing, markets, routes, technique, ActorContext, Builder, NationalOpeningError, Result,
+};
 use crate::economic_catalog::CatalogCapacity;
 use crate::national_economy::{GameMachines, GameProcurement};
 use babylon_kernel::currency::Currency;
@@ -35,8 +37,9 @@ pub(super) fn wire(
     network: &mut Network<'_>,
     preferences: &mut Preferences,
 ) -> Result<()> {
-    let definitions = definitions(builder)?;
-    let mut distinct: Vec<EquipmentDefinition> = definitions.values().cloned().collect();
+    let sited = SiteDefinitions::of(builder)?;
+    let definitions = &sited.core;
+    let mut distinct: Vec<EquipmentDefinition> = sited.values().cloned().collect();
     distinct.sort_unstable_by_key(|d| d.id);
     distinct.dedup_by_key(|d| d.id);
     let mut equipment = ProductiveEquipment {
@@ -59,7 +62,7 @@ pub(super) fn wire(
         }
     }
     let abroad = equipment_abroad(builder)?;
-    let machines = deal_machines(builder, providers, network, &abroad, &definitions)?;
+    let machines = deal_machines(builder, providers, network, &abroad, definitions)?;
     let mut sourcing = Sourcing {
         providers,
         network,
@@ -72,9 +75,7 @@ pub(super) fn wire(
     let ages = machine_ages(processes_with_machines(builder, &actors)?)?;
     let mut sole_definitions = BTreeMap::new();
     for actor in actors.into_iter().filter(|a| a.process_id.is_some()) {
-        let ordinary = definitions
-            .get(&actor.function)
-            .ok_or(NationalOpeningError::Policy)?;
+        let ordinary = sited.get(&actor)?;
         let sole = sole_maker(builder, &mut sourcing, &actor, ordinary)?;
         let definition = sole.as_ref().unwrap_or(ordinary);
         // The maker is found first: under schema 8 the machines are carried at its posted price.
@@ -142,7 +143,7 @@ pub(super) fn opening_batches(
     let GameMachines::Workers { .. } = &builder.policy.equipment.machines else {
         return Err(NationalOpeningError::Policy);
     };
-    let definitions = definitions(builder)?;
+    let definitions = SiteDefinitions::of(builder)?;
     let actors: Vec<_> = builder.actors.values().cloned().collect();
     let ages = machine_ages(processes_with_machines(builder, &actors)?)?;
     let abroad = BTreeSet::new();
@@ -159,9 +160,7 @@ pub(super) fn opening_batches(
         let Some(process) = actor.process_id else {
             continue;
         };
-        let ordinary = definitions
-            .get(&actor.function)
-            .ok_or(NationalOpeningError::Policy)?;
+        let ordinary = definitions.get(actor)?;
         let sole = sole_maker(builder, &mut sourcing, actor, ordinary)?;
         let definition = sole.as_ref().unwrap_or(ordinary);
         let units = machine_units(builder, actor, actor.force, definition)?;
@@ -348,6 +347,31 @@ fn processes_with_machines(builder: &Builder<'_>, actors: &[ActorContext]) -> Re
     Ok(count)
 }
 
+/// The definitions of a workplace's machines: its trade's, wherever it works. A periphery workplace (PER-378)
+/// works the same machine as the core, serving the core's batches a period; its technique is fewer machines a
+/// worker (`technique::periphery_machines`), not a machine that serves fewer batches.
+struct SiteDefinitions {
+    core: BTreeMap<EconomicFunction, EquipmentDefinition>,
+}
+
+impl SiteDefinitions {
+    fn of(builder: &Builder<'_>) -> Result<Self> {
+        Ok(Self {
+            core: definitions(builder)?,
+        })
+    }
+
+    fn get(&self, actor: &ActorContext) -> Result<&EquipmentDefinition> {
+        self.core
+            .get(&actor.function)
+            .ok_or(NationalOpeningError::Policy)
+    }
+
+    fn values(&self) -> impl Iterator<Item = &EquipmentDefinition> {
+        self.core.values()
+    }
+}
+
 /// One definition per trade under schema 8: its id from sha256(b"NationalEquipmentDefinitionV2\0" ++ good ++ unit
 /// ++ trade key), `batches_per_unit_per_period = ceil(work_hours_per_person x workers_per_machine /
 /// labor_hours_per_batch)` (the most batches a machine can serve in a period), `service_batches_per_unit =
@@ -408,12 +432,13 @@ fn definitions(builder: &Builder<'_>) -> Result<BTreeMap<EconomicFunction, Equip
                 if recipe.labor_hours_per_batch == 0 {
                     return Err(NationalOpeningError::Policy);
                 }
-                let batches = hours.div_ceil(recipe.labor_hours_per_batch);
+                let per_batch = recipe.labor_hours_per_batch;
+                let batches = hours.div_ceil(per_batch);
                 let service = machine_life_batches(
                     policy.work_hours_per_person,
                     *workers,
                     *life_periods,
-                    recipe.labor_hours_per_batch,
+                    per_batch,
                 )?;
                 let mut identity = b"NationalEquipmentDefinitionV2\0".to_vec();
                 identity.extend_from_slice(&good.good_id.as_bytes());
@@ -696,7 +721,8 @@ fn batch_asset(
     Ok(())
 }
 
-/// One period of a site's machines' wear under schema 8: the machines `machines_for` gives for `actor.force`,
+/// One period of a site's machines' wear under schema 8: the machines `machines_for` gives for `actor.force`
+/// (lowered at a periphery workplace, `technique::periphery_machines`),
 /// times the price they are carried at (`carrying_price`: the posted price of the process's own maker of
 /// machines, else the equipment's opening price at the actor's price scale), over `machine_life_periods`,
 /// rounded up. Zero under schema 7 and earlier, whose machines have no life in periods. Read after the offers
@@ -712,7 +738,12 @@ pub(super) fn wear_per_period(builder: &Builder<'_>, actor: &ActorContext) -> Re
     let workers = workers_per_machine
         .get(&actor.function)
         .ok_or(NationalOpeningError::Policy)?;
-    let machines = machines_for(actor.force, *workers)?;
+    let machines = technique::periphery_machines(
+        builder,
+        actor.function,
+        actor.location,
+        machines_for(actor.force, *workers)?,
+    )?;
     let maker = actor
         .process_id
         .and_then(|process| investment_supplier(builder, process));
@@ -822,7 +853,12 @@ fn machine_units(
         let workers = workers_per_machine
             .get(&actor.function)
             .ok_or(NationalOpeningError::Policy)?;
-        return machines_for(persons, *workers);
+        return technique::periphery_machines(
+            builder,
+            actor.function,
+            actor.location,
+            machines_for(persons, *workers)?,
+        );
     }
     if let Some(endowment) = builder.endowments.get(&actor.site_id) {
         if persons == actor.employed {
@@ -833,13 +869,8 @@ fn machine_units(
         }
         return Err(NationalOpeningError::Identity);
     }
-    let recipe = builder
-        .policy
-        .recipes
-        .get(&actor.function)
-        .ok_or(NationalOpeningError::Policy)?;
     let batches = super::quantity(persons, builder.policy.work_hours_per_person)?
-        / recipe.labor_hours_per_batch;
+        / technique::hours(builder, actor.function, actor.location)?;
     Ok(batches.div_ceil(definition.batches_per_unit_per_period))
 }
 

@@ -36,6 +36,8 @@ mod seekers;
 
 mod targets;
 
+mod technique;
+
 mod templates;
 
 mod ways;

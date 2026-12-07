@@ -1,7 +1,7 @@
 //! Explicit budget and ownership opening assumptions, separate from source class.
-use super::{fund, templates, ActorContext, Builder, NationalOpeningError, Result};
+use super::{fund, technique, templates, ActorContext, Builder, NationalOpeningError, Result};
 use crate::national_economy::grain::NationalGrainError;
-use crate::national_economy::NationalGamePolicy;
+use crate::national_economy::{NationalGamePolicy, OwnershipIssuer};
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, QcewOwnership, TradeSet};
@@ -302,12 +302,11 @@ fn ownership(
         .is_some_and(|owner| owner != QcewOwnership::Private)
         || (actor.source_ownership.is_none()
             && actor.function == EconomicFunction::PublicProvisioning);
-    let remote = foreign_claim(builder.policy.trades, actor);
-    let remote_share = if remote.is_some() {
-        u64::from(builder.policy.financial.cross_border_ownership_bps)
-    } else {
-        0
-    };
+    let remote = remote_claims(builder, actor, is_public);
+    let remote_share: u64 = remote.iter().map(|(_, share)| share).sum();
+    if remote_share > 10_000 {
+        return Err(NationalOpeningError::Policy);
+    }
     if remote_share < 10_000 {
         if is_public {
             claim(
@@ -330,14 +329,8 @@ fn ownership(
             )?;
         }
     }
-    if remote_share > 0 {
-        private_claims(
-            builder,
-            actor,
-            FinancialDomainId::detailed(remote.ok_or(NationalOpeningError::Policy)?),
-            remote_share,
-            private_owners,
-        )?;
+    for (owner, share) in remote {
+        remote_owners_claims(builder, actor, owner, share, private_owners)?;
     }
     let cash_floor = payroll(builder, actor)?;
     let site = builder
@@ -411,6 +404,46 @@ pub(super) const fn claimed_plants(trades: TradeSet) -> EconomicFunction {
     }
 }
 
+/// The shares of a workplace owned across a border, by the owners' place: with the ownership table abroad
+/// (PER-378) every row that names the workplace's place and trade, a private workplace's only; without it the
+/// designed pair, `cross_border_ownership_bps` of each (`foreign_claim`).
+fn remote_claims(
+    builder: &Builder<'_>,
+    actor: &ActorContext,
+    is_public: bool,
+) -> Vec<(EconomicLocation, u64)> {
+    let Some(table) = &builder.policy.abroad_ownership else {
+        return foreign_claim(builder.policy.trades, actor)
+            .map(|owner| {
+                (
+                    owner,
+                    u64::from(builder.policy.financial.cross_border_ownership_bps),
+                )
+            })
+            .into_iter()
+            .filter(|(_, share)| *share > 0)
+            .collect();
+    };
+    if is_public {
+        return vec![];
+    }
+    table
+        .iter()
+        .filter(|row| match row.issuer {
+            OwnershipIssuer::Counties => matches!(actor.location, EconomicLocation::County(_)),
+            OwnershipIssuer::Abroad(place) => actor.location == place,
+        })
+        .filter(|row| row.trade.is_none_or(|trade| trade == actor.function))
+        .map(|row| {
+            let share = u64::from(row.share_bps);
+            (
+                row.owner,
+                technique::tribute_share(builder, actor.location, row.owner, share),
+            )
+        })
+        .collect()
+}
+
 /// Two explicitly Designed reciprocal claims make location and remittance distinct.
 fn foreign_claim(trades: TradeSet, actor: &ActorContext) -> Option<EconomicLocation> {
     let plants = claimed_plants(trades);
@@ -451,6 +484,33 @@ fn private_owners(builder: &Builder<'_>) -> Result<PrivateOwners> {
     Ok(by_location)
 }
 
+/// The claims a place's owners hold across a border: a place abroad, or a county held as one domain, through its
+/// one domain; a county split among catchment domains through the owners of all of them, by their households.
+fn remote_owners_claims(
+    builder: &mut Builder<'_>,
+    actor: &ActorContext,
+    owner: EconomicLocation,
+    total_shares: u64,
+    private_owners: &PrivateOwners,
+) -> Result<()> {
+    let detailed = FinancialDomainId::detailed(owner);
+    if private_owners.contains_key(&detailed) || !matches!(owner, EconomicLocation::County(_)) {
+        return private_claims(builder, actor, detailed, total_shares, private_owners);
+    }
+    let mut recipients: Vec<_> = private_owners
+        .iter()
+        .filter(|(domain, _)| domain.location == owner)
+        .flat_map(|(_, rows)| rows.iter().copied())
+        .collect();
+    if recipients.is_empty() {
+        return Err(NationalOpeningError::Grain(
+            NationalGrainError::MissingOwnerBudget(detailed),
+        ));
+    }
+    recipients.sort_unstable_by_key(|row| row.0);
+    claims_among(builder, actor, &recipients, total_shares)
+}
+
 fn private_claims(
     builder: &mut Builder<'_>,
     actor: &ActorContext,
@@ -463,6 +523,16 @@ fn private_claims(
         .ok_or(NationalOpeningError::Grain(
             NationalGrainError::MissingOwnerBudget(location),
         ))?;
+    claims_among(builder, actor, recipients, total_shares)
+}
+
+/// `total_shares` of the actor's workplace apportioned among owning households by their households.
+fn claims_among(
+    builder: &mut Builder<'_>,
+    actor: &ActorContext,
+    recipients: &[(FinalDemandPrincipalId, u64)],
+    total_shares: u64,
+) -> Result<()> {
     let weights: Vec<_> = recipients.iter().map(|row| row.1).collect();
     let shares = crate::national_resident_allocation::apportion(total_shares, &weights)
         .map_err(NationalOpeningError::Workforce)?;

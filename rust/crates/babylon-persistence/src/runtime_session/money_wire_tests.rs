@@ -33,6 +33,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
                 hearing: None,
                 hearing_receipt: None,
                 hearing_review: None,
+                strike: None,
                 period: 0,
                 actor_id: 1,
                 authority_id: [1; 16],

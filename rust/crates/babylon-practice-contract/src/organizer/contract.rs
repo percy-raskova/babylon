@@ -22,8 +22,10 @@ use super::OrganizerReport;
 use super::OrganizerReviewConfig;
 use super::OrganizerStandingWork;
 use super::OrganizerState;
+use super::OrganizerStrikeNotice;
 use super::OrganizerTimeBindingMode;
 use super::OrganizerView;
+use super::ORGANIZER_MAX_ASKED_STEPS;
 use super::ORGANIZER_RECENT_OBSERVATIONS;
 use super::ORGANIZER_RECENT_RECEIPTS;
 use super::ORGANIZER_SCHEMA_VERSION;
@@ -324,6 +326,13 @@ pub fn validate_organizer_state(state: &OrganizerState) -> Result<(), OrganizerE
     {
         return Err(OrganizerError::InvalidState);
     }
+    if state.strike_call.is_some_and(|call| {
+        !asked_steps_in_range(call.asked_steps)
+            || call.called_period == 0
+            || call.called_period > state.period
+    }) {
+        return Err(OrganizerError::InvalidState);
+    }
     let mut product_ids = BTreeSet::new();
     for product in &state.contact_products {
         if product.produced_period == 0
@@ -586,6 +595,9 @@ pub fn validate_organizer_pair(
     if let Some(review) = &state.pending_hearing_review {
         super::hearing::validate_review_shape(config, review)?;
     }
+    if state.strike_call.is_some() && config.strike.is_none() {
+        return Err(OrganizerError::InvalidState);
+    }
     if state.period == 0
         && state.learned_authority_index != learned_authority_index(&config.initial_observations)
     {
@@ -785,6 +797,10 @@ pub fn validate_organizer_receipt(receipt: &OrganizerReceipt) -> Result<(), Orga
             && !matches!(receipt.choice, OrganizerChoice::InviteToHearing(_)))
         || (receipt.outcome == OrganizerOutcome::ReviewContactMade
             && !matches!(receipt.choice, OrganizerChoice::ReviewContact(_)))
+        || (receipt.outcome == OrganizerOutcome::StrikeCalled
+            && !matches!(receipt.choice, OrganizerChoice::CallStrike { .. }))
+        || (receipt.outcome == OrganizerOutcome::StrikeWithdrawn
+            && receipt.choice != OrganizerChoice::WithdrawStrike)
         || receipt.actor_id == 0
         || receipt.period == 0
         || own_hours != receipt.hours_spent
@@ -919,6 +935,7 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         learned_authority_index: learned_authority_index(&config.initial_observations),
         last_period_time_witness: None,
         pending_hearing_review: None,
+        strike_call: None,
     })
 }
 
@@ -1193,6 +1210,9 @@ pub fn organizer_view(
             .periods
             .iter()
             .find_map(|entries| entries.hearing_review.clone()),
+        strike: config.strike.map(|_| OrganizerStrikeNotice {
+            call: state.strike_call,
+        }),
         total_observation_count,
         observations,
         total_receipt_count,
@@ -1244,13 +1264,58 @@ pub(super) fn required_hours(
         OrganizerChoice::Inquiry(_) => config.inquiry_hours,
         OrganizerChoice::Reinforce
         | OrganizerChoice::ResumeStanding
-        | OrganizerChoice::ReviewContact(_) => config.contact_hours,
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::CallStrike { .. } => config.contact_hours,
         OrganizerChoice::Hold if state.standing.authorized => config.contact_hours,
         OrganizerChoice::InviteToHearing(_) => config
             .hearing
             .as_ref()
             .map_or(0, |hearing| hearing.attendance_hours),
-        OrganizerChoice::Hold | OrganizerChoice::PauseStanding => 0,
+        OrganizerChoice::Hold
+        | OrganizerChoice::PauseStanding
+        | OrganizerChoice::WithdrawStrike => 0,
+    }
+}
+
+/// Whether a call asks for at least one step and no more than the designed most (PF10).
+pub(super) const fn asked_steps_in_range(asked_steps: u16) -> bool {
+    asked_steps >= 1 && asked_steps <= ORGANIZER_MAX_ASKED_STEPS
+}
+
+/// The refusal of a choice that exists only on a configured date or in a campaign that weighs the pay fight.
+fn choice_refusal(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    choice: OrganizerChoice,
+    resolves_period: u64,
+) -> Option<OrganizerRefusal> {
+    scheduled_choice_refusal(config, choice, resolves_period)
+        .or_else(|| strike_refusal(config, state, choice))
+}
+
+/// The refusal of a call or a withdrawal (PF10): none where the campaign does not weigh the pay fight, one demand
+/// at a time, a call asks a step in range, and only a standing call is withdrawn.
+fn strike_refusal(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    choice: OrganizerChoice,
+) -> Option<OrganizerRefusal> {
+    match choice {
+        OrganizerChoice::CallStrike { .. } | OrganizerChoice::WithdrawStrike
+            if config.strike.is_none() =>
+        {
+            Some(OrganizerRefusal::StrikeUnavailable)
+        }
+        OrganizerChoice::CallStrike { asked_steps } if !asked_steps_in_range(asked_steps) => {
+            Some(OrganizerRefusal::InvalidCommand)
+        }
+        OrganizerChoice::CallStrike { .. } if state.strike_call.is_some() => {
+            Some(OrganizerRefusal::StrikeAlreadyCalled)
+        }
+        OrganizerChoice::WithdrawStrike if state.strike_call.is_none() => {
+            Some(OrganizerRefusal::NoStrikeCalled)
+        }
+        _ => None,
     }
 }
 
@@ -1324,8 +1389,7 @@ pub fn preview_organizer(
         Some(OrganizerRefusal::ResourceContractChanged)
     } else if !command.allocation.matches_choice(command.choice) {
         Some(OrganizerRefusal::InvalidCommand)
-    } else if let Some(refusal) = scheduled_choice_refusal(config, command.choice, resolves_period)
-    {
+    } else if let Some(refusal) = choice_refusal(config, state, command.choice, resolves_period) {
         Some(refusal)
     } else if state
         .pending_aid
@@ -1387,6 +1451,7 @@ pub fn preview_organizer(
                 OrganizerChoice::Collect
                     | OrganizerChoice::InviteToHearing(_)
                     | OrganizerChoice::ReviewContact(_)
+                    | OrganizerChoice::CallStrike { .. }
                     | OrganizerChoice::Inquiry(_)
                     | OrganizerChoice::Reinforce
                     | OrganizerChoice::LocalAid

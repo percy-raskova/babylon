@@ -115,7 +115,8 @@ pub struct NationalGamePolicy {
     /// shipped game. The opening derives each trade's range from it.
     pub mechanization: Option<GameMechanization>,
     /// The pay fight's weighings (ADR323, PF5 and PF7; PER-371), an experiment switch: `On` exactly where
-    /// `[economy_adjustment] pay_fight_weighings = true` is written; `Off` in the shipped game. The weighings run
+    /// `[economy_adjustment] pay_fight_weighings = true` is written, as the shipped game writes it (the Director's
+    /// ruling of 2026-12-08); `Off` in the shipped ten-trade world. The weighings run
     /// between periods and write their decisions as the orders of the next; nothing of the opening reads it.
     pub pay_fight_weighings: PayFightWeighings,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,

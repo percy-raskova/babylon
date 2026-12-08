@@ -1,8 +1,7 @@
 use super::layout;
 use super::lookup::{IdentityEntry, IdentityKind, TypedLookup};
 use super::register::{
-    decode_admitted, expand, restore_section, Block, OpeningRegister, StorageError, StoredSection,
-    DOMAIN, MAX_BYTES,
+    expand, restore_section, Block, OpeningRegister, StorageError, StoredSection, DOMAIN, MAX_BYTES,
 };
 use super::schema::{Cursor, Section};
 use super::{offers, register, schema};
@@ -11,7 +10,7 @@ use crate::material_storage::MaterialProvenance;
 use crate::michigan_content::MichiganContentPreset;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_practice_contract::OrganizerPeriodJournal;
-use babylon_tick::material_world::MaterialWorldRegister;
+use babylon_tick::material_world::{MaterialWorldRegister, PayFightRegister};
 
 use crate::production_projection::recurring_fixture as recurring_control;
 
@@ -49,7 +48,7 @@ fn current_tick_reconstructs_exact_canonical_register_without_current_input() {
         .expect("the register encodes with its opening");
     let updated = admit_delta(&lookup, &encoded.lookup_delta);
     assert_eq!(
-        decode_admitted(&catalog, &authority, &encoded.package, &updated, [0; 32])
+        register::decode_admitted(&catalog, &authority, &encoded.package, &updated, [0; 32])
             .expect("the admitted canonical bytes decode")
             .canonical_bytes(),
         current
@@ -66,7 +65,7 @@ fn current_tick_reconstructs_exact_canonical_register_without_current_input() {
         .intern(IdentityKind::Contribution, [231; 32])
         .expect("the fixture interner admits the symbol");
     assert_eq!(
-        decode_admitted(&catalog, &authority, &encoded.package, &later, [0; 32])
+        register::decode_admitted(&catalog, &authority, &encoded.package, &later, [0; 32])
             .expect("the admitted canonical bytes decode")
             .canonical_bytes(),
         current
@@ -109,7 +108,7 @@ fn current_organizer_bytes_are_retained_instead_of_assuming_empty_trailer() {
     let encoded = register::encode_register_with_opening(&authority, &admitted_current, &lookup)
         .expect("the register encodes with its opening");
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &encoded.package,
@@ -141,7 +140,7 @@ fn wrong_base_damaged_package_and_trailing_bytes_refuse() {
     let mut damaged = encoded.package.clone();
     damaged[DOMAIN.len()] ^= 1;
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &damaged,
@@ -153,7 +152,7 @@ fn wrong_base_damaged_package_and_trailing_bytes_refuse() {
     let mut trailing = encoded.package.clone();
     trailing.push(0);
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &trailing,
@@ -165,7 +164,7 @@ fn wrong_base_damaged_package_and_trailing_bytes_refuse() {
     let mut future = encoded.package;
     future[0] ^= 1;
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &future,
@@ -1361,7 +1360,7 @@ fn opening_prefix_full_admission_rejects_rehashed_duplicate_and_out_of_order_row
     let section_id = section.id;
     let (package, lookup) = prefix_package(&authority, canonical, section_id);
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &package,
@@ -1398,7 +1397,7 @@ fn opening_prefix_full_admission_rejects_rehashed_duplicate_and_out_of_order_row
         .is_err());
         let (rehashed, lookup) = prefix_package(&authority, &invalid, section_id);
         assert_eq!(
-            decode_admitted(
+            register::decode_admitted(
                 foundation.material_catalog(),
                 &authority,
                 &rehashed,
@@ -1421,7 +1420,7 @@ fn opening_prefix_full_admission_rejects_rehashed_duplicate_and_out_of_order_row
     let mut wrong_opening = package.clone();
     wrong_opening[DOMAIN.len()] ^= 1;
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &wrong_opening,
@@ -1431,7 +1430,7 @@ fn opening_prefix_full_admission_rejects_rehashed_duplicate_and_out_of_order_row
         Err(StorageError::ParentMismatch)
     );
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &package,
@@ -1443,7 +1442,7 @@ fn opening_prefix_full_admission_rejects_rehashed_duplicate_and_out_of_order_row
     let mut trailing = package;
     trailing.push(0);
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &trailing,
@@ -1467,7 +1466,7 @@ fn previous_state_storage_domain_is_explicitly_unsupported() {
     let mut old = encoded.package;
     old[..DOMAIN.len()].copy_from_slice(b"babylon.state-storage.v3\0");
     assert_eq!(
-        decode_admitted(
+        register::decode_admitted(
             foundation.material_catalog(),
             &authority,
             &old,
@@ -1810,14 +1809,14 @@ fn offer_mode_preserves_complete_canonical_admission_and_parent_binding() {
             .expect("the fixture call `append_block` succeeds for the authored inputs");
     }
     assert_eq!(
-        decode_admitted(&catalog, &authority, &package, &lookup, [0; 32])
+        register::decode_admitted(&catalog, &authority, &package, &lookup, [0; 32])
             .expect("the admitted canonical bytes decode")
             .canonical_bytes(),
         canonical
     );
     package[DOMAIN.len()] ^= 1;
     assert_eq!(
-        decode_admitted(&catalog, &authority, &package, &lookup, [0; 32]),
+        register::decode_admitted(&catalog, &authority, &package, &lookup, [0; 32]),
         Err(StorageError::ParentMismatch)
     );
 }
@@ -2320,11 +2319,7 @@ fn a_register_with_the_pay_fight_section_is_stored_and_read_back() {
     let base = foundation
         .initial_register()
         .clone()
-        .with_pay_fight(
-            &catalog,
-            babylon_tick::material_world::PayFightRegister::opening(),
-            None,
-        )
+        .with_pay_fight(&catalog, PayFightRegister::opening(), None)
         .expect("the opening section fits");
     assert!(base
         .canonical_bytes()
@@ -2343,7 +2338,7 @@ fn a_register_with_the_pay_fight_section_is_stored_and_read_back() {
     let encoded = register::encode_register_with_opening(&authority, &current, &lookup)
         .expect("the close encodes with its opening");
     let updated = admit_delta(&lookup, &encoded.lookup_delta);
-    let read = decode_admitted(&catalog, &authority, &encoded.package, &updated, [0; 32])
+    let read = register::decode_admitted(&catalog, &authority, &encoded.package, &updated, [0; 32])
         .expect("the close reads back");
     assert_eq!(read.canonical_bytes(), current.canonical_bytes());
     assert_eq!(read.pay_fight(), current.pay_fight());

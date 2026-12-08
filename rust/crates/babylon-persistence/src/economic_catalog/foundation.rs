@@ -1,7 +1,7 @@
 //! Bind the common initialization compiler to the existing authoritative replay.
 
 use super::capture::CapturedSources;
-use super::{CapturedEconomicCatalog, EconomicCatalogError};
+use super::{CapturedEconomicCatalog, EconomicCatalogError, SourceArtifactKind};
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_material_circuit::MaterialCatalog;
 use babylon_material_circuit::MaterialCircuitState;
@@ -164,7 +164,7 @@ impl CapturedEconomicCatalog {
             .input
             .sources
             .iter()
-            .find(|source| source.kind() == super::SourceArtifactKind::NationalGamePolicy)
+            .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
             .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())?;
         (policy.pay_fight_weighings == PayFightWeighings::On).then(PayFightRegister::opening)
     }

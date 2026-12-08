@@ -14,9 +14,7 @@ use uuid::Uuid;
 
 use crate::economic_catalog::{self, CapturedEconomicCatalog, SourceArtifactKind};
 use crate::identity::CampaignId;
-use crate::state_storage::{
-    decode_admitted_with_resolver, encode_register_with_opening, OpeningRegister, TypedLookup,
-};
+use crate::state_storage::{self, OpeningRegister, TypedLookup};
 
 type Session = MaterialReplaySession<HypergraphStore>;
 
@@ -148,12 +146,13 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
         SiteId::from_bytes(terms.site_id),
         UnitId::from_bytes(terms.unit_id)
     )));
-    let encoded = encode_register_with_opening(&authority, closed, authority.lookup())
-        .expect("the store encodes the close");
+    let encoded =
+        state_storage::encode_register_with_opening(&authority, closed, authority.lookup())
+            .expect("the store encodes the close");
     let mut entries = authority.lookup().entries().to_vec();
     entries.extend_from_slice(&encoded.lookup_delta);
     let lookup = TypedLookup::from_entries(entries).expect("the lookup with the close's entries");
-    let read = decode_admitted_with_resolver(
+    let read = state_storage::decode_admitted_with_resolver(
         live.catalog(),
         &authority,
         &encoded.package,

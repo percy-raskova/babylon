@@ -22,7 +22,7 @@ use babylon_practice_contract::{
 };
 use babylon_tick::material_world::{MaterialWorldRegister, PayFightRegister};
 
-use crate::organizer_aid_fixture::{hours, site, Candidate, Session, MATERIAL, PRACTICE, PRODUCTS};
+use crate::organizer_aid_fixture::{Candidate, Session, MATERIAL, PRACTICE, PRODUCTS};
 
 fn rules() -> String {
     format!("{MATERIAL}\n{PRODUCTS}\n{PRACTICE}")
@@ -33,8 +33,8 @@ fn organizer() -> OrganizerConfig {
     // The household's hours left after work and provisioning fund a short meeting, not a full contact.
     config.contact_hours = 2;
     config.strike = Some(OrganizerStrikeTerms {
-        site_id: site(1).as_bytes(),
-        unit_id: hours().as_bytes(),
+        site_id: organizer_aid_fixture::site(1).as_bytes(),
+        unit_id: organizer_aid_fixture::hours().as_bytes(),
     });
     config
 }
@@ -90,10 +90,20 @@ fn the_organizers_call_is_weighed_at_its_members_workplace() {
     let asks = section.book().asks();
     assert_eq!(
         asks.keys().copied().collect::<Vec<_>>(),
-        vec![(site(1), hours())],
+        vec![(
+            organizer_aid_fixture::site(1),
+            organizer_aid_fixture::hours()
+        )],
         "the call is put at the workplace and unit captured for the members, nowhere else"
     );
-    assert_eq!(asks[&(site(1), hours())].since, 2);
+    assert_eq!(
+        asks[&(
+            organizer_aid_fixture::site(1),
+            organizer_aid_fixture::hours()
+        )]
+            .since,
+        2
+    );
 }
 
 #[test]

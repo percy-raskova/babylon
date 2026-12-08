@@ -3,10 +3,10 @@
 
 use super::{aid, support};
 use babylon_practice_contract::{
-    OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerOutcome, OrganizerPeriodJournal,
-    OrganizerRefusal, OrganizerState, OrganizerStrikeCall, OrganizerStrikeNotice,
-    OrganizerStrikeTerms, PracticeId, PracticeIntent, PracticeTargetTag, ResolvedOrganizerPeriod,
-    ORGANIZER_MAX_ASKED_STEPS,
+    OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerInquiry, OrganizerOutcome,
+    OrganizerPeriodJournal, OrganizerRefusal, OrganizerState, OrganizerStrikeCall,
+    OrganizerStrikeNotice, OrganizerStrikeTerms, PracticeId, PracticeIntent, PracticeTargetTag,
+    ResolvedOrganizerPeriod, ORGANIZER_MAX_ASKED_STEPS,
 };
 
 const TERMS: OrganizerStrikeTerms = OrganizerStrikeTerms {
@@ -224,7 +224,7 @@ fn a_call_stands_across_periods_it_does_not_resolve() {
     let resolved = resolve(
         &config,
         &state,
-        OrganizerChoice::Inquiry(babylon_practice_contract::OrganizerInquiry::WorkLost),
+        OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost),
         16,
     );
     assert_eq!(resolved.state.strike_call, state.strike_call);

@@ -7,8 +7,8 @@ use std::collections::HashMap;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_material_circuit::{
-    AboveRollsCause, AboveRollsOrder, Employer, GaveWay, PayFightBook, PeriodOrders, RateOrder,
-    StaffingMemberId, StrikeCall, WithheldOrder,
+    AboveRollsCause, AboveRollsOrder, Employer, GaveWay, MaterialCatalog, PayFightBook,
+    PeriodOrders, RateOrder, StaffingMemberId, StrikeCall, WithheldOrder,
 };
 use babylon_practice_contract::{
     OrganizerConfig, OrganizerContribution, OrganizerParticipant, OrganizerPartner,
@@ -101,10 +101,7 @@ fn organizer(strike: Option<OrganizerStrikeTerms>) -> (OrganizerConfig, Organize
     (config, state)
 }
 
-fn opening() -> (
-    babylon_material_circuit::MaterialCatalog,
-    MaterialWorldRegister,
-) {
+fn opening() -> (MaterialCatalog, MaterialWorldRegister) {
     let (catalog, state) = agency_control::opening_with_cash(0, 10_000_000_000);
     let register =
         MaterialWorldRegister::try_new(&catalog, 0, state).expect("the paid world opens");

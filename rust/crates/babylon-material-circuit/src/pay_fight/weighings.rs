@@ -29,6 +29,8 @@ pub enum PayFightError {
     },
     /// The calls of a period are not in increasing order of workplace and unit, or one asks for no step.
     Calls,
+    /// The state read is not the one after the period closed.
+    Period,
 }
 
 impl Display for PayFightError {
@@ -43,6 +45,7 @@ impl Display for PayFightError {
                 f,
                 "the calls are not in increasing order of workplace and unit, or one asks for no step"
             ),
+            Self::Period => write!(f, "the pay fight read a state of another period"),
         }
     }
 }

@@ -325,7 +325,7 @@ fn owners_paid_nothing_never_give_way_and_the_people_go_back_when_it_is_no_longe
 }
 
 #[test]
-fn calls_out_of_order_or_asking_nothing_are_refused() {
+fn calls_out_of_order_or_asking_nothing_and_a_stale_state_are_refused() {
     let period = support::opening(&support::fund_world());
     let closed = support::close(&period, &PeriodOrders::none(1)).expect("the close");
     let withheld = withheld_of(&closed);
@@ -359,5 +359,14 @@ fn calls_out_of_order_or_asking_nothing_are_refused() {
         Err(PayFightError::NoWage {
             site_id: FARM_A.site_id()
         })
+    );
+    let stale = PayFightReading {
+        period: 2,
+        ..reading
+    };
+    assert_eq!(
+        engine::weigh_pay_fight(&book, on, &stale, &[farm]),
+        Err(PayFightError::Period),
+        "the state read is the one after the period closed"
     );
 }

@@ -244,8 +244,9 @@ fn employer_of(companies: &BTreeMap<SiteId, CompanyId>, site: SiteId) -> Employe
 /// returns the book as it was and no order.
 ///
 /// # Errors
-/// `NotMonetary` for a state without money; `Calls` for calls out of order or asking no step; `NoWage` for a call
-/// at a workplace and unit that pays no wage; `Arithmetic` on overflow.
+/// `Period` for a state that is not the one after the period closed; `NotMonetary` for a state without money;
+/// `Calls` for calls out of order or asking no step; `NoWage` for a call at a workplace and unit that pays no wage;
+/// `Arithmetic` on overflow.
 pub fn weigh(
     book: &PayFightBook,
     switch: PayFightWeighings,
@@ -267,6 +268,9 @@ pub fn weigh(
         || calls.iter().any(|call| call.asked_steps == 0)
     {
         return Err(PayFightError::Calls);
+    }
+    if closed.period.checked_add(1) != Some(closed.state.period) {
+        return Err(PayFightError::Period);
     }
     let CircuitAccounting::Monetary(economy) = &closed.state.accounting else {
         return Err(PayFightError::NotMonetary);

@@ -2276,6 +2276,7 @@ fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
             TextPart::Situation => board::subject_reading(scope),
             TextPart::Means | TextPart::InspectorMeans | TextPart::Aftermath => continue,
             TextPart::Context => scope.client.view.as_ref().filter(|view| view.period == scope.session.viewed_tick).map_or_else(String::new, presentation::context),
+            TextPart::ReviewAvailability if complete => presentation::closing_report(&scope.client, &scope.session),
             TextPart::ReviewAvailability => copy::review_reason(&scope.client, comparison.as_ref()),
             TextPart::ChoiceHeading => if complete { "Campaign complete".into() } else if historical { "Past commitments".into() } else { format!("Work for period {}", scope.session.viewed_tick.saturating_add(1)) },
             TextPart::Approach(_) if historical => String::new(),
@@ -2579,6 +2580,9 @@ mod hud_interaction_tests;
 #[path = "native_capture_tests.rs"]
 mod native_capture_tests;
 
+#[cfg(test)]
+#[path = "closing_report_tests.rs"]
+mod closing_report_tests;
 #[cfg(test)]
 #[path = "historical_status_tests.rs"]
 mod historical_status_tests;

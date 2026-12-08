@@ -370,3 +370,58 @@ fn calls_out_of_order_or_asking_nothing_and_a_stale_state_are_refused() {
         "the state read is the one after the period closed"
     );
 }
+
+#[test]
+fn the_book_reads_back_from_its_bytes_at_every_close_of_a_fight() {
+    // A fight that runs to a win: the book holds employers' periods, their counts, the ask and the households'
+    // costs along the way. Each close's book is kept between periods as its bytes and read back the same.
+    let steps = run(
+        with_savings(SHOP_A, 100_000),
+        PayFightWeighings::On,
+        18,
+        |number, before: &[Step]| {
+            let won = before.iter().any(|step| !step.weighed.gave_way.is_empty());
+            if number >= 12 && !won {
+                vec![call(SHOP_A, 40)]
+            } else {
+                Vec::new()
+            }
+        },
+    );
+    assert!(steps
+        .iter()
+        .any(|step| !step.weighed.book.asks().is_empty()));
+    for (number, step) in steps.iter().enumerate() {
+        let bytes = step
+            .weighed
+            .book
+            .canonical_bytes()
+            .expect("the book's bytes");
+        let read = PayFightBook::from_canonical_bytes(&bytes).expect("the book reads back");
+        assert_eq!(read, step.weighed.book, "period {}", number + 1);
+        assert_eq!(read.canonical_bytes().expect("again"), bytes);
+    }
+    let empty = PayFightBook::default()
+        .canonical_bytes()
+        .expect("an empty book");
+    assert_eq!(
+        PayFightBook::from_canonical_bytes(&empty),
+        Ok(PayFightBook::default())
+    );
+    let bytes = steps[13].weighed.book.canonical_bytes().expect("bytes");
+    let mut trailing = bytes.clone();
+    trailing.push(0);
+    let mut foreign = bytes.clone();
+    foreign[0] ^= 1;
+    for refused in [
+        &bytes[..bytes.len() - 1],
+        &trailing[..],
+        &foreign[..],
+        &[][..],
+    ] {
+        assert_eq!(
+            PayFightBook::from_canonical_bytes(refused),
+            Err(PayFightError::Wire)
+        );
+    }
+}

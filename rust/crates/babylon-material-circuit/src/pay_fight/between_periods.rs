@@ -66,25 +66,25 @@ pub struct Ask {
 
 /// An amount of one period.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Dated {
-    period: u64,
-    amount: Currency,
+pub(super) struct Dated {
+    pub(super) period: u64,
+    pub(super) amount: Currency,
 }
 
 /// One employer's own receipts: what its workplaces paid it in each of its last unstruck periods, oldest first,
 /// and each workplace's share of what struck periods cost it within the year.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct EmployerLedger {
-    unstruck: Vec<BTreeMap<SiteId, Currency>>,
-    counts: BTreeMap<SiteId, Vec<Dated>>,
+pub(super) struct EmployerLedger {
+    pub(super) unstruck: Vec<BTreeMap<SiteId, Currency>>,
+    pub(super) counts: BTreeMap<SiteId, Vec<Dated>>,
 }
 
 /// What the weighings keep between periods. Not engine state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PayFightBook {
-    employers: BTreeMap<Employer, EmployerLedger>,
-    asks: BTreeMap<(SiteId, UnitId), Ask>,
-    households: BTreeMap<(FinalDemandPrincipalId, SiteId, UnitId), Vec<Dated>>,
+    pub(super) employers: BTreeMap<Employer, EmployerLedger>,
+    pub(super) asks: BTreeMap<(SiteId, UnitId), Ask>,
+    pub(super) households: BTreeMap<(FinalDemandPrincipalId, SiteId, UnitId), Vec<Dated>>,
 }
 
 impl PayFightBook {

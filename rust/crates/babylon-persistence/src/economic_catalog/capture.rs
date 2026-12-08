@@ -505,7 +505,7 @@ fn compiler_for(input: &EconomicCatalogInput) -> Result<&'static str> {
         CatalogGeography::NationalCounties
         | CatalogGeography::NationalCountiesWithMichiganDetail
             if input.scenario_id == crate::national_economy::NATIONAL_SCENARIO_ID
-                && input.duration == CampaignDuration::Continuous =>
+                && national_duration(input.duration) =>
         {
             let kind = SourceArtifactKind::NationalGamePolicy;
             let policy = NationalGamePolicy::from_captured_bytes(source(input, kind)?)
@@ -573,6 +573,17 @@ fn compiler_for(input: &EconomicCatalogInput) -> Result<&'static str> {
         }
         _ => Err(EconomicCatalogError::Identity),
     }
+}
+/// A national world runs on, or ends after the game's final period (ADR341 D3). No other horizon
+/// admits.
+fn national_duration(duration: CampaignDuration) -> bool {
+    matches!(
+        duration,
+        CampaignDuration::Continuous
+            | CampaignDuration::Finite {
+                final_period: super::preset::NATIONAL_GAME_FINAL_PERIOD
+            }
+    )
 }
 pub(super) fn source(input: &EconomicCatalogInput, kind: SourceArtifactKind) -> Result<&[u8]> {
     input
@@ -764,8 +775,9 @@ mod tests {
         );
     }
     /// The game's input is the rebuilt country with the economy abroad's tables and the adjusted economy asked
-    /// for, assembled by hand: defines, side file, abroad's tables and setting, a line apart. The best stack
-    /// holds the periphery technique, with its cap and tribute, and the ownership claims across a border.
+    /// for, assembled by hand: defines, side file, abroad's tables and setting, a line apart. It
+    /// ends after period 260. The best stack holds the periphery technique, with its cap and
+    /// tribute, and the ownership claims across a border.
     #[test]
     fn the_game_s_input_is_the_adjusted_country_on_twelve_trades() {
         let game = super::super::preset::national_game_catalog_input();
@@ -794,9 +806,28 @@ mod tests {
         ));
         by_hand.extend_from_slice(b"\n[economy_adjustment]\nenabled = true\n");
         assert_eq!(defines, by_hand);
+        let mut country = super::super::preset::national_catalog_input_for(&by_hand)
+            .expect("the defines by hand parse");
+        country.duration = CampaignDuration::Finite { final_period: 260 };
+        assert_eq!(game, country);
+    }
+    /// ADR341 D3 (ruled 2026-12-03): a national game runs 260 periods from founding, then ends.
+    /// Period 260 can close and no period 261 runs. The observer-only national economy stays
+    /// continuous.
+    #[test]
+    fn the_national_game_ends_after_period_260() {
+        let game = super::super::preset::national_game_catalog_input();
         assert_eq!(
-            Ok(game),
-            super::super::preset::national_catalog_input_for(&by_hand)
+            game.duration,
+            CampaignDuration::Finite { final_period: 260 }
+        );
+        assert_eq!(compiler_for(&game), Ok("national-world-v13"));
+        assert!(game.duration.can_advance(259));
+        assert!(game.duration.complete(260));
+        assert!(!game.duration.can_advance(260));
+        assert_eq!(
+            super::super::preset::national_catalog_input().duration,
+            CampaignDuration::Continuous
         );
     }
     /// PER-388: the game's captured input does not read the mechanization side file; its bytes and digest are

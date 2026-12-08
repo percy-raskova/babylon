@@ -441,6 +441,11 @@ mod defines_tests {
         let text = std::str::from_utf8(asked.bytes()).expect("the defines are text");
         assert!(text.ends_with("\n[economy_adjustment]\nenabled = true\n"));
         assert!(captured.organizer_config().is_some());
+        assert_eq!(
+            captured.view().duration,
+            babylon_kernel::clock::CampaignDuration::Finite { final_period: 260 },
+            "the game ends after period 260 (ADR341 D3)"
+        );
         assert!(national_catalog(
             RuntimeSessionPreset::Standard,
             CampaignId::from_uuid(Uuid::from_u128(31)),

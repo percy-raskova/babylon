@@ -3,10 +3,15 @@
 //! decision becomes an order of the next period (PF1, PF2) and the close applies it. Nothing in the close calls
 //! this module.
 
+mod between_periods;
 mod weighings;
 #[cfg(test)]
 mod weighings_tests;
 
+pub use between_periods::{
+    weigh, Ask, Employer, GaveWay, HouseholdDecision, PayFightBook, PayFightReading,
+    PayFightWeighings, StrikeCall, Weighed, STOPPAGE_SHARE_BPS,
+};
 pub use weighings::{
     employer_gives_way, household_stops, national_pay_step, share_cost, struck_period_cost,
     year_of_ask, GoesWithout, HouseholdWeighing, PayFightError, Stoppage, NATIONAL_PAY_STEP_BPS,

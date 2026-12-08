@@ -19,9 +19,9 @@
 //! the size of a move, not a threshold. Every sum and product is checked.
 
 use crate::{
-    AccountId, IncomeReceipt, LaborCompensation, MaterialCircuitError, MonetaryCircuit,
-    PlaceStaffing, PublicProgramTerms, SiteId, StaffingMemberId, StaffingPlace, StaffingPoolId,
-    UnitId,
+    AccountId, EmploymentTerms, IncomeReceipt, LaborCompensation, MaterialCircuitError,
+    MonetaryCircuit, PlaceStaffing, PublicProgramTerms, SiteId, StaffingMemberId,
+    StaffingMemberState, StaffingPlace, StaffingPoolId, StaffingPoolState, UnitId,
 };
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
@@ -166,11 +166,11 @@ struct Reading<'a> {
     economy: &'a MonetaryCircuit,
     staffed: &'a PlaceStaffing,
     /// Each member's employment term.
-    terms: BTreeMap<StaffingMemberId, &'a crate::EmploymentTerms>,
+    terms: BTreeMap<StaffingMemberId, &'a EmploymentTerms>,
     /// Each pool after the moves.
-    pools: BTreeMap<StaffingPoolId, &'a crate::StaffingPoolState>,
+    pools: BTreeMap<StaffingPoolId, &'a StaffingPoolState>,
     /// Each pool's members after the moves.
-    members: BTreeMap<StaffingPoolId, &'a [crate::StaffingMemberState]>,
+    members: BTreeMap<StaffingPoolId, &'a [StaffingMemberState]>,
     /// Each member's record of layoffs for the next period, after the moves.
     records: BTreeMap<StaffingMemberId, &'a [u64]>,
 }
@@ -205,10 +205,7 @@ impl<'a> Reading<'a> {
         }
     }
 
-    fn pool(
-        &self,
-        pool: StaffingPoolId,
-    ) -> Result<&'a crate::StaffingPoolState, MaterialCircuitError> {
+    fn pool(&self, pool: StaffingPoolId) -> Result<&'a StaffingPoolState, MaterialCircuitError> {
         self.pools
             .get(&pool)
             .copied()

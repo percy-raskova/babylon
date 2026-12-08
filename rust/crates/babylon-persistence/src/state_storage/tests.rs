@@ -2310,3 +2310,41 @@ fn a_state_with_bills_and_techniques_is_stored_with_the_rows_after_the_bills() {
     unbilled[at..at + 2].copy_from_slice(&(version - 2).to_be_bytes());
     assert!(schema::sections(&unbilled).is_err());
 }
+
+/// A world that weighs the pay fight (ADR323) is stored whole: its opening and its close carry the pay fight's
+/// frame last, the store walks both as version 10, and the close reads back to its own canonical bytes.
+#[test]
+fn a_register_with_the_pay_fight_section_is_stored_and_read_back() {
+    let foundation = opening(MichiganContentPreset::FourWeekStandard);
+    let catalog = foundation.material_catalog().clone();
+    let base = foundation
+        .initial_register()
+        .clone()
+        .with_pay_fight(
+            &catalog,
+            babylon_tick::material_world::PayFightRegister::opening(),
+            None,
+        )
+        .expect("the opening section fits");
+    assert!(base
+        .canonical_bytes()
+        .starts_with(b"babylon.material-world-register.pf\0"));
+    let parsed = schema::sections(base.canonical_bytes()).expect("version 10 is walked");
+    assert_eq!(parsed.last().map(|section| section.id), Some(73));
+    let authority = OpeningRegister::from_canonical(&catalog, base.canonical_bytes(), None)
+        .expect("the opening is admitted");
+    let lookup = authority.lookup().clone();
+    let current = base
+        .prepare_next(&catalog)
+        .expect("the world closes")
+        .register()
+        .clone();
+    assert!(current.pay_fight().is_some(), "the close keeps the section");
+    let encoded = register::encode_register_with_opening(&authority, &current, &lookup)
+        .expect("the close encodes with its opening");
+    let updated = admit_delta(&lookup, &encoded.lookup_delta);
+    let read = decode_admitted(&catalog, &authority, &encoded.package, &updated, [0; 32])
+        .expect("the close reads back");
+    assert_eq!(read.canonical_bytes(), current.canonical_bytes());
+    assert_eq!(read.pay_fight(), current.pay_fight());
+}

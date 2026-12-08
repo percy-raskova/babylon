@@ -1,0 +1,379 @@
+//! The State's tech tree for the first playable (PER-387).
+//!
+//! The State's tree is six nodes in nearly a straight line (percy, 2026-12-08,
+//! Q3): observe public activity (1), detain known organizers (2), watch the
+//! workplace (3), informant (4), fusion center (5) and federal charges (6).
+//! Only nodes 1 and 3 may be adopted now; the rest wait for a ruling, as
+//! [`STATE_TREE_AWAITING_RULING`] records.
+//!
+//! The State advances by its budget and its perceived threat together.
+//! Perceived threat is what City PD has documented: its open cases on known
+//! public organizing, the known size of the organization, and strikes in the
+//! last 13 turns. No rule here compares an amount with a designed constant
+//! that sets where the answer turns. The State adopts when its threat has grown
+//! since its last adoption, by its own counts, and when its own available
+//! hours and money pay the node's cost and upkeep. A node only opens acts or
+//! sets tags, never a numeric bonus. Everything here is a pure value: no graph
+//! mutation and no I/O.
+
+use std::cmp::Ordering;
+use std::collections::BTreeSet;
+
+use babylon_kernel::content_digest;
+
+use crate::{
+    AdoptionRefusal, CausalEvent, CityPdCase, CityPdCaseStatus, EventActor, EventCause, EventCost,
+    EventError, NodeGrant, NodeTag, TreeCatalog, TreeHolding, TreeKind, TreeNode, TreeNodeId,
+};
+
+/// Slug of the root node, held at the opening.
+pub const OBSERVE_PUBLIC_ACTIVITY: &str = "observe-public-activity";
+/// Slug of node 3 in the line.
+pub const WATCH_THE_WORKPLACE: &str = "watch-the-workplace";
+/// Tag the root sets: the State watches public organizing.
+pub const OBSERVE_PUBLIC_ACTIVITY_TAG: &str = "state-observe-public-activity";
+/// Tag watch-the-workplace sets: a case may open from a strike at a workplace
+/// that City PD's file links to the organization.
+pub const CASES_FROM_STRIKES_TAG: &str = "state-cases-from-strikes";
+
+/// Nodes 2, 4, 5 and 6 of the line, not yet in the catalog.
+///
+/// Each is a new political act: detaining known organizers, running an
+/// informant, a fusion center sharing files across agencies, and federal
+/// charges. Each needs the Director's ruling before it joins the catalog
+/// (design: <https://claude.ai/artifact/1r3p2RAPfzxPnYLErmeiZD>).
+pub const STATE_TREE_AWAITING_RULING: [&str; 4] = [
+    "detain-known-organizers",
+    "informant",
+    "fusion-center",
+    "federal-charges",
+];
+
+// Designed: the root is held at the opening and is never adopted, so its
+// adoption spends nothing.
+const OBSERVE_PUBLIC_ACTIVITY_COST: EventCost = EventCost {
+    hours: 0,
+    money_micros: 0,
+};
+// Designed: half a shift of investigator time each period at the City PD
+// fixture wage of 24 dollars an hour.
+const OBSERVE_PUBLIC_ACTIVITY_UPKEEP: EventCost = EventCost {
+    hours: 4,
+    money_micros: 96_000_000,
+};
+// Designed: one investigator week to set up the workplace file, at 24 dollars
+// an hour.
+const WATCH_THE_WORKPLACE_COST: EventCost = EventCost {
+    hours: 40,
+    money_micros: 960_000_000,
+};
+// Designed: one investigator shift each period to keep the workplace file, at
+// 24 dollars an hour.
+const WATCH_THE_WORKPLACE_UPKEEP: EventCost = EventCost {
+    hours: 8,
+    money_micros: 192_000_000,
+};
+
+/// Domain of the content digest that names a State tree decision.
+pub const STATE_TREE_DECISION_DOMAIN_BYTES: &[u8] = b"babylon.state-tree-decision.v1";
+
+fn slug_id(slug: &str) -> TreeNodeId {
+    TreeNodeId::new(slug).expect("the State tree slugs are authored slugs")
+}
+
+fn slug_tag(slug: &str) -> NodeTag {
+    NodeTag::new(slug).expect("the State tree tags are authored slugs")
+}
+
+/// The State's catalog: the nodes that may be adopted now.
+///
+/// # Panics
+///
+/// Never: the authored nodes form a valid catalog, as the tests pin.
+#[must_use]
+pub fn state_tree_catalog() -> TreeCatalog {
+    let root = slug_id(OBSERVE_PUBLIC_ACTIVITY);
+    let observe = TreeNode {
+        id: root.clone(),
+        tree: TreeKind::State,
+        parent: None,
+        requires: BTreeSet::new(),
+        excludes: BTreeSet::new(),
+        cost: OBSERVE_PUBLIC_ACTIVITY_COST,
+        upkeep: OBSERVE_PUBLIC_ACTIVITY_UPKEEP,
+        grants: vec![NodeGrant::SetsTag(slug_tag(OBSERVE_PUBLIC_ACTIVITY_TAG))],
+    };
+    // Node 2, detain-known-organizers, waits for a ruling, so node 3 requires
+    // only the root for now. When node 2 joins, node 3 hangs from it.
+    let watch = TreeNode {
+        id: slug_id(WATCH_THE_WORKPLACE),
+        tree: TreeKind::State,
+        parent: Some(root.clone()),
+        requires: BTreeSet::from([root]),
+        excludes: BTreeSet::new(),
+        cost: WATCH_THE_WORKPLACE_COST,
+        upkeep: WATCH_THE_WORKPLACE_UPKEEP,
+        grants: vec![NodeGrant::SetsTag(slug_tag(CASES_FROM_STRIKES_TAG))],
+    };
+    TreeCatalog::new(vec![observe, watch]).expect("the authored State tree is a valid catalog")
+}
+
+/// The State's holding at the opening: the root alone.
+///
+/// # Panics
+///
+/// Never for [`state_tree_catalog`]: the root has no requirement and costs
+/// nothing.
+#[must_use]
+pub fn state_tree_opening_holding(catalog: &TreeCatalog) -> TreeHolding {
+    crate::adopt(
+        catalog,
+        &TreeHolding::new(),
+        &slug_id(OBSERVE_PUBLIC_ACTIVITY),
+        OBSERVE_PUBLIC_ACTIVITY_COST,
+    )
+    .expect("the root has no requirement and costs nothing")
+}
+
+/// What City PD has documented of the threat, as three counts.
+///
+/// The counts compare without weights, as a partial order: one threat is
+/// greater than another only when no count is lower and at least one is
+/// higher. Two threats where one count rose and another fell do not compare.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct PerceivedThreat {
+    /// City PD's open cases on known public organizing.
+    pub open_cases: u64,
+    /// The known size of the organization.
+    pub known_members: u64,
+    /// Strikes City PD knows of in the last 13 turns.
+    pub strikes_last_13: u64,
+}
+
+impl PerceivedThreat {
+    /// The threat City PD's case list documents, with the caller's known
+    /// member and strike counts. Only open cases count.
+    #[must_use]
+    pub fn from_city_pd(cases: &[CityPdCase], known_members: u64, strikes_last_13: u64) -> Self {
+        let mut open_cases = 0_u64;
+        for case in cases {
+            if case.status == CityPdCaseStatus::Open {
+                open_cases = open_cases.saturating_add(1);
+            }
+        }
+        Self {
+            open_cases,
+            known_members,
+            strikes_last_13,
+        }
+    }
+
+    /// Whether this threat is greater than `earlier`: no count lower and at
+    /// least one higher.
+    #[must_use]
+    pub fn has_grown_since(&self, earlier: &Self) -> bool {
+        self.partial_cmp(earlier) == Some(Ordering::Greater)
+    }
+
+    fn counts(self) -> [u64; 3] {
+        [self.open_cases, self.known_members, self.strikes_last_13]
+    }
+}
+
+impl PartialOrd for PerceivedThreat {
+    /// The product order on the three counts, with no weight on any of them.
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        let mut any_less = false;
+        let mut any_greater = false;
+        for (mine, theirs) in self.counts().into_iter().zip(other.counts()) {
+            match mine.cmp(&theirs) {
+                Ordering::Less => any_less = true,
+                Ordering::Greater => any_greater = true,
+                Ordering::Equal => {}
+            }
+        }
+        match (any_less, any_greater) {
+            (false, false) => Some(Ordering::Equal),
+            (false, true) => Some(Ordering::Greater),
+            (true, false) => Some(Ordering::Less),
+            (true, true) => None,
+        }
+    }
+}
+
+/// What the State remembers of its own last adoption.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct StateTreeMemory {
+    /// The perceived threat when the State last adopted a node. At the
+    /// opening, the zero threat.
+    pub threat_at_last_adoption: PerceivedThreat,
+    /// The period of the last adoption. None at the opening.
+    pub last_adoption_period: Option<u64>,
+}
+
+impl StateTreeMemory {
+    /// The memory after adopting at `period` with threat `threat_now`.
+    #[must_use]
+    pub const fn after_adoption(threat_now: PerceivedThreat, period: u64) -> Self {
+        Self {
+            threat_at_last_adoption: threat_now,
+            last_adoption_period: Some(period),
+        }
+    }
+}
+
+/// Why the State holds this period.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StateHoldReason {
+    /// Every node in the catalog is held or not yet open.
+    NothingLeft,
+    /// The threat has not grown since the last adoption.
+    ThreatNotGrown,
+    /// The State cannot pay the next node's cost plus its upkeep over the
+    /// horizon.
+    CannotPay,
+}
+
+/// The State's tree decision for one period.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StateAdoptionDecision {
+    /// Adopt the next node in line.
+    Adopt(TreeNodeId),
+    /// Adopt nothing.
+    Hold(StateHoldReason),
+}
+
+/// The next node in line: the shallowest unheld node, then by id, that the
+/// holding may adopt apart from its cost.
+fn next_in_line<'catalog>(
+    catalog: &'catalog TreeCatalog,
+    holding: &TreeHolding,
+) -> Option<&'catalog TreeNode> {
+    catalog
+        .nodes()
+        .filter(|node| crate::check_adoption(catalog, holding, &node.id, node.cost).is_ok())
+        .min_by_key(|node| (catalog.depth(&node.id), &node.id))
+}
+
+/// What remains of `available` after `upkeep` for `periods` periods, or None
+/// when the upkeep exceeds it or overflows.
+fn after_upkeep(available: EventCost, upkeep: EventCost, periods: u64) -> Option<EventCost> {
+    let hours = upkeep.hours.checked_mul(periods)?;
+    let money = upkeep.money_micros.checked_mul(i128::from(periods))?;
+    let remaining = EventCost {
+        hours: available.hours.checked_sub(hours)?,
+        money_micros: available.money_micros.checked_sub(money)?,
+    };
+    (remaining.money_micros >= 0).then_some(remaining)
+}
+
+/// Decide whether the State adopts its next node this period.
+///
+/// The State adopts the next node in line only when `threat_now` has grown
+/// since [`StateTreeMemory::threat_at_last_adoption`] and `available` pays
+/// the node's cost plus its upkeep for `upkeep_horizon_periods` periods, the
+/// State's own budget period. The checks run in this order: nothing left,
+/// threat not grown, cannot pay.
+#[must_use]
+pub fn decide_state_adoption(
+    catalog: &TreeCatalog,
+    holding: &TreeHolding,
+    memory: &StateTreeMemory,
+    threat_now: &PerceivedThreat,
+    available: EventCost,
+    upkeep_horizon_periods: u64,
+) -> StateAdoptionDecision {
+    let Some(next) = next_in_line(catalog, holding) else {
+        return StateAdoptionDecision::Hold(StateHoldReason::NothingLeft);
+    };
+    if !threat_now.has_grown_since(&memory.threat_at_last_adoption) {
+        return StateAdoptionDecision::Hold(StateHoldReason::ThreatNotGrown);
+    }
+    let Some(for_adoption) = after_upkeep(available, next.upkeep, upkeep_horizon_periods) else {
+        return StateAdoptionDecision::Hold(StateHoldReason::CannotPay);
+    };
+    match crate::check_adoption(catalog, holding, &next.id, for_adoption) {
+        Ok(()) => StateAdoptionDecision::Adopt(next.id.clone()),
+        Err(AdoptionRefusal::Unaffordable) => {
+            StateAdoptionDecision::Hold(StateHoldReason::CannotPay)
+        }
+        Err(
+            AdoptionRefusal::UnknownNode(_)
+            | AdoptionRefusal::AlreadyHeld
+            | AdoptionRefusal::MissingRequirement(_)
+            | AdoptionRefusal::Excluded(_),
+        ) => unreachable!("next_in_line admits only a node open apart from its cost"),
+    }
+}
+
+/// The digest of what the State decided from: the threat now, its memory and
+/// what it had available, under [`STATE_TREE_DECISION_DOMAIN_BYTES`].
+///
+/// The bytes are the domain, a zero separator, then big-endian fields: the
+/// three current counts, the three remembered counts, a presence byte and the
+/// last adoption period (zero when absent), the available hours and the
+/// available money in micros.
+#[must_use]
+pub fn state_tree_decision_digest(
+    threat_now: &PerceivedThreat,
+    memory: &StateTreeMemory,
+    available: EventCost,
+) -> [u8; 32] {
+    let mut bytes = Vec::from(STATE_TREE_DECISION_DOMAIN_BYTES);
+    bytes.push(0);
+    for count in threat_now
+        .counts()
+        .into_iter()
+        .chain(memory.threat_at_last_adoption.counts())
+    {
+        bytes.extend_from_slice(&count.to_be_bytes());
+    }
+    bytes.push(u8::from(memory.last_adoption_period.is_some()));
+    bytes.extend_from_slice(&memory.last_adoption_period.unwrap_or(0).to_be_bytes());
+    bytes.extend_from_slice(&available.hours.to_be_bytes());
+    bytes.extend_from_slice(&available.money_micros.to_be_bytes());
+    content_digest::sha256_of(&bytes)
+}
+
+/// The inputs of one State tree decision, for its adoption act.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StateTreeDecisionBasis<'basis> {
+    pub threat_now: &'basis PerceivedThreat,
+    pub memory: &'basis StateTreeMemory,
+    pub available: EventCost,
+}
+
+/// The adoption act a decision records, or None when the State holds.
+///
+/// The act's actor is City PD's State apparatus `pd_actor_id`, it files in no
+/// cell, it spends the node's cost, and its one cause is the
+/// [`state_tree_decision_digest`] of `basis`, so god mode can show why.
+///
+/// # Errors
+///
+/// Returns [`EventError::InputMismatch`] when the decision names a node the
+/// catalog does not hold, or the [`EventError`] of `adoption_event`.
+pub fn state_adoption_events(
+    catalog: &TreeCatalog,
+    decision: &StateAdoptionDecision,
+    pd_actor_id: u64,
+    basis: StateTreeDecisionBasis<'_>,
+    period: u64,
+    ordinal: u32,
+) -> Result<Option<CausalEvent>, EventError> {
+    let StateAdoptionDecision::Adopt(id) = decision else {
+        return Ok(None);
+    };
+    let node = catalog.get(id).ok_or(EventError::InputMismatch)?;
+    let digest = state_tree_decision_digest(basis.threat_now, basis.memory, basis.available);
+    crate::adoption_event(
+        node,
+        EventActor::StateApparatus(pd_actor_id),
+        None,
+        period,
+        ordinal,
+        vec![EventCause::Decision(digest)],
+        node.cost,
+    )
+    .map(Some)
+}

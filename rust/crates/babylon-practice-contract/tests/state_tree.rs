@@ -1,0 +1,260 @@
+use babylon_practice_contract as practice_contract;
+use babylon_practice_contract::{
+    CityPdCase, CityPdCaseSource, CityPdCaseStatus, EventActor, EventCause, EventCost, EventKind,
+    EventPractice, NodeTag, PerceivedThreat, StateAdoptionDecision, StateHoldReason,
+    StateTreeDecisionBasis, StateTreeMemory, TreeCatalog, TreeHolding, TreeKind, TreeNodeId,
+    OBSERVE_PUBLIC_ACTIVITY, STATE_TREE_AWAITING_RULING, WATCH_THE_WORKPLACE,
+};
+
+const PD_ACTOR: u64 = 9;
+const HORIZON: u64 = 13;
+
+fn id(slug: &str) -> TreeNodeId {
+    TreeNodeId::new(slug).expect("the fixture slug is valid")
+}
+
+fn threat(open_cases: u64, known_members: u64, strikes_last_13: u64) -> PerceivedThreat {
+    PerceivedThreat {
+        open_cases,
+        known_members,
+        strikes_last_13,
+    }
+}
+
+fn plenty() -> EventCost {
+    EventCost {
+        hours: 100_000,
+        money_micros: 1_000_000_000_000,
+    }
+}
+
+fn opening() -> (TreeCatalog, TreeHolding) {
+    let catalog = practice_contract::state_tree_catalog();
+    let holding = practice_contract::state_tree_opening_holding(&catalog);
+    (catalog, holding)
+}
+
+fn decide(
+    memory: &StateTreeMemory,
+    now: &PerceivedThreat,
+    available: EventCost,
+) -> StateAdoptionDecision {
+    let (catalog, holding) = opening();
+    practice_contract::decide_state_adoption(&catalog, &holding, memory, now, available, HORIZON)
+}
+
+fn case(subject_id: u64, status: CityPdCaseStatus) -> CityPdCase {
+    let mut case = CityPdCase {
+        case_id: [0; 32],
+        actor_id: PD_ACTOR,
+        subject_id,
+        county: *b"26163",
+        public_venue_id: [1; 32],
+        source_id: [2; 32],
+        source_kind: CityPdCaseSource::CapturedPublicRecord,
+        source_receipt_id: None,
+        case_source_witness_id: None,
+        observed_period: 0,
+        acquired_period: 0,
+        status,
+    };
+    case.case_id = practice_contract::city_pd_case_id(&case).expect("valid City PD test fixture");
+    case
+}
+
+#[test]
+fn the_catalog_validates_and_the_root_is_held_at_the_opening() {
+    let (catalog, holding) = opening();
+    assert_eq!(catalog.len(), 2, "only nodes 1 and 3 may be adopted now");
+    assert!(
+        catalog.nodes().all(|node| node.tree == TreeKind::State),
+        "every node is a State node"
+    );
+    assert_eq!(
+        holding.iter().collect::<Vec<_>>(),
+        vec![&id(OBSERVE_PUBLIC_ACTIVITY)],
+        "the State holds the root alone at the opening"
+    );
+    let watch = catalog
+        .get(&id(WATCH_THE_WORKPLACE))
+        .expect("watch-the-workplace is in the catalog");
+    assert_eq!(
+        watch.requires.iter().collect::<Vec<_>>(),
+        vec![&id(OBSERVE_PUBLIC_ACTIVITY)],
+        "watch-the-workplace requires only the root while node 2 waits"
+    );
+    for slug in STATE_TREE_AWAITING_RULING {
+        assert!(
+            catalog.get(&id(slug)).is_none(),
+            "{slug} waits for a ruling and is not in the catalog"
+        );
+    }
+    let tags = practice_contract::tags(&catalog, &holding);
+    assert_eq!(
+        tags.into_iter().collect::<Vec<_>>(),
+        vec![NodeTag::new("state-observe-public-activity").expect("valid tag")],
+        "the opening holding sets the observe tag"
+    );
+}
+
+#[test]
+fn the_state_adopts_when_threat_grew_and_money_suffices() {
+    let decision = decide(&StateTreeMemory::default(), &threat(1, 0, 0), plenty());
+    assert_eq!(
+        decision,
+        StateAdoptionDecision::Adopt(id(WATCH_THE_WORKPLACE)),
+        "one more open case with money in hand adopts the next node"
+    );
+}
+
+#[test]
+fn the_state_holds_when_threat_did_not_grow() {
+    let memory = StateTreeMemory::after_adoption(threat(2, 10, 1), 4);
+    for (now, why) in [
+        (threat(2, 10, 1), "an equal threat"),
+        (threat(3, 9, 1), "one count up and another down"),
+        (threat(1, 10, 1), "a lower threat"),
+    ] {
+        assert_eq!(
+            decide(&memory, &now, plenty()),
+            StateAdoptionDecision::Hold(StateHoldReason::ThreatNotGrown),
+            "{why} has not grown"
+        );
+    }
+    assert!(
+        threat(3, 9, 1).partial_cmp(&threat(2, 10, 1)).is_none(),
+        "a mixed change does not compare"
+    );
+}
+
+#[test]
+fn the_state_holds_when_it_cannot_pay() {
+    let (catalog, _) = opening();
+    let watch = catalog
+        .get(&id(WATCH_THE_WORKPLACE))
+        .expect("watch-the-workplace is in the catalog");
+    let exact = EventCost {
+        hours: watch.cost.hours + watch.upkeep.hours * HORIZON,
+        money_micros: watch.cost.money_micros + watch.upkeep.money_micros * i128::from(HORIZON),
+    };
+    let grown = threat(1, 0, 0);
+    assert_eq!(
+        decide(&StateTreeMemory::default(), &grown, exact),
+        StateAdoptionDecision::Adopt(id(WATCH_THE_WORKPLACE)),
+        "cost plus the horizon's upkeep exactly is enough"
+    );
+    let short_money = EventCost {
+        money_micros: exact.money_micros - 1,
+        ..exact
+    };
+    let short_hours = EventCost {
+        hours: exact.hours - 1,
+        ..exact
+    };
+    for (available, why) in [
+        (short_money, "one micro short"),
+        (short_hours, "one hour short"),
+        (EventCost::default(), "nothing available"),
+    ] {
+        assert_eq!(
+            decide(&StateTreeMemory::default(), &grown, available),
+            StateAdoptionDecision::Hold(StateHoldReason::CannotPay),
+            "{why} cannot pay"
+        );
+    }
+}
+
+#[test]
+fn nothing_is_left_after_both_nodes() {
+    let (catalog, holding) = opening();
+    let holding = practice_contract::adopt(&catalog, &holding, &id(WATCH_THE_WORKPLACE), plenty())
+        .expect("watch-the-workplace is open after the root");
+    let decision = practice_contract::decide_state_adoption(
+        &catalog,
+        &holding,
+        &StateTreeMemory::default(),
+        &threat(5, 5, 5),
+        plenty(),
+        HORIZON,
+    );
+    assert_eq!(
+        decision,
+        StateAdoptionDecision::Hold(StateHoldReason::NothingLeft),
+        "both nodes held leaves nothing to adopt"
+    );
+}
+
+#[test]
+fn the_adoption_event_has_no_cell_and_a_decision_cause() {
+    let (catalog, _) = opening();
+    let memory = StateTreeMemory::default();
+    let now = threat(1, 3, 0);
+    let available = plenty();
+    let decision = decide(&memory, &now, available);
+    let basis = StateTreeDecisionBasis {
+        threat_now: &now,
+        memory: &memory,
+        available,
+    };
+    let event =
+        practice_contract::state_adoption_events(&catalog, &decision, PD_ACTOR, basis, 7, 2)
+            .expect("the adoption act is well formed")
+            .expect("an adoption records an act");
+    let watch = catalog
+        .get(&id(WATCH_THE_WORKPLACE))
+        .expect("watch-the-workplace is in the catalog");
+    assert_eq!(event.kind, EventKind::Act, "an adoption is an act");
+    assert_eq!(event.cell, None, "the State acts outside the player's grid");
+    assert_eq!(
+        event.actor,
+        Some(EventActor::StateApparatus(PD_ACTOR)),
+        "City PD's apparatus adopts"
+    );
+    assert_eq!(
+        event.practice,
+        Some(EventPractice::TreeNode(watch.identity())),
+        "the act names the node"
+    );
+    assert_eq!(event.cost, watch.cost, "the act spends the node's cost");
+    let digest = practice_contract::state_tree_decision_digest(&now, &memory, available);
+    assert_eq!(
+        event.causes,
+        vec![EventCause::Decision(digest)],
+        "the one cause is the digest of what the State decided from"
+    );
+    let other = practice_contract::state_tree_decision_digest(&threat(1, 4, 0), &memory, available);
+    assert_ne!(digest, other, "the digest covers the threat");
+
+    let hold = StateAdoptionDecision::Hold(StateHoldReason::ThreatNotGrown);
+    assert_eq!(
+        practice_contract::state_adoption_events(&catalog, &hold, PD_ACTOR, basis, 7, 2),
+        Ok(None),
+        "a hold records no act"
+    );
+}
+
+#[test]
+fn perceived_threat_counts_only_open_cases() {
+    let cases = [
+        case(20, CityPdCaseStatus::Open),
+        case(21, CityPdCaseStatus::Closed),
+        case(22, CityPdCaseStatus::Open),
+    ];
+    assert_eq!(
+        PerceivedThreat::from_city_pd(&cases, 12, 1),
+        threat(2, 12, 1),
+        "two open cases, the closed one left out, with the caller's counts"
+    );
+}
+
+#[test]
+fn threat_grows_only_when_no_count_falls_and_one_rises() {
+    let base = threat(2, 10, 1);
+    assert!(threat(2, 10, 2).has_grown_since(&base), "one count up");
+    assert!(threat(3, 11, 2).has_grown_since(&base), "all counts up");
+    assert!(!base.has_grown_since(&base), "equal is not growth");
+    assert!(
+        !threat(9, 9, 9).has_grown_since(&base),
+        "a fall blocks growth"
+    );
+}

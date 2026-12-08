@@ -42,6 +42,40 @@ impl H3ImmediateChildren {
     }
 }
 
+/// Allocation-free immediate neighbours of one canonical H3 cell.
+///
+/// This is the hex adjacency that agitation spreads along (ADR341 M4.4, T4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct H3ImmediateNeighbours {
+    cells: [H3CellId; 6],
+    len: u8,
+}
+
+impl H3ImmediateNeighbours {
+    /// Return the five or six neighbours in strict numeric-H3 order.
+    #[must_use]
+    pub fn as_slice(&self) -> &[H3CellId] {
+        &self.cells[..usize::from(self.len)]
+    }
+
+    /// Return the exact neighbour count.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.len as usize
+    }
+
+    /// Every H3 cell, pentagons included, has at least five neighbours.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        false
+    }
+
+    /// Iterate over the ordered neighbours without allocation.
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = H3CellId> + '_ {
+        self.as_slice().iter().copied()
+    }
+}
+
 /// Typed H3 cell identity failures with no catch-all variant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum H3CellIdError {
@@ -116,6 +150,60 @@ impl H3CellId {
             cells,
             len: u8::try_from(len).expect("one H3 child count fits one u8"),
         })
+    }
+
+    /// Return every cell that shares an edge with this cell at its resolution.
+    ///
+    /// This is the hex adjacency that agitation spreads along (ADR341 M4.4,
+    /// T4). The fixed-capacity result holds six neighbours for an ordinary
+    /// cell and five for a pentagon, sorted by unsigned H3 identity. It never
+    /// contains the cell itself.
+    ///
+    /// # Panics
+    /// Panics if the upstream H3 library violates its five-or-six ring-one invariant.
+    #[must_use]
+    pub fn immediate_neighbours(self) -> H3ImmediateNeighbours {
+        let origin = self.to_cell_index();
+        let mut cells = [self; 6];
+        let mut len = 0_usize;
+        // The fast walk fails near pentagon distortion. The safe walk is exact
+        // everywhere but allocates, so it runs only when the fast walk fails.
+        let fast = origin.grid_disk_fast(1).try_fold(0_usize, |count, cell| {
+            let cell = cell?;
+            if cell == origin {
+                return Some(count);
+            }
+            *cells.get_mut(count)? = Self::from_cell_index(cell);
+            Some(count + 1)
+        });
+        if let Some(count) = fast {
+            len = count;
+        } else {
+            for cell in origin.grid_disk_safe(1).filter(|cell| *cell != origin) {
+                cells[len] = Self::from_cell_index(cell);
+                len += 1;
+            }
+        }
+        assert!(
+            matches!(len, 5 | 6),
+            "H3 ring one around {self} must hold five or six cells, found {len}"
+        );
+        cells[..len].sort_unstable();
+        H3ImmediateNeighbours {
+            cells,
+            len: u8::try_from(len).expect("one H3 neighbour count fits one u8"),
+        }
+    }
+
+    /// Return whether `other` shares an edge with this cell.
+    ///
+    /// A cell is never its own neighbour, and cells at different resolutions
+    /// are never neighbours.
+    #[must_use]
+    pub fn is_immediate_neighbour(self, other: Self) -> bool {
+        self.to_cell_index()
+            .is_neighbor_with(other.to_cell_index())
+            .unwrap_or(false)
     }
 
     /// Return the semantic ancestor at the requested resolution.

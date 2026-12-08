@@ -3,7 +3,7 @@
 
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_ui::ObserverCommand;
-use babylon_kernel::clock::{DAYS_PER_TICK, TICKS_PER_YEAR, WEEKS_PER_TICK};
+use babylon_kernel::clock::{CampaignDuration, DAYS_PER_TICK, TICKS_PER_YEAR, WEEKS_PER_TICK};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ControlAvailability {
@@ -279,8 +279,13 @@ pub(crate) fn turn_presentation(state: &ObserverSession) -> TurnPresentation {
     let pending = state.advance_pending() || state.phase == SessionPhase::Advancing;
     let next = state.durable_tick.checked_add(1);
     let historical = state.viewed_tick < state.durable_tick;
+    // A finite campaign counts toward its final period, read from the session's duration.
+    let of_final = state
+        .duration
+        .and_then(CampaignDuration::final_period)
+        .map_or_else(String::new, |last| format!(" OF {last}"));
     let period = format!(
-        "PERIOD {}{}\n{WEEKS_PER_TICK} weeks / {DAYS_PER_TICK} days",
+        "PERIOD {}{of_final}{}\n{WEEKS_PER_TICK} weeks / {DAYS_PER_TICK} days",
         state.viewed_tick,
         if historical { " / HISTORY" } else { "" },
     );
@@ -633,6 +638,30 @@ mod tests {
         }
     }
 
+    /// A campaign with a final period counts toward it (the national game ends after period 260,
+    /// ADR341 D3). The count comes from the session's duration, so a continuous campaign has none.
+    #[test]
+    fn a_finite_campaign_counts_its_periods_toward_the_final_one() {
+        let mut state = ready(12);
+        state.duration =
+            Some(babylon_kernel::clock::CampaignDuration::Finite { final_period: 260 });
+        assert_eq!(
+            turn_presentation(&state).period,
+            "PERIOD 12 OF 260\n4 weeks / 28 days"
+        );
+        state.viewed_tick = 3;
+        assert_eq!(
+            turn_presentation(&state).period,
+            "PERIOD 3 OF 260 / HISTORY\n4 weeks / 28 days"
+        );
+        state.viewed_tick = 12;
+        state.duration = Some(babylon_kernel::clock::CampaignDuration::Continuous);
+        assert_eq!(
+            turn_presentation(&state).period,
+            "PERIOD 12\n4 weeks / 28 days"
+        );
+    }
+
     #[test]
     fn final_pending_period_can_pause_but_cannot_promise_further_play() {
         let mut state = ready(15);
@@ -642,7 +671,7 @@ mod tests {
             .expect("the session begins the authored advance");
         assert_eq!(
             turn_presentation(&state).period,
-            "PERIOD 15\n4 weeks / 28 days"
+            "PERIOD 15 OF 16\n4 weeks / 28 days"
         );
         assert_eq!(turn_presentation(&state).play_label, "Play unavailable");
         assert_eq!(

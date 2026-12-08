@@ -13,6 +13,7 @@ use std::fmt::Write as _;
 use super::evidence::EvidenceMode;
 use super::workspace::{DispatchPractice, PeriodDispatch};
 use super::{OrganizerClient, OrganizerInspector};
+use crate::observer::ObserverSession;
 
 const REINFORCE_PURPOSE: &str = "Purpose: Try to contact the workplace partner for future report sharing. This is not household aid.";
 const REINFORCE_CONSEQUENCE: &str = "If contact is completed, it can renew a report-sharing agreement later; it does not itself provide a report.";
@@ -1068,6 +1069,55 @@ pub(super) fn review(
         );
     };
     preview_review(client, preview)
+}
+
+/// The closing report of a campaign that has run its final period (ADR341 D3): the period it
+/// ended after, from the campaign's duration, the saved world and its hash, and the organization
+/// as its last committed view shows it. It reads nothing the workspace does not already hold.
+pub(super) fn closing_report(client: &OrganizerClient, session: &ObserverSession) -> String {
+    let mut text = session
+        .duration
+        .and_then(babylon_kernel::clock::CampaignDuration::final_period)
+        .map_or_else(
+            || "CAMPAIGN COMPLETE\nNo later period runs.".to_owned(),
+            |last| {
+                format!(
+                    "CAMPAIGN COMPLETE · ENDED AFTER PERIOD {last}\nThe campaign ran its {last} periods. No period {} runs.",
+                    last.saturating_add(1)
+                )
+            },
+        );
+    let _ = write!(
+        text,
+        "\nThe world is saved: each completed period was saved as it closed.\nWorld hash: {}",
+        session
+            .world_hash
+            .as_deref()
+            .unwrap_or("unavailable in this observation")
+    );
+    match client
+        .view
+        .as_ref()
+        .filter(|view| view.period == session.durable_tick)
+    {
+        Some(view) => {
+            let _ = write!(
+                text,
+                "\n{} at period {}: {} organizer-hours committed for practice; {} agreement(s); {} practice receipts and {} reports retained.",
+                view.organization_label,
+                view.period,
+                crate::observer_ui::grouped(view.available_hours),
+                view.agreements.len(),
+                view.total_receipt_count,
+                view.total_observation_count
+            );
+        }
+        None => text.push_str("\nThe organization's last reading is not loaded."),
+    }
+    text.push_str(
+        "\nInspect the practice history and retained reports, or start another campaign from Menu.",
+    );
+    text
 }
 
 fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> String {
@@ -2665,6 +2715,62 @@ mod tests {
         view.public_workplace_contact = true;
         assert!(approach(&view, OrganizerChoice::Reinforce).contains("publicly recorded"));
         assert!(!approach(&view, OrganizerChoice::Hold).contains("publicly recorded"));
+    }
+
+    /// ADR341 D3: after its final period the campaign returns the world state. The closing report
+    /// names the period it ended after, from the duration, says the world is saved, gives the world
+    /// hash, and sums up the organization from the last committed view.
+    #[test]
+    fn the_closing_report_returns_the_saved_world_after_the_final_period() {
+        use babylon_kernel::clock::CampaignDuration;
+        use babylon_persistence::identity::CampaignId;
+        use uuid::Uuid;
+        let mut view = view();
+        view.period = 260;
+        view.total_receipt_count = 31;
+        view.total_observation_count = 12;
+        let client = OrganizerClient {
+            view: Some(view),
+            ..OrganizerClient::default()
+        };
+        let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(7)));
+        session.ready(260, None);
+        session.duration = Some(CampaignDuration::Finite { final_period: 260 });
+        session.world_hash = Some("ab".repeat(32));
+        let report = closing_report(&client, &session);
+        assert!(
+            report.starts_with("CAMPAIGN COMPLETE · ENDED AFTER PERIOD 260\n"),
+            "{report}"
+        );
+        assert!(report.contains("No period 261 runs."), "{report}");
+        assert!(
+            report.contains("The world is saved: each completed period was saved as it closed."),
+            "{report}"
+        );
+        assert!(
+            report.contains(&format!("World hash: {}", "ab".repeat(32))),
+            "{report}"
+        );
+        assert!(
+            report.contains("Fixture collective at period 260: 16 organizer-hours committed"),
+            "{report}"
+        );
+        assert!(
+            report.contains("31 practice receipts and 12 reports retained"),
+            "{report}"
+        );
+        session.world_hash = None;
+        let client = OrganizerClient::default();
+        let report = closing_report(&client, &session);
+        assert!(
+            report.contains("World hash: unavailable in this observation"),
+            "{report}"
+        );
+        assert!(
+            report.contains("The organization's last reading is not loaded."),
+            "{report}"
+        );
+        assert!(!report.contains(" 0 "), "no invented zero: {report}");
     }
 
     fn view() -> OrganizerView {

@@ -1,6 +1,7 @@
 //! Shared button and dispatch decisions for one observer transport.
 //! Only an acknowledged runtime commit changes the displayed durable period.
 
+use crate::navigation::GodMode;
 use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_ui::ObserverCommand;
 use babylon_kernel::clock::{DAYS_PER_TICK, TICKS_PER_YEAR, WEEKS_PER_TICK};
@@ -86,9 +87,13 @@ fn pending_finishes_scenario(state: &ObserverSession) -> bool {
 }
 
 /// Both the visible button and its command handler consult this same result.
+///
+/// `god_mode` is the start-up setting that `Navigation::god_mode` answers. In god mode an
+/// organizer campaign may switch to the full view, and there the economic networks open.
 pub(crate) fn availability(
     command: ObserverCommand,
     state: &ObserverSession,
+    god_mode: GodMode,
 ) -> ControlAvailability {
     use ControlAvailability::{Disabled, Enabled};
     use ObserverCommand::{
@@ -122,7 +127,7 @@ pub(crate) fn availability(
         };
     }
     match command {
-        Perspective if state.organizer_enabled => {
+        Perspective if state.organizer_enabled && !god_mode.opens_full_view_to_organizer() => {
             Disabled("This campaign uses the organization's earned knowledge")
         }
         TogglePlay if state.playing => Enabled,
@@ -166,7 +171,9 @@ pub(crate) fn availability(
                 _ => Enabled,
             }
         }
-        ObserverCommand::Money if state.organizer_enabled => {
+        ObserverCommand::Money
+            if state.organizer_enabled && !god_mode.opens_full_view_to_organizer() =>
+        {
             Disabled("Money flows require an Observer campaign")
         }
         ObserverCommand::Money
@@ -189,6 +196,22 @@ pub(crate) fn availability(
         // Presentation controls and deliberate campaign choices remain usable.
         _ => Enabled,
     }
+}
+
+/// The availability of a command that god mode cannot change: every command but the switch of
+/// view and the money map, such as a step, a period or a campaign's lifecycle.
+pub(crate) fn campaign_availability(
+    command: ObserverCommand,
+    state: &ObserverSession,
+) -> ControlAvailability {
+    debug_assert!(
+        !matches!(
+            command,
+            ObserverCommand::Perspective | ObserverCommand::Money
+        ),
+        "{command:?} depends on god mode; ask `availability`"
+    );
+    availability(command, state, GodMode::Off)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -374,7 +397,7 @@ mod tests {
             .begin_advance()
             .expect("the session begins the authored advance");
         assert_eq!(
-            availability(ObserverCommand::Quit, &state),
+            availability(ObserverCommand::Quit, &state, GodMode::On),
             ControlAvailability::Enabled
         );
         state.quit_requested = true;
@@ -383,7 +406,7 @@ mod tests {
             .status
             .contains("Finishing the current period before closing"));
         assert!(matches!(
-            availability(ObserverCommand::TogglePlay, &state),
+            availability(ObserverCommand::TogglePlay, &state, GodMode::On),
             ControlAvailability::Disabled(_)
         ));
         assert!(state.acknowledge(request, 4, None));
@@ -394,7 +417,7 @@ mod tests {
             .starts_with("Closing the campaign"));
         state.fail("Lost connection".into());
         assert_eq!(
-            availability(ObserverCommand::Quit, &state),
+            availability(ObserverCommand::Quit, &state, GodMode::On),
             ControlAvailability::Enabled
         );
     }
@@ -408,8 +431,14 @@ mod tests {
         state.set_perspective(Perspective::PlayerKnowledge);
         assert!(state.installed(&state.context()));
         assert_eq!(state.phase, SessionPhase::Ready);
-        assert_eq!(availability(ObserverCommand::Step, &state), PENDING);
-        assert_eq!(availability(ObserverCommand::Perspective, &state), PENDING);
+        assert_eq!(
+            availability(ObserverCommand::Step, &state, GodMode::On),
+            PENDING
+        );
+        assert_eq!(
+            availability(ObserverCommand::Perspective, &state, GodMode::On),
+            PENDING
+        );
         let presentation = turn_presentation(&state);
         assert_eq!(presentation.period, "PERIOD 3\n4 weeks / 28 days");
         assert!(presentation.status.contains("Finishing period 4"));
@@ -424,13 +453,13 @@ mod tests {
             .expect("the session begins the authored advance");
         state.playing = true;
         assert_eq!(
-            availability(ObserverCommand::TogglePlay, &state),
+            availability(ObserverCommand::TogglePlay, &state, GodMode::On),
             ControlAvailability::Enabled
         );
         assert_eq!(turn_presentation(&state).play_label, "Pause");
         state.playing = false;
         assert_eq!(
-            availability(ObserverCommand::TogglePlay, &state),
+            availability(ObserverCommand::TogglePlay, &state, GodMode::On),
             ControlAvailability::Enabled
         );
         assert!(turn_presentation(&state)
@@ -451,17 +480,17 @@ mod tests {
             .status
             .contains("Loading committed period 4"));
         assert!(matches!(
-            availability(ObserverCommand::Step, &state),
+            availability(ObserverCommand::Step, &state, GodMode::On),
             ControlAvailability::Disabled(_)
         ));
         state.playing = true;
         assert_eq!(
-            availability(ObserverCommand::TogglePlay, &state),
+            availability(ObserverCommand::TogglePlay, &state, GodMode::On),
             ControlAvailability::Enabled
         );
         assert!(state.installed(&state.context()));
         assert_eq!(
-            availability(ObserverCommand::Step, &state),
+            availability(ObserverCommand::Step, &state, GodMode::On),
             ControlAvailability::Enabled
         );
     }
@@ -470,11 +499,11 @@ mod tests {
     fn history_bounds_and_loading_have_explicit_reasons() {
         let mut state = ready(3);
         assert!(matches!(
-            availability(ObserverCommand::NextPeriod, &state),
+            availability(ObserverCommand::NextPeriod, &state, GodMode::On),
             ControlAvailability::Disabled(_)
         ));
         assert!(matches!(
-            availability(ObserverCommand::Live, &state),
+            availability(ObserverCommand::Live, &state, GodMode::On),
             ControlAvailability::Disabled(_)
         ));
         state.inspect_tick(0);
@@ -483,25 +512,28 @@ mod tests {
             .contains("Loading committed period 0"));
         assert_eq!(turn_presentation(&state).step_label, "Advance unavailable");
         assert!(matches!(
-            availability(ObserverCommand::PreviousPeriod, &state),
+            availability(ObserverCommand::PreviousPeriod, &state, GodMode::On),
             ControlAvailability::Disabled(_)
         ));
         assert!(state.installed(&state.context()));
-        assert_eq!(availability(ObserverCommand::Step, &state), HISTORICAL);
         assert_eq!(
-            availability(ObserverCommand::TogglePlay, &state),
+            availability(ObserverCommand::Step, &state, GodMode::On),
             HISTORICAL
         );
         assert_eq!(
-            availability(ObserverCommand::NextPeriod, &state),
+            availability(ObserverCommand::TogglePlay, &state, GodMode::On),
+            HISTORICAL
+        );
+        assert_eq!(
+            availability(ObserverCommand::NextPeriod, &state, GodMode::On),
             ControlAvailability::Enabled
         );
         assert_eq!(
-            availability(ObserverCommand::Live, &state),
+            availability(ObserverCommand::Live, &state, GodMode::On),
             ControlAvailability::Enabled
         );
         assert!(matches!(
-            availability(ObserverCommand::PreviousPeriod, &state),
+            availability(ObserverCommand::PreviousPeriod, &state, GodMode::On),
             ControlAvailability::Disabled(_)
         ));
         assert_eq!(
@@ -522,7 +554,7 @@ mod tests {
             ObserverCommand::NextPeriod,
             ObserverCommand::Live,
         ] {
-            assert_eq!(availability(command, &state), PENDING);
+            assert_eq!(availability(command, &state, GodMode::On), PENDING);
         }
         for command in [
             ObserverCommand::NewCampaign,
@@ -531,12 +563,15 @@ mod tests {
             ObserverCommand::NewSharedFreightConstrainedCampaign,
             ObserverCommand::ReopenCampaign,
         ] {
-            assert_eq!(availability(command, &state), ControlAvailability::Enabled);
+            assert_eq!(
+                availability(command, &state, GodMode::On),
+                ControlAvailability::Enabled
+            );
         }
         state.fail("lost acknowledgement".into());
         assert!(state.advance_pending());
         assert_eq!(
-            availability(ObserverCommand::ReopenCampaign, &state),
+            availability(ObserverCommand::ReopenCampaign, &state, GodMode::On),
             ControlAvailability::Enabled
         );
         assert_eq!(
@@ -550,7 +585,7 @@ mod tests {
         assert!(!state.advance_pending());
         assert!(state.installed(&state.context()));
         assert_eq!(
-            availability(ObserverCommand::Step, &state),
+            availability(ObserverCommand::Step, &state, GodMode::On),
             ControlAvailability::Enabled
         );
     }
@@ -565,10 +600,13 @@ mod tests {
             ObserverCommand::RoadLayer(RoadLayer::EconomyNetwork),
             ObserverCommand::NetworkSector(NetworkSector::Manufacturing),
         ] {
-            assert_eq!(availability(command, &state), ControlAvailability::Enabled);
+            assert_eq!(
+                availability(command, &state, GodMode::On),
+                ControlAvailability::Enabled
+            );
             state.key_view(crate::observer::Perspective::PlayerKnowledge);
             assert!(matches!(
-                availability(command, &state),
+                availability(command, &state, GodMode::On),
                 ControlAvailability::Disabled(_)
             ));
             state.key_view(crate::observer::Perspective::FullObserver);
@@ -578,13 +616,14 @@ mod tests {
             ObserverCommand::PreviousPeriod,
             ObserverCommand::Perspective,
         ] {
-            assert_eq!(availability(command, &state), PENDING);
+            assert_eq!(availability(command, &state, GodMode::On), PENDING);
         }
         state.phase = SessionPhase::Loading;
         assert_eq!(
             availability(
                 ObserverCommand::RoadLayer(RoadLayer::EconomyNetwork),
-                &state
+                &state,
+                GodMode::On
             ),
             PENDING
         );
@@ -596,16 +635,16 @@ mod tests {
         state.complete();
         for command in [ObserverCommand::Step, ObserverCommand::TogglePlay] {
             assert!(matches!(
-                availability(command, &state),
+                availability(command, &state, GodMode::On),
                 ControlAvailability::Disabled(_)
             ));
         }
         assert_eq!(
-            availability(ObserverCommand::PreviousPeriod, &state),
+            availability(ObserverCommand::PreviousPeriod, &state, GodMode::On),
             ControlAvailability::Enabled
         );
         assert_eq!(
-            availability(ObserverCommand::History, &state),
+            availability(ObserverCommand::History, &state, GodMode::On),
             ControlAvailability::Enabled
         );
         assert_eq!(turn_presentation(&state).step_label, "Scenario complete");
@@ -627,7 +666,7 @@ mod tests {
             state.phase = phase;
             assert!(state.advance_pending());
             assert_eq!(
-                availability(ObserverCommand::History, &state),
+                availability(ObserverCommand::History, &state, GodMode::On),
                 ControlAvailability::Enabled
             );
         }
@@ -646,14 +685,101 @@ mod tests {
         );
         assert_eq!(turn_presentation(&state).play_label, "Play unavailable");
         assert_eq!(
-            availability(ObserverCommand::TogglePlay, &state),
+            availability(ObserverCommand::TogglePlay, &state, GodMode::On),
             ControlAvailability::Disabled("This is the final period; further play is unavailable")
         );
         state.playing = true;
         assert_eq!(turn_presentation(&state).play_label, "Pause");
         assert_eq!(
-            availability(ObserverCommand::TogglePlay, &state),
+            availability(ObserverCommand::TogglePlay, &state, GodMode::On),
             ControlAvailability::Enabled
         );
+    }
+
+    /// An organizer campaign as admission leaves it: ready, keyed to earned knowledge.
+    fn organizer(tick: u64) -> ObserverSession {
+        let mut state = ready(tick);
+        state.organizer_enabled = true;
+        state.key_view(Perspective::PlayerKnowledge);
+        state
+    }
+
+    const FULL_VIEW_COMMANDS: [ObserverCommand; 3] = [
+        ObserverCommand::Money,
+        ObserverCommand::RoadLayer(RoadLayer::EconomyNetwork),
+        ObserverCommand::NetworkSector(NetworkSector::Manufacturing),
+    ];
+
+    #[test]
+    fn in_god_mode_an_organizer_campaign_may_switch_to_the_full_view() {
+        let state = organizer(3);
+        assert_eq!(
+            availability(ObserverCommand::Perspective, &state, GodMode::On),
+            ControlAvailability::Enabled
+        );
+        assert_eq!(
+            availability(ObserverCommand::Perspective, &state, GodMode::Off),
+            ControlAvailability::Disabled("This campaign uses the organization's earned knowledge")
+        );
+    }
+
+    #[test]
+    fn in_god_mode_an_organizer_campaign_opens_the_economic_networks_in_the_full_view_only() {
+        let mut state = organizer(3);
+        for command in FULL_VIEW_COMMANDS {
+            assert_eq!(
+                availability(command, &state, GodMode::On),
+                ControlAvailability::Disabled(
+                    "Economic networks are unavailable in player knowledge"
+                ),
+                "{command:?} in the known-only view"
+            );
+        }
+        state.key_view(Perspective::FullObserver);
+        for command in FULL_VIEW_COMMANDS {
+            assert_eq!(
+                availability(command, &state, GodMode::On),
+                ControlAvailability::Enabled,
+                "{command:?} in the full view"
+            );
+        }
+    }
+
+    #[test]
+    fn out_of_god_mode_an_organizer_campaign_keeps_todays_refusals() {
+        let state = organizer(3);
+        assert_eq!(
+            availability(ObserverCommand::Money, &state, GodMode::Off),
+            ControlAvailability::Disabled("Money flows require an Observer campaign")
+        );
+        for command in [
+            ObserverCommand::RoadLayer(RoadLayer::EconomyNetwork),
+            ObserverCommand::NetworkSector(NetworkSector::Manufacturing),
+        ] {
+            assert_eq!(
+                availability(command, &state, GodMode::Off),
+                ControlAvailability::Disabled(
+                    "Economic networks are unavailable in player knowledge"
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn god_mode_changes_no_availability_of_an_observer_campaign() {
+        for view in [Perspective::FullObserver, Perspective::PlayerKnowledge] {
+            let mut state = ready(3);
+            state.key_view(view);
+            for command in FULL_VIEW_COMMANDS
+                .into_iter()
+                .chain([ObserverCommand::Perspective, ObserverCommand::Step])
+            {
+                assert_eq!(
+                    availability(command, &state, GodMode::On),
+                    availability(command, &state, GodMode::Off),
+                    "{command:?} in {view:?}"
+                );
+            }
+        }
     }
 }

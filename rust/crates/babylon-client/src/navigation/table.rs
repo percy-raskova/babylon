@@ -5,6 +5,7 @@
 //! order. The three interface tour intents follow it; `docs/agents/client-interface.md`
 //! records them. An intent that no arm allows is refused: the function returns `None`.
 
+use super::god_mode::GodMode;
 use super::intent::Navigate;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
@@ -34,6 +35,8 @@ pub(super) struct SessionFacts {
     pub(super) can_continue: bool,
     /// Whether the campaign is the organizer's, which opens in the organizer's workspace.
     pub(super) organizer: bool,
+    /// The global debug setting, which decides whether an organizer campaign may switch view.
+    pub(super) god_mode: GodMode,
 }
 
 impl Move {
@@ -109,7 +112,8 @@ impl Move {
 ///
 /// Two rows need whether the session can continue: `ContinueGame` and the pause
 /// menu's `TogglePause` back to the world. The three rows that enter the game
-/// need whether the campaign is the organizer's.
+/// need whether the campaign is the organizer's. The switch of view needs that and the god
+/// mode.
 pub(super) fn decide(
     position: NavigationSnapshot,
     session: SessionFacts,
@@ -201,11 +205,7 @@ pub(super) fn decide(
             Screen::InGame => Some(Move::overlay(Overlay::PauseMenu)),
             Screen::Warning | Screen::Intro | Screen::Title => Some(Move::stay()),
         },
-        // The view is a root state: the switch is allowed at every position.
-        Navigate::SwitchPerspective => Some(Move {
-            switch_view: true,
-            ..Move::stay()
-        }),
+        Navigate::SwitchPerspective => switch_view(session),
         Navigate::Show(place) => match screen {
             Screen::InGame => Some(Move::place(place)),
             Screen::Warning | Screen::Intro | Screen::Title => None,
@@ -216,6 +216,18 @@ pub(super) fn decide(
         | Navigate::OpenInterfaceTour
         | Navigate::CloseInterfaceTour => popover(position, intent),
     }
+}
+
+/// The switch of view. The view is a root state: the switch is allowed at every position. Out
+/// of god mode an organizer campaign keeps the organization's earned knowledge.
+const fn switch_view(session: SessionFacts) -> Option<Move> {
+    if session.organizer && !session.god_mode.opens_full_view_to_organizer() {
+        return None;
+    }
+    Some(Move {
+        switch_view: true,
+        ..Move::stay()
+    })
 }
 
 /// The popover rows. The organizer's interface tour is a popover of the live world, and

@@ -265,7 +265,8 @@ pub(crate) fn action_enabled(
             };
             !launching
                 && !session.lifecycle_pending()
-                && observer_controls::availability(command, session) == ControlAvailability::Enabled
+                && observer_controls::campaign_availability(command, session)
+                    == ControlAvailability::Enabled
         }
         _ => true,
     }

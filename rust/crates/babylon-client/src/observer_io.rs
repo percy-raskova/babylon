@@ -30,7 +30,7 @@ pub use runtime::{ObserverIoPlugin, ObserverSet};
 #[cfg(test)]
 use crate::observer::{ObserverSession, Perspective, SessionPhase};
 #[cfg(test)]
-use crate::observer_controls::{availability, ControlAvailability};
+use crate::observer_controls::{campaign_availability, ControlAvailability};
 #[cfg(test)]
 use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 #[cfg(test)]
@@ -941,7 +941,7 @@ pub(crate) mod tests {
             Some(RuntimeSessionErrorCode::StorageRefused.to_string().as_str())
         );
         assert_eq!(
-            availability(ObserverCommand::ReopenCampaign, state),
+            campaign_availability(ObserverCommand::ReopenCampaign, state),
             ControlAvailability::Enabled
         );
     }

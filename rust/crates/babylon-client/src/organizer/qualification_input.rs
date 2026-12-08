@@ -1016,7 +1016,7 @@ fn available(
                 ObserverCommand::Live
             };
             pipe && position.world_live()
-                && crate::observer_controls::availability(command, session)
+                && crate::observer_controls::campaign_availability(command, session)
                     == ControlAvailability::Enabled
         }
         Action::ContinueWarning => position.screen() == Screen::Warning,
@@ -1027,7 +1027,7 @@ fn available(
         }
         Action::Step => {
             pipe && position.world_live()
-                && crate::observer_controls::availability(ObserverCommand::Step, session)
+                && crate::observer_controls::campaign_availability(ObserverCommand::Step, session)
                     == ControlAvailability::Enabled
         }
         Action::Reopen => {
@@ -1038,8 +1038,10 @@ fn available(
                 && client.pending.is_none()
                 && session.viewed_tick == session.durable_tick
                 && matches!(session.phase, SessionPhase::Ready | SessionPhase::Complete)
-                && crate::observer_controls::availability(ObserverCommand::ReopenCampaign, session)
-                    == ControlAvailability::Enabled
+                && crate::observer_controls::campaign_availability(
+                    ObserverCommand::ReopenCampaign,
+                    session,
+                ) == ControlAvailability::Enabled
         }
         Action::Quit => !position.comparing() && !session.quit_requested,
         _ => false,
@@ -1072,8 +1074,10 @@ fn presentation_available(
         | Action::ManufacturingSector
         | Action::AllSectors => {
             pipe && position.world_live()
-                && crate::observer_controls::availability(observer_command(action), session)
-                    == ControlAvailability::Enabled
+                && crate::observer_controls::campaign_availability(
+                    observer_command(action),
+                    session,
+                ) == ControlAvailability::Enabled
         }
         Action::StandardInterface | Action::LargerInterface => {
             !matches!(position.screen(), Screen::Warning | Screen::Intro)

@@ -103,6 +103,9 @@ pub struct OrganizerConfig {
     pub hearing: Option<OrganizerHearingConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review: Option<OrganizerReviewConfig>,
+    /// Where the organization may call a stoppage (PF10). Present only in a campaign that weighs the pay fight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strike: Option<OrganizerStrikeTerms>,
     pub inquiry_hours: u64,
     pub contact_hours: u64,
     pub partner_response_hours: u64,
@@ -120,6 +123,27 @@ pub struct OrganizerReviewConfig {
     pub county_geoid: String,
     pub first_session_period: u64,
     pub county_config_digest: [u8; 32],
+}
+
+/// The workplace where the organization has members and may call a stoppage (PF10, ADR237): the site of the
+/// controlled actor's own work and its unit of hours, captured when the campaign opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStrikeTerms {
+    pub site_id: [u8; 32],
+    pub unit_id: [u8; 32],
+}
+
+/// Designed (PF10, call 11): the most steps of pay the organization may ask with one call. A union asks for one.
+pub const ORGANIZER_MAX_ASKED_STEPS: u16 = 3;
+
+/// The organization's own record of a call standing at its workplace (PF10): what is asked, in steps of pay, and
+/// the period the call was put. The call itself carries no figure (ADR234).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStrikeCall {
+    pub asked_steps: u16,
+    pub called_period: u64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -143,6 +167,12 @@ pub enum OrganizerChoice {
     InviteToHearing(OrganizerHearingOffer),
     /// Reach one household in the named position before the county's next review session.
     ReviewContact(PositionKey),
+    /// Call a stoppage at the organization's workplace and write what is asked, in steps of pay (PF10).
+    CallStrike {
+        asked_steps: u16,
+    },
+    /// Withdraw the call standing at the workplace (PF10).
+    WithdrawStrike,
 }
 
 /// Exact selected material request, authenticated with its practice kind.
@@ -229,6 +259,12 @@ pub enum OrganizerRefusal {
     PendingAidConflict,
     /// This household hour identity was already debited in the witnessed period.
     HouseholdTimeAlreadySpent,
+    /// The campaign does not weigh the pay fight, so the organization cannot call at its workplace.
+    StrikeUnavailable,
+    /// A call already stands at the workplace: one demand at a time (PF10).
+    StrikeAlreadyCalled,
+    /// No call stands to withdraw.
+    NoStrikeCalled,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -355,6 +391,8 @@ pub enum OrganizerOutcome {
     StandingResumed,
     HearingInvitationIssued,
     ReviewContactMade,
+    StrikeCalled,
+    StrikeWithdrawn,
     NoAuthorizedPractice,
 }
 
@@ -473,6 +511,9 @@ pub struct OrganizerState {
     pub last_period_time_witness: Option<OrganizerPeriodTimeWitness>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_hearing_review: Option<OrganizerHearingReview>,
+    /// The call standing at the workplace, until it is withdrawn or won.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strike_call: Option<OrganizerStrikeCall>,
 }
 
 /// Exact evidence produced by one resolved organizer period.

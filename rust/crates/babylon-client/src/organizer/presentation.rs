@@ -31,6 +31,8 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::Hold => "Keep current routine",
         OrganizerChoice::PauseStanding => "Pause neighborhood work",
         OrganizerChoice::ResumeStanding => "Resume neighborhood work",
+        OrganizerChoice::CallStrike { .. } => "Call a stoppage",
+        OrganizerChoice::WithdrawStrike => "Withdraw the call",
     }
 }
 
@@ -59,6 +61,10 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
         OrganizerChoice::Hold => "Leave the pause in place for another period.",
         OrganizerChoice::PauseStanding => "Call a pause in the neighborhood contact work.",
         OrganizerChoice::ResumeStanding => "Put the neighborhood contact work back on the agenda.",
+        OrganizerChoice::CallStrike { .. } => {
+            "Put a stoppage to everyone who works there; each household decides whether to stop."
+        }
+        OrganizerChoice::WithdrawStrike => "Take the call back; whoever stopped goes back to work.",
     }
 }
 
@@ -102,6 +108,13 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::InvalidCommand => {
             "This ruling is unavailable under the current action contract."
         }
+        OrganizerRefusal::StrikeUnavailable => {
+            "This campaign does not weigh the pay fight; no call can be made."
+        }
+        OrganizerRefusal::StrikeAlreadyCalled => {
+            "A call already stands at the workplace; one demand at a time."
+        }
+        OrganizerRefusal::NoStrikeCalled => "No call stands to withdraw.",
     }
 }
 
@@ -300,7 +313,8 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         OrganizerChoice::Inquiry(_) => view.inquiry_hours,
         OrganizerChoice::Reinforce
         | OrganizerChoice::ResumeStanding
-        | OrganizerChoice::ReviewContact(_) => view.contact_hours,
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::CallStrike { .. } => view.contact_hours,
         OrganizerChoice::Hold if view.standing.authorized => view.contact_hours,
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             let kind = if choice == OrganizerChoice::LocalAid {
@@ -314,7 +328,10 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
                 .map_or(0, |option| option.coordination_hours)
         }
         // Authenticated collection hours are carried by the snapshot.
-        OrganizerChoice::Collect | OrganizerChoice::Hold | OrganizerChoice::PauseStanding => 0,
+        OrganizerChoice::Collect
+        | OrganizerChoice::Hold
+        | OrganizerChoice::PauseStanding
+        | OrganizerChoice::WithdrawStrike => 0,
         OrganizerChoice::InviteToHearing(_) => {
             super::hearing::invitation(view).map_or(0, |hearing| hearing.attendance_hours)
         }
@@ -695,6 +712,8 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         }
         OrganizerChoice::PauseStanding => format!("{hours} organizer-hours\nStop the saved neighborhood routine\nStays paused until explicitly resumed\nResolves period {resolves}"),
         OrganizerChoice::ResumeStanding => format!("{hours} organizer-hours · neighborhood group\nAuthorize and attempt the saved routine\nContinues afterward while eligible\nResolves period {resolves} · partner decides"),
+        OrganizerChoice::CallStrike { asked_steps } => format!("{hours} organizer-hours\nTarget: {} · everyone who works there\nAsked: {asked_steps} {} of pay above the rate\nEach household decides whether to stop; the call stands until withdrawn or won\n{displacement}\nResolves period {resolves}", view.workplace_label, if asked_steps == 1 { "step" } else { "steps" }),
+        OrganizerChoice::WithdrawStrike => format!("{hours} organizer-hours\nWithdraw the call at {}\nWhoever stopped goes back\nResolves period {resolves}", view.workplace_label),
     }
 }
 
@@ -772,6 +791,8 @@ fn aid_stage_order(outcome: OrganizerOutcome) -> u8 {
         | OrganizerOutcome::StandingResumed
         | OrganizerOutcome::HearingInvitationIssued
         | OrganizerOutcome::ReviewContactMade
+        | OrganizerOutcome::StrikeCalled
+        | OrganizerOutcome::StrikeWithdrawn
         | OrganizerOutcome::NoAuthorizedPractice => 4,
     }
 }
@@ -805,6 +826,8 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
             | OrganizerOutcome::StandingResumed
             | OrganizerOutcome::HearingInvitationIssued
             | OrganizerOutcome::ReviewContactMade
+            | OrganizerOutcome::StrikeCalled
+            | OrganizerOutcome::StrikeWithdrawn
             | OrganizerOutcome::NoAuthorizedPractice => "Resolution",
         };
         let _ = write!(text, "\n{stage} · {}", outcome(receipt.outcome));
@@ -1239,6 +1262,7 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::Reinforce
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::CallStrike { .. }
             if preview.replaces_standing_work =>
         {
             "Replaces neighborhood work once; later work remains subject to eligibility."
@@ -1249,7 +1273,9 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::Inquiry(_)
         | OrganizerChoice::Reinforce
         | OrganizerChoice::InviteToHearing(_)
-        | OrganizerChoice::ReviewContact(_) => "The neighborhood routine remains paused.",
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::CallStrike { .. } => "The neighborhood routine remains paused.",
+        OrganizerChoice::WithdrawStrike => "Keeps the saved routine as it stands.",
         OrganizerChoice::PauseStanding => {
             "Pauses the saved routine until you explicitly resume it."
         }
@@ -1281,7 +1307,10 @@ fn append_preview_result(text: &mut String, client: &OrganizerClient, preview: &
             );
         } else if !matches!(
             preview.choice,
-            OrganizerChoice::PauseStanding | OrganizerChoice::ReviewContact(_)
+            OrganizerChoice::PauseStanding
+                | OrganizerChoice::ReviewContact(_)
+                | OrganizerChoice::CallStrike { .. }
+                | OrganizerChoice::WithdrawStrike
         ) {
             text.push_str("\nPartner participation is independent.");
         }
@@ -1385,6 +1414,10 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
         OrganizerOutcome::InsufficientTime => "Insufficient committed time",
         OrganizerOutcome::StandingPaused => "Standing work paused",
         OrganizerOutcome::StandingResumed => "Standing work resumed",
+        OrganizerOutcome::StrikeCalled => {
+            "Call put to everyone who works there; each household decides whether to stop"
+        }
+        OrganizerOutcome::StrikeWithdrawn => "Call withdrawn",
         OrganizerOutcome::NoAuthorizedPractice => "No authorized practice",
     }
 }

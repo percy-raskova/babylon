@@ -668,6 +668,7 @@ pub(crate) fn mandate(routed: bool) -> AidMandate {
 
 pub(crate) fn config() -> OrganizerConfig {
     OrganizerConfig {
+        strike: None,
         hearing: None,
         review: None,
         schema_version: ORGANIZER_SCHEMA_VERSION,

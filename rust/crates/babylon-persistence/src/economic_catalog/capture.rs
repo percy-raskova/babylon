@@ -427,6 +427,7 @@ fn check_organizer(
         input,
     )?;
     let expected_config = OrganizerConfig {
+        strike: None,
         review: input
             .county_review
             .as_ref()

@@ -125,6 +125,8 @@ pub(super) enum PossibleBenefit {
     RemoteGift,
     Hearing,
     ReviewContact,
+    StrikeCall,
+    StrikeWithdrawal,
     PauseRoutine,
     NoPractice,
 }
@@ -260,6 +262,13 @@ fn captured_parties<'a>(
             }),
             Some(known_partner(view, view.workplace_partner_id)),
         ),
+        OrganizerChoice::CallStrike { .. } | OrganizerChoice::WithdrawStrike => (
+            Some(NamedSubject {
+                subject: OrganizerSubject::Workplace(view.workplace_id),
+                label: &view.workplace_label,
+            }),
+            None,
+        ),
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::ResumeStanding => (
@@ -305,9 +314,12 @@ fn practice<'a>(
         OrganizerChoice::Inquiry(_) => Some(view.inquiry_hours),
         OrganizerChoice::Reinforce
         | OrganizerChoice::ResumeStanding
-        | OrganizerChoice::ReviewContact(_) => Some(view.contact_hours),
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::CallStrike { .. } => Some(view.contact_hours),
         OrganizerChoice::Hold if view.standing.authorized => Some(view.contact_hours),
-        OrganizerChoice::Hold | OrganizerChoice::PauseStanding => Some(0),
+        OrganizerChoice::Hold
+        | OrganizerChoice::PauseStanding
+        | OrganizerChoice::WithdrawStrike => Some(0),
         OrganizerChoice::InviteToHearing(_) => {
             super::hearing::invitation(view).map(|hearing| hearing.attendance_hours)
         }
@@ -319,8 +331,10 @@ fn practice<'a>(
     let routine = match choice {
         OrganizerChoice::PauseStanding => RoutineEffect::Pauses,
         OrganizerChoice::ResumeStanding => RoutineEffect::Resumes,
-        OrganizerChoice::Hold if view.standing.authorized => RoutineEffect::Continues,
-        OrganizerChoice::Hold => RoutineEffect::RemainsPaused,
+        OrganizerChoice::Hold | OrganizerChoice::WithdrawStrike if view.standing.authorized => {
+            RoutineEffect::Continues
+        }
+        OrganizerChoice::Hold | OrganizerChoice::WithdrawStrike => RoutineEffect::RemainsPaused,
         _ if view.standing.authorized => RoutineEffect::ReplacesOnce,
         _ => RoutineEffect::RemainsPaused,
     };
@@ -337,6 +351,8 @@ fn practice<'a>(
         OrganizerChoice::Collect => PossibleBenefit::Collection,
         OrganizerChoice::InviteToHearing(_) => PossibleBenefit::Hearing,
         OrganizerChoice::ReviewContact(_) => PossibleBenefit::ReviewContact,
+        OrganizerChoice::CallStrike { .. } => PossibleBenefit::StrikeCall,
+        OrganizerChoice::WithdrawStrike => PossibleBenefit::StrikeWithdrawal,
         OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
         OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,
     };

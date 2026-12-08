@@ -12,3 +12,6 @@ mod review;
 
 #[path = "organizer/support.rs"]
 mod support;
+
+#[path = "organizer/strike.rs"]
+mod strike;

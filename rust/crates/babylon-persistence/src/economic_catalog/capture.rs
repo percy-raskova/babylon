@@ -862,6 +862,31 @@ mod tests {
             }
         }
     }
+    /// PER-371: the pay fight's weighings (ADR323, PF5 and PF7) are an experiment switch of `[economy_adjustment]`,
+    /// off in the shipped game and on only where the table writes `pay_fight_weighings = true`. The switch writes
+    /// nothing into the opening: the weighings run between periods, outside the close.
+    #[test]
+    fn the_pay_fight_weighings_are_off_unless_the_adjustment_asks_for_them() {
+        use babylon_material_circuit::PayFightWeighings;
+        let kind = SourceArtifactKind::NationalGamePolicy;
+        let game = super::super::preset::national_game_catalog_input();
+        let defines = source(&game, kind).expect("the game's defines");
+        let shipped = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
+        assert_eq!(shipped.pay_fight_weighings, PayFightWeighings::Off);
+        let mut asked = defines.to_vec();
+        asked.extend_from_slice(b"pay_fight_weighings = true\n");
+        let policy = NationalGamePolicy::from_captured_bytes(&asked).expect("the switch parses");
+        assert_eq!(policy.pay_fight_weighings, PayFightWeighings::On);
+        assert_eq!(
+            NationalGamePolicy {
+                pay_fight_weighings: PayFightWeighings::Off,
+                source_digest: shipped.source_digest,
+                ..policy
+            },
+            shipped,
+            "the switch changes nothing else of the policy"
+        );
+    }
     /// PER-388: the experiment's country opens with the switch, a range for every process of a private trade
     /// with machines, each a tenth of the hours and 2% of a unit's cost a step, to a quarter of the hours in
     /// thirteen steps, and a row for each of their industries holding its fleet at the opening. No industry has

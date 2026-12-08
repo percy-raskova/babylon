@@ -12,7 +12,8 @@ use crate::material_staffing::{
 };
 use crate::material_state::MaterialStateRows;
 use crate::material_world::{
-    CountyReviewRegister, MaterialWorldError, MaterialWorldRegister, PreparedMaterialWorld,
+    CountyReviewRegister, MaterialWorldError, MaterialWorldRegister, PayFightRegister,
+    PreparedMaterialWorld,
 };
 use crate::public_venue::AdmittedPublicVenueSource;
 use crate::replay_session::{
@@ -856,10 +857,15 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
         self.prepare_advance_with_orders(actions, commitment, None)
     }
 
-    /// Prepare the current action batch with the orders of the period (ADR323): for now only hours withheld,
-    /// which the register stores as receipts of the period. `None` is `prepare_advance_with_organizer`.
+    /// Prepare the current action batch with the orders of the period (ADR323), which the register stores as
+    /// receipts of the period. In a world that weighs the pay fight the orders are the ones its last close's
+    /// weighings wrote, and this close is weighed in turn once every rule has run: the organizer's call standing
+    /// after this period's practice is the weighings' call, and the section keeps the book and the next period's
+    /// orders. `None` is `prepare_advance_with_organizer`.
     /// # Errors
-    /// As `prepare_advance_with_organizer`, and `MaterialBase(Order(..))` for orders the close refuses.
+    /// As `prepare_advance_with_organizer`; `MaterialBase(Order(..))` for orders the close refuses;
+    /// `Material(Wire)` for orders given to a world whose own weighings order the period; `Material(PayFight(..))`
+    /// for a refusal of the weighings.
     pub fn prepare_advance_with_orders(
         &self,
         actions: &OrderedPracticeActionBatch,
@@ -873,7 +879,12 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             return Err(MaterialReplayError::ClockExhausted);
         }
         validate_venue_sources(self.material.public_venue(), &self.venue_sources)?;
-        let (graph, material) = self.graph.prepare_material_advance(
+        let weighed_orders = self.material.pay_fight().and_then(PayFightRegister::orders);
+        if orders.is_some() && weighed_orders.is_some() {
+            return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
+        }
+        let orders = orders.or(weighed_orders);
+        let (graph, mut material) = self.graph.prepare_material_advance(
             actions,
             MaterialBaseInputs {
                 catalog: &self.catalog,
@@ -903,6 +914,14 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
         }
         validate_venue_sources(material.register().public_venue(), material.venue_sources())?;
+        if self.material.pay_fight().is_some() {
+            let register = material.register();
+            let calls = match (register.organizer_config(), register.organizer_state()) {
+                (Some(config), Some(state)) => material_world::strike_calls(config, state),
+                _ => Vec::new(),
+            };
+            material.weigh_pay_fight(&self.catalog, &calls, self.graph.stable_resolver())?;
+        }
         let identity = IdentifiedMaterialTick::compose(
             self.foundation_digest,
             graph.report(),
@@ -999,6 +1018,7 @@ impl MaterialReplaySession<HypergraphStore> {
                     .material
                     .county_review()
                     .map(CountyReviewRegister::config)
+            || material.pay_fight().is_some() != self.material.pay_fight().is_some()
         {
             return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
         }

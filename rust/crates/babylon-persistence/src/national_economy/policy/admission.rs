@@ -28,7 +28,9 @@ use crate::national_economy::companies::{
     CompanyCaptureError, CompanyPolicy, ExperimentalPopulation,
 };
 use babylon_kernel::content_digest;
-use babylon_material_circuit::{CommodityKind, HouseholdNeedBasis, ServiceStage, UnitId};
+use babylon_material_circuit::{
+    CommodityKind, HouseholdNeedBasis, PayFightWeighings, ServiceStage, UnitId,
+};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -491,12 +493,23 @@ impl From<RawCredit> for GameCreditPolicy {
 }
 
 /// The `[economy_adjustment]` table as written (PER-371): the one campaign setting of the adjusted economy, and
-/// the experiment switch of mechanization on reinvestment (PER-388), absent in the shipped game.
+/// the experiment switches of mechanization on reinvestment (PER-388) and of the pay fight's weighings (ADR323),
+/// both absent in the shipped game.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawEconomyAdjustment {
     enabled: bool,
     mechanize_on_reinvest: Option<bool>,
+    pay_fight_weighings: Option<bool>,
+}
+
+/// The pay fight's weighings: `On` exactly where the table writes the switch true.
+fn pay_fight_weighings(raw: Option<&RawEconomyAdjustment>) -> PayFightWeighings {
+    if raw.and_then(|table| table.pay_fight_weighings) == Some(true) {
+        PayFightWeighings::On
+    } else {
+        PayFightWeighings::Off
+    }
 }
 
 /// Whether the adjusted economy is asked for: the table is admitted under schema 8 only.
@@ -719,6 +732,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         credit: raw.credit.map(GameCreditPolicy::from).unwrap_or_default(),
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
+        pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
         map_basis: keys.map_basis,
         counterparts,
         dependency,

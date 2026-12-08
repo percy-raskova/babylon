@@ -491,17 +491,6 @@ fn an_order_of_a_kind_not_built_is_refused() {
     let rows: Vec<(PeriodOrders, OrderKind)> = vec![
         (
             PeriodOrders {
-                rates: vec![RateOrder {
-                    site_id: site,
-                    unit_id: ids::hours_unit(),
-                    rate: support::dollars(11),
-                }],
-                ..PeriodOrders::none(1)
-            },
-            OrderKind::Rate,
-        ),
-        (
-            PeriodOrders {
                 above_rolls: vec![AboveRollsOrder {
                     member_id: member,
                     hours: 1,

@@ -231,6 +231,8 @@ const FIELDS_47: &[Field] = &[
     f(32, K::Site),
     f(64, K::FinalDemandPrincipal),
 ];
+/// A rate set by order (format 24): the workplace and its unit; the rates and the rows are kept raw.
+const FIELDS_48: &[Field] = &[f(0, K::Site), f(32, K::Unit)];
 pub(super) fn fields(tag: u8) -> Result<&'static [Field]> {
     Ok(match tag {
         1 | 17 => FIELDS_1,
@@ -276,6 +278,7 @@ pub(super) fn fields(tag: u8) -> Result<&'static [Field]> {
         // An adjustment's identities depend on its kind: the row is kept whole.
         46 => &[],
         47 => FIELDS_47,
+        48 => FIELDS_48,
         _ => return Err(Error::Family),
     })
 }

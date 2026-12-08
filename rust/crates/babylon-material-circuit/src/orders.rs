@@ -10,7 +10,7 @@ mod model;
 mod receipts;
 mod validate;
 
-pub(crate) use apply::{pay_funds, take_wage_shares};
+pub(crate) use apply::{pay_funds, set_rates, take_wage_shares};
 pub(crate) use attendance::{kept_hours_by_site, withheld_receipts, OrderedHours};
 pub use digest::period_orders_digest;
 pub use error::{OrderKind, OrderedCloseError, PeriodOrderError};

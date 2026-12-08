@@ -97,10 +97,18 @@ pub fn adopt(
     Ok(holding.with(node.clone()))
 }
 
+/// The cell of the player's 3x3 a doctrine adoption files in: Build
+/// organization, Organization.
+pub const DOCTRINE_ADOPTION_CELL: GridCell = GridCell {
+    row: GridCell::ROW_BUILD_ORGANIZATION,
+    column: GridCell::COLUMN_ORGANIZATION,
+};
+
 /// The act that records an adoption of `node`.
 ///
-/// The act files in the Build organization row and the Organization column of
-/// the 3x3 and names the node by [`TreeNode::identity`]. It has no target, no
+/// The act names the node by [`TreeNode::identity`] and files in `cell`. A
+/// doctrine adoption passes [`DOCTRINE_ADOPTION_CELL`]; the State and
+/// businesses act outside the player's 3x3 and pass `None`. It has no target, no
 /// site, no draw and no write: what the node grants is read from the holding.
 ///
 /// # Errors
@@ -112,6 +120,7 @@ pub fn adopt(
 pub fn adoption_event(
     node: &TreeNode,
     actor: EventActor,
+    cell: Option<GridCell>,
     period: u64,
     ordinal: u32,
     causes: Vec<EventCause>,
@@ -120,10 +129,7 @@ pub fn adoption_event(
     let act = CausalEvent {
         kind: EventKind::Act,
         actor: Some(actor),
-        cell: Some(GridCell {
-            row: GridCell::ROW_BUILD_ORGANIZATION,
-            column: GridCell::COLUMN_ORGANIZATION,
-        }),
+        cell,
         practice: Some(EventPractice::TreeNode(node.identity())),
         target: None,
         site: None,

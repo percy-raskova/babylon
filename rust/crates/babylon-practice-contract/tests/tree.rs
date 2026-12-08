@@ -681,6 +681,7 @@ fn an_adoption_event_is_a_valid_caused_act() {
     let event = practice_contract::adoption_event(
         middle,
         EventActor::Organization(41),
+        Some(practice_contract::DOCTRINE_ADOPTION_CELL),
         12,
         3,
         vec![decision],
@@ -721,19 +722,44 @@ fn an_adoption_event_refuses_an_act_without_a_cause_or_with_a_bad_cost() {
     let root = built.get(&id("root")).expect("the fixture has root");
     let actor = EventActor::StateApparatus(3);
     assert_eq!(
-        practice_contract::adoption_event(root, actor, 1, 0, vec![], root.cost),
+        practice_contract::adoption_event(root, actor, None, 1, 0, vec![], root.cost),
         Err(EventError::ActWithoutCause),
         "an adoption needs its decision"
     );
     let decision = EventCause::Decision([1; 32]);
     assert_eq!(
-        practice_contract::adoption_event(root, actor, 1, 0, vec![decision, decision], root.cost),
+        practice_contract::adoption_event(
+            root,
+            actor,
+            None,
+            1,
+            0,
+            vec![decision, decision],
+            root.cost
+        ),
         Err(EventError::DuplicateCause(decision)),
         "a cause is named once"
     );
     assert_eq!(
-        practice_contract::adoption_event(root, actor, 1, 0, vec![decision], cost(0, -1)),
+        practice_contract::adoption_event(root, actor, None, 1, 0, vec![decision], cost(0, -1)),
         Err(EventError::NegativeCost),
         "an adoption cannot be paid for with negative money"
     );
+}
+
+#[test]
+fn a_state_adoption_files_outside_the_grid() {
+    let built = catalog(fixture_nodes());
+    let root = built.get(&id("root")).expect("the fixture has root");
+    let event = practice_contract::adoption_event(
+        root,
+        EventActor::StateApparatus(3),
+        None,
+        4,
+        0,
+        vec![EventCause::Decision([2; 32])],
+        root.cost,
+    )
+    .expect("an act outside the grid is valid");
+    assert_eq!(event.cell, None, "the State acts outside the player's 3x3");
 }

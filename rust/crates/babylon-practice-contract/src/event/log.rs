@@ -139,7 +139,7 @@ pub fn validate_event_dag(events: &[CausalEvent]) -> Result<(), EventError> {
 }
 
 /// Rules one event must meet whatever the record holds.
-fn validate_shape(event: &CausalEvent) -> Result<(), EventError> {
+pub(crate) fn validate_shape(event: &CausalEvent) -> Result<(), EventError> {
     match event.kind {
         EventKind::Act => {
             if event.actor.is_none() {

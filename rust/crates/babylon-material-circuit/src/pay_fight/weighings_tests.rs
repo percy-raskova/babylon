@@ -1,0 +1,257 @@
+//! The weighings of PF5 and PF7 on hand-built accounts (ADR323).
+
+use super::weighings;
+use super::{GoesWithout, HouseholdWeighing, PayFightError, Stoppage};
+use crate::SiteId;
+use babylon_kernel::currency::Currency;
+
+fn dollars(amount: i128) -> Currency {
+    Currency::from_micro_units(amount * 1_000_000)
+}
+
+fn site(byte: u8) -> SiteId {
+    SiteId::from_bytes([byte; 32])
+}
+
+/// A household that has money, works 80 hours at $20 an hour, is asked $2 an hour more, and has lost nothing: a
+/// period out costs it $1,600 of pay, and a year of the ask on its hours is $2 × 80 × 13 = $2,080.
+fn weighing() -> HouseholdWeighing {
+    HouseholdWeighing {
+        rise: dollars(2),
+        cash: dollars(100),
+        fund_pay: dollars(0),
+        goes_without: GoesWithout::No,
+        hours: 80,
+        rate: dollars(20),
+        cost_within_year: dollars(0),
+    }
+}
+
+#[test]
+fn a_struck_period_costs_the_mean_of_the_unstruck_periods_less_what_was_paid() {
+    let unstruck = [dollars(100), dollars(200), dollars(300)];
+    assert_eq!(
+        weighings::struck_period_cost(&unstruck, dollars(50)),
+        Ok(dollars(150)),
+        "the mean of the periods there are is $200, and $50 was paid in the struck period"
+    );
+    assert_eq!(
+        weighings::struck_period_cost(&unstruck, dollars(500)),
+        Ok(dollars(0)),
+        "a struck period that paid more than the mean costs nothing, never less"
+    );
+    assert_eq!(
+        weighings::struck_period_cost(&[], dollars(0)),
+        Ok(dollars(0)),
+        "an employer with no unstruck period has nothing to lose"
+    );
+}
+
+#[test]
+fn the_mean_reads_only_the_last_thirteen_unstruck_periods() {
+    let mut unstruck = vec![dollars(1_000)];
+    unstruck.extend([dollars(13); 13]);
+    assert_eq!(
+        weighings::struck_period_cost(&unstruck, dollars(0)),
+        Ok(dollars(13)),
+        "the fourteenth period back is past the year and does not count"
+    );
+}
+
+#[test]
+fn the_cost_is_shared_by_what_each_struck_workplace_had_been_paying() {
+    let shared = weighings::share_cost(
+        dollars(90),
+        &[(site(1), dollars(20)), (site(2), dollars(10))],
+    );
+    assert_eq!(
+        shared,
+        Ok(vec![(site(1), dollars(60)), (site(2), dollars(30))]),
+        "two thirds to the workplace that paid two thirds"
+    );
+    let alone = weighings::share_cost(dollars(90), &[(site(1), dollars(0))]);
+    assert_eq!(
+        alone,
+        Ok(vec![(site(1), dollars(90))]),
+        "a workplace struck alone takes the whole, even one that paid nothing"
+    );
+    let odd = weighings::share_cost(
+        Currency::from_micro_units(10),
+        &[
+            (site(1), dollars(1)),
+            (site(2), dollars(1)),
+            (site(3), dollars(1)),
+        ],
+    )
+    .expect("three equal shares of ten micro-units");
+    let total: i128 = odd.iter().map(|(_, share)| share.micro_units()).sum();
+    assert_eq!(
+        total, 10,
+        "the shares add up to the cost, to the micro-unit"
+    );
+    assert_eq!(
+        odd[0].1.micro_units(),
+        4,
+        "the remainder goes first to the first workplace in order"
+    );
+}
+
+#[test]
+fn an_employer_gives_way_exactly_when_its_cost_passes_a_year_of_the_ask() {
+    // A rise of $1 an hour on 100 hours a period: $1,300 a year.
+    let year = weighings::year_of_ask(dollars(1), 100).expect("a year of the ask");
+    assert_eq!(year, dollars(1_300));
+    assert!(
+        !weighings::employer_gives_way(dollars(1_300), year),
+        "a cost equal to a year of the ask does not pass it"
+    );
+    assert!(
+        weighings::employer_gives_way(
+            dollars(1_300)
+                .checked_add(Currency::from_micro_units(1))
+                .expect("a small sum"),
+            year
+        ),
+        "one micro-unit more passes it"
+    );
+}
+
+#[test]
+fn an_employer_that_loses_less_a_period_than_a_period_of_the_ask_never_gives_way() {
+    // A period of the ask is $100; each struck period costs the employer $99. Over a year (thirteen periods, the
+    // count's window) it loses $1,287, under the year's $1,300, and the count never grows past the window.
+    let year = weighings::year_of_ask(dollars(1), 100).expect("a year of the ask");
+    let per_period = weighings::struck_period_cost(&[dollars(199); 13], dollars(100))
+        .expect("a struck period's cost");
+    assert_eq!(per_period, dollars(99));
+    let mut count = Currency::from_micro_units(0);
+    for _ in 0..13 {
+        count = count.checked_add(per_period).expect("a year of costs");
+        assert!(
+            !weighings::employer_gives_way(count, year),
+            "{count:?} under {year:?}"
+        );
+    }
+}
+
+#[test]
+fn a_household_stops_while_all_three_conditions_hold() {
+    assert_eq!(weighings::household_stops(&weighing()), Ok(Stoppage::Stops));
+}
+
+#[test]
+fn a_household_does_not_stop_without_an_ask() {
+    let nothing = HouseholdWeighing {
+        rise: dollars(0),
+        ..weighing()
+    };
+    assert_eq!(
+        weighings::household_stops(&nothing),
+        Ok(Stoppage::Works),
+        "with nothing asked there is nothing to stop for"
+    );
+}
+
+#[test]
+fn a_household_goes_back_when_it_cannot_go_without() {
+    let broke = HouseholdWeighing {
+        cash: dollars(0),
+        ..weighing()
+    };
+    assert_eq!(
+        weighings::household_stops(&broke),
+        Ok(Stoppage::Works),
+        "no money of its own and no fund"
+    );
+    let paid = HouseholdWeighing {
+        fund_pay: dollars(1),
+        ..broke
+    };
+    assert_eq!(
+        weighings::household_stops(&paid),
+        Ok(Stoppage::Stops),
+        "a fund pays it"
+    );
+    let without = HouseholdWeighing {
+        goes_without: GoesWithout::Yes,
+        ..broke
+    };
+    assert_eq!(
+        weighings::household_stops(&without),
+        Ok(Stoppage::Stops),
+        "it goes without already at full work"
+    );
+}
+
+#[test]
+fn a_household_goes_back_when_the_fight_is_no_longer_worth_it() {
+    let one_period_out = HouseholdWeighing {
+        cost_within_year: dollars(1_600),
+        ..weighing()
+    };
+    assert_eq!(
+        weighings::household_stops(&one_period_out),
+        Ok(Stoppage::Works),
+        "a second period out would cost it $3,200 within the year, over the year's $2,080"
+    );
+    let small_ask = HouseholdWeighing {
+        rise: dollars(1),
+        ..weighing()
+    };
+    assert_eq!(
+        weighings::household_stops(&small_ask),
+        Ok(Stoppage::Works),
+        "one period's pay, $1,600, is more than a year of $1 an hour, $1,040"
+    );
+    let with_strike_pay = HouseholdWeighing {
+        fund_pay: dollars(1_200),
+        ..one_period_out
+    };
+    assert_eq!(
+        weighings::household_stops(&with_strike_pay),
+        Ok(Stoppage::Stops),
+        "strike pay lengthens the fight: $1,600 + $400 is under $2,080"
+    );
+}
+
+#[test]
+fn the_cost_of_a_period_is_never_below_nothing() {
+    let overpaid = HouseholdWeighing {
+        fund_pay: dollars(5_000),
+        cost_within_year: dollars(2_079),
+        ..weighing()
+    };
+    assert_eq!(
+        weighings::household_stops(&overpaid),
+        Ok(Stoppage::Stops),
+        "a fund that pays more than its pay makes the period cost nothing, not a gain"
+    );
+}
+
+#[test]
+fn a_weighing_that_overflows_is_refused() {
+    let huge = HouseholdWeighing {
+        rise: Currency::from_micro_units(i128::MAX),
+        ..weighing()
+    };
+    assert_eq!(
+        weighings::household_stops(&huge),
+        Err(PayFightError::Arithmetic)
+    );
+}
+
+#[test]
+fn a_national_pay_step_is_250_basis_points_of_the_wage_rounded_down() {
+    assert_eq!(
+        weighings::national_pay_step(dollars(10)),
+        Ok(Currency::from_micro_units(250_000))
+    );
+    assert_eq!(
+        weighings::national_pay_step(dollars(11)),
+        Ok(Currency::from_micro_units(275_000))
+    );
+    assert_eq!(
+        weighings::national_pay_step(Currency::from_micro_units(39)),
+        Ok(Currency::from_micro_units(0))
+    );
+}

@@ -42,6 +42,12 @@ mod inventory;
 mod maintenance;
 mod model;
 mod orders;
+mod pay_fight;
+pub use pay_fight::{
+    employer_gives_way, household_stops, national_pay_step, share_cost, struck_period_cost,
+    year_of_ask, GoesWithout, HouseholdWeighing, PayFightError, Stoppage, NATIONAL_PAY_STEP_BPS,
+    YEAR_PERIODS,
+};
 mod payments;
 mod production;
 mod recurring;

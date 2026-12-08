@@ -34,6 +34,7 @@ use babylon_material_circuit::HouseholdTierReceipt;
 use babylon_material_circuit::HouseholdWantReceipt;
 use babylon_material_circuit::MarketClearingReceipt;
 use babylon_material_circuit::PublicProgramReceipt;
+use babylon_material_circuit::RateReceipt;
 use babylon_material_circuit::ResidentWorkforceAttrition;
 use babylon_material_circuit::WithheldReceipt;
 use babylon_practice_contract::CityPdCaseSource;
@@ -1895,6 +1896,11 @@ macro_rules! encode_receipt_family_rows {
                 $tick,
                 &mut $bytes,
             )?,
+            47 => super::order_receipt::encode_rates(
+                &super::order_receipt::rates_of(&$source.orders),
+                $tick,
+                &mut $bytes,
+            )?,
             _ => unreachable!("the material receipt family tags are closed"),
         }
     };
@@ -1924,8 +1930,8 @@ fn company_receipt_format(
     if has_opening_rows && !opening {
         return Err(MaterialWorldError::Wire);
     }
-    // Only format 24 carries what the orders of a period did (ADR323), and only hours withheld, in a world
-    // that writes the opening's records.
+    // Only format 24 carries what the orders of a period did (ADR323), and only hours withheld and rates set, in
+    // a world that writes the opening's records.
     let orders = !transition.orders.is_empty();
     if orders {
         if !opening {
@@ -2113,7 +2119,8 @@ fn receipt_families(
             transition.household_tiers.len(),
             transition.public_programs.len(),
             transition.adjustments.len(),
-            transition.orders.len(),
+            super::order_receipt::withheld_of(&transition.orders)?.len(),
+            super::order_receipt::rates_of(&transition.orders).len(),
         ])
         .zip(format.widths().iter().copied())
         .collect();
@@ -2306,6 +2313,8 @@ pub struct MaterialTickReceipts {
     pub member_labor_use: Vec<MemberLaborUseReceipt>,
     /// The hours withheld by order this period (ADR323), in member order; empty unless format 24.
     pub withheld: Vec<WithheldReceipt>,
+    /// The rates set by order this period (ADR323, PF1), in workplace and unit order; empty unless format 24.
+    pub rates: Vec<RateReceipt>,
     pub public_budgets: Vec<PublicBudgetReceipt>,
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
@@ -2463,6 +2472,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         public_programs: Vec::new(),
         adjustments: Vec::new(),
         withheld: Vec::new(),
+        rates: Vec::new(),
     };
     for (index, &width) in format.widths().iter().enumerate() {
         let tag = u8::try_from(index + 1).map_err(|_| MaterialWorldError::Arithmetic)?;
@@ -2534,6 +2544,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
             45 => result.public_programs.try_reserve_exact(count),
             46 => result.adjustments.try_reserve_exact(count),
             47 => result.withheld.try_reserve_exact(count),
+            48 => result.rates.try_reserve_exact(count),
 
             _ => return Err(MaterialWorldError::Wire),
         }
@@ -2558,6 +2569,10 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
                 47 => result
                     .withheld
                     .push(super::order_receipt::decode(&mut cursor, resolve_tick)?),
+                48 => result.rates.push(super::order_receipt::decode_rate(
+                    &mut cursor,
+                    resolve_tick,
+                )?),
                 41 => result
                     .resident_workforce_attrition
                     .push(super::lifecycle_receipt::decode_attrition(&mut cursor)?),
@@ -2849,6 +2864,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         &result.resident_workforce_attrition,
     )?;
     super::order_receipt::validate_family(&result.withheld, resolve_tick)?;
+    super::order_receipt::validate_rates(&result.rates, resolve_tick)?;
     let withheld = super::order_receipt::validate_join(
         &result.withheld,
         &result.staffing_members,

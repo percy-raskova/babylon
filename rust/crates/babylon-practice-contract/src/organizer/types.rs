@@ -146,6 +146,13 @@ pub struct OrganizerStrikeCall {
     pub called_period: u64,
 }
 
+/// What the organizer sees of the call at its workplace: the campaign offers one, and the call standing, if any.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStrikeNotice {
+    pub call: Option<OrganizerStrikeCall>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OrganizerInquiry {
@@ -684,6 +691,9 @@ pub struct OrganizerView {
     pub hearing_receipt: Option<OrganizerHearingReceipt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hearing_review: Option<OrganizerHearingReview>,
+    /// The call of a stoppage, present exactly where the campaign weighs the pay fight (ADR323 PF10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strike: Option<OrganizerStrikeNotice>,
 }
 
 impl OrganizerView {

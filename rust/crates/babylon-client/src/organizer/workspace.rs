@@ -73,7 +73,9 @@ fn shared_household_time(client: &OrganizerClient, period: u64) -> Option<(u64, 
     budget.map(|(_, _, period, hours)| (period, hours))
 }
 
-pub(super) const ALL_PRACTICES: [OrganizerChoice; 9] = [
+/// Every practice the workspace offers. The call of a stoppage asks one step of pay, as a union asks (ADR323 call
+/// 11); the contract admits up to `ORGANIZER_MAX_ASKED_STEPS`.
+pub(super) const ALL_PRACTICES: [OrganizerChoice; 11] = [
     OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost),
     OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived),
     OrganizerChoice::Reinforce,
@@ -83,6 +85,8 @@ pub(super) const ALL_PRACTICES: [OrganizerChoice; 9] = [
     OrganizerChoice::Hold,
     OrganizerChoice::PauseStanding,
     OrganizerChoice::ResumeStanding,
+    OrganizerChoice::CallStrike { asked_steps: 1 },
+    OrganizerChoice::WithdrawStrike,
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -394,6 +398,30 @@ fn practice<'a>(
     }
 }
 
+/// Why the view refuses a call or a withdrawal (PF10): no call where the campaign offers none, one call at a
+/// time, and no withdrawal without a call standing. `None` for every other practice.
+pub(super) fn strike_refusal(
+    view: &OrganizerView,
+    choice: OrganizerChoice,
+) -> Option<OrganizerRefusal> {
+    let standing = match (choice, view.strike) {
+        (OrganizerChoice::CallStrike { .. } | OrganizerChoice::WithdrawStrike, None) => {
+            return Some(OrganizerRefusal::StrikeUnavailable)
+        }
+        (OrganizerChoice::CallStrike { .. } | OrganizerChoice::WithdrawStrike, Some(notice)) => {
+            notice.call.is_some()
+        }
+        _ => return None,
+    };
+    match choice {
+        OrganizerChoice::CallStrike { .. } if standing => {
+            Some(OrganizerRefusal::StrikeAlreadyCalled)
+        }
+        OrganizerChoice::WithdrawStrike if !standing => Some(OrganizerRefusal::NoStrikeCalled),
+        _ => None,
+    }
+}
+
 pub(super) fn reviewable(
     client: &OrganizerClient,
     session: &ObserverSession,
@@ -450,6 +478,9 @@ fn availability(
         })
         .and_then(|preview| preview.refusal)
     {
+        return ChoiceAvailability::Refused(refusal);
+    }
+    if let Some(refusal) = strike_refusal(view, choice) {
         return ChoiceAvailability::Refused(refusal);
     }
     if choice == OrganizerChoice::Collect {
@@ -697,6 +728,7 @@ mod tests {
         OrganizerAidOption, OrganizerAidPending, OrganizerAidTransportPreview, OrganizerOutcome,
         OrganizerPartnerResponse, OrganizerPreview, OrganizerReport,
     };
+    use babylon_persistence::runtime_session::{OrganizerStrikeCall, OrganizerStrikeNotice};
 
     fn view_mut(client: &mut OrganizerClient) -> &mut OrganizerView {
         client
@@ -1384,5 +1416,57 @@ mod tests {
                 .is_none(),
             "a foreign material fact cannot fill the authorized receipt"
         );
+    }
+
+    /// PF10: a campaign that weighs the pay fight offers the call of a stoppage among the practices; one call
+    /// stands at a time and only a standing call can be withdrawn. A campaign without the terms offers neither.
+    #[test]
+    fn the_call_of_a_stoppage_is_offered_only_where_the_campaign_weighs_the_pay_fight() {
+        let (mut client, session) = super::super::tests::ready();
+        let call = OrganizerChoice::CallStrike { asked_steps: 1 };
+        let withdraw = OrganizerChoice::WithdrawStrike;
+        assert!(ALL_PRACTICES.contains(&call) && ALL_PRACTICES.contains(&withdraw));
+        let shown = |client: &OrganizerClient, choice| {
+            practice(
+                client,
+                client.view.as_ref().expect("the view"),
+                &session,
+                choice,
+            )
+            .availability
+        };
+        assert_eq!(
+            [shown(&client, call), shown(&client, withdraw)],
+            [ChoiceAvailability::Refused(OrganizerRefusal::StrikeUnavailable); 2]
+        );
+        view_mut(&mut client).strike = Some(OrganizerStrikeNotice { call: None });
+        assert_eq!(shown(&client, call), ChoiceAvailability::Reviewable);
+        assert_eq!(
+            shown(&client, withdraw),
+            ChoiceAvailability::Refused(OrganizerRefusal::NoStrikeCalled)
+        );
+        let practice_card = practice(
+            &client,
+            client.view.as_ref().expect("the view"),
+            &session,
+            call,
+        );
+        assert_eq!(
+            practice_card.hours,
+            Some(client.view.as_ref().expect("the view").contact_hours),
+            "a call costs the organizer's contact hours"
+        );
+        view_mut(&mut client).strike = Some(OrganizerStrikeNotice {
+            call: Some(OrganizerStrikeCall {
+                asked_steps: 1,
+                called_period: 1,
+            }),
+        });
+        assert_eq!(
+            shown(&client, call),
+            ChoiceAvailability::Refused(OrganizerRefusal::StrikeAlreadyCalled)
+        );
+        assert_eq!(shown(&client, withdraw), ChoiceAvailability::Reviewable);
+        assert!(client.choice_available(withdraw) && !client.choice_available(call));
     }
 }

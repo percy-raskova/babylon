@@ -22,6 +22,7 @@ use super::OrganizerReport;
 use super::OrganizerReviewConfig;
 use super::OrganizerStandingWork;
 use super::OrganizerState;
+use super::OrganizerStrikeNotice;
 use super::OrganizerTimeBindingMode;
 use super::OrganizerView;
 use super::ORGANIZER_MAX_ASKED_STEPS;
@@ -1209,6 +1210,9 @@ pub fn organizer_view(
             .periods
             .iter()
             .find_map(|entries| entries.hearing_review.clone()),
+        strike: config.strike.map(|_| OrganizerStrikeNotice {
+            call: state.strike_call,
+        }),
         total_observation_count,
         observations,
         total_receipt_count,

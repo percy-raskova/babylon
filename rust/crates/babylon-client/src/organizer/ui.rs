@@ -5252,6 +5252,7 @@ pub(crate) mod tests {
                 hearing: None,
                 hearing_receipt: None,
                 hearing_review: None,
+                strike: None,
                 aid_options: Vec::new(),
             }),
             ..default()

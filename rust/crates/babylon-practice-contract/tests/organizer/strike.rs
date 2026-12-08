@@ -3,9 +3,10 @@
 
 use super::{aid, support};
 use babylon_practice_contract::{
-    OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerOutcome, OrganizerRefusal,
-    OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms, PracticeId, PracticeIntent,
-    PracticeTargetTag, ResolvedOrganizerPeriod, ORGANIZER_MAX_ASKED_STEPS,
+    OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerOutcome, OrganizerPeriodJournal,
+    OrganizerRefusal, OrganizerState, OrganizerStrikeCall, OrganizerStrikeNotice,
+    OrganizerStrikeTerms, PracticeId, PracticeIntent, PracticeTargetTag, ResolvedOrganizerPeriod,
+    ORGANIZER_MAX_ASKED_STEPS,
 };
 
 const TERMS: OrganizerStrikeTerms = OrganizerStrikeTerms {
@@ -280,5 +281,52 @@ fn a_standing_call_needs_the_terms_and_a_step_in_range() {
     assert_eq!(
         babylon_practice_contract::validate_organizer_state(&later),
         Err(OrganizerError::InvalidState)
+    );
+}
+
+#[test]
+fn the_view_shows_the_call_the_campaign_offers_and_the_call_that_stands() {
+    let view =
+        |config: &OrganizerConfig, state: &OrganizerState, journal: &OrganizerPeriodJournal| {
+            babylon_practice_contract::organizer_view(
+                config,
+                state,
+                journal,
+                config.controlled_actor_id,
+            )
+            .expect("the organizer's view")
+        };
+    let (config, state) = at_period(0);
+    let mut journal = OrganizerPeriodJournal::empty();
+    assert_eq!(
+        view(&config, &state, &journal).strike,
+        Some(OrganizerStrikeNotice { call: None }),
+        "a campaign that weighs the pay fight offers the call"
+    );
+    let resolved = resolve(&config, &state, call(2), 16);
+    journal
+        .append(resolved.journal.clone())
+        .expect("the period is journaled");
+    assert_eq!(
+        view(&config, &resolved.state, &journal).strike,
+        Some(OrganizerStrikeNotice {
+            call: Some(OrganizerStrikeCall {
+                asked_steps: 2,
+                called_period: 1,
+            }),
+        }),
+        "the organization sees what it asked"
+    );
+    let mut config = aid::captured();
+    config.strike = None;
+    let state =
+        babylon_practice_contract::initial_organizer_state(&config).expect("the campaign opens");
+    let shown = view(&config, &state, &OrganizerPeriodJournal::empty());
+    assert_eq!(shown.strike, None, "no terms, no call");
+    assert!(
+        !serde_json::to_string(&shown)
+            .expect("the view serializes")
+            .contains("strike"),
+        "a view without the call keeps its bytes"
     );
 }

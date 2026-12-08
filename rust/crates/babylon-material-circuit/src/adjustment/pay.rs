@@ -1,0 +1,539 @@
+//! Employers move pay by A15 (ADR323, PF4), where the market policy sets `employers_move_pay`.
+//!
+//! At a close staffed in place, each workplace that pays a wage weighs its own accounts once:
+//!
+//! - It raises its rate one step when it could not fill the hours it asked for: after the people of its place
+//!   who look for work were taken on, it still lacks persons.
+//! - Otherwise it cuts its rate one step when it lost money in the closed period (its net income is under
+//!   nothing, a sign and not a level) and the people of its place who look for work, and would take its pay
+//!   at the lower rate, are at least as many as the persons it keeps at work. A person on the benefit takes no
+//!   work that pays less for a period than the benefit does (A15: "Nobody takes work for less than their
+//!   benefit"): the benefit is the floor.
+//! - A workplace whose people withheld hours this period moves no pay: that fight is PF7's.
+//!
+//! TODO(PF11): a contract that covers a workplace forbids a cut until its last period. Contracts do not exist
+//! on the national close yet; the contract's clause comes with them.
+//!
+//! The comparisons are of the workplace's own amounts: persons against persons, a period's pay against a
+//! period's benefit, and the sign of its own net income. No constant sets where an answer turns. The step is
+//! the size of a move, not a threshold. Every sum and product is checked.
+
+use crate::{
+    AccountId, IncomeReceipt, LaborCompensation, MaterialCircuitError, MonetaryCircuit,
+    PlaceStaffing, PublicProgramTerms, SiteId, StaffingMemberId, StaffingPlace, StaffingPoolId,
+    UnitId,
+};
+use babylon_kernel::currency::Currency;
+use std::collections::BTreeMap;
+
+/// Designed (A15; ADR323, call 38): a step of pay at the national figures is 250 basis points of the rate.
+/// The design reads it of the opening wage, which the state does not keep; the step here is of the rate as it
+/// stands at the close, rounded down to the micro-unit.
+pub const PAY_STEP_BPS: i128 = 250;
+
+/// Why an employer moved its pay.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PayStepCause {
+    /// It lost money, and people looking for work in its place would take its people's places at the lower rate.
+    Cut,
+    /// It could not fill the hours it asked for.
+    Raise,
+}
+
+/// One employer's step of pay at a close (PF4): the rate of every wage row of `(site_id, unit_id)` from the first
+/// hour of the next period. The source a later step turns into a capital strike event.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PayStepReceipt {
+    /// The period that closed.
+    pub period: u64,
+    /// The workplace.
+    pub site_id: SiteId,
+    /// Its unit of hours.
+    pub unit_id: UnitId,
+    /// The rate of an hour before.
+    pub old_rate: Currency,
+    /// The rate of an hour from the next period.
+    pub new_rate: Currency,
+    /// Why.
+    pub cause: PayStepCause,
+}
+
+/// What one workplace's employer reads of its own accounts at a close.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Employer {
+    /// Its rate of an hour: the highest wage of its rows.
+    pub(crate) rate: Currency,
+    /// Its net income of the closed period; `None` where the close kept no income statement for it.
+    pub(crate) net_income: Option<Currency>,
+    /// The persons it keeps at work in the next period, after the moves of its place.
+    pub(crate) employed: u64,
+    /// The persons it still lacks for the hours it asked for, after the moves of its place.
+    pub(crate) short: u64,
+    /// The hours of one person in a period.
+    pub(crate) hours_per_person: u64,
+    /// Whether its people withheld hours in the closed period.
+    pub(crate) struck: bool,
+}
+
+/// People of a place who look for work, all drawing the same benefit a person for a period (nothing where no
+/// record of layoffs covers them).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Seekers {
+    /// How many.
+    pub(crate) persons: u64,
+    /// What one of them draws for a period.
+    pub(crate) benefit: Currency,
+}
+
+/// One step of `rate`: `PAY_STEP_BPS` of it, rounded down.
+fn step_of(rate: Currency) -> Result<Currency, MaterialCircuitError> {
+    rate.micro_units()
+        .checked_mul(PAY_STEP_BPS)
+        .map(|product| Currency::from_micro_units(product / 10_000))
+        .ok_or(MaterialCircuitError::Arithmetic)
+}
+
+/// The employer's decision: the cause and the new rate, or `None` where it keeps its rate.
+///
+/// # Errors
+/// `Arithmetic` on overflow.
+pub(crate) fn decide(
+    employer: &Employer,
+    seekers: &[Seekers],
+) -> Result<Option<(PayStepCause, Currency)>, MaterialCircuitError> {
+    let arithmetic = MaterialCircuitError::Arithmetic;
+    if employer.struck || employer.rate.micro_units() <= 0 {
+        return Ok(None);
+    }
+    let step = step_of(employer.rate)?;
+    if step.micro_units() == 0 {
+        return Ok(None);
+    }
+    if employer.short > 0 {
+        let raised = employer
+            .rate
+            .micro_units()
+            .checked_add(step.micro_units())
+            .ok_or(arithmetic)?;
+        return Ok(Some((
+            PayStepCause::Raise,
+            Currency::from_micro_units(raised),
+        )));
+    }
+    let lost = employer
+        .net_income
+        .is_some_and(|income| income.micro_units() < 0);
+    if !lost || employer.employed == 0 {
+        return Ok(None);
+    }
+    let cut = employer
+        .rate
+        .micro_units()
+        .checked_sub(step.micro_units())
+        .ok_or(arithmetic)?;
+    if cut <= 0 {
+        return Ok(None);
+    }
+    let pay = cut
+        .checked_mul(i128::from(employer.hours_per_person))
+        .ok_or(arithmetic)?;
+    let mut willing = 0_u64;
+    for group in seekers {
+        if group.benefit.micro_units() <= pay {
+            willing = willing.checked_add(group.persons).ok_or(arithmetic)?;
+        }
+    }
+    if willing < employer.employed {
+        return Ok(None);
+    }
+    Ok(Some((PayStepCause::Cut, Currency::from_micro_units(cut))))
+}
+
+/// The highest wage of each workplace's rows: its one rate (PF1), as staffing reads it.
+fn rates_of(economy: &MonetaryCircuit) -> BTreeMap<(SiteId, UnitId), Currency> {
+    let mut rates = BTreeMap::new();
+    for term in &economy.employment {
+        if let LaborCompensation::Wage(rate) = term.compensation {
+            let held = rates.entry((term.site_id, term.unit_id)).or_insert(rate);
+            *held = (*held).max(rate);
+        }
+    }
+    rates
+}
+
+/// What the employers' decisions read of the close, each keyed once.
+struct Reading<'a> {
+    economy: &'a MonetaryCircuit,
+    staffed: &'a PlaceStaffing,
+    /// Each member's employment term.
+    terms: BTreeMap<StaffingMemberId, &'a crate::EmploymentTerms>,
+    /// Each pool after the moves.
+    pools: BTreeMap<StaffingPoolId, &'a crate::StaffingPoolState>,
+    /// Each pool's members after the moves.
+    members: BTreeMap<StaffingPoolId, &'a [crate::StaffingMemberState]>,
+    /// Each member's record of layoffs for the next period, after the moves.
+    records: BTreeMap<StaffingMemberId, &'a [u64]>,
+}
+
+impl<'a> Reading<'a> {
+    fn new(economy: &'a MonetaryCircuit, staffed: &'a PlaceStaffing) -> Self {
+        Self {
+            economy,
+            staffed,
+            terms: economy
+                .employment
+                .iter()
+                .map(|term| (term.member_id, term))
+                .collect(),
+            pools: staffed
+                .state
+                .pools()
+                .iter()
+                .map(|pool| (pool.binding().pool_id(), pool))
+                .collect(),
+            members: staffed
+                .members
+                .iter()
+                .map(|row| (row.pool_id, row.members.as_slice()))
+                .collect(),
+            records: staffed
+                .records
+                .iter()
+                .flatten()
+                .map(|(member, cohorts)| (*member, cohorts.as_slice()))
+                .collect(),
+        }
+    }
+
+    fn pool(
+        &self,
+        pool: StaffingPoolId,
+    ) -> Result<&'a crate::StaffingPoolState, MaterialCircuitError> {
+        self.pools
+            .get(&pool)
+            .copied()
+            .ok_or(MaterialCircuitError::PublicProgramInvariant)
+    }
+
+    /// What one person of `member` covered by a record of layoffs at `age` (periods since the layoff, as the
+    /// record counts them for the next period) draws for a period, over every program that pays after a layoff
+    /// to the member's household: the program's own arithmetic, for one person. Nothing where the member pays
+    /// no wage.
+    fn benefit(
+        &self,
+        member: StaffingMemberId,
+        hours_per_person: u64,
+        age: usize,
+    ) -> Result<Currency, MaterialCircuitError> {
+        let Some(term) = self.terms.get(&member) else {
+            return Ok(Currency::from_micro_units(0));
+        };
+        let LaborCompensation::Wage(wage) = term.compensation else {
+            return Ok(Currency::from_micro_units(0));
+        };
+        let mut one = vec![0_u64; age];
+        one.push(1);
+        let mut total = 0_i128;
+        for program in &self.economy.financial.programs {
+            let PublicProgramTerms::AfterLayoff {
+                wage_share_bps,
+                half_periods,
+            } = program.terms
+            else {
+                continue;
+            };
+            if !program.recipients.contains(&term.payee) {
+                continue;
+            }
+            let (_, due) = crate::financial::layoff_due(
+                wage,
+                hours_per_person,
+                wage_share_bps,
+                half_periods,
+                &one,
+            )?;
+            total = total
+                .checked_add(due.micro_units())
+                .ok_or(MaterialCircuitError::Arithmetic)?;
+        }
+        Ok(Currency::from_micro_units(total))
+    }
+
+    /// The people of a place who look for work after the moves, by what each draws: every member's reserve,
+    /// the persons a record of layoffs covers by their age and the rest at nothing.
+    fn seekers(&self, place: &StaffingPlace) -> Result<Vec<Seekers>, MaterialCircuitError> {
+        let invariant = MaterialCircuitError::PublicProgramInvariant;
+        let mut seekers = Vec::new();
+        for pool_id in &place.pools {
+            let hours = self.pool(*pool_id)?.binding().policy().hours_per_person();
+            let members = self.members.get(pool_id).copied().ok_or(invariant)?;
+            for member in members {
+                let id = member.binding().member_id();
+                let cohorts = self.records.get(&id).copied().unwrap_or(&[]);
+                let mut covered = 0_u64;
+                for (age, &persons) in cohorts.iter().enumerate() {
+                    covered = covered
+                        .checked_add(persons)
+                        .ok_or(MaterialCircuitError::Arithmetic)?;
+                    if persons > 0 {
+                        seekers.push(Seekers {
+                            persons,
+                            benefit: self.benefit(id, hours, age)?,
+                        });
+                    }
+                }
+                let uncovered = member.reserve().checked_sub(covered).ok_or(invariant)?;
+                if uncovered > 0 {
+                    seekers.push(Seekers {
+                        persons: uncovered,
+                        benefit: Currency::from_micro_units(0),
+                    });
+                }
+            }
+        }
+        Ok(seekers)
+    }
+}
+
+/// What the employers of a close staffed in place decide of their pay (PF4), in site and unit order. Each
+/// workplace that pays a wage weighs its own accounts against the people of its own place.
+///
+/// # Errors
+/// `Arithmetic` on overflow; `PublicProgramInvariant` for a staffing whose records cover more people than look
+/// for work, or a place's pool the staffing does not hold.
+pub(crate) fn employers_decide(
+    economy: &MonetaryCircuit,
+    period: u64,
+    income: &[IncomeReceipt],
+    withheld: &BTreeMap<SiteId, u64>,
+    staffed: &PlaceStaffing,
+    places: &[StaffingPlace],
+) -> Result<Vec<PayStepReceipt>, MaterialCircuitError> {
+    let reading = Reading::new(economy, staffed);
+    let rates = rates_of(economy);
+    let incomes: BTreeMap<AccountId, Currency> = income
+        .iter()
+        .map(|row| (row.account, row.net_income))
+        .collect();
+    let mut steps = Vec::new();
+    for place in places {
+        let seekers = reading.seekers(place)?;
+        for pool_id in &place.pools {
+            let pool = reading.pool(*pool_id)?;
+            let (site_id, unit_id) = (pool.binding().site_id(), pool.binding().unit_id());
+            let Some(&rate) = rates.get(&(site_id, unit_id)) else {
+                continue;
+            };
+            let employer = Employer {
+                rate,
+                net_income: incomes.get(&AccountId::Site(site_id)).copied(),
+                employed: pool.employed(),
+                short: short_of(reading.staffed, *pool_id),
+                hours_per_person: pool.binding().policy().hours_per_person(),
+                struck: withheld.get(&site_id).is_some_and(|hours| *hours > 0),
+            };
+            if let Some((cause, new_rate)) = decide(&employer, &seekers)? {
+                steps.push(PayStepReceipt {
+                    period,
+                    site_id,
+                    unit_id,
+                    old_rate: rate,
+                    new_rate,
+                    cause,
+                });
+            }
+        }
+    }
+    steps.sort_by_key(|row| (row.site_id, row.unit_id));
+    Ok(steps)
+}
+
+/// The persons a pool still lacks after the moves.
+fn short_of(staffed: &PlaceStaffing, pool: StaffingPoolId) -> u64 {
+    staffed.short.get(&pool).copied().unwrap_or(0)
+}
+
+/// Apply the steps at the close's boundary: every wage row of each step's workplace takes its new rate, which
+/// holds from the first hour of the next period (PF1).
+///
+/// # Errors
+/// `MarketClearingInvariant` for a step whose old rate is not the workplace's rate as the state holds it, or a
+/// workplace with no wage row.
+pub(crate) fn apply_steps(
+    economy: &mut MonetaryCircuit,
+    steps: &[PayStepReceipt],
+) -> Result<(), MaterialCircuitError> {
+    let rates = rates_of(economy);
+    for step in steps {
+        if rates.get(&(step.site_id, step.unit_id)) != Some(&step.old_rate)
+            || step.new_rate.micro_units() <= 0
+        {
+            return Err(MaterialCircuitError::MarketClearingInvariant);
+        }
+        for term in &mut economy.employment {
+            if (term.site_id, term.unit_id) == (step.site_id, step.unit_id)
+                && matches!(term.compensation, LaborCompensation::Wage(_))
+            {
+                term.compensation = LaborCompensation::Wage(step.new_rate);
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{decide, Employer, PayStepCause, Seekers};
+    use crate::MaterialCircuitError;
+    use babylon_kernel::currency::Currency;
+
+    /// `$10` an hour at the national step is `$0.25`.
+    const RATE: i128 = 10_000_000;
+    const STEP: i128 = 250_000;
+    const HOURS: u64 = 160;
+
+    fn money(micro: i128) -> Currency {
+        Currency::from_micro_units(micro)
+    }
+
+    fn employer(net_income: i128, employed: u64, short: u64) -> Employer {
+        Employer {
+            rate: money(RATE),
+            net_income: Some(money(net_income)),
+            employed,
+            short,
+            hours_per_person: HOURS,
+            struck: false,
+        }
+    }
+
+    fn looking(persons: u64, benefit: i128) -> Seekers {
+        Seekers {
+            persons,
+            benefit: money(benefit),
+        }
+    }
+
+    #[test]
+    fn a_losing_workplace_that_could_be_replaced_cuts_one_step() {
+        let decided = decide(&employer(-1, 3, 0), &[looking(2, 0), looking(1, 0)]);
+        assert_eq!(
+            decided,
+            Ok(Some((PayStepCause::Cut, money(RATE - STEP)))),
+            "a loss and three seekers for three places is one step down, no more"
+        );
+    }
+
+    #[test]
+    fn a_losing_workplace_that_could_not_be_replaced_keeps_its_rate() {
+        assert_eq!(
+            decide(&employer(-1, 3, 0), &[looking(2, 0)]),
+            Ok(None),
+            "two seekers cannot take three places"
+        );
+        assert_eq!(
+            decide(&employer(-1, 3, 0), &[]),
+            Ok(None),
+            "nobody looks for work"
+        );
+    }
+
+    #[test]
+    fn a_workplace_that_makes_money_does_not_cut() {
+        assert_eq!(decide(&employer(0, 3, 0), &[looking(9, 0)]), Ok(None));
+        assert_eq!(decide(&employer(1, 3, 0), &[looking(9, 0)]), Ok(None));
+        let unknown = Employer {
+            net_income: None,
+            ..employer(-1, 3, 0)
+        };
+        assert_eq!(
+            decide(&unknown, &[looking(9, 0)]),
+            Ok(None),
+            "no income statement, no loss"
+        );
+    }
+
+    #[test]
+    fn a_workplace_that_cannot_fill_its_hours_raises_one_step() {
+        assert_eq!(
+            decide(&employer(-1, 3, 2), &[]),
+            Ok(Some((PayStepCause::Raise, money(RATE + STEP)))),
+            "hands short is one step up, whatever its income"
+        );
+        assert_eq!(
+            decide(&employer(5, 0, 1), &[]),
+            Ok(Some((PayStepCause::Raise, money(RATE + STEP))))
+        );
+    }
+
+    #[test]
+    fn the_benefit_is_the_floor() {
+        let pay = (RATE - STEP) * i128::from(HOURS);
+        assert_eq!(
+            decide(&employer(-1, 3, 0), &[looking(3, pay)]),
+            Ok(Some((PayStepCause::Cut, money(RATE - STEP)))),
+            "a benefit equal to the cut pay does not hold the seekers back"
+        );
+        assert_eq!(
+            decide(&employer(-1, 3, 0), &[looking(3, pay + 1)]),
+            Ok(None),
+            "nobody takes work for less than their benefit, so nobody could replace them"
+        );
+        assert_eq!(
+            decide(&employer(-1, 3, 0), &[looking(2, 0), looking(5, pay + 1)]),
+            Ok(None),
+            "only those for whom the pay beats the benefit count"
+        );
+    }
+
+    #[test]
+    fn a_struck_or_empty_workplace_moves_nothing() {
+        let struck = Employer {
+            struck: true,
+            ..employer(-1, 3, 2)
+        };
+        assert_eq!(
+            decide(&struck, &[looking(9, 0)]),
+            Ok(None),
+            "PF7 decides a stoppage"
+        );
+        assert_eq!(
+            decide(&employer(-1, 0, 0), &[looking(9, 0)]),
+            Ok(None),
+            "a cut is of the pay of people already at work"
+        );
+    }
+
+    #[test]
+    fn a_rate_too_small_to_step_holds() {
+        let tiny = Employer {
+            rate: money(39),
+            ..employer(-1, 1, 1)
+        };
+        assert_eq!(decide(&tiny, &[looking(9, 0)]), Ok(None));
+    }
+
+    #[test]
+    fn overflow_is_refused() {
+        let huge = Employer {
+            rate: money(i128::MAX),
+            ..employer(-1, 1, 1)
+        };
+        assert_eq!(decide(&huge, &[]), Err(MaterialCircuitError::Arithmetic));
+        let long = Employer {
+            hours_per_person: u64::MAX,
+            rate: money(i128::MAX / 250),
+            ..employer(-1, 1, 0)
+        };
+        assert_eq!(
+            decide(&long, &[looking(9, 0)]),
+            Err(MaterialCircuitError::Arithmetic),
+            "a period's pay past the largest amount"
+        );
+        let many = [looking(u64::MAX, 0), looking(1, 0)];
+        assert_eq!(
+            decide(&employer(-1, 1, 0), &many),
+            Err(MaterialCircuitError::Arithmetic)
+        );
+    }
+}

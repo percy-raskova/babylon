@@ -493,8 +493,8 @@ impl From<RawCredit> for GameCreditPolicy {
 }
 
 /// The `[economy_adjustment]` table as written (PER-371): the one campaign setting of the adjusted economy, and
-/// the experiment switches of mechanization on reinvestment (PER-388) and of the pay fight's weighings (ADR323),
-/// both absent in the shipped game.
+/// the experiment switches of mechanization on reinvestment (PER-388), absent in the shipped game, and of the pay
+/// fight's weighings (ADR323), which the shipped game writes true (the Director's ruling of 2026-12-08).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawEconomyAdjustment {

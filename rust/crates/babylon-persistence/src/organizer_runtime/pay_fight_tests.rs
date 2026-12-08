@@ -3,13 +3,16 @@
 
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::{LaborCompensation, SiteId, UnitId};
+use babylon_material_circuit::{
+    CircuitAccounting, HouseholdTimeAccounting, LaborCompensation, MaterialCircuitState,
+    PayFightWeighings, SiteId, UnitId,
+};
 use babylon_practice_contract::{
     OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerCommitment,
     OrganizerStrikeTerms,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world::PayFightRegister;
+use babylon_tick::material_world::{MaterialWorldRegister, PayFightRegister};
 use uuid::Uuid;
 
 use crate::economic_catalog::{self, CapturedEconomicCatalog, SourceArtifactKind};
@@ -22,22 +25,27 @@ fn campaign() -> CampaignId {
     CampaignId::from_uuid(Uuid::from_u128(0x0026_1632_3711))
 }
 
-/// The game's country, with the pay fight's weighings switched on where asked.
-fn game(weighs: bool) -> CapturedEconomicCatalog {
+/// The game's country, which weighs the pay fight (the Director's ruling of 2026-12-08), or with the switch
+/// struck from its defines where it must not weigh.
+fn game(weighings: PayFightWeighings) -> CapturedEconomicCatalog {
     let mut input = economic_catalog::national_game_catalog_input();
-    if weighs {
+    if weighings == PayFightWeighings::Off {
         let duration = input.duration;
-        let mut defines = input
+        let defines = input
             .sources
             .iter()
             .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
             .expect("the game's defines")
-            .bytes()
-            .to_vec();
-        // The game's defines end in `[economy_adjustment]`, where the switch is written.
-        defines.extend_from_slice(b"pay_fight_weighings = true\n");
-        input = economic_catalog::national_catalog_input_for(&defines)
-            .expect("the defines with the switch parse");
+            .bytes();
+        let line: &[u8] = b"pay_fight_weighings = true\n";
+        let at = defines
+            .windows(line.len())
+            .position(|window| window == line)
+            .expect("the game writes the switch");
+        let mut unweighed = defines[..at].to_vec();
+        unweighed.extend_from_slice(&defines[at + line.len()..]);
+        input = economic_catalog::national_catalog_input_for(&unweighed)
+            .expect("the defines without the switch parse");
         input.duration = duration;
     }
     CapturedEconomicCatalog::capture_national_campaign(input, campaign())
@@ -46,14 +54,16 @@ fn game(weighs: bool) -> CapturedEconomicCatalog {
 
 #[test]
 fn the_organization_calls_only_at_its_members_workplace_and_only_where_the_fight_is_weighed() {
-    let shipped = game(false);
+    let unweighed = game(PayFightWeighings::Off);
     assert_eq!(
-        shipped.organizer_config().and_then(|config| config.strike),
+        unweighed
+            .organizer_config()
+            .and_then(|config| config.strike),
         None,
-        "the shipped game offers no call"
+        "a world that does not weigh offers no call"
     );
-    assert_eq!(shipped.initial_pay_fight(), None);
-    let weighed = game(true);
+    assert_eq!(unweighed.initial_pay_fight(), None);
+    let weighed = game(PayFightWeighings::On);
     let config = weighed
         .organizer_config()
         .expect("the campaign's organizer");
@@ -108,7 +118,7 @@ fn accepted(session: &Session, choice: OrganizerChoice) -> OrganizerCommitment {
 #[test]
 #[ignore = "PER-371: builds the twelve-trade national foundation and closes a period, about a minute and a half"]
 fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whole() {
-    let catalog = game(true);
+    let catalog = game(PayFightWeighings::On);
     let terms = catalog
         .organizer_config()
         .and_then(|config| config.strike)
@@ -163,4 +173,63 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
     .expect("the store reads the close back");
     assert_eq!(read.canonical_bytes(), closed.canonical_bytes());
     assert_eq!(read.pay_fight(), Some(section));
+}
+
+/// The game's foundation, closed one period with no choice of the organizer's standing.
+fn closed_without_a_call(weighings: PayFightWeighings) -> MaterialWorldRegister {
+    let live = game(weighings)
+        .create_foundation(
+            ReplaySessionId::try_from("pay-fight/national-no-call").expect("session identity"),
+            ReplaySeed::new(319),
+        )
+        .expect("the foundation")
+        .into_session()
+        .expect("the session");
+    let opening = live.material();
+    let actions = babylon_practice_contract::organizer_action_batch(
+        opening.organizer_config().expect("organizer"),
+        opening.organizer_state().expect("state"),
+        None,
+        live.graph_session().session_identity().clone(),
+    )
+    .expect("the organizer's actions");
+    live.prepare_advance_with_organizer(&actions, None)
+        .expect("the period closes")
+        .material()
+        .register()
+        .clone()
+}
+
+/// The circuit's state with the identity of each hour the organizer's work took set aside: the identity follows
+/// the organizer's receipt, which carries the campaign's content digest, and so the defines' bytes.
+fn without_contribution_identities(register: &MaterialWorldRegister) -> MaterialCircuitState {
+    let mut state = register.state().clone();
+    if let CircuitAccounting::Monetary(circuit) = &mut state.accounting {
+        if let HouseholdTimeAccounting::Modeled(book) = &mut circuit.household_time {
+            for receipt in &mut book.contributions {
+                receipt.contribution.use_id = [0; 32];
+            }
+        }
+    }
+    state
+}
+
+/// The Director's ruling of 2026-12-08 turns the weighings on in the shipped game; until the player calls a
+/// stoppage, the country closes as it closed without them: the weighings' book only keeps what the close paid, no
+/// call stands and no order is written for the next period.
+#[test]
+#[ignore = "PER-371: builds the twelve-trade national foundation twice and closes a period each, about three minutes"]
+fn without_a_call_the_shipped_game_closes_as_the_unweighed_game() {
+    let weighed = closed_without_a_call(PayFightWeighings::On);
+    let unweighed = closed_without_a_call(PayFightWeighings::Off);
+    assert!(
+        without_contribution_identities(&weighed) == without_contribution_identities(&unweighed),
+        "no call, no stoppage: the country closes the same"
+    );
+    let section = weighed
+        .pay_fight()
+        .expect("the weighed game keeps its book");
+    assert!(section.book().asks().is_empty(), "no call stands");
+    assert_eq!(section.orders(), None, "no order for the next period");
+    assert_eq!(unweighed.pay_fight(), None);
 }

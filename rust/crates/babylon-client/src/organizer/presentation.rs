@@ -2724,6 +2724,7 @@ mod tests {
     fn the_closing_report_returns_the_saved_world_after_the_final_period() {
         use babylon_kernel::clock::CampaignDuration;
         use babylon_persistence::identity::CampaignId;
+        use uuid::Uuid;
         let mut view = view();
         view.period = 260;
         view.total_receipt_count = 31;
@@ -2732,7 +2733,7 @@ mod tests {
             view: Some(view),
             ..OrganizerClient::default()
         };
-        let mut session = ObserverSession::new(CampaignId::from_uuid(uuid::Uuid::from_u128(7)));
+        let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(7)));
         session.ready(260, None);
         session.duration = Some(CampaignDuration::Finite { final_period: 260 });
         session.world_hash = Some("ab".repeat(32));

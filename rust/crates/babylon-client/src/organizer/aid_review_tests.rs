@@ -386,13 +386,13 @@ fn aid_review_names_captured_terms_and_routine_after_selection_changes() {
             OrganizerChoice::LocalAid,
             OrganizerAidKind::Local,
             "Fixture local recipient",
-            "Organize local aid",
+            "Mutual aid · Manage resources / Population\nOrganize local aid",
         ),
         (
             OrganizerChoice::RemoteAid,
             OrganizerAidKind::Remote,
             "Fixture remote recipient",
-            "Organize remote solidarity",
+            "Mutual aid · Manage resources / Population\nOrganize remote solidarity",
         ),
     ] {
         for active in [true, false] {
@@ -475,7 +475,7 @@ fn collection_review_names_captured_gift_and_paused_or_displaced_routine() {
                 organization_cash_micros: 1_000_000,
             });
         }
-        press_named(&mut app, "Collect a voluntary contribution");
+        press_named(&mut app, "Mutual aid · Manage resources / Population\nCollect a voluntary contribution");
         review_selected(&mut app);
         {
             let mut client = app.world_mut().resource_mut::<OrganizerClient>();
@@ -582,7 +582,7 @@ fn native_collection_card_is_reachable_and_history_navigation_cannot_act() {
         support::position(&app).inspector(),
         OrganizerInspector::Practices
     );
-    press_named(&mut app, "Collect a voluntary contribution");
+    press_named(&mut app, "Mutual aid · Manage resources / Population\nCollect a voluntary contribution");
     assert_eq!(
         app.world().resource::<OrganizerClient>().choice(),
         OrganizerChoice::Collect

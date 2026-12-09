@@ -619,7 +619,7 @@ fn paint_cards(
             |(choices, view)| {
                 let term = &choices.alternatives[field.slot];
                 match field.field {
-                    CardField::Title => term.title.into(),
+                    CardField::Title => term.title.clone(),
                     CardField::Terms => copy::terms(view, term)
                         .lines()
                         .skip(1)

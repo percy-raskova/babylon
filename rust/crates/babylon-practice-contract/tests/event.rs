@@ -413,3 +413,43 @@ fn the_city_pd_adapter_writes_state_act_and_outcome_events() {
     let events = practice_contract::city_pd_events(&idle, None, 0, 0).expect("a decision alone");
     assert_eq!(events.outcome, None, "no case selected, nothing resolved");
 }
+
+#[test]
+fn the_grid_and_the_practices_carry_their_player_facing_names() {
+    let rows = [
+        (GridCell::ROW_BUILD_ORGANIZATION, "Build organization"),
+        (GridCell::ROW_PROJECT_POWER, "Project power"),
+        (GridCell::ROW_MANAGE_RESOURCES, "Manage resources"),
+    ];
+    let columns = [
+        (GridCell::COLUMN_ORGANIZATION, "Organization"),
+        (GridCell::COLUMN_POPULATION, "Population"),
+        (GridCell::COLUMN_OTHER_ACTORS, "Other actors"),
+    ];
+    for (row, row_name) in rows {
+        for (column, column_name) in columns {
+            let cell = GridCell { row, column };
+            assert_eq!(cell.row_label(), Some(row_name));
+            assert_eq!(cell.column_label(), Some(column_name));
+        }
+    }
+    let outside = GridCell {
+        row: GridCell::SIZE,
+        column: GridCell::SIZE,
+    };
+    assert_eq!(outside.row_label(), None);
+    assert_eq!(outside.column_label(), None);
+    for (practice, verb) in [
+        (PracticeId::Organize, "Organize"),
+        (PracticeId::Agitate, "Agitate"),
+        (PracticeId::MutualAid, "Mutual aid"),
+        (PracticeId::Strike, "Strike"),
+        (PracticeId::Blockade, "Blockade"),
+        (PracticeId::Occupation, "Occupation"),
+        (PracticeId::Damage, "Damage"),
+        (PracticeId::CapitalStrike, "Capital strike"),
+        (PracticeId::Investigate, "Investigate"),
+    ] {
+        assert_eq!(practice.label(), verb);
+    }
+}

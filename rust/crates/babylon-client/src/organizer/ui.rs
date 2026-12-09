@@ -1082,7 +1082,7 @@ pub(super) fn spawn_approach(cards: &mut ChildSpawnerCommands, choice: Organizer
                 text("SELECT", 11.0, theme::YELLOW),
                 TextPart::ChoiceMarker(choice),
             ));
-            card.spawn(text(presentation::choice(choice), 18.0, theme::PAPER));
+            card.spawn(text(presentation::heading(choice), 18.0, theme::PAPER));
             card.spawn((text("", 14.0, theme::GRAY), TextPart::Approach(choice)));
         });
 }
@@ -2622,6 +2622,10 @@ pub(crate) mod tests {
     use std::sync::mpsc::Sender;
     use uuid::Uuid;
 
+    /// The Reinforce card's heading: its verb and cell over the act.
+    const REINFORCE_HEADING: &str =
+        "Organize · Project power / Population\nReinforce workplace contact";
+
     #[derive(Resource, Default)]
     struct ObservedCommands(Vec<ObserverCommand>);
 
@@ -2691,13 +2695,13 @@ pub(crate) mod tests {
         for (choice, label) in [
             (
                 OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost),
-                "Ask about work and output",
+                "Investigate · Manage resources / Other actors\nAsk about work and output",
             ),
             (
                 OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived),
-                "Ask about maintenance",
+                "Investigate · Manage resources / Other actors\nAsk about maintenance",
             ),
-            (OrganizerChoice::Reinforce, "Reinforce workplace contact"),
+            (OrganizerChoice::Reinforce, REINFORCE_HEADING),
         ] {
             let card = {
                 let world = app.world_mut();
@@ -2773,7 +2777,7 @@ pub(crate) mod tests {
             "{context}"
         );
         assert!(context.contains("Households need food"), "{context}");
-        press_named(&mut app, "Reinforce workplace contact");
+        press_named(&mut app, REINFORCE_HEADING);
         review_selected(&mut app);
         app.update();
         let review = painted_text(&mut app, false);
@@ -2847,7 +2851,7 @@ pub(crate) mod tests {
     #[test]
     fn accepted_workplace_ruling_keeps_its_target_after_selection_changes() {
         let (mut app, _) = admitted_scene_fixture();
-        press_named(&mut app, "Reinforce workplace contact");
+        press_named(&mut app, REINFORCE_HEADING);
         review_selected(&mut app);
         {
             let mut client = app.world_mut().resource_mut::<OrganizerClient>();
@@ -5562,7 +5566,7 @@ pub(crate) mod tests {
             .resource_mut::<OrganizerClient>()
             .draft_writable = false;
         press_named(&mut app, "Back");
-        press_named(&mut app, "Reinforce workplace contact");
+        press_named(&mut app, REINFORCE_HEADING);
         assert!(panel_has_visible_text(
             &mut app,
             false,
@@ -6571,7 +6575,10 @@ pub(crate) mod tests {
         }
         assert_eq!(shown, workspace::ALL_PRACTICES);
         assert!(world.resource::<OrganizerClient>().outbox.is_none());
-        for label in ["Organize local aid", "Organize remote solidarity"] {
+        for label in [
+            "Mutual aid · Manage resources / Population\nOrganize local aid",
+            "Mutual aid · Manage resources / Population\nOrganize remote solidarity",
+        ] {
             press_named(&mut app, label);
             let client = app.world().resource::<OrganizerClient>();
             assert_eq!(
@@ -6588,7 +6595,10 @@ pub(crate) mod tests {
                 "{label} cannot queue an engine request"
             );
         }
-        press_named(&mut app, "Ask about work and output");
+        press_named(
+            &mut app,
+            "Investigate · Manage resources / Other actors\nAsk about work and output",
+        );
         let client = app.world().resource::<OrganizerClient>();
         assert_eq!(client.choice(), inquiry);
         assert_eq!(

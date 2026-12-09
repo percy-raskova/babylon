@@ -1,0 +1,193 @@
+//! Events written from the existing actors' receipts: the organizer and City PD.
+//!
+//! Each adapter fills only the fields its receipt carries. A field the receipt
+//! does not carry (a site, a target, draws, written effects) stays empty.
+
+use super::{
+    CausalEvent, EventActor, EventCause, EventCost, EventError, EventKind, EventPractice, GridCell,
+};
+use crate::{
+    CityPdDecision, CityPdDecisionReceipt, CityPdReceipt, OrganizerChoice, OrganizerReceipt,
+    PracticeId,
+};
+
+/// One act and the outcome it caused, if the engine has written it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActEvents {
+    pub act: CausalEvent,
+    /// Caused by `act`. Absent when the act resolved nothing.
+    pub outcome: Option<CausalEvent>,
+}
+
+/// The practice and 3x3 cell an organizer choice files into (reference
+/// section 3.4). Standing-work controls are not practices and file nowhere.
+#[must_use]
+pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(PracticeId, GridCell)> {
+    match choice {
+        OrganizerChoice::Inquiry(_) => Some((
+            PracticeId::Investigate,
+            GridCell {
+                row: GridCell::ROW_MANAGE_RESOURCES,
+                column: GridCell::COLUMN_OTHER_ACTORS,
+            },
+        )),
+        OrganizerChoice::Reinforce
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::InviteToHearing(_) => Some((
+            PracticeId::Organize,
+            GridCell {
+                row: GridCell::ROW_PROJECT_POWER,
+                column: GridCell::COLUMN_POPULATION,
+            },
+        )),
+        // Collect gathers contributions for aid; the organizer's own intent files it as mutual aid.
+        OrganizerChoice::Collect | OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
+            Some((
+                PracticeId::MutualAid,
+                GridCell {
+                    row: GridCell::ROW_MANAGE_RESOURCES,
+                    column: GridCell::COLUMN_POPULATION,
+                },
+            ))
+        }
+        // A strike aims power at the employer, another actor; no ruling places it more exactly (ADR340 D2).
+        OrganizerChoice::CallStrike { .. } => Some((
+            PracticeId::Strike,
+            GridCell {
+                row: GridCell::ROW_PROJECT_POWER,
+                column: GridCell::COLUMN_OTHER_ACTORS,
+            },
+        )),
+        // Withdrawing a call is the organization pausing what it keeps standing, as PauseStanding is.
+        OrganizerChoice::Hold
+        | OrganizerChoice::PauseStanding
+        | OrganizerChoice::ResumeStanding
+        | OrganizerChoice::WithdrawStrike => None,
+    }
+}
+
+/// The act an organizer receipt records and the outcome it caused.
+///
+/// `order_digest` is the digest of the order that produced the receipt; it is
+/// the act's one cause. The act takes `ordinal` in the receipt's period and the
+/// outcome the next ordinal. The receipt carries no money, so the cost holds
+/// only the hours spent.
+///
+/// # Errors
+///
+/// Returns [`EventError::Arithmetic`] when `ordinal` is the last one.
+pub fn organizer_receipt_events(
+    receipt: &OrganizerReceipt,
+    order_digest: [u8; 32],
+    ordinal: u32,
+) -> Result<ActEvents, EventError> {
+    let filed = organizer_choice_practice(receipt.choice);
+    let act = CausalEvent {
+        kind: EventKind::Act,
+        actor: Some(EventActor::Organization(receipt.actor_id)),
+        cell: filed.map(|(_, cell)| cell),
+        practice: filed.map(|(practice, _)| EventPractice::Practice(practice)),
+        target: None,
+        site: None,
+        causes: vec![EventCause::Decision(order_digest)],
+        draws: vec![],
+        writes: vec![],
+        cost: EventCost {
+            hours: receipt.hours_spent,
+            money_micros: 0,
+        },
+        period: receipt.period,
+        ordinal,
+    };
+    let outcome = outcome_of(
+        &act,
+        receipt.period,
+        next_ordinal(ordinal)?,
+        format!("organizer/{:?}", receipt.outcome),
+    );
+    Ok(ActEvents {
+        act,
+        outcome: Some(outcome),
+    })
+}
+
+/// The act a City PD decision receipt records and, when it selected a case,
+/// the outcome its resolution receipt records.
+///
+/// The decision receipt's own identity is the act's one cause. Repression has
+/// no `PracticeId` and sits outside the player's grid, so practice and cell
+/// stay empty. The cost is the attendance hours and wage the resolution paid;
+/// without a resolution it is zero. The act takes `act_ordinal` in the
+/// decision's period and the outcome `outcome_ordinal` in the resolve period.
+///
+/// # Errors
+///
+/// Returns [`EventError::InputMismatch`] when a resolution is given for a
+/// decision that selected no case, or names a different intent, actor or
+/// campaign.
+pub fn city_pd_events(
+    decision: &CityPdDecisionReceipt,
+    resolution: Option<&CityPdReceipt>,
+    act_ordinal: u32,
+    outcome_ordinal: u32,
+) -> Result<ActEvents, EventError> {
+    if let Some(receipt) = resolution {
+        let CityPdDecision::Selected(intent) = &decision.decision else {
+            return Err(EventError::InputMismatch);
+        };
+        if receipt.intent_id != intent.intent_id
+            || receipt.actor_id != decision.actor_id
+            || receipt.campaign_id != decision.campaign_id
+        {
+            return Err(EventError::InputMismatch);
+        }
+    }
+    let act = CausalEvent {
+        kind: EventKind::Act,
+        actor: Some(EventActor::StateApparatus(decision.actor_id)),
+        cell: None,
+        practice: None,
+        target: None,
+        site: None,
+        causes: vec![EventCause::Decision(decision.decision_id)],
+        draws: vec![],
+        writes: vec![],
+        cost: resolution.map_or_else(EventCost::default, |receipt| EventCost {
+            hours: receipt.attendance_hours,
+            money_micros: receipt.wage_micros,
+        }),
+        period: decision.period,
+        ordinal: act_ordinal,
+    };
+    let outcome = resolution.map(|receipt| {
+        outcome_of(
+            &act,
+            receipt.resolve_period,
+            outcome_ordinal,
+            format!("city-pd/{:?}", receipt.outcome),
+        )
+    });
+    Ok(ActEvents { act, outcome })
+}
+
+/// An outcome caused by `act`, naming what the engine wrote as `written`.
+fn outcome_of(act: &CausalEvent, period: u64, ordinal: u32, written: String) -> CausalEvent {
+    CausalEvent {
+        kind: EventKind::Outcome,
+        actor: None,
+        cell: None,
+        practice: None,
+        target: None,
+        site: None,
+        causes: vec![EventCause::Event(act.event_id())],
+        draws: vec![],
+        writes: vec![written],
+        cost: EventCost::default(),
+        period,
+        ordinal,
+    }
+}
+
+fn next_ordinal(ordinal: u32) -> Result<u32, EventError> {
+    ordinal.checked_add(1).ok_or(EventError::Arithmetic)
+}

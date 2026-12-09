@@ -79,6 +79,30 @@ impl GridCell {
     pub const fn is_in_range(self) -> bool {
         self.row < Self::SIZE && self.column < Self::SIZE
     }
+
+    /// The row's player-facing name as ADR187 ratified it from ADR177's grid,
+    /// or `None` for a row outside the 3x3.
+    #[must_use]
+    pub const fn row_label(self) -> Option<&'static str> {
+        match self.row {
+            Self::ROW_BUILD_ORGANIZATION => Some("Build organization"),
+            Self::ROW_PROJECT_POWER => Some("Project power"),
+            Self::ROW_MANAGE_RESOURCES => Some("Manage resources"),
+            _ => None,
+        }
+    }
+
+    /// The column's player-facing name as ADR187 ratified it from ADR177's
+    /// grid, or `None` for a column outside the 3x3.
+    #[must_use]
+    pub const fn column_label(self) -> Option<&'static str> {
+        match self.column {
+            Self::COLUMN_ORGANIZATION => Some("Organization"),
+            Self::COLUMN_POPULATION => Some("Population"),
+            Self::COLUMN_OTHER_ACTORS => Some("Other actors"),
+            _ => None,
+        }
+    }
 }
 
 /// The concrete practice an act files in its cell, or a tree adoption.

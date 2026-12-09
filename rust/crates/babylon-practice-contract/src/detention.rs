@@ -1,0 +1,502 @@
+//! City PD detains a known organizer (ADR344, PER-385).
+//!
+//! The Director approved `DETAIN_KNOWN_ORGANIZER` on 2026-12-09 (ADR344 R1
+//! and R2). City PD may detain only a participant of an organization its own
+//! case file documents with an open case. Among those it picks the participant
+//! its file links to the most documented ties: contacts, commitments and
+//! public activities, counted with no weights between them. Ties in that count
+//! go to the lower participant identity, so the choice is exact on replay.
+//!
+//! It pays from its own hours and money; with too little of either it holds.
+//! A detention lasts one to three periods, drawn the same for everyone from
+//! the campaign's seed. While it holds, the participant gives the
+//! organization no hours. It reaches the organization as an agenda item at the
+//! next monthly meeting, where paying support releases the participant one
+//! period early, though never before the meeting itself.
+//!
+//! Everything here is a pure value: no graph mutation and no I/O. Lapsing the
+//! participant's commitments and suspending agreements where they are the
+//! contact belong to the organizer's period, which reads [`Detention::holds`].
+
+use std::collections::BTreeSet;
+use std::fmt::{Display, Formatter, Result as FormatResult};
+
+use babylon_kernel::content_digest;
+use babylon_kernel::replay::{ReplayIdentityError, ReplaySeed, ReplaySessionId, RngDomain};
+use babylon_kernel::rng::KernelRng;
+
+use crate::{
+    ActEvents, CausalEvent, CityPdCase, CityPdCaseStatus, EventActor, EventCause, EventCost,
+    EventDraw, EventError, EventId, EventKind, EventPractice, GridCell,
+};
+
+/// Domain of the content digest that names a detention decision.
+pub const DETENTION_DECISION_DOMAIN_BYTES: &[u8] = b"babylon.city-pd-detention-decision.v1";
+/// Replay stream from which a detention's length is drawn.
+pub const DETENTION_LENGTH_DOMAIN: &str = "city-pd/detention-length";
+/// Name of the length draw in an outcome's draws.
+pub const DETENTION_LENGTH_SLOT: &str = "detention-length";
+/// The longest detention, in periods (ADR344 R2). The shortest is one.
+pub const DETENTION_LONGEST_PERIODS: u64 = 3;
+
+/// Why a detention value cannot be formed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DetentionError {
+    /// The file names one participant twice.
+    DuplicateParticipant(u64),
+    /// A count or period overflowed.
+    Arithmetic,
+    /// Support was already paid for this detention.
+    AlreadySupported,
+    /// The detention does not hold at the meeting, so there is nothing to shorten.
+    NotHeldAtMeeting,
+    /// Support has a negative price.
+    NegativeSupport,
+    /// The replay identity cannot key the draw.
+    Replay(ReplayIdentityError),
+}
+
+impl Display for DetentionError {
+    fn fmt(&self, f: &mut Formatter<'_>) -> FormatResult {
+        write!(f, "City PD detention: {self:?}")
+    }
+}
+
+impl std::error::Error for DetentionError {}
+
+/// One participant City PD's file documents, with the ties it links to them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DocumentedParticipant {
+    pub participant_id: u64,
+    /// The organization the file places the participant in.
+    pub organization_id: u64,
+    pub contacts: u64,
+    pub commitments: u64,
+    pub public_activities: u64,
+}
+
+/// A participant City PD may detain, with the count that ranks them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RankedParticipant {
+    pub participant_id: u64,
+    pub organization_id: u64,
+    /// Contacts, commitments and public activities together, unweighted.
+    pub documented_ties: u64,
+}
+
+/// Every participant City PD may detain, best-documented first.
+///
+/// Only participants of an organization that is the subject of an open case
+/// qualify. The order is most documented ties first, then lower participant
+/// identity, which god mode shows as the ranking of whom PD could have picked.
+///
+/// # Errors
+///
+/// Returns [`DetentionError::DuplicateParticipant`] when the file names a
+/// participant twice, or [`DetentionError::Arithmetic`] when a tie count
+/// overflows.
+pub fn rank_detention_targets(
+    cases: &[CityPdCase],
+    file: &[DocumentedParticipant],
+) -> Result<Vec<RankedParticipant>, DetentionError> {
+    let documented: BTreeSet<u64> = cases
+        .iter()
+        .filter(|case| case.status == CityPdCaseStatus::Open)
+        .map(|case| case.subject_id)
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut ranking = Vec::new();
+    for row in file {
+        if !seen.insert(row.participant_id) {
+            return Err(DetentionError::DuplicateParticipant(row.participant_id));
+        }
+        if !documented.contains(&row.organization_id) {
+            continue;
+        }
+        let documented_ties = row
+            .contacts
+            .checked_add(row.commitments)
+            .and_then(|sum| sum.checked_add(row.public_activities))
+            .ok_or(DetentionError::Arithmetic)?;
+        ranking.push(RankedParticipant {
+            participant_id: row.participant_id,
+            organization_id: row.organization_id,
+            documented_ties,
+        });
+    }
+    ranking.sort_by(|a, b| {
+        b.documented_ties
+            .cmp(&a.documented_ties)
+            .then(a.participant_id.cmp(&b.participant_id))
+    });
+    Ok(ranking)
+}
+
+/// Why City PD detains no one this period.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetentionHold {
+    /// No open case documents an organization with a participant in the file.
+    NoOneDocumented,
+    /// Its available hours or money do not cover the detention's price.
+    CannotPay,
+}
+
+/// What City PD decided, with the ranking it decided from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DetentionDecision {
+    Hold {
+        reason: DetentionHold,
+        ranking: Vec<RankedParticipant>,
+    },
+    Detain {
+        target: RankedParticipant,
+        ranking: Vec<RankedParticipant>,
+    },
+}
+
+impl DetentionDecision {
+    /// The ranking of whom City PD could have picked.
+    #[must_use]
+    pub fn ranking(&self) -> &[RankedParticipant] {
+        match self {
+            Self::Hold { ranking, .. } | Self::Detain { ranking, .. } => ranking,
+        }
+    }
+}
+
+/// Decide whether City PD detains, and whom.
+///
+/// The caller decides only once the State holds the tree node that opens the
+/// act. `price` is the detention's Designed cost in investigator hours and
+/// money; `available` is what City PD has this period.
+///
+/// # Errors
+///
+/// Returns the [`DetentionError`] of [`rank_detention_targets`].
+pub fn decide_detention(
+    cases: &[CityPdCase],
+    file: &[DocumentedParticipant],
+    available: EventCost,
+    price: EventCost,
+) -> Result<DetentionDecision, DetentionError> {
+    let ranking = rank_detention_targets(cases, file)?;
+    let Some(&target) = ranking.first() else {
+        return Ok(DetentionDecision::Hold {
+            reason: DetentionHold::NoOneDocumented,
+            ranking,
+        });
+    };
+    if available.hours < price.hours || available.money_micros < price.money_micros {
+        return Ok(DetentionDecision::Hold {
+            reason: DetentionHold::CannotPay,
+            ranking,
+        });
+    }
+    Ok(DetentionDecision::Detain { target, ranking })
+}
+
+/// The digest of what City PD decided from: the ranking, what it had and the
+/// price, under [`DETENTION_DECISION_DOMAIN_BYTES`].
+///
+/// The bytes are the domain, a zero separator, the ranking's length and each
+/// row's participant, organization and tie count, then the available hours
+/// and money and the price's hours and money, all big-endian.
+#[must_use]
+pub fn detention_decision_digest(
+    decision: &DetentionDecision,
+    available: EventCost,
+    price: EventCost,
+) -> [u8; 32] {
+    let mut bytes = Vec::from(DETENTION_DECISION_DOMAIN_BYTES);
+    bytes.push(0);
+    let ranking = decision.ranking();
+    bytes.extend_from_slice(&(ranking.len() as u64).to_be_bytes());
+    for row in ranking {
+        bytes.extend_from_slice(&row.participant_id.to_be_bytes());
+        bytes.extend_from_slice(&row.organization_id.to_be_bytes());
+        bytes.extend_from_slice(&row.documented_ties.to_be_bytes());
+    }
+    for cost in [available, price] {
+        bytes.extend_from_slice(&cost.hours.to_be_bytes());
+        bytes.extend_from_slice(&cost.money_micros.to_be_bytes());
+    }
+    content_digest::sha256_of(&bytes)
+}
+
+/// A detention's drawn length and the raw draw behind it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DetentionDraw {
+    /// One to [`DETENTION_LONGEST_PERIODS`] periods.
+    pub periods: u64,
+    /// The accepted 64-bit draw, recorded on the outcome.
+    pub drawn: u64,
+}
+
+/// Draw a detention's length, one to three periods with equal chance.
+///
+/// The stream is keyed by the session, seed, period and the participant
+/// detained, so a replay draws the same length. The one value that would make
+/// the three lengths unequal, `u64::MAX`, is refused and drawn again.
+///
+/// # Errors
+///
+/// Returns [`DetentionError::Replay`] when the replay identity cannot key the
+/// stream.
+pub fn draw_detention_length(
+    session: &ReplaySessionId,
+    seed: ReplaySeed,
+    period: u64,
+    participant_id: u64,
+) -> Result<DetentionDraw, DetentionError> {
+    let domain = RngDomain::try_from(DETENTION_LENGTH_DOMAIN).map_err(DetentionError::Replay)?;
+    let mut rng = KernelRng::for_carrier(
+        session,
+        seed,
+        period,
+        &domain,
+        &participant_id.to_be_bytes(),
+    )
+    .map_err(DetentionError::Replay)?;
+    loop {
+        let drawn = rng.next_u64();
+        if drawn != u64::MAX {
+            return Ok(DetentionDraw {
+                periods: drawn % DETENTION_LONGEST_PERIODS + 1,
+                drawn,
+            });
+        }
+    }
+}
+
+/// A participant held by City PD.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Detention {
+    pub participant_id: u64,
+    pub organization_id: u64,
+    /// The first period the participant is held.
+    pub from_period: u64,
+    pub periods: u64,
+    /// The meeting period at which support was paid, if it was.
+    pub supported_at: Option<u64>,
+}
+
+impl Detention {
+    /// A detention of `target` from `from_period` for the drawn length.
+    #[must_use]
+    pub const fn new(target: &RankedParticipant, from_period: u64, draw: DetentionDraw) -> Self {
+        Self {
+            participant_id: target.participant_id,
+            organization_id: target.organization_id,
+            from_period,
+            periods: draw.periods,
+            supported_at: None,
+        }
+    }
+
+    /// The first period the participant is free again.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DetentionError::Arithmetic`] when the period overflows.
+    pub fn release_period(&self) -> Result<u64, DetentionError> {
+        let drawn = self
+            .from_period
+            .checked_add(self.periods)
+            .ok_or(DetentionError::Arithmetic)?;
+        Ok(match self.supported_at {
+            Some(meeting) => drawn.saturating_sub(1).max(meeting),
+            None => drawn,
+        })
+    }
+
+    /// Whether the participant is held in `period`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DetentionError::Arithmetic`] when the period overflows.
+    pub fn holds(&self, period: u64) -> Result<bool, DetentionError> {
+        Ok(self.from_period <= period && period < self.release_period()?)
+    }
+
+    /// The hours the participant gives the organization in `period`: none
+    /// while held, otherwise `usual`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DetentionError::Arithmetic`] when the period overflows.
+    pub fn hours_given(&self, period: u64, usual: u64) -> Result<u64, DetentionError> {
+        Ok(if self.holds(period)? { 0 } else { usual })
+    }
+}
+
+/// How the organization answers a detention at its monthly meeting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetentionAnswer {
+    /// Pay support to release the participant one period early.
+    PaySupport,
+    /// Absorb the loss and pay nothing.
+    Absorb,
+}
+
+/// A detention on the organization's next monthly meeting agenda.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DetentionAgendaItem {
+    pub detention: Detention,
+    pub meeting_period: u64,
+    /// The Designed price of support, in money.
+    pub support_micros: i128,
+}
+
+impl DetentionAgendaItem {
+    /// The detention after the organization's answer, and what it paid.
+    ///
+    /// # Errors
+    ///
+    /// Paying support is refused as [`DetentionError::AlreadySupported`] when
+    /// it was already paid, as [`DetentionError::NotHeldAtMeeting`] when the
+    /// participant is not held at the meeting, and as
+    /// [`DetentionError::NegativeSupport`] for a negative price.
+    pub fn answer(
+        &self,
+        answer: DetentionAnswer,
+    ) -> Result<(Detention, EventCost), DetentionError> {
+        if answer == DetentionAnswer::Absorb {
+            return Ok((self.detention, EventCost::default()));
+        }
+        if self.detention.supported_at.is_some() {
+            return Err(DetentionError::AlreadySupported);
+        }
+        if self.support_micros < 0 {
+            return Err(DetentionError::NegativeSupport);
+        }
+        if !self.detention.holds(self.meeting_period)? {
+            return Err(DetentionError::NotHeldAtMeeting);
+        }
+        let supported = Detention {
+            supported_at: Some(self.meeting_period),
+            ..self.detention
+        };
+        let paid = EventCost {
+            hours: 0,
+            money_micros: self.support_micros,
+        };
+        Ok((supported, paid))
+    }
+}
+
+/// What City PD had available and what the detention cost it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DetentionPayment {
+    pub available: EventCost,
+    pub price: EventCost,
+}
+
+/// City PD's detention act and its outcome, or None when it holds.
+///
+/// The act's actor is City PD's State apparatus `pd_actor_id`; it files in the
+/// tree node `node` that opened it, spends `price`, and its one cause is the
+/// [`detention_decision_digest`]. The outcome writes whom it detained and for
+/// how long, and records the length draw.
+///
+/// # Errors
+///
+/// Returns [`EventError::InputMismatch`] when `detention` is not of the
+/// decision's target, or [`EventError::Arithmetic`] when `ordinal` is the
+/// last one.
+pub fn detention_events(
+    decision: &DetentionDecision,
+    detention: &Detention,
+    draw: DetentionDraw,
+    pd_actor_id: u64,
+    node: [u8; 32],
+    payment: DetentionPayment,
+    ordinal: u32,
+) -> Result<Option<ActEvents>, EventError> {
+    let DetentionPayment { available, price } = payment;
+    let DetentionDecision::Detain { target, .. } = decision else {
+        return Ok(None);
+    };
+    if target.participant_id != detention.participant_id
+        || target.organization_id != detention.organization_id
+        || draw.periods != detention.periods
+    {
+        return Err(EventError::InputMismatch);
+    }
+    let act = CausalEvent {
+        kind: EventKind::Act,
+        actor: Some(EventActor::StateApparatus(pd_actor_id)),
+        cell: None,
+        practice: Some(EventPractice::TreeNode(node)),
+        target: None,
+        site: None,
+        causes: vec![EventCause::Decision(detention_decision_digest(
+            decision, available, price,
+        ))],
+        draws: vec![],
+        writes: vec![],
+        cost: price,
+        period: detention.from_period,
+        ordinal,
+    };
+    let outcome = CausalEvent {
+        kind: EventKind::Outcome,
+        actor: None,
+        cell: None,
+        practice: None,
+        target: None,
+        site: None,
+        causes: vec![EventCause::Event(act.event_id())],
+        draws: vec![EventDraw {
+            slot: DETENTION_LENGTH_SLOT.to_owned(),
+            value: draw.drawn,
+        }],
+        writes: vec![format!(
+            "city-pd/detained/{}/{}-periods",
+            detention.participant_id, detention.periods
+        )],
+        cost: EventCost::default(),
+        period: detention.from_period,
+        ordinal: ordinal.checked_add(1).ok_or(EventError::Arithmetic)?,
+    };
+    Ok(Some(ActEvents {
+        act,
+        outcome: Some(outcome),
+    }))
+}
+
+/// The organization's act of paying support, caused by the detention's
+/// outcome, or None when it absorbed the loss.
+///
+/// It files in the manage-resources row's organization column, as the
+/// organization spends from its own account for one of its own.
+#[must_use]
+pub fn support_event(
+    item: &DetentionAgendaItem,
+    answer: DetentionAnswer,
+    detention_outcome: EventId,
+    ordinal: u32,
+) -> Option<CausalEvent> {
+    (answer == DetentionAnswer::PaySupport).then(|| CausalEvent {
+        kind: EventKind::Act,
+        actor: Some(EventActor::Organization(item.detention.organization_id)),
+        cell: Some(GridCell {
+            row: GridCell::ROW_MANAGE_RESOURCES,
+            column: GridCell::COLUMN_ORGANIZATION,
+        }),
+        practice: None,
+        target: None,
+        site: None,
+        causes: vec![EventCause::Event(detention_outcome)],
+        draws: vec![],
+        writes: vec![format!(
+            "organization/support-paid/{}",
+            item.detention.participant_id
+        )],
+        cost: EventCost {
+            hours: 0,
+            money_micros: item.support_micros,
+        },
+        period: item.meeting_period,
+        ordinal,
+    })
+}

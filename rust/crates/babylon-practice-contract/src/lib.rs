@@ -5,6 +5,8 @@ mod batch;
 mod budget;
 mod codec;
 mod county_review;
+mod detention;
+mod event;
 mod intent;
 mod ordered_action;
 mod organizer;
@@ -26,6 +28,8 @@ pub use budget::{
 };
 pub use codec::{budget_delta_digest, decode_budget_delta, encode_budget_delta};
 pub use county_review::*;
+pub use detention::*;
+pub use event::*;
 pub use intent::*;
 pub use ordered_action::*;
 pub use organizer::*;

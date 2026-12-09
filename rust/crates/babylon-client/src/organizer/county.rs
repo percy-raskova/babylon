@@ -404,9 +404,15 @@ pub(super) fn roster_lines(client: &OrganizerClient, open: OrganizerInspector) -
 fn roster_header(client: &OrganizerClient, view: &CountyReviewProjection, period: u64) -> String {
     let mut text = who_works(view);
     let pages = page_count(view);
+    // A contact files as the practice every position shares; the key does not change it.
+    text.push_str("\n\n");
+    if let Some(position) = view.positions.first() {
+        let choice = OrganizerChoice::ReviewContact(position.key);
+        let _ = writeln!(text, "{}", super::presentation::heading(choice));
+    }
     let _ = write!(
         text,
-        "\n\nHousehold positions · page {} of {pages} · {} positions, in the order of the county's list",
+        "Household positions · page {} of {pages} · {} positions, in the order of the county's list",
         client.roster_page.saturating_add(1),
         view.positions.len()
     );

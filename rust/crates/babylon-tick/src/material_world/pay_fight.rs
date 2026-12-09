@@ -1,0 +1,311 @@
+//! The pay fight between periods in a world that weighs it (ADR323, PF5 and PF7; PER-371).
+//!
+//! The weighings read a closed period and write the orders of the next. A campaign that weighs them keeps their
+//! book and those orders in this section of its register, so a restart reads them back and a replay of the same
+//! acts weighs the same. The close itself never reads the book: it reads only the orders.
+
+use babylon_kernel::currency::Currency;
+use babylon_material_circuit::{
+    DistributionReceipt, GaveWay, MaterialCircuitState, MaterialCircuitTransition,
+    MemberLaborUseReceipt, OrderReceipt, PayFightBook, PayFightReading, PayFightWeighings,
+    PeriodOrders, RateOrder, SiteId, StaffingMemberId, StrikeCall, UnitId, WithheldOrder,
+    WithheldReceipt,
+};
+use babylon_practice_contract::{OrganizerConfig, OrganizerState};
+
+use super::MaterialWorldError;
+
+/// The domain that leads the section's frame in the register.
+pub(super) const PAY_FIGHT_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.pay-fight.v1\0";
+
+/// What a world that weighs the pay fight keeps between periods: the weighings' book, and the orders the last
+/// close's weighings wrote for the next period, if any.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PayFightRegister {
+    book: PayFightBook,
+    orders: Option<PeriodOrders>,
+}
+
+impl PayFightRegister {
+    /// The section of a campaign's opening: an empty book and no orders.
+    #[must_use]
+    pub fn opening() -> Self {
+        Self::default()
+    }
+
+    /// A section from a book and the next period's orders.
+    ///
+    /// # Errors
+    /// `Wire` for orders other than the weighings write (rates and hours withheld, each in key order and once).
+    pub fn try_new(
+        book: PayFightBook,
+        orders: Option<PeriodOrders>,
+    ) -> Result<Self, MaterialWorldError> {
+        if let Some(orders) = &orders {
+            validate_orders(orders)?;
+        }
+        Ok(Self { book, orders })
+    }
+
+    /// The weighings' book.
+    #[must_use]
+    pub const fn book(&self) -> &PayFightBook {
+        &self.book
+    }
+
+    /// The orders of the next period, when the last close's weighings wrote any.
+    #[must_use]
+    pub const fn orders(&self) -> Option<&PeriodOrders> {
+        self.orders.as_ref()
+    }
+}
+
+/// The receipts of a close the weighings read, kept from the transition only where the opening weighs the fight.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct PayFightReceipts {
+    distributions: Vec<DistributionReceipt>,
+    member_labor_use: Vec<MemberLaborUseReceipt>,
+    withheld: Vec<WithheldReceipt>,
+}
+
+impl PayFightReceipts {
+    pub(super) fn of(transition: &MaterialCircuitTransition) -> Self {
+        Self {
+            distributions: transition.distributions.clone(),
+            member_labor_use: transition.member_labor_use.clone(),
+            withheld: transition
+                .orders
+                .iter()
+                .filter_map(|row| match row {
+                    OrderReceipt::Withheld(withheld) => Some(*withheld),
+                    _ => None,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// The weighings' calls from the organization's own record (PF10): its call standing at the workplace captured for
+/// its members, asking the steps it wrote. None where the campaign has no strike terms or no call stands.
+#[must_use]
+pub fn strike_calls(config: &OrganizerConfig, state: &OrganizerState) -> Vec<StrikeCall> {
+    match (config.strike, state.strike_call) {
+        (Some(terms), Some(call)) => vec![StrikeCall {
+            site_id: SiteId::from_bytes(terms.site_id),
+            unit_id: UnitId::from_bytes(terms.unit_id),
+            asked_steps: call.asked_steps,
+        }],
+        _ => Vec::new(),
+    }
+}
+
+/// End the organization's call where its employer gave way at this close (PF11): what was asked is won, and a call
+/// still standing would put a new ask on the new rate. Returns whether the call ended.
+pub(super) fn end_won_call(
+    config: &OrganizerConfig,
+    state: &mut OrganizerState,
+    gave_way: &[GaveWay],
+) -> bool {
+    let won = strike_calls(config, state).iter().any(|call| {
+        gave_way
+            .iter()
+            .any(|row| (row.site_id, row.unit_id) == (call.site_id, call.unit_id))
+    });
+    if won {
+        state.strike_call = None;
+    }
+    won
+}
+
+/// The weighings of one close (PF7, then PF5) from the section as the period opened: the section after them and
+/// each employer that gave way.
+pub(super) fn weigh(
+    opening: &PayFightRegister,
+    closed_period: u64,
+    state: &MaterialCircuitState,
+    receipts: &PayFightReceipts,
+    calls: &[StrikeCall],
+) -> Result<(PayFightRegister, Vec<GaveWay>), MaterialWorldError> {
+    let reading = PayFightReading {
+        period: closed_period,
+        state,
+        distributions: &receipts.distributions,
+        member_labor_use: &receipts.member_labor_use,
+        withheld: &receipts.withheld,
+    };
+    let weighed = babylon_material_circuit::weigh_pay_fight(
+        &opening.book,
+        PayFightWeighings::On,
+        &reading,
+        calls,
+    )
+    .map_err(MaterialWorldError::PayFight)?;
+    Ok((
+        PayFightRegister::try_new(weighed.book, weighed.orders)?,
+        weighed.gave_way,
+    ))
+}
+
+/// The weighings write rates and hours withheld, each list in key order with no key twice.
+fn validate_orders(orders: &PeriodOrders) -> Result<(), MaterialWorldError> {
+    let only_ours = orders.above_rolls.is_empty()
+        && orders.floors.is_empty()
+        && orders.moves.is_empty()
+        && orders.fund_payments.is_empty()
+        && orders.wage_shares.is_empty();
+    let rates_ordered = orders
+        .rates
+        .windows(2)
+        .all(|pair| (pair[0].site_id, pair[0].unit_id) < (pair[1].site_id, pair[1].unit_id));
+    let withheld_ordered = orders
+        .withheld
+        .windows(2)
+        .all(|pair| pair[0].member_id < pair[1].member_id);
+    if only_ours && rates_ordered && withheld_ordered {
+        Ok(())
+    } else {
+        Err(MaterialWorldError::Wire)
+    }
+}
+
+/// The section's frame: its domain, the book's canonical bytes, then the next period's orders when present. The
+/// orders are for the period after `completed_tick`.
+pub(super) fn encode(
+    register: &PayFightRegister,
+    completed_tick: u64,
+) -> Result<Vec<u8>, MaterialWorldError> {
+    let book = register
+        .book
+        .canonical_bytes()
+        .map_err(MaterialWorldError::PayFight)?;
+    let mut out = PAY_FIGHT_FRAME_DOMAIN.to_vec();
+    put_count(&mut out, book.len())?;
+    out.extend_from_slice(&book);
+    let Some(orders) = &register.orders else {
+        out.push(0);
+        return Ok(out);
+    };
+    validate_orders(orders)?;
+    if completed_tick.checked_add(1) != Some(orders.period) {
+        return Err(MaterialWorldError::PeriodMismatch);
+    }
+    out.push(1);
+    out.extend_from_slice(&orders.period.to_be_bytes());
+    put_count(&mut out, orders.rates.len())?;
+    for rate in &orders.rates {
+        out.extend_from_slice(&rate.site_id.as_bytes());
+        out.extend_from_slice(&rate.unit_id.as_bytes());
+        out.extend_from_slice(&rate.rate.micro_units().to_be_bytes());
+    }
+    put_count(&mut out, orders.withheld.len())?;
+    for withheld in &orders.withheld {
+        out.extend_from_slice(&withheld.member_id.as_bytes());
+        out.extend_from_slice(&withheld.share_bps.to_be_bytes());
+    }
+    Ok(out)
+}
+
+/// Read the section's frame back; only the frame `encode` writes for `completed_tick` reads.
+pub(super) fn decode(
+    bytes: &[u8],
+    completed_tick: u64,
+) -> Result<PayFightRegister, MaterialWorldError> {
+    let mut reader = Reader {
+        rest: bytes
+            .strip_prefix(PAY_FIGHT_FRAME_DOMAIN)
+            .ok_or(MaterialWorldError::Wire)?,
+    };
+    let book_length = reader.count(1)?;
+    let book = PayFightBook::from_canonical_bytes(reader.slice(book_length)?)
+        .map_err(MaterialWorldError::PayFight)?;
+    let orders = match reader.byte()? {
+        0 => None,
+        1 => {
+            let period = reader.u64()?;
+            if completed_tick.checked_add(1) != Some(period) {
+                return Err(MaterialWorldError::PeriodMismatch);
+            }
+            let mut rates = Vec::new();
+            for _ in 0..reader.count(80)? {
+                rates.push(RateOrder {
+                    site_id: SiteId::from_bytes(reader.id()?),
+                    unit_id: UnitId::from_bytes(reader.id()?),
+                    rate: Currency::from_micro_units(i128::from_be_bytes(reader.take()?)),
+                });
+            }
+            let mut withheld = Vec::new();
+            for _ in 0..reader.count(34)? {
+                withheld.push(WithheldOrder {
+                    member_id: StaffingMemberId::from_bytes(reader.id()?),
+                    share_bps: u16::from_be_bytes(reader.take()?),
+                });
+            }
+            Some(PeriodOrders {
+                rates,
+                withheld,
+                ..PeriodOrders::none(period)
+            })
+        }
+        _ => return Err(MaterialWorldError::Wire),
+    };
+    if !reader.rest.is_empty() {
+        return Err(MaterialWorldError::Wire);
+    }
+    let register = PayFightRegister::try_new(book, orders)?;
+    if encode(&register, completed_tick)? != bytes {
+        return Err(MaterialWorldError::Wire);
+    }
+    Ok(register)
+}
+
+fn put_count(out: &mut Vec<u8>, count: usize) -> Result<(), MaterialWorldError> {
+    let count = u64::try_from(count).map_err(|_| MaterialWorldError::Arithmetic)?;
+    out.extend_from_slice(&count.to_be_bytes());
+    Ok(())
+}
+
+/// The unread rest of a section's frame.
+struct Reader<'a> {
+    rest: &'a [u8],
+}
+
+impl<'a> Reader<'a> {
+    fn slice(&mut self, length: usize) -> Result<&'a [u8], MaterialWorldError> {
+        let (head, rest) = self
+            .rest
+            .split_at_checked(length)
+            .ok_or(MaterialWorldError::Wire)?;
+        self.rest = rest;
+        Ok(head)
+    }
+
+    fn take<const N: usize>(&mut self) -> Result<[u8; N], MaterialWorldError> {
+        self.slice(N)?
+            .try_into()
+            .map_err(|_| MaterialWorldError::Wire)
+    }
+
+    fn byte(&mut self) -> Result<u8, MaterialWorldError> {
+        Ok(self.take::<1>()?[0])
+    }
+
+    fn u64(&mut self) -> Result<u64, MaterialWorldError> {
+        Ok(u64::from_be_bytes(self.take()?))
+    }
+
+    fn id(&mut self) -> Result<[u8; 32], MaterialWorldError> {
+        self.take()
+    }
+
+    /// A count of rows of at least `row_bytes` each, refused where the rest cannot hold them.
+    fn count(&mut self, row_bytes: usize) -> Result<usize, MaterialWorldError> {
+        let count = usize::try_from(self.u64()?).map_err(|_| MaterialWorldError::Wire)?;
+        if count
+            .checked_mul(row_bytes)
+            .is_none_or(|bytes| bytes > self.rest.len())
+        {
+            return Err(MaterialWorldError::Wire);
+        }
+        Ok(count)
+    }
+}

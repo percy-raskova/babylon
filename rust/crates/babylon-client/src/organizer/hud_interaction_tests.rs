@@ -5,7 +5,7 @@ use super::{ActionButton, DetailControls, OrganizerAction, TextPart};
 use crate::navigation::{support, Place};
 use crate::observer::ObserverSession;
 use crate::observer_theme as theme;
-use crate::organizer::{OrganizerClient, OrganizerInspector};
+use crate::organizer::{workspace, OrganizerClient, OrganizerInspector};
 use crate::ui::Interaction;
 use babylon_persistence::runtime_session::{OrganizerChoice, OrganizerInquiry};
 use bevy::prelude::*;
@@ -81,8 +81,8 @@ fn all_practices_expands_only_selected_details_and_keeps_unavailable_choices_ine
     }
     assert_eq!(
         (expanded, compact),
-        (1, 8),
-        "exactly one of nine practices is expanded"
+        (1, workspace::ALL_PRACTICES.len() - 1),
+        "exactly one of the practices is expanded"
     );
     *app.world_mut()
         .get_mut::<Interaction>(selected)

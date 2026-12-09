@@ -50,9 +50,19 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
                 },
             ))
         }
+        // A strike aims power at the employer, another actor; no ruling places it more exactly (ADR340 D2).
+        OrganizerChoice::CallStrike { .. } => Some((
+            PracticeId::Strike,
+            GridCell {
+                row: GridCell::ROW_PROJECT_POWER,
+                column: GridCell::COLUMN_OTHER_ACTORS,
+            },
+        )),
+        // Withdrawing a call is the organization pausing what it keeps standing, as PauseStanding is.
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
-        | OrganizerChoice::ResumeStanding => None,
+        | OrganizerChoice::ResumeStanding
+        | OrganizerChoice::WithdrawStrike => None,
     }
 }
 

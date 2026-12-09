@@ -10,6 +10,10 @@ pub(super) const REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.v7\0
 const COUNTY_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.v9\0";
 /// The domain of the county review frame.
 const COUNTY_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.county-review.v1\0";
+/// A register with the pay fight's section (ADR323).
+const PAY_FIGHT_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.pf\0";
+/// The domain of the pay fight's frame: the book and the next period's orders.
+const PAY_FIGHT_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.pay-fight.v1\0";
 const STATE_DOMAIN: &[u8] = babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES;
 const STATE_VERSION: u16 = babylon_material_circuit::MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION;
 #[derive(Clone, Debug)]
@@ -307,15 +311,16 @@ fn offer(c: &mut Cursor<'_>) -> Result<(), StorageError> {
     })?;
     Ok(())
 }
-/// The frames after the City PD's: the company frame in version 8, and in version 9 the company
-/// frame when its domain leads the next frame, then the county review frame.
+/// The frames after the City PD's: the company frame in version 8; in version 9 the company frame when
+/// its domain leads the next frame, then the county review frame; in version 10 the company and the
+/// county review frames each when its domain leads the next frame, then the pay fight's frame.
 fn trailing_frames(register: &mut Cursor<'_>, version: usize) -> Result<(), StorageError> {
     if version == 7 {
         return Ok(());
     }
     let size = register.number(8)?;
-    let first = register.take(size)?;
-    let company = first.starts_with(babylon_material_circuit::COMPANY_PORTFOLIO_DOMAIN);
+    let mut frame = register.take(size)?;
+    let company = frame.starts_with(babylon_material_circuit::COMPANY_PORTFOLIO_DOMAIN);
     if version == 8 {
         return if company {
             Ok(())
@@ -323,13 +328,23 @@ fn trailing_frames(register: &mut Cursor<'_>, version: usize) -> Result<(), Stor
             Err(StorageError::Framing)
         };
     }
-    let county = if company {
+    if company {
         let size = register.number(8)?;
-        register.take(size)?
-    } else {
-        first
-    };
-    if county.starts_with(COUNTY_FRAME_DOMAIN) {
+        frame = register.take(size)?;
+    }
+    let county = frame.starts_with(COUNTY_FRAME_DOMAIN);
+    if version == 9 {
+        return if county {
+            Ok(())
+        } else {
+            Err(StorageError::Framing)
+        };
+    }
+    if county {
+        let size = register.number(8)?;
+        frame = register.take(size)?;
+    }
+    if frame.starts_with(PAY_FIGHT_FRAME_DOMAIN) {
         Ok(())
     } else {
         Err(StorageError::Framing)
@@ -344,7 +359,8 @@ pub(super) fn sections(bytes: &[u8]) -> Result<Vec<Section>, StorageError> {
     let version = register.number(4)?;
     if !((domain == REGISTER_DOMAIN && version == 7)
         || (domain == b"babylon.material-world-register.v8\0" && version == 8)
-        || (domain == COUNTY_REGISTER_DOMAIN && version == 9))
+        || (domain == COUNTY_REGISTER_DOMAIN && version == 9)
+        || (domain == PAY_FIGHT_REGISTER_DOMAIN && version == 10))
     {
         return Err(StorageError::Version);
     }
@@ -475,7 +491,9 @@ mod lifecycle_tests {
 
 #[cfg(test)]
 mod trailing_frame_tests {
-    use super::{trailing_frames, Cursor, StorageError, COUNTY_FRAME_DOMAIN};
+    use super::{
+        trailing_frames, Cursor, StorageError, COUNTY_FRAME_DOMAIN, PAY_FIGHT_FRAME_DOMAIN,
+    };
 
     fn framed(body: &[u8]) -> Vec<u8> {
         let mut bytes = u64::try_from(body.len())
@@ -525,5 +543,25 @@ mod trailing_frame_tests {
         assert!(walk(9, &[county(), county()].concat()).is_err());
         assert!(walk(9, &framed(b"not the county's domain")).is_err());
         assert!(walk(9, &[county(), vec![0]].concat()).is_err());
+    }
+
+    fn pay_fight() -> Vec<u8> {
+        framed(&[PAY_FIGHT_FRAME_DOMAIN, b"book and orders"].concat())
+    }
+
+    #[test]
+    fn version_ten_has_the_pay_fight_frame_after_the_optional_company_and_county_frames() {
+        assert!(walk(10, &pay_fight()).is_ok());
+        assert!(walk(10, &[company(), pay_fight()].concat()).is_ok());
+        assert!(walk(10, &[county(), pay_fight()].concat()).is_ok());
+        assert!(walk(10, &[company(), county(), pay_fight()].concat()).is_ok());
+        assert!(walk(10, &[]).is_err());
+        assert!(walk(10, &county()).is_err());
+        assert!(walk(10, &[company(), county()].concat()).is_err());
+        assert!(walk(10, &[pay_fight(), county()].concat()).is_err());
+        assert!(walk(10, &[county(), company(), pay_fight()].concat()).is_err());
+        assert!(walk(10, &[pay_fight(), pay_fight()].concat()).is_err());
+        assert!(walk(10, &[pay_fight(), vec![0]].concat()).is_err());
+        assert!(walk(9, &pay_fight()).is_err());
     }
 }

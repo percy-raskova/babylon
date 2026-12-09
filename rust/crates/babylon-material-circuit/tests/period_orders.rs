@@ -1,5 +1,5 @@
-//! The orders of one period (ADR323): the engine's checks, its payments to and from a fund, hours withheld, and the
-//! proof that empty orders close as the older entries do.
+//! The orders of one period (ADR323): the engine's checks, its payments to and from a fund, hours withheld, rates,
+//! the proof that empty orders close as the older entries do, and the weighings between periods.
 
 #[path = "period_orders/support.rs"]
 mod support;
@@ -12,3 +12,9 @@ mod withheld;
 
 #[path = "period_orders/pay.rs"]
 mod pay;
+
+#[path = "period_orders/rates.rs"]
+mod rates;
+
+#[path = "period_orders/weighings.rs"]
+mod weighings;

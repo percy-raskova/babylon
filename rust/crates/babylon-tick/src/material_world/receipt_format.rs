@@ -11,7 +11,7 @@ pub enum MaterialReceiptFormat {
     /// tier rows, the public program receipts and what the adjustment rules did.
     OpeningRecords,
     /// Format 24: the families of format 23 and, after them, what the orders of the period did (ADR323): hours
-    /// withheld. Written only by a period that has orders.
+    /// withheld and rates set. Written only by a period that has orders.
     Orders,
 }
 const COMPANY_WIDTHS: [usize; RECEIPT_FAMILY_COUNT + 2] = {
@@ -51,14 +51,15 @@ const OPENING_WIDTHS: [usize; HOUSEHOLD_WIDTHS.len() + 5] = {
     result
 };
 
-const ORDERS_WIDTHS: [usize; OPENING_WIDTHS.len() + 1] = {
-    let mut result = [0; OPENING_WIDTHS.len() + 1];
+const ORDERS_WIDTHS: [usize; OPENING_WIDTHS.len() + 2] = {
+    let mut result = [0; OPENING_WIDTHS.len() + 2];
     let mut i = 0;
     while i < OPENING_WIDTHS.len() {
         result[i] = OPENING_WIDTHS[i];
         i += 1;
     }
     result[OPENING_WIDTHS.len()] = super::order_receipt::WITHHELD_BYTES;
+    result[OPENING_WIDTHS.len() + 1] = super::order_receipt::RATE_BYTES;
     result
 };
 
@@ -105,7 +106,7 @@ impl MaterialReceiptFormat {
                 register::MAX_MATERIAL_TICK_RECEIPT_BYTES
                     - 50 * (OPENING_WIDTHS.len() - HOUSEHOLD_WIDTHS.len())
             }
-            // Format 24 gives up the same room for its one more family.
+            // Format 24 gives up the same room for its two more families.
             Self::Orders => {
                 register::MAX_MATERIAL_TICK_RECEIPT_BYTES
                     - 50 * (ORDERS_WIDTHS.len() - HOUSEHOLD_WIDTHS.len())
@@ -133,6 +134,8 @@ impl MaterialReceiptFormat {
             }
             // One withheld row a member on the rolls, as the member receipts are limited.
             (Self::Orders, 5) => babylon_material_circuit::MAX_STAFFING_MEMBERS,
+            // One rate row a workplace and unit, as the employment rows are limited.
+            (Self::Orders, 6) => babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS,
             _ => register::receipt_row_limit(index),
         }
     }

@@ -1,10 +1,12 @@
-//! What the orders of a period did (ADR323), in receipt format 24: for now hours withheld only (PF2). One family
-//! of one width, each row a member's withheld hours of the period, in member order. A close with any other kind
-//! of order is refused before it is encoded.
+//! What the orders of a period did (ADR323), in receipt format 24: hours withheld (PF2) and rates set (PF1). Two
+//! families: each withheld row a member's withheld hours of the period, in member order; each rate row a workplace
+//! and unit's rate before and after, in workplace and unit order. A close with any other kind of order is refused
+//! before it is encoded.
 use super::{MaterialWorldError, ReceiptCursor};
+use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    FinalDemandPrincipalId, MemberLaborUseReceipt, OrderReceipt, SiteId, StaffingMemberId,
-    StaffingMemberReceipt, WithheldReceipt,
+    FinalDemandPrincipalId, MemberLaborUseReceipt, OrderReceipt, RateReceipt, SiteId,
+    StaffingMemberId, StaffingMemberReceipt, UnitId, WithheldReceipt,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -14,18 +16,84 @@ type Result<T> = StdResult<T, MaterialWorldError>;
 /// One withheld row: the member, its workplace, its payee, the rolls' hours and the hours withheld.
 pub const WITHHELD_BYTES: usize = 3 * 32 + 8 + 8;
 
-/// The withheld receipts of the orders, in member order; `Wire` for any other kind of order.
+/// One rate row: the workplace, its unit, the rate before and after, and the employment rows changed.
+pub const RATE_BYTES: usize = 2 * 32 + 2 * 16 + 4;
+
+/// The withheld receipts of the orders, in member order; `Wire` for a kind of order the format cannot carry.
 ///
 /// # Errors
 /// `Wire` for an order the format cannot carry.
 pub(super) fn withheld_of(orders: &[OrderReceipt]) -> Result<Vec<WithheldReceipt>> {
+    let mut rows = Vec::new();
+    for row in orders {
+        match row {
+            OrderReceipt::Withheld(withheld) => rows.push(*withheld),
+            OrderReceipt::Rate(_) => {}
+            OrderReceipt::AboveRolls(_)
+            | OrderReceipt::Floor(_)
+            | OrderReceipt::Staffing(_)
+            | OrderReceipt::FundPayment(_)
+            | OrderReceipt::WageShare(_) => return Err(MaterialWorldError::Wire),
+        }
+    }
+    Ok(rows)
+}
+
+/// The rate receipts of the orders, in the order the close set them (workplace and unit).
+pub(super) fn rates_of(orders: &[OrderReceipt]) -> Vec<RateReceipt> {
     orders
         .iter()
-        .map(|row| match row {
-            OrderReceipt::Withheld(withheld) => Ok(*withheld),
-            _ => Err(MaterialWorldError::Wire),
+        .filter_map(|row| match row {
+            OrderReceipt::Rate(rate) => Some(*rate),
+            _ => None,
         })
         .collect()
+}
+
+/// A rate row's own rule: of the tick, both rates positive, at least one row changed, workplaces and units in
+/// increasing order.
+fn validate_rate_rows(rows: &[RateReceipt], tick: u64) -> Result<()> {
+    let nothing = Currency::from_micro_units(0);
+    if rows.iter().any(|row| {
+        row.period != tick || row.old_rate <= nothing || row.new_rate <= nothing || row.rows == 0
+    }) || rows
+        .windows(2)
+        .any(|pair| (pair[0].site_id, pair[0].unit_id) >= (pair[1].site_id, pair[1].unit_id))
+    {
+        return Err(MaterialWorldError::Wire);
+    }
+    Ok(())
+}
+
+pub(super) fn encode_rates(rows: &[RateReceipt], tick: u64, out: &mut Vec<u8>) -> Result<()> {
+    validate_rate_rows(rows, tick)?;
+    for row in rows {
+        out.extend_from_slice(&row.site_id.as_bytes());
+        out.extend_from_slice(&row.unit_id.as_bytes());
+        out.extend_from_slice(&row.old_rate.micro_units().to_be_bytes());
+        out.extend_from_slice(&row.new_rate.micro_units().to_be_bytes());
+        out.extend_from_slice(&row.rows.to_be_bytes());
+    }
+    Ok(())
+}
+
+pub(super) fn decode_rate(cursor: &mut ReceiptCursor<'_>, tick: u64) -> Result<RateReceipt> {
+    Ok(RateReceipt {
+        period: tick,
+        site_id: SiteId::from_bytes(cursor.take()?),
+        unit_id: UnitId::from_bytes(cursor.take()?),
+        old_rate: Currency::from_micro_units(i128::from_be_bytes(cursor.take()?)),
+        new_rate: Currency::from_micro_units(i128::from_be_bytes(cursor.take()?)),
+        rows: u32::from_be_bytes(cursor.take()?),
+    })
+}
+
+/// The decoded rate family as a whole: its rows' own rule.
+///
+/// # Errors
+/// `Wire` when a row breaks it.
+pub(super) fn validate_rates(rows: &[RateReceipt], tick: u64) -> Result<()> {
+    validate_rate_rows(rows, tick)
 }
 
 /// A row's own rule: of the tick, no more withheld than on the rolls, members in increasing order.

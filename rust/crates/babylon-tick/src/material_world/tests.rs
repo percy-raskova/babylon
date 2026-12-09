@@ -6,6 +6,7 @@ use crate::material_world::MaterialWorldError;
 use crate::material_world::MAX_MATERIAL_TICK_RECEIPT_BYTES;
 use crate::material_world::MAX_MATERIAL_WORLD_REGISTER_BYTES;
 use crate::material_world::RECEIPT_DOMAIN;
+use babylon_kernel::currency::Currency;
 use babylon_material_circuit::CapacityReservations;
 use babylon_material_circuit::CapacitySupply;
 use babylon_material_circuit::CircuitAccounting;
@@ -18,6 +19,7 @@ use babylon_material_circuit::MaterialCircuitState;
 use babylon_material_circuit::MaterialCircuitTransition;
 use babylon_material_circuit::MemberLaborUseReceipt;
 use babylon_material_circuit::OrderReceipt;
+use babylon_material_circuit::RateReceipt;
 use babylon_material_circuit::SiteId;
 use babylon_material_circuit::StaffingMemberId;
 use babylon_material_circuit::UnitId;
@@ -1008,11 +1010,11 @@ fn format_24_carries_hours_withheld_after_the_families_of_format_23() {
     assert_eq!(format.version(), 24);
     assert_eq!(
         format.maximum_bytes(),
-        MAX_MATERIAL_TICK_RECEIPT_BYTES - 300
+        MAX_MATERIAL_TICK_RECEIPT_BYTES - 350
     );
     let opening = MaterialReceiptFormat::OpeningRecords.widths();
     assert_eq!(&format.widths()[..opening.len()], opening);
-    assert_eq!(&format.widths()[opening.len()..], &[112]);
+    assert_eq!(&format.widths()[opening.len()..], &[112, 100]);
     assert!(format.carries_opening_records() && format.carries_lifecycle());
     assert!(format.carries_orders());
     assert!(!MaterialReceiptFormat::OpeningRecords.carries_orders());
@@ -1043,6 +1045,79 @@ fn format_24_carries_hours_withheld_after_the_families_of_format_23() {
         },
         earlier
     );
+}
+
+/// A rate receipt of the workplace and unit of the first member that uses labor (PF1).
+fn rate_row(transition: &MaterialCircuitTransition) -> RateReceipt {
+    let used = transition
+        .member_labor_use
+        .first()
+        .expect("the world has a member that uses labor");
+    RateReceipt {
+        period: used.period,
+        site_id: used.site_id,
+        unit_id: used.unit_id,
+        old_rate: Currency::from_micro_units(10_000_000),
+        new_rate: Currency::from_micro_units(12_000_000),
+        rows: 1,
+    }
+}
+
+#[test]
+fn format_24_carries_a_rate_set_by_order() {
+    let (catalog, mut transition) = opening_records_world();
+    let before = material_world::encode_material_receipts(&catalog, 1, &transition)
+        .expect("the world encodes without orders");
+    let row = rate_row(&transition);
+    transition.orders.push(OrderReceipt::Rate(row));
+    let bytes = material_world::encode_material_receipts(&catalog, 1, &transition)
+        .expect("a close with a rate set by order encodes in format 24");
+    assert_eq!(
+        MaterialReceiptFormat::identify(&bytes),
+        Some(MaterialReceiptFormat::Orders)
+    );
+    let decoded = material_world::decode_material_receipts(&bytes).expect("format 24 decodes");
+    assert_eq!(decoded.rates, vec![row]);
+    assert_eq!(
+        decoded.withheld,
+        Vec::new(),
+        "a rate alone withholds no hours"
+    );
+    let earlier = material_world::decode_material_receipts(&before).expect("format 23 decodes");
+    assert_eq!(
+        material_world::MaterialTickReceipts {
+            rates: Vec::new(),
+            ..decoded
+        },
+        earlier
+    );
+}
+
+#[test]
+fn format_24_refuses_a_rate_row_that_breaks_its_own_rule() {
+    let (catalog, transition) = opening_records_world();
+    let refused = |row: RateReceipt| {
+        let mut with = transition.clone();
+        with.orders.push(OrderReceipt::Rate(row));
+        material_world::encode_material_receipts(&catalog, 1, &with)
+    };
+    let row = rate_row(&transition);
+    let other_period = RateReceipt {
+        period: row.period + 1,
+        ..row
+    };
+    let no_rows = RateReceipt { rows: 0, ..row };
+    let nothing = RateReceipt {
+        new_rate: Currency::from_micro_units(0),
+        ..row
+    };
+    for broken in [other_period, no_rows, nothing] {
+        assert_eq!(
+            refused(broken),
+            Err(MaterialWorldError::Wire),
+            "{broken:?} is refused"
+        );
+    }
 }
 
 #[test]

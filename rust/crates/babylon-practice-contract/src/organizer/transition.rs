@@ -25,6 +25,7 @@ use super::OrganizerReceipt;
 use super::OrganizerRefusal;
 use super::OrganizerReport;
 use super::OrganizerState;
+use super::OrganizerStrikeCall;
 use super::OrganizerWorkplaceFacts;
 use super::ResolvedOrganizerPeriod;
 
@@ -236,6 +237,21 @@ pub(super) fn intent_for_authorized_commitment(
                 config.neighborhood_partner.actor_id,
             ),
             control_parameter(4),
+        ),
+        // A strike targets the workplace's labor process and carries no figure (ADR234): what is asked is the
+        // organization's own record.
+        OrganizerChoice::CallStrike { .. } => (
+            PracticeId::Strike,
+            PracticeTargetTag::LaborProcess,
+            config.workplace_process_id,
+            vec![],
+        ),
+        // The organization stops what it keeps standing (control 3, as a pause), aimed at itself.
+        OrganizerChoice::WithdrawStrike => (
+            PracticeId::Organize,
+            PracticeTargetTag::Organization,
+            target_identity(b"babylon.organizer-target.v1", config.controlled_actor_id),
+            control_parameter(3),
         ),
     };
     let value = PracticeIntent {
@@ -544,6 +560,7 @@ fn single_actor_outcome(choice: OrganizerChoice) -> Option<OrganizerOutcome> {
     match choice {
         OrganizerChoice::InviteToHearing(_) => Some(OrganizerOutcome::HearingInvitationIssued),
         OrganizerChoice::ReviewContact(_) => Some(OrganizerOutcome::ReviewContactMade),
+        OrganizerChoice::CallStrike { .. } => Some(OrganizerOutcome::StrikeCalled),
         _ => None,
     }
 }
@@ -563,7 +580,9 @@ fn partner_for_choice(
         OrganizerChoice::PauseStanding
         | OrganizerChoice::Collect
         | OrganizerChoice::InviteToHearing(_)
-        | OrganizerChoice::ReviewContact(_) => None,
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::CallStrike { .. }
+        | OrganizerChoice::WithdrawStrike => None,
     }
 }
 
@@ -944,6 +963,12 @@ pub fn resolve_organizer_practice_with_time(
             receipt.time_use = time_use;
             receipt.hours_spent = required;
             receipt.outcome = issued;
+            if let OrganizerChoice::CallStrike { asked_steps } = choice {
+                next.strike_call = Some(OrganizerStrikeCall {
+                    asked_steps,
+                    called_period: facts.period,
+                });
+            }
         } else {
             receipt.outcome = OrganizerOutcome::InsufficientTime;
         }
@@ -951,6 +976,9 @@ pub fn resolve_organizer_practice_with_time(
         next.standing.authorized = false;
         next.standing.paused_reason = Some(OrganizerPauseReason::Explicit);
         receipt.outcome = OrganizerOutcome::StandingPaused;
+    } else if choice == OrganizerChoice::WithdrawStrike {
+        next.strike_call = None;
+        receipt.outcome = OrganizerOutcome::StrikeWithdrawn;
     } else if required > super::contract::committed_hours(config, config.controlled_actor_id)? {
         // A saved practice can lose eligibility between periods; no invented
         // resource refill or silent execution replaces missing commitments.
@@ -1138,7 +1166,9 @@ fn execute_practice(
         OrganizerChoice::PauseStanding
         | OrganizerChoice::Collect
         | OrganizerChoice::InviteToHearing(_)
-        | OrganizerChoice::ReviewContact(_) => return Err(OrganizerError::InvalidCommitment),
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::CallStrike { .. }
+        | OrganizerChoice::WithdrawStrike => return Err(OrganizerError::InvalidCommitment),
     }
     Ok(())
 }

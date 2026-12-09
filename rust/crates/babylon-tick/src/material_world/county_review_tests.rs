@@ -812,6 +812,7 @@ fn organizer_for(
         permits_maintenance_report: false,
     };
     let config = OrganizerConfig {
+        strike: None,
         hearing: None,
         review: Some(OrganizerReviewConfig {
             county_geoid: "26163".to_owned(),

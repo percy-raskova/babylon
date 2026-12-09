@@ -250,6 +250,7 @@ fn opening() -> (MaterialCatalog, MaterialCircuitState) {
 
 fn config() -> OrganizerConfig {
     OrganizerConfig {
+        strike: None,
         hearing: None,
         review: None,
         aid_bindings: vec![],

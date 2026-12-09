@@ -11,6 +11,7 @@ use super::{presentation, OrganizerInspector};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::PopoverKind;
 use crate::navigation::Workspace;
+use crate::observer::{ObserverSession, SessionPhase};
 use crate::observer_focus::ObserverFocusTarget;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
@@ -644,6 +645,21 @@ fn paint_cards(
     }
 }
 
+/// A complete campaign offers no choice: the deck shows its closing report in place of the cards
+/// (ADR341 D3).
+fn close_cards(session: Res<ObserverSession>, mut cards: Query<&mut Node, With<ComparisonCard>>) {
+    let display = if session.phase == SessionPhase::Complete {
+        Display::None
+    } else {
+        Display::Flex
+    };
+    for mut node in &mut cards {
+        if node.display != display {
+            node.display = display;
+        }
+    }
+}
+
 #[derive(Component)]
 struct HistoryLinks;
 
@@ -846,6 +862,7 @@ pub(super) fn install(app: &mut App) {
         (
             fit_scene,
             paint_cards,
+            close_cards,
             paint_bulletin,
             paint_history_links,
             print_paper,

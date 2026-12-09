@@ -168,7 +168,9 @@ impl Session {
         assert!(organizer, "primary national must be playable");
         assert_eq!(
             duration,
-            babylon_kernel::clock::CampaignDuration::Continuous
+            babylon_kernel::clock::CampaignDuration::Finite {
+                final_period: babylon_persistence::economic_catalog::NATIONAL_GAME_FINAL_PERIOD,
+            }
         );
         assert_eq!(foundation_digest.len(), 64);
         session.foundation = foundation_digest;

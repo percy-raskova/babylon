@@ -42,6 +42,14 @@ mod inventory;
 mod maintenance;
 mod model;
 mod orders;
+mod pay_fight;
+pub use pay_fight::{
+    employer_gives_way, household_stops, national_pay_step, share_cost, struck_period_cost,
+    weigh as weigh_pay_fight, year_of_ask, Ask, Employer, GaveWay, GoesWithout, HouseholdDecision,
+    HouseholdWeighing, PayFightBook, PayFightError, PayFightReading, PayFightWeighings, Stoppage,
+    StrikeCall, Weighed, NATIONAL_PAY_STEP_BPS, PAY_FIGHT_BOOK_DOMAIN, STOPPAGE_SHARE_BPS,
+    YEAR_PERIODS,
+};
 mod payments;
 mod production;
 mod recurring;

@@ -34,7 +34,8 @@ pub use babylon_practice_contract::{
     OrganizerInquiry, OrganizerKnownAidPartner, OrganizerObservation, OrganizerOutcome,
     OrganizerPartnerFacts, OrganizerPartnerResponse, OrganizerPauseReason, OrganizerPosition,
     OrganizerPreview, OrganizerReceipt, OrganizerRefusal, OrganizerReport, OrganizerReportBasis,
-    OrganizerReportCommodity, OrganizerServiceReport, OrganizerStandingWork, OrganizerView,
+    OrganizerReportCommodity, OrganizerServiceReport, OrganizerStandingWork, OrganizerStrikeCall,
+    OrganizerStrikeNotice, OrganizerView,
 };
 
 pub use crate::material_runtime::MaterialAdvanceStage as RuntimeAdvanceStage;

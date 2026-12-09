@@ -215,6 +215,47 @@ fn a_household_goes_back_when_the_fight_is_no_longer_worth_it() {
 }
 
 #[test]
+fn an_ask_of_national_size_holds_a_household_only_while_a_fund_pays_it() {
+    // Three steps of 250 basis points of a $20 wage ask $1.50 an hour: a year of it on 80 hours is $1,560, less
+    // than the $1,600 one period out costs. Unpaid, the third condition never holds.
+    let rise = Currency::from_micro_units(
+        3 * weighings::national_pay_step(dollars(20))
+            .expect("a step")
+            .micro_units(),
+    );
+    let unpaid = HouseholdWeighing { rise, ..weighing() };
+    assert_eq!(weighings::household_stops(&unpaid), Ok(Stoppage::Works));
+    // A fund that pays the pay given up makes each period cost nothing: the household stays out period after
+    // period, with nothing of its own, for as long as the fund pays.
+    let paid = HouseholdWeighing {
+        cash: dollars(0),
+        fund_pay: dollars(1_600),
+        ..unpaid
+    };
+    assert_eq!(weighings::household_stops(&paid), Ok(Stoppage::Stops));
+    // The fund's last money pays part of a period, and the household bears the rest of it once.
+    let last = HouseholdWeighing {
+        fund_pay: dollars(800),
+        ..paid
+    };
+    assert_eq!(
+        weighings::household_stops(&last),
+        Ok(Stoppage::Stops),
+        "$800 of its own is under $1,560"
+    );
+    let spent = HouseholdWeighing {
+        fund_pay: dollars(0),
+        cost_within_year: dollars(800),
+        ..paid
+    };
+    assert_eq!(
+        weighings::household_stops(&spent),
+        Ok(Stoppage::Works),
+        "with the fund spent it goes back"
+    );
+}
+
+#[test]
 fn the_cost_of_a_period_is_never_below_nothing() {
     let overpaid = HouseholdWeighing {
         fund_pay: dollars(5_000),

@@ -11,7 +11,7 @@ mod weighings_tests;
 
 pub use between_periods::{
     weigh, Ask, Employer, GaveWay, HouseholdDecision, PayFightBook, PayFightReading,
-    PayFightWeighings, StrikeCall, Weighed, STOPPAGE_SHARE_BPS,
+    PayFightWeighings, StrikeCall, StrikeFund, Weighed, STOPPAGE_SHARE_BPS,
 };
 pub use book_codec::PAY_FIGHT_BOOK_DOMAIN;
 pub use weighings::{

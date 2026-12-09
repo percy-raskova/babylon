@@ -154,12 +154,14 @@ pub(super) fn weigh(
         distributions: &receipts.distributions,
         member_labor_use: &receipts.member_labor_use,
         withheld: &receipts.withheld,
+        fund_payments: &[],
     };
     let weighed = babylon_material_circuit::weigh_pay_fight(
         &opening.book,
         PayFightWeighings::On,
         &reading,
         calls,
+        &[],
     )
     .map_err(MaterialWorldError::PayFight)?;
     Ok((

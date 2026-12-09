@@ -2,9 +2,9 @@ use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, EventActor, EventCause, EventCost, EventKind,
     EventPractice, NodeTag, PerceivedThreat, StateAdoptionDecision, StateHoldReason,
-    StateTreeDecisionBasis, StateTreeMemory, TreeCatalog, TreeHolding, TreeKind, TreeNodeId,
-    DETAIN_KNOWN_ORGANIZERS, OBSERVE_PUBLIC_ACTIVITY, STATE_TREE_AWAITING_RULING,
-    WATCH_THE_WORKPLACE,
+    StateTreeDecisionBasis, StateTreeMemory, StateTreeRecord, StateTreeRecordError, TreeCatalog,
+    TreeHolding, TreeKind, TreeNodeId, DETAIN_KNOWN_ORGANIZERS, OBSERVE_PUBLIC_ACTIVITY,
+    STATE_TREE_AWAITING_RULING, WATCH_THE_WORKPLACE,
 };
 
 const PD_ACTOR: u64 = 9;
@@ -265,4 +265,41 @@ fn threat_grows_only_when_no_count_falls_and_one_rises() {
         !threat(9, 9, 9).has_grown_since(&base),
         "a fall blocks growth"
     );
+}
+
+#[test]
+fn the_state_tree_record_reads_back_exactly() {
+    let (catalog, opening_holding) = opening();
+    let holding = practice_contract::adopt(
+        &catalog,
+        &opening_holding,
+        &id(DETAIN_KNOWN_ORGANIZERS),
+        plenty(),
+    )
+    .expect("node 2 is open after the root");
+    for record in [
+        StateTreeRecord {
+            holding: opening_holding,
+            memory: StateTreeMemory::default(),
+        },
+        StateTreeRecord {
+            holding,
+            memory: StateTreeMemory::after_adoption(threat(2, 5, 1), 9),
+        },
+    ] {
+        let bytes = practice_contract::encode_state_tree_record(&catalog, &record)
+            .expect("a catalog holding encodes");
+        assert_eq!(
+            practice_contract::decode_state_tree_record(&catalog, &bytes),
+            Ok(record),
+            "the record reads back"
+        );
+        let mut longer = bytes.clone();
+        longer.push(0);
+        assert_eq!(
+            practice_contract::decode_state_tree_record(&catalog, &longer),
+            Err(StateTreeRecordError::Framing),
+            "trailing bytes are refused"
+        );
+    }
 }

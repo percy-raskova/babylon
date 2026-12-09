@@ -239,6 +239,10 @@ fn the_organizer_adapter_files_each_choice_in_its_event_cell() {
         row: GridCell::ROW_PROJECT_POWER,
         column: GridCell::COLUMN_POPULATION,
     };
+    let power_other = GridCell {
+        row: GridCell::ROW_PROJECT_POWER,
+        column: GridCell::COLUMN_OTHER_ACTORS,
+    };
     let manage_population = GridCell {
         row: GridCell::ROW_MANAGE_RESOURCES,
         column: GridCell::COLUMN_POPULATION,
@@ -287,43 +291,53 @@ fn the_organizer_adapter_files_each_choice_in_its_event_cell() {
         (OrganizerChoice::Hold, None),
         (OrganizerChoice::PauseStanding, None),
         (OrganizerChoice::ResumeStanding, None),
+        (
+            OrganizerChoice::CallStrike { asked_steps: 2 },
+            Some((PracticeId::Strike, power_other)),
+        ),
+        (OrganizerChoice::WithdrawStrike, None),
     ];
     for (choice, filed) in cases {
-        let events =
-            practice_contract::organizer_receipt_events(&organizer_receipt(choice), [7; 32], 2)
-                .expect("an organizer receipt maps to events");
-        assert_eq!(
-            events.act.practice,
-            filed.map(|(practice, _)| EventPractice::Practice(practice)),
-            "{choice:?} files the reference's practice"
-        );
-        assert_eq!(
-            events.act.cell,
-            filed.map(|(_, cell)| cell),
-            "{choice:?} files the reference's cell"
-        );
-        assert_eq!(
-            events.act.actor,
-            Some(EventActor::Organization(41)),
-            "the organizer decided"
-        );
-        assert_eq!(events.act.cost.hours, 3, "the receipt's hours are the cost");
-        assert_eq!(
-            events.act.causes,
-            vec![EventCause::Decision([7; 32])],
-            "the order is the act's root cause"
-        );
-        let outcome = events.outcome.expect("an organizer receipt has an outcome");
-        let mut log = EventLog::new();
-        let act_id = log.append(events.act).expect("the act is valid");
-        assert_eq!(
-            outcome.causes,
-            vec![EventCause::Event(act_id)],
-            "the act caused the outcome"
-        );
-        log.append(outcome)
-            .expect("the outcome follows its act in the record");
+        assert_organizer_choice_filed(choice, filed);
     }
+}
+
+/// Checks the events one organizer receipt for `choice` maps to.
+fn assert_organizer_choice_filed(choice: OrganizerChoice, filed: Option<(PracticeId, GridCell)>) {
+    let events =
+        practice_contract::organizer_receipt_events(&organizer_receipt(choice), [7; 32], 2)
+            .expect("an organizer receipt maps to events");
+    assert_eq!(
+        events.act.practice,
+        filed.map(|(practice, _)| EventPractice::Practice(practice)),
+        "{choice:?} files the reference's practice"
+    );
+    assert_eq!(
+        events.act.cell,
+        filed.map(|(_, cell)| cell),
+        "{choice:?} files the reference's cell"
+    );
+    assert_eq!(
+        events.act.actor,
+        Some(EventActor::Organization(41)),
+        "the organizer decided"
+    );
+    assert_eq!(events.act.cost.hours, 3, "the receipt's hours are the cost");
+    assert_eq!(
+        events.act.causes,
+        vec![EventCause::Decision([7; 32])],
+        "the order is the act's root cause"
+    );
+    let outcome = events.outcome.expect("an organizer receipt has an outcome");
+    let mut log = EventLog::new();
+    let act_id = log.append(events.act).expect("the act is valid");
+    assert_eq!(
+        outcome.causes,
+        vec![EventCause::Event(act_id)],
+        "the act caused the outcome"
+    );
+    log.append(outcome)
+        .expect("the outcome follows its act in the record");
 }
 
 #[test]

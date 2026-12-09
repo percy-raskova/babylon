@@ -3,6 +3,7 @@
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
+use super::god_mode::GodMode;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
 use super::state::{
@@ -29,6 +30,7 @@ pub struct Navigation<'w> {
     world_live: Option<Res<'w, State<WorldLive>>>,
     comparing: Option<Res<'w, State<Comparing>>>,
     perspective: Res<'w, State<Perspective>>,
+    god_mode: Res<'w, GodMode>,
 }
 
 impl Navigation<'_> {
@@ -42,6 +44,12 @@ impl Navigation<'_> {
     #[must_use]
     pub fn perspective(&self) -> Perspective {
         *self.perspective.get()
+    }
+
+    /// The global debug setting set at start-up.
+    #[must_use]
+    pub fn god_mode(&self) -> GodMode {
+        *self.god_mode
     }
 
     /// The title page; `None` off the title.

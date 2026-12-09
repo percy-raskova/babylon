@@ -3,6 +3,7 @@
 
 use bevy::prelude::*;
 
+use super::god_mode::GodMode;
 use super::intent::Navigate;
 use super::reducer::NavigationSet;
 use super::snapshot::NavigationSnapshot;
@@ -156,4 +157,54 @@ fn outside_a_game_the_scene_is_the_workspace_the_campaign_opens_in() {
             Some((workspace, workspace))
         );
     }
+}
+
+/// An organizer campaign as admission leaves it: keyed to the organization's earned knowledge.
+fn organizer_session() -> ObserverSession {
+    let mut session = support::continuable_session();
+    session.organizer_enabled = true;
+    session.set_perspective(Perspective::PlayerKnowledge);
+    session
+}
+
+#[test]
+fn in_god_mode_an_organizer_campaign_switches_to_the_full_view_and_back() {
+    let mut app = support::navigation_app();
+    assert_eq!(*app.world().resource::<GodMode>(), GodMode::On);
+    app.insert_resource(organizer_session());
+    app.update();
+    assert_eq!(support::perspective(&app), Perspective::PlayerKnowledge);
+    support::navigate(&mut app, Navigate::SwitchPerspective);
+    assert_eq!(support::perspective(&app), Perspective::FullObserver);
+    support::navigate(&mut app, Navigate::SwitchPerspective);
+    assert_eq!(support::perspective(&app), Perspective::PlayerKnowledge);
+    assert_eq!(support::refusals(&app), 0);
+}
+
+#[test]
+fn out_of_god_mode_the_table_refuses_an_organizer_campaign_the_full_view() {
+    let mut app = support::navigation_app();
+    app.insert_resource(GodMode::Off)
+        .insert_resource(organizer_session());
+    app.update();
+    support::navigate(&mut app, Navigate::SwitchPerspective);
+    assert_eq!(support::perspective(&app), Perspective::PlayerKnowledge);
+    assert_eq!(
+        app.world()
+            .resource::<ObserverSession>()
+            .context()
+            .perspective,
+        Perspective::PlayerKnowledge
+    );
+    assert_eq!(support::refusals(&app), 1);
+}
+
+#[test]
+fn out_of_god_mode_an_observer_campaign_still_switches_view() {
+    let mut app = support::navigation_app();
+    app.insert_resource(GodMode::Off)
+        .insert_resource(support::continuable_session());
+    support::navigate(&mut app, Navigate::SwitchPerspective);
+    assert_eq!(support::perspective(&app), Perspective::PlayerKnowledge);
+    assert_eq!(support::refusals(&app), 0);
 }

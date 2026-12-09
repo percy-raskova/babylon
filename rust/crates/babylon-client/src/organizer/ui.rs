@@ -1297,7 +1297,7 @@ pub(super) fn enabled(
                 && enabled(OrganizerAction::Choose(client.choice()), client, session)
         }
         OrganizerAction::Advance => {
-            crate::observer_controls::availability(ObserverCommand::Step, session)
+            crate::observer_controls::campaign_availability(ObserverCommand::Step, session)
                 == ControlAvailability::Enabled
         }
         OrganizerAction::Confirm => {

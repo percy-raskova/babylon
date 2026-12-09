@@ -5,6 +5,7 @@ use bevy::ecs::system::ScheduleSystem;
 use bevy::prelude::*;
 use bevy::state::app::StatesPlugin;
 
+use super::god_mode::GodMode;
 use super::intent::Navigate;
 use super::reducer::{self, NavigationRefusals, NavigationSet};
 use super::state::{
@@ -40,6 +41,8 @@ impl Plugin for NavigationPlugin {
             .add_computed_state::<Comparing>()
             .add_message::<Navigate>()
             .init_resource::<NavigationRefusals>()
+            // The app inserts the start-up value; a test app keeps the default.
+            .init_resource::<GodMode>()
             .add_systems(
                 Update,
                 Self::point(NavigationSet::AfterInput)

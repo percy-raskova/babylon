@@ -59,7 +59,7 @@ use babylon_practice_contract::OrganizerReport;
 use babylon_practice_contract::OrganizerTimeBindingMode;
 use babylon_practice_contract::PeriodEventsError;
 use babylon_practice_contract::ORGANIZER_SCHEMA_VERSION;
-use babylon_tick::causal_events::material_period_events;
+use babylon_tick::causal_events;
 use babylon_tick::material_replay::{
     MaterialCommitError, MaterialReplayError, MaterialReplaySession, PreparedMaterialTick,
 };
@@ -808,8 +808,12 @@ fn a_receipt_naming_an_order_the_period_does_not_hold_is_refused() {
     let accepted = commitment(&session, OrganizerChoice::Reinforce);
     let candidate = prepare(&session, Some(&accepted));
     assert_eq!(
-        material_period_events(session.material(), candidate.material().register(), None)
-            .map(|events| events.events().len()),
+        causal_events::material_period_events(
+            session.material(),
+            candidate.material().register(),
+            None
+        )
+        .map(|events| events.events().len()),
         Err(PeriodEventsError::UnrecordedDecision(
             accepted.commitment_id
         )),

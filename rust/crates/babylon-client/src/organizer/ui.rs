@@ -21,9 +21,7 @@ use super::workspace::{ChoiceComparison, DispatchDestination};
 #[cfg(test)]
 use crate::observer_focus::ObserverFocusPolicy;
 use crate::wiki::nav::WikiPageRequested;
-use babylon_persistence::runtime_session::{
-    AgendaItemId, MeetingChoice, OrganizerBodyDisclosure, OrganizerChoice,
-};
+use babylon_persistence::runtime_session::{AgendaItemId, MeetingChoice, OrganizerChoice};
 #[cfg(test)]
 use babylon_persistence::ArchiveEvidenceClass;
 use bevy::ecs::system::SystemParam;
@@ -38,7 +36,7 @@ use bevy::prelude::*;
 
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::Workspace;
-use crate::navigation::{GodMode, Navigate, Navigation, NavigationSnapshot, Place, Reach};
+use crate::navigation::{Navigate, Navigation, NavigationSnapshot, Place, Reach};
 use crate::observer::ObserverSession;
 use crate::observer_focus::{
     ObserverFocusSystems, ObserverFocusTarget, ObserverKeyboardActivate, ObserverKeyboardClaim,
@@ -2207,39 +2205,6 @@ fn paint_layout(scope: &Scope, primary: bool, paint: &mut Paint) {
     }
 }
 
-fn inspector_text(
-    client: &OrganizerClient,
-    open: OrganizerInspector,
-    session: &ObserverSession,
-    god_mode: GodMode,
-) -> (String, String) {
-    let (inspector_title, mut inspector_body) =
-        presentation::inspector(client, open, session.viewed_tick);
-    if open == OrganizerInspector::Meeting {
-        inspector_body = super::meeting::reading(client, session, god_mode);
-    }
-    if open == OrganizerInspector::Hearing {
-        let historical = session.viewed_tick != session.durable_tick;
-        inspector_body = client.view.as_ref().map_or_else(String::new, |view| {
-            if super::hearing::has_entry(client, session) {
-                super::hearing::notice(view, session.viewed_tick, !historical)
-            } else {
-                "No hearing record is available for this period.".into()
-            }
-        });
-    }
-    if open == OrganizerInspector::Relationships {
-        if let Some((OrganizerBodyDisclosure::Partial(part), body_scope)) = client.body_for(session)
-        {
-            if body_scope.period == session.viewed_tick {
-                use std::fmt::Write as _;
-                let _ = write!(inspector_body, "\nDISCLOSED PART OF CONTROLLED BODY\nBody ID: {} · key: {} / {}\nOnly disclosed collective and contributor incidence is shown; other incidence is unknown.", part.runtime_hyperedge_id, part.scenario, part.local_name);
-            }
-        }
-    }
-    (inspector_title, inspector_body)
-}
-
 /// The terms of one approach: the full terms and the draft's detail for the selected approach,
 /// the compact terms for any other.
 fn approach_text(
@@ -2279,7 +2244,7 @@ fn approach_text(
 fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
     let historical = scope.session.viewed_tick != scope.session.durable_tick;
     let complete = scope.session.phase == SessionPhase::Complete;
-    let (inspector_title, inspector_body) = inspector_text(
+    let (inspector_title, inspector_body) = presentation::inspector_text(
         &scope.client,
         scope.position.inspector(),
         &scope.session,

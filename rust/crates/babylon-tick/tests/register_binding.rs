@@ -661,3 +661,31 @@ fn historical_purpose_decode_retains_organizer_binding_refusal() {
         )),
     );
 }
+
+use babylon_practice_contract::{StateTreeMemory, StateTreeRecord};
+
+#[test]
+fn a_city_pd_register_with_the_state_tree_reads_back_and_changes_the_digest() {
+    let fixture = fixture();
+    let catalog = babylon_practice_contract::state_tree_catalog();
+    let mut with_tree = fixture.city_pd.clone();
+    with_tree.state_tree = Some(StateTreeRecord {
+        holding: babylon_practice_contract::state_tree_opening_holding(&catalog),
+        memory: StateTreeMemory::default(),
+    });
+    let public = fixture.public(&fixture.catalog);
+    let without = public
+        .clone()
+        .with_city_pd(&fixture.catalog, fixture.city_pd.clone(), &fixture.resolver)
+        .expect("the register without the tree binds");
+    let complete = public
+        .with_city_pd(&fixture.catalog, with_tree.clone(), &fixture.resolver)
+        .expect("the register with the tree binds");
+    assert_round_trip(&fixture, &fixture.catalog, &complete);
+    assert_eq!(complete.city_pd(), Some(&with_tree));
+    assert_ne!(
+        complete.digest(),
+        without.digest(),
+        "the tree is part of the saved world"
+    );
+}

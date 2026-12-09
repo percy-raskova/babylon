@@ -103,7 +103,7 @@ use babylon_tick::material_replay::{
 };
 use babylon_tick::material_staffing::{StaffingComposition, StaffingNodeBinding};
 use babylon_tick::material_state::MaterialState;
-use babylon_tick::material_world::MaterialWorldRegister;
+use babylon_tick::material_world::{MaterialWorldRegister, PayFightRegister};
 use babylon_tick::replay_session::{ReplayCommitDisposition, ReplayTickSession};
 
 pub(crate) type Session = MaterialReplaySession<HypergraphStore>;
@@ -164,7 +164,7 @@ fn node(id: u8) -> LogisticsNodeId {
 pub(crate) fn good(id: u8) -> GoodId {
     GoodId::from_bytes([id; 32])
 }
-fn process(id: u8) -> ProcessId {
+pub(crate) fn process(id: u8) -> ProcessId {
     ProcessId::from_bytes([id; 32])
 }
 fn corridor(id: u8) -> CorridorId {
@@ -179,7 +179,7 @@ pub(crate) fn household() -> FinalDemandPrincipalId {
 pub(crate) fn units() -> UnitId {
     UnitId::from_bytes([1; 32])
 }
-fn hours() -> UnitId {
+pub(crate) fn hours() -> UnitId {
     UnitId::from_bytes([2; 32])
 }
 pub(crate) fn money(value: i128) -> Currency {
@@ -668,6 +668,7 @@ pub(crate) fn mandate(routed: bool) -> AidMandate {
 
 pub(crate) fn config() -> OrganizerConfig {
     OrganizerConfig {
+        strike: None,
         hearing: None,
         review: None,
         schema_version: ORGANIZER_SCHEMA_VERSION,
@@ -818,6 +819,17 @@ pub(crate) fn try_session(
     material: Materials,
     organizer: OrganizerConfig,
 ) -> Result<Session, MaterialReplayError> {
+    try_session_with_pay_fight(foundation, rules, material, organizer, None)
+}
+
+/// `try_session` whose world weighs the pay fight from the given section (ADR323).
+pub(crate) fn try_session_with_pay_fight(
+    foundation: &MichiganDynamicHexFoundation,
+    rules: &str,
+    material: Materials,
+    organizer: OrganizerConfig,
+    pay_fight: Option<PayFightRegister>,
+) -> Result<Session, MaterialReplayError> {
     let Materials {
         catalog,
         state: opening,
@@ -852,6 +864,12 @@ pub(crate) fn try_session(
         .expect("the authored fixture satisfies the constructor invariants")
         .with_organizer(&catalog, config, state, OrganizerPeriodJournal::empty())
         .expect("the fixture builder accepts the authored options");
+    let material = match pay_fight {
+        Some(section) => material
+            .with_pay_fight(&catalog, section, None)
+            .expect("the opening pay fight section fits"),
+        None => material,
+    };
     let staffing = staffing(&catalog);
     MaterialReplaySession::new(
         graph,

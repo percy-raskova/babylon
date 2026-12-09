@@ -1698,6 +1698,11 @@ pub(crate) fn close_funded_production(
     orders: Option<&PeriodOrders>,
 ) -> Result<FundedProductionReceipts, MaterialCircuitError> {
     let MaterialContext { catalog, state } = context;
+    // Rates (PF1) hold from the first hour of the period: set before anything of the period reads one.
+    let mut ordered = match orders {
+        Some(orders) => crate::orders::set_rates(state, orders)?,
+        None => Vec::new(),
+    };
     crate::payments::settle_deliveries(state, money_transfers)?;
     crate::recurring::firms::retire_resolved_purchases(state)?;
     // Bills between businesses fall due at the open, before wages (PER-393).
@@ -1707,7 +1712,6 @@ pub(crate) fn close_funded_production(
         Vec::new()
     };
     let finance = FinancialClose::opening(catalog, state, costs, money_transfers)?;
-    let mut ordered = Vec::new();
     if let Some(orders) = orders {
         ordered.extend(crate::orders::pay_funds(
             state,

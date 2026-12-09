@@ -507,6 +507,15 @@ impl OrganizerClient {
         if matches!(choice, OrganizerChoice::ReviewContact(_)) {
             return self.contact_window_open();
         }
+        if matches!(
+            choice,
+            OrganizerChoice::CallStrike { .. } | OrganizerChoice::WithdrawStrike
+        ) {
+            return self
+                .view
+                .as_ref()
+                .is_some_and(|view| super::workspace::strike_refusal(view, choice).is_none());
+        }
         if choice == OrganizerChoice::Collect {
             return self
                 .collection_preview()

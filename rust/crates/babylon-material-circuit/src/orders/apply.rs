@@ -1,13 +1,14 @@
-//! Where the orders act inside the close: payments from a fund at the opening, shares of wages when wages are paid.
-//! Both are mutual aid and are posted in the cost book as gifts, as `collection` posts a collected gift.
+//! Where the orders act inside the close: rates before anything reads one, payments from a fund at the opening, shares
+//! of wages when wages are paid. Payments and shares are mutual aid and are posted in the cost book as gifts, as
+//! `collection` posts a collected gift.
 
 use super::model::PeriodOrders;
-use super::receipts::{FundPaymentReceipt, OrderReceipt, WageShareReceipt};
+use super::receipts::{FundPaymentReceipt, OrderReceipt, RateReceipt, WageShareReceipt};
 use crate::financial;
 use crate::valuation::CostClose;
 use crate::{
-    AccountId, CashTransferPurpose, CircuitAccounting, MaterialCircuitError, MaterialCircuitState,
-    MoneyTransferReceipt, TaxBasis, WageAccrualReceipt,
+    AccountId, CashTransferPurpose, CircuitAccounting, LaborCompensation, MaterialCircuitError,
+    MaterialCircuitState, MoneyTransferReceipt, TaxBasis, WageAccrualReceipt,
 };
 use babylon_kernel::currency::Currency;
 use std::result::Result as StdResult;
@@ -22,6 +23,47 @@ fn next_ordinal(money_transfers: &[MoneyTransferReceipt]) -> Result<u32> {
         return Err(MaterialCircuitError::RowLimit);
     }
     Ok(ordinal)
+}
+
+/// PF1: each rate, in key order, set on every row of its workplace's unit paid a wage, before any rule of the period
+/// reads a rate. The receipt's old rate is the first such row's, in the order of the rows.
+///
+/// # Errors
+/// `MonetaryInvariant` when the state holds no money or a rate names no row paid a wage (the check refuses
+/// both first); `RowLimit` past `u32::MAX` rows.
+pub(crate) fn set_rates(
+    state: &mut MaterialCircuitState,
+    orders: &PeriodOrders,
+) -> Result<Vec<OrderReceipt>> {
+    let period = state.period;
+    let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+        return Err(MaterialCircuitError::MonetaryInvariant);
+    };
+    let mut receipts = Vec::with_capacity(orders.rates.len());
+    for order in &orders.rates {
+        let mut old_rate = None;
+        let mut rows: u32 = 0;
+        for terms in &mut economy.employment {
+            if (terms.site_id, terms.unit_id) != (order.site_id, order.unit_id) {
+                continue;
+            }
+            if let LaborCompensation::Wage(rate) = terms.compensation {
+                old_rate.get_or_insert(rate);
+                terms.compensation = LaborCompensation::Wage(order.rate);
+                rows = rows.checked_add(1).ok_or(MaterialCircuitError::RowLimit)?;
+            }
+        }
+        let old_rate = old_rate.ok_or(MaterialCircuitError::MonetaryInvariant)?;
+        receipts.push(OrderReceipt::Rate(RateReceipt {
+            period,
+            site_id: order.site_id,
+            unit_id: order.unit_id,
+            old_rate,
+            new_rate: order.rate,
+            rows,
+        }));
+    }
+    Ok(receipts)
 }
 
 /// PF3: each payment from a fund, in key order, from the organization's account to the household's, as mutual aid.

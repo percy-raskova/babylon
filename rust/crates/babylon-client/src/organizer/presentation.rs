@@ -13,6 +13,7 @@ use std::fmt::Write as _;
 use super::evidence::EvidenceMode;
 use super::workspace::{DispatchPractice, PeriodDispatch};
 use super::{OrganizerClient, OrganizerInspector};
+use crate::observer::ObserverSession;
 
 const REINFORCE_PURPOSE: &str = "Purpose: Try to contact the workplace partner for future report sharing. This is not household aid.";
 const REINFORCE_CONSEQUENCE: &str = "If contact is completed, it can renew a report-sharing agreement later; it does not itself provide a report.";
@@ -30,6 +31,8 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::Hold => "Keep current routine",
         OrganizerChoice::PauseStanding => "Pause neighborhood work",
         OrganizerChoice::ResumeStanding => "Resume neighborhood work",
+        OrganizerChoice::CallStrike { .. } => "Call a stoppage",
+        OrganizerChoice::WithdrawStrike => "Withdraw the call",
     }
 }
 
@@ -58,6 +61,10 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
         OrganizerChoice::Hold => "Leave the pause in place for another period.",
         OrganizerChoice::PauseStanding => "Call a pause in the neighborhood contact work.",
         OrganizerChoice::ResumeStanding => "Put the neighborhood contact work back on the agenda.",
+        OrganizerChoice::CallStrike { .. } => {
+            "Put a stoppage to everyone who works there; each household decides whether to stop."
+        }
+        OrganizerChoice::WithdrawStrike => "Take the call back; whoever stopped goes back to work.",
     }
 }
 
@@ -101,6 +108,13 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         OrganizerRefusal::InvalidCommand => {
             "This ruling is unavailable under the current action contract."
         }
+        OrganizerRefusal::StrikeUnavailable => {
+            "This campaign does not weigh the pay fight; no call can be made."
+        }
+        OrganizerRefusal::StrikeAlreadyCalled => {
+            "A call already stands at the workplace; one demand at a time."
+        }
+        OrganizerRefusal::NoStrikeCalled => "No call stands to withdraw.",
     }
 }
 
@@ -299,7 +313,8 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         OrganizerChoice::Inquiry(_) => view.inquiry_hours,
         OrganizerChoice::Reinforce
         | OrganizerChoice::ResumeStanding
-        | OrganizerChoice::ReviewContact(_) => view.contact_hours,
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::CallStrike { .. } => view.contact_hours,
         OrganizerChoice::Hold if view.standing.authorized => view.contact_hours,
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             let kind = if choice == OrganizerChoice::LocalAid {
@@ -313,7 +328,10 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
                 .map_or(0, |option| option.coordination_hours)
         }
         // Authenticated collection hours are carried by the snapshot.
-        OrganizerChoice::Collect | OrganizerChoice::Hold | OrganizerChoice::PauseStanding => 0,
+        OrganizerChoice::Collect
+        | OrganizerChoice::Hold
+        | OrganizerChoice::PauseStanding
+        | OrganizerChoice::WithdrawStrike => 0,
         OrganizerChoice::InviteToHearing(_) => {
             super::hearing::invitation(view).map_or(0, |hearing| hearing.attendance_hours)
         }
@@ -694,6 +712,8 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         }
         OrganizerChoice::PauseStanding => format!("{hours} organizer-hours\nStop the saved neighborhood routine\nStays paused until explicitly resumed\nResolves period {resolves}"),
         OrganizerChoice::ResumeStanding => format!("{hours} organizer-hours · neighborhood group\nAuthorize and attempt the saved routine\nContinues afterward while eligible\nResolves period {resolves} · partner decides"),
+        OrganizerChoice::CallStrike { asked_steps } => format!("{hours} organizer-hours\nTarget: {} · everyone who works there\nAsked: {asked_steps} {} of pay above the rate\nEach household decides whether to stop; the call stands until withdrawn or won\n{displacement}\nResolves period {resolves}", view.workplace_label, if asked_steps == 1 { "step" } else { "steps" }),
+        OrganizerChoice::WithdrawStrike => format!("{hours} organizer-hours\nWithdraw the call at {}\nWhoever stopped goes back\nResolves period {resolves}", view.workplace_label),
     }
 }
 
@@ -771,6 +791,8 @@ fn aid_stage_order(outcome: OrganizerOutcome) -> u8 {
         | OrganizerOutcome::StandingResumed
         | OrganizerOutcome::HearingInvitationIssued
         | OrganizerOutcome::ReviewContactMade
+        | OrganizerOutcome::StrikeCalled
+        | OrganizerOutcome::StrikeWithdrawn
         | OrganizerOutcome::NoAuthorizedPractice => 4,
     }
 }
@@ -804,6 +826,8 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
             | OrganizerOutcome::StandingResumed
             | OrganizerOutcome::HearingInvitationIssued
             | OrganizerOutcome::ReviewContactMade
+            | OrganizerOutcome::StrikeCalled
+            | OrganizerOutcome::StrikeWithdrawn
             | OrganizerOutcome::NoAuthorizedPractice => "Resolution",
         };
         let _ = write!(text, "\n{stage} · {}", outcome(receipt.outcome));
@@ -1070,6 +1094,55 @@ pub(super) fn review(
     preview_review(client, preview)
 }
 
+/// The closing report of a campaign that has run its final period (ADR341 D3): the period it
+/// ended after, from the campaign's duration, the saved world and its hash, and the organization
+/// as its last committed view shows it. It reads nothing the workspace does not already hold.
+pub(super) fn closing_report(client: &OrganizerClient, session: &ObserverSession) -> String {
+    let mut text = session
+        .duration
+        .and_then(babylon_kernel::clock::CampaignDuration::final_period)
+        .map_or_else(
+            || "CAMPAIGN COMPLETE\nNo later period runs.".to_owned(),
+            |last| {
+                format!(
+                    "CAMPAIGN COMPLETE · ENDED AFTER PERIOD {last}\nThe campaign ran its {last} periods. No period {} runs.",
+                    last.saturating_add(1)
+                )
+            },
+        );
+    let _ = write!(
+        text,
+        "\nThe world is saved: each completed period was saved as it closed.\nWorld hash: {}",
+        session
+            .world_hash
+            .as_deref()
+            .unwrap_or("unavailable in this observation")
+    );
+    match client
+        .view
+        .as_ref()
+        .filter(|view| view.period == session.durable_tick)
+    {
+        Some(view) => {
+            let _ = write!(
+                text,
+                "\n{} at period {}: {} organizer-hours committed for practice; {} agreement(s); {} practice receipts and {} reports retained.",
+                view.organization_label,
+                view.period,
+                crate::observer_ui::grouped(view.available_hours),
+                view.agreements.len(),
+                view.total_receipt_count,
+                view.total_observation_count
+            );
+        }
+        None => text.push_str("\nThe organization's last reading is not loaded."),
+    }
+    text.push_str(
+        "\nInspect the practice history and retained reports, or start another campaign from Menu.",
+    );
+    text
+}
+
 fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> String {
     let mut text = format!("REVIEW · {}", choice(preview.choice));
     if let OrganizerAllocation::Collection { target_cash_micros } = preview.allocation {
@@ -1189,6 +1262,7 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::Reinforce
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::CallStrike { .. }
             if preview.replaces_standing_work =>
         {
             "Replaces neighborhood work once; later work remains subject to eligibility."
@@ -1199,7 +1273,9 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::Inquiry(_)
         | OrganizerChoice::Reinforce
         | OrganizerChoice::InviteToHearing(_)
-        | OrganizerChoice::ReviewContact(_) => "The neighborhood routine remains paused.",
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::CallStrike { .. } => "The neighborhood routine remains paused.",
+        OrganizerChoice::WithdrawStrike => "Keeps the saved routine as it stands.",
         OrganizerChoice::PauseStanding => {
             "Pauses the saved routine until you explicitly resume it."
         }
@@ -1231,7 +1307,10 @@ fn append_preview_result(text: &mut String, client: &OrganizerClient, preview: &
             );
         } else if !matches!(
             preview.choice,
-            OrganizerChoice::PauseStanding | OrganizerChoice::ReviewContact(_)
+            OrganizerChoice::PauseStanding
+                | OrganizerChoice::ReviewContact(_)
+                | OrganizerChoice::CallStrike { .. }
+                | OrganizerChoice::WithdrawStrike
         ) {
             text.push_str("\nPartner participation is independent.");
         }
@@ -1335,6 +1414,10 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
         OrganizerOutcome::InsufficientTime => "Insufficient committed time",
         OrganizerOutcome::StandingPaused => "Standing work paused",
         OrganizerOutcome::StandingResumed => "Standing work resumed",
+        OrganizerOutcome::StrikeCalled => {
+            "Call put to everyone who works there; each household decides whether to stop"
+        }
+        OrganizerOutcome::StrikeWithdrawn => "Call withdrawn",
         OrganizerOutcome::NoAuthorizedPractice => "No authorized practice",
     }
 }
@@ -2667,6 +2750,62 @@ mod tests {
         assert!(!approach(&view, OrganizerChoice::Hold).contains("publicly recorded"));
     }
 
+    /// ADR341 D3: after its final period the campaign returns the world state. The closing report
+    /// names the period it ended after, from the duration, says the world is saved, gives the world
+    /// hash, and sums up the organization from the last committed view.
+    #[test]
+    fn the_closing_report_returns_the_saved_world_after_the_final_period() {
+        use babylon_kernel::clock::CampaignDuration;
+        use babylon_persistence::identity::CampaignId;
+        use uuid::Uuid;
+        let mut view = view();
+        view.period = 260;
+        view.total_receipt_count = 31;
+        view.total_observation_count = 12;
+        let client = OrganizerClient {
+            view: Some(view),
+            ..OrganizerClient::default()
+        };
+        let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(7)));
+        session.ready(260, None);
+        session.duration = Some(CampaignDuration::Finite { final_period: 260 });
+        session.world_hash = Some("ab".repeat(32));
+        let report = closing_report(&client, &session);
+        assert!(
+            report.starts_with("CAMPAIGN COMPLETE · ENDED AFTER PERIOD 260\n"),
+            "{report}"
+        );
+        assert!(report.contains("No period 261 runs."), "{report}");
+        assert!(
+            report.contains("The world is saved: each completed period was saved as it closed."),
+            "{report}"
+        );
+        assert!(
+            report.contains(&format!("World hash: {}", "ab".repeat(32))),
+            "{report}"
+        );
+        assert!(
+            report.contains("Fixture collective at period 260: 16 organizer-hours committed"),
+            "{report}"
+        );
+        assert!(
+            report.contains("31 practice receipts and 12 reports retained"),
+            "{report}"
+        );
+        session.world_hash = None;
+        let client = OrganizerClient::default();
+        let report = closing_report(&client, &session);
+        assert!(
+            report.contains("World hash: unavailable in this observation"),
+            "{report}"
+        );
+        assert!(
+            report.contains("The organization's last reading is not loaded."),
+            "{report}"
+        );
+        assert!(!report.contains(" 0 "), "no invented zero: {report}");
+    }
+
     fn view() -> OrganizerView {
         OrganizerView {
             period: 5,
@@ -2700,6 +2839,7 @@ mod tests {
             hearing: None,
             hearing_receipt: None,
             hearing_review: None,
+            strike: None,
             aid_options: vec![],
         }
     }

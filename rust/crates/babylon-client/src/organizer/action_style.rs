@@ -11,13 +11,15 @@ pub(super) fn choice(choice: OrganizerChoice) -> Color {
         OrganizerChoice::Inquiry(_) => resource_hud::CYAN,
         OrganizerChoice::Reinforce
         | OrganizerChoice::InviteToHearing(_)
-        | OrganizerChoice::ReviewContact(_) => resource_hud::VIOLET,
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::CallStrike { .. } => resource_hud::VIOLET,
         OrganizerChoice::Collect | OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             resource_hud::GREEN
         }
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
-        | OrganizerChoice::ResumeStanding => theme::GRAY,
+        | OrganizerChoice::ResumeStanding
+        | OrganizerChoice::WithdrawStrike => theme::GRAY,
     }
 }
 

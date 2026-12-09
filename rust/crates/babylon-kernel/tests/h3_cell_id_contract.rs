@@ -1,6 +1,7 @@
 //! Public H3 identity contracts pinned to checked-in language-neutral vectors.
 
 use babylon_kernel::{H3CellId, H3CellIdError};
+use h3o::{CellIndex, LatLng, Resolution};
 use std::str::FromStr;
 
 #[path = "support/h3_cell_vectors.rs"]
@@ -285,4 +286,89 @@ fn immediate_children_are_complete_ordered_and_round_trip_their_parent() {
         finest.immediate_children(),
         Err(H3CellIdError::NoImmediateChildren { current: 15 })
     );
+}
+
+/// Return the resolution-7 cell over downtown Detroit in Wayne County, Michigan.
+fn wayne_county_resolution_seven_cell() -> H3CellId {
+    let detroit = LatLng::new(42.3314, -83.0458).expect("Detroit coordinates are finite");
+    let cell = detroit.to_cell(Resolution::Seven);
+    H3CellId::try_from(u64::from(cell)).expect("h3o returns a valid cell index")
+}
+
+fn assert_immediate_neighbourhood(cell: H3CellId, expected_len: usize) {
+    let neighbours = cell.immediate_neighbours();
+    assert_eq!(
+        neighbours.len(),
+        expected_len,
+        "cell {cell} must name exactly {expected_len} immediate neighbours"
+    );
+    assert!(!neighbours.is_empty(), "cell {cell} always has neighbours");
+    assert!(
+        neighbours
+            .as_slice()
+            .windows(2)
+            .all(|pair| pair[0].as_u64() < pair[1].as_u64()),
+        "neighbours of {cell} must be strictly ascending, so free of duplicates"
+    );
+    assert!(
+        !neighbours.as_slice().contains(&cell),
+        "cell {cell} must not name itself as its own neighbour"
+    );
+    let origin = CellIndex::try_from(cell.as_u64()).expect("H3CellId is a valid cell");
+    for neighbour in neighbours.iter() {
+        assert_eq!(
+            neighbour.resolution(),
+            cell.resolution(),
+            "neighbour {neighbour} of {cell} must keep the cell resolution"
+        );
+        let other = CellIndex::try_from(neighbour.as_u64()).expect("H3CellId is a valid cell");
+        assert_eq!(
+            origin.is_neighbor_with(other),
+            Ok(true),
+            "h3o must agree that {neighbour} borders {cell}"
+        );
+        assert!(
+            cell.is_immediate_neighbour(neighbour),
+            "{cell} must recognize its named neighbour {neighbour}"
+        );
+        assert!(
+            neighbour.immediate_neighbours().as_slice().contains(&cell),
+            "neighbourhood must be symmetric: {neighbour} must name {cell} back"
+        );
+    }
+    assert!(
+        !cell.is_immediate_neighbour(cell),
+        "cell {cell} is not its own neighbour"
+    );
+}
+
+#[test]
+fn an_ordinary_wayne_county_cell_names_six_sorted_neighbours() {
+    let cell = wayne_county_resolution_seven_cell();
+    assert_eq!(cell.resolution(), 7);
+    assert_immediate_neighbourhood(cell, 6);
+}
+
+#[test]
+fn a_pentagon_names_five_neighbours_and_each_of_them_names_six() {
+    let pentagon =
+        H3CellId::from_str("81083ffffffffff").expect("the authored pentagon text is canonical");
+    assert_immediate_neighbourhood(pentagon, 5);
+    for neighbour in pentagon.immediate_neighbours().iter() {
+        assert_immediate_neighbourhood(neighbour, 6);
+    }
+}
+
+#[test]
+fn distant_cells_and_other_resolutions_are_not_immediate_neighbours() {
+    let cell = wayne_county_resolution_seven_cell();
+    let parent = cell
+        .immediate_parent()
+        .expect("a resolution-7 cell has a parent");
+    assert!(!cell.is_immediate_neighbour(parent));
+    let far = LatLng::new(-33.8688, 151.2093)
+        .expect("Sydney coordinates are finite")
+        .to_cell(Resolution::Seven);
+    let far = H3CellId::try_from(u64::from(far)).expect("h3o returns a valid cell index");
+    assert!(!cell.is_immediate_neighbour(far));
 }

@@ -1,14 +1,17 @@
 //! Bind the common initialization compiler to the existing authoritative replay.
 
 use super::capture::CapturedSources;
-use super::{CapturedEconomicCatalog, EconomicCatalogError};
+use super::{CapturedEconomicCatalog, EconomicCatalogError, SourceArtifactKind};
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_material_circuit::MaterialCatalog;
 use babylon_material_circuit::MaterialCircuitState;
+use babylon_material_circuit::PayFightWeighings;
 use babylon_practice_contract::CityPdCaseSource;
 use babylon_practice_contract::CityPdCaseStatus;
 use babylon_practice_contract::PublicVenueHistory;
-use babylon_tick::material_world::{CityPdRegister, CountyReviewRegister};
+use babylon_tick::material_world::{CityPdRegister, CountyReviewRegister, PayFightRegister};
+
+use crate::national_economy::NationalGamePolicy;
 
 use crate::material_runtime::{
     AdmittedMaterial, MaterialFoundationSpec, MaterialRuntimeError, MaterialRuntimeFoundation,
@@ -152,6 +155,18 @@ impl CapturedEconomicCatalog {
                     .map_err(|_| EconomicCatalogError::Foundation)
             })
             .transpose()
+    }
+
+    /// The pay fight's section as the campaign opens (ADR323): an empty book and no orders, exactly where the
+    /// captured national policy switches the weighings on; absent otherwise, so such a world keeps its bytes.
+    pub(crate) fn initial_pay_fight(&self) -> Option<PayFightRegister> {
+        let policy = self
+            .input
+            .sources
+            .iter()
+            .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
+            .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())?;
+        (policy.pay_fight_weighings == PayFightWeighings::On).then(PayFightRegister::opening)
     }
 
     /// Derive the one immutable definition set and opening its sources authorize.

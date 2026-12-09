@@ -18,11 +18,16 @@
 //! The doctrine tags are read by slug (`closed-cells`, `meeting-binds-members`), the tags the
 //! doctrine tree's democratic-centralism nodes set.
 //!
-//! This module is pure. Neither the tick nor persistence reads it yet.
+//! This module is pure. The organizer's period resolution holds the meeting, and the organizer's
+//! saved state carries the agenda and the slide record, so every stored value here reads back
+//! through a validated wire form.
 use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fmt::{Display, Formatter, Result as FmtResult};
+
+use babylon_kernel::content_digest;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     CausalEvent, EventActor, EventCause, EventCost, EventId, EventKind, GridCell, NodeTag,
@@ -41,8 +46,12 @@ const STRUGGLED_WRITE: &str = "struggled";
 /// The written effect of a meeting that let an item slide.
 const LET_SLIDE_WRITE: &str = "let_slide";
 
+/// Canonical domain of an agenda item identity.
+pub const AGENDA_ITEM_DOMAIN: &[u8] = b"babylon.org-agenda-item.v1";
+
 /// What kind of liberal act a member committed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum LiberalActKind {
     /// The member delivered fewer hours than the organization assigned for the period.
     SkippedAssignedWork,
@@ -54,6 +63,15 @@ pub enum LiberalActKind {
 }
 
 impl LiberalActKind {
+    /// The kind's byte in an agenda item identity.
+    const fn code(self) -> u8 {
+        match self {
+            Self::SkippedAssignedWork => 0,
+            Self::LooseTalk => 1,
+            Self::ActedWithoutDecision => 2,
+        }
+    }
+
     /// The recognition rule, as the god-mode event page shows it.
     #[must_use]
     pub const fn rule_text(self) -> &'static str {
@@ -147,7 +165,8 @@ pub struct MeetingObservations {
 }
 
 /// The evidence of one liberal act.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LiberalActDetail {
     SkippedAssignedWork {
         commitment: [u8; 32],
@@ -182,20 +201,109 @@ impl LiberalActDetail {
 }
 
 /// The identity of an agenda item: the member, the kind and the evidence digest.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AgendaItemKey {
     pub member: OrganizationMemberId,
     pub kind: LiberalActKind,
     pub evidence: [u8; 32],
 }
 
-/// One recognized liberal act. Only [`recognize_liberal_acts`] makes one.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The name an order gives an agenda item: SHA-256 over `domain || 0x00 || member (32 bytes) ||
+/// kind code (1 byte) || evidence (32 bytes)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[repr(transparent)]
+pub struct AgendaItemId([u8; 32]);
+
+impl AgendaItemId {
+    /// Derive the identity of the item with this key.
+    #[must_use]
+    pub fn of(key: &AgendaItemKey) -> Self {
+        let mut input = Vec::with_capacity(AGENDA_ITEM_DOMAIN.len() + 1 + 32 + 1 + 32);
+        input.extend_from_slice(AGENDA_ITEM_DOMAIN);
+        input.push(0);
+        input.extend_from_slice(&key.member.to_bytes());
+        input.push(key.kind.code());
+        input.extend_from_slice(&key.evidence);
+        Self(content_digest::sha256_of(&input))
+    }
+
+    /// Construct from the exact identity bytes, as a decoded order carries them.
+    #[must_use]
+    pub const fn from_bytes(bytes: [u8; 32]) -> Self {
+        Self(bytes)
+    }
+
+    /// Return the exact identity bytes.
+    #[must_use]
+    pub const fn to_bytes(self) -> [u8; 32] {
+        self.0
+    }
+}
+
+/// One recognized liberal act. Only [`recognize_liberal_acts`] makes one; a stored act reads back
+/// through the same checks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "LiberalActWire", into = "LiberalActWire")]
 pub struct LiberalAct {
     member: OrganizationMemberId,
     detail: LiberalActDetail,
     evidence_event: EventId,
     period: u64,
+}
+
+/// The serialized act, validated on decode.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LiberalActWire {
+    member: OrganizationMemberId,
+    detail: LiberalActDetail,
+    evidence_event: EventId,
+    period: u64,
+}
+
+impl From<LiberalAct> for LiberalActWire {
+    fn from(act: LiberalAct) -> Self {
+        Self {
+            member: act.member,
+            detail: act.detail,
+            evidence_event: act.evidence_event,
+            period: act.period,
+        }
+    }
+}
+
+impl TryFrom<LiberalActWire> for LiberalAct {
+    type Error = MeetingError;
+
+    fn try_from(wire: LiberalActWire) -> Result<Self, Self::Error> {
+        match &wire.detail {
+            LiberalActDetail::SkippedAssignedWork {
+                commitment,
+                delivery,
+                assigned_hours,
+                delivered_hours,
+            } => {
+                nonzero(*commitment)?;
+                nonzero(*delivery)?;
+                if delivered_hours >= assigned_hours {
+                    return Err(MeetingError::NotAnAct);
+                }
+            }
+            LiberalActDetail::LooseTalk { record } => {
+                nonzero(*record)?;
+            }
+            LiberalActDetail::ActedWithoutDecision { receipt } => {
+                nonzero(*receipt)?;
+            }
+        }
+        Ok(Self {
+            member: wire.member,
+            detail: wire.detail,
+            evidence_event: wire.evidence_event,
+            period: wire.period,
+        })
+    }
 }
 
 impl LiberalAct {
@@ -277,6 +385,10 @@ pub enum MeetingError {
     ZeroDecision,
     /// An ordinal, a period or an hour total overflowed.
     Arithmetic,
+    /// A stored act delivered the hours it was assigned, so no rule recognized it.
+    NotAnAct,
+    /// A stored slide record has an empty, repeated or misordered row.
+    SlideRecordShape,
 }
 
 impl Display for MeetingError {
@@ -382,12 +494,48 @@ pub fn recognize_liberal_acts(
     Ok(acts.into_values().collect())
 }
 
-/// A liberal act as the next meeting takes it up. Only [`record_liberal_acts`] makes one.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A liberal act as the next meeting takes it up. Only [`record_liberal_acts`] makes one; a
+/// stored item reads back through the same checks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "AgendaItemWire", into = "AgendaItemWire")]
 pub struct AgendaItem {
     act: LiberalAct,
     act_event: EventId,
     raised_period: u64,
+}
+
+/// The serialized agenda item, validated on decode.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AgendaItemWire {
+    act: LiberalAct,
+    act_event: EventId,
+    raised_period: u64,
+}
+
+impl From<AgendaItem> for AgendaItemWire {
+    fn from(item: AgendaItem) -> Self {
+        Self {
+            act: item.act,
+            act_event: item.act_event,
+            raised_period: item.raised_period,
+        }
+    }
+}
+
+impl TryFrom<AgendaItemWire> for AgendaItem {
+    type Error = MeetingError;
+
+    fn try_from(wire: AgendaItemWire) -> Result<Self, Self::Error> {
+        if wire.act.period.checked_add(1) != Some(wire.raised_period) {
+            return Err(MeetingError::ItemNotDue);
+        }
+        Ok(Self {
+            act: wire.act,
+            act_event: wire.act_event,
+            raised_period: wire.raised_period,
+        })
+    }
 }
 
 impl AgendaItem {
@@ -492,7 +640,8 @@ pub fn record_liberal_acts(
 }
 
 /// The meeting's answer to one agenda item.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum MeetingChoice {
     /// Criticism and self-criticism.
     Struggle,
@@ -544,9 +693,63 @@ pub struct MeetingSitting {
 }
 
 /// The acts each member's meetings let slide, by evidence digest.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "SlideRecordWire", into = "SlideRecordWire")]
 pub struct SlideRecord {
     slides: BTreeMap<OrganizationMemberId, BTreeSet<[u8; 32]>>,
+}
+
+/// One member's slid evidence in a serialized slide record.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SlideRecordRow {
+    member: OrganizationMemberId,
+    evidence: Vec<[u8; 32]>,
+}
+
+/// The serialized slide record: one row a member in member order, evidence in ascending order.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SlideRecordWire {
+    slides: Vec<SlideRecordRow>,
+}
+
+impl From<SlideRecord> for SlideRecordWire {
+    fn from(record: SlideRecord) -> Self {
+        Self {
+            slides: record
+                .slides
+                .into_iter()
+                .map(|(member, evidence)| SlideRecordRow {
+                    member,
+                    evidence: evidence.into_iter().collect(),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl TryFrom<SlideRecordWire> for SlideRecord {
+    type Error = MeetingError;
+
+    fn try_from(wire: SlideRecordWire) -> Result<Self, Self::Error> {
+        let mut slides = BTreeMap::new();
+        let mut last_member = None;
+        for row in wire.slides {
+            if row.evidence.is_empty()
+                || last_member.is_some_and(|last| last >= row.member)
+                || row.evidence.windows(2).any(|pair| pair[0] >= pair[1])
+            {
+                return Err(MeetingError::SlideRecordShape);
+            }
+            for digest in &row.evidence {
+                nonzero(*digest)?;
+            }
+            last_member = Some(row.member);
+            slides.insert(row.member, row.evidence.into_iter().collect());
+        }
+        Ok(Self { slides })
+    }
 }
 
 impl SlideRecord {
@@ -594,7 +797,8 @@ impl SlideRecord {
 }
 
 /// A slid act's public trace: a record City PD can open a case from (read by lane B).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DocumentableLead {
     pub member: OrganizationMemberId,
     pub kind: LiberalActKind,
@@ -602,7 +806,8 @@ pub struct DocumentableLead {
 }
 
 /// A member whose slides reached the split threshold at this meeting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SplitPressure {
     pub member: OrganizationMemberId,
     pub slides: u32,

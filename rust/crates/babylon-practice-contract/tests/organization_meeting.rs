@@ -795,3 +795,167 @@ fn a_meeting_leaves_its_inputs_unchanged() {
         2
     );
 }
+
+#[test]
+fn agenda_item_id_is_the_domain_framed_digest_of_its_key() {
+    let key = AgendaItemKey {
+        member: member_id(2),
+        kind: LiberalActKind::LooseTalk,
+        evidence: [0x77; 32],
+    };
+    let mut input = b"babylon.org-agenda-item.v1".to_vec();
+    input.push(0);
+    input.extend_from_slice(&key.member.to_bytes());
+    input.push(1);
+    input.extend_from_slice(&key.evidence);
+    assert_eq!(
+        practice_contract::AgendaItemId::of(&key).to_bytes(),
+        babylon_kernel::content_digest::sha256_of(&input),
+        "the identity is SHA-256 over domain, zero, member, kind code and evidence"
+    );
+    for other in [
+        AgendaItemKey {
+            member: member_id(3),
+            ..key
+        },
+        AgendaItemKey {
+            kind: LiberalActKind::ActedWithoutDecision,
+            ..key
+        },
+        AgendaItemKey {
+            evidence: [0x78; 32],
+            ..key
+        },
+    ] {
+        assert_ne!(
+            practice_contract::AgendaItemId::of(&other),
+            practice_contract::AgendaItemId::of(&key),
+            "every field of the key separates the identity"
+        );
+    }
+}
+
+#[test]
+fn meeting_values_round_trip_through_serde() {
+    let acts = recognize(&three_kinds(), &all_tags());
+    let items = agenda(&acts);
+    let resolution = practice_contract::hold_meeting(
+        &roster(),
+        &items,
+        &choose_all(&items, MeetingChoice::LetSlide),
+        terms(),
+        &SlideRecord::new(),
+        &sitting(0),
+    )
+    .expect("sliding every item costs no hours");
+    let acts_json = serde_json::to_string(&acts).expect("acts serialize");
+    assert_eq!(
+        serde_json::from_str::<Vec<LiberalAct>>(&acts_json).expect("acts read back"),
+        acts,
+        "a recognized act reads back exactly"
+    );
+    let items_json = serde_json::to_string(&items).expect("items serialize");
+    assert_eq!(
+        serde_json::from_str::<Vec<AgendaItem>>(&items_json).expect("items read back"),
+        items,
+        "an agenda item reads back exactly"
+    );
+    let record_json = serde_json::to_string(&resolution.slide_record).expect("record serializes");
+    assert_eq!(
+        serde_json::from_str::<SlideRecord>(&record_json).expect("record reads back"),
+        resolution.slide_record,
+        "a slide record reads back exactly"
+    );
+    assert!(
+        !resolution.leads.is_empty(),
+        "the fixture slides a public trace"
+    );
+    let leads_json = serde_json::to_string(&resolution.leads).expect("leads serialize");
+    assert_eq!(
+        serde_json::from_str::<Vec<practice_contract::DocumentableLead>>(&leads_json)
+            .expect("leads read back"),
+        resolution.leads,
+        "a lead reads back exactly"
+    );
+    let pressures = vec![practice_contract::SplitPressure {
+        member: member_id(2),
+        slides: 3,
+    }];
+    let pressures_json = serde_json::to_string(&pressures).expect("pressures serialize");
+    assert_eq!(
+        serde_json::from_str::<Vec<practice_contract::SplitPressure>>(&pressures_json)
+            .expect("pressures read back"),
+        pressures,
+        "a split pressure reads back exactly"
+    );
+    assert_eq!(
+        serde_json::to_string(&[MeetingChoice::Struggle, MeetingChoice::LetSlide])
+            .expect("choices serialize"),
+        r#"["struggle","let_slide"]"#,
+        "choices are written as snake-case words"
+    );
+}
+
+#[test]
+fn meeting_wire_forms_refuse_what_no_rule_could_have_written() {
+    let acts = recognize(&three_kinds(), &all_tags());
+    let items = agenda(&acts);
+    let item = serde_json::to_value(&items[0]).expect("an item serializes");
+
+    let mut unknown = item.clone();
+    unknown["surprise"] = serde_json::json!(1);
+    assert!(
+        serde_json::from_value::<AgendaItem>(unknown).is_err(),
+        "an unknown field is refused"
+    );
+
+    let mut late = item.clone();
+    late["raised_period"] = serde_json::json!(PERIOD + 2);
+    assert!(
+        serde_json::from_value::<AgendaItem>(late).is_err(),
+        "an item is raised exactly one period after its act"
+    );
+
+    let skipped = acts
+        .iter()
+        .find(|act| act.kind() == LiberalActKind::SkippedAssignedWork)
+        .expect("the fixture skips work");
+    let mut delivered = serde_json::to_value(skipped).expect("an act serializes");
+    let assigned = delivered["detail"]["assigned_hours"].clone();
+    delivered["detail"]["delivered_hours"] = assigned;
+    assert!(
+        serde_json::from_value::<LiberalAct>(delivered).is_err(),
+        "delivering the assigned hours is no act"
+    );
+
+    let mut zero = serde_json::to_value(skipped).expect("an act serializes");
+    zero["detail"]["commitment"] = serde_json::json!(vec![0_u8; 32]);
+    assert!(
+        serde_json::from_value::<LiberalAct>(zero).is_err(),
+        "a zero evidence digest is refused"
+    );
+
+    let member = serde_json::to_value(member_id(2)).expect("a member id serializes");
+    let row =
+        |evidence: Vec<[u8; 32]>| serde_json::json!({ "member": member, "evidence": evidence });
+    for (rows, why) in [
+        (vec![row(vec![])], "a member with no slide has no row"),
+        (
+            vec![row(vec![[2; 32], [1; 32]])],
+            "evidence is in ascending order",
+        ),
+        (
+            vec![row(vec![[0; 32]])],
+            "a zero evidence digest is refused",
+        ),
+        (
+            vec![row(vec![[1; 32]]), row(vec![[2; 32]])],
+            "a member has one row",
+        ),
+    ] {
+        assert!(
+            serde_json::from_value::<SlideRecord>(serde_json::json!({ "slides": rows })).is_err(),
+            "{why}"
+        );
+    }
+}

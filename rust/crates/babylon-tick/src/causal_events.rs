@@ -25,7 +25,9 @@ use crate::material_world::MaterialWorldRegister;
 /// # Errors
 ///
 /// Returns the [`PeriodEventsError`] of the first event or decision body the
-/// record refuses.
+/// record refuses, and [`PeriodEventsError::UnrecordedDecision`] when a
+/// receipt names an order that is neither `commitment` nor an aid gift
+/// pending at the opening, so that no act cites a decision with no body.
 pub fn material_period_events(
     opening: &MaterialWorldRegister,
     next: &MaterialWorldRegister,
@@ -42,9 +44,9 @@ pub fn material_period_events(
     for receipt in receipts {
         // A receipt of standing work no order named is its own decision.
         let digest = receipt.commitment_id.unwrap_or(receipt.receipt_id);
-        if let Some(decision) = organizer_decision(opening, commitment, receipt)? {
-            decisions.insert(decision.digest, decision);
-        }
+        let decision = organizer_decision(opening, commitment, receipt)?
+            .ok_or(PeriodEventsError::UnrecordedDecision(digest))?;
+        decisions.insert(decision.digest, decision);
         let act = babylon_practice_contract::organizer_receipt_events(receipt, digest, ordinal)?;
         push(&mut events, &mut ordinal, act.act)?;
         if let Some(outcome) = act.outcome {
@@ -67,7 +69,8 @@ fn push(
 /// The body of the decision behind one organizer receipt: the accepted order
 /// it names, from this period or from an aid gift still pending at the
 /// opening, or the receipt itself when standing work ran with no order.
-/// `None` when the receipt names an order neither place holds.
+/// `None` when the receipt names an order neither place holds, which the
+/// caller refuses.
 fn organizer_decision(
     opening: &MaterialWorldRegister,
     commitment: Option<&OrganizerCommitment>,

@@ -207,6 +207,9 @@ impl ObservationCache {
     }
 
     /// Borrow the installed full-observer evidence only for this exact live request.
+    ///
+    /// The view decides, not the kind of campaign: an organizer campaign reaches the full view
+    /// only in god mode, which the navigation table and `observer_controls` enforce.
     pub(crate) fn full_cursor_for_frame(
         &self,
         session: &ObserverSession,
@@ -215,8 +218,7 @@ impl ObservationCache {
         foundation: [u8; 32],
         tick_hash: [u8; 32],
     ) -> Result<&ObserverMaterialCursor, ObserverEconomyError> {
-        if session.organizer_enabled
-            || session.context().perspective != Perspective::FullObserver
+        if session.context().perspective != Perspective::FullObserver
             || request.perspective != Perspective::FullObserver
         {
             return Err(ObserverEconomyError::Authority);
@@ -960,7 +962,7 @@ pub(crate) fn handle_commands(
             continue;
         }
         if let ControlAvailability::Disabled(reason) =
-            observer_controls::availability(command, &context.state)
+            observer_controls::availability(command, &context.state, context.position.god_mode())
         {
             if let Some(receipt) = qualification.as_deref_mut() {
                 receipt.observer_finished(

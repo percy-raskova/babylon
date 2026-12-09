@@ -3725,9 +3725,12 @@ fn household_receipt_opens_from_zero_purchase_and_returns_to_its_retailer() {
         .resource::<ProductionNavigation>()
         .household
         .is_none());
-    app.world_mut()
-        .resource_mut::<ObserverSession>()
-        .organizer_enabled = true;
+    // An organizer campaign in the known-only view, as it opens: the view refuses the receipt.
+    {
+        let mut session = app.world_mut().resource_mut::<ObserverSession>();
+        session.organizer_enabled = true;
+        session.key_view(Perspective::PlayerKnowledge);
+    }
     send_command(&mut app, open.clone());
     assert!(app
         .world()
@@ -3736,6 +3739,7 @@ fn household_receipt_opens_from_zero_purchase_and_returns_to_its_retailer() {
         .is_none());
     let mut session = app.world_mut().resource_mut::<ObserverSession>();
     session.organizer_enabled = false;
+    session.key_view(Perspective::FullObserver);
     session.viewed_tick = 2;
     send_command(&mut app, open);
     assert!(app

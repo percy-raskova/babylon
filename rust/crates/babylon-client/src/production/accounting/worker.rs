@@ -14,8 +14,9 @@ use babylon_persistence::money_journal::JournalError;
 use bevy::prelude::*;
 use bevy::tasks::{self, IoTaskPool, Task};
 
+/// Whether the session reads the full view. An organizer campaign reaches it only in god mode.
 pub(in crate::production) fn authorized(state: &ObserverSession) -> bool {
-    state.context().perspective == Perspective::FullObserver && !state.organizer_enabled
+    state.context().perspective == Perspective::FullObserver
 }
 
 #[derive(Default, PartialEq, Eq)]

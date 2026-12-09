@@ -553,7 +553,7 @@ pub(super) fn unavailable_message(
     match action {
         OrganizerAction::Advance => {
             if let ControlAvailability::Disabled(reason) =
-                crate::observer_controls::availability(ObserverCommand::Step, session)
+                crate::observer_controls::campaign_availability(ObserverCommand::Step, session)
             {
                 return reason;
             }

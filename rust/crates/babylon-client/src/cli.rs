@@ -11,6 +11,7 @@ use std::path::{Component, PathBuf};
 use babylon_persistence::identity::CampaignId;
 use babylon_persistence::runtime_session::{RuntimeSessionPreset, RuntimeSessionTarget};
 
+use crate::navigation::GodMode;
 use babylon_material_circuit::SiteId;
 use fmt::Formatter;
 use fmt::Result as FmtResult;
@@ -31,6 +32,11 @@ pub const QUALIFICATION_CONTROL_FLAG: &str = "--qualification-control";
 /// Environment fallback for the campaign identity when `--campaign` is
 /// absent.
 pub const CAMPAIGN_ENV: &str = "BABYLON_CAMPAIGN_ID";
+/// The global debug setting of the window: `on` (the default) or `off`. Falls back to
+/// [`GOD_MODE_ENV`].
+pub const GOD_MODE_FLAG: &str = "--god-mode";
+/// Environment fallback for [`GOD_MODE_FLAG`].
+pub const GOD_MODE_ENV: &str = "BABYLON_GOD_MODE";
 /// Retired demo option, recognized only to return an explicit refusal.
 pub const STORY_FLAG: &str = "--story";
 /// Open the small test economy in this window; no campaign, no runtime, nothing saved.
@@ -86,6 +92,11 @@ options:
   --small-world  open a test economy in this window; not Wayne, not saved.
   --campaign    open an existing canonical campaign UUID; falls back to BABYLON_CAMPAIGN_ID.
   --new-campaign create an absent campaign with this canonical UUID.
+  --god-mode    on (default) or off; falls back to BABYLON_GOD_MODE. On, every
+                campaign may switch to the full view, an organizer campaign
+                included. Off, an organizer campaign keeps the organization's
+                earned knowledge. Presentation only: no campaign, save or hash
+                reads it. Windowed mode only.
   --preset      new campaign scenario: standard (default), delayed,
                 shared-freight-ample, shared-freight-constrained, statewide-baseline, statewide-freight-constraint, statewide-packaging-shortage, statewide-both, statewide-maintenance-baseline, statewide-maintenance-labor-shortage, statewide-maintenance-parts-shortage, statewide-maintenance-both, organize-in-wayne, national-world or national-economy.
   Open the connected window with `mise run play`.
@@ -254,6 +265,8 @@ pub enum CliRequest {
         initial_target: RuntimeSessionTarget,
         /// Disabled in ordinary play; the owned harness supplies this private socket.
         qualification_control: Option<PathBuf>,
+        /// The global debug setting, from [`GOD_MODE_FLAG`] or [`GOD_MODE_ENV`].
+        god_mode: GodMode,
     },
     /// Run exactly one headless dossier command.
     Headless {
@@ -314,6 +327,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
     let mut new_campaign: Option<String> = None;
     let mut preset: Option<String> = None;
     let mut qualification_control: Option<String> = None;
+    let mut god_mode: Option<String> = None;
     let mut small_world = false;
     let mut small_world_script: Option<String> = None;
     let mut rest: Vec<String> = Vec::new();
@@ -331,12 +345,19 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
             QUALIFICATION_CONTROL_FLAG => {
                 read_flag_value(&mut qualification_control, &word, &mut iter)?;
             }
+            GOD_MODE_FLAG => read_flag_value(&mut god_mode, &word, &mut iter)?,
             "--" => {
                 rest.extend(iter);
                 break;
             }
             _ => rest.push(word),
         }
+    }
+    if god_mode.is_some() && (headless || small_world || small_world_script.is_some()) {
+        return Err(CliError::at(
+            concat!(file!(), ":", line!()),
+            format!("{GOD_MODE_FLAG} applies only to the campaign window"),
+        ));
     }
     if small_world || small_world_script.is_some() {
         return small_world_request(
@@ -361,6 +382,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Result<CliRequest, Cli
             qualification_control: qualification_control
                 .map(|raw| control_path(raw, "qualification control socket"))
                 .transpose()?,
+            god_mode: resolve_god_mode(god_mode, std::env::var_os(GOD_MODE_ENV))?,
         });
     }
     if qualification_control.is_some() {
@@ -629,6 +651,29 @@ fn into_words(args: impl IntoIterator<Item = OsString>) -> Result<Vec<String>, C
         .collect()
 }
 
+/// The god mode the flag names, else the one the environment names, else the default.
+fn resolve_god_mode(flag: Option<String>, env: Option<OsString>) -> Result<GodMode, CliError> {
+    let (word, source) = match (flag, env) {
+        (Some(word), _) => (word, GOD_MODE_FLAG),
+        (None, Some(value)) => (
+            value.into_string().map_err(|_| {
+                CliError::at(
+                    concat!(file!(), ":", line!()),
+                    format!("{GOD_MODE_ENV} must be valid UTF-8: on or off"),
+                )
+            })?,
+            GOD_MODE_ENV,
+        ),
+        (None, None) => return Ok(GodMode::default()),
+    };
+    GodMode::from_word(&word).ok_or_else(|| {
+        CliError::at(
+            concat!(file!(), ":", line!()),
+            format!("{source} must be on or off, got '{word}'"),
+        )
+    })
+}
+
 fn resolve_campaign(flag: Option<String>) -> Result<CampaignId, CliError> {
     let raw = match flag {
         Some(value) => value,
@@ -874,7 +919,7 @@ mod tests {
     fn campaign_flag_opens_the_durable_window() {
         let request = parse(os(&[CAMPAIGN_FLAG, CAMPAIGN])).expect("campaign admits");
         assert!(
-            matches!(request, CliRequest::Windowed { initial_target: RuntimeSessionTarget::Open { campaign_id }, qualification_control: None } if campaign_id == CAMPAIGN),
+            matches!(request, CliRequest::Windowed { initial_target: RuntimeSessionTarget::Open { campaign_id }, qualification_control: None, .. } if campaign_id == CAMPAIGN),
             "the window explicitly opens the existing campaign"
         );
     }
@@ -911,7 +956,7 @@ mod tests {
         ] {
             let request = parse(os(&flags)).expect("explicit New target admits");
             assert!(matches!(request,
-                CliRequest::Windowed { initial_target: RuntimeSessionTarget::New { campaign_id, preset }, qualification_control: None }
+                CliRequest::Windowed { initial_target: RuntimeSessionTarget::New { campaign_id, preset }, qualification_control: None, .. }
                 if campaign_id == CAMPAIGN && preset == expected
             ));
         }
@@ -933,7 +978,8 @@ mod tests {
                 initial_target: RuntimeSessionTarget::New {
                     campaign_id,
                     preset: RuntimeSessionPreset::OrganizeInWayne,
-                }
+                },
+                ..
             } if campaign_id == CAMPAIGN
         ));
         assert!(TOP_LEVEL_HELP.contains("organize-in-wayne"));
@@ -1047,6 +1093,101 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    fn god_mode_of(request: CliRequest) -> GodMode {
+        let CliRequest::Windowed { god_mode, .. } = request else {
+            panic!("god mode belongs to the campaign window");
+        };
+        god_mode
+    }
+
+    #[test]
+    fn god_mode_is_on_unless_the_flag_or_the_environment_turns_it_off() {
+        let env = |word: &str| Some(OsString::from(word));
+        assert_eq!(resolve_god_mode(None, None), Ok(GodMode::On));
+        assert_eq!(resolve_god_mode(Some("off".into()), None), Ok(GodMode::Off));
+        assert_eq!(resolve_god_mode(Some("on".into()), None), Ok(GodMode::On));
+        assert_eq!(resolve_god_mode(None, env("off")), Ok(GodMode::Off));
+        assert_eq!(resolve_god_mode(None, env("on")), Ok(GodMode::On));
+        assert_eq!(
+            resolve_god_mode(Some("on".into()), env("off")),
+            Ok(GodMode::On),
+            "the flag outranks the environment"
+        );
+        assert_eq!(
+            resolve_god_mode(Some("off".into()), env("on")),
+            Ok(GodMode::Off),
+            "the flag outranks the environment"
+        );
+    }
+
+    #[test]
+    fn a_god_mode_word_that_names_no_value_refuses_loudly() {
+        for word in ["", "true", "ON", "1"] {
+            let flag = resolve_god_mode(Some(word.into()), None)
+                .expect_err("an unknown flag word refuses");
+            assert!(flag.to_string().contains(GOD_MODE_FLAG), "{flag}");
+            let env = resolve_god_mode(None, Some(OsString::from(word)))
+                .expect_err("an unknown environment word refuses");
+            assert!(env.to_string().contains(GOD_MODE_ENV), "{env}");
+        }
+        let unreadable = resolve_god_mode(None, Some(OsString::from_vec(vec![0xff])))
+            .expect_err("a non-UTF-8 environment value refuses");
+        assert!(
+            unreadable.to_string().contains(GOD_MODE_ENV),
+            "{unreadable}"
+        );
+    }
+
+    #[test]
+    fn the_god_mode_flag_and_environment_reach_the_window_request() {
+        let env = EnvVarGuard::lock(GOD_MODE_ENV);
+        env.remove();
+        let default = god_mode_of(parse(os(&[CAMPAIGN_FLAG, CAMPAIGN])).expect("window admits"));
+        let flag = god_mode_of(
+            parse(os(&[CAMPAIGN_FLAG, CAMPAIGN, GOD_MODE_FLAG, "off"])).expect("flag admits"),
+        );
+        env.set("off");
+        let from_env =
+            god_mode_of(parse(os(&[CAMPAIGN_FLAG, CAMPAIGN])).expect("environment admits"));
+        let flag_over_env = god_mode_of(
+            parse(os(&[CAMPAIGN_FLAG, CAMPAIGN, GOD_MODE_FLAG, "on"])).expect("flag admits"),
+        );
+        drop(env);
+        assert_eq!(
+            (default, flag, from_env, flag_over_env),
+            (GodMode::On, GodMode::Off, GodMode::Off, GodMode::On)
+        );
+        assert!(TOP_LEVEL_HELP.contains(GOD_MODE_FLAG));
+        assert!(TOP_LEVEL_HELP.contains(GOD_MODE_ENV));
+    }
+
+    #[test]
+    fn god_mode_is_refused_outside_the_campaign_window_and_given_once() {
+        for args in [
+            vec![
+                HEADLESS_FLAG,
+                CAMPAIGN_FLAG,
+                CAMPAIGN,
+                GOD_MODE_FLAG,
+                "on",
+                "tick",
+                "status",
+            ],
+            vec![SMALL_WORLD_FLAG, GOD_MODE_FLAG, "off"],
+            vec![
+                CAMPAIGN_FLAG,
+                CAMPAIGN,
+                GOD_MODE_FLAG,
+                "on",
+                GOD_MODE_FLAG,
+                "off",
+            ],
+            vec![CAMPAIGN_FLAG, CAMPAIGN, GOD_MODE_FLAG],
+        ] {
+            assert!(parse(os(&args)).is_err(), "{args:?}");
+        }
     }
 
     #[test]
@@ -1250,6 +1391,7 @@ mod tests {
             let CliRequest::Windowed {
                 initial_target,
                 qualification_control: None,
+                ..
             } = request
             else {
                 panic!("national New must retain the connected window path")

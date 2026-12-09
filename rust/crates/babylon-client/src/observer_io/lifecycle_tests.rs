@@ -5,13 +5,14 @@ use super::runtime::{ContinuationPreference, PendingObservation, PreparedObserva
 use super::tests;
 use super::ObserverSet;
 use crate::navigation::support;
+use crate::navigation::GodMode;
 use crate::navigation::Navigation;
 use crate::navigation::NavigationSet;
 use crate::navigation::NavigationSnapshot;
 use crate::navigation::Place;
 use crate::navigation::Workspace;
 use crate::observer::{ObserverSession, Perspective, SessionPhase};
-use crate::observer_ui::{ObserverCommand, ObserverFrame, ObserverUiState};
+use crate::observer_ui::{ObserverCommand, ObserverFeedback, ObserverFrame, ObserverUiState};
 use crate::organizer::OrganizerClient;
 use crate::ui::dossier_card::{
     ActiveCountyDossier, DossierCampaignId, DossierFetchState, DossierPageView, DossierRefresh,
@@ -56,14 +57,20 @@ struct Switch {
 }
 
 fn take_switch(requests: &Receiver<RuntimeSessionRequest>) -> Switch {
+    switch_of(
+        requests
+            .try_recv()
+            .expect("the producer sends before this receive"),
+    )
+}
+
+fn switch_of(request: RuntimeSessionRequest) -> Switch {
     let RuntimeSessionRequest::Switch {
         request_id,
         scope: previous,
         target,
         ..
-    } = requests
-        .try_recv()
-        .expect("the producer sends before this receive")
+    } = request
     else {
         panic!("expected one campaign switch");
     };
@@ -899,4 +906,98 @@ fn a_request_made_in_one_view_is_refused_as_stale_after_the_players_switch() {
     let session = app.world().resource::<ObserverSession>();
     assert!(!session.accepts(&before));
     assert_eq!(session.context().perspective, Perspective::PlayerKnowledge);
+}
+
+/// What one organizer game showed and sent.
+struct OrganizerGame {
+    app: App,
+    /// The view after the player pressed the view control.
+    view: Perspective,
+    /// The refusal the press showed, if any.
+    refusal: Option<&'static str>,
+    /// Every request the client sent the runtime, in order.
+    sent: Vec<RuntimeSessionRequest>,
+}
+
+/// Admits an organizer campaign under `god_mode`, presses the view control, then advances one
+/// period.
+fn organizer_game(god_mode: GodMode) -> OrganizerGame {
+    let (mut app, requests, responses) = views_app();
+    app.insert_resource(god_mode);
+    hello(&mut app, &responses);
+    let mut sent: Vec<_> = requests.try_iter().collect();
+    let switch = switch_of(sent.first().cloned().expect("the initial switch"));
+    switching(&mut app, &responses, &switch);
+    admitted_organizer(&mut app, &responses, &switch, 0);
+    assert_views_agree(&app, Perspective::PlayerKnowledge, "organizer admission");
+    app.world_mut()
+        .resource_mut::<ObserverSession>()
+        .set_organizer_control_pending(false);
+    switch_view(&mut app);
+    assert_views_agree(
+        &app,
+        support::perspective(&app),
+        "the press of the view control",
+    );
+    let view = support::perspective(&app);
+    let refusal = app.world().resource::<ObserverFeedback>().message;
+    {
+        let mut session = app.world_mut().resource_mut::<ObserverSession>();
+        let context = session.context();
+        session.installed(&context);
+    }
+    command(&mut app, ObserverCommand::Step);
+    sent.extend(requests.try_iter());
+    OrganizerGame {
+        app,
+        view,
+        refusal,
+        sent,
+    }
+}
+
+#[test]
+fn in_god_mode_an_organizer_campaign_opens_in_earned_knowledge_and_may_switch_to_the_full_view() {
+    let game = organizer_game(GodMode::On);
+    assert_eq!(game.view, Perspective::FullObserver);
+    assert_eq!(game.refusal, None);
+    assert!(
+        game.app
+            .world()
+            .resource::<ObserverSession>()
+            .organizer_enabled
+    );
+}
+
+#[test]
+fn out_of_god_mode_an_organizer_campaign_keeps_earned_knowledge() {
+    let game = organizer_game(GodMode::Off);
+    assert_eq!(game.view, Perspective::PlayerKnowledge);
+    assert_eq!(
+        game.refusal,
+        Some("This campaign uses the organization's earned knowledge")
+    );
+}
+
+/// God mode is presentation only: the bytes the client sends the runtime, which alone feed
+/// the campaign, its saves and its hashes, are the same with it on and off.
+#[test]
+fn god_mode_changes_no_byte_the_client_sends_the_runtime() {
+    let wire = |god_mode| {
+        let OrganizerGame { view, sent, .. } = organizer_game(god_mode);
+        assert_eq!(
+            view == Perspective::FullObserver,
+            god_mode == GodMode::On,
+            "the press under {god_mode:?}"
+        );
+        assert!(
+            sent.iter()
+                .any(|request| matches!(request, RuntimeSessionRequest::Advance { .. })),
+            "the game advances a period under {god_mode:?}: {sent:?}"
+        );
+        sent.iter()
+            .map(|request| serde_json::to_vec(request).expect("a request serializes"))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(wire(GodMode::On), wire(GodMode::Off));
 }

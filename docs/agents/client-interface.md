@@ -103,6 +103,11 @@ appears on a known-only page. At the reader, the view is `ObserverVisibility`, a
 request carries it and cites it. Binds now. The Director ruled on 2026-11-29 that the view sets
 the palette. Inside a game the `Perspective` state sets the kit's `Theme` resource, and no other
 client code writes it. Outside a game the menus keep the play palette (ruling R3 of stage 3).
+Development runs in god mode (ruling of 2026-12-03). The `GodMode` resource in `navigation/` is
+on by default, and `--god-mode off` or `BABYLON_GOD_MODE=off` turns it off at start-up. In god
+mode a play campaign still opens in the known-only view, and the player can switch it to the
+full view. God mode makes more views reachable. It does not put two views on one page, and no
+campaign request, save or hash reads it.
 
 **UI-10. A screen answers a decision question.** Register each screen in
 `crate::decision_surface` and state its question, as the constitution requires. Binds now.

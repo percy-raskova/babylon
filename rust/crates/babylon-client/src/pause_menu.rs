@@ -547,7 +547,7 @@ mod tests {
             NavigationSnapshot::title(TitleMenu::SavedGames, Launch::Idle)
         );
         assert_eq!(
-            observer_controls::availability(
+            observer_controls::campaign_availability(
                 ObserverCommand::ReopenCampaign,
                 app.world().resource::<ObserverSession>()
             ),

@@ -9,8 +9,8 @@ use super::{
 use crate::financial::LayoffRecord;
 use crate::{
     FinalDemandPrincipalId, LaborCapacityRow, MaterialCircuitError, MemberLaborCapacityRow,
-    PeriodOrderError, PlaceMoveReceipt, SiteId, StaffingMemberId, StaffingMemberReceipt,
-    StaffingWorkRequest, StopReceipt, WorkplaceStanding,
+    PayStepReceipt, PeriodOrderError, PlaceMoveReceipt, SiteId, StaffingMemberId,
+    StaffingMemberReceipt, StaffingWorkRequest, StopReceipt, WorkplaceStanding,
 };
 
 /// The pools whose people look for work at one another: one place.
@@ -57,6 +57,12 @@ pub struct PlaceStaffing {
     /// The record of layoffs each member must hold after the close (the non-empty ones), when a program
     /// that pays after a layoff has recipients.
     pub(crate) records: Option<Vec<(StaffingMemberId, Vec<u64>)>>,
+    /// The persons each pool still lacks for the hours it asked for, after the moves (A15, PF4). Built and used
+    /// inside the close; not published.
+    pub(crate) short: BTreeMap<StaffingPoolId, u64>,
+    /// What employers decided of their pay at this close (PF4), in site and unit order; empty unless the catalog
+    /// asks for `employers_move_pay`. `finish_with_place_staffing` applies them.
+    pub(crate) pay_steps: Vec<PayStepReceipt>,
 }
 
 impl PlaceStaffing {
@@ -71,6 +77,14 @@ impl PlaceStaffing {
     #[must_use]
     pub fn record_receipts(&self) -> &[StaffingMemberReceipt] {
         &self.record_receipts
+    }
+
+    /// What employers decided of their pay at this close by A15 (ADR323, PF4), in site and unit order: each
+    /// workplace's old rate, its new rate and why. `finish_with_place_staffing` sets the new rates in the next
+    /// state. Empty unless the catalog asks for `employers_move_pay`.
+    #[must_use]
+    pub fn pay_steps(&self) -> &[PayStepReceipt] {
+        &self.pay_steps
     }
 }
 
@@ -534,8 +548,10 @@ fn conclude(
     let mut member_receipts = Vec::new();
     let mut record_receipts = Vec::new();
     let mut records = Vec::new();
+    let mut short = BTreeMap::new();
     for (work, closing) in pools.iter().zip(decided.state().pools()) {
         let binding = work.receipt.binding();
+        short.insert(binding.pool_id(), work.need);
         let hours = binding.policy().hours_per_person();
         let mut rows = Vec::with_capacity(work.slots.len());
         for slot in &work.slots {
@@ -611,6 +627,8 @@ fn conclude(
         stops: Vec::new(),
         record_receipts,
         records: (rules.window > 0 && !rules.recipients.is_empty()).then_some(records),
+        short,
+        pay_steps: Vec::new(),
     })
 }
 

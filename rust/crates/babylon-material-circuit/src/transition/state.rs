@@ -906,6 +906,20 @@ impl ClosedMaterialPeriod {
         };
         let mut staffed =
             crate::staffing::staff_places(opening, &requests, members, places, &rules)?;
+        if employers_move_pay(catalog) {
+            let CircuitAccounting::Monetary(economy) = &self.transition.state.accounting else {
+                return Err(MaterialCircuitError::MarketClearingInvariant.into());
+            };
+            let withheld = crate::orders::withheld_by_site(&self.transition.orders)?;
+            staffed.pay_steps = crate::adjustment::employers_decide(
+                economy,
+                self.closing_period(),
+                &self.transition.income,
+                &withheld,
+                &staffed,
+                places,
+            )?;
+        }
         match stop {
             Some(round) => {
                 staffed.standing = round.standing;
@@ -976,6 +990,18 @@ impl ClosedMaterialPeriod {
                     return Err(MaterialCircuitError::PublicProgramInvariant);
                 }
             }
+        }
+        // PF4: the employers' steps of pay, at the boundary, from the first hour of the next period.
+        if !staffing.pay_steps.is_empty() {
+            let CircuitAccounting::Monetary(economy) = &mut self.transition.state.accounting else {
+                return Err(MaterialCircuitError::MarketClearingInvariant);
+            };
+            if !employers_move_pay(catalog)
+                || staffing.pay_steps.iter().any(|step| step.period != closing)
+            {
+                return Err(MaterialCircuitError::MarketClearingInvariant);
+            }
+            crate::adjustment::apply_pay_steps(economy, &staffing.pay_steps)?;
         }
         self.transition
             .adjustments
@@ -1083,6 +1109,14 @@ fn asks_for(catalog: &MaterialCatalog, rule: AdjustmentRule) -> bool {
         .market_clearing
         .as_ref()
         .is_some_and(|policy| crate::adjustment::asks(&policy.adjustments, rule))
+}
+
+/// Whether the catalog's market policy asks employers to move pay by A15 (PF4).
+fn employers_move_pay(catalog: &MaterialCatalog) -> bool {
+    catalog
+        .market_clearing
+        .as_ref()
+        .is_some_and(|policy| policy.employers_move_pay)
 }
 
 fn refuse_unless_seeking(

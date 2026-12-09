@@ -391,6 +391,12 @@ impl MaterialCatalogDefinition {
             return Ok(());
         };
         crate::adjustment::admit(&policy.adjustments)?;
+        // PF4 reads the people looking for work in a workplace's place: it needs them.
+        if policy.employers_move_pay
+            && !crate::adjustment::asks(&policy.adjustments, crate::AdjustmentRule::SeekingInPlace)
+        {
+            return Err(MaterialCircuitError::MarketClearingInvariant);
+        }
         let declared: BTreeMap<(GoodId, UnitId), bool> = self
             .commodities
             .iter()
@@ -652,6 +658,7 @@ mod tests {
             bills_between_businesses: false,
             limits_share_the_margin: false,
             restock_by_shares: false,
+            employers_move_pay: false,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
             adjustments: Vec::new(),
@@ -961,6 +968,36 @@ mod tests {
         order.adjustments = rules.to_vec();
         definition.market_clearing = Some(order);
         definition
+    }
+
+    #[test]
+    fn employers_move_pay_needs_the_seekers_and_writes_version_forty_one() {
+        use crate::AdjustmentRule::{HiringWithinMeans, SeekingInPlace};
+        let moving = |rules: &[AdjustmentRule]| {
+            let mut definition = asking(rules);
+            definition
+                .market_clearing
+                .as_mut()
+                .expect("a policy")
+                .employers_move_pay = true;
+            definition
+        };
+        assert_eq!(
+            MaterialCatalog::try_new(moving(&[HiringWithinMeans])).map(|_| ()),
+            Err(MaterialCircuitError::MarketClearingInvariant),
+            "PF4 reads the people looking for work in a place: it needs them"
+        );
+        let quiet = MaterialCatalog::try_new(asking(&[SeekingInPlace])).expect("valid");
+        let moved = MaterialCatalog::try_new(moving(&[SeekingInPlace])).expect("valid");
+        let plain = crate::wire::catalog_bytes(&quiet).expect("bytes");
+        let bytes = crate::wire::catalog_bytes(&moved).expect("bytes");
+        let head = crate::wire::MATERIAL_CATALOG_DOMAIN_BYTES.len() + 1;
+        assert_eq!(bytes[head..head + 2], 41_u16.to_be_bytes());
+        assert_eq!(
+            &bytes[head + 2..],
+            &plain[head..],
+            "the switch adds its version and changes no other byte"
+        );
     }
 
     #[test]

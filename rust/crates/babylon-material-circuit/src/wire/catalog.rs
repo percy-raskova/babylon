@@ -126,6 +126,11 @@ const AHEAD_CATALOG_SCHEMA_VERSION: u16 = 36;
 /// mechanization ranges and industries as the very last tail.
 const MECHANIZATION_CATALOG_SCHEMA_VERSION: u16 = 40;
 
+/// `employers_move_pay` (ADR323, PF4): a market policy that sets the switch writes this version after 40 where
+/// that is written, else after every flag version, and before every other version, then every byte the same
+/// catalog writes without it.
+const EMPLOYERS_MOVE_PAY_CATALOG_SCHEMA_VERSION: u16 = 41;
+
 /// The bytes of a market policy's mechanization ranges and industries, written last where its switch is set: the
 /// count of ranges as u32, then each range's process, hours cut, cost cut and last step, in process order; then the
 /// count of industries as u32 and each industry's definition, opening fleet as u64 and unlock share as u16, in
@@ -519,6 +524,9 @@ fn append_tail_versions(
         }
         if policy.mechanize_on_reinvest {
             out.extend_from_slice(&MECHANIZATION_CATALOG_SCHEMA_VERSION.to_be_bytes());
+        }
+        if policy.employers_move_pay {
+            out.extend_from_slice(&EMPLOYERS_MOVE_PAY_CATALOG_SCHEMA_VERSION.to_be_bytes());
         }
     }
     let blocks = catalog

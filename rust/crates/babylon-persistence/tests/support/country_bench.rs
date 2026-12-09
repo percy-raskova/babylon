@@ -235,8 +235,10 @@ impl Parts {
     pub const HOURS_WORKED: Self = Self(1_048_576);
     /// Workplaces' standing orders for services are served first (PER-395, asked as "22").
     pub const WORKPLACES_FIRST: Self = Self(2_097_152);
+    /// Employers move pay by a step (ADR323 PF4, PER-385, asked as "23").
+    pub const EMPLOYERS_MOVE_PAY: Self = Self(4_194_304);
     /// The rules after the twelfth, each with the suffix it adds to a set's name.
-    const LATEST: [(Self, &'static str); 10] = [
+    const LATEST: [(Self, &'static str); 11] = [
         (Self::RESTART_SUPPLIERS, "-every-supplier"),
         (Self::RESTART_UNOFFERED, "-unoffered-free"),
         (Self::OWNER_WAGES, "-owner-wages"),
@@ -247,6 +249,7 @@ impl Parts {
         (Self::SHARED_MARGIN, "-shared-margin"),
         (Self::HOURS_WORKED, "-hours-worked"),
         (Self::WORKPLACES_FIRST, "-workplaces-first"),
+        (Self::EMPLOYERS_MOVE_PAY, "-employers-move-pay"),
     ];
 
     /// Both sets of rules.

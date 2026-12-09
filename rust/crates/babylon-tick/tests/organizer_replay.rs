@@ -39,6 +39,10 @@ use babylon_material_circuit::StaffingPoolBinding;
 use babylon_material_circuit::StaffingPoolId;
 use babylon_material_circuit::StaffingWorkSource;
 use babylon_material_circuit::UnitId;
+use babylon_practice_contract::DecisionKind;
+use babylon_practice_contract::EventActor;
+use babylon_practice_contract::EventCause;
+use babylon_practice_contract::EventDecision;
 use babylon_practice_contract::OrganizerAllocation;
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::OrganizerCommand;
@@ -51,9 +55,12 @@ use babylon_practice_contract::OrganizerParticipant;
 use babylon_practice_contract::OrganizerPartner;
 use babylon_practice_contract::OrganizerPartnerPolicy;
 use babylon_practice_contract::OrganizerPeriodJournal;
+use babylon_practice_contract::OrganizerReceipt;
 use babylon_practice_contract::OrganizerReport;
 use babylon_practice_contract::OrganizerTimeBindingMode;
+use babylon_practice_contract::PeriodEventsError;
 use babylon_practice_contract::ORGANIZER_SCHEMA_VERSION;
+use babylon_tick::causal_events;
 use babylon_tick::material_replay::{
     MaterialCommitError, MaterialReplayError, MaterialReplaySession, PreparedMaterialTick,
 };
@@ -695,4 +702,124 @@ fn rejected_commit_publishes_nothing_and_identical_pending_input_retries_determi
         .clone();
     assert_eq!(receipts.len(), 1);
     assert_eq!(receipts[0].hours_spent, 8);
+}
+
+/// The receipts the candidate's period wrote into the organizer journal.
+fn period_receipts(candidate: &Candidate) -> Vec<OrganizerReceipt> {
+    candidate
+        .material()
+        .register()
+        .organizer_journal()
+        .and_then(|journal| journal.latest())
+        .map(|entries| entries.receipts.clone())
+        .expect("an organizer period writes its journal entry")
+}
+
+#[test]
+fn a_commanded_period_hands_over_the_organizer_act_its_outcome_and_the_order() {
+    let session = session();
+    let accepted = commitment(&session, OrganizerChoice::Reinforce);
+    let candidate = prepare(&session, Some(&accepted));
+    let receipts = period_receipts(&candidate);
+    let events = candidate.events();
+    assert_eq!(
+        events.period(),
+        candidate.identity().resolve_tick(),
+        "the events are the period's own"
+    );
+    assert_eq!(
+        events.events().len(),
+        2 * receipts.len(),
+        "each organizer receipt is an act and its outcome"
+    );
+    let act = events.events().first().expect("the order wrote a receipt");
+    assert_eq!(
+        act.causes,
+        vec![EventCause::Decision(accepted.commitment_id)],
+        "the accepted order is the act's root cause"
+    );
+    assert_eq!(
+        act.actor,
+        Some(EventActor::Organization(
+            receipts.first().expect("one receipt").actor_id
+        )),
+        "the organizer decided"
+    );
+    let order = EventDecision::from_body(
+        accepted.commitment_id,
+        DecisionKind::OrganizerCommitment,
+        &accepted,
+    )
+    .expect("a commitment serializes");
+    assert_eq!(
+        events.decisions(),
+        [order],
+        "the order's body is kept by its digest"
+    );
+}
+
+#[test]
+fn a_standing_period_names_its_standing_work_receipt_as_the_decision() {
+    let mut session = session();
+    let mut sink = CollectingSink::default();
+    advance(&mut session, &mut sink);
+    let candidate = prepare(&session, None);
+    let receipts = period_receipts(&candidate);
+    let events = candidate.events();
+    assert_eq!(
+        events.events().len(),
+        2 * receipts.len(),
+        "each organizer receipt is an act and its outcome"
+    );
+    for (receipt, pair) in receipts.iter().zip(events.events().chunks(2)) {
+        let digest = receipt.commitment_id.unwrap_or(receipt.receipt_id);
+        assert_eq!(
+            pair[0].causes,
+            vec![EventCause::Decision(digest)],
+            "the receipt names its decision"
+        );
+        assert_eq!(
+            pair[1].causes,
+            vec![EventCause::Event(pair[0].event_id())],
+            "the act caused the outcome"
+        );
+    }
+    let standing: Vec<_> = receipts
+        .iter()
+        .filter(|receipt| receipt.commitment_id.is_none())
+        .map(|receipt| receipt.receipt_id)
+        .collect();
+    let kept: Vec<_> = events
+        .decisions()
+        .iter()
+        .filter(|decision| decision.kind == DecisionKind::OrganizerStandingWork)
+        .map(|decision| decision.digest)
+        .collect();
+    assert!(
+        !standing.is_empty(),
+        "the period ran standing work with no order"
+    );
+    assert_eq!(
+        kept, standing,
+        "a standing-work receipt is its own decision body"
+    );
+}
+
+#[test]
+fn a_receipt_naming_an_order_the_period_does_not_hold_is_refused() {
+    let session = session();
+    let accepted = commitment(&session, OrganizerChoice::Reinforce);
+    let candidate = prepare(&session, Some(&accepted));
+    assert_eq!(
+        causal_events::material_period_events(
+            session.material(),
+            candidate.material().register(),
+            None
+        )
+        .map(|events| events.events().len()),
+        Err(PeriodEventsError::UnrecordedDecision(
+            accepted.commitment_id
+        )),
+        "an act may not cite a decision whose body the period cannot keep"
+    );
 }

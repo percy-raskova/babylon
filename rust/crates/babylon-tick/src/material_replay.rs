@@ -48,7 +48,9 @@ use babylon_material_circuit::{
     MaterialCircuitTransition, OrganizationAccountId, PeriodCloseInputs, PeriodOrderError,
     PeriodOrders, UnitId,
 };
-use babylon_practice_contract::{OrderedPracticeActionBatch, OrganizerCommitment};
+use babylon_practice_contract::{
+    OrderedPracticeActionBatch, OrganizerCommitment, PeriodEvents, PeriodEventsError,
+};
 use std::fmt::Formatter;
 use std::fmt::Result as FmtResult;
 
@@ -535,6 +537,8 @@ pub enum MaterialReplayError {
     ClockExhausted,
     StaleCandidate,
     Identity,
+    /// The period's causal events do not form a record.
+    Events(PeriodEventsError),
 }
 impl std::fmt::Display for MaterialReplayError {
     fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
@@ -716,8 +720,15 @@ pub struct PreparedMaterialTick<G> {
     graph: PreparedReplayTick<G>,
     material: PreparedMaterialWorld,
     identity: IdentifiedMaterialTick,
+    events: PeriodEvents,
 }
 impl<G> PreparedMaterialTick<G> {
+    /// The period's causal events and the decision bodies they name, which
+    /// the period commit stores with the marker. They are not hashed.
+    #[must_use]
+    pub const fn events(&self) -> &PeriodEvents {
+        &self.events
+    }
     #[must_use]
     pub const fn graph_report(&self) -> &IdentifiedTickReport {
         self.graph.report()
@@ -928,10 +939,17 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             &self.material,
             &material,
         )?;
+        let events = crate::causal_events::material_period_events(
+            &self.material,
+            material.register(),
+            commitment,
+        )
+        .map_err(MaterialReplayError::Events)?;
         Ok(PreparedMaterialTick {
             graph,
             material,
             identity,
+            events,
         })
     }
     /// Preflight all owners, commit once, then publish both components using only infallible moves.

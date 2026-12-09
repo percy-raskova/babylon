@@ -27,7 +27,6 @@ use super::draft::OrganizerDraft;
 use crate::observer_io::qualification::NativeAudit;
 use babylon_persistence::runtime_session::OrganizerAidKind;
 use babylon_persistence::runtime_session::OrganizerGiftConsent;
-use babylon_persistence::runtime_session::OrganizerMeetingOrder;
 use babylon_persistence::runtime_session::OrganizerObservation;
 use evidence::EvidenceInspection;
 use std::collections::BTreeSet;
@@ -578,7 +577,7 @@ impl OrganizerClient {
             OrganizerAllocation::None
         };
         Some(OrganizerCommand {
-            meeting: OrganizerMeetingOrder::default(),
+            meeting: super::meeting::order(self, view),
             allocation,
             campaign_id: *session.campaign.as_uuid().as_bytes(),
             actor_id: view.actor_id,

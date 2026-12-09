@@ -1522,6 +1522,7 @@ pub(super) fn inspector(
     };
     match open {
         OrganizerInspector::Hearing => ("Wayne representation hearing".into(), String::new()),
+        OrganizerInspector::Meeting => (super::meeting::TITLE.into(), String::new()),
         OrganizerInspector::CountyLedger
         | OrganizerInspector::CountyRoster
         | OrganizerInspector::CountySession

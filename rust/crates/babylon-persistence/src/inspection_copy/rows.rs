@@ -62,6 +62,8 @@ const HISTORY: &[&str] = &[
     "babylon_state.organizer_observation_v1",
     "babylon_state.organizer_receipt_v1",
     "babylon_state.organizer_encounter_v1",
+    "babylon_state.causal_event_v1",
+    "babylon_state.event_decision_v1",
     "babylon_meta.archive_provenance_v1",
     "babylon_meta.archive_knowledge_grant_v1",
     "babylon_meta.archive_receipt_consumption_v1",

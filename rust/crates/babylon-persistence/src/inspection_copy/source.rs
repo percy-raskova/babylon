@@ -106,9 +106,18 @@ const WITHOUT_MEMBER_VALUES: [&str; 5] = [
     "928796a327c81ef7b0bb716a2afddfd8cb761b1a4adf69e8edff3dbf11aa3f7b",
 ];
 
+/// The tables of the causal event layout (PER-381); no admitted predecessor has them.
+pub(super) const CAUSAL_EVENT_TABLES: [&str; 2] = [
+    "babylon_state.causal_event_v1",
+    "babylon_state.event_decision_v1",
+];
+
 /// Whether the layout an admitted marker names holds the table. Decided by the marker alone.
 pub(super) fn carries(marker: &str, table: &str) -> bool {
-    !(table == MEMBER_VALUES && WITHOUT_MEMBER_VALUES.contains(&marker))
+    let lacks_member_values = table == MEMBER_VALUES && WITHOUT_MEMBER_VALUES.contains(&marker);
+    let lacks_causal_events = CAUSAL_EVENT_TABLES.contains(&table)
+        && SOURCES.iter().any(|source| source.marker == marker);
+    !(lacks_member_values || lacks_causal_events)
 }
 
 fn admit(marker: &str, footprint: &str) -> Result<&'static str, InspectionCopyError> {
@@ -213,6 +222,22 @@ mod tests {
         assert!(carries(CURRENT_MARKER, MEMBER_VALUES));
         assert!(carries("unknown marker", MEMBER_VALUES));
         assert!(carries("unknown marker", "babylon_state.tick_commit"));
+    }
+
+    #[test]
+    fn no_admitted_predecessor_carries_the_causal_event_tables() {
+        for table in CAUSAL_EVENT_TABLES {
+            for source in &SOURCES {
+                assert!(
+                    !carries(source.marker, table),
+                    "{table} came with the causal event layout, after every predecessor"
+                );
+            }
+            assert!(
+                carries(CURRENT_MARKER, table),
+                "the current layout holds {table}"
+            );
+        }
     }
 
     #[test]

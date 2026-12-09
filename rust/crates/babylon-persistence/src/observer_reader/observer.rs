@@ -1146,6 +1146,7 @@ pub(crate) fn confine_authority(
     let rows = client
         .query(HELD_SQL, &[])
         .map_err(|_| ObserverEconomyError::Database)?;
+    let observer_views = observer_role_views();
     let mut held = BTreeSet::new();
     for row in rows {
         let relation: String = row
@@ -1158,19 +1159,7 @@ pub(crate) fn confine_authority(
             .try_get(2)
             .map_err(|_| ObserverEconomyError::Authority)?;
         let allowed = match visibility {
-            ObserverVisibility::FullObserver => {
-                matches!(
-                    relation.as_str(),
-                    "public.v_observer_economy_foundation_v1"
-                        | "public.v_observer_county_economy_v1"
-                        | "public.v_material_campaign_identity_v2"
-                        | "public.v_observer_material_state_v1"
-                        | "public.v_observer_material_foundation_v1"
-                        | "public.v_committed_tick_status_v1"
-                ) || crate::money_journal::VIEWS.contains(&relation.as_str())
-                    || crate::observer_tick_components::OBSERVER_TICK_COMPONENT_VIEWS
-                        .contains(&relation.as_str())
-            }
+            ObserverVisibility::FullObserver => observer_views.contains(&relation.as_str()),
             ObserverVisibility::KnownPreview => matches!(
                 relation.as_str(),
                 "public.v_observer_economy_foundation_v1"
@@ -1296,6 +1285,7 @@ pub(crate) fn observer_role_views() -> Vec<&'static str> {
     ];
     views.extend(crate::observer_tick_components::OBSERVER_TICK_COMPONENT_VIEWS);
     views.extend(crate::money_journal::VIEWS);
+    views.extend(crate::causal_events::VIEWS);
     views
 }
 

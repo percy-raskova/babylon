@@ -99,6 +99,17 @@ impl CityPdRegister {
             )
             .map_err(|_| CityPdRegisterError::Decision)?,
         );
+        if let Some(record) = &self.state_tree {
+            self.state_tree = Some(
+                super::state_tree_turn::state_tree_turn(
+                    &self.config,
+                    &self.state.cases,
+                    record,
+                    tick,
+                )?
+                .record,
+            );
+        }
         self.validate(catalog, material, tick, resolver)
     }
 

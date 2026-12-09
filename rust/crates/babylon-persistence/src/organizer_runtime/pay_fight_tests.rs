@@ -100,6 +100,7 @@ fn accepted(session: &Session, choice: OrganizerChoice) -> OrganizerCommitment {
         config,
         state,
         &OrganizerCommand {
+            meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
             allocation: OrganizerAllocation::None,
             campaign_id: config.campaign_id,
             actor_id: config.controlled_actor_id,

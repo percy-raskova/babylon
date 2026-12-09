@@ -323,6 +323,7 @@ fn assert_admitted_inputs(
     assert!(journal.periods.is_empty() && state.pending_aid.is_empty());
     assert_opening_knowledge(config, state);
     let command = |choice, nonce| OrganizerCommand {
+        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
         allocation: if choice == OrganizerChoice::Collect {
             OrganizerAllocation::Collection {
                 target_cash_micros: config

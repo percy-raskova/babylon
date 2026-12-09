@@ -668,6 +668,7 @@ pub(crate) fn mandate(routed: bool) -> AidMandate {
 
 pub(crate) fn config() -> OrganizerConfig {
     OrganizerConfig {
+        organization: None,
         strike: None,
         hearing: None,
         review: None,
@@ -894,6 +895,7 @@ pub(crate) fn commitment(session: &Session, choice: OrganizerChoice) -> Organize
         config,
         state,
         &OrganizerCommand {
+            meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
             allocation: if choice == OrganizerChoice::Collect {
                 OrganizerAllocation::Collection {
                     target_cash_micros: config

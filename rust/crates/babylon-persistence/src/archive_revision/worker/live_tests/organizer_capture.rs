@@ -302,6 +302,7 @@ fn committed_organizer_periods(
         .expect("the fixture snapshot builds");
     runtime
         .submit_organizer_command(&OrganizerCommand {
+            meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
             allocation: OrganizerAllocation::None,
             campaign_id: *campaign.canonical_bytes(),
             actor_id: snapshot.view.actor_id,

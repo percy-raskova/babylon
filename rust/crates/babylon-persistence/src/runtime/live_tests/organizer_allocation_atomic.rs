@@ -752,6 +752,7 @@ fn original(
     allocation: OrganizerAllocation,
 ) -> OrganizerCommand {
     OrganizerCommand {
+        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
         campaign_id: *campaign.canonical_bytes(),
         actor_id: snapshot.view.actor_id,
         authority_id: snapshot.view.authority_id,

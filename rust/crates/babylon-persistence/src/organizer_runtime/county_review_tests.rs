@@ -42,6 +42,7 @@ pub(crate) fn session(name: &str, opponent: NationalOpponent) -> Session {
 fn command(session: &Session, choice: OrganizerChoice) -> OrganizerCommand {
     let config = session.material().organizer_config().expect("organizer");
     OrganizerCommand {
+        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
         allocation: OrganizerAllocation::None,
         campaign_id: config.campaign_id,
         actor_id: config.controlled_actor_id,

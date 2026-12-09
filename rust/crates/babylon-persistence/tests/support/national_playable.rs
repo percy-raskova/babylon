@@ -302,6 +302,7 @@ impl Session {
         nonce: [u8; 16],
     ) -> (Option<OrganizerCommitment>, OrganizerPreview) {
         let command = OrganizerCommand {
+            meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
             allocation: if choice == OrganizerChoice::Collect {
                 OrganizerAllocation::Collection {
                     target_cash_micros: snapshot
@@ -669,6 +670,7 @@ fn standing_pause_nonce_probe_is_a_distinct_valid_control() {
 #[test]
 fn standing_control_submission_retains_exact_command_envelope() {
     let command = OrganizerCommand {
+        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
         allocation: OrganizerAllocation::None,
         campaign_id: [1; 16],
         actor_id: 101,

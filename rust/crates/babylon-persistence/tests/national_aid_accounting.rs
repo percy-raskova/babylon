@@ -32,6 +32,7 @@ fn witness() -> (OrganizerSnapshot, OrganizerPreview, OrganizerCommitment) {
         .expect("the fixture holds the searched element")
         .coordination_hours = 5;
     let command = babylon_practice_contract::OrganizerCommand {
+        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
         allocation: OrganizerAllocation::Aid {
             food_quantity: 1,
             cash_micros: 0,

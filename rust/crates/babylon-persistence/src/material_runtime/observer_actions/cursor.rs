@@ -56,6 +56,7 @@ pub(in crate::material_runtime) fn reconstruct(
             continue;
         }
         let command = OrganizerCommand {
+            meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
             allocation,
             campaign_id: config.campaign_id,
             actor_id: config.controlled_actor_id,

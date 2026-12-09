@@ -2670,6 +2670,7 @@ mod tests {
             preview.period = view.period;
             let commitment = OrganizerCommitment {
                 command: OrganizerCommand {
+                    meeting: babylon_persistence::runtime_session::OrganizerMeetingOrder::default(),
                     allocation: OrganizerAllocation::None,
                     campaign_id: [3; 16],
                     actor_id: view.actor_id,
@@ -2808,6 +2809,7 @@ mod tests {
 
     fn view() -> OrganizerView {
         OrganizerView {
+            meeting: None,
             period: 5,
             actor_id: 90,
             authority_id: [1; 16],
@@ -3161,6 +3163,7 @@ mod tests {
         practice.standing_work = false;
         practice.hours_spent = 0;
         let command = OrganizerCommand {
+            meeting: babylon_persistence::runtime_session::OrganizerMeetingOrder::default(),
             allocation: OrganizerAllocation::Collection {
                 target_cash_micros: 400_000,
             },

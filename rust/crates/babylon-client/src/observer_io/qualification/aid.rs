@@ -389,6 +389,7 @@ mod tests {
         session.ready(0, None);
         session.duration = Some(snapshot.duration);
         let command = OrganizerCommand {
+            meeting: babylon_persistence::runtime_session::OrganizerMeetingOrder::default(),
             allocation: OrganizerAllocation::Aid {
                 food_quantity: 1,
                 cash_micros: 0,

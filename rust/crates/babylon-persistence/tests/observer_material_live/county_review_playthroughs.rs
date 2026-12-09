@@ -387,6 +387,7 @@ fn build_command(
     nonce: [u8; 16],
 ) -> OrganizerCommand {
     OrganizerCommand {
+        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
         allocation,
         campaign_id: *campaign().canonical_bytes(),
         actor_id: snapshot.view.actor_id,

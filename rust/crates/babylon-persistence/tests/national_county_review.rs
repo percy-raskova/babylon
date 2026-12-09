@@ -317,6 +317,7 @@ fn the_first_session_is_held_and_the_snapshot_shows_only_the_position_the_organi
         .key;
     let config = session.material().organizer_config().expect("organizer");
     let command = OrganizerCommand {
+        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
         allocation: OrganizerAllocation::None,
         campaign_id: config.campaign_id,
         actor_id: config.controlled_actor_id,

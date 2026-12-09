@@ -728,6 +728,7 @@ pub(super) mod tests {
         let (_directory, mut audit, mut session, mut status) = source();
         let commitment = OrganizerCommitment {
             command: OrganizerCommand {
+                meeting: babylon_persistence::runtime_session::OrganizerMeetingOrder::default(),
                 allocation: OrganizerAllocation::None,
                 campaign_id: *session.campaign.canonical_bytes(),
                 actor_id: status.view.actor_id,

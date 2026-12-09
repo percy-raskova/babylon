@@ -30,6 +30,7 @@ use babylon_kernel::replay::ReplaySessionId;
 
 pub(crate) fn config() -> OrganizerConfig {
     OrganizerConfig {
+        organization: None,
         strike: None,
         hearing: None,
         review: None,
@@ -100,6 +101,7 @@ pub(crate) fn command(
     choice: OrganizerChoice,
 ) -> OrganizerCommand {
     OrganizerCommand {
+        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
         allocation: if choice == OrganizerChoice::Collect {
             OrganizerAllocation::Collection {
                 target_cash_micros: config

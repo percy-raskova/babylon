@@ -886,6 +886,50 @@ fn admit_agenda<'items>(
     Ok((agenda, needed))
 }
 
+/// The organization's act of one choice on one agenda item, as [`hold_meeting`] writes it.
+///
+/// The act sits in the Build organization / Organization cell with no practice. Its causes are
+/// the item's liberal-act outcome (`act_event`) and the meeting's decision. It writes `struggled`
+/// or `let_slide` and costs `hours` organizer hours.
+#[must_use]
+pub fn meeting_choice_event(
+    organization: u64,
+    act_event: EventId,
+    decision_digest: [u8; 32],
+    choice: MeetingChoice,
+    hours: u64,
+    period: u64,
+    ordinal: u32,
+) -> CausalEvent {
+    let write = match choice {
+        MeetingChoice::Struggle => STRUGGLED_WRITE,
+        MeetingChoice::LetSlide => LET_SLIDE_WRITE,
+    };
+    CausalEvent {
+        kind: EventKind::Act,
+        actor: Some(EventActor::Organization(organization)),
+        cell: Some(GridCell {
+            row: GridCell::ROW_BUILD_ORGANIZATION,
+            column: GridCell::COLUMN_ORGANIZATION,
+        }),
+        practice: None,
+        target: None,
+        site: None,
+        causes: vec![
+            EventCause::Event(act_event),
+            EventCause::Decision(decision_digest),
+        ],
+        draws: Vec::new(),
+        writes: vec![write.to_owned()],
+        cost: EventCost {
+            hours,
+            money_micros: 0,
+        },
+        period,
+        ordinal,
+    }
+}
+
 /// Hold the meeting: apply one choice to each agenda item.
 ///
 /// Each item's choice is an act of the organization in the Build organization / Organization
@@ -917,8 +961,8 @@ pub fn hold_meeting(
         if index > 0 {
             ordinal = ordinal.checked_add(1).ok_or(MeetingError::Arithmetic)?;
         }
-        let (hours, write) = match choice {
-            MeetingChoice::Struggle => (terms.struggle_hours_per_item, STRUGGLED_WRITE),
+        let hours = match choice {
+            MeetingChoice::Struggle => terms.struggle_hours_per_item,
             MeetingChoice::LetSlide => {
                 let count = next_record.with_slide(key.member, key.evidence)?;
                 slid_counts.insert(key.member, count);
@@ -932,32 +976,18 @@ pub fn hold_meeting(
                     }
                     LiberalActKind::SkippedAssignedWork => {}
                 }
-                (0, LET_SLIDE_WRITE)
+                0
             }
         };
-        events.push(CausalEvent {
-            kind: EventKind::Act,
-            actor: Some(EventActor::Organization(roster.organization())),
-            cell: Some(GridCell {
-                row: GridCell::ROW_BUILD_ORGANIZATION,
-                column: GridCell::COLUMN_ORGANIZATION,
-            }),
-            practice: None,
-            target: None,
-            site: None,
-            causes: vec![
-                EventCause::Event(item.act_event),
-                EventCause::Decision(sitting.decision_digest),
-            ],
-            draws: Vec::new(),
-            writes: vec![write.to_owned()],
-            cost: EventCost {
-                hours,
-                money_micros: 0,
-            },
-            period: sitting.period,
+        events.push(meeting_choice_event(
+            roster.organization(),
+            item.act_event,
+            sitting.decision_digest,
+            choice,
+            hours,
+            sitting.period,
             ordinal,
-        });
+        ));
     }
     let split_pressures = slid_counts
         .into_iter()

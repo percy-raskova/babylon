@@ -346,6 +346,9 @@ pub(super) fn remaining_after_uses(
     for row in &mut remaining.participants {
         row.commitments.retain(|p| p.hours > 0);
     }
+    // The remainder is a detached allocation view, not a campaign: the organizer's body may have
+    // no promised hour left, so it cannot open a roster and carries no organization terms.
+    remaining.organization = None;
     super::validate_organizer_config(&remaining)?;
     Ok((remaining, supply))
 }

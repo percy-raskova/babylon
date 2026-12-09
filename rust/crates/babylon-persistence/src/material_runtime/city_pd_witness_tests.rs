@@ -172,6 +172,7 @@ fn alternate_reader_register(foundation: &MaterialRuntimeFoundation) -> Material
 
 fn opening_command(config: &OrganizerConfig, choice: OrganizerChoice) -> OrganizerCommand {
     OrganizerCommand {
+        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
         allocation: OrganizerAllocation::None,
         campaign_id: config.campaign_id,
         actor_id: config.controlled_actor_id,

@@ -45,6 +45,7 @@ fn command(
         .organizer_snapshot()
         .expect("the fixture snapshot builds");
     OrganizerCommand {
+        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
         allocation: OrganizerAllocation::None,
         campaign_id: *runtime.campaign_id().canonical_bytes(),
         actor_id: snapshot.view.actor_id,

@@ -5221,6 +5221,7 @@ pub(crate) mod tests {
         let client = OrganizerClient {
             draft: Some(draft.clone()),
             view: Some(OrganizerView {
+                meeting: None,
                 period: 0,
                 actor_id: 90,
                 authority_id: [1; 16],

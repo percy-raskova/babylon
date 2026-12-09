@@ -577,6 +577,7 @@ impl OrganizerClient {
             OrganizerAllocation::None
         };
         Some(OrganizerCommand {
+            meeting: babylon_persistence::runtime_session::OrganizerMeetingOrder::default(),
             allocation,
             campaign_id: *session.campaign.as_uuid().as_bytes(),
             actor_id: view.actor_id,

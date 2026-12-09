@@ -7,7 +7,8 @@
 //! receipts only. A household with no pay owes no dues. No rule here writes a membership for a
 //! household: [`apply_decisions`] only carries out the decisions the households made.
 //!
-//! This module is a pure value. Neither the tick nor persistence reads it yet.
+//! This module is a pure value. The organizer's period resolution weighs each invitation and each
+//! membership with these rules.
 use std::collections::BTreeSet;
 use std::fmt::{Display, Formatter, Result as FmtResult};
 
@@ -320,25 +321,38 @@ pub fn apply_decisions(
         };
         let this_ordinal = ordinal.ok_or(MembershipError::Overflow)?;
         ordinal = this_ordinal.checked_add(1);
-        events.push(CausalEvent {
-            kind: EventKind::Outcome,
-            actor: None,
-            cell: None,
-            practice: None,
-            target: None,
-            site: None,
-            causes: vec![
-                EventCause::Event(change.prompted_by),
-                EventCause::Decision(change.decision_receipt),
-            ],
-            draws: Vec::new(),
-            writes: vec![write.to_owned()],
-            cost: EventCost::default(),
-            period,
-            ordinal: this_ordinal,
-        });
+        events.push(membership_change_event(change, write, period, this_ordinal));
     }
     Ok((next, events))
+}
+
+/// The outcome of one household's join (`organization_member_joined`) or leave
+/// (`organization_member_left`), as [`apply_decisions`] writes it: no actor, caused by the
+/// change's `prompted_by` event and its `decision_receipt`.
+#[must_use]
+pub fn membership_change_event(
+    change: &MembershipChange,
+    write: &str,
+    period: u64,
+    ordinal: u32,
+) -> CausalEvent {
+    CausalEvent {
+        kind: EventKind::Outcome,
+        actor: None,
+        cell: None,
+        practice: None,
+        target: None,
+        site: None,
+        causes: vec![
+            EventCause::Event(change.prompted_by),
+            EventCause::Decision(change.decision_receipt),
+        ],
+        draws: Vec::new(),
+        writes: vec![write.to_owned()],
+        cost: EventCost::default(),
+        period,
+        ordinal,
+    }
 }
 
 fn validate_standing(standing: &HouseholdStanding) -> Result<(), MembershipError> {

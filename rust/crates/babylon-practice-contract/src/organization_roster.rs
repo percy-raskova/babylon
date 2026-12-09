@@ -6,7 +6,8 @@
 //! a county review position), not one it counts. The roster records which commitments, receipts
 //! and public records name each member, which is what a State file can know of that member.
 //!
-//! This module is a pure value. Neither the tick nor persistence reads it yet.
+//! This module is a pure value. The organizer's saved state carries the roster in its
+//! organization book.
 use std::collections::btree_map::Entry;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -393,6 +394,15 @@ pub fn opening_organization_roster(
     if opening.period != 0 {
         return Err(OrganizationRosterError::NotOpening);
     }
+    opening_roster_of(config, hours_cap)
+}
+
+/// The opening roster of a config, without validating the config: the config's own validation
+/// and the opening state's construction read the roster through this.
+pub(crate) fn opening_roster_of(
+    config: &OrganizerConfig,
+    hours_cap: u64,
+) -> Result<OrganizationRoster, OrganizationRosterError> {
     let OrganizerTimeBindingMode::Household { bindings } = &config.time_binding else {
         return Err(OrganizationRosterError::NoHouseholdIdentity);
     };
@@ -418,7 +428,7 @@ pub fn opening_organization_roster(
     let member = OrganizationMember::new(
         organization,
         binding.principal_id,
-        opening.period,
+        0,
         MemberRole::Organizer,
         organizer_body.available_hours,
     );

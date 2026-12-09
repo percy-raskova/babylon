@@ -199,3 +199,47 @@ fn a_decision_body_is_the_json_of_its_record() {
     .expect("a plain record serializes");
     assert_eq!(decision, order_body(), "the body is the record's JSON");
 }
+
+#[test]
+fn a_period_may_cite_an_event_an_earlier_period_recorded() {
+    let called = act(4, 0);
+    let later = outcome(called.event_id(), 6, 0);
+    assert_eq!(
+        PeriodEvents::try_new(6, vec![later.clone()], vec![]),
+        Err(PeriodEventsError::Event(EventError::UnknownCause(
+            called.event_id()
+        ))),
+        "a period checked on its own knows no earlier event"
+    );
+    let record = PeriodEvents::try_new_citing(6, [called.event_id()], vec![later.clone()], vec![])
+        .expect("an outcome of an act an earlier period recorded");
+    assert_eq!(
+        record.events(),
+        std::slice::from_ref(&later),
+        "the outcome is kept"
+    );
+    assert_eq!(
+        record.earlier_causes(),
+        [called.event_id()],
+        "the record names the earlier event it cites, for the commit to check"
+    );
+    let own = act(6, 0);
+    let unused = PeriodEvents::try_new_citing(
+        6,
+        [called.event_id()],
+        vec![own.clone(), outcome(own.event_id(), 6, 1)],
+        vec![order_body()],
+    )
+    .expect("a period that cites only its own events");
+    assert!(
+        unused.earlier_causes().is_empty(),
+        "an earlier event no cause names is not kept"
+    );
+    assert_eq!(
+        PeriodEvents::try_new_citing(6, [act(4, 1).event_id()], vec![later], vec![]),
+        Err(PeriodEventsError::Event(EventError::UnknownCause(
+            called.event_id()
+        ))),
+        "only the earlier events given may be cited"
+    );
+}

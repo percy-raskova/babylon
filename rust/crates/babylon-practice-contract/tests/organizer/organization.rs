@@ -15,6 +15,7 @@ use babylon_practice_contract::{
 };
 
 use super::aid;
+use super::hearing;
 use super::support;
 
 const ORGANIZATION: u64 = 101;
@@ -963,4 +964,57 @@ fn a_period_cannot_meet_twice_and_a_campaign_without_terms_is_left_alone() {
     .expect("a campaign without terms resolves");
     assert_eq!(unchanged, practice);
     assert!(unchanged.journal.meeting.is_none());
+}
+
+#[test]
+fn a_hearing_invitation_invites_the_claimants_and_the_partners_households() {
+    use babylon_practice_contract::{OrganizerHearingMandate, OrganizerHearingOffer};
+    let mut config = hearing::config(
+        OrganizerHearingMandate::EitherProceduralOffer,
+        OrganizerHearingMandate::Settle(OrganizerHearingOffer::JointMinutes),
+    );
+    config.organization = Some(terms());
+    let opening = practice_contract::initial_organizer_state(&config).expect("opens");
+    let accepted = practice_contract::admit_organizer(
+        &config,
+        &opening,
+        &support::command(
+            &config,
+            &opening,
+            OrganizerChoice::InviteToHearing(OrganizerHearingOffer::JointMinutes),
+        ),
+    )
+    .expect("the hearing invitation is admitted for the hearing's period");
+    let mut journal = OrganizerPeriodJournal::empty();
+    let first = period(
+        &config,
+        &opening,
+        &mut journal,
+        Some(&accepted),
+        &resources(&config, 1),
+        &[],
+    );
+    let issued = first
+        .journal
+        .receipts
+        .iter()
+        .find(|row| row.outcome == OrganizerOutcome::HearingInvitationIssued)
+        .expect("the invitation was issued");
+    let invited: Vec<_> = first
+        .journal
+        .meeting
+        .as_ref()
+        .expect("met")
+        .invitations
+        .iter()
+        .map(|row| (row.household, row.reached_by))
+        .collect();
+    assert_eq!(
+        invited,
+        vec![
+            (household(204), issued.receipt_id),
+            (household(206), issued.receipt_id)
+        ],
+        "the partner's body and the claimants' body are the households the hearing reached"
+    );
 }

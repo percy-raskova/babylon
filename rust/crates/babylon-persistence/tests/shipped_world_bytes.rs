@@ -19,8 +19,9 @@ const CATALOG_DIGEST: &str = "76056c10d5496cbd6f81cd976c55227bc3e8d6acbbc6603cc2
 const FOUNDATION_DIGEST: &str = "e0f19783e01d5b5a5ed897324ecc05d9fab253dff9fd05552abc8522d90b56db";
 const CAMPAIGN_CATALOG_DIGEST: &str =
     "f4874970ee1742a0caa8dddfd82a52d5485643856a8d852a8ad35c91f3e2bd2a";
+// The campaign's City PD opens holding the State's tree (ADR344 R3), so its register frame carries the tree.
 const CAMPAIGN_FOUNDATION_DIGEST: &str =
-    "3d6b120871e3243ef9db49859016d4d4da76117c85814ea0f95069a8401423e0";
+    "3bf017771608a3db41f4ce1ddfc39d5f172df67e5c5da8279ca4cef662c1d899";
 const COUNTY_REVIEW_CONFIG_DIGEST: &str =
     "a7bdd3748e0d465f9108f49fea7e27c9db6158e44dc8d402a8a1c9707e4304f7";
 const CITY_PD_CONFIG_DIGEST: &str =

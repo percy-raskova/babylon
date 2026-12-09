@@ -17,7 +17,7 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdOutcome,
-    CityPdReceipt, StateTreeRecord, CITY_PD_MAX_ROWS,
+    CityPdReceipt, PerceivedThreat, StateTreeMemory, StateTreeRecord, CITY_PD_MAX_ROWS,
 };
 
 use crate::state_opponent::{self, CityPdState};
@@ -111,6 +111,21 @@ impl CityPdRegister {
             );
         }
         self.validate(catalog, material, tick, resolver)
+    }
+
+    /// The register with the State's tree as the campaign opens (ADR344 R3): the root held, and the
+    /// threat its opening file documents remembered as the threat at that adoption, so the opening's own
+    /// case is not growth.
+    #[must_use]
+    pub fn with_state_tree(mut self) -> Self {
+        let threat = PerceivedThreat::from_city_pd(&self.state.cases, 0, 0);
+        self.state_tree = Some(StateTreeRecord {
+            holding: babylon_practice_contract::state_tree_opening_holding(
+                &babylon_practice_contract::state_tree_catalog(),
+            ),
+            memory: StateTreeMemory::after_adoption(threat, 0),
+        });
+        self
     }
 
     /// Construct a real period-zero decision from the captured notice and cash.

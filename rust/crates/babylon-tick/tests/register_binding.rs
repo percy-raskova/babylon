@@ -662,14 +662,16 @@ fn historical_purpose_decode_retains_organizer_binding_refusal() {
     );
 }
 
+use babylon_practice_contract::{StateTreeMemory, StateTreeRecord};
+
 #[test]
 fn a_city_pd_register_with_the_state_tree_reads_back_and_changes_the_digest() {
     let fixture = fixture();
     let catalog = babylon_practice_contract::state_tree_catalog();
     let mut with_tree = fixture.city_pd.clone();
-    with_tree.state_tree = Some(babylon_practice_contract::StateTreeRecord {
+    with_tree.state_tree = Some(StateTreeRecord {
         holding: babylon_practice_contract::state_tree_opening_holding(&catalog),
-        memory: babylon_practice_contract::StateTreeMemory::default(),
+        memory: StateTreeMemory::default(),
     });
     let public = fixture.public(&fixture.catalog);
     let without = public

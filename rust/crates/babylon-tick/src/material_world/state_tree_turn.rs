@@ -212,4 +212,19 @@ mod tests {
         );
         assert!(turn.record.holding.is_empty());
     }
+
+    #[test]
+    fn the_opening_file_is_not_growth() {
+        let cases = open_cases(1);
+        let opening = StateTreeRecord {
+            memory: StateTreeMemory::after_adoption(PerceivedThreat::from_city_pd(&cases, 0, 0), 0),
+            ..opening()
+        };
+        let turn = state_tree_turn(&config(3529), &cases, &opening, 1).expect("a turn");
+        assert_eq!(
+            turn.decision,
+            StateAdoptionDecision::Hold(StateHoldReason::ThreatNotGrown),
+            "the case the campaign opens with does not advance the tree"
+        );
+    }
 }

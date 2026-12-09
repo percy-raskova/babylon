@@ -2,15 +2,17 @@
 //!
 //! An act is a kind of event, and every actor writes acts through the same
 //! schema. Each event names its causes, so the record forms a directed acyclic
-//! graph of acts and outcomes. This module is an in-memory projection only: it
-//! persists nothing and registers no wire schema.
+//! graph of acts and outcomes. The period commit stores each event's canonical
+//! JSON as it is, so stored identities reproduce on read.
 
 mod adapters;
 mod log;
+mod period;
 mod types;
 mod wire;
 
 pub use adapters::*;
 pub(crate) use log::validate_shape;
 pub use log::*;
+pub use period::*;
 pub use types::*;

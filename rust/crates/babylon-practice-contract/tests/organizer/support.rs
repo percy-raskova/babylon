@@ -1,6 +1,7 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use babylon_practice_contract::OrganizerAllocation;
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::OrganizerPeriodJournal;
 use babylon_practice_contract::OrganizerPeriodJournalEntries;
 use babylon_practice_contract::ResolvedOrganizerPeriod;
@@ -101,7 +102,7 @@ pub(crate) fn command(
     choice: OrganizerChoice,
 ) -> OrganizerCommand {
     OrganizerCommand {
-        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
+        meeting: OrganizerMeetingOrder::default(),
         allocation: if choice == OrganizerChoice::Collect {
             OrganizerAllocation::Collection {
                 target_cash_micros: config

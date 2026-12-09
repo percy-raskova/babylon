@@ -12,6 +12,7 @@ use babylon_persistence::runtime_session::{
     RUNTIME_SESSION_PROTOCOL_VERSION,
 };
 use babylon_practice_contract::OrganizerAllocation;
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::OrganizerPeriodJournalEntries;
 
 use postgres::{Config, NoTls};
@@ -302,7 +303,7 @@ impl Session {
         nonce: [u8; 16],
     ) -> (Option<OrganizerCommitment>, OrganizerPreview) {
         let command = OrganizerCommand {
-            meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
+            meeting: OrganizerMeetingOrder::default(),
             allocation: if choice == OrganizerChoice::Collect {
                 OrganizerAllocation::Collection {
                     target_cash_micros: snapshot

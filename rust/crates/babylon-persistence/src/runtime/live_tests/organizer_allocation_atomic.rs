@@ -24,6 +24,7 @@ use babylon_material_circuit::{
 };
 use babylon_material_circuit::{HouseholdTimeAccounting, HouseholdTimeBook, HouseholdTimeReceipt};
 use babylon_practice_contract::OrderedPracticeActionBatch;
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::OrganizerReceipt;
 use babylon_practice_contract::{
     OrganizerAidBinding, OrganizerConfig, OrganizerObservation, OrganizerPartnerFacts,
@@ -752,7 +753,7 @@ fn original(
     allocation: OrganizerAllocation,
 ) -> OrganizerCommand {
     OrganizerCommand {
-        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
+        meeting: OrganizerMeetingOrder::default(),
         campaign_id: *campaign.canonical_bytes(),
         actor_id: snapshot.view.actor_id,
         authority_id: snapshot.view.authority_id,

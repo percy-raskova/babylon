@@ -1692,6 +1692,7 @@ fn collection_history(client: &OrganizerClient, view: &OrganizerView, period: u6
 #[cfg(test)]
 mod tests {
     use super::*;
+    use babylon_persistence::runtime_session::OrganizerMeetingOrder;
 
     fn aftermath(client: &OrganizerClient, view: &OrganizerView, period: u64) -> String {
         dispatch_practices(
@@ -2670,7 +2671,7 @@ mod tests {
             preview.period = view.period;
             let commitment = OrganizerCommitment {
                 command: OrganizerCommand {
-                    meeting: babylon_persistence::runtime_session::OrganizerMeetingOrder::default(),
+                    meeting: OrganizerMeetingOrder::default(),
                     allocation: OrganizerAllocation::None,
                     campaign_id: [3; 16],
                     actor_id: view.actor_id,

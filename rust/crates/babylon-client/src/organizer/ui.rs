@@ -5204,11 +5204,8 @@ pub(crate) mod tests {
         requests.0.push(event.target);
     }
 
-    pub(super) fn organizer_navigation() -> (App, Entity, OrganizerDraft) {
-        let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(927)));
-        session.phase = SessionPhase::Ready;
-        session.organizer_enabled = true;
-        let draft = OrganizerDraft {
+    fn navigation_draft() -> OrganizerDraft {
+        OrganizerDraft {
             aid_allocation: OrganizerAllocation::None,
             collection_allocation: OrganizerAllocation::None,
             workplace_id: 91,
@@ -5217,7 +5214,14 @@ pub(crate) mod tests {
                 .expect("the authored input admits the derived value"),
             references: Vec::new(),
             selected_reference: None,
-        };
+        }
+    }
+
+    pub(super) fn organizer_navigation() -> (App, Entity, OrganizerDraft) {
+        let mut session = ObserverSession::new(CampaignId::from_uuid(Uuid::from_u128(927)));
+        session.phase = SessionPhase::Ready;
+        session.organizer_enabled = true;
+        let draft = navigation_draft();
         let client = OrganizerClient {
             draft: Some(draft.clone()),
             view: Some(OrganizerView {

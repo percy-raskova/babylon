@@ -46,6 +46,7 @@ use babylon_practice_contract::OrganizerCommitment;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerContribution;
 use babylon_practice_contract::OrganizerInquiry;
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::OrganizerParticipant;
 use babylon_practice_contract::OrganizerPartner;
 use babylon_practice_contract::OrganizerPartnerPolicy;
@@ -419,7 +420,7 @@ fn commitment(session: &Session, choice: OrganizerChoice) -> OrganizerCommitment
         config,
         state,
         &OrganizerCommand {
-            meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
+            meeting: OrganizerMeetingOrder::default(),
             allocation: OrganizerAllocation::None,
             campaign_id: config.campaign_id,
             actor_id: config.controlled_actor_id,

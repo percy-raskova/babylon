@@ -3,6 +3,7 @@
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::{
     Band, ContactOutcome, CountyReviewConfig, CountyReviewCrew, CountyReviewGroup, GroupKind,
     OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerOutcome,
@@ -42,7 +43,7 @@ pub(crate) fn session(name: &str, opponent: NationalOpponent) -> Session {
 fn command(session: &Session, choice: OrganizerChoice) -> OrganizerCommand {
     let config = session.material().organizer_config().expect("organizer");
     OrganizerCommand {
-        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
+        meeting: OrganizerMeetingOrder::default(),
         allocation: OrganizerAllocation::None,
         campaign_id: config.campaign_id,
         actor_id: config.controlled_actor_id,

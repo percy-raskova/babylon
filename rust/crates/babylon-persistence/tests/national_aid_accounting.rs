@@ -6,6 +6,7 @@ use babylon_persistence::runtime_session::{
 };
 use babylon_practice_contract::OrganizerAllocation;
 
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::OrganizerRefusal;
 use sha2::{Digest, Sha256};
 
@@ -32,7 +33,7 @@ fn witness() -> (OrganizerSnapshot, OrganizerPreview, OrganizerCommitment) {
         .expect("the fixture holds the searched element")
         .coordination_hours = 5;
     let command = babylon_practice_contract::OrganizerCommand {
-        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
+        meeting: OrganizerMeetingOrder::default(),
         allocation: OrganizerAllocation::Aid {
             food_quantity: 1,
             cash_micros: 0,

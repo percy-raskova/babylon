@@ -1,6 +1,7 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::super::MaterialRuntimeError;
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::{
     OrganizerAllocation, OrganizerPeriodJournalEntries, OrganizerReceipt,
 };
@@ -56,7 +57,7 @@ pub(in crate::material_runtime) fn reconstruct(
             continue;
         }
         let command = OrganizerCommand {
-            meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
+            meeting: OrganizerMeetingOrder::default(),
             allocation,
             campaign_id: config.campaign_id,
             actor_id: config.controlled_actor_id,

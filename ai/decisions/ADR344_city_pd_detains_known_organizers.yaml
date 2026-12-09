@@ -1,0 +1,66 @@
+ADR344_city_pd_detains_known_organizers:
+  status: accepted
+  date: '2026-12-09'
+  title: City PD may detain the best-documented participant of a known organization, and the State's tree advances by budget and documented threat
+  issue: PER-385
+  authority: Director approval by decision card on 2026-12-09 05:11Z ("Approve all three as recommended") of the design https://claude.ai/artifact/1r3p2RAPfzxPnYLErmeiZD
+  evidence_class: Designed
+  context: |
+    ADR341 welcomed State repression aimed at the best-connected people for the
+    v1 demo, and the first-playable plan (2026-12-07) puts it on milestone 4's
+    critical path. ADR291 approved City PD for one act only, the overt
+    OBSERVE_PUBLIC_ACTIVITY visit, and adds "no arrest, coercion, seizure ...
+    or automatic relationship change". Article VIII asks for the Director's
+    ruling and a recording ADR before a new governed political act. The
+    Director's 2026-12-08 ruling Q3 set perceived threat as what City PD has
+    documented.
+  decision: |
+    R1. Approve DETAIN_KNOWN_ORGANIZER for City PD. It is paid like the visit,
+    from the agency account and its investigator's attendance, at a higher
+    Designed cost; with no funds or hours it does nothing. It may target only a
+    participant of an organization that the agency's own case file already
+    documents. Among documented participants it picks the one its file links to
+    the most documented ties (contacts, commitments, public activities). A
+    detained participant gives the organization no hours for the detention's
+    length; commitments they hold lapse; agreements where they are the contact
+    are suspended, not deleted. The detention reaches the organization as an
+    agenda item at its next monthly meeting, where it may pay support (money) to
+    shorten it or absorb the loss. The act and its outcome are events with their
+    causes (ADR340); god mode shows the ranking of whom PD could have picked.
+
+    R2. A detention lasts one to three periods, drawn under Amendment AN, the
+    same for everyone. Paying support shortens it by one period.
+
+    R3. The State's tree for the first playable has six nodes in nearly a
+    straight line: observe public activity (held at the opening), detain known
+    organizers, watch the workplace (cases may open from a strike at a workplace
+    the file links to the organization), informant, fusion center, federal
+    charges. Nodes 1 to 3 are built by the first playable. Nodes 4 to 6 are
+    listed but not adoptable; each is a new political act needing its own
+    Director ruling. The State adopts its next node only when its documented
+    threat (open cases, known members, strikes in the last 13 periods) has grown
+    since its last adoption, with no weights between the counts, and it can pay
+    the node's cost and upkeep from its own budget. Nodes open acts or set tags;
+    none carries a numeric bonus.
+
+    The approval adds no heat scalar, primitive or fixed political-response
+    curve, no access to hidden edges or undisclosed player intents, and no
+    terminal outcome.
+  implementation_status: |
+    Approved. The State tree's decision rule and nodes 1 and 3 exist on a local
+    branch (PER-387); the detention act, its agenda item and its wiring into
+    City PD's period on the tick are to be built.
+  contract_disposition: |
+    Update the active schema and conformance contracts with the implementation,
+    as ADR291 requires for City PD. Intentional baseline changes use the
+    existing ceremony, generated record and required trailer.
+  verification: |
+    Fixtures: a detention targets only documented participants and picks the
+    best-documented; no funds or hours means no detention; detained hours are
+    zero for the drawn length; support shortens it by one; replay with the same
+    seed draws the same lengths; the State adopts only on grown threat and
+    affordable cost; nodes 4 to 6 are refused.
+  related:
+    - ADR291_first_state_opponent_observation
+    - ADR340_events_are_the_schema_agenda_items_god_mode_pages
+    - ADR341_a_playable_country_for_v1

@@ -7,14 +7,17 @@ use std::collections::HashMap;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_material_circuit::{
-    AboveRollsCause, AboveRollsOrder, Employer, GaveWay, MaterialCatalog, PayFightBook,
-    PeriodOrders, RateOrder, StaffingMemberId, StrikeCall, WithheldOrder,
+    AboveRollsCause, AboveRollsOrder, Employer, FinalDemandPrincipalId, FundPaymentOrder, GaveWay,
+    MaterialCatalog, OrganizationAccountId, PayFightBook, PeriodOrders, RateOrder,
+    StaffingMemberId, StrikeCall, StrikeFund, WithheldOrder,
 };
 use babylon_practice_contract::{
-    OrganizerConfig, OrganizerContribution, OrganizerParticipant, OrganizerPartner,
-    OrganizerPartnerPolicy, OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms,
-    OrganizerTimeBindingMode, ORGANIZER_SCHEMA_VERSION,
+    OrganizerCollectionMandate, OrganizerConfig, OrganizerContribution, OrganizerGiftConsent,
+    OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner, OrganizerPartnerPolicy,
+    OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms, OrganizerTimeBindingMode,
+    ORGANIZER_SCHEMA_VERSION,
 };
+use std::collections::BTreeSet;
 
 use super::pay_fight;
 use super::tests::agency_control;
@@ -127,6 +130,70 @@ fn the_organizations_standing_call_is_the_weighings_call_at_its_own_workplace() 
     );
 }
 
+/// The organizer with its own money account and each participant's hours bound to a household: participant 201
+/// gives its hours to the organization itself, 202 and 203 to its partners.
+fn funded_organizer() -> (OrganizerConfig, OrganizerState) {
+    let (mut config, state) = organizer(Some(terms()));
+    config.time_binding = OrganizerTimeBindingMode::Household {
+        bindings: [(201, 21), (202, 22), (203, 23)]
+            .into_iter()
+            .map(|(contributor_id, household)| OrganizerHouseholdBinding {
+                contributor_id,
+                principal_id: [household; 32],
+            })
+            .collect(),
+    };
+    config.collection = Some(OrganizerCollectionMandate {
+        mandate_id: [8; 32],
+        source_hash: [9; 32],
+        actor_id: config.controlled_actor_id,
+        contributor_id: 201,
+        household_principal_id: [21; 32],
+        organization_account_id: [96; 32],
+        social_class_target: [97; 32],
+        labor_unit_id: agency_control::unit(90).as_bytes(),
+        cash_consent: OrganizerGiftConsent::Accept,
+        initial_cash_micros: 400_000,
+        maximum_cash_micros: 400_000,
+        protected_cash_floor_micros: 0,
+        collection_hours: 2,
+    });
+    (config, state)
+}
+
+#[test]
+fn the_organizations_own_account_is_the_fund_of_its_standing_call_and_pays_its_own_households() {
+    let (config, mut state) = funded_organizer();
+    assert!(
+        pay_fight::strike_funds(&config, &state).is_empty(),
+        "no call stands, so no fund pays"
+    );
+    state.strike_call = Some(OrganizerStrikeCall {
+        asked_steps: 2,
+        called_period: 4,
+    });
+    assert_eq!(
+        pay_fight::strike_funds(&config, &state),
+        vec![StrikeFund {
+            site_id: agency_control::site(agency_control::EMPLOYER),
+            unit_id: agency_control::unit(90),
+            organization: OrganizationAccountId::from_bytes([96; 32]),
+            members: BTreeSet::from([FinalDemandPrincipalId::from_bytes([21; 32])]),
+        }],
+        "the fund is the account its collections fill; its members are the households whose people give \
+         their hours to the organization itself"
+    );
+    let (unbound, mut state) = organizer(Some(terms()));
+    state.strike_call = Some(OrganizerStrikeCall {
+        asked_steps: 2,
+        called_period: 4,
+    });
+    assert!(
+        pay_fight::strike_funds(&unbound, &state).is_empty(),
+        "an organization with no account of its own, or no household of its own, pays nobody"
+    );
+}
+
 #[test]
 fn a_won_call_ends_and_any_other_win_leaves_it_standing() {
     let (config, mut state) = organizer(Some(terms()));
@@ -197,14 +264,14 @@ fn a_close_weighs_the_call_and_the_world_keeps_the_book_and_the_next_orders() {
         "the close carries the section until it is weighed"
     );
     let outcomes = prepared
-        .weigh_pay_fight(&catalog, &[employer_call(2)], &resolver())
+        .weigh_pay_fight(&catalog, &[employer_call(2)], &[], &resolver())
         .expect("the weighings of the close");
     assert!(
         outcomes.gave_way.is_empty(),
         "nobody was out, so nobody gives way"
     );
     assert_eq!(
-        prepared.weigh_pay_fight(&catalog, &[employer_call(2)], &resolver()),
+        prepared.weigh_pay_fight(&catalog, &[employer_call(2)], &[], &resolver()),
         Err(MaterialWorldError::Wire),
         "a close is weighed once"
     );
@@ -259,10 +326,18 @@ fn the_section_reads_back_only_from_its_own_bytes() {
                 share_bps: 10_000,
             },
         ],
+        fund_payments: [21, 22]
+            .into_iter()
+            .map(|household| FundPaymentOrder {
+                organization: OrganizationAccountId::from_bytes([96; 32]),
+                household: FinalDemandPrincipalId::from_bytes([household; 32]),
+                amount: agency_control::money(1_920_000_000),
+            })
+            .collect(),
         ..PeriodOrders::none(4)
     };
     let section = PayFightRegister::try_new(PayFightBook::default(), Some(orders.clone()))
-        .expect("rates and hours withheld are the weighings' orders");
+        .expect("rates, hours withheld and strike pay are the weighings' orders");
     let bytes = pay_fight::encode(&section, 3).expect("the section's bytes");
     assert_eq!(pay_fight::decode(&bytes, 3), Ok(section.clone()));
     assert_eq!(
@@ -286,6 +361,13 @@ fn the_section_reads_back_only_from_its_own_bytes() {
         PayFightRegister::try_new(PayFightBook::default(), Some(unordered)),
         Err(MaterialWorldError::Wire)
     );
+    let mut unordered = orders.clone();
+    unordered.fund_payments.reverse();
+    assert_eq!(
+        PayFightRegister::try_new(PayFightBook::default(), Some(unordered)),
+        Err(MaterialWorldError::Wire),
+        "strike pay is in order of organization and household"
+    );
     let other = PeriodOrders {
         above_rolls: vec![AboveRollsOrder {
             member_id: member(3),
@@ -297,6 +379,6 @@ fn the_section_reads_back_only_from_its_own_bytes() {
     assert_eq!(
         PayFightRegister::try_new(PayFightBook::default(), Some(other)),
         Err(MaterialWorldError::Wire),
-        "the weighings order rates and hours withheld, nothing else"
+        "the weighings order rates, hours withheld and strike pay, nothing else"
     );
 }

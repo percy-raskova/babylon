@@ -122,6 +122,7 @@ use babylon_material_circuit::ServiceOutputReceipt;
 use babylon_material_circuit::ServicePerformanceReceipt;
 use babylon_material_circuit::StaffingMemberReceipt;
 use babylon_material_circuit::StrikeCall;
+use babylon_material_circuit::StrikeFund;
 use babylon_material_circuit::TaxReceipt;
 use babylon_material_circuit::WageAccrualReceipt;
 use babylon_material_circuit::{CompanyDistributionReceipt, DistributionReceipt};
@@ -1303,9 +1304,9 @@ impl PreparedMaterialWorld {
     }
 
     /// The pay fight's weighings of this close (ADR323), once, where the opening weighs the fight: PF7 for each
-    /// employer struck in it and PF5 for each household where one of `calls` stands. The section becomes the book
-    /// after them and the next period's orders. A call whose employer gave way ends in the organizer's record
-    /// (PF11). Returns what the weighings decided.
+    /// employer struck in it and PF5 for each household where one of `calls` stands, each of `funds` paying strike
+    /// pay to its members who stop (PF3). The section becomes the book after them and the next period's orders. A
+    /// call whose employer gave way ends in the organizer's record (PF11). Returns what the weighings decided.
     ///
     /// # Errors
     /// `Wire` where the opening does not weigh the fight or this close was weighed; `PayFight` for a refusal of
@@ -1314,6 +1315,7 @@ impl PreparedMaterialWorld {
         &mut self,
         catalog: &MaterialCatalog,
         calls: &[StrikeCall],
+        funds: &[StrikeFund],
         resolver: &StableElementResolver,
     ) -> Result<PayFightOutcomes, MaterialWorldError> {
         let (Some(receipts), Some(carried)) = (&self.pay_fight_receipts, &self.register.pay_fight)
@@ -1326,6 +1328,7 @@ impl PreparedMaterialWorld {
             &self.register.state,
             receipts,
             calls,
+            funds,
         )?;
         let mut sections = self.sections();
         if let Some((config, state, _)) = &mut sections.organizer {

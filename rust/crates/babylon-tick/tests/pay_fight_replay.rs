@@ -245,6 +245,7 @@ fn household_decides(period: u64, stoppage: Stoppage) -> HouseholdDecision {
         unit_id: organizer_aid_fixture::hours(),
         stoppage,
         cost_within_year: Currency::from_micro_units(0),
+        fund_pay: Currency::from_micro_units(0),
         year_of_ask: Currency::from_micro_units(52),
     }
 }

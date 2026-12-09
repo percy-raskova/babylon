@@ -15,21 +15,21 @@ use uuid::Uuid;
 #[path = "fixtures/national_capture.rs"]
 mod national_capture;
 
-const CATALOG_DIGEST: &str = "76056c10d5496cbd6f81cd976c55227bc3e8d6acbbc6603cc2b4fb30a87cc6bc";
-const FOUNDATION_DIGEST: &str = "e0f19783e01d5b5a5ed897324ecc05d9fab253dff9fd05552abc8522d90b56db";
+const CATALOG_DIGEST: &str = "1e0a58b7410d1897deddc745716a6b93e642a6a2c37e2910a3433202cc4c55ba";
+const FOUNDATION_DIGEST: &str = "93830b6438746531ac00ecbf57da5af26a20cc20805eaf7f3c9a13433904abf9";
 const CAMPAIGN_CATALOG_DIGEST: &str =
-    "f4874970ee1742a0caa8dddfd82a52d5485643856a8d852a8ad35c91f3e2bd2a";
+    "990405882eeba1c6a94d42f29f16b42a6785f1ac6b95b62ffbc2076a126397e1";
 // The campaign's City PD opens holding the State's tree (ADR344 R3), so its register frame carries the tree.
 const CAMPAIGN_FOUNDATION_DIGEST: &str =
-    "3bf017771608a3db41f4ce1ddfc39d5f172df67e5c5da8279ca4cef662c1d899";
+    "388f94ff0d6f0ef9e8868b6ed9118c1ec2213559ea069c2ca2f1dd6fb186c6ac";
 const COUNTY_REVIEW_CONFIG_DIGEST: &str =
-    "a7bdd3748e0d465f9108f49fea7e27c9db6158e44dc8d402a8a1c9707e4304f7";
+    "779728e812f2bd7d335cbc32388b7472bb907baaba368e884cd420d592beb2c5";
 const CITY_PD_CONFIG_DIGEST: &str =
-    "0d7d0028e23d009bacb83c014ae4659067c1b98b4b5dd3389abe8e1ca657cb4d";
+    "6ae77368e2aeba23d9f9dad80b8dbdc44e26a07623cabc545602ec338e4d4322";
 const V11_FOUNDATION_DIGEST: &str =
     "4046433a31ba861f5813e993b9a2c1731b11d553b63a7b8407bcfa38ca1b8008";
 const COMPANY_SCALE_FOUNDATION_DIGEST: &str =
-    "62e8efc50d126d692ea22b1ae3e2e083692e701f9649341f4657814b92225851";
+    "cd1cd7f46a2bc2d0a5abcabc638e9ccb0b3c7145249c64cb5a0b86eff081396d";
 
 fn foundation_digest(catalog: CapturedEconomicCatalog) -> String {
     let foundation = catalog
@@ -115,13 +115,16 @@ fn earlier_compilers_keep_their_digests() {
             let cut = text
                 .find("[city_pd]")
                 .expect("the shipped policy holds [city_pd]");
-            // What is cut holds exactly the two sections, so that a section added after them
-            // is not cut unseen.
+            // What is cut holds exactly the two sections and the organization's terms (PER-401,
+            // written after them), so that a section added after them is not cut unseen.
             let sections: Vec<&str> = text[cut..]
                 .lines()
                 .filter(|line| line.starts_with('['))
                 .collect();
-            assert_eq!(sections, ["[city_pd]", "[county_review]"]);
+            assert_eq!(
+                sections,
+                ["[city_pd]", "[county_review]", "[organizer.organization]"]
+            );
             text.truncate(cut);
         }),
         None,

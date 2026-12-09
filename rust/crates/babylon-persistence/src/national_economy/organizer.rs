@@ -10,6 +10,7 @@ use babylon_material_circuit::AidMandate;
 use babylon_material_circuit::{EmploymentTerms, PayFightWeighings};
 use babylon_practice_contract::OrganizerHearingConfig;
 use babylon_practice_contract::OrganizerObservation;
+use babylon_practice_contract::OrganizerOrganizationTerms;
 use babylon_practice_contract::OrganizerReportSharing;
 use babylon_practice_contract::OrganizerStrikeTerms;
 
@@ -174,7 +175,16 @@ pub(crate) fn assemble(
     let aid_bindings = aid_bindings(campaign, aid, &policy)?;
     let collection = collection_mandate(campaign, source.digest(), aid, &policy)?;
     let mut config = OrganizerConfig {
-        organization: None,
+        organization: d
+            .organization
+            .as_ref()
+            .map(|terms| OrganizerOrganizationTerms {
+                member_hours_cap: d.contributor_hours_cap,
+                member_assignment_hours: terms.member_assignment_hours,
+                struggle_hours_per_item: terms.struggle_hours_per_item,
+                split_threshold: terms.split_threshold,
+                dues_per_period_micros: terms.dues_per_period_micros,
+            }),
         strike: strike_terms(&policy, term),
         schema_version: ORGANIZER_SCHEMA_VERSION,
         campaign_id: campaign,

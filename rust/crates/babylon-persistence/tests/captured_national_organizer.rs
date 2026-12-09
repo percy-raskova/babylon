@@ -16,6 +16,8 @@ use babylon_persistence::identity::CampaignId;
 use babylon_persistence::material_runtime::MaterialRuntimeFoundation;
 
 use babylon_practice_contract::OrganizerConfig;
+use babylon_practice_contract::OrganizerMeetingOrder;
+use babylon_practice_contract::OrganizerPeriodJournal;
 use babylon_practice_contract::{
     OrganizerChoice, OrganizerCommand, OrganizerError, OrganizerRefusal, OrganizerTimeBindingMode,
     PracticeId,
@@ -322,8 +324,9 @@ fn assert_admitted_inputs(
         .expect("the fixture register carries organizer journal");
     assert!(journal.periods.is_empty() && state.pending_aid.is_empty());
     assert_opening_knowledge(config, state);
+    assert_opening_book(config, state, journal);
     let command = |choice, nonce| OrganizerCommand {
-        meeting: babylon_practice_contract::OrganizerMeetingOrder::default(),
+        meeting: OrganizerMeetingOrder::default(),
         allocation: if choice == OrganizerChoice::Collect {
             OrganizerAllocation::Collection {
                 target_cash_micros: config
@@ -403,6 +406,59 @@ fn assert_admitted_inputs(
         Err(OrganizerError::Refused(OrganizerRefusal::ContentChanged))
     );
     config.clone()
+}
+
+/// The campaign opens with the organization's book: the Designed terms, the organizer alone on
+/// the roster, nothing slid, nothing due and nobody invited. The stored state reads the book back.
+fn assert_opening_book(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    journal: &OrganizerPeriodJournal,
+) {
+    assert_eq!(
+        config.organization,
+        Some(babylon_practice_contract::OrganizerOrganizationTerms {
+            member_hours_cap: 8,
+            member_assignment_hours: 2,
+            struggle_hours_per_item: 2,
+            split_threshold: 3,
+            dues_per_period_micros: 5_000_000,
+        })
+    );
+    let book = state
+        .organization
+        .as_ref()
+        .expect("the campaign opens with the organization's book");
+    assert_eq!(book.roster.len(), 1, "the organizer opens alone");
+    assert_eq!(
+        book.roster.organizer().role,
+        babylon_practice_contract::MemberRole::Organizer
+    );
+    assert_eq!(book.agenda.len(), 0);
+    assert_eq!(book.pending_invitations.len(), 0);
+    let stored = babylon_practice_contract::encode_organizer_state(state)
+        .expect("the opening state encodes");
+    let read_back = babylon_practice_contract::decode_organizer_state(&stored)
+        .expect("the stored state decodes");
+    assert_eq!(read_back.organization.as_ref(), Some(book));
+    let view = babylon_practice_contract::organizer_view(
+        config,
+        state,
+        journal,
+        config.controlled_actor_id,
+    )
+    .expect("the organizer reads the opening");
+    let notice = view.meeting.expect("the opening shows the meeting notice");
+    assert_eq!(notice.items.len(), 0);
+    assert_eq!(notice.slides.len(), 0);
+    assert_eq!(
+        (
+            notice.member_count,
+            notice.struggle_hours_per_item,
+            notice.split_threshold
+        ),
+        (1, 2, 3)
+    );
 }
 
 fn assert_opening_knowledge(config: &OrganizerConfig, state: &OrganizerState) {

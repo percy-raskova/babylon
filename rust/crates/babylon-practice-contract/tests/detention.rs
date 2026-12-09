@@ -180,7 +180,7 @@ fn the_organizer_is_never_ranked_even_when_best_documented() {
 }
 
 #[test]
-fn identities_tie_break_as_bytes_and_key_their_own_draw_and_digest() {
+fn identities_tie_break_as_bytes_and_enter_the_digest_whole() {
     let cases = [case(ORGANIZATION, CityPdCaseStatus::Open)];
     let mut high = [0; 32];
     high[0] = 1;

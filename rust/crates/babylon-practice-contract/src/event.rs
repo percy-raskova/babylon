@@ -11,5 +11,6 @@ mod types;
 mod wire;
 
 pub use adapters::*;
+pub(crate) use log::validate_shape;
 pub use log::*;
 pub use types::*;

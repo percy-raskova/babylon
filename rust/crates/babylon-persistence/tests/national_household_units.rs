@@ -4443,10 +4443,13 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// sources. Both were taken at the commit before Task 13 (81d4f9323) and held at the commit after it; Task 14 writes
 /// the table and may move the foundation's once. Stage 5's Task 14p moved both once, with the defines the builder
 /// wrote again (the side file `SHARED_ONLY_SIDE` joins them).
+/// Commit 9be7b61d5 (a county relief session takes one hour in the rebuilt defines, PER-371) moved both once more;
+/// the digests are those of the commit just after it. Commit b42e7af22 (City PD opens holding the State's tree,
+/// ADR344 R3) then moved the foundation's alone.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "501323a68c713edb2c41c232c727dc77a9418e13ed536a32bce6b5f0e8694dc5";
+    "40a9d78dac5de660a87af6ed3b055b4bea8a72f97d7a58eaf9e71b21c66521ac";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "342b36394b0cc291ea31234aa45c2098cc4eee1dd3c6a732294ada134cc18197";
+    "268b8955c18c3e05dc601d9eaf46dbfd32620ef745fc3bbe5a54344d1bcbee3f";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

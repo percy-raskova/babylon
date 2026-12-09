@@ -158,7 +158,7 @@ pub(super) enum ChoiceAvailability {
 pub(super) struct PracticeChoice<'a> {
     pub choice: OrganizerChoice,
     pub allocation: babylon_persistence::runtime_session::OrganizerAllocation,
-    pub title: &'static str,
+    pub title: String,
     pub target: Option<NamedSubject<'a>>,
     pub partner: Option<NamedPartner<'a>>,
     pub captured_period: u64,
@@ -371,7 +371,7 @@ fn practice<'a>(
             },
         ),
         choice,
-        title: presentation::choice(choice),
+        title: presentation::heading(choice),
         target,
         partner,
         captured_period: view.period,

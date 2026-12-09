@@ -373,6 +373,23 @@ pub(super) fn client_approach(
     )
 }
 
+/// The strike fund on the strike's own cards (ADR323 PF3): the organization's money as the period opens, and what
+/// it does for a call. Nothing where the organization's account is not read.
+fn strike_fund(client: &OrganizerClient, choice: OrganizerChoice) -> String {
+    let Some(terms) = client.collection_preview() else {
+        return String::new();
+    };
+    let fund = crate::human_numbers::currency(terms.organization_cash_micros);
+    let pays = if terms.organization_cash_micros <= 0 {
+        "nobody is paid to stop"
+    } else if choice == OrganizerChoice::WithdrawStrike {
+        "strike pay goes each period to your own households who are out"
+    } else {
+        "pays your own households the pay they give up while it lasts"
+    };
+    format!("\nStrike fund: {fund} currency · {pays}")
+}
+
 fn approach_terms(
     client: &OrganizerClient,
     view: &OrganizerView,
@@ -380,6 +397,12 @@ fn approach_terms(
 ) -> String {
     if choice == OrganizerChoice::Collect {
         return collection_detail(client, view);
+    }
+    if matches!(
+        choice,
+        OrganizerChoice::CallStrike { .. } | OrganizerChoice::WithdrawStrike
+    ) {
+        return format!("{}{}", approach(view, choice), strike_fund(client, choice));
     }
     if !matches!(
         choice,
@@ -3020,6 +3043,64 @@ mod tests {
                 .choice,
         );
         assert!(card.contains("No completed-period report"), "{card}");
+    }
+
+    #[test]
+    fn the_strike_cards_state_the_strike_fund_and_that_it_pays_the_people_out() {
+        let mut client = inquiry_client(5);
+        let view = client.view.clone().expect("the fixture value clones");
+        let call = OrganizerChoice::CallStrike { asked_steps: 3 };
+        let unfunded = client_approach(&client, &view, call);
+        assert!(
+            !unfunded.contains("Strike fund"),
+            "with no account read, the card names no fund: {unfunded}"
+        );
+        client.collection = Some(
+            babylon_persistence::runtime_session::OrganizerCollectionPreview {
+                period: view.period,
+                mandate_id: [8; 32],
+                actor_id: view.actor_id,
+                contributor_id: 1,
+                contributor_label: "Fixture contributor".into(),
+                source_hash: [16; 32],
+                cash_consent: OrganizerGiftConsent::Accept,
+                initial_cash_micros: 400_000,
+                maximum_cash_micros: 400_000,
+                protected_cash_floor_micros: 0,
+                collection_hours: 2,
+                organization_cash_micros: 1_250_000_000,
+            },
+        );
+        let card = client_approach(&client, &view, call);
+        assert!(
+            card.contains(
+                "Strike fund: $1,250.00 currency · pays your own households the pay they give up \
+                 while it lasts"
+            ),
+            "{card}"
+        );
+        let standing = client_approach(&client, &view, OrganizerChoice::WithdrawStrike);
+        assert!(
+            standing.contains(
+                "Strike fund: $1,250.00 currency · strike pay goes each period to your own \
+                 households who are out"
+            ),
+            "{standing}"
+        );
+        client
+            .collection
+            .as_mut()
+            .expect("the fixture set the preview")
+            .organization_cash_micros = 0;
+        let spent = client_approach(&client, &view, call);
+        assert!(
+            spent.contains("Strike fund: $0.00 currency · nobody is paid to stop"),
+            "{spent}"
+        );
+        assert!(
+            !client_approach(&client, &view, OrganizerChoice::Hold).contains("Strike fund"),
+            "only the strike's own cards state the fund"
+        );
     }
 
     #[test]

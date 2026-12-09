@@ -35,6 +35,9 @@ pub enum PeriodEventsError {
     Malformed,
     /// The stored bytes are an event, but not in its one canonical spelling.
     Noncanonical,
+    /// A receipt names an accepted order the period cannot find: neither the
+    /// period's own order nor an aid gift pending at the opening.
+    UnrecordedDecision([u8; 32]),
 }
 
 impl Display for PeriodEventsError {

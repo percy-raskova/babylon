@@ -57,7 +57,9 @@ use babylon_practice_contract::OrganizerPeriodJournal;
 use babylon_practice_contract::OrganizerReceipt;
 use babylon_practice_contract::OrganizerReport;
 use babylon_practice_contract::OrganizerTimeBindingMode;
+use babylon_practice_contract::PeriodEventsError;
 use babylon_practice_contract::ORGANIZER_SCHEMA_VERSION;
+use babylon_tick::causal_events::material_period_events;
 use babylon_tick::material_replay::{
     MaterialCommitError, MaterialReplayError, MaterialReplaySession, PreparedMaterialTick,
 };
@@ -797,5 +799,20 @@ fn a_standing_period_names_its_standing_work_receipt_as_the_decision() {
     assert_eq!(
         kept, standing,
         "a standing-work receipt is its own decision body"
+    );
+}
+
+#[test]
+fn a_receipt_naming_an_order_the_period_does_not_hold_is_refused() {
+    let session = session();
+    let accepted = commitment(&session, OrganizerChoice::Reinforce);
+    let candidate = prepare(&session, Some(&accepted));
+    assert_eq!(
+        material_period_events(session.material(), candidate.material().register(), None)
+            .map(|events| events.events().len()),
+        Err(PeriodEventsError::UnrecordedDecision(
+            accepted.commitment_id
+        )),
+        "an act may not cite a decision whose body the period cannot keep"
     );
 }

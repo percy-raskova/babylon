@@ -18,6 +18,7 @@ mod resource;
 mod schema;
 mod strike;
 mod topology;
+mod tree;
 
 pub use actor::*;
 pub use authority::*;
@@ -37,12 +38,15 @@ pub use resource::*;
 pub use schema::*;
 pub use strike::*;
 pub use topology::{validate_topology, PracticeTopologyLoadCounter};
+pub use tree::*;
 
 mod state_opponent;
 mod state_opponent_codec;
 mod state_opponent_decimal;
+mod state_tree;
 pub use state_opponent::*;
 pub use state_opponent_codec::*;
+pub use state_tree::*;
 
 mod public_venue;
 pub use public_venue::*;

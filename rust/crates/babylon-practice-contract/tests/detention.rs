@@ -1,0 +1,301 @@
+//! ADR344's verification fixtures for City PD's detention of known organizers.
+
+use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+use babylon_practice_contract as practice_contract;
+use babylon_practice_contract::{
+    CityPdCase, CityPdCaseSource, CityPdCaseStatus, Detention, DetentionAgendaItem,
+    DetentionAnswer, DetentionDecision, DetentionDraw, DetentionError, DetentionHold,
+    DetentionPayment, DocumentedParticipant, EventActor, EventCost, EventLog, EventPractice,
+    DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS,
+};
+
+const ORGANIZATION: u64 = 41;
+const UNDOCUMENTED: u64 = 42;
+const PD: u64 = 7;
+const NODE: [u8; 32] = [9; 32];
+
+fn case(subject_id: u64, status: CityPdCaseStatus) -> CityPdCase {
+    CityPdCase {
+        case_id: [subject_id.to_be_bytes()[7]; 32],
+        actor_id: PD,
+        subject_id,
+        county: *b"26163",
+        public_venue_id: [1; 32],
+        source_id: [2; 32],
+        source_kind: CityPdCaseSource::CapturedPublicRecord,
+        source_receipt_id: None,
+        case_source_witness_id: None,
+        observed_period: 0,
+        acquired_period: 0,
+        status,
+    }
+}
+
+const fn participant(
+    participant_id: u64,
+    organization_id: u64,
+    ties: [u64; 3],
+) -> DocumentedParticipant {
+    DocumentedParticipant {
+        participant_id,
+        organization_id,
+        contacts: ties[0],
+        commitments: ties[1],
+        public_activities: ties[2],
+    }
+}
+
+fn file() -> Vec<DocumentedParticipant> {
+    vec![
+        participant(3, ORGANIZATION, [1, 1, 1]),
+        // The best-documented of all, but in an organization with no case.
+        participant(4, UNDOCUMENTED, [9, 9, 9]),
+        participant(5, ORGANIZATION, [0, 2, 3]),
+        participant(2, ORGANIZATION, [5, 0, 0]),
+    ]
+}
+
+const fn cost(hours: u64, money_micros: i128) -> EventCost {
+    EventCost {
+        hours,
+        money_micros,
+    }
+}
+
+const PRICE: EventCost = cost(24, 600_000_000);
+
+#[test]
+fn a_detention_targets_only_documented_participants_and_picks_the_best_documented() {
+    let cases = [case(ORGANIZATION, CityPdCaseStatus::Open)];
+    let decision =
+        practice_contract::decide_detention(&cases, &file(), cost(100, 1_000_000_000), PRICE)
+            .expect("the file is well formed");
+    let DetentionDecision::Detain { target, ranking } = decision else {
+        panic!("a paid PD with a documented organization detains");
+    };
+    assert_eq!(
+        ranking
+            .iter()
+            .map(|row| (row.participant_id, row.documented_ties))
+            .collect::<Vec<_>>(),
+        vec![(2, 5), (5, 5), (3, 3)],
+        "undocumented organizations are left out; equal ties go to the lower identity"
+    );
+    assert_eq!(target, ranking[0], "PD takes the best-documented");
+}
+
+#[test]
+fn a_closed_case_documents_no_one() {
+    let cases = [case(ORGANIZATION, CityPdCaseStatus::Closed)];
+    let decision =
+        practice_contract::decide_detention(&cases, &file(), cost(100, 1_000_000_000), PRICE)
+            .expect("well formed");
+    assert_eq!(
+        decision,
+        DetentionDecision::Hold {
+            reason: DetentionHold::NoOneDocumented,
+            ranking: vec![],
+        }
+    );
+}
+
+#[test]
+fn no_funds_or_no_hours_means_no_detention() {
+    let cases = [case(ORGANIZATION, CityPdCaseStatus::Open)];
+    for available in [cost(23, 1_000_000_000), cost(100, 599_999_999)] {
+        let decision = practice_contract::decide_detention(&cases, &file(), available, PRICE)
+            .expect("well formed");
+        assert!(
+            matches!(
+                decision,
+                DetentionDecision::Hold {
+                    reason: DetentionHold::CannotPay,
+                    ..
+                }
+            ),
+            "{available:?} cannot pay {PRICE:?}"
+        );
+        assert_eq!(
+            decision.ranking().len(),
+            3,
+            "god mode still shows the ranking"
+        );
+    }
+}
+
+#[test]
+fn a_file_naming_one_participant_twice_is_refused() {
+    let mut rows = file();
+    rows.push(participant(3, ORGANIZATION, [0, 0, 0]));
+    assert_eq!(
+        practice_contract::decide_detention(&[], &rows, PRICE, PRICE),
+        Err(DetentionError::DuplicateParticipant(3))
+    );
+}
+
+fn detention(periods: u64) -> Detention {
+    Detention {
+        participant_id: 2,
+        organization_id: ORGANIZATION,
+        from_period: 10,
+        periods,
+        supported_at: None,
+    }
+}
+
+#[test]
+fn a_detained_participant_gives_no_hours_for_the_drawn_length() {
+    for periods in 1..=DETENTION_LONGEST_PERIODS {
+        let held = detention(periods);
+        for period in 8..16 {
+            let expected = if (10..10 + periods).contains(&period) {
+                0
+            } else {
+                12
+            };
+            assert_eq!(
+                held.hours_given(period, 12).expect("no overflow"),
+                expected,
+                "{periods}-period detention at period {period}"
+            );
+        }
+    }
+}
+
+#[test]
+fn support_shortens_a_detention_by_one_period_but_not_before_the_meeting() {
+    let item = |periods, meeting_period| DetentionAgendaItem {
+        detention: detention(periods),
+        meeting_period,
+        support_micros: 250_000_000,
+    };
+    let (three, paid) = item(3, 11)
+        .answer(DetentionAnswer::PaySupport)
+        .expect("held at the meeting");
+    assert_eq!(three.release_period(), Ok(12), "released one period early");
+    assert_eq!(paid, cost(0, 250_000_000));
+    let (two, _) = item(2, 11)
+        .answer(DetentionAnswer::PaySupport)
+        .expect("held at the meeting");
+    assert_eq!(
+        two.release_period(),
+        Ok(11),
+        "released at the meeting itself"
+    );
+    let (absorbed, nothing) = item(3, 11)
+        .answer(DetentionAnswer::Absorb)
+        .expect("absorbing is always open");
+    assert_eq!(absorbed.release_period(), Ok(13));
+    assert_eq!(nothing, EventCost::default());
+    assert_eq!(
+        item(1, 11).answer(DetentionAnswer::PaySupport),
+        Err(DetentionError::NotHeldAtMeeting),
+        "a participant already free needs no support"
+    );
+    let twice = DetentionAgendaItem {
+        detention: three,
+        meeting_period: 11,
+        support_micros: 250_000_000,
+    };
+    assert_eq!(
+        twice.answer(DetentionAnswer::PaySupport),
+        Err(DetentionError::AlreadySupported)
+    );
+}
+
+fn lengths(session: &str, seed: i64) -> Vec<u64> {
+    let session = ReplaySessionId::try_from(session).expect("a session name");
+    (0..60)
+        .map(|participant| {
+            practice_contract::draw_detention_length(
+                &session,
+                ReplaySeed::new(seed),
+                10,
+                participant,
+            )
+            .expect("the identity keys a stream")
+            .periods
+        })
+        .collect()
+}
+
+#[test]
+fn replay_with_the_same_seed_draws_the_same_lengths() {
+    let first = lengths("adjusted/national-tick", 319);
+    assert_eq!(first, lengths("adjusted/national-tick", 319));
+    assert_ne!(
+        first,
+        lengths("adjusted/tick-read", 319),
+        "another session draws its own"
+    );
+    for periods in 1..=DETENTION_LONGEST_PERIODS {
+        assert!(
+            first.contains(&periods),
+            "{periods} is drawn among 60 detentions"
+        );
+    }
+    assert!(first
+        .iter()
+        .all(|periods| (1..=DETENTION_LONGEST_PERIODS).contains(periods)));
+}
+
+#[test]
+fn a_detention_and_its_support_are_events_with_their_causes() {
+    let cases = [case(ORGANIZATION, CityPdCaseStatus::Open)];
+    let available = cost(100, 1_000_000_000);
+    let decision = practice_contract::decide_detention(&cases, &file(), available, PRICE)
+        .expect("well formed");
+    let DetentionDecision::Detain { target, .. } = &decision else {
+        panic!("PD detains");
+    };
+    let draw = DetentionDraw {
+        periods: 2,
+        drawn: 4,
+    };
+    let held = Detention::new(target, 10, draw);
+    let payment = DetentionPayment {
+        available,
+        price: PRICE,
+    };
+    let events = practice_contract::detention_events(&decision, &held, draw, PD, NODE, payment, 0)
+        .expect("the detention matches its decision")
+        .expect("a detention is an act");
+    assert_eq!(events.act.actor, Some(EventActor::StateApparatus(PD)));
+    assert_eq!(events.act.practice, Some(EventPractice::TreeNode(NODE)));
+    assert_eq!(events.act.cost, PRICE);
+    let outcome = events.outcome.expect("a detention has an outcome");
+    assert_eq!(outcome.draws[0].slot, DETENTION_LENGTH_SLOT);
+    assert_eq!(outcome.writes, vec!["city-pd/detained/2/2-periods"]);
+
+    let mut log = EventLog::new();
+    log.append(events.act).expect("the act is valid");
+    let outcome_id = log.append(outcome).expect("the outcome follows its act");
+    let item = DetentionAgendaItem {
+        detention: held,
+        meeting_period: 11,
+        support_micros: 250_000_000,
+    };
+    assert_eq!(
+        practice_contract::support_event(&item, DetentionAnswer::Absorb, outcome_id, 0),
+        None
+    );
+    let support =
+        practice_contract::support_event(&item, DetentionAnswer::PaySupport, outcome_id, 0)
+            .expect("paying support is an act");
+    assert_eq!(support.actor, Some(EventActor::Organization(ORGANIZATION)));
+    log.append(support)
+        .expect("the support follows the detention in the record");
+
+    let other = Detention::new(
+        target,
+        10,
+        DetentionDraw {
+            periods: 3,
+            drawn: 5,
+        },
+    );
+    assert!(
+        practice_contract::detention_events(&decision, &other, draw, PD, NODE, payment, 0).is_err(),
+        "a detention of another length than drawn is refused"
+    );
+}

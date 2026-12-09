@@ -7,9 +7,11 @@ use crate::national_economy::AidChildCapture;
 use crate::national_economy::NationalSupportClaimant;
 use crate::national_economy::{NationalAidCapture, NationalGamePolicy, NATIONAL_SCENARIO_ID};
 use babylon_material_circuit::AidMandate;
+use babylon_material_circuit::{EmploymentTerms, PayFightWeighings};
 use babylon_practice_contract::OrganizerHearingConfig;
 use babylon_practice_contract::OrganizerObservation;
 use babylon_practice_contract::OrganizerReportSharing;
+use babylon_practice_contract::OrganizerStrikeTerms;
 
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::content_digest;
@@ -58,12 +60,12 @@ fn authority(campaign: [u8; 16], actor: u64) -> [u8; 16] {
     result.copy_from_slice(&content_digest::sha256_of(&bytes)[..16]);
     result
 }
-/// The donor's one employing site, which must run exactly one process. A seeker's term (PER-371) is the
-/// term of a member with no person, so it employs nobody and is not counted.
+/// The donor's one employing site, which must run exactly one process, and the donor's term there. A seeker's
+/// term (PER-371) is the term of a member with no person, so it employs nobody and is not counted.
 fn donor_workplace<'a>(
     opening: &'a EconomicOpening,
     donor: &AidChildCapture,
-) -> Result<&'a EconomicSiteSeed> {
+) -> Result<(&'a EconomicSiteSeed, &'a EmploymentTerms)> {
     let unstaffed: BTreeSet<_> = opening
         .staffing
         .iter()
@@ -89,7 +91,19 @@ fn donor_workplace<'a>(
     if site.processes.len() != 1 {
         return Err(EconomicCatalogError::Identity);
     }
-    Ok(site)
+    Ok((site, employed[0]))
+}
+
+/// Where the organization can call a stoppage (ADR323 PF10): the workplace and unit of its member's own
+/// term, and only in a world that weighs the pay fight; an organization calls nowhere it has no members.
+fn strike_terms(
+    policy: &NationalGamePolicy,
+    term: &EmploymentTerms,
+) -> Option<OrganizerStrikeTerms> {
+    (policy.pay_fight_weighings == PayFightWeighings::On).then(|| OrganizerStrikeTerms {
+        site_id: term.site_id.as_bytes(),
+        unit_id: term.unit_id.as_bytes(),
+    })
 }
 
 pub(crate) fn assemble(
@@ -116,7 +130,7 @@ pub(crate) fn assemble(
     let policy = NationalGamePolicy::from_captured_bytes(source.bytes())
         .map_err(|_| EconomicCatalogError::Source(SourceArtifactKind::NationalGamePolicy))?;
     let donor = &aid.children[0];
-    let site = donor_workplace(opening, donor)?;
+    let (site, term) = donor_workplace(opening, donor)?;
     let workplace_actor = actor(&key("wayne-workplace-committee"))?;
     let neighborhood_actor = actor(&key("wayne-neighborhood-contact-group"))?;
     let ordinary_partner = |actor_id, label: String, partner_policy| OrganizerPartner {
@@ -160,6 +174,7 @@ pub(crate) fn assemble(
     let aid_bindings = aid_bindings(campaign, aid, &policy)?;
     let collection = collection_mandate(campaign, source.digest(), aid, &policy)?;
     let mut config = OrganizerConfig {
+        strike: strike_terms(&policy, term),
         schema_version: ORGANIZER_SCHEMA_VERSION,
         campaign_id: campaign,
         controlled_actor_id: donor.actor,

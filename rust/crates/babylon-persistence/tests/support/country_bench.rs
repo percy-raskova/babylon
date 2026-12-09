@@ -1013,6 +1013,7 @@ fn tick_receipts(period: u64, transition: &mut MaterialCircuitTransition) -> Mat
         public_programs: transition.public_programs.clone(),
         adjustments: transition.adjustments.clone(),
         withheld: Vec::new(),
+        rates: Vec::new(),
     }
 }
 

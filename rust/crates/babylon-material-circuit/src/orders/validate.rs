@@ -4,6 +4,7 @@ use super::error::{OrderKind, PeriodOrderError};
 use super::model::PeriodOrders;
 use crate::{
     AccountId, CircuitAccounting, LaborCompensation, MaterialCatalog, MaterialCircuitState,
+    MonetaryCircuit,
 };
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
@@ -35,13 +36,37 @@ pub(crate) fn canonical(orders: &PeriodOrders) -> Result<(), PeriodOrderError> {
 /// The first kind of order, in the order of the plan, that is not built and is asked for.
 fn first_not_built(orders: &PeriodOrders) -> Option<OrderKind> {
     [
-        (!orders.rates.is_empty(), OrderKind::Rate),
         (!orders.above_rolls.is_empty(), OrderKind::AboveRolls),
         (!orders.floors.is_empty(), OrderKind::Floor),
         (!orders.moves.is_empty(), OrderKind::Staffing),
     ]
     .into_iter()
     .find_map(|(asked, kind)| asked.then_some(kind))
+}
+
+/// Rates (PF1): each positive, at a workplace and unit with at least one row paid a wage.
+///
+/// # Errors
+/// `RateNotPositive`, `NoWageAt`.
+fn check_rates(economy: &MonetaryCircuit, orders: &PeriodOrders) -> Result<(), PeriodOrderError> {
+    for order in &orders.rates {
+        if order.rate.micro_units() <= 0 {
+            return Err(PeriodOrderError::RateNotPositive {
+                site_id: order.site_id,
+            });
+        }
+        let waged = economy.employment.iter().any(|terms| {
+            (terms.site_id, terms.unit_id) == (order.site_id, order.unit_id)
+                && matches!(terms.compensation, LaborCompensation::Wage(_))
+        });
+        if !waged {
+            return Err(PeriodOrderError::NoWageAt {
+                site_id: order.site_id,
+                unit_id: order.unit_id,
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Check the orders against the opening: nothing is changed, the first refusal is returned.
@@ -69,6 +94,7 @@ pub(crate) fn validate(
     if let Some(kind) = first_not_built(orders) {
         return Err(PeriodOrderError::NotBuilt(kind));
     }
+    check_rates(economy, orders)?;
     // Hours withheld (PF2): each names a member on the rolls whose terms are a wage, and a share of 1 to 10_000.
     for order in &orders.withheld {
         let terms = economy

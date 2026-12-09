@@ -1,0 +1,295 @@
+//! The pay fight's section of the register (ADR323): the organization's standing call read as the weighings' call,
+//! the book and the next period's orders kept with the world and read back the same, and the weighings of a close
+//! on the hand-built paid world `agency_control`, whose employer pays the donors a wage.
+
+use std::collections::HashMap;
+
+use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_graph::stable_element::StableElementResolver;
+use babylon_material_circuit::{
+    AboveRollsCause, AboveRollsOrder, Employer, GaveWay, MaterialCatalog, PayFightBook,
+    PeriodOrders, RateOrder, StaffingMemberId, StrikeCall, WithheldOrder,
+};
+use babylon_practice_contract::{
+    OrganizerConfig, OrganizerContribution, OrganizerParticipant, OrganizerPartner,
+    OrganizerPartnerPolicy, OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms,
+    OrganizerTimeBindingMode, ORGANIZER_SCHEMA_VERSION,
+};
+
+use super::pay_fight;
+use super::tests::agency_control;
+use super::{MaterialWorldError, MaterialWorldRegister, PayFightRegister};
+
+const REGISTER_V7: &[u8] = b"babylon.material-world-register.v7\0";
+const REGISTER_PAY_FIGHT: &[u8] = b"babylon.material-world-register.pf\0";
+
+fn resolver() -> StableElementResolver {
+    StableElementResolver::seal(
+        &HypergraphStore::new(),
+        "pay-fight/fixture",
+        &HashMap::new(),
+        &HashMap::new(),
+    )
+    .expect("an empty resolver seals")
+}
+
+/// The donors' own work: the employer's site and its unit of hours, paid a wage of $24.
+fn terms() -> OrganizerStrikeTerms {
+    OrganizerStrikeTerms {
+        site_id: agency_control::site(agency_control::EMPLOYER).as_bytes(),
+        unit_id: agency_control::unit(90).as_bytes(),
+    }
+}
+
+fn employer_call(asked_steps: u16) -> StrikeCall {
+    StrikeCall {
+        site_id: agency_control::site(agency_control::EMPLOYER),
+        unit_id: agency_control::unit(90),
+        asked_steps,
+    }
+}
+
+fn organizer(strike: Option<OrganizerStrikeTerms>) -> (OrganizerConfig, OrganizerState) {
+    let partner = |actor_id: u64, authority: u8| OrganizerPartner {
+        actor_id,
+        authority_id: [authority; 16],
+        label: format!("Fixture partner {actor_id}"),
+        policy: OrganizerPartnerPolicy::Participate,
+        permits_work_report: true,
+        permits_maintenance_report: false,
+    };
+    let config = OrganizerConfig {
+        strike,
+        hearing: None,
+        review: None,
+        schema_version: ORGANIZER_SCHEMA_VERSION,
+        collection: None,
+        campaign_id: [3; 16],
+        controlled_actor_id: 101,
+        input_authority_id: [8; 16],
+        organization_label: "Fixture organizing collective".to_owned(),
+        workplace_id: 104,
+        workplace_process_id: [7; 32],
+        workplace_label: "Fixture workplace".to_owned(),
+        workplace_partner: partner(102, 9),
+        neighborhood_partner: partner(103, 10),
+        participants: [(201, 101, 16), (202, 102, 8), (203, 103, 8)]
+            .into_iter()
+            .map(|(contributor_id, actor_id, hours)| OrganizerParticipant {
+                contributor_id,
+                label: format!("Participant {contributor_id}"),
+                available_hours: hours,
+                commitments: vec![OrganizerContribution { actor_id, hours }],
+                concern: "Fixture concern".to_owned(),
+                objection: "Fixture objection".to_owned(),
+                review_condition: "Fixture review".to_owned(),
+            })
+            .collect(),
+        time_binding: OrganizerTimeBindingMode::FixedTimeControl,
+        aid_bindings: vec![],
+        inquiry_hours: 12,
+        contact_hours: 8,
+        partner_response_hours: 2,
+        initial_agreement_through_period: 3,
+        contact_renewal_periods: 2,
+        content_digest: [5; 32],
+        initial_observations: vec![],
+    };
+    let mut state =
+        babylon_practice_contract::initial_organizer_state(&config).expect("the organizer opens");
+    state.period = 4;
+    (config, state)
+}
+
+fn opening() -> (MaterialCatalog, MaterialWorldRegister) {
+    let (catalog, state) = agency_control::opening_with_cash(0, 10_000_000_000);
+    let register =
+        MaterialWorldRegister::try_new(&catalog, 0, state).expect("the paid world opens");
+    (catalog, register)
+}
+
+#[test]
+fn the_organizations_standing_call_is_the_weighings_call_at_its_own_workplace() {
+    let (config, mut state) = organizer(Some(terms()));
+    assert!(
+        pay_fight::strike_calls(&config, &state).is_empty(),
+        "no call stands"
+    );
+    state.strike_call = Some(OrganizerStrikeCall {
+        asked_steps: 2,
+        called_period: 4,
+    });
+    assert_eq!(
+        pay_fight::strike_calls(&config, &state),
+        vec![employer_call(2)],
+        "the call is put at the site and unit captured for the organization's members"
+    );
+}
+
+#[test]
+fn a_won_call_ends_and_any_other_win_leaves_it_standing() {
+    let (config, mut state) = organizer(Some(terms()));
+    let call = Some(OrganizerStrikeCall {
+        asked_steps: 1,
+        called_period: 4,
+    });
+    state.strike_call = call;
+    let win = |site_id, unit_id| GaveWay {
+        period: 5,
+        employer: Employer::Owners(site_id),
+        site_id,
+        unit_id,
+        count: agency_control::money(2),
+        year_of_ask: agency_control::money(1),
+        rate: agency_control::money(25),
+    };
+    let elsewhere = win(
+        agency_control::site(agency_control::RETAILER),
+        agency_control::unit(90),
+    );
+    assert!(!pay_fight::end_won_call(&config, &mut state, &[elsewhere]));
+    assert_eq!(state.strike_call, call);
+    let here = win(
+        agency_control::site(agency_control::EMPLOYER),
+        agency_control::unit(90),
+    );
+    assert!(pay_fight::end_won_call(
+        &config,
+        &mut state,
+        &[elsewhere, here]
+    ));
+    assert_eq!(state.strike_call, None, "a won call is not put again");
+}
+
+#[test]
+fn a_world_that_does_not_weigh_the_pay_fight_keeps_its_bytes() {
+    let (catalog, register) = opening();
+    assert!(register.pay_fight().is_none());
+    assert!(register.canonical_bytes().starts_with(REGISTER_V7));
+    let prepared = register.prepare_next(&catalog).expect("the close");
+    assert!(prepared.register().pay_fight().is_none());
+    assert!(prepared
+        .register()
+        .canonical_bytes()
+        .starts_with(REGISTER_V7));
+}
+
+#[test]
+fn a_close_weighs_the_call_and_the_world_keeps_the_book_and_the_next_orders() {
+    let (catalog, register) = opening();
+    let register = register
+        .with_pay_fight(&catalog, PayFightRegister::opening(), None)
+        .expect("the opening section fits");
+    assert!(register.canonical_bytes().starts_with(REGISTER_PAY_FIGHT));
+    assert_eq!(register.pay_fight(), Some(&PayFightRegister::opening()));
+    let opening_read =
+        MaterialWorldRegister::decode_external(&catalog, register.canonical_bytes().to_vec())
+            .expect("the opening reads back");
+    assert_eq!(opening_read.digest(), register.digest());
+    let mut prepared = register.prepare_next(&catalog).expect("the close");
+    assert_eq!(
+        prepared.register().pay_fight(),
+        Some(&PayFightRegister::opening()),
+        "the close carries the section until it is weighed"
+    );
+    let gave_way = prepared
+        .weigh_pay_fight(&catalog, &[employer_call(2)], &resolver())
+        .expect("the weighings of the close");
+    assert!(gave_way.is_empty(), "nobody was out, so nobody gives way");
+    assert_eq!(
+        prepared.weigh_pay_fight(&catalog, &[employer_call(2)], &resolver()),
+        Err(MaterialWorldError::Wire),
+        "a close is weighed once"
+    );
+    let section = prepared
+        .register()
+        .pay_fight()
+        .expect("the closed world keeps the section");
+    let ask = section
+        .book()
+        .asks()
+        .get(&(
+            agency_control::site(agency_control::EMPLOYER),
+            agency_control::unit(90),
+        ))
+        .expect("the call fixes what is asked");
+    assert_eq!(ask.rate_before, agency_control::money(24_000_000));
+    assert_eq!(
+        ask.asked_rate,
+        agency_control::money(25_200_000),
+        "two steps of 250 basis points of $24"
+    );
+    assert_eq!(ask.since, 2);
+    if let Some(orders) = section.orders() {
+        assert_eq!(orders.period, 2, "the orders are the next period's");
+    }
+    let read = MaterialWorldRegister::decode_external_with_resolver(
+        &catalog,
+        prepared.register().canonical_bytes().to_vec(),
+        &resolver(),
+    )
+    .expect("the closed world reads back");
+    assert_eq!(read.digest(), prepared.register().digest());
+    assert_eq!(read.pay_fight(), Some(section));
+}
+
+#[test]
+fn the_section_reads_back_only_from_its_own_bytes() {
+    let member = |byte: u8| StaffingMemberId::from_bytes([byte; 32]);
+    let orders = PeriodOrders {
+        rates: vec![RateOrder {
+            site_id: agency_control::site(agency_control::EMPLOYER),
+            unit_id: agency_control::unit(90),
+            rate: agency_control::money(25_200_000),
+        }],
+        withheld: vec![
+            WithheldOrder {
+                member_id: member(1),
+                share_bps: 10_000,
+            },
+            WithheldOrder {
+                member_id: member(2),
+                share_bps: 10_000,
+            },
+        ],
+        ..PeriodOrders::none(4)
+    };
+    let section = PayFightRegister::try_new(PayFightBook::default(), Some(orders.clone()))
+        .expect("rates and hours withheld are the weighings' orders");
+    let bytes = pay_fight::encode(&section, 3).expect("the section's bytes");
+    assert_eq!(pay_fight::decode(&bytes, 3), Ok(section.clone()));
+    assert_eq!(
+        pay_fight::encode(&section, 4),
+        Err(MaterialWorldError::PeriodMismatch),
+        "the orders are for the period after the one closed"
+    );
+    assert_eq!(
+        pay_fight::decode(&bytes, 4),
+        Err(MaterialWorldError::PeriodMismatch)
+    );
+    let mut trailing = bytes.clone();
+    trailing.push(0);
+    assert_eq!(
+        pay_fight::decode(&trailing, 3),
+        Err(MaterialWorldError::Wire)
+    );
+    let mut unordered = orders.clone();
+    unordered.withheld.reverse();
+    assert_eq!(
+        PayFightRegister::try_new(PayFightBook::default(), Some(unordered)),
+        Err(MaterialWorldError::Wire)
+    );
+    let other = PeriodOrders {
+        above_rolls: vec![AboveRollsOrder {
+            member_id: member(3),
+            hours: 1,
+            cause: AboveRollsCause::StruckWork,
+        }],
+        ..orders
+    };
+    assert_eq!(
+        PayFightRegister::try_new(PayFightBook::default(), Some(other)),
+        Err(MaterialWorldError::Wire),
+        "the weighings order rates and hours withheld, nothing else"
+    );
+}

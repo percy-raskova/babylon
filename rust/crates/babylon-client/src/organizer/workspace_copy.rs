@@ -260,6 +260,10 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         PossibleBenefit::ReviewContact => {
             "One household in the named position hears from you; the county's session records who was reached.".into()
         }
+        PossibleBenefit::StrikeCall => {
+            "Each household there decides whether to stop; the owners give way once a stoppage costs them more than a year of what is asked.".into()
+        }
+        PossibleBenefit::StrikeWithdrawal => "The call ends; whoever stopped goes back.".into(),
         PossibleBenefit::PauseRoutine => "Paused until explicitly resumed.".into(),
         PossibleBenefit::NoPractice => "No neighborhood practice will run.".into(),
     };

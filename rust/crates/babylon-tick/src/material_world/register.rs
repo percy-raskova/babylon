@@ -20,6 +20,9 @@ use super::opening_receipt;
 use super::organizer_collection;
 use super::organizer_support;
 use super::organizer_time;
+use super::pay_fight;
+use super::pay_fight::PayFightReceipts;
+use super::pay_fight::PayFightRegister;
 use super::recurring_receipt;
 use super::service_receipt;
 use super::workforce_receipt;
@@ -34,6 +37,7 @@ use babylon_material_circuit::HouseholdTierReceipt;
 use babylon_material_circuit::HouseholdWantReceipt;
 use babylon_material_circuit::MarketClearingReceipt;
 use babylon_material_circuit::PublicProgramReceipt;
+use babylon_material_circuit::RateReceipt;
 use babylon_material_circuit::ResidentWorkforceAttrition;
 use babylon_material_circuit::WithheldReceipt;
 use babylon_practice_contract::CityPdCaseSource;
@@ -91,6 +95,7 @@ use babylon_material_circuit::AidReceipt;
 use babylon_material_circuit::CapitalContributionReceipt;
 use babylon_material_circuit::CollectionReceipt;
 use babylon_material_circuit::EquipmentWearReceipt;
+use babylon_material_circuit::GaveWay;
 use babylon_material_circuit::HouseholdConsumptionReceipt;
 use babylon_material_circuit::HouseholdDemandReceipt;
 use babylon_material_circuit::HouseholdServiceReceipt;
@@ -103,6 +108,7 @@ use babylon_material_circuit::LaborUseReceipt;
 use babylon_material_circuit::MaintenanceReceipt;
 use babylon_material_circuit::MemberLaborUseReceipt;
 use babylon_material_circuit::MoneyTransferReceipt;
+use babylon_material_circuit::PayFightError;
 use babylon_material_circuit::PriceReceipt;
 use babylon_material_circuit::ProcurementReceipt;
 use babylon_material_circuit::ProductionPlanReceipt;
@@ -111,6 +117,7 @@ use babylon_material_circuit::ServiceMarketReceipt;
 use babylon_material_circuit::ServiceOutputReceipt;
 use babylon_material_circuit::ServicePerformanceReceipt;
 use babylon_material_circuit::StaffingMemberReceipt;
+use babylon_material_circuit::StrikeCall;
 use babylon_material_circuit::TaxReceipt;
 use babylon_material_circuit::WageAccrualReceipt;
 use babylon_material_circuit::{CompanyDistributionReceipt, DistributionReceipt};
@@ -132,11 +139,14 @@ use babylon_material_circuit::CompanyPortfolioRegister;
 const COMPANY_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.v8\0";
 /// A register with a county review section. All three domains have the same length.
 const COUNTY_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.v9\0";
+/// A register with the pay fight's section (version 10). Its domain has the others' length.
+const PAY_FIGHT_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.pf\0";
 fn register_version(bytes: &[u8]) -> Result<u32, MaterialWorldError> {
     for (domain, version) in [
         (REGISTER_DOMAIN, 7_u32),
         (COMPANY_REGISTER_DOMAIN, 8_u32),
         (COUNTY_REGISTER_DOMAIN, 9_u32),
+        (PAY_FIGHT_REGISTER_DOMAIN, 10_u32),
     ] {
         if bytes
             .strip_prefix(domain)
@@ -147,18 +157,42 @@ fn register_version(bytes: &[u8]) -> Result<u32, MaterialWorldError> {
     }
     Err(MaterialWorldError::Wire)
 }
-/// The frames that follow the City PD's: the company decisions and the county review section.
+/// The frames that follow the City PD's: the company decisions, the county review section and the pay fight's.
 struct TrailingFrames<'a> {
     company: Option<&'a [u8]>,
     county: Option<&'a [u8]>,
+    pay_fight: Option<&'a [u8]>,
 }
 
 /// Version 7 has no further frame, version 8 has the company frame, and version 9 has the county
 /// frame after the company frame, which is present exactly when its domain leads the next frame.
+/// Version 10 ends with the pay fight's frame, after the company and the county frames, each present
+/// exactly when its domain leads the next frame.
 fn take_trailing_frames<'a>(
     version: u32,
     sections: &mut &'a [u8],
 ) -> Result<TrailingFrames<'a>, MaterialWorldError> {
+    if version == 10 {
+        let mut frames = TrailingFrames {
+            company: None,
+            county: None,
+            pay_fight: None,
+        };
+        let mut frame = take_organizer_section(sections)?;
+        if frame.starts_with(babylon_material_circuit::COMPANY_PORTFOLIO_DOMAIN) {
+            frames.company = Some(frame);
+            frame = take_organizer_section(sections)?;
+        }
+        if frame.starts_with(county_review::COUNTY_FRAME_DOMAIN) {
+            frames.county = Some(frame);
+            frame = take_organizer_section(sections)?;
+        }
+        if !frame.starts_with(pay_fight::PAY_FIGHT_FRAME_DOMAIN) || !sections.is_empty() {
+            return Err(MaterialWorldError::Wire);
+        }
+        frames.pay_fight = Some(frame);
+        return Ok(frames);
+    }
     let mut company = None;
     let mut county = None;
     if version == 8 || version == 9 {
@@ -180,7 +214,11 @@ fn take_trailing_frames<'a>(
     if !sections.is_empty() {
         return Err(MaterialWorldError::Wire);
     }
-    Ok(TrailingFrames { company, county })
+    Ok(TrailingFrames {
+        company,
+        county,
+        pay_fight: None,
+    })
 }
 pub(crate) const REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.v7\0";
 
@@ -306,6 +344,7 @@ pub struct MaterialWorldRegister {
     public_venue: Option<PublicVenueHistory>,
     city_pd: Option<CityPdRegister>,
     county_review: Option<CountyReviewRegister>,
+    pay_fight: Option<PayFightRegister>,
     canonical_bytes: SharedCanonicalBytes,
     /// Digest of the immutable catalog that admitted this register's state frame.
     catalog_digest: [u8; 32],
@@ -329,6 +368,8 @@ pub enum MaterialWorldError {
     Organizer(OrganizerError),
     CityPd(CityPdRegisterError),
     CountyReview(CountyReviewRegisterError),
+    /// The pay fight's weighings refused a close, or its book did not read back (ADR323).
+    PayFight(PayFightError),
 }
 
 impl std::fmt::Display for MaterialWorldError {
@@ -363,6 +404,7 @@ struct RegisterSections {
     public_venue: Option<PublicVenueHistory>,
     city_pd: Option<CityPdRegister>,
     county_review: Option<CountyReviewRegister>,
+    pay_fight: Option<PayFightRegister>,
 }
 
 #[derive(Clone, Copy)]
@@ -408,12 +450,13 @@ impl MaterialWorldRegister {
         catalog: &MaterialCatalog,
         state: MaterialCircuitState,
     ) -> Result<Self, MaterialWorldError> {
-        Self::from_candidate(catalog, state, None)
+        Self::from_candidate(catalog, state, None, None)
     }
     fn from_candidate(
         catalog: &MaterialCatalog,
         state: MaterialCircuitState,
         company_portfolios: Option<CompanyPortfolioRegister>,
+        pay_fight: Option<PayFightRegister>,
     ) -> Result<Self, MaterialWorldError> {
         let completed_tick = state
             .period
@@ -426,6 +469,7 @@ impl MaterialWorldRegister {
             state,
             RegisterSections {
                 company_portfolios,
+                pay_fight,
                 ..RegisterSections::default()
             },
             AssemblyEvidence {
@@ -481,6 +525,7 @@ impl MaterialWorldRegister {
             public_venue,
             city_pd,
             county_review,
+            pay_fight,
         } = sections;
         validate_city_pd_venue(city_pd.as_ref(), public_venue.as_ref())?;
         let organizer_bytes = encode_bound_organizer(
@@ -508,11 +553,19 @@ impl MaterialWorldRegister {
             }
             None => None,
         };
+        let pay_fight_bytes = pay_fight
+            .as_ref()
+            .map(|register| pay_fight::encode(register, completed_tick))
+            .transpose()?;
         let bytes = register_bytes(
             completed_tick,
             state_bytes,
             &[&organizer_bytes, &city_pd_bytes],
-            [company_bytes.as_deref(), county_bytes.as_deref()],
+            [
+                company_bytes.as_deref(),
+                county_bytes.as_deref(),
+                pay_fight_bytes.as_deref(),
+            ],
         )?;
         let digest = content_digest::sha256_of(&bytes);
         Ok(Self {
@@ -523,6 +576,7 @@ impl MaterialWorldRegister {
             public_venue,
             city_pd,
             county_review,
+            pay_fight,
             canonical_bytes: SharedCanonicalBytes::from_vec(bytes),
             catalog_digest: catalog.catalog_digest(),
             digest,
@@ -545,6 +599,7 @@ impl MaterialWorldRegister {
                     public_venue: self.public_venue,
                     city_pd: self.city_pd,
                     county_review: self.county_review,
+                    pay_fight: self.pay_fight,
                 },
                 resolver,
             );
@@ -575,6 +630,7 @@ impl MaterialWorldRegister {
                 public_venue: self.public_venue,
                 city_pd: self.city_pd,
                 county_review: self.county_review,
+                pay_fight: self.pay_fight,
             },
             AssemblyEvidence {
                 resolver,
@@ -635,6 +691,26 @@ impl MaterialWorldRegister {
     #[must_use]
     pub const fn county_review(&self) -> Option<&CountyReviewRegister> {
         self.county_review.as_ref()
+    }
+
+    /// Bind the pay fight's section: a world with it weighs the pay fight at each close (ADR323).
+    ///
+    /// # Errors
+    /// Refuses orders that are not the next period's, or the bindings of the other sections.
+    pub fn with_pay_fight(
+        mut self,
+        catalog: &MaterialCatalog,
+        register: PayFightRegister,
+        resolver: Option<&StableElementResolver>,
+    ) -> Result<Self, MaterialWorldError> {
+        self.pay_fight = Some(register);
+        self.rebuild_binding(catalog, resolver)
+    }
+
+    /// The pay fight's section, present exactly where the world weighs the pay fight.
+    #[must_use]
+    pub const fn pay_fight(&self) -> Option<&PayFightRegister> {
+        self.pay_fight.as_ref()
     }
 
     /// Bind the independent public desk and its retained public records.
@@ -781,6 +857,7 @@ impl MaterialWorldRegister {
         let TrailingFrames {
             company: company_wire,
             county: county_wire,
+            pay_fight: pay_fight_wire,
         } = take_trailing_frames(version, &mut sections)?;
         if (catalog.company_portfolios.is_some() && tick > 0) != company_wire.is_some() {
             return Err(MaterialWorldError::Wire);
@@ -813,10 +890,14 @@ impl MaterialWorldRegister {
         if let Some(register) = &county_review {
             county_review::validate_world(register, &state, tick)?;
         }
+        let pay_fight = pay_fight_wire
+            .map(|frame| pay_fight::decode(frame, tick))
+            .transpose()?;
         let canonical_length = header
             .checked_add(24)
             .and_then(|n| n.checked_add(company_wire.map_or(0, |r| r.len().saturating_add(8))))
             .and_then(|n| n.checked_add(county_wire.map_or(0, |r| r.len().saturating_add(8))))
+            .and_then(|n| n.checked_add(pay_fight_wire.map_or(0, |r| r.len().saturating_add(8))))
             .and_then(|count| count.checked_add(canonical_state.len()))
             .and_then(|count| count.checked_add(canonical_organizer.len()))
             .and_then(|count| count.checked_add(canonical_city_pd.len()))
@@ -845,6 +926,7 @@ impl MaterialWorldRegister {
             public_venue,
             city_pd,
             county_review,
+            pay_fight,
             canonical_bytes,
             catalog_digest: catalog.catalog_digest(),
             digest,
@@ -935,8 +1017,19 @@ impl MaterialWorldRegister {
                 )
             })
             .transpose()?;
-        let register = Self::from_candidate(catalog, transition.state, portfolios)?;
+        // The close spent the orders the section held; it carries the book until the weighings of this close.
+        let pay_fight_receipts = self
+            .pay_fight
+            .as_ref()
+            .map(|_| PayFightReceipts::of(&transition));
+        let carried = self
+            .pay_fight
+            .as_ref()
+            .map(|register| PayFightRegister::try_new(register.book().clone(), None))
+            .transpose()?;
+        let register = Self::from_candidate(catalog, transition.state, portfolios, carried)?;
         Ok(PreparedMaterialWorld {
+            pay_fight_receipts,
             prior_digest: self.digest,
             register,
             receipt_bytes: receipts,
@@ -961,10 +1054,12 @@ fn register_bytes(
     completed_tick: u64,
     state_bytes: &[u8],
     frames: &[&[u8]; 2],
-    trailing: [Option<&[u8]>; 2],
+    trailing: [Option<&[u8]>; 3],
 ) -> Result<Vec<u8>, MaterialWorldError> {
-    let [company, county] = trailing;
-    let (domain, version) = if county.is_some() {
+    let [company, county, pay_fight] = trailing;
+    let (domain, version) = if pay_fight.is_some() {
+        (PAY_FIGHT_REGISTER_DOMAIN, 10_u32)
+    } else if county.is_some() {
         (COUNTY_REGISTER_DOMAIN, 9_u32)
     } else if company.is_some() {
         (COMPANY_REGISTER_DOMAIN, 8_u32)
@@ -977,6 +1072,7 @@ fn register_bytes(
         Some(frames[1]),
         company,
         county,
+        pay_fight,
     ];
     let mut length = domain
         .len()
@@ -1063,6 +1159,8 @@ fn validate_city_pd_venue(
 /// Detached exact successor and its immutable material event evidence.
 #[derive(Debug, PartialEq, Eq)]
 pub struct PreparedMaterialWorld {
+    /// The receipts the pay fight's weighings read, present exactly where the opening weighs it.
+    pay_fight_receipts: Option<PayFightReceipts>,
     prior_digest: [u8; 32],
     register: MaterialWorldRegister,
     receipt_bytes: Vec<u8>,
@@ -1088,6 +1186,7 @@ impl PreparedMaterialWorld {
             public_venue: self.register.public_venue.clone(),
             city_pd: self.register.city_pd.clone(),
             county_review: self.register.county_review.clone(),
+            pay_fight: self.register.pay_fight.clone(),
         }
     }
     pub(crate) fn organizer_collection_fact(&self) -> Option<&OrganizerCollectionFact> {
@@ -1167,6 +1266,47 @@ impl PreparedMaterialWorld {
     #[must_use]
     pub fn organizer_workplace_facts(&self) -> Option<&OrganizerWorkplaceFacts> {
         self.organizer_facts.as_ref()
+    }
+
+    /// The pay fight's weighings of this close (ADR323), once, where the opening weighs the fight: PF7 for each
+    /// employer struck in it and PF5 for each household where one of `calls` stands. The section becomes the book
+    /// after them and the next period's orders. A call whose employer gave way ends in the organizer's record
+    /// (PF11). Returns each employer that gave way.
+    ///
+    /// # Errors
+    /// `Wire` where the opening does not weigh the fight or this close was weighed; `PayFight` for a refusal of
+    /// the weighings; the bindings of the other sections.
+    pub(crate) fn weigh_pay_fight(
+        &mut self,
+        catalog: &MaterialCatalog,
+        calls: &[StrikeCall],
+        resolver: &StableElementResolver,
+    ) -> Result<Vec<GaveWay>, MaterialWorldError> {
+        let (Some(receipts), Some(carried)) = (&self.pay_fight_receipts, &self.register.pay_fight)
+        else {
+            return Err(MaterialWorldError::Wire);
+        };
+        let (next, gave_way) = pay_fight::weigh(
+            carried,
+            self.register.completed_tick,
+            &self.register.state,
+            receipts,
+            calls,
+        )?;
+        let mut sections = self.sections();
+        if let Some((config, state, _)) = &mut sections.organizer {
+            pay_fight::end_won_call(config, state, &gave_way);
+        }
+        sections.pay_fight = Some(next);
+        self.register = MaterialWorldRegister::build(
+            catalog,
+            self.register.completed_tick,
+            self.register.state.clone(),
+            sections,
+            Some(resolver),
+        )?;
+        self.pay_fight_receipts = None;
+        Ok(gave_way)
     }
 
     pub(crate) fn set_organizer(
@@ -1895,6 +2035,11 @@ macro_rules! encode_receipt_family_rows {
                 $tick,
                 &mut $bytes,
             )?,
+            47 => super::order_receipt::encode_rates(
+                &super::order_receipt::rates_of(&$source.orders),
+                $tick,
+                &mut $bytes,
+            )?,
             _ => unreachable!("the material receipt family tags are closed"),
         }
     };
@@ -1924,8 +2069,8 @@ fn company_receipt_format(
     if has_opening_rows && !opening {
         return Err(MaterialWorldError::Wire);
     }
-    // Only format 24 carries what the orders of a period did (ADR323), and only hours withheld, in a world
-    // that writes the opening's records.
+    // Only format 24 carries what the orders of a period did (ADR323), and only hours withheld and rates set, in
+    // a world that writes the opening's records.
     let orders = !transition.orders.is_empty();
     if orders {
         if !opening {
@@ -2113,7 +2258,8 @@ fn receipt_families(
             transition.household_tiers.len(),
             transition.public_programs.len(),
             transition.adjustments.len(),
-            transition.orders.len(),
+            super::order_receipt::withheld_of(&transition.orders)?.len(),
+            super::order_receipt::rates_of(&transition.orders).len(),
         ])
         .zip(format.widths().iter().copied())
         .collect();
@@ -2306,6 +2452,8 @@ pub struct MaterialTickReceipts {
     pub member_labor_use: Vec<MemberLaborUseReceipt>,
     /// The hours withheld by order this period (ADR323), in member order; empty unless format 24.
     pub withheld: Vec<WithheldReceipt>,
+    /// The rates set by order this period (ADR323, PF1), in workplace and unit order; empty unless format 24.
+    pub rates: Vec<RateReceipt>,
     pub public_budgets: Vec<PublicBudgetReceipt>,
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
@@ -2463,6 +2611,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         public_programs: Vec::new(),
         adjustments: Vec::new(),
         withheld: Vec::new(),
+        rates: Vec::new(),
     };
     for (index, &width) in format.widths().iter().enumerate() {
         let tag = u8::try_from(index + 1).map_err(|_| MaterialWorldError::Arithmetic)?;
@@ -2534,6 +2683,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
             45 => result.public_programs.try_reserve_exact(count),
             46 => result.adjustments.try_reserve_exact(count),
             47 => result.withheld.try_reserve_exact(count),
+            48 => result.rates.try_reserve_exact(count),
 
             _ => return Err(MaterialWorldError::Wire),
         }
@@ -2558,6 +2708,10 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
                 47 => result
                     .withheld
                     .push(super::order_receipt::decode(&mut cursor, resolve_tick)?),
+                48 => result.rates.push(super::order_receipt::decode_rate(
+                    &mut cursor,
+                    resolve_tick,
+                )?),
                 41 => result
                     .resident_workforce_attrition
                     .push(super::lifecycle_receipt::decode_attrition(&mut cursor)?),
@@ -2849,6 +3003,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         &result.resident_workforce_attrition,
     )?;
     super::order_receipt::validate_family(&result.withheld, resolve_tick)?;
+    super::order_receipt::validate_rates(&result.rates, resolve_tick)?;
     let withheld = super::order_receipt::validate_join(
         &result.withheld,
         &result.staffing_members,

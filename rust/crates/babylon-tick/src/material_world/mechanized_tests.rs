@@ -31,6 +31,7 @@ fn organizer() -> OrganizerConfig {
         permits_maintenance_report: false,
     };
     OrganizerConfig {
+        strike: None,
         hearing: None,
         review: None,
         schema_version: ORGANIZER_SCHEMA_VERSION,

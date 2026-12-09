@@ -49,6 +49,11 @@ mod organizer_support;
 
 mod organizer_time;
 
+mod pay_fight;
+#[cfg(test)]
+mod pay_fight_tests;
+pub use pay_fight::{strike_calls, PayFightRegister};
+
 mod recurring_receipt;
 
 mod service_receipt;

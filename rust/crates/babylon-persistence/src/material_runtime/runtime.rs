@@ -360,6 +360,13 @@ impl MaterialRuntimeFoundation {
                 Some(graph.stable_resolver()),
             )?;
         }
+        if let Some(pay_fight) = source.initial_pay_fight() {
+            register = register.with_pay_fight(
+                &admitted.catalog,
+                pay_fight,
+                Some(graph.stable_resolver()),
+            )?;
+        }
         Self::from_parts(graph, graph_foundation, admitted, register, spec)
     }
 
@@ -390,7 +397,7 @@ impl MaterialRuntimeFoundation {
             .content_bundle()
             .economic_catalog()
             .and_then(|catalog| catalog.city_pd_config());
-        let (expected_venue, expected_city_pd, expected_county_review) =
+        let (expected_venue, expected_city_pd, expected_county_review, expected_pay_fight) =
             match graph_foundation.content_bundle().economic_catalog() {
                 Some(source) => (
                     source
@@ -402,8 +409,9 @@ impl MaterialRuntimeFoundation {
                     source
                         .initial_county_review()
                         .map_err(|_| MaterialRuntimeError::FoundationMismatch)?,
+                    source.initial_pay_fight(),
                 ),
-                None => (None, None, None),
+                None => (None, None, None, None),
             };
         if register.state() != &state
             || register.catalog_digest() != catalog.catalog_digest()
@@ -413,6 +421,7 @@ impl MaterialRuntimeFoundation {
             || register.public_venue() != expected_venue.as_ref()
             || register.city_pd() != expected_city_pd.as_ref()
             || register.county_review() != expected_county_review.as_ref()
+            || register.pay_fight() != expected_pay_fight.as_ref()
         {
             return Err(MaterialRuntimeError::FoundationMismatch);
         }

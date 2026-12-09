@@ -5,6 +5,8 @@ pub(crate) mod county_review;
 #[cfg(test)]
 pub(crate) mod county_review_tests;
 pub(crate) mod encounter;
+#[cfg(test)]
+mod pay_fight_tests;
 pub use encounter::{CityPdEncounter, CITY_PD_ENCOUNTER_SCHEMA_VERSION};
 
 mod material_preview;

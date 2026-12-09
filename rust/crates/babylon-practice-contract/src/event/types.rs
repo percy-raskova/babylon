@@ -17,6 +17,17 @@ pub const CAUSAL_EVENT_DOMAIN_BYTES: &[u8] = b"babylon.causal-event.v1";
 pub struct EventId(pub [u8; 32]);
 
 impl EventId {
+    /// The identity of the event whose canonical JSON is `json`: the content
+    /// digest of the domain, a zero byte and exactly these bytes.
+    #[must_use]
+    pub fn of_canonical_json(json: &[u8]) -> Self {
+        let mut bytes = Vec::with_capacity(CAUSAL_EVENT_DOMAIN_BYTES.len() + 1 + json.len());
+        bytes.extend_from_slice(CAUSAL_EVENT_DOMAIN_BYTES);
+        bytes.push(0);
+        bytes.extend_from_slice(json);
+        Self(content_digest::sha256_of(&bytes))
+    }
+
     /// The identity's exact digest bytes.
     #[must_use]
     pub const fn as_bytes(self) -> [u8; 32] {
@@ -176,17 +187,20 @@ pub struct CausalEvent {
 
 impl CausalEvent {
     /// Derive the event's identity from its content.
+    #[must_use]
+    pub fn event_id(&self) -> EventId {
+        EventId::of_canonical_json(&self.canonical_json())
+    }
+
+    /// The event's one JSON spelling: the bytes its identity digests and the
+    /// bytes a period commit stores.
     ///
     /// # Panics
     ///
     /// Never in practice: every field serializes infallibly, since the event
     /// holds no map and its custom field forms cannot fail.
     #[must_use]
-    pub fn event_id(&self) -> EventId {
-        let mut bytes = Vec::from(CAUSAL_EVENT_DOMAIN_BYTES);
-        bytes.push(0);
-        serde_json::to_writer(&mut bytes, self)
-            .expect("an event has no map key and no fallible field form");
-        EventId(content_digest::sha256_of(&bytes))
+    pub fn canonical_json(&self) -> Vec<u8> {
+        serde_json::to_vec(self).expect("an event has no map key and no fallible field form")
     }
 }

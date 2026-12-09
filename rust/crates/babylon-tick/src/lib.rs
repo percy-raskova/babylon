@@ -23,6 +23,7 @@
     reason = "the error carries the full authored refusal context"
 )]
 
+pub mod causal_events;
 pub mod choice_receipt;
 pub mod class_reading;
 pub mod class_wage_hours;

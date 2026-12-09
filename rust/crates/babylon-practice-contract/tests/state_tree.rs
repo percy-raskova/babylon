@@ -3,7 +3,8 @@ use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, EventActor, EventCause, EventCost, EventKind,
     EventPractice, NodeTag, PerceivedThreat, StateAdoptionDecision, StateHoldReason,
     StateTreeDecisionBasis, StateTreeMemory, TreeCatalog, TreeHolding, TreeKind, TreeNodeId,
-    OBSERVE_PUBLIC_ACTIVITY, STATE_TREE_AWAITING_RULING, WATCH_THE_WORKPLACE,
+    DETAIN_KNOWN_ORGANIZERS, OBSERVE_PUBLIC_ACTIVITY, STATE_TREE_AWAITING_RULING,
+    WATCH_THE_WORKPLACE,
 };
 
 const PD_ACTOR: u64 = 9;
@@ -65,7 +66,7 @@ fn case(subject_id: u64, status: CityPdCaseStatus) -> CityPdCase {
 #[test]
 fn the_catalog_validates_and_the_root_is_held_at_the_opening() {
     let (catalog, holding) = opening();
-    assert_eq!(catalog.len(), 2, "only nodes 1 and 3 may be adopted now");
+    assert_eq!(catalog.len(), 3, "nodes 1 to 3 may be adopted (ADR344 R3)");
     assert!(
         catalog.nodes().all(|node| node.tree == TreeKind::State),
         "every node is a State node"
@@ -80,8 +81,8 @@ fn the_catalog_validates_and_the_root_is_held_at_the_opening() {
         .expect("watch-the-workplace is in the catalog");
     assert_eq!(
         watch.requires.iter().collect::<Vec<_>>(),
-        vec![&id(OBSERVE_PUBLIC_ACTIVITY)],
-        "watch-the-workplace requires only the root while node 2 waits"
+        vec![&id(DETAIN_KNOWN_ORGANIZERS)],
+        "watch-the-workplace hangs from node 2"
     );
     for slug in STATE_TREE_AWAITING_RULING {
         assert!(
@@ -102,7 +103,7 @@ fn the_state_adopts_when_threat_grew_and_money_suffices() {
     let decision = decide(&StateTreeMemory::default(), &threat(1, 0, 0), plenty());
     assert_eq!(
         decision,
-        StateAdoptionDecision::Adopt(id(WATCH_THE_WORKPLACE)),
+        StateAdoptionDecision::Adopt(id(DETAIN_KNOWN_ORGANIZERS)),
         "one more open case with money in hand adopts the next node"
     );
 }
@@ -130,17 +131,17 @@ fn the_state_holds_when_threat_did_not_grow() {
 #[test]
 fn the_state_holds_when_it_cannot_pay() {
     let (catalog, _) = opening();
-    let watch = catalog
-        .get(&id(WATCH_THE_WORKPLACE))
-        .expect("watch-the-workplace is in the catalog");
+    let detain = catalog
+        .get(&id(DETAIN_KNOWN_ORGANIZERS))
+        .expect("detain-known-organizers is in the catalog");
     let exact = EventCost {
-        hours: watch.cost.hours + watch.upkeep.hours * HORIZON,
-        money_micros: watch.cost.money_micros + watch.upkeep.money_micros * i128::from(HORIZON),
+        hours: detain.cost.hours + detain.upkeep.hours * HORIZON,
+        money_micros: detain.cost.money_micros + detain.upkeep.money_micros * i128::from(HORIZON),
     };
     let grown = threat(1, 0, 0);
     assert_eq!(
         decide(&StateTreeMemory::default(), &grown, exact),
-        StateAdoptionDecision::Adopt(id(WATCH_THE_WORKPLACE)),
+        StateAdoptionDecision::Adopt(id(DETAIN_KNOWN_ORGANIZERS)),
         "cost plus the horizon's upkeep exactly is enough"
     );
     let short_money = EventCost {
@@ -165,10 +166,17 @@ fn the_state_holds_when_it_cannot_pay() {
 }
 
 #[test]
-fn nothing_is_left_after_both_nodes() {
+fn nothing_is_left_after_the_three_nodes() {
     let (catalog, holding) = opening();
+    assert!(
+        practice_contract::adopt(&catalog, &holding, &id(WATCH_THE_WORKPLACE), plenty()).is_err(),
+        "watch-the-workplace waits for node 2"
+    );
+    let holding =
+        practice_contract::adopt(&catalog, &holding, &id(DETAIN_KNOWN_ORGANIZERS), plenty())
+            .expect("detain-known-organizers is open after the root");
     let holding = practice_contract::adopt(&catalog, &holding, &id(WATCH_THE_WORKPLACE), plenty())
-        .expect("watch-the-workplace is open after the root");
+        .expect("watch-the-workplace is open after node 2");
     let decision = practice_contract::decide_state_adoption(
         &catalog,
         &holding,
@@ -180,7 +188,7 @@ fn nothing_is_left_after_both_nodes() {
     assert_eq!(
         decision,
         StateAdoptionDecision::Hold(StateHoldReason::NothingLeft),
-        "both nodes held leaves nothing to adopt"
+        "all three held leaves nothing to adopt"
     );
 }
 
@@ -200,9 +208,9 @@ fn the_adoption_event_has_no_cell_and_a_decision_cause() {
         practice_contract::state_adoption_events(&catalog, &decision, PD_ACTOR, basis, 7, 2)
             .expect("the adoption act is well formed")
             .expect("an adoption records an act");
-    let watch = catalog
-        .get(&id(WATCH_THE_WORKPLACE))
-        .expect("watch-the-workplace is in the catalog");
+    let detain = catalog
+        .get(&id(DETAIN_KNOWN_ORGANIZERS))
+        .expect("detain-known-organizers is in the catalog");
     assert_eq!(event.kind, EventKind::Act, "an adoption is an act");
     assert_eq!(event.cell, None, "the State acts outside the player's grid");
     assert_eq!(
@@ -212,10 +220,10 @@ fn the_adoption_event_has_no_cell_and_a_decision_cause() {
     );
     assert_eq!(
         event.practice,
-        Some(EventPractice::TreeNode(watch.identity())),
+        Some(EventPractice::TreeNode(detain.identity())),
         "the act names the node"
     );
-    assert_eq!(event.cost, watch.cost, "the act spends the node's cost");
+    assert_eq!(event.cost, detain.cost, "the act spends the node's cost");
     let digest = practice_contract::state_tree_decision_digest(&now, &memory, available);
     assert_eq!(
         event.causes,

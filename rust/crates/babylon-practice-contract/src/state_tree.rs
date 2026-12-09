@@ -3,8 +3,8 @@
 //! The State's tree is six nodes in nearly a straight line (percy, 2026-12-08,
 //! Q3): observe public activity (1), detain known organizers (2), watch the
 //! workplace (3), informant (4), fusion center (5) and federal charges (6).
-//! Only nodes 1 and 3 may be adopted now; the rest wait for a ruling, as
-//! [`STATE_TREE_AWAITING_RULING`] records.
+//! Nodes 1 to 3 may be adopted (ADR344 R3, approved 2026-12-09); the rest
+//! wait for a ruling, as [`STATE_TREE_AWAITING_RULING`] records.
 //!
 //! The State advances by its budget and its perceived threat together.
 //! Perceived threat is what City PD has documented: its open cases on known
@@ -28,26 +28,26 @@ use crate::{
 
 /// Slug of the root node, held at the opening.
 pub const OBSERVE_PUBLIC_ACTIVITY: &str = "observe-public-activity";
+/// Slug of node 2 in the line, which opens `DETAIN_KNOWN_ORGANIZER` (ADR344 R1).
+pub const DETAIN_KNOWN_ORGANIZERS: &str = "detain-known-organizers";
 /// Slug of node 3 in the line.
 pub const WATCH_THE_WORKPLACE: &str = "watch-the-workplace";
 /// Tag the root sets: the State watches public organizing.
 pub const OBSERVE_PUBLIC_ACTIVITY_TAG: &str = "state-observe-public-activity";
+/// Tag detain-known-organizers sets: City PD may detain the best-documented
+/// participant of an organization its file documents.
+pub const DETAIN_KNOWN_ORGANIZER_TAG: &str = "state-detain-known-organizer";
 /// Tag watch-the-workplace sets: a case may open from a strike at a workplace
 /// that City PD's file links to the organization.
 pub const CASES_FROM_STRIKES_TAG: &str = "state-cases-from-strikes";
 
-/// Nodes 2, 4, 5 and 6 of the line, not yet in the catalog.
+/// Nodes 4, 5 and 6 of the line, not yet in the catalog.
 ///
-/// Each is a new political act: detaining known organizers, running an
-/// informant, a fusion center sharing files across agencies, and federal
-/// charges. Each needs the Director's ruling before it joins the catalog
-/// (design: <https://claude.ai/artifact/1r3p2RAPfzxPnYLErmeiZD>).
-pub const STATE_TREE_AWAITING_RULING: [&str; 4] = [
-    "detain-known-organizers",
-    "informant",
-    "fusion-center",
-    "federal-charges",
-];
+/// Each is a new political act: running an informant, a fusion center
+/// sharing files across agencies, and federal charges. Each needs the
+/// Director's ruling before it joins the catalog (ADR344 R3; design:
+/// <https://claude.ai/artifact/1r3p2RAPfzxPnYLErmeiZD>).
+pub const STATE_TREE_AWAITING_RULING: [&str; 3] = ["informant", "fusion-center", "federal-charges"];
 
 // Designed: the root is held at the opening and is never adopted, so its
 // adoption spends nothing.
@@ -60,6 +60,18 @@ const OBSERVE_PUBLIC_ACTIVITY_COST: EventCost = EventCost {
 const OBSERVE_PUBLIC_ACTIVITY_UPKEEP: EventCost = EventCost {
     hours: 4,
     money_micros: 96_000_000,
+};
+// Designed: one investigator week to assemble the files a detention rests on,
+// at 24 dollars an hour.
+const DETAIN_KNOWN_ORGANIZERS_COST: EventCost = EventCost {
+    hours: 40,
+    money_micros: 960_000_000,
+};
+// Designed: one investigator shift each period to keep those files current, at
+// 24 dollars an hour.
+const DETAIN_KNOWN_ORGANIZERS_UPKEEP: EventCost = EventCost {
+    hours: 8,
+    money_micros: 192_000_000,
 };
 // Designed: one investigator week to set up the workplace file, at 24 dollars
 // an hour.
@@ -103,19 +115,29 @@ pub fn state_tree_catalog() -> TreeCatalog {
         upkeep: OBSERVE_PUBLIC_ACTIVITY_UPKEEP,
         grants: vec![NodeGrant::SetsTag(slug_tag(OBSERVE_PUBLIC_ACTIVITY_TAG))],
     };
-    // Node 2, detain-known-organizers, waits for a ruling, so node 3 requires
-    // only the root for now. When node 2 joins, node 3 hangs from it.
-    let watch = TreeNode {
-        id: slug_id(WATCH_THE_WORKPLACE),
+    let detain_id = slug_id(DETAIN_KNOWN_ORGANIZERS);
+    let detain = TreeNode {
+        id: detain_id.clone(),
         tree: TreeKind::State,
         parent: Some(root.clone()),
         requires: BTreeSet::from([root]),
+        excludes: BTreeSet::new(),
+        cost: DETAIN_KNOWN_ORGANIZERS_COST,
+        upkeep: DETAIN_KNOWN_ORGANIZERS_UPKEEP,
+        grants: vec![NodeGrant::SetsTag(slug_tag(DETAIN_KNOWN_ORGANIZER_TAG))],
+    };
+    let watch = TreeNode {
+        id: slug_id(WATCH_THE_WORKPLACE),
+        tree: TreeKind::State,
+        parent: Some(detain_id.clone()),
+        requires: BTreeSet::from([detain_id]),
         excludes: BTreeSet::new(),
         cost: WATCH_THE_WORKPLACE_COST,
         upkeep: WATCH_THE_WORKPLACE_UPKEEP,
         grants: vec![NodeGrant::SetsTag(slug_tag(CASES_FROM_STRIKES_TAG))],
     };
-    TreeCatalog::new(vec![observe, watch]).expect("the authored State tree is a valid catalog")
+    TreeCatalog::new(vec![observe, detain, watch])
+        .expect("the authored State tree is a valid catalog")
 }
 
 /// The State's holding at the opening: the root alone.

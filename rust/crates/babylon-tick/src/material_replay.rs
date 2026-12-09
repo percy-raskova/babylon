@@ -925,14 +925,16 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
         }
         validate_venue_sources(material.register().public_venue(), material.venue_sources())?;
-        if self.material.pay_fight().is_some() {
+        let pay_fight = if self.material.pay_fight().is_some() {
             let register = material.register();
             let calls = match (register.organizer_config(), register.organizer_state()) {
                 (Some(config), Some(state)) => material_world::strike_calls(config, state),
                 _ => Vec::new(),
             };
-            material.weigh_pay_fight(&self.catalog, &calls, self.graph.stable_resolver())?;
-        }
+            Some(material.weigh_pay_fight(&self.catalog, &calls, self.graph.stable_resolver())?)
+        } else {
+            None
+        };
         let identity = IdentifiedMaterialTick::compose(
             self.foundation_digest,
             graph.report(),
@@ -943,6 +945,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             &self.material,
             material.register(),
             commitment,
+            pay_fight.as_ref(),
         )
         .map_err(MaterialReplayError::Events)?;
         Ok(PreparedMaterialTick {

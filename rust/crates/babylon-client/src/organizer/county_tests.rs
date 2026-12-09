@@ -276,7 +276,14 @@ fn an_uncontacted_position_shows_structure_and_hides_amounts() {
 fn the_roster_says_once_that_no_session_has_been_held_and_marks_positions_moved_since() {
     let (mut app, _) = app_with_roster();
     tests::press_named(&mut app, "Household roster");
-    assert!(tests::painted_text(&mut app, true).contains("The county has not held a session yet."));
+    let roster = tests::painted_text(&mut app, true);
+    assert!(roster.contains("The county has not held a session yet."));
+    assert!(
+        roster.contains(
+            "Organize · Project power / Population\nCounty review contact\nHousehold positions · page 1 of"
+        ),
+        "{roster}"
+    );
     let before = county::roster_page(&fixture(), 0).join("\n");
     assert!(!before.contains("Not on the last list"));
     let after = county::roster_page(&held(), 0);

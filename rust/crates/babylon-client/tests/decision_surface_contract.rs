@@ -623,8 +623,8 @@ fn observer_view_does_not_expose_unauthenticated_aid_as_visible_choices() {
         .iter(world)
         .filter(|(text, _)| {
             matches!(
-                text.0.as_str(),
-                "Organize local aid" | "Organize remote solidarity"
+                text.0.lines().last(),
+                Some("Organize local aid" | "Organize remote solidarity")
             )
         })
         .map(|(_, parent)| parent.parent())

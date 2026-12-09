@@ -10,6 +10,7 @@ use std::fmt::{Display, Formatter, Result as FormatResult};
 use std::str::FromStr;
 
 use serde::de::IgnoredAny;
+use serde::Serialize;
 
 use super::{CausalEvent, EventCause, EventError, EventId, EventLog};
 
@@ -99,6 +100,26 @@ pub struct EventDecision {
     pub kind: DecisionKind,
     /// The decision as JSON bytes, stored as given.
     pub body_json: Vec<u8>,
+}
+
+impl EventDecision {
+    /// The decision whose body is the JSON of `record`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PeriodEventsError::DecisionBody`] when `record` does not
+    /// serialize, such as a map with non-string keys.
+    pub fn from_body<T: Serialize>(
+        digest: [u8; 32],
+        kind: DecisionKind,
+        record: &T,
+    ) -> Result<Self, PeriodEventsError> {
+        Ok(Self {
+            digest,
+            kind,
+            body_json: serde_json::to_vec(record).map_err(|_| PeriodEventsError::DecisionBody)?,
+        })
+    }
 }
 
 /// One period's events in append order, checked by [`EventLog::append`], and

@@ -182,3 +182,20 @@ fn decision_kinds_have_one_stored_word_each() {
         "an unknown word is refused"
     );
 }
+
+#[test]
+fn a_decision_body_is_the_json_of_its_record() {
+    #[derive(serde::Serialize)]
+    struct Order {
+        choice: &'static str,
+    }
+    let decision = EventDecision::from_body(
+        ORDER,
+        DecisionKind::OrganizerCommitment,
+        &Order {
+            choice: "reinforce",
+        },
+    )
+    .expect("a plain record serializes");
+    assert_eq!(decision, order_body(), "the body is the record's JSON");
+}

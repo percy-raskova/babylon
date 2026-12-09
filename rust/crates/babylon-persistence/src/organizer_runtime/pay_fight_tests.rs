@@ -235,3 +235,114 @@ fn without_a_call_the_shipped_game_closes_as_the_unweighed_game() {
     assert_eq!(section.orders(), None, "no order for the next period");
     assert_eq!(unweighed.pay_fight(), None);
 }
+
+/// Strike pay is a payment from the organization's fund among the orders of a period (PF3). On the game's own
+/// foundation the close pays it from the account the organization's collections fill to its member household, as
+/// a transfer that makes no money; the period's receipts carry it in format 24, and the closed register is stored
+/// whole.
+#[test]
+#[ignore = "PER-371: builds the twelve-trade national foundation and closes a period, about a minute and a half"]
+fn the_national_close_pays_strike_pay_from_the_organizations_fund_and_keeps_its_receipt() {
+    use babylon_kernel::currency::Currency;
+    use babylon_material_circuit::{
+        AccountId, FinalDemandPrincipalId, FundPaymentOrder, OrganizationAccountId, PeriodOrders,
+    };
+    use babylon_tick::material_world::{self, MaterialReceiptFormat};
+
+    let catalog = game(PayFightWeighings::On);
+    let collection = catalog
+        .organizer_config()
+        .and_then(|config| config.collection.clone())
+        .expect("the organization's collection terms");
+    let organization = OrganizationAccountId::from_bytes(collection.organization_account_id);
+    let household = FinalDemandPrincipalId::from_bytes(collection.household_principal_id);
+    let live = catalog
+        .create_foundation(
+            ReplaySessionId::try_from("pay-fight/national-strike-pay").expect("session identity"),
+            ReplaySeed::new(319),
+        )
+        .expect("the foundation")
+        .into_session()
+        .expect("the session");
+    let opening = live.material();
+    let money = |state: &MaterialCircuitState| {
+        let CircuitAccounting::Monetary(economy) = &state.accounting else {
+            panic!("the country holds money");
+        };
+        (
+            economy
+                .book
+                .cash(AccountId::Organization(organization))
+                .expect("the organization's account"),
+            economy
+                .book
+                .total_cash_and_reserves()
+                .expect("the book totals"),
+        )
+    };
+    let (fund, total) = money(opening.state());
+    assert_eq!(
+        fund,
+        Currency::from_micro_units(1_000_000),
+        "the organization opens with the dollar its defines give it"
+    );
+    let authority = OpeningRegister::from_opening(opening).expect("the store walks the opening");
+    let strike_pay = Currency::from_micro_units(400_000);
+    let orders = PeriodOrders {
+        fund_payments: vec![FundPaymentOrder {
+            organization,
+            household,
+            amount: strike_pay,
+        }],
+        ..PeriodOrders::none(opening.state().period)
+    };
+    let actions = babylon_practice_contract::organizer_action_batch(
+        opening.organizer_config().expect("organizer"),
+        opening.organizer_state().expect("state"),
+        None,
+        live.graph_session().session_identity().clone(),
+    )
+    .expect("the organizer's actions");
+    let candidate = live
+        .prepare_advance_with_orders(&actions, None, Some(&orders))
+        .expect("the period closes with the payment");
+    let closed = candidate.material().register();
+    let receipts = material_world::decode_material_receipts(candidate.material().receipt_bytes())
+        .expect("the period's receipts read back");
+    assert_eq!(
+        MaterialReceiptFormat::identify(candidate.material().receipt_bytes()),
+        Some(MaterialReceiptFormat::Orders)
+    );
+    assert_eq!(
+        receipts
+            .fund_payments
+            .iter()
+            .map(|row| row.order)
+            .collect::<Vec<_>>(),
+        orders.fund_payments,
+        "the receipts carry the payment"
+    );
+    let (fund_after, total_after) = money(closed.state());
+    assert_eq!(
+        fund_after,
+        Currency::from_micro_units(600_000),
+        "the fund paid it"
+    );
+    assert_eq!(total_after, total, "and no money was made or lost");
+    let encoded =
+        state_storage::encode_register_with_opening(&authority, closed, authority.lookup())
+            .expect("the store encodes the close");
+    let mut entries = authority.lookup().entries().to_vec();
+    entries.extend_from_slice(&encoded.lookup_delta);
+    let lookup = TypedLookup::from_entries(entries).expect("the lookup with the close's entries");
+    let read = state_storage::decode_admitted_with_resolver(
+        live.catalog(),
+        &authority,
+        &encoded.package,
+        &lookup,
+        [0; 32],
+        Some(live.graph_session().stable_resolver()),
+    )
+    .expect("the store reads the close back");
+    assert_eq!(read.canonical_bytes(), closed.canonical_bytes());
+}

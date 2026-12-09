@@ -54,6 +54,7 @@ use babylon_practice_contract::OrganizerParticipant;
 use babylon_practice_contract::OrganizerPartner;
 use babylon_practice_contract::OrganizerPartnerPolicy;
 use babylon_practice_contract::OrganizerPeriodJournal;
+use babylon_practice_contract::OrganizerReceipt;
 use babylon_practice_contract::OrganizerReport;
 use babylon_practice_contract::OrganizerTimeBindingMode;
 use babylon_practice_contract::ORGANIZER_SCHEMA_VERSION;
@@ -699,7 +700,7 @@ fn rejected_commit_publishes_nothing_and_identical_pending_input_retries_determi
 }
 
 /// The receipts the candidate's period wrote into the organizer journal.
-fn period_receipts(candidate: &Candidate) -> Vec<babylon_practice_contract::OrganizerReceipt> {
+fn period_receipts(candidate: &Candidate) -> Vec<OrganizerReceipt> {
     candidate
         .material()
         .register()

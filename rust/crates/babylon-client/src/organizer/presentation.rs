@@ -36,6 +36,27 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
     }
 }
 
+/// The verb and 3x3 cell a choice files into, as the player-facing grammar names them (ADR341):
+/// "Investigate · Manage resources / Other actors". A standing-work control files nowhere.
+pub(super) fn practice_line(value: OrganizerChoice) -> Option<String> {
+    let (practice, cell) = babylon_practice_contract::organizer_choice_practice(value)?;
+    Some(format!(
+        "{} · {} / {}",
+        practice.label(),
+        cell.row_label()?,
+        cell.column_label()?
+    ))
+}
+
+/// A choice's heading: its verb and cell over the specific act, or the act alone for a
+/// standing-work control.
+pub(super) fn heading(value: OrganizerChoice) -> String {
+    practice_line(value).map_or_else(
+        || choice(value).into(),
+        |line| format!("{line}\n{}", choice(value)),
+    )
+}
+
 /// Intended work only; actual receipts use factual choice and outcome paths.
 pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static str {
     match choice {
@@ -1704,6 +1725,70 @@ mod tests {
         OrganizerAgreement, OrganizerAidCashStatus, OrganizerAidKind, OrganizerAidOption,
         OrganizerCommand, OrganizerCommitment, OrganizerGiftConsent, OrganizerStandingWork,
     };
+
+    #[test]
+    fn each_practice_choice_heading_names_its_verb_and_cell_and_standing_controls_name_none() {
+        use babylon_persistence::runtime_session::OrganizerHearingOffer;
+        use babylon_practice_contract::{Band, PositionKey};
+        let key = PositionKey {
+            group: 0,
+            band: Band::Bottom50,
+            crew: None,
+            at_work: 0,
+            seeking: 0,
+            units: 1,
+        };
+        for (value, expected) in [
+            (
+                OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost),
+                "Investigate · Manage resources / Other actors\nAsk about work and output",
+            ),
+            (
+                OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived),
+                "Investigate · Manage resources / Other actors\nAsk about maintenance",
+            ),
+            (
+                OrganizerChoice::Reinforce,
+                "Organize · Project power / Population\nReinforce workplace contact",
+            ),
+            (
+                OrganizerChoice::ReviewContact(key),
+                "Organize · Project power / Population\nCounty review contact",
+            ),
+            (
+                OrganizerChoice::InviteToHearing(OrganizerHearingOffer::JointMinutes),
+                "Organize · Project power / Population\nInvite with joint minutes",
+            ),
+            (
+                OrganizerChoice::Collect,
+                "Mutual aid · Manage resources / Population\nCollect a voluntary contribution",
+            ),
+            (
+                OrganizerChoice::LocalAid,
+                "Mutual aid · Manage resources / Population\nOrganize local aid",
+            ),
+            (
+                OrganizerChoice::RemoteAid,
+                "Mutual aid · Manage resources / Population\nOrganize remote solidarity",
+            ),
+            (
+                OrganizerChoice::CallStrike { asked_steps: 1 },
+                "Strike · Project power / Other actors\nCall a stoppage",
+            ),
+        ] {
+            assert_eq!(heading(value), expected);
+        }
+        for control in [
+            OrganizerChoice::Hold,
+            OrganizerChoice::PauseStanding,
+            OrganizerChoice::ResumeStanding,
+            OrganizerChoice::WithdrawStrike,
+        ] {
+            assert_eq!(practice_line(control), None);
+            assert_eq!(heading(control), choice(control));
+            assert!(!heading(control).contains(" · "), "{control:?}");
+        }
+    }
 
     #[test]
     fn bounded_history_inspector_reports_total_and_routes_older_periods_to_archive() {

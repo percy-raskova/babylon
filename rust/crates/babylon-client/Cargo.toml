@@ -39,6 +39,9 @@ babylon-interface = { path = "../babylon-interface" }
 # status command uses the separately provisioned full-observer reader, as does
 # the window's full-observer view. Neither receives a writer capability.
 babylon-persistence = { path = "../babylon-persistence" }
+# The organizer workspace names each choice's practice and 3x3 cell from the
+# contract's own filing (ADR341), never from a second mapping in the client.
+babylon-practice-contract = { path = "../babylon-practice-contract" }
 # The in-game wiki resolves an Archive workplace subject to its economy site
 # by recomputing the authored actor id (the SHA-256 prefix of the canonical
 # stable-element key) over business subjects the observer snapshot already
@@ -74,5 +77,4 @@ babylon-bsl = { path = "../babylon-bsl" }
 # schemas, and drives the built binary against a confined login — the same
 # harness shape as babylon-persistence's reader_role_live, self-contained
 # per crate.
-babylon-practice-contract = { path = "../babylon-practice-contract" }
 postgres = { version = "=0.19.14", features = ["with-uuid-1"] }

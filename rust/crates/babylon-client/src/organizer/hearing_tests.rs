@@ -117,7 +117,10 @@ fn open_hearing_inspector(app: &mut App) {
 
 /// Reviews and confirms the joint-minutes invitation, checking the queued requests.
 fn review_and_confirm_invitation(app: &mut App) {
-    tests::press_named(app, "Invite with joint minutes");
+    tests::press_named(
+        app,
+        "Organize · Project power / Population\nInvite with joint minutes",
+    );
     assert_eq!(
         app.world().resource::<OrganizerClient>().choice(),
         OrganizerChoice::InviteToHearing(OrganizerHearingOffer::JointMinutes),

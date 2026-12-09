@@ -184,10 +184,15 @@ fn a_household_that_received_the_organizations_aid_is_invited_and_joins() {
 #[test]
 fn a_squeezed_member_skips_work_and_the_meeting_struggles_or_lets_it_slide() {
     let mut session = joined_session();
+    a_squeezed_member_skips_assigned_work(&mut session);
+    the_ordered_meeting_struggles_in_household_hours(&mut session);
+    the_unordered_meeting_lets_the_item_slide(&mut session);
+}
 
-    // Period 3: the new member is assigned every hour it may give and cannot deliver them.
-    advance(&mut session, None);
-    let third = meeting(&session);
+/// Period 3: the new member is assigned every hour it may give and cannot deliver them.
+fn a_squeezed_member_skips_assigned_work(session: &mut Session) {
+    advance(session, None);
+    let third = meeting(session);
     assert_eq!(third.assigned_work.len(), 1);
     assert_eq!(third.assigned_work[0].member, recipient_member());
     assert_eq!(third.assigned_work[0].assigned_hours, ASSIGNED_HOURS);
@@ -198,16 +203,18 @@ fn a_squeezed_member_skips_work_and_the_meeting_struggles_or_lets_it_slide() {
     assert_eq!(third.acts.len(), 1);
     assert_eq!(third.acts[0].kind(), LiberalActKind::SkippedAssignedWork);
     assert_eq!(
-        book(&session).agenda.len(),
+        book(session).agenda.len(),
         1,
         "the act is raised next period"
     );
-    assert_eq!(book(&session).agenda[0].raised_period(), 4);
+    assert_eq!(book(session).agenda[0].raised_period(), 4);
+}
 
-    // Period 4: the order struggles over the item, and the struggle is paid in household hours.
-    let order = struggle_order(&session, OrganizerChoice::PauseStanding);
-    advance(&mut session, Some(&order));
-    let fourth = meeting(&session);
+/// Period 4: the order struggles over the item, and the struggle is paid in household hours.
+fn the_ordered_meeting_struggles_in_household_hours(session: &mut Session) {
+    let order = struggle_order(session, OrganizerChoice::PauseStanding);
+    advance(session, Some(&order));
+    let fourth = meeting(session);
     assert_eq!(fourth.choices.len(), 1);
     assert_eq!(fourth.choices[0].choice, MeetingChoice::Struggle);
     assert_eq!(
@@ -217,7 +224,7 @@ fn a_squeezed_member_skips_work_and_the_meeting_struggles_or_lets_it_slide() {
     assert_eq!(fourth.hours_spent, STRUGGLE_HOURS);
     assert_eq!(fourth.time_use.len(), 1);
     assert_eq!(
-        organizer_contributed_hours(&session),
+        organizer_contributed_hours(session),
         STRUGGLE_HOURS,
         "the paused organizer's only contribution of the period is the struggle"
     );
@@ -242,18 +249,20 @@ fn a_squeezed_member_skips_work_and_the_meeting_struggles_or_lets_it_slide() {
         1,
         "the struggle's hours are witnessed exactly once"
     );
-    assert_eq!(book(&session).slide_record.slides(recipient_member()), 0);
+    assert_eq!(book(session).slide_record.slides(recipient_member()), 0);
     assert_eq!(fourth.split_pressures.len(), 0);
     assert_eq!(
-        book(&session).agenda.len(),
+        book(session).agenda.len(),
         1,
         "the member skipped again in period 4, so the next meeting has an item"
     );
+}
 
-    // Period 5: no order names the item, so it slides, and one slide is the fixture's threshold.
-    let pause = organizer_aid_fixture::commitment(&session, OrganizerChoice::Hold);
-    advance(&mut session, Some(&pause));
-    let fifth = meeting(&session);
+/// Period 5: no order names the item, so it slides, and one slide is the fixture's threshold.
+fn the_unordered_meeting_lets_the_item_slide(session: &mut Session) {
+    let pause = organizer_aid_fixture::commitment(session, OrganizerChoice::Hold);
+    advance(session, Some(&pause));
+    let fifth = meeting(session);
     assert_eq!(fifth.choices[0].choice, MeetingChoice::LetSlide);
     assert_eq!(
         fifth.choices[0].basis,
@@ -263,8 +272,8 @@ fn a_squeezed_member_skips_work_and_the_meeting_struggles_or_lets_it_slide() {
     assert_eq!(fifth.leads.len(), 0, "skipped work leaves no public trace");
     assert_eq!(fifth.split_pressures.len(), 1);
     assert_eq!(fifth.split_pressures[0].member, recipient_member());
-    assert_eq!(book(&session).slide_record.slides(recipient_member()), 1);
-    assert_eq!(organizer_contributed_hours(&session), 0);
+    assert_eq!(book(session).slide_record.slides(recipient_member()), 1);
+    assert_eq!(organizer_contributed_hours(session), 0);
 }
 
 #[test]

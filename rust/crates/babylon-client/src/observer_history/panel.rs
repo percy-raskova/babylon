@@ -706,7 +706,8 @@ pub(crate) fn paint(
         .and_then(|frame| frame.production.as_ref());
     commands.entity(panel).with_children(|panel| {
         panel.spawn((label("", 11.0, theme::GRAY), HistoryHint, ObserverFocusTarget::reading(Some(context.clone()))));
-        if session.organizer_enabled {
+        // An organizer campaign in the full view (god mode) shows the full production history.
+        if session.organizer_enabled && position.perspective() == Perspective::PlayerKnowledge {
             panel.spawn(label("EARNED WORKPLACE HISTORY · choose when the report became known", 14.0, theme::YELLOW));
             let view = organizer.as_ref().and_then(|client| client.view.as_ref());
             if let Some(view) = view {

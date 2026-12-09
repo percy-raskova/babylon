@@ -1413,7 +1413,6 @@ impl ShellControls<'_, '_> {
             && (self.session.viewed_tick == self.session.durable_tick
                 || (self.session.viewed_tick < self.session.durable_tick
                     && self.position.perspective() == Perspective::FullObserver
-                    && !self.session.organizer_enabled
                     && self.frame.for_session(&self.session).is_some()))
         {
             Visibility::Visible
@@ -1493,8 +1492,11 @@ fn sync_focus_targets(
                     map_lenses,
                 )
                 && menu_scope_visible(*button, at)
-                && observer_controls::availability(button.command, &state.session)
-                    == ControlAvailability::Enabled;
+                && observer_controls::availability(
+                    button.command,
+                    &state.session,
+                    state.position.god_mode(),
+                ) == ControlAvailability::Enabled;
         } else if let Some(reading) = reading {
             let scope_visible = !covered_by_splash(at) && !at.comparing() && !at.touring();
             next.available = scope_visible
@@ -1630,7 +1632,8 @@ fn paint_buttons(
                 node.display = display;
             }
         }
-        let available = observer_controls::availability(button.command, &state);
+        let available =
+            observer_controls::availability(button.command, &state, position.god_mode());
         let active_scope = button_scope_active(*button, at);
         if active_scope && *interaction != Interaction::None {
             if let ControlAvailability::Disabled(reason) = available {
@@ -1683,7 +1686,9 @@ fn paint_buttons(
             }
         }
         color.set_if_neq(TextColor(
-            if observer_controls::availability(marker.0, &state) == ControlAvailability::Enabled {
+            if observer_controls::availability(marker.0, &state, position.god_mode())
+                == ControlAvailability::Enabled
+            {
                 theme::PAPER
             } else {
                 theme::GRAY.with_alpha(0.65)
@@ -2416,10 +2421,7 @@ fn reconcile_lens(
     if !(changed || frame.is_changed() || session.is_changed() || ui.is_changed()) {
         return;
     }
-    let mut lens = if changed
-        && session.context().perspective == Perspective::FullObserver
-        && !session.organizer_enabled
-    {
+    let mut lens = if changed && session.context().perspective == Perspective::FullObserver {
         MapLens::Money
     } else if changed && ui.lens == MapLens::Money {
         MapLens::Relationships

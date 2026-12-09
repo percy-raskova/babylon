@@ -141,7 +141,8 @@ impl CapturedEconomicCatalog {
             material,
             resolver,
         )
-        .map_err(|_| EconomicCatalogError::Foundation)?;
+        .map_err(|_| EconomicCatalogError::Foundation)?
+        .with_state_tree();
         Ok(Some(register))
     }
     /// The county review's section as the campaign opens: its captured configuration and the

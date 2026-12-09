@@ -46,9 +46,11 @@ mod state_opponent;
 mod state_opponent_codec;
 mod state_opponent_decimal;
 mod state_tree;
+mod state_tree_record;
 pub use state_opponent::*;
 pub use state_opponent_codec::*;
 pub use state_tree::*;
+pub use state_tree_record::*;
 
 mod public_venue;
 pub use public_venue::*;

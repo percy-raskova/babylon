@@ -10,6 +10,9 @@ mod payments;
 #[path = "period_orders/withheld.rs"]
 mod withheld;
 
+#[path = "period_orders/pay.rs"]
+mod pay;
+
 #[path = "period_orders/rates.rs"]
 mod rates;
 

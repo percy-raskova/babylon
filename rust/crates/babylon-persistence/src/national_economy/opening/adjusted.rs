@@ -26,7 +26,9 @@ pub const ADJUSTED_EQUIPMENT_MAKERS: u8 = 3;
 /// merchants who plan with room and with the hours their offer holds back (PER-370), machines ordered ahead of
 /// their end (PER-370), a maker's limits that share one batch's margin (PER-370), services that follow the hours
 /// worked, so a struck workplace does not pay for services no one is at work to use (PER-395), and workplaces'
-/// standing orders for services served before anyone bids, so no workplace is outbid for its inputs (PER-395).
+/// standing orders for services served before anyone bids, so no workplace is outbid for its inputs (PER-395), and
+/// employers who move pay by a step: a cut where the workplace loses money and seekers would take its jobs, a
+/// raise where it cannot fill them (ADR323 PF4, PER-385).
 /// It leaves `equipment_from_realized_surplus` and
 /// `public_budgets_follow_receipts` as they are, with every term the scenario wrote (the paying order, the
 /// shares, the reaches and the wants).
@@ -54,4 +56,5 @@ pub fn adjust_market_clearing(policy: &mut MarketClearingPolicy) {
     policy.services_follow_hours_worked = true;
     policy.services_serve_workplaces_first = true;
     policy.limits_share_the_margin = true;
+    policy.employers_move_pay = true;
 }

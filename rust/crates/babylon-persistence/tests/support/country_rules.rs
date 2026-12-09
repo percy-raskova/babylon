@@ -86,6 +86,7 @@ pub fn market_policy(
         bills_between_businesses: false,
         limits_share_the_margin: false,
         restock_by_shares: false,
+        employers_move_pay: false,
         household_shares: Vec::new(),
         seller_reaches: Vec::new(),
         adjustments: rules_of(set),
@@ -129,6 +130,7 @@ fn ask_parts(policy: &mut MarketClearingPolicy, set: RuleSet) {
     policy.limits_share_the_margin = parts.has(Parts::SHARED_MARGIN);
     policy.services_follow_hours_worked = parts.has(Parts::HOURS_WORKED);
     policy.services_serve_workplaces_first = parts.has(Parts::WORKPLACES_FIRST);
+    policy.employers_move_pay = parts.has(Parts::EMPLOYERS_MOVE_PAY);
 }
 
 /// The adjustment rules of a set, in the order of `AdjustmentRule`. The stop rule needs the seekers, so

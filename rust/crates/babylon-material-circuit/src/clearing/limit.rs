@@ -724,6 +724,7 @@ pub(crate) mod tests {
             bills_between_businesses: false,
             limits_share_the_margin: matches!(margin, Margin::Shared),
             restock_by_shares: false,
+            employers_move_pay: false,
             household_shares: Vec::new(),
             seller_reaches: Vec::new(),
             adjustments: Vec::new(),

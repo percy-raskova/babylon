@@ -17,7 +17,7 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdOutcome,
-    CityPdReceipt, CITY_PD_MAX_ROWS,
+    CityPdReceipt, StateTreeRecord, CITY_PD_MAX_ROWS,
 };
 
 use crate::state_opponent::{self, CityPdState};
@@ -49,6 +49,9 @@ pub struct CityPdRegister {
     pub state: CityPdState,
     pub bindings: Vec<(u64, StableElementKey)>,
     pub attempts: Vec<CityPdAttempt>,
+    /// The State's tree, when the campaign plays it (ADR344 R3). Absent, the
+    /// register's bytes are those it had before the tree existed.
+    pub state_tree: Option<StateTreeRecord>,
 }
 
 /// Original admitted decision and actual detached outcome for one visit attempt.
@@ -158,6 +161,7 @@ impl CityPdRegister {
             state,
             bindings,
             attempts: vec![],
+            state_tree: None,
         };
         register.validate(catalog, material, 0, resolver)?;
         Ok(register)
@@ -619,7 +623,7 @@ pub(crate) fn encode(
     };
     let resolver = resolver.ok_or(CityPdRegisterError::Binding)?;
     register.validate(catalog, material, tick, resolver)?;
-    let mut output = vec![1];
+    let mut output = vec![if register.state_tree.is_some() { 2 } else { 1 }];
     section(
         &mut output,
         &babylon_practice_contract::encode_city_pd_config(&register.config)
@@ -673,6 +677,16 @@ pub(crate) fn encode(
             &mut output,
             &babylon_practice_contract::encode_city_pd_receipt(&attempt.receipt)
                 .map_err(|_| CityPdRegisterError::History)?,
+        )?;
+    }
+    if let Some(record) = &register.state_tree {
+        section(
+            &mut output,
+            &babylon_practice_contract::encode_state_tree_record(
+                &babylon_practice_contract::state_tree_catalog(),
+                record,
+            )
+            .map_err(|_| CityPdRegisterError::Framing)?,
         )?;
     }
     Ok(output)
@@ -730,9 +744,11 @@ pub(crate) fn decode(
     }
     let resolver = resolver.ok_or(CityPdRegisterError::Binding)?;
     let mut cursor = Cursor { bytes, position: 0 };
-    if cursor.array::<1>()? != [1] {
-        return Err(CityPdRegisterError::Framing);
-    }
+    let with_tree = match cursor.array::<1>()? {
+        [1] => false,
+        [2] => true,
+        _ => return Err(CityPdRegisterError::Framing),
+    };
     let config = babylon_practice_contract::decode_city_pd_config(cursor.section()?)
         .map_err(|_| CityPdRegisterError::Framing)?;
     let mut bindings = Vec::new();
@@ -766,6 +782,17 @@ pub(crate) fn decode(
             receipt,
         });
     }
+    let state_tree = if with_tree {
+        Some(
+            babylon_practice_contract::decode_state_tree_record(
+                &babylon_practice_contract::state_tree_catalog(),
+                cursor.section()?,
+            )
+            .map_err(|_| CityPdRegisterError::Framing)?,
+        )
+    } else {
+        None
+    };
     if cursor.position != bytes.len() {
         return Err(CityPdRegisterError::Framing);
     }
@@ -778,6 +805,7 @@ pub(crate) fn decode(
         },
         bindings,
         attempts,
+        state_tree,
     };
     if encode(Some(&result), catalog, material, tick, Some(resolver))? != bytes {
         return Err(CityPdRegisterError::Framing);

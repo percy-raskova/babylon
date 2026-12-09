@@ -32,6 +32,11 @@ meta:
   # is now ADR352 in this block. Amendment AM keeps ADR300 on
   # codex/households-and-homes. ADR353-359 stay free for this lane.
 decisions:
+  ADR344_city_pd_detains_known_organizers:
+    title: City PD may detain the best-documented participant of a known organization, and the State's tree advances by budget and documented threat
+    status: accepted
+    date: '2026-12-09'
+    file: ADR344_city_pd_detains_known_organizers.yaml
   ADR343_the_economy_is_good_enough_for_a_game:
     title: The economy is good enough for a game when six criteria pass over 52 periods; then the Wayne organizer campaign becomes the main line
     status: accepted

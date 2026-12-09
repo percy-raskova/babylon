@@ -44,6 +44,8 @@ pub mod material_state;
 
 pub mod material_world;
 
+pub mod pay_step_events;
+
 pub mod profit_rate;
 
 mod phase_order;

@@ -120,6 +120,12 @@ pub struct NationalGamePolicy {
     /// ruling of 2026-12-08); `Off` in the shipped ten-trade world. The weighings run
     /// between periods and write their decisions as the orders of the next; nothing of the opening reads it.
     pub pay_fight_weighings: PayFightWeighings,
+    /// Members' dues (ADR323 PF3; PER-371), an experiment switch: the Designed share, `MEMBER_DUES_BPS`, exactly
+    /// where `[economy_adjustment]` writes both `pay_fight_weighings = true` and `member_dues = true`, as the
+    /// shipped game does (the Director's ruling of 2026-12-10); none in the shipped ten-trade world. The
+    /// organization's member households pay it that share of their pay each period, in basis points, as shares
+    /// of wages the weighings order; nothing of the opening reads it but the organizer's captured terms.
+    pub member_dues_bps: Option<u16>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
 }

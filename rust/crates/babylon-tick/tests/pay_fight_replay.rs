@@ -202,11 +202,16 @@ fn without_a_call_the_switch_changes_only_its_own_section() {
         off.material().register().state(),
         "no call, no stoppage: the circuit closes the same"
     );
-    assert_eq!(
-        on.material().register().pay_fight(),
-        Some(&PayFightRegister::opening()),
-        "and the book stays empty"
-    );
+    // PF7 reads a workplace's own profit, so the book keeps each workplace's profit of the period. It holds
+    // nothing else: no ask, no count, and no order for the next period.
+    let section = on
+        .material()
+        .register()
+        .pay_fight()
+        .expect("the weighed world keeps its section");
+    assert_ne!(section, &PayFightRegister::opening());
+    assert!(section.book().asks().is_empty(), "no call stands");
+    assert_eq!(section.orders(), None, "and nothing is ordered");
 }
 
 fn pay_fight_writes(events: &PeriodEvents) -> Vec<&str> {

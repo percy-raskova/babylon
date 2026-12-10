@@ -810,7 +810,7 @@ mod tests {
             "../../../../../content/scenarios/national-rebuilt/abroad.toml"
         ));
         by_hand.extend_from_slice(
-            b"\n[economy_adjustment]\nenabled = true\npay_fight_weighings = true\n",
+            b"\n[economy_adjustment]\nenabled = true\npay_fight_weighings = true\nmember_dues = true\n",
         );
         assert_eq!(defines, by_hand);
         let mut country = super::super::preset::national_catalog_input_for(&by_hand)
@@ -847,7 +847,7 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         assert_eq!(
             crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "5c781cd7e9c620ac6e4bf5a3c2b65c2739375d9da5b6c04fd6d883af978ea58a"
+            "0d98f4d7d8e4449455c67ac1bbb26fd09a68e62b0131e59d5014954aabd7fee9"
         );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);
@@ -898,8 +898,50 @@ mod tests {
             NationalGamePolicy::from_captured_bytes(&unasked).expect("the game without it parses");
         assert_eq!(policy.pay_fight_weighings, PayFightWeighings::Off);
         assert_eq!(
+            policy.member_dues_bps, None,
+            "a world that does not weigh takes no dues, whatever it writes: the weighings order them"
+        );
+        assert_eq!(
             NationalGamePolicy {
                 pay_fight_weighings: PayFightWeighings::On,
+                member_dues_bps: shipped.member_dues_bps,
+                source_digest: shipped.source_digest,
+                ..policy
+            },
+            shipped,
+            "the switch changes nothing else of the policy"
+        );
+    }
+    /// PER-371: members' dues (ADR323 PF3) are an experiment switch of `[economy_adjustment]`. The Director ruled
+    /// (2026-12-10) that members pay dues, so the shipped game writes `member_dues = true`; the shipped ten-trade
+    /// world does not. The switch writes nothing into the opening but the organizer's captured terms: the
+    /// weighings order the dues between periods.
+    #[test]
+    fn the_shipped_game_s_members_pay_dues_and_the_ten_trade_world_s_do_not() {
+        let kind = SourceArtifactKind::NationalGamePolicy;
+        let game = super::super::preset::national_game_catalog_input();
+        let defines = source(&game, kind).expect("the game's defines");
+        let shipped = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
+        assert_eq!(shipped.member_dues_bps, Some(200));
+        let world = super::super::preset::national_catalog_input();
+        let world = NationalGamePolicy::from_captured_bytes(
+            source(&world, kind).expect("the ten-trade world's defines"),
+        )
+        .expect("the ten-trade world's defines parse");
+        assert_eq!(world.member_dues_bps, None);
+        let line: &[u8] = b"member_dues = true\n";
+        let at = defines
+            .windows(line.len())
+            .position(|window| window == line)
+            .expect("the game writes the switch");
+        let mut unasked = defines[..at].to_vec();
+        unasked.extend_from_slice(&defines[at + line.len()..]);
+        let policy =
+            NationalGamePolicy::from_captured_bytes(&unasked).expect("the game without it parses");
+        assert_eq!(policy.member_dues_bps, None);
+        assert_eq!(
+            NationalGamePolicy {
+                member_dues_bps: Some(200),
                 source_digest: shipped.source_digest,
                 ..policy
             },

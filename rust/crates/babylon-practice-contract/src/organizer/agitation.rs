@@ -58,6 +58,26 @@ impl OrganizerAgitationTerms {
     }
 }
 
+/// What the organizer sees of agitation, present exactly where the campaign has agitation terms: the two
+/// hexes, the hours one act costs, and the readiness the campaign's class holds at each hex.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerAgitationNotice {
+    /// The H3 cell index of the workplace's hex.
+    pub workplace_cell: u64,
+    /// The H3 cell index of the neighbourhood's hex.
+    pub neighbourhood_cell: u64,
+    /// The organizer-hours one act of agitation costs.
+    pub agitation_hours: u64,
+    /// The units of readiness standing at the workplace's hex.
+    pub workplace_readiness: u32,
+    /// The units the next period's fade will leave at the workplace's hex: the most steps of pay a call
+    /// put now may ask.
+    pub workplace_readiness_after_fade: u32,
+    /// The units of readiness standing at the neighbourhood's hex.
+    pub neighbourhood_readiness: u32,
+}
+
 /// The readiness of one target class at one hex.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -242,6 +262,32 @@ pub(super) fn validate_book_pair(
         (Some(target), Some(book)) if book.rows.iter().all(|row| row.target == target) => Ok(()),
         _ => Err(OrganizerError::InvalidState),
     }
+}
+
+/// What the organizer sees of agitation. Absent where the campaign has no agitation terms.
+pub(super) fn notice(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+) -> Result<Option<OrganizerAgitationNotice>, OrganizerError> {
+    let (Some(terms), Some((workplace, target)), Some(book)) = (
+        &config.agitation,
+        workplace_stock(config)?,
+        &state.agitation,
+    ) else {
+        return Ok(None);
+    };
+    let neighbourhood =
+        H3CellId::try_from(terms.neighbourhood_cell).map_err(|_| OrganizerError::InvalidConfig)?;
+    let mut faded = book.clone();
+    faded.fade();
+    Ok(Some(OrganizerAgitationNotice {
+        workplace_cell: terms.workplace_cell,
+        neighbourhood_cell: terms.neighbourhood_cell,
+        agitation_hours: terms.agitation_hours,
+        workplace_readiness: book.units(workplace, target),
+        workplace_readiness_after_fade: faded.units(workplace, target),
+        neighbourhood_readiness: book.units(neighbourhood, target),
+    }))
 }
 
 /// The refusal of an act of agitation: none where the campaign has no terms, and only at a legal site.

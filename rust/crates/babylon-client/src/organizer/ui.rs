@@ -5230,6 +5230,7 @@ pub(crate) mod tests {
             draft: Some(draft.clone()),
             view: Some(OrganizerView {
                 meeting: None,
+                agitation: None,
                 period: 0,
                 actor_id: 90,
                 authority_id: [1; 16],

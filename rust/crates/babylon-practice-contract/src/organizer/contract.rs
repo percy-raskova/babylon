@@ -1241,6 +1241,7 @@ pub fn organizer_view(
             pay: None,
         }),
         meeting: super::organization::notice(config, state)?,
+        agitation: super::agitation::notice(config, state)?,
         total_observation_count,
         observations,
         total_receipt_count,

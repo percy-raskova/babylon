@@ -121,6 +121,7 @@ pub(crate) mod tests {
         session.organizer_enabled = true;
         let view = OrganizerView {
             meeting: None,
+            agitation: None,
             period: 3,
             actor_id: 90,
             authority_id: [1; 16],

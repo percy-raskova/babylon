@@ -14,7 +14,7 @@ use super::{
 };
 
 use super::collection;
-use super::{AgitationBook, OrganizerAgitationTerms};
+use super::{AgitationBook, OrganizerAgitationNotice, OrganizerAgitationTerms};
 use super::{
     OrganizationBook, OrganizerMeetingNotice, OrganizerMeetingOrder, OrganizerMeetingReceipt,
     OrganizerOrganizationTerms,
@@ -752,6 +752,9 @@ pub struct OrganizerView {
     /// The next meeting, present exactly where the campaign keeps an organization book (PER-401).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting: Option<OrganizerMeetingNotice>,
+    /// Agitation's terms and readiness, present exactly where the campaign has agitation terms (PER-56).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agitation: Option<OrganizerAgitationNotice>,
 }
 
 impl OrganizerView {

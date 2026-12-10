@@ -5,9 +5,10 @@ use super::{aid, support};
 use babylon_kernel::content_digest;
 use babylon_kernel::H3CellId;
 use babylon_practice_contract::{
-    AgitationBook, OrganizerAgitationTerms, OrganizerChoice, OrganizerConfig, OrganizerError,
-    OrganizerMaterialSupport, OrganizerOrganizationTerms, OrganizerOutcome, OrganizerRefusal,
-    OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms, PracticeId, PracticeTargetTag,
+    AgitationBook, OrganizerAgitationNotice, OrganizerAgitationTerms, OrganizerChoice,
+    OrganizerConfig, OrganizerError, OrganizerMaterialSupport, OrganizerOrganizationTerms,
+    OrganizerOutcome, OrganizerPeriodJournal, OrganizerRefusal, OrganizerState,
+    OrganizerStrikeCall, OrganizerStrikeTerms, OrganizerView, PracticeId, PracticeTargetTag,
     ResolvedOrganizerPeriod, AGITATION_FADE_DIVISOR, AGITATION_NEIGHBOUR_UNITS,
     AGITATION_READINESS_CAP, AGITATION_SITE_UNITS,
 };
@@ -664,4 +665,69 @@ fn only_an_act_of_agitation_writes_that_agitation_was_held() {
         babylon_practice_contract::validate_organizer_receipt(&receipt),
         Err(OrganizerError::InvalidState)
     );
+}
+
+/// Play `choices` from the opening, one a period, and read the organizer's view of what they left.
+fn view_after(config: &OrganizerConfig, choices: &[OrganizerChoice]) -> OrganizerView {
+    let mut state =
+        babylon_practice_contract::initial_organizer_state(config).expect("the campaign opens");
+    let mut journal = OrganizerPeriodJournal::empty();
+    for choice in choices {
+        let resolved = resolve(config, &state, Some(*choice), 16);
+        journal
+            .append(resolved.journal)
+            .expect("the period joins the journal");
+        state = resolved.state;
+    }
+    babylon_practice_contract::organizer_view(config, &state, &journal, config.controlled_actor_id)
+        .expect("the organizer reads the campaign")
+}
+
+#[test]
+fn the_view_shows_the_terms_and_the_readiness_at_the_two_hexes() {
+    let config = agitating();
+    let there = neighbourhood().as_u64();
+    assert_eq!(
+        view_after(&config, &[]).agitation,
+        Some(OrganizerAgitationNotice {
+            workplace_cell: HEXAGON,
+            neighbourhood_cell: there,
+            agitation_hours: AGITATION_HOURS,
+            workplace_readiness: 0,
+            workplace_readiness_after_fade: 0,
+            neighbourhood_readiness: 0,
+        })
+    );
+    let standing = AGITATION_SITE_UNITS - (AGITATION_SITE_UNITS / AGITATION_FADE_DIVISOR).max(1)
+        + AGITATION_SITE_UNITS;
+    let notice = view_after(&config, &[agitate(HEXAGON), agitate(HEXAGON)])
+        .agitation
+        .expect("the campaign has terms");
+    assert_eq!(
+        (notice.workplace_readiness, notice.neighbourhood_readiness),
+        (standing, 0)
+    );
+    // A call resolves after the next fade, so the view also shows what that fade will leave: the
+    // most steps a call put now may ask.
+    assert_eq!(
+        notice.workplace_readiness_after_fade,
+        standing - (standing / AGITATION_FADE_DIVISOR).max(1)
+    );
+    let notice = view_after(&config, &[agitate(HEXAGON), agitate(there)])
+        .agitation
+        .expect("the campaign has terms");
+    assert_eq!(
+        (notice.workplace_readiness, notice.neighbourhood_readiness),
+        (AGITATION_SITE_UNITS - 1, AGITATION_SITE_UNITS)
+    );
+}
+
+#[test]
+fn a_view_without_terms_shows_no_agitation_and_writes_no_such_field() {
+    for config in [support::config(), aid::captured()] {
+        let view = view_after(&config, &[]);
+        assert_eq!(view.agitation, None);
+        let text = serde_json::to_string(&view).expect("the view writes");
+        assert!(!text.contains("agitation"), "{text}");
+    }
 }

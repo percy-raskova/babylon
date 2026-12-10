@@ -12,7 +12,8 @@
 //!
 //! Two things feed the file: the leads the organization's monthly meeting
 //! left when it let an act slide, and each public-venue record City PD holds
-//! as a case that the organization's roster shows to name a member. Nothing
+//! as a case that the organization's roster shows to name a member, by the
+//! record's digest or by the organizer receipt the record publishes. Nothing
 //! else documents a member here.
 //!
 //! The organizer's period runs before City PD's in a tick, so it reads the
@@ -21,12 +22,12 @@
 
 use babylon_kernel::replay::RngSeedContext;
 use babylon_practice_contract::{
-    CityPdCase, CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt,
-    CityPdDetentionIntent, CityPdDetentionRecord, Detention, DetentionAnswer, DetentionDecision,
-    DetentionHold, DetentionWatch, DocumentedLead, DocumentedRecord, HeldDetention,
-    OrganizationMemberId, OrganizationRoster, OrganizerConfig, OrganizerMeetingReceipt,
-    OrganizerState, PendingDetention, RankedParticipant, CITY_PD_DETENTION_SCHEMA_VERSION,
-    DETAIN_KNOWN_ORGANIZER_TAG,
+    CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdConfig, CityPdDecision,
+    CityPdDecisionReceipt, CityPdDetentionIntent, CityPdDetentionRecord, Detention,
+    DetentionAnswer, DetentionDecision, DetentionHold, DetentionWatch, DocumentedLead,
+    DocumentedRecord, HeldDetention, OrganizationMemberId, OrganizationRoster, OrganizerConfig,
+    OrganizerMeetingReceipt, OrganizerState, PendingDetention, RankedParticipant,
+    CITY_PD_DETENTION_SCHEMA_VERSION, DETAIN_KNOWN_ORGANIZER_TAG,
 };
 
 use super::state_tree_turn::StateTreeTurn;
@@ -126,8 +127,28 @@ pub(crate) struct OrganizationPeriodFile<'a> {
     pub(crate) roster: &'a OrganizationRoster,
 }
 
+/// The organizer receipt `case`'s public record publishes, when a paid visit read that record
+/// at the venue.
+///
+/// City PD opens such a case only when its paid visit reads a record the venue published
+/// (`city_pd_execution`), and the register refuses a case whose receipt is not the one its
+/// venue record carries (`validate_city_pd_venue`). The case's source kind and its witness
+/// of that visit are the marks of both here, so a receipt the venue never published, or one
+/// no visit read, documents no one.
+fn published_receipt(case: &CityPdCase) -> Option<[u8; 32]> {
+    (case.source_kind == CityPdCaseSource::ObservedOrganizerReceipt
+        && case.case_source_witness_id.is_some())
+    .then_some(case.source_receipt_id)
+    .flatten()
+}
+
 /// File each public record City PD holds as a case under each member the
 /// roster shows it to name, from `period` when the file does not have it yet.
+///
+/// The roster shows a record to name a member when the member is named by the record's own
+/// digest or by the organizer receipt the record publishes. Either way the file has one row
+/// for the member and the record, under the record's digest, so a member both name is
+/// documented once.
 fn file_records(
     records: &mut Vec<DocumentedRecord>,
     cases: &[CityPdCase],
@@ -136,7 +157,10 @@ fn file_records(
 ) {
     for member in roster.members() {
         for case in cases {
-            if member.named_by.contains(&case.source_id)
+            let named = member.named_by.contains(&case.source_id)
+                || published_receipt(case)
+                    .is_some_and(|receipt| member.named_by.contains(&receipt));
+            if named
                 && !records
                     .iter()
                     .any(|row| row.member == member.id && row.record == case.source_id)
@@ -440,10 +464,10 @@ mod tests {
 
     use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
     use babylon_practice_contract::{
-        CityPdCaseSource, DetentionAgendaItem, DetentionTerms, DocumentableLead, EventCost,
-        LiberalActKind, MemberRole, OrganizationMember, OrganizerDetentionAnswerBasis,
-        OrganizerDetentionAnswerRow, PerceivedThreat, StateAdoptionDecision, StateTreeMemory,
-        StateTreeRecord, DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS,
+        DetentionAgendaItem, DetentionTerms, DocumentableLead, EventCost, LiberalActKind,
+        MemberRole, OrganizationMember, OrganizerDetentionAnswerBasis, OrganizerDetentionAnswerRow,
+        PerceivedThreat, StateAdoptionDecision, StateTreeMemory, StateTreeRecord,
+        DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS,
     };
 
     use super::super::state_tree_turn;
@@ -914,6 +938,130 @@ mod tests {
         let alone = with_seed(|rng| resolve(&record, rng, 2, &cases, None))
             .expect("a campaign with no organization");
         assert_eq!(alone.records.len(), 0);
+    }
+
+    /// A case City PD opened in `acquired_period` when a paid visit read the public record
+    /// `record`, which the venue published of the organizer receipt `receipt`.
+    fn published(record: [u8; 32], receipt: [u8; 32], acquired_period: u64) -> CityPdCase {
+        CityPdCase {
+            source_receipt_id: Some(receipt),
+            case_source_witness_id: Some([0xee; 32]),
+            ..captured(record, acquired_period)
+        }
+    }
+
+    #[test]
+    fn a_published_receipt_documents_each_member_it_names_once_and_never_ranks_the_organizer() {
+        let record = filed(&[]);
+        let supporter = |tail| OrganizationMemberId::derive(ORGANIZATION, [tail; 32]);
+        // The venue published receipt 0x21 as record 7 and receipt 0x22 as record 8. Receipt
+        // 0x21 names the organizer and member 3; record 7 names member 3 as well, and member 5.
+        // Receipt 0x22, an agitation, names the organizer alone. Receipt 0x23 names member 5,
+        // and the venue never published it.
+        let named = roster(&[
+            (1, [0x21; 32]),
+            (1, [0x22; 32]),
+            (3, [0x21; 32]),
+            (3, [7; 32]),
+            (5, [7; 32]),
+            (5, [0x23; 32]),
+        ]);
+        let cases = [
+            published([7; 32], [0x21; 32], 2),
+            published([8; 32], [0x22; 32], 2),
+        ];
+        let organization = OrganizationPeriodFile {
+            organization_id: ORGANIZATION,
+            meeting: None,
+            roster: &named,
+        };
+        let second = with_seed(|rng| resolve(&record, rng, 2, &cases, Some(&organization)))
+            .expect("City PD's period resolves");
+        let row = |tail, record| DocumentedRecord {
+            member: supporter(tail),
+            record,
+            organization_id: ORGANIZATION,
+            acquired_period: 2,
+        };
+        let mut expected = vec![
+            row(1, [7; 32]),
+            row(1, [8; 32]),
+            row(3, [7; 32]),
+            row(5, [7; 32]),
+        ];
+        expected.sort_by_key(|row| (row.member, row.record));
+        assert_eq!(
+            second.records, expected,
+            "each published record is filed once under each member it or its receipt names"
+        );
+        babylon_practice_contract::validate_city_pd_detention_record(&second)
+            .expect("the file is a valid record");
+
+        // Member 3 is named by the record and by its receipt, and is counted once, in the
+        // ranking and in the watch yield alike. The organizer is in the file and never ranked.
+        let organizer = named.organizer().id.to_bytes();
+        let documented = babylon_practice_contract::documented_participants(
+            &second.file,
+            &second.records,
+            Some(organizer),
+            2,
+        )
+        .expect("the file's members");
+        let ranked: Vec<_> = documented
+            .iter()
+            .filter(|row| row.participant_id != organizer)
+            .map(|row| {
+                (
+                    row.participant_id,
+                    row.public_activities,
+                    row.recent_records,
+                )
+            })
+            .collect();
+        let mut counted = vec![
+            (supporter(3).to_bytes(), 1, 1),
+            (supporter(5).to_bytes(), 1, 1),
+        ];
+        counted.sort_unstable();
+        assert_eq!(ranked, counted);
+        let subject = DetentionSubject {
+            organizer_member: organizer,
+            ..SUBJECT
+        };
+        let choice = decide(
+            &tree_fixture::config(3529),
+            &tree_fixture::open_cases(1),
+            &adopting_turn(3529),
+            &second,
+            &subject,
+            2,
+        )
+        .expect("a decision");
+        let watch = choice
+            .watch
+            .expect("the records are fresh, so City PD watches");
+        assert_eq!(
+            watch
+                .ranking
+                .iter()
+                .map(|row| (row.participant_id, row.documented_ties, row.recent_records))
+                .collect::<Vec<_>>(),
+            counted,
+            "the organizer's two records put no one else ahead and never rank the organizer"
+        );
+
+        // A receipt in a case that no paid visit read from the venue documents no one: such
+        // a case is not of a published receipt.
+        let unread = [CityPdCase {
+            case_source_witness_id: None,
+            ..published([9; 32], [0x23; 32], 2)
+        }];
+        let unpublished = with_seed(|rng| resolve(&record, rng, 2, &unread, Some(&organization)))
+            .expect("City PD's period resolves");
+        assert_eq!(unpublished.records.len(), 0);
+        let again = with_seed(|rng| resolve(&second, rng, 3, &cases, Some(&organization)))
+            .expect("City PD's period resolves");
+        assert_eq!(again.records, second.records, "a record is filed once");
     }
 
     #[test]

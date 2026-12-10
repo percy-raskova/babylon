@@ -124,6 +124,196 @@ fn contact_requires_actual_completed_receipt_and_closed_debits() {
     );
 }
 
+/// The fixture campaign with a collection mandate, whose class agitation addresses, and
+/// agitation terms at one hex and its neighbour.
+fn agitating_config() -> OrganizerConfig {
+    use babylon_kernel::H3CellId;
+    let base = organizer_aid_fixture::authored_session(
+        michigan_dynamic_hex_foundation::michigan_dynamic_hex_foundation()
+            .expect("public venue fixture supplies valid evidence"),
+        organizer_aid_fixture::config(),
+        false,
+        false,
+    );
+    let workplace = H3CellId::try_from(0x0872_8308_28ff_ffff_u64).expect("a resolution-7 hex");
+    let neighbourhood = workplace
+        .immediate_neighbours()
+        .iter()
+        .next()
+        .expect("a hexagon has neighbours");
+    let mut value = serde_json::to_value(organizer_aid_fixture::config())
+        .expect("the value serializes to JSON");
+    value["collection"] = serde_json::json!({
+        "mandate_id": ([93_u8;32].to_vec()), "source_hash": ([94_u8;32].to_vec()),
+        "actor_id":101,"contributor_id":201,
+        "household_principal_id": organizer_aid_fixture::household().as_bytes().to_vec(),
+        "organization_account_id":([96_u8;32].to_vec()),"social_class_target":([98_u8;32].to_vec()),
+        "labor_unit_id": base.catalog().aid_mandates[0].labor_unit_id.as_bytes().to_vec(),
+        "cash_consent":"accept","initial_cash_micros":"2","maximum_cash_micros":"2","protected_cash_floor_micros":"0","collection_hours":2
+    });
+    let mut config: OrganizerConfig =
+        serde_json::from_value(value).expect("the JSON value matches the declared type");
+    config.agitation = Some(babylon_practice_contract::OrganizerAgitationTerms {
+        workplace_cell: workplace.as_u64(),
+        neighbourhood_cell: neighbourhood.as_u64(),
+        agitation_hours: 1,
+    });
+    config
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one committed agitation is published, admitted both ways and refused field by field"
+)]
+fn agitation_requires_the_held_receipt_and_its_closed_debit() {
+    use babylon_practice_contract::{OrganizerOutcome, PublicVenueRecordKind};
+    let config = agitating_config();
+    let site = config.agitation.expect("terms").workplace_cell;
+    let policy = PublicVenuePolicy::new(
+        config.campaign_id,
+        config.workplace_id,
+        config.controlled_actor_id,
+        config.workplace_partner.actor_id,
+        config.workplace_partner.authority_id,
+        900,
+        config.controlled_actor_id,
+        config.content_digest,
+        [9; 32],
+    )
+    .expect("public venue fixture supplies valid evidence");
+    let foundation = michigan_dynamic_hex_foundation::michigan_dynamic_hex_foundation()
+        .expect("public venue fixture supplies valid evidence");
+    let mut session =
+        organizer_aid_fixture::authored_session(foundation, config.clone(), false, false);
+    let accepted = organizer_aid_fixture::commitment(&session, OrganizerChoice::Agitate { site });
+    let candidate = organizer_aid_fixture::prepare(&session, Some(&accepted));
+    let mut sink = CollectingSink::default();
+    organizer_aid_fixture::commit(&mut session, &mut sink, candidate);
+    let register = session.material();
+    let state = register.organizer_state().expect("organizer state");
+    let entries = register
+        .organizer_journal()
+        .expect("organizer journal")
+        .latest()
+        .expect("the period's entries");
+    let receipt = &entries.receipts[0];
+    assert_eq!(receipt.outcome, OrganizerOutcome::AgitationHeld);
+    let publish = |commitment: &OrganizerCommitment,
+                   organizer: &OrganizerState,
+                   entries: &OrganizerPeriodJournalEntries| {
+        public_venue::publish_public_agitation(
+            &policy,
+            &config,
+            commitment,
+            organizer,
+            entries,
+            register.state(),
+        )
+    };
+    let publication = publish(&accepted, state, entries).expect("the held agitation is published");
+    assert_eq!(publication.period, entries.period);
+    assert_eq!(
+        publication.kind,
+        PublicVenueRecordKind::AgitationHeld {
+            organizer_receipt_id: receipt.receipt_id,
+            site,
+        }
+    );
+    // The contact publication refuses an agitation, and the agitation one a changed act.
+    assert!(public_venue::publish_public_contact(
+        &policy,
+        &config,
+        &accepted,
+        state,
+        entries,
+        register.state()
+    )
+    .is_err());
+    let mut not_held = entries.clone();
+    not_held.receipts[0].outcome = OrganizerOutcome::InsufficientTime;
+    assert!(publish(&accepted, state, &not_held).is_err());
+    let mut elsewhere = entries.clone();
+    elsewhere.receipts[0].choice = OrganizerChoice::Agitate { site: 1 };
+    assert!(publish(&accepted, state, &elsewhere).is_err());
+    let mut standing = entries.clone();
+    standing.receipts[0].standing_work = true;
+    assert!(publish(&accepted, state, &standing).is_err());
+    let mut more_hours = entries.clone();
+    more_hours.receipts[0].hours_spent += 1;
+    assert!(publish(&accepted, state, &more_hours).is_err());
+    let mut no_witness = state.clone();
+    no_witness.last_period_time_witness = None;
+    assert_eq!(
+        publish(&accepted, &no_witness, entries),
+        Err(public_venue::PublicVenueEvidenceError::MissingHouseholdDebit)
+    );
+    let mut no_terms = config.clone();
+    no_terms.agitation = None;
+    assert!(public_venue::publish_public_agitation(
+        &policy,
+        &no_terms,
+        &accepted,
+        state,
+        entries,
+        register.state()
+    )
+    .is_err());
+
+    // Only a record in the venue's history is a source, by the live proof or the cold one.
+    let notice = babylon_practice_contract::initial_public_venue_notice(&policy)
+        .expect("public venue fixture supplies valid evidence");
+    let mut history = PublicVenueHistory {
+        policy: policy.clone(),
+        records: vec![notice],
+    };
+    let live = || PublicVenueSourceProof::Agitation {
+        config: &config,
+        commitment: &accepted,
+        organizer: state,
+        entries,
+        closed: register.state(),
+    };
+    let cold = |record| PublicVenueSourceProof::CommittedAgitation {
+        config: &config,
+        organizer: state,
+        entries,
+        closed: register.state(),
+        record,
+    };
+    assert_eq!(
+        public_venue::admit_public_venue_source(&history, live())
+            .expect_err("an unpublished agitation is no source"),
+        public_venue::PublicVenueEvidenceError::InvalidPublicationAccess
+    );
+    assert!(public_venue::admit_public_venue_source(&history, cold(&publication)).is_err());
+    history.records.push(publication.clone());
+    history.validate().expect("the history with the agitation");
+    let source = public_venue::admit_public_venue_source(&history, live())
+        .expect("the published agitation is a source");
+    assert_eq!(source.record(), &publication);
+    assert_eq!(
+        public_venue::admit_public_venue_source(&history, cold(&publication))
+            .expect("the committed agitation is the same source"),
+        source
+    );
+    let mut forged = publication.clone();
+    forged.source_id = [83; 32];
+    assert!(public_venue::admit_public_venue_source(&history, cold(&forged)).is_err());
+    // A contact proof never admits an agitation record.
+    assert!(public_venue::admit_public_venue_source(
+        &history,
+        PublicVenueSourceProof::CommittedContact {
+            config: &config,
+            organizer: state,
+            entries,
+            closed: register.state(),
+            record: &publication,
+        }
+    )
+    .is_err());
+}
+
 fn assert_shared_household_debits(context: ContactContext<'_>) {
     let ContactContext {
         register, entries, ..

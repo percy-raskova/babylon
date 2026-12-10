@@ -100,3 +100,69 @@ fn organizer_identity_helpers_preserve_existing_receipt_and_product_bytes() {
         expected_product
     );
 }
+
+/// A valid H3 cell index at resolution 7, the game's hex.
+const HEX: u64 = 0x0872_8308_28ff_ffff;
+
+#[test]
+fn an_agitation_record_names_the_organizer_receipt_and_the_hex() {
+    use babylon_practice_contract::{PublicVenueRecord, PublicVenueRecordKind};
+    let policy = PublicVenuePolicy::new([1; 16], 2, 3, 4, [5; 16], 6, 3, [7; 32], [8; 32])
+        .expect("public venue fixture supplies valid evidence");
+    let kind = PublicVenueRecordKind::AgitationHeld {
+        organizer_receipt_id: [9; 32],
+        site: HEX,
+    };
+    let record = PublicVenueRecord::from_policy(&policy, 2, kind.clone())
+        .expect("an agitation of period 2 is a record");
+    let bytes = practice_contract::encode_public_venue_record(&policy, &record)
+        .expect("the record encodes");
+    assert!(std::str::from_utf8(&bytes)
+        .expect("JSON after the domain")
+        .contains("\"kind\":\"agitation_held\""));
+    assert_eq!(
+        practice_contract::decode_public_venue_record(&policy, &bytes).expect("it reads back"),
+        record
+    );
+    // The record is of an act, so it has a period, a receipt and a real hex.
+    assert!(PublicVenueRecord::from_policy(&policy, 0, kind).is_err());
+    for (organizer_receipt_id, site) in [([0; 32], HEX), ([9; 32], 0), ([9; 32], 1)] {
+        assert!(PublicVenueRecord::from_policy(
+            &policy,
+            2,
+            PublicVenueRecordKind::AgitationHeld {
+                organizer_receipt_id,
+                site,
+            },
+        )
+        .is_err());
+    }
+    // A contact of the same receipt is another record: the kind is part of the identity.
+    let contact = PublicVenueRecord::from_policy(
+        &policy,
+        2,
+        PublicVenueRecordKind::ContactCompleted {
+            organizer_receipt_id: [9; 32],
+            contact_product_id: [10; 32],
+        },
+    )
+    .expect("a contact record");
+    assert_ne!(contact.source_id, record.source_id);
+    let history = PublicVenueHistory {
+        policy: policy.clone(),
+        records: {
+            let mut records = vec![contact, record];
+            records.sort_by_key(|row| (row.period, row.source_id));
+            records.insert(
+                0,
+                practice_contract::initial_public_venue_notice(&policy).expect("a notice"),
+            );
+            records
+        },
+    };
+    let bytes = practice_contract::encode_public_venue_history(&history).expect("a history");
+    assert_eq!(
+        practice_contract::decode_public_venue_history(&bytes).expect("it reads back"),
+        history
+    );
+}

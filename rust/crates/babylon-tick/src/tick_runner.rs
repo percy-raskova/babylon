@@ -2125,6 +2125,106 @@ fn run_county_review<C>(
     .map_err(|error| transaction_error(identity, format!("County review refused: {error}")))
 }
 
+/// Publish at the public venue the act `commitment` completed in the period just sealed, and
+/// admit the record as a source City PD may read from the next period on.
+///
+/// The venue publishes a completed workplace contact and a held agitation. Every other act,
+/// and a contact or an agitation that did not happen, leaves the venue as it was.
+fn publish_organizer_act(
+    candidate: &mut PreparedMaterialWorld,
+    catalog: &MaterialCatalog,
+    config: &babylon_practice_contract::OrganizerConfig,
+    commitment: &babylon_practice_contract::OrganizerCommitment,
+    resolver: &StableElementResolver,
+) -> Result<(), String> {
+    use crate::public_venue::PublicVenueSourceProof;
+    let published = match commitment.command.choice {
+        OrganizerChoice::Reinforce => OrganizerOutcome::ContactCompleted,
+        OrganizerChoice::Agitate { .. } => OrganizerOutcome::AgitationHeld,
+        _ => return Ok(()),
+    };
+    let agitation = published == OrganizerOutcome::AgitationHeld;
+    let register = candidate.register();
+    let Some(history) = register.public_venue() else {
+        return Ok(());
+    };
+    let entries = register
+        .organizer_journal()
+        .and_then(|journal| journal.latest())
+        .ok_or_else(|| "public venue lacks organizer period evidence".to_owned())?;
+    let receipt = entries
+        .receipts
+        .iter()
+        .find(|receipt| receipt.commitment_id == Some(commitment.commitment_id))
+        .ok_or_else(|| "public venue lacks the resolved contact receipt".to_owned())?;
+    if receipt.outcome != published {
+        return Ok(());
+    }
+    let organizer = register
+        .organizer_state()
+        .ok_or_else(|| "public venue lacks organizer state".to_owned())?;
+    let publish = if agitation {
+        crate::public_venue::publish_public_agitation
+    } else {
+        crate::public_venue::publish_public_contact
+    };
+    let record = publish(
+        &history.policy,
+        config,
+        commitment,
+        organizer,
+        entries,
+        register.state(),
+    )
+    .map_err(|error| {
+        let act = if agitation { "agitation" } else { "contact" };
+        format!("public {act} refused: {error}")
+    })?;
+    let mut next_history = history.clone();
+    next_history.records.push(record);
+    next_history
+        .records
+        .sort_by_key(|row| (row.period, row.source_id));
+    candidate
+        .set_public_venue(catalog, next_history, resolver)
+        .map_err(|error| format!("public venue refused: {error}"))?;
+    let register = candidate.register();
+    let organizer = register
+        .organizer_state()
+        .ok_or_else(|| "public venue lacks organizer state".to_owned())?;
+    let entries = register
+        .organizer_journal()
+        .and_then(|journal| journal.latest())
+        .ok_or_else(|| "public venue lacks organizer evidence".to_owned())?;
+    let closed = register.state();
+    let proof = if agitation {
+        PublicVenueSourceProof::Agitation {
+            config,
+            commitment,
+            organizer,
+            entries,
+            closed,
+        }
+    } else {
+        PublicVenueSourceProof::Contact {
+            config,
+            commitment,
+            organizer,
+            entries,
+            closed,
+        }
+    };
+    let token = crate::public_venue::admit_public_venue_source(
+        register
+            .public_venue()
+            .ok_or_else(|| "public venue vanished".to_owned())?,
+        proof,
+    )
+    .map_err(|error| format!("public source admission refused: {error}"))?;
+    candidate.add_venue_source(token);
+    Ok(())
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one governed causal schedule; extraction would hide the phase order phase_order.rs enumerates"
@@ -2377,109 +2477,15 @@ where
                     sealed.map_err(|error| {
                         transaction_error(identity, format!("organizer register refused: {error}"))
                     })?;
-                    if let (Some(commitment), Some(history)) =
-                        (commitment, candidate.register().public_venue())
-                    {
-                        if commitment.command.choice == OrganizerChoice::Reinforce {
-                            let entries = candidate
-                                .register()
-                                .organizer_journal()
-                                .and_then(|journal| journal.latest())
-                                .ok_or_else(|| {
-                                    transaction_error(
-                                        identity,
-                                        "public venue lacks organizer period evidence".to_owned(),
-                                    )
-                                })?;
-                            let receipt = entries
-                                .receipts
-                                .iter()
-                                .find(|receipt| {
-                                    receipt.commitment_id == Some(commitment.commitment_id)
-                                })
-                                .ok_or_else(|| {
-                                    transaction_error(
-                                        identity,
-                                        "public venue lacks the resolved contact receipt"
-                                            .to_owned(),
-                                    )
-                                })?;
-                            if receipt.outcome == OrganizerOutcome::ContactCompleted {
-                                let record = crate::public_venue::publish_public_contact(
-                                    &history.policy,
-                                    config,
-                                    commitment,
-                                    candidate.register().organizer_state().ok_or_else(|| {
-                                        transaction_error(
-                                            identity,
-                                            "public venue lacks organizer state".to_owned(),
-                                        )
-                                    })?,
-                                    entries,
-                                    candidate.register().state(),
-                                )
-                                .map_err(|error| {
-                                    transaction_error(
-                                        identity,
-                                        format!("public contact refused: {error}"),
-                                    )
-                                })?;
-                                let mut next_history = history.clone();
-                                next_history.records.push(record);
-                                next_history
-                                    .records
-                                    .sort_by_key(|row| (row.period, row.source_id));
-                                candidate
-                                    .set_public_venue(
-                                        catalog,
-                                        next_history,
-                                        identity.stable_resolver(),
-                                    )
-                                    .map_err(|error| {
-                                        transaction_error(
-                                            identity,
-                                            format!("public venue refused: {error}"),
-                                        )
-                                    })?;
-                                let register = candidate.register();
-                                let token = crate::public_venue::admit_public_venue_source(
-                                    register.public_venue().ok_or_else(|| {
-                                        transaction_error(
-                                            identity,
-                                            "public venue vanished".to_owned(),
-                                        )
-                                    })?,
-                                    crate::public_venue::PublicVenueSourceProof::Contact {
-                                        config,
-                                        commitment,
-                                        organizer: register.organizer_state().ok_or_else(|| {
-                                            transaction_error(
-                                                identity,
-                                                "public venue lacks organizer state".to_owned(),
-                                            )
-                                        })?,
-                                        entries: register
-                                            .organizer_journal()
-                                            .and_then(|journal| journal.latest())
-                                            .ok_or_else(|| {
-                                                transaction_error(
-                                                    identity,
-                                                    "public venue lacks organizer evidence"
-                                                        .to_owned(),
-                                                )
-                                            })?,
-                                        closed: register.state(),
-                                    },
-                                )
-                                .map_err(|error| {
-                                    transaction_error(
-                                        identity,
-                                        format!("public source admission refused: {error}"),
-                                    )
-                                })?;
-                                candidate.add_venue_source(token);
-                            }
-                        }
+                    if let Some(commitment) = commitment {
+                        publish_organizer_act(
+                            candidate,
+                            catalog,
+                            config,
+                            commitment,
+                            identity.stable_resolver(),
+                        )
+                        .map_err(|message| transaction_error(identity, message))?;
                     }
                     organizer_completed = true;
                     babylon_bsl::causal_contract::EffectSignature::OrganizerPractice

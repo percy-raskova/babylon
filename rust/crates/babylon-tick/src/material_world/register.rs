@@ -1176,6 +1176,10 @@ fn validate_city_pd_venue(
                 PublicVenueRecordKind::ContactCompleted {
                     organizer_receipt_id,
                     ..
+                }
+                | PublicVenueRecordKind::AgitationHeld {
+                    organizer_receipt_id,
+                    ..
                 },
             ) if case.source_receipt_id == Some(*organizer_receipt_id)
                 && case.case_source_witness_id.is_some()

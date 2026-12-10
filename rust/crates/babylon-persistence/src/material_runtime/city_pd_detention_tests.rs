@@ -630,19 +630,33 @@ fn city_pd_watches_a_member_a_captured_record_names_then_detains_and_the_ties_go
     // State's documented threat has grown, it adopts the node, and City PD watches.
     contact(&mut session);
     let record = record_of(&session);
-    assert_eq!(
-        record.records,
-        vec![DocumentedRecord {
-            member: supporter,
+    let organization_id = session
+        .material()
+        .organizer_config()
+        .expect("organizer")
+        .controlled_actor_id;
+    let organizer = session
+        .material()
+        .organizer_state()
+        .and_then(|state| state.organization.as_ref())
+        .expect("the book")
+        .roster
+        .organizer()
+        .id;
+    // The record's digest names the supporter. The receipt it publishes names the organizer,
+    // whose household gave the contact its time; the file holds the organizer and never
+    // ranks them.
+    let mut filed_rows: Vec<_> = [organizer, supporter]
+        .into_iter()
+        .map(|member| DocumentedRecord {
+            member,
             record: first_record,
-            organization_id: session
-                .material()
-                .organizer_config()
-                .expect("organizer")
-                .controlled_actor_id,
+            organization_id,
             acquired_period: 2,
-        }]
-    );
+        })
+        .collect();
+    filed_rows.sort_by_key(|row| (row.member, row.record));
+    assert_eq!(record.records, filed_rows);
     let mut period = 2;
     while record_of(&session).watch.is_none() && record_of(&session).pending.is_none() {
         // The State may need a period before it holds the node that opens the act.
@@ -721,4 +735,148 @@ fn city_pd_watches_a_member_a_captured_record_names_then_detains_and_the_ties_go
         cold(&session).is_empty(),
         "after the third period the ties are open again"
     );
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one session walks the agitation, its publication, the capture and the file in causal order"
+)]
+fn city_pd_captures_a_published_agitation_as_a_case_that_documents_the_organizer_alone() {
+    use babylon_practice_contract::{
+        CityPdCaseSource, CityPdCaseStatus, OrganizerOutcome, PublicVenueRecordKind,
+    };
+
+    let foundation = fixture::national_foundation("national-city-pd-agitation");
+    let pd = foundation
+        .register
+        .city_pd()
+        .expect("the national campaign opens with City PD")
+        .clone()
+        .with_detention(TERMS);
+    let register = register_with(&foundation, pd);
+    let mut session = fixture::controlled_session(foundation, register, None);
+    let site = session
+        .material()
+        .organizer_config()
+        .and_then(|config| config.agitation)
+        .expect("the national campaign has agitation terms")
+        .workplace_cell;
+
+    // Period 1: the organizer agitates at the workplace's hex, and the venue publishes it.
+    advance_ordering(&mut session, Some(OrganizerChoice::Agitate { site }));
+    let register = session.material();
+    let receipt = register
+        .organizer_journal()
+        .and_then(|journal| journal.latest())
+        .expect("the period's entries")
+        .receipts
+        .iter()
+        .find(|receipt| receipt.outcome == OrganizerOutcome::AgitationHeld)
+        .expect("the agitation was held")
+        .receipt_id;
+    let published: Vec<_> = register
+        .public_venue()
+        .expect("venue")
+        .records
+        .iter()
+        .filter(|record| record.period == 1)
+        .collect();
+    let [agitation] = published.as_slice() else {
+        panic!("one record of period 1: {published:?}");
+    };
+    assert_eq!(
+        agitation.kind,
+        PublicVenueRecordKind::AgitationHeld {
+            organizer_receipt_id: receipt,
+            site,
+        }
+    );
+    let roster = &register
+        .organizer_state()
+        .and_then(|state| state.organization.as_ref())
+        .expect("the book")
+        .roster;
+    let organizer = roster.organizer().id;
+    assert!(
+        roster
+            .members()
+            .all(|member| member.named_by.contains(&receipt) == (member.id == organizer)),
+        "an agitation names the organizer alone"
+    );
+    assert!(
+        roster
+            .members()
+            .all(|member| !member.named_by.contains(&agitation.source_id)),
+        "the venue's record of an agitation names no one by its own digest"
+    );
+    let pd = register.city_pd().expect("PD");
+    assert!(
+        pd.state
+            .cases
+            .iter()
+            .all(|case| case.source_id != agitation.source_id),
+        "City PD reads a record no earlier than the period after it"
+    );
+    assert_eq!(pd.detention.as_ref().expect("the record").records, vec![]);
+    let agitation = (*agitation).clone();
+
+    // Period 2: City PD's paid visit reads the venue and opens a case on the organization.
+    advance_ordering(&mut session, None);
+    let register = session.material();
+    let pd = register.city_pd().expect("PD");
+    let cases: Vec<_> = pd
+        .state
+        .cases
+        .iter()
+        .filter(|case| case.source_id == agitation.source_id)
+        .collect();
+    let [case] = cases.as_slice() else {
+        panic!("one case on the agitation: {cases:?}");
+    };
+    assert_eq!(case.source_kind, CityPdCaseSource::ObservedOrganizerReceipt);
+    assert_eq!(case.source_receipt_id, Some(receipt));
+    assert_eq!(case.status, CityPdCaseStatus::Open);
+    assert_eq!(case.subject_id, agitation.workplace_id);
+    assert_eq!((case.observed_period, case.acquired_period), (1, 2));
+    assert!(case.case_source_witness_id.is_some());
+    let record = pd.detention.as_ref().expect("the record");
+    assert_eq!(
+        record.records,
+        vec![DocumentedRecord {
+            member: organizer,
+            record: agitation.source_id,
+            organization_id: roster_organization(register),
+            acquired_period: 2,
+        }],
+        "the published receipt names the organizer, and the file has the record once"
+    );
+    assert!(
+        record.watch.is_none() && record.pending.is_none(),
+        "the organizer is never ranked, so City PD watches and detains no one"
+    );
+
+    // A second session of the same campaign reaches the same bytes.
+    let replay = {
+        let foundation = fixture::national_foundation("national-city-pd-agitation");
+        let pd = foundation
+            .register
+            .city_pd()
+            .expect("PD")
+            .clone()
+            .with_detention(TERMS);
+        let register = register_with(&foundation, pd);
+        let mut session = fixture::controlled_session(foundation, register, None);
+        advance_ordering(&mut session, Some(OrganizerChoice::Agitate { site }));
+        advance_ordering(&mut session, None);
+        session.material().canonical_bytes().to_vec()
+    };
+    assert_eq!(replay, session.material().canonical_bytes());
+}
+
+fn roster_organization(register: &MaterialWorldRegister) -> u64 {
+    register
+        .organizer_config()
+        .expect("organizer")
+        .controlled_actor_id
 }

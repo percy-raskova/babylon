@@ -62,6 +62,9 @@ impl From<EventError> for PeriodEventsError {
 /// What record a decision body is. Each kind has one stored word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DecisionKind {
+    /// A household's decision on its invitation to an organization or on its
+    /// membership, as the meeting receipt's `OrganizerMembershipRow`.
+    OrganizationMembership,
     /// An organizer command the engine accepted, as its `OrganizerCommitment`.
     OrganizerCommitment,
     /// An organizer receipt of standing work that no command of the period
@@ -76,8 +79,9 @@ pub enum DecisionKind {
 
 impl DecisionKind {
     /// Every kind, in stored-word order.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::CityPdDecision,
+        Self::OrganizationMembership,
         Self::OrganizerCommitment,
         Self::OrganizerStandingWork,
         Self::StateTreeDecision,
@@ -87,6 +91,7 @@ impl DecisionKind {
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::OrganizationMembership => "organization_membership",
             Self::OrganizerCommitment => "organizer_commitment",
             Self::OrganizerStandingWork => "organizer_standing_work",
             Self::CityPdDecision => "city_pd_decision",
@@ -153,6 +158,9 @@ pub struct EarlierEvent {
 
 /// One period's events in append order, checked by [`EventLog::append`], and
 /// the bodies of the decisions their causes name, ordered by digest.
+///
+/// A cause may name an event of an earlier period, such as the liberal act a
+/// meeting answers one period later; [`PeriodEvents::try_new_citing`] admits it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeriodEvents {
     period: u64,

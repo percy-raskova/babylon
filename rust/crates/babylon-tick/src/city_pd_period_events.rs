@@ -14,9 +14,9 @@
 
 use babylon_practice_contract::{
     CausalEvent, CityPdDecision, DecisionKind, DetentionAnswer, DetentionDraw, DetentionPayment,
-    EarlierEvent, EventCost, EventDecision, EventError, EventId, HeldDetention,
-    OrganizerMeetingReceipt, OrganizerPeriodJournal, PeriodEventsError, StateTreeDecisionBasis,
-    TreeNodeId, DETAIN_KNOWN_ORGANIZERS,
+    EarlierEvent, EventCost, EventDecision, EventError, EventId, HeldDetention, OrganizerConfig,
+    OrganizerError, OrganizerMeetingReceipt, OrganizerPeriodJournal, PeriodEventsError,
+    StateTreeDecisionBasis, TreeNodeId, DETAIN_KNOWN_ORGANIZERS,
 };
 
 use crate::material_world::state_tree_turn;
@@ -137,22 +137,38 @@ pub fn organization_support_events(
 }
 
 /// The ordinal of City PD's first event of `period`: the events of the
-/// organizer's receipts come first, then the support acts of its meeting.
-fn first_ordinal(journal: Option<&OrganizerPeriodJournal>, period: u64) -> Result<u32, EventError> {
-    let paid = meeting_of(journal, period).map_or(0, |meeting| {
+/// organizer's receipts come first, then its organization's meeting, then the
+/// support acts of that meeting (as `causal_events` files them).
+fn first_ordinal(
+    journal: Option<&OrganizerPeriodJournal>,
+    config: Option<&OrganizerConfig>,
+    period: u64,
+) -> Result<u32, EventError> {
+    let meeting = meeting_of(journal, period);
+    let paid = meeting.map_or(0, |meeting| {
         meeting
             .detentions
             .iter()
             .filter(|row| row.answer == DetentionAnswer::PaySupport)
             .count()
     });
-    u32::try_from(paid)
-        .ok()
-        .and_then(|paid| {
-            crate::causal_events::organizer_event_count(journal, period)
-                .ok()?
-                .checked_add(paid)
-        })
+    let sitting = match meeting {
+        Some(meeting) => {
+            let config = config.ok_or(EventError::InputMismatch)?;
+            babylon_practice_contract::organization_meeting_events(config, meeting)
+                .map_err(|error| match error {
+                    OrganizerError::Arithmetic => EventError::Arithmetic,
+                    _ => EventError::InputMismatch,
+                })?
+                .len()
+        }
+        None => 0,
+    };
+    let organizer = crate::causal_events::organizer_event_count(journal, period)?;
+    sitting
+        .checked_add(paid)
+        .and_then(|count| u32::try_from(count).ok())
+        .and_then(|count| organizer.checked_add(count))
         .ok_or(EventError::Arithmetic)
 }
 
@@ -161,7 +177,8 @@ fn first_ordinal(journal: Option<&OrganizerPeriodJournal>, period: u64) -> Resul
 ///
 /// `before` is City PD's register as the period opened and `after` its
 /// register once the period's visit and detention resolved; `journal` holds
-/// the organizer's receipts and meeting of the period.
+/// the organizer's receipts and meeting of the period, and `config` the
+/// organizer's terms its meeting's events are read with.
 ///
 /// # Errors
 ///
@@ -170,9 +187,10 @@ pub(crate) fn detention_outcome_event(
     before: &CityPdRegister,
     after: &CityPdRegister,
     journal: Option<&OrganizerPeriodJournal>,
+    config: Option<&OrganizerConfig>,
     period: u64,
 ) -> Result<Option<EventId>, PeriodEventsError> {
-    let ordinal = first_ordinal(journal, period)?;
+    let ordinal = first_ordinal(journal, config, period)?;
     let mut filed = CityPdPeriodEvents::default();
     visit_events(before, after, period, ordinal, &mut filed)?;
     let visits = filed.events.len();

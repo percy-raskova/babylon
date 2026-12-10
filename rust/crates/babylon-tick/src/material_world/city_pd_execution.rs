@@ -183,6 +183,7 @@ fn file_detention_outcome(
         before,
         pd,
         candidate.register().organizer_journal(),
+        candidate.register().organizer_config(),
         period,
     )
     .map_err(|_| MaterialWorldError::Wire)?;

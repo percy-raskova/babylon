@@ -563,3 +563,22 @@ REVOKE ALL ON public.v_observer_company_accounting_period_v1,
     public.v_observer_company_statement_cash_flow_v1,
     public.v_observer_company_elimination_v1,
     public.v_observer_company_realization_entry_v1 FROM PUBLIC;
+
+-- Causal events are full-view data: only the full observer reads them, only for a
+-- committed period, and only rows bound to that period's marker content hash.
+CREATE VIEW public.v_observer_causal_event_v1 AS
+SELECT component.campaign_id, component.resolve_tick, component.ordinal, component.event_id,
+    component.tick_content_hash, component.event_json
+FROM babylon_state.causal_event_v1 AS component
+JOIN babylon_state.tick_commit AS marker
+  ON marker.campaign_id = component.campaign_id
+ AND marker.resolve_tick = component.resolve_tick
+ AND marker.tick_content_hash = component.tick_content_hash;
+CREATE VIEW public.v_observer_event_decision_v1 AS
+SELECT component.campaign_id, component.decision_digest, component.resolve_tick,
+    component.decision_kind, component.body_json
+FROM babylon_state.event_decision_v1 AS component
+JOIN babylon_state.tick_commit AS marker
+  ON marker.campaign_id = component.campaign_id
+ AND marker.resolve_tick = component.resolve_tick;
+REVOKE ALL ON public.v_observer_causal_event_v1, public.v_observer_event_decision_v1 FROM PUBLIC;

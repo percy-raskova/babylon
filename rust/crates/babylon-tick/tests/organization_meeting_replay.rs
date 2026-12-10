@@ -12,9 +12,10 @@ mod organizer_aid_fixture;
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_material_circuit::{CircuitAccounting, HouseholdTimeAccounting};
 use babylon_practice_contract::{
-    AgendaItemId, LiberalActKind, MeetingChoice, MemberRole, MembershipDecision, OrganizationBook,
+    AgendaItemId, CausalEvent, DecisionKind, EventActor, EventCause, EventCost, EventId, EventKind,
+    GridCell, LiberalActKind, MeetingChoice, MemberRole, MembershipDecision, OrganizationBook,
     OrganizationMemberId, OrganizerChoice, OrganizerCommitment, OrganizerMeetingChoiceBasis,
-    OrganizerMeetingOrder, OrganizerMeetingReceipt, OrganizerOrganizationTerms,
+    OrganizerMeetingOrder, OrganizerMeetingReceipt, OrganizerOrganizationTerms, PeriodEvents,
 };
 use babylon_tick::material_world::MaterialWorldRegister;
 
@@ -48,9 +49,122 @@ fn session() -> Session {
     )
 }
 
-fn advance(session: &mut Session, accepted: Option<&OrganizerCommitment>) {
+/// Close one period and hand over the causal events its candidate carried.
+fn advance(session: &mut Session, accepted: Option<&OrganizerCommitment>) -> PeriodEvents {
     let candidate = organizer_aid_fixture::prepare(session, accepted);
+    let events = candidate.events().clone();
     organizer_aid_fixture::commit(session, &mut CollectingSink::default(), candidate);
+    events
+}
+
+/// The meeting's events of the period just closed: what follows the act and outcome of each
+/// organizer receipt. Checks that the whole period counts its ordinals from zero with no gap and
+/// that every decision an event names has exactly one body.
+fn meeting_events<'events>(
+    session: &Session,
+    events: &'events PeriodEvents,
+) -> &'events [CausalEvent] {
+    let entries = session
+        .material()
+        .organizer_journal()
+        .and_then(|journal| journal.latest())
+        .expect("the register carries the period's evidence");
+    assert_eq!(events.period(), entries.period);
+    for (index, event) in events.events().iter().enumerate() {
+        assert_eq!(
+            usize::try_from(event.ordinal).expect("an ordinal fits"),
+            index,
+            "the ordinals follow the append order"
+        );
+        for cause in &event.causes {
+            let EventCause::Decision(digest) = cause else {
+                continue;
+            };
+            assert_eq!(
+                events
+                    .decisions()
+                    .iter()
+                    .filter(|decision| decision.digest == *digest)
+                    .count(),
+                1,
+                "a named decision has one body"
+            );
+        }
+    }
+    let receipts = 2 * entries.receipts.len();
+    let meeting = &events.events()[receipts..];
+    assert_eq!(
+        usize::try_from(meeting_receipt(session).first_ordinal).expect("an ordinal fits"),
+        receipts,
+        "the meeting follows the organizer receipts"
+    );
+    meeting
+}
+
+fn written<'events>(events: &'events [CausalEvent], write: &str) -> Vec<&'events CausalEvent> {
+    events
+        .iter()
+        .filter(|event| event.writes == [write])
+        .collect()
+}
+
+/// The one liberal-act outcome a meeting recorded.
+fn liberal_act_outcome(events: &[CausalEvent]) -> EventId {
+    let acts = written(events, "liberal_act");
+    assert_eq!(acts.len(), 1, "one member skipped its work");
+    assert_eq!(acts[0].kind, EventKind::Outcome);
+    assert_eq!(
+        acts[0].causes,
+        vec![EventCause::Event(events[0].event_id())],
+        "the sitting that checked the delivery caused the act's record"
+    );
+    acts[0].event_id()
+}
+
+/// Check the sitting act and the one choice act of a meeting that answered `raised`.
+fn assert_sitting_and_choice(
+    events: &[CausalEvent],
+    order: &OrganizerCommitment,
+    raised: EventId,
+    write: &str,
+    hours: u64,
+) -> EventId {
+    let cell = Some(GridCell {
+        row: GridCell::ROW_BUILD_ORGANIZATION,
+        column: GridCell::COLUMN_ORGANIZATION,
+    });
+    let sitting = &events[0];
+    assert_eq!(sitting.kind, EventKind::Act);
+    assert_eq!(sitting.actor, Some(EventActor::Organization(ORGANIZATION)));
+    assert_eq!(sitting.cell, cell);
+    assert_eq!(sitting.writes, ["organization_meeting_sat"]);
+    assert_eq!(
+        sitting.causes,
+        vec![EventCause::Decision(order.commitment_id)],
+        "the accepted order decided the meeting"
+    );
+    let choice = &events[1];
+    assert_eq!(choice.kind, EventKind::Act);
+    assert_eq!(choice.actor, Some(EventActor::Organization(ORGANIZATION)));
+    assert_eq!(choice.cell, cell);
+    assert_eq!(choice.practice, None, "a meeting's answer is no practice");
+    assert_eq!(choice.writes, [write]);
+    assert_eq!(
+        choice.causes,
+        vec![
+            EventCause::Event(raised),
+            EventCause::Decision(order.commitment_id)
+        ],
+        "the answer names the act raised the period before and the order"
+    );
+    assert_eq!(
+        choice.cost,
+        EventCost {
+            hours,
+            money_micros: 0
+        }
+    );
+    choice.event_id()
 }
 
 fn book(session: &Session) -> &OrganizationBook {
@@ -63,7 +177,7 @@ fn book(session: &Session) -> &OrganizationBook {
         .expect("a campaign with terms keeps a book")
 }
 
-fn meeting(session: &Session) -> &OrganizerMeetingReceipt {
+fn meeting_receipt(session: &Session) -> &OrganizerMeetingReceipt {
     session
         .material()
         .organizer_journal()
@@ -131,9 +245,10 @@ fn joined_session() -> Session {
 fn a_household_that_received_the_organizations_aid_is_invited_and_joins() {
     let mut session = session();
     let aid = organizer_aid_fixture::commitment(&session, OrganizerChoice::LocalAid);
-    advance(&mut session, Some(&aid));
+    let first_events = advance(&mut session, Some(&aid));
+    let invited_by = meeting_events(&session, &first_events)[0].event_id();
     let recipient = organizer_aid_fixture::recipient().as_bytes();
-    let first = meeting(&session);
+    let first = meeting_receipt(&session);
     assert_eq!(first.decision_digest, aid.commitment_id);
     assert_eq!(
         first
@@ -152,14 +267,39 @@ fn a_household_that_received_the_organizations_aid_is_invited_and_joins() {
     );
     assert_eq!(book(&session).pending_invitations.len(), 1);
 
-    advance(&mut session, None);
-    let second = meeting(&session);
+    let second_events = advance(&mut session, None);
+    let second = meeting_receipt(&session);
     let row = second
         .membership
         .iter()
         .find(|row| row.household == recipient)
         .expect("the invited household decided from the closed receipts");
     assert_eq!(row.decision, MembershipDecision::Join);
+    let joined = written(
+        meeting_events(&session, &second_events),
+        "organization_member_joined",
+    );
+    assert_eq!(joined.len(), 1);
+    assert_eq!(joined[0].kind, EventKind::Outcome);
+    assert_eq!(
+        joined[0].causes,
+        vec![
+            EventCause::Event(invited_by),
+            EventCause::Decision(row.decision_receipt)
+        ],
+        "the join names the sitting that invited the household a period before and its own decision"
+    );
+    let decision = second_events
+        .decisions()
+        .iter()
+        .find(|decision| decision.digest == row.decision_receipt)
+        .expect("the household's decision has a body");
+    assert_eq!(decision.kind, DecisionKind::OrganizationMembership);
+    assert_eq!(
+        decision.body_json,
+        serde_json::to_vec(row).expect("a membership row serializes"),
+        "the body is what the household weighed"
+    );
     assert_eq!(
         row.brought_micros, 6,
         "the aid's cash receipt is what the organization brought the household"
@@ -185,15 +325,16 @@ fn a_household_that_received_the_organizations_aid_is_invited_and_joins() {
 #[test]
 fn a_squeezed_member_skips_work_and_the_meeting_struggles_or_lets_it_slide() {
     let mut session = joined_session();
-    a_squeezed_member_skips_assigned_work(&mut session);
-    the_ordered_meeting_struggles_in_household_hours(&mut session);
-    the_unordered_meeting_lets_the_item_slide(&mut session);
+    let third_act = a_squeezed_member_skips_assigned_work(&mut session);
+    let fourth_act = the_ordered_meeting_struggles_in_household_hours(&mut session, third_act);
+    the_unordered_meeting_lets_the_item_slide(&mut session, fourth_act);
 }
 
 /// Period 3: the new member is assigned every hour it may give and cannot deliver them.
-fn a_squeezed_member_skips_assigned_work(session: &mut Session) {
-    advance(session, None);
-    let third = meeting(session);
+/// Returns the outcome that records the act.
+fn a_squeezed_member_skips_assigned_work(session: &mut Session) -> EventId {
+    let events = advance(session, None);
+    let third = meeting_receipt(session);
     assert_eq!(third.assigned_work.len(), 1);
     assert_eq!(third.assigned_work[0].member, recipient_member());
     assert_eq!(third.assigned_work[0].assigned_hours, ASSIGNED_HOURS);
@@ -209,13 +350,43 @@ fn a_squeezed_member_skips_assigned_work(session: &mut Session) {
         "the act is raised next period"
     );
     assert_eq!(book(session).agenda[0].raised_period(), 4);
+    let act = liberal_act_outcome(meeting_events(session, &events));
+    assert_eq!(
+        book(session).agenda[0].act_event(),
+        act,
+        "the agenda item names the outcome the period's events hold"
+    );
+    act
 }
 
 /// Period 4: the order struggles over the item, and the struggle is paid in household hours.
-fn the_ordered_meeting_struggles_in_household_hours(session: &mut Session) {
+/// `raised` is the period-3 outcome the meeting answers; returns the period-4 act's outcome.
+fn the_ordered_meeting_struggles_in_household_hours(
+    session: &mut Session,
+    raised: EventId,
+) -> EventId {
     let order = struggle_order(session, OrganizerChoice::PauseStanding);
-    advance(session, Some(&order));
-    let fourth = meeting(session);
+    let events = advance(session, Some(&order));
+    let meeting = meeting_events(session, &events);
+    assert_sitting_and_choice(meeting, &order, raised, "struggled", STRUGGLE_HOURS);
+    assert_eq!(
+        written(meeting, "split_pressure").len(),
+        0,
+        "a struggle adds no slide"
+    );
+    let orders: Vec<_> = events
+        .decisions()
+        .iter()
+        .filter(|decision| decision.kind == DecisionKind::OrganizerCommitment)
+        .map(|decision| decision.digest)
+        .collect();
+    assert_eq!(
+        orders,
+        vec![order.commitment_id],
+        "the order the receipts and the meeting both name is kept once"
+    );
+    let skipped_again = liberal_act_outcome(meeting);
+    let fourth = meeting_receipt(session);
     assert_eq!(fourth.choices.len(), 1);
     assert_eq!(fourth.choices[0].choice, MeetingChoice::Struggle);
     assert_eq!(
@@ -257,13 +428,24 @@ fn the_ordered_meeting_struggles_in_household_hours(session: &mut Session) {
         1,
         "the member skipped again in period 4, so the next meeting has an item"
     );
+    skipped_again
 }
 
 /// Period 5: no order names the item, so it slides, and one slide is the fixture's threshold.
-fn the_unordered_meeting_lets_the_item_slide(session: &mut Session) {
+fn the_unordered_meeting_lets_the_item_slide(session: &mut Session, raised: EventId) {
     let pause = organizer_aid_fixture::commitment(session, OrganizerChoice::Hold);
-    advance(session, Some(&pause));
-    let fifth = meeting(session);
+    let events = advance(session, Some(&pause));
+    let meeting = meeting_events(session, &events);
+    let slide = assert_sitting_and_choice(meeting, &pause, raised, "let_slide", 0);
+    let pressure = meeting.last().expect("the meeting wrote events");
+    assert_eq!(pressure.kind, EventKind::Outcome);
+    assert_eq!(pressure.writes, ["split_pressure"]);
+    assert_eq!(
+        pressure.causes,
+        vec![EventCause::Event(slide)],
+        "the slide that reached the threshold caused the split pressure"
+    );
+    let fifth = meeting_receipt(session);
     assert_eq!(fifth.choices[0].choice, MeetingChoice::LetSlide);
     assert_eq!(
         fifth.choices[0].basis,

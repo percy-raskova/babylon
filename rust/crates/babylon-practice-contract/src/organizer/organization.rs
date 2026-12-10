@@ -244,7 +244,7 @@ pub struct OrganizerMeetingReceipt {
     /// period's standing-work receipt when no order was accepted.
     pub decision_digest: [u8; 32],
     /// The ordinal of the sitting act in the period's events; the choices, the membership
-    /// outcomes and the liberal-act outcomes follow it in that order.
+    /// outcomes, the liberal-act outcomes and the split pressures follow it in that order.
     pub first_ordinal: u32,
     /// The answer to each due item, in key order.
     pub choices: Vec<OrganizerMeetingChoiceRow>,

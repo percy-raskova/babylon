@@ -43,6 +43,9 @@ use crate::{
 /// The effect the sitting act writes.
 pub const ORGANIZATION_MEETING_SAT: &str = "organization_meeting_sat";
 
+/// The effect the outcome of a split pressure writes.
+pub const ORGANIZATION_SPLIT_PRESSURE: &str = "split_pressure";
+
 /// What the period's closed receipts show of one household the organization counts or invited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OrganizationHouseholdFacts {
@@ -256,18 +259,42 @@ fn ordinal_after(first: u32, count: usize) -> Result<u32, OrganizerError> {
         .ok_or(OrganizerError::Arithmetic)
 }
 
+/// The outcome of one split pressure: no actor, caused by each act of this meeting that let an
+/// act of the member slide.
+fn split_pressure_event(causes: Vec<EventCause>, period: u64, ordinal: u32) -> CausalEvent {
+    CausalEvent {
+        kind: EventKind::Outcome,
+        actor: None,
+        cell: None,
+        practice: None,
+        target: None,
+        site: None,
+        causes,
+        draws: Vec::new(),
+        writes: vec![ORGANIZATION_SPLIT_PRESSURE.to_owned()],
+        cost: EventCost::default(),
+        period,
+        ordinal,
+    }
+}
+
 /// The causal events of one meeting receipt, in ordinal order from `receipt.first_ordinal`.
 ///
 /// First the sitting act; then one organization act a choice, each caused by its item's
 /// liberal-act outcome of the period before and by the decision; then one outcome a join or a
-/// leave; then one outcome a recognized liberal act, caused by the sitting. A join names the
-/// sitting that invited the household, an event of the period before, so the events of one
-/// period validate only in a log that also holds the earlier period's.
+/// leave; then one outcome a recognized liberal act, caused by the sitting; last one outcome a
+/// split pressure, caused by the meeting's slides of that member. A join names the sitting that
+/// invited the household, an event of the period before, so the events of one period validate
+/// only in a log that also holds the earlier period's.
+///
+/// The register stores the identities of the sitting and of the liberal-act outcomes, so the
+/// split pressures come last: no stored identity depends on their ordinals.
 ///
 /// # Errors
 ///
-/// [`OrganizerError::InvalidState`] for a campaign without organization terms or a receipt whose
-/// acts no rule recorded; [`OrganizerError::Arithmetic`] when an ordinal overflows.
+/// [`OrganizerError::InvalidState`] for a campaign without organization terms, a receipt whose
+/// acts no rule recorded or a split pressure on a member no choice let slide;
+/// [`OrganizerError::Arithmetic`] when an ordinal overflows.
 pub fn organization_meeting_events(
     config: &OrganizerConfig,
     receipt: &OrganizerMeetingReceipt,
@@ -284,13 +311,14 @@ pub fn organization_meeting_events(
         receipt.period,
         ordinal,
     )];
+    let mut slides = Vec::new();
     for row in &receipt.choices {
         ordinal = next_ordinal(ordinal)?;
         let hours = match row.choice {
             MeetingChoice::Struggle => terms.struggle_hours_per_item,
             MeetingChoice::LetSlide => 0,
         };
-        events.push(crate::meeting_choice_event(
+        let event = crate::meeting_choice_event(
             organization,
             row.act_event,
             receipt.decision_digest,
@@ -298,7 +326,11 @@ pub fn organization_meeting_events(
             hours,
             receipt.period,
             ordinal,
-        ));
+        );
+        if row.choice == MeetingChoice::LetSlide {
+            slides.push((row.key.member, event.event_id()));
+        }
+        events.push(event);
     }
     for row in &receipt.membership {
         let Some(write) = membership_write(row.decision) else {
@@ -316,6 +348,22 @@ pub fn organization_meeting_events(
         let record = crate::record_liberal_acts(&receipt.acts, next_ordinal(ordinal)?)
             .map_err(|_| OrganizerError::InvalidState)?;
         events.extend(record.events().iter().cloned());
+    }
+    for pressure in &receipt.split_pressures {
+        let causes: Vec<_> = slides
+            .iter()
+            .filter(|(member, _)| *member == pressure.member)
+            .map(|(_, slide)| EventCause::Event(*slide))
+            .collect();
+        if causes.is_empty() {
+            return Err(OrganizerError::InvalidState);
+        }
+        let last = events.last().map_or(ordinal, |event| event.ordinal);
+        events.push(split_pressure_event(
+            causes,
+            receipt.period,
+            next_ordinal(last)?,
+        ));
     }
     Ok(events)
 }

@@ -3,6 +3,7 @@
 //! resolves, the events are filed, and the register reads the detention back.
 
 use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_material_circuit::MaterialCatalog;
 use babylon_practice_contract::{
     CausalEvent, CityPdDecision, ColdContacts, DecisionKind, Detention, DetentionTerms,
     DocumentableLead, DocumentedLead, DocumentedRecord, EventActor, EventCause, EventCost,
@@ -193,22 +194,16 @@ fn an_opening_register_with_a_detention_in_force_reads_back_and_is_stored() {
     assert_eq!(evidence.attempts.len(), 0);
 }
 
-#[test]
-#[allow(
-    clippy::too_many_lines,
-    reason = "one session walks the adoption, the decision, the resolve and the release in causal order"
-)]
-fn the_state_adopts_the_node_then_city_pd_detains_and_the_length_is_drawn_at_resolve() {
-    let foundation = fixture::national_foundation("national-city-pd-detention");
-    let best = member(&foundation, 5).to_bytes();
-    let pd_actor = foundation.register.city_pd().expect("PD").config.actor_id;
-    let register = register_with(&foundation, filed_city_pd(&foundation));
-    let catalog = foundation.catalog.clone();
-    let mut session = fixture::controlled_session(foundation, register, None);
-
+/// Period 1: the file names two members, so the State adopts the node and City PD decides the
+/// detention at the same close. Returns the decision's ranking digest.
+fn assert_adoption_and_detain_decision(
+    session: &mut Session,
+    best: [u8; 32],
+    pd_actor: u64,
+) -> [u8; 32] {
     // Period 1: the file names two members, so the documented threat has grown since the
     // opening; the State adopts the node, and City PD decides the detention at the same close.
-    let first = advance(&mut session);
+    let first = advance(session);
     let adoptions = state_acts(&first);
     let [adoption] = adoptions.as_slice() else {
         panic!("one State act in period 1: {adoptions:?}");
@@ -242,10 +237,16 @@ fn the_state_adopts_the_node_then_city_pd_detains_and_the_length_is_drawn_at_res
         "both filed members could be picked"
     );
     assert!(record.held.is_empty(), "the length is not drawn yet");
-    let ranking_digest = intent.ranking_digest;
+    intent.ranking_digest
+}
 
+/// Period 2: the decision resolves and the length is drawn. Returns the held row and the events.
+fn assert_length_drawn_at_resolve(
+    session: &mut Session,
+    best: [u8; 32],
+) -> (HeldDetention, PeriodEvents) {
     // Period 2: the decision resolves and the length is drawn.
-    let second = advance(&mut session);
+    let second = advance(session);
     let pd = session.material().city_pd().expect("PD");
     let record = pd.detention.as_ref().expect("the record");
     let [held] = record.held.as_slice() else {
@@ -257,8 +258,16 @@ fn the_state_adopts_the_node_then_city_pd_detains_and_the_length_is_drawn_at_res
     assert!((1..=DETENTION_LONGEST_PERIODS).contains(&held.detention.periods));
     assert!(held.detention.holds(2).expect("a small period"));
 
-    // The act and its outcome are filed in the period they resolve in, caused by the decision
-    // of the period before.
+    (held, second)
+}
+
+/// The act and its outcome are filed in the resolve period, caused by the earlier decision.
+fn assert_act_and_outcome_filed(
+    second: &PeriodEvents,
+    held: &HeldDetention,
+    ranking_digest: [u8; 32],
+    pd_actor: u64,
+) {
     let act = second
         .events()
         .iter()
@@ -295,11 +304,19 @@ fn the_state_adopts_the_node_then_city_pd_detains_and_the_length_is_drawn_at_res
         String::from_utf8_lossy(&body.body_json).contains("\"ranking\""),
         "the full view can show whom City PD could have picked"
     );
+}
 
+/// The register with the detention in force reads back, and the member leaves it once free.
+fn assert_register_round_trip_and_release(
+    session: &mut Session,
+    catalog: &MaterialCatalog,
+    best: [u8; 32],
+    held: &HeldDetention,
+) {
     // The register with the detention in force reads back to the same value and bytes.
     let register = session.material();
     let reopened = MaterialWorldRegister::decode_external_with_resolver(
-        &catalog,
+        catalog,
         register.canonical_bytes().to_vec(),
         session.graph_session().stable_resolver(),
     )
@@ -320,9 +337,24 @@ fn the_state_adopts_the_node_then_city_pd_detains_and_the_length_is_drawn_at_res
         })
     {
         held_until = session.material().completed_tick();
-        advance(&mut session);
+        advance(session);
     }
     assert_eq!(held_until, 2 + held.detention.periods - 1);
+}
+
+#[test]
+fn the_state_adopts_the_node_then_city_pd_detains_and_the_length_is_drawn_at_resolve() {
+    let foundation = fixture::national_foundation("national-city-pd-detention");
+    let best = member(&foundation, 5).to_bytes();
+    let pd_actor = foundation.register.city_pd().expect("PD").config.actor_id;
+    let register = register_with(&foundation, filed_city_pd(&foundation));
+    let catalog = foundation.catalog.clone();
+    let mut session = fixture::controlled_session(foundation, register, None);
+
+    let ranking_digest = assert_adoption_and_detain_decision(&mut session, best, pd_actor);
+    let (held, second) = assert_length_drawn_at_resolve(&mut session, best);
+    assert_act_and_outcome_filed(&second, &held, ranking_digest, pd_actor);
+    assert_register_round_trip_and_release(&mut session, &catalog, best, &held);
 }
 
 #[test]

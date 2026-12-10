@@ -81,6 +81,7 @@ fn receipts(period: u64) -> MaterialTickReceipts {
         adjustments: Vec::new(),
         withheld: Vec::new(),
         rates: Vec::new(),
+        fund_payments: Vec::new(),
     }
 }
 fn procurement(period: u64, supplier: u8, buyer: u8) -> ProcurementReceipt {

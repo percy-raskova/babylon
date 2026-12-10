@@ -181,6 +181,19 @@ pub(super) fn target(config: &OrganizerConfig) -> Option<[u8; 32]> {
         .map(|mandate| mandate.social_class_target)
 }
 
+/// The workplace hex and the class a later act reads readiness for. Absent where the campaign has no
+/// agitation terms.
+pub(super) fn workplace_stock(
+    config: &OrganizerConfig,
+) -> Result<Option<(H3CellId, [u8; 32])>, OrganizerError> {
+    let (Some(terms), Some(target)) = (&config.agitation, target(config)) else {
+        return Ok(None);
+    };
+    let cell =
+        H3CellId::try_from(terms.workplace_cell).map_err(|_| OrganizerError::InvalidConfig)?;
+    Ok(Some((cell, target)))
+}
+
 /// Check the Designed terms: two hexes of the game's resolution, hours an act costs, and a class to
 /// address.
 pub(super) fn validate_terms(config: &OrganizerConfig) -> Result<(), OrganizerError> {
@@ -265,4 +278,17 @@ pub(super) fn hold(
     let site = H3CellId::try_from(site).map_err(|_| OrganizerError::InvalidCommitment)?;
     book.agitate(site, target);
     Ok(())
+}
+
+/// Use one unit of the readiness the campaign's class holds at the workplace's hex. Returns whether a
+/// unit stood there; a campaign without a book has none.
+pub(super) fn spend_workplace_unit(
+    config: &OrganizerConfig,
+    state: &mut OrganizerState,
+) -> Result<bool, OrganizerError> {
+    let (Some((cell, target)), Some(book)) = (workplace_stock(config)?, &mut state.agitation)
+    else {
+        return Ok(false);
+    };
+    Ok(book.spend(cell, target, 1))
 }

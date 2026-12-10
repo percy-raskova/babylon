@@ -14,6 +14,7 @@ use babylon_practice_contract::{
     OrganizerPeriodTimeResources, OrganizerRefusal, OrganizerState, ResolvedOrganizerPeriod,
 };
 
+use super::agitation;
 use super::aid;
 use super::hearing;
 use super::support;
@@ -1016,5 +1017,234 @@ fn a_hearing_invitation_invites_the_claimants_and_the_partners_households() {
             (household(206), issued.receipt_id)
         ],
         "the partner's body and the claimants' body are the households the hearing reached"
+    );
+}
+
+/// The organization's campaign with agitation terms: it keeps a book and a stock of readiness.
+fn agitating_config() -> OrganizerConfig {
+    let mut config = agitation::agitating();
+    config.organization = Some(terms());
+    practice_contract::validate_organizer_config(&config)
+        .expect("the fixture keeps a book and agitation terms");
+    config
+}
+
+fn accept(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    choice: OrganizerChoice,
+) -> OrganizerCommitment {
+    practice_contract::admit_organizer(config, state, &support::command(config, state, choice))
+        .expect("the choice is admitted")
+}
+
+fn workplace_readiness(config: &OrganizerConfig, state: &OrganizerState) -> u32 {
+    state
+        .agitation
+        .as_ref()
+        .expect("the campaign keeps a stock of readiness")
+        .units(
+            agitation::cell(agitation::HEXAGON),
+            agitation::class(config),
+        )
+}
+
+fn invited(resolved: &ResolvedOrganizerPeriod) -> BTreeSet<[u8; 32]> {
+    resolved
+        .state
+        .organization
+        .as_ref()
+        .expect("the book")
+        .pending_invitations
+        .iter()
+        .map(|row| row.household)
+        .collect()
+}
+
+/// Agitate at the workplace in period 1, keep the routine paused for `idle` periods, then
+/// reinforce the workplace contact. Returns the contact's period.
+fn contact_after_agitation(
+    config: &OrganizerConfig,
+    idle: u64,
+) -> (ResolvedOrganizerPeriod, OrganizerPeriodJournal) {
+    let opening = practice_contract::initial_organizer_state(config).expect("opens");
+    let mut journal = OrganizerPeriodJournal::empty();
+    let mut last = period(
+        config,
+        &opening,
+        &mut journal,
+        Some(&accept(
+            config,
+            &opening,
+            OrganizerChoice::Agitate {
+                site: agitation::HEXAGON,
+            },
+        )),
+        &resources(config, 1),
+        &[],
+    );
+    assert_eq!(
+        workplace_readiness(config, &last.state),
+        practice_contract::AGITATION_SITE_UNITS
+    );
+    assert!(
+        invited(&last).is_empty(),
+        "agitation alone reaches no household and spends nothing"
+    );
+    for _ in 0..idle {
+        let pause = accept(config, &last.state, OrganizerChoice::PauseStanding);
+        let next = last.state.period + 1;
+        last = period(
+            config,
+            &last.state,
+            &mut journal,
+            Some(&pause),
+            &resources(config, next),
+            &[],
+        );
+    }
+    let contact = accept(config, &last.state, OrganizerChoice::Reinforce);
+    let next = last.state.period + 1;
+    let resolved = period(
+        config,
+        &last.state,
+        &mut journal,
+        Some(&contact),
+        &resources(config, next),
+        &[],
+    );
+    (resolved, journal)
+}
+
+#[test]
+fn a_completed_contact_where_the_workplace_is_ready_reaches_every_bound_household() {
+    let config = agitating_config();
+    let (resolved, _) = contact_after_agitation(&config, 0);
+    let contact = resolved
+        .journal
+        .receipts
+        .iter()
+        .find(|row| row.outcome == OrganizerOutcome::ContactCompleted)
+        .expect("the contact completed");
+    // Four units faded to three before the contact. The partner's household gave the contact
+    // time; the three other households outside the roster each took one unit.
+    assert_eq!(
+        invited(&resolved),
+        [202, 203, 204, 205].map(household).into_iter().collect()
+    );
+    assert!(resolved
+        .state
+        .organization
+        .as_ref()
+        .expect("the book")
+        .pending_invitations
+        .iter()
+        .all(|row| row.reached_by == contact.receipt_id && row.invited_period == 2));
+    assert_eq!(
+        workplace_readiness(&config, &resolved.state),
+        0,
+        "each household readiness reached used one unit"
+    );
+}
+
+#[test]
+fn readiness_reaches_one_household_a_unit_and_no_further_than_the_stock() {
+    let config = agitating_config();
+    // An idle period: four units fade to three, then to two before the contact.
+    let (resolved, _) = contact_after_agitation(&config, 1);
+    assert_eq!(
+        invited(&resolved),
+        [202, 203, 204].map(household).into_iter().collect(),
+        "two units reach two more households, in binding order"
+    );
+    assert_eq!(workplace_readiness(&config, &resolved.state), 0);
+}
+
+#[test]
+fn a_contact_without_readiness_reaches_only_the_households_that_gave_it_time() {
+    let config = agitating_config();
+    let opening = practice_contract::initial_organizer_state(&config).expect("opens");
+    let mut journal = OrganizerPeriodJournal::empty();
+    let resolved = period(
+        &config,
+        &opening,
+        &mut journal,
+        Some(&accept(&config, &opening, OrganizerChoice::Reinforce)),
+        &resources(&config, 1),
+        &[],
+    );
+    assert_eq!(invited(&resolved), [household(202)].into_iter().collect());
+    assert_eq!(
+        resolved.state.agitation,
+        Some(practice_contract::AgitationBook::default())
+    );
+}
+
+#[test]
+fn readiness_elsewhere_than_the_workplace_widens_no_contact() {
+    let config = agitating_config();
+    let opening = practice_contract::initial_organizer_state(&config).expect("opens");
+    let mut journal = OrganizerPeriodJournal::empty();
+    let neighbourhood = agitation::terms().neighbourhood_cell;
+    let first = period(
+        &config,
+        &opening,
+        &mut journal,
+        Some(&accept(
+            &config,
+            &opening,
+            OrganizerChoice::Agitate {
+                site: neighbourhood,
+            },
+        )),
+        &resources(&config, 1),
+        &[],
+    );
+    let before = first.state.agitation.clone().expect("the stock");
+    assert_eq!(workplace_readiness(&config, &first.state), 0);
+    let second = period(
+        &config,
+        &first.state,
+        &mut journal,
+        Some(&accept(&config, &first.state, OrganizerChoice::Reinforce)),
+        &resources(&config, 2),
+        &[],
+    );
+    assert_eq!(invited(&second), [household(202)].into_iter().collect());
+    let mut faded = before;
+    faded.fade();
+    assert_eq!(
+        second.state.agitation,
+        Some(faded),
+        "the contact spent nothing; the stock only faded"
+    );
+}
+
+#[test]
+fn a_household_readiness_reached_weighs_its_invitation_as_any_invited_household_does() {
+    let config = agitating_config();
+    let (contact, mut journal) = contact_after_agitation(&config, 0);
+    let pause = accept(&config, &contact.state, OrganizerChoice::PauseStanding);
+    // Household 203 was reached by readiness, 202 by the contact itself. Neither was paid aid,
+    // and both are paid: PF8 weighs them from the same inputs and both decline.
+    let decided = period(
+        &config,
+        &contact.state,
+        &mut journal,
+        Some(&pause),
+        &resources(&config, 3),
+        &[facts(202, 900_000_000, 8), facts(203, 900_000_000, 8)],
+    );
+    let receipt = decided.journal.meeting.as_ref().expect("met");
+    assert_eq!(
+        receipt
+            .membership
+            .iter()
+            .map(|row| (row.household, row.decision, row.brought_micros))
+            .collect::<Vec<_>>(),
+        [
+            (household(202), MembershipDecision::Decline, 0),
+            (household(203), MembershipDecision::Decline, 0),
+        ]
     );
 }

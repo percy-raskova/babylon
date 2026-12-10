@@ -9,7 +9,8 @@
 //! 2. Each household invited last period weighs its invitation, and each member that is not the
 //!    organizer weighs staying, from the aid receipts of the last year and its own pay.
 //! 3. The organization invites the households it reached this period through a completed
-//!    contact, a hearing invitation or delivered local aid. They decide next period.
+//!    contact, a hearing invitation or delivered local aid. Where agitation left readiness at the
+//!    workplace's hex, a completed contact reaches further and uses it. They decide next period.
 //! 4. Each cadre and supporter that was a member before this period is assigned the Designed
 //!    hours. The hours its household had free are what it delivered; a shortfall is a liberal act
 //!    and an item of the next meeting. The organizer is not assigned: its shortfall is
@@ -36,8 +37,8 @@ use crate::{
     AgendaItemId, AssignedWorkObservation, BenefitKind, CausalEvent, EventActor, EventCause,
     EventCost, EventId, EventKind, GridCell, HouseholdStanding, MeetingChoice, MeetingObservations,
     MeetingSitting, MeetingTerms, MemberRole, MembershipBenefit, MembershipChange,
-    MembershipDecision, OrganizationDues, OrganizationMemberId, ORGANIZATION_MEMBER_JOINED,
-    ORGANIZATION_MEMBER_LEFT,
+    MembershipDecision, OrganizationDues, OrganizationMemberId, OrganizationRoster,
+    ORGANIZATION_MEMBER_JOINED, ORGANIZATION_MEMBER_LEFT,
 };
 
 /// The effect the sitting act writes.
@@ -343,6 +344,45 @@ fn reached_households(
     Ok(reached)
 }
 
+/// Organize reads readiness (PER-56): where the workplace's hex holds readiness for the class the
+/// campaign addresses, a completed workplace contact also reaches each bound household it did not
+/// reach itself and that is not yet a member, in binding order, one unit of readiness a household,
+/// while the stock lasts.
+///
+/// The households it adds are invited as any reached household is and weigh the invitation next
+/// period from the same inputs (PF8); readiness changes who is asked, never how they answer. A
+/// campaign without a book, an empty stock, or a period without a completed contact adds nobody
+/// and spends nothing.
+fn reach_the_readied(
+    config: &OrganizerConfig,
+    state: &mut OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    roster: &OrganizationRoster,
+    reached: &mut BTreeMap<[u8; 32], [u8; 32]>,
+) -> Result<(), OrganizerError> {
+    let OrganizerTimeBindingMode::Household { bindings } = &config.time_binding else {
+        return Err(OrganizerError::TimeBindingMismatch);
+    };
+    let Some(contact) = entries.receipts.iter().find(|receipt| {
+        receipt.choice == OrganizerChoice::Reinforce
+            && receipt.outcome == OrganizerOutcome::ContactCompleted
+    }) else {
+        return Ok(());
+    };
+    for binding in bindings {
+        let household = binding.principal_id;
+        let member = OrganizationMemberId::derive(config.controlled_actor_id, household);
+        if reached.contains_key(&household) || roster.member(member).is_some() {
+            continue;
+        }
+        if !super::agitation::spend_workplace_unit(config, state)? {
+            break;
+        }
+        reached.insert(household, contact.receipt_id);
+    }
+    Ok(())
+}
+
 /// The sum of the benefits dated within the last year before `period`.
 fn brought_within_year(
     benefits: &[MembershipBenefit],
@@ -577,8 +617,10 @@ pub fn resolve_organization_period(
     )
     .map_err(|_| OrganizerError::InvalidState)?;
 
-    // 3. The organization invites the households it reached.
-    let invitations: Vec<_> = reached_households(config, &journal)?
+    // 3. The organization invites the households it reached, and those readiness let it reach.
+    let mut reached = reached_households(config, &journal)?;
+    reach_the_readied(config, &mut state, &journal, &roster, &mut reached)?;
+    let invitations: Vec<_> = reached
         .into_iter()
         .filter(|(household, _)| {
             roster

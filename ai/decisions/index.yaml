@@ -32,6 +32,11 @@ meta:
   # is now ADR352 in this block. Amendment AM keeps ADR300 on
   # codex/households-and-homes. ADR353-359 stay free for this lane.
 decisions:
+  ADR345_amendment_ao_designed_numbers_for_play:
+    title: Amendment AO admits Designed numbers that pass the play test where Amendment AM would otherwise require an emergent response
+    status: proposed
+    date: '2026-12-10'
+    file: ADR345_amendment_ao_designed_numbers_for_play.yaml
   ADR344_city_pd_detains_known_organizers:
     title: City PD may detain the best-documented participant of a known organization, and the State's tree advances by budget and documented threat
     status: accepted

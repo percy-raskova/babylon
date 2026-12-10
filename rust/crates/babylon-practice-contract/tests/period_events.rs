@@ -185,6 +185,11 @@ fn decision_kinds_have_one_stored_word_each() {
         );
     }
     assert_eq!(
+        DecisionKind::OrganizationMembership.as_str(),
+        "organization_membership",
+        "a household's membership decision has its own word"
+    );
+    assert_eq!(
         "detention".parse::<DecisionKind>(),
         Err(PeriodEventsError::UnknownDecisionKind),
         "an unknown word is refused"

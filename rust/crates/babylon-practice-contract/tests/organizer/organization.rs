@@ -6,13 +6,14 @@ use std::collections::BTreeSet;
 use babylon_kernel::content_digest;
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    AgendaItemId, Band, EventLog, LiberalActKind, MeetingChoice, MemberRole, MembershipDecision,
-    OrganizationHouseholdFacts, OrganizationMember, OrganizationMemberId, OrganizerAidCashStatus,
-    OrganizerAidSupportStatus, OrganizerAllocation, OrganizerChoice, OrganizerCommitment,
-    OrganizerConfig, OrganizerError, OrganizerMaterialSupport, OrganizerMeetingChoiceBasis,
-    OrganizerMeetingOrder, OrganizerOrganizationTerms, OrganizerOutcome, OrganizerPeriodJournal,
-    OrganizerPeriodTimeResources, OrganizerReceipt, OrganizerRefusal, OrganizerReviewConfig,
-    OrganizerState, OrganizerStrikeTerms, PositionKey, ResolvedOrganizerPeriod,
+    AgendaItemId, Band, EventCause, EventKind, EventLog, LiberalActKind, MeetingChoice, MemberRole,
+    MembershipDecision, OrganizationHouseholdFacts, OrganizationMember, OrganizationMemberId,
+    OrganizerAidCashStatus, OrganizerAidSupportStatus, OrganizerAllocation, OrganizerChoice,
+    OrganizerCommitment, OrganizerConfig, OrganizerError, OrganizerMaterialSupport,
+    OrganizerMeetingChoiceBasis, OrganizerMeetingOrder, OrganizerOrganizationTerms,
+    OrganizerOutcome, OrganizerPeriodJournal, OrganizerPeriodTimeResources, OrganizerReceipt,
+    OrganizerRefusal, OrganizerReviewConfig, OrganizerState, OrganizerStrikeTerms, PositionKey,
+    ResolvedOrganizerPeriod,
 };
 
 use super::agitation;
@@ -522,6 +523,7 @@ fn an_item_no_order_names_slides_and_slides_reach_split_pressure() {
     let config = config();
     let (mut state, mut journal, _) = skipped_work(&config, 0);
     let mut pressures = Vec::new();
+    let mut meeting_events = Vec::new();
     for number in 3..=4 {
         // The household is squeezed again each period, so each meeting has one item.
         let resolved = period(
@@ -546,8 +548,36 @@ fn an_item_no_order_names_slides_and_slides_reach_split_pressure() {
             "skipped work leaves no public trace"
         );
         pressures.push(receipt.split_pressures.clone());
+        meeting_events.push(
+            practice_contract::organization_meeting_events(&config, receipt)
+                .expect("a meeting receipt gives its events"),
+        );
         state = resolved.state;
     }
+    let pressure_write = [practice_contract::ORGANIZATION_SPLIT_PRESSURE.to_owned()];
+    assert!(
+        meeting_events[0]
+            .iter()
+            .all(|event| event.writes != pressure_write),
+        "a slide under the threshold writes no split pressure"
+    );
+    let slide = meeting_events[1]
+        .iter()
+        .find(|event| event.writes == ["let_slide"])
+        .expect("the meeting let the item slide");
+    let pressure = meeting_events[1].last().expect("the meeting wrote events");
+    assert_eq!(pressure.kind, EventKind::Outcome);
+    assert_eq!(pressure.writes, pressure_write);
+    assert_eq!(
+        pressure.causes,
+        vec![EventCause::Event(slide.event_id())],
+        "the slide that reached the threshold caused the pressure"
+    );
+    assert_eq!(
+        pressure.ordinal,
+        meeting_events[1][meeting_events[1].len() - 2].ordinal + 1,
+        "the pressure follows every other event of the meeting"
+    );
     let book = state.organization.as_ref().expect("the book");
     assert_eq!(book.slide_record.slides(member_id(202)), 2);
     assert!(pressures[0].is_empty(), "one slide is under the threshold");

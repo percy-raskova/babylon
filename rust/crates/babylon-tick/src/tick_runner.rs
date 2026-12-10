@@ -12,6 +12,8 @@ use super::replay_session;
 use super::world_hash;
 use crate::material_replay::MaterialBaseError;
 use babylon_practice_contract::OrganizerChoice;
+use babylon_practice_contract::OrganizerCommitment;
+use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerOutcome;
 
 use babylon_bsl::bindings::BindingVocabulary;
@@ -2133,8 +2135,8 @@ fn run_county_review<C>(
 fn publish_organizer_act(
     candidate: &mut PreparedMaterialWorld,
     catalog: &MaterialCatalog,
-    config: &babylon_practice_contract::OrganizerConfig,
-    commitment: &babylon_practice_contract::OrganizerCommitment,
+    config: &OrganizerConfig,
+    commitment: &OrganizerCommitment,
     resolver: &StableElementResolver,
 ) -> Result<(), String> {
     use crate::public_venue::PublicVenueSourceProof;

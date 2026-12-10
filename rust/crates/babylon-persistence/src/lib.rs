@@ -20,8 +20,8 @@ mod babylon_markdown;
 mod bootstrap;
 mod causal_events;
 pub use causal_events::{
-    decode_event_rows, encode_event_rows, CausalEventError, CommittedEventDecision,
-    CommittedPeriodEvents, StoredEventRow,
+    decode_event_rows, encode_event_rows, insert_period_events, CausalEventError,
+    CommittedEventDecision, CommittedPeriodEvents, StoredEventRow,
 };
 mod checkpoint;
 mod checkpoint_reference;

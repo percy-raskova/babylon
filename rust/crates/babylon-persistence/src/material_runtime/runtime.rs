@@ -1000,7 +1000,7 @@ impl DurableMaterialRuntime {
                 return Err(MaterialRuntimeError::TailConflict);
             }
         }
-        crate::causal_events::insert(
+        crate::causal_events::insert_period_events(
             &mut tx,
             self.campaign,
             tick_sql,

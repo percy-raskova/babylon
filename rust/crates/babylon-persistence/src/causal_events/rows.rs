@@ -1,5 +1,6 @@
 //! The stored form of a period's causal events and the marker-transaction write.
 
+use std::collections::BTreeSet;
 use std::fmt::{Display, Formatter, Result as FormatResult};
 
 use babylon_practice_contract::{CausalEvent, EventId, PeriodEvents, PeriodEventsError};
@@ -18,6 +19,10 @@ pub const VIEWS: [&str; 2] = [
 pub const MAX_EVENT_JSON_BYTES: usize = 65_536;
 /// The column bound on one decision body.
 pub const MAX_DECISION_BODY_BYTES: usize = 1_048_576;
+
+/// The cited events that earlier periods of the campaign stored, in one read.
+pub const STORED_EARLIER_CAUSES_SQL: &str = "SELECT event_id FROM babylon_state.causal_event_v1 \
+     WHERE campaign_id=$1::uuid AND resolve_tick<$2 AND event_id=ANY($3)";
 
 /// Why stored events or a decision body are refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +46,9 @@ pub enum CausalEventError {
     Stored(PeriodEventsError),
     /// A decision body already stored under the digest differs.
     DecisionConflict,
+    /// A cause names this event as an earlier period's, and no earlier
+    /// period of the campaign stored it.
+    EarlierCauseAbsent(EventId),
 }
 
 impl Display for CausalEventError {
@@ -119,10 +127,50 @@ pub fn decode_event_rows(
     Ok(events)
 }
 
+/// The first of `cited`, in the order given, that `stored` does not hold.
+#[must_use]
+pub fn first_absent_cause(cited: &[EventId], stored: &BTreeSet<EventId>) -> Option<EventId> {
+    cited.iter().copied().find(|id| !stored.contains(id))
+}
+
+/// Refuse a period one of whose earlier causes no earlier period stored.
+fn refuse_absent_earlier_causes(
+    tx: &mut Transaction<'_>,
+    campaign: CampaignId,
+    tick: i64,
+    cited: &[EventId],
+) -> Result<(), CausalEventError> {
+    if cited.is_empty() {
+        return Ok(());
+    }
+    let ids: Vec<&[u8]> = cited.iter().map(|id| &id.0[..]).collect();
+    let mut stored = BTreeSet::new();
+    for row in tx.query(
+        STORED_EARLIER_CAUSES_SQL,
+        &[campaign.as_uuid(), &tick, &ids],
+    )? {
+        let id = <[u8; 32]>::try_from(row.try_get::<_, &[u8]>(0)?)
+            .map_err(|_| CausalEventError::Database)?;
+        stored.insert(EventId(id));
+    }
+    first_absent_cause(cited, &stored)
+        .map_or(Ok(()), |id| Err(CausalEventError::EarlierCauseAbsent(id)))
+}
+
 /// Write a period's events and decision bodies in the marker transaction.
 ///
+/// Every event of an earlier period that a cause names must already be stored
+/// for the campaign at an earlier period; the check comes before any row.
 /// A decision body already stored by an earlier period must be byte-equal.
-pub fn insert(
+///
+/// # Errors
+///
+/// Returns [`CausalEventError::Order`] when `tick` is not the events' period,
+/// [`CausalEventError::EarlierCauseAbsent`] naming the first cited earlier
+/// event that is not stored, [`CausalEventError::Bounds`] for a row over its
+/// column bound, [`CausalEventError::DecisionConflict`] for a differing
+/// stored body, and [`CausalEventError::Database`] when a statement fails.
+pub fn insert_period_events(
     tx: &mut Transaction<'_>,
     campaign: CampaignId,
     tick: i64,
@@ -132,6 +180,7 @@ pub fn insert(
     if i64::try_from(events.period()).map_err(|_| CausalEventError::Bounds)? != tick {
         return Err(CausalEventError::Order);
     }
+    refuse_absent_earlier_causes(tx, campaign, tick, events.earlier_causes())?;
     for row in encode_event_rows(events)? {
         tx.execute(
             "INSERT INTO babylon_state.causal_event_v1 \

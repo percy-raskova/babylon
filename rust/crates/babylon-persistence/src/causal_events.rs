@@ -11,5 +11,7 @@ mod rows;
 mod tests;
 
 pub use reader::{CommittedEventDecision, CommittedPeriodEvents};
-pub use rows::{decode_event_rows, encode_event_rows, CausalEventError, StoredEventRow};
-pub(crate) use rows::{insert, VIEWS};
+pub(crate) use rows::VIEWS;
+pub use rows::{
+    decode_event_rows, encode_event_rows, insert_period_events, CausalEventError, StoredEventRow,
+};

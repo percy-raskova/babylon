@@ -1,7 +1,7 @@
 # North Star
 
 This page explains the live game direction. It does not make law.
-[`CONSTITUTION.md`](CONSTITUTION.md) v4.5.0 governs Babylon. ADR221 records how
+[`CONSTITUTION.md`](CONSTITUTION.md) v4.6.0 governs Babylon. ADR221 records how
 the prior constitution moved into v4 without a rewrite of history.
 [`ai/mantras.yaml`](ai/mantras.yaml) carries the same orientation as structured
 data for repository tools.
@@ -280,6 +280,11 @@ expresses that algebra and does not create a new mathematical primitive.
 
 No game rule can impose a functional form, sigmoid included. The world
 population and the licensed operations must produce curve shapes.
+Amendment AO admits a Designed number where a response would otherwise
+emerge, when the number passes the play test: it facilitates interesting
+gameplay, does not detract from the realism, and making a principled
+simulation-grade number would be way more effort than the reward. A curve
+stays prohibited.
 
 ## Political-economy circuit
 

@@ -1,6 +1,7 @@
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, QcewOwnership, TradeSet};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
+use babylon_kernel::H3CellId;
 use babylon_material_circuit::WantTier;
 use babylon_material_circuit::{CommodityKind, HouseholdNeedBasis, ServiceStage};
 use babylon_persistence::national_economy;
@@ -2045,6 +2046,56 @@ fn organization_terms_are_designed_bounded_and_absent_from_an_earlier_text() {
             "dues_per_period_micros = -1",
         ),
         ("split_threshold = 3", "split_threshold = 3\nunknown = 1"),
+    ] {
+        let changed = written.replacen(from, to, 1);
+        assert_ne!(changed, written, "{from} is written");
+        assert!(
+            NationalGamePolicy::parse(&format!("{before}{changed}")).is_err(),
+            "{to} is refused"
+        );
+    }
+}
+
+#[test]
+fn agitation_terms_are_designed_two_hexes_of_detroit_and_absent_from_an_earlier_text() {
+    let policy = NationalGamePolicy::parse(SOURCE).expect("the shipped policy parses");
+    let terms = policy
+        .organizer
+        .agitation
+        .as_ref()
+        .expect("the shipped policy writes agitation's terms");
+    // Designed: two real resolution-7 cells on the east side of Detroit, Wayne County, next to each other.
+    assert_eq!(
+        terms.cells(),
+        Some((0x0872_ab2c_45ff_ffff, 0x0872_ab2c_44ff_ffff))
+    );
+    let (workplace, neighbourhood) = terms.cells().expect("two cells");
+    let cell = |raw: u64| H3CellId::try_from(raw).expect("an H3 cell");
+    assert_eq!(cell(workplace).resolution(), 7);
+    assert!(cell(workplace).is_immediate_neighbour(cell(neighbourhood)));
+    assert_eq!(
+        terms.agitation_hours, policy.organizer.contact_hours,
+        "an act of agitation costs the organizer what a contact costs"
+    );
+    let section = SOURCE
+        .find("[organizer.agitation]")
+        .expect("the shipped policy holds the section");
+    let earlier = NationalGamePolicy::parse(&SOURCE[..section])
+        .expect("a text written before the section still parses");
+    assert!(earlier.organizer.agitation.is_none());
+    let (before, written) = SOURCE.split_at(section);
+    for (from, to) in [
+        (
+            "evidence_class = \"Designed\"",
+            "evidence_class = \"Observed\"",
+        ),
+        // A resolution-6 cell, a cell that is not one, and the workplace's own cell twice.
+        ("\"872ab2c45ffffff\"", "\"862ab2c47ffffff\""),
+        ("\"872ab2c45ffffff\"", "\"872ab2c45fffffg\""),
+        ("\"872ab2c44ffffff\"", "\"872ab2c45ffffff\""),
+        ("agitation_hours = 2", "agitation_hours = 0"),
+        ("agitation_hours = 2", "agitation_hours = 9"),
+        ("agitation_hours = 2", "agitation_hours = 2\nunknown = 1"),
     ] {
         let changed = written.replacen(from, to, 1);
         assert_ne!(changed, written, "{from} is written");

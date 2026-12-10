@@ -875,6 +875,13 @@ fn validate_organizer(organizer: &GameOrganizerPolicy) -> Result<(), Error> {
     }) {
         return Err(Error::Profile("organization terms".into()));
     }
+    if organizer.agitation.as_ref().is_some_and(|terms| {
+        terms.evidence_class != "Designed"
+            || terms.cells().is_none()
+            || !(1..=organizer.contributor_hours_cap).contains(&terms.agitation_hours)
+    }) {
+        return Err(Error::Profile("agitation terms".into()));
+    }
     if let Some(hearing) = &organizer.hearing {
         if hearing.evidence_class != "Designed"
             || babylon_kernel::geography::CountyGeoid::try_from(hearing.county_geoid.as_str())

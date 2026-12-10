@@ -91,6 +91,7 @@ use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerContribution;
 use babylon_practice_contract::OrganizerGiftConsent;
 use babylon_practice_contract::OrganizerHouseholdBinding;
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::OrganizerParticipant;
 use babylon_practice_contract::OrganizerPartner;
 use babylon_practice_contract::OrganizerPartnerPolicy;
@@ -668,6 +669,7 @@ pub(crate) fn mandate(routed: bool) -> AidMandate {
 
 pub(crate) fn config() -> OrganizerConfig {
     OrganizerConfig {
+        organization: None,
         strike: None,
         hearing: None,
         review: None,
@@ -894,6 +896,7 @@ pub(crate) fn commitment(session: &Session, choice: OrganizerChoice) -> Organize
         config,
         state,
         &OrganizerCommand {
+            meeting: OrganizerMeetingOrder::default(),
             allocation: if choice == OrganizerChoice::Collect {
                 OrganizerAllocation::Collection {
                     target_cash_micros: config

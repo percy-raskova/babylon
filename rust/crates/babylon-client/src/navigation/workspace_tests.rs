@@ -291,3 +291,32 @@ fn a_refused_show_raises_no_change_signal() {
     assert_eq!(app.world().resource::<Seen>().0, vec![false]);
     assert_eq!(support::refusals(&app), 1);
 }
+
+#[test]
+fn show_opens_the_meeting_as_a_reading_and_closes_it() {
+    let meeting = Place::Organizer(OrganizerInspector::Meeting);
+    let mut app = support::navigation_app();
+    support::put_at(&mut app, At::in_game_at(Place::ORGANIZER));
+    let opened = support::navigate(&mut app, Navigate::Show(meeting));
+    assert_eq!(opened, At::in_game_at(meeting));
+    assert_eq!(opened.inspector(), OrganizerInspector::Meeting);
+    assert!(
+        opened.inspector().is_reading(),
+        "the meeting is a reading over the board, as the hearing is"
+    );
+    assert!(!opened.shows_history());
+    assert_eq!(
+        support::navigate(&mut app, Navigate::Show(Place::ORGANIZER)),
+        At::in_game_at(Place::ORGANIZER)
+    );
+    assert_eq!(support::refusals(&app), 0);
+
+    // Outside a game the workspace does not exist, so the table refuses the move.
+    let mut app = support::navigation_app();
+    support::put_at(&mut app, At::title_home());
+    assert_eq!(
+        support::navigate(&mut app, Navigate::Show(meeting)),
+        At::title_home()
+    );
+    assert_eq!(support::refusals(&app), 1);
+}

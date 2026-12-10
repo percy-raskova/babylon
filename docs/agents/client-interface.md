@@ -280,7 +280,7 @@ Screen                          replaces OpeningStage and splash_visible
       ├─ Production
       │  └─ ProductionRail      Closed · Readings · History; built at stage 3
       └─ Organizer
-         └─ OrganizerInspector  Closed · the twelve readings · History; built at stage 3
+         └─ OrganizerInspector  Closed · the thirteen readings · History; built at stage 3
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
 ```
 
@@ -340,6 +340,11 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   `OrganizerInspector::History` (ruling R4): the board's Trends button opens it, opening an
   inspector closes it, and Back closes whichever is open. It is not a reading:
   `OrganizerInspector::is_reading()` is false for it, and the board under it takes input.
+- **The meeting** (PER-401) is the reading `OrganizerInspector::Meeting`. The board's
+  "Organization meeting" button opens it with `Navigate::Show`, at the live period of a
+  campaign that keeps an organization book. Its word in the control protocol is `"Meeting"`.
+  The answers stay in the personal draft, and a reviewed ruling carries them. In god mode the
+  reading adds the contract's rule and consequence texts.
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose

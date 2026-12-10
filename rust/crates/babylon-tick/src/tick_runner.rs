@@ -2313,6 +2313,23 @@ where
                     .map_err(|error| {
                         transaction_error(identity, format!("organizer practice refused: {error}"))
                     })?;
+                    // The organization's meeting, memberships and liberal acts of the period (PER-401).
+                    let next = candidate
+                        .resolve_organization_meeting(
+                            &crate::material_world::organization_meeting::OrganizationPeriod {
+                                config,
+                                opening,
+                                opening_journal,
+                                commitment,
+                            },
+                            next,
+                        )
+                        .map_err(|error| {
+                            transaction_error(
+                                identity,
+                                format!("organization meeting refused: {error}"),
+                            )
+                        })?;
                     let mut journal = opening_journal.clone();
                     let mut entries = reduced.journal;
                     entries

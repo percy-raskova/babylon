@@ -4446,10 +4446,11 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// Commit 9be7b61d5 (a county relief session takes one hour in the rebuilt defines, PER-371) moved both once more;
 /// the digests are those of the commit just after it. Commit b42e7af22 (City PD opens holding the State's tree,
 /// ADR344 R3) then moved the foundation's alone.
+/// The organization terms in `[organizer.organization]` (PER-401) then moved both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "40a9d78dac5de660a87af6ed3b055b4bea8a72f97d7a58eaf9e71b21c66521ac";
+    "4d7bac48fbc2be98b75f7af34c67bb7c4823e61ac31ef2046ae0ccdd831a2f6d";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "268b8955c18c3e05dc601d9eaf46dbfd32620ef745fc3bbe5a54344d1bcbee3f";
+    "f9cb63b79f868392e2506babcd6b49fe063fb76343bc7e9836fe619b830ea6c3";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

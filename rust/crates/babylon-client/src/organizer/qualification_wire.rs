@@ -205,4 +205,19 @@ mod tests {
         assert_eq!(inspector(title), "Closed");
         assert!(!production_details_open(title));
     }
+
+    #[test]
+    fn the_meeting_reading_gives_its_own_word_and_sets_no_rail_flag() {
+        use crate::navigation::{OrganizerInspector, Place};
+        let position =
+            NavigationSnapshot::in_game_at(Place::Organizer(OrganizerInspector::Meeting));
+        let mut capture = json!({});
+        insert_rail_words(&mut capture, position);
+        assert_eq!(inspector(position), "Meeting");
+        assert_eq!(
+            capture,
+            json!({"archive_open": false, "history_open": false})
+        );
+        assert!(!production_details_open(position));
+    }
 }

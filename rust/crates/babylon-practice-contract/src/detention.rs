@@ -7,6 +7,16 @@
 //! public activities, counted with no weights between them. Ties in that count
 //! go to the lower participant identity, so the choice is exact on replay.
 //!
+//! A participant's identity is the 32 bytes the organization's member roster
+//! gives them. This module takes those bytes as they are and compares them as
+//! bytes; it does not derive them.
+//!
+//! City PD never detains the organization's organizer. The Wayne collective
+//! opens with the organizer alone, so detaining the organizer would strip all
+//! the player's hours, which the Director did not approve. The file may still
+//! document the organizer, as [`ParticipantStanding::Organizer`], but the
+//! ranking leaves them out, however well documented they are.
+//!
 //! It pays from its own hours and money; with too little of either it holds.
 //! A detention lasts one to three periods, drawn the same for everyone from
 //! the campaign's seed. While it holds, the participant gives the
@@ -43,7 +53,7 @@ pub const DETENTION_LONGEST_PERIODS: u64 = 3;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DetentionError {
     /// The file names one participant twice.
-    DuplicateParticipant(u64),
+    DuplicateParticipant([u8; 32]),
     /// A count or period overflowed.
     Arithmetic,
     /// Support was already paid for this detention.
@@ -64,12 +74,23 @@ impl Display for DetentionError {
 
 impl std::error::Error for DetentionError {}
 
+/// Whether a documented participant is the organization's organizer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParticipantStanding {
+    /// The organization's organizer, whom City PD never detains.
+    Organizer,
+    /// Any other member of the organization.
+    Member,
+}
+
 /// One participant City PD's file documents, with the ties it links to them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DocumentedParticipant {
-    pub participant_id: u64,
+    /// The member identity the organization's roster gives the participant.
+    pub participant_id: [u8; 32],
     /// The organization the file places the participant in.
     pub organization_id: u64,
+    pub standing: ParticipantStanding,
     pub contacts: u64,
     pub commitments: u64,
     pub public_activities: u64,
@@ -78,7 +99,8 @@ pub struct DocumentedParticipant {
 /// A participant City PD may detain, with the count that ranks them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RankedParticipant {
-    pub participant_id: u64,
+    /// The member identity the organization's roster gives the participant.
+    pub participant_id: [u8; 32],
     pub organization_id: u64,
     /// Contacts, commitments and public activities together, unweighted.
     pub documented_ties: u64,
@@ -87,13 +109,14 @@ pub struct RankedParticipant {
 /// Every participant City PD may detain, best-documented first.
 ///
 /// Only participants of an organization that is the subject of an open case
-/// qualify. The order is most documented ties first, then lower participant
-/// identity, which god mode shows as the ranking of whom PD could have picked.
+/// qualify, and never its organizer. The order is most documented ties first,
+/// then lower participant identity, compared as bytes, which god mode shows as
+/// the ranking of whom PD could have picked.
 ///
 /// # Errors
 ///
 /// Returns [`DetentionError::DuplicateParticipant`] when the file names a
-/// participant twice, or [`DetentionError::Arithmetic`] when a tie count
+/// participant twice, organizers included, or [`DetentionError::Arithmetic`] when a tie count
 /// overflows.
 pub fn rank_detention_targets(
     cases: &[CityPdCase],
@@ -110,7 +133,9 @@ pub fn rank_detention_targets(
         if !seen.insert(row.participant_id) {
             return Err(DetentionError::DuplicateParticipant(row.participant_id));
         }
-        if !documented.contains(&row.organization_id) {
+        if row.standing == ParticipantStanding::Organizer
+            || !documented.contains(&row.organization_id)
+        {
             continue;
         }
         let documented_ties = row
@@ -135,7 +160,8 @@ pub fn rank_detention_targets(
 /// Why City PD detains no one this period.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DetentionHold {
-    /// No open case documents an organization with a participant in the file.
+    /// No open case documents an organization with a participant in the file
+    /// other than its organizer.
     NoOneDocumented,
     /// Its available hours or money do not cover the detention's price.
     CannotPay,
@@ -198,9 +224,16 @@ pub fn decide_detention(
 /// The digest of what City PD decided from: the ranking, what it had and the
 /// price, under [`DETENTION_DECISION_DOMAIN_BYTES`].
 ///
-/// The bytes are the domain, a zero separator, the ranking's length and each
-/// row's participant, organization and tie count, then the available hours
-/// and money and the price's hours and money, all big-endian.
+/// The bytes are, in order:
+///
+/// 1. the domain and a zero separator;
+/// 2. the ranking's length, 8 bytes;
+/// 3. for each row, 48 bytes: the participant's 32-byte identity as it is,
+///    the organization, 8 bytes, and the tie count, 8 bytes;
+/// 4. the available hours, 8 bytes, and money, 16 bytes;
+/// 5. the price's hours, 8 bytes, and money, 16 bytes.
+///
+/// Every integer is big-endian.
 #[must_use]
 pub fn detention_decision_digest(
     decision: &DetentionDecision,
@@ -212,7 +245,7 @@ pub fn detention_decision_digest(
     let ranking = decision.ranking();
     bytes.extend_from_slice(&(ranking.len() as u64).to_be_bytes());
     for row in ranking {
-        bytes.extend_from_slice(&row.participant_id.to_be_bytes());
+        bytes.extend_from_slice(&row.participant_id);
         bytes.extend_from_slice(&row.organization_id.to_be_bytes());
         bytes.extend_from_slice(&row.documented_ties.to_be_bytes());
     }
@@ -234,8 +267,8 @@ pub struct DetentionDraw {
 
 /// Draw a detention's length, one to three periods with equal chance.
 ///
-/// The stream is keyed by the session, seed, period and the participant
-/// detained, so a replay draws the same length. The one value that would make
+/// The stream is keyed by the session, seed, period and the 32-byte identity
+/// of the participant detained, so a replay draws the same length. The one value that would make
 /// the three lengths unequal, `u64::MAX`, is refused and drawn again.
 ///
 /// # Errors
@@ -246,17 +279,11 @@ pub fn draw_detention_length(
     session: &ReplaySessionId,
     seed: ReplaySeed,
     period: u64,
-    participant_id: u64,
+    participant_id: [u8; 32],
 ) -> Result<DetentionDraw, DetentionError> {
     let domain = RngDomain::try_from(DETENTION_LENGTH_DOMAIN).map_err(DetentionError::Replay)?;
-    let mut rng = KernelRng::for_carrier(
-        session,
-        seed,
-        period,
-        &domain,
-        &participant_id.to_be_bytes(),
-    )
-    .map_err(DetentionError::Replay)?;
+    let mut rng = KernelRng::for_carrier(session, seed, period, &domain, &participant_id)
+        .map_err(DetentionError::Replay)?;
     loop {
         let drawn = rng.next_u64();
         if drawn != u64::MAX {
@@ -271,7 +298,8 @@ pub fn draw_detention_length(
 /// A participant held by City PD.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Detention {
-    pub participant_id: u64,
+    /// The member identity the organization's roster gives the participant.
+    pub participant_id: [u8; 32],
     pub organization_id: u64,
     /// The first period the participant is held.
     pub from_period: u64,
@@ -396,7 +424,8 @@ pub struct DetentionPayment {
 /// The act's actor is City PD's State apparatus `pd_actor_id`; it files in the
 /// tree node `node` that opened it, spends `price`, and its one cause is the
 /// [`detention_decision_digest`]. The outcome writes whom it detained and for
-/// how long, and records the length draw.
+/// how long, naming the participant by their identity in lowercase hex, and
+/// records the length draw.
 ///
 /// # Errors
 ///
@@ -452,7 +481,8 @@ pub fn detention_events(
         }],
         writes: vec![format!(
             "city-pd/detained/{}/{}-periods",
-            detention.participant_id, detention.periods
+            participant_hex(&detention.participant_id),
+            detention.periods
         )],
         cost: EventCost::default(),
         period: detention.from_period,
@@ -468,7 +498,8 @@ pub fn detention_events(
 /// outcome, or None when it absorbed the loss.
 ///
 /// It files in the manage-resources row's organization column, as the
-/// organization spends from its own account for one of its own.
+/// organization spends from its own account for one of its own. Its write
+/// names the participant by their identity in lowercase hex.
 #[must_use]
 pub fn support_event(
     item: &DetentionAgendaItem,
@@ -490,7 +521,7 @@ pub fn support_event(
         draws: vec![],
         writes: vec![format!(
             "organization/support-paid/{}",
-            item.detention.participant_id
+            participant_hex(&item.detention.participant_id)
         )],
         cost: EventCost {
             hours: 0,
@@ -499,4 +530,16 @@ pub fn support_event(
         period: item.meeting_period,
         ordinal,
     })
+}
+
+/// A participant's identity as 64 lowercase hex digits.
+fn participant_hex(participant_id: &[u8; 32]) -> String {
+    use std::fmt::Write;
+
+    let mut hex = String::with_capacity(participant_id.len() * 2);
+    for byte in participant_id {
+        // Writing to a String cannot fail.
+        let _ = write!(hex, "{byte:02x}");
+    }
+    hex
 }

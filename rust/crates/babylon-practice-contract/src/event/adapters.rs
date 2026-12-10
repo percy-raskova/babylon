@@ -117,8 +117,14 @@ pub fn organizer_receipt_events(
 /// The decision receipt's own identity is the act's one cause. Repression has
 /// no `PracticeId` and sits outside the player's grid, so practice and cell
 /// stay empty. The cost is the attendance hours and wage the resolution paid;
-/// without a resolution it is zero. The act takes `act_ordinal` in the
-/// decision's period and the outcome `outcome_ordinal` in the resolve period.
+/// without a resolution it is zero.
+///
+/// With a resolution, the act takes `act_ordinal` and the outcome
+/// `outcome_ordinal`, both in the resolve period, so `outcome_ordinal` must
+/// come after `act_ordinal`. The event store commits per period and City PD
+/// decides in the period before, so the act is filed where it resolves; its
+/// cause still points back at that earlier decision. Without a resolution the
+/// act stays in the decision's period.
 ///
 /// # Errors
 ///
@@ -156,7 +162,7 @@ pub fn city_pd_events(
             hours: receipt.attendance_hours,
             money_micros: receipt.wage_micros,
         }),
-        period: decision.period,
+        period: resolution.map_or(decision.period, |receipt| receipt.resolve_period),
         ordinal: act_ordinal,
     };
     let outcome = resolution.map(|receipt| {

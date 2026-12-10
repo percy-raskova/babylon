@@ -415,8 +415,9 @@ pub(super) fn sections(bytes: &[u8]) -> Result<Vec<Section>, StorageError> {
     let start = register.pos;
     let size = register.number(8)?;
     let frame = register.take(size)?;
-    // City PD's frame: 0 absent, 1 present, 2 present with the State's tree (ADR344 R3).
-    if !matches!(frame.first(), Some(0..=2)) || (frame[0] == 0 && frame.len() != 1) {
+    // City PD's frame: 0 absent, 1 present, 2 present with the State's tree (ADR344 R3), 3 with the
+    // tree and the detention record (ADR344 R1).
+    if !matches!(frame.first(), Some(0..=3)) || (frame[0] == 0 && frame.len() != 1) {
         return Err(StorageError::Framing);
     }
     trailing_frames(&mut register, version)?;

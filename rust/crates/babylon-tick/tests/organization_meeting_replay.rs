@@ -201,6 +201,7 @@ fn struggle_order(session: &Session, choice: OrganizerChoice) -> OrganizerCommit
             .iter()
             .map(|item| AgendaItemId::of(&item.key()))
             .collect(),
+        ..OrganizerMeetingOrder::default()
     };
     babylon_practice_contract::admit_organizer(
         session

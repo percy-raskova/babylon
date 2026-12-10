@@ -6,7 +6,8 @@ use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, Detention, DetentionAgendaItem,
     DetentionAnswer, DetentionDecision, DetentionDraw, DetentionError, DetentionHold,
     DetentionPayment, DocumentedParticipant, EventActor, EventCost, EventLog, EventPractice,
-    ParticipantStanding, DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS,
+    ParticipantStanding, COLD_CONTACT_PERIODS, DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS,
+    DETENTION_WATCH_PERIODS,
 };
 
 const ORGANIZATION: u64 = 41;
@@ -46,6 +47,7 @@ const fn participant(tail: u8, organization_id: u64, ties: [u64; 3]) -> Document
         contacts: ties[0],
         commitments: ties[1],
         public_activities: ties[2],
+        recent_records: 0,
     }
 }
 
@@ -386,5 +388,104 @@ fn a_detention_and_its_support_are_events_with_their_causes() {
     assert!(
         practice_contract::detention_events(&decision, &other, draw, PD, NODE, payment, 0).is_err(),
         "a detention of another length than drawn is refused"
+    );
+}
+
+#[test]
+fn city_pd_watches_while_the_best_documented_member_yields_records_and_detains_when_they_stop() {
+    assert_eq!(DETENTION_WATCH_PERIODS, 3);
+    let cases = [case(ORGANIZATION, CityPdCaseStatus::Open)];
+    let available = cost(100, 1_000_000_000);
+    let file = |top_yield, second_yield| {
+        [
+            DocumentedParticipant {
+                recent_records: top_yield,
+                ..participant(2, ORGANIZATION, [5, 0, 0])
+            },
+            DocumentedParticipant {
+                recent_records: second_yield,
+                ..participant(3, ORGANIZATION, [1, 1, 1])
+            },
+        ]
+    };
+    let watching = practice_contract::decide_detention(&cases, &file(1, 0), available, PRICE)
+        .expect("the file is well formed");
+    let DetentionDecision::Hold { reason, ranking } = &watching else {
+        panic!("one new record on the best-documented member keeps PD watching");
+    };
+    assert_eq!(*reason, DetentionHold::Watching);
+    assert_eq!(
+        ranking
+            .iter()
+            .map(|row| (row.participant_id, row.recent_records))
+            .collect::<Vec<_>>(),
+        vec![(member(2), 1), (member(3), 0)],
+        "the ranking keeps each member's yield, and PD does not pass to the next member"
+    );
+    let broke = practice_contract::decide_detention(&cases, &file(1, 0), cost(0, 0), PRICE)
+        .expect("the file is well formed");
+    assert!(
+        matches!(
+            broke,
+            DetentionDecision::Hold {
+                reason: DetentionHold::Watching,
+                ..
+            }
+        ),
+        "a force that watches needs no money for it"
+    );
+
+    let dried = practice_contract::decide_detention(&cases, &file(0, 4), available, PRICE)
+        .expect("the file is well formed");
+    let DetentionDecision::Detain { target, ranking } = &dried else {
+        panic!("with no new record on the best-documented member PD detains them");
+    };
+    assert_eq!(target.participant_id, member(2));
+    assert_eq!(
+        ranking[1].recent_records, 4,
+        "only the best-documented member's yield is weighed"
+    );
+    assert_ne!(
+        practice_contract::detention_decision_digest(&dried, available, PRICE),
+        practice_contract::detention_decision_digest(
+            &practice_contract::decide_detention(&cases, &file(0, 5), available, PRICE)
+                .expect("the file is well formed"),
+            available,
+            PRICE
+        ),
+        "the decision's digest binds each member's yield"
+    );
+}
+
+#[test]
+fn a_detained_members_contacts_are_cold_for_exactly_three_periods_from_the_start() {
+    assert_eq!(COLD_CONTACT_PERIODS, 3);
+    for periods in 1..=DETENTION_LONGEST_PERIODS {
+        let detention = Detention {
+            participant_id: member(2),
+            organization_id: ORGANIZATION,
+            from_period: 4,
+            periods,
+            supported_at: None,
+        };
+        let cold: Vec<u64> = (2..=8)
+            .filter(|period| detention.contacts_cold(*period).expect("the periods fit"))
+            .collect();
+        assert_eq!(
+            cold,
+            vec![4, 5, 6],
+            "the ties are quiet from the first period of the detention, however long it holds"
+        );
+    }
+    let last = Detention {
+        participant_id: member(2),
+        organization_id: ORGANIZATION,
+        from_period: u64::MAX,
+        periods: 1,
+        supported_at: None,
+    };
+    assert_eq!(
+        last.contacts_cold(u64::MAX),
+        Err(DetentionError::Arithmetic)
     );
 }

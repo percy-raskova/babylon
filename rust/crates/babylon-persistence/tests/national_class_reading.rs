@@ -27,7 +27,7 @@ const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/de
 /// before the class reading, and moved once since: the organizer's campaign carries agitation's terms and
 /// its empty book of readiness (PER-56).
 const SHIPPED_FIRST_WORLD_HASH: &str =
-    "9bb0e139d37cf4cab41c4341e66e1811cbfcba01ca6233d9bbd17d1020f08b6e";
+    "420f002cfcb6cfaf447e369d3d41509697561ef50ffe580b88291a6a22b1e3ab";
 
 /// Whether the campaign's defines turn the class hypergraph on.
 #[derive(Clone, Copy, PartialEq, Eq)]

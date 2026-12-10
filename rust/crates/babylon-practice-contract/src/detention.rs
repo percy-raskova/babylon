@@ -17,6 +17,12 @@
 //! document the organizer, as [`ParticipantStanding::Organizer`], but the
 //! ranking leaves them out, however well documented they are.
 //!
+//! City PD weighs an arrest against what watching still brings in. While its
+//! file gained at least one record naming the best-documented member in the
+//! last [`DETENTION_WATCH_PERIODS`] periods, it keeps watching and detains no
+//! one; once that member's records dry up, it detains. The count of new
+//! records is on every row of the ranking, so god mode can show it.
+//!
 //! It pays from its own hours and money; with too little of either it holds.
 //! A detention lasts one to three periods, drawn the same for everyone from
 //! the campaign's seed. While it holds, the participant gives the
@@ -24,9 +30,15 @@
 //! next monthly meeting, where paying support releases the participant one
 //! period early, though never before the meeting itself.
 //!
+//! A detention also leaves the ties the participant carried cold: for
+//! [`COLD_CONTACT_PERIODS`] periods from its start the organization gets no
+//! hours through the participant's household for a visit or other practice,
+//! though a participant freed sooner does assigned work again.
+//!
 //! Everything here is a pure value: no graph mutation and no I/O. Lapsing the
-//! participant's commitments and suspending agreements where they are the
-//! contact belong to the organizer's period, which reads [`Detention::holds`].
+//! participant's commitments and withholding the household's hours belong to
+//! the organizer's period, which reads [`Detention::holds`] and
+//! [`Detention::contacts_cold`].
 
 use std::collections::BTreeSet;
 use std::fmt::{Display, Formatter, Result as FormatResult};
@@ -34,6 +46,7 @@ use std::fmt::{Display, Formatter, Result as FormatResult};
 use babylon_kernel::content_digest;
 use babylon_kernel::replay::{ReplayIdentityError, ReplaySeed, ReplaySessionId, RngDomain};
 use babylon_kernel::rng::KernelRng;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     ActEvents, CausalEvent, CityPdCase, CityPdCaseStatus, EventActor, EventCause, EventCost,
@@ -48,6 +61,31 @@ pub const DETENTION_LENGTH_DOMAIN: &str = "city-pd/detention-length";
 pub const DETENTION_LENGTH_SLOT: &str = "detention-length";
 /// The longest detention, in periods (ADR344 R2). The shortest is one.
 pub const DETENTION_LONGEST_PERIODS: u64 = 3;
+/// How many periods back City PD counts the new records that name a member
+/// when it weighs watching that member against detaining them: 3 periods,
+/// the period it decides in and the two before it.
+///
+/// Designed under Amendment AO. It facilitates interesting gameplay: a player
+/// who learns that City PD holds off while a member keeps yielding records
+/// can keep that member public to shield them, at the price of feeding City
+/// PD's file. It does not detract from the realism: a force leaves a known
+/// member free while watching them still produces intelligence and moves once
+/// the source goes dry. Making a principled simulation-grade number would be
+/// way more effort than the reward: it would need a model of how the force
+/// values a record against an arrest, which nothing in the circuit holds.
+pub const DETENTION_WATCH_PERIODS: u64 = 3;
+/// How many periods a detained participant's contacts and agreements stay
+/// quiet, counted from the first period of the detention: 3 periods.
+///
+/// Designed under Amendment AO. It facilitates interesting gameplay: a raid
+/// costs the organization the ties one member carried for a known time, so
+/// the player must plan around the gap or spread ties over several members.
+/// It does not detract from the realism: people the detained member dealt
+/// with keep away for a while after an arrest, even when the member is soon
+/// out. Making a principled simulation-grade number would be way more effort
+/// than the reward: it would need each contact's own fear and trust modelled
+/// per household, where the circuit holds only hours and money.
+pub const COLD_CONTACT_PERIODS: u64 = 3;
 
 /// Why a detention value cannot be formed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,16 +132,24 @@ pub struct DocumentedParticipant {
     pub contacts: u64,
     pub commitments: u64,
     pub public_activities: u64,
+    /// How many captured public records newly named the participant in City
+    /// PD's file in the last [`DETENTION_WATCH_PERIODS`] periods: what
+    /// watching them still yields.
+    pub recent_records: u64,
 }
 
 /// A participant City PD may detain, with the count that ranks them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RankedParticipant {
     /// The member identity the organization's roster gives the participant.
     pub participant_id: [u8; 32],
     pub organization_id: u64,
     /// Contacts, commitments and public activities together, unweighted.
     pub documented_ties: u64,
+    /// The yield of watching: the captured public records that newly named
+    /// the participant in the last [`DETENTION_WATCH_PERIODS`] periods.
+    pub recent_records: u64,
 }
 
 /// Every participant City PD may detain, best-documented first.
@@ -147,6 +193,7 @@ pub fn rank_detention_targets(
             participant_id: row.participant_id,
             organization_id: row.organization_id,
             documented_ties,
+            recent_records: row.recent_records,
         });
     }
     ranking.sort_by(|a, b| {
@@ -163,6 +210,9 @@ pub enum DetentionHold {
     /// No open case documents an organization with a participant in the file
     /// other than its organizer.
     NoOneDocumented,
+    /// Its file gained a record naming the best-documented participant in
+    /// the last [`DETENTION_WATCH_PERIODS`] periods, so it keeps watching.
+    Watching,
     /// Its available hours or money do not cover the detention's price.
     CannotPay,
 }
@@ -196,6 +246,11 @@ impl DetentionDecision {
 /// act. `price` is the detention's Designed cost in investigator hours and
 /// money; `available` is what City PD has this period.
 ///
+/// City PD looks only at the best-documented participant. If watching them
+/// yielded at least one new record in the window it holds as
+/// [`DetentionHold::Watching`], whatever it could pay; it does not pass to
+/// the next participant in the ranking. With no new record it detains them.
+///
 /// # Errors
 ///
 /// Returns the [`DetentionError`] of [`rank_detention_targets`].
@@ -212,6 +267,12 @@ pub fn decide_detention(
             ranking,
         });
     };
+    if target.recent_records > 0 {
+        return Ok(DetentionDecision::Hold {
+            reason: DetentionHold::Watching,
+            ranking,
+        });
+    }
     if available.hours < price.hours || available.money_micros < price.money_micros {
         return Ok(DetentionDecision::Hold {
             reason: DetentionHold::CannotPay,
@@ -228,8 +289,9 @@ pub fn decide_detention(
 ///
 /// 1. the domain and a zero separator;
 /// 2. the ranking's length, 8 bytes;
-/// 3. for each row, 48 bytes: the participant's 32-byte identity as it is,
-///    the organization, 8 bytes, and the tie count, 8 bytes;
+/// 3. for each row, 56 bytes: the participant's 32-byte identity as it is,
+///    the organization, 8 bytes, the tie count, 8 bytes, and the count of
+///    recent records, 8 bytes;
 /// 4. the available hours, 8 bytes, and money, 16 bytes;
 /// 5. the price's hours, 8 bytes, and money, 16 bytes.
 ///
@@ -248,6 +310,7 @@ pub fn detention_decision_digest(
         bytes.extend_from_slice(&row.participant_id);
         bytes.extend_from_slice(&row.organization_id.to_be_bytes());
         bytes.extend_from_slice(&row.documented_ties.to_be_bytes());
+        bytes.extend_from_slice(&row.recent_records.to_be_bytes());
     }
     for cost in [available, price] {
         bytes.extend_from_slice(&cost.hours.to_be_bytes());
@@ -296,7 +359,8 @@ pub fn draw_detention_length(
 }
 
 /// A participant held by City PD.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Detention {
     /// The member identity the organization's roster gives the participant.
     pub participant_id: [u8; 32],
@@ -346,6 +410,21 @@ impl Detention {
         Ok(self.from_period <= period && period < self.release_period()?)
     }
 
+    /// Whether the contacts and agreements the participant carried are quiet
+    /// in `period`: from the detention's first period for
+    /// [`COLD_CONTACT_PERIODS`] periods, however soon the participant is free.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DetentionError::Arithmetic`] when the period overflows.
+    pub fn contacts_cold(&self, period: u64) -> Result<bool, DetentionError> {
+        let thaw = self
+            .from_period
+            .checked_add(COLD_CONTACT_PERIODS)
+            .ok_or(DetentionError::Arithmetic)?;
+        Ok(self.from_period <= period && period < thaw)
+    }
+
     /// The hours the participant gives the organization in `period`: none
     /// while held, otherwise `usual`.
     ///
@@ -358,7 +437,8 @@ impl Detention {
 }
 
 /// How the organization answers a detention at its monthly meeting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DetentionAnswer {
     /// Pay support to release the participant one period early.
     PaySupport,
@@ -367,11 +447,13 @@ pub enum DetentionAnswer {
 }
 
 /// A detention on the organization's next monthly meeting agenda.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DetentionAgendaItem {
     pub detention: Detention,
     pub meeting_period: u64,
     /// The Designed price of support, in money.
+    #[serde(with = "crate::state_opponent_decimal")]
     pub support_micros: i128,
 }
 

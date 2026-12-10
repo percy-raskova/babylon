@@ -3,6 +3,7 @@
 use crate::public_venue::AdmittedPublicVenueSource;
 use crate::public_venue::PublicVenueAcquisition;
 use babylon_graph::stable_element::StableElementResolver;
+use babylon_kernel::replay::RngSeedContext;
 use babylon_material_circuit::{
     AgencyAttendanceOutcome, AgencyObservationFundingReceipt, MaterialCatalog,
 };
@@ -11,6 +12,7 @@ use babylon_practice_contract::{
     CityPdOutcome, CityPdReceipt, PublicVenueRecordKind,
 };
 
+use super::city_pd_detention::{self, DetentionSubject, OrganizationPeriodFile};
 use super::{CityPdAttempt, CityPdRegister, MaterialWorldError, PreparedMaterialWorld};
 
 pub(crate) fn resolve(
@@ -18,6 +20,7 @@ pub(crate) fn resolve(
     catalog: &MaterialCatalog,
     resolver: &StableElementResolver,
     opening_sources: &[AdmittedPublicVenueSource],
+    rng: RngSeedContext<'_>,
 ) -> Result<(), MaterialWorldError> {
     let mut pd = candidate
         .city_pd_opening()
@@ -40,6 +43,8 @@ pub(crate) fn resolve(
                 return Err(MaterialWorldError::Wire);
             }
         }
+        // A detention is decided beside the visit, on the detention record, never in its place.
+        CityPdDecision::Detain(_) => return Err(MaterialWorldError::Wire),
         CityPdDecision::Selected(intent) => {
             let [funding] = attendance.as_slice() else {
                 return Err(MaterialWorldError::Wire);
@@ -103,13 +108,96 @@ pub(crate) fn resolve(
             });
         }
     }
+    let period = candidate.register().completed_tick();
+    let subject = detention_subject(candidate);
+    resolve_detentions(candidate, &mut pd, rng, period, subject.as_ref())?;
+    file_detention_outcome(candidate, &mut pd, period)?;
     pd.decide_next(
         catalog,
         candidate.register().state(),
-        candidate.register().completed_tick(),
+        period,
         resolver,
+        subject.as_ref(),
     )?;
     candidate.set_city_pd(catalog, pd, resolver)
+}
+
+/// The organization a detention may fall on, when the campaign has one.
+fn detention_subject(candidate: &PreparedMaterialWorld) -> Option<DetentionSubject> {
+    let register = candidate.register();
+    DetentionSubject::of(register.organizer_config()?, register.organizer_state()?)
+}
+
+/// Resolve City PD's detention record at `period`: begin what it decided, apply the support the
+/// organization's meeting paid, file the leads the meeting's slid acts left, and file each
+/// public record it holds as a case under the members the roster shows it to name.
+fn resolve_detentions(
+    candidate: &PreparedMaterialWorld,
+    pd: &mut CityPdRegister,
+    rng: RngSeedContext<'_>,
+    period: u64,
+    subject: Option<&DetentionSubject>,
+) -> Result<(), MaterialWorldError> {
+    let Some(record) = &pd.detention else {
+        return Ok(());
+    };
+    // The organization met earlier in this period; its receipt carries the support it paid and
+    // the leads its slid acts left, and its roster the records that name each member.
+    let register = candidate.register();
+    let meeting = register
+        .organizer_journal()
+        .and_then(|journal| journal.periods.iter().find(|entry| entry.period == period))
+        .and_then(|entry| entry.meeting.as_ref());
+    let roster = register
+        .organizer_state()
+        .and_then(|state| state.organization.as_ref())
+        .map(|book| &book.roster);
+    let organization = subject
+        .zip(roster)
+        .map(|(subject, roster)| OrganizationPeriodFile {
+            organization_id: subject.organization_id,
+            meeting,
+            roster,
+        });
+    pd.detention = Some(city_pd_detention::resolve(
+        record,
+        rng,
+        period,
+        &pd.state.cases,
+        organization.as_ref(),
+    )?);
+    Ok(())
+}
+
+/// Keep, on the detention that began in `period`, the identity of the outcome event the
+/// period's record files for it, so that the organization's support act can cite it later.
+fn file_detention_outcome(
+    candidate: &PreparedMaterialWorld,
+    pd: &mut CityPdRegister,
+    period: u64,
+) -> Result<(), MaterialWorldError> {
+    let before = candidate
+        .city_pd_opening()
+        .ok_or(MaterialWorldError::Wire)?;
+    let outcome = crate::city_pd_period_events::detention_outcome_event(
+        before,
+        pd,
+        candidate.register().organizer_journal(),
+        candidate.register().organizer_config(),
+        period,
+    )
+    .map_err(|_| MaterialWorldError::Wire)?;
+    let began = pd
+        .detention
+        .iter_mut()
+        .flat_map(|record| &mut record.held)
+        .find(|row| row.detention.from_period == period);
+    match (began, outcome) {
+        (Some(row), Some(outcome)) => row.outcome_event = Some(outcome),
+        (None, None) => {}
+        _ => return Err(MaterialWorldError::Wire),
+    }
+    Ok(())
 }
 
 fn new_receipt(

@@ -4448,10 +4448,11 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// ADR344 R3) then moved the foundation's alone.
 /// The organization terms in `[organizer.organization]` (PER-401) then moved both.
 /// Agitation's terms in `[organizer.agitation]` (PER-56) then moved both.
+/// The detention act's terms in `[city_pd]` (PER-385) then moved both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "ee6885425b253d9869e53a6ef91a311efe67ddaa7755451f18ea4c531c0d4a7e";
+    "cbc7b7f8cd1b08e330702b57c5bcac0d98295abc0b72cad287af8ed22afa2e18";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "1da493ebab8b2bc9e4c7b2879c15bf722728df8a8d1ec686bb206002e5908cda";
+    "cb4b8f83e640c5b4f1f7a215595f35e7789ba5689440ff5fcadc400545a050ae";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

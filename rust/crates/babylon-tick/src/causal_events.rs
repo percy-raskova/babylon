@@ -6,9 +6,10 @@
 //! sitting, its answers, the membership changes, the liberal acts it
 //! recognized and the split pressures it named. The pay fight is wired: what
 //! the weighings of the close decided are outcomes of the organization's call,
-//! whichever period it was put in. City PD is not yet: its act closes in the
-//! period it decided but its cost is known only from the resolution one period
-//! later. Detention, State adoption and pay steps come with their own adapters.
+//! whichever period it was put in. City PD is wired in `city_pd_period_events`:
+//! its visit and its detention are filed in the period they resolve in, caused
+//! by the decision of the period before, and the State's tree adoption in the
+//! period it is decided. Pay steps come with their own adapter.
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -30,7 +31,8 @@ use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
 /// organizer order accepted for the period, if any, and `pay_fight` what the
 /// pay fight's weighings of the close decided, where the world weighs it.
 /// The organizer's events come first, then its organization's meeting, whose
-/// receipt stores the ordinals that follow them, then the pay fight's.
+/// receipt stores the ordinals that follow them, then the support that meeting
+/// paid for detained members, then City PD's, then the pay fight's.
 ///
 /// A meeting's answer names the liberal act the meeting before recorded, and a
 /// join names the sitting that invited the household. Those events closed one
@@ -73,6 +75,21 @@ pub fn material_period_events(
     // Every source of earlier causes adds to one list, cited once at the end.
     let mut earlier = earlier_meeting_events(opening, period)?;
     push_meeting_events(next, commitment, &mut events, &mut decisions, &mut ordinal)?;
+    // The support the organization's meeting paid cites the detention's outcome (ADR344 R1).
+    let support =
+        crate::city_pd_period_events::organization_support_events(opening, next, ordinal)?;
+    earlier.extend(support.earlier);
+    for event in support.events {
+        push(&mut events, &mut ordinal, event)?;
+    }
+    // City PD's acts of the period follow the organization's (ADR344).
+    let city_pd = crate::city_pd_period_events::city_pd_period_events(opening, next, ordinal)?;
+    for decision in city_pd.decisions {
+        decisions.insert(decision.digest, decision);
+    }
+    for event in city_pd.events {
+        push(&mut events, &mut ordinal, event)?;
+    }
     if let Some(outcomes) = pay_fight.filter(|outcomes| !outcomes.is_empty()) {
         // A call withdrawn in the period still stood when its people were out.
         let called = outcomes
@@ -245,6 +262,23 @@ fn organizer_acts(
 
 /// The event of the act that put the organization's call in `called`, if the
 /// journal holds it.
+/// How many events the organizer's receipts of `period` are: the ordinal of
+/// the first event that follows them.
+pub(crate) fn organizer_event_count(
+    journal: Option<&OrganizerPeriodJournal>,
+    period: u64,
+) -> Result<u32, EventError> {
+    match organizer_acts(journal, period)?.last() {
+        Some((_, act)) => act
+            .outcome
+            .as_ref()
+            .map_or(act.act.ordinal, |event| event.ordinal)
+            .checked_add(1)
+            .ok_or(EventError::Arithmetic),
+        None => Ok(0),
+    }
+}
+
 fn strike_called_act(
     journal: Option<&OrganizerPeriodJournal>,
     called: u64,

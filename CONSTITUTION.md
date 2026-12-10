@@ -4,7 +4,7 @@
 <!-- vale ste.NounClusters = NO -->
 <!-- vale Vale.Spelling = NO -->
 
-**Version 4.5.0**
+**Version 4.6.0**
 
 **Ratified:** 2026-08-22
 
@@ -81,7 +81,9 @@ does not force that state to occur.
 No functional form — sigmoid included — may be imposed on mechanics;
 sigmoid-shaped behavior must emerge from P(revolution)/P(acquiescence)
 dynamics and the algebraic Lawverian operations. Amendment AM records this
-rule and states how it is applied.
+rule and states how it is applied. Amendment AO admits a Designed number
+where the response would otherwise have to emerge, when the number passes the
+play test.
 
 Player and non-player actors act through the same declared causal machinery.
 Actions must have an eligible actor, a target, and a cost or constraint. They
@@ -544,10 +546,63 @@ built.
 AN advances the Constitution from v4.4.0 to v4.5.0. The transition record is
 `ai/decisions/ADR329_amendment_an_storms_and_dice.yaml`.
 
+### Amendment AO — Designed Numbers for Play
+
+On 2026-12-10 the Director ruled a change to Amendment AM:
+
+> I think in specific instances that designed numbers are okay when they
+> facilitate interesting gameplay, don't detract from the realism, and making
+> a principled simulation-grade number would be way more effort than the
+> reward.
+
+Amendment AO calls the three conditions in that ruling the play test, and
+cites them in the Director's words:
+
+1. it facilitates interesting gameplay;
+2. it does not detract from the realism;
+3. making a principled simulation-grade number would be way more effort than
+   the reward.
+
+A Designed number that passes all three may stand where Amendment AM would
+otherwise require the response to emerge. Examples are the number of periods
+an effect lasts, such as how long a detained member's contacts go cold, a
+weight between two counts, or the point at which an act opens to an actor.
+Such a number is exempt from AM's first and third prohibited forms: a constant
+placed to set where a response turns, and a parameter whose role is the
+steepness or midpoint of a response. AM's second form stays in force.
+
+The play test does not reach four things. A stipulated curve, sigmoid
+included, stays prohibited: a designed number may stand in a rule, but a
+designed shape may not. Article III's first paragraph stands, so no number can
+guarantee a victory, collapse, alignment, path or terminal pattern. Article IV
+stands, so the number is classed Designed, acts only through the causal
+circuit, and claims no empirical authority. Amendment AN stands, so the play
+test adds no dice.
+
+The design or record that introduces such a number names Amendment AO. It
+states in one sentence how the number meets each of the three conditions, and
+gives the number's value and unit. Review refuses a number that does not, and
+refuses one whose third sentence is not credible because a principled number
+is cheap to build from amounts the circuit already holds. A later principled
+number may replace a Designed one; the replacement is an ordinary change. The
+Director can overrule any such number.
+
+Amendment AM is otherwise unchanged. Its construct still governs where a
+response is meant to emerge, and its mutation test still applies to any rule
+that claims an emergent response. Historical records keep their bytes. No
+campaign format, state or stored data changes. The compact in `AGENTS.md`
+and the restatement in `NORTH_STAR.md` name the play test. The Constitution
+header and footer, the live pins of its version, and the governance tests
+state v4.6.0. This amendment records the law. It is not a report that any
+number was introduced.
+
+AO advances the Constitution from v4.5.0 to v4.6.0. The transition record is
+`ai/decisions/ADR345_amendment_ao_designed_numbers_for_play.yaml`.
+
 ---
 
-**Version:** 4.5.0
+**Version:** 4.6.0
 
 **Originally ratified:** 2026-01-30
 
-**Last amended:** 2026-11-28
+**Last amended:** 2026-12-10

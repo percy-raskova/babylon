@@ -29,6 +29,9 @@ pub enum PayFightError {
     },
     /// The calls of a period are not in increasing order of workplace and unit, or one asks for no step.
     Calls,
+    /// The funds of a period are not in increasing order of workplace and unit, or one stands with no call or names
+    /// an organization with no account.
+    Funds,
     /// The state read is not the one after the period closed.
     Period,
     /// The bytes of a book are not the canonical bytes of one.
@@ -46,6 +49,10 @@ impl Display for PayFightError {
             Self::Calls => write!(
                 f,
                 "the calls are not in increasing order of workplace and unit, or one asks for no step"
+            ),
+            Self::Funds => write!(
+                f,
+                "the funds are not in increasing order of workplace and unit, or one has no call or no account"
             ),
             Self::Period => write!(f, "the pay fight read a state of another period"),
             Self::Wire => write!(f, "the bytes are not the canonical bytes of a pay fight book"),

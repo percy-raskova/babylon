@@ -1232,6 +1232,7 @@ pub fn organizer_view(
             .find_map(|entries| entries.hearing_review.clone()),
         strike: config.strike.map(|_| OrganizerStrikeNotice {
             call: state.strike_call,
+            pay: None,
         }),
         meeting: super::organization::notice(config, state)?,
         total_observation_count,

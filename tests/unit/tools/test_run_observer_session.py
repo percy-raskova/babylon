@@ -1212,9 +1212,7 @@ def _national_snapshot_report(preset: str = "national-world") -> dict[str, objec
     }
 
 
-@pytest.mark.parametrize(
-    "preset", ["national-world", "national-world-classes", "national-economy"]
-)
+@pytest.mark.parametrize("preset", ["national-world", "national-world-classes", "national-economy"])
 def test_national_smoke_requires_the_authenticated_economic_snapshot(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

@@ -135,6 +135,17 @@ fn disclose_partner_counties(
     }
 }
 
+/// Put what the organization's own households are paid at its workplace on the notice of the call (PF3, PF10).
+fn disclose_strike_pay(
+    view: &mut OrganizerView,
+    config: &OrganizerConfig,
+    state: &MaterialCircuitState,
+) {
+    if let Some(notice) = &mut view.strike {
+        notice.pay = super::strike_pay::disclosed(config, state);
+    }
+}
+
 /// Bind received aid disclosures to the exact authenticated material register.
 pub(crate) fn aid_snapshot_matches(
     catalog: &MaterialCatalog,
@@ -159,6 +170,7 @@ pub(crate) fn aid_snapshot_matches(
     .map_err(|_| RuntimeSessionErrorCode::OrganizerRefused)?;
     expected_view.public_workplace_contact = register.public_venue().is_some();
     disclose_partner_counties(&mut expected_view, config, register.state());
+    disclose_strike_pay(&mut expected_view, config, register.state());
     let encounters_match = encounter_snapshot_matches(register, snapshot)?;
     Ok(encounters_match
         && expected_view == snapshot.view
@@ -209,6 +221,7 @@ pub(crate) fn captured_organizer_snapshot(
     .map_err(|_| RuntimeSessionErrorCode::OrganizerRefused)?;
     view.public_workplace_contact = register.public_venue().is_some();
     disclose_partner_counties(&mut view, config, register.state());
+    disclose_strike_pay(&mut view, config, register.state());
     Ok(OrganizerSnapshot {
         body: OrganizerBodyDisclosure::Unavailable,
         body_scope: OrganizerBodyScope {

@@ -1439,7 +1439,10 @@ mod tests {
             [shown(&client, call), shown(&client, withdraw)],
             [ChoiceAvailability::Refused(OrganizerRefusal::StrikeUnavailable); 2]
         );
-        view_mut(&mut client).strike = Some(OrganizerStrikeNotice { call: None });
+        view_mut(&mut client).strike = Some(OrganizerStrikeNotice {
+            call: None,
+            pay: None,
+        });
         assert_eq!(shown(&client, call), ChoiceAvailability::Reviewable);
         assert_eq!(
             shown(&client, withdraw),
@@ -1461,6 +1464,7 @@ mod tests {
                 asked_steps: 1,
                 called_period: 1,
             }),
+            pay: None,
         });
         assert_eq!(
             shown(&client, call),

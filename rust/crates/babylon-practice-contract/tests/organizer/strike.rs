@@ -303,7 +303,10 @@ fn the_view_shows_the_call_the_campaign_offers_and_the_call_that_stands() {
     let mut journal = OrganizerPeriodJournal::empty();
     assert_eq!(
         view(&config, &state, &journal).strike,
-        Some(OrganizerStrikeNotice { call: None }),
+        Some(OrganizerStrikeNotice {
+            call: None,
+            pay: None,
+        }),
         "a campaign that weighs the pay fight offers the call"
     );
     let resolved = resolve(&config, &state, call(2), 16);
@@ -317,6 +320,7 @@ fn the_view_shows_the_call_the_campaign_offers_and_the_call_that_stands() {
                 asked_steps: 2,
                 called_period: 1,
             }),
+            pay: None,
         }),
         "the organization sees what it asked"
     );

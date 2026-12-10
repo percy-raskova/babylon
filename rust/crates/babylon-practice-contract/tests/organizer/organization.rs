@@ -12,7 +12,7 @@ use babylon_practice_contract::{
     OrganizerCommitment, OrganizerConfig, OrganizerError, OrganizerMaterialSupport,
     OrganizerMeetingChoiceBasis, OrganizerMeetingOrder, OrganizerOrganizationTerms,
     OrganizerOutcome, OrganizerPeriodJournal, OrganizerPeriodTimeResources, OrganizerRefusal,
-    OrganizerState, ResolvedOrganizerPeriod,
+    OrganizerState, PublicContactRecord, ResolvedOrganizerPeriod,
 };
 
 use super::aid;
@@ -110,7 +110,15 @@ pub(super) fn period_with(
     )
     .expect("the practice of the period resolves");
     let resolved = practice_contract::resolve_organization_period(
-        config, opening, journal, accepted, practice, resources, households, detentions,
+        config,
+        opening,
+        journal,
+        accepted,
+        practice,
+        resources,
+        households,
+        detentions,
+        &[],
     )
     .expect("the organization's period resolves");
     journal
@@ -672,6 +680,7 @@ fn aided_household_decides(
         &first_resources,
         &[],
         &practice_contract::OrganizationDetentions::none(),
+        &[],
     )
     .expect("the organization's first period resolves");
     journal
@@ -961,6 +970,7 @@ fn a_period_cannot_meet_twice_and_a_campaign_without_terms_is_left_alone() {
         &resources(&config, 2),
         &[],
         &practice_contract::OrganizationDetentions::none(),
+        &[],
     );
     assert_eq!(again.err(), Some(OrganizerError::PeriodMismatch));
 
@@ -987,6 +997,7 @@ fn a_period_cannot_meet_twice_and_a_campaign_without_terms_is_left_alone() {
         &resources(&bare, 1),
         &[],
         &practice_contract::OrganizationDetentions::none(),
+        &[],
     )
     .expect("a campaign without terms resolves");
     assert_eq!(unchanged, practice);
@@ -1043,5 +1054,149 @@ fn a_hearing_invitation_invites_the_claimants_and_the_partners_households() {
             (household(206), issued.receipt_id)
         ],
         "the partner's body and the claimants' body are the households the hearing reached"
+    );
+}
+
+fn contact_order(config: &OrganizerConfig, state: &OrganizerState) -> OrganizerCommitment {
+    practice_contract::admit_organizer(
+        config,
+        state,
+        &support::command(config, state, OrganizerChoice::Reinforce),
+    )
+    .expect("a contact is admitted")
+}
+
+/// A state one period in, after a completed contact, with one household of the partner's body
+/// a supporter since period 1, as an invitation would bring it; and that household.
+fn with_partner_supporter(
+    config: &OrganizerConfig,
+) -> (OrganizerState, OrganizerPeriodJournal, [u8; 32]) {
+    let opening = practice_contract::initial_organizer_state(config).expect("opens");
+    let mut journal = OrganizerPeriodJournal::empty();
+    let mut first = period(
+        config,
+        &opening,
+        &mut journal,
+        Some(&contact_order(config, &opening)),
+        &resources(config, 1),
+        &[],
+    );
+    let book = first.state.organization.as_mut().expect("the book");
+    let partner = book.pending_invitations[0].household;
+    book.roster = book
+        .roster
+        .with_member(OrganizationMember::new(
+            ORGANIZATION,
+            partner,
+            1,
+            MemberRole::Supporter,
+            8,
+        ))
+        .expect("the partner household joins the roster");
+    book.pending_invitations
+        .retain(|row| row.household != partner);
+    practice_contract::validate_organizer_pair(config, &first.state)
+        .expect("the patched book is a valid book");
+    (first.state, journal, partner)
+}
+
+/// Period 2 of [`with_partner_supporter`]: a second contact, which the venue publishes as the
+/// records `published` makes from the contact's receipt.
+fn second_contact(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    journal: &OrganizerPeriodJournal,
+    partner: [u8; 32],
+    published: &dyn Fn([u8; 32]) -> Vec<PublicContactRecord>,
+) -> Result<ResolvedOrganizerPeriod, OrganizerError> {
+    let accepted = contact_order(config, state);
+    let practice = practice_contract::resolve_organizer_period_with_time(
+        config,
+        state,
+        &support::facts(2, 160),
+        Some(&accepted),
+        &resources(config, 2),
+        OrganizerMaterialSupport {
+            aid: &[],
+            collection: None,
+        },
+    )
+    .expect("the practice of the period resolves");
+    let contact = practice
+        .journal
+        .receipts
+        .iter()
+        .find(|row| row.outcome == OrganizerOutcome::ContactCompleted)
+        .expect("the second contact completed");
+    assert!(
+        contact
+            .time_use
+            .iter()
+            .any(|row| household(u8::try_from(row.contributor_id).expect("fits")) == partner),
+        "the member's household gave the contact time"
+    );
+    let published = published(contact.receipt_id);
+    practice_contract::resolve_organization_period(
+        config,
+        state,
+        journal,
+        Some(&accepted),
+        practice,
+        &resources(config, 2),
+        &[],
+        &OrganizationDetentions::none(),
+        &published,
+    )
+}
+
+#[test]
+fn a_public_contact_record_names_the_members_it_shows_and_never_the_organizer() {
+    let config = config();
+    let (state, journal, partner) = with_partner_supporter(&config);
+    let partner_id = OrganizationMemberId::derive(ORGANIZATION, partner);
+    let second = |published: &dyn Fn([u8; 32]) -> Vec<PublicContactRecord>| {
+        second_contact(&config, &state, &journal, partner, published)
+    };
+    let record = [77; 32];
+    let named = second(&|receipt_id| vec![PublicContactRecord { receipt_id, record }])
+        .expect("the organization's period resolves");
+    let roster = &named.state.organization.as_ref().expect("the book").roster;
+    assert_eq!(
+        roster.member(partner_id).expect("the member").named_by,
+        BTreeSet::from([record]),
+        "the public record names the member whose household the contact shows"
+    );
+    assert!(
+        roster.organizer().named_by.is_empty(),
+        "the organizer's own contact does not name the organizer"
+    );
+    practice_contract::validate_organizer_pair(&config, &named.state)
+        .expect("a roster with a named member is a valid book");
+
+    let private = second(&|_| vec![]).expect("the organization's period resolves");
+    let roster = &private
+        .state
+        .organization
+        .as_ref()
+        .expect("the book")
+        .roster;
+    assert!(
+        roster
+            .member(partner_id)
+            .expect("the member")
+            .named_by
+            .is_empty(),
+        "a contact the venue does not publish names no one"
+    );
+    let unknown = second(&|_| {
+        vec![PublicContactRecord {
+            receipt_id: [5; 32],
+            record,
+        }]
+    });
+    assert_eq!(
+        unknown.err(),
+        Some(OrganizerError::InvalidState),
+        "a record of a contact the period did not complete is refused"
     );
 }

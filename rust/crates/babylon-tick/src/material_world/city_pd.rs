@@ -21,7 +21,7 @@ use babylon_practice_contract::{
     StateTreeRecord, CITY_PD_MAX_ROWS,
 };
 
-use super::city_pd_detention::{self, DetentionSubject};
+use super::city_pd_detention::{self, DetentionChoice, DetentionSubject};
 use crate::state_opponent::{self, CityPdState};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,7 +117,7 @@ impl CityPdRegister {
             // The detention is decided after the tree's turn, from what the turn left of the
             // force's paid time, and only once the tree holds the node that opens the act.
             if let Some(detention) = &mut self.detention {
-                detention.pending = match subject {
+                let choice = match subject {
                     Some(subject) => city_pd_detention::decide(
                         &self.config,
                         &self.state.cases,
@@ -126,15 +126,18 @@ impl CityPdRegister {
                         subject,
                         tick,
                     )?,
-                    None => None,
+                    None => DetentionChoice::default(),
                 };
+                detention.pending = choice.pending;
+                detention.watch = choice.watch;
             }
             self.state_tree = Some(turn.record);
         }
         self.validate(catalog, material, tick, resolver)
     }
 
-    /// How many members City PD's file names: none until a meeting lead names one.
+    /// How many members City PD's file names: none until a meeting lead or a captured public
+    /// record names one.
     #[must_use]
     pub fn known_members(&self) -> u64 {
         self.detention

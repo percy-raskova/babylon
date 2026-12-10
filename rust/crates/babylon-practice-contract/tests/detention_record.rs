@@ -5,9 +5,10 @@ use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     CityPdDecision, CityPdDecisionReceipt, CityPdDetentionIntent, CityPdDetentionRecord,
     CityPdError, Detention, DetentionDecision, DetentionRecordError, DetentionTerms,
-    DocumentableLead, DocumentedLead, EventCost, HeldDetention, LiberalActKind,
-    OrganizationMemberId, ParticipantStanding, PendingDetention, RankedParticipant,
-    CITY_PD_DETENTION_SCHEMA_VERSION, CITY_PD_SCHEMA_VERSION,
+    DetentionWatch, DocumentableLead, DocumentedLead, DocumentedRecord, EventCost, EventId,
+    HeldDetention, LiberalActKind, OrganizationMemberId, ParticipantStanding, PendingDetention,
+    RankedParticipant, CITY_PD_DETENTION_SCHEMA_VERSION, CITY_PD_SCHEMA_VERSION,
+    DETENTION_WATCH_PERIODS,
 };
 
 const ORGANIZATION: u64 = 41;
@@ -23,7 +24,7 @@ const AVAILABLE: EventCost = EventCost {
 const fn terms() -> DetentionTerms {
     DetentionTerms {
         price: PRICE,
-        support_micros: 40_000_000,
+        support_hourly_micros: 5_000_000,
     }
 }
 
@@ -51,11 +52,13 @@ fn ranking() -> Vec<RankedParticipant> {
             participant_id: member(5),
             organization_id: ORGANIZATION,
             documented_ties: 2,
+            recent_records: 0,
         },
         RankedParticipant {
             participant_id: member(3),
             organization_id: ORGANIZATION,
             documented_ties: 1,
+            recent_records: 0,
         },
     ]
 }
@@ -115,6 +118,8 @@ fn record() -> CityPdDetentionRecord {
             lead(5, LiberalActKind::LooseTalk, 2),
             lead(5, LiberalActKind::ActedWithoutDecision, 3),
         ],
+        records: vec![],
+        watch: None,
         pending: Some(pending()),
         held: vec![HeldDetention {
             detention: Detention {
@@ -125,6 +130,7 @@ fn record() -> CityPdDetentionRecord {
                 supported_at: Some(4),
             },
             drawn: drawn(3),
+            outcome_event: Some(EventId([8; 32])),
         }],
     }
 }
@@ -229,7 +235,7 @@ fn the_record_reads_back_from_its_canonical_bytes_and_refuses_another_spelling()
 #[test]
 fn the_record_refuses_bad_terms_a_misordered_file_and_a_held_row_that_is_not_its_draw() {
     let mut negative = record();
-    negative.terms.support_micros = -1;
+    negative.terms.support_hourly_micros = -1;
     assert_eq!(
         practice_contract::validate_city_pd_detention_record(&negative),
         Err(DetentionRecordError::Terms)
@@ -299,8 +305,8 @@ fn the_record_refuses_a_decision_that_is_not_its_ranking_or_its_price() {
 #[test]
 fn a_member_is_documented_by_the_leads_that_name_them_and_the_organizer_is_marked() {
     let file = record().file;
-    let documented =
-        practice_contract::documented_participants(&file, Some(member(3))).expect("the counts fit");
+    let documented = practice_contract::documented_participants(&file, &[], Some(member(3)), 4)
+        .expect("the counts fit");
     assert_eq!(documented.len(), 2);
     assert_eq!(documented[0].participant_id, member(3));
     assert_eq!(documented[0].standing, ParticipantStanding::Organizer);
@@ -324,9 +330,115 @@ fn a_member_is_documented_by_the_leads_that_name_them_and_the_organizer_is_marke
         (1, 0, 1)
     );
     assert!(
-        practice_contract::documented_participants(&[], None)
+        practice_contract::documented_participants(&[], &[], None, 4)
             .expect("an empty file")
             .is_empty(),
         "a member no lead names is not in the file"
+    );
+}
+
+const fn named(tail: u8, record: u8, acquired_period: u64) -> DocumentedRecord {
+    DocumentedRecord {
+        member: OrganizationMemberId::from_bytes(member(tail)),
+        record: [record; 32],
+        organization_id: ORGANIZATION,
+        acquired_period,
+    }
+}
+
+#[test]
+fn a_captured_record_documents_the_member_it_names_and_counts_as_yield_for_three_periods() {
+    let records = [named(5, 21, 4), named(5, 22, 6), named(9, 23, 6)];
+    let yields = |period| {
+        practice_contract::documented_participants(&[], &records, None, period)
+            .expect("the counts fit")
+            .iter()
+            .map(|row| {
+                (
+                    row.participant_id,
+                    row.public_activities,
+                    row.recent_records,
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        yields(6),
+        vec![(member(5), 2, 2), (member(9), 1, 1)],
+        "each record that names a member is one public activity of theirs"
+    );
+    assert_eq!(
+        yields(4 + DETENTION_WATCH_PERIODS - 1)[0].2,
+        2,
+        "a record still counts in the last period of the window"
+    );
+    assert_eq!(
+        yields(4 + DETENTION_WATCH_PERIODS)[0],
+        (member(5), 2, 1),
+        "a record three periods old documents the member but is no longer yield"
+    );
+    assert_eq!(yields(6 + DETENTION_WATCH_PERIODS)[0], (member(5), 2, 0));
+    let with_lead = practice_contract::documented_participants(
+        &[lead(5, LiberalActKind::LooseTalk, 2)],
+        &records,
+        Some(member(9)),
+        6,
+    )
+    .expect("the counts fit");
+    assert_eq!(
+        (with_lead[0].contacts, with_lead[0].public_activities),
+        (1, 2),
+        "leads and records document one member together"
+    );
+    assert_eq!(with_lead[1].standing, ParticipantStanding::Organizer);
+}
+
+#[test]
+fn the_record_keeps_named_records_and_a_watch_and_refuses_a_watch_it_cannot_have() {
+    let mut watching = record();
+    watching.pending = None;
+    watching.records = vec![named(5, 21, 4), named(5, 22, 4), named(9, 23, 3)];
+    let mut ranking = ranking();
+    ranking[0].recent_records = 2;
+    watching.watch = Some(DetentionWatch { period: 4, ranking });
+    let bytes = practice_contract::encode_city_pd_detention_record(&watching).expect("it encodes");
+    assert_eq!(
+        practice_contract::decode_city_pd_detention_record(&bytes).expect("it decodes"),
+        watching
+    );
+    assert_eq!(
+        watching.known_members(),
+        3,
+        "a member only a record names is known too"
+    );
+
+    let mut both = watching.clone();
+    both.pending = Some(pending());
+    assert_eq!(
+        practice_contract::validate_city_pd_detention_record(&both),
+        Err(DetentionRecordError::Watch),
+        "City PD watches or detains at one close, never both"
+    );
+    let mut dry = watching.clone();
+    dry.watch.as_mut().expect("the watch").ranking[0].recent_records = 0;
+    assert_eq!(
+        practice_contract::validate_city_pd_detention_record(&dry),
+        Err(DetentionRecordError::Watch),
+        "a watch needs a record that still names the best-documented member"
+    );
+    let mut misordered = watching.clone();
+    misordered.records.swap(0, 1);
+    assert_eq!(
+        practice_contract::validate_city_pd_detention_record(&misordered),
+        Err(DetentionRecordError::File)
+    );
+    let mut yielding = record();
+    let mut pending_row = pending();
+    pending_row.ranking[0].recent_records = 1;
+    yielding.pending = Some(pending_row);
+    assert_eq!(
+        practice_contract::validate_city_pd_detention_record(&yielding),
+        Err(DetentionRecordError::Pending),
+        "City PD does not detain a member whose records still come in"
     );
 }

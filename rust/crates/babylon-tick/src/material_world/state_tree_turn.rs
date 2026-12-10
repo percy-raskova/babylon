@@ -6,9 +6,10 @@
 //! already pays for, at that payroll. Perceived threat is what City PD has
 //! documented (Q3): its open cases, the members its file names and the
 //! strikes its cases record in the last 13 periods. Its file names a member
-//! only once a meeting lead does (the detention record's file), and its cases
-//! record no strike until it holds watch-the-workplace, which opens cases from
-//! strikes; until then those counts are zero because nothing documents them.
+//! only once a meeting lead or a captured public record does (the detention
+//! record's file), and its cases record no strike until it holds
+//! watch-the-workplace, which opens cases from strikes; until then those
+//! counts are zero because nothing documents them.
 
 use babylon_practice_contract::{
     CityPdCase, CityPdConfig, EventCost, PerceivedThreat, StateAdoptionDecision, StateTreeMemory,

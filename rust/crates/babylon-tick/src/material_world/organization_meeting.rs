@@ -13,9 +13,10 @@ use babylon_material_circuit::{
     FinalDemandPrincipalId, MaterialCircuitState, MemberLaborUseReceipt,
 };
 use babylon_practice_contract::{
-    Detention, OrganizationDetentions, OrganizationHouseholdFacts, OrganizationMemberId,
-    OrganizationRoster, OrganizerCommitment, OrganizerConfig, OrganizerPeriodJournal,
-    OrganizerState, ResolvedOrganizerPeriod,
+    Detention, OrganizationBook, OrganizationDetentions, OrganizationHouseholdFacts,
+    OrganizationMemberId, OrganizationRoster, OrganizerChoice, OrganizerCommitment,
+    OrganizerConfig, OrganizerOutcome, OrganizerPeriodJournal, OrganizerState, PublicContactRecord,
+    PublicVenuePolicy, ResolvedOrganizerPeriod,
 };
 
 use super::city_pd_detention;
@@ -28,17 +29,20 @@ use super::MaterialWorldError;
 pub(crate) struct PeriodDetentions {
     /// The detentions of the organization's members in force in the period, in member order.
     pub(crate) in_force: Vec<Detention>,
-    /// The Designed price of support, from City PD's captured terms.
-    pub(crate) support_micros: i128,
-    /// The households of the members held as the period opens, whose hours are withheld.
-    pub(crate) held_households: Vec<[u8; 32]>,
+    /// The Designed price of support for each hour a period the detained member can give,
+    /// from City PD's captured terms.
+    pub(crate) support_hourly_micros: i128,
+    /// The households whose hours are withheld from the period's practice: those of the
+    /// members held as the period opens, and those of the members whose ties are still cold.
+    pub(crate) quiet_households: Vec<[u8; 32]>,
 }
 
 /// The detentions City PD's opening register puts before the organization in `period`.
 ///
 /// The organizer's period runs before City PD's, so the detention that begins in `period` is
-/// drawn here as City PD's own resolution draws it. A campaign with no detention record, or
-/// with no organization book, has none.
+/// drawn here as City PD's own resolution draws it. The ties a detained member carried stay
+/// cold for a set time from the detention's start, so the book's cold rows of the period are
+/// read with them. A campaign with no detention record, or with no organization book, has none.
 pub(super) fn period_detentions(
     city_pd: Option<&CityPdRegister>,
     rng: RngSeedContext<'_>,
@@ -53,7 +57,7 @@ pub(super) fn period_detentions(
         return Ok(PeriodDetentions::default());
     };
     let mut detentions = PeriodDetentions {
-        support_micros: record.terms.support_micros,
+        support_hourly_micros: record.terms.support_hourly_micros,
         ..PeriodDetentions::default()
     };
     for row in city_pd_detention::in_force(record, rng, period)? {
@@ -61,8 +65,20 @@ pub(super) fn period_detentions(
             detentions.in_force.push(row.detention);
         }
     }
-    detentions.held_households = held_households(&book.roster, &detentions.in_force);
+    detentions.quiet_households = quiet_households(book, &detentions.in_force, period);
     Ok(detentions)
+}
+
+/// The households whose hours the practice of `period` does not get: those of the members
+/// held in it, and those of the members whose ties the book still keeps cold in it.
+fn quiet_households(book: &OrganizationBook, in_force: &[Detention], period: u64) -> Vec<[u8; 32]> {
+    let mut quiet = held_households(&book.roster, in_force);
+    for row in &book.cold {
+        if row.quiet(period) && !quiet.contains(&row.household) {
+            quiet.push(row.household);
+        }
+    }
+    quiet
 }
 
 /// The households of the roster's members among `in_force`. A detained participant who has
@@ -151,6 +167,40 @@ pub(crate) struct OrganizationPeriod<'a> {
     pub(crate) detentions: &'a PeriodDetentions,
 }
 
+/// The public-venue record of the contact `commitment` completed in `resolved`, if the venue
+/// publishes one: the record the tick appends to the venue's history after the organizer's
+/// period is sealed, named here by the digest it will carry.
+fn public_contacts(
+    venue: Option<&PublicVenuePolicy>,
+    commitment: Option<&OrganizerCommitment>,
+    resolved: &ResolvedOrganizerPeriod,
+) -> Result<Vec<PublicContactRecord>, MaterialWorldError> {
+    let (Some(policy), Some(commitment)) = (venue, commitment) else {
+        return Ok(vec![]);
+    };
+    if commitment.command.choice != OrganizerChoice::Reinforce {
+        return Ok(vec![]);
+    }
+    let Some(receipt) = resolved.journal.receipts.iter().find(|receipt| {
+        receipt.commitment_id == Some(commitment.commitment_id)
+            && receipt.outcome == OrganizerOutcome::ContactCompleted
+    }) else {
+        return Ok(vec![]);
+    };
+    // The same record the tick publishes once the organizer's period is sealed.
+    let record = crate::public_venue::contact_record(
+        policy,
+        resolved.journal.period,
+        receipt.receipt_id,
+        receipt.contact_product_id.ok_or(MaterialWorldError::Wire)?,
+    )
+    .map_err(|_| MaterialWorldError::Wire)?;
+    Ok(vec![PublicContactRecord {
+        receipt_id: receipt.receipt_id,
+        record: record.source_id,
+    }])
+}
+
 /// Resolve the organization's internal life after the period's practice resolved.
 ///
 /// A campaign that keeps no organization book is returned unchanged.
@@ -159,16 +209,18 @@ pub(super) fn resolve(
     period: u64,
     pay: &[(FinalDemandPrincipalId, i128)],
     inputs: &OrganizationPeriod<'_>,
+    venue: Option<&PublicVenuePolicy>,
     resolved: ResolvedOrganizerPeriod,
 ) -> Result<ResolvedOrganizerPeriod, MaterialWorldError> {
     if inputs.config.organization.is_none() {
         return Ok(resolved);
     }
+    let published = public_contacts(venue, inputs.commitment, &resolved)?;
     let resources = organizer_time::resources(
         state,
         inputs.config,
         period,
-        &inputs.detentions.held_households,
+        &inputs.detentions.quiet_households,
     )?;
     let households = household_facts(state, period, pay, inputs.opening)?;
     babylon_practice_contract::resolve_organization_period(
@@ -181,19 +233,23 @@ pub(super) fn resolve(
         &households,
         &OrganizationDetentions {
             in_force: &inputs.detentions.in_force,
-            support_micros: inputs.detentions.support_micros,
-            // Support is paid from the organization's money, and no posting moves that money
-            // yet: the posting needs its own receipt family, and ADR344 names no price. Until
-            // then the organization has nothing to pay with, so every detention is absorbed.
+            support_hourly_micros: inputs.detentions.support_hourly_micros,
+            // Support is bail the organization pays to the county's public account, and no
+            // posting moves money from an organization account to a public account yet: that
+            // needs its own receipt family in the material circuit. Until then the organization
+            // has nothing to pay with, so every detention is absorbed.
             support_funds_micros: 0,
         },
+        &published,
     )
     .map_err(MaterialWorldError::Organizer)
 }
 
 #[cfg(test)]
 mod tests {
-    use babylon_practice_contract::{MemberRole, OrganizationMember};
+    use babylon_practice_contract::{
+        ColdContacts, MemberRole, OrganizationMember, SlideRecord, COLD_CONTACT_PERIODS,
+    };
 
     use super::*;
 
@@ -224,6 +280,42 @@ mod tests {
             held_households(&roster, &[detention(2), detention(5)]),
             vec![[2; 32]],
             "household 5 is not on the roster, so no hours of it are counted or withheld"
+        );
+    }
+
+    #[test]
+    fn a_cold_household_gives_practice_no_hours_for_exactly_three_periods() {
+        let supporter = OrganizationMember::new(ORGANIZATION, [2; 32], 0, MemberRole::Supporter, 8);
+        let members = [
+            OrganizationMember::new(ORGANIZATION, [1; 32], 0, MemberRole::Organizer, 8),
+            supporter.clone(),
+        ]
+        .into_iter()
+        .map(|member| (member.id, member))
+        .collect();
+        let book = OrganizationBook {
+            roster: OrganizationRoster::new(ORGANIZATION, 16, members).expect("a roster"),
+            slide_record: SlideRecord::new(),
+            agenda: vec![],
+            pending_invitations: vec![],
+            detentions: vec![],
+            // The detention began in period 3 and held one period only.
+            cold: vec![ColdContacts {
+                member: supporter.id,
+                household: supporter.household,
+                from_period: 3,
+            }],
+        };
+        let quiet: Vec<u64> = (2..=7)
+            .filter(|period| quiet_households(&book, &[], *period) == vec![[2; 32]])
+            .collect();
+        assert_eq!(quiet, vec![3, 4, 5]);
+        assert_eq!(COLD_CONTACT_PERIODS, 3);
+        assert_eq!(quiet_households(&book, &[], 6).len(), 0);
+        assert_eq!(
+            quiet_households(&book, &[detention(2)], 3),
+            vec![[2; 32]],
+            "a household both held and cold is withheld once"
         );
     }
 }

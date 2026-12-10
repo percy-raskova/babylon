@@ -2,17 +2,19 @@
 //! terms of the act, the file of members its leads document, the detention it
 //! decided for the next period and the detentions in force.
 //!
-//! The file is the case source for members. A monthly meeting that lets loose
-//! talk or an unmandated action slide leaves a [`DocumentableLead`]; City PD
-//! files each lead it reads, and a member is documented by the leads that name
-//! them. Nothing else documents a member: no rule here weighs a lead, and a
-//! member no lead names is not in the file.
+//! The file is the case source for members, and two things feed it. A monthly
+//! meeting that lets loose talk or an unmandated action slide leaves a
+//! [`DocumentableLead`], and City PD files each lead it reads. A public-venue
+//! record that City PD captured as a case documents each member the
+//! organization's roster shows that record to name ([`DocumentedRecord`]).
+//! Nothing else documents a member: no rule here weighs a lead or a record,
+//! and a member neither names is not in the file.
 //!
 //! The canonical bytes are the domain, a zero separator and the record as
 //! JSON, as the other City PD contracts are written. A record reads back only
 //! through [`validate_city_pd_detention_record`].
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Display, Formatter, Result as FormatResult};
 
 use serde::{Deserialize, Serialize};
@@ -20,9 +22,10 @@ use serde::{Deserialize, Serialize};
 use crate::detention;
 use crate::state_opponent;
 use crate::{
-    CityPdDecision, CityPdDecisionReceipt, Detention, DetentionDecision, DocumentableLead,
-    DocumentedParticipant, EventCost, LiberalActKind, ParticipantStanding, RankedParticipant,
-    CITY_PD_MAX_COST, CITY_PD_MAX_ROWS, DETENTION_LONGEST_PERIODS,
+    CityPdConfig, CityPdDecision, CityPdDecisionReceipt, Detention, DetentionDecision,
+    DocumentableLead, DocumentedParticipant, EventCost, EventId, LiberalActKind,
+    OrganizationMemberId, ParticipantStanding, RankedParticipant, CITY_PD_MAX_COST,
+    CITY_PD_MAX_ROWS, DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS,
 };
 
 /// Domain of the detention record's canonical bytes.
@@ -40,6 +43,8 @@ pub enum DetentionRecordError {
     Pending,
     /// A held row is malformed, repeated or out of order.
     Held,
+    /// The watch is not one this record's file makes, or stands beside a decision.
+    Watch,
     /// The record is larger than its bound.
     SizeLimit,
     /// The bytes are not a record.
@@ -56,6 +61,13 @@ impl Display for DetentionRecordError {
 
 impl std::error::Error for DetentionRecordError {}
 
+/// The force's paid hours one detention takes under the recommended terms.
+///
+/// Designed, and pending the Director's ruling: ADR344 R1 gives the act "a
+/// higher Designed cost" than the visit and names no number. Eight hours is
+/// one officer's shift.
+pub const RECOMMENDED_DETENTION_HOURS: u64 = 8;
+
 /// The Designed terms of the detention act, captured when the campaign opens.
 ///
 /// ADR344 R1 gives the act "a higher Designed cost" than the visit and lets
@@ -66,9 +78,68 @@ impl std::error::Error for DetentionRecordError {}
 pub struct DetentionTerms {
     /// What one detention costs the force, in its paid hours and payroll money.
     pub price: EventCost,
-    /// What the organization pays to release a member one period early.
+    /// What the organization pays, for each hour a period the detained member
+    /// can give it, to release the member one period early.
     #[serde(with = "crate::state_opponent_decimal")]
-    pub support_micros: i128,
+    pub support_hourly_micros: i128,
+}
+
+impl DetentionTerms {
+    /// The recommended terms, pending the Director's ruling on the prices.
+    ///
+    /// A detention costs the force [`RECOMMENDED_DETENTION_HOURS`] of its paid
+    /// hours and those hours at `force`'s hourly wage. Support costs the
+    /// organization the hours the detained member can give it in one period at
+    /// `local_hourly_wage_micros`, the hourly wage where the member lives.
+    ///
+    /// No shipped campaign calls this: authoring terms changes the shipped
+    /// bytes, which needs a baseline ceremony.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DetentionRecordError::Terms`] when a price is negative or
+    /// past the largest exact money.
+    pub fn recommended(
+        force: &CityPdConfig,
+        local_hourly_wage_micros: i128,
+    ) -> Result<Self, DetentionRecordError> {
+        let money_micros = force
+            .hourly_wage_micros
+            .checked_mul(i128::from(RECOMMENDED_DETENTION_HOURS))
+            .ok_or(DetentionRecordError::Terms)?;
+        let terms = Self {
+            price: EventCost {
+                hours: RECOMMENDED_DETENTION_HOURS,
+                money_micros,
+            },
+            support_hourly_micros: local_hourly_wage_micros,
+        };
+        terms.validate()?;
+        Ok(terms)
+    }
+
+    /// The price of support for a member who can give `available_hours` a period.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DetentionRecordError::Terms`] when the price overflows or is
+    /// past the largest exact money.
+    pub fn support_micros(&self, available_hours: u64) -> Result<i128, DetentionRecordError> {
+        self.support_hourly_micros
+            .checked_mul(i128::from(available_hours))
+            .filter(|price| (0..=CITY_PD_MAX_COST).contains(price))
+            .ok_or(DetentionRecordError::Terms)
+    }
+
+    fn validate(&self) -> Result<(), DetentionRecordError> {
+        if (0..=CITY_PD_MAX_COST).contains(&self.price.money_micros)
+            && (0..=CITY_PD_MAX_COST).contains(&self.support_hourly_micros)
+        {
+            Ok(())
+        } else {
+            Err(DetentionRecordError::Terms)
+        }
+    }
 }
 
 /// One meeting lead in City PD's file.
@@ -80,6 +151,35 @@ pub struct DocumentedLead {
     pub organization_id: u64,
     /// The period City PD filed the lead, the period of the meeting.
     pub acquired_period: u64,
+}
+
+/// One captured public record in City PD's file and a member it names.
+///
+/// City PD holds the record as a case, and the organization's roster shows
+/// the record to name the member. City PD's file has the row from the first
+/// period both are true.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DocumentedRecord {
+    pub member: OrganizationMemberId,
+    /// The public record's digest, the source of City PD's case.
+    pub record: [u8; 32],
+    /// The organization whose roster the member is on.
+    pub organization_id: u64,
+    /// The period the file gained the row.
+    pub acquired_period: u64,
+}
+
+/// City PD held off at the close of a period because watching the
+/// best-documented member still yields records. It keeps the ranking, with
+/// each member's yield, so the full view can show whom it is watching and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DetentionWatch {
+    /// The period at whose close City PD chose to watch.
+    pub period: u64,
+    /// Everyone City PD could have picked, best-documented first.
+    pub ranking: Vec<RankedParticipant>,
 }
 
 /// The detention City PD decided at the close of a period, with the ranking
@@ -117,6 +217,9 @@ pub struct HeldDetention {
     pub detention: Detention,
     /// The accepted 64-bit draw under the detention-length stream.
     pub drawn: u64,
+    /// The outcome event City PD's period filed when the detention began, which the
+    /// organization's support act cites as its cause. None until that period resolves.
+    pub outcome_event: Option<EventId>,
 }
 
 /// What City PD keeps of its detention act between periods.
@@ -126,6 +229,10 @@ pub struct CityPdDetentionRecord {
     pub terms: DetentionTerms,
     /// The leads City PD has filed, in (member, kind, evidence) order.
     pub file: Vec<DocumentedLead>,
+    /// The captured public records that name a member, in (member, record) order.
+    pub records: Vec<DocumentedRecord>,
+    /// The watch City PD chose at the last close instead of a detention, if it did.
+    pub watch: Option<DetentionWatch>,
     /// The detention decided for the next period, if City PD decided one.
     pub pending: Option<PendingDetention>,
     /// The detentions in force, in member order; a member is held at most once.
@@ -139,6 +246,8 @@ impl CityPdDetentionRecord {
         Self {
             terms,
             file: Vec::new(),
+            records: Vec::new(),
+            watch: None,
             pending: None,
             held: Vec::new(),
         }
@@ -148,8 +257,12 @@ impl CityPdDetentionRecord {
     /// perceived threat (ADR344 R3).
     #[must_use]
     pub fn known_members(&self) -> u64 {
-        let mut members: Vec<_> = self.file.iter().map(|row| row.lead.member).collect();
-        members.dedup();
+        let members: BTreeSet<_> = self
+            .file
+            .iter()
+            .map(|row| row.lead.member)
+            .chain(self.records.iter().map(|row| row.member))
+            .collect();
         members.len() as u64
     }
 }
@@ -158,43 +271,78 @@ impl CityPdDetentionRecord {
 ///
 /// Each lead is one documented tie of the member it names: loose talk is a
 /// contact, an action without a decision is a public activity and skipped
-/// work, which leaves no lead today, would be a commitment. The ranking adds
-/// the three with no weights, so a member's count is the number of leads that
-/// name them. `organizer` is the roster identity of the organization's
-/// organizer, whom the ranking leaves out.
+/// work, which leaves no lead today, would be a commitment. Each captured
+/// public record that names a member is one public activity of theirs. The
+/// ranking adds the three with no weights, so a member's count is the number
+/// of leads and records that name them. A record the file gained in the
+/// [`DETENTION_WATCH_PERIODS`] periods that end with `period` also counts
+/// toward the member's recent records. `organizer` is the roster identity of
+/// the organization's organizer, whom the ranking leaves out.
 ///
 /// # Errors
 ///
 /// Returns [`DetentionRecordError::File`] when a tie count overflows.
 pub fn documented_participants(
     file: &[DocumentedLead],
+    records: &[DocumentedRecord],
     organizer: Option<[u8; 32]>,
+    period: u64,
 ) -> Result<Vec<DocumentedParticipant>, DetentionRecordError> {
     let mut members = BTreeMap::<[u8; 32], DocumentedParticipant>::new();
+    let blank = |member: OrganizationMemberId, organization_id| {
+        let participant_id = member.to_bytes();
+        DocumentedParticipant {
+            participant_id,
+            organization_id,
+            standing: if organizer == Some(participant_id) {
+                ParticipantStanding::Organizer
+            } else {
+                ParticipantStanding::Member
+            },
+            contacts: 0,
+            commitments: 0,
+            public_activities: 0,
+            recent_records: 0,
+        }
+    };
+    let add = |count: &mut u64| -> Result<(), DetentionRecordError> {
+        *count = count.checked_add(1).ok_or(DetentionRecordError::File)?;
+        Ok(())
+    };
     for row in file {
-        let participant_id = row.lead.member.to_bytes();
         let entry = members
-            .entry(participant_id)
-            .or_insert(DocumentedParticipant {
-                participant_id,
-                organization_id: row.organization_id,
-                standing: if organizer == Some(participant_id) {
-                    ParticipantStanding::Organizer
-                } else {
-                    ParticipantStanding::Member
-                },
-                contacts: 0,
-                commitments: 0,
-                public_activities: 0,
-            });
-        let count = match row.lead.kind {
+            .entry(row.lead.member.to_bytes())
+            .or_insert_with(|| blank(row.lead.member, row.organization_id));
+        add(match row.lead.kind {
             LiberalActKind::LooseTalk => &mut entry.contacts,
             LiberalActKind::ActedWithoutDecision => &mut entry.public_activities,
             LiberalActKind::SkippedAssignedWork => &mut entry.commitments,
-        };
-        *count = count.checked_add(1).ok_or(DetentionRecordError::File)?;
+        })?;
+    }
+    for row in records {
+        let entry = members
+            .entry(row.member.to_bytes())
+            .or_insert_with(|| blank(row.member, row.organization_id));
+        add(&mut entry.public_activities)?;
+        let recent = row.acquired_period <= period
+            && row
+                .acquired_period
+                .checked_add(DETENTION_WATCH_PERIODS)
+                .is_none_or(|end| end > period);
+        if recent {
+            add(&mut entry.recent_records)?;
+        }
     }
     Ok(members.into_values().collect())
+}
+
+/// Whether `ranking` is in City PD's order: most documented ties first, then
+/// the lower identity.
+fn ranked(ranking: &[RankedParticipant]) -> bool {
+    !ranking.windows(2).any(|pair| {
+        (pair[1].documented_ties, pair[0].participant_id)
+            >= (pair[0].documented_ties, pair[1].participant_id)
+    })
 }
 
 fn validate_pending(
@@ -221,11 +369,9 @@ fn validate_pending(
         || intent.organization_id != target.organization_id
         || intent.ranking_digest
             != detention::detention_decision_digest(&decision, pending.available, price)
-        || pending.ranking.windows(2).any(|pair| {
-            // Most documented ties first, then the lower identity.
-            (pair[1].documented_ties, pair[0].participant_id)
-                >= (pair[0].documented_ties, pair[1].participant_id)
-        })
+        // City PD detains only a member whose records have dried up.
+        || target.recent_records != 0
+        || !ranked(&pending.ranking)
     {
         return Err(E::Pending);
     }
@@ -242,13 +388,7 @@ pub fn validate_city_pd_detention_record(
 ) -> Result<(), DetentionRecordError> {
     use DetentionRecordError as E;
     let terms = &record.terms;
-    if terms.price.money_micros < 0
-        || terms.price.money_micros > CITY_PD_MAX_COST
-        || terms.support_micros < 0
-        || terms.support_micros > CITY_PD_MAX_COST
-    {
-        return Err(E::Terms);
-    }
+    terms.validate()?;
     if record.file.len() > CITY_PD_MAX_ROWS
         || record
             .file
@@ -260,6 +400,31 @@ pub fn validate_city_pd_detention_record(
             .any(|pair| pair[0].lead >= pair[1].lead)
     {
         return Err(E::File);
+    }
+    if record.records.len() > CITY_PD_MAX_ROWS
+        || record
+            .records
+            .iter()
+            .any(|row| row.record == [0; 32] || row.organization_id == 0)
+        || record
+            .records
+            .windows(2)
+            .any(|pair| (pair[0].member, pair[0].record) >= (pair[1].member, pair[1].record))
+    {
+        return Err(E::File);
+    }
+    if let Some(watch) = &record.watch {
+        // City PD watches only while the best-documented member still yields records.
+        if record.pending.is_some()
+            || watch.ranking.len() > CITY_PD_MAX_ROWS
+            || watch
+                .ranking
+                .first()
+                .is_none_or(|top| top.recent_records == 0)
+            || !ranked(&watch.ranking)
+        {
+            return Err(E::Watch);
+        }
     }
     if let Some(pending) = &record.pending {
         validate_pending(terms, pending)?;

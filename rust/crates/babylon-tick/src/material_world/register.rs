@@ -657,6 +657,23 @@ impl MaterialWorldRegister {
         self.rebuild_binding(catalog, None)
     }
 
+    /// Bind the organizer on a register whose other sections need the graph session's
+    /// resolver, as City PD's does.
+    ///
+    /// # Errors
+    /// Refuses an organizer the register's other sections do not admit.
+    pub fn with_organizer_resolved(
+        mut self,
+        catalog: &MaterialCatalog,
+        config: OrganizerConfig,
+        state: OrganizerState,
+        journal: OrganizerPeriodJournal,
+        resolver: &StableElementResolver,
+    ) -> Result<Self, MaterialWorldError> {
+        self.organizer = Some((config, state, journal));
+        self.rebuild_binding(catalog, Some(resolver))
+    }
+
     /// Bind the private opponent using the resolver of the same graph session.
     ///
     /// # Errors
@@ -1218,7 +1235,7 @@ impl PreparedMaterialWorld {
             &self.register.state,
             config,
             self.register.completed_tick,
-            &detentions.held_households,
+            &detentions.quiet_households,
         )
     }
 
@@ -1258,6 +1275,7 @@ impl PreparedMaterialWorld {
             self.register.completed_tick,
             &self.organization_household_pay,
             inputs,
+            self.register.public_venue().map(|history| &history.policy),
             resolved,
         )
     }

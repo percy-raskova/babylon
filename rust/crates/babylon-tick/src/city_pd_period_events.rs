@@ -6,14 +6,17 @@
 //! tree adoption is decided and takes effect at one close, so it is filed in
 //! that period.
 //!
-//! The organization's support act is not filed here. Its cause is the
-//! detention's outcome, an event of an earlier period, and a period's record
-//! does not yet admit a cause from an earlier period.
+//! The organization's support act is filed in the period of the meeting that
+//! paid it, before City PD's own events. Its cause is the detention's outcome,
+//! an event of the period before, which the period's record cites as an
+//! earlier event. City PD keeps that outcome's identity on the detention it
+//! holds, written when the detention began.
 
 use babylon_practice_contract::{
-    CausalEvent, CityPdDecision, DecisionKind, DetentionDraw, DetentionPayment, EventCost,
-    EventDecision, EventError, PeriodEventsError, StateTreeDecisionBasis, TreeNodeId,
-    DETAIN_KNOWN_ORGANIZERS,
+    CausalEvent, CityPdDecision, DecisionKind, DetentionAnswer, DetentionDraw, DetentionPayment,
+    EarlierEvent, EventCost, EventDecision, EventError, EventId, HeldDetention,
+    OrganizerMeetingReceipt, OrganizerPeriodJournal, PeriodEventsError, StateTreeDecisionBasis,
+    TreeNodeId, DETAIN_KNOWN_ORGANIZERS,
 };
 
 use crate::material_world::state_tree_turn;
@@ -32,6 +35,153 @@ fn next_ordinal(first: u32, events: &[CausalEvent]) -> Result<u32, EventError> {
         .ok()
         .and_then(|count| first.checked_add(count))
         .ok_or(EventError::Arithmetic)
+}
+
+/// The organization's support acts of one period and the earlier events they cite.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SupportEvents {
+    /// The acts, with consecutive ordinals from the one given.
+    pub events: Vec<CausalEvent>,
+    /// The detention outcomes of earlier periods the acts name as their causes.
+    pub earlier: Vec<EarlierEvent>,
+}
+
+/// The organization's meeting receipt of `period`, if it met.
+fn meeting_of(
+    journal: Option<&OrganizerPeriodJournal>,
+    period: u64,
+) -> Option<&OrganizerMeetingReceipt> {
+    journal?
+        .periods
+        .iter()
+        .find(|entry| entry.period == period)?
+        .meeting
+        .as_ref()
+}
+
+/// The support acts of the meeting of `period`, in the receipt's member order
+/// with ordinals from `ordinal`.
+///
+/// `held` are the detentions City PD held as the period opened. Each act's
+/// cause is the outcome event of the detention it answers, an event of the
+/// period the detention began in.
+///
+/// # Errors
+///
+/// Returns [`EventError::InputMismatch`] when the meeting paid support for a
+/// detention City PD does not hold or at another period, and
+/// [`EventError::OutcomeWithoutEventCause`] when the detention's outcome was
+/// never filed.
+pub fn support_events(
+    held: &[HeldDetention],
+    meeting: Option<&OrganizerMeetingReceipt>,
+    period: u64,
+    ordinal: u32,
+) -> Result<SupportEvents, EventError> {
+    let mut filed = SupportEvents::default();
+    for row in meeting.map_or(&[][..], |meeting| meeting.detentions.as_slice()) {
+        if row.answer != DetentionAnswer::PaySupport {
+            continue;
+        }
+        let answered = &row.item.detention;
+        let outcome = held
+            .iter()
+            .find(|held| {
+                held.detention.participant_id == answered.participant_id
+                    && held.detention.from_period == answered.from_period
+            })
+            .ok_or(EventError::InputMismatch)?
+            .outcome_event
+            .ok_or(EventError::OutcomeWithoutEventCause)?;
+        if row.item.meeting_period != period {
+            return Err(EventError::InputMismatch);
+        }
+        let event = babylon_practice_contract::support_event(
+            &row.item,
+            row.answer,
+            outcome,
+            next_ordinal(ordinal, &filed.events)?,
+        )
+        .ok_or(EventError::InputMismatch)?;
+        filed.events.push(event);
+        filed.earlier.push(EarlierEvent {
+            id: outcome,
+            period: answered.from_period,
+        });
+    }
+    Ok(filed)
+}
+
+/// The organization's support acts of the period `next` closed, with ordinals
+/// from `ordinal`: those its meeting paid, each citing the detention's outcome.
+///
+/// # Errors
+///
+/// As [`support_events`].
+pub fn organization_support_events(
+    opening: &MaterialWorldRegister,
+    next: &MaterialWorldRegister,
+    ordinal: u32,
+) -> Result<SupportEvents, EventError> {
+    let held = opening
+        .city_pd()
+        .and_then(|pd| pd.detention.as_ref())
+        .map_or(&[][..], |record| record.held.as_slice());
+    let period = next.completed_tick();
+    support_events(
+        held,
+        meeting_of(next.organizer_journal(), period),
+        period,
+        ordinal,
+    )
+}
+
+/// The ordinal of City PD's first event of `period`: the events of the
+/// organizer's receipts come first, then the support acts of its meeting.
+fn first_ordinal(journal: Option<&OrganizerPeriodJournal>, period: u64) -> Result<u32, EventError> {
+    let paid = meeting_of(journal, period).map_or(0, |meeting| {
+        meeting
+            .detentions
+            .iter()
+            .filter(|row| row.answer == DetentionAnswer::PaySupport)
+            .count()
+    });
+    u32::try_from(paid)
+        .ok()
+        .and_then(|paid| {
+            crate::causal_events::organizer_event_count(journal, period)
+                .ok()?
+                .checked_add(paid)
+        })
+        .ok_or(EventError::Arithmetic)
+}
+
+/// The identity of the outcome event that the record of `period` files for
+/// the detention that began in it, or None when none began.
+///
+/// `before` is City PD's register as the period opened and `after` its
+/// register once the period's visit and detention resolved; `journal` holds
+/// the organizer's receipts and meeting of the period.
+///
+/// # Errors
+///
+/// As [`city_pd_period_events`].
+pub(crate) fn detention_outcome_event(
+    before: &CityPdRegister,
+    after: &CityPdRegister,
+    journal: Option<&OrganizerPeriodJournal>,
+    period: u64,
+) -> Result<Option<EventId>, PeriodEventsError> {
+    let ordinal = first_ordinal(journal, period)?;
+    let mut filed = CityPdPeriodEvents::default();
+    visit_events(before, after, period, ordinal, &mut filed)?;
+    let visits = filed.events.len();
+    detention_events(before, after, period, ordinal, &mut filed)?;
+    Ok(filed
+        .events
+        .get(visits..)
+        .and_then(<[CausalEvent]>::last)
+        .map(CausalEvent::event_id))
 }
 
 /// City PD's events of the period `next` closed, with ordinals from `ordinal`.
@@ -57,7 +207,19 @@ pub fn city_pd_period_events(
     let period = next.completed_tick();
     let mut filed = CityPdPeriodEvents::default();
     visit_events(before, after, period, ordinal, &mut filed)?;
+    let visits = filed.events.len();
     detention_events(before, after, period, ordinal, &mut filed)?;
+    // The detention City PD holds names the outcome filed here, for the support act to cite.
+    let began = filed.events.get(visits..).and_then(<[CausalEvent]>::last);
+    let kept = after
+        .detention
+        .iter()
+        .flat_map(|record| &record.held)
+        .find(|row| row.detention.from_period == period)
+        .and_then(|row| row.outcome_event);
+    if began.map(CausalEvent::event_id) != kept {
+        return Err(EventError::InputMismatch.into());
+    }
     adoption_events(before, after, period, ordinal, &mut filed)?;
     Ok(filed)
 }

@@ -27,7 +27,8 @@ use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
 /// `opening` is the register the period opened from, `commitment` the
 /// organizer order accepted for the period, if any, and `pay_fight` what the
 /// pay fight's weighings of the close decided, where the world weighs it.
-/// The organizer's events come first, then the pay fight's.
+/// The organizer's events come first, then the support its meeting paid for
+/// detained members, then City PD's, then the pay fight's.
 ///
 /// # Errors
 ///
@@ -58,7 +59,16 @@ pub fn material_period_events(
             push(&mut events, &mut ordinal, outcome)?;
         }
     }
-    // City PD's acts of the period follow the organizer's (ADR344).
+    // Every source of earlier causes adds to one list, cited once at the end.
+    let mut earlier = Vec::new();
+    // The support the organization's meeting paid cites the detention's outcome (ADR344 R1).
+    let support =
+        crate::city_pd_period_events::organization_support_events(opening, next, ordinal)?;
+    earlier.extend(support.earlier);
+    for event in support.events {
+        push(&mut events, &mut ordinal, event)?;
+    }
+    // City PD's acts of the period follow the organization's (ADR344).
     let city_pd = crate::city_pd_period_events::city_pd_period_events(opening, next, ordinal)?;
     for decision in city_pd.decisions {
         decisions.insert(decision.digest, decision);
@@ -66,8 +76,6 @@ pub fn material_period_events(
     for event in city_pd.events {
         push(&mut events, &mut ordinal, event)?;
     }
-    // Every source of earlier causes adds to one list, cited once at the end.
-    let mut earlier = Vec::new();
     if let Some(outcomes) = pay_fight.filter(|outcomes| !outcomes.is_empty()) {
         // A call withdrawn in the period still stood when its people were out.
         let called = outcomes
@@ -240,6 +248,23 @@ fn organizer_acts(
 
 /// The event of the act that put the organization's call in `called`, if the
 /// journal holds it.
+/// How many events the organizer's receipts of `period` are: the ordinal of
+/// the first event that follows them.
+pub(crate) fn organizer_event_count(
+    journal: Option<&OrganizerPeriodJournal>,
+    period: u64,
+) -> Result<u32, EventError> {
+    match organizer_acts(journal, period)?.last() {
+        Some((_, act)) => act
+            .outcome
+            .as_ref()
+            .map_or(act.act.ordinal, |event| event.ordinal)
+            .checked_add(1)
+            .ok_or(EventError::Arithmetic),
+        None => Ok(0),
+    }
+}
+
 fn strike_called_act(
     journal: Option<&OrganizerPeriodJournal>,
     called: u64,

@@ -4,11 +4,16 @@
 //! `state-detain-known-organizer` tag. At the end of a period City PD decides
 //! whether to detain, from the force's paid time the tree's turn left: the
 //! best-documented member of its file who is not the organizer and is not
-//! already held. The decision resolves in the next period, where the length is
-//! drawn. A detention in force stays on the register until the member is free.
+//! already held. While its file gained a record naming that member in the
+//! last few periods it watches instead, and the record keeps the watch and
+//! each member's yield. A decision resolves in the next period, where the
+//! length is drawn. A detention in force stays on the register until the
+//! member is free.
 //!
-//! The file is fed only by the leads the organization's monthly meeting left
-//! when it let an act slide. Nothing else documents a member here.
+//! Two things feed the file: the leads the organization's monthly meeting
+//! left when it let an act slide, and each public-venue record City PD holds
+//! as a case that the organization's roster shows to name a member. Nothing
+//! else documents a member here.
 //!
 //! The organizer's period runs before City PD's in a tick, so it reads the
 //! detentions in force through [`in_force`], which draws the length of the one
@@ -18,8 +23,10 @@ use babylon_kernel::replay::RngSeedContext;
 use babylon_practice_contract::{
     CityPdCase, CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt,
     CityPdDetentionIntent, CityPdDetentionRecord, Detention, DetentionAnswer, DetentionDecision,
-    DocumentedLead, HeldDetention, OrganizationMemberId, OrganizerConfig, OrganizerMeetingReceipt,
-    OrganizerState, PendingDetention, CITY_PD_DETENTION_SCHEMA_VERSION, DETAIN_KNOWN_ORGANIZER_TAG,
+    DetentionHold, DetentionWatch, DocumentedLead, DocumentedRecord, HeldDetention,
+    OrganizationMemberId, OrganizationRoster, OrganizerConfig, OrganizerMeetingReceipt,
+    OrganizerState, PendingDetention, RankedParticipant, CITY_PD_DETENTION_SCHEMA_VERSION,
+    DETAIN_KNOWN_ORGANIZER_TAG,
 };
 
 use super::state_tree_turn::StateTreeTurn;
@@ -102,17 +109,57 @@ pub fn in_force(
         held.push(HeldDetention {
             detention: Detention::new(target, period, draw),
             drawn: draw.drawn,
+            outcome_event: None,
         });
     }
     held.sort_by_key(|row| row.detention.participant_id);
     Ok(held)
 }
 
+/// What City PD reads of the organization when its period resolves.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct OrganizationPeriodFile<'a> {
+    pub(crate) organization_id: u64,
+    /// The organization's meeting receipt of the period, if it met.
+    pub(crate) meeting: Option<&'a OrganizerMeetingReceipt>,
+    /// The organization's roster as the period left it.
+    pub(crate) roster: &'a OrganizationRoster,
+}
+
+/// File each public record City PD holds as a case under each member the
+/// roster shows it to name, from `period` when the file does not have it yet.
+fn file_records(
+    records: &mut Vec<DocumentedRecord>,
+    cases: &[CityPdCase],
+    roster: &OrganizationRoster,
+    period: u64,
+) {
+    for member in roster.members() {
+        for case in cases {
+            if member.named_by.contains(&case.source_id)
+                && !records
+                    .iter()
+                    .any(|row| row.member == member.id && row.record == case.source_id)
+            {
+                records.push(DocumentedRecord {
+                    member: member.id,
+                    record: case.source_id,
+                    organization_id: roster.organization(),
+                    acquired_period: period,
+                });
+            }
+        }
+    }
+    records.sort_by_key(|row| (row.member, row.record));
+}
+
 /// The record after City PD's period `period` resolved, before it decides
 /// again: the pending detention begun, the meeting's support recorded, the
-/// members now free dropped, and the meeting's leads filed.
+/// members now free dropped, the meeting's leads filed, and the captured
+/// public records that name a member filed under that member.
 ///
-/// `meeting` is the organization's meeting receipt of `period`, if it met.
+/// `cases` are City PD's cases after the period's visit, and `organization`
+/// is what it reads of the organization, when the campaign has one.
 ///
 /// # Errors
 ///
@@ -122,12 +169,17 @@ pub(crate) fn resolve(
     record: &CityPdDetentionRecord,
     rng: RngSeedContext<'_>,
     period: u64,
-    meeting: Option<&OrganizerMeetingReceipt>,
-    organization_id: u64,
+    cases: &[CityPdCase],
+    organization: Option<&OrganizationPeriodFile<'_>>,
 ) -> Result<CityPdDetentionRecord, CityPdRegisterError> {
     let mut held = in_force(record, rng, period)?;
     let mut file = record.file.clone();
-    if let Some(meeting) = meeting {
+    let mut records = record.records.clone();
+    if let Some(organization) = organization {
+        file_records(&mut records, cases, organization.roster, period);
+    }
+    let organization_id = organization.map_or(0, |organization| organization.organization_id);
+    if let Some(meeting) = organization.and_then(|organization| organization.meeting) {
         for row in &meeting.detentions {
             if row.answer != DetentionAnswer::PaySupport {
                 continue;
@@ -161,6 +213,8 @@ pub(crate) fn resolve(
     Ok(CityPdDetentionRecord {
         terms: record.terms,
         file,
+        records,
+        watch: None,
         pending: None,
         held: in_force_after,
     })
@@ -185,10 +239,19 @@ fn organization_cases(cases: &[CityPdCase], subject: &DetentionSubject) -> Vec<C
         .collect()
 }
 
-/// City PD's detention decision at the end of `period`, or None when it
-/// detains no one: the tree does not hold the node that opens the act, no
-/// member who is free and not the organizer is documented, or what the
-/// tree's turn left of the force's paid time does not cover the price.
+/// What City PD chose at the end of a period: a detention, a watch or neither.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct DetentionChoice {
+    pub(crate) pending: Option<PendingDetention>,
+    pub(crate) watch: Option<DetentionWatch>,
+}
+
+/// City PD's detention choice at the end of `period`. It detains no one when
+/// the tree does not hold the node that opens the act, no member who is free
+/// and not the organizer is documented, or what the tree's turn left of the
+/// force's paid time does not cover the price. It watches, and detains no
+/// one, while its file gained a record naming the best-documented member in
+/// the last `DETENTION_WATCH_PERIODS` periods.
 ///
 /// # Errors
 ///
@@ -202,20 +265,22 @@ pub(crate) fn decide(
     record: &CityPdDetentionRecord,
     subject: &DetentionSubject,
     period: u64,
-) -> Result<Option<PendingDetention>, CityPdRegisterError> {
+) -> Result<DetentionChoice, CityPdRegisterError> {
     use CityPdRegisterError as E;
     let catalog = babylon_practice_contract::state_tree_catalog();
     if !babylon_practice_contract::tags(&catalog, &turn.record.holding)
         .iter()
         .any(|tag| tag.as_str() == DETAIN_KNOWN_ORGANIZER_TAG)
     {
-        return Ok(None);
+        return Ok(DetentionChoice::default());
     }
     let resolve_period = period.checked_add(1).ok_or(E::Limit)?;
     let mut file = Vec::new();
     for row in babylon_practice_contract::documented_participants(
         &record.file,
+        &record.records,
         Some(subject.organizer_member),
+        period,
     )
     .map_err(|_| E::Decision)?
     {
@@ -240,8 +305,21 @@ pub(crate) fn decide(
         price,
     )
     .map_err(|_| E::Decision)?;
-    let DetentionDecision::Detain { target, ranking } = &decision else {
-        return Ok(None);
+    let (target, ranking) = match &decision {
+        DetentionDecision::Detain { target, ranking } => (target, ranking),
+        DetentionDecision::Hold {
+            reason: DetentionHold::Watching,
+            ranking,
+        } => {
+            return Ok(DetentionChoice {
+                pending: None,
+                watch: Some(DetentionWatch {
+                    period,
+                    ranking: ranking.clone(),
+                }),
+            });
+        }
+        DetentionDecision::Hold { .. } => return Ok(DetentionChoice::default()),
     };
     let ranking_digest =
         babylon_practice_contract::detention_decision_digest(&decision, available, price);
@@ -273,11 +351,14 @@ pub(crate) fn decide(
     };
     receipt.decision_id =
         babylon_practice_contract::city_pd_decision_id(&receipt).map_err(|_| E::Decision)?;
-    Ok(Some(PendingDetention {
-        decision: receipt,
-        ranking: ranking.clone(),
-        available,
-    }))
+    Ok(DetentionChoice {
+        pending: Some(PendingDetention {
+            decision: receipt,
+            ranking: ranking.clone(),
+            available,
+        }),
+        watch: None,
+    })
 }
 
 /// Check the register's detention record against the register and its period.
@@ -303,8 +384,30 @@ pub(crate) fn validate(
         .file
         .iter()
         .any(|row| row.acquired_period > completed_tick)
+        || record
+            .records
+            .iter()
+            .any(|row| row.acquired_period > completed_tick)
     {
         return Err(E::History);
+    }
+    let filed = |ranking: &[RankedParticipant]| {
+        ranking.iter().all(|row| {
+            let member = OrganizationMemberId::from_bytes(row.participant_id);
+            record.file.iter().any(|lead| lead.lead.member == member)
+                || record.records.iter().any(|named| named.member == member)
+        })
+    };
+    let opened = || {
+        let catalog = babylon_practice_contract::state_tree_catalog();
+        babylon_practice_contract::tags(&catalog, &tree.holding)
+            .iter()
+            .any(|tag| tag.as_str() == DETAIN_KNOWN_ORGANIZER_TAG)
+    };
+    if let Some(watch) = &record.watch {
+        if watch.period != completed_tick || !opened() || !filed(&watch.ranking) {
+            return Err(E::Decision);
+        }
     }
     for row in &record.held {
         if row.detention.from_period > completed_tick || !holds(&row.detention, completed_tick)? {
@@ -315,7 +418,6 @@ pub(crate) fn validate(
         let CityPdDecision::Detain(intent) = &pending.decision.decision else {
             return Err(E::Decision);
         };
-        let catalog = babylon_practice_contract::state_tree_catalog();
         if pending.decision.period != completed_tick
             || pending.decision.campaign_id != register.config.campaign_id
             || pending.decision.actor_id != register.config.actor_id
@@ -323,14 +425,8 @@ pub(crate) fn validate(
             || intent.config_digest
                 != babylon_practice_contract::city_pd_config_digest(&register.config)
                     .map_err(|_| E::Binding)?
-            || !babylon_practice_contract::tags(&catalog, &tree.holding)
-                .iter()
-                .any(|tag| tag.as_str() == DETAIN_KNOWN_ORGANIZER_TAG)
-            || pending.ranking.iter().any(|row| {
-                !record.file.iter().any(|lead| {
-                    lead.lead.member == OrganizationMemberId::from_bytes(row.participant_id)
-                })
-            })
+            || !opened()
+            || !filed(&pending.ranking)
         {
             return Err(E::Decision);
         }
@@ -340,11 +436,14 @@ pub(crate) fn validate(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
     use babylon_practice_contract::{
-        DetentionAgendaItem, DetentionTerms, DocumentableLead, EventCost, LiberalActKind,
-        OrganizerDetentionAnswerBasis, OrganizerDetentionAnswerRow, PerceivedThreat,
-        StateAdoptionDecision, StateTreeMemory, StateTreeRecord, DETENTION_LONGEST_PERIODS,
+        CityPdCaseSource, DetentionAgendaItem, DetentionTerms, DocumentableLead, EventCost,
+        LiberalActKind, MemberRole, OrganizationMember, OrganizerDetentionAnswerBasis,
+        OrganizerDetentionAnswerRow, PerceivedThreat, StateAdoptionDecision, StateTreeMemory,
+        StateTreeRecord, DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS,
     };
 
     use super::super::state_tree_turn;
@@ -381,7 +480,7 @@ mod tests {
     fn filed(leads: &[DocumentableLead]) -> CityPdDetentionRecord {
         let mut record = CityPdDetentionRecord::opening(DetentionTerms {
             price: PRICE,
-            support_micros: 40_000_000,
+            support_hourly_micros: 5_000_000,
         });
         record.file = leads
             .iter()
@@ -422,15 +521,54 @@ mod tests {
     }
 
     fn decided(record: &CityPdDetentionRecord) -> Option<PendingDetention> {
+        chosen(record, 2).pending
+    }
+
+    /// City PD's choice at the close of `period`, the tree holding the node that opens the act.
+    fn chosen(record: &CityPdDetentionRecord, period: u64) -> DetentionChoice {
         decide(
             &tree_fixture::config(3529),
             &tree_fixture::open_cases(1),
             &adopting_turn(3529),
             record,
             &SUBJECT,
-            2,
+            period,
         )
         .expect("a decision")
+    }
+
+    /// A roster of the organizer and members 3 and 5 as supporters, each named by `named`.
+    fn roster(named: &[(u8, [u8; 32])]) -> OrganizationRoster {
+        let mut members = BTreeMap::new();
+        for (tail, role) in [
+            (1, MemberRole::Organizer),
+            (3, MemberRole::Supporter),
+            (5, MemberRole::Supporter),
+        ] {
+            let mut row = OrganizationMember::new(ORGANIZATION, [tail; 32], 0, role, 8);
+            row.named_by = named
+                .iter()
+                .filter(|(member, _)| *member == tail)
+                .map(|(_, record)| *record)
+                .collect();
+            members.insert(row.id, row);
+        }
+        OrganizationRoster::new(ORGANIZATION, 16, members).expect("a roster")
+    }
+
+    /// City PD's period `period` resolved with no case and a roster no record names.
+    fn resolve_period(
+        record: &CityPdDetentionRecord,
+        period: u64,
+        meeting: Option<&OrganizerMeetingReceipt>,
+    ) -> Result<CityPdDetentionRecord, CityPdRegisterError> {
+        let roster = roster(&[]);
+        let organization = OrganizationPeriodFile {
+            organization_id: ORGANIZATION,
+            meeting,
+            roster: &roster,
+        };
+        with_seed(|rng| resolve(record, rng, period, &[], Some(&organization)))
     }
 
     fn with_seed<T>(read: impl FnOnce(RngSeedContext<'_>) -> T) -> T {
@@ -466,7 +604,11 @@ mod tests {
             2,
         )
         .expect("a decision");
-        assert_eq!(pending, None, "the root alone does not open the act");
+        assert_eq!(
+            pending,
+            DetentionChoice::default(),
+            "the root alone does not open the act"
+        );
     }
 
     #[test]
@@ -517,7 +659,11 @@ mod tests {
             2,
         )
         .expect("a decision");
-        assert_eq!(pending, None, "no open case documents the organization");
+        assert_eq!(
+            pending,
+            DetentionChoice::default(),
+            "no open case documents the organization"
+        );
     }
 
     #[test]
@@ -544,6 +690,7 @@ mod tests {
                 supported_at: None,
             },
             drawn: 1,
+            outcome_event: None,
         }];
         let pending = decided(&record).expect("member 3 is free");
         assert_eq!(pending.ranking.len(), 1);
@@ -579,21 +726,18 @@ mod tests {
             "a decision resolves only in the period it names"
         );
 
-        let resolved = with_seed(|rng| resolve(&record, rng, 3, None, ORGANIZATION))
-            .expect("City PD's period resolves");
+        let resolved = resolve_period(&record, 3, None).expect("City PD's period resolves");
         assert_eq!(resolved.pending, None);
         assert_eq!(resolved.held, held);
         assert_eq!(resolved.file, record.file);
         // The member stays on the record while held, and leaves it when free.
         let mut current = resolved;
         for period in 4..3 + row.detention.periods {
-            current = with_seed(|rng| resolve(&current, rng, period, None, ORGANIZATION))
-                .expect("a later period");
+            current = resolve_period(&current, period, None).expect("a later period");
             assert_eq!(current.held, held, "still held in period {period}");
         }
         let free =
-            with_seed(|rng| resolve(&current, rng, 3 + row.detention.periods, None, ORGANIZATION))
-                .expect("the release period");
+            resolve_period(&current, 3 + row.detention.periods, None).expect("the release period");
         assert_eq!(free.held.len(), 0);
     }
 
@@ -632,8 +776,7 @@ mod tests {
             ],
             vec![],
         );
-        let next = with_seed(|rng| resolve(&record, rng, 2, Some(&receipt), ORGANIZATION))
-            .expect("City PD's period resolves");
+        let next = resolve_period(&record, 2, Some(&receipt)).expect("City PD's period resolves");
         assert_eq!(
             next.file.len(),
             2,
@@ -643,8 +786,7 @@ mod tests {
         assert_eq!(next.file[1].acquired_period, 2);
         assert_eq!(next.file[1].organization_id, ORGANIZATION);
         assert_eq!(next.known_members(), 2);
-        let unmet = with_seed(|rng| resolve(&record, rng, 2, None, ORGANIZATION))
-            .expect("a period with no meeting");
+        let unmet = resolve_period(&record, 2, None).expect("a period with no meeting");
         assert_eq!(
             unmet.file, record.file,
             "with no lead the file does not grow"
@@ -664,6 +806,7 @@ mod tests {
         record.held = vec![HeldDetention {
             detention: unsupported,
             drawn: 2,
+            outcome_event: None,
         }];
         let answer = |answer, basis| {
             meeting(
@@ -684,20 +827,18 @@ mod tests {
             DetentionAnswer::Absorb,
             OrganizerDetentionAnswerBasis::NotOrdered,
         );
-        let next = with_seed(|rng| resolve(&record, rng, 4, Some(&absorbed), ORGANIZATION))
-            .expect("an absorbed detention");
+        let next = resolve_period(&record, 4, Some(&absorbed)).expect("an absorbed detention");
         assert_eq!(next.held[0].detention, unsupported);
 
         let paid = answer(
             DetentionAnswer::PaySupport,
             OrganizerDetentionAnswerBasis::Ordered,
         );
-        let next = with_seed(|rng| resolve(&record, rng, 4, Some(&paid), ORGANIZATION))
-            .expect("a supported detention");
+        let next = resolve_period(&record, 4, Some(&paid)).expect("a supported detention");
         assert_eq!(next.held[0].detention.supported_at, Some(4));
         assert_eq!(next.held[0].detention.release_period(), Ok(5));
-        let after = with_seed(|rng| resolve(&next, rng, 5, None, ORGANIZATION))
-            .expect("the period it would still have been held in");
+        let after =
+            resolve_period(&next, 5, None).expect("the period it would still have been held in");
         assert!(
             after.held.is_empty(),
             "free in period 5 rather than period 6"
@@ -705,9 +846,134 @@ mod tests {
 
         record.held.clear();
         assert_eq!(
-            with_seed(|rng| resolve(&record, rng, 4, Some(&paid), ORGANIZATION)),
+            resolve_period(&record, 4, Some(&paid)),
             Err(CityPdRegisterError::History),
             "support names a detention City PD holds"
         );
+    }
+
+    /// A case City PD opened in `acquired_period` from the public record `record`.
+    fn captured(record: [u8; 32], acquired_period: u64) -> CityPdCase {
+        CityPdCase {
+            case_id: record,
+            source_id: record,
+            source_kind: CityPdCaseSource::ObservedOrganizerReceipt,
+            observed_period: acquired_period,
+            acquired_period,
+            ..tree_fixture::open_cases(1).remove(0)
+        }
+    }
+
+    #[test]
+    fn a_record_city_pd_captured_documents_each_member_the_roster_shows_it_to_name() {
+        let record = filed(&[]);
+        let supporter = |tail| OrganizationMemberId::derive(ORGANIZATION, [tail; 32]);
+        // Record 7 names member 5; record 8 names member 3, and City PD never captured it;
+        // record 9 it captured, and no member is named by it.
+        let named = roster(&[(5, [7; 32]), (3, [8; 32])]);
+        let cases = [captured([7; 32], 2), captured([9; 32], 2)];
+        let organization = OrganizationPeriodFile {
+            organization_id: ORGANIZATION,
+            meeting: None,
+            roster: &named,
+        };
+        let second = with_seed(|rng| resolve(&record, rng, 2, &cases, Some(&organization)))
+            .expect("City PD's period resolves");
+        assert_eq!(
+            second.records,
+            vec![DocumentedRecord {
+                member: supporter(5),
+                record: [7; 32],
+                organization_id: ORGANIZATION,
+                acquired_period: 2,
+            }],
+            "only a record City PD holds and the roster shows to name a member documents them"
+        );
+        assert_eq!(second.known_members(), 1);
+        babylon_practice_contract::validate_city_pd_detention_record(&second)
+            .expect("the file with a named record is a valid record");
+
+        // City PD captures record 8 a period later; the row it already has keeps its period.
+        let cases = [cases[0].clone(), captured([8; 32], 3), cases[1].clone()];
+        let third = with_seed(|rng| resolve(&second, rng, 3, &cases, Some(&organization)))
+            .expect("City PD's period resolves");
+        let mut expected = vec![
+            DocumentedRecord {
+                member: supporter(3),
+                record: [8; 32],
+                organization_id: ORGANIZATION,
+                acquired_period: 3,
+            },
+            second.records[0],
+        ];
+        expected.sort_by_key(|row| (row.member, row.record));
+        assert_eq!(third.records, expected);
+        let again = with_seed(|rng| resolve(&third, rng, 4, &cases, Some(&organization)))
+            .expect("City PD's period resolves");
+        assert_eq!(again.records, third.records, "a record is filed once");
+        let alone = with_seed(|rng| resolve(&record, rng, 2, &cases, None))
+            .expect("a campaign with no organization");
+        assert_eq!(alone.records.len(), 0);
+    }
+
+    #[test]
+    fn city_pd_watches_a_member_whose_records_still_come_in_and_detains_once_they_stop() {
+        // Member 5 is the best documented: two leads and one captured record of period 2.
+        let mut record = file();
+        record.records = vec![DocumentedRecord {
+            member: OrganizationMemberId::from_bytes(member(5)),
+            record: [7; 32],
+            organization_id: ORGANIZATION,
+            acquired_period: 2,
+        }];
+        for period in 2..2 + DETENTION_WATCH_PERIODS {
+            let choice = chosen(&record, period);
+            assert_eq!(
+                choice.pending, None,
+                "the record is yield in period {period}, so City PD detains no one"
+            );
+            let watch = choice.watch.expect("City PD keeps the watch on its record");
+            assert_eq!(watch.period, period);
+            assert_eq!(
+                watch
+                    .ranking
+                    .iter()
+                    .map(|row| (row.participant_id, row.documented_ties, row.recent_records))
+                    .collect::<Vec<_>>(),
+                vec![(member(5), 3, 1), (member(3), 1, 0)],
+                "the watch keeps each member's yield for the full view"
+            );
+            let mut watching = record.clone();
+            watching.watch = Some(watch);
+            babylon_practice_contract::validate_city_pd_detention_record(&watching)
+                .expect("the watch is one the record's own file makes");
+        }
+        let dry = 2 + DETENTION_WATCH_PERIODS;
+        let choice = chosen(&record, dry);
+        assert_eq!(choice.watch, None);
+        let pending = choice
+            .pending
+            .expect("no record named the member in the last three periods");
+        let CityPdDecision::Detain(intent) = &pending.decision.decision else {
+            panic!("a detention decision");
+        };
+        assert_eq!(intent.target_member_id, member(5));
+        assert_eq!(intent.source_period, dry);
+        assert_eq!(pending.ranking[0].recent_records, 0);
+
+        // A new record in the dry period puts City PD back on watch.
+        record.records.push(DocumentedRecord {
+            member: OrganizationMemberId::from_bytes(member(5)),
+            record: [8; 32],
+            organization_id: ORGANIZATION,
+            acquired_period: dry,
+        });
+        let choice = chosen(&record, dry);
+        assert_eq!(choice.pending, None);
+        assert_eq!(choice.watch.expect("a watch").ranking[0].recent_records, 1);
+        // Resolving the next period clears the watch until City PD chooses again.
+        record.watch = chosen(&record, dry).watch;
+        let next = resolve_period(&record, dry + 1, None).expect("City PD's period resolves");
+        assert_eq!(next.watch, None);
     }
 }

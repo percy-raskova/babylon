@@ -171,7 +171,10 @@ fn alternate_reader_register(foundation: &MaterialRuntimeFoundation) -> Material
     with_county_review(register, foundation, &foundation.catalog)
 }
 
-fn opening_command(config: &OrganizerConfig, choice: OrganizerChoice) -> OrganizerCommand {
+pub(super) fn opening_command(
+    config: &OrganizerConfig,
+    choice: OrganizerChoice,
+) -> OrganizerCommand {
     OrganizerCommand {
         meeting: OrganizerMeetingOrder::default(),
         allocation: OrganizerAllocation::None,
@@ -451,7 +454,7 @@ fn assert_hidden_restore(
     );
 }
 
-fn p1_contact_source(register: &MaterialWorldRegister) -> [u8; 32] {
+pub(super) fn p1_contact_source(register: &MaterialWorldRegister) -> [u8; 32] {
     register
         .public_venue()
         .expect("public venue")

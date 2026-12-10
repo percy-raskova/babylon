@@ -4,10 +4,12 @@
 
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_practice_contract::{
-    CausalEvent, CityPdDecision, DecisionKind, Detention, DetentionTerms, DocumentableLead,
-    DocumentedLead, EventActor, EventCause, EventCost, EventKind, EventPractice, HeldDetention,
-    LiberalActKind, OrganizationMemberId, PeriodEvents, TreeNodeId, DETAIN_KNOWN_ORGANIZERS,
-    DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS,
+    CausalEvent, CityPdDecision, ColdContacts, DecisionKind, Detention, DetentionTerms,
+    DocumentableLead, DocumentedLead, DocumentedRecord, EventActor, EventCause, EventCost,
+    EventKind, EventPractice, HeldDetention, LiberalActKind, MemberRole, OrganizationMember,
+    OrganizationMemberId, OrganizerChoice, OrganizerTimeBindingMode, PeriodEvents, TreeNodeId,
+    DETAIN_KNOWN_ORGANIZERS, DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS,
+    DETENTION_WATCH_PERIODS,
 };
 use babylon_tick::material_world::{CityPdRegister, MaterialWorldRegister};
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -23,7 +25,7 @@ const TERMS: DetentionTerms = DetentionTerms {
         hours: 24,
         money_micros: 576_000_000,
     },
-    support_micros: 40_000_000,
+    support_hourly_micros: 5_000_000,
 };
 
 fn member(foundation: &MaterialRuntimeFoundation, household: u8) -> OrganizationMemberId {
@@ -162,6 +164,7 @@ fn an_opening_register_with_a_detention_in_force_reads_back_and_is_stored() {
             supported_at: None,
         },
         drawn: 1,
+        outcome_event: None,
     };
     pd.detention.as_mut().expect("record").held = vec![held];
     let register = register_with(&foundation, pd.clone());
@@ -277,6 +280,11 @@ fn the_state_adopts_the_node_then_city_pd_detains_and_the_length_is_drawn_at_res
     assert_eq!(outcome.draws[0].value, held.drawn);
     assert!(outcome.writes[0].starts_with("city-pd/detained/"));
     assert!(outcome.writes[0].ends_with(&format!("/{}-periods", held.detention.periods)));
+    assert_eq!(
+        held.outcome_event,
+        Some(outcome.event_id()),
+        "City PD keeps the outcome's identity for the organization's support act to cite"
+    );
     let body = second
         .decisions()
         .iter()
@@ -331,4 +339,275 @@ fn a_replay_of_the_same_campaign_draws_the_same_detention() {
     let (second, second_events) = run("national-city-pd-detention-replay");
     assert_eq!(first, second);
     assert_eq!(first_events, second_events);
+}
+
+/// A household bound to the organizer's campaign other than the organizer's own.
+fn other_household(foundation: &MaterialRuntimeFoundation) -> [u8; 32] {
+    let config = foundation.register.organizer_config().expect("organizer");
+    let organizer = foundation
+        .register
+        .organizer_state()
+        .and_then(|state| state.organization.as_ref())
+        .expect("the national campaign keeps a book")
+        .roster
+        .organizer()
+        .household;
+    let OrganizerTimeBindingMode::Household { bindings } = &config.time_binding else {
+        panic!("the national campaign binds the organizer's time to households");
+    };
+    bindings
+        .iter()
+        .map(|binding| binding.principal_id)
+        .find(|household| *household != organizer)
+        .expect("a partner body lives in another household")
+}
+
+/// Put `household` on the roster of the session's organization as a supporter since the
+/// period just closed, named by `record`, and restore the session on that register.
+///
+/// A book at period 0 is the opening book, so the supporter joins after the first period, as
+/// an invitation would bring it.
+fn join_named_supporter(session: &mut Session, household: [u8; 32], record: [u8; 32]) {
+    let register = session.material().clone();
+    let config = register.organizer_config().expect("organizer").clone();
+    let mut state = register.organizer_state().expect("state").clone();
+    let book = state
+        .organization
+        .as_mut()
+        .expect("the national campaign keeps a book");
+    let mut supporter = OrganizationMember::new(
+        config.controlled_actor_id,
+        household,
+        state.period,
+        MemberRole::Supporter,
+        8,
+    );
+    supporter.named_by = [record].into();
+    book.roster = book
+        .roster
+        .with_member(supporter)
+        .expect("the household joins the roster");
+    book.pending_invitations
+        .retain(|row| row.household != household);
+    let resolver = session.graph_session().stable_resolver().clone();
+    let catalog = session.catalog().clone();
+    let journal = register.organizer_journal().expect("journal").clone();
+    let patched = register
+        .with_organizer_resolved(&catalog, config, state, journal, &resolver)
+        .expect("the organizer with a supporter");
+    let graph = babylon_graph::stable_state::encode_stable_graph_state(
+        session.graph_session().graph(),
+        &resolver,
+    )
+    .expect("the graph");
+    let rows = session
+        .graph_session()
+        .current_material_state_rows()
+        .expect("material rows");
+    let registers = session
+        .graph_session()
+        .world_registers()
+        .expect("registers")
+        .canonical_bytes()
+        .to_vec();
+    session
+        .restore_full_checkpoint(&graph, &rows, &registers, patched)
+        .expect("the session restores on the register with the supporter");
+}
+
+/// Commit one period in which the organizer orders `choice`, and return its events.
+fn advance_ordering(session: &mut Session, choice: Option<OrganizerChoice>) -> PeriodEvents {
+    let commitment = choice.map(|choice| {
+        let config = session.material().organizer_config().expect("organizer");
+        let state = session.material().organizer_state().expect("state");
+        let mut command = fixture::opening_command(config, choice);
+        command.expected_period = state.period;
+        babylon_practice_contract::admit_organizer(config, state, &command)
+            .expect("the order is admitted")
+    });
+    let prepared = session
+        .prepare_advance_with_organizer(
+            &fixture::actions(session, commitment.as_ref()),
+            commitment.as_ref(),
+        )
+        .expect("the period prepares");
+    let events = prepared.events().clone();
+    session
+        .commit_prepared_and_publish(&mut CollectingSink::default(), prepared, |_, _| {
+            Ok::<_, ()>(ReplayCommitDisposition::Committed)
+        })
+        .expect("the period commits");
+    events
+}
+
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one session walks the contact, the capture, the watch, the detention and the cold ties in causal order"
+)]
+fn city_pd_watches_a_member_a_captured_record_names_then_detains_and_the_ties_go_cold() {
+    let foundation = fixture::national_foundation("national-city-pd-watch");
+    let household = other_household(&foundation);
+    let supporter = OrganizationMemberId::derive(
+        foundation
+            .register
+            .organizer_config()
+            .expect("organizer")
+            .controlled_actor_id,
+        household,
+    );
+    let pd = foundation
+        .register
+        .city_pd()
+        .expect("the national campaign opens with City PD")
+        .clone()
+        .with_detention(TERMS);
+    let register = register_with(&foundation, pd);
+    let mut session = fixture::controlled_session(foundation, register, None);
+    // The organizer keeps a public contact going every period: a completed visit closes the
+    // case it visited, and City PD weighs a member only while a case on the organization is open.
+    let contact =
+        |session: &mut Session| advance_ordering(session, Some(OrganizerChoice::Reinforce));
+    let roster_names = |session: &Session| {
+        session
+            .material()
+            .organizer_state()
+            .and_then(|state| state.organization.as_ref())
+            .and_then(|book| book.roster.member(supporter))
+            .expect("the supporter stays on the roster")
+            .named_by
+            .clone()
+    };
+    let record_of = |session: &Session| {
+        session
+            .material()
+            .city_pd()
+            .and_then(|pd| pd.detention.clone())
+            .expect("the detention record")
+    };
+
+    // Period 1: the organizer's contact with the workplace partner completes in public. The
+    // national partner's only body is the organizer's own household, so the record names no
+    // member; a supporter the record names joins the roster here, as a contact with a member
+    // household would leave it.
+    contact(&mut session);
+    let first_record = fixture::p1_contact_source(session.material());
+    assert!(
+        session
+            .material()
+            .organizer_state()
+            .and_then(|state| state.organization.as_ref())
+            .expect("the book")
+            .roster
+            .members()
+            .all(|member| member.named_by.is_empty()),
+        "the contact shows only the organizer's household, so its record names no member"
+    );
+    join_named_supporter(&mut session, household, first_record);
+    assert_eq!(
+        roster_names(&session).into_iter().collect::<Vec<_>>(),
+        vec![first_record],
+        "the public record is in the member's named_by"
+    );
+    let record = record_of(&session);
+    assert!(
+        record.records.is_empty() && record.watch.is_none(),
+        "City PD has not captured the record yet, so its file documents no one"
+    );
+
+    // Period 2: City PD's visit captures the record, so its file documents the member; the
+    // State's documented threat has grown, it adopts the node, and City PD watches.
+    contact(&mut session);
+    let record = record_of(&session);
+    assert_eq!(
+        record.records,
+        vec![DocumentedRecord {
+            member: supporter,
+            record: first_record,
+            organization_id: session
+                .material()
+                .organizer_config()
+                .expect("organizer")
+                .controlled_actor_id,
+            acquired_period: 2,
+        }]
+    );
+    let mut period = 2;
+    while record_of(&session).watch.is_none() && record_of(&session).pending.is_none() {
+        // The State may need a period before it holds the node that opens the act.
+        contact(&mut session);
+        period += 1;
+        assert!(
+            period < 2 + DETENTION_WATCH_PERIODS,
+            "the act opens in time"
+        );
+    }
+    let last_watch = 2 + DETENTION_WATCH_PERIODS - 1;
+    loop {
+        let record = record_of(&session);
+        let watch = record
+            .watch
+            .as_ref()
+            .unwrap_or_else(|| panic!("City PD watches in period {period}: {record:?}"));
+        assert_eq!(record.pending, None, "a watching City PD detains no one");
+        assert_eq!(watch.period, period);
+        assert_eq!(watch.ranking[0].participant_id, supporter.to_bytes());
+        assert_eq!(
+            watch.ranking[0].recent_records, 1,
+            "the record is still yield in period {period}"
+        );
+        if period == last_watch {
+            break;
+        }
+        contact(&mut session);
+        period += 1;
+    }
+
+    // The record is three periods old: nothing new named the member, so City PD detains.
+    contact(&mut session);
+    let record = record_of(&session);
+    assert_eq!(record.watch, None);
+    let pending = record
+        .pending
+        .as_ref()
+        .expect("City PD decides the detention once the member yields nothing");
+    assert_eq!(pending.ranking[0].participant_id, supporter.to_bytes());
+    assert_eq!(pending.ranking[0].recent_records, 0);
+
+    // The detention begins the period after, and the member's ties go cold from that period.
+    let began = last_watch + 2;
+    let events = contact(&mut session);
+    let record = record_of(&session);
+    let [held] = record.held.as_slice() else {
+        panic!("one detention in force: {:?}", record.held);
+    };
+    assert_eq!(held.detention.participant_id, supporter.to_bytes());
+    assert_eq!(held.detention.from_period, began);
+    let outcome = held.outcome_event.expect("the outcome is filed");
+    assert!(events
+        .events()
+        .iter()
+        .any(|event| event.event_id() == outcome && event.kind == EventKind::Outcome));
+    let cold = |session: &Session| {
+        session
+            .material()
+            .organizer_state()
+            .and_then(|state| state.organization.as_ref())
+            .expect("the book")
+            .cold
+            .clone()
+    };
+    let row = ColdContacts {
+        member: supporter,
+        household,
+        from_period: began,
+    };
+    assert_eq!(cold(&session), vec![row]);
+    contact(&mut session);
+    assert_eq!(cold(&session), vec![row], "cold in the second period");
+    contact(&mut session);
+    assert!(
+        cold(&session).is_empty(),
+        "after the third period the ties are open again"
+    );
 }

@@ -890,3 +890,37 @@ fn a_payroll_that_overflows_is_refused_as_arithmetic() {
         Err(CityPdError::Arithmetic)
     );
 }
+
+#[test]
+fn the_recommended_detention_terms_price_a_shift_of_the_force_and_a_period_of_the_member() {
+    use babylon_practice_contract::{
+        DetentionRecordError, DetentionTerms, EventCost, RECOMMENDED_DETENTION_HOURS,
+    };
+
+    let force = config_fixture();
+    assert_eq!(force.hourly_wage_micros, 24_000_000);
+    let terms = DetentionTerms::recommended(&force, 18_000_000).expect("the prices fit");
+    assert_eq!(RECOMMENDED_DETENTION_HOURS, 8);
+    assert_eq!(
+        terms.price,
+        EventCost {
+            hours: 8,
+            money_micros: 192_000_000,
+        },
+        "eight of the force's hours at its 24-dollar wage"
+    );
+    assert_eq!(
+        terms.support_micros(8),
+        Ok(144_000_000),
+        "the hours the member can give in one period at the local wage"
+    );
+    assert_eq!(terms.support_micros(0), Ok(0));
+    assert_eq!(
+        DetentionTerms::recommended(&force, -1),
+        Err(DetentionRecordError::Terms)
+    );
+    assert_eq!(
+        terms.support_micros(u64::MAX),
+        Err(DetentionRecordError::Terms)
+    );
+}

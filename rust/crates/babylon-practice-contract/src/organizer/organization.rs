@@ -19,6 +19,7 @@ use crate::{
     AgendaItem, AgendaItemId, AgendaItemKey, DetentionAgendaItem, DetentionAnswer,
     DocumentableLead, EventId, LiberalAct, LiberalActKind, MeetingChoice, MemberRole,
     MembershipDecision, OrganizationMemberId, OrganizationRoster, SlideRecord, SplitPressure,
+    COLD_CONTACT_PERIODS,
 };
 
 /// Designed: the most agenda items one order may name for struggle.
@@ -72,6 +73,32 @@ pub struct OrganizationBook {
     /// An empty list is not written, so a book with no detention keeps its bytes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub detentions: Vec<DetentionAgendaItem>,
+    /// The detained members whose contacts and agreements are still quiet next period, in
+    /// member order. An empty list is not written, so a book with none keeps its bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cold: Vec<ColdContacts>,
+}
+
+/// The contacts and agreements one detained member carried, quiet since the detention began.
+///
+/// For [`COLD_CONTACT_PERIODS`] periods from `from_period` the organization gets no hours
+/// through `household` for a visit or any other practice, however soon the member is free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ColdContacts {
+    pub member: OrganizationMemberId,
+    /// The member's household, whose hours carry the member's ties.
+    pub household: [u8; 32],
+    /// The first period of the detention.
+    pub from_period: u64,
+}
+
+impl ColdContacts {
+    /// Whether the member's ties are quiet in `period`.
+    #[must_use]
+    pub const fn quiet(&self, period: u64) -> bool {
+        self.from_period <= period && period - self.from_period < COLD_CONTACT_PERIODS
+    }
 }
 
 /// The part of an order that decides the next meeting: the agenda items to struggle over and
@@ -257,6 +284,7 @@ pub(super) fn opening_book(
         agenda: vec![],
         pending_invitations: vec![],
         detentions: vec![],
+        cold: vec![],
     }))
 }
 
@@ -298,6 +326,7 @@ pub(super) fn validate_book_shape(state: &OrganizerState) -> Result<(), Organize
     if book.agenda.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.pending_invitations.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.detentions.len() > super::contract::MAX_ORGANIZER_ROWS
+        || book.cold.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.roster.len() > super::contract::MAX_ORGANIZER_ROWS
     {
         return Err(OrganizerError::SizeLimit);
@@ -370,6 +399,24 @@ fn book_stage(
             return Err(OrganizerError::InvalidState);
         }
         last_member = Some(held.participant_id);
+    }
+    // The book keeps a member's cold ties only while they are quiet in its period or the next.
+    let mut last_cold = None;
+    for row in &book.cold {
+        let quiet = row.quiet(state.period)
+            || state
+                .period
+                .checked_add(1)
+                .is_some_and(|next| row.quiet(next));
+        if !quiet
+            || row.household == [0; 32]
+            || row.member == book.roster.organizer().id
+            || row.member != OrganizationMemberId::derive(book.roster.organization(), row.household)
+            || last_cold.is_some_and(|last| last >= row.member)
+        {
+            return Err(OrganizerError::InvalidState);
+        }
+        last_cold = Some(row.member);
     }
     Ok(())
 }

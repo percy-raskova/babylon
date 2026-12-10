@@ -13,8 +13,8 @@ use std::fmt::Write;
 
 use babylon_material_circuit::{Employer, SiteId, Stoppage, UnitId};
 use babylon_practice_contract::{
-    ActEvents, CausalEvent, DecisionKind, EventCause, EventCost, EventDecision, EventError,
-    EventId, EventKind, OrganizerCommitment, OrganizerOutcome, OrganizerPeriodJournal,
+    ActEvents, CausalEvent, DecisionKind, EarlierEvent, EventCause, EventCost, EventDecision,
+    EventError, EventId, EventKind, OrganizerCommitment, OrganizerOutcome, OrganizerPeriodJournal,
     OrganizerReceipt, PeriodEvents, PeriodEventsError,
 };
 
@@ -70,7 +70,10 @@ pub fn material_period_events(
         let call = strike_called_act(next.organizer_journal(), called)?
             .ok_or(EventError::OutcomeWithoutEventCause)?;
         if called != period {
-            earlier = Some(call);
+            earlier = Some(EarlierEvent {
+                id: call,
+                period: called,
+            });
         }
         for event in pay_fight_events(outcomes, call, period, ordinal)? {
             push(&mut events, &mut ordinal, event)?;

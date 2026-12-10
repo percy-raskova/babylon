@@ -2,8 +2,8 @@
 
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    CausalEvent, DecisionKind, EventActor, EventCause, EventCost, EventDecision, EventError,
-    EventId, EventKind, PeriodEvents, PeriodEventsError,
+    CausalEvent, DecisionKind, EarlierEvent, EventActor, EventCause, EventCost, EventDecision,
+    EventError, EventId, EventKind, PeriodEvents, PeriodEventsError,
 };
 
 const ORDER: [u8; 32] = [9; 32];
@@ -42,6 +42,14 @@ fn outcome(cause: EventId, period: u64, ordinal: u32) -> CausalEvent {
         cost: EventCost::default(),
         period,
         ordinal,
+    }
+}
+
+/// `event` as a period that cites it names it: by identity and period.
+fn recorded(event: &CausalEvent) -> EarlierEvent {
+    EarlierEvent {
+        id: event.event_id(),
+        period: event.period,
     }
 }
 
@@ -211,7 +219,7 @@ fn a_period_may_cite_an_event_an_earlier_period_recorded() {
         ))),
         "a period checked on its own knows no earlier event"
     );
-    let record = PeriodEvents::try_new_citing(6, [called.event_id()], vec![later.clone()], vec![])
+    let record = PeriodEvents::try_new_citing(6, [recorded(&called)], vec![later.clone()], vec![])
         .expect("an outcome of an act an earlier period recorded");
     assert_eq!(
         record.events(),
@@ -226,7 +234,7 @@ fn a_period_may_cite_an_event_an_earlier_period_recorded() {
     let own = act(6, 0);
     let unused = PeriodEvents::try_new_citing(
         6,
-        [called.event_id()],
+        [recorded(&called)],
         vec![own.clone(), outcome(own.event_id(), 6, 1)],
         vec![order_body()],
     )
@@ -236,10 +244,70 @@ fn a_period_may_cite_an_event_an_earlier_period_recorded() {
         "an earlier event no cause names is not kept"
     );
     assert_eq!(
-        PeriodEvents::try_new_citing(6, [act(4, 1).event_id()], vec![later], vec![]),
+        PeriodEvents::try_new_citing(6, [recorded(&act(4, 1))], vec![later], vec![]),
         Err(PeriodEventsError::Event(EventError::UnknownCause(
             called.event_id()
         ))),
         "only the earlier events given may be cited"
+    );
+}
+
+#[test]
+fn an_earlier_cause_must_come_from_an_earlier_period() {
+    let same = act(6, 0);
+    let after = act(7, 0);
+    for cited in [&same, &after] {
+        assert_eq!(
+            PeriodEvents::try_new_citing(
+                6,
+                [recorded(cited)],
+                vec![outcome(cited.event_id(), 6, 1)],
+                vec![]
+            ),
+            Err(PeriodEventsError::EarlierCauseNotEarlier(cited.event_id())),
+            "an event of period {} is not earlier than period 6",
+            cited.period
+        );
+    }
+    assert_eq!(
+        PeriodEvents::try_new_citing(
+            6,
+            [recorded(&after)],
+            vec![same.clone()],
+            vec![order_body()]
+        ),
+        Err(PeriodEventsError::EarlierCauseNotEarlier(after.event_id())),
+        "a later event is refused as earlier even when no cause names it"
+    );
+}
+
+#[test]
+fn an_earlier_cause_may_not_be_one_of_the_periods_own_events() {
+    let own = act(6, 1);
+    // The caller gives the period's own act as recorded in period 5, so the
+    // outcome before it could cite it against the order of the record.
+    let smuggled = EarlierEvent {
+        id: own.event_id(),
+        period: 5,
+    };
+    assert_eq!(
+        PeriodEvents::try_new_citing(
+            6,
+            [smuggled],
+            vec![outcome(own.event_id(), 6, 0), own.clone()],
+            vec![order_body()]
+        ),
+        Err(PeriodEventsError::EarlierCauseInPeriod(own.event_id())),
+        "an outcome may not come before the act of its own period that caused it"
+    );
+    assert_eq!(
+        PeriodEvents::try_new_citing(
+            6,
+            [smuggled],
+            vec![own.clone(), outcome(own.event_id(), 6, 2)],
+            vec![order_body()]
+        ),
+        Err(PeriodEventsError::EarlierCauseInPeriod(own.event_id())),
+        "an event of the period is not an earlier event, whatever the order"
     );
 }

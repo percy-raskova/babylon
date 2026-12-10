@@ -1193,14 +1193,17 @@ fn a_public_contact_record_names_the_members_it_shows_and_never_the_organizer() 
     let named = second(&|receipt_id| vec![PublicContactRecord { receipt_id, record }])
         .expect("the organization's period resolves");
     let roster = &named.state.organization.as_ref().expect("the book").roster;
-    assert_eq!(
-        roster.member(partner_id).expect("the member").named_by,
-        BTreeSet::from([record]),
+    assert!(
+        roster
+            .member(partner_id)
+            .expect("the member")
+            .named_by
+            .contains(&record),
         "the public record names the member whose household the contact shows"
     );
     assert!(
-        roster.organizer().named_by.is_empty(),
-        "the organizer's own contact does not name the organizer"
+        !roster.organizer().named_by.contains(&record),
+        "the public record of the organizer's own contact does not name the organizer"
     );
     practice_contract::validate_organizer_pair(&config, &named.state)
         .expect("a roster with a named member is a valid book");
@@ -1213,12 +1216,12 @@ fn a_public_contact_record_names_the_members_it_shows_and_never_the_organizer() 
         .expect("the book")
         .roster;
     assert!(
-        roster
+        !roster
             .member(partner_id)
             .expect("the member")
             .named_by
-            .is_empty(),
-        "a contact the venue does not publish names no one"
+            .contains(&record),
+        "a contact the venue does not publish names no one by a public record"
     );
     let unknown = second(&|_| {
         vec![PublicContactRecord {

@@ -380,8 +380,12 @@ fn the_city_pd_adapter_writes_state_act_and_outcome_events() {
         case_source_evidence_id: None,
         player_witness_evidence_id: None,
     };
-    let events = practice_contract::city_pd_events(&decision, Some(&receipt), 0, 0)
+    let events = practice_contract::city_pd_events(&decision, Some(&receipt), 0, 1)
         .expect("a matching decision and resolution");
+    assert_eq!(
+        events.act.period, 5,
+        "a resolved act is filed in the resolve period, not the decision's"
+    );
     assert_eq!(
         events.act.actor,
         Some(EventActor::StateApparatus(9)),
@@ -396,13 +400,18 @@ fn the_city_pd_adapter_writes_state_act_and_outcome_events() {
         .outcome
         .clone()
         .expect("a resolution gives an outcome");
+    assert_eq!(
+        (outcome.period, outcome.ordinal),
+        (5, 1),
+        "the outcome follows its act within the resolve period"
+    );
     practice_contract::validate_event_dag(&[events.act, outcome])
         .expect("the act and outcome form a valid record");
 
     let mut other = receipt;
     other.intent_id = [13; 32];
     assert_eq!(
-        practice_contract::city_pd_events(&decision, Some(&other), 0, 0),
+        practice_contract::city_pd_events(&decision, Some(&other), 0, 1),
         Err(EventError::InputMismatch),
         "a resolution of another intent is refused"
     );
@@ -412,6 +421,10 @@ fn the_city_pd_adapter_writes_state_act_and_outcome_events() {
     };
     let events = practice_contract::city_pd_events(&idle, None, 0, 0).expect("a decision alone");
     assert_eq!(events.outcome, None, "no case selected, nothing resolved");
+    assert_eq!(
+        events.act.period, 4,
+        "an unresolved act stays in the decision's period"
+    );
 }
 
 #[test]

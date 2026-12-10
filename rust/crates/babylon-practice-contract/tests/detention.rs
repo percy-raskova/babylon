@@ -6,7 +6,7 @@ use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, Detention, DetentionAgendaItem,
     DetentionAnswer, DetentionDecision, DetentionDraw, DetentionError, DetentionHold,
     DetentionPayment, DocumentedParticipant, EventActor, EventCost, EventLog, EventPractice,
-    DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS,
+    ParticipantStanding, DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS,
 };
 
 const ORGANIZATION: u64 = 41;
@@ -31,14 +31,18 @@ fn case(subject_id: u64, status: CityPdCaseStatus) -> CityPdCase {
     }
 }
 
-const fn participant(
-    participant_id: u64,
-    organization_id: u64,
-    ties: [u64; 3],
-) -> DocumentedParticipant {
+/// A 32-byte member identity whose last byte is `tail`; the rest is zero.
+const fn member(tail: u8) -> [u8; 32] {
+    let mut identity = [0; 32];
+    identity[31] = tail;
+    identity
+}
+
+const fn participant(tail: u8, organization_id: u64, ties: [u64; 3]) -> DocumentedParticipant {
     DocumentedParticipant {
-        participant_id,
+        participant_id: member(tail),
         organization_id,
+        standing: ParticipantStanding::Member,
         contacts: ties[0],
         commitments: ties[1],
         public_activities: ties[2],
@@ -63,6 +67,8 @@ const fn cost(hours: u64, money_micros: i128) -> EventCost {
 }
 
 const PRICE: EventCost = cost(24, 600_000_000);
+/// `member(2)` as the 64 lowercase hex digits an event write names it by.
+const MEMBER_2_HEX: &str = "0000000000000000000000000000000000000000000000000000000000000002";
 
 #[test]
 fn a_detention_targets_only_documented_participants_and_picks_the_best_documented() {
@@ -78,7 +84,7 @@ fn a_detention_targets_only_documented_participants_and_picks_the_best_documente
             .iter()
             .map(|row| (row.participant_id, row.documented_ties))
             .collect::<Vec<_>>(),
-        vec![(2, 5), (5, 5), (3, 3)],
+        vec![(member(2), 5), (member(5), 5), (member(3), 3)],
         "undocumented organizations are left out; equal ties go to the lower identity"
     );
     assert_eq!(target, ranking[0], "PD takes the best-documented");
@@ -129,13 +135,88 @@ fn a_file_naming_one_participant_twice_is_refused() {
     rows.push(participant(3, ORGANIZATION, [0, 0, 0]));
     assert_eq!(
         practice_contract::decide_detention(&[], &rows, PRICE, PRICE),
-        Err(DetentionError::DuplicateParticipant(3))
+        Err(DetentionError::DuplicateParticipant(member(3)))
+    );
+}
+
+#[test]
+fn the_organizer_is_never_ranked_even_when_best_documented() {
+    let cases = [case(ORGANIZATION, CityPdCaseStatus::Open)];
+    let organizer = DocumentedParticipant {
+        standing: ParticipantStanding::Organizer,
+        ..participant(1, ORGANIZATION, [9, 9, 9])
+    };
+    let mut rows = file();
+    rows.push(organizer);
+    let decision =
+        practice_contract::decide_detention(&cases, &rows, cost(100, 1_000_000_000), PRICE)
+            .expect("the file is well formed");
+    let DetentionDecision::Detain { target, ranking } = decision else {
+        panic!("PD detains a member when the organizer is not open to it");
+    };
+    assert!(
+        ranking
+            .iter()
+            .all(|row| row.participant_id != organizer.participant_id),
+        "the organizer has the most ties and the lowest identity, yet is left out"
+    );
+    assert_eq!(
+        target.participant_id,
+        member(2),
+        "PD takes the best-documented member instead"
+    );
+
+    let alone =
+        practice_contract::decide_detention(&cases, &[organizer], cost(100, 1_000_000_000), PRICE)
+            .expect("the file is well formed");
+    assert_eq!(
+        alone,
+        DetentionDecision::Hold {
+            reason: DetentionHold::NoOneDocumented,
+            ranking: vec![],
+        },
+        "an organization of the organizer alone gives PD no one to detain"
+    );
+}
+
+#[test]
+fn identities_tie_break_as_bytes_and_enter_the_digest_whole() {
+    let cases = [case(ORGANIZATION, CityPdCaseStatus::Open)];
+    let mut high = [0; 32];
+    high[0] = 1;
+    let row = |participant_id| DocumentedParticipant {
+        participant_id,
+        ..participant(0, ORGANIZATION, [1, 1, 1])
+    };
+    let available = cost(100, 1_000_000_000);
+    let decide = |rows: &[DocumentedParticipant]| {
+        practice_contract::decide_detention(&cases, rows, available, PRICE)
+            .expect("the file is well formed")
+    };
+    let decision = decide(&[row(high), row(member(255))]);
+    assert_eq!(
+        decision
+            .ranking()
+            .iter()
+            .map(|ranked| ranked.participant_id)
+            .collect::<Vec<_>>(),
+        vec![member(255), high],
+        "the first byte is the most significant in a tie"
+    );
+    assert_ne!(
+        practice_contract::detention_decision_digest(&decide(&[row(high)]), available, PRICE),
+        practice_contract::detention_decision_digest(
+            &decide(&[row(member(255))]),
+            available,
+            PRICE
+        ),
+        "the digest covers all 32 bytes of the identity"
     );
 }
 
 fn detention(periods: u64) -> Detention {
     Detention {
-        participant_id: 2,
+        participant_id: member(2),
         organization_id: ORGANIZATION,
         from_period: 10,
         periods,
@@ -206,12 +287,12 @@ fn support_shortens_a_detention_by_one_period_but_not_before_the_meeting() {
 fn lengths(session: &str, seed: i64) -> Vec<u64> {
     let session = ReplaySessionId::try_from(session).expect("a session name");
     (0..60)
-        .map(|participant| {
+        .map(|tail| {
             practice_contract::draw_detention_length(
                 &session,
                 ReplaySeed::new(seed),
                 10,
-                participant,
+                member(tail),
             )
             .expect("the identity keys a stream")
             .periods
@@ -265,7 +346,11 @@ fn a_detention_and_its_support_are_events_with_their_causes() {
     assert_eq!(events.act.cost, PRICE);
     let outcome = events.outcome.expect("a detention has an outcome");
     assert_eq!(outcome.draws[0].slot, DETENTION_LENGTH_SLOT);
-    assert_eq!(outcome.writes, vec!["city-pd/detained/2/2-periods"]);
+    assert_eq!(
+        outcome.writes,
+        vec![format!("city-pd/detained/{MEMBER_2_HEX}/2-periods")],
+        "the write names the participant in lowercase hex"
+    );
 
     let mut log = EventLog::new();
     log.append(events.act).expect("the act is valid");
@@ -283,6 +368,10 @@ fn a_detention_and_its_support_are_events_with_their_causes() {
         practice_contract::support_event(&item, DetentionAnswer::PaySupport, outcome_id, 0)
             .expect("paying support is an act");
     assert_eq!(support.actor, Some(EventActor::Organization(ORGANIZATION)));
+    assert_eq!(
+        support.writes,
+        vec![format!("organization/support-paid/{MEMBER_2_HEX}")]
+    );
     log.append(support)
         .expect("the support follows the detention in the record");
 

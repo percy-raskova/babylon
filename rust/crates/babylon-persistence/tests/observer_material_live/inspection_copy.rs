@@ -42,6 +42,7 @@ fn predecessor_inspection_copies_only_the_named_campaign_without_adopting_its_da
     let mut source = from.writer.connect(NoTls).expect("disposable source");
     let raw = markers(&mut source, campaign);
     assert_eq!(raw.len(), 2);
+    check_predecessor_event_store_tables(&from, &mut source, campaign, &raw);
     check_predecessor_wear_receipt_bound(&from, &mut source, campaign, &raw);
     check_predecessor_membership_values(&from, &mut source, campaign, &raw);
     check_predecessor_labor_indexes(&from, &mut source, campaign, &raw);
@@ -84,8 +85,39 @@ fn predecessor_inspection_copies_only_the_named_campaign_without_adopting_its_da
     );
 }
 
+/// The layout before the causal event store lacks its two tables and their observer views.
+fn check_predecessor_event_store_tables(
+    source_db: &DisposableTarget,
+    source: &mut Client,
+    campaign: CampaignId,
+    expected: &[Vec<u8>],
+) {
+    let marker = "054466c710ca4a34b98c33b3b677ceed72e622775d612753a916cc58fb95b942";
+    source
+        .batch_execute(
+            "DROP VIEW public.v_observer_causal_event_v1, public.v_observer_event_decision_v1;
+            DROP TABLE babylon_state.causal_event_v1, babylon_state.event_decision_v1",
+        )
+        .expect("restore the layout before the causal event store in the private source");
+    source
+        .execute(
+            "UPDATE babylon_meta.current_schema SET schema_sha256=decode($1,'hex')",
+            &[&marker],
+        )
+        .expect("restore the marker before the causal event store");
+    let target = DisposableTarget::create();
+    let report = inspection_copy::copy_campaign(&source_db.writer, &target.writer, campaign)
+        .expect("copy original committed rows from the layout before the causal event store");
+    assert_eq!(report.source_schema, marker);
+    assert_eq!(report.committed_periods, 2);
+    let mut copied = target.writer.connect(NoTls).expect("copied campaign");
+    assert_eq!(markers(&mut copied, campaign), expected);
+    assert_eq!(markers(source, campaign), expected);
+}
+
 /// The layout before every installed cohort's wear receipts were stored differs only in the
-/// bound on the stored receipt package; its rows are valid under both bounds.
+/// bound on the stored receipt package; its rows are valid under both bounds. The source reaches
+/// it from the layout before the causal event store, which the step above restored.
 fn check_predecessor_wear_receipt_bound(
     source_db: &DisposableTarget,
     source: &mut Client,

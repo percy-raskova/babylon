@@ -1,6 +1,7 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::{envelope, observer_actions, open, runtime_checkpoint, MaterialComponentIdentity};
+use crate::causal_events::CausalEventError;
 use crate::organizer_runtime::OrganizerBodyAttribution;
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_practice_contract::OrganizerPeriodJournal;
@@ -188,6 +189,8 @@ pub enum MaterialRuntimeError {
     Bounds,
     OrganizerStorage,
     OrganizerObserverProjectionRefused,
+    /// The period's causal events or decision bodies could not be stored.
+    CausalEvents(CausalEventError),
     MichiganEconomy(MichiganEconomyError),
     MichiganMaterial(MichiganMaterialError),
 }
@@ -997,6 +1000,14 @@ impl DurableMaterialRuntime {
                 return Err(MaterialRuntimeError::TailConflict);
             }
         }
+        crate::causal_events::insert_period_events(
+            &mut tx,
+            self.campaign,
+            tick_sql,
+            identity.tick_content_hash().as_bytes(),
+            candidate.events(),
+        )
+        .map_err(MaterialRuntimeError::CausalEvents)?;
         detail.publication.organizer = organizer_started.elapsed();
         let catalog_started = Instant::now();
         crate::metadata::advance_campaign_catalog_tick(

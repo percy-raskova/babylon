@@ -142,8 +142,9 @@ pub struct OrganizerStrikeTerms {
     pub unit_id: [u8; 32],
 }
 
-/// Designed (PF10, call 11): the most steps of pay the organization may ask with one call. A union asks for one.
-pub const ORGANIZER_MAX_ASKED_STEPS: u16 = 3;
+/// Designed (PF10, call 11; the Director's ruling of 2026-12-09): the most steps of pay the organization may ask
+/// with one call. Eight steps are 20% at the national 250 basis points a step. A union asks for one.
+pub const ORGANIZER_MAX_ASKED_STEPS: u16 = 8;
 
 /// The organization's own record of a call standing at its workplace (PF10): what is asked, in steps of pay, and
 /// the period the call was put. The call itself carries no figure (ADR234).
@@ -154,11 +155,24 @@ pub struct OrganizerStrikeCall {
     pub called_period: u64,
 }
 
+/// What the organization's own households are paid at its workplace as a period opens (PF3, PF10): the rate of an
+/// hour there and their people's hours there in the period. A step of pay is a share of the rate, so what a call
+/// asks is money on these hours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStrikePay {
+    pub rate_micros_per_hour: u64,
+    pub member_hours: u64,
+}
+
 /// What the organizer sees of the call at its workplace: the campaign offers one, and the call standing, if any.
+/// The practice contract holds no money, so `pay` is absent until the world that weighs the fight discloses it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerStrikeNotice {
     pub call: Option<OrganizerStrikeCall>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pay: Option<OrganizerStrikePay>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

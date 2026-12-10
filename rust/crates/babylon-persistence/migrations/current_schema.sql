@@ -1182,6 +1182,33 @@ REVOKE ALL ON babylon_state.organizer_command_v1, babylon_state.organizer_subjec
     babylon_state.organizer_observation_v1, babylon_state.organizer_receipt_v1,
     babylon_state.organizer_encounter_v1 FROM PUBLIC;
 
+-- One committed period's causal events (ADR340) in append order. event_json keeps the
+-- event's canonical JSON exactly: event_id is its digest under babylon.causal-event.v1,
+-- and the reader recomputes it. The marker transaction writes every row.
+CREATE TABLE babylon_state.causal_event_v1 (
+    campaign_id UUID NOT NULL REFERENCES babylon_state.campaign(campaign_id) ON DELETE CASCADE,
+    resolve_tick BIGINT NOT NULL CHECK (resolve_tick >= 1),
+    ordinal BIGINT NOT NULL CHECK (ordinal BETWEEN 0 AND 4294967295),
+    event_id BYTEA NOT NULL CHECK (octet_length(event_id)=32),
+    tick_content_hash BYTEA NOT NULL CHECK (octet_length(tick_content_hash)=32),
+    event_json BYTEA NOT NULL CHECK (octet_length(event_json) BETWEEN 2 AND 65536),
+    PRIMARY KEY (campaign_id,resolve_tick,ordinal),
+    UNIQUE (campaign_id,event_id),
+    FOREIGN KEY (campaign_id,resolve_tick) REFERENCES babylon_state.tick_commit(campaign_id,resolve_tick) DEFERRABLE INITIALLY DEFERRED
+);
+-- The body of each decision a causal event's cause names, by its digest, first stored
+-- by the period whose event named it.
+CREATE TABLE babylon_state.event_decision_v1 (
+    campaign_id UUID NOT NULL REFERENCES babylon_state.campaign(campaign_id) ON DELETE CASCADE,
+    decision_digest BYTEA NOT NULL CHECK (octet_length(decision_digest)=32),
+    resolve_tick BIGINT NOT NULL CHECK (resolve_tick >= 1),
+    decision_kind TEXT NOT NULL CHECK (decision_kind ~ '^[a-z][a-z_]{0,62}$'),
+    body_json BYTEA NOT NULL CHECK (octet_length(body_json) BETWEEN 1 AND 1048576),
+    PRIMARY KEY (campaign_id,decision_digest),
+    FOREIGN KEY (campaign_id,resolve_tick) REFERENCES babylon_state.tick_commit(campaign_id,resolve_tick) DEFERRABLE INITIALLY DEFERRED
+);
+REVOKE ALL ON babylon_state.causal_event_v1, babylon_state.event_decision_v1 FROM PUBLIC;
+
 REVOKE ALL ON FUNCTION babylon_state.lock_tick_event_marker_v2() FROM PUBLIC;
 REVOKE ALL ON FUNCTION babylon_state.guard_tick_event_v2_history() FROM PUBLIC;
 

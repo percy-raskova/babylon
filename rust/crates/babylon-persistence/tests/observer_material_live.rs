@@ -3,6 +3,9 @@
 // Every deliberate metadata fault in these tests is confined to DisposableTarget's
 // freshly created clone. Neither the template nor an existing user campaign is altered.
 
+#[path = "observer_material_live/causal_events.rs"]
+mod causal_events;
+
 #[path = "observer_material_live/inspection_copy.rs"]
 mod inspection_copy;
 

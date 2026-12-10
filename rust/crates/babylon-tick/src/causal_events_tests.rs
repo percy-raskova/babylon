@@ -46,6 +46,7 @@ fn decision(site_id: SiteId, household: u8, stoppage: Stoppage) -> HouseholdDeci
         unit_id: unit(),
         stoppage,
         cost_within_year: money(0),
+        fund_pay: money(0),
         year_of_ask: money(3),
     }
 }

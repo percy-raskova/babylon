@@ -1017,6 +1017,7 @@ fn tick_receipts(period: u64, transition: &mut MaterialCircuitTransition) -> Mat
         adjustments: transition.adjustments.clone(),
         withheld: Vec::new(),
         rates: Vec::new(),
+        fund_payments: Vec::new(),
     }
 }
 

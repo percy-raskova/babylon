@@ -48,6 +48,7 @@ pub mod visual_assets;
 pub mod wiki;
 
 pub mod campaign_browser;
+pub(crate) mod class_graph;
 pub mod classes;
 pub mod observer_audio;
 pub mod observer_history;

@@ -363,6 +363,9 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   (UI-04), and the map's camera is off in the workspace. The class values show only in the
   full view. The known-only view reaches the workspace, and the feedback line names the
   refusal (UI-09). Its word in the control protocol's `primary_view` is `"Classes"`.
+  The read is `src/class_graph/read.rs`. The resource `ClassGraphReading` holds the key of
+  one committed observation of the county, and the graph or the named refusal. The read runs
+  only in the workspace and in the full view, and the reading empties when either ends.
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose

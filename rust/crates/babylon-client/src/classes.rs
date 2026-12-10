@@ -6,6 +6,7 @@
 use bevy::camera::visibility::RenderLayers;
 use bevy::prelude::*;
 
+use crate::class_graph;
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::{Navigate, Navigation, NavigationSet, Perspective, Reach, Workspace};
 use crate::observer_focus::ObserverKeyboardClaim;
@@ -48,6 +49,7 @@ impl Plugin for ClassesPlugin {
                     .before(NavigationSet::AfterInstall),
             )
             .add_systems(Update, show_scene.in_set(ObserverSet::Paint));
+        class_graph::read::install(app);
     }
 }
 

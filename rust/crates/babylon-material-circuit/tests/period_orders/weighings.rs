@@ -7,9 +7,9 @@ use babylon_circuit_worlds::{ids, Kind, Place, Workplace};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     self as engine, AccountId, CircuitAccounting, Employer, FundPaymentReceipt, HistoricalCostBook,
-    MonetaryBook, MoneyLocation, OrderReceipt, PayFightBook, PayFightError, PayFightReading,
-    PayFightWeighings, PeriodOrders, Stoppage, StrikeCall, StrikeFund, UnitId, Weighed,
-    WithheldReceipt,
+    MaterialCircuitState, MonetaryBook, MoneyLocation, OrderReceipt, OrganizationAccountId,
+    PayFightBook, PayFightError, PayFightReading, PayFightWeighings, PeriodOrders, Stoppage,
+    StrikeCall, StrikeFund, UnitId, Weighed, WithheldReceipt,
 };
 use std::collections::BTreeSet;
 
@@ -393,7 +393,7 @@ fn owners_paid_nothing_never_give_way_and_the_people_go_back_when_it_is_no_longe
 }
 
 /// The cash and reserves of every account of a state.
-fn total_money(state: &engine::MaterialCircuitState) -> Currency {
+fn total_money(state: &MaterialCircuitState) -> Currency {
     let CircuitAccounting::Monetary(economy) = &state.accounting else {
         panic!("the world holds money");
     };
@@ -584,7 +584,7 @@ fn a_fund_with_no_call_or_no_account_is_refused() {
         "a fund pays only where its call stands"
     );
     let unknown = StrikeFund {
-        organization: engine::OrganizationAccountId::from_bytes([41; 32]),
+        organization: OrganizationAccountId::from_bytes([41; 32]),
         ..fund(SHOP_A)
     };
     assert_eq!(

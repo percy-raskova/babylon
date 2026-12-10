@@ -133,19 +133,12 @@ pub fn strike_calls(config: &OrganizerConfig, state: &OrganizerState) -> Vec<Str
     }
 }
 
-/// The fund behind the organization's standing call (PF3, PF10): the account its collections fill, paying strike
-/// pay to its member households, the households whose people give their hours to the organization itself. None
-/// where no call stands, the organization has no account of its own, or none of its people is bound to a
-/// household.
+/// The organization's member households (PF3, PF10): the households whose people give their hours to the
+/// organization itself, whether or not a call stands. None where its people are bound to no household.
 #[must_use]
-pub fn strike_funds(config: &OrganizerConfig, state: &OrganizerState) -> Vec<StrikeFund> {
-    let (Some(terms), Some(_), Some(collection)) =
-        (config.strike, state.strike_call, &config.collection)
-    else {
-        return Vec::new();
-    };
+pub fn strike_members(config: &OrganizerConfig) -> BTreeSet<FinalDemandPrincipalId> {
     let OrganizerTimeBindingMode::Household { bindings } = &config.time_binding else {
-        return Vec::new();
+        return BTreeSet::new();
     };
     let own: BTreeSet<u64> = config
         .participants
@@ -158,11 +151,24 @@ pub fn strike_funds(config: &OrganizerConfig, state: &OrganizerState) -> Vec<Str
         })
         .map(|participant| participant.contributor_id)
         .collect();
-    let members: BTreeSet<FinalDemandPrincipalId> = bindings
+    bindings
         .iter()
         .filter(|binding| own.contains(&binding.contributor_id))
         .map(|binding| FinalDemandPrincipalId::from_bytes(binding.principal_id))
-        .collect();
+        .collect()
+}
+
+/// The fund behind the organization's standing call (PF3, PF10): the account its collections fill, paying strike
+/// pay to its member households (`strike_members`). None where no call stands, the organization has no account
+/// of its own, or none of its people is bound to a household.
+#[must_use]
+pub fn strike_funds(config: &OrganizerConfig, state: &OrganizerState) -> Vec<StrikeFund> {
+    let (Some(terms), Some(_), Some(collection)) =
+        (config.strike, state.strike_call, &config.collection)
+    else {
+        return Vec::new();
+    };
+    let members = strike_members(config);
     if members.is_empty() {
         return Vec::new();
     }

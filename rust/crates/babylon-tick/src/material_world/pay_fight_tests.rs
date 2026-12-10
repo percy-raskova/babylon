@@ -168,6 +168,11 @@ fn the_organizations_own_account_is_the_fund_of_its_standing_call_and_pays_its_o
         pay_fight::strike_funds(&config, &state).is_empty(),
         "no call stands, so no fund pays"
     );
+    assert_eq!(
+        pay_fight::strike_members(&config),
+        BTreeSet::from([FinalDemandPrincipalId::from_bytes([21; 32])]),
+        "its members are its own households, whether or not a call stands"
+    );
     state.strike_call = Some(OrganizerStrikeCall {
         asked_steps: 2,
         called_period: 4,

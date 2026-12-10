@@ -6,12 +6,14 @@
 
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    DistributionReceipt, GaveWay, HouseholdDecision, MaterialCircuitState,
-    MaterialCircuitTransition, MemberLaborUseReceipt, OrderReceipt, PayFightBook, PayFightReading,
-    PayFightWeighings, PeriodOrders, RateOrder, SiteId, StaffingMemberId, StrikeCall, UnitId,
+    DistributionReceipt, FinalDemandPrincipalId, FundPaymentOrder, FundPaymentReceipt, GaveWay,
+    HouseholdDecision, MaterialCircuitState, MaterialCircuitTransition, MemberLaborUseReceipt,
+    OrderReceipt, OrganizationAccountId, PayFightBook, PayFightReading, PayFightWeighings,
+    PeriodOrders, RateOrder, SiteId, StaffingMemberId, StrikeCall, StrikeFund, UnitId,
     WithheldOrder, WithheldReceipt,
 };
-use babylon_practice_contract::{OrganizerConfig, OrganizerState};
+use babylon_practice_contract::{OrganizerConfig, OrganizerState, OrganizerTimeBindingMode};
+use std::collections::BTreeSet;
 
 use super::MaterialWorldError;
 
@@ -36,7 +38,8 @@ impl PayFightRegister {
     /// A section from a book and the next period's orders.
     ///
     /// # Errors
-    /// `Wire` for orders other than the weighings write (rates and hours withheld, each in key order and once).
+    /// `Wire` for orders other than the weighings write (rates, hours withheld and payments from a fund, each in
+    /// key order and once).
     pub fn try_new(
         book: PayFightBook,
         orders: Option<PeriodOrders>,
@@ -88,6 +91,7 @@ pub(super) struct PayFightReceipts {
     distributions: Vec<DistributionReceipt>,
     member_labor_use: Vec<MemberLaborUseReceipt>,
     withheld: Vec<WithheldReceipt>,
+    fund_payments: Vec<FundPaymentReceipt>,
 }
 
 impl PayFightReceipts {
@@ -100,6 +104,14 @@ impl PayFightReceipts {
                 .iter()
                 .filter_map(|row| match row {
                     OrderReceipt::Withheld(withheld) => Some(*withheld),
+                    _ => None,
+                })
+                .collect(),
+            fund_payments: transition
+                .orders
+                .iter()
+                .filter_map(|row| match row {
+                    OrderReceipt::FundPayment(payment) => Some(*payment),
                     _ => None,
                 })
                 .collect(),
@@ -121,6 +133,53 @@ pub fn strike_calls(config: &OrganizerConfig, state: &OrganizerState) -> Vec<Str
     }
 }
 
+/// The organization's member households (PF3, PF10): the households whose people give their hours to the
+/// organization itself, whether or not a call stands. None where its people are bound to no household.
+#[must_use]
+pub fn strike_members(config: &OrganizerConfig) -> BTreeSet<FinalDemandPrincipalId> {
+    let OrganizerTimeBindingMode::Household { bindings } = &config.time_binding else {
+        return BTreeSet::new();
+    };
+    let own: BTreeSet<u64> = config
+        .participants
+        .iter()
+        .filter(|participant| {
+            participant
+                .commitments
+                .iter()
+                .any(|commitment| commitment.actor_id == config.controlled_actor_id)
+        })
+        .map(|participant| participant.contributor_id)
+        .collect();
+    bindings
+        .iter()
+        .filter(|binding| own.contains(&binding.contributor_id))
+        .map(|binding| FinalDemandPrincipalId::from_bytes(binding.principal_id))
+        .collect()
+}
+
+/// The fund behind the organization's standing call (PF3, PF10): the account its collections fill, paying strike
+/// pay to its member households (`strike_members`). None where no call stands, the organization has no account
+/// of its own, or none of its people is bound to a household.
+#[must_use]
+pub fn strike_funds(config: &OrganizerConfig, state: &OrganizerState) -> Vec<StrikeFund> {
+    let (Some(terms), Some(_), Some(collection)) =
+        (config.strike, state.strike_call, &config.collection)
+    else {
+        return Vec::new();
+    };
+    let members = strike_members(config);
+    if members.is_empty() {
+        return Vec::new();
+    }
+    vec![StrikeFund {
+        site_id: SiteId::from_bytes(terms.site_id),
+        unit_id: UnitId::from_bytes(terms.unit_id),
+        organization: OrganizationAccountId::from_bytes(collection.organization_account_id),
+        members,
+    }]
+}
+
 /// End the organization's call where its employer gave way at this close (PF11): what was asked is won, and a call
 /// still standing would put a new ask on the new rate. Returns the call it ended.
 pub(super) fn end_won_call(
@@ -139,14 +198,16 @@ pub(super) fn end_won_call(
     won
 }
 
-/// The weighings of one close (PF7, then PF5) from the section as the period opened: the section after them,
-/// each employer that gave way and each household's decision.
+/// The weighings of one close (PF7, then PF5) from the section as the period opened, with the fund that pays
+/// strike pay behind each call that has one: the section after them, each employer that gave way and each
+/// household's decision.
 pub(super) fn weigh(
     opening: &PayFightRegister,
     closed_period: u64,
     state: &MaterialCircuitState,
     receipts: &PayFightReceipts,
     calls: &[StrikeCall],
+    funds: &[StrikeFund],
 ) -> Result<(PayFightRegister, PayFightOutcomes), MaterialWorldError> {
     let reading = PayFightReading {
         period: closed_period,
@@ -154,12 +215,14 @@ pub(super) fn weigh(
         distributions: &receipts.distributions,
         member_labor_use: &receipts.member_labor_use,
         withheld: &receipts.withheld,
+        fund_payments: &receipts.fund_payments,
     };
     let weighed = babylon_material_circuit::weigh_pay_fight(
         &opening.book,
         PayFightWeighings::On,
         &reading,
         calls,
+        funds,
     )
     .map_err(MaterialWorldError::PayFight)?;
     Ok((
@@ -173,13 +236,15 @@ pub(super) fn weigh(
     ))
 }
 
-/// The weighings write rates and hours withheld, each list in key order with no key twice.
+/// The weighings write rates, hours withheld and payments from a fund, each list in key order with no key twice.
 fn validate_orders(orders: &PeriodOrders) -> Result<(), MaterialWorldError> {
     let only_ours = orders.above_rolls.is_empty()
         && orders.floors.is_empty()
         && orders.moves.is_empty()
-        && orders.fund_payments.is_empty()
         && orders.wage_shares.is_empty();
+    let payments_ordered = orders.fund_payments.windows(2).all(|pair| {
+        (pair[0].organization, pair[0].household) < (pair[1].organization, pair[1].household)
+    });
     let rates_ordered = orders
         .rates
         .windows(2)
@@ -188,15 +253,16 @@ fn validate_orders(orders: &PeriodOrders) -> Result<(), MaterialWorldError> {
         .withheld
         .windows(2)
         .all(|pair| pair[0].member_id < pair[1].member_id);
-    if only_ours && rates_ordered && withheld_ordered {
+    if only_ours && rates_ordered && withheld_ordered && payments_ordered {
         Ok(())
     } else {
         Err(MaterialWorldError::Wire)
     }
 }
 
-/// The section's frame: its domain, the book's canonical bytes, then the next period's orders when present. The
-/// orders are for the period after `completed_tick`.
+/// The section's frame: its domain, the book's canonical bytes, then the next period's orders when present: the
+/// rates, the hours withheld and the payments from a fund, each list behind its count. The orders are for the
+/// period after `completed_tick`.
 pub(super) fn encode(
     register: &PayFightRegister,
     completed_tick: u64,
@@ -228,6 +294,12 @@ pub(super) fn encode(
     for withheld in &orders.withheld {
         out.extend_from_slice(&withheld.member_id.as_bytes());
         out.extend_from_slice(&withheld.share_bps.to_be_bytes());
+    }
+    put_count(&mut out, orders.fund_payments.len())?;
+    for payment in &orders.fund_payments {
+        out.extend_from_slice(&payment.organization.as_bytes());
+        out.extend_from_slice(&payment.household.as_bytes());
+        out.extend_from_slice(&payment.amount.micro_units().to_be_bytes());
     }
     Ok(out)
 }
@@ -267,9 +339,18 @@ pub(super) fn decode(
                     share_bps: u16::from_be_bytes(reader.take()?),
                 });
             }
+            let mut fund_payments = Vec::new();
+            for _ in 0..reader.count(80)? {
+                fund_payments.push(FundPaymentOrder {
+                    organization: OrganizationAccountId::from_bytes(reader.id()?),
+                    household: FinalDemandPrincipalId::from_bytes(reader.id()?),
+                    amount: Currency::from_micro_units(i128::from_be_bytes(reader.take()?)),
+                });
+            }
             Some(PeriodOrders {
                 rates,
                 withheld,
+                fund_payments,
                 ..PeriodOrders::none(period)
             })
         }

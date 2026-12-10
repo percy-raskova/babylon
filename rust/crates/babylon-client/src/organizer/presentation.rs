@@ -1,4 +1,5 @@
 //! Text projections over granted organizer records, never material ledger truth.
+use babylon_kernel::currency::Currency;
 use babylon_persistence::runtime_session::OrganizerAidFoodPreview;
 
 use babylon_persistence::runtime_session::OrganizerAllocation;
@@ -33,6 +34,10 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::Hold => "Keep current routine",
         OrganizerChoice::PauseStanding => "Pause neighborhood work",
         OrganizerChoice::ResumeStanding => "Resume neighborhood work",
+        // The calls the workspace offers state their ask in their names, at the national step of pay.
+        OrganizerChoice::CallStrike { asked_steps: 1 } => "Call a stoppage · ask 2.5%",
+        OrganizerChoice::CallStrike { asked_steps: 4 } => "Call a stoppage · ask 10%",
+        OrganizerChoice::CallStrike { asked_steps: 8 } => "Call a stoppage · ask 20%",
         OrganizerChoice::CallStrike { .. } => "Call a stoppage",
         OrganizerChoice::WithdrawStrike => "Withdraw the call",
     }
@@ -373,6 +378,73 @@ pub(super) fn client_approach(
     )
 }
 
+/// What a call asks as a share of the rate: its steps at the national step of pay, in percent.
+fn asked_percent(asked_steps: u16) -> String {
+    let basis_points = i128::from(asked_steps) * babylon_material_circuit::NATIONAL_PAY_STEP_BPS;
+    let (whole, hundredths) = (basis_points / 100, basis_points % 100);
+    if hundredths == 0 {
+        return format!("{whole}%");
+    }
+    let hundredths = format!("{hundredths:02}");
+    format!("{whole}.{}%", hundredths.trim_end_matches('0'))
+}
+
+/// What a call asks, on its card: the share of the rate, its steps and, where the world discloses what the
+/// organization's own households are paid at the workplace, the money it is to them a period. A step is counted
+/// as the weighings count it (ADR323 PF10).
+fn asked(view: &OrganizerView, asked_steps: u16) -> String {
+    let steps = if asked_steps == 1 { "step" } else { "steps" };
+    let share = format!(
+        "Asked: {} above the rate ({asked_steps} {steps} of pay)",
+        asked_percent(asked_steps)
+    );
+    let more = view.strike.and_then(|notice| notice.pay).and_then(|pay| {
+        let rate = Currency::from_micro_units(i128::from(pay.rate_micros_per_hour));
+        babylon_material_circuit::national_pay_step(rate)
+            .ok()?
+            .micro_units()
+            .checked_mul(i128::from(asked_steps))?
+            .checked_mul(i128::from(pay.member_hours))
+    });
+    match more {
+        Some(micros) => format!(
+            "{share} · {} more a period for your own households",
+            crate::human_numbers::currency_to_cent(micros)
+        ),
+        None => share,
+    }
+}
+
+/// The strike fund on the strike's own cards (ADR323 PF3): the organization's money as the period opens, what it
+/// does for a call and, where the world discloses it, the pay a period out costs the organization's own
+/// households. Nothing where the organization's account is not read.
+fn strike_fund(client: &OrganizerClient, view: &OrganizerView, choice: OrganizerChoice) -> String {
+    let Some(terms) = client.collection_preview() else {
+        return String::new();
+    };
+    let fund = crate::human_numbers::currency(terms.organization_cash_micros);
+    let pays = if terms.organization_cash_micros <= 0 {
+        "nobody is paid to stop"
+    } else if choice == OrganizerChoice::WithdrawStrike {
+        "strike pay goes each period to your own households who are out"
+    } else {
+        "pays your own households the pay they give up while it lasts"
+    };
+    let given_up = view
+        .strike
+        .and_then(|notice| notice.pay)
+        .and_then(|pay| {
+            i128::from(pay.rate_micros_per_hour).checked_mul(i128::from(pay.member_hours))
+        })
+        .map_or_else(String::new, |micros| {
+            format!(
+                " · they give up {} a period out",
+                crate::human_numbers::currency_to_cent(micros)
+            )
+        });
+    format!("\nStrike fund: {fund} currency · {pays}{given_up}")
+}
+
 fn approach_terms(
     client: &OrganizerClient,
     view: &OrganizerView,
@@ -380,6 +452,16 @@ fn approach_terms(
 ) -> String {
     if choice == OrganizerChoice::Collect {
         return collection_detail(client, view);
+    }
+    if matches!(
+        choice,
+        OrganizerChoice::CallStrike { .. } | OrganizerChoice::WithdrawStrike
+    ) {
+        return format!(
+            "{}{}",
+            approach(view, choice),
+            strike_fund(client, view, choice)
+        );
     }
     if !matches!(
         choice,
@@ -735,7 +817,7 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         }
         OrganizerChoice::PauseStanding => format!("{hours} organizer-hours\nStop the saved neighborhood routine\nStays paused until explicitly resumed\nResolves period {resolves}"),
         OrganizerChoice::ResumeStanding => format!("{hours} organizer-hours · neighborhood group\nAuthorize and attempt the saved routine\nContinues afterward while eligible\nResolves period {resolves} · partner decides"),
-        OrganizerChoice::CallStrike { asked_steps } => format!("{hours} organizer-hours\nTarget: {} · everyone who works there\nAsked: {asked_steps} {} of pay above the rate\nEach household decides whether to stop; the call stands until withdrawn or won\n{displacement}\nResolves period {resolves}", view.workplace_label, if asked_steps == 1 { "step" } else { "steps" }),
+        OrganizerChoice::CallStrike { asked_steps } => format!("{hours} organizer-hours\nTarget: {} · everyone who works there\n{}\nEach household decides whether to stop; the call stands until withdrawn or won\n{displacement}\nResolves period {resolves}", view.workplace_label, asked(view, asked_steps)),
         OrganizerChoice::WithdrawStrike => format!("{hours} organizer-hours\nWithdraw the call at {}\nWhoever stopped goes back\nResolves period {resolves}", view.workplace_label),
     }
 }
@@ -1809,7 +1891,15 @@ mod tests {
             ),
             (
                 OrganizerChoice::CallStrike { asked_steps: 1 },
-                "Strike · Project power / Other actors\nCall a stoppage",
+                "Strike · Project power / Other actors\nCall a stoppage · ask 2.5%",
+            ),
+            (
+                OrganizerChoice::CallStrike { asked_steps: 4 },
+                "Strike · Project power / Other actors\nCall a stoppage · ask 10%",
+            ),
+            (
+                OrganizerChoice::CallStrike { asked_steps: 8 },
+                "Strike · Project power / Other actors\nCall a stoppage · ask 20%",
             ),
         ] {
             assert_eq!(heading(value), expected);
@@ -3020,6 +3110,151 @@ mod tests {
                 .choice,
         );
         assert!(card.contains("No completed-period report"), "{card}");
+    }
+
+    /// The Director's ruling of 2026-12-09: a call's card states what it asks as a share of the rate and, where
+    /// the world discloses the pay of the organization's own households, as money a period.
+    #[test]
+    fn a_calls_card_states_the_ask_in_percent_and_in_dollars_a_period() {
+        use babylon_persistence::runtime_session::{OrganizerStrikeNotice, OrganizerStrikePay};
+
+        let mut client = inquiry_client(5);
+        let view = client.view.as_mut().expect("the fixture sets the view");
+        view.strike = Some(OrganizerStrikeNotice {
+            call: None,
+            pay: None,
+        });
+        for (steps, asked) in [
+            (1, "Asked: 2.5% above the rate (1 step of pay)\n"),
+            (4, "Asked: 10% above the rate (4 steps of pay)\n"),
+            (8, "Asked: 20% above the rate (8 steps of pay)\n"),
+        ] {
+            let card = approach(view, OrganizerChoice::CallStrike { asked_steps: steps });
+            assert!(card.contains(asked), "{card}");
+            assert!(
+                !card.contains("more a period"),
+                "no pay is disclosed, so the card states no money: {card}"
+            );
+        }
+        // The game's opening figures: $25.149973 an hour and 640 hours a period. A step is 250 basis points
+        // of the rate, rounded down to the micro-unit, as the weighings count it.
+        view.strike = Some(OrganizerStrikeNotice {
+            call: None,
+            pay: Some(OrganizerStrikePay {
+                rate_micros_per_hour: 25_149_973,
+                member_hours: 640,
+            }),
+        });
+        for (steps, asked) in [
+            (
+                1,
+                "Asked: 2.5% above the rate (1 step of pay) · $402.40 more a period for your own households\n",
+            ),
+            (
+                4,
+                "Asked: 10% above the rate (4 steps of pay) · $1,609.60 more a period for your own households\n",
+            ),
+            (
+                8,
+                "Asked: 20% above the rate (8 steps of pay) · $3,219.19 more a period for your own households\n",
+            ),
+        ] {
+            let card = approach(view, OrganizerChoice::CallStrike { asked_steps: steps });
+            assert!(card.contains(asked), "{card}");
+        }
+        for (steps, name) in [
+            (1, "Call a stoppage · ask 2.5%"),
+            (4, "Call a stoppage · ask 10%"),
+            (8, "Call a stoppage · ask 20%"),
+        ] {
+            assert_eq!(
+                choice(OrganizerChoice::CallStrike { asked_steps: steps }),
+                name,
+                "the card's name states the share its terms state"
+            );
+        }
+        assert_eq!(
+            choice(OrganizerChoice::CallStrike { asked_steps: 3 }),
+            "Call a stoppage",
+            "a call the workspace does not offer keeps the plain name"
+        );
+    }
+
+    #[test]
+    fn the_strike_cards_state_the_strike_fund_and_that_it_pays_the_people_out() {
+        let mut client = inquiry_client(5);
+        let view = client.view.clone().expect("the fixture value clones");
+        let call = OrganizerChoice::CallStrike { asked_steps: 3 };
+        let unfunded = client_approach(&client, &view, call);
+        assert!(
+            !unfunded.contains("Strike fund"),
+            "with no account read, the card names no fund: {unfunded}"
+        );
+        client.collection = Some(
+            babylon_persistence::runtime_session::OrganizerCollectionPreview {
+                period: view.period,
+                mandate_id: [8; 32],
+                actor_id: view.actor_id,
+                contributor_id: 1,
+                contributor_label: "Fixture contributor".into(),
+                source_hash: [16; 32],
+                cash_consent: OrganizerGiftConsent::Accept,
+                initial_cash_micros: 400_000,
+                maximum_cash_micros: 400_000,
+                protected_cash_floor_micros: 0,
+                collection_hours: 2,
+                organization_cash_micros: 1_250_000_000,
+            },
+        );
+        let card = client_approach(&client, &view, call);
+        assert!(
+            card.contains(
+                "Strike fund: $1,250.00 currency · pays your own households the pay they give up \
+                 while it lasts"
+            ),
+            "{card}"
+        );
+        let standing = client_approach(&client, &view, OrganizerChoice::WithdrawStrike);
+        assert!(
+            standing.contains(
+                "Strike fund: $1,250.00 currency · strike pay goes each period to your own \
+                 households who are out"
+            ),
+            "{standing}"
+        );
+        client
+            .collection
+            .as_mut()
+            .expect("the fixture set the preview")
+            .organization_cash_micros = 0;
+        let spent = client_approach(&client, &view, call);
+        assert!(
+            spent.contains("Strike fund: $0.00 currency · nobody is paid to stop"),
+            "{spent}"
+        );
+        assert!(
+            !client_approach(&client, &view, OrganizerChoice::Hold).contains("Strike fund"),
+            "only the strike's own cards state the fund"
+        );
+        let mut view = view;
+        view.strike = Some(
+            babylon_persistence::runtime_session::OrganizerStrikeNotice {
+                call: None,
+                pay: Some(babylon_persistence::runtime_session::OrganizerStrikePay {
+                    rate_micros_per_hour: 25_149_973,
+                    member_hours: 640,
+                }),
+            },
+        );
+        let weighed = client_approach(&client, &view, call);
+        assert!(
+            weighed.contains(
+                "Strike fund: $0.00 currency · nobody is paid to stop · they give up $16,095.98 a \
+                 period out"
+            ),
+            "beside the fund, the card states the pay a period out costs the organization's own \
+             households: {weighed}"
+        );
     }
 
     #[test]

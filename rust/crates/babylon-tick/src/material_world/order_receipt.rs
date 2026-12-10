@@ -1,12 +1,15 @@
-//! What the orders of a period did (ADR323), in receipt format 24: hours withheld (PF2) and rates set (PF1). Two
-//! families: each withheld row a member's withheld hours of the period, in member order; each rate row a workplace
-//! and unit's rate before and after, in workplace and unit order. A close with any other kind of order is refused
-//! before it is encoded.
+//! What the orders of a period did (ADR323), in receipt format 24: hours withheld (PF2), rates set (PF1) and
+//! payments from a fund (PF3). Three families: each withheld row a member's withheld hours of the period, in member
+//! order; each rate row a workplace and unit's rate before and after, in workplace and unit order; each payment
+//! row what an organization paid a household and the transfer that moved it, in organization and household order.
+//! A close with any other kind of order is refused before it is encoded.
 use super::{MaterialWorldError, ReceiptCursor};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    FinalDemandPrincipalId, MemberLaborUseReceipt, OrderReceipt, RateReceipt, SiteId,
-    StaffingMemberId, StaffingMemberReceipt, UnitId, WithheldReceipt,
+    AccountId, CashTransferPurpose, FinalDemandPrincipalId, FundPaymentOrder, FundPaymentReceipt,
+    MemberLaborUseReceipt, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrderReceipt,
+    OrganizationAccountId, RateReceipt, SiteId, StaffingMemberId, StaffingMemberReceipt, UnitId,
+    WithheldReceipt,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -19,6 +22,9 @@ pub const WITHHELD_BYTES: usize = 3 * 32 + 8 + 8;
 /// One rate row: the workplace, its unit, the rate before and after, and the employment rows changed.
 pub const RATE_BYTES: usize = 2 * 32 + 2 * 16 + 4;
 
+/// One payment row: the organization, the household, the amount and the index of its transfer.
+pub const FUND_PAYMENT_BYTES: usize = 2 * 32 + 16 + 4;
+
 /// The withheld receipts of the orders, in member order; `Wire` for a kind of order the format cannot carry.
 ///
 /// # Errors
@@ -28,11 +34,10 @@ pub(super) fn withheld_of(orders: &[OrderReceipt]) -> Result<Vec<WithheldReceipt
     for row in orders {
         match row {
             OrderReceipt::Withheld(withheld) => rows.push(*withheld),
-            OrderReceipt::Rate(_) => {}
+            OrderReceipt::Rate(_) | OrderReceipt::FundPayment(_) => {}
             OrderReceipt::AboveRolls(_)
             | OrderReceipt::Floor(_)
             | OrderReceipt::Staffing(_)
-            | OrderReceipt::FundPayment(_)
             | OrderReceipt::WageShare(_) => return Err(MaterialWorldError::Wire),
         }
     }
@@ -48,6 +53,110 @@ pub(super) fn rates_of(orders: &[OrderReceipt]) -> Vec<RateReceipt> {
             _ => None,
         })
         .collect()
+}
+
+/// The payments from a fund among the orders, in the order the close paid them (organization and household).
+pub(super) fn fund_payments_of(orders: &[OrderReceipt]) -> Vec<FundPaymentReceipt> {
+    orders
+        .iter()
+        .filter_map(|row| match row {
+            OrderReceipt::FundPayment(payment) => Some(*payment),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A payment row's own rule: of the tick, a positive amount, organizations and households in increasing order.
+fn validate_fund_payment_rows(rows: &[FundPaymentReceipt], tick: u64) -> Result<()> {
+    let nothing = Currency::from_micro_units(0);
+    if rows
+        .iter()
+        .any(|row| row.period != tick || row.order.amount <= nothing)
+        || rows.windows(2).any(|pair| {
+            (pair[0].order.organization, pair[0].order.household)
+                >= (pair[1].order.organization, pair[1].order.household)
+        })
+    {
+        return Err(MaterialWorldError::Wire);
+    }
+    Ok(())
+}
+
+pub(super) fn encode_fund_payments(
+    rows: &[FundPaymentReceipt],
+    tick: u64,
+    out: &mut Vec<u8>,
+) -> Result<()> {
+    validate_fund_payment_rows(rows, tick)?;
+    for row in rows {
+        out.extend_from_slice(&row.order.organization.as_bytes());
+        out.extend_from_slice(&row.order.household.as_bytes());
+        out.extend_from_slice(&row.order.amount.micro_units().to_be_bytes());
+        out.extend_from_slice(&row.transfer_ordinal.to_be_bytes());
+    }
+    Ok(())
+}
+
+pub(super) fn decode_fund_payment(
+    cursor: &mut ReceiptCursor<'_>,
+    tick: u64,
+) -> Result<FundPaymentReceipt> {
+    Ok(FundPaymentReceipt {
+        period: tick,
+        order: FundPaymentOrder {
+            organization: OrganizationAccountId::from_bytes(cursor.take()?),
+            household: FinalDemandPrincipalId::from_bytes(cursor.take()?),
+            amount: Currency::from_micro_units(i128::from_be_bytes(cursor.take()?)),
+        },
+        transfer_ordinal: u32::from_be_bytes(cursor.take()?),
+    })
+}
+
+/// The decoded payment family as a whole: its rows' own rule and their transfers.
+///
+/// # Errors
+/// `Wire` when a row breaks its rule or its transfer does not show the payment.
+pub(super) fn validate_fund_payments(
+    rows: &[FundPaymentReceipt],
+    money: &[MoneyTransferReceipt],
+    tick: u64,
+) -> Result<()> {
+    validate_fund_payment_rows(rows, tick)?;
+    validate_fund_payment_join(rows, money)
+}
+
+/// Each payment row's transfer among the period's is mutual aid that took the amount from the organization's cash
+/// and gave it to the household's.
+///
+/// # Errors
+/// `Wire` when a row's transfer does not show the payment.
+pub(super) fn validate_fund_payment_join(
+    rows: &[FundPaymentReceipt],
+    money: &[MoneyTransferReceipt],
+) -> Result<()> {
+    for row in rows {
+        let transfer = usize::try_from(row.transfer_ordinal)
+            .ok()
+            .and_then(|index| money.get(index))
+            .ok_or(MaterialWorldError::Wire)?;
+        let taken = row
+            .order
+            .amount
+            .micro_units()
+            .checked_neg()
+            .ok_or(MaterialWorldError::Arithmetic)?;
+        if transfer.purpose != MoneyTransferPurpose::Cash(CashTransferPurpose::MutualAid)
+            || transfer.debit.location
+                != MoneyLocation::Cash(AccountId::Organization(row.order.organization))
+            || transfer.credit.location
+                != MoneyLocation::Cash(AccountId::Household(row.order.household))
+            || transfer.debit.delta.micro_units() != taken
+            || transfer.credit.delta != row.order.amount
+        {
+            return Err(MaterialWorldError::Wire);
+        }
+    }
+    Ok(())
 }
 
 /// A rate row's own rule: of the tick, both rates positive, at least one row changed, workplaces and units in

@@ -276,7 +276,7 @@ pub(super) fn open(
 
 /// The country a national preset founds, captured; none for the other presets. A new national game
 /// plays the adjusted country on the twelve trades (PER-371); the observer-only national economy
-/// stays the shipped ten-trade world.
+/// stays the shipped ten-trade world. The class game is the game with the class hypergraph on (ADR342).
 fn national_catalog(
     preset: RuntimeSessionPreset,
     campaign: CampaignId,
@@ -288,6 +288,11 @@ fn national_catalog(
                 campaign,
             ))
         }
+        RuntimeSessionPreset::NationalWorldClasses => Some(
+            crate::economic_catalog::national_class_game_catalog_input().and_then(|input| {
+                CapturedEconomicCatalog::capture_national_campaign(input, campaign)
+            }),
+        ),
         RuntimeSessionPreset::NationalEconomy => Some(CapturedEconomicCatalog::capture(
             crate::economic_catalog::national_catalog_input(),
             None,
@@ -455,6 +460,37 @@ mod defines_tests {
             CampaignId::from_uuid(Uuid::from_u128(31)),
         )
         .is_none());
+    }
+
+    /// A new class game is the game with the class hypergraph of ADR342 switched on: the class game's input,
+    /// stored under the game's own preset, so every reader of a national game opens it. The capture is read,
+    /// not founded.
+    #[test]
+    fn national_world_classes_new_captures_the_game_with_the_class_hypergraph() {
+        use crate::economic_catalog::SourceArtifactKind;
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(31));
+        let captured = national_catalog(RuntimeSessionPreset::NationalWorldClasses, campaign)
+            .expect("a national preset")
+            .expect("the class game's sources admit");
+        let game = national_catalog(RuntimeSessionPreset::NationalWorld, campaign)
+            .expect("a national preset")
+            .expect("the game's sources admit");
+        assert_eq!(captured.compiler_version(), game.compiler_version());
+        assert_eq!(captured.view().preset_id, "national-world");
+        assert_eq!(captured.view().duration, game.view().duration);
+        assert!(captured.organizer_config().is_some());
+        let kind = SourceArtifactKind::NationalGamePolicy;
+        let asked = crate::economic_catalog::national_class_game_catalog_input()
+            .expect("the class game's input");
+        let asked = asked
+            .sources
+            .iter()
+            .find(|source| source.kind() == kind)
+            .expect("the class game's defines");
+        assert_eq!(captured.source(kind), Some(asked.bytes()));
+        let text = std::str::from_utf8(asked.bytes()).expect("the defines are text");
+        assert!(text.ends_with("member_dues = true\n\n[class_hypergraph]\nenabled = true\n"));
+        assert_ne!(captured.digest(), game.digest());
     }
 
     #[test]

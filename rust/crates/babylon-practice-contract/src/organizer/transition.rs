@@ -247,6 +247,14 @@ pub(super) fn intent_for_authorized_commitment(
             config.workplace_process_id,
             vec![],
         ),
+        // Agitation addresses a class and carries no figure. The hex is where the act happens, not what it
+        // aims at (Amendment U), so the site stays in the order and on the receipt.
+        OrganizerChoice::Agitate { .. } => (
+            PracticeId::Agitate,
+            PracticeTargetTag::SocialClass,
+            super::agitation::target(config).ok_or(OrganizerError::InvalidCommitment)?,
+            vec![],
+        ),
         // The organization stops what it keeps standing (control 3, as a pause), aimed at itself.
         OrganizerChoice::WithdrawStrike => (
             PracticeId::Organize,
@@ -563,6 +571,7 @@ fn single_actor_outcome(choice: OrganizerChoice) -> Option<OrganizerOutcome> {
         OrganizerChoice::InviteToHearing(_) => Some(OrganizerOutcome::HearingInvitationIssued),
         OrganizerChoice::ReviewContact(_) => Some(OrganizerOutcome::ReviewContactMade),
         OrganizerChoice::CallStrike { .. } => Some(OrganizerOutcome::StrikeCalled),
+        OrganizerChoice::Agitate { .. } => Some(OrganizerOutcome::AgitationHeld),
         _ => None,
     }
 }
@@ -584,7 +593,8 @@ fn partner_for_choice(
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. }
-        | OrganizerChoice::WithdrawStrike => None,
+        | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::Agitate { .. } => None,
     }
 }
 
@@ -925,6 +935,8 @@ pub fn resolve_organizer_practice_with_time(
         commitment.commitment_id,
     )?;
     let mut next = reduced.clone();
+    // Readiness fades once a resolved period, before the period's own act reads or raises it.
+    super::agitation::fade(&mut next);
     let mut entries = OrganizerPeriodJournalEntries::new(facts.period);
     let mut receipt = OrganizerReceipt {
         receipt_id,
@@ -965,11 +977,18 @@ pub fn resolve_organizer_practice_with_time(
             receipt.time_use = time_use;
             receipt.hours_spent = required;
             receipt.outcome = issued;
-            if let OrganizerChoice::CallStrike { asked_steps } = choice {
-                next.strike_call = Some(OrganizerStrikeCall {
-                    asked_steps,
-                    called_period: facts.period,
-                });
+            match choice {
+                OrganizerChoice::CallStrike { asked_steps } => {
+                    super::agitation::spend_for_call(config, &mut next, asked_steps)?;
+                    next.strike_call = Some(OrganizerStrikeCall {
+                        asked_steps,
+                        called_period: facts.period,
+                    });
+                }
+                OrganizerChoice::Agitate { site } => {
+                    super::agitation::hold(config, &mut next, site)?;
+                }
+                _ => {}
             }
         } else {
             receipt.outcome = OrganizerOutcome::InsufficientTime;
@@ -1170,7 +1189,8 @@ fn execute_practice(
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. }
-        | OrganizerChoice::WithdrawStrike => return Err(OrganizerError::InvalidCommitment),
+        | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::Agitate { .. } => return Err(OrganizerError::InvalidCommitment),
     }
     Ok(())
 }

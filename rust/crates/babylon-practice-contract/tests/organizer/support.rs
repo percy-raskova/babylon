@@ -32,6 +32,8 @@ use babylon_kernel::replay::ReplaySessionId;
 pub(crate) fn config() -> OrganizerConfig {
     OrganizerConfig {
         organization: None,
+        agitation: None,
+        dues: None,
         strike: None,
         hearing: None,
         review: None,

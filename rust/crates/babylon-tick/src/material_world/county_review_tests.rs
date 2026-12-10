@@ -812,6 +812,8 @@ fn organizer_for(
         permits_maintenance_report: false,
     };
     let config = OrganizerConfig {
+        agitation: None,
+        dues: None,
         organization: None,
         strike: None,
         hearing: None,

@@ -1,7 +1,8 @@
 //! Events written from the existing actors' receipts: the organizer and City PD.
 //!
 //! Each adapter fills only the fields its receipt carries. A field the receipt
-//! does not carry (a site, a target, draws, written effects) stays empty.
+//! does not carry (a target, draws, written effects) stays empty. Only an act
+//! of agitation carries a site: the hex its receipt's choice names.
 
 use super::{
     CausalEvent, EventActor, EventCause, EventCost, EventError, EventKind, EventPractice, GridCell,
@@ -40,6 +41,14 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
                 column: GridCell::COLUMN_POPULATION,
             },
         )),
+        // Agitation projects power at the population (reference section 3.4).
+        OrganizerChoice::Agitate { .. } => Some((
+            PracticeId::Agitate,
+            GridCell {
+                row: GridCell::ROW_PROJECT_POWER,
+                column: GridCell::COLUMN_POPULATION,
+            },
+        )),
         // Collect gathers contributions for aid; the organizer's own intent files it as mutual aid.
         OrganizerChoice::Collect | OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             Some((
@@ -66,6 +75,26 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
     }
 }
 
+/// The hex an organizer choice happens at. Only agitation names one; no other choice carries a hex.
+#[must_use]
+pub const fn organizer_choice_site(choice: OrganizerChoice) -> Option<u64> {
+    match choice {
+        OrganizerChoice::Agitate { site } => Some(site),
+        OrganizerChoice::Inquiry(_)
+        | OrganizerChoice::Collect
+        | OrganizerChoice::LocalAid
+        | OrganizerChoice::RemoteAid
+        | OrganizerChoice::Reinforce
+        | OrganizerChoice::Hold
+        | OrganizerChoice::PauseStanding
+        | OrganizerChoice::ResumeStanding
+        | OrganizerChoice::InviteToHearing(_)
+        | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::CallStrike { .. }
+        | OrganizerChoice::WithdrawStrike => None,
+    }
+}
+
 /// The act an organizer receipt records and the outcome it caused.
 ///
 /// `order_digest` is the digest of the order that produced the receipt; it is
@@ -88,7 +117,7 @@ pub fn organizer_receipt_events(
         cell: filed.map(|(_, cell)| cell),
         practice: filed.map(|(practice, _)| EventPractice::Practice(practice)),
         target: None,
-        site: None,
+        site: organizer_choice_site(receipt.choice),
         causes: vec![EventCause::Decision(order_digest)],
         draws: vec![],
         writes: vec![],

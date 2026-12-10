@@ -75,11 +75,14 @@ fn shared_household_time(client: &OrganizerClient, period: u64) -> Option<(u64, 
 
 /// Every practice the workspace offers. The player chooses how much a call of a stoppage asks (the Director's
 /// ruling of 2026-12-09) among three cards: one step of pay, as a union asks (ADR323 call 11), four steps, and
-/// the most the contract admits, `ORGANIZER_MAX_ASKED_STEPS`.
-pub(super) const ALL_PRACTICES: [OrganizerChoice; 13] = [
+/// the most the contract admits, `ORGANIZER_MAX_ASKED_STEPS`. An act of agitation is two cards, one for each
+/// of the campaign's places (PER-56).
+pub(super) const ALL_PRACTICES: [OrganizerChoice; 15] = [
     OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost),
     OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived),
     OrganizerChoice::Reinforce,
+    AGITATE_AT_WORKPLACE,
+    AGITATE_IN_NEIGHBOURHOOD,
     OrganizerChoice::Collect,
     OrganizerChoice::LocalAid,
     OrganizerChoice::RemoteAid,
@@ -93,6 +96,48 @@ pub(super) const ALL_PRACTICES: [OrganizerChoice; 13] = [
     },
     OrganizerChoice::WithdrawStrike,
 ];
+
+/// The card that agitates at the workplace (PER-56). A card is built before any view arrives, so it names
+/// its place by a number that is no H3 cell, and [`sited`] gives it the hex the view names.
+pub(super) const AGITATE_AT_WORKPLACE: OrganizerChoice = OrganizerChoice::Agitate { site: 0 };
+/// The card that agitates in the neighbourhood, named the same way.
+pub(super) const AGITATE_IN_NEIGHBOURHOOD: OrganizerChoice = OrganizerChoice::Agitate { site: 1 };
+
+/// The sites the two cards of agitation hold, workplace first: the view's two hexes, or the cards' own
+/// place numbers where no view has agitation terms.
+pub(super) fn agitation_sites(view: Option<&OrganizerView>) -> [u64; 2] {
+    view.and_then(|view| view.agitation)
+        .map_or([0, 1], |notice| {
+            [notice.workplace_cell, notice.neighbourhood_cell]
+        })
+}
+
+/// `choice` as the campaign admits it: a card of agitation takes the hex the view names for its place.
+/// Every other choice, and a card in a campaign without agitation terms, is unchanged.
+pub(super) fn sited(view: &OrganizerView, choice: OrganizerChoice) -> OrganizerChoice {
+    let [workplace, neighbourhood] = agitation_sites(Some(view));
+    match choice {
+        AGITATE_AT_WORKPLACE => OrganizerChoice::Agitate { site: workplace },
+        AGITATE_IN_NEIGHBOURHOOD => OrganizerChoice::Agitate {
+            site: neighbourhood,
+        },
+        _ => choice,
+    }
+}
+
+/// The card `choice` belongs to: an act of agitation at one of the view's two hexes is its place's card.
+/// Every other choice is unchanged. It is the inverse of [`sited`].
+pub(super) fn placed(view: &OrganizerView, choice: OrganizerChoice) -> OrganizerChoice {
+    match (choice, view.agitation) {
+        (OrganizerChoice::Agitate { site }, Some(notice)) if site == notice.workplace_cell => {
+            AGITATE_AT_WORKPLACE
+        }
+        (OrganizerChoice::Agitate { site }, Some(notice)) if site == notice.neighbourhood_cell => {
+            AGITATE_IN_NEIGHBOURHOOD
+        }
+        _ => choice,
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct NamedSubject<'a> {
@@ -136,6 +181,7 @@ pub(super) enum PossibleBenefit {
     ReviewContact,
     StrikeCall,
     StrikeWithdrawal,
+    Agitation,
     PauseRoutine,
     NoPractice,
 }
@@ -206,6 +252,7 @@ pub(super) fn comparison<'a>(
         } else {
             ALL_PRACTICES
                 .into_iter()
+                .map(|choice| sited(view, choice))
                 .find(|choice| {
                     *choice != OrganizerChoice::Hold
                         && practice(client, view, session, *choice).availability
@@ -227,7 +274,8 @@ pub(super) fn comparison<'a>(
     Some(ChoiceComparison {
         draft_choice,
         alternatives: alternatives.map(|choice| practice(client, view, session, choice)),
-        all_practices: ALL_PRACTICES.map(|choice| practice(client, view, session, choice)),
+        all_practices: ALL_PRACTICES
+            .map(|choice| practice(client, view, session, sited(view, choice))),
     })
 }
 
@@ -291,7 +339,8 @@ fn captured_parties<'a>(
             None,
             super::hearing::invitee(view).map(|partner| known_partner(view, partner.actor_id)),
         ),
-        OrganizerChoice::ReviewContact(_) => (None, None),
+        // An act of agitation addresses a hex, not a named party.
+        OrganizerChoice::ReviewContact(_) | OrganizerChoice::Agitate { .. } => (None, None),
         OrganizerChoice::Collect => (
             client.collection_preview().map(|terms| NamedSubject {
                 subject: OrganizerSubject::Contributor(terms.contributor_id),
@@ -336,6 +385,8 @@ fn practice<'a>(
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             aid.map(|terms| terms.coordination_hours)
         }
+        // A campaign without agitation terms states no hours for the act.
+        OrganizerChoice::Agitate { .. } => view.agitation.map(|notice| notice.agitation_hours),
     };
     let routine = match choice {
         OrganizerChoice::PauseStanding => RoutineEffect::Pauses,
@@ -362,6 +413,7 @@ fn practice<'a>(
         OrganizerChoice::ReviewContact(_) => PossibleBenefit::ReviewContact,
         OrganizerChoice::CallStrike { .. } => PossibleBenefit::StrikeCall,
         OrganizerChoice::WithdrawStrike => PossibleBenefit::StrikeWithdrawal,
+        OrganizerChoice::Agitate { .. } => PossibleBenefit::Agitation,
         OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
         OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,
     };
@@ -404,7 +456,9 @@ fn practice<'a>(
 }
 
 /// Why the view refuses a call or a withdrawal (PF10): no call where the campaign offers none, one call at a
-/// time, and no withdrawal without a call standing. `None` for every other practice.
+/// time, and no withdrawal without a call standing. Where the campaign has agitation terms, a call also needs
+/// a unit of the workplace's readiness for each step it asks, counted as the next fade will leave it (PER-56).
+/// `None` for every other practice.
 pub(super) fn strike_refusal(
     view: &OrganizerView,
     choice: OrganizerChoice,
@@ -422,9 +476,23 @@ pub(super) fn strike_refusal(
         OrganizerChoice::CallStrike { .. } if standing => {
             Some(OrganizerRefusal::StrikeAlreadyCalled)
         }
+        OrganizerChoice::CallStrike { asked_steps }
+            if view.agitation.is_some_and(|notice| {
+                notice.workplace_readiness_after_fade < u32::from(asked_steps)
+            }) =>
+        {
+            Some(OrganizerRefusal::ReadinessShort)
+        }
         OrganizerChoice::WithdrawStrike if !standing => Some(OrganizerRefusal::NoStrikeCalled),
         _ => None,
     }
+}
+
+/// Why the view refuses an act of agitation (PER-56): the campaign has no agitation terms. `None` for every
+/// other practice.
+fn agitation_refusal(view: &OrganizerView, choice: OrganizerChoice) -> Option<OrganizerRefusal> {
+    (matches!(choice, OrganizerChoice::Agitate { .. }) && view.agitation.is_none())
+        .then_some(OrganizerRefusal::AgitationUnavailable)
 }
 
 pub(super) fn reviewable(
@@ -485,7 +553,8 @@ fn availability(
     {
         return ChoiceAvailability::Refused(refusal);
     }
-    if let Some(refusal) = strike_refusal(view, choice) {
+    if let Some(refusal) = strike_refusal(view, choice).or_else(|| agitation_refusal(view, choice))
+    {
         return ChoiceAvailability::Refused(refusal);
     }
     if choice == OrganizerChoice::Collect {
@@ -1477,6 +1546,99 @@ mod tests {
         );
         assert_eq!(shown(&client, withdraw), ChoiceAvailability::Reviewable);
         assert!(client.choice_available(withdraw) && !client.choice_available(call));
+    }
+
+    /// PER-56: the workspace offers an act of agitation at each of the campaign's two places, for the hours the
+    /// campaign's terms state. A campaign without the terms offers neither. Where the terms stand, a call may
+    /// ask no more steps than the units of readiness the next fade leaves at the workplace.
+    #[test]
+    fn agitation_is_offered_at_two_places_and_a_call_waits_for_the_workplaces_readiness() {
+        fn shown<'a>(
+            client: &'a OrganizerClient,
+            session: &ObserverSession,
+            choice: OrganizerChoice,
+        ) -> PracticeChoice<'a> {
+            let view = client.view.as_ref().expect("the view");
+            practice(client, view, session, sited(view, choice))
+        }
+        let (mut client, session) = super::super::tests::ready();
+        let cards = [AGITATE_AT_WORKPLACE, AGITATE_IN_NEIGHBOURHOOD];
+        assert!(cards.iter().all(|card| ALL_PRACTICES.contains(card)));
+        for card in cards {
+            let row = shown(&client, &session, card);
+            assert_eq!(
+                (row.hours, row.availability),
+                (
+                    None,
+                    ChoiceAvailability::Refused(OrganizerRefusal::AgitationUnavailable)
+                )
+            );
+        }
+        let notice = babylon_practice_contract::OrganizerAgitationNotice {
+            workplace_cell: 0x0872_ab2c_45ff_ffff,
+            neighbourhood_cell: 0x0872_ab2c_44ff_ffff,
+            agitation_hours: 2,
+            workplace_readiness: 7,
+            workplace_readiness_after_fade: 6,
+            neighbourhood_readiness: 4,
+        };
+        view_mut(&mut client).agitation = Some(notice);
+        view_mut(&mut client).strike = Some(OrganizerStrikeNotice {
+            call: None,
+            pay: None,
+        });
+        let view = client.view.as_ref().expect("the view");
+        let rows = cards.map(|card| shown(&client, &session, card));
+        assert_eq!(
+            rows.each_ref().map(|row| row.choice),
+            [notice.workplace_cell, notice.neighbourhood_cell]
+                .map(|site| OrganizerChoice::Agitate { site })
+        );
+        for row in &rows {
+            assert_eq!(
+                (row.hours, row.availability, row.target, row.partner),
+                (Some(2), ChoiceAvailability::Reviewable, None, None)
+            );
+        }
+        let hours = crate::observer_ui::grouped(view.available_hours);
+        assert_eq!(
+            rows.each_ref()
+                .map(|row| super::super::workspace_copy::compact_terms(view, row)),
+            [
+                format!("Cost: 2 of {hours} organizer-hours\nReadiness: workplace 7 of 16"),
+                format!(
+                    "Cost: 2 of {hours} organizer-hours\nReadiness: neighbourhood 4 of 16 · workplace 7 of 16"
+                ),
+            ]
+        );
+        let offered = comparison(&client, &session).expect("the cards");
+        for row in &rows {
+            assert!(
+                offered
+                    .all_practices
+                    .iter()
+                    .any(|card| card.choice == row.choice),
+                "the list offers the act at the view's hex"
+            );
+        }
+        let call = |steps| {
+            shown(
+                &client,
+                &session,
+                OrganizerChoice::CallStrike { asked_steps: steps },
+            )
+        };
+        assert_eq!(call(4).availability, ChoiceAvailability::Reviewable);
+        assert_eq!(
+            call(babylon_practice_contract::ORGANIZER_MAX_ASKED_STEPS).availability,
+            ChoiceAvailability::Refused(OrganizerRefusal::ReadinessShort),
+            "six units after the fade do not back eight steps"
+        );
+        view_mut(&mut client).available_hours = 1;
+        assert_eq!(
+            shown(&client, &session, AGITATE_AT_WORKPLACE).availability,
+            ChoiceAvailability::Refused(OrganizerRefusal::InsufficientCommittedTime)
+        );
     }
 
     /// The Director's ruling of 2026-12-09: the player chooses how much to ask, up to the designed most. The

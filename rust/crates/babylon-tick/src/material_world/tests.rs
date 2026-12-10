@@ -7,6 +7,7 @@ use crate::material_world::MAX_MATERIAL_TICK_RECEIPT_BYTES;
 use crate::material_world::MAX_MATERIAL_WORLD_REGISTER_BYTES;
 use crate::material_world::RECEIPT_DOMAIN;
 use babylon_kernel::currency::Currency;
+use babylon_material_circuit::AboveRollsCause;
 use babylon_material_circuit::CapacityReservations;
 use babylon_material_circuit::CapacitySupply;
 use babylon_material_circuit::CircuitAccounting;
@@ -24,6 +25,7 @@ use babylon_material_circuit::RateReceipt;
 use babylon_material_circuit::SiteId;
 use babylon_material_circuit::StaffingMemberId;
 use babylon_material_circuit::UnitId;
+use babylon_material_circuit::WageShareReceipt;
 use babylon_material_circuit::WithheldReceipt;
 use material_world::MaterialWorldRegister;
 
@@ -1011,11 +1013,11 @@ fn format_24_carries_hours_withheld_after_the_families_of_format_23() {
     assert_eq!(format.version(), 24);
     assert_eq!(
         format.maximum_bytes(),
-        MAX_MATERIAL_TICK_RECEIPT_BYTES - 400
+        MAX_MATERIAL_TICK_RECEIPT_BYTES - 450
     );
     let opening = MaterialReceiptFormat::OpeningRecords.widths();
     assert_eq!(&format.widths()[..opening.len()], opening);
-    assert_eq!(&format.widths()[opening.len()..], &[112, 100, 84]);
+    assert_eq!(&format.widths()[opening.len()..], &[112, 100, 84, 102]);
     assert!(format.carries_opening_records() && format.carries_lifecycle());
     assert!(format.carries_orders());
     assert!(!MaterialReceiptFormat::OpeningRecords.carries_orders());
@@ -1142,24 +1144,157 @@ fn format_24_refuses_withheld_hours_the_member_still_offered_and_other_orders() 
         material_world::encode_material_receipts(&catalog, 1, &other),
         Err(MaterialWorldError::Wire)
     );
-    // A share of wages has no family.
-    let mut shared = transition;
-    shared.orders.push(OrderReceipt::WageShare(
-        babylon_material_circuit::WageShareReceipt {
+    // Hours above the rolls have no family.
+    let mut above = transition;
+    above.orders.push(OrderReceipt::AboveRolls(
+        babylon_material_circuit::AboveRollsReceipt {
             period: 1,
-            order: babylon_material_circuit::WageShareOrder {
-                payer: FinalDemandPrincipalId::from_bytes([8; 32]),
-                organization: babylon_material_circuit::OrganizationAccountId::from_bytes([7; 32]),
-                share_bps: 100,
-            },
-            net_wages: Currency::from_micro_units(0),
-            amount: Currency::from_micro_units(0),
-            transfer_ordinal: None,
+            member_id: babylon_material_circuit::StaffingMemberId::from_bytes([9; 32]),
+            site_id: babylon_material_circuit::SiteId::from_bytes([6; 32]),
+            payee: FinalDemandPrincipalId::from_bytes([8; 32]),
+            hours: 1,
+            attended_hours: 0,
+            cause: AboveRollsCause::StruckWork,
         },
     ));
     assert_eq!(
-        material_world::encode_material_receipts(&catalog, 1, &shared),
+        material_world::encode_material_receipts(&catalog, 1, &above),
         Err(MaterialWorldError::Wire)
+    );
+}
+
+/// The world with one more transfer, dues of `amount` from the payee of the first member that uses labor to an
+/// organization, and the share's receipt naming it (PF3).
+fn with_wage_share(
+    transition: &MaterialCircuitTransition,
+    amount: i128,
+) -> (MaterialCircuitTransition, WageShareReceipt) {
+    use babylon_material_circuit::{
+        AccountId, CashTransferPurpose, MoneyLocation, MoneyPosting, MoneyTransferPurpose,
+        MoneyTransferReceipt, OrganizationAccountId, WageShareOrder,
+    };
+    let mut paid = transition.clone();
+    let organization = OrganizationAccountId::from_bytes([7; 32]);
+    let payer = paid
+        .member_labor_use
+        .first()
+        .expect("the world has a member that uses labor")
+        .payee;
+    let transfer_ordinal = u32::try_from(paid.money_transfers.len()).expect("few transfers");
+    paid.money_transfers.push(MoneyTransferReceipt {
+        purpose: MoneyTransferPurpose::Cash(CashTransferPurpose::MutualAid),
+        debit: MoneyPosting {
+            location: MoneyLocation::Cash(AccountId::Household(payer)),
+            delta: Currency::from_micro_units(-amount),
+        },
+        credit: MoneyPosting {
+            location: MoneyLocation::Cash(AccountId::Organization(organization)),
+            delta: Currency::from_micro_units(amount),
+        },
+    });
+    let row = WageShareReceipt {
+        period: 1,
+        order: WageShareOrder {
+            payer,
+            organization,
+            share_bps: 200,
+        },
+        net_wages: Currency::from_micro_units(amount * 50),
+        amount: Currency::from_micro_units(amount),
+        transfer_ordinal: Some(transfer_ordinal),
+    };
+    paid.orders.push(OrderReceipt::WageShare(row));
+    (paid, row)
+}
+
+#[test]
+fn format_24_carries_a_share_of_wages_and_one_that_took_nothing() {
+    let (catalog, transition) = opening_records_world();
+    let (paid, row) = with_wage_share(&transition, 8_000_000);
+    let bytes = material_world::encode_material_receipts(&catalog, 1, &paid)
+        .expect("a close with dues encodes in format 24");
+    assert_eq!(
+        MaterialReceiptFormat::identify(&bytes),
+        Some(MaterialReceiptFormat::Orders)
+    );
+    let decoded = material_world::decode_material_receipts(&bytes).expect("format 24 decodes");
+    assert_eq!(decoded.wage_shares, vec![row]);
+    assert_eq!(decoded.money_transfers, paid.money_transfers);
+    assert!(decoded.withheld.is_empty() && decoded.fund_payments.is_empty());
+    // A household with no pay owes nothing: its row has no transfer.
+    let mut unpaid = transition;
+    let nothing = WageShareReceipt {
+        net_wages: Currency::from_micro_units(0),
+        amount: Currency::from_micro_units(0),
+        transfer_ordinal: None,
+        ..row
+    };
+    unpaid.orders.push(OrderReceipt::WageShare(nothing));
+    let bytes = material_world::encode_material_receipts(&catalog, 1, &unpaid)
+        .expect("dues that took nothing encode");
+    let decoded = material_world::decode_material_receipts(&bytes).expect("format 24 decodes");
+    assert_eq!(decoded.wage_shares, vec![nothing]);
+}
+
+#[test]
+fn format_24_refuses_a_share_of_wages_that_its_transfer_does_not_show() {
+    let (catalog, transition) = opening_records_world();
+    let (paid, row) = with_wage_share(&transition, 8_000_000);
+    let changed = |change: fn(&mut WageShareReceipt)| {
+        let mut with = paid.clone();
+        let Some(OrderReceipt::WageShare(last)) = with.orders.last_mut() else {
+            panic!("the share is the last order");
+        };
+        change(last);
+        material_world::encode_material_receipts(&catalog, 1, &with)
+    };
+    assert!(changed(|_| {}).is_ok());
+    assert_eq!(
+        changed(|row| row.period += 1),
+        Err(MaterialWorldError::Wire),
+        "another period"
+    );
+    assert_eq!(
+        changed(|row| row.amount = Currency::from_micro_units(1)),
+        Err(MaterialWorldError::Wire),
+        "an amount its transfer did not move"
+    );
+    assert_eq!(
+        changed(|row| row.amount = Currency::from_micro_units(0)),
+        Err(MaterialWorldError::Wire),
+        "a transfer with nothing taken"
+    );
+    assert_eq!(
+        changed(|row| row.transfer_ordinal = None),
+        Err(MaterialWorldError::Wire),
+        "something taken with no transfer"
+    );
+    assert_eq!(
+        changed(|row| row.transfer_ordinal = Some(0)),
+        Err(MaterialWorldError::Wire),
+        "a transfer that is not the household's dues"
+    );
+    assert_eq!(
+        changed(|row| row.net_wages = Currency::from_micro_units(1)),
+        Err(MaterialWorldError::Wire),
+        "more taken than the pay"
+    );
+    assert_eq!(
+        changed(|row| row.order.share_bps = 0),
+        Err(MaterialWorldError::Wire),
+        "no share"
+    );
+    assert_eq!(
+        changed(|row| row.order.payer = FinalDemandPrincipalId::from_bytes([8; 32])),
+        Err(MaterialWorldError::Wire),
+        "another household"
+    );
+    let mut twice = paid.clone();
+    twice.orders.push(OrderReceipt::WageShare(row));
+    assert_eq!(
+        material_world::encode_material_receipts(&catalog, 1, &twice),
+        Err(MaterialWorldError::Wire),
+        "a household pays an organization once a period"
     );
 }
 

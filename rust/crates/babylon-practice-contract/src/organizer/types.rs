@@ -14,6 +14,7 @@ use super::{
 };
 
 use super::collection;
+use super::{AgitationBook, OrganizerAgitationNotice, OrganizerAgitationTerms};
 use super::{
     OrganizationBook, OrganizerMeetingNotice, OrganizerMeetingOrder, OrganizerMeetingReceipt,
     OrganizerOrganizationTerms,
@@ -114,6 +115,13 @@ pub struct OrganizerConfig {
     /// a member roster and holds the monthly meeting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub organization: Option<OrganizerOrganizationTerms>,
+    /// The Designed terms of agitation (PER-56). Present only in a campaign whose organizer may agitate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agitation: Option<OrganizerAgitationTerms>,
+    /// The dues the organization's member households pay it (PF3). Present only in a campaign whose members pay
+    /// dues.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dues: Option<OrganizerDuesTerms>,
     pub inquiry_hours: u64,
     pub contact_hours: u64,
     pub partner_response_hours: u64,
@@ -140,6 +148,16 @@ pub struct OrganizerReviewConfig {
 pub struct OrganizerStrikeTerms {
     pub site_id: [u8; 32],
     pub unit_id: [u8; 32],
+}
+
+/// The dues of the organization's member households (PF3; the Director's ruling of 2026-12-10): each pays the
+/// organization's account this share of its pay of each period, in basis points, 1 to `10_000`. Designed: the
+/// campaign's capture writes the share. The contract holds no money and moves none; the world that weighs the pay
+/// fight orders the payments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerDuesTerms {
+    pub share_bps: u16,
 }
 
 /// Designed (PF10, call 11; the Director's ruling of 2026-12-09): the most steps of pay the organization may ask
@@ -202,6 +220,10 @@ pub enum OrganizerChoice {
     },
     /// Withdraw the call standing at the workplace (PF10).
     WithdrawStrike,
+    /// Agitate at the hex `site`, an H3 cell index, among the class the campaign addresses (PER-56).
+    Agitate {
+        site: u64,
+    },
 }
 
 /// Exact selected material request, authenticated with its practice kind.
@@ -298,6 +320,10 @@ pub enum OrganizerRefusal {
     StrikeAlreadyCalled,
     /// No call stands to withdraw.
     NoStrikeCalled,
+    /// The campaign has no agitation terms, so the organizer cannot agitate.
+    AgitationUnavailable,
+    /// The workplace's hex will not hold a unit of readiness for each step the call asks (PER-56).
+    ReadinessShort,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -426,6 +452,8 @@ pub enum OrganizerOutcome {
     ReviewContactMade,
     StrikeCalled,
     StrikeWithdrawn,
+    /// The organizer agitated at its site: readiness rose there and at the hexes around it.
+    AgitationHeld,
     NoAuthorizedPractice,
 }
 
@@ -551,6 +579,10 @@ pub struct OrganizerState {
     /// has organization terms (PER-401).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub organization: Option<OrganizationBook>,
+    /// The readiness agitation has raised and later acts have not used, present exactly where the config
+    /// has agitation terms (PER-56).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agitation: Option<AgitationBook>,
 }
 
 /// Exact evidence produced by one resolved organizer period.
@@ -734,6 +766,9 @@ pub struct OrganizerView {
     /// The next meeting, present exactly where the campaign keeps an organization book (PER-401).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting: Option<OrganizerMeetingNotice>,
+    /// Agitation's terms and readiness, present exactly where the campaign has agitation terms (PER-56).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agitation: Option<OrganizerAgitationNotice>,
 }
 
 impl OrganizerView {

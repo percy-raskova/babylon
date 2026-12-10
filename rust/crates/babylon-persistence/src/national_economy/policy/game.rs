@@ -10,6 +10,7 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::{EconomicFunction, TradeSet};
 use babylon_kernel::economic_location::{EconomicLocation, ForeignCounterpart};
 use babylon_kernel::geography::CountyGeoid;
+use babylon_kernel::H3CellId;
 
 use crate::national_household_allocation::HouseholdBudgetKey;
 use babylon_material_circuit::{
@@ -119,6 +120,12 @@ pub struct NationalGamePolicy {
     /// ruling of 2026-12-08); `Off` in the shipped ten-trade world. The weighings run
     /// between periods and write their decisions as the orders of the next; nothing of the opening reads it.
     pub pay_fight_weighings: PayFightWeighings,
+    /// Members' dues (ADR323 PF3; PER-371), an experiment switch: the Designed share, `MEMBER_DUES_BPS`, exactly
+    /// where `[economy_adjustment]` writes both `pay_fight_weighings = true` and `member_dues = true`, as the
+    /// shipped game does (the Director's ruling of 2026-12-10); none in the shipped ten-trade world. The
+    /// organization's member households pay it that share of their pay each period, in basis points, as shares
+    /// of wages the weighings order; nothing of the opening reads it but the organizer's captured terms.
+    pub member_dues_bps: Option<u16>,
     pub counterparts: BTreeMap<ForeignCounterpart, GameProfile>,
     pub dependency: GameDependencyProfile,
 }
@@ -798,6 +805,8 @@ pub struct GameOrganizerPolicy {
     pub hearing: Option<GameHearingPolicy>,
     /// The organization's internal life (PER-401); a text written before it holds none.
     pub organization: Option<GameOrganizationPolicy>,
+    /// Agitation's two hexes and its hours (PER-56); a text written before it holds none.
+    pub agitation: Option<GameAgitationPolicy>,
     pub local_report_sharing: GamePartnerReportSharing,
     pub remote_report_sharing: GamePartnerReportSharing,
     pub evidence_class: String,
@@ -840,6 +849,38 @@ pub struct GameOrganizationPolicy {
     pub split_threshold: u32,
     /// The flat dues a period of a member household with pay, in micros.
     pub dues_per_period_micros: i128,
+}
+
+/// Designed terms of agitation (PER-56): where the organization is, and what one act costs.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameAgitationPolicy {
+    pub evidence_class: String,
+    /// The H3 resolution-7 cell the workplace stands in, as its 15 lowercase hexadecimal digits.
+    pub workplace_cell: String,
+    /// The H3 resolution-7 cell the members live in, written the same way.
+    pub neighbourhood_cell: String,
+    /// The organizer hours one act of agitation costs.
+    pub agitation_hours: u64,
+}
+
+impl GameAgitationPolicy {
+    /// The H3 resolution of the game's hex.
+    const RESOLUTION: u8 = 7;
+
+    /// The two hexes as H3 cell indices, workplace first. `None` unless both are written as cells of
+    /// the game's resolution and differ.
+    #[must_use]
+    pub fn cells(&self) -> Option<(u64, u64)> {
+        let cell = |text: &str| {
+            text.parse::<H3CellId>()
+                .ok()
+                .filter(|cell| cell.resolution() == Self::RESOLUTION)
+                .map(H3CellId::as_u64)
+        };
+        let pair = (cell(&self.workplace_cell)?, cell(&self.neighbourhood_cell)?);
+        (pair.0 != pair.1).then_some(pair)
+    }
 }
 
 /// Designed membership instructions for one relief hearing. Settlement grants review access.

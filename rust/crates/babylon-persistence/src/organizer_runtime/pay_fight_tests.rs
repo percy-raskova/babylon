@@ -117,6 +117,29 @@ fn accepted(session: &Session, choice: OrganizerChoice) -> OrganizerCommitment {
     .expect("the organizer's choice is admitted")
 }
 
+/// A closed register stored against its opening and read back.
+fn stored_and_read_back(
+    live: &Session,
+    authority: &OpeningRegister,
+    closed: &MaterialWorldRegister,
+) -> MaterialWorldRegister {
+    let encoded =
+        state_storage::encode_register_with_opening(authority, closed, authority.lookup())
+            .expect("the store encodes the close");
+    let mut entries = authority.lookup().entries().to_vec();
+    entries.extend_from_slice(&encoded.lookup_delta);
+    let lookup = TypedLookup::from_entries(entries).expect("the lookup with the close's entries");
+    state_storage::decode_admitted_with_resolver(
+        live.catalog(),
+        authority,
+        &encoded.package,
+        &lookup,
+        [0; 32],
+        Some(live.graph_session().stable_resolver()),
+    )
+    .expect("the store reads the close back")
+}
+
 #[test]
 #[ignore = "PER-371: builds the twelve-trade national foundation and closes a period, about a minute and a half"]
 fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whole() {
@@ -158,21 +181,7 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
         SiteId::from_bytes(terms.site_id),
         UnitId::from_bytes(terms.unit_id)
     )));
-    let encoded =
-        state_storage::encode_register_with_opening(&authority, closed, authority.lookup())
-            .expect("the store encodes the close");
-    let mut entries = authority.lookup().entries().to_vec();
-    entries.extend_from_slice(&encoded.lookup_delta);
-    let lookup = TypedLookup::from_entries(entries).expect("the lookup with the close's entries");
-    let read = state_storage::decode_admitted_with_resolver(
-        live.catalog(),
-        &authority,
-        &encoded.package,
-        &lookup,
-        [0; 32],
-        Some(live.graph_session().stable_resolver()),
-    )
-    .expect("the store reads the close back");
+    let read = stored_and_read_back(&live, &authority, closed);
     assert_eq!(read.canonical_bytes(), closed.canonical_bytes());
     assert_eq!(read.pay_fight(), Some(section));
 }
@@ -329,20 +338,6 @@ fn the_national_close_pays_strike_pay_from_the_organizations_fund_and_keeps_its_
         "the fund paid it"
     );
     assert_eq!(total_after, total, "and no money was made or lost");
-    let encoded =
-        state_storage::encode_register_with_opening(&authority, closed, authority.lookup())
-            .expect("the store encodes the close");
-    let mut entries = authority.lookup().entries().to_vec();
-    entries.extend_from_slice(&encoded.lookup_delta);
-    let lookup = TypedLookup::from_entries(entries).expect("the lookup with the close's entries");
-    let read = state_storage::decode_admitted_with_resolver(
-        live.catalog(),
-        &authority,
-        &encoded.package,
-        &lookup,
-        [0; 32],
-        Some(live.graph_session().stable_resolver()),
-    )
-    .expect("the store reads the close back");
+    let read = stored_and_read_back(&live, &authority, closed);
     assert_eq!(read.canonical_bytes(), closed.canonical_bytes());
 }

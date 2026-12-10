@@ -22,7 +22,7 @@ const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/de
 
 /// The shipped world's first-period world hash, computed at 8bd6bcbb before the class reading.
 const SHIPPED_FIRST_WORLD_HASH: &str =
-    "52886fca7e7b0e2df326b01788de7200ded3698edea4f68825d1b6339275794d";
+    "72c3faf1d7b10aa25fb3891d44e62c63571130fc8142d52313bb5c0f3c29a5be";
 
 /// Whether the campaign's defines turn the class hypergraph on.
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -148,8 +148,9 @@ impl CityPdRegister {
     /// The register with the detention act under `terms` (ADR344 R1): nothing filed, decided
     /// or in force. The act stays closed until the State's tree holds the node that opens it.
     ///
-    /// ADR344 names neither the act's price nor the price of support, so no shipped campaign
-    /// calls this yet; a campaign that does not keeps the bytes it had before the act existed.
+    /// ADR344 names neither the act's price nor the price of support. A campaign whose content
+    /// authors both opens with the act; one that does not keeps the bytes it had before the act
+    /// existed.
     #[must_use]
     pub fn with_detention(mut self, terms: DetentionTerms) -> Self {
         self.detention = Some(CityPdDetentionRecord::opening(terms));

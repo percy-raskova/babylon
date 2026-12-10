@@ -746,6 +746,20 @@ pub struct GameCityPdPolicy {
     pub positions_source: String,
     pub visits_per_period: u64,
     pub visit_hours: u64,
+    /// The detention act's terms, where the content authors them; a campaign without them does
+    /// not play the act.
+    pub detention: Option<GameDetentionPolicy>,
+}
+
+/// Designed terms of City PD's detention act (ADR344 R1, PER-385), which the Director approved by
+/// card on 2026-12-10 07:27Z. The money is worked out from the wages and never written here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GameDetentionPolicy {
+    /// The force's paid hours one detention takes, priced at the force's hourly wage.
+    pub force_hours: u64,
+    /// The periods of the detained member's lost hours that support pays for, at the going wage
+    /// of the member's county.
+    pub support_periods: u64,
 }
 
 /// Designed county review terms: the first session, what a session and a bringing cost in hours,

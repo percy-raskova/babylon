@@ -473,6 +473,13 @@ positions = 3529
 positions_source = "City of Detroit, City Council Legislative Policy Division, budget analysis of 21 March 2025: Police Department, adopted positions, fiscal year 2025"
 visits_per_period = 1
 visit_hours = 1
+# The detention act (ADR344 R1, PER-385). Designed: the Director approved both numbers by card
+# on 2026-12-10 07:27Z. A detention takes detention_hours of the force's paid hours at its
+# hourly wage (192 currency units at a 24-unit wage). Support, paid as bail to the county, is
+# the hours the detained member can give in detention_support_periods periods at the going wage
+# of the member's county. Neither price is written here: each is worked out from the wages.
+detention_hours = 8
+detention_support_periods = 1
 
 # The county review. The county ranks its households by the wage tax each paid and pays relief
 # units down that list; the organizer can reach one household in a named position per period. The

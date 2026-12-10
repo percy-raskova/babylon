@@ -22,7 +22,8 @@ use babylon_material_circuit::{CompanyConditionOrder, CompanyPortfolioPolicy};
 
 use super::GameOrganizerPolicy;
 use super::{
-    GameAidPolicy, GameCityPdPolicy, GameCountyReviewPolicy, GameHouseholdSupportClaimant,
+    GameAidPolicy, GameCityPdPolicy, GameCountyReviewPolicy, GameDetentionPolicy,
+    GameHouseholdSupportClaimant,
 };
 use crate::national_economy::companies::{
     CompanyCaptureError, CompanyPolicy, ExperimentalPopulation,
@@ -118,6 +119,8 @@ struct RawCityPd {
     positions_source: String,
     visits_per_period: u64,
     visit_hours: u64,
+    detention_hours: Option<u64>,
+    detention_support_periods: Option<u64>,
 }
 
 impl RawCityPd {
@@ -132,11 +135,24 @@ impl RawCityPd {
         {
             return Err(Error::Profile("City PD positions, source or visits".into()));
         }
+        let detention = match (self.detention_hours, self.detention_support_periods) {
+            (None, None) => None,
+            (Some(force_hours), Some(support_periods))
+                if force_hours > 0 && support_periods > 0 =>
+            {
+                Some(GameDetentionPolicy {
+                    force_hours,
+                    support_periods,
+                })
+            }
+            _ => return Err(Error::Profile("City PD detention hours or support".into())),
+        };
         Ok(GameCityPdPolicy {
             positions: self.positions,
             positions_source: self.positions_source,
             visits_per_period: self.visits_per_period,
             visit_hours: self.visit_hours,
+            detention,
         })
     }
 }

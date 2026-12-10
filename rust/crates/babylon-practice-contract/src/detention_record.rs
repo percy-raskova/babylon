@@ -63,10 +63,19 @@ impl std::error::Error for DetentionRecordError {}
 
 /// The force's paid hours one detention takes under the recommended terms.
 ///
-/// Designed, and pending the Director's ruling: ADR344 R1 gives the act "a
-/// higher Designed cost" than the visit and names no number. Eight hours is
-/// one officer's shift.
+/// Designed. The Director approved it by card on 2026-12-10 07:27Z: a
+/// detention costs 8 force hours at the force's hourly wage, one officer's
+/// shift. ADR344 R1 gives the act "a higher Designed cost" than the visit and
+/// names no number. A campaign authors the number in its `[city_pd]` content;
+/// this constant is the approved value its tests compare that content with.
 pub const RECOMMENDED_DETENTION_HOURS: u64 = 8;
+
+/// The periods of a member's lost hours support pays for under the
+/// recommended terms.
+///
+/// Designed, approved by the same card: support is the member's lost hours
+/// for one period at their local wage.
+pub const RECOMMENDED_SUPPORT_PERIODS: u64 = 1;
 
 /// The Designed terms of the detention act, captured when the campaign opens.
 ///
@@ -85,15 +94,47 @@ pub struct DetentionTerms {
 }
 
 impl DetentionTerms {
-    /// The recommended terms, pending the Director's ruling on the prices.
+    /// The terms a campaign's content authors.
     ///
-    /// A detention costs the force [`RECOMMENDED_DETENTION_HOURS`] of its paid
-    /// hours and those hours at `force`'s hourly wage. Support costs the
-    /// organization the hours the detained member can give it in one period at
+    /// A detention costs the force `force_hours` of its paid hours and those
+    /// hours at `force`'s hourly wage. Support costs the organization the
+    /// hours the detained member can give it in `support_periods` periods at
     /// `local_hourly_wage_micros`, the hourly wage where the member lives.
     ///
-    /// No shipped campaign calls this: authoring terms changes the shipped
-    /// bytes, which needs a baseline ceremony.
+    /// # Errors
+    ///
+    /// Returns [`DetentionRecordError::Terms`] when a price is negative or
+    /// past the largest exact money.
+    pub fn priced(
+        force: &CityPdConfig,
+        force_hours: u64,
+        support_periods: u64,
+        local_hourly_wage_micros: i128,
+    ) -> Result<Self, DetentionRecordError> {
+        let money_micros = force
+            .hourly_wage_micros
+            .checked_mul(i128::from(force_hours))
+            .ok_or(DetentionRecordError::Terms)?;
+        let support_hourly_micros = local_hourly_wage_micros
+            .checked_mul(i128::from(support_periods))
+            .ok_or(DetentionRecordError::Terms)?;
+        let terms = Self {
+            price: EventCost {
+                hours: force_hours,
+                money_micros,
+            },
+            support_hourly_micros,
+        };
+        terms.validate()?;
+        Ok(terms)
+    }
+
+    /// The recommended terms, which the Director approved by card on
+    /// 2026-12-10 07:27Z: [`RECOMMENDED_DETENTION_HOURS`] of the force's paid
+    /// hours at its hourly wage, and the member's hours for
+    /// [`RECOMMENDED_SUPPORT_PERIODS`] period at `local_hourly_wage_micros`.
+    ///
+    /// The shipped national campaigns author these numbers in `[city_pd]`.
     ///
     /// # Errors
     ///
@@ -103,19 +144,12 @@ impl DetentionTerms {
         force: &CityPdConfig,
         local_hourly_wage_micros: i128,
     ) -> Result<Self, DetentionRecordError> {
-        let money_micros = force
-            .hourly_wage_micros
-            .checked_mul(i128::from(RECOMMENDED_DETENTION_HOURS))
-            .ok_or(DetentionRecordError::Terms)?;
-        let terms = Self {
-            price: EventCost {
-                hours: RECOMMENDED_DETENTION_HOURS,
-                money_micros,
-            },
-            support_hourly_micros: local_hourly_wage_micros,
-        };
-        terms.validate()?;
-        Ok(terms)
+        Self::priced(
+            force,
+            RECOMMENDED_DETENTION_HOURS,
+            RECOMMENDED_SUPPORT_PERIODS,
+            local_hourly_wage_micros,
+        )
     }
 
     /// The price of support for a member who can give `available_hours` a period.

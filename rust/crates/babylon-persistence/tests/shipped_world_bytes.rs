@@ -15,21 +15,22 @@ use uuid::Uuid;
 #[path = "fixtures/national_capture.rs"]
 mod national_capture;
 
-const CATALOG_DIGEST: &str = "1e0a58b7410d1897deddc745716a6b93e642a6a2c37e2910a3433202cc4c55ba";
-const FOUNDATION_DIGEST: &str = "93830b6438746531ac00ecbf57da5af26a20cc20805eaf7f3c9a13433904abf9";
+const CATALOG_DIGEST: &str = "376a6321af473c2f6b53189ba33ad72805cff0f4d72bef169e86ddce36a2d953";
+const FOUNDATION_DIGEST: &str = "9a6e5fbed74bbd9fba62b56035d57267ad8b9bb2adfee6363f6a3a6bcfac75ad";
 const CAMPAIGN_CATALOG_DIGEST: &str =
-    "990405882eeba1c6a94d42f29f16b42a6785f1ac6b95b62ffbc2076a126397e1";
-// The campaign's City PD opens holding the State's tree (ADR344 R3), so its register frame carries the tree.
+    "054d3598c46cd10db9f5aa0421f949ce26f61ac83cca6e64d544f824c22354e0";
+// The campaign's City PD opens holding the State's tree (ADR344 R3) and the detention act's authored terms
+// (ADR344 R1, PER-385), so its register frame carries the tree and the detention record.
 const CAMPAIGN_FOUNDATION_DIGEST: &str =
-    "388f94ff0d6f0ef9e8868b6ed9118c1ec2213559ea069c2ca2f1dd6fb186c6ac";
+    "84af67b73289d0104604a1fe2db413ce0077ad375bdca98717a989f8de74dda9";
 const COUNTY_REVIEW_CONFIG_DIGEST: &str =
-    "779728e812f2bd7d335cbc32388b7472bb907baaba368e884cd420d592beb2c5";
+    "24d01b222dc9088368bf9321a4a477a586f4b47a23433b2b707ea7d2057cb583";
 const CITY_PD_CONFIG_DIGEST: &str =
-    "6ae77368e2aeba23d9f9dad80b8dbdc44e26a07623cabc545602ec338e4d4322";
+    "6d348185135ffe86adbd4c2f05255317dbd2480e9b6c9cde99480433eb3200ca";
 const V11_FOUNDATION_DIGEST: &str =
     "4046433a31ba861f5813e993b9a2c1731b11d553b63a7b8407bcfa38ca1b8008";
 const COMPANY_SCALE_FOUNDATION_DIGEST: &str =
-    "cd1cd7f46a2bc2d0a5abcabc638e9ccb0b3c7145249c64cb5a0b86eff081396d";
+    "91b8004b83c98663b881cb124d7502bf79b2181438f319e21efcb6471a8aa71d";
 
 fn foundation_digest(catalog: CapturedEconomicCatalog) -> String {
     let foundation = catalog

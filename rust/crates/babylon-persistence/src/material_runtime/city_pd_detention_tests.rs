@@ -20,7 +20,8 @@ use super::city_pd_witness_tests::Session;
 use super::MaterialRuntimeFoundation;
 use crate::state_storage::OpeningRegister;
 
-/// Designed for this fixture only: ADR344 names no price for the act or for support.
+/// Designed for this fixture only, and unlike the shipped terms, so a test that sets them sees
+/// its own prices.
 const TERMS: DetentionTerms = DetentionTerms {
     price: EventCost {
         hours: 24,
@@ -37,17 +38,22 @@ fn member(foundation: &MaterialRuntimeFoundation, household: u8) -> Organization
 /// The national opening's City PD, playing the detention act with two members on file: the
 /// member of household 5 named by two leads and the member of household 3 by one.
 fn filed_city_pd(foundation: &MaterialRuntimeFoundation) -> CityPdRegister {
-    let organization = foundation
-        .register
-        .organizer_config()
-        .expect("organizer")
-        .controlled_actor_id;
-    let mut pd = foundation
+    let pd = foundation
         .register
         .city_pd()
         .expect("the national campaign opens with City PD")
         .clone()
         .with_detention(TERMS);
+    filed(foundation, pd)
+}
+
+/// `pd` with the two members on file, under the terms its detention record already has.
+fn filed(foundation: &MaterialRuntimeFoundation, mut pd: CityPdRegister) -> CityPdRegister {
+    let organization = foundation
+        .register
+        .organizer_config()
+        .expect("organizer")
+        .controlled_actor_id;
     let record = pd.detention.as_mut().expect("the record just opened");
     record.file = [
         (3, LiberalActKind::LooseTalk, 1),
@@ -119,11 +125,10 @@ fn state_acts(events: &PeriodEvents) -> Vec<&CausalEvent> {
 #[test]
 fn a_campaign_with_no_detention_record_keeps_the_register_bytes_it_had() {
     let foundation = fixture::national_foundation("national-city-pd-no-detention");
-    let shipped = foundation.register.city_pd().expect("PD").clone();
-    assert!(
-        shipped.detention.is_none(),
-        "no shipped campaign plays the act: ADR344 names no price for it"
-    );
+    // The shipped campaign authors the act's terms; a campaign whose content does not opens
+    // with this register.
+    let mut shipped = foundation.register.city_pd().expect("PD").clone();
+    shipped.detention = None;
     let same = register_with(&foundation, shipped.clone());
     let opened = register_with(&foundation, shipped.with_detention(TERMS));
     assert_ne!(
@@ -200,6 +205,7 @@ fn assert_adoption_and_detain_decision(
     session: &mut Session,
     best: [u8; 32],
     pd_actor: u64,
+    price: EventCost,
 ) -> [u8; 32] {
     // Period 1: the file names two members, so the documented threat has grown since the
     // opening; the State adopts the node, and City PD decides the detention at the same close.
@@ -229,8 +235,8 @@ fn assert_adoption_and_detain_decision(
     };
     assert_eq!(intent.target_member_id, best);
     assert_eq!((intent.source_period, intent.resolve_period), (1, 2));
-    assert_eq!(intent.price_hours, TERMS.price.hours);
-    assert_eq!(intent.price_micros, TERMS.price.money_micros);
+    assert_eq!(intent.price_hours, price.hours);
+    assert_eq!(intent.price_micros, price.money_micros);
     assert_eq!(
         pending.ranking.len(),
         2,
@@ -267,6 +273,7 @@ fn assert_act_and_outcome_filed(
     held: &HeldDetention,
     ranking_digest: [u8; 32],
     pd_actor: u64,
+    price: EventCost,
 ) {
     let act = second
         .events()
@@ -277,7 +284,7 @@ fn assert_act_and_outcome_filed(
     assert_eq!(act.period, 2);
     assert_eq!(act.actor, Some(EventActor::StateApparatus(pd_actor)));
     assert_eq!(act.practice, Some(EventPractice::TreeNode(detain_node())));
-    assert_eq!(act.cost, TERMS.price);
+    assert_eq!(act.cost, price);
     let outcome = second
         .events()
         .iter()
@@ -351,9 +358,82 @@ fn the_state_adopts_the_node_then_city_pd_detains_and_the_length_is_drawn_at_res
     let catalog = foundation.catalog.clone();
     let mut session = fixture::controlled_session(foundation, register, None);
 
-    let ranking_digest = assert_adoption_and_detain_decision(&mut session, best, pd_actor);
+    let ranking_digest =
+        assert_adoption_and_detain_decision(&mut session, best, pd_actor, TERMS.price);
     let (held, second) = assert_length_drawn_at_resolve(&mut session, best);
-    assert_act_and_outcome_filed(&second, &held, ranking_digest, pd_actor);
+    assert_act_and_outcome_filed(&second, &held, ranking_digest, pd_actor, TERMS.price);
+    assert_register_round_trip_and_release(&mut session, &catalog, best, &held);
+}
+
+/// The terms the Director approved by card on 2026-12-10 07:27Z, at the shipped ten-trade
+/// world's one wage of 24 a paid hour: 8 force hours (192), and support at the going wage.
+const SHIPPED_TERMS: DetentionTerms = DetentionTerms {
+    price: EventCost {
+        hours: 8,
+        money_micros: 192_000_000,
+    },
+    support_hourly_micros: 24_000_000,
+};
+
+#[test]
+fn the_shipped_campaign_opens_with_the_authored_detention_terms() {
+    let foundation = fixture::national_foundation("national-city-pd-shipped-terms");
+    let pd = foundation.register.city_pd().expect("PD");
+    let record = pd
+        .detention
+        .as_ref()
+        .expect("the shipped campaign plays the act");
+    assert_eq!(
+        *record,
+        babylon_practice_contract::CityPdDetentionRecord::opening(SHIPPED_TERMS),
+        "nothing filed, decided or in force as the campaign opens"
+    );
+    let going_wage = foundation
+        .register
+        .county_review()
+        .expect("the campaign holds the county review")
+        .config()
+        .going_wage_micros;
+    assert_eq!(
+        Ok(record.terms),
+        DetentionTerms::recommended(&pd.config, going_wage),
+        "the authored numbers are the approved ones"
+    );
+    assert!(pd.state_tree.is_some(), "the act is kept beside the tree");
+    // With no member on file the act stays closed, and the campaign plays on.
+    let register = foundation.register.clone();
+    let mut session = fixture::controlled_session(foundation, register, None);
+    for _ in 0..2 {
+        advance(&mut session);
+        let record = session
+            .material()
+            .city_pd()
+            .and_then(|pd| pd.detention.as_ref())
+            .expect("the record stays");
+        assert_eq!(record.terms, SHIPPED_TERMS);
+        assert!(record.pending.is_none() && record.held.is_empty());
+    }
+}
+
+/// Support is bail to the county, and the tick gives the organization no funds for it, so the
+/// organization absorbs every detention: under the shipped terms the detention is decided,
+/// drawn, filed, held for its full drawn length and released, and is never supported.
+#[test]
+fn an_absorbed_detention_plays_to_its_release_under_the_shipped_terms() {
+    let foundation = fixture::national_foundation("national-city-pd-shipped-detention");
+    let best = member(&foundation, 5).to_bytes();
+    let shipped = foundation.register.city_pd().expect("PD").clone();
+    let pd_actor = shipped.config.actor_id;
+    let register = register_with(&foundation, filed(&foundation, shipped));
+    let catalog = foundation.catalog.clone();
+    let mut session = fixture::controlled_session(foundation, register, None);
+
+    let price = SHIPPED_TERMS.price;
+    let ranking_digest = assert_adoption_and_detain_decision(&mut session, best, pd_actor, price);
+    let (held, second) = assert_length_drawn_at_resolve(&mut session, best);
+    assert_eq!(held.detention.supported_at, None);
+    assert_act_and_outcome_filed(&second, &held, ranking_digest, pd_actor, price);
+    // The release at the full drawn length is the absorbed detention: support ends one early.
     assert_register_round_trip_and_release(&mut session, &catalog, best, &held);
 }
 

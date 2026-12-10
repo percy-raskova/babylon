@@ -657,7 +657,7 @@ mod tests {
     /// Wayne's opening configuration and roster, pinned before the rule of thirds was carried to
     /// every place: the generalised band computation must leave both byte-identical.
     const WAYNE_OPENING_DIGESTS: [&str; 2] = [
-        "aa96ffbe1d03bd5f194778003a6226dcbdcf77221f1ef81b3feec8a7b8c7e89d",
+        "af068f990fba5465ba71cf02f2be121566b2e995282f638aa77e646d9495b4e2",
         "74fa0cef3b0c238fa88890b2f856c6435784a07480dc649570968e3e6d0b20ab",
     ];
 

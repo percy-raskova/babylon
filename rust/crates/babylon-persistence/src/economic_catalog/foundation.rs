@@ -9,6 +9,7 @@ use babylon_material_circuit::PayFightWeighings;
 use babylon_practice_contract::CityPdCaseSource;
 use babylon_practice_contract::CityPdCaseStatus;
 use babylon_practice_contract::PublicVenueHistory;
+use babylon_practice_contract::{CityPdConfig, DetentionTerms};
 use babylon_tick::material_world::{CityPdRegister, CountyReviewRegister, PayFightRegister};
 
 use crate::national_economy::NationalGamePolicy;
@@ -143,7 +144,45 @@ impl CapturedEconomicCatalog {
         )
         .map_err(|_| EconomicCatalogError::Foundation)?
         .with_state_tree();
-        Ok(Some(register))
+        Ok(Some(match self.detention_terms(config)? {
+            Some(terms) => register.with_detention(terms),
+            None => register,
+        }))
+    }
+
+    /// The detention act's terms, where the captured national policy authors them (ADR344 R1,
+    /// PER-385): the authored force hours at the force's hourly wage, and support at the going
+    /// wage of the county review's county, where the organization's members live. A policy that
+    /// authors none opens without the act and keeps its bytes.
+    pub(crate) fn detention_terms(
+        &self,
+        config: &CityPdConfig,
+    ) -> Result<Option<DetentionTerms>, EconomicCatalogError> {
+        let Some(authored) = self
+            .input
+            .sources
+            .iter()
+            .find(|source| source.kind() == SourceArtifactKind::NationalGamePolicy)
+            .and_then(|source| NationalGamePolicy::from_captured_bytes(source.bytes()).ok())
+            .and_then(|policy| policy.city_pd.and_then(|terms| terms.detention))
+        else {
+            return Ok(None);
+        };
+        let review = self
+            .input
+            .county_review
+            .as_ref()
+            .ok_or(EconomicCatalogError::Opening(
+                "City PD detention terms need the county review's going wage",
+            ))?;
+        DetentionTerms::priced(
+            config,
+            authored.force_hours,
+            authored.support_periods,
+            review.going_wage_micros,
+        )
+        .map(Some)
+        .map_err(|_| EconomicCatalogError::Foundation)
     }
     /// The county review's section as the campaign opens: its captured configuration and the
     /// roster it was captured with.

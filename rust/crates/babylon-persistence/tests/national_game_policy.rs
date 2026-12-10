@@ -421,6 +421,28 @@ fn city_pd_terms_are_designed_sourced_and_required_from_schema_7() {
     assert_eq!(terms.visits_per_period, 1);
     assert_eq!(terms.visit_hours, 1);
     assert!(terms.positions_source.starts_with("City of Detroit"));
+    // The detention act's two Designed numbers, approved by the Director's card of 2026-12-10.
+    let detention = terms.detention.expect("the shipped policy authors the act");
+    assert_eq!(
+        (detention.force_hours, detention.support_periods),
+        (
+            babylon_practice_contract::RECOMMENDED_DETENTION_HOURS,
+            babylon_practice_contract::RECOMMENDED_SUPPORT_PERIODS
+        )
+    );
+    // A policy that authors neither parses and plays no detention; one alone is refused.
+    let neither = SOURCE
+        .replace("detention_hours = 8\n", "")
+        .replace("detention_support_periods = 1\n", "");
+    assert_ne!(neither, SOURCE);
+    assert_eq!(
+        NationalGamePolicy::parse(&neither)
+            .expect("a policy with no detention terms")
+            .city_pd
+            .expect("its City PD")
+            .detention,
+        None
+    );
     // The wage is still the shipped wage; only its three jobs are separate.
     assert_eq!(
         policy.wages.single().map(Currency::micro_units),
@@ -443,6 +465,13 @@ fn city_pd_terms_are_designed_sourced_and_required_from_schema_7() {
         SOURCE.replace("positions = 3529", "positions = 0"),
         SOURCE.replace("visits_per_period = 1", "visits_per_period = 0"),
         SOURCE.replace("visit_hours = 1\n", "visit_hours = 0\n"),
+        SOURCE.replace("detention_hours = 8\n", "detention_hours = 0\n"),
+        SOURCE.replace("detention_hours = 8\n", ""),
+        SOURCE.replace("detention_support_periods = 1\n", ""),
+        SOURCE.replace(
+            "detention_support_periods = 1\n",
+            "detention_support_periods = 0\n",
+        ),
         SOURCE.replace(
             "[city_pd]\nevidence_class = \"Designed\"",
             "[city_pd]\nevidence_class = \"Observed\"",

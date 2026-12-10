@@ -923,4 +923,19 @@ fn the_recommended_detention_terms_price_a_shift_of_the_force_and_a_period_of_th
         terms.support_micros(u64::MAX),
         Err(DetentionRecordError::Terms)
     );
+    // Content authors the two numbers, and the recommended terms are 8 hours and 1 period.
+    assert_eq!(DetentionTerms::priced(&force, 8, 1, 18_000_000), Ok(terms));
+    let longer = DetentionTerms::priced(&force, 12, 2, 18_000_000).expect("the prices fit");
+    assert_eq!(
+        longer.price,
+        EventCost {
+            hours: 12,
+            money_micros: 288_000_000,
+        }
+    );
+    assert_eq!(longer.support_micros(8), Ok(288_000_000));
+    assert_eq!(
+        DetentionTerms::priced(&force, u64::MAX, 1, 18_000_000),
+        Err(DetentionRecordError::Terms)
+    );
 }

@@ -191,6 +191,9 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
         return terms;
     }
     let parties = match (choice.target, choice.partner, &choice.contact) {
+        _ if choice.benefit == PossibleBenefit::Agitation => {
+            "No named party; the act addresses a hex".into()
+        }
         (_, _, Some(contact)) => format!("Reach a household at {contact}"),
         (Some(target), Some(partner), None) if partner.subject != Some(target.subject) => {
             format!("At {} · with {}", target.label, partner.label)
@@ -264,9 +267,10 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
             "Each household there decides whether to stop; the owners give way once a stoppage costs them more than a year of what is asked.".into()
         }
         PossibleBenefit::StrikeWithdrawal => "The call ends; whoever stopped goes back.".into(),
-        PossibleBenefit::Agitation => {
-            "Readiness rises at this hex and next door, and fades each period; a ready workplace reaches further and can back a call.".into()
-        }
+        PossibleBenefit::Agitation => format!(
+            "{}. It rises at this hex and next door, and fades each period; a ready workplace reaches further and can back a call.",
+            readiness(view, choice.choice)
+        ),
         PossibleBenefit::PauseRoutine => "Paused until explicitly resumed.".into(),
         PossibleBenefit::NoPractice => "No neighborhood practice will run.".into(),
     };
@@ -279,10 +283,32 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
     )
 }
 
+/// The readiness an act of agitation would add to, as its card states it (PER-56): the stock at the act's
+/// own place, and the workplace's too where the act is in the neighbourhood, each out of the most a hex holds.
+fn readiness(view: &OrganizerView, choice: OrganizerChoice) -> String {
+    let (OrganizerChoice::Agitate { site }, Some(notice)) = (choice, view.agitation) else {
+        return "Readiness unknown".into();
+    };
+    let cap = babylon_practice_contract::AGITATION_READINESS_CAP;
+    let workplace = format!("workplace {} of {cap}", notice.workplace_readiness);
+    if site == notice.neighbourhood_cell {
+        format!(
+            "Readiness: neighbourhood {} of {cap} · {workplace}",
+            notice.neighbourhood_readiness
+        )
+    } else {
+        format!("Readiness: {workplace}")
+    }
+}
+
 /// A collapsed choice keeps its captured parties and cost readable.
 pub(super) fn compact_terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
     let terms = terms(view, choice);
     let cost = terms.lines().next().unwrap_or("Cost: unavailable");
+    // An act of agitation addresses a hex, not a party: its card states the readiness there.
+    if choice.benefit == PossibleBenefit::Agitation {
+        return format!("{cost}\n{}", readiness(view, choice.choice));
+    }
     let mut compact = format!(
         "{cost}\nTarget: {} · Partner: {}",
         choice.target.map_or("unavailable", |target| target.label),

@@ -17,10 +17,15 @@ mod michigan_dynamic_hex_foundation;
 mod organizer_aid_fixture;
 
 use babylon_bsl::structural_verbs::CollectingSink;
+use babylon_kernel::currency::Currency;
+use babylon_material_circuit::{Employer, GaveWay, HouseholdDecision, Stoppage, StrikeCall};
 use babylon_practice_contract::{
-    OrganizerChoice, OrganizerConfig, OrganizerOutcome, OrganizerStrikeCall, OrganizerStrikeTerms,
+    CausalEvent, EventCause, EventError, EventKind, EventLog, EventPractice, OrganizerChoice,
+    OrganizerConfig, OrganizerOutcome, OrganizerStrikeCall, OrganizerStrikeTerms, PeriodEvents,
+    PeriodEventsError, PracticeId,
 };
-use babylon_tick::material_world::{MaterialWorldRegister, PayFightRegister};
+use babylon_tick::causal_events;
+use babylon_tick::material_world::{MaterialWorldRegister, PayFightOutcomes, PayFightRegister};
 
 use crate::organizer_aid_fixture::{Candidate, Session, MATERIAL, PRACTICE, PRODUCTS};
 
@@ -201,5 +206,304 @@ fn without_a_call_the_switch_changes_only_its_own_section() {
         on.material().register().pay_fight(),
         Some(&PayFightRegister::opening()),
         "and the book stays empty"
+    );
+}
+
+fn pay_fight_writes(events: &PeriodEvents) -> Vec<&str> {
+    events
+        .events()
+        .iter()
+        .flat_map(|event| event.writes.iter())
+        .map(String::as_str)
+        .filter(|name| name.starts_with("pay-fight/"))
+        .collect()
+}
+
+fn id(bytes: [u8; 32]) -> String {
+    use std::fmt::Write;
+
+    bytes.iter().fold(String::new(), |mut out, byte| {
+        write!(out, "{byte:02x}").expect("writing to a string never fails");
+        out
+    })
+}
+
+/// The workplace and unit of the call, as an event names them.
+fn place() -> String {
+    format!(
+        "{}/{}",
+        id(organizer_aid_fixture::site(1).as_bytes()),
+        id(organizer_aid_fixture::hours().as_bytes())
+    )
+}
+
+fn household_decides(period: u64, stoppage: Stoppage) -> HouseholdDecision {
+    HouseholdDecision {
+        period,
+        household: organizer_aid_fixture::household(),
+        site_id: organizer_aid_fixture::site(1),
+        unit_id: organizer_aid_fixture::hours(),
+        stoppage,
+        cost_within_year: Currency::from_micro_units(0),
+        year_of_ask: Currency::from_micro_units(52),
+    }
+}
+
+fn employer_gives_way(period: u64) -> GaveWay {
+    GaveWay {
+        period,
+        employer: Employer::Owners(organizer_aid_fixture::site(1)),
+        site_id: organizer_aid_fixture::site(1),
+        unit_id: organizer_aid_fixture::hours(),
+        count: Currency::from_micro_units(60),
+        year_of_ask: Currency::from_micro_units(52),
+        rate: Currency::from_micro_units(2),
+    }
+}
+
+fn the_call() -> StrikeCall {
+    StrikeCall {
+        site_id: organizer_aid_fixture::site(1),
+        unit_id: organizer_aid_fixture::hours(),
+        asked_steps: 1,
+    }
+}
+
+#[test]
+fn the_households_decision_is_an_outcome_of_the_call_in_the_period_it_is_put() {
+    let session = session(Some(PayFightRegister::opening()));
+    let candidate = prepare(
+        &session,
+        Some(OrganizerChoice::CallStrike { asked_steps: 3 }),
+    );
+    let events = candidate.events().events();
+    assert_eq!(
+        events
+            .iter()
+            .map(|event| (event.kind, event.ordinal))
+            .collect::<Vec<_>>(),
+        vec![
+            (EventKind::Act, 0),
+            (EventKind::Outcome, 1),
+            (EventKind::Outcome, 2)
+        ],
+        "the call, its receipt's outcome, then what the close weighed"
+    );
+    assert_eq!(
+        events[0].practice,
+        Some(EventPractice::Practice(PracticeId::Strike)),
+        "the act is the call"
+    );
+    // Three steps are the most a call asks, and with no fund a year of them is less than one period's pay:
+    // the household weighs the call and works.
+    assert_eq!(
+        events[2].writes,
+        vec![format!(
+            "pay-fight/Works/{}/{}",
+            place(),
+            id(organizer_aid_fixture::household().as_bytes())
+        )],
+        "the household's decision for the next period is written by workplace, unit and household"
+    );
+    assert_eq!(
+        events[2].causes,
+        vec![EventCause::Event(events[0].event_id())],
+        "the call caused the decision"
+    );
+    assert!(
+        candidate.events().earlier_causes().is_empty(),
+        "the call is an event of this same period"
+    );
+}
+
+/// The tick's fixture pays no fund, so its household never stops and its employer is never struck. The weighings'
+/// outcomes of a strike that wins are therefore given by hand, on the registers of two real periods: the call is
+/// put in the first and the employer gives way in the second. Returns the events of each.
+fn a_strike_won_over_two_periods() -> (PeriodEvents, PeriodEvents) {
+    let mut session = session(Some(PayFightRegister::opening()));
+    let accepted =
+        organizer_aid_fixture::commitment(&session, OrganizerChoice::CallStrike { asked_steps: 1 });
+    let called = organizer_aid_fixture::prepare(&session, Some(&accepted));
+    let stops = PayFightOutcomes {
+        decisions: vec![household_decides(2, Stoppage::Stops)],
+        called_period: Some(1),
+        ..PayFightOutcomes::default()
+    };
+    let first = causal_events::material_period_events(
+        session.material(),
+        called.material().register(),
+        Some(&accepted),
+        Some(&stops),
+    )
+    .expect("the period of the call keeps its events");
+    let mut sink = CollectingSink::default();
+    organizer_aid_fixture::commit(&mut session, &mut sink, called);
+    let struck = prepare(&session, None);
+    let won = PayFightOutcomes {
+        gave_way: vec![employer_gives_way(2)],
+        decisions: vec![],
+        called_period: Some(1),
+        ended: Some(the_call()),
+    };
+    let second = causal_events::material_period_events(
+        session.material(),
+        struck.material().register(),
+        None,
+        Some(&won),
+    )
+    .expect("the struck period keeps its events, citing the call of the period before");
+    (first, second)
+}
+
+#[test]
+fn a_called_strike_that_wins_is_one_causal_chain_across_its_periods() {
+    let (first, second) = a_strike_won_over_two_periods();
+    assert!(
+        first.earlier_causes().is_empty(),
+        "the period of the call cites only its own events"
+    );
+    let act = &first.events()[0];
+    assert_eq!(
+        act.practice,
+        Some(EventPractice::Practice(PracticeId::Strike))
+    );
+    assert_eq!(
+        second.earlier_causes(),
+        [act.event_id()],
+        "the struck period names the act of the earlier period it cites"
+    );
+    assert_eq!(
+        pay_fight_writes(&first),
+        vec![format!(
+            "pay-fight/Stops/{}/{}",
+            place(),
+            id(organizer_aid_fixture::household().as_bytes())
+        )]
+    );
+    assert_eq!(
+        pay_fight_writes(&second),
+        vec![
+            format!("pay-fight/GaveWay/{}/Owners", place()),
+            format!("pay-fight/RateOrder/{}/2", place()),
+            format!("pay-fight/CallEnded/{}", place()),
+        ],
+        "the employer gives way with its rate order, then the won call ends"
+    );
+    let mut log = EventLog::new();
+    let mut chain: Vec<CausalEvent> = Vec::new();
+    for event in first.events().iter().chain(second.events()) {
+        log.append(event.clone())
+            .expect("every cause resolves to an earlier event of the record");
+        if event.practice == Some(EventPractice::Practice(PracticeId::Strike))
+            || event
+                .writes
+                .iter()
+                .any(|name| name.starts_with("pay-fight/"))
+        {
+            chain.push(event.clone());
+        }
+    }
+    assert_eq!(
+        chain
+            .iter()
+            .map(|event| (event.period, event.kind))
+            .collect::<Vec<_>>(),
+        vec![
+            (1, EventKind::Act),
+            (1, EventKind::Outcome),
+            (2, EventKind::Outcome),
+            (2, EventKind::Outcome)
+        ],
+        "the call, the household stopping, the employer giving way, the call ended"
+    );
+    for outcome in &chain[1..] {
+        assert!(
+            outcome.causes.contains(&EventCause::Event(act.event_id())),
+            "each outcome of the pay fight is caused by the call"
+        );
+    }
+    assert_eq!(
+        chain[3].causes,
+        vec![
+            EventCause::Event(act.event_id()),
+            EventCause::Event(chain[2].event_id())
+        ],
+        "the call ended because its employer gave way"
+    );
+}
+
+#[test]
+fn a_call_withdrawn_in_the_period_still_causes_what_its_stoppage_won() {
+    let mut session = session(Some(PayFightRegister::opening()));
+    let called = prepare(
+        &session,
+        Some(OrganizerChoice::CallStrike { asked_steps: 1 }),
+    );
+    let act = called.events().events()[0].event_id();
+    let mut sink = CollectingSink::default();
+    organizer_aid_fixture::commit(&mut session, &mut sink, called);
+    let accepted = organizer_aid_fixture::commitment(&session, OrganizerChoice::WithdrawStrike);
+    let withdrawn = organizer_aid_fixture::prepare(&session, Some(&accepted));
+    assert!(withdrawn
+        .material()
+        .register()
+        .organizer_state()
+        .is_some_and(|state| state.strike_call.is_none()));
+    let won = PayFightOutcomes {
+        gave_way: vec![employer_gives_way(2)],
+        ..PayFightOutcomes::default()
+    };
+    let events = causal_events::material_period_events(
+        session.material(),
+        withdrawn.material().register(),
+        Some(&accepted),
+        Some(&won),
+    )
+    .expect("the call that stood at the opening is the cause");
+    assert_eq!(events.earlier_causes(), [act]);
+}
+
+#[test]
+fn an_outcome_of_the_pay_fight_with_no_call_to_cite_is_refused() {
+    let session = session(Some(PayFightRegister::opening()));
+    let candidate = prepare(&session, None);
+    let stray = PayFightOutcomes {
+        decisions: vec![household_decides(2, Stoppage::Stops)],
+        ..PayFightOutcomes::default()
+    };
+    assert_eq!(
+        causal_events::material_period_events(
+            session.material(),
+            candidate.material().register(),
+            None,
+            Some(&stray),
+        )
+        .map(|events| events.events().len()),
+        Err(PeriodEventsError::Event(
+            EventError::OutcomeWithoutEventCause
+        )),
+        "no outcome is written without the act that caused it"
+    );
+}
+
+#[test]
+fn without_the_switch_or_without_a_call_the_period_has_no_pay_fight_event() {
+    let off = prepare(
+        &session(None),
+        Some(OrganizerChoice::CallStrike { asked_steps: 3 }),
+    );
+    assert_eq!(
+        off.events().events().len(),
+        2,
+        "a world that does not weigh the fight keeps only the call and its receipt's outcome"
+    );
+    assert!(
+        pay_fight_writes(off.events()).is_empty(),
+        "and nothing of the pay fight"
+    );
+    let quiet = prepare(&session(Some(PayFightRegister::opening())), None);
+    assert!(
+        pay_fight_writes(quiet.events()).is_empty(),
+        "no call, nothing weighed, no event"
     );
 }

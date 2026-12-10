@@ -148,17 +148,20 @@ fn a_won_call_ends_and_any_other_win_leaves_it_standing() {
         agency_control::site(agency_control::RETAILER),
         agency_control::unit(90),
     );
-    assert!(!pay_fight::end_won_call(&config, &mut state, &[elsewhere]));
+    assert_eq!(
+        pay_fight::end_won_call(&config, &mut state, &[elsewhere]),
+        None
+    );
     assert_eq!(state.strike_call, call);
     let here = win(
         agency_control::site(agency_control::EMPLOYER),
         agency_control::unit(90),
     );
-    assert!(pay_fight::end_won_call(
-        &config,
-        &mut state,
-        &[elsewhere, here]
-    ));
+    assert_eq!(
+        pay_fight::end_won_call(&config, &mut state, &[elsewhere, here]),
+        Some(employer_call(1)),
+        "the call it ended is the one its employer gave way to"
+    );
     assert_eq!(state.strike_call, None, "a won call is not put again");
 }
 
@@ -193,10 +196,13 @@ fn a_close_weighs_the_call_and_the_world_keeps_the_book_and_the_next_orders() {
         Some(&PayFightRegister::opening()),
         "the close carries the section until it is weighed"
     );
-    let gave_way = prepared
+    let outcomes = prepared
         .weigh_pay_fight(&catalog, &[employer_call(2)], &resolver())
         .expect("the weighings of the close");
-    assert!(gave_way.is_empty(), "nobody was out, so nobody gives way");
+    assert!(
+        outcomes.gave_way.is_empty(),
+        "nobody was out, so nobody gives way"
+    );
     assert_eq!(
         prepared.weigh_pay_fight(&catalog, &[employer_call(2)], &resolver()),
         Err(MaterialWorldError::Wire),

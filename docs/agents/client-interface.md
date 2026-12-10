@@ -280,7 +280,7 @@ Screen                          replaces OpeningStage and splash_visible
       ├─ Production
       │  └─ ProductionRail      Closed · Readings · History; built at stage 3
       └─ Organizer
-         └─ OrganizerInspector  Closed · the fourteen readings · History; built at stage 3
+         └─ OrganizerInspector  Closed · the fifteen readings · History; built at stage 3
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
 ```
 
@@ -352,6 +352,11 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   god mode a decision shows its stored body, and an event shows its draws and identities.
   Outside god mode a decision is only its kind (E16 of the events design). Its word in the
   control protocol is `"Events"`.
+- **The closing report** (PER-403) is the reading `OrganizerInspector::ClosingReport`. It
+  opens once when an organizer campaign completes, through the board's own action, and the
+  board's "Closing report" button reopens it. It reads the session and the last committed
+  organizer snapshot. A value the client does not hold is stated as not known, with the
+  reason (UI-07). Its word in the control protocol is `"ClosingReport"`.
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose

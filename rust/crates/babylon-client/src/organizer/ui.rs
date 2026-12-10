@@ -424,6 +424,7 @@ fn history_inspector_allowed(inspector: OrganizerInspector) -> bool {
             | OrganizerInspector::CountyRoster
             | OrganizerInspector::CountySession
             | OrganizerInspector::FoodRun
+            | OrganizerInspector::ClosingReport
     )
 }
 
@@ -1160,6 +1161,9 @@ pub(super) fn visible(
     if let Some(shown) = super::meeting::control_visible(action, client, session, open) {
         return view == Some(Workspace::Organizer) && shown;
     }
+    if let Some(shown) = super::closing_report::control_visible(action, session, open) {
+        return view == Some(Workspace::Organizer) && shown;
+    }
     if session.viewed_tick != session.durable_tick
         && matches!(
             action,
@@ -1329,6 +1333,9 @@ pub(super) fn enabled(
         }
         OrganizerAction::MeetingAnswer(item, choice) => {
             super::meeting::answer_enabled(client, session, item, choice)
+        }
+        OrganizerAction::Inspect(OrganizerInspector::ClosingReport) => {
+            super::closing_report::has_entry(session)
         }
         OrganizerAction::Inspect(_) | OrganizerAction::OpenReferences => client.view.is_some(),
         OrganizerAction::PreviousEvidence => client
@@ -2378,7 +2385,9 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
                 | OrganizerAction::DraftFromReport
                 | OrganizerAction::PreparePartnerOffer
                 | OrganizerAction::Inspect(
-                    OrganizerInspector::Hearing | OrganizerInspector::Meeting
+                    OrganizerInspector::Hearing
+                        | OrganizerInspector::Meeting
+                        | OrganizerInspector::ClosingReport
                 )
                 | OrganizerAction::Choose(OrganizerChoice::InviteToHearing(_))
                 | OrganizerAction::RosterPage(_)
@@ -2504,6 +2513,15 @@ pub(super) fn install(app: &mut App) {
         super::county::paint_labels.in_set(ObserverSet::Paint),
     );
     app.add_systems(Update, super::meeting::sync_rows.in_set(ObserverSet::Paint));
+    app.add_systems(
+        Update,
+        (
+            super::closing_report::open_when_complete
+                .in_set(ObserverSet::Input)
+                .before(actions),
+            super::closing_report::paint_head.in_set(ObserverSet::Paint),
+        ),
+    );
     board::install(app);
     amount_editor::install(app);
     report_view::install(app);

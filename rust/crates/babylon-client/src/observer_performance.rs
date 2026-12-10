@@ -46,6 +46,7 @@ pub(crate) enum RenderMode {
     OrganizerCountyRoster,
     OrganizerCountySession,
     OrganizerFoodRun,
+    OrganizerClosingReport,
 }
 
 impl RenderMode {
@@ -78,6 +79,7 @@ impl RenderMode {
             Self::OrganizerCountyLedger => "organizer-county-ledger",
             Self::OrganizerCountyRoster => "organizer-county-roster",
             Self::OrganizerCountySession => "organizer-county-session",
+            Self::OrganizerClosingReport => "organizer-closing-report",
             Self::OrganizerFoodRun => "organizer-food-run",
         }
     }
@@ -232,6 +234,7 @@ fn sample_frames(
                     OrganizerInspector::CountyRoster => RenderMode::OrganizerCountyRoster,
                     OrganizerInspector::CountySession => RenderMode::OrganizerCountySession,
                     OrganizerInspector::FoodRun => RenderMode::OrganizerFoodRun,
+                    OrganizerInspector::ClosingReport => RenderMode::OrganizerClosingReport,
                 },
                 (Workspace::Map, _) => money
                     .as_deref()

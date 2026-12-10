@@ -409,6 +409,12 @@ fn decision_controls(bar: &mut ChildSpawnerCommands) {
         OrganizerAction::Inspect(OrganizerInspector::Practices),
     );
     bar.commands().entity(details).insert(PaperAction);
+    let report = ui::button(
+        bar,
+        super::closing_report::TITLE,
+        OrganizerAction::Inspect(OrganizerInspector::ClosingReport),
+    );
+    bar.commands().entity(report).insert(PaperAction);
     let review = ui::button(bar, "Review choice", OrganizerAction::Review);
     bar.commands()
         .entity(review)

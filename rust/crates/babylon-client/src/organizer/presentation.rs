@@ -1291,7 +1291,7 @@ pub(super) fn closing_report(client: &OrganizerClient, session: &ObserverSession
         None => text.push_str("\nThe organization's last reading is not loaded."),
     }
     text.push_str(
-        "\nInspect the practice history and retained reports, or start another campaign from Menu.",
+        "\nOpen the closing report to read what our work changed, or start another campaign from Menu.",
     );
     text
 }
@@ -1673,6 +1673,20 @@ fn evidence_inspector(
     (title, text)
 }
 
+/// The title of a reading whose body is written elsewhere; empty where no reading is open.
+const fn plain_title(open: OrganizerInspector) -> &'static str {
+    match open {
+        OrganizerInspector::Hearing => "Wayne representation hearing",
+        OrganizerInspector::Meeting => super::meeting::TITLE,
+        OrganizerInspector::Events => super::events::TITLE,
+        OrganizerInspector::ClosingReport => super::closing_report::TITLE,
+        OrganizerInspector::Practices => "All practices",
+        OrganizerInspector::Review => "Review the ruling",
+        OrganizerInspector::Notes => "Personal notes",
+        _ => "",
+    }
+}
+
 /// The title and body of the inspector `open` for the period.
 pub(super) fn inspector(
     client: &OrganizerClient,
@@ -1686,17 +1700,10 @@ pub(super) fn inspector(
         );
     };
     match open {
-        OrganizerInspector::Hearing => ("Wayne representation hearing".into(), String::new()),
-        OrganizerInspector::Meeting => (super::meeting::TITLE.into(), String::new()),
-        OrganizerInspector::Events => (super::events::TITLE.into(), String::new()),
         OrganizerInspector::CountyLedger
         | OrganizerInspector::CountyRoster
         | OrganizerInspector::CountySession
         | OrganizerInspector::FoodRun => super::county::inspector(client, open, period),
-        OrganizerInspector::Practices => ("All practices".into(), String::new()),
-        OrganizerInspector::Review => ("Review the ruling".into(), String::new()),
-        OrganizerInspector::Closed | OrganizerInspector::History => (String::new(), String::new()),
-        OrganizerInspector::Notes => ("Personal notes".into(), String::new()),
         OrganizerInspector::Evidence => evidence_inspector(client, view, period),
         OrganizerInspector::Relationships => {
             let mut text = format!("CURRENT COMMUNICATION AGREEMENTS · committed period {}\nAn agreement permits a scoped exchange; it does not grant control over the partner or imply workforce-wide membership.\n\n", view.period);
@@ -1778,6 +1785,8 @@ pub(super) fn inspector(
             text.push_str(&encounter_history(client, view, period));
             ("Practice receipts and aftermath".into(), text)
         }
+        // A reading whose body is written elsewhere, and no reading at all.
+        _ => (plain_title(open).into(), String::new()),
     }
 }
 
@@ -1869,6 +1878,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::Events {
         inspector_body = super::events::reading(client, session, god_mode);
+    }
+    if open == OrganizerInspector::ClosingReport {
+        inspector_body = super::closing_report::reading(client, session);
     }
     if open == OrganizerInspector::Hearing {
         let historical = session.viewed_tick != session.durable_tick;

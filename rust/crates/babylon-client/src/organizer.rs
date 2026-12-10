@@ -29,6 +29,7 @@ mod presentation;
 mod scene;
 
 mod board;
+mod closing_report;
 pub(crate) mod processing_feedback;
 pub(crate) mod resource_hud;
 mod workspace;

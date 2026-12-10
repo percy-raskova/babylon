@@ -148,6 +148,8 @@ pub enum OrganizerInspector {
     CountySession,
     /// The food run.
     FoodRun,
+    /// The closing report of a campaign that has run its final period (PER-403).
+    ClosingReport,
     /// The history of committed periods, which the board's Trends button opens. It is not a
     /// reading: it shows in the shell's History region and the board under it takes input.
     History,

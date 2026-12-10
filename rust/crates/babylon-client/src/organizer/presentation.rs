@@ -1628,6 +1628,7 @@ pub(super) fn inspector(
     match open {
         OrganizerInspector::Hearing => ("Wayne representation hearing".into(), String::new()),
         OrganizerInspector::Meeting => (super::meeting::TITLE.into(), String::new()),
+        OrganizerInspector::Events => (super::events::TITLE.into(), String::new()),
         OrganizerInspector::CountyLedger
         | OrganizerInspector::CountyRoster
         | OrganizerInspector::CountySession
@@ -1805,6 +1806,9 @@ pub(super) fn inspector_text(
     let (inspector_title, mut inspector_body) = inspector(client, open, session.viewed_tick);
     if open == OrganizerInspector::Meeting {
         inspector_body = super::meeting::reading(client, session, god_mode);
+    }
+    if open == OrganizerInspector::Events {
+        inspector_body = super::events::reading(client, session, god_mode);
     }
     if open == OrganizerInspector::Hearing {
         let historical = session.viewed_tick != session.durable_tick;

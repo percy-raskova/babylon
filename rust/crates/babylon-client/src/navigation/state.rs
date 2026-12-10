@@ -138,6 +138,8 @@ pub enum OrganizerInspector {
     Hearing,
     /// The organization's next meeting: its agenda and the answer to each item.
     Meeting,
+    /// The events of the viewed period and what each came after (ADR340).
+    Events,
     /// The county's ledger.
     CountyLedger,
     /// The county's roster.

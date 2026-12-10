@@ -34,6 +34,7 @@ use std::fmt::{Display, Formatter, Result as FormatResult};
 use babylon_kernel::content_digest;
 use babylon_kernel::replay::{ReplayIdentityError, ReplaySeed, ReplaySessionId, RngDomain};
 use babylon_kernel::rng::KernelRng;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     ActEvents, CausalEvent, CityPdCase, CityPdCaseStatus, EventActor, EventCause, EventCost,
@@ -97,7 +98,8 @@ pub struct DocumentedParticipant {
 }
 
 /// A participant City PD may detain, with the count that ranks them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct RankedParticipant {
     /// The member identity the organization's roster gives the participant.
     pub participant_id: [u8; 32],
@@ -296,7 +298,8 @@ pub fn draw_detention_length(
 }
 
 /// A participant held by City PD.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Detention {
     /// The member identity the organization's roster gives the participant.
     pub participant_id: [u8; 32],
@@ -358,7 +361,8 @@ impl Detention {
 }
 
 /// How the organization answers a detention at its monthly meeting.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DetentionAnswer {
     /// Pay support to release the participant one period early.
     PaySupport,
@@ -367,11 +371,13 @@ pub enum DetentionAnswer {
 }
 
 /// A detention on the organization's next monthly meeting agenda.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DetentionAgendaItem {
     pub detention: Detention,
     pub meeting_period: u64,
     /// The Designed price of support, in money.
+    #[serde(with = "crate::state_opponent_decimal")]
     pub support_micros: i128,
 }
 

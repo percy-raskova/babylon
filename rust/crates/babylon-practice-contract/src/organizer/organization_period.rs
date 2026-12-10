@@ -26,18 +26,18 @@ use super::contract;
 use super::{
     OrganizationBook, OrganizationInvitation, OrganizerAidCashStatus, OrganizerAidSupportStatus,
     OrganizerAssignedWorkRow, OrganizerChoice, OrganizerCommitment, OrganizerConfig,
-    OrganizerError, OrganizerMeetingChoiceBasis, OrganizerMeetingChoiceRow,
-    OrganizerMeetingReceipt, OrganizerMembershipRow, OrganizerOrganizationTerms, OrganizerOutcome,
-    OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerPeriodTimeResources,
-    OrganizerRefusal, OrganizerState, OrganizerTimeBindingMode, OrganizerTimeUse,
-    ResolvedOrganizerPeriod,
+    OrganizerDetentionAnswerBasis, OrganizerDetentionAnswerRow, OrganizerError,
+    OrganizerMeetingChoiceBasis, OrganizerMeetingChoiceRow, OrganizerMeetingReceipt,
+    OrganizerMembershipRow, OrganizerOrganizationTerms, OrganizerOutcome, OrganizerPeriodJournal,
+    OrganizerPeriodJournalEntries, OrganizerPeriodTimeResources, OrganizerRefusal, OrganizerState,
+    OrganizerTimeBindingMode, OrganizerTimeUse, ResolvedOrganizerPeriod,
 };
 use crate::{
-    AgendaItemId, AssignedWorkObservation, BenefitKind, CausalEvent, EventActor, EventCause,
-    EventCost, EventId, EventKind, GridCell, HouseholdStanding, MeetingChoice, MeetingObservations,
-    MeetingSitting, MeetingTerms, MemberRole, MembershipBenefit, MembershipChange,
-    MembershipDecision, OrganizationDues, OrganizationMemberId, ORGANIZATION_MEMBER_JOINED,
-    ORGANIZATION_MEMBER_LEFT,
+    AgendaItemId, AssignedWorkObservation, BenefitKind, CausalEvent, Detention,
+    DetentionAgendaItem, DetentionAnswer, EventActor, EventCause, EventCost, EventId, EventKind,
+    GridCell, HouseholdStanding, MeetingChoice, MeetingObservations, MeetingSitting, MeetingTerms,
+    MemberRole, MembershipBenefit, MembershipChange, MembershipDecision, OrganizationDues,
+    OrganizationMemberId, ORGANIZATION_MEMBER_JOINED, ORGANIZATION_MEMBER_LEFT,
 };
 
 /// The effect the sitting act writes.
@@ -53,6 +53,85 @@ pub struct OrganizationHouseholdFacts {
     /// The hours its time receipt left free for contribution this period, less the contributions
     /// already debited before the organizer's own practice.
     pub contribution_free_hours: u64,
+}
+
+/// What City PD's detentions put before one period of the organization (ADR344 R1 and R2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OrganizationDetentions<'a> {
+    /// Every detention of one of the organization's members that City PD's register shows for
+    /// this period, the one that begins in it included.
+    pub in_force: &'a [Detention],
+    /// The Designed price of support for a detention that begins this period, in micros.
+    pub support_micros: i128,
+    /// The money the organization can pay toward support at this period's meeting, in micros.
+    pub support_funds_micros: i128,
+}
+
+impl OrganizationDetentions<'_> {
+    /// A period City PD detains no one in.
+    #[must_use]
+    pub const fn none() -> Self {
+        Self {
+            in_force: &[],
+            support_micros: 0,
+            support_funds_micros: 0,
+        }
+    }
+}
+
+/// The meeting's answer to each detention due at `period`, in the book's member order, and the
+/// detentions as the answers left them.
+///
+/// A detention the accepted order names is paid support while the organization's money lasts,
+/// in member order; every other one is absorbed. A shortage of money never refuses the period.
+fn answer_detentions(
+    due: &[DetentionAgendaItem],
+    ordered: &BTreeSet<OrganizationMemberId>,
+    funds_micros: i128,
+    period: u64,
+) -> Result<(Vec<OrganizerDetentionAnswerRow>, Vec<Detention>), OrganizerError> {
+    let mut funds = funds_micros.max(0);
+    let mut rows = Vec::with_capacity(due.len());
+    let mut answered = Vec::with_capacity(due.len());
+    for item in due {
+        let held = &item.detention;
+        let named = ordered.contains(&OrganizationMemberId::from_bytes(held.participant_id));
+        let holds = held.holds(period).map_err(|_| OrganizerError::Arithmetic)?;
+        let (answer, basis) = if !named {
+            (
+                DetentionAnswer::Absorb,
+                OrganizerDetentionAnswerBasis::NotOrdered,
+            )
+        } else if !holds {
+            (
+                DetentionAnswer::Absorb,
+                OrganizerDetentionAnswerBasis::NotHeld,
+            )
+        } else if funds < item.support_micros {
+            (
+                DetentionAnswer::Absorb,
+                OrganizerDetentionAnswerBasis::FundsShort,
+            )
+        } else {
+            (
+                DetentionAnswer::PaySupport,
+                OrganizerDetentionAnswerBasis::Ordered,
+            )
+        };
+        let (after, paid) = item
+            .answer(answer)
+            .map_err(|_| OrganizerError::InvalidState)?;
+        funds = funds
+            .checked_sub(paid.money_micros)
+            .ok_or(OrganizerError::Arithmetic)?;
+        answered.push(after);
+        rows.push(OrganizerDetentionAnswerRow {
+            item: *item,
+            answer,
+            basis,
+        });
+    }
+    Ok((rows, answered))
 }
 
 /// The organization's act of sitting: the meeting of `period`, decided by `decision_digest`.
@@ -418,8 +497,16 @@ impl Weighing<'_> {
 /// `opening` and `opening_journal` are the state and the retained evidence the period opened
 /// from; `accepted` is the order accepted for it; `resources` are the period's household time
 /// budgets, as the practice resolution read them; `households` holds what the period's closed
-/// receipts show of each member and each invited household. A campaign without organization
-/// terms is returned unchanged.
+/// receipts show of each member and each invited household; `detentions` holds what City PD's
+/// detentions put before the period. A campaign without organization terms is returned
+/// unchanged.
+///
+/// A member City PD holds this period (`Detention::holds`) is assigned no hours: the assignment
+/// lapses, so no shortfall is recognized. The meeting answers each detention that began the
+/// period before, paying support for those the order names while the organization's money lasts,
+/// and a detention that begins this period comes to the next meeting. A member the meeting's
+/// support frees is assigned again from this period. The caller withholds from `resources` the
+/// household hours of a member held as the period opens, so the period's practice gets none.
 ///
 /// The meeting's struggle hours are debited as one household time use of the organizer's body,
 /// and the period's time witness names that use exactly once.
@@ -434,6 +521,10 @@ impl Weighing<'_> {
     clippy::too_many_lines,
     reason = "one ordered resolution keeps the meeting, the decisions, the invitations and the acts in causal sequence"
 )]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "each witness of the period is supplied explicitly by the tick that owns it"
+)]
 pub fn resolve_organization_period(
     config: &OrganizerConfig,
     opening: &OrganizerState,
@@ -442,6 +533,7 @@ pub fn resolve_organization_period(
     resolved: ResolvedOrganizerPeriod,
     resources: &OrganizerPeriodTimeResources,
     households: &[OrganizationHouseholdFacts],
+    detentions: &OrganizationDetentions<'_>,
 ) -> Result<ResolvedOrganizerPeriod, OrganizerError> {
     let (Some(terms), Some(book)) = (&config.organization, &opening.organization) else {
         return Ok(resolved);
@@ -530,6 +622,46 @@ pub fn resolve_organization_period(
         },
     )
     .map_err(|_| OrganizerError::InvalidState)?;
+    let no_support = BTreeSet::new();
+    let (detention_rows, answered) = answer_detentions(
+        &book.detentions,
+        accepted.map_or(&no_support, |commitment| {
+            &commitment.command.meeting.support
+        }),
+        detentions.support_funds_micros,
+        period,
+    )?;
+    // A detention the meeting just answered stands as answered; every other one as City PD
+    // holds it.
+    let mut held_members = BTreeSet::new();
+    let mut next_detentions = Vec::new();
+    for row in detentions.in_force {
+        if row.organization_id != organization
+            || row.participant_id == book.roster.organizer().id.to_bytes()
+        {
+            return Err(OrganizerError::InvalidState);
+        }
+        let standing = answered
+            .iter()
+            .find(|after| {
+                after.participant_id == row.participant_id && after.from_period == row.from_period
+            })
+            .unwrap_or(row);
+        if standing
+            .holds(period)
+            .map_err(|_| OrganizerError::Arithmetic)?
+        {
+            held_members.insert(row.participant_id);
+        }
+        if row.from_period == period {
+            next_detentions.push(DetentionAgendaItem {
+                detention: *row,
+                meeting_period: period.checked_add(1).ok_or(OrganizerError::Arithmetic)?,
+                support_micros: detentions.support_micros,
+            });
+        }
+    }
+    next_detentions.sort_by_key(|item| item.detention.participant_id);
     let time_use = if held.hours_spent > 0 {
         vec![OrganizerTimeUse {
             contributor_id: organizer_contributor,
@@ -603,6 +735,10 @@ pub fn resolve_organization_period(
         if member.role == MemberRole::Organizer || member.joined_period >= period {
             continue;
         }
+        // A member City PD holds gives no hours, and their assignment lapses (ADR344 R1).
+        if held_members.contains(&member.id.to_bytes()) {
+            continue;
+        }
         let Some(row) = facts.get(&member.household) else {
             continue;
         };
@@ -666,12 +802,14 @@ pub fn resolve_organization_period(
         invitations: invitations.clone(),
         assigned_work,
         acts,
+        detentions: detention_rows,
     });
     state.organization = Some(OrganizationBook {
         roster,
         slide_record: held.slide_record,
         agenda,
         pending_invitations: invitations,
+        detentions: next_detentions,
     });
     // The practice resolution wrote the period's witness before the meeting spent its hours.
     if let Some(witness) = &mut state.last_period_time_witness {

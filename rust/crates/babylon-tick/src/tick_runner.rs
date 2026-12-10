@@ -2279,16 +2279,24 @@ where
                         &config.time_binding,
                         babylon_practice_contract::OrganizerTimeBindingMode::Household { .. }
                     );
+                    // A member City PD holds this period gives the organization no hours.
+                    let detentions = candidate
+                        .organization_period_detentions(identity.rng_seed(), config, opening)
+                        .map_err(|error| {
+                            transaction_error(
+                                identity,
+                                format!("City PD detentions refused: {error}"),
+                            )
+                        })?;
                     let next = if household_bound {
-                        let resources =
-                            candidate
-                                .organizer_period_time_resources(config)
-                                .map_err(|error| {
-                                    transaction_error(
-                                        identity,
-                                        format!("organizer material time refused: {error}"),
-                                    )
-                                })?;
+                        let resources = candidate
+                            .organizer_period_time_resources(config, &detentions)
+                            .map_err(|error| {
+                                transaction_error(
+                                    identity,
+                                    format!("organizer material time refused: {error}"),
+                                )
+                            })?;
                         babylon_practice_contract::resolve_organizer_practice_with_time(
                             config,
                             opening,
@@ -2321,6 +2329,7 @@ where
                                 opening,
                                 opening_journal,
                                 commitment,
+                                detentions: &detentions,
                             },
                             next,
                         )
@@ -2525,6 +2534,7 @@ where
                         "City PD observation requires admitted venue sources".to_owned(),
                     )
                 })?,
+                identity.rng_seed(),
             )
             .map_err(|error| {
                 transaction_error(identity, format!("City PD observation refused: {error}"))

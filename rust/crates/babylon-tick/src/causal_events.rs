@@ -2,10 +2,10 @@
 //! receipts the period's actors left in the successor register.
 //!
 //! The organizer is wired: each receipt of the period is an act and its
-//! outcome. City PD is not yet: its act closes in the period it decided but
-//! its cost is known only from the resolution one period later, so its events
-//! do not fit one period's record checked on its own. Detention, State
-//! adoption and pay steps come with their own adapters.
+//! outcome. City PD is wired in `city_pd_period_events`: its visit and its
+//! detention are filed in the period they resolve in, caused by the decision
+//! of the period before, and the State's tree adoption in the period it is
+//! decided. Pay steps come with their own adapter.
 
 use std::collections::BTreeMap;
 
@@ -52,6 +52,14 @@ pub fn material_period_events(
         if let Some(outcome) = act.outcome {
             push(&mut events, &mut ordinal, outcome)?;
         }
+    }
+    // City PD's acts of the period follow the organizer's (ADR344).
+    let city_pd = crate::city_pd_period_events::city_pd_period_events(opening, next, ordinal)?;
+    for decision in city_pd.decisions {
+        decisions.insert(decision.digest, decision);
+    }
+    for event in city_pd.events {
+        push(&mut events, &mut ordinal, event)?;
     }
     PeriodEvents::try_new(period, events, decisions.into_values().collect())
 }

@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 
 /// Current wire schema.
 pub const CITY_PD_SCHEMA_VERSION: u32 = 2;
+/// Wire schema of the detention intent, the act ADR344 R1 added to City PD.
+///
+/// The captured config and the visit intent keep [`CITY_PD_SCHEMA_VERSION`],
+/// so a campaign with no detention keeps the bytes it had before the act.
+pub const CITY_PD_DETENTION_SCHEMA_VERSION: u32 = 3;
 /// Maximum retained case or acquired-fact count.
 pub const CITY_PD_MAX_ROWS: usize = 4096;
 /// Largest exactly rankable Capacity price.
@@ -121,6 +126,31 @@ pub struct CityPdIntent {
     #[serde(with = "super::state_opponent_decimal")]
     pub cost_micros: i128,
 }
+/// City PD's intent to detain one documented member in the next period
+/// (ADR344 R1). The length is not part of it: it is drawn when it resolves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CityPdDetentionIntent {
+    pub intent_id: [u8; 32],
+    pub schema_version: u32,
+    pub campaign_id: [u8; 16],
+    pub actor_id: u64,
+    pub authority_id: [u8; 16],
+    pub config_digest: [u8; 32],
+    /// The identity the organization's roster gives the member to detain.
+    pub target_member_id: [u8; 32],
+    /// The organization City PD's file places the member in.
+    pub organization_id: u64,
+    /// The digest of the ranking, what the force had and the price.
+    pub ranking_digest: [u8; 32],
+    pub source_period: u64,
+    pub resolve_period: u64,
+    /// The price in the force's paid hours.
+    pub price_hours: u64,
+    /// The price in the force's payroll money.
+    #[serde(with = "super::state_opponent_decimal")]
+    pub price_micros: i128,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CityPdDecision {
@@ -132,6 +162,8 @@ pub enum CityPdDecision {
         required_micros: i128,
     },
     Selected(CityPdIntent),
+    /// Detain the best-documented member (schema v3, ADR344 R1).
+    Detain(CityPdDetentionIntent),
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -304,6 +336,40 @@ pub fn validate_city_pd_intent(i: &CityPdIntent) -> Result<(), CityPdError> {
     }
     Ok(())
 }
+/// Validate the detention intent's intrinsic shape and identity.
+///
+/// # Errors
+/// Returns the specific contract error for an invalid field, identity, or bound.
+pub fn validate_city_pd_detention_intent(i: &CityPdDetentionIntent) -> Result<(), CityPdError> {
+    if i.schema_version != CITY_PD_DETENTION_SCHEMA_VERSION {
+        return Err(CityPdError::UnsupportedSchema);
+    }
+    if i.intent_id == [0; 32]
+        || i.campaign_id == [0; 16]
+        || i.actor_id == 0
+        || i.authority_id == [0; 16]
+        || i.config_digest == [0; 32]
+        || i.target_member_id == [0; 32]
+        || i.organization_id == 0
+        || i.ranking_digest == [0; 32]
+    {
+        return Err(CityPdError::InvalidId);
+    }
+    if i.price_micros < 0 || i.price_micros > CITY_PD_MAX_COST {
+        return Err(CityPdError::InvalidPrice);
+    }
+    if i.source_period
+        .checked_add(1)
+        .ok_or(CityPdError::Arithmetic)?
+        != i.resolve_period
+    {
+        return Err(CityPdError::InvalidTiming);
+    }
+    if state_opponent_codec::city_pd_detention_intent_id(i)? != i.intent_id {
+        return Err(CityPdError::InvalidIdentity);
+    }
+    Ok(())
+}
 /// Validate the decision and its embedded intent binding.
 ///
 /// # Errors
@@ -332,6 +398,16 @@ pub fn validate_city_pd_decision(d: &CityPdDecisionReceipt) -> Result<(), CityPd
                 || intent.actor_id != d.actor_id
                 || intent.source_period != d.period
                 || intent.decision_basis_digest != d.decision_basis_digest
+            {
+                return Err(CityPdError::InvalidIdentity);
+            }
+        }
+        CityPdDecision::Detain(intent) => {
+            validate_city_pd_detention_intent(intent)?;
+            if intent.campaign_id != d.campaign_id
+                || intent.actor_id != d.actor_id
+                || intent.source_period != d.period
+                || intent.ranking_digest != d.decision_basis_digest
             {
                 return Err(CityPdError::InvalidIdentity);
             }

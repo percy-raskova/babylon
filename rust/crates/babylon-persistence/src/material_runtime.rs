@@ -38,6 +38,9 @@ pub(crate) use reconstruction_tests::persisted_graph_copy;
 mod diagnostics_tests;
 
 #[cfg(test)]
+mod city_pd_detention_tests;
+
+#[cfg(test)]
 mod city_pd_witness_tests;
 
 #[cfg(test)]

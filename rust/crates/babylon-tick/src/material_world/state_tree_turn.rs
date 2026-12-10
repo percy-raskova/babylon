@@ -5,10 +5,10 @@
 //! budget is the force's paid time: the positions and hours its payroll
 //! already pays for, at that payroll. Perceived threat is what City PD has
 //! documented (Q3): its open cases, the members its file names and the
-//! strikes its cases record in the last 13 periods. Its file names no member
-//! until the organization keeps a roster, and its cases record no strike
-//! until it holds watch-the-workplace, which opens cases from strikes; until
-//! then those two counts are zero because nothing documents them.
+//! strikes its cases record in the last 13 periods. Its file names a member
+//! only once a meeting lead does (the detention record's file), and its cases
+//! record no strike until it holds watch-the-workplace, which opens cases from
+//! strikes; until then those counts are zero because nothing documents them.
 
 use babylon_practice_contract::{
     CityPdCase, CityPdConfig, EventCost, PerceivedThreat, StateAdoptionDecision, StateTreeMemory,
@@ -32,6 +32,8 @@ pub struct StateTreeTurn {
     pub threat: PerceivedThreat,
     /// What the State had after upkeep, which the decision read.
     pub available: EventCost,
+    /// What the State has left after upkeep and the cost of any node it adopted.
+    pub remaining: EventCost,
     /// The upkeep paid this period.
     pub upkeep_paid: EventCost,
     /// Nodes whose upkeep could not be paid, dropped from the holding.
@@ -49,7 +51,8 @@ fn force_budget(config: &CityPdConfig) -> Result<EventCost, CityPdRegisterError>
     })
 }
 
-/// The State's tree turn at the end of `period`.
+/// The State's tree turn at the end of `period`. `known_members` is the
+/// number of members City PD's file names.
 ///
 /// # Errors
 ///
@@ -60,6 +63,7 @@ pub fn state_tree_turn(
     config: &CityPdConfig,
     cases: &[CityPdCase],
     record: &StateTreeRecord,
+    known_members: u64,
     period: u64,
 ) -> Result<StateTreeTurn, CityPdRegisterError> {
     let catalog = babylon_practice_contract::state_tree_catalog();
@@ -73,7 +77,7 @@ pub fn state_tree_turn(
             .ok_or(CityPdRegisterError::Limit)?
             .max(0),
     };
-    let threat = PerceivedThreat::from_city_pd(cases, 0, 0);
+    let threat = PerceivedThreat::from_city_pd(cases, known_members, 0);
     let decision = babylon_practice_contract::decide_state_adoption(
         &catalog,
         &settlement.holding,
@@ -93,18 +97,33 @@ pub fn state_tree_turn(
             memory: record.memory,
         },
     };
+    let spent = match &decision {
+        StateAdoptionDecision::Adopt(id) => {
+            catalog.get(id).ok_or(CityPdRegisterError::Decision)?.cost
+        }
+        StateAdoptionDecision::Hold(_) => EventCost::default(),
+    };
+    let remaining = EventCost {
+        hours: available.hours.saturating_sub(spent.hours),
+        money_micros: available
+            .money_micros
+            .checked_sub(spent.money_micros)
+            .ok_or(CityPdRegisterError::Limit)?
+            .max(0),
+    };
     Ok(StateTreeTurn {
         record: next,
         decision,
         threat,
         available,
+        remaining,
         upkeep_paid: settlement.paid,
         lapsed: settlement.lapsed,
     })
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use babylon_practice_contract::{
         CityPdCaseSource, CityPdCaseStatus, StateHoldReason, CITY_PD_SCHEMA_VERSION,
         DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE,
@@ -112,7 +131,7 @@ mod tests {
 
     use super::*;
 
-    fn config(positions: u64) -> CityPdConfig {
+    pub(in crate::material_world) fn config(positions: u64) -> CityPdConfig {
         CityPdConfig {
             schema_version: CITY_PD_SCHEMA_VERSION,
             campaign_id: [1; 16],
@@ -139,7 +158,7 @@ mod tests {
         }
     }
 
-    fn open_cases(count: u8) -> Vec<CityPdCase> {
+    pub(in crate::material_world) fn open_cases(count: u8) -> Vec<CityPdCase> {
         (0..count)
             .map(|index| CityPdCase {
                 case_id: [index; 32],
@@ -158,7 +177,7 @@ mod tests {
             .collect()
     }
 
-    fn opening() -> StateTreeRecord {
+    pub(in crate::material_world) fn opening() -> StateTreeRecord {
         StateTreeRecord {
             holding: babylon_practice_contract::state_tree_opening_holding(
                 &babylon_practice_contract::state_tree_catalog(),
@@ -176,13 +195,13 @@ mod tests {
     #[test]
     fn the_state_adopts_one_node_each_time_its_documented_threat_grows() {
         let force = config(3529);
-        let first = state_tree_turn(&force, &open_cases(1), &opening(), 3).expect("a turn");
+        let first = state_tree_turn(&force, &open_cases(1), &opening(), 0, 3).expect("a turn");
         assert!(
             held(&first.record, DETAIN_KNOWN_ORGANIZERS),
             "one open case adopts node 2"
         );
         assert_eq!(first.record.memory.last_adoption_period, Some(3));
-        let same = state_tree_turn(&force, &open_cases(1), &first.record, 4).expect("a turn");
+        let same = state_tree_turn(&force, &open_cases(1), &first.record, 0, 4).expect("a turn");
         assert_eq!(
             same.decision,
             StateAdoptionDecision::Hold(StateHoldReason::ThreatNotGrown),
@@ -190,7 +209,7 @@ mod tests {
         );
         assert!(!held(&same.record, WATCH_THE_WORKPLACE));
         assert!(same.upkeep_paid.hours > 0, "the held nodes' upkeep is paid");
-        let grown = state_tree_turn(&force, &open_cases(2), &same.record, 5).expect("a turn");
+        let grown = state_tree_turn(&force, &open_cases(2), &same.record, 0, 5).expect("a turn");
         assert!(
             held(&grown.record, WATCH_THE_WORKPLACE),
             "a second open case adopts node 3"
@@ -200,7 +219,7 @@ mod tests {
     #[test]
     fn a_force_without_the_hours_holds_and_drops_what_it_cannot_keep() {
         let none = config(0);
-        let turn = state_tree_turn(&none, &open_cases(1), &opening(), 3).expect("a turn");
+        let turn = state_tree_turn(&none, &open_cases(1), &opening(), 0, 3).expect("a turn");
         assert_eq!(
             turn.decision,
             StateAdoptionDecision::Hold(StateHoldReason::CannotPay)
@@ -220,7 +239,7 @@ mod tests {
             memory: StateTreeMemory::after_adoption(PerceivedThreat::from_city_pd(&cases, 0, 0), 0),
             ..opening()
         };
-        let turn = state_tree_turn(&config(3529), &cases, &opening, 1).expect("a turn");
+        let turn = state_tree_turn(&config(3529), &cases, &opening, 0, 1).expect("a turn");
         assert_eq!(
             turn.decision,
             StateAdoptionDecision::Hold(StateHoldReason::ThreatNotGrown),

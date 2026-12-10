@@ -89,6 +89,7 @@ pub(super) fn order(client: &OrganizerClient, view: &OrganizerView) -> Organizer
             .map(|row| row.id)
             .filter(|id| draft.meeting_struggle.contains(id))
             .collect(),
+        ..OrganizerMeetingOrder::default()
     }
 }
 

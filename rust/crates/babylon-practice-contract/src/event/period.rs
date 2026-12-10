@@ -62,11 +62,21 @@ pub enum DecisionKind {
     /// An organizer receipt of standing work that no command of the period
     /// ordered; the receipt's own identity is the decision's digest.
     OrganizerStandingWork,
+    /// A City PD decision: the receipt of a visit decision, or a detention decision with the
+    /// ranking it decided from.
+    CityPdDecision,
+    /// What City PD's State decided a tree adoption from: the threat, its memory and its budget.
+    StateTreeDecision,
 }
 
 impl DecisionKind {
     /// Every kind, in stored-word order.
-    pub const ALL: [Self; 2] = [Self::OrganizerCommitment, Self::OrganizerStandingWork];
+    pub const ALL: [Self; 4] = [
+        Self::CityPdDecision,
+        Self::OrganizerCommitment,
+        Self::OrganizerStandingWork,
+        Self::StateTreeDecision,
+    ];
 
     /// The kind's stored word.
     #[must_use]
@@ -74,6 +84,8 @@ impl DecisionKind {
         match self {
             Self::OrganizerCommitment => "organizer_commitment",
             Self::OrganizerStandingWork => "organizer_standing_work",
+            Self::CityPdDecision => "city_pd_decision",
+            Self::StateTreeDecision => "state_tree_decision",
         }
     }
 }

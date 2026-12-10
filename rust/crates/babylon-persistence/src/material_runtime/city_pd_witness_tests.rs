@@ -24,9 +24,9 @@ use super::MaterialRuntimeFoundation;
 use crate::economic_catalog::{self, CapturedEconomicCatalog};
 use crate::identity::CampaignId;
 
-type Session = MaterialReplaySession<HypergraphStore>;
+pub(super) type Session = MaterialReplaySession<HypergraphStore>;
 
-fn national_foundation(name: &str) -> MaterialRuntimeFoundation {
+pub(super) fn national_foundation(name: &str) -> MaterialRuntimeFoundation {
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7031));
     CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_catalog_input(),
@@ -40,7 +40,7 @@ fn national_foundation(name: &str) -> MaterialRuntimeFoundation {
     .expect("foundation")
 }
 
-fn controlled_register(
+pub(super) fn controlled_register(
     foundation: &MaterialRuntimeFoundation,
     catalog: &MaterialCatalog,
     state: MaterialCircuitState,
@@ -72,7 +72,7 @@ fn controlled_register(
 }
 
 /// The county review's section, which the national campaign's rules require beside the City PD's.
-fn with_county_review(
+pub(super) fn with_county_review(
     register: MaterialWorldRegister,
     foundation: &MaterialRuntimeFoundation,
     catalog: &MaterialCatalog,
@@ -90,7 +90,7 @@ fn with_county_review(
         .expect("the county review binds beside the City PD")
 }
 
-fn controlled_session(
+pub(super) fn controlled_session(
     foundation: MaterialRuntimeFoundation,
     register: MaterialWorldRegister,
     catalog_override: Option<MaterialCatalog>,
@@ -108,7 +108,7 @@ fn controlled_session(
     .expect("controlled material host")
 }
 
-fn actions(
+pub(super) fn actions(
     session: &Session,
     commitment: Option<&OrganizerCommitment>,
 ) -> OrderedPracticeActionBatch {

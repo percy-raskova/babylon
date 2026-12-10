@@ -7,9 +7,10 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::OrganizerChoice;
 use babylon_practice_contract::{
-    OrganizerConfig, OrganizerError, OrganizerPeriodJournalEntries, OrganizerPeriodTimeResources,
-    OrganizerState, OrganizerTimeBinding, OrganizerTimeBindingMode, PracticeResourceAllocationMode,
-    PracticeResourceCapacity, PracticeResourceId, PracticeResourceOwner, PracticeUnitId,
+    OrganizerConfig, OrganizerError, OrganizerHouseholdBinding, OrganizerPeriodJournalEntries,
+    OrganizerPeriodTimeResources, OrganizerState, OrganizerTimeBinding, OrganizerTimeBindingMode,
+    PracticeResourceAllocationMode, PracticeResourceCapacity, PracticeResourceId,
+    PracticeResourceOwner, PracticeUnitId,
 };
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -28,10 +29,39 @@ pub(super) fn book(state: &MaterialCircuitState) -> Result<&HouseholdTimeBook, M
     Ok(book)
 }
 
+/// Empty the budget of each household in `households`: those City PD holds a member of
+/// (ADR344 R1). The budget stays in `resources`, so the period still names the household, and
+/// the member gives no hours.
+pub(super) fn withhold(
+    resources: &mut OrganizerPeriodTimeResources,
+    bindings: &[OrganizerHouseholdBinding],
+    households: &[[u8; 32]],
+) {
+    for binding in bindings {
+        if !households.contains(&binding.principal_id) {
+            continue;
+        }
+        let budgets: Vec<_> = resources
+            .bindings
+            .iter()
+            .filter(|row| row.contributor_id == binding.contributor_id)
+            .map(|row| row.budget_id)
+            .collect();
+        for capacity in &mut resources.capacities {
+            if budgets.contains(&capacity.resource_id) {
+                capacity.available = 0;
+            }
+        }
+    }
+}
+
+/// The period's household time budgets, with the hours of each household in `withheld` held
+/// back.
 pub(super) fn resources(
     state: &MaterialCircuitState,
     config: &OrganizerConfig,
     period: u64,
+    withheld: &[[u8; 32]],
 ) -> Result<OrganizerPeriodTimeResources, MaterialWorldError> {
     let OrganizerTimeBindingMode::Household { bindings } = &config.time_binding else {
         return Err(MaterialWorldError::Organizer(
@@ -94,12 +124,14 @@ pub(super) fn resources(
     let unit = unit.ok_or(MaterialWorldError::Organizer(
         OrganizerError::TimeCapacityMissing,
     ))?;
-    Ok(OrganizerPeriodTimeResources {
+    let mut resources = OrganizerPeriodTimeResources {
         period,
         unit_id: PracticeUnitId::from_bytes(unit.as_bytes()),
         bindings: linked,
         capacities: capacities.into_values().collect(),
-    })
+    };
+    withhold(&mut resources, bindings, withheld);
+    Ok(resources)
 }
 
 #[allow(
@@ -240,4 +272,54 @@ pub(super) fn uses(
         }
     }
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn budget(id: u8, available: u64) -> PracticeResourceCapacity {
+        PracticeResourceCapacity {
+            resource_id: PracticeResourceId::from_bytes([id; 32]),
+            owner: PracticeResourceOwner::Shared,
+            unit_id: PracticeUnitId::from_bytes([9; 32]),
+            mode: PracticeResourceAllocationMode::DivisibleProRata,
+            available,
+        }
+    }
+
+    #[test]
+    fn a_held_members_household_gives_no_hours_and_every_other_budget_is_untouched() {
+        // Contributors 1 and 2 share the budget of household 7; contributor 3 is household 8's.
+        let bindings: Vec<_> = [(1, 7), (2, 7), (3, 8)]
+            .into_iter()
+            .map(|(contributor_id, household)| OrganizerHouseholdBinding {
+                contributor_id,
+                principal_id: [household; 32],
+            })
+            .collect();
+        let open = OrganizerPeriodTimeResources {
+            period: 4,
+            unit_id: PracticeUnitId::from_bytes([9; 32]),
+            bindings: [(1, 7), (2, 7), (3, 8)]
+                .into_iter()
+                .map(|(contributor_id, household)| OrganizerTimeBinding {
+                    contributor_id,
+                    budget_id: PracticeResourceId::from_bytes([household; 32]),
+                })
+                .collect(),
+            capacities: vec![budget(7, 12), budget(8, 5)],
+        };
+        let mut none_held = open.clone();
+        withhold(&mut none_held, &bindings, &[]);
+        assert_eq!(
+            none_held, open,
+            "with no one held the budgets are unchanged"
+        );
+
+        let mut held = open.clone();
+        withhold(&mut held, &bindings, &[[7; 32]]);
+        assert_eq!(held.capacities, vec![budget(7, 0), budget(8, 5)]);
+        assert_eq!(held.bindings, open.bindings, "the household is still named");
+    }
 }

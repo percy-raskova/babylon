@@ -7,20 +7,21 @@ use babylon_kernel::content_digest;
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     AgendaItemId, EventLog, LiberalActKind, MeetingChoice, MemberRole, MembershipDecision,
-    OrganizationHouseholdFacts, OrganizationMember, OrganizationMemberId, OrganizerAidCashStatus,
-    OrganizerAidSupportStatus, OrganizerAllocation, OrganizerChoice, OrganizerCommitment,
-    OrganizerConfig, OrganizerError, OrganizerMaterialSupport, OrganizerMeetingChoiceBasis,
-    OrganizerMeetingOrder, OrganizerOrganizationTerms, OrganizerOutcome, OrganizerPeriodJournal,
-    OrganizerPeriodTimeResources, OrganizerRefusal, OrganizerState, ResolvedOrganizerPeriod,
+    OrganizationDetentions, OrganizationHouseholdFacts, OrganizationMember, OrganizationMemberId,
+    OrganizerAidCashStatus, OrganizerAidSupportStatus, OrganizerAllocation, OrganizerChoice,
+    OrganizerCommitment, OrganizerConfig, OrganizerError, OrganizerMaterialSupport,
+    OrganizerMeetingChoiceBasis, OrganizerMeetingOrder, OrganizerOrganizationTerms,
+    OrganizerOutcome, OrganizerPeriodJournal, OrganizerPeriodTimeResources, OrganizerRefusal,
+    OrganizerState, ResolvedOrganizerPeriod,
 };
 
 use super::aid;
 use super::hearing;
 use super::support;
 
-const ORGANIZATION: u64 = 101;
+pub(super) const ORGANIZATION: u64 = 101;
 const STRUGGLE_HOURS: u64 = 3;
-const ASSIGNED_HOURS: u64 = 2;
+pub(super) const ASSIGNED_HOURS: u64 = 2;
 const DUES: i128 = 5_000_000;
 /// A year of dues: the dues of every four-week period of one year.
 const YEAR_OF_DUES: i128 = DUES * babylon_kernel::clock::TICKS_PER_YEAR as i128;
@@ -36,7 +37,7 @@ fn terms() -> OrganizerOrganizationTerms {
 }
 
 /// The aid fixture's household-bound campaign, keeping an organization book.
-fn config() -> OrganizerConfig {
+pub(super) fn config() -> OrganizerConfig {
     let mut config = aid::captured();
     config.organization = Some(terms());
     practice_contract::validate_organizer_config(&config)
@@ -44,21 +45,21 @@ fn config() -> OrganizerConfig {
     config
 }
 
-fn household(contributor: u8) -> [u8; 32] {
+pub(super) fn household(contributor: u8) -> [u8; 32] {
     [contributor; 32]
 }
 
-fn member_id(contributor: u8) -> OrganizationMemberId {
+pub(super) fn member_id(contributor: u8) -> OrganizationMemberId {
     OrganizationMemberId::derive(ORGANIZATION, household(contributor))
 }
 
-fn resources(config: &OrganizerConfig, period: u64) -> OrganizerPeriodTimeResources {
+pub(super) fn resources(config: &OrganizerConfig, period: u64) -> OrganizerPeriodTimeResources {
     let mut resources = aid::time(config, 0, 0);
     resources.period = period;
     resources
 }
 
-fn facts(contributor: u8, pay: i128, free: u64) -> OrganizationHouseholdFacts {
+pub(super) fn facts(contributor: u8, pay: i128, free: u64) -> OrganizationHouseholdFacts {
     OrganizationHouseholdFacts {
         household: household(contributor),
         pay_per_period_micros: pay,
@@ -75,6 +76,27 @@ fn period(
     resources: &OrganizerPeriodTimeResources,
     households: &[OrganizationHouseholdFacts],
 ) -> ResolvedOrganizerPeriod {
+    period_with(
+        config,
+        opening,
+        journal,
+        accepted,
+        resources,
+        households,
+        &OrganizationDetentions::none(),
+    )
+}
+
+/// One period, with what City PD's detentions put before it.
+pub(super) fn period_with(
+    config: &OrganizerConfig,
+    opening: &OrganizerState,
+    journal: &mut OrganizerPeriodJournal,
+    accepted: Option<&OrganizerCommitment>,
+    resources: &OrganizerPeriodTimeResources,
+    households: &[OrganizationHouseholdFacts],
+    detentions: &OrganizationDetentions<'_>,
+) -> ResolvedOrganizerPeriod {
     let practice = practice_contract::resolve_organizer_period_with_time(
         config,
         opening,
@@ -88,7 +110,7 @@ fn period(
     )
     .expect("the practice of the period resolves");
     let resolved = practice_contract::resolve_organization_period(
-        config, opening, journal, accepted, practice, resources, households,
+        config, opening, journal, accepted, practice, resources, households, detentions,
     )
     .expect("the organization's period resolves");
     journal
@@ -100,7 +122,7 @@ fn period(
 }
 
 /// A state one period in, with household 202 a supporter since period 1.
-fn with_supporter(config: &OrganizerConfig) -> (OrganizerState, OrganizerPeriodJournal) {
+pub(super) fn with_supporter(config: &OrganizerConfig) -> (OrganizerState, OrganizerPeriodJournal) {
     let opening = practice_contract::initial_organizer_state(config).expect("the campaign opens");
     let mut journal = OrganizerPeriodJournal::empty();
     let mut first = period(
@@ -148,6 +170,7 @@ fn struggle_order(
             .iter()
             .map(|item| AgendaItemId::of(&item.key()))
             .collect(),
+        ..OrganizerMeetingOrder::default()
     };
     practice_contract::admit_organizer(config, state, &command)
         .expect("an order naming the agenda's own items is admitted")
@@ -325,6 +348,7 @@ fn an_order_is_refused_for_an_unknown_item_and_past_the_designed_cap() {
             .iter()
             .map(|byte| AgendaItemId::from_bytes([*byte; 32]))
             .collect(),
+        ..OrganizerMeetingOrder::default()
     };
     let refused = |config: &OrganizerConfig, state: &OrganizerState, meeting| {
         let mut command = support::command(config, state, OrganizerChoice::Hold);
@@ -647,6 +671,7 @@ fn aided_household_decides(
         practice,
         &first_resources,
         &[],
+        &practice_contract::OrganizationDetentions::none(),
     )
     .expect("the organization's first period resolves");
     journal
@@ -935,6 +960,7 @@ fn a_period_cannot_meet_twice_and_a_campaign_without_terms_is_left_alone() {
         second,
         &resources(&config, 2),
         &[],
+        &practice_contract::OrganizationDetentions::none(),
     );
     assert_eq!(again.err(), Some(OrganizerError::PeriodMismatch));
 
@@ -960,6 +986,7 @@ fn a_period_cannot_meet_twice_and_a_campaign_without_terms_is_left_alone() {
         practice.clone(),
         &resources(&bare, 1),
         &[],
+        &practice_contract::OrganizationDetentions::none(),
     )
     .expect("a campaign without terms resolves");
     assert_eq!(unchanged, practice);

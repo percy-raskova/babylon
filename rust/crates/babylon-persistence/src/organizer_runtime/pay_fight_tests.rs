@@ -8,9 +8,9 @@ use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    AccountId, CircuitAccounting, Employer, FinalDemandPrincipalId, HouseholdTimeAccounting,
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, HouseholdTimeAccounting,
     LaborCompensation, MaterialCircuitState, OrganizationAccountId, PayFightWeighings, SiteId,
-    UnitId,
+    UnitId, MEMBER_DUES_BPS,
 };
 use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::{
@@ -33,7 +33,8 @@ fn campaign() -> CampaignId {
 }
 
 /// The game's country, which weighs the pay fight (the Director's ruling of 2026-12-08), or with the switch
-/// struck from its defines where it must not weigh.
+/// struck from its defines where it must not weigh. Its members' dues go with the weighings: the weighings order
+/// them, so the switch of the dues alone takes none.
 fn game(weighings: PayFightWeighings) -> CapturedEconomicCatalog {
     let mut input = economic_catalog::national_game_catalog_input();
     if weighings == PayFightWeighings::Off {
@@ -98,6 +99,11 @@ fn the_organization_calls_only_at_its_members_workplace_and_only_where_the_fight
         .organizer_config()
         .expect("the campaign's organizer");
     let terms: OrganizerStrikeTerms = config.strike.expect("a world that weighs offers the call");
+    assert_eq!(
+        config.dues.map(|dues| dues.share_bps),
+        Some(MEMBER_DUES_BPS),
+        "the game's members pay the designed share of their pay in dues"
+    );
     assert!(
         config.agitation.is_some(),
         "the shipped game's organizer may agitate, so its call needs the workplace's readiness"
@@ -332,8 +338,10 @@ fn without_contribution_identities(register: &MaterialWorldRegister) -> Material
 }
 
 /// The Director's ruling of 2026-12-08 turns the weighings on in the shipped game; until the player calls a
-/// stoppage, the country closes as it closed without them: the weighings' book only keeps what the close paid, no
-/// call stands and no order is written for the next period.
+/// stoppage, the first period closes as it closed without them: the weighings' book only keeps what each
+/// workplace made and no call stands. By the ruling of 2026-12-10 the organization's members pay dues, so the
+/// weighings write one kind of order for the next period, and only that: each member household's share of its
+/// pay. A world that does not weigh takes no dues.
 #[test]
 #[ignore = "PER-371: builds the twelve-trade national foundation twice and closes a period each, about three minutes"]
 fn without_a_call_the_shipped_game_closes_as_the_unweighed_game() {
@@ -347,8 +355,35 @@ fn without_a_call_the_shipped_game_closes_as_the_unweighed_game() {
         .pay_fight()
         .expect("the weighed game keeps its book");
     assert!(section.book().asks().is_empty(), "no call stands");
-    assert_eq!(section.orders(), None, "no order for the next period");
+    let members = material_world::strike_members(
+        weighed
+            .organizer_config()
+            .expect("the campaign's organizer"),
+    );
+    let orders = section.orders().expect("the dues of the next period");
+    assert!(
+        orders.rates.is_empty() && orders.withheld.is_empty() && orders.fund_payments.is_empty(),
+        "no rate, no stoppage and no strike pay"
+    );
+    assert_eq!(
+        orders
+            .wage_shares
+            .iter()
+            .map(|share| (share.payer, share.share_bps))
+            .collect::<Vec<_>>(),
+        members
+            .iter()
+            .map(|member| (*member, MEMBER_DUES_BPS))
+            .collect::<Vec<_>>(),
+        "each member household pays the designed share of its pay"
+    );
+    assert!(!members.is_empty());
     assert_eq!(unweighed.pay_fight(), None);
+    assert_eq!(
+        unweighed.organizer_config().and_then(|config| config.dues),
+        None,
+        "a world that does not weigh takes no dues"
+    );
 }
 
 /// Strike pay is a payment from the organization's fund among the orders of a period (PF3). On the game's own
@@ -467,6 +502,10 @@ struct StruckClose {
     next_fund_pay: Vec<Currency>,
     /// What stoppages there have cost the employer within the year.
     employer_count: Currency,
+    /// The workplace's own profit of the period: its sales less the costs consumed in making them.
+    site_profit: Currency,
+    /// The dues the close took, a payment a household.
+    dues_paid: Vec<Currency>,
 }
 
 /// Close one period of the game's country with the organizer's choice, read the stoppage and keep the close.
@@ -508,20 +547,6 @@ fn close_struck_period(
         .iter()
         .filter(|row| row.issuer_site_id == key.0)
         .collect::<Vec<_>>();
-    // PF7's employer: the company with the most shares of the workplace (the smaller id on a tie), or its owners.
-    let employer = economy
-        .financial
-        .ownership
-        .iter()
-        .filter(|claim| claim.issuer_site_id == key.0)
-        .filter_map(|claim| match claim.beneficiary {
-            AccountId::Company(company) => Some((claim.shares, company)),
-            _ => None,
-        })
-        .max_by(|left, right| left.0.cmp(&right.0).then(right.1.cmp(&left.1)))
-        .map_or(Employer::Owners(key.0), |(_, company)| {
-            Employer::Company(company)
-        });
     let section = register.pay_fight().expect("the country keeps the book");
     let closed = StruckClose {
         member_withheld: hours(true),
@@ -554,8 +579,17 @@ fn close_struck_period(
         }),
         employer_count: section
             .book()
-            .employer_count(employer, key.0, register.state().period - 1)
+            .employer_count(key.0, register.state().period - 1)
             .expect("the employer's count"),
+        site_profit: receipts
+            .income
+            .iter()
+            .find(|row| row.account == AccountId::Site(key.0))
+            .expect("the workplace's income statement")
+            .statement
+            .operating_income()
+            .expect("the workplace's profit"),
+        dues_paid: receipts.wage_shares.iter().map(|row| row.amount).collect(),
     };
     live.commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
         Ok::<_, &'static str>(ReplayCommitDisposition::Committed)
@@ -568,8 +602,8 @@ fn dollars(micros: i128) -> Currency {
     Currency::from_micro_units(micros)
 }
 
-/// The stoppage of the largest call, period by period: everybody out for two periods, the fund's one dollar paid
-/// in the first, and back in the third.
+/// The stoppage of the largest call, period by period: everybody out for two periods, the fund's three periods
+/// of dues paid in the first, and back in the third.
 fn assert_out_two_periods_and_back(closes: &[StruckClose]) {
     let [called, first_out, second_out, back, after] = closes else {
         panic!("five periods closed");
@@ -581,8 +615,8 @@ fn assert_out_two_periods_and_back(closes: &[StruckClose]) {
     );
     assert_eq!(
         called.next_fund_pay,
-        vec![dollars(1_000_000)],
-        "the weighings order the fund's dollar to its own household that stops"
+        vec![fund_at_the_call()],
+        "the weighings order all the fund holds to its own household that stops"
     );
     assert_eq!(
         (
@@ -595,13 +629,12 @@ fn assert_out_two_periods_and_back(closes: &[StruckClose]) {
     );
     assert_eq!(
         first_out.fund_paid,
-        vec![dollars(1_000_000)],
+        vec![fund_at_the_call()],
         "the fund pays"
     );
     assert_eq!(first_out.fund, dollars(0), "and is empty");
-    // Agitation comes first (PER-56), so the call is put in the fourth period. By then the workplace pays its
-    // owners nothing whether it is struck or not, so what the owners are paid no longer shows the stoppage.
-    // At the opening it did: a call put in the first period paid them less in the second.
+    // The workplace pays its owners nothing whether it is struck or not, so what the owners are paid does not show
+    // the stoppage. Its own profit does: PF7 reads that.
     assert_eq!(
         (called.paid_to_owners, first_out.paid_to_owners),
         (dollars(0), dollars(0)),
@@ -625,12 +658,85 @@ fn assert_out_two_periods_and_back(closes: &[StruckClose]) {
     );
 }
 
-/// The Director's ruling of 2026-12-09 on the game's own country, every period closed by the engine. The player
-/// calls a stoppage at the organization's workplace and asks the most, eight steps of pay (20%). The weighings
-/// stop every household that works there (PF5); the fund pays its own households what it holds, one dollar
-/// against the $16,095.98 a period they give up, and is empty; no money is made or lost. After two periods out
-/// the stoppage has cost each household more than a year of what is asked and they go back. By PF7's count it
-/// has cost the employer less than a year of what is asked on the workplace's hours, so it never gives way.
+/// What the organization's fund holds when the largest call is put, at the close of the fourth period: the dollar
+/// its defines give it and the dues of the second, third and fourth periods.
+fn fund_at_the_call() -> Currency {
+    dollars(717_297_687)
+}
+
+/// Members pay dues (the Director's ruling of 2026-12-10): two percent of the pay of the organization's own
+/// household, net of the tax on wages, each period it is paid. A period out has no pay and owes nothing. The dues
+/// are the fund's only income, and each is a transfer that makes no money.
+fn assert_the_members_dues_fill_the_fund(closes: &[StruckClose]) {
+    let [called, first_out, second_out, back, after] = closes else {
+        panic!("five periods closed");
+    };
+    // 603 of the household's 640 hours were worked in the period of the call: $15,165.43, $11,524.21 after tax.
+    assert_eq!(called.dues_paid, vec![dollars(230_484_261)]);
+    assert_eq!(called.fund, fund_at_the_call());
+    assert_eq!(
+        (&first_out.dues_paid, &second_out.dues_paid),
+        (&vec![dollars(0)], &vec![dollars(0)]),
+        "out, the household has no pay and owes no dues"
+    );
+    // Back at work for all 640 hours: $16,095.98, $12,231.34 after tax, and two percent of that.
+    assert_eq!(back.dues_paid, vec![dollars(244_626_745)]);
+    assert_eq!(after.dues_paid, vec![dollars(244_626_745)]);
+    assert_eq!(
+        (back.fund, after.fund),
+        (dollars(244_626_745), dollars(489_253_490)),
+        "the fund grows again by the dues, from nothing"
+    );
+}
+
+/// PF7 on the workplace's own profit (the Director's ruling of 2026-12-10). At work it made $3.45M, $6.64M,
+/// $10.25M and $8.62M in its first four periods, a mean of $7.24M, while it paid its owners nothing. The first
+/// period out it sold what it had in stock and made $0.42M; the second it made nothing. So the two periods cost
+/// its employer $6.82M and $7.24M, $14.07M in all, against a year of what is asked, $63.77M: it does not give
+/// way.
+fn assert_the_stoppage_costs_the_workplace_its_profit(
+    closes: &[StruckClose],
+    year_of_ask: Currency,
+) {
+    let [called, first_out, second_out, back, after] = closes else {
+        panic!("five periods closed");
+    };
+    assert_eq!(
+        [called, first_out, second_out, back, after].map(|closed| closed.site_profit),
+        [
+            dollars(8_618_903_891_048),
+            dollars(416_256_384_426),
+            dollars(0),
+            dollars(12_506_350_326_107),
+            dollars(15_214_916_915_060),
+        ],
+        "the workplace's own profit: at work, out, out, back, back"
+    );
+    assert_eq!(
+        [called, first_out, second_out, back, after].map(|closed| closed.employer_count),
+        [
+            dollars(0),
+            dollars(6_824_595_913_337),
+            dollars(14_065_448_211_100),
+            dollars(14_065_448_211_100),
+            dollars(14_065_448_211_100),
+        ],
+        "each period out costs the mean profit of the periods at work less what the period made"
+    );
+    assert!(
+        after.employer_count < year_of_ask,
+        "the stoppage cost the employer less than a year of what is asked: it did not give way"
+    );
+}
+
+/// The Director's rulings of 2026-12-09 and 2026-12-10 on the game's own country, every period closed by the
+/// engine. The player calls a stoppage at the organization's workplace and asks the most, eight steps of pay
+/// (20%). The weighings stop every household that works there (PF5). The fund holds the dollar it opened with and
+/// three periods of its own household's dues, $717.30, against the $16,095.98 a period that household gives up;
+/// it pays that and is empty; no money is made or lost. After two periods out the stoppage has cost each
+/// household more than a year of what is asked and they go back. By PF7's count the two periods cost the employer
+/// $14.07M of the workplace's own profit, less than a year of what is asked on the workplace's hours, $63.77M,
+/// so it never gives way.
 #[test]
 #[ignore = "PER-371: builds the twelve-trade national foundation and closes eight periods, about eleven minutes"]
 fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_the_people_go_back() {
@@ -680,9 +786,9 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
         "the fund opens with the dollar its defines give it"
     );
     assert!(
-        dollars(1_000_000)
-            < dollars(i128::from(pay.rate_micros_per_hour) * i128::from(pay.member_hours)),
-        "which is less than one period of its own households' pay, $16,095.98"
+        fund_at_the_call().micro_units() * 22
+            < i128::from(pay.rate_micros_per_hour) * i128::from(pay.member_hours),
+        "at the call the fund holds less than a twenty-second of one period of its own household's pay, $16,095.98"
     );
     let call = OrganizerChoice::CallStrike {
         asked_steps: ORGANIZER_MAX_ASKED_STEPS,
@@ -717,6 +823,7 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
         );
     }
     assert_out_two_periods_and_back(&closes);
+    assert_the_members_dues_fill_the_fund(&closes);
     let asked = live
         .material()
         .pay_fight()
@@ -734,8 +841,5 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
     let year_of_ask = babylon_material_circuit::year_of_ask(rise, asked.hours_before)
         .expect("a year of what is asked");
     assert_eq!(year_of_ask, dollars(63_765_349_423_776));
-    assert!(
-        closes[4].employer_count < year_of_ask,
-        "the stoppage cost the employer less than a year of what is asked: it did not give way"
-    );
+    assert_the_stoppage_costs_the_workplace_its_profit(&closes, year_of_ask);
 }

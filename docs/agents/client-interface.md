@@ -280,7 +280,7 @@ Screen                          replaces OpeningStage and splash_visible
       ├─ Production
       │  └─ ProductionRail      Closed · Readings · History; built at stage 3
       └─ Organizer
-         └─ OrganizerInspector  Closed · the thirteen readings · History; built at stage 3
+         └─ OrganizerInspector  Closed · the fourteen readings · History; built at stage 3
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
 ```
 
@@ -345,6 +345,13 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   campaign that keeps an organization book. Its word in the control protocol is `"Meeting"`.
   The answers stay in the personal draft, and a reviewed ruling carries them. In god mode the
   reading adds the contract's rule and consequence texts.
+- **The events** (PER-381, ADR340) are the reading `OrganizerInspector::Events`. The board's
+  "Events of the period" button opens it with `Navigate::Show`. It lists the events of the
+  viewed period and what each came after. The read is the full observer's, so the reading
+  shows events only in the full view, and the known-only view names the refusal (UI-09). In
+  god mode a decision shows its stored body, and an event shows its draws and identities.
+  Outside god mode a decision is only its kind (E16 of the events design). Its word in the
+  control protocol is `"Events"`.
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose

@@ -361,6 +361,7 @@ fn wayne_config() -> OrganizerConfig {
         .collect();
     OrganizerConfig {
         agitation: None,
+        dues: None,
         organization: None,
         strike: None,
         hearing: None,

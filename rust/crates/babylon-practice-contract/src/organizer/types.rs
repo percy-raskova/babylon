@@ -118,6 +118,10 @@ pub struct OrganizerConfig {
     /// The Designed terms of agitation (PER-56). Present only in a campaign whose organizer may agitate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agitation: Option<OrganizerAgitationTerms>,
+    /// The dues the organization's member households pay it (PF3). Present only in a campaign whose members pay
+    /// dues.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dues: Option<OrganizerDuesTerms>,
     pub inquiry_hours: u64,
     pub contact_hours: u64,
     pub partner_response_hours: u64,
@@ -144,6 +148,16 @@ pub struct OrganizerReviewConfig {
 pub struct OrganizerStrikeTerms {
     pub site_id: [u8; 32],
     pub unit_id: [u8; 32],
+}
+
+/// The dues of the organization's member households (PF3; the Director's ruling of 2026-12-10): each pays the
+/// organization's account this share of its pay of each period, in basis points, 1 to `10_000`. Designed: the
+/// campaign's capture writes the share. The contract holds no money and moves none; the world that weighs the pay
+/// fight orders the payments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerDuesTerms {
+    pub share_bps: u16,
 }
 
 /// Designed (PF10, call 11; the Director's ruling of 2026-12-09): the most steps of pay the organization may ask

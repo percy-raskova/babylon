@@ -23,6 +23,7 @@ use super::organizer_collection;
 use super::organizer_support;
 use super::organizer_time;
 use super::pay_fight;
+use super::pay_fight::PayFightAsks;
 use super::pay_fight::PayFightOutcomes;
 use super::pay_fight::PayFightReceipts;
 use super::pay_fight::PayFightRegister;
@@ -43,6 +44,7 @@ use babylon_material_circuit::MarketClearingReceipt;
 use babylon_material_circuit::PublicProgramReceipt;
 use babylon_material_circuit::RateReceipt;
 use babylon_material_circuit::ResidentWorkforceAttrition;
+use babylon_material_circuit::WageShareReceipt;
 use babylon_material_circuit::WithheldReceipt;
 use babylon_practice_contract::CityPdCaseSource;
 use babylon_practice_contract::OrganizerPartnerFacts;
@@ -122,8 +124,6 @@ use babylon_material_circuit::ServiceMarketReceipt;
 use babylon_material_circuit::ServiceOutputReceipt;
 use babylon_material_circuit::ServicePerformanceReceipt;
 use babylon_material_circuit::StaffingMemberReceipt;
-use babylon_material_circuit::StrikeCall;
-use babylon_material_circuit::StrikeFund;
 use babylon_material_circuit::TaxReceipt;
 use babylon_material_circuit::WageAccrualReceipt;
 use babylon_material_circuit::{CompanyDistributionReceipt, DistributionReceipt};
@@ -1353,9 +1353,10 @@ impl PreparedMaterialWorld {
     }
 
     /// The pay fight's weighings of this close (ADR323), once, where the opening weighs the fight: PF7 for each
-    /// employer struck in it and PF5 for each household where one of `calls` stands, each of `funds` paying strike
-    /// pay to its members who stop (PF3). The section becomes the book after them and the next period's orders. A
-    /// call whose employer gave way ends in the organizer's record (PF11). Returns what the weighings decided.
+    /// workplace struck in it and PF5 for each household where one of the calls of `asks` stands, each of its
+    /// funds paying strike pay to its members who stop and each of its dues taken from the next period's pay
+    /// (PF3). The section becomes the book after them and the next period's orders. A call whose employer gave
+    /// way ends in the organizer's record (PF11). Returns what the weighings decided.
     ///
     /// # Errors
     /// `Wire` where the opening does not weigh the fight or this close was weighed; `PayFight` for a refusal of
@@ -1363,8 +1364,7 @@ impl PreparedMaterialWorld {
     pub(crate) fn weigh_pay_fight(
         &mut self,
         catalog: &MaterialCatalog,
-        calls: &[StrikeCall],
-        funds: &[StrikeFund],
+        asks: &PayFightAsks,
         resolver: &StableElementResolver,
     ) -> Result<PayFightOutcomes, MaterialWorldError> {
         let (Some(receipts), Some(carried)) = (&self.pay_fight_receipts, &self.register.pay_fight)
@@ -1376,8 +1376,7 @@ impl PreparedMaterialWorld {
             self.register.completed_tick,
             &self.register.state,
             receipts,
-            calls,
-            funds,
+            asks,
         )?;
         let mut sections = self.sections();
         if let Some((config, state, _)) = &mut sections.organizer {
@@ -2135,6 +2134,11 @@ macro_rules! encode_receipt_family_rows {
                 $tick,
                 &mut $bytes,
             )?,
+            49 => super::order_receipt::encode_wage_shares(
+                &super::order_receipt::wage_shares_of(&$source.orders),
+                $tick,
+                &mut $bytes,
+            )?,
             _ => unreachable!("the material receipt family tags are closed"),
         }
     };
@@ -2164,8 +2168,8 @@ fn company_receipt_format(
     if has_opening_rows && !opening {
         return Err(MaterialWorldError::Wire);
     }
-    // Only format 24 carries what the orders of a period did (ADR323), and only hours withheld, rates set and
-    // payments from a fund, in a world that writes the opening's records.
+    // Only format 24 carries what the orders of a period did (ADR323), and only hours withheld, rates set,
+    // payments from a fund and shares of wages, in a world that writes the opening's records.
     let orders = !transition.orders.is_empty();
     if orders {
         if !opening {
@@ -2356,6 +2360,7 @@ fn receipt_families(
             super::order_receipt::withheld_of(&transition.orders)?.len(),
             super::order_receipt::rates_of(&transition.orders).len(),
             super::order_receipt::fund_payments_of(&transition.orders).len(),
+            super::order_receipt::wage_shares_of(&transition.orders).len(),
         ])
         .zip(format.widths().iter().copied())
         .collect();
@@ -2406,7 +2411,7 @@ fn encode_receipt_families(
 }
 
 /// The workforce's joins on encode: the lifecycle's members, the hours withheld by order (PF2), each payment
-/// from a fund and its transfer (PF3), and each member's rolls, use and pay.
+/// from a fund and each share of wages with its transfer (PF3), and each member's rolls, use and pay.
 fn validate_workforce_joins(
     transition: &MaterialCircuitTransition,
     agency_paid: &[AgencyPaidReceipt],
@@ -2423,6 +2428,10 @@ fn validate_workforce_joins(
     )?;
     super::order_receipt::validate_fund_payment_join(
         &super::order_receipt::fund_payments_of(&transition.orders),
+        &transition.money_transfers,
+    )?;
+    super::order_receipt::validate_wage_share_join(
+        &super::order_receipt::wage_shares_of(&transition.orders),
         &transition.money_transfers,
     )?;
     workforce_receipt::validate_join(
@@ -2557,6 +2566,9 @@ pub struct MaterialTickReceipts {
     /// The payments from a fund by order this period (ADR323, PF3), in organization and household order; empty
     /// unless format 24.
     pub fund_payments: Vec<FundPaymentReceipt>,
+    /// The shares of wages taken by order this period (ADR323, PF3: dues), in household and organization order;
+    /// empty unless format 24.
+    pub wage_shares: Vec<WageShareReceipt>,
     pub public_budgets: Vec<PublicBudgetReceipt>,
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
@@ -2716,6 +2728,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         withheld: Vec::new(),
         rates: Vec::new(),
         fund_payments: Vec::new(),
+        wage_shares: Vec::new(),
     };
     for (index, &width) in format.widths().iter().enumerate() {
         let tag = u8::try_from(index + 1).map_err(|_| MaterialWorldError::Arithmetic)?;
@@ -2789,6 +2802,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
             47 => result.withheld.try_reserve_exact(count),
             48 => result.rates.try_reserve_exact(count),
             49 => result.fund_payments.try_reserve_exact(count),
+            50 => result.wage_shares.try_reserve_exact(count),
 
             _ => return Err(MaterialWorldError::Wire),
         }
@@ -2820,6 +2834,12 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
                 49 => result
                     .fund_payments
                     .push(super::order_receipt::decode_fund_payment(
+                        &mut cursor,
+                        resolve_tick,
+                    )?),
+                50 => result
+                    .wage_shares
+                    .push(super::order_receipt::decode_wage_share(
                         &mut cursor,
                         resolve_tick,
                     )?),
@@ -3117,6 +3137,11 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
     super::order_receipt::validate_rates(&result.rates, resolve_tick)?;
     super::order_receipt::validate_fund_payments(
         &result.fund_payments,
+        &result.money_transfers,
+        resolve_tick,
+    )?;
+    super::order_receipt::validate_wage_shares(
+        &result.wage_shares,
         &result.money_transfers,
         resolve_tick,
     )?;

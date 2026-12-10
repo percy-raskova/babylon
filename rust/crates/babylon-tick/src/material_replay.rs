@@ -12,8 +12,8 @@ use crate::material_staffing::{
 };
 use crate::material_state::MaterialStateRows;
 use crate::material_world::{
-    CountyReviewRegister, MaterialWorldError, MaterialWorldRegister, PayFightRegister,
-    PreparedMaterialWorld,
+    CountyReviewRegister, MaterialWorldError, MaterialWorldRegister, PayFightAsks,
+    PayFightRegister, PreparedMaterialWorld,
 };
 use crate::public_venue::AdmittedPublicVenueSource;
 use crate::replay_session::{
@@ -927,19 +927,11 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
         validate_venue_sources(material.register().public_venue(), material.venue_sources())?;
         let pay_fight = if self.material.pay_fight().is_some() {
             let register = material.register();
-            let (calls, funds) = match (register.organizer_config(), register.organizer_state()) {
-                (Some(config), Some(state)) => (
-                    material_world::strike_calls(config, state),
-                    material_world::strike_funds(config, state),
-                ),
-                _ => (Vec::new(), Vec::new()),
+            let asks = match (register.organizer_config(), register.organizer_state()) {
+                (Some(config), Some(state)) => PayFightAsks::of(config, state),
+                _ => PayFightAsks::default(),
             };
-            Some(material.weigh_pay_fight(
-                &self.catalog,
-                &calls,
-                &funds,
-                self.graph.stable_resolver(),
-            )?)
+            Some(material.weigh_pay_fight(&self.catalog, &asks, self.graph.stable_resolver())?)
         } else {
             None
         };

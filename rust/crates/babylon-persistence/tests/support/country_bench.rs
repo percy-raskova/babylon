@@ -1018,6 +1018,7 @@ fn tick_receipts(period: u64, transition: &mut MaterialCircuitTransition) -> Mat
         withheld: Vec::new(),
         rates: Vec::new(),
         fund_payments: Vec::new(),
+        wage_shares: Vec::new(),
     }
 }
 

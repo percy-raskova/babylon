@@ -16,6 +16,8 @@ mod developments;
 mod editor;
 pub(crate) mod interface_tour;
 
+mod event_page;
+mod events;
 mod evidence;
 mod hearing;
 mod meeting;

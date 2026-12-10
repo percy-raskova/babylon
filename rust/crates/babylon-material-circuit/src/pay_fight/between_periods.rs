@@ -5,19 +5,41 @@
 //!
 //! What each side has lost within the year is kept in a `PayFightBook` that the caller holds between periods. It
 //! is not engine state: the close never reads it.
+//!
+//! The weighings also write the dues of the next period (PF3): each member household's share of its pay, to its
+//! organization's account, where a caller hands them an organization that takes dues.
 
 use super::weighings::{self, GoesWithout, HouseholdWeighing, PayFightError, Stoppage};
 use crate::{
-    AccountId, CircuitAccounting, CompanyId, DistributionReceipt, FinalDemandPrincipalId,
-    FundPaymentOrder, FundPaymentReceipt, LaborCompensation, MaterialCircuitState,
+    AccountId, CircuitAccounting, CompanyId, FinalDemandPrincipalId, FundPaymentOrder,
+    FundPaymentReceipt, IncomeReceipt, LaborCompensation, MaterialCircuitState,
     MemberLaborUseReceipt, MonetaryCircuit, OrganizationAccountId, PeriodOrders, RateOrder, SiteId,
-    StaffingMemberId, UnitId, WithheldOrder, WithheldReceipt,
+    StaffingMemberId, UnitId, WageShareOrder, WithheldOrder, WithheldReceipt,
 };
 use babylon_kernel::currency::Currency;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Designed (ADR323, PF5): a household that stops withholds all its people's hours at the workplace.
 pub const STOPPAGE_SHARE_BPS: u16 = 10_000;
+
+/// Designed (ADR323, PF3; the Director's ruling of 2026-12-10, "members pay dues"): the share of its pay a member
+/// household pays its organization each period, in basis points: 200, two percent. It is a designed number, not
+/// a measured one: unions in the United States charge their members between one and two percent of pay, and the
+/// United Auto Workers' two and a half hours of pay a month is 1.44%. The close takes it from the household's
+/// wages of the period net of the wage tax to come, when wages are paid; a period with no pay owes nothing.
+pub const MEMBER_DUES_BPS: u16 = 200;
+
+/// An organization that takes dues (PF3): each of its member households pays it `share_bps` of its pay of each
+/// period, as a share of wages among the orders of that period.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemberDues {
+    /// The organization paid.
+    pub organization: OrganizationAccountId,
+    /// Its member households.
+    pub members: BTreeSet<FinalDemandPrincipalId>,
+    /// The share of a member's pay, in basis points, 1 to `10_000`.
+    pub share_bps: u16,
+}
 
 /// The experiment switch of the weighings (`[economy_adjustment] pay_fight_weighings`): `Off` decides nothing and
 /// writes no order, so a game without it keeps its bytes.
@@ -88,18 +110,18 @@ pub(super) struct Dated {
     pub(super) amount: Currency,
 }
 
-/// One employer's own receipts: what its workplaces paid it in each of its last unstruck periods, oldest first,
-/// and each workplace's share of what struck periods cost it within the year.
+/// One workplace's own receipts (PF7): its profit in each of the last periods in which no hours were withheld
+/// there, oldest first, and what each struck period within the year cost its employer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct EmployerLedger {
-    pub(super) unstruck: Vec<BTreeMap<SiteId, Currency>>,
-    pub(super) counts: BTreeMap<SiteId, Vec<Dated>>,
+pub(super) struct SiteLedger {
+    pub(super) unstruck: Vec<Currency>,
+    pub(super) counts: Vec<Dated>,
 }
 
 /// What the weighings keep between periods. Not engine state.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PayFightBook {
-    pub(super) employers: BTreeMap<Employer, EmployerLedger>,
+    pub(super) sites: BTreeMap<SiteId, SiteLedger>,
     pub(super) asks: BTreeMap<(SiteId, UnitId), Ask>,
     pub(super) households: BTreeMap<(FinalDemandPrincipalId, SiteId, UnitId), Vec<Dated>>,
 }
@@ -111,21 +133,16 @@ impl PayFightBook {
         &self.asks
     }
 
-    /// What stoppages at `site` have cost `employer` within the year counted to `period`.
+    /// What stoppages at `site` have cost its employer within the year counted to `period`: the workplace's own
+    /// profit lost in each struck period (PF7).
     ///
     /// # Errors
     /// `Arithmetic` on overflow.
-    pub fn employer_count(
-        &self,
-        employer: Employer,
-        site: SiteId,
-        period: u64,
-    ) -> Result<Currency, PayFightError> {
+    pub fn employer_count(&self, site: SiteId, period: u64) -> Result<Currency, PayFightError> {
         let rows = self
-            .employers
-            .get(&employer)
-            .and_then(|ledger| ledger.counts.get(&site))
-            .map_or(&[][..], Vec::as_slice);
+            .sites
+            .get(&site)
+            .map_or(&[][..], |ledger| ledger.counts.as_slice());
         within_year(rows, period)
     }
 }
@@ -137,8 +154,8 @@ pub struct PayFightReading<'a> {
     pub period: u64,
     /// The state after the close.
     pub state: &'a MaterialCircuitState,
-    /// What each workplace paid its owners.
-    pub distributions: &'a [DistributionReceipt],
+    /// Each account's income of the period; PF7 reads each workplace's own.
+    pub income: &'a [IncomeReceipt],
     /// Each member's hours and pay.
     pub member_labor_use: &'a [MemberLaborUseReceipt],
     /// The hours withheld by order.
@@ -260,22 +277,25 @@ fn employer_of(companies: &BTreeMap<SiteId, CompanyId>, site: SiteId) -> Employe
         })
 }
 
-/// The weighings of one close: PF7 for each employer with hours withheld in the closed period, then PF5 for each
+/// The weighings of one close: PF7 for each workplace with hours withheld in the closed period, then PF5 for each
 /// household with people where a call stands, from `calls` (in increasing order of workplace and unit). Each of
 /// `funds` (in the same order, one for a call at most) pays strike pay to its members who stop (PF3), as payments
-/// from a fund among the orders. `Off` returns the book as it was and no order.
+/// from a fund among the orders. Each of `dues` (in increasing order of organization) has its member households
+/// pay it their share of the next period's pay, as shares of wages among the orders. `Off` returns the book as it
+/// was and no order.
 ///
 /// # Errors
 /// `Period` for a state that is not the one after the period closed; `NotMonetary` for a state without money;
 /// `Calls` for calls out of order or asking no step; `Funds` for funds out of order, or one with no call or whose
-/// organization has no account; `NoWage` for a call at a workplace and unit that pays no wage; `Arithmetic` on
-/// overflow.
+/// organization has no account; `Dues` for dues out of order, a share outside 1 to `10_000` or an organization
+/// with no account; `NoWage` for a call at a workplace and unit that pays no wage; `Arithmetic` on overflow.
 pub fn weigh(
     book: &PayFightBook,
     switch: PayFightWeighings,
     closed: &PayFightReading<'_>,
     calls: &[StrikeCall],
     funds: &[StrikeFund],
+    dues: &[MemberDues],
 ) -> Result<Weighed, PayFightError> {
     let mut book = book.clone();
     if switch == PayFightWeighings::Off {
@@ -300,15 +320,15 @@ pub fn weigh(
         return Err(PayFightError::NotMonetary);
     };
     let fund_money = fund_money(economy, calls, funds)?;
-    let companies = companies(economy);
+    let wage_shares = wage_shares(closed.state, economy, dues)?;
     let rates: BTreeMap<StaffingMemberId, (UnitId, Currency)> = closed
         .member_labor_use
         .iter()
         .map(|row| (row.member_id, (row.unit_id, row.compensation.wage_rate())))
         .collect();
     count_households(&mut book, closed, &rates)?;
-    let struck = count_employers(&mut book, closed, economy, &companies)?;
-    let (rate_orders, gave_way) = give_way(&mut book, closed.period, &companies, &struck)?;
+    let struck = count_sites(&mut book, closed)?;
+    let (rate_orders, gave_way) = give_way(&mut book, closed.period, &companies(economy), &struck)?;
     let won: BTreeSet<(SiteId, UnitId)> = gave_way
         .iter()
         .map(|row| (row.site_id, row.unit_id))
@@ -324,10 +344,12 @@ pub fn weigh(
         rows.retain(|row| in_year(row.period, next));
     }
     book.households.retain(|_, rows| !rows.is_empty());
-    let orders = (!rate_orders.is_empty() || !withheld.is_empty()).then(|| PeriodOrders {
+    let ordered = !rate_orders.is_empty() || !withheld.is_empty() || !wage_shares.is_empty();
+    let orders = ordered.then(|| PeriodOrders {
         rates: rate_orders,
         withheld,
         fund_payments,
+        wage_shares,
         ..PeriodOrders::none(next)
     });
     Ok(Weighed {
@@ -336,6 +358,53 @@ pub fn weigh(
         gave_way,
         decisions,
     })
+}
+
+/// The dues of the next period (PF3): for each organization that takes them, a share of wages from each of its
+/// member households that the state after the close still holds, in order of household and organization. The
+/// close takes the share when it pays the period's wages; a household that is out has no pay and owes nothing.
+///
+/// # Errors
+/// `Dues` for dues out of order of organization, a share outside 1 to `10_000`, or an organization with no account
+/// in the book.
+fn wage_shares(
+    state: &MaterialCircuitState,
+    economy: &MonetaryCircuit,
+    dues: &[MemberDues],
+) -> Result<Vec<WageShareOrder>, PayFightError> {
+    let ordered = dues
+        .windows(2)
+        .all(|pair| pair[0].organization < pair[1].organization);
+    let shares = dues.iter().all(|row| (1..=10_000).contains(&row.share_bps));
+    let accounts = dues.iter().all(|row| {
+        economy
+            .book
+            .cash(AccountId::Organization(row.organization))
+            .is_ok()
+    });
+    if !ordered || !shares || !accounts {
+        return Err(PayFightError::Dues);
+    }
+    let households: BTreeSet<FinalDemandPrincipalId> = state
+        .final_demand_principals
+        .iter()
+        .map(|principal| principal.id)
+        .collect();
+    let mut orders: Vec<WageShareOrder> = dues
+        .iter()
+        .flat_map(|row| {
+            row.members
+                .iter()
+                .filter(|member| households.contains(member))
+                .map(|member| WageShareOrder {
+                    payer: *member,
+                    organization: row.organization,
+                    share_bps: row.share_bps,
+                })
+        })
+        .collect();
+    orders.sort_by_key(|order| (order.payer, order.organization));
+    Ok(orders)
 }
 
 /// The money each fund's organization holds as the next period opens, which is all its strike pay of that period
@@ -416,133 +485,76 @@ fn count_households(
     Ok(())
 }
 
-/// PF7's count: what each employer's workplaces paid it in the closed period, kept as an unstruck period or, where
-/// hours were withheld at any of them, read as a struck period's cost shared among the struck ones. Returns the
-/// struck workplaces of each employer.
-fn count_employers(
+/// PF7's count, workplace by workplace: its own profit of the closed period, its sales less the costs consumed
+/// in making them (the wages and inputs of what it sold, and its other running costs), as its income statement
+/// states them. A period with no hours withheld there is kept as one of its unstruck periods, the last thirteen.
+/// A period with hours withheld there is read as a struck period's cost: the mean of its unstruck periods' profit
+/// less its profit in this one, never less than nothing, added to its count. A workplace that pays its owners
+/// nothing is counted the same: what a stoppage costs is the profit it stops, paid out or not. Returns the struck
+/// workplaces.
+fn count_sites(
     book: &mut PayFightBook,
     closed: &PayFightReading<'_>,
-    economy: &MonetaryCircuit,
-    companies: &BTreeMap<SiteId, CompanyId>,
-) -> Result<BTreeMap<Employer, BTreeSet<SiteId>>, PayFightError> {
+) -> Result<BTreeSet<SiteId>, PayFightError> {
+    let nothing = Currency::from_micro_units(0);
     let year = usize::try_from(weighings::YEAR_PERIODS).map_err(overflow)?;
-    let mut paid: BTreeMap<Employer, BTreeMap<SiteId, Currency>> = BTreeMap::new();
-    for row in closed.distributions {
-        let employer = employer_of(companies, row.issuer_site_id);
-        let to_employer = match employer {
-            Employer::Company(company) => row.beneficiary == AccountId::Company(company),
-            Employer::Owners(_) => true,
-        };
-        if !to_employer {
-            continue;
-        }
-        let site = paid
-            .entry(employer)
-            .or_default()
-            .entry(row.issuer_site_id)
-            .or_insert_with(|| Currency::from_micro_units(0));
-        *site = add(*site, row.paid)?;
-    }
-    let mut struck: BTreeMap<Employer, BTreeSet<SiteId>> = BTreeMap::new();
-    for row in closed.withheld {
-        if row.withheld_hours > 0 {
-            struck
-                .entry(employer_of(companies, row.site_id))
-                .or_default()
-                .insert(row.site_id);
+    let mut profits: BTreeMap<SiteId, Currency> = BTreeMap::new();
+    for row in closed.income {
+        if let AccountId::Site(site) = row.account {
+            profits.insert(site, row.statement.operating_income().map_err(overflow)?);
         }
     }
-    let mut employers: BTreeSet<Employer> = book.employers.keys().copied().collect();
-    employers.extend(paid.keys().copied());
-    employers.extend(struck.keys().copied());
-    employers.extend(
-        economy
-            .financial
-            .distributions
-            .iter()
-            .map(|policy| employer_of(companies, policy.issuer_site_id)),
-    );
-    for employer in employers {
-        let ledger = book.employers.entry(employer).or_default();
-        let now = paid.remove(&employer).unwrap_or_default();
-        if let Some(sites) = struck.get(&employer) {
-            count_struck_period(ledger, sites, &now, closed.period)?;
+    let struck: BTreeSet<SiteId> = closed
+        .withheld
+        .iter()
+        .filter(|row| row.withheld_hours > 0)
+        .map(|row| row.site_id)
+        .collect();
+    let mut sites: BTreeSet<SiteId> = book.sites.keys().copied().collect();
+    sites.extend(profits.keys().copied());
+    sites.extend(struck.iter().copied());
+    for site in sites {
+        let ledger = book.sites.entry(site).or_default();
+        let profit = profits.get(&site).copied().unwrap_or(nothing);
+        if struck.contains(&site) {
+            let cost = weighings::struck_period_cost(&ledger.unstruck, profit)?;
+            if cost > nothing {
+                ledger.counts.push(Dated {
+                    period: closed.period,
+                    amount: cost,
+                });
+            }
         } else {
-            ledger.unstruck.push(now);
+            ledger.unstruck.push(profit);
             let extra = ledger.unstruck.len().saturating_sub(year);
             ledger.unstruck.drain(..extra);
         }
-        for rows in ledger.counts.values_mut() {
-            rows.retain(|row| in_year(row.period, closed.period));
-        }
-        ledger.counts.retain(|_, rows| !rows.is_empty());
+        ledger
+            .counts
+            .retain(|row| in_year(row.period, closed.period));
     }
     Ok(struck)
 }
 
-/// One struck period of an employer: what it cost, from what its workplaces paid it (`now`) against the mean of its
-/// unstruck periods, shared among its struck workplaces by what each had been paying, each share added to its
-/// workplace's count.
-fn count_struck_period(
-    ledger: &mut EmployerLedger,
-    sites: &BTreeSet<SiteId>,
-    now: &BTreeMap<SiteId, Currency>,
-    period: u64,
-) -> Result<(), PayFightError> {
-    let nothing = Currency::from_micro_units(0);
-    let mut totals = Vec::with_capacity(ledger.unstruck.len());
-    for unstruck in &ledger.unstruck {
-        let mut total = nothing;
-        for amount in unstruck.values() {
-            total = add(total, *amount)?;
-        }
-        totals.push(total);
-    }
-    let mut income = nothing;
-    for amount in now.values() {
-        income = add(income, *amount)?;
-    }
-    let cost = weighings::struck_period_cost(&totals, income)?;
-    let mut weights = Vec::with_capacity(sites.len());
-    for site in sites {
-        let history: Vec<Currency> = ledger
-            .unstruck
-            .iter()
-            .map(|unstruck| unstruck.get(site).copied().unwrap_or(nothing))
-            .collect();
-        weights.push((*site, weighings::mean(&history)?));
-    }
-    for (site, share) in weighings::share_cost(cost, &weights)? {
-        ledger.counts.entry(site).or_default().push(Dated {
-            period,
-            amount: share,
-        });
-    }
-    Ok(())
-}
-
 /// PF7's answer: at each workplace struck in the closed period where a call stands, its employer gives way when
-/// what stoppages there cost it within the year is more than a year of what is asked, the rise on the hours the
-/// workplace worked in the period before the stoppage. Giving way is the rate asked from the next period; both
-/// counts start again and the ask is closed.
+/// what stoppages there cost it within the year, the workplace's own lost profit, is more than a year of what is
+/// asked, the rise on the hours the workplace worked in the period before the stoppage. Giving way is the rate
+/// asked from the next period; both counts start again and the ask is closed.
 fn give_way(
     book: &mut PayFightBook,
     period: u64,
     companies: &BTreeMap<SiteId, CompanyId>,
-    struck: &BTreeMap<Employer, BTreeSet<SiteId>>,
+    struck: &BTreeSet<SiteId>,
 ) -> Result<(Vec<RateOrder>, Vec<GaveWay>), PayFightError> {
     let mut orders = Vec::new();
     let mut gave_way = Vec::new();
     let asks: Vec<((SiteId, UnitId), Ask)> = book.asks.iter().map(|(k, v)| (*k, *v)).collect();
     for ((site, unit), ask) in asks {
-        let employer = employer_of(companies, site);
-        if !struck
-            .get(&employer)
-            .is_some_and(|sites| sites.contains(&site))
-        {
+        if !struck.contains(&site) {
             continue;
         }
-        let count = book.employer_count(employer, site, period)?;
+        let employer = employer_of(companies, site);
+        let count = book.employer_count(site, period)?;
         let rise = ask
             .asked_rate
             .checked_sub(ask.rate_before)
@@ -566,8 +578,8 @@ fn give_way(
             rate: ask.asked_rate,
         });
         book.asks.remove(&(site, unit));
-        if let Some(ledger) = book.employers.get_mut(&employer) {
-            ledger.counts.remove(&site);
+        if let Some(ledger) = book.sites.get_mut(&site) {
+            ledger.counts.clear();
         }
         book.households
             .retain(|(_, held_site, held_unit), _| (*held_site, *held_unit) != (site, unit));

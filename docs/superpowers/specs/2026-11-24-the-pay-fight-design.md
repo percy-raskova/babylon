@@ -394,6 +394,14 @@ household, for nothing in return. All of it is conserved money, drawn in gold li
 read by the hours ledger as support, never as pay for work (ADR322, H1). A world that does not ask
 keeps its bytes.
 
+*Amendment, 10 December (the Director's ruling "members pay dues").* The organization's member
+households pay dues each period, and the dues are the fund's income: there is no larger opening
+fund. The share is a designed number, 200 basis points of pay net of the tax on wages
+(`MEMBER_DUES_BPS`). The weighings write each member's dues among the orders of the next period,
+as a share of wages. The close takes it when it pays the period's wages, not after the household
+has bought. A period out has no pay and owes nothing. The rule is behind the switch
+`[economy_adjustment] member_dues`, which the game writes true.
+
 **PF4. Employers move pay by A15, behind a switch of its own.** A cut when the workplace loses
 money and people who look for work could replace its own; a raise when it cannot fill its hours;
 the benefit as the floor. It is built last, from the prototype of round eight, and measured again
@@ -456,6 +464,17 @@ workplaces are struck in one period, that cost is shared among them by what each
 it; a workplace struck alone takes the whole of it (answer 11). Giving way is an offer of all that
 is asked. Both counts, the employer's and each household's, run over the last year and start again
 when what is asked is won: an offer accepted, or the people gone back to one.
+
+*Amendment, 10 December (the Director's ruling on PF7).* The cost of a struck period is the struck
+workplace's own lost profit, not what all the employer's workplaces paid it. Profit is the
+workplace's sales less the costs consumed in making them, as its income statement states them. The
+cost is the mean of that profit over the workplace's last thirteen periods with no hours withheld
+there, less its profit in the struck period, and never less than nothing. Nothing is shared among
+workplaces: each struck workplace counts its own. A workplace that pays its owners nothing is
+counted the same. The employer still gives way when that count, within the last year, is more than
+a year of what is asked. The count over a whole company could not show one workplace's stoppage:
+on the game's country the company's income moved more from period to period than the stoppage
+took from it.
 
 **What follows from PF5 to PF7.** A fight is a race between two sets of accounts. Each period out
 costs the people their pay, less what funds pay them, and costs the owners what the work earned

@@ -26,6 +26,9 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost) => "Ask about work and output",
         OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived) => "Ask about maintenance",
         OrganizerChoice::Reinforce => "Reinforce workplace contact",
+        super::workspace::AGITATE_AT_WORKPLACE => "Agitate at the workplace",
+        super::workspace::AGITATE_IN_NEIGHBOURHOOD => "Agitate in the neighbourhood",
+        OrganizerChoice::Agitate { .. } => "Agitate at a hex",
         OrganizerChoice::Collect => "Collect a voluntary contribution",
         OrganizerChoice::LocalAid => "Organize local aid",
         OrganizerChoice::RemoteAid => "Organize remote solidarity",
@@ -55,6 +58,12 @@ pub(super) fn practice_line(value: OrganizerChoice) -> Option<String> {
     ))
 }
 
+/// A choice's name on a page that reads the campaign: an act of agitation at one of the campaign's two
+/// hexes is named by its place (PER-56).
+pub(super) fn choice_in(view: Option<&OrganizerView>, value: OrganizerChoice) -> &'static str {
+    choice(view.map_or(value, |view| super::workspace::placed(view, value)))
+}
+
 /// A choice's heading: its verb and cell over the specific act, or the act alone for a
 /// standing-work control.
 pub(super) fn heading(value: OrganizerChoice) -> String {
@@ -74,6 +83,9 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
             "Ask what kept the work going, and what went unrepaired."
         }
         OrganizerChoice::Reinforce => "Keep a line open to the people at work.",
+        OrganizerChoice::Agitate { .. } => {
+            "Talk it up on the street; readiness rises here and next door, and fades if left alone."
+        }
         OrganizerChoice::Collect => "Pass the hat; household needs and consent come first.",
         OrganizerChoice::LocalAid => "Put food toward a nearby household's needs.",
         OrganizerChoice::RemoteAid => {
@@ -143,6 +155,12 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
             "A call already stands at the workplace; one demand at a time."
         }
         OrganizerRefusal::NoStrikeCalled => "No call stands to withdraw.",
+        OrganizerRefusal::AgitationUnavailable => {
+            "No agitation here: this campaign has no streets to agitate."
+        }
+        OrganizerRefusal::ReadinessShort => {
+            "Not ready: the workplace needs more agitation before this call."
+        }
     }
 }
 
@@ -336,6 +354,30 @@ pub(super) fn context(view: &OrganizerView) -> String {
     format!("Contributor concerns (background): {concern}\nCurrent neighborhood routine: {routine}\nPartners choose whether to participate.")
 }
 
+/// The hours an act of agitation at `site` costs and the readiness standing there (PER-56). A campaign
+/// without agitation terms states neither.
+fn agitation(view: &OrganizerView, site: u64, hours: &str) -> String {
+    let Some(notice) = view.agitation else {
+        return "This campaign has no agitation terms".into();
+    };
+    let cap = babylon_practice_contract::AGITATION_READINESS_CAP;
+    let workplace = format!(
+        "Readiness at the workplace: {} of {cap} · a call put now may ask up to {} steps of pay",
+        notice.workplace_readiness, notice.workplace_readiness_after_fade
+    );
+    let place = if site == notice.workplace_cell {
+        workplace
+    } else if site == notice.neighbourhood_cell {
+        format!(
+            "Readiness in the neighbourhood: {} of {cap}\n{workplace}",
+            notice.neighbourhood_readiness
+        )
+    } else {
+        format!("At a hex next to the organization's own\n{workplace}")
+    };
+    format!("{hours} organizer-hours\n{place}")
+}
+
 fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
     match choice {
         OrganizerChoice::Inquiry(_) => view.inquiry_hours,
@@ -354,6 +396,9 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
                 .iter()
                 .find(|option| option.kind == kind)
                 .map_or(0, |option| option.coordination_hours)
+        }
+        OrganizerChoice::Agitate { .. } => {
+            view.agitation.map_or(0, |notice| notice.agitation_hours)
         }
         // Authenticated collection hours are carried by the snapshot.
         OrganizerChoice::Collect
@@ -807,6 +852,7 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
             let disclosure = if view.public_workplace_contact { "\nA completed contact is publicly recorded at the workplace desk" } else { "" };
             format!("{hours} organizer-hours\nTarget: {} · Partner: {}\n{REINFORCE_PURPOSE}\n{REINFORCE_CONSEQUENCE}{disclosure}\n{displacement}\nResolves period {resolves} · partner decides", view.workplace_label, view.workplace_partner_label)
         },
+        OrganizerChoice::Agitate { site } => format!("{}\nReadiness rises there and next door, and fades each period\n{displacement}\nResolves period {resolves}", agitation(view, site, &hours)),
         OrganizerChoice::Hold => {
             let routine = if view.standing.authorized {
                 "Attempt the saved contact practice\nYour routine stays authorized"
@@ -898,6 +944,7 @@ fn aid_stage_order(outcome: OrganizerOutcome) -> u8 {
         | OrganizerOutcome::ReviewContactMade
         | OrganizerOutcome::StrikeCalled
         | OrganizerOutcome::StrikeWithdrawn
+        | OrganizerOutcome::AgitationHeld
         | OrganizerOutcome::NoAuthorizedPractice => 4,
     }
 }
@@ -933,6 +980,7 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
             | OrganizerOutcome::ReviewContactMade
             | OrganizerOutcome::StrikeCalled
             | OrganizerOutcome::StrikeWithdrawn
+            | OrganizerOutcome::AgitationHeld
             | OrganizerOutcome::NoAuthorizedPractice => "Resolution",
         };
         let _ = write!(text, "\n{stage} · {}", outcome(receipt.outcome));
@@ -1091,7 +1139,7 @@ fn resolving_review(client: &OrganizerClient) -> String {
         |value| {
             format!(
                 "{} · your accepted ruling remains fixed.",
-                choice(value.command.choice)
+                choice_in(client.view.as_ref(), value.command.choice)
             )
         },
     );
@@ -1193,7 +1241,7 @@ pub(super) fn review(
         );
         return format!(
             "DRAFT · {}\nReview the choice, then Confirm. {advance}",
-            choice(client.choice())
+            choice_in(client.view.as_ref(), client.choice())
         );
     };
     preview_review(client, preview)
@@ -1249,7 +1297,10 @@ pub(super) fn closing_report(client: &OrganizerClient, session: &ObserverSession
 }
 
 fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> String {
-    let mut text = format!("REVIEW · {}", choice(preview.choice));
+    let mut text = format!(
+        "REVIEW · {}",
+        choice_in(client.view.as_ref(), preview.choice)
+    );
     if let OrganizerAllocation::Collection { target_cash_micros } = preview.allocation {
         let _ = write!(
             text,
@@ -1323,19 +1374,7 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
         }
     }
     let _ = write!(text, "\n{}", preview_routine(preview));
-    if matches!(
-        preview.choice,
-        OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid
-    ) {
-        if let Some(terms) = client.aid_preview(preview.choice) {
-            let _ = write!(text, "\nLater coordination: {} hours, conditional on positive cash or consumed food, finite contributions and separate independent authorization.", crate::observer_ui::grouped(terms.coordination_hours));
-            text.push('\n');
-            if let Some(food) = &terms.food {
-                append_aid_constraints(&mut text, food);
-            }
-        }
-        text.push_str("\nPreview only: no cash, food, freight or time is reserved.");
-    }
+    append_aid_later_terms(&mut text, client, preview.choice);
     if preview.choice == OrganizerChoice::Reinforce {
         let _ = write!(text, "\n{REINFORCE_CONSEQUENCE}");
         if client
@@ -1348,6 +1387,23 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
     }
     append_preview_result(&mut text, client, preview);
     text
+}
+
+/// The aid review's later coordination terms and its preview-only line, for an aid choice.
+fn append_aid_later_terms(text: &mut String, client: &OrganizerClient, choice: OrganizerChoice) {
+    if matches!(
+        choice,
+        OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid
+    ) {
+        if let Some(terms) = client.aid_preview(choice) {
+            let _ = write!(text, "\nLater coordination: {} hours, conditional on positive cash or consumed food, finite contributions and separate independent authorization.", crate::observer_ui::grouped(terms.coordination_hours));
+            text.push('\n');
+            if let Some(food) = &terms.food {
+                append_aid_constraints(text, food);
+            }
+        }
+        text.push_str("\nPreview only: no cash, food, freight or time is reserved.");
+    }
 }
 
 fn preview_routine(preview: &OrganizerPreview) -> &'static str {
@@ -1367,6 +1423,7 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::Reinforce
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::Agitate { .. }
         | OrganizerChoice::CallStrike { .. }
             if preview.replaces_standing_work =>
         {
@@ -1379,6 +1436,7 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::Reinforce
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::Agitate { .. }
         | OrganizerChoice::CallStrike { .. } => "The neighborhood routine remains paused.",
         OrganizerChoice::WithdrawStrike => "Keeps the saved routine as it stands.",
         OrganizerChoice::PauseStanding => {
@@ -1414,6 +1472,7 @@ fn append_preview_result(text: &mut String, client: &OrganizerClient, preview: &
             preview.choice,
             OrganizerChoice::PauseStanding
                 | OrganizerChoice::ReviewContact(_)
+                | OrganizerChoice::Agitate { .. }
                 | OrganizerChoice::CallStrike { .. }
                 | OrganizerChoice::WithdrawStrike
         ) {
@@ -1463,7 +1522,7 @@ fn accepted_review(client: &OrganizerClient, commitment: &OrganizerCommitment) -
     let mut text = format!(
         "ACCEPTED · resolves period {}\n{}",
         commitment.resolves_period,
-        choice(commitment.command.choice)
+        choice_in(client.view.as_ref(), commitment.command.choice)
     );
     if let Some(view) = &client.view {
         if matches!(
@@ -1523,6 +1582,7 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
             "Call put to everyone who works there; each household decides whether to stop"
         }
         OrganizerOutcome::StrikeWithdrawn => "Call withdrawn",
+        OrganizerOutcome::AgitationHeld => "Agitation held: readiness rises here and next door",
         OrganizerOutcome::NoAuthorizedPractice => "No authorized practice",
     }
 }
@@ -1845,6 +1905,98 @@ mod tests {
     };
 
     #[test]
+    fn agitation_and_its_refusals_are_named_in_plain_words() {
+        let act = OrganizerChoice::Agitate { site: 7 };
+        assert_eq!(choice(act), "Agitate at a hex");
+        assert_eq!(
+            outcome(OrganizerOutcome::AgitationHeld),
+            "Agitation held: readiness rises here and next door"
+        );
+        assert_eq!(
+            refusal(OrganizerRefusal::AgitationUnavailable),
+            "No agitation here: this campaign has no streets to agitate."
+        );
+        assert_eq!(
+            refusal(OrganizerRefusal::ReadinessShort),
+            "Not ready: the workplace needs more agitation before this call."
+        );
+        let card = approach(&view(), act);
+        assert!(
+            card.contains("Readiness rises there and next door, and fades each period"),
+            "{card}"
+        );
+        assert!(
+            card.starts_with("This campaign has no agitation terms\n"),
+            "a campaign without terms states no hours: {card}"
+        );
+    }
+
+    /// PER-56: the two cards of agitation are named by their places, and each states the hours one act
+    /// costs and the readiness standing at its place.
+    #[test]
+    fn a_card_of_agitation_names_its_place_and_states_its_hours_and_readiness() {
+        use super::super::workspace::{self, AGITATE_AT_WORKPLACE, AGITATE_IN_NEIGHBOURHOOD};
+        assert_eq!(choice(AGITATE_AT_WORKPLACE), "Agitate at the workplace");
+        assert_eq!(
+            choice(AGITATE_IN_NEIGHBOURHOOD),
+            "Agitate in the neighbourhood"
+        );
+        let mut view = view();
+        for card in [AGITATE_AT_WORKPLACE, AGITATE_IN_NEIGHBOURHOOD] {
+            assert_eq!(workspace::sited(&view, card), card, "no terms, no hex");
+        }
+        view.agitation = Some(babylon_practice_contract::OrganizerAgitationNotice {
+            workplace_cell: 0x0872_ab2c_45ff_ffff,
+            neighbourhood_cell: 0x0872_ab2c_44ff_ffff,
+            agitation_hours: 2,
+            workplace_readiness: 7,
+            workplace_readiness_after_fade: 6,
+            neighbourhood_readiness: 4,
+        });
+        let workplace = workspace::sited(&view, AGITATE_AT_WORKPLACE);
+        let neighbourhood = workspace::sited(&view, AGITATE_IN_NEIGHBOURHOOD);
+        assert_eq!(
+            [workplace, neighbourhood],
+            [
+                OrganizerChoice::Agitate {
+                    site: 0x0872_ab2c_45ff_ffff
+                },
+                OrganizerChoice::Agitate {
+                    site: 0x0872_ab2c_44ff_ffff
+                }
+            ]
+        );
+        assert_eq!(workspace::placed(&view, workplace), AGITATE_AT_WORKPLACE);
+        assert_eq!(
+            workspace::placed(&view, neighbourhood),
+            AGITATE_IN_NEIGHBOURHOOD
+        );
+        assert_eq!(
+            choice_in(Some(&view), workplace),
+            "Agitate at the workplace"
+        );
+        assert_eq!(
+            choice_in(Some(&view), neighbourhood),
+            "Agitate in the neighbourhood"
+        );
+        assert_eq!(choice_in(None, workplace), "Agitate at a hex");
+        let card = approach(&view, workplace);
+        assert!(
+            card.starts_with(
+                "2 organizer-hours\nReadiness at the workplace: 7 of 16 · a call put now may ask up to 6 steps of pay\n"
+            ),
+            "{card}"
+        );
+        let card = approach(&view, neighbourhood);
+        assert!(
+            card.starts_with(
+                "2 organizer-hours\nReadiness in the neighbourhood: 4 of 16\nReadiness at the workplace: 7 of 16 · "
+            ),
+            "{card}"
+        );
+    }
+
+    #[test]
     fn each_practice_choice_heading_names_its_verb_and_cell_and_standing_controls_name_none() {
         use babylon_persistence::runtime_session::OrganizerHearingOffer;
         use babylon_practice_contract::{Band, PositionKey};
@@ -1872,6 +2024,14 @@ mod tests {
             (
                 OrganizerChoice::ReviewContact(key),
                 "Organize · Project power / Population\nCounty review contact",
+            ),
+            (
+                super::super::workspace::AGITATE_AT_WORKPLACE,
+                "Agitate · Project power / Population\nAgitate at the workplace",
+            ),
+            (
+                super::super::workspace::AGITATE_IN_NEIGHBOURHOOD,
+                "Agitate · Project power / Population\nAgitate in the neighbourhood",
             ),
             (
                 OrganizerChoice::InviteToHearing(OrganizerHearingOffer::JointMinutes),
@@ -3021,6 +3181,7 @@ mod tests {
     fn view() -> OrganizerView {
         OrganizerView {
             meeting: None,
+            agitation: None,
             period: 5,
             actor_id: 90,
             authority_id: [1; 16],

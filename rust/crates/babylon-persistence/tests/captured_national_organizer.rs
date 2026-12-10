@@ -325,6 +325,7 @@ fn assert_admitted_inputs(
     assert!(journal.periods.is_empty() && state.pending_aid.is_empty());
     assert_opening_knowledge(config, state);
     assert_opening_book(config, state, journal);
+    assert_opening_agitation(config, state, journal);
     let command = |choice, nonce| OrganizerCommand {
         meeting: OrganizerMeetingOrder::default(),
         allocation: if choice == OrganizerChoice::Collect {
@@ -458,6 +459,45 @@ fn assert_opening_book(
             notice.split_threshold
         ),
         (1, 2, 3)
+    );
+}
+
+/// The campaign opens with agitation's Designed terms and an empty book of readiness (PER-56): two
+/// hexes on the east side of Detroit, an act that costs what a contact costs, and nothing raised yet.
+/// So no call is ready at the opening, and an act at either hex is admitted.
+fn assert_opening_agitation(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    journal: &OrganizerPeriodJournal,
+) {
+    let terms = babylon_practice_contract::OrganizerAgitationTerms {
+        workplace_cell: 0x0872_ab2c_45ff_ffff,
+        neighbourhood_cell: 0x0872_ab2c_44ff_ffff,
+        agitation_hours: 2,
+    };
+    assert_eq!(config.agitation, Some(terms));
+    assert_eq!(terms.agitation_hours, config.contact_hours);
+    assert_eq!(
+        state.agitation,
+        Some(babylon_practice_contract::AgitationBook::default())
+    );
+    let view = babylon_practice_contract::organizer_view(
+        config,
+        state,
+        journal,
+        config.controlled_actor_id,
+    )
+    .expect("the organizer reads the opening");
+    assert_eq!(
+        view.agitation,
+        Some(babylon_practice_contract::OrganizerAgitationNotice {
+            workplace_cell: terms.workplace_cell,
+            neighbourhood_cell: terms.neighbourhood_cell,
+            agitation_hours: 2,
+            workplace_readiness: 0,
+            workplace_readiness_after_fade: 0,
+            neighbourhood_readiness: 0,
+        })
     );
 }
 

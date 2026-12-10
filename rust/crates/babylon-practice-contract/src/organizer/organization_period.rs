@@ -9,11 +9,14 @@
 //! 2. Each household invited last period weighs its invitation, and each member that is not the
 //!    organizer weighs staying, from the aid receipts of the last year and its own pay.
 //! 3. The organization invites the households it reached this period through a completed
-//!    contact, a hearing invitation or delivered local aid. They decide next period.
+//!    contact, a hearing invitation or delivered local aid. Where agitation left readiness at the
+//!    workplace's hex, a completed contact reaches further and uses it. They decide next period.
 //! 4. Each cadre and supporter that was a member before this period is assigned the Designed
 //!    hours. The hours its household had free are what it delivered; a shortfall is a liberal act
 //!    and an item of the next meeting. The organizer is not assigned: its shortfall is
 //!    `InsufficientTime` on its own receipt.
+//!
+//! 5. Each organizer receipt of the period names the members it involves, by its digest.
 //!
 //! No doctrine tag has a source yet, so only skipped assigned work is recognized.
 
@@ -23,6 +26,7 @@ use std::collections::BTreeSet;
 use babylon_kernel::clock::TICKS_PER_YEAR;
 
 use super::contract;
+use super::naming;
 use super::{
     ColdContacts, OrganizationBook, OrganizationInvitation, OrganizerAidCashStatus,
     OrganizerAidSupportStatus, OrganizerAssignedWorkRow, OrganizerChoice, OrganizerCommitment,
@@ -470,15 +474,6 @@ fn reached_households(
     config: &OrganizerConfig,
     entries: &OrganizerPeriodJournalEntries,
 ) -> Result<BTreeMap<[u8; 32], [u8; 32]>, OrganizerError> {
-    let OrganizerTimeBindingMode::Household { bindings } = &config.time_binding else {
-        return Err(OrganizerError::TimeBindingMismatch);
-    };
-    let household_of = |contributor_id: u64| {
-        bindings
-            .iter()
-            .find(|binding| binding.contributor_id == contributor_id)
-            .map(|binding| binding.principal_id)
-    };
     let mut reached = BTreeMap::<[u8; 32], [u8; 32]>::new();
     let mut reach = |household: [u8; 32], receipt_id: [u8; 32]| {
         let by = reached.entry(household).or_insert(receipt_id);
@@ -489,31 +484,14 @@ fn reached_households(
             (OrganizerChoice::Reinforce, OrganizerOutcome::ContactCompleted) => {
                 for usage in &receipt.time_use {
                     if usage.actor_id != config.controlled_actor_id {
-                        let household = household_of(usage.contributor_id)
-                            .ok_or(OrganizerError::TimeBindingMismatch)?;
+                        let household = naming::household_of(config, usage.contributor_id)?;
                         reach(household, receipt.receipt_id);
                     }
                 }
             }
             (OrganizerChoice::InviteToHearing(_), OrganizerOutcome::HearingInvitationIssued) => {
-                let hearing = config
-                    .hearing
-                    .as_ref()
-                    .ok_or(OrganizerError::InvalidState)?;
-                let invited = [
-                    hearing.claimant_actor_id,
-                    super::hearing::partner(config)?.actor_id,
-                ];
-                for participant in &config.participants {
-                    if participant
-                        .commitments
-                        .iter()
-                        .any(|commitment| invited.contains(&commitment.actor_id))
-                    {
-                        let household = household_of(participant.contributor_id)
-                            .ok_or(OrganizerError::TimeBindingMismatch)?;
-                        reach(household, receipt.receipt_id);
-                    }
+                for household in naming::hearing_households(config)? {
+                    reach(household, receipt.receipt_id);
                 }
             }
             _ => {}
@@ -532,6 +510,45 @@ fn reached_households(
         }
     }
     Ok(reached)
+}
+
+/// Organize reads readiness (PER-56): where the workplace's hex holds readiness for the class the
+/// campaign addresses, a completed workplace contact also reaches each bound household it did not
+/// reach itself and that is not yet a member, in binding order, one unit of readiness a household,
+/// while the stock lasts.
+///
+/// The households it adds are invited as any reached household is and weigh the invitation next
+/// period from the same inputs (PF8); readiness changes who is asked, never how they answer. A
+/// campaign without a book, an empty stock, or a period without a completed contact adds nobody
+/// and spends nothing.
+fn reach_the_readied(
+    config: &OrganizerConfig,
+    state: &mut OrganizerState,
+    entries: &OrganizerPeriodJournalEntries,
+    roster: &OrganizationRoster,
+    reached: &mut BTreeMap<[u8; 32], [u8; 32]>,
+) -> Result<(), OrganizerError> {
+    let OrganizerTimeBindingMode::Household { bindings } = &config.time_binding else {
+        return Err(OrganizerError::TimeBindingMismatch);
+    };
+    let Some(contact) = entries.receipts.iter().find(|receipt| {
+        receipt.choice == OrganizerChoice::Reinforce
+            && receipt.outcome == OrganizerOutcome::ContactCompleted
+    }) else {
+        return Ok(());
+    };
+    for binding in bindings {
+        let household = binding.principal_id;
+        let member = OrganizationMemberId::derive(config.controlled_actor_id, household);
+        if reached.contains_key(&household) || roster.member(member).is_some() {
+            continue;
+        }
+        if !super::agitation::spend_workplace_unit(config, state)? {
+            break;
+        }
+        reached.insert(household, contact.receipt_id);
+    }
+    Ok(())
 }
 
 /// The sum of the benefits dated within the last year before `period`.
@@ -856,8 +873,10 @@ pub fn resolve_organization_period(
     .map_err(|_| OrganizerError::InvalidState)?;
     let roster = name_public_contacts(config, &book.roster, roster, &journal, public_contacts)?;
 
-    // 3. The organization invites the households it reached.
-    let invitations: Vec<_> = reached_households(config, &journal)?
+    // 3. The organization invites the households it reached, and those readiness let it reach.
+    let mut reached = reached_households(config, &journal)?;
+    reach_the_readied(config, &mut state, &journal, &roster, &mut reached)?;
+    let invitations: Vec<_> = reached
         .into_iter()
         .filter(|(household, _)| {
             roster
@@ -952,7 +971,8 @@ pub fn resolve_organization_period(
         detentions: detention_rows,
     });
     state.organization = Some(OrganizationBook {
-        roster,
+        // Each receipt of the period documents the members it involves.
+        roster: naming::name_the_involved(config, &journal, roster)?,
         slide_record: held.slide_record,
         agenda,
         pending_invitations: invitations,

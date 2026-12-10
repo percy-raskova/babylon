@@ -6,16 +6,18 @@ use std::collections::BTreeSet;
 use babylon_kernel::content_digest;
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    AgendaItemId, EventCause, EventKind, EventLog, LiberalActKind, MeetingChoice, MemberRole,
+    AgendaItemId, Band, EventCause, EventKind, EventLog, LiberalActKind, MeetingChoice, MemberRole,
     MembershipDecision, OrganizationDetentions, OrganizationHouseholdFacts, OrganizationMember,
     OrganizationMemberId, OrganizerAidCashStatus, OrganizerAidSupportStatus, OrganizerAllocation,
     OrganizerChoice, OrganizerCommitment, OrganizerConfig, OrganizerError,
     OrganizerMaterialSupport, OrganizerMeetingChoiceBasis, OrganizerMeetingOrder,
     OrganizerOrganizationTerms, OrganizerOutcome, OrganizerPeriodJournal,
-    OrganizerPeriodTimeResources, OrganizerRefusal, OrganizerState, PublicContactRecord,
+    OrganizerPeriodTimeResources, OrganizerReceipt, OrganizerRefusal, OrganizerReviewConfig,
+    OrganizerState, OrganizerStrikeTerms, PositionKey, PublicContactRecord,
     ResolvedOrganizerPeriod,
 };
 
+use super::agitation;
 use super::aid;
 use super::hearing;
 use super::support;
@@ -1228,5 +1230,507 @@ fn a_public_contact_record_names_the_members_it_shows_and_never_the_organizer() 
         unknown.err(),
         Some(OrganizerError::InvalidState),
         "a record of a contact the period did not complete is refused"
+    );
+}
+
+/// The organization's campaign with agitation terms: it keeps a book and a stock of readiness.
+fn agitating_config() -> OrganizerConfig {
+    let mut config = agitation::agitating();
+    config.organization = Some(terms());
+    practice_contract::validate_organizer_config(&config)
+        .expect("the fixture keeps a book and agitation terms");
+    config
+}
+
+fn accept(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    choice: OrganizerChoice,
+) -> OrganizerCommitment {
+    practice_contract::admit_organizer(config, state, &support::command(config, state, choice))
+        .expect("the choice is admitted")
+}
+
+fn workplace_readiness(config: &OrganizerConfig, state: &OrganizerState) -> u32 {
+    state
+        .agitation
+        .as_ref()
+        .expect("the campaign keeps a stock of readiness")
+        .units(
+            agitation::cell(agitation::HEXAGON),
+            agitation::class(config),
+        )
+}
+
+fn invited(resolved: &ResolvedOrganizerPeriod) -> BTreeSet<[u8; 32]> {
+    resolved
+        .state
+        .organization
+        .as_ref()
+        .expect("the book")
+        .pending_invitations
+        .iter()
+        .map(|row| row.household)
+        .collect()
+}
+
+/// Agitate at the workplace in period 1, keep the routine paused for `idle` periods, then
+/// reinforce the workplace contact. Returns the contact's period.
+fn contact_after_agitation(
+    config: &OrganizerConfig,
+    idle: u64,
+) -> (ResolvedOrganizerPeriod, OrganizerPeriodJournal) {
+    let opening = practice_contract::initial_organizer_state(config).expect("opens");
+    let mut journal = OrganizerPeriodJournal::empty();
+    let mut last = period(
+        config,
+        &opening,
+        &mut journal,
+        Some(&accept(
+            config,
+            &opening,
+            OrganizerChoice::Agitate {
+                site: agitation::HEXAGON,
+            },
+        )),
+        &resources(config, 1),
+        &[],
+    );
+    assert_eq!(
+        workplace_readiness(config, &last.state),
+        practice_contract::AGITATION_SITE_UNITS
+    );
+    assert!(
+        invited(&last).is_empty(),
+        "agitation alone reaches no household and spends nothing"
+    );
+    for _ in 0..idle {
+        let pause = accept(config, &last.state, OrganizerChoice::PauseStanding);
+        let next = last.state.period + 1;
+        last = period(
+            config,
+            &last.state,
+            &mut journal,
+            Some(&pause),
+            &resources(config, next),
+            &[],
+        );
+    }
+    let contact = accept(config, &last.state, OrganizerChoice::Reinforce);
+    let next = last.state.period + 1;
+    let resolved = period(
+        config,
+        &last.state,
+        &mut journal,
+        Some(&contact),
+        &resources(config, next),
+        &[],
+    );
+    (resolved, journal)
+}
+
+#[test]
+fn a_completed_contact_where_the_workplace_is_ready_reaches_every_bound_household() {
+    let config = agitating_config();
+    let (resolved, _) = contact_after_agitation(&config, 0);
+    let contact = resolved
+        .journal
+        .receipts
+        .iter()
+        .find(|row| row.outcome == OrganizerOutcome::ContactCompleted)
+        .expect("the contact completed");
+    // Four units faded to three before the contact. The partner's household gave the contact
+    // time; the three other households outside the roster each took one unit.
+    assert_eq!(
+        invited(&resolved),
+        [202, 203, 204, 205].map(household).into_iter().collect()
+    );
+    assert!(resolved
+        .state
+        .organization
+        .as_ref()
+        .expect("the book")
+        .pending_invitations
+        .iter()
+        .all(|row| row.reached_by == contact.receipt_id && row.invited_period == 2));
+    assert_eq!(
+        workplace_readiness(&config, &resolved.state),
+        0,
+        "each household readiness reached used one unit"
+    );
+}
+
+#[test]
+fn readiness_reaches_one_household_a_unit_and_no_further_than_the_stock() {
+    let config = agitating_config();
+    // An idle period: four units fade to three, then to two before the contact.
+    let (resolved, _) = contact_after_agitation(&config, 1);
+    assert_eq!(
+        invited(&resolved),
+        [202, 203, 204].map(household).into_iter().collect(),
+        "two units reach two more households, in binding order"
+    );
+    assert_eq!(workplace_readiness(&config, &resolved.state), 0);
+}
+
+#[test]
+fn a_contact_without_readiness_reaches_only_the_households_that_gave_it_time() {
+    let config = agitating_config();
+    let opening = practice_contract::initial_organizer_state(&config).expect("opens");
+    let mut journal = OrganizerPeriodJournal::empty();
+    let resolved = period(
+        &config,
+        &opening,
+        &mut journal,
+        Some(&accept(&config, &opening, OrganizerChoice::Reinforce)),
+        &resources(&config, 1),
+        &[],
+    );
+    assert_eq!(invited(&resolved), [household(202)].into_iter().collect());
+    assert_eq!(
+        resolved.state.agitation,
+        Some(practice_contract::AgitationBook::default())
+    );
+}
+
+#[test]
+fn readiness_elsewhere_than_the_workplace_widens_no_contact() {
+    let config = agitating_config();
+    let opening = practice_contract::initial_organizer_state(&config).expect("opens");
+    let mut journal = OrganizerPeriodJournal::empty();
+    let neighbourhood = agitation::terms().neighbourhood_cell;
+    let first = period(
+        &config,
+        &opening,
+        &mut journal,
+        Some(&accept(
+            &config,
+            &opening,
+            OrganizerChoice::Agitate {
+                site: neighbourhood,
+            },
+        )),
+        &resources(&config, 1),
+        &[],
+    );
+    let before = first.state.agitation.clone().expect("the stock");
+    assert_eq!(workplace_readiness(&config, &first.state), 0);
+    let second = period(
+        &config,
+        &first.state,
+        &mut journal,
+        Some(&accept(&config, &first.state, OrganizerChoice::Reinforce)),
+        &resources(&config, 2),
+        &[],
+    );
+    assert_eq!(invited(&second), [household(202)].into_iter().collect());
+    let mut faded = before;
+    faded.fade();
+    assert_eq!(
+        second.state.agitation,
+        Some(faded),
+        "the contact spent nothing; the stock only faded"
+    );
+}
+
+#[test]
+fn a_household_readiness_reached_weighs_its_invitation_as_any_invited_household_does() {
+    let config = agitating_config();
+    let (contact, mut journal) = contact_after_agitation(&config, 0);
+    let pause = accept(&config, &contact.state, OrganizerChoice::PauseStanding);
+    // Household 203 was reached by readiness, 202 by the contact itself. Neither was paid aid,
+    // and both are paid: PF8 weighs them from the same inputs and both decline.
+    let decided = period(
+        &config,
+        &contact.state,
+        &mut journal,
+        Some(&pause),
+        &resources(&config, 3),
+        &[facts(202, 900_000_000, 8), facts(203, 900_000_000, 8)],
+    );
+    let receipt = decided.journal.meeting.as_ref().expect("met");
+    assert_eq!(
+        receipt
+            .membership
+            .iter()
+            .map(|row| (row.household, row.decision, row.brought_micros))
+            .collect::<Vec<_>>(),
+        [
+            (household(202), MembershipDecision::Decline, 0),
+            (household(203), MembershipDecision::Decline, 0),
+        ]
+    );
+}
+
+/// A state one period in, with each of `contributors`' households a supporter since period 1.
+/// The book's opening is the organizer alone, so a household joins only after it.
+fn with_members(
+    config: &OrganizerConfig,
+    contributors: &[u8],
+) -> (OrganizerState, OrganizerPeriodJournal) {
+    let opening = practice_contract::initial_organizer_state(config).expect("the campaign opens");
+    let mut journal = OrganizerPeriodJournal::empty();
+    let mut first = period(
+        config,
+        &opening,
+        &mut journal,
+        None,
+        &resources(config, 1),
+        &[],
+    );
+    let book = first
+        .state
+        .organization
+        .as_mut()
+        .expect("the campaign keeps a book");
+    for contributor in contributors {
+        book.roster = book
+            .roster
+            .with_member(OrganizationMember::new(
+                ORGANIZATION,
+                household(*contributor),
+                1,
+                MemberRole::Supporter,
+                8,
+            ))
+            .expect("the household joins the roster");
+        book.pending_invitations
+            .retain(|row| row.household != household(*contributor));
+    }
+    assert!(
+        book.roster
+            .members()
+            .all(|member| member.named_by.is_empty()),
+        "the standing routine of period 1 names nobody"
+    );
+    practice_contract::validate_organizer_pair(config, &first.state)
+        .expect("the patched book is a valid book");
+    (first.state, journal)
+}
+
+/// Resolve the next period of `state` under `choice`, with every body's hours free but the
+/// organizer's, which has `organizer_hours`.
+fn next_period(
+    config: &OrganizerConfig,
+    (state, mut journal): (OrganizerState, OrganizerPeriodJournal),
+    choice: OrganizerChoice,
+    organizer_hours: u64,
+) -> ResolvedOrganizerPeriod {
+    let mut time = aid::time(config, 201, organizer_hours);
+    time.period = state.period + 1;
+    period(
+        config,
+        &state,
+        &mut journal,
+        Some(&accept(config, &state, choice)),
+        &time,
+        &[],
+    )
+}
+
+/// The one organizer receipt of the period.
+fn own_receipt(resolved: &ResolvedOrganizerPeriod) -> &OrganizerReceipt {
+    let [receipt] = resolved.journal.receipts.as_slice() else {
+        panic!("the period has one organizer receipt");
+    };
+    receipt
+}
+
+/// The digests naming each roster member's household, by the fixture's contributor number.
+fn named(resolved: &ResolvedOrganizerPeriod) -> Vec<(u8, Vec<[u8; 32]>)> {
+    let mut rows: Vec<_> = resolved
+        .state
+        .organization
+        .as_ref()
+        .expect("the book")
+        .roster
+        .members()
+        .map(|member| {
+            (
+                member.household[0],
+                member.named_by.iter().copied().collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    rows.sort_unstable();
+    rows
+}
+
+#[test]
+fn a_workplace_contact_names_the_members_whose_households_gave_it_time() {
+    let config = config();
+    // 202 is the workplace committee's body, 203 the neighbourhood group's.
+    let members = with_members(&config, &[202, 203]);
+    let resolved = next_period(&config, members, OrganizerChoice::Reinforce, 16);
+    let contact = own_receipt(&resolved);
+    assert_eq!(contact.outcome, OrganizerOutcome::ContactCompleted);
+    assert_eq!(
+        named(&resolved),
+        [
+            (201, vec![contact.receipt_id]),
+            (202, vec![contact.receipt_id]),
+            (203, vec![]),
+        ],
+        "the contact names the organizer and the committee's household, and no other member"
+    );
+}
+
+#[test]
+fn a_review_contact_names_only_the_member_who_made_it() {
+    let mut config = config();
+    config.review = Some(OrganizerReviewConfig {
+        county_geoid: "26163".into(),
+        first_session_period: 2,
+        county_config_digest: [9; 32],
+    });
+    let members = with_members(&config, &[202]);
+    let key = PositionKey {
+        group: 0,
+        band: Band::Next40,
+        crew: Some(0),
+        at_work: 1,
+        seeking: 0,
+        units: 0,
+    };
+    let resolved = next_period(&config, members, OrganizerChoice::ReviewContact(key), 16);
+    let contact = own_receipt(&resolved);
+    assert_eq!(contact.outcome, OrganizerOutcome::ReviewContactMade);
+    assert_eq!(
+        named(&resolved),
+        [(201, vec![contact.receipt_id]), (202, vec![])],
+        "a county position is no household, so the contact names only the organizer"
+    );
+}
+
+#[test]
+fn a_hearing_invitation_names_the_members_among_the_households_it_invites() {
+    use babylon_practice_contract::{OrganizerHearingMandate, OrganizerHearingOffer};
+    let mut config = hearing::config(
+        OrganizerHearingMandate::EitherProceduralOffer,
+        OrganizerHearingMandate::Settle(OrganizerHearingOffer::JointMinutes),
+    );
+    config.organization = Some(terms());
+    let sitting = config.hearing.as_mut().expect("the fixture has a hearing");
+    (sitting.period, sitting.review_period) = (2, 3);
+    // 204 is the aid partner's body and 206 the claimants'; 202 has no seat at the hearing.
+    let members = with_members(&config, &[202, 204, 206]);
+    let resolved = next_period(
+        &config,
+        members,
+        OrganizerChoice::InviteToHearing(OrganizerHearingOffer::JointMinutes),
+        16,
+    );
+    let issued = own_receipt(&resolved);
+    assert_eq!(issued.outcome, OrganizerOutcome::HearingInvitationIssued);
+    assert_eq!(
+        named(&resolved),
+        [
+            (201, vec![issued.receipt_id]),
+            (202, vec![]),
+            (204, vec![issued.receipt_id]),
+            (206, vec![issued.receipt_id]),
+        ]
+    );
+}
+
+#[test]
+fn a_strike_call_names_the_members_at_the_struck_workplace() {
+    let mut config = config();
+    config.strike = Some(OrganizerStrikeTerms {
+        site_id: [21; 32],
+        unit_id: [22; 32],
+    });
+    // 202 is the workplace committee's body; 204 is the local aid partner's, away from the site.
+    let members = with_members(&config, &[202, 204]);
+    let resolved = next_period(
+        &config,
+        members,
+        OrganizerChoice::CallStrike { asked_steps: 1 },
+        16,
+    );
+    let called = own_receipt(&resolved);
+    assert_eq!(called.outcome, OrganizerOutcome::StrikeCalled);
+    assert_eq!(
+        named(&resolved),
+        [
+            (201, vec![called.receipt_id]),
+            (202, vec![called.receipt_id]),
+            (204, vec![]),
+        ]
+    );
+}
+
+#[test]
+fn an_act_of_agitation_names_the_organizer_alone() {
+    let config = agitating_config();
+    let members = with_members(&config, &[202, 203]);
+    let resolved = next_period(
+        &config,
+        members,
+        OrganizerChoice::Agitate {
+            site: agitation::HEXAGON,
+        },
+        16,
+    );
+    let held = own_receipt(&resolved);
+    assert_eq!(held.outcome, OrganizerOutcome::AgitationHeld);
+    assert_eq!(
+        named(&resolved),
+        [(201, vec![held.receipt_id]), (202, vec![]), (203, vec![])]
+    );
+}
+
+#[test]
+fn a_receipt_that_involves_no_member_names_nobody() {
+    let config = agitating_config();
+    let nobody = [(201, vec![]), (202, vec![]), (203, vec![])];
+    // A contact, an act of agitation and a call the organizer had no hours for did not happen.
+    let mut calling = config.clone();
+    calling.agitation = None;
+    calling.strike = Some(OrganizerStrikeTerms {
+        site_id: [21; 32],
+        unit_id: [22; 32],
+    });
+    for (config, choice) in [
+        (&config, OrganizerChoice::Reinforce),
+        (
+            &config,
+            OrganizerChoice::Agitate {
+                site: agitation::HEXAGON,
+            },
+        ),
+        (&calling, OrganizerChoice::CallStrike { asked_steps: 1 }),
+    ] {
+        let resolved = next_period(config, with_members(config, &[202, 203]), choice, 0);
+        assert_eq!(
+            own_receipt(&resolved).outcome,
+            OrganizerOutcome::InsufficientTime
+        );
+        assert_eq!(named(&resolved), nobody, "{choice:?} without the hours");
+    }
+    // A pause involves no household, and the standing neighbourhood contact is not a record
+    // that names its households.
+    for choice in [OrganizerChoice::PauseStanding, OrganizerChoice::Hold] {
+        let resolved = next_period(&config, with_members(&config, &[202, 203]), choice, 16);
+        assert_eq!(named(&resolved), nobody, "{choice:?}");
+    }
+}
+
+#[test]
+fn a_contact_names_no_household_outside_the_roster() {
+    let config = config();
+    let opening = practice_contract::initial_organizer_state(&config).expect("opens");
+    let resolved = next_period(
+        &config,
+        (opening, OrganizerPeriodJournal::empty()),
+        OrganizerChoice::Reinforce,
+        16,
+    );
+    let contact = own_receipt(&resolved);
+    assert_eq!(contact.outcome, OrganizerOutcome::ContactCompleted);
+    assert_eq!(
+        named(&resolved),
+        [(201, vec![contact.receipt_id])],
+        "the committee's household gave the contact time but is no member"
     );
 }

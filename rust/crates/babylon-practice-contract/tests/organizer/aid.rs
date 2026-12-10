@@ -1277,7 +1277,7 @@ fn current_organizer_refuses_prior_schema_even_without_aid() {
     assert!(babylon_practice_contract::decode_organizer_state(&state_bytes).is_err());
 }
 
-fn captured_collection() -> OrganizerConfig {
+pub(super) fn captured_collection() -> OrganizerConfig {
     let mut config = captured();
     config.collection = Some(OrganizerCollectionMandate {
         mandate_id: [93; 32],

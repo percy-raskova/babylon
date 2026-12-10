@@ -20,9 +20,11 @@ use class_print::Reading;
 
 const DEFINES: &[u8] = include_bytes!("../../../../content/scenarios/national/defines.toml");
 
-/// The shipped world's first-period world hash, computed at 8bd6bcbb before the class reading.
+/// The shipped world's first-period world hash with the class reading off. It was computed at 8bd6bcbb
+/// before the class reading, and moved once since: the organizer's campaign carries agitation's terms and
+/// its empty book of readiness (PER-56).
 const SHIPPED_FIRST_WORLD_HASH: &str =
-    "72c3faf1d7b10aa25fb3891d44e62c63571130fc8142d52313bb5c0f3c29a5be";
+    "420f002cfcb6cfaf447e369d3d41509697561ef50ffe580b88291a6a22b1e3ab";
 
 /// Whether the campaign's defines turn the class hypergraph on.
 #[derive(Clone, Copy, PartialEq, Eq)]

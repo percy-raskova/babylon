@@ -3,6 +3,9 @@
 //! This module is a pure transition. Durable admission and atomic publication
 //! belong to the runtime. No practice changes factory production or staffing.
 
+mod agitation;
+pub use agitation::*;
+
 mod aid;
 mod hearing;
 pub use hearing::*;
@@ -12,6 +15,8 @@ mod partner_reports;
 pub use partner_reports::*;
 
 mod contract;
+
+mod naming;
 
 mod nonnegative_decimal_i128;
 

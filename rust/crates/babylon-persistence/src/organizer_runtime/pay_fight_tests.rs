@@ -14,7 +14,7 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::{
-    OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerCommitment,
+    OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerCommitment, OrganizerRefusal,
     OrganizerStrikeTerms, ORGANIZER_MAX_ASKED_STEPS,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
@@ -98,6 +98,10 @@ fn the_organization_calls_only_at_its_members_workplace_and_only_where_the_fight
         .organizer_config()
         .expect("the campaign's organizer");
     let terms: OrganizerStrikeTerms = config.strike.expect("a world that weighs offers the call");
+    assert!(
+        config.agitation.is_some(),
+        "the shipped game's organizer may agitate, so its call needs the workplace's readiness"
+    );
     let opening = weighed.opening();
     let donor = opening
         .employment
@@ -146,6 +150,60 @@ fn accepted(session: &Session, choice: OrganizerChoice) -> OrganizerCommitment {
     .expect("the organizer's choice is admitted")
 }
 
+/// Agitate at the organization's workplace for `periods` periods, each closed by the engine and kept, as a
+/// player must before a call (PER-56): a call that asks N steps of pay needs N units of readiness there.
+fn agitate_at_the_workplace(live: &mut Session, periods: usize) {
+    let site = live
+        .material()
+        .organizer_config()
+        .and_then(|config| config.agitation)
+        .expect("the game's organizer may agitate")
+        .workplace_cell;
+    for _ in 0..periods {
+        let commitment = accepted(live, OrganizerChoice::Agitate { site });
+        let opening = live.material();
+        let actions = babylon_practice_contract::organizer_action_batch(
+            opening.organizer_config().expect("organizer"),
+            opening.organizer_state().expect("state"),
+            Some(&commitment),
+            live.graph_session().session_identity().clone(),
+        )
+        .expect("the organizer's actions");
+        let candidate = live
+            .prepare_advance_with_organizer(&actions, Some(&commitment))
+            .expect("the period of agitation closes");
+        live.commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
+            Ok::<_, &'static str>(ReplayCommitDisposition::Committed)
+        })
+        .expect("the close is kept");
+    }
+}
+
+/// The refusal the contract gives `choice` on the session's current state, if any.
+fn refused(session: &Session, choice: OrganizerChoice) -> Option<OrganizerRefusal> {
+    let config = session.material().organizer_config().expect("organizer");
+    let state = session.material().organizer_state().expect("state");
+    babylon_practice_contract::preview_organizer(
+        config,
+        state,
+        &OrganizerCommand {
+            meeting: OrganizerMeetingOrder::default(),
+            allocation: OrganizerAllocation::None,
+            campaign_id: config.campaign_id,
+            actor_id: config.controlled_actor_id,
+            authority_id: config.input_authority_id,
+            expected_period: state.period,
+            content_digest: config.content_digest,
+            resource_digest: babylon_practice_contract::organizer_resource_digest()
+                .expect("the resource digest"),
+            nonce: [11; 16],
+            choice,
+        },
+    )
+    .expect("the choice previews")
+    .refusal
+}
+
 /// A closed register stored against its opening and read back.
 fn stored_and_read_back(
     live: &Session,
@@ -170,14 +228,14 @@ fn stored_and_read_back(
 }
 
 #[test]
-#[ignore = "PER-371: builds the twelve-trade national foundation and closes a period, about a minute and a half"]
+#[ignore = "PER-371: builds the twelve-trade national foundation and closes two periods, about three minutes"]
 fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whole() {
     let catalog = game(PayFightWeighings::On);
     let terms = catalog
         .organizer_config()
         .and_then(|config| config.strike)
         .expect("the call's terms");
-    let live = catalog
+    let mut live = catalog
         .create_foundation(
             ReplaySessionId::try_from("pay-fight/national").expect("session identity"),
             ReplaySeed::new(319),
@@ -185,12 +243,22 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
         .expect("the foundation")
         .into_session()
         .expect("the session");
-    let opening = live.material();
-    assert!(opening
+    assert!(live
+        .material()
         .canonical_bytes()
         .starts_with(b"babylon.material-world-register.pf\0"));
-    let authority = OpeningRegister::from_opening(opening).expect("the store walks the opening");
-    let commitment = accepted(&live, OrganizerChoice::CallStrike { asked_steps: 1 });
+    let authority =
+        OpeningRegister::from_opening(live.material()).expect("the store walks the opening");
+    let call = OrganizerChoice::CallStrike { asked_steps: 1 };
+    assert_eq!(
+        refused(&live, call),
+        Some(OrganizerRefusal::ReadinessShort),
+        "nobody has agitated: the workplace is not ready for a call"
+    );
+    // One act leaves four units, and three after the fade the call resolves behind: enough for one step.
+    agitate_at_the_workplace(&mut live, 1);
+    let opening = live.material();
+    let commitment = accepted(&live, call);
     let actions = babylon_practice_contract::organizer_action_batch(
         opening.organizer_config().expect("organizer"),
         opening.organizer_state().expect("state"),
@@ -241,7 +309,9 @@ fn closed_without_a_call(weighings: PayFightWeighings) -> MaterialWorldRegister 
 }
 
 /// The circuit's state with the identity of each hour the organizer's work took set aside: the identity follows
-/// the organizer's receipt, which carries the campaign's content digest, and so the defines' bytes.
+/// the organizer's receipt, which carries the campaign's content digest, and so the defines' bytes. The book
+/// keeps its receipts in the order of those identities, so the order is set aside with them: the receipts are
+/// put in the order of who gave the hours.
 fn without_contribution_identities(register: &MaterialWorldRegister) -> MaterialCircuitState {
     let mut state = register.state().clone();
     if let CircuitAccounting::Monetary(circuit) = &mut state.accounting {
@@ -249,6 +319,13 @@ fn without_contribution_identities(register: &MaterialWorldRegister) -> Material
             for receipt in &mut book.contributions {
                 receipt.contribution.use_id = [0; 32];
             }
+            book.contributions.sort_by_key(|receipt| {
+                (
+                    receipt.period,
+                    receipt.contribution.contributor_id,
+                    receipt.contribution.actor_id,
+                )
+            });
         }
     }
     state
@@ -513,7 +590,7 @@ fn assert_out_two_periods_and_back(closes: &[StruckClose]) {
             first_out.other_withheld,
             first_out.member_attended
         ),
-        (640, 872_000, 0),
+        (640, 974_560, 0),
         "every household that works there stops"
     );
     assert_eq!(
@@ -522,15 +599,19 @@ fn assert_out_two_periods_and_back(closes: &[StruckClose]) {
         "the fund pays"
     );
     assert_eq!(first_out.fund, dollars(0), "and is empty");
-    assert!(
-        first_out.paid_to_owners < called.paid_to_owners,
-        "the stoppage costs the owners"
+    // Agitation comes first (PER-56), so the call is put in the fourth period. By then the workplace pays its
+    // owners nothing whether it is struck or not, so what the owners are paid no longer shows the stoppage.
+    // At the opening it did: a call put in the first period paid them less in the second.
+    assert_eq!(
+        (called.paid_to_owners, first_out.paid_to_owners),
+        (dollars(0), dollars(0)),
+        "the workplace pays its owners nothing in the period of the call or the first period out"
     );
     assert_eq!(
         second_out.member_withheld, 640,
         "they stay out a second period"
     );
-    assert!(second_out.other_withheld >= 872_000);
+    assert!(second_out.other_withheld >= 974_560);
     assert_eq!(second_out.fund_paid, vec![], "with no strike pay");
     assert_eq!(
         (back.member_withheld, back.member_attended),
@@ -551,7 +632,7 @@ fn assert_out_two_periods_and_back(closes: &[StruckClose]) {
 /// the stoppage has cost each household more than a year of what is asked and they go back. By PF7's count it
 /// has cost the employer less than a year of what is asked on the workplace's hours, so it never gives way.
 #[test]
-#[ignore = "PER-371: builds the twelve-trade national foundation and closes five periods, about seven minutes"]
+#[ignore = "PER-371: builds the twelve-trade national foundation and closes eight periods, about eleven minutes"]
 fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_the_people_go_back() {
     let catalog = game(PayFightWeighings::On);
     let config = catalog
@@ -606,6 +687,21 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
     let call = OrganizerChoice::CallStrike {
         asked_steps: ORGANIZER_MAX_ASKED_STEPS,
     };
+    // The largest call needs eight units of the workplace's readiness (PER-56). An act raises four and the
+    // stock fades each period: it stands at 4, then 7, then 10, and the fade the call resolves behind leaves
+    // 3, 6 and 8. So the player agitates there three periods, and is refused before the third.
+    // The call is therefore put in the fourth period, not the first. By then the workplace has grown: its
+    // other households hold 974,560 hours a period there and it worked 975,156 in the period of the call,
+    // where the opening's figures were 872,000 and 872,640.
+    for periods in 0..3 {
+        assert_eq!(
+            refused(&live, call),
+            Some(OrganizerRefusal::ReadinessShort),
+            "after {periods} periods of agitation the workplace is not ready for eight steps"
+        );
+        agitate_at_the_workplace(&mut live, 1);
+    }
+    assert_eq!(refused(&live, call), None, "after three it is");
     let closes: Vec<StruckClose> = [Some(call), None, None, None, None]
         .into_iter()
         .map(|choice| close_struck_period(&mut live, choice, key, organization, &members))
@@ -628,7 +724,7 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
         .expect("the call still stands");
     assert_eq!(
         (asked.rate_before, asked.asked_rate, asked.hours_before),
-        (dollars(25_149_973), dollars(30_179_965), 872_640),
+        (dollars(25_149_973), dollars(30_179_965), 975_156),
         "eight steps of 250 basis points on the rate, on the hours the workplace worked"
     );
     let rise = asked
@@ -637,7 +733,7 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
         .expect("what is asked is above the rate");
     let year_of_ask = babylon_material_circuit::year_of_ask(rise, asked.hours_before)
         .expect("a year of what is asked");
-    assert_eq!(year_of_ask, dollars(57_061_838_845_440));
+    assert_eq!(year_of_ask, dollars(63_765_349_423_776));
     assert!(
         closes[4].employer_count < year_of_ask,
         "the stoppage cost the employer less than a year of what is asked: it did not give way"

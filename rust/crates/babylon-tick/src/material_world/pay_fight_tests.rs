@@ -62,6 +62,7 @@ fn organizer(strike: Option<OrganizerStrikeTerms>) -> (OrganizerConfig, Organize
         permits_maintenance_report: false,
     };
     let config = OrganizerConfig {
+        agitation: None,
         organization: None,
         strike,
         hearing: None,

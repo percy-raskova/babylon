@@ -1,0 +1,150 @@
+//! Which roster members an organizer's receipt names (PER-401).
+//!
+//! A receipt documents every roster member it involves: the roster records the receipt's digest
+//! in the member's `named_by`, which is what a State file can know of that member. A household
+//! that is not on the roster is never named, and neither is anyone by a receipt whose act did
+//! not happen.
+//!
+//! - A workplace contact (`Reinforce`) and a review contact name the households whose bodies
+//!   gave the contact time. A review contact reaches a county position, which is no household.
+//! - A hearing invitation names the households that gave it time and the households of the
+//!   claimants' and the partner's bodies.
+//! - A strike call names the members at the struck workplace: the households of the
+//!   organization's own bodies and of the workplace partner's bodies.
+//! - An act of agitation names the organizer alone.
+
+use std::collections::BTreeSet;
+
+use super::{
+    OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerHouseholdBinding, OrganizerOutcome,
+    OrganizerPeriodJournalEntries, OrganizerReceipt, OrganizerTimeBindingMode,
+};
+use crate::{OrganizationMemberId, OrganizationRoster};
+
+fn bindings(config: &OrganizerConfig) -> Result<&[OrganizerHouseholdBinding], OrganizerError> {
+    match &config.time_binding {
+        OrganizerTimeBindingMode::Household { bindings } => Ok(bindings),
+        OrganizerTimeBindingMode::FixedTimeControl => Err(OrganizerError::TimeBindingMismatch),
+    }
+}
+
+/// The household principal the body `contributor_id` is bound to.
+pub(super) fn household_of(
+    config: &OrganizerConfig,
+    contributor_id: u64,
+) -> Result<[u8; 32], OrganizerError> {
+    bindings(config)?
+        .iter()
+        .find(|binding| binding.contributor_id == contributor_id)
+        .map(|binding| binding.principal_id)
+        .ok_or(OrganizerError::TimeBindingMismatch)
+}
+
+/// The households of the bodies that commit hours to any of `actors`.
+fn households_of_bodies(
+    config: &OrganizerConfig,
+    actors: &[u64],
+) -> Result<BTreeSet<[u8; 32]>, OrganizerError> {
+    config
+        .participants
+        .iter()
+        .filter(|participant| {
+            participant
+                .commitments
+                .iter()
+                .any(|commitment| actors.contains(&commitment.actor_id))
+        })
+        .map(|participant| household_of(config, participant.contributor_id))
+        .collect()
+}
+
+/// The households a hearing invitation reaches: those of the claimants' and the partner's bodies.
+pub(super) fn hearing_households(
+    config: &OrganizerConfig,
+) -> Result<BTreeSet<[u8; 32]>, OrganizerError> {
+    let hearing = config
+        .hearing
+        .as_ref()
+        .ok_or(OrganizerError::InvalidState)?;
+    households_of_bodies(
+        config,
+        &[
+            hearing.claimant_actor_id,
+            super::hearing::partner(config)?.actor_id,
+        ],
+    )
+}
+
+/// The households of the bodies that gave `receipt` time.
+fn giving_households(
+    config: &OrganizerConfig,
+    receipt: &OrganizerReceipt,
+) -> Result<BTreeSet<[u8; 32]>, OrganizerError> {
+    receipt
+        .time_use
+        .iter()
+        .map(|usage| household_of(config, usage.contributor_id))
+        .collect()
+}
+
+/// The roster members `receipt` names, in member-identity order.
+fn named_members(
+    config: &OrganizerConfig,
+    roster: &OrganizationRoster,
+    receipt: &OrganizerReceipt,
+) -> Result<BTreeSet<OrganizationMemberId>, OrganizerError> {
+    let households = match (receipt.choice, receipt.outcome) {
+        (
+            OrganizerChoice::Reinforce,
+            OrganizerOutcome::ContactCompleted | OrganizerOutcome::ContactUncompleted,
+        )
+        | (OrganizerChoice::ReviewContact(_), OrganizerOutcome::ReviewContactMade) => {
+            giving_households(config, receipt)?
+        }
+        (OrganizerChoice::InviteToHearing(_), OrganizerOutcome::HearingInvitationIssued) => {
+            let mut households = giving_households(config, receipt)?;
+            households.extend(hearing_households(config)?);
+            households
+        }
+        (OrganizerChoice::CallStrike { .. }, OrganizerOutcome::StrikeCalled) => {
+            households_of_bodies(
+                config,
+                &[
+                    config.controlled_actor_id,
+                    config.workplace_partner.actor_id,
+                ],
+            )?
+        }
+        (OrganizerChoice::Agitate { .. }, OrganizerOutcome::AgitationHeld) => {
+            return Ok(BTreeSet::from([roster.organizer().id]));
+        }
+        _ => BTreeSet::new(),
+    };
+    Ok(households
+        .into_iter()
+        .map(|household| OrganizationMemberId::derive(config.controlled_actor_id, household))
+        .filter(|member| roster.member(*member).is_some())
+        .collect())
+}
+
+/// `roster` with each member the period's organizer receipts involve named by that receipt.
+///
+/// # Errors
+///
+/// [`OrganizerError::TimeBindingMismatch`] when a body that gave a receipt time is bound to no
+/// household; [`OrganizerError::InvalidState`] for a hearing invitation in a campaign without a
+/// hearing or a receipt with a zero digest.
+pub(super) fn name_the_involved(
+    config: &OrganizerConfig,
+    entries: &OrganizerPeriodJournalEntries,
+    mut roster: OrganizationRoster,
+) -> Result<OrganizationRoster, OrganizerError> {
+    for receipt in &entries.receipts {
+        for member in named_members(config, &roster, receipt)? {
+            roster = roster
+                .name(member, receipt.receipt_id)
+                .map_err(|_| OrganizerError::InvalidState)?;
+        }
+    }
+    Ok(roster)
+}

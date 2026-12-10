@@ -16,6 +16,8 @@ pub use partner_reports::*;
 
 mod contract;
 
+mod naming;
+
 mod nonnegative_decimal_i128;
 
 mod organization;

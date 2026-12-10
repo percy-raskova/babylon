@@ -16,6 +16,8 @@
 //!    and an item of the next meeting. The organizer is not assigned: its shortfall is
 //!    `InsufficientTime` on its own receipt.
 //!
+//! 5. Each organizer receipt of the period names the members it involves, by its digest.
+//!
 //! No doctrine tag has a source yet, so only skipped assigned work is recognized.
 
 use std::collections::BTreeMap;
@@ -24,6 +26,7 @@ use std::collections::BTreeSet;
 use babylon_kernel::clock::TICKS_PER_YEAR;
 
 use super::contract;
+use super::naming;
 use super::{
     OrganizationBook, OrganizationInvitation, OrganizerAidCashStatus, OrganizerAidSupportStatus,
     OrganizerAssignedWorkRow, OrganizerChoice, OrganizerCommitment, OrganizerConfig,
@@ -280,15 +283,6 @@ fn reached_households(
     config: &OrganizerConfig,
     entries: &OrganizerPeriodJournalEntries,
 ) -> Result<BTreeMap<[u8; 32], [u8; 32]>, OrganizerError> {
-    let OrganizerTimeBindingMode::Household { bindings } = &config.time_binding else {
-        return Err(OrganizerError::TimeBindingMismatch);
-    };
-    let household_of = |contributor_id: u64| {
-        bindings
-            .iter()
-            .find(|binding| binding.contributor_id == contributor_id)
-            .map(|binding| binding.principal_id)
-    };
     let mut reached = BTreeMap::<[u8; 32], [u8; 32]>::new();
     let mut reach = |household: [u8; 32], receipt_id: [u8; 32]| {
         let by = reached.entry(household).or_insert(receipt_id);
@@ -299,31 +293,14 @@ fn reached_households(
             (OrganizerChoice::Reinforce, OrganizerOutcome::ContactCompleted) => {
                 for usage in &receipt.time_use {
                     if usage.actor_id != config.controlled_actor_id {
-                        let household = household_of(usage.contributor_id)
-                            .ok_or(OrganizerError::TimeBindingMismatch)?;
+                        let household = naming::household_of(config, usage.contributor_id)?;
                         reach(household, receipt.receipt_id);
                     }
                 }
             }
             (OrganizerChoice::InviteToHearing(_), OrganizerOutcome::HearingInvitationIssued) => {
-                let hearing = config
-                    .hearing
-                    .as_ref()
-                    .ok_or(OrganizerError::InvalidState)?;
-                let invited = [
-                    hearing.claimant_actor_id,
-                    super::hearing::partner(config)?.actor_id,
-                ];
-                for participant in &config.participants {
-                    if participant
-                        .commitments
-                        .iter()
-                        .any(|commitment| invited.contains(&commitment.actor_id))
-                    {
-                        let household = household_of(participant.contributor_id)
-                            .ok_or(OrganizerError::TimeBindingMismatch)?;
-                        reach(household, receipt.receipt_id);
-                    }
+                for household in naming::hearing_households(config)? {
+                    reach(household, receipt.receipt_id);
                 }
             }
             _ => {}
@@ -710,7 +687,8 @@ pub fn resolve_organization_period(
         acts,
     });
     state.organization = Some(OrganizationBook {
-        roster,
+        // Each receipt of the period documents the members it involves.
+        roster: naming::name_the_involved(config, &journal, roster)?,
         slide_record: held.slide_record,
         agenda,
         pending_invitations: invitations,

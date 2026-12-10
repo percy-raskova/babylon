@@ -31,11 +31,17 @@ pub use babylon_practice_contract::{
     OrganizerAgreement, OrganizerAidCashStatus, OrganizerAidKind, OrganizerAidMaterialPostings,
     OrganizerAidOption, OrganizerAllocation, OrganizerChoice, OrganizerCollectionOutcome,
     OrganizerCollectionResolution, OrganizerCommand, OrganizerCommitment, OrganizerGiftConsent,
-    OrganizerInquiry, OrganizerKnownAidPartner, OrganizerObservation, OrganizerOutcome,
-    OrganizerPartnerFacts, OrganizerPartnerResponse, OrganizerPauseReason, OrganizerPosition,
-    OrganizerPreview, OrganizerReceipt, OrganizerRefusal, OrganizerReport, OrganizerReportBasis,
-    OrganizerReportCommodity, OrganizerServiceReport, OrganizerStandingWork, OrganizerStrikeCall,
-    OrganizerStrikeNotice, OrganizerView,
+    OrganizerInquiry, OrganizerKnownAidPartner, OrganizerMeetingNotice, OrganizerMeetingOrder,
+    OrganizerObservation, OrganizerOutcome, OrganizerPartnerFacts, OrganizerPartnerResponse,
+    OrganizerPauseReason, OrganizerPosition, OrganizerPreview, OrganizerReceipt, OrganizerRefusal,
+    OrganizerReport, OrganizerReportBasis, OrganizerReportCommodity, OrganizerServiceReport,
+    OrganizerStandingWork, OrganizerStrikeCall, OrganizerStrikeNotice, OrganizerView,
+};
+
+// The organizer's screen names the meeting's items, members, kinds and answers.
+pub use babylon_practice_contract::{
+    AgendaItemId, LiberalActKind, MeetingChoice, OrganizationMemberId, OrganizerMeetingNoticeItem,
+    ORGANIZER_MEETING_ORDER_MAX_ITEMS,
 };
 
 pub use crate::material_runtime::MaterialAdvanceStage as RuntimeAdvanceStage;

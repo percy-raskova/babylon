@@ -442,7 +442,7 @@ fn aid_receipt_cannot_be_retyped_into_automatic_contact_agreement() {
     );
 }
 
-fn support_for(
+pub(super) fn support_for(
     config: &OrganizerConfig,
     accepted: &OrganizerCommitment,
     period: u64,

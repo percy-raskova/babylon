@@ -2,6 +2,7 @@
 use babylon_persistence::runtime_session::OrganizerAidFoodPreview;
 
 use babylon_persistence::runtime_session::OrganizerAllocation;
+use babylon_persistence::runtime_session::OrganizerBodyDisclosure;
 use babylon_persistence::runtime_session::{
     OrganizerAidFunding, OrganizerAidOption, OrganizerChoice, OrganizerCollectionOutcome,
     OrganizerCollectionResolution, OrganizerCommitment, OrganizerGiftConsent, OrganizerInquiry,
@@ -13,6 +14,7 @@ use std::fmt::Write as _;
 use super::evidence::EvidenceMode;
 use super::workspace::{DispatchPractice, PeriodDispatch};
 use super::{OrganizerClient, OrganizerInspector};
+use crate::navigation::GodMode;
 use crate::observer::ObserverSession;
 
 const REINFORCE_PURPOSE: &str = "Purpose: Try to contact the workplace partner for future report sharing. This is not household aid.";
@@ -1543,6 +1545,7 @@ pub(super) fn inspector(
     };
     match open {
         OrganizerInspector::Hearing => ("Wayne representation hearing".into(), String::new()),
+        OrganizerInspector::Meeting => (super::meeting::TITLE.into(), String::new()),
         OrganizerInspector::CountyLedger
         | OrganizerInspector::CountyRoster
         | OrganizerInspector::CountySession
@@ -1710,9 +1713,42 @@ fn collection_history(client: &OrganizerClient, view: &OrganizerView, period: u6
     text
 }
 
+/// The open inspector's title and body for the viewed period.
+pub(super) fn inspector_text(
+    client: &OrganizerClient,
+    open: OrganizerInspector,
+    session: &ObserverSession,
+    god_mode: GodMode,
+) -> (String, String) {
+    let (inspector_title, mut inspector_body) = inspector(client, open, session.viewed_tick);
+    if open == OrganizerInspector::Meeting {
+        inspector_body = super::meeting::reading(client, session, god_mode);
+    }
+    if open == OrganizerInspector::Hearing {
+        let historical = session.viewed_tick != session.durable_tick;
+        inspector_body = client.view.as_ref().map_or_else(String::new, |view| {
+            if super::hearing::has_entry(client, session) {
+                super::hearing::notice(view, session.viewed_tick, !historical)
+            } else {
+                "No hearing record is available for this period.".into()
+            }
+        });
+    }
+    if open == OrganizerInspector::Relationships {
+        if let Some((OrganizerBodyDisclosure::Partial(part), body_scope)) = client.body_for(session)
+        {
+            if body_scope.period == session.viewed_tick {
+                let _ = write!(inspector_body, "\nDISCLOSED PART OF CONTROLLED BODY\nBody ID: {} · key: {} / {}\nOnly disclosed collective and contributor incidence is shown; other incidence is unknown.", part.runtime_hyperedge_id, part.scenario, part.local_name);
+            }
+        }
+    }
+    (inspector_title, inspector_body)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use babylon_persistence::runtime_session::OrganizerMeetingOrder;
 
     fn aftermath(client: &OrganizerClient, view: &OrganizerView, period: u64) -> String {
         dispatch_practices(
@@ -2755,6 +2791,7 @@ mod tests {
             preview.period = view.period;
             let commitment = OrganizerCommitment {
                 command: OrganizerCommand {
+                    meeting: OrganizerMeetingOrder::default(),
                     allocation: OrganizerAllocation::None,
                     campaign_id: [3; 16],
                     actor_id: view.actor_id,
@@ -2893,6 +2930,7 @@ mod tests {
 
     fn view() -> OrganizerView {
         OrganizerView {
+            meeting: None,
             period: 5,
             actor_id: 90,
             authority_id: [1; 16],
@@ -3246,6 +3284,7 @@ mod tests {
         practice.standing_work = false;
         practice.hours_spent = 0;
         let command = OrganizerCommand {
+            meeting: babylon_persistence::runtime_session::OrganizerMeetingOrder::default(),
             allocation: OrganizerAllocation::Collection {
                 target_cash_micros: 400_000,
             },

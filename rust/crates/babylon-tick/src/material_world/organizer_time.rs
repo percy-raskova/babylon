@@ -193,6 +193,12 @@ pub(super) fn uses(
                 .time_use
                 .iter()
                 .map(|usage| (&hearing.receipt_id, usage))
+        }))
+        .chain(entries.meeting.iter().flat_map(|meeting| {
+            meeting
+                .time_use
+                .iter()
+                .map(|usage| (&meeting.receipt_id, usage))
         }));
     for (receipt_id, usage) in uses {
         let principal_id =

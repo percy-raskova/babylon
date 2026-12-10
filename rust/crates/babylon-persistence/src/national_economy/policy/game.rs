@@ -796,6 +796,8 @@ pub enum VenueLogReader {
 #[serde(deny_unknown_fields)]
 pub struct GameOrganizerPolicy {
     pub hearing: Option<GameHearingPolicy>,
+    /// The organization's internal life (PER-401); a text written before it holds none.
+    pub organization: Option<GameOrganizationPolicy>,
     pub local_report_sharing: GamePartnerReportSharing,
     pub remote_report_sharing: GamePartnerReportSharing,
     pub evidence_class: String,
@@ -823,6 +825,21 @@ pub struct GameOrganizerPolicy {
     pub neighborhood_policy: OrganizerPartnerPolicy,
     pub local_policy: OrganizerPartnerPolicy,
     pub remote_policy: OrganizerPartnerPolicy,
+}
+
+/// Designed terms of the organization's internal life (PER-401).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameOrganizationPolicy {
+    pub evidence_class: String,
+    /// The hours a period the organization assigns each cadre and supporter.
+    pub member_assignment_hours: u64,
+    /// The organizer hours a meeting spends to struggle over one liberal act.
+    pub struggle_hours_per_item: u64,
+    /// The slides of one member at which the meeting names split pressure.
+    pub split_threshold: u32,
+    /// The flat dues a period of a member household with pay, in micros.
+    pub dues_per_period_micros: i128,
 }
 
 /// Designed membership instructions for one relief hearing. Settlement grants review access.

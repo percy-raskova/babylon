@@ -345,5 +345,17 @@ administration_label = "Wayne County administration"
 claimants_body_label = "Wayne Relief Claimants Assembly"
 aid_body_label = "Wayne Local Aid Partners"
 
+# The organization's internal life (PER-401). A cadre or supporter is assigned
+# member_assignment_hours a period and gives at most the organizer's contributor_hours_cap; a
+# meeting spends struggle_hours_per_item organizer hours to struggle over one liberal act and
+# names split pressure at split_threshold slides of one member; a member household with pay
+# owes the flat dues each period.
+[organizer.organization]
+evidence_class = "Designed"
+member_assignment_hours = 2
+struggle_hours_per_item = 2
+split_threshold = 3
+dues_per_period_micros = 5000000
+
 # Luxury scales: an account whose money passes its three tiers buys its luxuries again (call 20).
 #@builder luxury_scale

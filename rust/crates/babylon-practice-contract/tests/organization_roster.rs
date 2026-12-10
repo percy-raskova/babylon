@@ -1,0 +1,474 @@
+//! Behavior contract for the member roster of the player's organization (PER-401).
+
+use std::collections::BTreeMap;
+use std::collections::BTreeSet;
+
+use babylon_kernel::content_digest;
+use babylon_practice_contract::{
+    MemberRole, OrganizationMember, OrganizationMemberId, OrganizationRoster,
+    OrganizationRosterError, OrganizerConfig, OrganizerContribution, OrganizerError,
+    OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner, OrganizerPartnerPolicy,
+    OrganizerTimeBindingMode, ORGANIZATION_MEMBER_DOMAIN, ORGANIZER_SCHEMA_VERSION,
+};
+use serde_json::Value;
+
+const ORGANIZATION: u64 = 101;
+const CAP: u64 = 16;
+
+fn household(byte: u8) -> [u8; 32] {
+    [byte; 32]
+}
+
+fn member(byte: u8, role: MemberRole, hours: u64) -> OrganizationMember {
+    OrganizationMember::new(ORGANIZATION, household(byte), 0, role, hours)
+}
+
+fn members(rows: &[OrganizationMember]) -> BTreeMap<OrganizationMemberId, OrganizationMember> {
+    rows.iter().map(|row| (row.id, row.clone())).collect()
+}
+
+fn roster() -> OrganizationRoster {
+    OrganizationRoster::new(
+        ORGANIZATION,
+        CAP,
+        members(&[
+            member(1, MemberRole::Organizer, 8),
+            member(2, MemberRole::Cadre, 4),
+            member(3, MemberRole::Supporter, 2),
+        ]),
+    )
+    .expect("one organizer, distinct households and hours under the cap form a roster")
+}
+
+#[test]
+fn member_id_is_the_domain_framed_digest_of_organization_and_household() {
+    assert_eq!(ORGANIZATION_MEMBER_DOMAIN, b"babylon.org-member.v1");
+    let mut layout = b"babylon.org-member.v1".to_vec();
+    layout.push(0);
+    layout.extend_from_slice(&ORGANIZATION.to_be_bytes());
+    layout.extend_from_slice(&household(7));
+    assert_eq!(
+        layout.len(),
+        21 + 1 + 8 + 32,
+        "domain, separator, actor, household"
+    );
+    assert_eq!(
+        OrganizationMemberId::derive(ORGANIZATION, household(7)).to_bytes(),
+        content_digest::sha256_of(&layout),
+        "the id is SHA-256 over domain || 0 || organization (big-endian) || household"
+    );
+}
+
+#[test]
+fn member_id_separates_domain_organization_and_household() {
+    let id = OrganizationMemberId::derive(ORGANIZATION, household(7));
+    let mut undomained = ORGANIZATION.to_be_bytes().to_vec();
+    undomained.extend_from_slice(&household(7));
+    assert_ne!(id.to_bytes(), content_digest::sha256_of(&undomained));
+    let mut other_domain = b"babylon.organizer-contributor.v1".to_vec();
+    other_domain.push(0);
+    other_domain.extend_from_slice(&undomained);
+    assert_ne!(id.to_bytes(), content_digest::sha256_of(&other_domain));
+    assert_ne!(
+        id,
+        OrganizationMemberId::derive(ORGANIZATION + 1, household(7))
+    );
+    assert_ne!(id, OrganizationMemberId::derive(ORGANIZATION, household(8)));
+    assert_eq!(
+        OrganizationMemberId::from_bytes(id.to_bytes()),
+        id,
+        "the bytes round-trip"
+    );
+}
+
+#[test]
+fn constructor_accepts_a_valid_roster_and_iterates_by_member_id() {
+    let roster = roster();
+    assert_eq!(roster.organization(), ORGANIZATION);
+    assert_eq!(roster.hours_cap(), CAP);
+    assert_eq!(roster.len(), 3);
+    assert!(!roster.is_empty());
+    let ids: Vec<_> = roster.members().map(|row| row.id).collect();
+    let mut sorted = ids.clone();
+    sorted.sort_unstable();
+    assert_eq!(ids, sorted, "iteration follows member id order");
+    assert_eq!(
+        roster.organizer().household,
+        household(1),
+        "the one organizer is reachable"
+    );
+}
+
+#[test]
+fn constructor_refuses_each_broken_invariant() {
+    let organizer = member(1, MemberRole::Organizer, 8);
+    let cases: Vec<(&str, u64, u64, BTreeMap<_, _>, OrganizationRosterError)> = vec![
+        (
+            "zero organization",
+            0,
+            CAP,
+            BTreeMap::new(),
+            OrganizationRosterError::ZeroOrganization,
+        ),
+        (
+            "zero hours cap",
+            ORGANIZATION,
+            0,
+            members(std::slice::from_ref(&organizer)),
+            OrganizationRosterError::ZeroHoursCap,
+        ),
+        (
+            "no organizer",
+            ORGANIZATION,
+            CAP,
+            members(&[member(2, MemberRole::Cadre, 1)]),
+            OrganizationRosterError::MissingOrganizer,
+        ),
+        (
+            "empty roster",
+            ORGANIZATION,
+            CAP,
+            BTreeMap::new(),
+            OrganizationRosterError::MissingOrganizer,
+        ),
+        (
+            "two organizers",
+            ORGANIZATION,
+            CAP,
+            members(&[organizer.clone(), member(2, MemberRole::Organizer, 1)]),
+            OrganizationRosterError::SecondOrganizer,
+        ),
+        (
+            "hours over the cap",
+            ORGANIZATION,
+            CAP,
+            members(&[member(1, MemberRole::Organizer, CAP + 1)]),
+            OrganizationRosterError::HoursOverCap,
+        ),
+        (
+            "zero household",
+            ORGANIZATION,
+            CAP,
+            members(&[
+                organizer.clone(),
+                OrganizationMember::new(ORGANIZATION, [0; 32], 0, MemberRole::Cadre, 1),
+            ]),
+            OrganizationRosterError::ZeroHousehold,
+        ),
+        (
+            "member of another organization",
+            ORGANIZATION,
+            CAP,
+            members(&[
+                organizer.clone(),
+                OrganizationMember::new(ORGANIZATION + 1, household(2), 0, MemberRole::Cadre, 1),
+            ]),
+            OrganizationRosterError::MemberIdMismatch,
+        ),
+        (
+            "map key differs from member id",
+            ORGANIZATION,
+            CAP,
+            BTreeMap::from([(OrganizationMemberId::from_bytes([9; 32]), organizer.clone())]),
+            OrganizationRosterError::MemberIdMismatch,
+        ),
+    ];
+    for (label, organization, cap, rows, expected) in cases {
+        assert_eq!(
+            OrganizationRoster::new(organization, cap, rows),
+            Err(expected),
+            "the constructor refuses: {label}"
+        );
+    }
+}
+
+#[test]
+fn constructor_refuses_two_members_in_one_household() {
+    // Two rows that claim the same household must carry the same digest, so one of them is keyed
+    // under a forged id that sorts after the organizer's; the household check names the fault
+    // before the id check.
+    let organizer = member(1, MemberRole::Organizer, 8);
+    let mut twin = member(1, MemberRole::Cadre, 1);
+    twin.id = OrganizationMemberId::from_bytes([0xff; 32]);
+    assert!(organizer.id < twin.id, "the forged id is read second");
+    let rows = BTreeMap::from([(organizer.id, organizer), (twin.id, twin)]);
+    assert_eq!(
+        OrganizationRoster::new(ORGANIZATION, CAP, rows),
+        Err(OrganizationRosterError::DuplicateHousehold)
+    );
+}
+
+#[test]
+fn with_member_adds_without_changing_the_original() {
+    let before = roster();
+    let added = member(4, MemberRole::Supporter, 3);
+    let after = before
+        .with_member(added.clone())
+        .expect("a new household under the cap joins");
+    assert_eq!(before, roster(), "the original roster is unchanged");
+    assert_eq!(after.len(), 4);
+    assert_eq!(after.member(added.id), Some(&added));
+    assert_eq!(
+        before.with_member(added.clone()),
+        Ok(after.clone()),
+        "the same addition gives the same roster"
+    );
+    assert_eq!(
+        before.with_member(member(2, MemberRole::Supporter, 1)),
+        Err(OrganizationRosterError::DuplicateHousehold),
+        "a household already on the roster cannot join twice"
+    );
+    assert_eq!(
+        before.with_member(member(5, MemberRole::Organizer, 1)),
+        Err(OrganizationRosterError::SecondOrganizer)
+    );
+    assert_eq!(
+        before.with_member(member(5, MemberRole::Cadre, CAP + 1)),
+        Err(OrganizationRosterError::HoursOverCap)
+    );
+}
+
+#[test]
+fn without_member_removes_without_changing_the_original() {
+    let before = roster();
+    let leaving = OrganizationMemberId::derive(ORGANIZATION, household(3));
+    let after = before
+        .without_member(leaving)
+        .expect("a supporter can leave");
+    assert_eq!(before, roster(), "the original roster is unchanged");
+    assert_eq!(after.member(leaving), None);
+    assert_eq!(after.len(), 2);
+    assert_eq!(before.without_member(leaving), Ok(after.clone()));
+    assert_eq!(
+        after.without_member(leaving),
+        Err(OrganizationRosterError::UnknownMember)
+    );
+    assert_eq!(
+        before.without_member(OrganizationMemberId::derive(ORGANIZATION, household(1))),
+        Err(OrganizationRosterError::MissingOrganizer),
+        "the organization keeps its organizer"
+    );
+}
+
+#[test]
+fn name_records_a_record_digest_without_changing_the_original() {
+    let before = roster();
+    let cadre = OrganizationMemberId::derive(ORGANIZATION, household(2));
+    let once = before
+        .name(cadre, [0xaa; 32])
+        .expect("a receipt can name a member");
+    let twice = once
+        .name(cadre, [0x11; 32])
+        .expect("a commitment can name a member");
+    assert_eq!(before, roster(), "the original roster is unchanged");
+    assert!(once
+        .member(cadre)
+        .expect("the cadre stays")
+        .named_by
+        .contains(&[0xaa; 32]));
+    assert_eq!(
+        twice.member(cadre).expect("the cadre stays").named_by,
+        BTreeSet::from([[0x11; 32], [0xaa; 32]]),
+        "records are held in digest order"
+    );
+    assert_eq!(
+        once.name(cadre, [0xaa; 32]),
+        Ok(once.clone()),
+        "naming the same record again changes nothing"
+    );
+    assert_eq!(
+        before
+            .name(cadre, [0xaa; 32])
+            .and_then(|r| r.name(cadre, [0x11; 32])),
+        before
+            .name(cadre, [0x11; 32])
+            .and_then(|r| r.name(cadre, [0xaa; 32])),
+        "the order of naming does not change the roster"
+    );
+    assert_eq!(
+        before.name(OrganizationMemberId::from_bytes([9; 32]), [0xaa; 32]),
+        Err(OrganizationRosterError::UnknownMember)
+    );
+    assert_eq!(
+        before.name(cadre, [0; 32]),
+        Err(OrganizationRosterError::ZeroRecord)
+    );
+}
+
+#[test]
+fn roster_round_trips_through_serde_and_refuses_an_invalid_wire_form() {
+    let named = roster()
+        .name(
+            OrganizationMemberId::derive(ORGANIZATION, household(2)),
+            [0xaa; 32],
+        )
+        .expect("the cadre is on the roster");
+    let bytes = serde_json::to_vec(&named).expect("a roster encodes");
+    let decoded: OrganizationRoster = serde_json::from_slice(&bytes).expect("a roster decodes");
+    assert_eq!(decoded, named);
+
+    let mut wire: Value = serde_json::from_slice(&bytes).expect("the bytes are JSON");
+    wire["hours_cap"] = serde_json::json!(1);
+    assert!(
+        serde_json::from_value::<OrganizationRoster>(wire).is_err(),
+        "decoding validates the roster"
+    );
+    let mut extra: Value = serde_json::from_slice(&bytes).expect("the bytes are JSON");
+    extra["members"][0]["rank"] = serde_json::json!(1);
+    assert!(
+        serde_json::from_value::<OrganizationRoster>(extra).is_err(),
+        "a member refuses unknown fields"
+    );
+}
+
+fn partner(actor_id: u64, authority: u8, label: &str) -> OrganizerPartner {
+    OrganizerPartner {
+        actor_id,
+        authority_id: [authority; 16],
+        label: label.into(),
+        policy: OrganizerPartnerPolicy::Participate,
+        permits_work_report: actor_id == 102,
+        permits_maintenance_report: actor_id == 102,
+    }
+}
+
+fn participant(contributor_id: u64, actor_id: u64, hours: u64) -> OrganizerParticipant {
+    OrganizerParticipant {
+        contributor_id,
+        label: format!("Participant {contributor_id}"),
+        available_hours: hours,
+        commitments: vec![OrganizerContribution { actor_id, hours }],
+        concern: "Understand reduced work".into(),
+        objection: "Do not promise hours we do not have".into(),
+        review_condition: "Review after resolution".into(),
+    }
+}
+
+/// The Wayne organizer fixture: the organizer's household commits hours to the organization, the
+/// workplace committee and neighborhood group bodies commit to their own actors.
+fn wayne_config() -> OrganizerConfig {
+    let participants = vec![
+        participant(201, ORGANIZATION, 8),
+        participant(202, 102, 8),
+        participant(203, 103, 8),
+    ];
+    let bindings = participants
+        .iter()
+        .map(|row| OrganizerHouseholdBinding {
+            contributor_id: row.contributor_id,
+            principal_id: [u8::try_from(row.contributor_id - 150).expect("small id"); 32],
+        })
+        .collect();
+    OrganizerConfig {
+        organization: None,
+        strike: None,
+        hearing: None,
+        review: None,
+        schema_version: ORGANIZER_SCHEMA_VERSION,
+        collection: None,
+        time_binding: OrganizerTimeBindingMode::Household { bindings },
+        aid_bindings: vec![],
+        campaign_id: [1; 16],
+        controlled_actor_id: ORGANIZATION,
+        input_authority_id: [2; 16],
+        organization_label: "Wayne Organizing Collective".into(),
+        workplace_id: 104,
+        workplace_process_id: [8; 32],
+        workplace_label: "Wayne metal-parts workplace".into(),
+        workplace_partner: partner(102, 3, "Workplace committee"),
+        neighborhood_partner: partner(103, 4, "Neighborhood contact group"),
+        participants,
+        inquiry_hours: 2,
+        contact_hours: 2,
+        partner_response_hours: 2,
+        initial_agreement_through_period: 3,
+        contact_renewal_periods: 2,
+        content_digest: [5; 32],
+        initial_observations: vec![],
+    }
+}
+
+#[test]
+fn opening_roster_is_the_organizer_alone() {
+    let config = wayne_config();
+    let opening = babylon_practice_contract::initial_organizer_state(&config)
+        .expect("the fixture config opens");
+    let roster = babylon_practice_contract::opening_organization_roster(&config, &opening, 8)
+        .expect("the opening has one organizer");
+    assert_eq!(roster.organization(), ORGANIZATION);
+    assert_eq!(
+        roster.len(),
+        1,
+        "partner bodies and contacts are not members"
+    );
+    let organizer = roster.organizer();
+    assert_eq!(organizer.household, [51; 32]);
+    assert_eq!(
+        organizer.id,
+        OrganizationMemberId::derive(ORGANIZATION, [51; 32])
+    );
+    assert_eq!(organizer.role, MemberRole::Organizer);
+    assert_eq!(organizer.joined_period, 0);
+    assert_eq!(organizer.available_hours, 8);
+    assert!(
+        organizer.named_by.is_empty(),
+        "no record names anyone at the opening"
+    );
+    assert_eq!(
+        babylon_practice_contract::opening_organization_roster(&config, &opening, 8),
+        Ok(roster),
+        "the opening roster is deterministic"
+    );
+}
+
+#[test]
+fn opening_roster_refuses_what_it_cannot_read() {
+    let config = wayne_config();
+    let opening = babylon_practice_contract::initial_organizer_state(&config)
+        .expect("the fixture config opens");
+    assert_eq!(
+        babylon_practice_contract::opening_organization_roster(&config, &opening, 7),
+        Err(OrganizationRosterError::HoursOverCap),
+        "the organizer's hours must fit the Designed cap"
+    );
+
+    let mut fixed = config.clone();
+    fixed.time_binding = OrganizerTimeBindingMode::FixedTimeControl;
+    assert_eq!(
+        babylon_practice_contract::opening_organization_roster(&fixed, &opening, 8),
+        Err(OrganizationRosterError::NoHouseholdIdentity),
+        "fixed time control names no household"
+    );
+
+    let mut later = opening.clone();
+    later.period = 1;
+    assert_eq!(
+        babylon_practice_contract::opening_organization_roster(&config, &later, 8),
+        Err(OrganizationRosterError::NotOpening)
+    );
+
+    let mut nobody = config.clone();
+    nobody.participants[0].commitments[0].actor_id = 102;
+    assert_eq!(
+        babylon_practice_contract::opening_organization_roster(&nobody, &opening, 8),
+        Err(OrganizationRosterError::MissingOrganizer),
+        "no participant gives the organization its hours"
+    );
+
+    let mut two = config.clone();
+    two.participants[1].commitments[0].actor_id = ORGANIZATION;
+    assert_eq!(
+        babylon_practice_contract::opening_organization_roster(&two, &opening, 8),
+        Err(OrganizationRosterError::AmbiguousOpeningOrganizer),
+        "the opening names one organizer's standing time"
+    );
+
+    let mut broken = config;
+    broken.schema_version = 0;
+    assert_eq!(
+        babylon_practice_contract::opening_organization_roster(&broken, &opening, 8),
+        Err(OrganizationRosterError::Organizer(
+            OrganizerError::UnsupportedSchema
+        ))
+    );
+}

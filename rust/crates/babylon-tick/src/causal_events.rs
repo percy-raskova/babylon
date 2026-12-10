@@ -57,7 +57,8 @@ pub fn material_period_events(
             push(&mut events, &mut ordinal, outcome)?;
         }
     }
-    let mut earlier = None;
+    // Every source of earlier causes adds to one list, cited once at the end.
+    let mut earlier = Vec::new();
     if let Some(outcomes) = pay_fight.filter(|outcomes| !outcomes.is_empty()) {
         // A call withdrawn in the period still stood when its people were out.
         let called = outcomes
@@ -70,7 +71,7 @@ pub fn material_period_events(
         let call = strike_called_act(next.organizer_journal(), called)?
             .ok_or(EventError::OutcomeWithoutEventCause)?;
         if called != period {
-            earlier = Some(EarlierEvent {
+            earlier.push(EarlierEvent {
                 id: call,
                 period: called,
             });

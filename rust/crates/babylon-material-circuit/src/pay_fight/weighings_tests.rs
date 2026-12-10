@@ -2,15 +2,10 @@
 
 use super::weighings;
 use super::{GoesWithout, HouseholdWeighing, PayFightError, Stoppage};
-use crate::SiteId;
 use babylon_kernel::currency::Currency;
 
 fn dollars(amount: i128) -> Currency {
     Currency::from_micro_units(amount * 1_000_000)
-}
-
-fn site(byte: u8) -> SiteId {
-    SiteId::from_bytes([byte; 32])
 }
 
 /// A household that has money, works 80 hours at $20 an hour, is asked $2 an hour more, and has lost nothing: a
@@ -28,22 +23,41 @@ fn weighing() -> HouseholdWeighing {
 }
 
 #[test]
-fn a_struck_period_costs_the_mean_of_the_unstruck_periods_less_what_was_paid() {
+fn a_struck_period_costs_the_mean_profit_of_the_unstruck_periods_less_the_struck_period_s() {
     let unstruck = [dollars(100), dollars(200), dollars(300)];
     assert_eq!(
         weighings::struck_period_cost(&unstruck, dollars(50)),
         Ok(dollars(150)),
-        "the mean of the periods there are is $200, and $50 was paid in the struck period"
+        "the mean of the periods there are is $200, and the struck period made $50"
     );
     assert_eq!(
         weighings::struck_period_cost(&unstruck, dollars(500)),
         Ok(dollars(0)),
-        "a struck period that paid more than the mean costs nothing, never less"
+        "a struck period that made more than the mean costs nothing, never less"
     );
     assert_eq!(
         weighings::struck_period_cost(&[], dollars(0)),
         Ok(dollars(0)),
-        "an employer with no unstruck period has nothing to lose"
+        "a workplace with no unstruck period has nothing to lose"
+    );
+}
+
+#[test]
+fn a_struck_period_s_loss_adds_to_the_profit_it_stops() {
+    assert_eq!(
+        weighings::struck_period_cost(&[dollars(200); 3], dollars(-50)),
+        Ok(dollars(250)),
+        "the workplace made $200 a period and lost $50 struck: the stoppage cost $250"
+    );
+    assert_eq!(
+        weighings::struck_period_cost(&[dollars(-300); 3], dollars(-100)),
+        Ok(dollars(0)),
+        "a workplace that loses less struck than it lost at work is cost nothing"
+    );
+    assert_eq!(
+        weighings::struck_period_cost(&[dollars(-100); 3], dollars(-300)),
+        Ok(dollars(200)),
+        "one that loses more struck is cost the difference"
     );
 }
 
@@ -55,44 +69,6 @@ fn the_mean_reads_only_the_last_thirteen_unstruck_periods() {
         weighings::struck_period_cost(&unstruck, dollars(0)),
         Ok(dollars(13)),
         "the fourteenth period back is past the year and does not count"
-    );
-}
-
-#[test]
-fn the_cost_is_shared_by_what_each_struck_workplace_had_been_paying() {
-    let shared = weighings::share_cost(
-        dollars(90),
-        &[(site(1), dollars(20)), (site(2), dollars(10))],
-    );
-    assert_eq!(
-        shared,
-        Ok(vec![(site(1), dollars(60)), (site(2), dollars(30))]),
-        "two thirds to the workplace that paid two thirds"
-    );
-    let alone = weighings::share_cost(dollars(90), &[(site(1), dollars(0))]);
-    assert_eq!(
-        alone,
-        Ok(vec![(site(1), dollars(90))]),
-        "a workplace struck alone takes the whole, even one that paid nothing"
-    );
-    let odd = weighings::share_cost(
-        Currency::from_micro_units(10),
-        &[
-            (site(1), dollars(1)),
-            (site(2), dollars(1)),
-            (site(3), dollars(1)),
-        ],
-    )
-    .expect("three equal shares of ten micro-units");
-    let total: i128 = odd.iter().map(|(_, share)| share.micro_units()).sum();
-    assert_eq!(
-        total, 10,
-        "the shares add up to the cost, to the micro-unit"
-    );
-    assert_eq!(
-        odd[0].1.micro_units(),
-        4,
-        "the remainder goes first to the first workplace in order"
     );
 }
 

@@ -31,6 +31,8 @@ fn organizer() -> OrganizerConfig {
         permits_maintenance_report: false,
     };
     OrganizerConfig {
+        agitation: None,
+        dues: None,
         organization: None,
         strike: None,
         hearing: None,

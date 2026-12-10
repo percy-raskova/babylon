@@ -25,6 +25,107 @@ fn practice_button(app: &mut App, choice: OrganizerChoice) -> Entity {
         .expect("the all-practices list exposes this choice")
 }
 
+/// PER-56: the two cards of agitation stand in the list from the start. They take the view's hexes when the
+/// campaign's terms arrive, state the hours and the readiness, and choose the act at that hex.
+#[test]
+fn the_cards_of_agitation_take_the_views_hexes_and_state_hours_and_readiness() {
+    let (mut app, _) = tests::admitted_scene_fixture();
+    app.world_mut()
+        .write_message(OrganizerAction::Inspect(OrganizerInspector::Practices));
+    app.update();
+    let draft = app.world().resource::<OrganizerClient>().choice();
+    let idle = practice_button(&mut app, workspace::AGITATE_AT_WORKPLACE);
+    practice_button(&mut app, workspace::AGITATE_IN_NEIGHBOURHOOD);
+    *app.world_mut()
+        .get_mut::<Interaction>(idle)
+        .expect("pointer state") = Interaction::Pressed;
+    app.update();
+    assert_eq!(
+        app.world().resource::<OrganizerClient>().choice(),
+        draft,
+        "a campaign without agitation terms keeps the card inert"
+    );
+    *app.world_mut()
+        .get_mut::<Interaction>(idle)
+        .expect("pointer state") = Interaction::None;
+    let notice = babylon_practice_contract::OrganizerAgitationNotice {
+        workplace_cell: 0x0872_ab2c_45ff_ffff,
+        neighbourhood_cell: 0x0872_ab2c_44ff_ffff,
+        agitation_hours: 2,
+        workplace_readiness: 7,
+        workplace_readiness_after_fade: 6,
+        neighbourhood_readiness: 4,
+    };
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("the admitted view")
+        .agitation = Some(notice);
+    app.update();
+    let [workplace, neighbourhood] = [notice.workplace_cell, notice.neighbourhood_cell]
+        .map(|site| OrganizerChoice::Agitate { site });
+    let card = practice_button(&mut app, workplace);
+    assert_eq!(card, idle, "the same card now names the view's hex");
+    practice_button(&mut app, neighbourhood);
+    let world = app.world_mut();
+    let lines: Vec<(OrganizerChoice, String)> = world
+        .query::<(&TextPart, &Text)>()
+        .iter(world)
+        .filter_map(|(part, text)| match part {
+            TextPart::Approach(choice @ OrganizerChoice::Agitate { .. }) => {
+                Some((*choice, text.0.clone()))
+            }
+            _ => None,
+        })
+        .collect();
+    let hours = crate::observer_ui::grouped(
+        world
+            .resource::<OrganizerClient>()
+            .view
+            .as_ref()
+            .expect("the admitted view")
+            .available_hours,
+    );
+    assert_eq!(
+        lines,
+        [
+            (
+                workplace,
+                format!("Cost: 2 of {hours} organizer-hours\nReadiness: workplace 7 of 16")
+            ),
+            (
+                neighbourhood,
+                format!(
+                    "Cost: 2 of {hours} organizer-hours\nReadiness: neighbourhood 4 of 16 · workplace 7 of 16"
+                )
+            ),
+        ]
+    );
+    *app.world_mut()
+        .get_mut::<Interaction>(card)
+        .expect("pointer state") = Interaction::Pressed;
+    app.update();
+    let client = app.world().resource::<OrganizerClient>();
+    assert_eq!(client.choice(), workplace);
+    assert!(
+        client.outbox.is_none() && client.preview.is_none(),
+        "choosing the act asks nothing of the authority"
+    );
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("the admitted view")
+        .agitation = None;
+    app.update();
+    assert_eq!(
+        practice_button(&mut app, workspace::AGITATE_AT_WORKPLACE),
+        card,
+        "a view without the terms gives the card its place number back"
+    );
+}
+
 #[test]
 fn all_practices_expands_only_selected_details_and_keeps_unavailable_choices_inert() {
     let (mut app, _) = tests::admitted_scene_fixture();

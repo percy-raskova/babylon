@@ -1,6 +1,6 @@
-//! The weighings themselves, on amounts a caller reads from one side's own accounts: PF7's count of an employer and
-//! PF5's three conditions of a household. No rule compares an amount with a constant that sets where the answer
-//! turns: each side compares its own losses with a year of what is asked.
+//! The weighings themselves, on amounts a caller reads from one side's own accounts: PF7's count of a workplace's
+//! lost profit and PF5's three conditions of a household. No rule compares an amount with a constant that sets
+//! where the answer turns: each side compares its own losses with a year of what is asked.
 
 use crate::SiteId;
 use babylon_kernel::currency::Currency;
@@ -32,6 +32,9 @@ pub enum PayFightError {
     /// The funds of a period are not in increasing order of workplace and unit, or one stands with no call or names
     /// an organization with no account.
     Funds,
+    /// The dues of a period are not in increasing order of organization, or one takes a share outside 1 to
+    /// `10_000` or names an organization with no account.
+    Dues,
     /// The state read is not the one after the period closed.
     Period,
     /// The bytes of a book are not the canonical bytes of one.
@@ -53,6 +56,10 @@ impl Display for PayFightError {
             Self::Funds => write!(
                 f,
                 "the funds are not in increasing order of workplace and unit, or one has no call or no account"
+            ),
+            Self::Dues => write!(
+                f,
+                "the dues are not in increasing order of organization, or one has no share or no account"
             ),
             Self::Period => write!(f, "the pay fight read a state of another period"),
             Self::Wire => write!(f, "the bytes are not the canonical bytes of a pay fight book"),
@@ -118,22 +125,22 @@ pub fn national_pay_step(wage: Currency) -> Result<Currency, PayFightError> {
     )
 }
 
-/// PF7: what one struck period cost an employer: the mean of what its workplaces paid it over the last thirteen
-/// periods in which no hours were withheld there (`unstruck`, oldest first; the periods there are, when fewer),
-/// rounded down, less what they paid it in the struck period, and never less than nothing. With no unstruck
-/// period the mean is nothing.
+/// PF7: what one struck period cost a workplace's employer: the mean of the workplace's own profit over the last
+/// thirteen periods in which no hours were withheld there (`unstruck`, oldest first; the periods there are, when
+/// fewer), rounded down, less its profit in the struck period, and never less than nothing. A profit may be below
+/// nothing, a loss; with no unstruck period the mean is nothing.
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
 pub fn struck_period_cost(
     unstruck: &[Currency],
-    paid: Currency,
+    profit: Currency,
 ) -> Result<Currency, PayFightError> {
     let year = usize::try_from(YEAR_PERIODS).map_err(|_| PayFightError::Arithmetic)?;
     let last = &unstruck[unstruck.len().saturating_sub(year)..];
     let mean = mean(last)?;
     let cost = mean
-        .checked_sub(paid)
+        .checked_sub(profit)
         .map_err(|_| PayFightError::Arithmetic)?;
     Ok(cost.max(Currency::from_micro_units(0)))
 }
@@ -142,7 +149,7 @@ pub fn struck_period_cost(
 ///
 /// # Errors
 /// `Arithmetic` on overflow.
-pub(crate) fn mean(amounts: &[Currency]) -> Result<Currency, PayFightError> {
+fn mean(amounts: &[Currency]) -> Result<Currency, PayFightError> {
     if amounts.is_empty() {
         return Ok(Currency::from_micro_units(0));
     }
@@ -158,55 +165,6 @@ pub(crate) fn mean(amounts: &[Currency]) -> Result<Currency, PayFightError> {
     ))
 }
 
-/// PF7: a struck period's cost shared among the employer's workplaces struck in it, by what each had been paying it
-/// (`weights`, in workplace order). Each share is rounded down and the micro-units left go one each to the
-/// workplaces in order, so the shares add up to the cost. Where none had been paying anything, or a weight is
-/// below nothing, they share it equally; a workplace struck alone takes the whole.
-///
-/// # Errors
-/// `Arithmetic` on overflow.
-pub fn share_cost(
-    cost: Currency,
-    weights: &[(SiteId, Currency)],
-) -> Result<Vec<(SiteId, Currency)>, PayFightError> {
-    let mut total: u128 = 0;
-    let mut parts = Vec::with_capacity(weights.len());
-    for (site, weight) in weights {
-        let weight = u128::try_from(weight.micro_units()).unwrap_or(0);
-        total = total.checked_add(weight).ok_or(PayFightError::Arithmetic)?;
-        parts.push((*site, weight));
-    }
-    if total == 0 {
-        for part in &mut parts {
-            part.1 = 1;
-        }
-        total = u128::try_from(parts.len()).map_err(|_| PayFightError::Arithmetic)?;
-    }
-    let mut shares = Vec::with_capacity(parts.len());
-    let mut given: i128 = 0;
-    for (site, weight) in &parts {
-        let share = cost
-            .floor_weighted_share(*weight, total)
-            .ok_or(PayFightError::Arithmetic)?;
-        given = given
-            .checked_add(share.micro_units())
-            .ok_or(PayFightError::Arithmetic)?;
-        shares.push((*site, share));
-    }
-    let mut left = cost
-        .micro_units()
-        .checked_sub(given)
-        .ok_or(PayFightError::Arithmetic)?;
-    for (_, share) in &mut shares {
-        if left <= 0 {
-            break;
-        }
-        *share = amount(share.micro_units().checked_add(1))?;
-        left -= 1;
-    }
-    Ok(shares)
-}
-
 /// A year of what is asked: the rise of an hour on `hours` a period, for `YEAR_PERIODS` periods.
 ///
 /// # Errors
@@ -220,8 +178,8 @@ pub fn year_of_ask(rise: Currency, hours: u64) -> Result<Currency, PayFightError
     )
 }
 
-/// PF7: the employer gives way when what stoppages there have cost it within the last year is more than a year of
-/// what is asked.
+/// PF7: the employer gives way when what stoppages at the workplace have cost it within the last year, the
+/// workplace's own lost profit, is more than a year of what is asked.
 #[must_use]
 pub fn employer_gives_way(count: Currency, year_of_ask: Currency) -> bool {
     count > year_of_ask

@@ -7,7 +7,7 @@ use super::ui::{
 use super::workspace;
 use super::workspace::ALL_PRACTICES;
 use super::workspace_copy::{self as copy, Bulletin, DatedLink, Destination};
-use super::{presentation, OrganizerInspector};
+use super::{presentation, OrganizerClient, OrganizerInspector};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::PopoverKind;
 use crate::navigation::Workspace;
@@ -651,6 +651,52 @@ fn paint_cards(
     }
 }
 
+/// The two cards of agitation take the hexes the view names (PER-56). A card is built before any view
+/// arrives, so its control and its two lines hold a place number until this gives them the campaign's hex.
+/// They hold the number again when a view without agitation terms replaces that one.
+fn site_agitation_cards(
+    client: Res<OrganizerClient>,
+    mut held: Local<Option<[u64; 2]>>,
+    mut buttons: Query<&mut ActionButton>,
+    mut parts: Query<&mut TextPart>,
+) {
+    if !client.is_changed() && !buttons.iter_mut().any(|button| button.is_added()) {
+        return;
+    }
+    let places = workspace::agitation_sites(None);
+    let from = held.unwrap_or(places);
+    let to = workspace::agitation_sites(client.view.as_ref());
+    let moved = |choice: OrganizerChoice| match choice {
+        OrganizerChoice::Agitate { site } => (0..places.len())
+            .find(|place| site != to[*place] && (site == places[*place] || site == from[*place]))
+            .map(|place| OrganizerChoice::Agitate { site: to[place] }),
+        _ => None,
+    };
+    for mut button in &mut buttons {
+        if let OrganizerAction::Choose(choice) = button.0 {
+            if let Some(next) = moved(choice) {
+                button.0 = OrganizerAction::Choose(next);
+            }
+        }
+    }
+    for mut part in &mut parts {
+        match *part {
+            TextPart::Approach(choice) => {
+                if let Some(next) = moved(choice) {
+                    *part = TextPart::Approach(next);
+                }
+            }
+            TextPart::ChoiceMarker(choice) => {
+                if let Some(next) = moved(choice) {
+                    *part = TextPart::ChoiceMarker(next);
+                }
+            }
+            _ => {}
+        }
+    }
+    *held = Some(to);
+}
+
 /// A complete campaign offers no choice: the deck shows its closing report in place of the cards
 /// (ADR341 D3).
 fn close_cards(session: Res<ObserverSession>, mut cards: Query<&mut Node, With<ComparisonCard>>) {
@@ -875,5 +921,11 @@ pub(super) fn install(app: &mut App) {
             paint_portraits,
         )
             .in_set(ObserverSet::Paint),
+    );
+    app.add_systems(
+        Update,
+        site_agitation_cards
+            .after(ObserverSet::Install)
+            .before(ObserverSet::Paint),
     );
 }

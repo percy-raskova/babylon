@@ -440,7 +440,9 @@ mod defines_tests {
         assert_eq!(captured.source(kind), Some(asked.bytes()));
         let text = std::str::from_utf8(asked.bytes()).expect("the defines are text");
         assert!(
-            text.ends_with("\n[economy_adjustment]\nenabled = true\npay_fight_weighings = true\n")
+            text.ends_with(
+                "\n[economy_adjustment]\nenabled = true\npay_fight_weighings = true\nmember_dues = true\n"
+            )
         );
         assert!(captured.organizer_config().is_some());
         assert_eq!(

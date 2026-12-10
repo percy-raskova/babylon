@@ -3,6 +3,9 @@
 //! This module is a pure transition. Durable admission and atomic publication
 //! belong to the runtime. No practice changes factory production or staffing.
 
+mod agitation;
+pub use agitation::*;
+
 mod aid;
 mod hearing;
 pub use hearing::*;
@@ -12,6 +15,8 @@ mod partner_reports;
 pub use partner_reports::*;
 
 mod contract;
+
+mod naming;
 
 mod nonnegative_decimal_i128;
 
@@ -41,14 +46,14 @@ mod types;
 pub use types::{
     OrganizerAgreement, OrganizerAllocation, OrganizerChoice, OrganizerCommand,
     OrganizerCommitment, OrganizerConfig, OrganizerContactProduct, OrganizerContribution,
-    OrganizerError, OrganizerHouseholdBinding, OrganizerInquiry, OrganizerLearnedAuthority,
-    OrganizerMaterialSupport, OrganizerObservation, OrganizerOutcome, OrganizerParticipant,
-    OrganizerPartner, OrganizerPartnerPolicy, OrganizerPartnerResponse, OrganizerPauseReason,
-    OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerPeriodTimeWitness,
-    OrganizerPosition, OrganizerPreview, OrganizerReceipt, OrganizerRefusal, OrganizerReport,
-    OrganizerReviewConfig, OrganizerStandingWork, OrganizerState, OrganizerStrikeCall,
-    OrganizerStrikeNotice, OrganizerStrikePay, OrganizerStrikeTerms, OrganizerTimeBindingMode,
-    OrganizerTimeUse, OrganizerView, OrganizerWorkplaceFacts, ResolvedOrganizerPeriod,
-    ORGANIZER_MAX_ASKED_STEPS, ORGANIZER_RECENT_OBSERVATIONS, ORGANIZER_RECENT_RECEIPTS,
-    ORGANIZER_SCHEMA_VERSION,
+    OrganizerDuesTerms, OrganizerError, OrganizerHouseholdBinding, OrganizerInquiry,
+    OrganizerLearnedAuthority, OrganizerMaterialSupport, OrganizerObservation, OrganizerOutcome,
+    OrganizerParticipant, OrganizerPartner, OrganizerPartnerPolicy, OrganizerPartnerResponse,
+    OrganizerPauseReason, OrganizerPeriodJournal, OrganizerPeriodJournalEntries,
+    OrganizerPeriodTimeWitness, OrganizerPosition, OrganizerPreview, OrganizerReceipt,
+    OrganizerRefusal, OrganizerReport, OrganizerReviewConfig, OrganizerStandingWork,
+    OrganizerState, OrganizerStrikeCall, OrganizerStrikeNotice, OrganizerStrikePay,
+    OrganizerStrikeTerms, OrganizerTimeBindingMode, OrganizerTimeUse, OrganizerView,
+    OrganizerWorkplaceFacts, ResolvedOrganizerPeriod, ORGANIZER_MAX_ASKED_STEPS,
+    ORGANIZER_RECENT_OBSERVATIONS, ORGANIZER_RECENT_RECEIPTS, ORGANIZER_SCHEMA_VERSION,
 };

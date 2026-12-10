@@ -1,12 +1,12 @@
 //! The organization's call to stop at its workplace (PF10): a call costs the organizer's hours, writes what is
 //! asked as the organization's own record, and stands until it is withdrawn.
 
-use super::{aid, support};
+use super::{agitation, aid, support};
 use babylon_practice_contract::{
-    OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerInquiry, OrganizerOutcome,
-    OrganizerPeriodJournal, OrganizerRefusal, OrganizerState, OrganizerStrikeCall,
-    OrganizerStrikeNotice, OrganizerStrikeTerms, PracticeId, PracticeIntent, PracticeTargetTag,
-    ResolvedOrganizerPeriod, ORGANIZER_MAX_ASKED_STEPS,
+    AgitationBook, OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerInquiry,
+    OrganizerOutcome, OrganizerPeriodJournal, OrganizerRefusal, OrganizerState,
+    OrganizerStrikeCall, OrganizerStrikeNotice, OrganizerStrikeTerms, PracticeId, PracticeIntent,
+    PracticeTargetTag, ResolvedOrganizerPeriod, ORGANIZER_MAX_ASKED_STEPS,
 };
 
 const TERMS: OrganizerStrikeTerms = OrganizerStrikeTerms {
@@ -193,6 +193,60 @@ fn a_campaign_that_does_not_weigh_the_pay_fight_offers_no_call_and_keeps_its_byt
 }
 
 #[test]
+fn dues_are_written_only_by_a_campaign_that_weighs_the_pay_fight_and_keeps_an_account() {
+    use babylon_practice_contract::{OrganizerDuesTerms, OrganizerError};
+    let plain = aid::captured();
+    assert_eq!(plain.dues, None);
+    let bytes = babylon_practice_contract::encode_organizer_config(&plain).expect("the bytes");
+    assert!(
+        !bytes.windows(7).any(|window| window == b"\"dues\":"),
+        "no field of the dues is written where there are none"
+    );
+    let mut config = aid::captured_collection();
+    config.strike = Some(TERMS);
+    config.dues = Some(OrganizerDuesTerms { share_bps: 200 });
+    assert_eq!(
+        babylon_practice_contract::validate_organizer_config(&config),
+        Ok(())
+    );
+    let read = babylon_practice_contract::decode_organizer_config(
+        &babylon_practice_contract::encode_organizer_config(&config).expect("the bytes"),
+    )
+    .expect("the config reads back");
+    assert_eq!(read.dues, Some(OrganizerDuesTerms { share_bps: 200 }));
+    for share_bps in [0, 10_001] {
+        let mut out_of_range = config.clone();
+        out_of_range.dues = Some(OrganizerDuesTerms { share_bps });
+        assert_eq!(
+            babylon_practice_contract::validate_organizer_config(&out_of_range),
+            Err(OrganizerError::InvalidConfig),
+            "a share of {share_bps} basis points"
+        );
+    }
+    let mut unweighed = config.clone();
+    unweighed.strike = None;
+    assert_eq!(
+        babylon_practice_contract::validate_organizer_config(&unweighed),
+        Err(OrganizerError::InvalidConfig),
+        "the weighings order the dues: a campaign that does not weigh takes none"
+    );
+    let mut no_account = config;
+    no_account.collection = None;
+    no_account.agitation = None;
+    assert_eq!(
+        babylon_practice_contract::validate_organizer_config(&no_account),
+        Err(OrganizerError::InvalidConfig),
+        "the dues are paid into the organization's account: a campaign without one takes none"
+    );
+    no_account.dues = None;
+    assert_eq!(
+        babylon_practice_contract::validate_organizer_config(&no_account),
+        Ok(()),
+        "and only the dues refuse it"
+    );
+}
+
+#[test]
 fn one_call_stands_at_a_time_and_a_withdrawal_ends_it_for_no_hours() {
     let (config, state) = standing(5);
     assert_eq!(
@@ -336,4 +390,174 @@ fn the_view_shows_the_call_the_campaign_offers_and_the_call_that_stands() {
             .contains("strike"),
         "a view without the call keeps its bytes"
     );
+}
+
+/// A campaign that weighs the pay fight and has agitation terms, at `period`, after `acts` acts of
+/// agitation at the workplace's hex that nothing has yet faded.
+fn ready(period: u64, acts: usize) -> (OrganizerConfig, OrganizerState) {
+    let mut config = agitation::agitating();
+    config.strike = Some(TERMS);
+    let mut state = agitation::at_period(&config, period);
+    let mut book = AgitationBook::default();
+    for _ in 0..acts {
+        book.agitate(
+            agitation::cell(agitation::HEXAGON),
+            agitation::class(&config),
+        );
+    }
+    state.agitation = Some(book);
+    babylon_practice_contract::validate_organizer_pair(&config, &state).expect("the pair holds");
+    (config, state)
+}
+
+fn workplace_readiness(config: &OrganizerConfig, state: &OrganizerState) -> u32 {
+    state
+        .agitation
+        .as_ref()
+        .expect("the campaign keeps a stock of readiness")
+        .units(
+            agitation::cell(agitation::HEXAGON),
+            agitation::class(config),
+        )
+}
+
+#[test]
+fn a_call_where_nobody_agitated_is_refused_for_want_of_readiness() {
+    let (config, state) = ready(3, 0);
+    for steps in 1..=ORGANIZER_MAX_ASKED_STEPS {
+        assert_eq!(
+            refusal(&config, &state, call(steps)),
+            Some(OrganizerRefusal::ReadinessShort)
+        );
+    }
+    assert_eq!(
+        babylon_practice_contract::admit_organizer(
+            &config,
+            &state,
+            &support::command(&config, &state, call(1)),
+        ),
+        Err(OrganizerError::Refused(OrganizerRefusal::ReadinessShort))
+    );
+}
+
+#[test]
+fn a_call_needs_a_unit_of_readiness_a_step_asked_once_the_period_has_faded_the_stock() {
+    // One act leaves four units. The call resolves next period, after the stock fades to three.
+    let (config, state) = ready(3, 1);
+    assert_eq!(workplace_readiness(&config, &state), 4);
+    for steps in 1..=3 {
+        assert_eq!(refusal(&config, &state, call(steps)), None);
+    }
+    for steps in 4..=ORGANIZER_MAX_ASKED_STEPS {
+        assert_eq!(
+            refusal(&config, &state, call(steps)),
+            Some(OrganizerRefusal::ReadinessShort)
+        );
+    }
+    // A full stock of sixteen fades to twelve: the designed most can be asked.
+    let (config, state) = ready(3, 4);
+    assert_eq!(
+        refusal(&config, &state, call(ORGANIZER_MAX_ASKED_STEPS)),
+        None
+    );
+}
+
+#[test]
+fn a_call_spends_the_readiness_it_needed() {
+    let (config, state) = ready(3, 1);
+    let resolved = resolve(&config, &state, call(2), 16);
+    assert_eq!(
+        resolved.journal.receipts[0].outcome,
+        OrganizerOutcome::StrikeCalled
+    );
+    assert_eq!(
+        resolved.state.strike_call,
+        Some(OrganizerStrikeCall {
+            asked_steps: 2,
+            called_period: 4,
+        })
+    );
+    assert_eq!(
+        workplace_readiness(&config, &resolved.state),
+        1,
+        "four units faded to three and the call used two"
+    );
+    let (config, state) = ready(3, 1);
+    let resolved = resolve(&config, &state, call(3), 16);
+    assert_eq!(
+        workplace_readiness(&config, &resolved.state),
+        0,
+        "a call for all that stands leaves nothing"
+    );
+}
+
+#[test]
+fn a_call_without_the_hours_puts_nothing_and_spends_no_readiness() {
+    let (config, state) = ready(3, 1);
+    let resolved = resolve(&config, &state, call(2), 4);
+    assert_eq!(
+        resolved.journal.receipts[0].outcome,
+        OrganizerOutcome::InsufficientTime
+    );
+    assert_eq!(resolved.state.strike_call, None);
+    assert_eq!(
+        workplace_readiness(&config, &resolved.state),
+        3,
+        "the stock only faded"
+    );
+}
+
+#[test]
+fn readiness_at_another_hex_does_not_carry_a_call_at_the_workplace() {
+    let (config, mut state) = ready(3, 0);
+    let mut book = AgitationBook::default();
+    for _ in 0..4 {
+        book.agitate(
+            agitation::cell(agitation::terms().neighbourhood_cell),
+            agitation::class(&config),
+        );
+    }
+    state.agitation = Some(book);
+    assert_eq!(
+        refusal(&config, &state, call(1)),
+        Some(OrganizerRefusal::ReadinessShort)
+    );
+}
+
+#[test]
+fn the_other_refusals_of_a_call_come_before_readiness_and_a_withdrawal_needs_none() {
+    let (config, mut state) = ready(5, 0);
+    for steps in [0, ORGANIZER_MAX_ASKED_STEPS + 1] {
+        assert_eq!(
+            refusal(&config, &state, call(steps)),
+            Some(OrganizerRefusal::InvalidCommand)
+        );
+    }
+    state.strike_call = Some(OrganizerStrikeCall {
+        asked_steps: 2,
+        called_period: 5,
+    });
+    assert_eq!(
+        refusal(&config, &state, call(1)),
+        Some(OrganizerRefusal::StrikeAlreadyCalled)
+    );
+    assert_eq!(
+        refusal(&config, &state, OrganizerChoice::WithdrawStrike),
+        None
+    );
+}
+
+#[test]
+fn a_campaign_without_agitation_terms_calls_without_readiness_as_before() {
+    let (config, state) = at_period(3);
+    assert_eq!((config.agitation, &state.agitation), (None, &None));
+    for steps in 1..=ORGANIZER_MAX_ASKED_STEPS {
+        assert_eq!(refusal(&config, &state, call(steps)), None);
+    }
+    let resolved = resolve(&config, &state, call(ORGANIZER_MAX_ASKED_STEPS), 16);
+    assert_eq!(
+        resolved.journal.receipts[0].outcome,
+        OrganizerOutcome::StrikeCalled
+    );
+    assert_eq!(resolved.state.agitation, None);
 }

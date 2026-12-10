@@ -8,6 +8,8 @@ use crate::national_economy::NationalSupportClaimant;
 use crate::national_economy::{NationalAidCapture, NationalGamePolicy, NATIONAL_SCENARIO_ID};
 use babylon_material_circuit::AidMandate;
 use babylon_material_circuit::{EmploymentTerms, PayFightWeighings};
+use babylon_practice_contract::OrganizerAgitationTerms;
+use babylon_practice_contract::OrganizerDuesTerms;
 use babylon_practice_contract::OrganizerHearingConfig;
 use babylon_practice_contract::OrganizerObservation;
 use babylon_practice_contract::OrganizerOrganizationTerms;
@@ -107,6 +109,47 @@ fn strike_terms(
     })
 }
 
+/// The organization's own terms as its defines write them, or none in a world that writes none.
+fn organization_terms(policy: &NationalGamePolicy) -> Option<OrganizerOrganizationTerms> {
+    let d = &policy.organizer;
+    d.organization
+        .as_ref()
+        .map(|terms| OrganizerOrganizationTerms {
+            member_hours_cap: d.contributor_hours_cap,
+            member_assignment_hours: terms.member_assignment_hours,
+            struggle_hours_per_item: terms.struggle_hours_per_item,
+            split_threshold: terms.split_threshold,
+            dues_per_period_micros: terms.dues_per_period_micros,
+        })
+}
+
+/// The dues the organization's member households pay it (ADR323 PF3): the Designed share of their pay, and only
+/// in a world whose members pay dues.
+fn dues_terms(policy: &NationalGamePolicy) -> Option<OrganizerDuesTerms> {
+    policy
+        .member_dues_bps
+        .map(|share_bps| OrganizerDuesTerms { share_bps })
+}
+
+/// Where the organization agitates and what one act costs (PER-56): the Designed terms as written, or
+/// none in a world whose policy writes none.
+fn agitation_terms(policy: &NationalGamePolicy) -> Result<Option<OrganizerAgitationTerms>> {
+    policy
+        .organizer
+        .agitation
+        .as_ref()
+        .map(|terms| {
+            let (workplace_cell, neighbourhood_cell) =
+                terms.cells().ok_or(EconomicCatalogError::Identity)?;
+            Ok(OrganizerAgitationTerms {
+                workplace_cell,
+                neighbourhood_cell,
+                agitation_hours: terms.agitation_hours,
+            })
+        })
+        .transpose()
+}
+
 pub(crate) fn assemble(
     campaign: [u8; 16],
     source_basis: NationalOrganizerSourceBasis,
@@ -175,16 +218,9 @@ pub(crate) fn assemble(
     let aid_bindings = aid_bindings(campaign, aid, &policy)?;
     let collection = collection_mandate(campaign, source.digest(), aid, &policy)?;
     let mut config = OrganizerConfig {
-        organization: d
-            .organization
-            .as_ref()
-            .map(|terms| OrganizerOrganizationTerms {
-                member_hours_cap: d.contributor_hours_cap,
-                member_assignment_hours: terms.member_assignment_hours,
-                struggle_hours_per_item: terms.struggle_hours_per_item,
-                split_threshold: terms.split_threshold,
-                dues_per_period_micros: terms.dues_per_period_micros,
-            }),
+        agitation: agitation_terms(&policy)?,
+        dues: dues_terms(&policy),
+        organization: organization_terms(&policy),
         strike: strike_terms(&policy, term),
         schema_version: ORGANIZER_SCHEMA_VERSION,
         campaign_id: campaign,

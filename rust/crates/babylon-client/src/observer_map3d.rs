@@ -7,7 +7,7 @@ use babylon_kernel::geography::CountyGeoid;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::Viewport;
 use bevy::ecs::system::SystemParam;
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::mesh::PrimitiveTopology;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
@@ -24,7 +24,7 @@ use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::{grouped, ObserverFrame, ObserverUiState, ObserverViewport};
-use crate::orbit::OrbitRig;
+use crate::orbit::{self, OrbitRig, PointerDrag, PointerGesture};
 use crate::organizer::{OrganizerInspector, OrganizerOverlay};
 
 #[path = "money_map.rs"]
@@ -669,25 +669,18 @@ fn navigate(
 }
 
 fn pointer_orbit(input: &NavigationInput, drag: &OrganizerDrag, orbit: &mut ResMut<MapOrbit>) {
-    if input.mouse.pressed(MouseButton::Right)
-        && (input.position.workspace() != Some(Workspace::Organizer) || drag.orbit)
-        && input.motion.delta != Vec2::ZERO
-    {
-        orbit.rig.drag(input.motion.delta);
-    }
-    if input.mouse.pressed(MouseButton::Middle)
-        && (input.position.workspace() != Some(Workspace::Organizer) || drag.pan)
-        && input.motion.delta != Vec2::ZERO
-    {
-        orbit.rig.pan(input.motion.delta);
-    }
-    if input.scroll.delta.y != 0.0 {
-        let unit = if input.scroll.unit == MouseScrollUnit::Line {
-            0.12
-        } else {
-            0.002
-        };
-        orbit.rig.zoom(input.scroll.delta.y * unit);
+    let organizer = input.position.workspace() == Some(Workspace::Organizer);
+    let next = orbit.rig.with_pointer(PointerGesture {
+        drag: PointerDrag {
+            turns: input.mouse.pressed(MouseButton::Right) && (!organizer || drag.orbit),
+            pans: input.mouse.pressed(MouseButton::Middle) && (!organizer || drag.pan),
+        },
+        motion: input.motion.delta,
+        wheel: orbit::wheel_zoom(&input.scroll),
+    });
+    // A write marks the resource changed, so the rig is written only when it moves.
+    if orbit.rig != next {
+        orbit.rig = next;
     }
 }
 
@@ -697,36 +690,10 @@ fn keyboard_orbit(
     geometry: &MapGeometry,
     orbit: &mut MapOrbit,
 ) {
-    let yaw_key = if keys.pressed(KeyCode::KeyD) {
-        1.0
-    } else {
-        0.0
-    } - if keys.pressed(KeyCode::KeyA) {
-        1.0
-    } else {
-        0.0
-    };
-    let pitch_key = if keys.pressed(KeyCode::KeyW) {
-        1.0
-    } else {
-        0.0
-    } - if keys.pressed(KeyCode::KeyS) {
-        1.0
-    } else {
-        0.0
-    };
-    if yaw_key != 0.0 || pitch_key != 0.0 {
-        orbit.rig.turn(yaw_key * dt, pitch_key * dt);
-    }
     if keys.just_pressed(KeyCode::Home) {
         *orbit = MapOrbit::new(geometry.extent.max_element());
     }
-    if keys.pressed(KeyCode::Equal) {
-        orbit.rig.zoom(dt);
-    }
-    if keys.pressed(KeyCode::Minus) {
-        orbit.rig.zoom(-dt);
-    }
+    orbit.rig = orbit.rig.with_keys(keys, dt);
 }
 
 fn wayne_focus(
@@ -1627,7 +1594,7 @@ mod tests {
             delta: Vec2::new(40.0, 10.0),
         })
         .insert_resource(AccumulatedMouseScroll {
-            unit: MouseScrollUnit::Line,
+            unit: bevy::input::mouse::MouseScrollUnit::Line,
             delta: Vec2::Y,
         })
         .add_systems(Update, navigate);

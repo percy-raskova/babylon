@@ -1,9 +1,12 @@
 //! `OrbitRig`: a camera that looks at a target from a yaw, a pitch and a distance.
 //!
-//! The rig is plain arithmetic. It reads no input and knows no scene: the owner of a camera
-//! turns the pointer and the keys into the calls below, and bounds the result to its scene.
+//! The rig is plain arithmetic. It knows no scene: the owner of a camera decides when the
+//! pointer and the keys may move it, and bounds the result to its scene. The gestures that
+//! every orbit camera of the client shares are here too, so the map and the class hypergraph
+//! turn, pan and zoom alike: [`OrbitRig::with_pointer`] and [`OrbitRig::with_keys`].
 //! Motion is direct, with no inertia and no drift.
 
+use bevy::input::mouse::{AccumulatedMouseScroll, MouseScrollUnit};
 use bevy::prelude::*;
 
 /// The lowest pitch, in radians above the ground plane.
@@ -14,6 +17,41 @@ pub(crate) const MAX_PITCH: f32 = 1.45;
 const DRAG_RATE: f32 = 0.004;
 /// Scene units of pan for one pixel of a pointer drag, at a distance of one unit.
 const PAN_RATE: f32 = 0.0008;
+
+/// The zoom amount of one line of the wheel.
+const WHEEL_LINE_RATE: f32 = 0.12;
+/// The zoom amount of one pixel of a wheel that reports pixels.
+const WHEEL_PIXEL_RATE: f32 = 0.002;
+
+/// What the pointer asks of a rig in one frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PointerGesture {
+    /// What the pointer's movement does.
+    pub(crate) drag: PointerDrag,
+    /// The pointer's movement in pixels.
+    pub(crate) motion: Vec2,
+    /// The zoom amount of the wheel, from [`wheel_zoom`].
+    pub(crate) wheel: f32,
+}
+
+/// What a movement of the pointer does to a rig.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PointerDrag {
+    /// The movement turns the camera: the right button is held and the owner allows it.
+    pub(crate) turns: bool,
+    /// The movement pans the target: the middle button is held and the owner allows it.
+    pub(crate) pans: bool,
+}
+
+/// The zoom amount of this frame's wheel movement, for [`OrbitRig::zoom`].
+pub(crate) fn wheel_zoom(scroll: &AccumulatedMouseScroll) -> f32 {
+    let rate = if scroll.unit == MouseScrollUnit::Line {
+        WHEEL_LINE_RATE
+    } else {
+        WHEEL_PIXEL_RATE
+    };
+    scroll.delta.y * rate
+}
 
 /// A camera on a sphere around the point it looks at.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -74,6 +112,43 @@ impl OrbitRig {
     /// and equal amounts in and out return to the same distance.
     pub(crate) fn zoom(&mut self, amount: f32) {
         self.distance *= (-amount).exp();
+    }
+
+    /// The rig after this frame's pointer gesture. A gesture that asks nothing returns the
+    /// rig as it is, so the owner can write it only when it moved.
+    #[must_use]
+    pub(crate) fn with_pointer(mut self, gesture: PointerGesture) -> Self {
+        if gesture.motion != Vec2::ZERO {
+            if gesture.drag.turns {
+                self.drag(gesture.motion);
+            }
+            if gesture.drag.pans {
+                self.pan(gesture.motion);
+            }
+        }
+        if gesture.wheel != 0.0 {
+            self.zoom(gesture.wheel);
+        }
+        self
+    }
+
+    /// The rig after `dt` seconds of the held keys: A and D turn it around, W and S raise
+    /// and lower it, and the equals and minus keys zoom in and out.
+    #[must_use]
+    pub(crate) fn with_keys(mut self, keys: &ButtonInput<KeyCode>, dt: f32) -> Self {
+        let held = |key| if keys.pressed(key) { 1.0 } else { 0.0 };
+        let yaw = held(KeyCode::KeyD) - held(KeyCode::KeyA);
+        let pitch = held(KeyCode::KeyW) - held(KeyCode::KeyS);
+        if yaw != 0.0 || pitch != 0.0 {
+            self.turn(yaw * dt, pitch * dt);
+        }
+        if keys.pressed(KeyCode::Equal) {
+            self.zoom(dt);
+        }
+        if keys.pressed(KeyCode::Minus) {
+            self.zoom(-dt);
+        }
+        self
     }
 
     /// Keeps the distance between these two bounds.
@@ -192,6 +267,98 @@ mod tests {
         assert!((rig.distance - 100.0).abs() < 1e-3);
         rig.zoom(0.0);
         assert!((rig.distance - 100.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_pointer_gesture_turns_pans_and_zooms_only_as_it_asks() {
+        let still = PointerGesture {
+            drag: PointerDrag::default(),
+            motion: Vec2::new(10.0, 5.0),
+            wheel: 0.0,
+        };
+        assert_eq!(rig().with_pointer(still), rig(), "no button, no wheel");
+
+        let mut turned = rig();
+        turned.drag(Vec2::new(10.0, 5.0));
+        let turn = PointerDrag {
+            turns: true,
+            pans: false,
+        };
+        assert_eq!(
+            rig().with_pointer(PointerGesture {
+                drag: turn,
+                ..still
+            }),
+            turned
+        );
+
+        let mut panned = rig();
+        panned.pan(Vec2::new(10.0, 5.0));
+        let pan = PointerDrag {
+            turns: false,
+            pans: true,
+        };
+        assert_eq!(
+            rig().with_pointer(PointerGesture { drag: pan, ..still }),
+            panned
+        );
+
+        let mut zoomed = rig();
+        zoomed.zoom(0.24);
+        assert_eq!(
+            rig().with_pointer(PointerGesture {
+                wheel: 0.24,
+                ..still
+            }),
+            zoomed
+        );
+        let held_still = PointerGesture {
+            drag: turn,
+            motion: Vec2::ZERO,
+            wheel: 0.0,
+        };
+        assert_eq!(rig().with_pointer(held_still), rig(), "a held button alone");
+    }
+
+    #[test]
+    fn the_wheel_zooms_by_lines_or_by_pixels() {
+        let lines = AccumulatedMouseScroll {
+            unit: MouseScrollUnit::Line,
+            delta: Vec2::new(0.0, 2.0),
+        };
+        assert_eq!(wheel_zoom(&lines).to_bits(), (2.0_f32 * 0.12).to_bits());
+        let pixels = AccumulatedMouseScroll {
+            unit: MouseScrollUnit::Pixel,
+            delta: Vec2::new(0.0, -50.0),
+        };
+        assert_eq!(wheel_zoom(&pixels).to_bits(), (-50.0_f32 * 0.002).to_bits());
+    }
+
+    #[test]
+    fn the_held_keys_turn_and_zoom_for_the_seconds_of_the_frame() {
+        let mut keys = ButtonInput::<KeyCode>::default();
+        assert_eq!(rig().with_keys(&keys, 0.1), rig(), "no key");
+        keys.press(KeyCode::KeyD);
+        keys.press(KeyCode::KeyW);
+        keys.press(KeyCode::Equal);
+        let mut expected = rig();
+        expected.turn(0.1, 0.1);
+        expected.zoom(0.1);
+        assert_eq!(rig().with_keys(&keys, 0.1), expected);
+
+        let mut back = ButtonInput::<KeyCode>::default();
+        back.press(KeyCode::KeyA);
+        back.press(KeyCode::KeyS);
+        back.press(KeyCode::Minus);
+        let mut expected = rig();
+        expected.turn(-0.1, -0.1);
+        expected.zoom(-0.1);
+        assert_eq!(rig().with_keys(&back, 0.1), expected);
+
+        let mut both = ButtonInput::<KeyCode>::default();
+        both.press(KeyCode::KeyA);
+        both.press(KeyCode::KeyD);
+        assert_eq!(rig().with_keys(&both, 0.1), rig(), "opposite keys cancel");
     }
 
     #[test]

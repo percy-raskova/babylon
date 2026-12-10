@@ -14,7 +14,8 @@ use babylon_persistence::runtime_session::{
 };
 use babylon_persistence::CausalEventError;
 use babylon_practice_contract::{
-    DecisionKind, EventActor, EventCause, EventKind, OrganizerAllocation, PeriodEventsError,
+    DecisionKind, EventActor, EventCause, EventKind, OrganizerAllocation, OrganizerMeetingOrder,
+    PeriodEventsError,
 };
 use postgres::NoTls;
 use std::path::Path;
@@ -26,6 +27,7 @@ fn reinforce(runtime: &DurableMaterialRuntime) -> OrganizerCommand {
         .expect("the fixture snapshot builds");
     OrganizerCommand {
         allocation: OrganizerAllocation::None,
+        meeting: OrganizerMeetingOrder::default(),
         campaign_id: *runtime.campaign_id().canonical_bytes(),
         actor_id: snapshot.view.actor_id,
         authority_id: snapshot.view.authority_id,

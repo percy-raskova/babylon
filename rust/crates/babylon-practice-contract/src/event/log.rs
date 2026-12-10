@@ -114,7 +114,8 @@ impl EventLog {
         &self.events
     }
 
-    /// Whether the record holds the event.
+    /// Whether the record holds the event or was told of it as an earlier
+    /// period's.
     #[must_use]
     pub fn contains(&self, id: EventId) -> bool {
         self.ids.contains(&id)

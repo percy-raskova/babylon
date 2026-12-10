@@ -133,7 +133,7 @@ fn committed_organizer_events_read_back_only_to_the_full_observer() {
     );
 
     let known = ObserverEconomyReader::connect(
-        &target.login("babylon_reader", "causalevents"),
+        &target.login("babylon_reader", "causalpreview"),
         ObserverVisibility::KnownPreview,
     )
     .expect("the reader credential is admitted");

@@ -10,7 +10,7 @@ struct SourceSchema {
     marker: &'static str,
     footprints: [&'static str; 4],
 }
-const SOURCES: [SourceSchema; 6] = [
+const SOURCES: [SourceSchema; 7] = [
     // 2824cf38eb5c26fd721f1bf28c50989091448491, 155 catalog objects.
     SourceSchema {
         marker: "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
@@ -72,6 +72,16 @@ const SOURCES: [SourceSchema; 6] = [
             "eb616d229236bfc5173dadd4ce7d28470e63ebbe4397bba87e35e9b2acd2e100",
         ],
     },
+    // e458015ae^, 250 catalog objects: the layout before the causal event store.
+    SourceSchema {
+        marker: "054466c710ca4a34b98c33b3b677ceed72e622775d612753a916cc58fb95b942",
+        footprints: [
+            "dea51ef2d59e521d004fb0336a6fa1dd0e04327a67faccb7ff6c166b6c034289",
+            "b80862c6e67e2f64b86a6463ab24639b3e512467dd11dfe00d3870f159f46c44",
+            "e67f2354159cfed6fe6357303e4d1239427ede9431821f6f8d05a01406b09862",
+            "5d8f34f8988ebe71b6129ffb930a7bc74e0f6e8a81f0612ff25cd15221499d76",
+        ],
+    },
 ];
 /// The marker and the four ACL footprints of the layout this build installs (owner, reader,
 /// observer, reader and observer: the order of the fixtures `current_schema` embeds).
@@ -85,13 +95,13 @@ const SOURCES: [SourceSchema; 6] = [
 /// table the new layout adds is carried by the older ones; and only then set these constants to
 /// the new layout's values. Run the live focus `money_journal` for any such change.
 #[cfg(test)]
-const CURRENT_MARKER: &str = "054466c710ca4a34b98c33b3b677ceed72e622775d612753a916cc58fb95b942";
+const CURRENT_MARKER: &str = "b7ea01e5ed0d203c1d686cee4ede541077325dd628bf59d4b0995c97c45addb9";
 #[cfg(test)]
 const CURRENT_FOOTPRINTS: [&str; 4] = [
-    "dea51ef2d59e521d004fb0336a6fa1dd0e04327a67faccb7ff6c166b6c034289",
-    "b80862c6e67e2f64b86a6463ab24639b3e512467dd11dfe00d3870f159f46c44",
-    "e67f2354159cfed6fe6357303e4d1239427ede9431821f6f8d05a01406b09862",
-    "5d8f34f8988ebe71b6129ffb930a7bc74e0f6e8a81f0612ff25cd15221499d76",
+    "52d9c916c52a6ae2454240531f3f39398847f9d569e1ca9072f2d2953d2e0299",
+    "e622ff0b93b89ac657f91cc603572e09d753942f108934a83b194da790be08b0",
+    "7893dc099e92c5f35c7205644ba52db315e2d72468a751dfcf37fd9124397dfd",
+    "e9c24a4dfb4f7cec2d3b5cd39040575ea80abc805c2e102c1cb229c236d5c119",
 ];
 const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
 
@@ -215,7 +225,7 @@ mod tests {
                 "babylon_state.graph_hyperedge_member_v1"
             ));
         }
-        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 1);
+        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 2);
         for marker in WITHOUT_MEMBER_VALUES {
             assert!(SOURCES.iter().any(|s| s.marker == marker));
         }

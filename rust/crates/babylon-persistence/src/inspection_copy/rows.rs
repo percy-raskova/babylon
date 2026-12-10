@@ -219,6 +219,9 @@ impl<'a, 's, 't> Transfer<'a, 's, 't> {
     }
     pub(super) fn history(&mut self) -> Result<(), InspectionCopyError> {
         for &table in HISTORY {
+            if !source::carries(self.marker, table) {
+                continue;
+            }
             let order = match table {
                 "babylon_meta.archive_provenance_v1" => "ORDER BY t.provenance_ref",
                 "babylon_meta.archive_tick_knowledge_v3" => "ORDER BY t.resolve_tick",

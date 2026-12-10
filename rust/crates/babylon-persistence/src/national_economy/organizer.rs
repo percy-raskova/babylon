@@ -175,6 +175,7 @@ pub(crate) fn assemble(
     let aid_bindings = aid_bindings(campaign, aid, &policy)?;
     let collection = collection_mandate(campaign, source.digest(), aid, &policy)?;
     let mut config = OrganizerConfig {
+        agitation: None,
         organization: d
             .organization
             .as_ref()

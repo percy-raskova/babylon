@@ -530,6 +530,7 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerChoice::ResumeStanding => "Resume neighborhood work",
         OrganizerChoice::CallStrike { .. } => "Call a stoppage at the workplace",
         OrganizerChoice::WithdrawStrike => "Withdraw the call",
+        OrganizerChoice::Agitate { .. } => "Agitate among the class",
     };
     let outcome = match receipt.outcome {
         OrganizerOutcome::CollectionCompleted => {
@@ -554,6 +555,7 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerOutcome::StandingResumed => "Standing work resumed",
         OrganizerOutcome::StrikeCalled => "The call was put to everyone who works there",
         OrganizerOutcome::StrikeWithdrawn => "The call was withdrawn",
+        OrganizerOutcome::AgitationHeld => "Agitation held; readiness rose there and around it",
         OrganizerOutcome::AidResponseRetained => "Earlier coordination response retained",
         OrganizerOutcome::NoAuthorizedPractice => "No authorized practice",
     };

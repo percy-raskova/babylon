@@ -4,6 +4,7 @@
 //! smaller amount, at that hex's immediate H3 neighbours, and nowhere else (acceptance test T4). Every
 //! period it fades. Organize and strike read it and spend it.
 
+use super::{OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerRefusal, OrganizerState};
 use babylon_kernel::H3CellId;
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +22,41 @@ pub const AGITATION_FADE_DIVISOR: u32 = 4;
 /// Designed number: the most units of readiness one hex holds for one target class. Agitation past it adds
 /// nothing.
 pub const AGITATION_READINESS_CAP: u32 = 16;
+
+/// The H3 resolution of the game's hex: the resolution an event's site is written at.
+const SITE_RESOLUTION: u8 = 7;
+
+/// The Designed terms of agitation (PER-56; the Director's ruling). Present only in a campaign whose
+/// organizer may agitate.
+///
+/// The two cells are where the organization is: the hex of its workplace and the hex of its
+/// neighbourhood. An act of agitation happens at one of them or at one of their immediate H3 neighbours.
+/// It addresses the class the campaign's collection mandate names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerAgitationTerms {
+    /// The H3 cell index of the hex the workplace stands in. Organize and strike read readiness here.
+    pub workplace_cell: u64,
+    /// The H3 cell index of the hex the organization's neighbourhood stands in.
+    pub neighbourhood_cell: u64,
+    /// The organizer-hours one act of agitation costs.
+    pub agitation_hours: u64,
+}
+
+impl OrganizerAgitationTerms {
+    /// Whether an act of agitation may happen at `site`: one of the two designed cells or an immediate
+    /// H3 neighbour of one.
+    #[must_use]
+    pub fn is_legal_site(&self, site: u64) -> bool {
+        let Ok(site) = H3CellId::try_from(site) else {
+            return false;
+        };
+        [self.workplace_cell, self.neighbourhood_cell]
+            .into_iter()
+            .filter_map(|cell| H3CellId::try_from(cell).ok())
+            .any(|cell| cell == site || cell.is_immediate_neighbour(site))
+    }
+}
 
 /// The readiness of one target class at one hex.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -133,4 +169,100 @@ impl AgitationBook {
             ),
         }
     }
+}
+
+/// The class a campaign's agitation addresses: the class its collection mandate names. Absent where the
+/// campaign has no agitation terms.
+pub(super) fn target(config: &OrganizerConfig) -> Option<[u8; 32]> {
+    config.agitation?;
+    config
+        .collection
+        .as_ref()
+        .map(|mandate| mandate.social_class_target)
+}
+
+/// Check the Designed terms: two hexes of the game's resolution, hours an act costs, and a class to
+/// address.
+pub(super) fn validate_terms(config: &OrganizerConfig) -> Result<(), OrganizerError> {
+    let Some(terms) = &config.agitation else {
+        return Ok(());
+    };
+    let hex =
+        |cell: u64| H3CellId::try_from(cell).is_ok_and(|cell| cell.resolution() == SITE_RESOLUTION);
+    if !hex(terms.workplace_cell)
+        || !hex(terms.neighbourhood_cell)
+        || terms.agitation_hours == 0
+        || target(config).is_none()
+    {
+        return Err(OrganizerError::InvalidConfig);
+    }
+    Ok(())
+}
+
+/// The opening book of a config with agitation terms: no readiness anywhere.
+pub(super) fn opening_book(config: &OrganizerConfig) -> Option<AgitationBook> {
+    config.agitation.map(|_| AgitationBook::default())
+}
+
+/// Check the book's own rows.
+pub(super) fn validate_book_shape(state: &OrganizerState) -> Result<(), OrganizerError> {
+    let Some(book) = &state.agitation else {
+        return Ok(());
+    };
+    if book.rows.len() > super::contract::MAX_ORGANIZER_ROWS {
+        return Err(OrganizerError::SizeLimit);
+    }
+    if !book.is_canonical() || (state.period == 0 && !book.rows.is_empty()) {
+        return Err(OrganizerError::InvalidState);
+    }
+    Ok(())
+}
+
+/// Check that the state keeps a book exactly when the config has terms, and that every stock is of the
+/// class this campaign addresses.
+pub(super) fn validate_book_pair(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+) -> Result<(), OrganizerError> {
+    match (target(config), &state.agitation) {
+        (None, None) => Ok(()),
+        (Some(target), Some(book)) if book.rows.iter().all(|row| row.target == target) => Ok(()),
+        _ => Err(OrganizerError::InvalidState),
+    }
+}
+
+/// The refusal of an act of agitation: none where the campaign has no terms, and only at a legal site.
+pub(super) fn refusal(
+    config: &OrganizerConfig,
+    choice: OrganizerChoice,
+) -> Option<OrganizerRefusal> {
+    let OrganizerChoice::Agitate { site } = choice else {
+        return None;
+    };
+    match &config.agitation {
+        None => Some(OrganizerRefusal::AgitationUnavailable),
+        Some(terms) if !terms.is_legal_site(site) => Some(OrganizerRefusal::InvalidCommand),
+        Some(_) => None,
+    }
+}
+
+/// One period passes for the campaign's book, if it keeps one.
+pub(super) fn fade(state: &mut OrganizerState) {
+    if let Some(book) = &mut state.agitation {
+        book.fade();
+    }
+}
+
+/// The act of agitation `site` resolved: raise the campaign's readiness there and around it.
+pub(super) fn hold(
+    config: &OrganizerConfig,
+    state: &mut OrganizerState,
+    site: u64,
+) -> Result<(), OrganizerError> {
+    let (Some(target), Some(book)) = (target(config), &mut state.agitation) else {
+        return Err(OrganizerError::InvalidCommitment);
+    };
+    let site = H3CellId::try_from(site).map_err(|_| OrganizerError::InvalidCommitment)?;
+    book.agitate(site, target);
+    Ok(())
 }

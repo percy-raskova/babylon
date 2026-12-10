@@ -360,6 +360,7 @@ fn wayne_config() -> OrganizerConfig {
         })
         .collect();
     OrganizerConfig {
+        agitation: None,
         organization: None,
         strike: None,
         hearing: None,

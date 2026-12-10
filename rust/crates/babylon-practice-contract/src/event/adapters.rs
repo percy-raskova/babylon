@@ -40,6 +40,14 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
                 column: GridCell::COLUMN_POPULATION,
             },
         )),
+        // Agitation projects power at the population (reference section 3.4).
+        OrganizerChoice::Agitate { .. } => Some((
+            PracticeId::Agitate,
+            GridCell {
+                row: GridCell::ROW_PROJECT_POWER,
+                column: GridCell::COLUMN_POPULATION,
+            },
+        )),
         // Collect gathers contributions for aid; the organizer's own intent files it as mutual aid.
         OrganizerChoice::Collect | OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             Some((

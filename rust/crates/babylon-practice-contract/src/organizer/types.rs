@@ -14,6 +14,7 @@ use super::{
 };
 
 use super::collection;
+use super::{AgitationBook, OrganizerAgitationTerms};
 use super::{
     OrganizationBook, OrganizerMeetingNotice, OrganizerMeetingOrder, OrganizerMeetingReceipt,
     OrganizerOrganizationTerms,
@@ -114,6 +115,9 @@ pub struct OrganizerConfig {
     /// a member roster and holds the monthly meeting.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub organization: Option<OrganizerOrganizationTerms>,
+    /// The Designed terms of agitation (PER-56). Present only in a campaign whose organizer may agitate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agitation: Option<OrganizerAgitationTerms>,
     pub inquiry_hours: u64,
     pub contact_hours: u64,
     pub partner_response_hours: u64,
@@ -202,6 +206,10 @@ pub enum OrganizerChoice {
     },
     /// Withdraw the call standing at the workplace (PF10).
     WithdrawStrike,
+    /// Agitate at the hex `site`, an H3 cell index, among the class the campaign addresses (PER-56).
+    Agitate {
+        site: u64,
+    },
 }
 
 /// Exact selected material request, authenticated with its practice kind.
@@ -298,6 +306,8 @@ pub enum OrganizerRefusal {
     StrikeAlreadyCalled,
     /// No call stands to withdraw.
     NoStrikeCalled,
+    /// The campaign has no agitation terms, so the organizer cannot agitate.
+    AgitationUnavailable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -426,6 +436,8 @@ pub enum OrganizerOutcome {
     ReviewContactMade,
     StrikeCalled,
     StrikeWithdrawn,
+    /// The organizer agitated at its site: readiness rose there and at the hexes around it.
+    AgitationHeld,
     NoAuthorizedPractice,
 }
 
@@ -551,6 +563,10 @@ pub struct OrganizerState {
     /// has organization terms (PER-401).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub organization: Option<OrganizationBook>,
+    /// The readiness agitation has raised and later acts have not used, present exactly where the config
+    /// has agitation terms (PER-56).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agitation: Option<AgitationBook>,
 }
 
 /// Exact evidence produced by one resolved organizer period.

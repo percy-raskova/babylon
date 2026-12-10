@@ -16,6 +16,7 @@ use babylon_persistence::economic_catalog::{
 };
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::OrganizerAllocation;
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::{
     CityPdCaseSource, CityPdConfig, CityPdDecision, CityPdOutcome, OrganizerChoice,
     OrganizerCommand, OrganizerConfig, PublicVenueRecordKind,
@@ -34,6 +35,7 @@ mod city_pd_acceptance;
 
 fn opening_command(config: &OrganizerConfig, choice: OrganizerChoice) -> OrganizerCommand {
     OrganizerCommand {
+        meeting: OrganizerMeetingOrder::default(),
         allocation: OrganizerAllocation::None,
         campaign_id: config.campaign_id,
         actor_id: config.controlled_actor_id,

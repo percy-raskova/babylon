@@ -812,6 +812,7 @@ fn organizer_for(
         permits_maintenance_report: false,
     };
     let config = OrganizerConfig {
+        organization: None,
         strike: None,
         hearing: None,
         review: Some(OrganizerReviewConfig {

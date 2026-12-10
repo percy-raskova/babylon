@@ -577,6 +577,7 @@ impl OrganizerClient {
             OrganizerAllocation::None
         };
         Some(OrganizerCommand {
+            meeting: super::meeting::order(self, view),
             allocation,
             campaign_id: *session.campaign.as_uuid().as_bytes(),
             actor_id: view.actor_id,

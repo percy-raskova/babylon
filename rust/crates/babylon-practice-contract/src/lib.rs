@@ -6,9 +6,13 @@ mod budget;
 mod codec;
 mod county_review;
 mod detention;
+mod doctrine_tree;
 mod event;
 mod intent;
 mod ordered_action;
+mod organization_meeting;
+mod organization_membership;
+mod organization_roster;
 mod organizer;
 mod resource;
 #[allow(
@@ -30,9 +34,13 @@ pub use budget::{
 pub use codec::{budget_delta_digest, decode_budget_delta, encode_budget_delta};
 pub use county_review::*;
 pub use detention::*;
+pub use doctrine_tree::*;
 pub use event::*;
 pub use intent::*;
 pub use ordered_action::*;
+pub use organization_meeting::*;
+pub use organization_membership::*;
+pub use organization_roster::*;
 pub use organizer::*;
 pub use resource::*;
 pub use schema::*;

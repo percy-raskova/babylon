@@ -17,6 +17,8 @@ use super::installation_decision;
 use super::maintenance_receipt;
 use super::monetary_receipt;
 use super::opening_receipt;
+use super::organization_meeting;
+use super::organization_meeting::OrganizationPeriod;
 use super::organizer_collection;
 use super::organizer_support;
 use super::organizer_time;
@@ -45,6 +47,7 @@ use babylon_practice_contract::CityPdCaseSource;
 use babylon_practice_contract::OrganizerPartnerFacts;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::PublicVenueRecordKind;
+use babylon_practice_contract::ResolvedOrganizerPeriod;
 use babylon_practice_contract::{CountyReviewState, SessionOutcome};
 use std::collections::BTreeSet;
 
@@ -1027,6 +1030,12 @@ impl MaterialWorldRegister {
             .as_ref()
             .map(|register| PayFightRegister::try_new(register.book().clone(), None))
             .transpose()?;
+        let organization_household_pay = match self.organizer_config() {
+            Some(config) if config.organization.is_some() => {
+                organization_meeting::household_pay(&transition.member_labor_use)?
+            }
+            _ => Vec::new(),
+        };
         let register = Self::from_candidate(catalog, transition.state, portfolios, carried)?;
         Ok(PreparedMaterialWorld {
             pay_fight_receipts,
@@ -1043,6 +1052,7 @@ impl MaterialWorldRegister {
             public_venue_opening: self.public_venue.clone(),
             agency_attendance,
             venue_sources: venue_sources.to_vec(),
+            organization_household_pay,
         })
     }
 }
@@ -1174,6 +1184,9 @@ pub struct PreparedMaterialWorld {
     public_venue_opening: Option<PublicVenueHistory>,
     agency_attendance: Vec<AgencyObservationFundingReceipt>,
     venue_sources: Vec<AdmittedPublicVenueSource>,
+    /// The wages each household's members accrued in the period, where the organizer keeps an organization
+    /// book; a membership decision weighs them against dues (PER-401).
+    organization_household_pay: Vec<(FinalDemandPrincipalId, i128)>,
 }
 
 impl PreparedMaterialWorld {
@@ -1200,6 +1213,26 @@ impl PreparedMaterialWorld {
         config: &OrganizerConfig,
     ) -> Result<OrganizerPeriodTimeResources, MaterialWorldError> {
         organizer_time::resources(&self.register.state, config, self.register.completed_tick)
+    }
+
+    /// Resolve the organization's meeting, memberships, invitations and liberal acts of this period from the
+    /// candidate's closed receipts, after the period's practice resolved (PER-401). A campaign that keeps no
+    /// organization book is returned unchanged.
+    ///
+    /// # Errors
+    /// `Organizer` for a refusal of the organization's period; the household time book's bindings.
+    pub(crate) fn resolve_organization_meeting(
+        &self,
+        inputs: &OrganizationPeriod<'_>,
+        resolved: ResolvedOrganizerPeriod,
+    ) -> Result<ResolvedOrganizerPeriod, MaterialWorldError> {
+        organization_meeting::resolve(
+            &self.register.state,
+            self.register.completed_tick,
+            &self.organization_household_pay,
+            inputs,
+            resolved,
+        )
     }
 
     pub(crate) fn set_organizer_with_household_time(

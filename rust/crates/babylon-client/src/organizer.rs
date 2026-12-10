@@ -18,6 +18,7 @@ pub(crate) mod interface_tour;
 
 mod evidence;
 mod hearing;
+mod meeting;
 pub(crate) mod navigation;
 
 mod partner_copy;
@@ -119,6 +120,7 @@ pub(crate) mod tests {
         assert!(session.installed(&session.context()));
         session.organizer_enabled = true;
         let view = OrganizerView {
+            meeting: None,
             period: 3,
             actor_id: 90,
             authority_id: [1; 16],

@@ -41,6 +41,7 @@ mod mechanized_tests;
 
 mod monetary_receipt;
 
+pub(crate) mod organization_meeting;
 pub(crate) mod organizer_collection;
 
 mod organizer_reports;

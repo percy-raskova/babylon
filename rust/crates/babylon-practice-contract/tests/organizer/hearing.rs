@@ -17,7 +17,7 @@ const PARTNER: u64 = 105;
 const CLAIMANT_CONTRIBUTOR: u64 = 206;
 const PARTNER_CONTRIBUTOR: u64 = 204;
 
-fn config(
+pub(super) fn config(
     claimant_mandate: OrganizerHearingMandate,
     partner_mandate: OrganizerHearingMandate,
 ) -> OrganizerConfig {

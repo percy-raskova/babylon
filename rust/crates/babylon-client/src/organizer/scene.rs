@@ -261,6 +261,7 @@ mod tests {
 
     fn view() -> OrganizerView {
         OrganizerView {
+            meeting: None,
             period: 0,
             actor_id: 1,
             authority_id: [1; 16],

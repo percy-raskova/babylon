@@ -136,6 +136,8 @@ pub enum OrganizerInspector {
     Practices,
     /// The hearing.
     Hearing,
+    /// The organization's next meeting: its agenda and the answer to each item.
+    Meeting,
     /// The county's ledger.
     CountyLedger,
     /// The county's roster.

@@ -73,9 +73,10 @@ fn shared_household_time(client: &OrganizerClient, period: u64) -> Option<(u64, 
     budget.map(|(_, _, period, hours)| (period, hours))
 }
 
-/// Every practice the workspace offers. The call of a stoppage asks one step of pay, as a union asks (ADR323 call
-/// 11); the contract admits up to `ORGANIZER_MAX_ASKED_STEPS`.
-pub(super) const ALL_PRACTICES: [OrganizerChoice; 11] = [
+/// Every practice the workspace offers. The player chooses how much a call of a stoppage asks (the Director's
+/// ruling of 2026-12-09) among three cards: one step of pay, as a union asks (ADR323 call 11), four steps, and
+/// the most the contract admits, `ORGANIZER_MAX_ASKED_STEPS`.
+pub(super) const ALL_PRACTICES: [OrganizerChoice; 13] = [
     OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost),
     OrganizerChoice::Inquiry(OrganizerInquiry::MaintenanceReceived),
     OrganizerChoice::Reinforce,
@@ -86,6 +87,10 @@ pub(super) const ALL_PRACTICES: [OrganizerChoice; 11] = [
     OrganizerChoice::PauseStanding,
     OrganizerChoice::ResumeStanding,
     OrganizerChoice::CallStrike { asked_steps: 1 },
+    OrganizerChoice::CallStrike { asked_steps: 4 },
+    OrganizerChoice::CallStrike {
+        asked_steps: babylon_practice_contract::ORGANIZER_MAX_ASKED_STEPS,
+    },
     OrganizerChoice::WithdrawStrike,
 ];
 
@@ -1472,5 +1477,40 @@ mod tests {
         );
         assert_eq!(shown(&client, withdraw), ChoiceAvailability::Reviewable);
         assert!(client.choice_available(withdraw) && !client.choice_available(call));
+    }
+
+    /// The Director's ruling of 2026-12-09: the player chooses how much to ask, up to the designed most. The
+    /// workspace offers a union's one step, a middle ask and the most, each as a card of its own.
+    #[test]
+    fn the_workspace_offers_one_step_a_middle_ask_and_the_most() {
+        let asks: Vec<u16> = ALL_PRACTICES
+            .iter()
+            .filter_map(|choice| match choice {
+                OrganizerChoice::CallStrike { asked_steps } => Some(*asked_steps),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            asks,
+            [1, 4, babylon_practice_contract::ORGANIZER_MAX_ASKED_STEPS]
+        );
+        let (mut client, session) = super::super::tests::ready();
+        view_mut(&mut client).strike = Some(OrganizerStrikeNotice {
+            call: None,
+            pay: None,
+        });
+        for steps in asks {
+            assert_eq!(
+                practice(
+                    &client,
+                    client.view.as_ref().expect("the view"),
+                    &session,
+                    OrganizerChoice::CallStrike { asked_steps: steps },
+                )
+                .availability,
+                ChoiceAvailability::Reviewable,
+                "a call asking {steps} steps is open where no call stands"
+            );
+        }
     }
 }

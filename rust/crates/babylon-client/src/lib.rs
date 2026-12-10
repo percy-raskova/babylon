@@ -49,6 +49,7 @@ pub mod wiki;
 
 pub mod campaign_browser;
 pub(crate) mod class_graph;
+pub mod class_layout;
 pub mod classes;
 pub mod observer_audio;
 pub mod observer_history;

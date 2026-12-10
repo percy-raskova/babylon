@@ -814,6 +814,7 @@ fn a_receipt_naming_an_order_the_period_does_not_hold_is_refused() {
         causal_events::material_period_events(
             session.material(),
             candidate.material().register(),
+            None,
             None
         )
         .map(|events| events.events().len()),

@@ -24,6 +24,8 @@
 )]
 
 pub mod causal_events;
+#[cfg(test)]
+mod causal_events_tests;
 pub mod choice_receipt;
 pub mod class_reading;
 pub mod class_wage_hours;

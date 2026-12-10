@@ -6,10 +6,10 @@
 
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    DistributionReceipt, GaveWay, MaterialCircuitState, MaterialCircuitTransition,
-    MemberLaborUseReceipt, OrderReceipt, PayFightBook, PayFightReading, PayFightWeighings,
-    PeriodOrders, RateOrder, SiteId, StaffingMemberId, StrikeCall, UnitId, WithheldOrder,
-    WithheldReceipt,
+    DistributionReceipt, GaveWay, HouseholdDecision, MaterialCircuitState,
+    MaterialCircuitTransition, MemberLaborUseReceipt, OrderReceipt, PayFightBook, PayFightReading,
+    PayFightWeighings, PeriodOrders, RateOrder, SiteId, StaffingMemberId, StrikeCall, UnitId,
+    WithheldOrder, WithheldReceipt,
 };
 use babylon_practice_contract::{OrganizerConfig, OrganizerState};
 
@@ -60,6 +60,28 @@ impl PayFightRegister {
     }
 }
 
+/// What the weighings of one close decided, for the period's events (ADR340). None of it is kept in the register:
+/// the register keeps the book and the orders these wrote.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PayFightOutcomes {
+    /// Each employer that gave way (PF7), in workplace order.
+    pub gave_way: Vec<GaveWay>,
+    /// Each household's decision for the next period (PF5), in workplace and household order.
+    pub decisions: Vec<HouseholdDecision>,
+    /// The period the organization put the call the close weighed, where one stood.
+    pub called_period: Option<u64>,
+    /// The call the close ended because its employer gave way (PF11).
+    pub ended: Option<StrikeCall>,
+}
+
+impl PayFightOutcomes {
+    /// Whether the close decided nothing.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.gave_way.is_empty() && self.decisions.is_empty() && self.ended.is_none()
+    }
+}
+
 /// The receipts of a close the weighings read, kept from the transition only where the opening weighs the fight.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct PayFightReceipts {
@@ -100,32 +122,32 @@ pub fn strike_calls(config: &OrganizerConfig, state: &OrganizerState) -> Vec<Str
 }
 
 /// End the organization's call where its employer gave way at this close (PF11): what was asked is won, and a call
-/// still standing would put a new ask on the new rate. Returns whether the call ended.
+/// still standing would put a new ask on the new rate. Returns the call it ended.
 pub(super) fn end_won_call(
     config: &OrganizerConfig,
     state: &mut OrganizerState,
     gave_way: &[GaveWay],
-) -> bool {
-    let won = strike_calls(config, state).iter().any(|call| {
+) -> Option<StrikeCall> {
+    let won = strike_calls(config, state).into_iter().find(|call| {
         gave_way
             .iter()
             .any(|row| (row.site_id, row.unit_id) == (call.site_id, call.unit_id))
     });
-    if won {
+    if won.is_some() {
         state.strike_call = None;
     }
     won
 }
 
-/// The weighings of one close (PF7, then PF5) from the section as the period opened: the section after them and
-/// each employer that gave way.
+/// The weighings of one close (PF7, then PF5) from the section as the period opened: the section after them,
+/// each employer that gave way and each household's decision.
 pub(super) fn weigh(
     opening: &PayFightRegister,
     closed_period: u64,
     state: &MaterialCircuitState,
     receipts: &PayFightReceipts,
     calls: &[StrikeCall],
-) -> Result<(PayFightRegister, Vec<GaveWay>), MaterialWorldError> {
+) -> Result<(PayFightRegister, PayFightOutcomes), MaterialWorldError> {
     let reading = PayFightReading {
         period: closed_period,
         state,
@@ -142,7 +164,12 @@ pub(super) fn weigh(
     .map_err(MaterialWorldError::PayFight)?;
     Ok((
         PayFightRegister::try_new(weighed.book, weighed.orders)?,
-        weighed.gave_way,
+        PayFightOutcomes {
+            gave_way: weighed.gave_way,
+            decisions: weighed.decisions,
+            called_period: None,
+            ended: None,
+        },
     ))
 }
 

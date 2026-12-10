@@ -296,9 +296,62 @@ fn the_organizer_adapter_files_each_choice_in_its_event_cell() {
             Some((PracticeId::Strike, power_other)),
         ),
         (OrganizerChoice::WithdrawStrike, None),
+        (
+            OrganizerChoice::Agitate {
+                site: AGITATION_SITE,
+            },
+            Some((PracticeId::Agitate, power_population)),
+        ),
     ];
     for (choice, filed) in cases {
         assert_organizer_choice_filed(choice, filed);
+    }
+}
+
+/// A resolution-7 H3 cell index: where the fixture's agitation happens.
+const AGITATION_SITE: u64 = 0x0872_8308_28ff_ffff;
+
+#[test]
+fn an_act_of_agitation_happens_at_its_hex_and_costs_hours_and_no_money() {
+    let mut receipt = organizer_receipt(OrganizerChoice::Agitate {
+        site: AGITATION_SITE,
+    });
+    receipt.outcome = OrganizerOutcome::AgitationHeld;
+    let events = practice_contract::organizer_receipt_events(&receipt, [7; 32], 2)
+        .expect("an organizer receipt maps to events");
+    assert_eq!(
+        events.act.site,
+        Some(AGITATION_SITE),
+        "the hex is where the act happens"
+    );
+    assert_eq!(
+        events.act.target, None,
+        "the hex is not what the act aims at, and the receipt carries no target"
+    );
+    assert_eq!(
+        (events.act.cost.hours, events.act.cost.money_micros),
+        (3, 0),
+        "agitation costs organizer hours and no money"
+    );
+    let outcome = events.outcome.expect("the act has an outcome");
+    assert_eq!(outcome.site, None, "the act, not its outcome, has a site");
+    assert_eq!(outcome.writes, ["organizer/AgitationHeld"]);
+    let mut log = EventLog::new();
+    log.append(events.act).expect("the act is valid");
+    log.append(outcome).expect("the outcome follows its act");
+}
+
+#[test]
+fn an_organizer_act_that_names_no_hex_has_no_site() {
+    for choice in [
+        OrganizerChoice::Reinforce,
+        OrganizerChoice::CallStrike { asked_steps: 2 },
+        OrganizerChoice::Hold,
+    ] {
+        let events =
+            practice_contract::organizer_receipt_events(&organizer_receipt(choice), [7; 32], 2)
+                .expect("an organizer receipt maps to events");
+        assert_eq!(events.act.site, None, "{choice:?} names no hex");
     }
 }
 

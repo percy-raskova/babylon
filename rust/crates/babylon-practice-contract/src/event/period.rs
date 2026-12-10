@@ -57,6 +57,9 @@ impl From<EventError> for PeriodEventsError {
 /// What record a decision body is. Each kind has one stored word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DecisionKind {
+    /// A household's decision on its invitation to an organization or on its
+    /// membership, as the meeting receipt's `OrganizerMembershipRow`.
+    OrganizationMembership,
     /// An organizer command the engine accepted, as its `OrganizerCommitment`.
     OrganizerCommitment,
     /// An organizer receipt of standing work that no command of the period
@@ -66,12 +69,17 @@ pub enum DecisionKind {
 
 impl DecisionKind {
     /// Every kind, in stored-word order.
-    pub const ALL: [Self; 2] = [Self::OrganizerCommitment, Self::OrganizerStandingWork];
+    pub const ALL: [Self; 3] = [
+        Self::OrganizationMembership,
+        Self::OrganizerCommitment,
+        Self::OrganizerStandingWork,
+    ];
 
     /// The kind's stored word.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::OrganizationMembership => "organization_membership",
             Self::OrganizerCommitment => "organizer_commitment",
             Self::OrganizerStandingWork => "organizer_standing_work",
         }
@@ -127,6 +135,9 @@ impl EventDecision {
 
 /// One period's events in append order, checked by [`EventLog::append`], and
 /// the bodies of the decisions their causes name, ordered by digest.
+///
+/// A cause may name an event of an earlier period, such as the liberal act a
+/// meeting answers one period later; [`PeriodEvents::try_new_after`] admits it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeriodEvents {
     period: u64,
@@ -156,9 +167,27 @@ impl PeriodEvents {
     pub fn try_new(
         period: u64,
         events: Vec<CausalEvent>,
+        decisions: Vec<EventDecision>,
+    ) -> Result<Self, PeriodEventsError> {
+        Self::try_new_after(period, &[], events, decisions)
+    }
+
+    /// Check one period's events and decision bodies, where an event may also
+    /// name as a cause one of `earlier`, the identities of events earlier
+    /// periods recorded. The record does not keep `earlier`.
+    ///
+    /// # Errors
+    ///
+    /// As [`PeriodEvents::try_new`]; a cause that is neither an earlier event
+    /// of the period nor one of `earlier` is refused as
+    /// [`EventError::UnknownCause`].
+    pub fn try_new_after(
+        period: u64,
+        earlier: &[EventId],
+        events: Vec<CausalEvent>,
         mut decisions: Vec<EventDecision>,
     ) -> Result<Self, PeriodEventsError> {
-        let mut log = EventLog::new();
+        let mut log = EventLog::after(earlier.iter().copied());
         let mut named = BTreeSet::new();
         for event in &events {
             if event.period != period {

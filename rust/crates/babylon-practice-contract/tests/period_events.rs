@@ -177,6 +177,11 @@ fn decision_kinds_have_one_stored_word_each() {
         );
     }
     assert_eq!(
+        DecisionKind::OrganizationMembership.as_str(),
+        "organization_membership",
+        "a household's membership decision has its own word"
+    );
+    assert_eq!(
         "detention".parse::<DecisionKind>(),
         Err(PeriodEventsError::UnknownDecisionKind),
         "an unknown word is refused"
@@ -198,4 +203,28 @@ fn a_decision_body_is_the_json_of_its_record() {
     )
     .expect("a plain record serializes");
     assert_eq!(decision, order_body(), "the body is the record's JSON");
+}
+
+#[test]
+fn a_period_names_an_event_of_an_earlier_period_only_when_the_record_is_told_of_it() {
+    let earlier = act(4, 0).event_id();
+    let later = outcome(earlier, 5, 0);
+    assert_eq!(
+        PeriodEvents::try_new(5, vec![later.clone()], vec![]),
+        Err(PeriodEventsError::Event(EventError::UnknownCause(earlier))),
+        "a period checked on its own knows no earlier event"
+    );
+    let record = PeriodEvents::try_new_after(5, &[earlier], vec![later.clone()], vec![])
+        .expect("the earlier period's event is a known cause");
+    assert_eq!(
+        record.events(),
+        [later],
+        "the earlier event is not stored again"
+    );
+    let unknown = EventId([8; 32]);
+    assert_eq!(
+        PeriodEvents::try_new_after(5, &[earlier], vec![outcome(unknown, 5, 0)], vec![]),
+        Err(PeriodEventsError::Event(EventError::UnknownCause(unknown))),
+        "any other cause is still refused"
+    );
 }

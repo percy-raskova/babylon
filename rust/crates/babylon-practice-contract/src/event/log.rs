@@ -67,6 +67,17 @@ impl EventLog {
         }
     }
 
+    /// An empty record that continues after `earlier`, the identities of events
+    /// earlier periods recorded. An appended event may name them as causes;
+    /// [`EventLog::events`] and [`EventLog::len`] do not hold them.
+    #[must_use]
+    pub fn after(earlier: impl IntoIterator<Item = EventId>) -> Self {
+        Self {
+            events: Vec::new(),
+            ids: earlier.into_iter().collect(),
+        }
+    }
+
     /// Check one event against the record and append it.
     ///
     /// # Errors
@@ -103,7 +114,8 @@ impl EventLog {
         &self.events
     }
 
-    /// Whether the record holds the event.
+    /// Whether the record holds the event or was told of it as an earlier
+    /// period's.
     #[must_use]
     pub fn contains(&self, id: EventId) -> bool {
         self.ids.contains(&id)

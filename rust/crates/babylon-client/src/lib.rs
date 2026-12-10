@@ -30,6 +30,7 @@ pub(crate) mod observer_progress;
 pub(crate) mod observer_title;
 pub mod observer_ui;
 pub(crate) mod observer_warning;
+pub(crate) mod orbit;
 pub mod organizer;
 pub mod palette;
 pub(crate) mod pause_menu;

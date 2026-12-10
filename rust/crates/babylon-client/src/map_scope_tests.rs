@@ -242,7 +242,7 @@ fn organizer_camera_frames_admitted_wayne_and_restores_map_orbit() {
         world.resource::<MapGeometry>(),
     )
     .expect("Wayne is admitted");
-    assert_eq!(world.resource::<MapOrbit>().target, target);
+    assert_eq!(world.resource::<MapOrbit>().rig.target, target);
     let camera_active = {
         let world = app.world_mut();
         let mut cameras = world.query_filtered::<&Camera, With<ObserverMapCamera>>();
@@ -256,22 +256,22 @@ fn organizer_camera_frames_admitted_wayne_and_restores_map_orbit() {
     app.update();
     let overview = app.world().resource::<MapOrbit>().clone();
     assert_ne!(
-        overview.target, target,
+        overview.rig.target, target,
         "overview includes the remote county"
     );
     app.world_mut()
         .trigger(super::FrameOrganizerCounties(vec![cook]));
     app.update();
     let remote = app.world().resource::<MapOrbit>().clone();
-    assert_ne!(remote.target, overview.target);
+    assert_ne!(remote.rig.target, overview.rig.target);
     assert!(
         remote.organizer_extent.expect("one county").x
             < overview.organizer_extent.expect("two counties").x
     );
     app.update();
     assert_eq!(
-        app.world().resource::<MapOrbit>().target,
-        remote.target,
+        app.world().resource::<MapOrbit>().rig.target,
+        remote.rig.target,
         "ordinary repaint keeps Cook in view"
     );
     support::show(&mut app, Place::entering(Workspace::Map));

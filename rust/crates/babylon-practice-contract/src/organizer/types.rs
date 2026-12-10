@@ -142,8 +142,9 @@ pub struct OrganizerStrikeTerms {
     pub unit_id: [u8; 32],
 }
 
-/// Designed (PF10, call 11): the most steps of pay the organization may ask with one call. A union asks for one.
-pub const ORGANIZER_MAX_ASKED_STEPS: u16 = 3;
+/// Designed (PF10, call 11; the Director's ruling of 2026-12-09): the most steps of pay the organization may ask
+/// with one call. Eight steps are 20% at the national 250 basis points a step. A union asks for one.
+pub const ORGANIZER_MAX_ASKED_STEPS: u16 = 8;
 
 /// The organization's own record of a call standing at its workplace (PF10): what is asked, in steps of pay, and
 /// the period the call was put. The call itself carries no figure (ADR234).

@@ -150,7 +150,10 @@ fn a_call_without_the_hours_is_insufficient_time_and_puts_nothing() {
 #[test]
 fn the_steps_asked_run_from_one_to_the_designed_most() {
     let (config, state) = at_period(3);
-    assert_eq!(ORGANIZER_MAX_ASKED_STEPS, 3);
+    assert_eq!(
+        ORGANIZER_MAX_ASKED_STEPS, 8,
+        "the Director's ruling of 2026-12-09: up to eight steps, 20% at 250 basis points a step"
+    );
     for steps in 1..=ORGANIZER_MAX_ASKED_STEPS {
         assert_eq!(refusal(&config, &state, call(steps)), None);
     }

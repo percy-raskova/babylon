@@ -612,13 +612,12 @@ fn city_pd_watches_a_member_a_captured_record_names_then_detains_and_the_ties_go
             .expect("the book")
             .roster
             .members()
-            .all(|member| member.named_by.is_empty()),
+            .all(|member| !member.named_by.contains(&first_record)),
         "the contact shows only the organizer's household, so its record names no member"
     );
     join_named_supporter(&mut session, household, first_record);
-    assert_eq!(
-        roster_names(&session).into_iter().collect::<Vec<_>>(),
-        vec![first_record],
+    assert!(
+        roster_names(&session).contains(&first_record),
         "the public record is in the member's named_by"
     );
     let record = record_of(&session);

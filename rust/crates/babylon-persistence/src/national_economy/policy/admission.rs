@@ -30,7 +30,7 @@ use crate::national_economy::companies::{
 };
 use babylon_kernel::content_digest;
 use babylon_material_circuit::{
-    CommodityKind, HouseholdNeedBasis, PayFightWeighings, ServiceStage, UnitId,
+    CommodityKind, HouseholdNeedBasis, PayFightWeighings, ServiceStage, UnitId, MEMBER_DUES_BPS,
 };
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -509,14 +509,16 @@ impl From<RawCredit> for GameCreditPolicy {
 }
 
 /// The `[economy_adjustment]` table as written (PER-371): the one campaign setting of the adjusted economy, and
-/// the experiment switches of mechanization on reinvestment (PER-388), absent in the shipped game, and of the pay
-/// fight's weighings (ADR323), which the shipped game writes true (the Director's ruling of 2026-12-08).
+/// the experiment switches of mechanization on reinvestment (PER-388), absent in the shipped game, of the pay
+/// fight's weighings (ADR323), which the shipped game writes true (the Director's ruling of 2026-12-08), and of
+/// members' dues (ADR323 PF3), which the shipped game writes true (the Director's ruling of 2026-12-10).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct RawEconomyAdjustment {
     enabled: bool,
     mechanize_on_reinvest: Option<bool>,
     pay_fight_weighings: Option<bool>,
+    member_dues: Option<bool>,
 }
 
 /// The pay fight's weighings: `On` exactly where the table writes the switch true.
@@ -526,6 +528,14 @@ fn pay_fight_weighings(raw: Option<&RawEconomyAdjustment>) -> PayFightWeighings 
     } else {
         PayFightWeighings::Off
     }
+}
+
+/// Members' dues: the Designed share of pay, exactly where the table writes both the weighings' switch and the
+/// dues' switch true. The weighings write the dues among a period's orders, so a world that does not weigh takes
+/// none.
+fn member_dues_bps(raw: Option<&RawEconomyAdjustment>) -> Option<u16> {
+    raw.filter(|table| table.pay_fight_weighings == Some(true) && table.member_dues == Some(true))
+        .map(|_| MEMBER_DUES_BPS)
 }
 
 /// Whether the adjusted economy is asked for: the table is admitted under schema 8 only.
@@ -693,9 +703,8 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
     let source_digest = content_digest::sha256_of(source.as_bytes());
     let grain_identity_policy_digest =
         grain_identity_digest(raw.companies.as_ref(), source_digest)?;
-    let companies = companies(raw.companies, raw.schema_version)?;
     Ok(NationalGamePolicy {
-        companies,
+        companies: companies(raw.companies, raw.schema_version)?,
         grain,
         source_digest,
         grain_identity_policy_digest,
@@ -749,6 +758,7 @@ pub(super) fn parse(source: &str) -> Result<NationalGamePolicy, Error> {
         economy_adjustment: economy_adjustment(raw.economy_adjustment.as_ref(), trades)?,
         mechanization: mechanization(raw.mechanization.take(), raw.economy_adjustment.as_ref())?,
         pay_fight_weighings: pay_fight_weighings(raw.economy_adjustment.as_ref()),
+        member_dues_bps: member_dues_bps(raw.economy_adjustment.as_ref()),
         map_basis: keys.map_basis,
         counterparts,
         dependency,

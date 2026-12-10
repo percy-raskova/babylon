@@ -672,15 +672,16 @@ opening_records_receipts:
 order_receipts:
   version: 24
   activation: The close had the orders of its period (ADR323) and the world writes format 23. A period without
-    orders writes its earlier format, byte for byte. Only hours withheld, rates set and payments from a fund are
-    carried; a close with any other kind of order is refused.
+    orders writes its earlier format, byte for byte. Only hours withheld, rates set, payments from a fund and
+    shares of wages are carried; a close with any other kind of order is refused.
   domain: "babylon.material-tick-receipts.v24\0"
-  family_count: 49
-  layout: The 46 families of format 23 in their order and widths, followed by the three families below.
+  family_count: 50
+  layout: The 46 families of format 23 in their order and widths, followed by the four families below.
   families:
     - {tag: 47, name: withheld, width: 112, maximum_rows: 131072}
     - {tag: 48, name: rates, width: 100, maximum_rows: 65536}
     - {tag: 49, name: fund_payments, width: 84, maximum_rows: 65536}
+    - {tag: 50, name: wage_shares, width: 102, maximum_rows: 65536}
   withheld:
     row: Member 32, workplace 32, payee 32, the member's hours on the rolls u64, the hours withheld u64. The
       period is the register's. Rows are in member order, no member twice, and no more withheld than on the
@@ -697,8 +698,16 @@ order_receipts:
       is positive.
     join: The transfer at the row's index among the period's money transfers is mutual aid that took the amount
       from the organization's cash and gave it to the household's.
-  maximum_complete_bytes: 1028325874
-  maximum_complete_basis: The format 22 maximum less 400 bytes, as format 23 gives up the room of its new
+  wage_shares:
+    row: Household 32, organization 32, the share in basis points u16, the household's wages of the period net
+      of its wage tax i128 micro-units, the amount taken i128 micro-units, the index of its transfer u32 (PF3,
+      dues). The period is the register's. Rows are in household and organization order, no pair twice. The
+      share is 1 to 10000, the amount is not below nothing and not above the wages, and the index is 4294967295
+      exactly where the amount is nothing and no transfer was made.
+    join: Where an amount was taken, the transfer at the row's index among the period's money transfers is
+      mutual aid that took the amount from the household's cash and gave it to the organization's.
+  maximum_complete_bytes: 1028325824
+  maximum_complete_basis: The format 22 maximum less 450 bytes, as format 23 gives up the room of its new
     families' longer stored headers.
   maximum_stored_bytes: 1028328628
 persistence:

@@ -7,9 +7,10 @@ use babylon_circuit_worlds::{ids, Kind, Place, Workplace};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     self as engine, AccountId, CircuitAccounting, Employer, FundPaymentReceipt, HistoricalCostBook,
-    MaterialCircuitState, MonetaryBook, MoneyLocation, OrderReceipt, OrganizationAccountId,
-    PayFightBook, PayFightError, PayFightReading, PayFightWeighings, PeriodOrders, Stoppage,
-    StrikeCall, StrikeFund, UnitId, Weighed, WithheldReceipt,
+    MaterialCircuitState, MemberDues, MonetaryBook, MoneyLocation, OrderReceipt,
+    OrganizationAccountId, PayFightBook, PayFightError, PayFightReading, PayFightWeighings,
+    PeriodOrders, Stoppage, StrikeCall, StrikeFund, UnitId, WageShareOrder, Weighed,
+    WithheldReceipt, MEMBER_DUES_BPS,
 };
 use std::collections::BTreeSet;
 
@@ -50,7 +51,7 @@ fn fund_payments_of(closed: &Closed) -> Vec<FundPaymentReceipt> {
         .collect()
 }
 
-/// The weighings of a close; each of `funds` pays where its call is among `calls`.
+/// The weighings of a close with no dues; each of `funds` pays where its call is among `calls`.
 fn weigh(
     book: &PayFightBook,
     switch: PayFightWeighings,
@@ -58,12 +59,24 @@ fn weigh(
     calls: &[StrikeCall],
     funds: &[StrikeFund],
 ) -> Weighed {
+    weigh_with_dues(book, switch, closed, calls, funds, &[])
+}
+
+/// The weighings of a close; each of `funds` pays where its call is among `calls`, and each of `dues` is taken.
+fn weigh_with_dues(
+    book: &PayFightBook,
+    switch: PayFightWeighings,
+    closed: &Closed,
+    calls: &[StrikeCall],
+    funds: &[StrikeFund],
+    dues: &[MemberDues],
+) -> Weighed {
     let withheld = withheld_of(closed);
     let fund_payments = fund_payments_of(closed);
     let reading = PayFightReading {
         period: closed.transition.state.period - 1,
         state: &closed.transition.state,
-        distributions: &closed.transition.distributions,
+        income: &closed.transition.income,
         member_labor_use: &closed.transition.member_labor_use,
         withheld: &withheld,
         fund_payments: &fund_payments,
@@ -77,7 +90,7 @@ fn weigh(
         })
         .cloned()
         .collect();
-    engine::weigh_pay_fight(book, switch, &reading, calls, &standing).expect("the weighings")
+    engine::weigh_pay_fight(book, switch, &reading, calls, &standing, dues).expect("the weighings")
 }
 
 /// The fund of the tests' one organization for a call at `workplace`, whose own people are its members.
@@ -273,8 +286,8 @@ fn with_the_switch_off_every_close_keeps_its_bytes() {
 
 #[test]
 fn the_people_stop_and_the_employer_gives_way_once_the_stoppage_costs_it_a_year_of_the_ask() {
-    // The shop pays its owners about $3,100 a period and its own people $400: a period out costs the owners more
-    // than a period of a $10 rise on its 40 hours, so they give way within a year. Its people have savings.
+    // The shop makes about $3,900 a period once its people spend their savings there, and pays them $400: a period
+    // out costs its owners more than a period of a $10 rise on its 40 hours, so they give way within a year.
     let steps = run(
         with_savings(SHOP_A, 100_000),
         PayFightWeighings::On,
@@ -317,11 +330,7 @@ fn the_people_stop_and_the_employer_gives_way_once_the_stoppage_costs_it_a_year_
         let count = before
             .weighed
             .book
-            .employer_count(
-                Employer::Owners(SHOP_A.site_id()),
-                SHOP_A.site_id(),
-                gave as u64,
-            )
+            .employer_count(SHOP_A.site_id(), gave as u64)
             .expect("a count");
         assert!(
             count <= gave_way.year_of_ask,
@@ -348,9 +357,11 @@ fn the_people_stop_and_the_employer_gives_way_once_the_stoppage_costs_it_a_year_
 }
 
 #[test]
-fn owners_paid_nothing_never_give_way_and_the_people_go_back_when_it_is_no_longer_worth_it() {
-    // The farm's owners are paid nothing once its people have savings to spend at the shop: a stoppage costs them
-    // nothing, so they never give way; its people stay out until what it has cost them passes a year of the ask.
+fn owners_who_lose_less_than_a_year_of_the_ask_never_give_way_and_the_people_go_back() {
+    // The farm's own profit over the twelve periods before the call averages a loss of $23. A stoppage stops no
+    // profit; it costs the owners the inputs that go unused, $1,062 over the first three periods out and nothing
+    // after. That is under a year of the ask ($5,200), so they never give way; the farm's people stay out until
+    // what it has cost them passes a year of the ask.
     let steps = run(
         with_savings(FARM_A, 100_000),
         PayFightWeighings::On,
@@ -364,6 +375,11 @@ fn owners_paid_nothing_never_give_way_and_the_people_go_back_when_it_is_no_longe
         },
     );
     assert!(steps.iter().all(|step| step.weighed.gave_way.is_empty()));
+    assert_eq!(
+        steps[14].weighed.book.employer_count(FARM_A.site_id(), 15),
+        Ok(Currency::from_micro_units(1_062_406_129)),
+        "three periods out cost the owners the farm's own loss, less the loss it made at work"
+    );
     let decisions: Vec<Option<Stoppage>> = steps
         .iter()
         .map(|step| own_decision(step, FARM_A))
@@ -417,12 +433,13 @@ const NATIONAL_STEPS: u16 = 3;
 
 #[test]
 fn strike_pay_keeps_the_members_out_until_the_fund_runs_out_and_every_dollar_is_a_payment() {
-    // The farm pays its owners $96 a period: three struck periods cost them $288, under a year of the ask ($390),
-    // so they hold and the stoppage lasts as long as the fund does. The fund holds $1,000 and the farm's people
-    // give up $400 a period: two periods in full, and $200 of the third, which costs them the other $200.
+    // The shop makes $120 a period at work and nothing struck: a struck period costs its owners that profit at
+    // most, three of them $360, under a year of the ask ($390), so they hold and the stoppage lasts as long as the
+    // fund does. The fund holds $1,000 and the shop's people give up $400 a period: two periods in full, and $200
+    // of the third, which costs them the other $200.
     let calls = |number: u64, _: &[Step]| {
         if number >= 3 {
-            vec![call(FARM_A, NATIONAL_STEPS)]
+            vec![call(SHOP_A, NATIONAL_STEPS)]
         } else {
             Vec::new()
         }
@@ -430,22 +447,22 @@ fn strike_pay_keeps_the_members_out_until_the_fund_runs_out_and_every_dollar_is_
     let alone = run(with_fund(1_000), PayFightWeighings::On, 9, calls);
     assert!(
         alone.iter().all(
-            |step| !struck(step, FARM_A) && own_decision(step, FARM_A) != Some(Stoppage::Stops)
+            |step| !struck(step, SHOP_A) && own_decision(step, SHOP_A) != Some(Stoppage::Stops)
         ),
         "with no strike pay nobody stops for an ask of this size"
     );
     let opening = with_fund(1_000);
     let money = total_money(&opening.state);
     let fund_account = AccountId::Organization(support::ORGANIZATION);
-    let steps = run_funded(opening, PayFightWeighings::On, 9, calls, &[fund(FARM_A)]);
+    let steps = run_funded(opening, PayFightWeighings::On, 9, calls, &[fund(SHOP_A)]);
     assert!(steps.iter().all(|step| step.weighed.gave_way.is_empty()));
     let out: Vec<usize> = (0..steps.len())
-        .filter(|index| struck(&steps[*index], FARM_A))
+        .filter(|index| struck(&steps[*index], SHOP_A))
         .collect();
     assert_eq!(
         out,
         vec![3, 4, 5],
-        "called at the close of period 3, the farm's people are out in periods 4, 5 and 6"
+        "called at the close of period 3, the shop's people are out in periods 4, 5 and 6"
     );
     assert_eq!(
         steps.iter().map(strike_pay).collect::<Vec<_>>(),
@@ -462,7 +479,7 @@ fn strike_pay_keeps_the_members_out_until_the_fund_runs_out_and_every_dollar_is_
         for payment in fund_payments_of(&step.closed) {
             assert_eq!(
                 (payment.order.organization, payment.order.household),
-                (support::ORGANIZATION, FARM_A.workers().principal()),
+                (support::ORGANIZATION, SHOP_A.workers().principal()),
                 "only the fund pays, and only its members who are out"
             );
             let transfer =
@@ -482,7 +499,7 @@ fn strike_pay_keeps_the_members_out_until_the_fund_runs_out_and_every_dollar_is_
     let decided: Vec<(Stoppage, Currency)> = steps
         .iter()
         .flat_map(|step| &step.weighed.decisions)
-        .filter(|row| row.household == FARM_A.workers().principal())
+        .filter(|row| row.household == SHOP_A.workers().principal())
         .map(|row| (row.stoppage, row.fund_pay))
         .collect();
     assert_eq!(
@@ -499,8 +516,9 @@ fn strike_pay_keeps_the_members_out_until_the_fund_runs_out_and_every_dollar_is_
 
 #[test]
 fn a_funded_stoppage_wins_a_rise_that_nobody_would_stop_for_unpaid() {
-    // The clinic pays its owners $256 a period: two struck periods cost them $512, more than a year of $0.75 on
-    // its 40 hours ($390), and they give way. Its people have no savings, so only the fund puts them out.
+    // The clinic makes $320 a period at work. Struck, it sells nothing and the $480 of services it bought go unused:
+    // one struck period costs its owners $800, more than a year of $0.75 on its 40 hours ($390), and they give way.
+    // Its people have no savings, so only the fund puts them out.
     let calls = |number: u64, before: &[Step]| {
         let won = before.iter().any(|step| !step.weighed.gave_way.is_empty());
         if number >= 3 && !won {
@@ -524,23 +542,23 @@ fn a_funded_stoppage_wins_a_rise_that_nobody_would_stop_for_unpaid() {
         .position(|step| !step.weighed.gave_way.is_empty())
         .expect("the owners give way");
     assert_eq!(
-        gave, 4,
-        "the people are out in periods 4 and 5 and the owners give way at the close of period 5"
+        gave, 3,
+        "the people are out in period 4 and the owners give way at its close"
     );
     let gave_way = steps[gave].weighed.gave_way[0];
     assert_eq!(
         (gave_way.count, gave_way.year_of_ask, gave_way.rate),
         (
-            support::dollars(512),
+            support::dollars(800),
             support::dollars(390),
             Currency::from_micro_units(10_750_000)
         ),
-        "two periods of what the clinic paid them, against a year of three steps of $0.25 on $10"
+        "the profit the period stopped and the loss it made, against a year of three steps of $0.25 on $10"
     );
     assert_eq!(
         steps.iter().map(strike_pay).collect::<Vec<_>>(),
-        [0, 0, 0, 400, 400, 0, 0, 0].map(support::dollars),
-        "the fund pays the two periods out and nothing once the call is won"
+        [0, 0, 0, 400, 0, 0, 0, 0].map(support::dollars),
+        "the fund pays the period out and nothing once the call is won"
     );
     let after = &steps[gave + 1];
     assert!(!struck(after, CLINIC_A), "the people are back");
@@ -553,14 +571,179 @@ fn a_funded_stoppage_wins_a_rise_that_nobody_would_stop_for_unpaid() {
             &steps[7].closed.transition.state,
             AccountId::Organization(support::ORGANIZATION)
         ),
-        support::dollars(200),
-        "the fight cost the fund two periods of its members' pay"
+        support::dollars(600),
+        "the fight cost the fund one period of its members' pay"
     );
     assert!(
         steps
             .iter()
             .all(|step| total_money(&step.closed.transition.state) == money),
         "the money of the world is the same at every close"
+    );
+}
+
+/// The dues of the tests' one organization from the people of `workplace`, at the designed share.
+fn dues(workplace: Workplace) -> MemberDues {
+    MemberDues {
+        organization: support::ORGANIZATION,
+        members: BTreeSet::from([workplace.workers().principal()]),
+        share_bps: MEMBER_DUES_BPS,
+    }
+}
+
+#[test]
+fn members_pay_dues_from_their_pay_and_the_fund_they_fill_pays_their_strike_pay() {
+    // The shop's people are paid $400 a period, $320 after the tax on wages. Dues are two percent of that, $6.40,
+    // from the period after the first weighing. The organization opens with nothing, so by the close of period 6
+    // the fund holds five periods of dues, $32. A call of three steps then puts the members out for what the fund
+    // can pay.
+    let opening = with_fund(0);
+    let money = total_money(&opening.state);
+    let fund_account = AccountId::Organization(support::ORGANIZATION);
+    let member = SHOP_A.workers().principal();
+    let mut period = opening;
+    let mut book = PayFightBook::default();
+    let mut orders = PeriodOrders::none(period.state.period);
+    let mut funds = Vec::new();
+    let mut paid = Vec::new();
+    for number in 1..=9_u64 {
+        let closed = support::close(&period, &orders).expect("the close takes the orders");
+        let calls = if number >= 6 {
+            vec![call(SHOP_A, NATIONAL_STEPS)]
+        } else {
+            Vec::new()
+        };
+        let weighed = weigh_with_dues(
+            &book,
+            PayFightWeighings::On,
+            &closed,
+            &calls,
+            &[fund(SHOP_A)],
+            &[dues(SHOP_A)],
+        );
+        assert_eq!(
+            weighed.orders.as_ref().map(|next| next.wage_shares.clone()),
+            Some(vec![WageShareOrder {
+                payer: member,
+                organization: support::ORGANIZATION,
+                share_bps: MEMBER_DUES_BPS,
+            }]),
+            "period {number}: the weighings order the member's dues of the next period"
+        );
+        assert_eq!(
+            total_money(&closed.transition.state),
+            money,
+            "period {number}: dues move money and make none"
+        );
+        funds.push(support::cash(&closed.transition.state, fund_account));
+        paid.push(
+            closed
+                .transition
+                .orders
+                .iter()
+                .filter_map(|row| match row {
+                    OrderReceipt::WageShare(share) => Some((share.net_wages, share.amount)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+        );
+        book = weighed.book.clone();
+        period = support::next(&period, &closed);
+        orders = next_orders(&weighed, &period);
+    }
+    let due = (support::dollars(320), Currency::from_micro_units(6_400_000));
+    assert_eq!(
+        paid[..6],
+        [
+            vec![],
+            vec![due],
+            vec![due],
+            vec![due],
+            vec![due],
+            vec![due]
+        ],
+        "no dues in the first period, which no weighing came before; then $6.40 of each $320"
+    );
+    assert_eq!(
+        funds[..6],
+        [0, 6_400_000, 12_800_000, 19_200_000, 25_600_000, 32_000_000]
+            .map(Currency::from_micro_units),
+        "the fund grows by the dues"
+    );
+    assert_eq!(
+        paid[6],
+        vec![(support::dollars(0), support::dollars(0))],
+        "out in period 7, the member has no pay and owes nothing"
+    );
+    assert_eq!(
+        funds[6],
+        support::dollars(0),
+        "and the fund pays it the $32 the dues came to"
+    );
+}
+
+#[test]
+fn dues_out_of_order_with_no_share_or_with_no_account_are_refused() {
+    let period = with_fund(1_000);
+    let closed = support::close(&period, &PeriodOrders::none(period.state.period))
+        .expect("the opening closes");
+    let reading = PayFightReading {
+        period: closed.transition.state.period - 1,
+        state: &closed.transition.state,
+        income: &closed.transition.income,
+        member_labor_use: &closed.transition.member_labor_use,
+        withheld: &[],
+        fund_payments: &[],
+    };
+    let book = PayFightBook::default();
+    let weigh = |rows: &[MemberDues]| {
+        engine::weigh_pay_fight(&book, PayFightWeighings::On, &reading, &[], &[], rows)
+            .map(|weighed| weighed.orders.map(|orders| orders.wage_shares.len()))
+    };
+    assert_eq!(weigh(&[dues(SHOP_A)]), Ok(Some(1)));
+    assert_eq!(
+        weigh(&[dues(SHOP_A), dues(FARM_A)]),
+        Err(PayFightError::Dues),
+        "one organization twice"
+    );
+    for share_bps in [0, 10_001] {
+        assert_eq!(
+            weigh(&[MemberDues {
+                share_bps,
+                ..dues(SHOP_A)
+            }]),
+            Err(PayFightError::Dues),
+            "a share of {share_bps} basis points"
+        );
+    }
+    assert_eq!(
+        weigh(&[MemberDues {
+            organization: OrganizationAccountId::from_bytes([0xEE; 32]),
+            ..dues(SHOP_A)
+        }]),
+        Err(PayFightError::Dues),
+        "an organization with no account"
+    );
+    assert_eq!(
+        weigh(&[MemberDues {
+            members: BTreeSet::from([engine::FinalDemandPrincipalId::from_bytes([0xEE; 32])]),
+            ..dues(SHOP_A)
+        }]),
+        Ok(None),
+        "a member the state does not hold is ordered nothing"
+    );
+    assert_eq!(
+        engine::weigh_pay_fight(
+            &book,
+            PayFightWeighings::Off,
+            &reading,
+            &[],
+            &[],
+            &[dues(SHOP_A)]
+        )
+        .map(|weighed| weighed.orders),
+        Ok(None),
+        "off, no dues are ordered"
     );
 }
 
@@ -571,7 +754,7 @@ fn a_fund_with_no_call_or_no_account_is_refused() {
     let reading = PayFightReading {
         period: 1,
         state: &closed.transition.state,
-        distributions: &closed.transition.distributions,
+        income: &closed.transition.income,
         member_labor_use: &closed.transition.member_labor_use,
         withheld: &[],
         fund_payments: &[],
@@ -579,7 +762,14 @@ fn a_fund_with_no_call_or_no_account_is_refused() {
     let book = PayFightBook::default();
     let on = PayFightWeighings::On;
     assert_eq!(
-        engine::weigh_pay_fight(&book, on, &reading, &[call(SHOP_A, 1)], &[fund(FARM_A)]),
+        engine::weigh_pay_fight(
+            &book,
+            on,
+            &reading,
+            &[call(SHOP_A, 1)],
+            &[fund(FARM_A)],
+            &[]
+        ),
         Err(PayFightError::Funds),
         "a fund pays only where its call stands"
     );
@@ -588,7 +778,7 @@ fn a_fund_with_no_call_or_no_account_is_refused() {
         ..fund(SHOP_A)
     };
     assert_eq!(
-        engine::weigh_pay_fight(&book, on, &reading, &[call(SHOP_A, 1)], &[unknown]),
+        engine::weigh_pay_fight(&book, on, &reading, &[call(SHOP_A, 1)], &[unknown], &[]),
         Err(PayFightError::Funds),
         "an organization with no account in the book has no fund"
     );
@@ -602,7 +792,7 @@ fn calls_out_of_order_or_asking_nothing_and_a_stale_state_are_refused() {
     let reading = PayFightReading {
         period: 1,
         state: &closed.transition.state,
-        distributions: &closed.transition.distributions,
+        income: &closed.transition.income,
         member_labor_use: &closed.transition.member_labor_use,
         withheld: &withheld,
         fund_payments: &[],
@@ -614,11 +804,11 @@ fn calls_out_of_order_or_asking_nothing_and_a_stale_state_are_refused() {
     calls.sort();
     calls.reverse();
     assert_eq!(
-        engine::weigh_pay_fight(&book, on, &reading, &calls, &[]),
+        engine::weigh_pay_fight(&book, on, &reading, &calls, &[], &[]),
         Err(PayFightError::Calls)
     );
     assert_eq!(
-        engine::weigh_pay_fight(&book, on, &reading, &[call(FARM_A, 0)], &[]),
+        engine::weigh_pay_fight(&book, on, &reading, &[call(FARM_A, 0)], &[], &[]),
         Err(PayFightError::Calls)
     );
     let unknown = StrikeCall {
@@ -626,7 +816,7 @@ fn calls_out_of_order_or_asking_nothing_and_a_stale_state_are_refused() {
         ..farm
     };
     assert_eq!(
-        engine::weigh_pay_fight(&book, on, &reading, &[unknown], &[]),
+        engine::weigh_pay_fight(&book, on, &reading, &[unknown], &[], &[]),
         Err(PayFightError::NoWage {
             site_id: FARM_A.site_id()
         })
@@ -636,7 +826,7 @@ fn calls_out_of_order_or_asking_nothing_and_a_stale_state_are_refused() {
         ..reading
     };
     assert_eq!(
-        engine::weigh_pay_fight(&book, on, &stale, &[farm], &[]),
+        engine::weigh_pay_fight(&book, on, &stale, &[farm], &[], &[]),
         Err(PayFightError::Period),
         "the state read is the one after the period closed"
     );

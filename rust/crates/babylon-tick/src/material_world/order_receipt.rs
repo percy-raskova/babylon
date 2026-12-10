@@ -1,15 +1,17 @@
-//! What the orders of a period did (ADR323), in receipt format 24: hours withheld (PF2), rates set (PF1) and
-//! payments from a fund (PF3). Three families: each withheld row a member's withheld hours of the period, in member
-//! order; each rate row a workplace and unit's rate before and after, in workplace and unit order; each payment
-//! row what an organization paid a household and the transfer that moved it, in organization and household order.
-//! A close with any other kind of order is refused before it is encoded.
+//! What the orders of a period did (ADR323), in receipt format 24: hours withheld (PF2), rates set (PF1), payments
+//! from a fund (PF3) and shares of wages (PF3, dues). Four families: each withheld row a member's withheld hours of
+//! the period, in member order; each rate row a workplace and unit's rate before and after, in workplace and unit
+//! order; each payment row what an organization paid a household and the transfer that moved it, in organization
+//! and household order; each share row what a household paid an organization of its pay and the transfer that
+//! moved it, in household and organization order. A close with any other kind of order is refused before it is
+//! encoded.
 use super::{MaterialWorldError, ReceiptCursor};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, CashTransferPurpose, FinalDemandPrincipalId, FundPaymentOrder, FundPaymentReceipt,
     MemberLaborUseReceipt, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrderReceipt,
     OrganizationAccountId, RateReceipt, SiteId, StaffingMemberId, StaffingMemberReceipt, UnitId,
-    WithheldReceipt,
+    WageShareOrder, WageShareReceipt, WithheldReceipt,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -25,6 +27,14 @@ pub const RATE_BYTES: usize = 2 * 32 + 2 * 16 + 4;
 /// One payment row: the organization, the household, the amount and the index of its transfer.
 pub const FUND_PAYMENT_BYTES: usize = 2 * 32 + 16 + 4;
 
+/// One share row: the household, the organization, the share in basis points, the household's pay net of its wage
+/// tax, what was taken and the index of its transfer.
+pub const WAGE_SHARE_BYTES: usize = 2 * 32 + 2 + 2 * 16 + 4;
+
+/// The index a share row writes where nothing was owed and no transfer was made. The close makes no transfer with
+/// this index.
+const NO_TRANSFER: u32 = u32::MAX;
+
 /// The withheld receipts of the orders, in member order; `Wire` for a kind of order the format cannot carry.
 ///
 /// # Errors
@@ -34,11 +44,10 @@ pub(super) fn withheld_of(orders: &[OrderReceipt]) -> Result<Vec<WithheldReceipt
     for row in orders {
         match row {
             OrderReceipt::Withheld(withheld) => rows.push(*withheld),
-            OrderReceipt::Rate(_) | OrderReceipt::FundPayment(_) => {}
-            OrderReceipt::AboveRolls(_)
-            | OrderReceipt::Floor(_)
-            | OrderReceipt::Staffing(_)
-            | OrderReceipt::WageShare(_) => return Err(MaterialWorldError::Wire),
+            OrderReceipt::Rate(_) | OrderReceipt::FundPayment(_) | OrderReceipt::WageShare(_) => {}
+            OrderReceipt::AboveRolls(_) | OrderReceipt::Floor(_) | OrderReceipt::Staffing(_) => {
+                return Err(MaterialWorldError::Wire)
+            }
         }
     }
     Ok(rows)
@@ -152,6 +161,125 @@ pub(super) fn validate_fund_payment_join(
                 != MoneyLocation::Cash(AccountId::Household(row.order.household))
             || transfer.debit.delta.micro_units() != taken
             || transfer.credit.delta != row.order.amount
+        {
+            return Err(MaterialWorldError::Wire);
+        }
+    }
+    Ok(())
+}
+
+/// The shares of wages among the orders, in the order the close took them (household and organization).
+pub(super) fn wage_shares_of(orders: &[OrderReceipt]) -> Vec<WageShareReceipt> {
+    orders
+        .iter()
+        .filter_map(|row| match row {
+            OrderReceipt::WageShare(share) => Some(*share),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A share row's own rule: of the tick, a share of 1 to 10,000 basis points, pay that is not below nothing, no more
+/// taken than the pay, a transfer exactly where something was taken, households and organizations in increasing
+/// order.
+fn validate_wage_share_rows(rows: &[WageShareReceipt], tick: u64) -> Result<()> {
+    let nothing = Currency::from_micro_units(0);
+    if rows.iter().any(|row| {
+        row.period != tick
+            || !(1..=10_000).contains(&row.order.share_bps)
+            || row.net_wages < nothing
+            || row.amount < nothing
+            || row.amount > row.net_wages
+            || row.transfer_ordinal.is_some() != (row.amount > nothing)
+            || row.transfer_ordinal == Some(NO_TRANSFER)
+    }) || rows.windows(2).any(|pair| {
+        (pair[0].order.payer, pair[0].order.organization)
+            >= (pair[1].order.payer, pair[1].order.organization)
+    }) {
+        return Err(MaterialWorldError::Wire);
+    }
+    Ok(())
+}
+
+pub(super) fn encode_wage_shares(
+    rows: &[WageShareReceipt],
+    tick: u64,
+    out: &mut Vec<u8>,
+) -> Result<()> {
+    validate_wage_share_rows(rows, tick)?;
+    for row in rows {
+        out.extend_from_slice(&row.order.payer.as_bytes());
+        out.extend_from_slice(&row.order.organization.as_bytes());
+        out.extend_from_slice(&row.order.share_bps.to_be_bytes());
+        out.extend_from_slice(&row.net_wages.micro_units().to_be_bytes());
+        out.extend_from_slice(&row.amount.micro_units().to_be_bytes());
+        out.extend_from_slice(&row.transfer_ordinal.unwrap_or(NO_TRANSFER).to_be_bytes());
+    }
+    Ok(())
+}
+
+pub(super) fn decode_wage_share(
+    cursor: &mut ReceiptCursor<'_>,
+    tick: u64,
+) -> Result<WageShareReceipt> {
+    let order = WageShareOrder {
+        payer: FinalDemandPrincipalId::from_bytes(cursor.take()?),
+        organization: OrganizationAccountId::from_bytes(cursor.take()?),
+        share_bps: u16::from_be_bytes(cursor.take()?),
+    };
+    let net_wages = Currency::from_micro_units(i128::from_be_bytes(cursor.take()?));
+    let amount = Currency::from_micro_units(i128::from_be_bytes(cursor.take()?));
+    let ordinal = u32::from_be_bytes(cursor.take()?);
+    Ok(WageShareReceipt {
+        period: tick,
+        order,
+        net_wages,
+        amount,
+        transfer_ordinal: (ordinal != NO_TRANSFER).then_some(ordinal),
+    })
+}
+
+/// The decoded share family as a whole: its rows' own rule and their transfers.
+///
+/// # Errors
+/// `Wire` when a row breaks its rule or its transfer does not show the share taken.
+pub(super) fn validate_wage_shares(
+    rows: &[WageShareReceipt],
+    money: &[MoneyTransferReceipt],
+    tick: u64,
+) -> Result<()> {
+    validate_wage_share_rows(rows, tick)?;
+    validate_wage_share_join(rows, money)
+}
+
+/// Each share row that took something has its transfer among the period's: mutual aid that took the amount from
+/// the household's cash and gave it to the organization's.
+///
+/// # Errors
+/// `Wire` when a row's transfer does not show the share taken.
+pub(super) fn validate_wage_share_join(
+    rows: &[WageShareReceipt],
+    money: &[MoneyTransferReceipt],
+) -> Result<()> {
+    for row in rows {
+        let Some(ordinal) = row.transfer_ordinal else {
+            continue;
+        };
+        let transfer = usize::try_from(ordinal)
+            .ok()
+            .and_then(|index| money.get(index))
+            .ok_or(MaterialWorldError::Wire)?;
+        let taken = row
+            .amount
+            .micro_units()
+            .checked_neg()
+            .ok_or(MaterialWorldError::Arithmetic)?;
+        if transfer.purpose != MoneyTransferPurpose::Cash(CashTransferPurpose::MutualAid)
+            || transfer.debit.location != MoneyLocation::Cash(AccountId::Household(row.order.payer))
+            || transfer.credit.location
+                != MoneyLocation::Cash(AccountId::Organization(row.order.organization))
+            || transfer.debit.delta.micro_units() != taken
+            || transfer.credit.delta != row.amount
         {
             return Err(MaterialWorldError::Wire);
         }

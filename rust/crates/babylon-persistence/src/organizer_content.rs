@@ -115,6 +115,7 @@ pub(crate) fn config(
         .extend_from_slice(&serde_json::to_vec(d).map_err(|_| MichiganDefinesError::Canonical)?);
     let config = OrganizerConfig {
         agitation: None,
+        dues: None,
         organization: None,
         strike: None,
         hearing: None,

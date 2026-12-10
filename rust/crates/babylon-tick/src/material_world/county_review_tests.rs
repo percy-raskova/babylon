@@ -813,6 +813,7 @@ fn organizer_for(
     };
     let config = OrganizerConfig {
         agitation: None,
+        dues: None,
         organization: None,
         strike: None,
         hearing: None,

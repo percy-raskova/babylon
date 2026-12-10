@@ -325,3 +325,8 @@ fn a_campaign_without_a_book_offers_no_meeting() {
         "no notice, so no agenda row"
     );
 }
+
+/// The Events reading's tests. They sit here because the scene fixture is private to the
+/// organizer's interface module, and `ui.rs` is at its size limit and takes no new line.
+#[path = "events_tests.rs"]
+mod events_tests;

@@ -1,3 +1,4 @@
 [economy_adjustment]
 enabled = true
 pay_fight_weighings = true
+member_dues = true

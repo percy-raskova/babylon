@@ -45,7 +45,7 @@ work under milestones 1 to 4.
 - Still open: the doctrine and chronology structure, the State's tech tree, and
   the economy design issues PER-378, PER-379, and PER-380.
 
-Read `CONSTITUTION.md` v4.5.0 before a change to game law. ADR221 maps its predecessors and preserves history. `ai/mantras.yaml` is the canonical machine-readable orientation.
+Read `CONSTITUTION.md` v4.6.0 before a change to game law. ADR221 maps its predecessors and preserves history. `ai/mantras.yaml` is the canonical machine-readable orientation.
 
 ## Constitutional compact
 
@@ -61,6 +61,9 @@ Read `CONSTITUTION.md` v4.5.0 before a change to game law. ADR221 maps its prede
 - An external-event rule can add only an allowed pressure, burden, or capacity effect.
   It cannot write downstream results.
 - No functional form — sigmoid included — may be imposed on mechanics. A response shape must emerge.
+  Amendment AO: a Designed number may stand in its place only if it passes the play test: it
+  facilitates interesting gameplay, does not detract from the realism, and making a principled
+  simulation-grade number would be way more effort than the reward. Name AO and state all three.
 - Each game display must answer a decision question. An administrative display
   cannot pass a game milestone.
 

@@ -3,6 +3,7 @@
 use super::amount_editor::AmountEdits;
 use super::county::Standing;
 use super::developments::Developments;
+use super::events::EventsRead;
 use super::scene::{OrganizerScene, OrganizerSceneMode, OrganizerSubject};
 use super::{county, draft, evidence, presentation, ui};
 use babylon_persistence::runtime_session::OrganizerAllocation;
@@ -287,6 +288,8 @@ pub(crate) struct OrganizerClient {
     pub(super) draft_save_error: Option<String>,
     pub(super) return_focus: Option<Entity>,
     pub(super) evidence: EvidenceInspection,
+    /// The read of the viewed period's events, for the Events reading.
+    pub(super) events: EventsRead,
 }
 
 impl OrganizerClient {
@@ -1061,6 +1064,7 @@ impl Plugin for OrganizerPlugin {
                 .before(ObserverSet::Install),
         );
         ui::install(app);
+        super::events::install(app);
         super::interface_tour::install(app);
     }
 }

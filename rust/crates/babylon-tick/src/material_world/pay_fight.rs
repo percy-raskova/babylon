@@ -6,11 +6,11 @@
 
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    DistributionReceipt, FinalDemandPrincipalId, FundPaymentOrder, FundPaymentReceipt, GaveWay,
-    HouseholdDecision, MaterialCircuitState, MaterialCircuitTransition, MemberLaborUseReceipt,
-    OrderReceipt, OrganizationAccountId, PayFightBook, PayFightReading, PayFightWeighings,
-    PeriodOrders, RateOrder, SiteId, StaffingMemberId, StrikeCall, StrikeFund, UnitId,
-    WithheldOrder, WithheldReceipt,
+    AccountId, FinalDemandPrincipalId, FundPaymentOrder, FundPaymentReceipt, GaveWay,
+    HouseholdDecision, IncomeReceipt, MaterialCircuitState, MaterialCircuitTransition, MemberDues,
+    MemberLaborUseReceipt, OrderReceipt, OrganizationAccountId, PayFightBook, PayFightReading,
+    PayFightWeighings, PeriodOrders, RateOrder, SiteId, StaffingMemberId, StrikeCall, StrikeFund,
+    UnitId, WageShareOrder, WithheldOrder, WithheldReceipt,
 };
 use babylon_practice_contract::{OrganizerConfig, OrganizerState, OrganizerTimeBindingMode};
 use std::collections::BTreeSet;
@@ -38,8 +38,8 @@ impl PayFightRegister {
     /// A section from a book and the next period's orders.
     ///
     /// # Errors
-    /// `Wire` for orders other than the weighings write (rates, hours withheld and payments from a fund, each in
-    /// key order and once).
+    /// `Wire` for orders other than the weighings write (rates, hours withheld, payments from a fund and shares
+    /// of wages, each in key order and once).
     pub fn try_new(
         book: PayFightBook,
         orders: Option<PeriodOrders>,
@@ -88,7 +88,8 @@ impl PayFightOutcomes {
 /// The receipts of a close the weighings read, kept from the transition only where the opening weighs the fight.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct PayFightReceipts {
-    distributions: Vec<DistributionReceipt>,
+    /// Each workplace's own income of the period, which PF7 reads its profit from.
+    income: Vec<IncomeReceipt>,
     member_labor_use: Vec<MemberLaborUseReceipt>,
     withheld: Vec<WithheldReceipt>,
     fund_payments: Vec<FundPaymentReceipt>,
@@ -97,7 +98,12 @@ pub(super) struct PayFightReceipts {
 impl PayFightReceipts {
     pub(super) fn of(transition: &MaterialCircuitTransition) -> Self {
         Self {
-            distributions: transition.distributions.clone(),
+            income: transition
+                .income
+                .iter()
+                .filter(|row| matches!(row.account, AccountId::Site(_)))
+                .cloned()
+                .collect(),
             member_labor_use: transition.member_labor_use.clone(),
             withheld: transition
                 .orders
@@ -180,6 +186,26 @@ pub fn strike_funds(config: &OrganizerConfig, state: &OrganizerState) -> Vec<Str
     }]
 }
 
+/// The dues the organization takes (PF3): where the campaign's members pay dues, each member household
+/// (`strike_members`) pays the account its collections fill the share the campaign wrote, whether or not a call
+/// stands. None where the campaign takes no dues, the organization has no account of its own, or none of its
+/// people is bound to a household.
+#[must_use]
+pub fn strike_dues(config: &OrganizerConfig) -> Vec<MemberDues> {
+    let (Some(terms), Some(collection)) = (config.dues, &config.collection) else {
+        return Vec::new();
+    };
+    let members = strike_members(config);
+    if members.is_empty() {
+        return Vec::new();
+    }
+    vec![MemberDues {
+        organization: OrganizationAccountId::from_bytes(collection.organization_account_id),
+        members,
+        share_bps: terms.share_bps,
+    }]
+}
+
 /// End the organization's call where its employer gave way at this close (PF11): what was asked is won, and a call
 /// still standing would put a new ask on the new rate. Returns the call it ended.
 pub(super) fn end_won_call(
@@ -198,21 +224,44 @@ pub(super) fn end_won_call(
     won
 }
 
+/// What an organization puts to a close's weighings: its calls, the fund behind each call that has one, and the
+/// dues its members pay.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PayFightAsks {
+    /// The calls standing, in workplace and unit order.
+    pub calls: Vec<StrikeCall>,
+    /// The fund that pays strike pay behind a call, in the same order.
+    pub funds: Vec<StrikeFund>,
+    /// The dues taken, in organization order.
+    pub dues: Vec<MemberDues>,
+}
+
+impl PayFightAsks {
+    /// What the organization of a campaign puts to a close, from its own record.
+    #[must_use]
+    pub fn of(config: &OrganizerConfig, state: &OrganizerState) -> Self {
+        Self {
+            calls: strike_calls(config, state),
+            funds: strike_funds(config, state),
+            dues: strike_dues(config),
+        }
+    }
+}
+
 /// The weighings of one close (PF7, then PF5) from the section as the period opened, with the fund that pays
-/// strike pay behind each call that has one: the section after them, each employer that gave way and each
-/// household's decision.
+/// strike pay behind each call that has one and the dues of the next period: the section after them, each
+/// employer that gave way and each household's decision.
 pub(super) fn weigh(
     opening: &PayFightRegister,
     closed_period: u64,
     state: &MaterialCircuitState,
     receipts: &PayFightReceipts,
-    calls: &[StrikeCall],
-    funds: &[StrikeFund],
+    asks: &PayFightAsks,
 ) -> Result<(PayFightRegister, PayFightOutcomes), MaterialWorldError> {
     let reading = PayFightReading {
         period: closed_period,
         state,
-        distributions: &receipts.distributions,
+        income: &receipts.income,
         member_labor_use: &receipts.member_labor_use,
         withheld: &receipts.withheld,
         fund_payments: &receipts.fund_payments,
@@ -221,8 +270,9 @@ pub(super) fn weigh(
         &opening.book,
         PayFightWeighings::On,
         &reading,
-        calls,
-        funds,
+        &asks.calls,
+        &asks.funds,
+        &asks.dues,
     )
     .map_err(MaterialWorldError::PayFight)?;
     Ok((
@@ -236,12 +286,15 @@ pub(super) fn weigh(
     ))
 }
 
-/// The weighings write rates, hours withheld and payments from a fund, each list in key order with no key twice.
+/// The weighings write rates, hours withheld, payments from a fund and shares of wages, each list in key order
+/// with no key twice.
 fn validate_orders(orders: &PeriodOrders) -> Result<(), MaterialWorldError> {
-    let only_ours = orders.above_rolls.is_empty()
-        && orders.floors.is_empty()
-        && orders.moves.is_empty()
-        && orders.wage_shares.is_empty();
+    let only_ours =
+        orders.above_rolls.is_empty() && orders.floors.is_empty() && orders.moves.is_empty();
+    let shares_ordered = orders
+        .wage_shares
+        .windows(2)
+        .all(|pair| (pair[0].payer, pair[0].organization) < (pair[1].payer, pair[1].organization));
     let payments_ordered = orders.fund_payments.windows(2).all(|pair| {
         (pair[0].organization, pair[0].household) < (pair[1].organization, pair[1].household)
     });
@@ -253,7 +306,7 @@ fn validate_orders(orders: &PeriodOrders) -> Result<(), MaterialWorldError> {
         .withheld
         .windows(2)
         .all(|pair| pair[0].member_id < pair[1].member_id);
-    if only_ours && rates_ordered && withheld_ordered && payments_ordered {
+    if only_ours && rates_ordered && withheld_ordered && payments_ordered && shares_ordered {
         Ok(())
     } else {
         Err(MaterialWorldError::Wire)
@@ -261,8 +314,8 @@ fn validate_orders(orders: &PeriodOrders) -> Result<(), MaterialWorldError> {
 }
 
 /// The section's frame: its domain, the book's canonical bytes, then the next period's orders when present: the
-/// rates, the hours withheld and the payments from a fund, each list behind its count. The orders are for the
-/// period after `completed_tick`.
+/// rates, the hours withheld, the payments from a fund and the shares of wages, each list behind its count. The
+/// orders are for the period after `completed_tick`.
 pub(super) fn encode(
     register: &PayFightRegister,
     completed_tick: u64,
@@ -300,6 +353,12 @@ pub(super) fn encode(
         out.extend_from_slice(&payment.organization.as_bytes());
         out.extend_from_slice(&payment.household.as_bytes());
         out.extend_from_slice(&payment.amount.micro_units().to_be_bytes());
+    }
+    put_count(&mut out, orders.wage_shares.len())?;
+    for share in &orders.wage_shares {
+        out.extend_from_slice(&share.payer.as_bytes());
+        out.extend_from_slice(&share.organization.as_bytes());
+        out.extend_from_slice(&share.share_bps.to_be_bytes());
     }
     Ok(out)
 }
@@ -347,10 +406,19 @@ pub(super) fn decode(
                     amount: Currency::from_micro_units(i128::from_be_bytes(reader.take()?)),
                 });
             }
+            let mut wage_shares = Vec::new();
+            for _ in 0..reader.count(66)? {
+                wage_shares.push(WageShareOrder {
+                    payer: FinalDemandPrincipalId::from_bytes(reader.id()?),
+                    organization: OrganizationAccountId::from_bytes(reader.id()?),
+                    share_bps: u16::from_be_bytes(reader.take()?),
+                });
+            }
             Some(PeriodOrders {
                 rates,
                 withheld,
                 fund_payments,
+                wage_shares,
                 ..PeriodOrders::none(period)
             })
         }

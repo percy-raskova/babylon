@@ -233,6 +233,9 @@ const FIELDS_47: &[Field] = &[
 ];
 /// A rate set by order (format 24): the workplace and its unit; the rates and the rows are kept raw.
 const FIELDS_48: &[Field] = &[f(0, K::Site), f(32, K::Unit)];
+/// A payment from a fund (format 24): the organization and the household; the amount and the index of its
+/// transfer are kept raw.
+const FIELDS_49: &[Field] = &[f(0, K::OrganizationAccount), f(32, K::FinalDemandPrincipal)];
 pub(super) fn fields(tag: u8) -> Result<&'static [Field]> {
     Ok(match tag {
         1 | 17 => FIELDS_1,
@@ -279,6 +282,7 @@ pub(super) fn fields(tag: u8) -> Result<&'static [Field]> {
         46 => &[],
         47 => FIELDS_47,
         48 => FIELDS_48,
+        49 => FIELDS_49,
         _ => return Err(Error::Family),
     })
 }

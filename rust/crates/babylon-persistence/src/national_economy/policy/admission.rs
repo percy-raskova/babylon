@@ -866,6 +866,15 @@ fn validate_county_review(
 }
 
 fn validate_organizer(organizer: &GameOrganizerPolicy) -> Result<(), Error> {
+    if organizer.organization.as_ref().is_some_and(|terms| {
+        terms.evidence_class != "Designed"
+            || !(1..=organizer.contributor_hours_cap).contains(&terms.member_assignment_hours)
+            || !(1..=organizer.contributor_hours_cap).contains(&terms.struggle_hours_per_item)
+            || terms.split_threshold == 0
+            || terms.dues_per_period_micros < 0
+    }) {
+        return Err(Error::Profile("organization terms".into()));
+    }
     if let Some(hearing) = &organizer.hearing {
         if hearing.evidence_class != "Designed"
             || babylon_kernel::geography::CountyGeoid::try_from(hearing.county_geoid.as_str())

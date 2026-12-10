@@ -41,6 +41,7 @@ mod mechanized_tests;
 
 mod monetary_receipt;
 
+pub(crate) mod organization_meeting;
 pub(crate) mod organizer_collection;
 
 mod organizer_reports;
@@ -53,7 +54,9 @@ mod organizer_time;
 mod pay_fight;
 #[cfg(test)]
 mod pay_fight_tests;
-pub use pay_fight::{strike_calls, PayFightRegister};
+pub use pay_fight::{
+    strike_calls, strike_funds, strike_members, PayFightOutcomes, PayFightRegister,
+};
 
 mod recurring_receipt;
 

@@ -871,8 +871,8 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
     /// Prepare the current action batch with the orders of the period (ADR323), which the register stores as
     /// receipts of the period. In a world that weighs the pay fight the orders are the ones its last close's
     /// weighings wrote, and this close is weighed in turn once every rule has run: the organizer's call standing
-    /// after this period's practice is the weighings' call, and the section keeps the book and the next period's
-    /// orders. `None` is `prepare_advance_with_organizer`.
+    /// after this period's practice is the weighings' call, the organization's own account is the fund that pays
+    /// its members strike pay (PF3), and the section keeps the book and the next period's orders. `None` is `prepare_advance_with_organizer`.
     /// # Errors
     /// As `prepare_advance_with_organizer`; `MaterialBase(Order(..))` for orders the close refuses;
     /// `Material(Wire)` for orders given to a world whose own weighings order the period; `Material(PayFight(..))`
@@ -925,14 +925,24 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             return Err(MaterialReplayError::Material(MaterialWorldError::Wire));
         }
         validate_venue_sources(material.register().public_venue(), material.venue_sources())?;
-        if self.material.pay_fight().is_some() {
+        let pay_fight = if self.material.pay_fight().is_some() {
             let register = material.register();
-            let calls = match (register.organizer_config(), register.organizer_state()) {
-                (Some(config), Some(state)) => material_world::strike_calls(config, state),
-                _ => Vec::new(),
+            let (calls, funds) = match (register.organizer_config(), register.organizer_state()) {
+                (Some(config), Some(state)) => (
+                    material_world::strike_calls(config, state),
+                    material_world::strike_funds(config, state),
+                ),
+                _ => (Vec::new(), Vec::new()),
             };
-            material.weigh_pay_fight(&self.catalog, &calls, self.graph.stable_resolver())?;
-        }
+            Some(material.weigh_pay_fight(
+                &self.catalog,
+                &calls,
+                &funds,
+                self.graph.stable_resolver(),
+            )?)
+        } else {
+            None
+        };
         let identity = IdentifiedMaterialTick::compose(
             self.foundation_digest,
             graph.report(),
@@ -943,6 +953,7 @@ impl<G: GraphSubstrate + CanonicalState + AllocatorState + DetachedCopy> Materia
             &self.material,
             material.register(),
             commitment,
+            pay_fight.as_ref(),
         )
         .map_err(MaterialReplayError::Events)?;
         Ok(PreparedMaterialTick {

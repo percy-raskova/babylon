@@ -14,6 +14,10 @@ use super::{
 };
 
 use super::collection;
+use super::{
+    OrganizationBook, OrganizerMeetingNotice, OrganizerMeetingOrder, OrganizerMeetingReceipt,
+    OrganizerOrganizationTerms,
+};
 use crate::county_review::{ContactPreview, PositionKey};
 
 use serde::{Deserialize, Serialize};
@@ -106,6 +110,10 @@ pub struct OrganizerConfig {
     /// Where the organization may call a stoppage (PF10). Present only in a campaign that weighs the pay fight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strike: Option<OrganizerStrikeTerms>,
+    /// The Designed terms of the organization's internal life (PER-401). Present only in a campaign that keeps
+    /// a member roster and holds the monthly meeting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<OrganizerOrganizationTerms>,
     pub inquiry_hours: u64,
     pub contact_hours: u64,
     pub partner_response_hours: u64,
@@ -134,8 +142,9 @@ pub struct OrganizerStrikeTerms {
     pub unit_id: [u8; 32],
 }
 
-/// Designed (PF10, call 11): the most steps of pay the organization may ask with one call. A union asks for one.
-pub const ORGANIZER_MAX_ASKED_STEPS: u16 = 3;
+/// Designed (PF10, call 11; the Director's ruling of 2026-12-09): the most steps of pay the organization may ask
+/// with one call. Eight steps are 20% at the national 250 basis points a step. A union asks for one.
+pub const ORGANIZER_MAX_ASKED_STEPS: u16 = 8;
 
 /// The organization's own record of a call standing at its workplace (PF10): what is asked, in steps of pay, and
 /// the period the call was put. The call itself carries no figure (ADR234).
@@ -146,11 +155,24 @@ pub struct OrganizerStrikeCall {
     pub called_period: u64,
 }
 
+/// What the organization's own households are paid at its workplace as a period opens (PF3, PF10): the rate of an
+/// hour there and their people's hours there in the period. A step of pay is a share of the rate, so what a call
+/// asks is money on these hours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStrikePay {
+    pub rate_micros_per_hour: u64,
+    pub member_hours: u64,
+}
+
 /// What the organizer sees of the call at its workplace: the campaign offers one, and the call standing, if any.
+/// The practice contract holds no money, so `pay` is absent until the world that weighs the fight discloses it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerStrikeNotice {
     pub call: Option<OrganizerStrikeCall>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pay: Option<OrganizerStrikePay>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -234,6 +256,10 @@ pub struct OrganizerCommand {
     pub nonce: [u8; 16],
     pub choice: OrganizerChoice,
     pub allocation: OrganizerAllocation,
+    /// What the order decides for the next meeting. An empty order is not written, so a command without one
+    /// keeps its bytes and its commitment identity.
+    #[serde(default, skip_serializing_if = "OrganizerMeetingOrder::is_empty")]
+    pub meeting: OrganizerMeetingOrder,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -521,6 +547,10 @@ pub struct OrganizerState {
     /// The call standing at the workplace, until it is withdrawn or won.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strike_call: Option<OrganizerStrikeCall>,
+    /// The organization's roster, slide record, agenda and open invitations, present exactly where the config
+    /// has organization terms (PER-401).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization: Option<OrganizationBook>,
 }
 
 /// Exact evidence produced by one resolved organizer period.
@@ -536,6 +566,9 @@ pub struct OrganizerPeriodJournalEntries {
     pub hearing: Option<OrganizerHearingReceipt>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hearing_review: Option<OrganizerHearingReview>,
+    /// What the organization's meeting, its members and the households it invited did this period (PER-401).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meeting: Option<OrganizerMeetingReceipt>,
 }
 
 impl OrganizerPeriodJournalEntries {
@@ -550,6 +583,7 @@ impl OrganizerPeriodJournalEntries {
             aid_receipts: vec![],
             hearing: None,
             hearing_review: None,
+            meeting: None,
         }
     }
 
@@ -569,6 +603,7 @@ impl OrganizerPeriodJournalEntries {
             && self.aid_receipts.is_empty()
             && self.hearing.is_none()
             && self.hearing_review.is_none()
+            && self.meeting.is_none()
     }
 
     /// Merge two evidence sets for the same period in causal execution order.
@@ -580,6 +615,7 @@ impl OrganizerPeriodJournalEntries {
         if self.period != other.period
             || (self.hearing.is_some() && other.hearing.is_some())
             || (self.hearing_review.is_some() && other.hearing_review.is_some())
+            || (self.meeting.is_some() && other.meeting.is_some())
         {
             return Err(OrganizerError::PeriodMismatch);
         }
@@ -589,6 +625,7 @@ impl OrganizerPeriodJournalEntries {
         self.aid_receipts.extend(other.aid_receipts);
         self.hearing = self.hearing.take().or(other.hearing);
         self.hearing_review = self.hearing_review.take().or(other.hearing_review);
+        self.meeting = self.meeting.take().or(other.meeting);
         Ok(())
     }
 }
@@ -694,6 +731,9 @@ pub struct OrganizerView {
     /// The call of a stoppage, present exactly where the campaign weighs the pay fight (ADR323 PF10).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub strike: Option<OrganizerStrikeNotice>,
+    /// The next meeting, present exactly where the campaign keeps an organization book (PER-401).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub meeting: Option<OrganizerMeetingNotice>,
 }
 
 impl OrganizerView {

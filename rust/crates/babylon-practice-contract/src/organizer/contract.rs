@@ -227,6 +227,7 @@ pub fn validate_organizer_config(config: &OrganizerConfig) -> Result<(), Organiz
         }
     }
     validate_time_binding(config)?;
+    super::organization::validate_terms(config)?;
     super::aid::validate_aid_bindings(config)?;
     super::collection::validate_collection_config(config)?;
     if config
@@ -319,6 +320,7 @@ pub fn validate_organizer_state(state: &OrganizerState) -> Result<(), OrganizerE
         }
     }
     super::aid::validate_aid_state(state)?;
+    super::organization::validate_book_shape(state)?;
     if state
         .pending_hearing_review
         .as_ref()
@@ -472,6 +474,7 @@ fn validate_period_rows(
     super::aid::validate_aid_history(config, entries)?;
     super::aid::validate_consumption_credits(entries)?;
     super::hearing::validate_entries(config, entries)?;
+    super::organization::validate_meeting_receipt(config, entries)?;
     super::aid::validate_period_allocations(config, entries)?;
     Ok(())
 }
@@ -500,6 +503,12 @@ pub fn validate_organizer_journal(
         return Ok(());
     }
     let latest = latest.ok_or(OrganizerError::InvalidState)?;
+    // A campaign that keeps a book meets every period: a stored state past the opening holds
+    // the period's meeting receipt and the book the meeting left.
+    if config.organization.is_some() && latest.meeting.is_none() {
+        return Err(OrganizerError::InvalidState);
+    }
+    super::organization::validate_met_book(state)?;
     if latest.period != state.period
         || config.hearing.as_ref().is_some_and(|hearing| {
             hearing.period <= state.period
@@ -598,6 +607,7 @@ pub fn validate_organizer_pair(
     if state.strike_call.is_some() && config.strike.is_none() {
         return Err(OrganizerError::InvalidState);
     }
+    super::organization::validate_book_pair(config, state)?;
     if state.period == 0
         && state.learned_authority_index != learned_authority_index(&config.initial_observations)
     {
@@ -936,6 +946,7 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         last_period_time_witness: None,
         pending_hearing_review: None,
         strike_call: None,
+        organization: super::organization::opening_book(config)?,
     })
 }
 
@@ -1002,6 +1013,15 @@ pub(super) fn charged_time_ids(entries: &OrganizerPeriodJournalEntries) -> BTree
         for usage in &hearing.time_use {
             ids.insert(household_contribution_use_id(
                 &hearing.receipt_id,
+                usage.actor_id,
+                usage.contributor_id,
+            ));
+        }
+    }
+    if let Some(meeting) = &entries.meeting {
+        for usage in &meeting.time_use {
+            ids.insert(household_contribution_use_id(
+                &meeting.receipt_id,
                 usage.actor_id,
                 usage.contributor_id,
             ));
@@ -1212,7 +1232,9 @@ pub fn organizer_view(
             .find_map(|entries| entries.hearing_review.clone()),
         strike: config.strike.map(|_| OrganizerStrikeNotice {
             call: state.strike_call,
+            pay: None,
         }),
+        meeting: super::organization::notice(config, state)?,
         total_observation_count,
         observations,
         total_receipt_count,
@@ -1282,15 +1304,17 @@ pub(super) const fn asked_steps_in_range(asked_steps: u16) -> bool {
     asked_steps >= 1 && asked_steps <= ORGANIZER_MAX_ASKED_STEPS
 }
 
-/// The refusal of a choice that exists only on a configured date or in a campaign that weighs the pay fight.
+/// The refusal of a meeting order that names what the agenda does not hold, or of a choice that exists only on a
+/// configured date or in a campaign that weighs the pay fight.
 fn choice_refusal(
     config: &OrganizerConfig,
     state: &OrganizerState,
-    choice: OrganizerChoice,
+    command: &OrganizerCommand,
     resolves_period: u64,
 ) -> Option<OrganizerRefusal> {
-    scheduled_choice_refusal(config, choice, resolves_period)
-        .or_else(|| strike_refusal(config, state, choice))
+    super::organization::order_refusal(state, &command.meeting)
+        .or_else(|| scheduled_choice_refusal(config, command.choice, resolves_period))
+        .or_else(|| strike_refusal(config, state, command.choice))
 }
 
 /// The refusal of a call or a withdrawal (PF10): none where the campaign does not weigh the pay fight, one demand
@@ -1389,7 +1413,7 @@ pub fn preview_organizer(
         Some(OrganizerRefusal::ResourceContractChanged)
     } else if !command.allocation.matches_choice(command.choice) {
         Some(OrganizerRefusal::InvalidCommand)
-    } else if let Some(refusal) = choice_refusal(config, state, command.choice, resolves_period) {
+    } else if let Some(refusal) = choice_refusal(config, state, command, resolves_period) {
         Some(refusal)
     } else if state
         .pending_aid

@@ -15,6 +15,12 @@ mod contract;
 
 mod nonnegative_decimal_i128;
 
+mod organization;
+pub use organization::*;
+
+mod organization_period;
+pub use organization_period::*;
+
 mod time_resources;
 
 mod transition;
@@ -41,7 +47,8 @@ pub use types::{
     OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerPeriodTimeWitness,
     OrganizerPosition, OrganizerPreview, OrganizerReceipt, OrganizerRefusal, OrganizerReport,
     OrganizerReviewConfig, OrganizerStandingWork, OrganizerState, OrganizerStrikeCall,
-    OrganizerStrikeNotice, OrganizerStrikeTerms, OrganizerTimeBindingMode, OrganizerTimeUse,
-    OrganizerView, OrganizerWorkplaceFacts, ResolvedOrganizerPeriod, ORGANIZER_MAX_ASKED_STEPS,
-    ORGANIZER_RECENT_OBSERVATIONS, ORGANIZER_RECENT_RECEIPTS, ORGANIZER_SCHEMA_VERSION,
+    OrganizerStrikeNotice, OrganizerStrikePay, OrganizerStrikeTerms, OrganizerTimeBindingMode,
+    OrganizerTimeUse, OrganizerView, OrganizerWorkplaceFacts, ResolvedOrganizerPeriod,
+    ORGANIZER_MAX_ASKED_STEPS, ORGANIZER_RECENT_OBSERVATIONS, ORGANIZER_RECENT_RECEIPTS,
+    ORGANIZER_SCHEMA_VERSION,
 };

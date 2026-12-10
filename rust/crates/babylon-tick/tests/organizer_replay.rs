@@ -50,6 +50,7 @@ use babylon_practice_contract::OrganizerCommitment;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerContribution;
 use babylon_practice_contract::OrganizerInquiry;
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::OrganizerParticipant;
 use babylon_practice_contract::OrganizerPartner;
 use babylon_practice_contract::OrganizerPartnerPolicy;
@@ -257,6 +258,7 @@ fn opening() -> (MaterialCatalog, MaterialCircuitState) {
 
 fn config() -> OrganizerConfig {
     OrganizerConfig {
+        organization: None,
         strike: None,
         hearing: None,
         review: None,
@@ -425,6 +427,7 @@ fn commitment(session: &Session, choice: OrganizerChoice) -> OrganizerCommitment
         config,
         state,
         &OrganizerCommand {
+            meeting: OrganizerMeetingOrder::default(),
             allocation: OrganizerAllocation::None,
             campaign_id: config.campaign_id,
             actor_id: config.controlled_actor_id,
@@ -811,6 +814,7 @@ fn a_receipt_naming_an_order_the_period_does_not_hold_is_refused() {
         causal_events::material_period_events(
             session.material(),
             candidate.material().register(),
+            None,
             None
         )
         .map(|events| events.events().len()),

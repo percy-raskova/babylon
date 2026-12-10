@@ -84,6 +84,7 @@ fn delivery_receipts(order_id: OrderId) -> MaterialTickReceipts {
         adjustments: Vec::new(),
         withheld: Vec::new(),
         rates: Vec::new(),
+        fund_payments: Vec::new(),
         resolve_tick: 2,
         production: Vec::new(),
         dispatches: Vec::new(),

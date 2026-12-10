@@ -508,6 +508,11 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
             "Wayne hearing",
             OrganizerAction::Inspect(OrganizerInspector::Hearing),
         );
+        ui::button(
+            panel,
+            super::meeting::TITLE,
+            OrganizerAction::Inspect(OrganizerInspector::Meeting),
+        );
         panel.spawn(ui::row()).with_children(|views| {
             for (label, inspector) in [
                 ("County ledger", OrganizerInspector::CountyLedger),

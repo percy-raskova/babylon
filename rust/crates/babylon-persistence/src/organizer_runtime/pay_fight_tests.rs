@@ -1,18 +1,25 @@
 //! The pay fight's switch on the captured national campaign (ADR323, PER-371): the organization can call a
 //! stoppage only at its own member's workplace, and only in a world that weighs the pay fight.
 
+use std::collections::BTreeSet;
+
+use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
+use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{
-    CircuitAccounting, HouseholdTimeAccounting, LaborCompensation, MaterialCircuitState,
-    PayFightWeighings, SiteId, UnitId,
+    AccountId, CircuitAccounting, Employer, FinalDemandPrincipalId, HouseholdTimeAccounting,
+    LaborCompensation, MaterialCircuitState, OrganizationAccountId, PayFightWeighings, SiteId,
+    UnitId,
 };
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::{
     OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerCommitment,
-    OrganizerStrikeTerms,
+    OrganizerStrikeTerms, ORGANIZER_MAX_ASKED_STEPS,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
-use babylon_tick::material_world::{MaterialWorldRegister, PayFightRegister};
+use babylon_tick::material_world::{self, MaterialWorldRegister, PayFightRegister};
+use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
 use crate::economic_catalog::{self, CapturedEconomicCatalog, SourceArtifactKind};
@@ -100,6 +107,7 @@ fn accepted(session: &Session, choice: OrganizerChoice) -> OrganizerCommitment {
         config,
         state,
         &OrganizerCommand {
+            meeting: OrganizerMeetingOrder::default(),
             allocation: OrganizerAllocation::None,
             campaign_id: config.campaign_id,
             actor_id: config.controlled_actor_id,
@@ -113,6 +121,29 @@ fn accepted(session: &Session, choice: OrganizerChoice) -> OrganizerCommitment {
         },
     )
     .expect("the organizer's choice is admitted")
+}
+
+/// A closed register stored against its opening and read back.
+fn stored_and_read_back(
+    live: &Session,
+    authority: &OpeningRegister,
+    closed: &MaterialWorldRegister,
+) -> MaterialWorldRegister {
+    let encoded =
+        state_storage::encode_register_with_opening(authority, closed, authority.lookup())
+            .expect("the store encodes the close");
+    let mut entries = authority.lookup().entries().to_vec();
+    entries.extend_from_slice(&encoded.lookup_delta);
+    let lookup = TypedLookup::from_entries(entries).expect("the lookup with the close's entries");
+    state_storage::decode_admitted_with_resolver(
+        live.catalog(),
+        authority,
+        &encoded.package,
+        &lookup,
+        [0; 32],
+        Some(live.graph_session().stable_resolver()),
+    )
+    .expect("the store reads the close back")
 }
 
 #[test]
@@ -156,21 +187,7 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
         SiteId::from_bytes(terms.site_id),
         UnitId::from_bytes(terms.unit_id)
     )));
-    let encoded =
-        state_storage::encode_register_with_opening(&authority, closed, authority.lookup())
-            .expect("the store encodes the close");
-    let mut entries = authority.lookup().entries().to_vec();
-    entries.extend_from_slice(&encoded.lookup_delta);
-    let lookup = TypedLookup::from_entries(entries).expect("the lookup with the close's entries");
-    let read = state_storage::decode_admitted_with_resolver(
-        live.catalog(),
-        &authority,
-        &encoded.package,
-        &lookup,
-        [0; 32],
-        Some(live.graph_session().stable_resolver()),
-    )
-    .expect("the store reads the close back");
+    let read = stored_and_read_back(&live, &authority, closed);
     assert_eq!(read.canonical_bytes(), closed.canonical_bytes());
     assert_eq!(read.pay_fight(), Some(section));
 }
@@ -232,4 +249,374 @@ fn without_a_call_the_shipped_game_closes_as_the_unweighed_game() {
     assert!(section.book().asks().is_empty(), "no call stands");
     assert_eq!(section.orders(), None, "no order for the next period");
     assert_eq!(unweighed.pay_fight(), None);
+}
+
+/// Strike pay is a payment from the organization's fund among the orders of a period (PF3). On the game's own
+/// foundation the close pays it from the account the organization's collections fill to its member household, as
+/// a transfer that makes no money; the period's receipts carry it in format 24, and the closed register is stored
+/// whole.
+#[test]
+#[ignore = "PER-371: builds the twelve-trade national foundation and closes a period, about a minute and a half"]
+fn the_national_close_pays_strike_pay_from_the_organizations_fund_and_keeps_its_receipt() {
+    use babylon_material_circuit::{FundPaymentOrder, PeriodOrders};
+    use babylon_tick::material_world::MaterialReceiptFormat;
+
+    let catalog = game(PayFightWeighings::On);
+    let collection = catalog
+        .organizer_config()
+        .and_then(|config| config.collection.clone())
+        .expect("the organization's collection terms");
+    let organization = OrganizationAccountId::from_bytes(collection.organization_account_id);
+    let household = FinalDemandPrincipalId::from_bytes(collection.household_principal_id);
+    let live = catalog
+        .create_foundation(
+            ReplaySessionId::try_from("pay-fight/national-strike-pay").expect("session identity"),
+            ReplaySeed::new(319),
+        )
+        .expect("the foundation")
+        .into_session()
+        .expect("the session");
+    let opening = live.material();
+    let money = |state: &MaterialCircuitState| {
+        let CircuitAccounting::Monetary(economy) = &state.accounting else {
+            panic!("the country holds money");
+        };
+        (
+            economy
+                .book
+                .cash(AccountId::Organization(organization))
+                .expect("the organization's account"),
+            economy
+                .book
+                .total_cash_and_reserves()
+                .expect("the book totals"),
+        )
+    };
+    let (fund, total) = money(opening.state());
+    assert_eq!(
+        fund,
+        Currency::from_micro_units(1_000_000),
+        "the organization opens with the dollar its defines give it"
+    );
+    let authority = OpeningRegister::from_opening(opening).expect("the store walks the opening");
+    let strike_pay = Currency::from_micro_units(400_000);
+    let orders = PeriodOrders {
+        fund_payments: vec![FundPaymentOrder {
+            organization,
+            household,
+            amount: strike_pay,
+        }],
+        ..PeriodOrders::none(opening.state().period)
+    };
+    let actions = babylon_practice_contract::organizer_action_batch(
+        opening.organizer_config().expect("organizer"),
+        opening.organizer_state().expect("state"),
+        None,
+        live.graph_session().session_identity().clone(),
+    )
+    .expect("the organizer's actions");
+    let candidate = live
+        .prepare_advance_with_orders(&actions, None, Some(&orders))
+        .expect("the period closes with the payment");
+    let closed = candidate.material().register();
+    let receipts = material_world::decode_material_receipts(candidate.material().receipt_bytes())
+        .expect("the period's receipts read back");
+    assert_eq!(
+        MaterialReceiptFormat::identify(candidate.material().receipt_bytes()),
+        Some(MaterialReceiptFormat::Orders)
+    );
+    assert_eq!(
+        receipts
+            .fund_payments
+            .iter()
+            .map(|row| row.order)
+            .collect::<Vec<_>>(),
+        orders.fund_payments,
+        "the receipts carry the payment"
+    );
+    let (fund_after, total_after) = money(closed.state());
+    assert_eq!(
+        fund_after,
+        Currency::from_micro_units(600_000),
+        "the fund paid it"
+    );
+    assert_eq!(total_after, total, "and no money was made or lost");
+    let read = stored_and_read_back(&live, &authority, closed);
+    assert_eq!(read.canonical_bytes(), closed.canonical_bytes());
+}
+
+/// What one close of the game's country shows of the stoppage at the organization's workplace.
+struct StruckClose {
+    /// The hours the organization's own households withheld there.
+    member_withheld: u64,
+    /// The hours every other household withheld there.
+    other_withheld: u64,
+    /// The hours the organization's own households worked there.
+    member_attended: u64,
+    /// What the fund paid, a payment a household.
+    fund_paid: Vec<Currency>,
+    /// The rates set by order: an employer that gave way.
+    rate_orders: usize,
+    /// What the workplace paid its owners.
+    paid_to_owners: Currency,
+    /// The fund after the close.
+    fund: Currency,
+    /// All the money in the country after the close.
+    money: Currency,
+    /// The strike pay ordered for the next period.
+    next_fund_pay: Vec<Currency>,
+    /// What stoppages there have cost the employer within the year.
+    employer_count: Currency,
+}
+
+/// Close one period of the game's country with the organizer's choice, read the stoppage and keep the close.
+fn close_struck_period(
+    live: &mut Session,
+    choice: Option<OrganizerChoice>,
+    key: (SiteId, UnitId),
+    organization: OrganizationAccountId,
+    members: &BTreeSet<FinalDemandPrincipalId>,
+) -> StruckClose {
+    let commitment = choice.map(|choice| accepted(live, choice));
+    let opening = live.material();
+    let actions = babylon_practice_contract::organizer_action_batch(
+        opening.organizer_config().expect("organizer"),
+        opening.organizer_state().expect("state"),
+        commitment.as_ref(),
+        live.graph_session().session_identity().clone(),
+    )
+    .expect("the organizer's actions");
+    let candidate = live
+        .prepare_advance_with_organizer(&actions, commitment.as_ref())
+        .expect("the period closes");
+    let receipts = material_world::decode_material_receipts(candidate.material().receipt_bytes())
+        .expect("the period's receipts read back");
+    let register = candidate.material().register();
+    let CircuitAccounting::Monetary(economy) = &register.state().accounting else {
+        panic!("the country holds money");
+    };
+    let hours = |own: bool| {
+        receipts
+            .withheld
+            .iter()
+            .filter(|row| row.site_id == key.0 && members.contains(&row.payee) == own)
+            .map(|row| row.withheld_hours)
+            .sum::<u64>()
+    };
+    let owners = receipts
+        .distributions
+        .iter()
+        .filter(|row| row.issuer_site_id == key.0)
+        .collect::<Vec<_>>();
+    // PF7's employer: the company with the most shares of the workplace (the smaller id on a tie), or its owners.
+    let employer = economy
+        .financial
+        .ownership
+        .iter()
+        .filter(|claim| claim.issuer_site_id == key.0)
+        .filter_map(|claim| match claim.beneficiary {
+            AccountId::Company(company) => Some((claim.shares, company)),
+            _ => None,
+        })
+        .max_by(|left, right| left.0.cmp(&right.0).then(right.1.cmp(&left.1)))
+        .map_or(Employer::Owners(key.0), |(_, company)| {
+            Employer::Company(company)
+        });
+    let section = register.pay_fight().expect("the country keeps the book");
+    let closed = StruckClose {
+        member_withheld: hours(true),
+        other_withheld: hours(false),
+        member_attended: receipts
+            .member_labor_use
+            .iter()
+            .filter(|row| (row.site_id, row.unit_id) == key && members.contains(&row.payee))
+            .map(|row| row.attended_hours)
+            .sum(),
+        fund_paid: receipts
+            .fund_payments
+            .iter()
+            .map(|row| row.order.amount)
+            .collect(),
+        rate_orders: receipts.rates.len(),
+        paid_to_owners: Currency::from_micro_units(
+            owners.iter().map(|row| row.paid.micro_units()).sum(),
+        ),
+        fund: economy
+            .book
+            .cash(AccountId::Organization(organization))
+            .expect("the organization's account"),
+        money: economy
+            .book
+            .total_cash_and_reserves()
+            .expect("the book totals"),
+        next_fund_pay: section.orders().map_or_else(Vec::new, |orders| {
+            orders.fund_payments.iter().map(|row| row.amount).collect()
+        }),
+        employer_count: section
+            .book()
+            .employer_count(employer, key.0, register.state().period - 1)
+            .expect("the employer's count"),
+    };
+    live.commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
+        Ok::<_, &'static str>(ReplayCommitDisposition::Committed)
+    })
+    .expect("the close is kept");
+    closed
+}
+
+fn dollars(micros: i128) -> Currency {
+    Currency::from_micro_units(micros)
+}
+
+/// The stoppage of the largest call, period by period: everybody out for two periods, the fund's one dollar paid
+/// in the first, and back in the third.
+fn assert_out_two_periods_and_back(closes: &[StruckClose]) {
+    let [called, first_out, second_out, back, after] = closes else {
+        panic!("five periods closed");
+    };
+    assert_eq!(
+        (called.member_withheld, called.other_withheld),
+        (0, 0),
+        "the period of the call is worked"
+    );
+    assert_eq!(
+        called.next_fund_pay,
+        vec![dollars(1_000_000)],
+        "the weighings order the fund's dollar to its own household that stops"
+    );
+    assert_eq!(
+        (
+            first_out.member_withheld,
+            first_out.other_withheld,
+            first_out.member_attended
+        ),
+        (640, 872_000, 0),
+        "every household that works there stops"
+    );
+    assert_eq!(
+        first_out.fund_paid,
+        vec![dollars(1_000_000)],
+        "the fund pays"
+    );
+    assert_eq!(first_out.fund, dollars(0), "and is empty");
+    assert!(
+        first_out.paid_to_owners < called.paid_to_owners,
+        "the stoppage costs the owners"
+    );
+    assert_eq!(
+        second_out.member_withheld, 640,
+        "they stay out a second period"
+    );
+    assert!(second_out.other_withheld >= 872_000);
+    assert_eq!(second_out.fund_paid, vec![], "with no strike pay");
+    assert_eq!(
+        (back.member_withheld, back.member_attended),
+        (0, 640),
+        "two periods out cost more than a year of what is asked: they go back"
+    );
+    assert_eq!(
+        (after.member_withheld, after.other_withheld),
+        (0, 0),
+        "and nobody is out"
+    );
+}
+
+/// The Director's ruling of 2026-12-09 on the game's own country, every period closed by the engine. The player
+/// calls a stoppage at the organization's workplace and asks the most, eight steps of pay (20%). The weighings
+/// stop every household that works there (PF5); the fund pays its own households what it holds, one dollar
+/// against the $16,095.98 a period they give up, and is empty; no money is made or lost. After two periods out
+/// the stoppage has cost each household more than a year of what is asked and they go back. By PF7's count it
+/// has cost the employer less than a year of what is asked on the workplace's hours, so it never gives way.
+#[test]
+#[ignore = "PER-371: builds the twelve-trade national foundation and closes five periods, about seven minutes"]
+fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_the_people_go_back() {
+    let catalog = game(PayFightWeighings::On);
+    let config = catalog
+        .organizer_config()
+        .expect("the campaign's organizer")
+        .clone();
+    let terms = config.strike.expect("the game offers the call");
+    let key = (
+        SiteId::from_bytes(terms.site_id),
+        UnitId::from_bytes(terms.unit_id),
+    );
+    let organization = OrganizationAccountId::from_bytes(
+        config
+            .collection
+            .as_ref()
+            .expect("the organization's collection terms")
+            .organization_account_id,
+    );
+    let members = material_world::strike_members(&config);
+    let mut live = catalog
+        .create_foundation(
+            ReplaySessionId::try_from("pay-fight/national-largest-call").expect("session identity"),
+            ReplaySeed::new(319),
+        )
+        .expect("the foundation")
+        .into_session()
+        .expect("the session");
+    let pay = super::strike_pay::disclosed(&config, live.material().state())
+        .expect("the game discloses its own households' pay");
+    assert_eq!(
+        (pay.rate_micros_per_hour, pay.member_hours),
+        (25_149_973, 640),
+        "the organization's four households work 640 hours a period there at $25.149973"
+    );
+    let CircuitAccounting::Monetary(economy) = &live.material().state().accounting else {
+        panic!("the country holds money");
+    };
+    let money = economy
+        .book
+        .total_cash_and_reserves()
+        .expect("the book totals");
+    assert_eq!(
+        economy.book.cash(AccountId::Organization(organization)),
+        Ok(dollars(1_000_000)),
+        "the fund opens with the dollar its defines give it"
+    );
+    assert!(
+        dollars(1_000_000)
+            < dollars(i128::from(pay.rate_micros_per_hour) * i128::from(pay.member_hours)),
+        "which is less than one period of its own households' pay, $16,095.98"
+    );
+    let call = OrganizerChoice::CallStrike {
+        asked_steps: ORGANIZER_MAX_ASKED_STEPS,
+    };
+    let closes: Vec<StruckClose> = [Some(call), None, None, None, None]
+        .into_iter()
+        .map(|choice| close_struck_period(&mut live, choice, key, organization, &members))
+        .collect();
+    for (closed, period) in closes.iter().zip(1..) {
+        assert_eq!(
+            closed.money, money,
+            "period {period} makes and loses no money"
+        );
+        assert_eq!(
+            closed.rate_orders, 0,
+            "no employer gave way in period {period}"
+        );
+    }
+    assert_out_two_periods_and_back(&closes);
+    let asked = live
+        .material()
+        .pay_fight()
+        .and_then(|section| section.book().asks().get(&key).copied())
+        .expect("the call still stands");
+    assert_eq!(
+        (asked.rate_before, asked.asked_rate, asked.hours_before),
+        (dollars(25_149_973), dollars(30_179_965), 872_640),
+        "eight steps of 250 basis points on the rate, on the hours the workplace worked"
+    );
+    let rise = asked
+        .asked_rate
+        .checked_sub(asked.rate_before)
+        .expect("what is asked is above the rate");
+    let year_of_ask = babylon_material_circuit::year_of_ask(rise, asked.hours_before)
+        .expect("a year of what is asked");
+    assert_eq!(year_of_ask, dollars(57_061_838_845_440));
+    assert!(
+        closes[4].employer_count < year_of_ask,
+        "the stoppage cost the employer less than a year of what is asked: it did not give way"
+    );
 }

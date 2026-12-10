@@ -13,6 +13,7 @@ use super::OrganizerError;
 use super::OrganizerInquiry;
 use super::OrganizerLearnedAuthority;
 use super::OrganizerMaterialSupport;
+use super::OrganizerMeetingOrder;
 use super::OrganizerObservation;
 use super::OrganizerOutcome;
 use super::OrganizerPartner;
@@ -538,6 +539,7 @@ fn routine_commitment(
     let mut nonce = [0; 16];
     nonce.copy_from_slice(&digest[..16]);
     let command = OrganizerCommand {
+        meeting: OrganizerMeetingOrder::default(),
         allocation: OrganizerAllocation::None,
         campaign_id: config.campaign_id,
         actor_id: config.controlled_actor_id,

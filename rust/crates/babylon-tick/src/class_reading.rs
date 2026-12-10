@@ -14,7 +14,8 @@
 //! period exceed its hours on the clock, else `PROLETARIAT` (ADR322 H1 and H4): two amounts of hours
 //! of one household, with no rate between hours and money and no constant. The hours back are read
 //! fresh from the period's own opening (`crate::class_wage_hours`), so they are a lower bound, and what they cannot
-//! see is written beside them.
+//! see is written beside them. The hours a household gave on an agency's paid visit count with its
+//! hours on the clock in that comparison and are written with the hours of unknown kind.
 //!
 //! The lumpen carry a position beside a relation: each place's household groups are banded by the
 //! rule of thirds of the County Review roster, computed fresh from the period's closing households
@@ -909,12 +910,19 @@ fn class_amounts(
             }
             let hours =
                 |value: u128| u64::try_from(value).map_err(|_| ClassReadingError::Arithmetic);
+            // The hours of an agency's paid visits stand in no workplace's workforce and the fold
+            // does not follow them: they are written with the hours of unknown kind.
+            let unknown = seller
+                .hours
+                .unknown
+                .checked_add(seller.hours.visited)
+                .ok_or(ClassReadingError::Arithmetic)?;
             [
                 seller.cell.employed,
                 seller.cell.hours,
                 seller.cell.wages,
                 hours(seller.hours.commanded)?,
-                hours(seller.hours.unknown)?,
+                hours(unknown)?,
                 hours(seller.hours.unmeasured_units)?,
             ]
         }
@@ -947,8 +955,8 @@ impl Seller {
 }
 
 /// Every household that sells labour power or got hours back through wages, and the relation it
-/// reads: `LABOUR_ARISTOCRACY` when the hours back through wages exceed the hours on the clock
-/// (ADR322 H1 and H4), else `PROLETARIAT`. Both sides are hours of the same household, compared in
+/// reads: `LABOUR_ARISTOCRACY` when the hours back through wages exceed the hours on the clock,
+/// at its workplaces and on agencies' paid visits (ADR322 H1 and H4), else `PROLETARIAT`. Both sides are hours of the same household, compared in
 /// the ledger's micro-hours.
 fn wage_sellers(amounts: &Amounts) -> Result<BTreeMap<NodeId, Seller>, ClassReadingError> {
     let mut sellers: BTreeMap<NodeId, Seller> = BTreeMap::new();
@@ -963,8 +971,11 @@ fn wage_sellers(amounts: &Amounts) -> Result<BTreeMap<NodeId, Seller>, ClassRead
         sellers.entry(*household).or_default().hours = *hours;
     }
     for seller in sellers.values_mut() {
+        // The wage of an agency's paid visit is among the wages that brought hours back, so the
+        // hours of the visit are among the hours given: without them the bribe would be overread.
         let given = u128::from(seller.cell.hours)
             .checked_mul(MICROS_PER_HOUR)
+            .and_then(|at_work| at_work.checked_add(seller.hours.visited))
             .ok_or(ClassReadingError::Arithmetic)?;
         if seller.hours.commanded > given {
             seller.reads = Relation::LabourAristocracy;

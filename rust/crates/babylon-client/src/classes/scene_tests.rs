@@ -11,15 +11,15 @@ use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 
 use super::{
-    class_colour, fitted_distance, layout_extent, rod_transform, ClassSceneModel, ClassesCamera,
-    ClassesOrbit, EdgeHub, EdgeRod, Framing, GraphRoot, NodeBall, EMPTY_EXTENT, FIELD_OF_VIEW,
-    FIT_MARGIN,
+    ClassSceneModel, ClassesCamera, ClassesOrbit, EdgeHub, EdgeRod, Framing, GraphRoot, NodeBall,
+    EMPTY_EXTENT, FIELD_OF_VIEW, FIT_MARGIN,
 };
-use crate::class_graph::read::support::{observe, read_with, settle};
+use crate::class_graph::read::support as reading;
 use crate::class_graph::read::{Answer, ClassGraphKey, ClassGraphRefusal, Source};
 use crate::class_layout::{LayoutPhase, LayoutPositions, LayoutProgress, NodeKind};
 use crate::classes::labels::{ClassesOverlay, NodeLabel};
 use crate::classes::mapping::fixture;
+use crate::classes::scene;
 use crate::classes::{support, ClassesScene, KNOWN_ONLY_REFUSAL};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::{
@@ -53,8 +53,8 @@ fn not_captured(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
 /// The workspace in the full view at period 1, with the answer of `source` drawn.
 fn app_reading(source: Source) -> App {
     let mut app = support::app();
-    read_with(&mut app, source);
-    observe(&mut app, 1);
+    reading::read_with(&mut app, source);
+    reading::observe(&mut app, 1);
     app.update();
     navigation::put_at(&mut app, At::in_game_at(Place::CLASSES));
     draw(&mut app);
@@ -63,7 +63,7 @@ fn app_reading(source: Source) -> App {
 
 /// Runs frames until the read answered and the scene, the layout and the overlay took it.
 fn draw(app: &mut App) {
-    settle(app);
+    reading::settle(app);
     for _ in 0..3 {
         app.update();
     }
@@ -276,15 +276,15 @@ fn an_equal_reading_is_not_laid_out_again_and_another_reading_is() {
     assert_eq!(app.world().resource::<ClassSceneModel>().revision(), 1);
 
     // The next period holds an equal graph: the parts and the layout stay.
-    observe(&mut app, 2);
+    reading::observe(&mut app, 2);
     draw(&mut app);
     assert_eq!(entities::<NodeBall>(&mut app), parts);
     assert!(app.world().resource::<LayoutProgress>().steps >= steps);
     assert_eq!(app.world().resource::<ClassSceneModel>().revision(), 1);
 
     // A graph with another amount is drawn anew.
-    read_with(&mut app, growing);
-    observe(&mut app, 3);
+    reading::read_with(&mut app, growing);
+    reading::observe(&mut app, 3);
     draw(&mut app);
     assert_eq!(app.world().resource::<ClassSceneModel>().revision(), 2);
     let redrawn = entities::<NodeBall>(&mut app);
@@ -339,13 +339,13 @@ fn the_camera_follows_the_fit_of_the_layout_and_looks_at_its_centre() {
     for _ in 0..5 {
         app.update();
     }
-    let extent = layout_extent(app.world().resource::<LayoutPositions>());
+    let extent = scene::layout_extent(app.world().resource::<LayoutPositions>());
     let orbit = *app.world().resource::<ClassesOrbit>();
     assert_eq!(orbit.framing, Framing::Fitted);
     assert_eq!(orbit.rig.target, Vec3::ZERO);
     assert_eq!(
         orbit.rig.distance.to_bits(),
-        fitted_distance(extent, FIELD_OF_VIEW, super::UNMEASURED_ASPECT).to_bits()
+        scene::fitted_distance(extent, FIELD_OF_VIEW, super::UNMEASURED_ASPECT).to_bits()
     );
     let world = app.world_mut();
     let transform = world
@@ -446,7 +446,7 @@ fn a_refused_read_shows_its_words_and_no_graph() {
 #[test]
 fn the_founding_period_shows_its_words_over_the_hidden_graph_of_another_period() {
     let mut app = app_reading(wayne);
-    observe(&mut app, 0);
+    reading::observe(&mut app, 0);
     draw(&mut app);
     let words = ClassGraphRefusal::NoPeriodClosed.words();
     assert!(texts(&mut app).contains(&words));
@@ -454,7 +454,7 @@ fn the_founding_period_shows_its_words_over_the_hidden_graph_of_another_period()
     assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Hidden);
     assert_eq!(count::<NodeBall>(&mut app), 12, "the parts stay spawned");
 
-    observe(&mut app, 1);
+    reading::observe(&mut app, 1);
     draw(&mut app);
     assert!(!texts(&mut app).contains(&words));
     assert_eq!(count::<NodeLabel>(&mut app), 12);
@@ -494,20 +494,23 @@ fn the_overlay_leaves_with_the_workspace() {
 
 #[test]
 fn the_fitted_distance_holds_the_whole_extent_in_the_narrower_field() {
-    let wide = fitted_distance(10.0, FIELD_OF_VIEW, 2.0);
+    let wide = scene::fitted_distance(10.0, FIELD_OF_VIEW, 2.0);
     let half = FIELD_OF_VIEW * 0.5;
     assert!((wide - 10.0 * FIT_MARGIN / half.sin()).abs() < 1e-4);
     // A tall viewport is narrower across, so the camera stands further away.
-    let tall = fitted_distance(10.0, FIELD_OF_VIEW, 0.5);
+    let tall = scene::fitted_distance(10.0, FIELD_OF_VIEW, 0.5);
     assert!(tall > wide);
-    assert!((fitted_distance(20.0, FIELD_OF_VIEW, 2.0) - 2.0 * wide).abs() < 1e-3);
-    assert!(fitted_distance(0.0, FIELD_OF_VIEW, 0.0).is_finite());
+    assert!((scene::fitted_distance(20.0, FIELD_OF_VIEW, 2.0) - 2.0 * wide).abs() < 1e-3);
+    assert!(scene::fitted_distance(0.0, FIELD_OF_VIEW, 0.0).is_finite());
 }
 
 #[test]
 fn the_extent_is_the_farthest_surface_of_a_node_and_has_a_value_with_no_node() {
     let mut positions = LayoutPositions::default();
-    assert_eq!(layout_extent(&positions).to_bits(), EMPTY_EXTENT.to_bits());
+    assert_eq!(
+        scene::layout_extent(&positions).to_bits(),
+        EMPTY_EXTENT.to_bits()
+    );
     positions
         .nodes
         .insert("near".into(), Vec3::new(1.0, 0.0, 0.0));
@@ -516,24 +519,24 @@ fn the_extent_is_the_farthest_surface_of_a_node_and_has_a_value_with_no_node() {
         .nodes
         .insert("far".into(), Vec3::new(0.0, -4.0, 3.0));
     positions.radii.insert("far".into(), 1.5);
-    assert!((layout_extent(&positions) - 6.5).abs() < 1e-5);
+    assert!((scene::layout_extent(&positions) - 6.5).abs() < 1e-5);
 }
 
 #[test]
 fn a_rod_spans_from_the_hub_to_the_member_along_its_own_axis() {
     let (hub, member) = (Vec3::new(1.0, 1.0, 1.0), Vec3::new(1.0, 1.0, 5.0));
-    let rod = rod_transform(hub, member, 0.05).expect("the two are apart");
+    let rod = scene::rod_transform(hub, member, 0.05).expect("the two are apart");
     assert_eq!(rod.translation, Vec3::new(1.0, 1.0, 3.0));
     assert_eq!(rod.scale, Vec3::new(0.05, 4.0, 0.05));
     assert!((rod.rotation * Vec3::Y - Vec3::Z).length() < 1e-5);
-    assert_eq!(rod_transform(hub, hub, 0.05), None);
+    assert_eq!(scene::rod_transform(hub, hub, 0.05), None);
 }
 
 #[test]
 fn each_class_has_its_own_colour() {
     let colours: Vec<_> = ClassRelation::ALL
         .iter()
-        .map(|relation| class_colour(*relation).to_srgba().to_hex())
+        .map(|relation| scene::class_colour(*relation).to_srgba().to_hex())
         .collect();
     let distinct: BTreeSet<_> = colours.iter().collect();
     assert_eq!(distinct.len(), 6, "{colours:?}");
@@ -545,7 +548,7 @@ fn a_held_camera_keeps_its_pose_inside_the_new_bounds_and_a_fitted_one_follows()
     orbit.frame(5.0, 2.0);
     assert_eq!(
         orbit.rig.distance.to_bits(),
-        fitted_distance(5.0, FIELD_OF_VIEW, 2.0).to_bits()
+        scene::fitted_distance(5.0, FIELD_OF_VIEW, 2.0).to_bits()
     );
     orbit.framing = Framing::Held;
     orbit.rig.distance *= 0.5;

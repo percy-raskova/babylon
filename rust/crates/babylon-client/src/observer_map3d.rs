@@ -890,6 +890,7 @@ mod tests {
     use bevy::asset::AssetPlugin;
     use bevy::ecs::system::RunSystemOnce;
     use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
+    use bevy::input::mouse::MouseScrollUnit;
     use bevy::input::{ButtonState, InputPlugin};
     use bevy::input_focus::tab_navigation::TabGroup;
     use bevy::input_focus::InputFocus;
@@ -1594,7 +1595,7 @@ mod tests {
             delta: Vec2::new(40.0, 10.0),
         })
         .insert_resource(AccumulatedMouseScroll {
-            unit: bevy::input::mouse::MouseScrollUnit::Line,
+            unit: MouseScrollUnit::Line,
             delta: Vec2::Y,
         })
         .add_systems(Update, navigate);

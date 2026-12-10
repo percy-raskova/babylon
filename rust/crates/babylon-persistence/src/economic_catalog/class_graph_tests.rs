@@ -1,7 +1,8 @@
 //! The class hypergraph of ADR342: off by default with the shipped bytes, both layers when on.
 use super::super::preset;
-use super::super::{CapturedEconomicCatalog, SourceArtifactKind};
+use super::super::{CapturedEconomicCatalog, EconomicCatalogInput, SourceArtifactKind};
 use super::CLASS_RELATIONS;
+use crate::identity::CampaignId;
 use babylon_bsl::scenario::LoadedScenario;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementResolver;
@@ -11,6 +12,7 @@ use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use uuid::Uuid;
 
 /// The stable graph digest of the shipped national world, computed at 8af0c363 before ADR342.
 const SHIPPED_GRAPH_DIGEST: &str =
@@ -315,9 +317,9 @@ fn the_class_seed_is_deterministic() {
 
 /// The stable graph state of a national game's opening, encoded as a foundation stores it.
 fn game_graph_state(
-    input: super::super::EconomicCatalogInput,
+    input: EconomicCatalogInput,
 ) -> Result<usize, babylon_graph::stable_element::StableIdentityError> {
-    let campaign = crate::identity::CampaignId::from_uuid(uuid::Uuid::from_u128(0x0026_1631_7036));
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
     let catalog = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
         .expect("the game captures");
     let (graph, loaded) = load(&catalog);

@@ -345,7 +345,7 @@ mod tests {
     };
     use bevy::prelude::*;
 
-    use super::support::{hash, observe, read_with, settle, FOUNDATION};
+    use super::support::{self as reading, FOUNDATION};
     use super::{
         read, wayne, Answer, ClassGraphKey, ClassGraphReading, ClassGraphRefusal, Source, Worker,
         NOT_READ,
@@ -393,8 +393,8 @@ mod tests {
     /// as the read.
     fn app_at(position: At, source: Source) -> App {
         let mut app = classes::support::app();
-        read_with(&mut app, source);
-        observe(&mut app, 1);
+        reading::read_with(&mut app, source);
+        reading::observe(&mut app, 1);
         app.update();
         support::put_at(&mut app, position);
         app
@@ -411,7 +411,7 @@ mod tests {
     #[test]
     fn the_workspace_in_the_full_view_reads_wayne_at_the_installed_frame() {
         let mut app = app_at(At::in_game_at(Place::CLASSES), answers);
-        settle(&mut app);
+        reading::settle(&mut app);
 
         let context = app.world().resource::<ObserverSession>().context();
         assert_eq!(context.perspective, Perspective::FullObserver);
@@ -421,7 +421,7 @@ mod tests {
                 context,
                 county: wayne(),
                 foundation: FOUNDATION.into(),
-                tick_hash: hash(1),
+                tick_hash: reading::hash(1),
             })
         );
         assert_eq!(wayne().as_str(), "26163");
@@ -433,7 +433,7 @@ mod tests {
     #[test]
     fn the_history_rail_keeps_the_reading() {
         let mut app = app_at(At::in_game_at(Place::CLASSES), answers);
-        settle(&mut app);
+        reading::settle(&mut app);
         support::show(&mut app, Place::Classes(ClassesRail::History));
         app.update();
         assert_eq!(reading(&app).graph(), Some(&graph(1)));
@@ -470,14 +470,14 @@ mod tests {
     #[test]
     fn the_reading_leaves_with_the_workspace_and_with_the_full_view() {
         let mut left = app_at(At::in_game_at(Place::CLASSES), answers);
-        settle(&mut left);
+        reading::settle(&mut left);
         support::show(&mut left, Place::MAP);
         left.update();
         assert_eq!(reading(&left).key(), None);
         assert_eq!(reading(&left).result(), None);
 
         let mut known = app_at(At::in_game_at(Place::CLASSES), answers);
-        settle(&mut known);
+        reading::settle(&mut known);
         support::view(&mut known, Perspective::PlayerKnowledge);
         known.update();
         assert_eq!(reading(&known).key(), None);
@@ -493,17 +493,17 @@ mod tests {
         let first = reading(&app).key().cloned().expect("period 1 is asked for");
         assert!(in_flight(&app));
 
-        observe(&mut app, 2);
+        reading::observe(&mut app, 2);
         app.update();
         let second = reading(&app).key().cloned().expect("period 2 is asked for");
         assert_ne!(first, second);
         assert_eq!(first.context.tick, 1);
         assert_eq!(second.context.tick, 2);
-        assert_eq!(second.tick_hash, hash(2));
+        assert_eq!(second.tick_hash, reading::hash(2));
         assert_ne!(first.context.generation, second.context.generation);
         assert_eq!(reading(&app).result(), None, "the answer of period 1");
 
-        settle(&mut app);
+        reading::settle(&mut app);
         assert_eq!(reading(&app).key(), Some(&second));
         assert_eq!(reading(&app).graph(), Some(&graph(2)));
     }
@@ -523,7 +523,7 @@ mod tests {
     #[test]
     fn the_founding_period_is_named_and_starts_no_read() {
         let mut app = app_at(At::in_game_at(Place::MAP), answers);
-        observe(&mut app, 0);
+        reading::observe(&mut app, 0);
         support::show(&mut app, Place::CLASSES);
         app.update();
         assert!(!in_flight(&app));
@@ -536,7 +536,7 @@ mod tests {
     #[test]
     fn a_campaign_without_the_class_hypergraph_is_named() {
         let mut app = app_at(At::in_game_at(Place::CLASSES), not_captured);
-        settle(&mut app);
+        reading::settle(&mut app);
         assert_eq!(
             reading(&app).result(),
             Some(&Err(ClassGraphRefusal::NotCaptured))

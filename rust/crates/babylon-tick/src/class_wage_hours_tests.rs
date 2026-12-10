@@ -6,8 +6,9 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
     AccountId, AgencyAttendanceInput, AgencyAttendanceOutcome, AgencyObservationFundingReceipt,
-    FinalDemandPrincipalId, GoodId, LocalRetailFulfillmentReceipt, OrderId, OutboundOrderId,
-    SiteId, UnitId,
+    FinalDemandPrincipalId, GoodId, LocalRetailFulfillmentReceipt, MaterialCatalog,
+    MaterialCircuitState, MaterialCircuitTransition, OrderId, OrganizationAccountId,
+    OutboundOrderId, ShiftId, SiteId, UnitId,
 };
 use babylon_recorded_labor::{
     Claim, ClaimError, Handed, LaborBasis, LaborNode, LaborReceiptFamily, Mix, Paid, ReceiptRef,
@@ -132,9 +133,9 @@ fn a_move_to_a_household_by_no_order_or_no_payment_refuses() {
 fn a_period_with_a_visit(
     agency_cash: i128,
 ) -> (
-    babylon_material_circuit::MaterialCatalog,
-    babylon_material_circuit::MaterialCircuitState,
-    babylon_material_circuit::MaterialCircuitTransition,
+    MaterialCatalog,
+    MaterialCircuitState,
+    MaterialCircuitTransition,
 ) {
     let (catalog, opening) = agency_control::opening_with_agency(agency_cash);
     let AccountId::Organization(agency) = agency_control::organization() else {
@@ -226,8 +227,8 @@ fn visit(home: FinalDemandPrincipalId, attended_hours: u64) -> AgencyObservation
     AgencyObservationFundingReceipt {
         input: AgencyAttendanceInput {
             intent_id: [1; 32],
-            shift_id: babylon_material_circuit::ShiftId::from_bytes([1; 32]),
-            agency: babylon_material_circuit::OrganizationAccountId::from_bytes([1; 32]),
+            shift_id: ShiftId::from_bytes([1; 32]),
+            agency: OrganizationAccountId::from_bytes([1; 32]),
             principal_id: home,
             residence: "county:26163"
                 .parse::<EconomicLocation>()

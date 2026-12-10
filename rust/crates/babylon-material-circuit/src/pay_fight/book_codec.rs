@@ -2,17 +2,14 @@
 //! state and read it back the same. Every map is written in its key order and every list in its own order, so equal
 //! books have equal bytes and only the bytes of a book read back.
 
-use super::between_periods::{Dated, EmployerLedger};
-use super::{Ask, Employer, PayFightBook, PayFightError};
-use crate::{CompanyId, FinalDemandPrincipalId, SiteId, UnitId};
+use super::between_periods::{Dated, SiteLedger};
+use super::{Ask, PayFightBook, PayFightError};
+use crate::{FinalDemandPrincipalId, SiteId, UnitId};
 use babylon_kernel::currency::Currency;
-use std::collections::BTreeMap;
 
-/// The domain that leads a book's bytes.
-pub const PAY_FIGHT_BOOK_DOMAIN: &[u8] = b"babylon.pay-fight-book.v1\0";
-
-const COMPANY_TAG: u8 = 1;
-const OWNERS_TAG: u8 = 2;
+/// The domain that leads a book's bytes. Version 2 keeps PF7's count workplace by workplace: each workplace's
+/// own profit in its unstruck periods and what its struck periods cost.
+pub const PAY_FIGHT_BOOK_DOMAIN: &[u8] = b"babylon.pay-fight-book.v2\0";
 
 impl PayFightBook {
     /// The book's canonical bytes.
@@ -21,27 +18,14 @@ impl PayFightBook {
     /// `Arithmetic` for a count that does not fit the wire.
     pub fn canonical_bytes(&self) -> Result<Vec<u8>, PayFightError> {
         let mut out = PAY_FIGHT_BOOK_DOMAIN.to_vec();
-        put_count(&mut out, self.employers.len())?;
-        for (employer, ledger) in &self.employers {
-            let (tag, id) = match employer {
-                Employer::Company(company) => (COMPANY_TAG, company.as_bytes()),
-                Employer::Owners(site) => (OWNERS_TAG, site.as_bytes()),
-            };
-            out.push(tag);
-            out.extend_from_slice(&id);
+        put_count(&mut out, self.sites.len())?;
+        for (site, ledger) in &self.sites {
+            out.extend_from_slice(&site.as_bytes());
             put_count(&mut out, ledger.unstruck.len())?;
-            for period in &ledger.unstruck {
-                put_count(&mut out, period.len())?;
-                for (site, amount) in period {
-                    out.extend_from_slice(&site.as_bytes());
-                    put_amount(&mut out, *amount);
-                }
+            for profit in &ledger.unstruck {
+                put_amount(&mut out, *profit);
             }
-            put_count(&mut out, ledger.counts.len())?;
-            for (site, rows) in &ledger.counts {
-                out.extend_from_slice(&site.as_bytes());
-                put_dated(&mut out, rows)?;
-            }
+            put_dated(&mut out, &ledger.counts)?;
         }
         put_count(&mut out, self.asks.len())?;
         for ((site, unit), ask) in &self.asks {
@@ -74,27 +58,14 @@ impl PayFightBook {
                 .ok_or(PayFightError::Wire)?,
         };
         let mut book = Self::default();
-        for _ in 0..reader.count(33)? {
-            let tag = reader.byte()?;
-            let id = reader.id()?;
-            let employer = match tag {
-                COMPANY_TAG => Employer::Company(CompanyId::from_bytes(id)),
-                OWNERS_TAG => Employer::Owners(SiteId::from_bytes(id)),
-                _ => return Err(PayFightError::Wire),
-            };
-            let mut ledger = EmployerLedger::default();
-            for _ in 0..reader.count(8)? {
-                let mut period = BTreeMap::new();
-                for _ in 0..reader.count(48)? {
-                    period.insert(SiteId::from_bytes(reader.id()?), reader.amount()?);
-                }
-                ledger.unstruck.push(period);
+        for _ in 0..reader.count(48)? {
+            let site = SiteId::from_bytes(reader.id()?);
+            let mut ledger = SiteLedger::default();
+            for _ in 0..reader.count(16)? {
+                ledger.unstruck.push(reader.amount()?);
             }
-            for _ in 0..reader.count(40)? {
-                let site = SiteId::from_bytes(reader.id()?);
-                ledger.counts.insert(site, reader.dated()?);
-            }
-            book.employers.insert(employer, ledger);
+            ledger.counts = reader.dated()?;
+            book.sites.insert(site, ledger);
         }
         for _ in 0..reader.count(112)? {
             let key = (
@@ -153,10 +124,6 @@ impl Reader<'_> {
         let (head, rest) = self.rest.split_at_checked(N).ok_or(PayFightError::Wire)?;
         self.rest = rest;
         head.try_into().map_err(|_| PayFightError::Wire)
-    }
-
-    fn byte(&mut self) -> Result<u8, PayFightError> {
-        Ok(self.take::<1>()?[0])
     }
 
     fn u64(&mut self) -> Result<u64, PayFightError> {

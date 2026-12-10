@@ -172,6 +172,14 @@ pub fn validate_organizer_config(config: &OrganizerConfig) -> Result<(), Organiz
     if config.review.as_ref().is_some_and(review_config_invalid) {
         return Err(OrganizerError::InvalidConfig);
     }
+    // Dues are paid into the organization's own account by an organization that weighs the pay fight (PF3).
+    if config.dues.is_some_and(|dues| {
+        !(1..=10_000).contains(&dues.share_bps)
+            || config.strike.is_none()
+            || config.collection.is_none()
+    }) {
+        return Err(OrganizerError::InvalidConfig);
+    }
     if actors.contains(&0)
         || actors.iter().copied().collect::<BTreeSet<_>>().len() != actors.len()
         || authorities.contains(&[0; 16])

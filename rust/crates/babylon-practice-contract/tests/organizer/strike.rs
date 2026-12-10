@@ -193,6 +193,60 @@ fn a_campaign_that_does_not_weigh_the_pay_fight_offers_no_call_and_keeps_its_byt
 }
 
 #[test]
+fn dues_are_written_only_by_a_campaign_that_weighs_the_pay_fight_and_keeps_an_account() {
+    use babylon_practice_contract::{OrganizerDuesTerms, OrganizerError};
+    let plain = aid::captured();
+    assert_eq!(plain.dues, None);
+    let bytes = babylon_practice_contract::encode_organizer_config(&plain).expect("the bytes");
+    assert!(
+        !bytes.windows(7).any(|window| window == b"\"dues\":"),
+        "no field of the dues is written where there are none"
+    );
+    let mut config = aid::captured_collection();
+    config.strike = Some(TERMS);
+    config.dues = Some(OrganizerDuesTerms { share_bps: 200 });
+    assert_eq!(
+        babylon_practice_contract::validate_organizer_config(&config),
+        Ok(())
+    );
+    let read = babylon_practice_contract::decode_organizer_config(
+        &babylon_practice_contract::encode_organizer_config(&config).expect("the bytes"),
+    )
+    .expect("the config reads back");
+    assert_eq!(read.dues, Some(OrganizerDuesTerms { share_bps: 200 }));
+    for share_bps in [0, 10_001] {
+        let mut out_of_range = config.clone();
+        out_of_range.dues = Some(OrganizerDuesTerms { share_bps });
+        assert_eq!(
+            babylon_practice_contract::validate_organizer_config(&out_of_range),
+            Err(OrganizerError::InvalidConfig),
+            "a share of {share_bps} basis points"
+        );
+    }
+    let mut unweighed = config.clone();
+    unweighed.strike = None;
+    assert_eq!(
+        babylon_practice_contract::validate_organizer_config(&unweighed),
+        Err(OrganizerError::InvalidConfig),
+        "the weighings order the dues: a campaign that does not weigh takes none"
+    );
+    let mut no_account = config;
+    no_account.collection = None;
+    no_account.agitation = None;
+    assert_eq!(
+        babylon_practice_contract::validate_organizer_config(&no_account),
+        Err(OrganizerError::InvalidConfig),
+        "the dues are paid into the organization's account: a campaign without one takes none"
+    );
+    no_account.dues = None;
+    assert_eq!(
+        babylon_practice_contract::validate_organizer_config(&no_account),
+        Ok(()),
+        "and only the dues refuse it"
+    );
+}
+
+#[test]
 fn one_call_stands_at_a_time_and_a_withdrawal_ends_it_for_no_hours() {
     let (config, state) = standing(5);
     assert_eq!(

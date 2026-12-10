@@ -243,10 +243,16 @@ fn record_acquisitions(
         {
             continue;
         }
-        let PublicVenueRecordKind::ContactCompleted {
+        // The venue publishes the organizer's completed contact and its held agitation, and
+        // each is a case on the organization under the receipt it names.
+        let (PublicVenueRecordKind::ContactCompleted {
             organizer_receipt_id,
             ..
-        } = source.record.kind
+        }
+        | PublicVenueRecordKind::AgitationHeld {
+            organizer_receipt_id,
+            ..
+        }) = source.record.kind
         else {
             return Err(MaterialWorldError::Wire);
         };

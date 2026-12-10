@@ -6,7 +6,8 @@
 //! meeting that lets loose talk or an unmandated action slide leaves a
 //! [`DocumentableLead`], and City PD files each lead it reads. A public-venue
 //! record that City PD captured as a case documents each member the
-//! organization's roster shows that record to name ([`DocumentedRecord`]).
+//! organization's roster shows that record to name, by the record's digest or
+//! by the organizer receipt the record publishes ([`DocumentedRecord`]).
 //! Nothing else documents a member: no rule here weighs a lead or a record,
 //! and a member neither names is not in the file.
 //!
@@ -190,8 +191,9 @@ pub struct DocumentedLead {
 /// One captured public record in City PD's file and a member it names.
 ///
 /// City PD holds the record as a case, and the organization's roster shows
-/// the record to name the member. City PD's file has the row from the first
-/// period both are true.
+/// the record to name the member: the member is named by the record's digest
+/// or by the organizer receipt the record publishes. City PD's file has one
+/// row for the member and the record, from the first period both are true.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DocumentedRecord {

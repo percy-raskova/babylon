@@ -110,6 +110,7 @@ fn referenced_periods(
         if matches!(
             record.kind,
             PublicVenueRecordKind::ContactCompleted { .. }
+                | PublicVenueRecordKind::AgitationHeld { .. }
                 | PublicVenueRecordKind::PaidVisit { .. }
         ) {
             if record.period == 0 || record.period > current.completed_tick() {
@@ -173,7 +174,11 @@ impl Reconstruction<'_> {
         }
         for record in self.history.records.iter().filter(|record| {
             record.period == period
-                && matches!(record.kind, PublicVenueRecordKind::ContactCompleted { .. })
+                && matches!(
+                    record.kind,
+                    PublicVenueRecordKind::ContactCompleted { .. }
+                        | PublicVenueRecordKind::AgitationHeld { .. }
+                )
         }) {
             if !original_history.records.contains(record) {
                 return Err(invalid());
@@ -188,17 +193,26 @@ impl Reconstruction<'_> {
                 .iter()
                 .find(|entries| entries.period == period)
                 .ok_or_else(invalid)?;
-            let token = public_venue::admit_public_venue_source(
-                self.history,
+            let closed = &original.material_organizer.material;
+            let proof = if matches!(record.kind, PublicVenueRecordKind::AgitationHeld { .. }) {
+                PublicVenueSourceProof::CommittedAgitation {
+                    config,
+                    organizer,
+                    entries,
+                    closed,
+                    record,
+                }
+            } else {
                 PublicVenueSourceProof::CommittedContact {
                     config,
                     organizer,
                     entries,
-                    closed: &original.material_organizer.material,
+                    closed,
                     record,
-                },
-            )
-            .map_err(|_| invalid())?;
+                }
+            };
+            let token = public_venue::admit_public_venue_source(self.history, proof)
+                .map_err(|_| invalid())?;
             self.sources.push(token);
         }
         if original_history
@@ -209,6 +223,7 @@ impl Reconstruction<'_> {
                     record.kind,
                     PublicVenueRecordKind::AuthoredInitialNotice
                         | PublicVenueRecordKind::ContactCompleted { .. }
+                        | PublicVenueRecordKind::AgitationHeld { .. }
                 )
             })
             .count()

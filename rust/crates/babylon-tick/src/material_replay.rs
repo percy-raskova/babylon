@@ -1087,6 +1087,7 @@ fn validate_venue_sources(
                 &record.kind,
                 PublicVenueRecordKind::AuthoredInitialNotice
                     | PublicVenueRecordKind::ContactCompleted { .. }
+                    | PublicVenueRecordKind::AgitationHeld { .. }
             )
         })
         .map(|record| record.source_id)

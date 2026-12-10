@@ -1199,6 +1199,79 @@ pub(crate) mod state_opponent {
 
     #[test]
     #[ignore = "requires the task-owned disposable PostgreSQL runtime and national source"]
+    fn national_city_pd_published_agitation_and_its_case_survive_restart() {
+        use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+        use babylon_persistence::economic_catalog::CapturedEconomicCatalog;
+        use babylon_practice_contract::{CityPdCaseSource, PublicVenueRecordKind};
+
+        let target = DisposableTarget::create();
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7099));
+        let foundation = CapturedEconomicCatalog::capture_national_campaign(
+            economic_catalog::national_catalog_input(),
+            campaign,
+        )
+        .expect("actual national capture")
+        .create_foundation(
+            ReplaySessionId::try_from("national-city-pd-agitation-pg").expect("session"),
+            ReplaySeed::new(319),
+        )
+        .expect("actual national foundation");
+        let digest = foundation.digest();
+        let mut runtime = DurableMaterialRuntime::create(&target.writer, campaign, foundation)
+            .expect("persist actual opening");
+        let site = runtime
+            .session()
+            .material()
+            .organizer_config()
+            .and_then(|config| config.agitation)
+            .expect("the national campaign has agitation terms")
+            .workplace_cell;
+        let agitate = super::command(&runtime, OrganizerChoice::Agitate { site }, 44);
+        runtime
+            .submit_organizer_command(&agitate)
+            .expect("admit agitation command");
+        support::advance_material_period(&mut runtime);
+        let p1 = runtime.session().material().canonical_bytes().to_vec();
+        let (source, receipt) = runtime
+            .session()
+            .material()
+            .public_venue()
+            .expect("venue")
+            .records
+            .iter()
+            .find_map(|record| match record.kind {
+                PublicVenueRecordKind::AgitationHeld {
+                    organizer_receipt_id,
+                    site: published,
+                } if record.period == 1 && published == site => {
+                    Some((record.source_id, organizer_receipt_id))
+                }
+                _ => None,
+            })
+            .expect("committed P1 agitation");
+        drop(runtime);
+        let mut runtime = DurableMaterialRuntime::open(&target.writer, campaign, digest)
+            .expect("cold open authenticates P1 agitation and its original debit");
+        assert_eq!(runtime.session().material().canonical_bytes(), p1);
+        support::advance_material_period(&mut runtime);
+        let pd = runtime.session().material().city_pd().expect("PD");
+        assert!(pd.state.cases.iter().any(|case| {
+            case.source_id == source
+                && case.source_kind == CityPdCaseSource::ObservedOrganizerReceipt
+                && case.source_receipt_id == Some(receipt)
+                && (case.observed_period, case.acquired_period) == (1, 2)
+        }));
+        let p2 = runtime.session().material().canonical_bytes().to_vec();
+        drop(runtime);
+        let mut runtime = DurableMaterialRuntime::open(&target.writer, campaign, digest)
+            .expect("cold open authenticates the P2 visit that read the agitation");
+        assert_eq!(runtime.session().material().canonical_bytes(), p2);
+        support::advance_material_period(&mut runtime);
+        assert_eq!(runtime.session().completed_tick(), 3);
+    }
+
+    #[test]
+    #[ignore = "requires the task-owned disposable PostgreSQL runtime and national source"]
     fn national_city_pd_matched_budget_controls_commit() {
         use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
         use babylon_persistence::economic_catalog::CapturedEconomicCatalog;

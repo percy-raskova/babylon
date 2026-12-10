@@ -41,6 +41,7 @@ pub(super) fn primary_view(
         Workspace::Map => "Map",
         Workspace::Production => "Production",
         Workspace::Organizer => "Organizer",
+        Workspace::Classes => "Classes",
     }
 }
 
@@ -162,7 +163,7 @@ mod tests {
     /// The four words of each place: `inspector`, `archive_open`, `history_open` and
     /// `production_details_open`, in the order of `support::places()`. Each place sets at
     /// most one of the three flags, because one rail shows at a time.
-    const RAIL_WORDS: [(&str, bool, bool, bool); 10] = [
+    const RAIL_WORDS: [(&str, bool, bool, bool); 12] = [
         ("Closed", false, false, false),
         ("Closed", true, false, false),
         ("Closed", false, true, false),
@@ -172,6 +173,8 @@ mod tests {
         ("Closed", false, false, false),
         ("Evidence", false, false, false),
         ("FoodRun", false, false, false),
+        ("Closed", false, true, false),
+        ("Closed", false, false, false),
         ("Closed", false, true, false),
     ];
 
@@ -204,6 +207,22 @@ mod tests {
         );
         assert_eq!(inspector(title), "Closed");
         assert!(!production_details_open(title));
+    }
+
+    #[test]
+    fn the_classes_workspace_gives_its_own_primary_view_word() {
+        use crate::navigation::Place;
+        let session = support::continuable_session();
+        assert_eq!(
+            primary_view(NavigationSnapshot::in_game_at(Place::CLASSES), &session),
+            "Classes"
+        );
+        assert_eq!(primary_view(NavigationSnapshot::in_game(), &session), "Map");
+        // Outside a game the word is the workspace the campaign opens in, never this one.
+        assert_eq!(
+            primary_view(NavigationSnapshot::title_home(), &session),
+            "Map"
+        );
     }
 
     #[test]

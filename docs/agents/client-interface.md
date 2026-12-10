@@ -279,8 +279,10 @@ Screen                          replaces OpeningStage and splash_visible
       │     └─ MoneyMode        Unscoped · Flow · Freight · CountyAccounts · Company; stage 4
       ├─ Production
       │  └─ ProductionRail      Closed · Readings · History; built at stage 3
-      └─ Organizer
-         └─ OrganizerInspector  Closed · the fourteen readings · History; built at stage 3
+      ├─ Organizer
+      │  └─ OrganizerInspector  Closed · the fourteen readings · History; built at stage 3
+      └─ Classes                the class hypergraph of one county (ADR342)
+         └─ ClassesRail         Closed · History
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
 ```
 
@@ -330,7 +332,8 @@ How the tree works in code:
 Stage 3 built `Workspace`, its three rails and `Perspective`. These points say how they work:
 
 - **A place.** `Place` is a workspace with its rail, as one value: `Place::Map(MapRail)`,
-  `Place::Production(ProductionRail)` or `Place::Organizer(OrganizerInspector)`. One intent,
+  `Place::Production(ProductionRail)`, `Place::Organizer(OrganizerInspector)` or
+  `Place::Classes(ClassesRail)`. One intent,
   `Navigate::Show(place)`, moves the workspace and the rail together. One rail shows at a time.
 - **A rail forgets.** A rail takes its default when its workspace is entered, and the workspace
   is taken anew when the game is entered: the organizer's for an organizer campaign and the map
@@ -352,6 +355,14 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   god mode a decision shows its stored body, and an event shows its draws and identities.
   Outside god mode a decision is only its kind (E16 of the events design). Its word in the
   control protocol is `"Events"`.
+- **The classes** (ADR342) are the workspace `Workspace::Classes`, for the class hypergraph
+  of Wayne County. The command `ClassesCommand::Open` in `src/classes.rs` enters it with
+  `Navigate::Show`, and the G key sends that command while the world takes input. No campaign
+  opens in it. Its rail holds History only. Its surface is `SurfaceId::ClassHypergraph`. The
+  scene is not built: the module spawns an empty root on render layer 3 that hides by state
+  (UI-04), and the map's camera is off in the workspace. The class values show only in the
+  full view. The known-only view reaches the workspace, and the feedback line names the
+  refusal (UI-09). Its word in the control protocol's `primary_view` is `"Classes"`.
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose

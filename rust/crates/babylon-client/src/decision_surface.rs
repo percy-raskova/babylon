@@ -19,19 +19,22 @@ pub enum SurfaceId {
     ObserverProduction,
     OrganizerWorkspace,
     ArchiveWiki,
+    /// The class hypergraph of one county (ADR342), in the Classes workspace.
+    ClassHypergraph,
     /// The small test economy's own scene, opened by `--small-world`.
     SmallWorld,
 }
 
 impl SurfaceId {
     /// Complete closed set used by the manifest-exhaustiveness sentinel.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::TitleLockup,
         Self::CountyDossier,
         Self::ObserverShell,
         Self::ObserverProduction,
         Self::OrganizerWorkspace,
         Self::ArchiveWiki,
+        Self::ClassHypergraph,
         Self::SmallWorld,
     ];
 }
@@ -45,6 +48,7 @@ impl fmt::Display for SurfaceId {
             Self::ObserverProduction => "observer-production",
             Self::OrganizerWorkspace => "organizer-workspace",
             Self::ArchiveWiki => "archive-wiki",
+            Self::ClassHypergraph => "class-hypergraph",
             Self::SmallWorld => "small-world",
         })
     }
@@ -396,6 +400,30 @@ pub const SHIPPED_SURFACE_MANIFEST: &[DecisionSurfaceContract] = &[
         ],
         admin_debug_exempt: false,
     },
+    DecisionSurfaceContract {
+        id: SurfaceId::ClassHypergraph,
+        role: DecisionSurfaceRole::Observer,
+        decision_question: Some("Which classes in Wayne County does this firm's workforce and ownership tie together, and where would agitation travel?"),
+        visible_signals: &[
+            "the classes of the county and their sizes at the committed period",
+            "the firms whose workforce and ownership tie classes together",
+            "the relations a class shares with another through one firm",
+        ],
+        visible_uncertainty: &[
+            "a relation between classes does not prove organization or readiness for collective action",
+            "a missing read names what is missing, never zero",
+            "the scene shows one county, not the country",
+        ],
+        fog_requirements: &[
+            "class values show only in the full view, and the known-only view names that refusal",
+            "full-observer and known-only views never mix on one page",
+            "same campaign, committed period, perspective and generation as the map",
+        ],
+        actions: INVESTIGATE_SEALED,
+        expected_receipts: &["the class hypergraph of the committed period, bound to its tick identity"],
+        archive_subjects: &["county/<geoid>", "workplace/<actor>"],
+        admin_debug_exempt: false,
+    },
     gameplay_surface(
         SurfaceId::CountyDossier,
         "What is true here, and what would Investigation reveal?",
@@ -530,6 +558,31 @@ mod tests {
     }
 
     #[test]
+    fn the_class_hypergraph_surface_asks_its_question_as_a_full_view_observation() {
+        let contract = contract_for(SurfaceId::ClassHypergraph);
+        assert!(contract.validate().is_ok());
+        assert_eq!(SurfaceId::ClassHypergraph.to_string(), "class-hypergraph");
+        assert_eq!(contract.role, DecisionSurfaceRole::Observer);
+        assert!(!contract.admin_debug_exempt);
+        assert_eq!(
+            contract.decision_question,
+            Some("Which classes in Wayne County does this firm's workforce and ownership tie together, and where would agitation travel?")
+        );
+        assert!(
+            contract
+                .fog_requirements
+                .iter()
+                .any(|line| line.contains("full view")),
+            "the surface states that its values need the full view (UI-09)"
+        );
+        assert!(SurfaceId::ALL.contains(&SurfaceId::ClassHypergraph));
+        assert!(
+            !contract.satisfies_gameplay_gate(),
+            "an observation claims no gameplay gate"
+        );
+    }
+
+    #[test]
     fn the_archive_wiki_surface_declares_an_observer_contract_without_a_gate() {
         let contract = contract_for(SurfaceId::ArchiveWiki);
         assert!(contract.validate().is_ok());
@@ -539,7 +592,7 @@ mod tests {
             .decision_question
             .is_some_and(|question| question.ends_with('?')));
         assert!(SurfaceId::ALL.contains(&SurfaceId::ArchiveWiki));
-        assert_eq!(SurfaceId::ALL.len(), 7);
+        assert_eq!(SurfaceId::ALL.len(), 8);
         assert!(
             !contract.satisfies_gameplay_gate(),
             "no wiki display claims a gameplay gate before Gate 5"

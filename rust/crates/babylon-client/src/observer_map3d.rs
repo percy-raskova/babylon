@@ -45,6 +45,9 @@ pub(crate) mod symbols;
 use symbols::MapLabelExclusions;
 
 const MAP_LAYER: usize = 2;
+/// The render layer of the class hypergraph's scene. The production view draws on layer 1,
+/// the map on layer 2 and the interface on layer 31.
+pub(crate) const CLASSES_LAYER: usize = 3;
 const METRES_TO_SCENE: f32 = 0.001;
 const BASE_HEIGHT: f32 = 3.0;
 const DATA_HEIGHT: f32 = 125.0;
@@ -846,9 +849,12 @@ fn sync_camera(
     let Ok((mut camera, mut transform, mut projection)) = cameras.single_mut() else {
         return;
     };
-    // Only the production view has another camera: the comparison page shows the world
-    // around its panel.
-    let active = scene != Workspace::Production;
+    // The production view and the class hypergraph have scenes of their own. The comparison
+    // page shows the world around its panel.
+    let active = match scene {
+        Workspace::Map | Workspace::Organizer => true,
+        Workspace::Production | Workspace::Classes => false,
+    };
     if camera.is_active != active {
         camera.is_active = active;
     }

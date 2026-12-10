@@ -280,6 +280,38 @@ fn organizer_camera_frames_admitted_wayne_and_restores_map_orbit() {
 }
 
 #[test]
+fn the_map_camera_is_off_in_each_workspace_that_has_its_own_scene() {
+    use crate::navigation::Workspace;
+    use crate::observer_ui::ObserverViewport;
+    use bevy::window::PrimaryWindow;
+    let mut app = scene(vec!["26163".into()]);
+    app.insert_resource(ObserverViewport(Some(Rect::from_corners(
+        Vec2::ZERO,
+        Vec2::new(900.0, 600.0),
+    ))))
+    .add_systems(Update, super::sync_camera);
+    app.world_mut().spawn((Window::default(), PrimaryWindow));
+    support::open(&mut app, Place::MAP);
+    for (workspace, expected) in [
+        (Workspace::Map, true),
+        (Workspace::Classes, false),
+        (Workspace::Organizer, true),
+        (Workspace::Production, false),
+        (Workspace::Map, true),
+    ] {
+        support::show(&mut app, Place::entering(workspace));
+        app.update();
+        let world = app.world_mut();
+        let mut cameras = world.query_filtered::<&Camera, With<ObserverMapCamera>>();
+        assert_eq!(
+            cameras.single(world).expect("map camera entity").is_active,
+            expected,
+            "the map camera in {workspace:?}"
+        );
+    }
+}
+
+#[test]
 fn the_map_camera_stays_on_behind_the_comparison_page() {
     use crate::navigation::{Launch, NavigationSnapshot, TitleMenu};
     use crate::observer_ui::ObserverViewport;

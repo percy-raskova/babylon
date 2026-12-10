@@ -84,6 +84,7 @@ fn observer_app() -> App {
         .add_plugins(babylon_client::observer_ui::ObserverShellPlugin)
         .add_plugins(babylon_client::observer_map3d::ObserverMap3dPlugin)
         .add_plugins(babylon_client::production::ProductionPlugin)
+        .add_plugins(babylon_client::classes::ClassesPlugin)
         .add_plugins(babylon_client::campaign_browser::CampaignBrowserPlugin)
         .add_plugins(babylon_client::observer_history::ObserverHistoryPlugin)
         .add_plugins(babylon_client::organizer::OrganizerPlugin)
@@ -473,6 +474,7 @@ fn every_shipped_visual_entity_declares_a_manifest_surface() {
         SurfaceId::ObserverProduction,
         SurfaceId::OrganizerWorkspace,
         SurfaceId::ArchiveWiki,
+        SurfaceId::ClassHypergraph,
     ]);
     assert_eq!(observer_ids, observer_surfaces);
 

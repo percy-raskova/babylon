@@ -42,6 +42,34 @@ fn closing_the_inspector_keeps_another_workspace_and_opening_one_enters_the_orga
 }
 
 #[test]
+fn entering_the_classes_workspace_closes_its_rail_and_staying_keeps_it() {
+    for place in support::places() {
+        let mut reach = Reach::at(Some(place));
+        reach.enter(Workspace::Classes);
+        let expected = match place {
+            Place::Classes(_) => place,
+            _ => Place::CLASSES,
+        };
+        assert_eq!(reach.place(), Some(expected), "entering from {place:?}");
+        reach.enter(Workspace::Map);
+        assert_eq!(reach.place(), Some(Place::MAP), "leaving from {place:?}");
+    }
+}
+
+#[test]
+fn the_classes_workspace_has_history_and_neither_dossier_nor_readings() {
+    let mut reach = Reach::at(Some(Place::CLASSES));
+    reach.open_dossier();
+    reach.open_readings();
+    assert_eq!(reach.place(), Some(Place::CLASSES));
+    reach.open_history();
+    assert!(reach.shows_history());
+    assert_eq!(reach.workspace(), Some(Workspace::Classes));
+    reach.close_history();
+    assert_eq!(reach.place(), Some(Place::CLASSES));
+}
+
+#[test]
 fn outside_a_game_no_move_reaches_a_place() {
     let mut reach = Reach::at(None);
     reach.show(Place::MAP);

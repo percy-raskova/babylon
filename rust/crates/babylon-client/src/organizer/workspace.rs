@@ -136,6 +136,7 @@ pub(super) enum PossibleBenefit {
     ReviewContact,
     StrikeCall,
     StrikeWithdrawal,
+    Agitation,
     PauseRoutine,
     NoPractice,
 }
@@ -291,7 +292,8 @@ fn captured_parties<'a>(
             None,
             super::hearing::invitee(view).map(|partner| known_partner(view, partner.actor_id)),
         ),
-        OrganizerChoice::ReviewContact(_) => (None, None),
+        // An act of agitation addresses a hex, not a named party.
+        OrganizerChoice::ReviewContact(_) | OrganizerChoice::Agitate { .. } => (None, None),
         OrganizerChoice::Collect => (
             client.collection_preview().map(|terms| NamedSubject {
                 subject: OrganizerSubject::Contributor(terms.contributor_id),
@@ -336,6 +338,8 @@ fn practice<'a>(
         OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => {
             aid.map(|terms| terms.coordination_hours)
         }
+        // The view carries no agitation terms yet, so the hours an act costs are unknown.
+        OrganizerChoice::Agitate { .. } => None,
     };
     let routine = match choice {
         OrganizerChoice::PauseStanding => RoutineEffect::Pauses,
@@ -362,6 +366,7 @@ fn practice<'a>(
         OrganizerChoice::ReviewContact(_) => PossibleBenefit::ReviewContact,
         OrganizerChoice::CallStrike { .. } => PossibleBenefit::StrikeCall,
         OrganizerChoice::WithdrawStrike => PossibleBenefit::StrikeWithdrawal,
+        OrganizerChoice::Agitate { .. } => PossibleBenefit::Agitation,
         OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
         OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,
     };

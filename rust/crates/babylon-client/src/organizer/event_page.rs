@@ -164,6 +164,8 @@ const fn kind_words(kind: DecisionKind) -> &'static str {
         DecisionKind::OrganizationMembership => "a household's own decision on its membership",
         DecisionKind::OrganizerCommitment => "an accepted organizer order",
         DecisionKind::OrganizerStandingWork => "standing work that no order of the period named",
+        DecisionKind::CityPdDecision => "City PD's decision on whom to visit, watch or detain",
+        DecisionKind::StateTreeDecision => "the State's decision on its next tree node",
     }
 }
 

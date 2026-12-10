@@ -60,6 +60,29 @@ fn game(weighings: PayFightWeighings) -> CapturedEconomicCatalog {
         .expect("the national campaign captures")
 }
 
+/// The game authors the detention act's two numbers (the Director's card of 2026-12-10 07:27Z),
+/// and its prices come from the game's own observed wages: the force's and Wayne's going wage.
+#[test]
+fn the_game_s_city_pd_opens_with_the_authored_detention_terms_at_its_own_wages() {
+    let catalog = game(PayFightWeighings::On);
+    let force = catalog.city_pd_config().expect("the City PD");
+    let going_wage = catalog
+        .county_review_config()
+        .expect("the county review")
+        .going_wage_micros;
+    let terms = catalog
+        .detention_terms(force)
+        .expect("the prices fit")
+        .expect("the game authors the act");
+    assert_eq!(
+        Ok(terms),
+        babylon_practice_contract::DetentionTerms::recommended(force, going_wage)
+    );
+    assert_eq!(terms.price.hours, 8);
+    assert_eq!(terms.price.money_micros, 8 * force.hourly_wage_micros);
+    assert_eq!(terms.support_hourly_micros, going_wage);
+}
+
 #[test]
 fn the_organization_calls_only_at_its_members_workplace_and_only_where_the_fight_is_weighed() {
     let unweighed = game(PayFightWeighings::Off);

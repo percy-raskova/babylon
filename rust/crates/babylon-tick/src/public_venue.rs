@@ -162,15 +162,29 @@ fn committed_contact_record(
         return Err(Invalid);
     }
     validate_contact_debits(config, organizer, entries.period, receipt, closed)?;
+    contact_record(policy, entries.period, receipt.receipt_id, expected_product)
+}
+
+/// The venue's record of the contact of `period` that `receipt_id` completed with the product
+/// `contact_product_id`. It is not occurrence proof: [`publish_public_contact`] checks that.
+///
+/// # Errors
+/// Refuses a malformed policy or publication field.
+pub(crate) fn contact_record(
+    policy: &PublicVenuePolicy,
+    period: u64,
+    receipt_id: [u8; 32],
+    contact_product_id: [u8; 32],
+) -> Result<PublicVenueRecord, PublicVenueEvidenceError> {
     PublicVenueRecord::from_policy(
         policy,
-        entries.period,
+        period,
         PublicVenueRecordKind::ContactCompleted {
-            organizer_receipt_id: receipt.receipt_id,
-            contact_product_id: expected_product,
+            organizer_receipt_id: receipt_id,
+            contact_product_id,
         },
     )
-    .map_err(|_| InvalidPolicy)
+    .map_err(|_| PublicVenueEvidenceError::InvalidPolicy)
 }
 
 fn validate_contact_debits(

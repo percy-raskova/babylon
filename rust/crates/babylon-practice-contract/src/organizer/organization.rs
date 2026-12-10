@@ -16,9 +16,10 @@ use super::{
     OrganizerState, OrganizerTimeUse,
 };
 use crate::{
-    AgendaItem, AgendaItemId, AgendaItemKey, DocumentableLead, EventId, LiberalAct, LiberalActKind,
-    MeetingChoice, MemberRole, MembershipDecision, OrganizationMemberId, OrganizationRoster,
-    SlideRecord, SplitPressure,
+    AgendaItem, AgendaItemId, AgendaItemKey, DetentionAgendaItem, DetentionAnswer,
+    DocumentableLead, EventId, LiberalAct, LiberalActKind, MeetingChoice, MemberRole,
+    MembershipDecision, OrganizationMemberId, OrganizationRoster, SlideRecord, SplitPressure,
+    COLD_CONTACT_PERIODS,
 };
 
 /// Designed: the most agenda items one order may name for struggle.
@@ -68,23 +69,59 @@ pub struct OrganizationBook {
     pub agenda: Vec<AgendaItem>,
     /// The invitations issued in the state's period, in household order.
     pub pending_invitations: Vec<OrganizationInvitation>,
+    /// The detentions of members the next period's meeting answers, in member order (ADR344 R1).
+    /// An empty list is not written, so a book with no detention keeps its bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub detentions: Vec<DetentionAgendaItem>,
+    /// The detained members whose contacts and agreements are still quiet next period, in
+    /// member order. An empty list is not written, so a book with none keeps its bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cold: Vec<ColdContacts>,
 }
 
-/// The part of an order that decides the next meeting: the agenda items to struggle over.
+/// The contacts and agreements one detained member carried, quiet since the detention began.
 ///
-/// Every due item the order does not name slides. An empty order is not written, so a command
-/// without one keeps the bytes and the commitment identity it had before meetings existed.
+/// For [`COLD_CONTACT_PERIODS`] periods from `from_period` the organization gets no hours
+/// through `household` for a visit or any other practice, however soon the member is free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ColdContacts {
+    pub member: OrganizationMemberId,
+    /// The member's household, whose hours carry the member's ties.
+    pub household: [u8; 32],
+    /// The first period of the detention.
+    pub from_period: u64,
+}
+
+impl ColdContacts {
+    /// Whether the member's ties are quiet in `period`.
+    #[must_use]
+    pub const fn quiet(&self, period: u64) -> bool {
+        self.from_period <= period && period - self.from_period < COLD_CONTACT_PERIODS
+    }
+}
+
+/// The part of an order that decides the next meeting: the agenda items to struggle over and
+/// the detained members to pay support for.
+///
+/// Every due item the order does not name slides, and every detention it does not name is
+/// absorbed. An empty order is not written, so a command without one keeps the bytes and the
+/// commitment identity it had before meetings existed; an order that names no detention keeps
+/// the bytes it had before detentions existed.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerMeetingOrder {
     pub struggle: BTreeSet<AgendaItemId>,
+    /// The detained members the meeting pays support for (ADR344 R1), by roster identity.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub support: BTreeSet<OrganizationMemberId>,
 }
 
 impl OrganizerMeetingOrder {
-    /// Whether the order names no item.
+    /// Whether the order names no item and no detention.
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.struggle.is_empty()
+        self.struggle.is_empty() && self.support.is_empty()
     }
 }
 
@@ -164,6 +201,30 @@ pub struct OrganizerMembershipRow {
     pub brought_micros: i128,
 }
 
+/// Why the meeting answered a detention as it did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrganizerDetentionAnswerBasis {
+    /// The order named the member and the organization's money paid the support.
+    Ordered,
+    /// The order did not name the member, so the organization absorbed the loss.
+    NotOrdered,
+    /// The order named the member, but the organization's money did not cover the support.
+    FundsShort,
+    /// The order named the member, but the member was already free at the meeting.
+    NotHeld,
+}
+
+/// The meeting's answer to one detention of a member (ADR344 R1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerDetentionAnswerRow {
+    /// The detention as it came to the meeting, before the answer.
+    pub item: DetentionAgendaItem,
+    pub answer: DetentionAnswer,
+    pub basis: OrganizerDetentionAnswerBasis,
+}
+
 /// One member's assigned hours of the period and the hours its household had free for them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -202,6 +263,10 @@ pub struct OrganizerMeetingReceipt {
     pub assigned_work: Vec<OrganizerAssignedWorkRow>,
     /// The liberal acts recognized this period; they are the next meeting's agenda.
     pub acts: Vec<LiberalAct>,
+    /// The answer to each detention due at this meeting, in member order (ADR344 R1). An empty
+    /// list is not written, so a receipt of a meeting with no detention keeps its bytes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub detentions: Vec<OrganizerDetentionAnswerRow>,
 }
 
 /// The opening book of a config with organization terms: the organizer alone, nothing open.
@@ -218,6 +283,8 @@ pub(super) fn opening_book(
         slide_record: SlideRecord::new(),
         agenda: vec![],
         pending_invitations: vec![],
+        detentions: vec![],
+        cold: vec![],
     }))
 }
 
@@ -258,6 +325,8 @@ pub(super) fn validate_book_shape(state: &OrganizerState) -> Result<(), Organize
     };
     if book.agenda.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.pending_invitations.len() > super::contract::MAX_ORGANIZER_ROWS
+        || book.detentions.len() > super::contract::MAX_ORGANIZER_ROWS
+        || book.cold.len() > super::contract::MAX_ORGANIZER_ROWS
         || book.roster.len() > super::contract::MAX_ORGANIZER_ROWS
     {
         return Err(OrganizerError::SizeLimit);
@@ -314,6 +383,41 @@ fn book_stage(
         }
         last_household = Some(invitation.household);
     }
+    // A detention comes to the meeting of the period after it began, as a liberal act does.
+    let mut last_member = None;
+    for item in &book.detentions {
+        let held = &item.detention;
+        if Some(item.meeting_period) != raised_period
+            || held.from_period.checked_add(1) != Some(item.meeting_period)
+            || held.organization_id != book.roster.organization()
+            || held.participant_id == book.roster.organizer().id.to_bytes()
+            || held.supported_at.is_some()
+            || held.periods == 0
+            || item.support_micros < 0
+            || last_member.is_some_and(|last| last >= held.participant_id)
+        {
+            return Err(OrganizerError::InvalidState);
+        }
+        last_member = Some(held.participant_id);
+    }
+    // The book keeps a member's cold ties only while they are quiet in its period or the next.
+    let mut last_cold = None;
+    for row in &book.cold {
+        let quiet = row.quiet(state.period)
+            || state
+                .period
+                .checked_add(1)
+                .is_some_and(|next| row.quiet(next));
+        if !quiet
+            || row.household == [0; 32]
+            || row.member == book.roster.organizer().id
+            || row.member != OrganizationMemberId::derive(book.roster.organization(), row.household)
+            || last_cold.is_some_and(|last| last >= row.member)
+        {
+            return Err(OrganizerError::InvalidState);
+        }
+        last_cold = Some(row.member);
+    }
     Ok(())
 }
 
@@ -353,8 +457,19 @@ pub(super) fn order_refusal(
         .flat_map(|book| &book.agenda)
         .map(|item| AgendaItemId::of(&item.key()))
         .collect();
+    let detained: BTreeSet<[u8; 32]> = state
+        .organization
+        .iter()
+        .flat_map(|book| &book.detentions)
+        .map(|item| item.detention.participant_id)
+        .collect();
     (order.struggle.len() > ORGANIZER_MEETING_ORDER_MAX_ITEMS
-        || order.struggle.iter().any(|id| !known.contains(id)))
+        || order.struggle.iter().any(|id| !known.contains(id))
+        || order.support.len() > ORGANIZER_MEETING_ORDER_MAX_ITEMS
+        || order
+            .support
+            .iter()
+            .any(|member| !detained.contains(&member.to_bytes())))
     .then_some(OrganizerRefusal::InvalidCommand)
 }
 
@@ -395,6 +510,39 @@ pub(super) fn notice(
     }))
 }
 
+/// Check a meeting receipt's detention answers: one per held member in member order, each
+/// either paid as ordered or absorbed for a stated reason.
+fn validate_detention_answers(
+    config: &OrganizerConfig,
+    period: u64,
+    rows: &[OrganizerDetentionAnswerRow],
+) -> Result<(), OrganizerError> {
+    let mut last_member = None;
+    for row in rows {
+        let held = &row.item.detention;
+        let paid = matches!(
+            (row.answer, row.basis),
+            (
+                DetentionAnswer::PaySupport,
+                OrganizerDetentionAnswerBasis::Ordered
+            )
+        );
+        let absorbed = row.answer == DetentionAnswer::Absorb
+            && row.basis != OrganizerDetentionAnswerBasis::Ordered;
+        if !(paid || absorbed)
+            || row.item.meeting_period != period
+            || held.organization_id != config.controlled_actor_id
+            || held.supported_at.is_some()
+            || row.item.support_micros < 0
+            || last_member.is_some_and(|last| last >= held.participant_id)
+        {
+            return Err(OrganizerError::InvalidState);
+        }
+        last_member = Some(held.participant_id);
+    }
+    Ok(())
+}
+
 /// Check one period's meeting receipt against the config's terms.
 pub(super) fn validate_meeting_receipt(
     config: &OrganizerConfig,
@@ -412,9 +560,11 @@ pub(super) fn validate_meeting_receipt(
         || receipt.invitations.len() > super::contract::MAX_ORGANIZER_ROWS
         || receipt.assigned_work.len() > super::contract::MAX_ORGANIZER_ROWS
         || receipt.acts.len() > super::contract::MAX_ORGANIZER_ROWS
+        || receipt.detentions.len() > super::contract::MAX_ORGANIZER_ROWS
     {
         return Err(OrganizerError::SizeLimit);
     }
+    validate_detention_answers(config, entries.period, &receipt.detentions)?;
     let struggles = receipt
         .choices
         .iter()

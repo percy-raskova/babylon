@@ -20,6 +20,7 @@ use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
 use babylon_kernel::content_digest;
+use serde::Serialize;
 
 use crate::{
     AdoptionRefusal, CausalEvent, CityPdCase, CityPdCaseStatus, EventActor, EventCause, EventCost,
@@ -363,6 +364,37 @@ pub struct StateTreeDecisionBasis<'basis> {
     pub threat_now: &'basis PerceivedThreat,
     pub memory: &'basis StateTreeMemory,
     pub available: EventCost,
+}
+
+/// What the State decided from, as the body of the decision an adoption act names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct StateTreeDecisionBody {
+    pub open_cases: u64,
+    pub known_members: u64,
+    pub strikes_last_13: u64,
+    pub remembered_open_cases: u64,
+    pub remembered_known_members: u64,
+    pub remembered_strikes_last_13: u64,
+    pub last_adoption_period: Option<u64>,
+    pub available: EventCost,
+}
+
+impl StateTreeDecisionBasis<'_> {
+    /// The basis as the stored body of its decision.
+    #[must_use]
+    pub const fn body(&self) -> StateTreeDecisionBody {
+        let remembered = self.memory.threat_at_last_adoption;
+        StateTreeDecisionBody {
+            open_cases: self.threat_now.open_cases,
+            known_members: self.threat_now.known_members,
+            strikes_last_13: self.threat_now.strikes_last_13,
+            remembered_open_cases: remembered.open_cases,
+            remembered_known_members: remembered.known_members,
+            remembered_strikes_last_13: remembered.strikes_last_13,
+            last_adoption_period: self.memory.last_adoption_period,
+            available: self.available,
+        }
+    }
 }
 
 /// The adoption act a decision records, or None when the State holds.

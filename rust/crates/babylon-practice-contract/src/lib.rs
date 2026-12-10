@@ -6,6 +6,7 @@ mod budget;
 mod codec;
 mod county_review;
 mod detention;
+mod detention_record;
 mod doctrine_tree;
 mod event;
 mod intent;
@@ -34,6 +35,7 @@ pub use budget::{
 pub use codec::{budget_delta_digest, decode_budget_delta, encode_budget_delta};
 pub use county_review::*;
 pub use detention::*;
+pub use detention_record::*;
 pub use doctrine_tree::*;
 pub use event::*;
 pub use intent::*;

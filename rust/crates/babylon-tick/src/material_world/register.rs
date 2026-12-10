@@ -18,7 +18,7 @@ use super::maintenance_receipt;
 use super::monetary_receipt;
 use super::opening_receipt;
 use super::organization_meeting;
-use super::organization_meeting::OrganizationPeriod;
+use super::organization_meeting::{OrganizationPeriod, PeriodDetentions};
 use super::organizer_collection;
 use super::organizer_support;
 use super::organizer_time;
@@ -98,6 +98,7 @@ use babylon_material_circuit::{
 
 use super::MaterialReceiptFormat;
 use babylon_kernel::content_digest;
+use babylon_kernel::replay::RngSeedContext;
 use babylon_material_circuit::AidReceipt;
 use babylon_material_circuit::CapitalContributionReceipt;
 use babylon_material_circuit::CollectionReceipt;
@@ -658,6 +659,23 @@ impl MaterialWorldRegister {
         self.rebuild_binding(catalog, None)
     }
 
+    /// Bind the organizer on a register whose other sections need the graph session's
+    /// resolver, as City PD's does.
+    ///
+    /// # Errors
+    /// Refuses an organizer the register's other sections do not admit.
+    pub fn with_organizer_resolved(
+        mut self,
+        catalog: &MaterialCatalog,
+        config: OrganizerConfig,
+        state: OrganizerState,
+        journal: OrganizerPeriodJournal,
+        resolver: &StableElementResolver,
+    ) -> Result<Self, MaterialWorldError> {
+        self.organizer = Some((config, state, journal));
+        self.rebuild_binding(catalog, Some(resolver))
+    }
+
     /// Bind the private opponent using the resolver of the same graph session.
     ///
     /// # Errors
@@ -1213,8 +1231,34 @@ impl PreparedMaterialWorld {
     pub(crate) fn organizer_period_time_resources(
         &self,
         config: &OrganizerConfig,
+        detentions: &PeriodDetentions,
     ) -> Result<OrganizerPeriodTimeResources, MaterialWorldError> {
-        organizer_time::resources(&self.register.state, config, self.register.completed_tick)
+        organizer_time::resources(
+            &self.register.state,
+            config,
+            self.register.completed_tick,
+            &detentions.quiet_households,
+        )
+    }
+
+    /// The detentions City PD's opening register puts before the organization this period
+    /// (ADR344 R1 and R2), the one that begins in it included.
+    ///
+    /// # Errors
+    /// `CityPd` when the opening register's detention decision cannot be drawn.
+    pub(crate) fn organization_period_detentions(
+        &self,
+        rng: RngSeedContext<'_>,
+        config: &OrganizerConfig,
+        opening: &OrganizerState,
+    ) -> Result<PeriodDetentions, MaterialWorldError> {
+        organization_meeting::period_detentions(
+            self.city_pd_opening.as_ref(),
+            rng,
+            self.register.completed_tick,
+            config,
+            opening,
+        )
     }
 
     /// Resolve the organization's meeting, memberships, invitations and liberal acts of this period from the
@@ -1233,6 +1277,7 @@ impl PreparedMaterialWorld {
             self.register.completed_tick,
             &self.organization_household_pay,
             inputs,
+            self.register.public_venue().map(|history| &history.policy),
             resolved,
         )
     }

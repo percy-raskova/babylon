@@ -1,0 +1,324 @@
+//! Behavior contract for a City PD detention in the organization's period (ADR344 R1 and R2):
+//! a held member gives no hours and is assigned none, the detention comes to the next meeting,
+//! and the meeting pays support or absorbs the loss.
+
+use babylon_practice_contract as practice_contract;
+use babylon_practice_contract::{
+    ColdContacts, Detention, DetentionAnswer, OrganizationDetentions, OrganizerChoice,
+    OrganizerCommitment, OrganizerConfig, OrganizerDetentionAnswerBasis, OrganizerError,
+    OrganizerMaterialSupport, OrganizerMeetingOrder, OrganizerPeriodJournal, OrganizerRefusal,
+    OrganizerState, ResolvedOrganizerPeriod,
+};
+
+use super::organization;
+use super::support;
+
+/// The price of support for each hour a period the detained member can give.
+const SUPPORT_HOURLY: i128 = 5_000_000;
+/// The supporter's hours a period, as the aid fixture's household 202 offers them.
+const SUPPORT: i128 = SUPPORT_HOURLY * 8;
+
+/// The supporter of household 202, held from period 2 for `periods` periods.
+fn held(periods: u64) -> Detention {
+    Detention {
+        participant_id: organization::member_id(202).to_bytes(),
+        organization_id: organization::ORGANIZATION,
+        from_period: 2,
+        periods,
+        supported_at: None,
+    }
+}
+
+const fn detentions(in_force: &[Detention], funds: i128) -> OrganizationDetentions<'_> {
+    OrganizationDetentions {
+        in_force,
+        support_hourly_micros: SUPPORT_HOURLY,
+        support_funds_micros: funds,
+    }
+}
+
+/// Period 2 of the supporter's campaign, in which City PD begins `detention`.
+fn detained(
+    config: &OrganizerConfig,
+    detention: Detention,
+) -> (
+    OrganizerState,
+    OrganizerPeriodJournal,
+    ResolvedOrganizerPeriod,
+) {
+    let (state, mut journal) = organization::with_supporter(config);
+    let second = organization::period_with(
+        config,
+        &state,
+        &mut journal,
+        None,
+        &organization::resources(config, 2),
+        &[organization::facts(202, 0, 0)],
+        &detentions(&[detention], 0),
+    );
+    (second.state.clone(), journal, second)
+}
+
+fn support_order(config: &OrganizerConfig, state: &OrganizerState) -> OrganizerCommitment {
+    let mut command = support::command(config, state, OrganizerChoice::Hold);
+    command.meeting = OrganizerMeetingOrder {
+        support: [organization::member_id(202)].into(),
+        ..OrganizerMeetingOrder::default()
+    };
+    practice_contract::admit_organizer(config, state, &command)
+        .expect("an order naming a detained member is admitted")
+}
+
+#[test]
+fn a_held_member_is_assigned_no_hours_and_the_detention_comes_to_the_next_meeting() {
+    let config = organization::config();
+    let (state, _, second) = detained(&config, held(2));
+    let receipt = second.journal.meeting.as_ref().expect("the period met");
+    assert!(
+        receipt.assigned_work.is_empty(),
+        "the held member's assignment lapses"
+    );
+    assert!(
+        receipt.acts.is_empty(),
+        "a lapsed assignment is no skipped work, though the household had no free hours"
+    );
+    assert!(receipt.detentions.is_empty(), "nothing was due yet");
+    let book = state.organization.as_ref().expect("the book");
+    assert_eq!(book.agenda.len(), 0);
+    assert_eq!(book.detentions.len(), 1);
+    assert_eq!(book.detentions[0].detention, held(2));
+    assert_eq!(book.detentions[0].meeting_period, 3);
+    assert_eq!(book.detentions[0].support_micros, SUPPORT);
+}
+
+#[test]
+fn a_meeting_that_pays_support_frees_the_member_and_assigns_them_again() {
+    let config = organization::config();
+    let (state, mut journal, _) = detained(&config, held(2));
+    let order = support_order(&config, &state);
+    let third = organization::period_with(
+        &config,
+        &state,
+        &mut journal,
+        Some(&order),
+        &organization::resources(&config, 3),
+        &[organization::facts(202, 0, organization::ASSIGNED_HOURS)],
+        &detentions(&[held(2)], SUPPORT),
+    );
+    let receipt = third.journal.meeting.as_ref().expect("the period met");
+    assert_eq!(receipt.detentions.len(), 1);
+    assert_eq!(receipt.detentions[0].answer, DetentionAnswer::PaySupport);
+    assert_eq!(
+        receipt.detentions[0].basis,
+        OrganizerDetentionAnswerBasis::Ordered
+    );
+    assert_eq!(receipt.detentions[0].item.detention, held(2));
+    assert_eq!(
+        receipt.assigned_work.len(),
+        1,
+        "support frees a two-period detention at the meeting, so the member is assigned"
+    );
+    assert_eq!(
+        receipt.assigned_work[0].delivered_hours,
+        organization::ASSIGNED_HOURS
+    );
+    let book = third.state.organization.as_ref().expect("the book");
+    assert!(book.detentions.is_empty(), "the detention was answered");
+}
+
+#[test]
+fn a_detention_no_order_names_or_no_money_covers_is_absorbed_and_still_holds() {
+    let config = organization::config();
+    let (state, journal, _) = detained(&config, held(2));
+    let order = support_order(&config, &state);
+    for (accepted, funds, basis) in [
+        (None, SUPPORT, OrganizerDetentionAnswerBasis::NotOrdered),
+        (
+            Some(&order),
+            SUPPORT - 1,
+            OrganizerDetentionAnswerBasis::FundsShort,
+        ),
+    ] {
+        let third = organization::period_with(
+            &config,
+            &state,
+            &mut journal.clone(),
+            accepted,
+            &organization::resources(&config, 3),
+            &[organization::facts(202, 0, 0)],
+            &detentions(&[held(2)], funds),
+        );
+        let receipt = third.journal.meeting.as_ref().expect("the period met");
+        assert_eq!(receipt.detentions[0].answer, DetentionAnswer::Absorb);
+        assert_eq!(receipt.detentions[0].basis, basis);
+        assert!(
+            receipt.assigned_work.is_empty() && receipt.acts.is_empty(),
+            "the member is still held, so the assignment lapses again"
+        );
+    }
+}
+
+#[test]
+fn support_for_a_member_already_free_at_the_meeting_is_absorbed() {
+    let config = organization::config();
+    let (state, mut journal, _) = detained(&config, held(1));
+    let order = support_order(&config, &state);
+    let third = organization::period_with(
+        &config,
+        &state,
+        &mut journal,
+        Some(&order),
+        &organization::resources(&config, 3),
+        &[organization::facts(202, 0, organization::ASSIGNED_HOURS)],
+        &detentions(&[], SUPPORT),
+    );
+    let receipt = third.journal.meeting.as_ref().expect("the period met");
+    assert_eq!(receipt.detentions[0].answer, DetentionAnswer::Absorb);
+    assert_eq!(
+        receipt.detentions[0].basis,
+        OrganizerDetentionAnswerBasis::NotHeld
+    );
+    assert_eq!(receipt.assigned_work.len(), 1, "the member is free again");
+}
+
+#[test]
+fn an_order_cannot_pay_support_for_a_member_no_detention_names() {
+    let config = organization::config();
+    let (state, _) = organization::with_supporter(&config);
+    let mut command = support::command(&config, &state, OrganizerChoice::Hold);
+    command.meeting = OrganizerMeetingOrder {
+        support: [organization::member_id(202)].into(),
+        ..OrganizerMeetingOrder::default()
+    };
+    assert_eq!(
+        practice_contract::admit_organizer(&config, &state, &command).err(),
+        Some(OrganizerError::Refused(OrganizerRefusal::InvalidCommand))
+    );
+}
+
+#[test]
+fn the_organizer_is_never_among_the_detained() {
+    let config = organization::config();
+    let (state, journal) = organization::with_supporter(&config);
+    let organizer = state
+        .organization
+        .as_ref()
+        .expect("the book")
+        .roster
+        .organizer()
+        .id
+        .to_bytes();
+    let practice = practice_contract::resolve_organizer_period_with_time(
+        &config,
+        &state,
+        &support::facts(2, 160),
+        None,
+        &organization::resources(&config, 2),
+        OrganizerMaterialSupport {
+            aid: &[],
+            collection: None,
+        },
+    )
+    .expect("the practice of the period resolves");
+    let refused = practice_contract::resolve_organization_period(
+        &config,
+        &state,
+        &journal,
+        None,
+        practice,
+        &organization::resources(&config, 2),
+        &[],
+        &detentions(
+            &[Detention {
+                participant_id: organizer,
+                ..held(1)
+            }],
+            0,
+        ),
+        &[],
+    );
+    assert_eq!(refused.err(), Some(OrganizerError::InvalidState));
+}
+
+#[test]
+fn a_book_and_an_order_with_no_detention_keep_the_bytes_they_had() {
+    let config = organization::config();
+    let (state, _) = organization::with_supporter(&config);
+    let book = serde_json::to_string(&state).expect("the state serializes");
+    assert!(
+        !book.contains("detentions"),
+        "a book with no detention does not name the list"
+    );
+    let mut command = support::command(&config, &state, OrganizerChoice::Hold);
+    let plain = serde_json::to_string(&command).expect("the command serializes");
+    command.meeting = OrganizerMeetingOrder::default();
+    assert_eq!(
+        serde_json::to_string(&command).expect("the command serializes"),
+        plain
+    );
+    assert!(!plain.contains("support") && !plain.contains("meeting"));
+
+    let (detained, _, second) = detained(&config, held(2));
+    let named = serde_json::to_string(&detained).expect("the state serializes");
+    assert!(named.contains("detentions"));
+    let read: OrganizerState = serde_json::from_str(&named).expect("the state reads back");
+    assert_eq!(read, detained);
+    let receipt = serde_json::to_string(&second.journal).expect("the entries serialize");
+    assert!(
+        !receipt.contains("detentions"),
+        "a meeting that answered no detention does not name the list"
+    );
+}
+
+#[test]
+fn a_detained_members_ties_stay_cold_in_the_book_for_three_periods_from_the_start() {
+    let config = organization::config();
+    // The detention holds one period only; the ties stay cold for periods 2, 3 and 4.
+    let (state, mut journal, _) = detained(&config, held(1));
+    let row = ColdContacts {
+        member: organization::member_id(202),
+        household: organization::household(202),
+        from_period: 2,
+    };
+    assert_eq!(
+        (2..=6)
+            .filter(|period| row.quiet(*period))
+            .collect::<Vec<_>>(),
+        vec![2, 3, 4]
+    );
+    let book = state.organization.as_ref().expect("the book");
+    assert_eq!(book.cold, vec![row], "the ties are cold in period 3");
+    let third = organization::period_with(
+        &config,
+        &state,
+        &mut journal,
+        None,
+        &organization::resources(&config, 3),
+        &[organization::facts(202, 0, organization::ASSIGNED_HOURS)],
+        &detentions(&[], 0),
+    );
+    let receipt = third.journal.meeting.as_ref().expect("the period met");
+    assert_eq!(
+        receipt.assigned_work.len(),
+        1,
+        "the member is free, so assigned work comes back though the ties are cold"
+    );
+    let book = third.state.organization.as_ref().expect("the book");
+    assert_eq!(book.cold, vec![row], "the ties are still cold in period 4");
+    let fourth = organization::period_with(
+        &config,
+        &third.state,
+        &mut journal,
+        None,
+        &organization::resources(&config, 4),
+        &[organization::facts(202, 0, organization::ASSIGNED_HOURS)],
+        &detentions(&[], 0),
+    );
+    let book = fourth.state.organization.as_ref().expect("the book");
+    assert!(book.cold.is_empty(), "the ties are open again in period 5");
+    let plain = serde_json::to_string(&fourth.state).expect("the state serializes");
+    assert!(
+        !plain.contains("cold"),
+        "a book with no cold tie does not name the list"
+    );
+}

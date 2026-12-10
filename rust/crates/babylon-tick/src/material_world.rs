@@ -6,6 +6,7 @@
 mod adjustment_receipt;
 mod agency_paid_receipt;
 mod city_pd;
+pub mod city_pd_detention;
 pub(crate) mod city_pd_execution;
 mod county_review;
 pub(crate) mod county_review_execution;

@@ -24,6 +24,8 @@
 )]
 
 pub mod causal_events;
+#[cfg(test)]
+mod causal_events_tests;
 pub mod choice_receipt;
 pub mod city_pd_period_events;
 pub mod class_reading;

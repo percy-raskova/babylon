@@ -67,6 +67,17 @@ impl EventLog {
         }
     }
 
+    /// An empty continuation of a record that already holds `earlier`: its
+    /// events may name those identities as causes. The caller answers for
+    /// their being recorded before the first event appended here.
+    #[must_use]
+    pub fn continuing(earlier: impl IntoIterator<Item = EventId>) -> Self {
+        Self {
+            events: Vec::new(),
+            ids: earlier.into_iter().collect(),
+        }
+    }
+
     /// Check one event against the record and append it.
     ///
     /// # Errors

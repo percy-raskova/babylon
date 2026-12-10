@@ -1,3 +1,6 @@
+#[path = "organizer/agitation.rs"]
+mod agitation;
+
 #[path = "organizer/aid.rs"]
 mod aid;
 

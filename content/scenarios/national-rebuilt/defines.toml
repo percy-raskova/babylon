@@ -1161,6 +1161,19 @@ struggle_hours_per_item = 2
 split_threshold = 3
 dues_per_period_micros = 5000000
 
+# Agitation (PER-56). Designed numbers: the source data places a workplace in its county, not in a
+# hex, so both hexes are authored. They are real H3 resolution-7 cells in Detroit, Wayne County.
+# workplace_cell is the hex on the east side that holds the East Jefferson industrial corridor
+# (centre 42.370 N, 82.964 W). neighbourhood_cell is the hex next to it on the north-west, where
+# the members live (centre 42.387 N, 82.984 W). The two are immediate neighbours, so an act in the
+# neighbourhood also raises readiness at the workplace by the neighbour's share. One act costs the
+# organizer agitation_hours, the same as one contact (contact_hours).
+[organizer.agitation]
+evidence_class = "Designed"
+workplace_cell = "872ab2c45ffffff"
+neighbourhood_cell = "872ab2c44ffffff"
+agitation_hours = 2
+
 # Luxury scales: an account whose money passes its three tiers buys its luxuries again (call 20).
 [luxury_scale.by_account]
 "02013/at:no-earner-owner" = 23939

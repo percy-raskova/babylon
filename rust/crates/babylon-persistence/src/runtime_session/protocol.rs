@@ -28,15 +28,15 @@ pub use babylon_practice_contract::{
 };
 
 pub use babylon_practice_contract::{
-    OrganizerAgreement, OrganizerAidCashStatus, OrganizerAidKind, OrganizerAidMaterialPostings,
-    OrganizerAidOption, OrganizerAllocation, OrganizerChoice, OrganizerCollectionOutcome,
-    OrganizerCollectionResolution, OrganizerCommand, OrganizerCommitment, OrganizerGiftConsent,
-    OrganizerInquiry, OrganizerKnownAidPartner, OrganizerMeetingNotice, OrganizerMeetingOrder,
-    OrganizerObservation, OrganizerOutcome, OrganizerPartnerFacts, OrganizerPartnerResponse,
-    OrganizerPauseReason, OrganizerPosition, OrganizerPreview, OrganizerReceipt, OrganizerRefusal,
-    OrganizerReport, OrganizerReportBasis, OrganizerReportCommodity, OrganizerServiceReport,
-    OrganizerStandingWork, OrganizerStrikeCall, OrganizerStrikeNotice, OrganizerStrikePay,
-    OrganizerView,
+    OrganizerAgitationNotice, OrganizerAgreement, OrganizerAidCashStatus, OrganizerAidKind,
+    OrganizerAidMaterialPostings, OrganizerAidOption, OrganizerAllocation, OrganizerChoice,
+    OrganizerCollectionOutcome, OrganizerCollectionResolution, OrganizerCommand,
+    OrganizerCommitment, OrganizerGiftConsent, OrganizerInquiry, OrganizerKnownAidPartner,
+    OrganizerMeetingNotice, OrganizerMeetingOrder, OrganizerObservation, OrganizerOutcome,
+    OrganizerPartnerFacts, OrganizerPartnerResponse, OrganizerPauseReason, OrganizerPosition,
+    OrganizerPreview, OrganizerReceipt, OrganizerRefusal, OrganizerReport, OrganizerReportBasis,
+    OrganizerReportCommodity, OrganizerServiceReport, OrganizerStandingWork, OrganizerStrikeCall,
+    OrganizerStrikeNotice, OrganizerStrikePay, OrganizerView,
 };
 
 // The organizer's screen names the meeting's items, members, kinds and answers.

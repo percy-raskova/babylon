@@ -8,6 +8,7 @@ use crate::national_economy::NationalSupportClaimant;
 use crate::national_economy::{NationalAidCapture, NationalGamePolicy, NATIONAL_SCENARIO_ID};
 use babylon_material_circuit::AidMandate;
 use babylon_material_circuit::{EmploymentTerms, PayFightWeighings};
+use babylon_practice_contract::OrganizerAgitationTerms;
 use babylon_practice_contract::OrganizerHearingConfig;
 use babylon_practice_contract::OrganizerObservation;
 use babylon_practice_contract::OrganizerOrganizationTerms;
@@ -107,6 +108,25 @@ fn strike_terms(
     })
 }
 
+/// Where the organization agitates and what one act costs (PER-56): the Designed terms as written, or
+/// none in a world whose policy writes none.
+fn agitation_terms(policy: &NationalGamePolicy) -> Result<Option<OrganizerAgitationTerms>> {
+    policy
+        .organizer
+        .agitation
+        .as_ref()
+        .map(|terms| {
+            let (workplace_cell, neighbourhood_cell) =
+                terms.cells().ok_or(EconomicCatalogError::Identity)?;
+            Ok(OrganizerAgitationTerms {
+                workplace_cell,
+                neighbourhood_cell,
+                agitation_hours: terms.agitation_hours,
+            })
+        })
+        .transpose()
+}
+
 pub(crate) fn assemble(
     campaign: [u8; 16],
     source_basis: NationalOrganizerSourceBasis,
@@ -175,6 +195,7 @@ pub(crate) fn assemble(
     let aid_bindings = aid_bindings(campaign, aid, &policy)?;
     let collection = collection_mandate(campaign, source.digest(), aid, &policy)?;
     let mut config = OrganizerConfig {
+        agitation: agitation_terms(&policy)?,
         organization: d
             .organization
             .as_ref()

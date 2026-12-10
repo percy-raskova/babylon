@@ -228,6 +228,7 @@ pub fn validate_organizer_config(config: &OrganizerConfig) -> Result<(), Organiz
     }
     validate_time_binding(config)?;
     super::organization::validate_terms(config)?;
+    super::agitation::validate_terms(config)?;
     super::aid::validate_aid_bindings(config)?;
     super::collection::validate_collection_config(config)?;
     if config
@@ -321,6 +322,7 @@ pub fn validate_organizer_state(state: &OrganizerState) -> Result<(), OrganizerE
     }
     super::aid::validate_aid_state(state)?;
     super::organization::validate_book_shape(state)?;
+    super::agitation::validate_book_shape(state)?;
     if state
         .pending_hearing_review
         .as_ref()
@@ -608,6 +610,7 @@ pub fn validate_organizer_pair(
         return Err(OrganizerError::InvalidState);
     }
     super::organization::validate_book_pair(config, state)?;
+    super::agitation::validate_book_pair(config, state)?;
     if state.period == 0
         && state.learned_authority_index != learned_authority_index(&config.initial_observations)
     {
@@ -811,6 +814,8 @@ pub fn validate_organizer_receipt(receipt: &OrganizerReceipt) -> Result<(), Orga
             && !matches!(receipt.choice, OrganizerChoice::CallStrike { .. }))
         || (receipt.outcome == OrganizerOutcome::StrikeWithdrawn
             && receipt.choice != OrganizerChoice::WithdrawStrike)
+        || (receipt.outcome == OrganizerOutcome::AgitationHeld
+            && !matches!(receipt.choice, OrganizerChoice::Agitate { .. }))
         || receipt.actor_id == 0
         || receipt.period == 0
         || own_hours != receipt.hours_spent
@@ -947,6 +952,7 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         pending_hearing_review: None,
         strike_call: None,
         organization: super::organization::opening_book(config)?,
+        agitation: super::agitation::opening_book(config),
     })
 }
 
@@ -1235,6 +1241,7 @@ pub fn organizer_view(
             pay: None,
         }),
         meeting: super::organization::notice(config, state)?,
+        agitation: super::agitation::notice(config, state)?,
         total_observation_count,
         observations,
         total_receipt_count,
@@ -1293,6 +1300,10 @@ pub(super) fn required_hours(
             .hearing
             .as_ref()
             .map_or(0, |hearing| hearing.attendance_hours),
+        OrganizerChoice::Agitate { .. } => config
+            .agitation
+            .as_ref()
+            .map_or(0, |terms| terms.agitation_hours),
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::WithdrawStrike => 0,
@@ -1305,7 +1316,7 @@ pub(super) const fn asked_steps_in_range(asked_steps: u16) -> bool {
 }
 
 /// The refusal of a meeting order that names what the agenda does not hold, or of a choice that exists only on a
-/// configured date or in a campaign that weighs the pay fight.
+/// configured date, in a campaign that weighs the pay fight, or in a campaign with agitation terms.
 fn choice_refusal(
     config: &OrganizerConfig,
     state: &OrganizerState,
@@ -1315,10 +1326,12 @@ fn choice_refusal(
     super::organization::order_refusal(state, &command.meeting)
         .or_else(|| scheduled_choice_refusal(config, command.choice, resolves_period))
         .or_else(|| strike_refusal(config, state, command.choice))
+        .or_else(|| super::agitation::refusal(config, command.choice))
 }
 
 /// The refusal of a call or a withdrawal (PF10): none where the campaign does not weigh the pay fight, one demand
-/// at a time, a call asks a step in range, and only a standing call is withdrawn.
+/// at a time, a call asks a step in range, and only a standing call is withdrawn. Where the campaign has
+/// agitation terms, a call also needs the workplace's readiness (PER-56).
 fn strike_refusal(
     config: &OrganizerConfig,
     state: &OrganizerState,
@@ -1335,6 +1348,9 @@ fn strike_refusal(
         }
         OrganizerChoice::CallStrike { .. } if state.strike_call.is_some() => {
             Some(OrganizerRefusal::StrikeAlreadyCalled)
+        }
+        OrganizerChoice::CallStrike { asked_steps } => {
+            super::agitation::call_refusal(config, state, asked_steps)
         }
         OrganizerChoice::WithdrawStrike if state.strike_call.is_none() => {
             Some(OrganizerRefusal::NoStrikeCalled)
@@ -1476,6 +1492,7 @@ pub fn preview_organizer(
                     | OrganizerChoice::InviteToHearing(_)
                     | OrganizerChoice::ReviewContact(_)
                     | OrganizerChoice::CallStrike { .. }
+                    | OrganizerChoice::Agitate { .. }
                     | OrganizerChoice::Inquiry(_)
                     | OrganizerChoice::Reinforce
                     | OrganizerChoice::LocalAid

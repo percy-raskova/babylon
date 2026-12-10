@@ -308,6 +308,8 @@ pub enum OrganizerRefusal {
     NoStrikeCalled,
     /// The campaign has no agitation terms, so the organizer cannot agitate.
     AgitationUnavailable,
+    /// The workplace's hex will not hold a unit of readiness for each step the call asks (PER-56).
+    ReadinessShort,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

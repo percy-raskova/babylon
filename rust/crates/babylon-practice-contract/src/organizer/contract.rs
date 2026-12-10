@@ -1329,7 +1329,8 @@ fn choice_refusal(
 }
 
 /// The refusal of a call or a withdrawal (PF10): none where the campaign does not weigh the pay fight, one demand
-/// at a time, a call asks a step in range, and only a standing call is withdrawn.
+/// at a time, a call asks a step in range, and only a standing call is withdrawn. Where the campaign has
+/// agitation terms, a call also needs the workplace's readiness (PER-56).
 fn strike_refusal(
     config: &OrganizerConfig,
     state: &OrganizerState,
@@ -1346,6 +1347,9 @@ fn strike_refusal(
         }
         OrganizerChoice::CallStrike { .. } if state.strike_call.is_some() => {
             Some(OrganizerRefusal::StrikeAlreadyCalled)
+        }
+        OrganizerChoice::CallStrike { asked_steps } => {
+            super::agitation::call_refusal(config, state, asked_steps)
         }
         OrganizerChoice::WithdrawStrike if state.strike_call.is_none() => {
             Some(OrganizerRefusal::NoStrikeCalled)

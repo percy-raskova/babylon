@@ -979,6 +979,7 @@ pub fn resolve_organizer_practice_with_time(
             receipt.outcome = issued;
             match choice {
                 OrganizerChoice::CallStrike { asked_steps } => {
+                    super::agitation::spend_for_call(config, &mut next, asked_steps)?;
                     next.strike_call = Some(OrganizerStrikeCall {
                         asked_steps,
                         called_period: facts.period,

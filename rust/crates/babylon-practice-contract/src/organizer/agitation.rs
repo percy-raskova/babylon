@@ -292,3 +292,42 @@ pub(super) fn spend_workplace_unit(
     };
     Ok(book.spend(cell, target, 1))
 }
+
+/// Strike reads readiness (PER-56; the Director's ruling): where the campaign has agitation terms, a
+/// call needs a unit of readiness at the workplace's hex for each step of pay it asks.
+///
+/// A call resolves in the next period, after that period's fade, so the stock is read as that fade
+/// will leave it: a call that is admitted always finds the units it spends. A campaign without
+/// terms is not gated.
+pub(super) fn call_refusal(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    asked_steps: u16,
+) -> Option<OrganizerRefusal> {
+    let (Ok(Some((cell, target))), Some(book)) = (workplace_stock(config), &state.agitation) else {
+        return None;
+    };
+    let mut standing = book.clone();
+    standing.fade();
+    (standing.units(cell, target) < u32::from(asked_steps))
+        .then_some(OrganizerRefusal::ReadinessShort)
+}
+
+/// The call resolved: it uses a unit of the workplace's readiness for each step it asks. A campaign
+/// without terms spends nothing.
+pub(super) fn spend_for_call(
+    config: &OrganizerConfig,
+    state: &mut OrganizerState,
+    asked_steps: u16,
+) -> Result<(), OrganizerError> {
+    let (Some((cell, target)), Some(book)) = (workplace_stock(config)?, &mut state.agitation)
+    else {
+        return Ok(());
+    };
+    if book.spend(cell, target, u32::from(asked_steps)) {
+        Ok(())
+    } else {
+        // Admission read the stock as this period's fade left it, so a shortage is a changed input.
+        Err(OrganizerError::InvalidCommitment)
+    }
+}

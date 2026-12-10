@@ -1374,19 +1374,7 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
         }
     }
     let _ = write!(text, "\n{}", preview_routine(preview));
-    if matches!(
-        preview.choice,
-        OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid
-    ) {
-        if let Some(terms) = client.aid_preview(preview.choice) {
-            let _ = write!(text, "\nLater coordination: {} hours, conditional on positive cash or consumed food, finite contributions and separate independent authorization.", crate::observer_ui::grouped(terms.coordination_hours));
-            text.push('\n');
-            if let Some(food) = &terms.food {
-                append_aid_constraints(&mut text, food);
-            }
-        }
-        text.push_str("\nPreview only: no cash, food, freight or time is reserved.");
-    }
+    append_aid_later_terms(&mut text, client, preview.choice);
     if preview.choice == OrganizerChoice::Reinforce {
         let _ = write!(text, "\n{REINFORCE_CONSEQUENCE}");
         if client
@@ -1399,6 +1387,23 @@ fn preview_review(client: &OrganizerClient, preview: &OrganizerPreview) -> Strin
     }
     append_preview_result(&mut text, client, preview);
     text
+}
+
+/// The aid review's later coordination terms and its preview-only line, for an aid choice.
+fn append_aid_later_terms(text: &mut String, client: &OrganizerClient, choice: OrganizerChoice) {
+    if matches!(
+        choice,
+        OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid
+    ) {
+        if let Some(terms) = client.aid_preview(choice) {
+            let _ = write!(text, "\nLater coordination: {} hours, conditional on positive cash or consumed food, finite contributions and separate independent authorization.", crate::observer_ui::grouped(terms.coordination_hours));
+            text.push('\n');
+            if let Some(food) = &terms.food {
+                append_aid_constraints(text, food);
+            }
+        }
+        text.push_str("\nPreview only: no cash, food, freight or time is reserved.");
+    }
 }
 
 fn preview_routine(preview: &OrganizerPreview) -> &'static str {

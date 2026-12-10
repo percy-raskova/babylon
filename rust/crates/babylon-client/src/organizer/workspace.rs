@@ -1553,9 +1553,6 @@ mod tests {
     /// ask no more steps than the units of readiness the next fade leaves at the workplace.
     #[test]
     fn agitation_is_offered_at_two_places_and_a_call_waits_for_the_workplaces_readiness() {
-        let (mut client, session) = super::super::tests::ready();
-        let cards = [AGITATE_AT_WORKPLACE, AGITATE_IN_NEIGHBOURHOOD];
-        assert!(cards.iter().all(|card| ALL_PRACTICES.contains(card)));
         fn shown<'a>(
             client: &'a OrganizerClient,
             session: &ObserverSession,
@@ -1564,6 +1561,9 @@ mod tests {
             let view = client.view.as_ref().expect("the view");
             practice(client, view, session, sited(view, choice))
         }
+        let (mut client, session) = super::super::tests::ready();
+        let cards = [AGITATE_AT_WORKPLACE, AGITATE_IN_NEIGHBOURHOOD];
+        assert!(cards.iter().all(|card| ALL_PRACTICES.contains(card)));
         for card in cards {
             let row = shown(&client, &session, card);
             assert_eq!(

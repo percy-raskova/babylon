@@ -34,7 +34,7 @@ meta:
 decisions:
   ADR345_amendment_ao_designed_numbers_for_play:
     title: Amendment AO admits Designed numbers that pass the play test where Amendment AM would otherwise require an emergent response
-    status: proposed
+    status: accepted
     date: '2026-12-10'
     file: ADR345_amendment_ao_designed_numbers_for_play.yaml
   ADR344_city_pd_detains_known_organizers:

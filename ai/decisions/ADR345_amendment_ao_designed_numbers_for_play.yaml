@@ -1,5 +1,5 @@
 ADR345_amendment_ao_designed_numbers_for_play:
-  status: proposed
+  status: accepted
   date: '2026-12-10'
   issue: PER-385
   title: Amendment AO admits Designed numbers that pass the play test where Amendment AM would otherwise require an emergent response
@@ -16,8 +16,15 @@ ADR345_amendment_ao_designed_numbers_for_play:
       Constitution to say so (verbatim): "amend it"
     - Constitution Article VIII
     - >-
-      Until the Director accepts the wording of Amendment AO this record is
-      proposed, as ADR300 was for Amendment AM.
+      Director, 2026-12-10 07:27Z, by decision card "Accept Amendment AO as
+      written and merge PR 1197?", choosing "Accept as written, merge 1197"
+      over "Also allow designed curves" and "Hold it". The card showed the
+      operative text: a Designed number that passes the play test may stand
+      where Amendment AM would otherwise require the response to emerge; a
+      stipulated curve, sigmoid included, stays prohibited; no number may
+      guarantee an outcome; a design that uses one names AO and gives one
+      sentence for each condition. The text accepted is the section as it
+      stands in the Constitution.
   context: |
     Amendment AM forbids a rule to compare a member's amount with a constant
     placed to set where a response turns, and forbids a parameter whose only

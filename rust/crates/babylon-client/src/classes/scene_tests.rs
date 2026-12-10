@@ -1,0 +1,561 @@
+//! Contracts of the scene of the class hypergraph: its pure parts, and a headless run.
+
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+use babylon_persistence::observer_reader::{
+    ClassRelation, ObserverEconomyError, ObserverEconomyReader,
+};
+use bevy::camera::visibility::RenderLayers;
+use bevy::prelude::*;
+use bevy::time::TimeUpdateStrategy;
+
+use super::{
+    class_colour, fitted_distance, layout_extent, rod_transform, ClassSceneModel, ClassesCamera,
+    ClassesOrbit, EdgeHub, EdgeRod, Framing, GraphRoot, NodeBall, EMPTY_EXTENT, FIELD_OF_VIEW,
+    FIT_MARGIN,
+};
+use crate::class_graph::read::support::{observe, read_with, settle};
+use crate::class_graph::read::{Answer, ClassGraphKey, ClassGraphRefusal, Source};
+use crate::class_layout::{LayoutPhase, LayoutPositions, LayoutProgress, NodeKind};
+use crate::classes::labels::{ClassesOverlay, NodeLabel};
+use crate::classes::mapping::fixture;
+use crate::classes::{support, ClassesScene, KNOWN_ONLY_REFUSAL};
+use crate::decision_surface::{DeclaredSurface, SurfaceId};
+use crate::navigation::{
+    support as navigation, ClassesRail, NavigationSnapshot as At, Perspective, Place,
+};
+use crate::observer_map3d::CLASSES_LAYER;
+
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the function stands in for the read, which can refuse"
+)]
+fn wayne(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
+    Ok(fixture::wayne_graph())
+}
+
+/// A graph whose first class grows with the period, so each period draws another scene.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the function stands in for the read, which can refuse"
+)]
+fn growing(_: Option<ObserverEconomyReader>, key: &ClassGraphKey) -> Answer {
+    let mut graph = fixture::wayne_graph();
+    graph.classes[0].persons += key.context.tick;
+    Ok(graph)
+}
+
+fn not_captured(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
+    Err(ObserverEconomyError::ClassHypergraphNotCaptured)
+}
+
+/// The workspace in the full view at period 1, with the answer of `source` drawn.
+fn app_reading(source: Source) -> App {
+    let mut app = support::app();
+    read_with(&mut app, source);
+    observe(&mut app, 1);
+    app.update();
+    navigation::put_at(&mut app, At::in_game_at(Place::CLASSES));
+    draw(&mut app);
+    app
+}
+
+/// Runs frames until the read answered and the scene, the layout and the overlay took it.
+fn draw(app: &mut App) {
+    settle(app);
+    for _ in 0..3 {
+        app.update();
+    }
+}
+
+fn count<C: Component>(app: &mut App) -> usize {
+    let world = app.world_mut();
+    world.query::<&C>().iter(world).count()
+}
+
+fn entities<C: Component>(app: &mut App) -> BTreeSet<Entity> {
+    let world = app.world_mut();
+    world
+        .query_filtered::<Entity, With<C>>()
+        .iter(world)
+        .collect()
+}
+
+fn visibility_of<C: Component>(app: &mut App) -> Visibility {
+    let world = app.world_mut();
+    *world
+        .query_filtered::<&Visibility, With<C>>()
+        .single(world)
+        .expect("one entity")
+}
+
+fn texts(app: &mut App) -> Vec<String> {
+    let world = app.world_mut();
+    world
+        .query::<&Text>()
+        .iter(world)
+        .map(|text| text.0.clone())
+        .collect()
+}
+
+fn camera_active(app: &mut App) -> bool {
+    let world = app.world_mut();
+    world
+        .query_filtered::<&Camera, With<ClassesCamera>>()
+        .single(world)
+        .expect("one camera of the class hypergraph")
+        .is_active
+}
+
+#[test]
+fn a_reading_spawns_one_sphere_for_each_node_and_one_hub_for_each_hyperedge() {
+    let mut app = app_reading(wayne);
+    assert_eq!(count::<NodeBall>(&mut app), 12);
+    assert_eq!(count::<EdgeHub>(&mut app), 4);
+    // One rod for each member: 4 + 3 + 3 + 2.
+    assert_eq!(count::<EdgeRod>(&mut app), 12);
+
+    let world = app.world_mut();
+    let kinds = |world: &mut World, kind| {
+        world
+            .query::<&NodeBall>()
+            .iter(world)
+            .filter(|ball| ball.kind == kind)
+            .count()
+    };
+    assert_eq!(kinds(world, NodeKind::Class), 6);
+    assert_eq!(kinds(world, NodeKind::WorkforceGroup), 3);
+    assert_eq!(kinds(world, NodeKind::Owner), 2);
+    assert_eq!(kinds(world, NodeKind::OtherOwners), 1);
+}
+
+#[test]
+fn every_drawn_part_is_on_the_scene_layer_under_the_scene_root_and_declares_the_surface() {
+    let mut app = app_reading(wayne);
+    let world = app.world_mut();
+    let scene = world
+        .query_filtered::<Entity, With<ClassesScene>>()
+        .single(world)
+        .expect("one scene root");
+    let (graph, parent) = world
+        .query_filtered::<(Entity, &ChildOf), With<GraphRoot>>()
+        .single(world)
+        .expect("one graph root");
+    assert_eq!(parent.parent(), scene);
+
+    let mut drawn = world.query::<(
+        &Mesh3d,
+        &RenderLayers,
+        &DeclaredSurface,
+        &ChildOf,
+        Has<NodeBall>,
+        Has<EdgeHub>,
+        Has<EdgeRod>,
+    )>();
+    let mut cores = 0;
+    let mut meshes = 0;
+    for (_, layers, declared, parent, ball, hub, rod) in drawn.iter(world) {
+        meshes += 1;
+        assert_eq!(*layers, RenderLayers::layer(CLASSES_LAYER));
+        assert_eq!(declared.id, SurfaceId::ClassHypergraph);
+        if ball || hub || rod {
+            assert_eq!(parent.parent(), graph);
+        } else {
+            cores += 1;
+        }
+    }
+    // A class is a hull with a core inside it.
+    assert_eq!(cores, 6);
+    assert_eq!(meshes, 12 + 4 + 12 + 6);
+
+    let mut lights = world.query::<(&DirectionalLight, &RenderLayers, &ChildOf)>();
+    assert_eq!(lights.iter(world).count(), 2);
+    for (_, layers, parent) in lights.iter(world) {
+        assert_eq!(*layers, RenderLayers::layer(CLASSES_LAYER));
+        assert_eq!(parent.parent(), scene);
+    }
+}
+
+#[test]
+fn each_part_follows_the_position_the_layout_gives_it() {
+    let mut app = app_reading(wayne);
+    for _ in 0..5 {
+        app.update();
+    }
+    let positions = app.world().resource::<LayoutPositions>().clone();
+    assert_eq!(positions.nodes.len(), 12);
+    assert_eq!(positions.hubs.len(), 4);
+    let world = app.world_mut();
+    for (ball, transform, shown) in world
+        .query::<(&NodeBall, &Transform, &Visibility)>()
+        .iter(world)
+    {
+        assert_eq!(transform.translation, positions.nodes[&ball.id], "{ball:?}");
+        assert_eq!(transform.scale, Vec3::splat(positions.radii[&ball.id]));
+        assert_eq!(*shown, Visibility::Inherited);
+    }
+    for (hub, transform, shown) in world
+        .query::<(&EdgeHub, &Transform, &Visibility)>()
+        .iter(world)
+    {
+        assert_eq!(transform.translation, positions.hubs[&hub.id], "{hub:?}");
+        assert_eq!(*shown, Visibility::Inherited);
+    }
+    for (rod, transform) in world.query::<(&EdgeRod, &Transform)>().iter(world) {
+        let (hub, member) = (positions.hubs[&rod.edge], positions.nodes[&rod.node]);
+        assert!((transform.translation - (hub + member) * 0.5).length() < 1e-4);
+        assert!((transform.scale.y - hub.distance(member)).abs() < 1e-4);
+        assert_eq!(transform.scale.x.to_bits(), rod.radius.to_bits());
+    }
+}
+
+#[test]
+fn a_rod_is_thicker_where_the_member_shares_more_households() {
+    let mut app = app_reading(wayne);
+    let world = app.world_mut();
+    let radius = |world: &mut World, edge: &str, node: &str| {
+        world
+            .query::<&EdgeRod>()
+            .iter(world)
+            .find(|rod| rod.edge == edge && rod.node == node)
+            .unwrap_or_else(|| panic!("no rod {edge} -> {node}"))
+            .radius
+    };
+    let making = "works:manufacturing:in-county";
+    let proletariat = radius(world, making, "class:proletariat");
+    let aristocracy = radius(world, making, "class:labour-aristocracy");
+    let reserve = radius(world, making, "class:labour-reserve");
+    assert!(proletariat > aristocracy && aristocracy > reserve);
+    // The heaviest membership of the scene takes the greatest radius.
+    let anchor = radius(world, making, "workforce:manufacturing:in-county");
+    assert_eq!(anchor.to_bits(), super::ROD_RADIUS.1.to_bits());
+}
+
+#[test]
+fn leaving_the_workspace_hides_the_parts_and_keeps_them_spawned() {
+    let mut app = app_reading(wayne);
+    assert_eq!(
+        visibility_of::<ClassesScene>(&mut app),
+        Visibility::Inherited
+    );
+    assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Inherited);
+    let parts = entities::<NodeBall>(&mut app);
+
+    navigation::show(&mut app, Place::MAP);
+    app.update();
+    app.update();
+    assert_eq!(visibility_of::<ClassesScene>(&mut app), Visibility::Hidden);
+    assert_eq!(
+        entities::<NodeBall>(&mut app),
+        parts,
+        "the parts stay spawned"
+    );
+    assert_eq!(count::<EdgeHub>(&mut app), 4);
+
+    // The rail of the workspace keeps the scene.
+    navigation::show(&mut app, Place::Classes(ClassesRail::History));
+    draw(&mut app);
+    assert_eq!(
+        visibility_of::<ClassesScene>(&mut app),
+        Visibility::Inherited
+    );
+    assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Inherited);
+    assert_eq!(entities::<NodeBall>(&mut app), parts);
+}
+
+#[test]
+fn an_equal_reading_is_not_laid_out_again_and_another_reading_is() {
+    let mut app = app_reading(wayne);
+    for _ in 0..4 {
+        app.update();
+    }
+    let parts = entities::<NodeBall>(&mut app);
+    let steps = app.world().resource::<LayoutProgress>().steps;
+    assert!(steps > 0);
+    assert_eq!(app.world().resource::<ClassSceneModel>().revision(), 1);
+
+    // The next period holds an equal graph: the parts and the layout stay.
+    observe(&mut app, 2);
+    draw(&mut app);
+    assert_eq!(entities::<NodeBall>(&mut app), parts);
+    assert!(app.world().resource::<LayoutProgress>().steps >= steps);
+    assert_eq!(app.world().resource::<ClassSceneModel>().revision(), 1);
+
+    // A graph with another amount is drawn anew.
+    read_with(&mut app, growing);
+    observe(&mut app, 3);
+    draw(&mut app);
+    assert_eq!(app.world().resource::<ClassSceneModel>().revision(), 2);
+    let redrawn = entities::<NodeBall>(&mut app);
+    assert_eq!(redrawn.len(), 12);
+    assert!(redrawn.is_disjoint(&parts));
+}
+
+#[test]
+fn the_layout_comes_to_rest_under_the_scene() {
+    let mut app = app_reading(wayne);
+    for _ in 0..200 {
+        app.update();
+        if app.world().resource::<LayoutProgress>().is_settled() {
+            break;
+        }
+    }
+    let progress = *app.world().resource::<LayoutProgress>();
+    assert_eq!(progress.phase, LayoutPhase::Settled, "{progress:?}");
+}
+
+#[test]
+fn the_camera_is_on_the_scene_layer_and_active_only_in_the_workspace() {
+    let mut app = app_reading(wayne);
+    {
+        let world = app.world_mut();
+        let layers = world
+            .query_filtered::<&RenderLayers, With<ClassesCamera>>()
+            .single(world)
+            .expect("one camera");
+        assert_eq!(*layers, RenderLayers::layer(CLASSES_LAYER));
+    }
+    assert!(camera_active(&mut app));
+    for place in [Place::MAP, Place::PRODUCTION] {
+        navigation::show(&mut app, place);
+        app.update();
+        assert!(!camera_active(&mut app), "at {place:?}");
+    }
+    navigation::show(&mut app, Place::Classes(ClassesRail::History));
+    app.update();
+    assert!(camera_active(&mut app));
+
+    let mut title = support::app();
+    title.update();
+    navigation::put_at(&mut title, At::title_home());
+    title.update();
+    assert!(!camera_active(&mut title), "no workspace outside a game");
+}
+
+#[test]
+fn the_camera_follows_the_fit_of_the_layout_and_looks_at_its_centre() {
+    let mut app = app_reading(wayne);
+    for _ in 0..5 {
+        app.update();
+    }
+    let extent = layout_extent(app.world().resource::<LayoutPositions>());
+    let orbit = *app.world().resource::<ClassesOrbit>();
+    assert_eq!(orbit.framing, Framing::Fitted);
+    assert_eq!(orbit.rig.target, Vec3::ZERO);
+    assert_eq!(
+        orbit.rig.distance.to_bits(),
+        fitted_distance(extent, FIELD_OF_VIEW, super::UNMEASURED_ASPECT).to_bits()
+    );
+    let world = app.world_mut();
+    let transform = world
+        .query_filtered::<&Transform, With<ClassesCamera>>()
+        .single(world)
+        .expect("one camera");
+    assert_eq!(*transform, orbit.rig.transform());
+}
+
+#[test]
+fn the_keys_steer_the_camera_only_in_the_workspace_and_home_returns_to_the_fit() {
+    let mut app = app_reading(wayne);
+    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+        16,
+    )));
+    for _ in 0..3 {
+        app.update();
+    }
+    let fitted = *app.world().resource::<ClassesOrbit>();
+
+    let press = |app: &mut App, key| {
+        let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keys.release_all();
+        keys.clear();
+        keys.press(key);
+    };
+    press(&mut app, KeyCode::KeyD);
+    app.update();
+    let turned = *app.world().resource::<ClassesOrbit>();
+    assert!(turned.rig.yaw > fitted.rig.yaw);
+    assert_eq!(turned.framing, Framing::Fitted, "a turn keeps the fit");
+
+    press(&mut app, KeyCode::Equal);
+    app.update();
+    let zoomed = *app.world().resource::<ClassesOrbit>();
+    assert!(zoomed.rig.distance < zoomed.fitted_distance);
+    assert_eq!(zoomed.framing, Framing::Held);
+
+    press(&mut app, KeyCode::Home);
+    app.update();
+    let home = *app.world().resource::<ClassesOrbit>();
+    assert_eq!(home.framing, Framing::Fitted);
+    assert_eq!(home.rig.yaw.to_bits(), fitted.rig.yaw.to_bits());
+    assert_eq!(home.rig.distance.to_bits(), home.fitted_distance.to_bits());
+
+    // Outside the workspace the same keys belong to the map.
+    navigation::show(&mut app, Place::MAP);
+    app.update();
+    let before = *app.world().resource::<ClassesOrbit>();
+    press(&mut app, KeyCode::KeyD);
+    app.update();
+    let after = *app.world().resource::<ClassesOrbit>();
+    assert_eq!(after.rig.yaw.to_bits(), before.rig.yaw.to_bits());
+}
+
+#[test]
+fn a_graph_shows_one_label_for_each_node_and_no_words() {
+    let mut app = app_reading(wayne);
+    assert_eq!(count::<ClassesOverlay>(&mut app), 1);
+    assert_eq!(count::<NodeLabel>(&mut app), 12);
+    let shown = texts(&mut app);
+    for expected in [
+        "Proletariat\n1,200,000 persons",
+        "Labour aristocracy\n300,000 persons",
+        "Labour reserve\n150,000 persons",
+        "Lumpen\n20,000 persons",
+        "Ownership\n75,000 persons",
+        "Public revenue\n0 persons",
+        "Manufacturing · in county\n90,000 employed",
+        "Household services · outside county\n40,000 employed",
+        "412 other owners\n$1,000,000.00 distributed",
+    ] {
+        assert!(shown.iter().any(|text| text == expected), "{expected:?}");
+    }
+    let world = app.world_mut();
+    let mut labels = world.query_filtered::<&DeclaredSurface, With<NodeLabel>>();
+    assert!(labels
+        .iter(world)
+        .all(|declared| declared.id == SurfaceId::ClassHypergraph));
+}
+
+#[test]
+fn a_refused_read_shows_its_words_and_no_graph() {
+    let mut app = app_reading(not_captured);
+    let words = ClassGraphRefusal::NotCaptured.words();
+    assert!(texts(&mut app).contains(&words), "{:?}", texts(&mut app));
+    assert_eq!(count::<NodeLabel>(&mut app), 0);
+    assert_eq!(count::<NodeBall>(&mut app), 0);
+    assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Hidden);
+    assert!(
+        !texts(&mut app)
+            .iter()
+            .any(|text| text.contains("0 persons")),
+        "no zero stands in for a refused read"
+    );
+}
+
+#[test]
+fn the_founding_period_shows_its_words_over_the_hidden_graph_of_another_period() {
+    let mut app = app_reading(wayne);
+    observe(&mut app, 0);
+    draw(&mut app);
+    let words = ClassGraphRefusal::NoPeriodClosed.words();
+    assert!(texts(&mut app).contains(&words));
+    assert_eq!(count::<NodeLabel>(&mut app), 0);
+    assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Hidden);
+    assert_eq!(count::<NodeBall>(&mut app), 12, "the parts stay spawned");
+
+    observe(&mut app, 1);
+    draw(&mut app);
+    assert!(!texts(&mut app).contains(&words));
+    assert_eq!(count::<NodeLabel>(&mut app), 12);
+    assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Inherited);
+}
+
+#[test]
+fn the_known_only_view_shows_its_refusal_and_no_class_value() {
+    let mut app = app_reading(wayne);
+    navigation::view(&mut app, Perspective::PlayerKnowledge);
+    for _ in 0..3 {
+        app.update();
+    }
+    let shown = texts(&mut app);
+    assert!(
+        shown.iter().any(|text| text == KNOWN_ONLY_REFUSAL),
+        "{shown:?}"
+    );
+    assert!(!shown.iter().any(|text| text.contains("persons")));
+    assert_eq!(count::<NodeLabel>(&mut app), 0);
+    assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Hidden);
+}
+
+#[test]
+fn the_overlay_leaves_with_the_workspace() {
+    let mut app = app_reading(wayne);
+    assert_eq!(count::<ClassesOverlay>(&mut app), 1);
+    navigation::show(&mut app, Place::MAP);
+    app.update();
+    assert_eq!(count::<ClassesOverlay>(&mut app), 0);
+    assert_eq!(count::<NodeLabel>(&mut app), 0);
+    navigation::show(&mut app, Place::CLASSES);
+    draw(&mut app);
+    assert_eq!(count::<ClassesOverlay>(&mut app), 1);
+    assert_eq!(count::<NodeLabel>(&mut app), 12);
+}
+
+#[test]
+fn the_fitted_distance_holds_the_whole_extent_in_the_narrower_field() {
+    let wide = fitted_distance(10.0, FIELD_OF_VIEW, 2.0);
+    let half = FIELD_OF_VIEW * 0.5;
+    assert!((wide - 10.0 * FIT_MARGIN / half.sin()).abs() < 1e-4);
+    // A tall viewport is narrower across, so the camera stands further away.
+    let tall = fitted_distance(10.0, FIELD_OF_VIEW, 0.5);
+    assert!(tall > wide);
+    assert!((fitted_distance(20.0, FIELD_OF_VIEW, 2.0) - 2.0 * wide).abs() < 1e-3);
+    assert!(fitted_distance(0.0, FIELD_OF_VIEW, 0.0).is_finite());
+}
+
+#[test]
+fn the_extent_is_the_farthest_surface_of_a_node_and_has_a_value_with_no_node() {
+    let mut positions = LayoutPositions::default();
+    assert_eq!(layout_extent(&positions).to_bits(), EMPTY_EXTENT.to_bits());
+    positions
+        .nodes
+        .insert("near".into(), Vec3::new(1.0, 0.0, 0.0));
+    positions.radii.insert("near".into(), 0.5);
+    positions
+        .nodes
+        .insert("far".into(), Vec3::new(0.0, -4.0, 3.0));
+    positions.radii.insert("far".into(), 1.5);
+    assert!((layout_extent(&positions) - 6.5).abs() < 1e-5);
+}
+
+#[test]
+fn a_rod_spans_from_the_hub_to_the_member_along_its_own_axis() {
+    let (hub, member) = (Vec3::new(1.0, 1.0, 1.0), Vec3::new(1.0, 1.0, 5.0));
+    let rod = rod_transform(hub, member, 0.05).expect("the two are apart");
+    assert_eq!(rod.translation, Vec3::new(1.0, 1.0, 3.0));
+    assert_eq!(rod.scale, Vec3::new(0.05, 4.0, 0.05));
+    assert!((rod.rotation * Vec3::Y - Vec3::Z).length() < 1e-5);
+    assert_eq!(rod_transform(hub, hub, 0.05), None);
+}
+
+#[test]
+fn each_class_has_its_own_colour() {
+    let colours: Vec<_> = ClassRelation::ALL
+        .iter()
+        .map(|relation| class_colour(*relation).to_srgba().to_hex())
+        .collect();
+    let distinct: BTreeSet<_> = colours.iter().collect();
+    assert_eq!(distinct.len(), 6, "{colours:?}");
+}
+
+#[test]
+fn a_held_camera_keeps_its_pose_inside_the_new_bounds_and_a_fitted_one_follows() {
+    let mut orbit = ClassesOrbit::default();
+    orbit.frame(5.0, 2.0);
+    assert_eq!(
+        orbit.rig.distance.to_bits(),
+        fitted_distance(5.0, FIELD_OF_VIEW, 2.0).to_bits()
+    );
+    orbit.framing = Framing::Held;
+    orbit.rig.distance *= 0.5;
+    orbit.rig.target = Vec3::new(1.0, 0.0, 1.0);
+    let held = orbit.rig;
+    orbit.frame(5.5, 2.0);
+    assert_eq!(orbit.rig, held, "a small change of the fit leaves the pose");
+    // A much smaller layout pulls the far camera and its target inside the bounds.
+    orbit.frame(0.5, 2.0);
+    assert!(orbit.rig.distance <= orbit.fitted_distance * super::FARTHEST);
+    assert_eq!(orbit.rig.target, Vec3::new(0.5, 0.0, 0.5));
+    assert_eq!(orbit.home().rig.target, Vec3::ZERO);
+}

@@ -359,13 +359,21 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   of Wayne County. The command `ClassesCommand::Open` in `src/classes.rs` enters it with
   `Navigate::Show`, and the G key sends that command while the world takes input. No campaign
   opens in it. Its rail holds History only. Its surface is `SurfaceId::ClassHypergraph`. The
-  scene is not built: the module spawns an empty root on render layer 3 that hides by state
-  (UI-04), and the map's camera is off in the workspace. The class values show only in the
-  full view. The known-only view reaches the workspace, and the feedback line names the
-  refusal (UI-09). Its word in the control protocol's `primary_view` is `"Classes"`.
+  class values show only in the full view. The known-only view reaches the workspace, and the
+  feedback line and the scene name the refusal (UI-09). Its word in the control protocol's
+  `primary_view` is `"Classes"`.
   The read is `src/class_graph/read.rs`. The resource `ClassGraphReading` holds the key of
   one committed observation of the county, and the graph or the named refusal. The read runs
   only in the workspace and in the full view, and the reading empties when either ends.
+  The scene is `src/classes/`. `mapping.rs` turns a reading into nodes and hyperedges: a node
+  for each class, workforce group and owner, and a hyperedge that joins a group or an owner to
+  the classes that share households with it. `ClassesPlugin` installs the Rapier layout of
+  `src/class_layout.rs`, and `scene.rs` draws each part where the layout puts it, on render
+  layer 3 with a camera of its own. The camera is active only in the workspace, and it takes
+  the pointer and the keys as the map's camera does (`src/orbit.rs`). The parts stay spawned
+  and hide by state (UI-04). An equal reading is not laid out again. `labels.rs` is a kit
+  surface that leaves with the workspace. It puts a kit text at each node. While no graph is
+  read, it shows the reason in a kit missing-state frame, and no number (UI-07).
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose
@@ -444,7 +452,7 @@ its Linear issue and reason.
 | `state_types_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `state_writes_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `modal_guard_tokens` | UI-03 | 0 | enforced | stays at 0 |
-| `hand_built_nodes` | UI-06 | 272 | enforced | stages 3 to 6, as each screen takes the kit |
+| `hand_built_nodes` | UI-06 | 274 | enforced | stages 3 to 6, as each screen takes the kit |
 
 A reported measure prints its count and does not fail. The stage that supplies its replacement
 turns it to enforced. Every measure is enforced now. `hand_built_nodes` was reported until stage

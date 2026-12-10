@@ -77,7 +77,11 @@ fn observer_app() -> App {
         ],
         production: Some(production_observation()),
     });
-    app.add_plugins(babylon_client::visual_assets::VisualAssetsPlugin)
+    // The class hypergraph needs what `DefaultPlugins` gives the client: transforms for its
+    // layout, and the kit for its labels.
+    app.add_plugins(TransformPlugin)
+        .add_plugins(babylon_client::kit_surface::KitClientPlugin::default())
+        .add_plugins(babylon_client::visual_assets::VisualAssetsPlugin)
         // The plugins below send intents; the reducer applies them.
         .add_plugins(NavigationPlugin)
         .add_plugins(babylon_client::map::MapPlugin)

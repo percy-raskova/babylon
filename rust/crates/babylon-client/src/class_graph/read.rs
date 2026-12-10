@@ -26,13 +26,6 @@ use crate::observer_ui::ObserverFrame;
 pub(crate) const WAYNE_FIPS: [u8; 5] = *b"26163";
 
 /// What the workspace says while no observation is asked for.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the scene of the Classes workspace reads this, and it is not built yet"
-    )
-)]
 pub(crate) const NOT_READ: &str = "The class hypergraph of Wayne County is not read yet.";
 
 /// The county the workspace shows.
@@ -75,13 +68,6 @@ impl From<ObserverEconomyError> for ClassGraphRefusal {
     }
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the scene of the Classes workspace reads this, and it is not built yet"
-    )
-)]
 impl ClassGraphRefusal {
     /// The words the workspace shows in place of the graph.
     pub(crate) fn words(self) -> String {
@@ -105,26 +91,21 @@ pub(crate) struct ClassGraphReading {
     result: Option<Result<CountyClassGraph, ClassGraphRefusal>>,
 }
 
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the scene of the Classes workspace reads this, and it is not built yet"
-    )
-)]
 impl ClassGraphReading {
     /// The observation asked for; `None` outside the workspace, outside the full view and
     /// while no frame of the viewed period is installed.
+    #[cfg(test)]
     pub(crate) fn key(&self) -> Option<&ClassGraphKey> {
         self.key.as_ref()
     }
 
-    /// The result for [`Self::key`]; `None` while its read is in flight.
+    /// The result for the observation asked for; `None` while its read is in flight.
+    #[cfg(test)]
     pub(crate) fn result(&self) -> Option<&Result<CountyClassGraph, ClassGraphRefusal>> {
         self.result.as_ref()
     }
 
-    /// The graph of [`Self::key`], when its read returned one.
+    /// The graph of the observation asked for, when its read returned one.
     pub(crate) fn graph(&self) -> Option<&CountyClassGraph> {
         self.result.as_ref()?.as_ref().ok()
     }
@@ -163,10 +144,10 @@ impl ClassGraphReading {
     }
 }
 
-type Answer = Result<CountyClassGraph, ObserverEconomyError>;
+pub(crate) type Answer = Result<CountyClassGraph, ObserverEconomyError>;
 
 /// The read itself, as a value, so that a test answers without a database.
-type Source = fn(Option<ObserverEconomyReader>, &ClassGraphKey) -> Answer;
+pub(crate) type Source = fn(Option<ObserverEconomyReader>, &ClassGraphKey) -> Answer;
 
 struct Pending {
     key: ClassGraphKey,
@@ -288,32 +269,90 @@ pub(crate) fn install(app: &mut App) {
         );
 }
 
+/// Test support: a committed view to read, and a read that answers without a database.
 #[cfg(test)]
-mod tests {
+pub(crate) mod support {
     use std::thread;
     use std::time::Duration;
 
     use babylon_persistence::identity::CampaignId;
-    use babylon_persistence::observer_reader::{
-        ClassNode, ClassRelation, CountyClassGraph, ObserverEconomyError, ObserverEconomyReader,
-        ObserverEconomySnapshot, ObserverVisibility,
-    };
+    use babylon_persistence::observer_reader::{ObserverEconomySnapshot, ObserverVisibility};
     use bevy::prelude::*;
     use uuid::Uuid;
 
+    use super::{ClassGraphReading, Source, Worker};
+    use crate::observer::ObserverSession;
+    use crate::observer_ui::ObserverFrame;
+
+    pub(crate) const FOUNDATION: &str = "foundation";
+
+    pub(crate) fn hash(period: u64) -> Option<String> {
+        (period > 0).then(|| format!("hash-{period}"))
+    }
+
+    /// Makes `source` the read of the workspace.
+    pub(crate) fn read_with(app: &mut App, source: Source) {
+        app.world_mut().resource_mut::<Worker>().source = source;
+    }
+
+    /// Installs the session and the full-view frame of `period`, as a committed view does.
+    pub(crate) fn observe(app: &mut App, period: u64) {
+        let world = app.world_mut();
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(7));
+        let mut session = world
+            .remove_resource::<ObserverSession>()
+            .unwrap_or_else(|| ObserverSession::new(campaign));
+        session.ready(period, hash(period));
+        session.foundation_digest = Some(FOUNDATION.into());
+        world.insert_resource(ObserverFrame(
+            Some(ObserverEconomySnapshot {
+                campaign_id: campaign.as_uuid().to_string(),
+                resolve_tick: period,
+                foundation_digest: FOUNDATION.into(),
+                nominal_world_hash: None,
+                tick_content_hash: hash(period),
+                envelope_digest: None,
+                visibility: ObserverVisibility::FullObserver,
+                counties: Vec::new(),
+                production: None,
+            }),
+            None,
+        ));
+        world.insert_resource(session);
+    }
+
+    /// Runs frames until the reading holds a result.
+    pub(crate) fn settle(app: &mut App) {
+        for _ in 0..2000 {
+            app.update();
+            let reading = app.world().resource::<ClassGraphReading>();
+            if reading.result().is_some() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
+        panic!(
+            "the read did not answer: {:?}",
+            app.world().resource::<ClassGraphReading>()
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use babylon_persistence::observer_reader::{
+        ClassNode, ClassRelation, CountyClassGraph, ObserverEconomyError, ObserverEconomyReader,
+    };
+    use bevy::prelude::*;
+
+    use super::support::{hash, observe, read_with, settle, FOUNDATION};
     use super::{
         read, wayne, Answer, ClassGraphKey, ClassGraphReading, ClassGraphRefusal, Source, Worker,
         NOT_READ,
     };
-    use crate::classes::ClassesPlugin;
-    use crate::navigation::{
-        support, ClassesRail, NavigationPlugin, NavigationSnapshot as At, Perspective, Place,
-    };
+    use crate::classes;
+    use crate::navigation::{support, ClassesRail, NavigationSnapshot as At, Perspective, Place};
     use crate::observer::ObserverSession;
-    use crate::observer_io::ObserverSet;
-    use crate::observer_ui::ObserverFrame;
-
-    const FOUNDATION: &str = "foundation";
 
     /// A graph a test can tell from another by the period it was asked for.
     fn graph(period: u64) -> CountyClassGraph {
@@ -350,54 +389,11 @@ mod tests {
         Err(ObserverEconomyError::ClassHypergraphNotCaptured)
     }
 
-    fn hash(period: u64) -> Option<String> {
-        (period > 0).then(|| format!("hash-{period}"))
-    }
-
-    /// Installs the session and the full-view frame of `period`, as a committed view does.
-    fn observe(app: &mut App, period: u64) {
-        let world = app.world_mut();
-        let campaign = CampaignId::from_uuid(Uuid::from_u128(7));
-        let mut session = world
-            .remove_resource::<ObserverSession>()
-            .unwrap_or_else(|| ObserverSession::new(campaign));
-        session.ready(period, hash(period));
-        session.foundation_digest = Some(FOUNDATION.into());
-        world.insert_resource(ObserverFrame(
-            Some(ObserverEconomySnapshot {
-                campaign_id: campaign.as_uuid().to_string(),
-                resolve_tick: period,
-                foundation_digest: FOUNDATION.into(),
-                nominal_world_hash: None,
-                tick_content_hash: hash(period),
-                envelope_digest: None,
-                visibility: ObserverVisibility::FullObserver,
-                counties: Vec::new(),
-                production: None,
-            }),
-            None,
-        ));
-        world.insert_resource(session);
-    }
-
     /// The state tree and the Classes plugin at `position`, viewing period 1, with `source`
     /// as the read.
     fn app_at(position: At, source: Source) -> App {
-        let mut app = App::new();
-        app.configure_sets(
-            Update,
-            (
-                ObserverSet::Input,
-                ObserverSet::Receive,
-                ObserverSet::Install,
-                ObserverSet::Paint,
-            )
-                .chain(),
-        )
-        .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<Time>()
-        .add_plugins((NavigationPlugin, ClassesPlugin));
-        app.world_mut().resource_mut::<Worker>().source = source;
+        let mut app = classes::support::app();
+        read_with(&mut app, source);
         observe(&mut app, 1);
         app.update();
         support::put_at(&mut app, position);
@@ -410,18 +406,6 @@ mod tests {
 
     fn in_flight(app: &App) -> bool {
         app.world().resource::<Worker>().pending.is_some()
-    }
-
-    /// Runs frames until the reading holds a result.
-    fn settle(app: &mut App) {
-        for _ in 0..2000 {
-            app.update();
-            if reading(app).result().is_some() {
-                return;
-            }
-            thread::sleep(Duration::from_millis(1));
-        }
-        panic!("the read did not answer: {:?}", reading(app));
     }
 
     #[test]

@@ -35,7 +35,8 @@ pub use babylon_practice_contract::{
     OrganizerObservation, OrganizerOutcome, OrganizerPartnerFacts, OrganizerPartnerResponse,
     OrganizerPauseReason, OrganizerPosition, OrganizerPreview, OrganizerReceipt, OrganizerRefusal,
     OrganizerReport, OrganizerReportBasis, OrganizerReportCommodity, OrganizerServiceReport,
-    OrganizerStandingWork, OrganizerStrikeCall, OrganizerStrikeNotice, OrganizerView,
+    OrganizerStandingWork, OrganizerStrikeCall, OrganizerStrikeNotice, OrganizerStrikePay,
+    OrganizerView,
 };
 
 // The organizer's screen names the meeting's items, members, kinds and answers.

@@ -150,7 +150,10 @@ fn a_call_without_the_hours_is_insufficient_time_and_puts_nothing() {
 #[test]
 fn the_steps_asked_run_from_one_to_the_designed_most() {
     let (config, state) = at_period(3);
-    assert_eq!(ORGANIZER_MAX_ASKED_STEPS, 3);
+    assert_eq!(
+        ORGANIZER_MAX_ASKED_STEPS, 8,
+        "the Director's ruling of 2026-12-09: up to eight steps, 20% at 250 basis points a step"
+    );
     for steps in 1..=ORGANIZER_MAX_ASKED_STEPS {
         assert_eq!(refusal(&config, &state, call(steps)), None);
     }
@@ -300,7 +303,10 @@ fn the_view_shows_the_call_the_campaign_offers_and_the_call_that_stands() {
     let mut journal = OrganizerPeriodJournal::empty();
     assert_eq!(
         view(&config, &state, &journal).strike,
-        Some(OrganizerStrikeNotice { call: None }),
+        Some(OrganizerStrikeNotice {
+            call: None,
+            pay: None,
+        }),
         "a campaign that weighs the pay fight offers the call"
     );
     let resolved = resolve(&config, &state, call(2), 16);
@@ -314,6 +320,7 @@ fn the_view_shows_the_call_the_campaign_offers_and_the_call_that_stands() {
                 asked_steps: 2,
                 called_period: 1,
             }),
+            pay: None,
         }),
         "the organization sees what it asked"
     );

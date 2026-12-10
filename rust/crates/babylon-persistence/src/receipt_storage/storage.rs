@@ -24,7 +24,8 @@ const COMPANY_DOMAIN: &[u8] = b"BabylonReceiptStorageV4\0";
 const HOUSEHOLD_DOMAIN: &[u8] = b"BabylonReceiptStorageV5\0";
 /// Receipt format 23: the families of format 22, then the opening's records and the adjustments.
 const OPENING_DOMAIN: &[u8] = b"BabylonReceiptStorageV6\0";
-/// Receipt format 24: the families of format 23, then what the orders of the period did (hours withheld, rates set).
+/// Receipt format 24: the families of format 23, then what the orders of the period did (hours withheld, rates set,
+/// payments from a fund).
 const ORDERS_DOMAIN: &[u8] = b"BabylonReceiptStorageV7\0";
 /// The storage domain of a receipt format.
 const fn storage_domain(format: MaterialReceiptFormat) -> &'static [u8] {
@@ -1423,7 +1424,7 @@ mod tests {
         assert_eq!(storage_budget(format), MAX_RECEIPT_STORAGE_BYTES);
     }
 
-    /// Canonical bytes of format 24 with `rows` rows in each of its two order families and none before them.
+    /// Canonical bytes of format 24 with `rows` rows in each of its three order families and none before them.
     fn order_receipts(rows: usize) -> Vec<u8> {
         let format = MaterialReceiptFormat::Orders;
         let mut bytes = format.domain().to_vec();
@@ -1443,13 +1444,14 @@ mod tests {
     }
 
     #[test]
-    fn order_receipts_round_trip_with_hours_withheld_and_rates_set() {
+    fn order_receipts_round_trip_with_hours_withheld_rates_set_and_payments_from_a_fund() {
         let canonical = order_receipts(2);
         let mut lookup = TypedLookup::default();
         let encoded = encode_opening(&canonical, &mut lookup).expect("format 24 is stored");
         assert_eq!(&encoded[..ORDERS_DOMAIN.len()], ORDERS_DOMAIN);
         assert_eq!(restore_canonical(&encoded, &lookup), Ok(canonical));
-        // A withheld row has three identities and a rate row two; the rates and the rows are kept raw.
-        assert_eq!(lookup.entries().len(), 2 * (3 + 2));
+        // A withheld row has three identities, a rate row two and a payment row two; the rates, the rows, the
+        // amount and the index of its transfer are kept raw.
+        assert_eq!(lookup.entries().len(), 2 * (3 + 2 + 2));
     }
 }

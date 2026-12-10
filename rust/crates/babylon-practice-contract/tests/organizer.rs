@@ -7,6 +7,9 @@ mod compact;
 #[path = "organizer/hearing.rs"]
 mod hearing;
 
+#[path = "organizer/organization.rs"]
+mod organization;
+
 #[path = "organizer/review.rs"]
 mod review;
 

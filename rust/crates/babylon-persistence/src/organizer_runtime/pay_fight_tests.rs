@@ -7,6 +7,7 @@ use babylon_material_circuit::{
     CircuitAccounting, HouseholdTimeAccounting, LaborCompensation, MaterialCircuitState,
     PayFightWeighings, SiteId, UnitId,
 };
+use babylon_practice_contract::OrganizerMeetingOrder;
 use babylon_practice_contract::{
     OrganizerAllocation, OrganizerChoice, OrganizerCommand, OrganizerCommitment,
     OrganizerStrikeTerms,
@@ -100,6 +101,7 @@ fn accepted(session: &Session, choice: OrganizerChoice) -> OrganizerCommitment {
         config,
         state,
         &OrganizerCommand {
+            meeting: OrganizerMeetingOrder::default(),
             allocation: OrganizerAllocation::None,
             campaign_id: config.campaign_id,
             actor_id: config.controlled_actor_id,

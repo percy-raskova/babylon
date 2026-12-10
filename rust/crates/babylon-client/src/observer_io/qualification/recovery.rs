@@ -337,6 +337,7 @@ pub(super) mod tests {
     use super::super::{aid, Candidate};
     use babylon_persistence::runtime_session::OrganizerAidFunding;
     use babylon_persistence::runtime_session::OrganizerAllocation;
+    use babylon_persistence::runtime_session::OrganizerMeetingOrder;
 
     use super::super::tests;
     use super::*;
@@ -728,6 +729,7 @@ pub(super) mod tests {
         let (_directory, mut audit, mut session, mut status) = source();
         let commitment = OrganizerCommitment {
             command: OrganizerCommand {
+                meeting: OrganizerMeetingOrder::default(),
                 allocation: OrganizerAllocation::None,
                 campaign_id: *session.campaign.canonical_bytes(),
                 actor_id: status.view.actor_id,

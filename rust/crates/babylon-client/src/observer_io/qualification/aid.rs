@@ -371,6 +371,7 @@ mod tests {
     use babylon_persistence::runtime_session::OrganizerAidFunding;
     use babylon_persistence::runtime_session::OrganizerAidKind;
     use babylon_persistence::runtime_session::OrganizerAllocation;
+    use babylon_persistence::runtime_session::OrganizerMeetingOrder;
     use uuid::Uuid;
 
     fn fixture() -> (
@@ -389,6 +390,7 @@ mod tests {
         session.ready(0, None);
         session.duration = Some(snapshot.duration);
         let command = OrganizerCommand {
+            meeting: OrganizerMeetingOrder::default(),
             allocation: OrganizerAllocation::Aid {
                 food_quantity: 1,
                 cash_micros: 0,

@@ -556,7 +556,7 @@ enum Witness {
     Organizer {
         id: u64,
         kind: RequestKind,
-        command: Option<OrganizerCommand>,
+        command: Option<Box<OrganizerCommand>>,
     },
     Advance(u64),
 }
@@ -592,7 +592,7 @@ impl HandlerReceipt {
                     Ok(Witness::Organizer {
                         id: p.id,
                         kind: p.kind,
-                        command: p.command.clone(),
+                        command: p.command.clone().map(Box::new),
                     })
                 })
         } else {
@@ -1944,6 +1944,7 @@ fn capture_handler(pending: &mut Pending, witness: Witness) -> Result<(), &'stat
             ) => {}
         Witness::Advance(id) if pending.input.action == Action::Step => pending.request = Some(id),
         Witness::Organizer { id, kind, command } => {
+            let command = command.map(|command| *command);
             match pending.input.action {
                 Action::Review
                     if kind == RequestKind::Preview
@@ -4680,7 +4681,7 @@ mod tests {
                 Witness::Organizer {
                     id: request.id,
                     kind: request.kind,
-                    command: Some(command)
+                    command: Some(Box::new(command))
                 }
             ),
             Err("control_request_changed")
@@ -4746,7 +4747,7 @@ mod tests {
             Witness::Organizer {
                 id,
                 kind: RequestKind::Submit,
-                command: Some(command.clone()),
+                command: Some(Box::new(command.clone())),
             },
         )
         .expect("the fixture captures the authored state");

@@ -67,11 +67,11 @@ impl EventLog {
         }
     }
 
-    /// An empty record that continues after `earlier`, the identities of events
-    /// earlier periods recorded. An appended event may name them as causes;
-    /// [`EventLog::events`] and [`EventLog::len`] do not hold them.
+    /// An empty continuation of a record that already holds `earlier`: its
+    /// events may name those identities as causes. The caller answers for
+    /// their being recorded before the first event appended here.
     #[must_use]
-    pub fn after(earlier: impl IntoIterator<Item = EventId>) -> Self {
+    pub fn continuing(earlier: impl IntoIterator<Item = EventId>) -> Self {
         Self {
             events: Vec::new(),
             ids: earlier.into_iter().collect(),

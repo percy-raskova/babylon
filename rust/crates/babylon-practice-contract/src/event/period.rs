@@ -38,6 +38,11 @@ pub enum PeriodEventsError {
     /// A receipt names an accepted order the period cannot find: neither the
     /// period's own order nor an aid gift pending at the opening.
     UnrecordedDecision([u8; 32]),
+    /// An event given as an earlier period's is given this period or a later
+    /// one, so a cause that names it would not point back.
+    EarlierCauseNotEarlier(EventId),
+    /// An event given as an earlier period's is one of this period's own.
+    EarlierCauseInPeriod(EventId),
 }
 
 impl Display for PeriodEventsError {
@@ -133,16 +138,27 @@ impl EventDecision {
     }
 }
 
+/// An event that an earlier period recorded, as a later period names it to
+/// cite it as a cause.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EarlierEvent {
+    pub id: EventId,
+    /// The period the event closed in.
+    pub period: u64,
+}
+
 /// One period's events in append order, checked by [`EventLog::append`], and
 /// the bodies of the decisions their causes name, ordered by digest.
 ///
 /// A cause may name an event of an earlier period, such as the liberal act a
-/// meeting answers one period later; [`PeriodEvents::try_new_after`] admits it.
+/// meeting answers one period later; [`PeriodEvents::try_new_citing`] admits it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeriodEvents {
     period: u64,
     events: Vec<CausalEvent>,
     decisions: Vec<EventDecision>,
+    /// The events of earlier periods the causes name, in identity order.
+    earlier_causes: Vec<EventId>,
 }
 
 impl PeriodEvents {
@@ -153,6 +169,7 @@ impl PeriodEvents {
             period,
             events: Vec::new(),
             decisions: Vec::new(),
+            earlier_causes: Vec::new(),
         }
     }
 
@@ -169,33 +186,64 @@ impl PeriodEvents {
         events: Vec<CausalEvent>,
         decisions: Vec<EventDecision>,
     ) -> Result<Self, PeriodEventsError> {
-        Self::try_new_after(period, &[], events, decisions)
+        Self::try_new_citing(period, [], events, decisions)
     }
 
-    /// Check one period's events and decision bodies, where an event may also
-    /// name as a cause one of `earlier`, the identities of events earlier
-    /// periods recorded. The record does not keep `earlier`.
+    /// Check one period's events and decision bodies, where a cause may also
+    /// name one of `earlier`: events that earlier periods recorded, such as
+    /// the act whose outcome this period closes. The caller answers for their
+    /// being recorded; [`PeriodEvents::earlier_causes`] names the ones cited.
     ///
     /// # Errors
     ///
-    /// As [`PeriodEvents::try_new`]; a cause that is neither an earlier event
-    /// of the period nor one of `earlier` is refused as
-    /// [`EventError::UnknownCause`].
-    pub fn try_new_after(
+    /// As [`PeriodEvents::try_new`]. A cause that names an event neither of
+    /// this period nor in `earlier` is refused as
+    /// [`EventError::UnknownCause`]. An event in `earlier`, cited or not, is
+    /// refused as [`PeriodEventsError::EarlierCauseNotEarlier`] when its
+    /// period is not before `period`, and as
+    /// [`PeriodEventsError::EarlierCauseInPeriod`] when it is one of `events`,
+    /// so a cause can reach this period's events only in their own order.
+    pub fn try_new_citing(
         period: u64,
-        earlier: &[EventId],
+        earlier: impl IntoIterator<Item = EarlierEvent>,
         events: Vec<CausalEvent>,
         mut decisions: Vec<EventDecision>,
     ) -> Result<Self, PeriodEventsError> {
-        let mut log = EventLog::after(earlier.iter().copied());
+        let mut earlier_ids = BTreeSet::new();
+        for cited in earlier {
+            if cited.period >= period {
+                return Err(PeriodEventsError::EarlierCauseNotEarlier(cited.id));
+            }
+            earlier_ids.insert(cited.id);
+        }
+        let earlier = earlier_ids;
+        if !earlier.is_empty() {
+            // The log would admit a cause that names a later event of this
+            // period, were that event also given as an earlier one.
+            for event in &events {
+                let id = event.event_id();
+                if earlier.contains(&id) {
+                    return Err(PeriodEventsError::EarlierCauseInPeriod(id));
+                }
+            }
+        }
+        let mut log = EventLog::continuing(earlier.iter().copied());
         let mut named = BTreeSet::new();
+        let mut earlier_causes = BTreeSet::new();
         for event in &events {
             if event.period != period {
                 return Err(PeriodEventsError::PeriodMismatch);
             }
             for cause in &event.causes {
-                if let EventCause::Decision(digest) = cause {
-                    named.insert(*digest);
+                match cause {
+                    EventCause::Decision(digest) => {
+                        named.insert(*digest);
+                    }
+                    EventCause::Event(id) => {
+                        if earlier.contains(id) {
+                            earlier_causes.insert(*id);
+                        }
+                    }
                 }
             }
             log.append(event.clone())?;
@@ -217,6 +265,7 @@ impl PeriodEvents {
             period,
             events,
             decisions,
+            earlier_causes: earlier_causes.into_iter().collect(),
         })
     }
 
@@ -236,6 +285,13 @@ impl PeriodEvents {
     #[must_use]
     pub fn decisions(&self) -> &[EventDecision] {
         &self.decisions
+    }
+
+    /// The events of earlier periods this period's causes name, in identity
+    /// order. A commit must find each one stored before it stores this period.
+    #[must_use]
+    pub fn earlier_causes(&self) -> &[EventId] {
+        &self.earlier_causes
     }
 }
 

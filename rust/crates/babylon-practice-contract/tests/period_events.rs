@@ -2,8 +2,8 @@
 
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    CausalEvent, DecisionKind, EventActor, EventCause, EventCost, EventDecision, EventError,
-    EventId, EventKind, PeriodEvents, PeriodEventsError,
+    CausalEvent, DecisionKind, EarlierEvent, EventActor, EventCause, EventCost, EventDecision,
+    EventError, EventId, EventKind, PeriodEvents, PeriodEventsError,
 };
 
 const ORDER: [u8; 32] = [9; 32];
@@ -42,6 +42,14 @@ fn outcome(cause: EventId, period: u64, ordinal: u32) -> CausalEvent {
         cost: EventCost::default(),
         period,
         ordinal,
+    }
+}
+
+/// `event` as a period that cites it names it: by identity and period.
+fn recorded(event: &CausalEvent) -> EarlierEvent {
+    EarlierEvent {
+        id: event.event_id(),
+        period: event.period,
     }
 }
 
@@ -206,25 +214,105 @@ fn a_decision_body_is_the_json_of_its_record() {
 }
 
 #[test]
-fn a_period_names_an_event_of_an_earlier_period_only_when_the_record_is_told_of_it() {
-    let earlier = act(4, 0).event_id();
-    let later = outcome(earlier, 5, 0);
+fn a_period_may_cite_an_event_an_earlier_period_recorded() {
+    let called = act(4, 0);
+    let later = outcome(called.event_id(), 6, 0);
     assert_eq!(
-        PeriodEvents::try_new(5, vec![later.clone()], vec![]),
-        Err(PeriodEventsError::Event(EventError::UnknownCause(earlier))),
+        PeriodEvents::try_new(6, vec![later.clone()], vec![]),
+        Err(PeriodEventsError::Event(EventError::UnknownCause(
+            called.event_id()
+        ))),
         "a period checked on its own knows no earlier event"
     );
-    let record = PeriodEvents::try_new_after(5, &[earlier], vec![later.clone()], vec![])
-        .expect("the earlier period's event is a known cause");
+    let record = PeriodEvents::try_new_citing(6, [recorded(&called)], vec![later.clone()], vec![])
+        .expect("an outcome of an act an earlier period recorded");
     assert_eq!(
         record.events(),
-        [later],
-        "the earlier event is not stored again"
+        std::slice::from_ref(&later),
+        "the outcome is kept"
     );
-    let unknown = EventId([8; 32]);
     assert_eq!(
-        PeriodEvents::try_new_after(5, &[earlier], vec![outcome(unknown, 5, 0)], vec![]),
-        Err(PeriodEventsError::Event(EventError::UnknownCause(unknown))),
-        "any other cause is still refused"
+        record.earlier_causes(),
+        [called.event_id()],
+        "the record names the earlier event it cites, for the commit to check"
+    );
+    let own = act(6, 0);
+    let unused = PeriodEvents::try_new_citing(
+        6,
+        [recorded(&called)],
+        vec![own.clone(), outcome(own.event_id(), 6, 1)],
+        vec![order_body()],
+    )
+    .expect("a period that cites only its own events");
+    assert!(
+        unused.earlier_causes().is_empty(),
+        "an earlier event no cause names is not kept"
+    );
+    assert_eq!(
+        PeriodEvents::try_new_citing(6, [recorded(&act(4, 1))], vec![later], vec![]),
+        Err(PeriodEventsError::Event(EventError::UnknownCause(
+            called.event_id()
+        ))),
+        "only the earlier events given may be cited"
+    );
+}
+
+#[test]
+fn an_earlier_cause_must_come_from_an_earlier_period() {
+    let same = act(6, 0);
+    let after = act(7, 0);
+    for cited in [&same, &after] {
+        assert_eq!(
+            PeriodEvents::try_new_citing(
+                6,
+                [recorded(cited)],
+                vec![outcome(cited.event_id(), 6, 1)],
+                vec![]
+            ),
+            Err(PeriodEventsError::EarlierCauseNotEarlier(cited.event_id())),
+            "an event of period {} is not earlier than period 6",
+            cited.period
+        );
+    }
+    assert_eq!(
+        PeriodEvents::try_new_citing(
+            6,
+            [recorded(&after)],
+            vec![same.clone()],
+            vec![order_body()]
+        ),
+        Err(PeriodEventsError::EarlierCauseNotEarlier(after.event_id())),
+        "a later event is refused as earlier even when no cause names it"
+    );
+}
+
+#[test]
+fn an_earlier_cause_may_not_be_one_of_the_periods_own_events() {
+    let own = act(6, 1);
+    // The caller gives the period's own act as recorded in period 5, so the
+    // outcome before it could cite it against the order of the record.
+    let smuggled = EarlierEvent {
+        id: own.event_id(),
+        period: 5,
+    };
+    assert_eq!(
+        PeriodEvents::try_new_citing(
+            6,
+            [smuggled],
+            vec![outcome(own.event_id(), 6, 0), own.clone()],
+            vec![order_body()]
+        ),
+        Err(PeriodEventsError::EarlierCauseInPeriod(own.event_id())),
+        "an outcome may not come before the act of its own period that caused it"
+    );
+    assert_eq!(
+        PeriodEvents::try_new_citing(
+            6,
+            [smuggled],
+            vec![own.clone(), outcome(own.event_id(), 6, 2)],
+            vec![order_body()]
+        ),
+        Err(PeriodEventsError::EarlierCauseInPeriod(own.event_id())),
+        "an event of the period is not an earlier event, whatever the order"
     );
 }

@@ -23,6 +23,7 @@ use super::organizer_collection;
 use super::organizer_support;
 use super::organizer_time;
 use super::pay_fight;
+use super::pay_fight::PayFightOutcomes;
 use super::pay_fight::PayFightReceipts;
 use super::pay_fight::PayFightRegister;
 use super::recurring_receipt;
@@ -98,7 +99,6 @@ use babylon_material_circuit::AidReceipt;
 use babylon_material_circuit::CapitalContributionReceipt;
 use babylon_material_circuit::CollectionReceipt;
 use babylon_material_circuit::EquipmentWearReceipt;
-use babylon_material_circuit::GaveWay;
 use babylon_material_circuit::HouseholdConsumptionReceipt;
 use babylon_material_circuit::HouseholdDemandReceipt;
 use babylon_material_circuit::HouseholdServiceReceipt;
@@ -1304,7 +1304,7 @@ impl PreparedMaterialWorld {
     /// The pay fight's weighings of this close (ADR323), once, where the opening weighs the fight: PF7 for each
     /// employer struck in it and PF5 for each household where one of `calls` stands. The section becomes the book
     /// after them and the next period's orders. A call whose employer gave way ends in the organizer's record
-    /// (PF11). Returns each employer that gave way.
+    /// (PF11). Returns what the weighings decided.
     ///
     /// # Errors
     /// `Wire` where the opening does not weigh the fight or this close was weighed; `PayFight` for a refusal of
@@ -1314,12 +1314,12 @@ impl PreparedMaterialWorld {
         catalog: &MaterialCatalog,
         calls: &[StrikeCall],
         resolver: &StableElementResolver,
-    ) -> Result<Vec<GaveWay>, MaterialWorldError> {
+    ) -> Result<PayFightOutcomes, MaterialWorldError> {
         let (Some(receipts), Some(carried)) = (&self.pay_fight_receipts, &self.register.pay_fight)
         else {
             return Err(MaterialWorldError::Wire);
         };
-        let (next, gave_way) = pay_fight::weigh(
+        let (next, mut outcomes) = pay_fight::weigh(
             carried,
             self.register.completed_tick,
             &self.register.state,
@@ -1328,7 +1328,11 @@ impl PreparedMaterialWorld {
         )?;
         let mut sections = self.sections();
         if let Some((config, state, _)) = &mut sections.organizer {
-            pay_fight::end_won_call(config, state, &gave_way);
+            outcomes.called_period = state
+                .strike_call
+                .filter(|_| config.strike.is_some())
+                .map(|call| call.called_period);
+            outcomes.ended = pay_fight::end_won_call(config, state, &outcomes.gave_way);
         }
         sections.pay_fight = Some(next);
         self.register = MaterialWorldRegister::build(
@@ -1339,7 +1343,7 @@ impl PreparedMaterialWorld {
             Some(resolver),
         )?;
         self.pay_fight_receipts = None;
-        Ok(gave_way)
+        Ok(outcomes)
     }
 
     pub(crate) fn set_organizer(

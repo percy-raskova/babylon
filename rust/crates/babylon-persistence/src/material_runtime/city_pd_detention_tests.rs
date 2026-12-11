@@ -8,9 +8,10 @@ use babylon_practice_contract::{
     CausalEvent, CityPdDecision, ColdContacts, DecisionKind, Detention, DetentionTerms,
     DocumentableLead, DocumentedLead, DocumentedRecord, EventActor, EventCause, EventCost,
     EventKind, EventPractice, HeldDetention, LiberalActKind, MemberRole, OrganizationMember,
-    OrganizationMemberId, OrganizerChoice, OrganizerTimeBindingMode, PeriodEvents, TreeNodeId,
-    DETAIN_KNOWN_ORGANIZERS, DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS,
-    DETENTION_WATCH_PERIODS,
+    OrganizationMemberId, OrganizerChoice, OrganizerStateNodeUse, OrganizerTimeBindingMode,
+    OrganizerView, PeriodEvents, TreeNodeId, COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS,
+    DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS,
+    OBSERVE_PUBLIC_ACTIVITY,
 };
 use babylon_tick::material_world::{CityPdRegister, MaterialWorldRegister};
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -552,6 +553,109 @@ fn advance_ordering(session: &mut Session, choice: Option<OrganizerChoice>) -> P
     events
 }
 
+/// The organizer's view of the session as it stands.
+fn organizer_view(session: &Session) -> OrganizerView {
+    let snapshot = crate::organizer_runtime::captured_organizer_snapshot(
+        session.catalog(),
+        session.material(),
+        None,
+        session.duration(),
+    )
+    .expect("the organizer's snapshot");
+    assert_eq!(
+        crate::organizer_runtime::aid_snapshot_matches(
+            session.catalog(),
+            session.material(),
+            &snapshot
+        ),
+        Ok(true),
+        "the register answers for the view it disclosed"
+    );
+    snapshot.view
+}
+
+/// The view in the period `began`, in which City PD first holds `supporter`: the detention and its
+/// price are before the next meeting, the ties are cold, and the view names the two nodes of the
+/// State's tree City PD has used on the organization and no other.
+fn assert_view_of_the_detention(session: &Session, supporter: OrganizationMemberId, began: u64) {
+    let view = organizer_view(session);
+    let notice = view.meeting.as_ref().expect("the campaign keeps a book");
+    let [detention] = notice.detentions.as_slice() else {
+        panic!("one detention before the meeting: {:?}", notice.detentions);
+    };
+    assert_eq!(
+        (
+            detention.member,
+            detention.from_period,
+            detention.held,
+            detention.meeting_period,
+            detention.answer
+        ),
+        (supporter, began, true, began + 1, None)
+    );
+    assert_eq!(
+        detention.release_period,
+        began + detention.periods,
+        "no support is paid yet"
+    );
+    assert_eq!(
+        detention.support_micros,
+        TERMS.support_hourly_micros * 8,
+        "support buys back the supporter's eight hours a period"
+    );
+    let [cold] = notice.cold.as_slice() else {
+        panic!("one member's ties are cold: {:?}", notice.cold);
+    };
+    assert_eq!(
+        (cold.member, cold.from_period, cold.thaw_period),
+        (supporter, began, began + COLD_CONTACT_PERIODS)
+    );
+    let node = |slug: &str| TreeNodeId::new(slug).expect("an authored slug");
+    assert_eq!(
+        view.state_nodes_used,
+        vec![
+            OrganizerStateNodeUse {
+                node: node(OBSERVE_PUBLIC_ACTIVITY),
+                // City PD's visit of period 2 captured the contact of period 1.
+                first_period: 2,
+            },
+            OrganizerStateNodeUse {
+                node: node(DETAIN_KNOWN_ORGANIZERS),
+                first_period: began,
+            },
+        ],
+        "the State holds no node it has not used on the organization here, and the view names two"
+    );
+}
+
+#[test]
+fn the_opening_view_names_no_node_though_the_state_holds_its_root() {
+    let foundation = fixture::national_foundation("national-city-pd-opening-view");
+    let pd = foundation
+        .register
+        .city_pd()
+        .expect("the national campaign opens with City PD")
+        .clone();
+    let root = TreeNodeId::new(OBSERVE_PUBLIC_ACTIVITY).expect("an authored slug");
+    assert!(
+        pd.state_tree
+            .as_ref()
+            .is_some_and(|record| record.holding.contains(&root)),
+        "the State opens holding its root"
+    );
+    let register = register_with(&foundation, pd);
+    let session = fixture::controlled_session(foundation, register, None);
+    let view = organizer_view(&session);
+    assert!(
+        view.state_nodes_used.is_empty(),
+        "City PD has not acted on the organization: {:?}",
+        view.state_nodes_used
+    );
+    assert!(!serde_json::to_string(&view)
+        .expect("the view serializes")
+        .contains("state_nodes_used"));
+}
+
 #[test]
 #[allow(
     clippy::too_many_lines,
@@ -713,6 +817,7 @@ fn city_pd_watches_a_member_a_captured_record_names_then_detains_and_the_ties_go
         .events()
         .iter()
         .any(|event| event.event_id() == outcome && event.kind == EventKind::Outcome));
+    assert_view_of_the_detention(&session, supporter, began);
     let cold = |session: &Session| {
         session
             .material()

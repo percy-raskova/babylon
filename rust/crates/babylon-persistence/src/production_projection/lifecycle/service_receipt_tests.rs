@@ -185,3 +185,61 @@ fn a_want_s_order_admits_what_the_want_bought_at_the_price_it_paid() {
     elsewhere.provider_site_id = site(3);
     assert!(!services::is_the_want_s(&elsewhere, &want, Some(9)));
 }
+
+/// A business's request served first in a badly short market pays the posted price, not the cleared one; a
+/// household's does not, and without the policy neither does a business's.
+#[test]
+fn a_business_served_first_in_a_short_market_pays_the_posted_price() {
+    let business = AccountId::Site(site(1));
+    let household = AccountId::Household(FinalDemandPrincipalId::from_bytes([3; 32]));
+    let request = |buyer| Request {
+        key: (buyer, site(2), good(), unit()),
+        maximum: 10,
+        price: price(7),
+    };
+    let order = OrderId::from_bytes([5; 32]);
+    let at = |buyer, micros| row(order, buyer, site(2), 10, 10, price(micros));
+    let cleared = Some(price(9));
+    assert!(services::is_the_request_s_price(
+        &at(business, 7),
+        &request(business),
+        cleared,
+        true
+    ));
+    assert!(services::is_the_request_s_price(
+        &at(business, 9),
+        &request(business),
+        cleared,
+        true
+    ));
+    assert!(!services::is_the_request_s_price(
+        &at(business, 7),
+        &request(business),
+        cleared,
+        false
+    ));
+    assert!(!services::is_the_request_s_price(
+        &at(household, 7),
+        &request(household),
+        cleared,
+        true
+    ));
+    assert!(services::is_the_request_s_price(
+        &at(household, 9),
+        &request(household),
+        cleared,
+        true
+    ));
+    assert!(!services::is_the_request_s_price(
+        &at(business, 8),
+        &request(business),
+        cleared,
+        true
+    ));
+    assert!(services::is_the_request_s_price(
+        &at(household, 7),
+        &request(household),
+        None,
+        false
+    ));
+}

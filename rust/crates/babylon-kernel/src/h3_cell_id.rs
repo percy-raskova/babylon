@@ -42,6 +42,38 @@ impl H3ImmediateChildren {
     }
 }
 
+/// The vertices of one H3 cell's boundary, for drawing the cell on a map.
+///
+/// Each vertex is `[latitude, longitude]` in degrees, in the counter-clockwise order H3 gives.
+/// A hexagon has six vertices and a pentagon five; a cell whose edge crosses an icosahedron
+/// edge has more, up to ten. The values are display geometry: no mechanic reads them, and no
+/// hash covers them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct H3BoundaryDegrees {
+    vertices: [[f64; 2]; 10],
+    len: u8,
+}
+
+impl H3BoundaryDegrees {
+    /// Return the vertices in H3's counter-clockwise order.
+    #[must_use]
+    pub fn as_slice(&self) -> &[[f64; 2]] {
+        &self.vertices[..usize::from(self.len)]
+    }
+
+    /// Return the exact vertex count.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.len as usize
+    }
+
+    /// A cell boundary is never empty.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        false
+    }
+}
+
 /// Allocation-free immediate neighbours of one canonical H3 cell.
 ///
 /// This is the hex adjacency that agitation spreads along (ADR341 M4.4, T4).
@@ -192,6 +224,25 @@ impl H3CellId {
         H3ImmediateNeighbours {
             cells,
             len: u8::try_from(len).expect("one H3 neighbour count fits one u8"),
+        }
+    }
+
+    /// Return the cell's boundary as latitude and longitude in degrees, for display.
+    ///
+    /// # Panics
+    /// Panics if the upstream H3 library returns more than its ten-vertex maximum.
+    #[must_use]
+    pub fn boundary_degrees(self) -> H3BoundaryDegrees {
+        let boundary = self.to_cell_index().boundary();
+        let mut vertices = [[0.0_f64; 2]; 10];
+        let mut len = 0_usize;
+        for vertex in boundary.iter() {
+            vertices[len] = [vertex.lat(), vertex.lng()];
+            len += 1;
+        }
+        H3BoundaryDegrees {
+            vertices,
+            len: u8::try_from(len).expect("one H3 boundary vertex count fits one u8"),
         }
     }
 

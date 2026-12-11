@@ -8,16 +8,25 @@
 //! it holds one kit missing-state frame with the words of [`scene::words`], and no number
 //! (UI-07).
 //!
+//! The labels wait until the renderer has drawn the parts of the scene for the first time
+//! ([`PartsDrawn`]). Then a label shows only where it covers no label placed before it:
+//! the classes come first, then the larger node before the smaller ([`uncluttered`]). The
+//! label of the node nearest to the pointer always shows.
+//!
 //! Two nodes of the overlay are hand-built, because the kit has no part that places a child
 //! at a point: the root, and the absolute box of a label.
 
 use babylon_interface::kit::missing_state;
 use babylon_interface::theme::{text, ColorToken, InterfaceFonts, Theme, TypeStyle};
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bevy::state::state_scoped::DespawnOnExit;
 use bevy::window::PrimaryWindow;
 
+use super::drawn::{self, PartsDrawn};
 use super::mapping::SceneNode;
 use super::scene::{self, ClassSceneModel, ClassesCamera};
 use crate::class_graph::read::ClassGraphReading;
@@ -32,6 +41,8 @@ use crate::observer_ui::ObserverViewport;
 const MISSING_KIND: &str = "Class hypergraph · Wayne County";
 /// The gap between the centre of a small node and the top of its label, in window pixels.
 const LABEL_DROP: f32 = 10.0;
+/// How near the pointer must be to the centre of a node to pin its label, in window pixels.
+const HOVER_REACH: f32 = 48.0;
 
 /// The root of the overlay.
 #[derive(Component)]
@@ -58,6 +69,8 @@ pub(crate) struct NodeLabel {
     /// The id of the node in the scene and in the layout.
     pub(crate) node: String,
     kind: NodeKind,
+    /// The size weight of the node. A larger node keeps its label before a smaller one.
+    size: u64,
 }
 
 fn open(mut commands: Commands) {
@@ -100,6 +113,7 @@ fn spawn_label(
         NodeLabel {
             node: node.id.clone(),
             kind: node.kind,
+            size: node.size,
         },
         text::text(&theme, fonts, style, token, &label_text(node)),
         TextLayout::justify(Justify::Center),
@@ -199,55 +213,170 @@ fn set_box(node: &mut Mut<Node>, corner: Vec2, size: Option<Vec2>) {
     }
 }
 
-type Labels<'w, 's> = Query<
+/// The label of a node the camera sees, in the pixels of the overlay.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LabelBox<'a> {
+    /// The id of the node.
+    pub(crate) id: &'a str,
+    pub(crate) kind: NodeKind,
+    /// The size weight of the node.
+    pub(crate) size: u64,
+    /// Where the camera sees the centre of the node.
+    pub(crate) anchor: Vec2,
+    /// The rectangle the label covers.
+    pub(crate) rect: Rect,
+}
+
+/// Which labels show, one answer for each label in the order given.
+///
+/// The labels are placed one by one: the pinned label, then the classes, then the larger
+/// node before the smaller, then by id. A label that would cover one placed before it is
+/// left out. Two labels that only touch both show. The answer does not depend on the order
+/// of `labels`.
+pub(crate) fn uncluttered(labels: &[LabelBox], pinned: Option<usize>) -> Vec<bool> {
+    let mut order: Vec<usize> = (0..labels.len()).collect();
+    order.sort_by_key(|&index| {
+        let label = &labels[index];
+        (
+            Some(index) != pinned,
+            label.kind != NodeKind::Class,
+            Reverse(label.size),
+            label.id,
+        )
+    });
+    let mut kept = vec![false; labels.len()];
+    let mut placed: Vec<Rect> = Vec::with_capacity(labels.len());
+    for index in order {
+        let rect = labels[index].rect;
+        if placed.iter().all(|other| other.intersect(rect).is_empty()) {
+            kept[index] = true;
+            placed.push(rect);
+        }
+    }
+    kept
+}
+
+/// The label of the node whose centre is nearest to the pointer, within [`HOVER_REACH`].
+/// The id decides between two nodes at one distance.
+pub(crate) fn nearest(labels: &[LabelBox], pointer: Vec2) -> Option<usize> {
+    labels
+        .iter()
+        .enumerate()
+        .map(|(index, label)| (label.anchor.distance_squared(pointer), label.id, index))
+        .filter(|(distance, ..)| *distance <= HOVER_REACH * HOVER_REACH)
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)))
+        .map(|(.., index)| index)
+}
+
+type LabelSizes<'w, 's> =
+    Query<'w, 's, (Entity, &'static NodeLabel, &'static ComputedNode), Without<ClassesOverlay>>;
+type LabelBoxes<'w, 's> = Query<
     'w,
     's,
-    (
-        &'static NodeLabel,
-        &'static ComputedNode,
-        &'static mut Node,
-        &'static mut Visibility,
-    ),
-    Without<ClassesOverlay>,
+    (Entity, &'static mut Node, &'static mut Visibility),
+    (With<NodeLabel>, Without<ClassesOverlay>),
 >;
 
+/// What the camera of the scene sees, and where the pointer is.
+#[derive(SystemParam)]
+struct View<'w, 's> {
+    viewport: Res<'w, ObserverViewport>,
+    windows: Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    cameras: Query<'w, 's, (&'static Camera, &'static Transform), With<ClassesCamera>>,
+    positions: Res<'w, LayoutPositions>,
+}
+
+impl View<'_, '_> {
+    /// The rectangle of the scene in the window; `None` while the scene is not measured.
+    fn bounds(&self) -> Option<Rect> {
+        self.viewport
+            .0
+            .filter(|_| self.windows.single().is_ok() && self.cameras.single().is_ok())
+    }
+
+    /// The label of each node the camera sees, in id order, with its entity.
+    fn labels<'a>(&self, sizes: &'a LabelSizes) -> Vec<(Entity, LabelBox<'a>)> {
+        let seen = self
+            .viewport
+            .0
+            .zip(self.windows.single().ok())
+            .zip(self.cameras.single().ok());
+        let Some(((bounds, window), (camera, transform))) = seen else {
+            return Vec::new();
+        };
+        let transform = GlobalTransform::from(*transform);
+        let mut labels: Vec<_> = sizes
+            .iter()
+            .filter_map(|(entity, label, computed)| {
+                let size = computed.size() / window.scale_factor();
+                let centre = *self.positions.nodes.get(&label.node)?;
+                let anchor = camera.world_to_viewport(&transform, centre).ok()?;
+                let corner = label_corner(anchor, size, label.kind, bounds);
+                (size.min_element() > 0.0).then_some((
+                    entity,
+                    LabelBox {
+                        id: &label.node,
+                        kind: label.kind,
+                        size: label.size,
+                        anchor: anchor - bounds.min,
+                        rect: Rect::from_corners(corner, corner + size),
+                    },
+                ))
+            })
+            .collect();
+        labels.sort_by_key(|(_, label)| label.id);
+        labels
+    }
+
+    /// The pointer in the pixels of the overlay; `None` while it is outside the scene.
+    fn pointer(&self) -> Option<Vec2> {
+        let bounds = self.viewport.0?;
+        let pointer = self.windows.single().ok()?.cursor_position()?;
+        bounds.contains(pointer).then(|| pointer - bounds.min)
+    }
+}
+
 /// Keeps the overlay on the scene's rectangle and each label on its node.
+///
+/// A label shows once the renderer has drawn the parts of the scene, and only where it
+/// covers no label placed before it ([`uncluttered`]). The label of the node under the
+/// pointer always shows.
 fn place(
-    viewport: Res<ObserverViewport>,
+    view: View,
     scale: Option<Res<UiScale>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    cameras: Query<(&Camera, &Transform), With<ClassesCamera>>,
-    positions: Res<LayoutPositions>,
+    drawn: Res<PartsDrawn>,
     mut overlays: Query<&mut Node, With<ClassesOverlay>>,
-    mut labels: Labels,
+    sizes: LabelSizes,
+    mut boxes: LabelBoxes,
 ) {
     let Ok(mut overlay) = overlays.single_mut() else {
         return;
     };
     let scale = scale.map_or(1.0, |scale| scale.0);
-    let seen = viewport
-        .0
-        .zip(windows.single().ok())
-        .zip(cameras.single().ok());
-    if let Some(((bounds, _), _)) = seen {
+    if let Some(bounds) = view.bounds() {
         set_box(
             &mut overlay,
             bounds.min / scale,
             Some(bounds.size() / scale),
         );
     }
-    for (label, computed, mut node, mut shown) in &mut labels {
-        let corner = seen.and_then(|((bounds, window), (camera, transform))| {
-            let size = computed.size() / window.scale_factor();
-            let centre = *positions.nodes.get(&label.node)?;
-            let anchor = camera
-                .world_to_viewport(&GlobalTransform::from(*transform), centre)
-                .ok()?;
-            (size.min_element() > 0.0).then(|| label_corner(anchor, size, label.kind, bounds))
-        });
-        match corner {
+    let mut corners = BTreeMap::new();
+    if *drawn == PartsDrawn::Drawn {
+        let (entities, labels): (Vec<_>, Vec<_>) = view.labels(&sizes).into_iter().unzip();
+        let pinned = view.pointer().and_then(|pointer| nearest(&labels, pointer));
+        let kept = uncluttered(&labels, pinned);
+        corners.extend(
+            entities
+                .into_iter()
+                .zip(&labels)
+                .zip(kept)
+                .filter_map(|((entity, label), kept)| kept.then_some((entity, label.rect.min))),
+        );
+    }
+    for (entity, mut node, mut shown) in &mut boxes {
+        match corners.get(&entity) {
             Some(corner) => {
-                set_box(&mut node, corner / scale, None);
+                set_box(&mut node, *corner / scale, None);
                 shown.set_if_neq(Visibility::Inherited);
             }
             None => {
@@ -262,14 +391,17 @@ pub(crate) fn install(app: &mut App) {
     app.add_systems(OnEnter(Workspace::Classes), open)
         .add_systems(Update, fill.in_set(ObserverSet::Paint).after(scene::ScenePaint))
         // The camera takes its pose after the paint, and the labels follow the camera.
-        .add_systems(Update, place.after(scene::ScenePose));
+        // The labels also wait for the renderer's first frames of the parts.
+        .add_systems(Update, place.after(scene::ScenePose).after(drawn::watch));
 }
 
 #[cfg(test)]
 mod tests {
     use bevy::prelude::*;
 
-    use super::{label_corner, label_text, LABEL_DROP};
+    use super::{
+        label_corner, label_text, nearest, uncluttered, LabelBox, HOVER_REACH, LABEL_DROP,
+    };
     use crate::class_layout::NodeKind;
     use crate::classes::mapping::{fixture, ClassScene};
 
@@ -295,12 +427,94 @@ mod tests {
         }
     }
 
+    fn boxed(id: &str, kind: NodeKind, size: u64, left: f32) -> LabelBox<'_> {
+        LabelBox {
+            id,
+            kind,
+            size,
+            anchor: Vec2::new(left + 50.0, 10.0),
+            rect: Rect::new(left, 0.0, left + 100.0, 20.0),
+        }
+    }
+
+    #[test]
+    fn a_label_gives_way_to_a_class_and_then_to_a_larger_node() {
+        let labels = [
+            boxed("owner:big", NodeKind::Owner, 900, 0.0),
+            // Over the large owner, and a class: the class stays and the owner gives way.
+            boxed("class:lumpen", NodeKind::Class, 1, 60.0),
+            // Clear of every label.
+            boxed("workforce:far", NodeKind::WorkforceGroup, 2, 400.0),
+            // Two small nodes over each other: the larger stays.
+            boxed("owner:small", NodeKind::Owner, 5, 700.0),
+            boxed("workforce:large", NodeKind::WorkforceGroup, 50, 750.0),
+            // Equal in kind and size: the id decides.
+            boxed("owner:b", NodeKind::Owner, 7, 1000.0),
+            boxed("owner:a", NodeKind::Owner, 7, 1050.0),
+        ];
+        assert_eq!(
+            uncluttered(&labels, None),
+            [false, true, true, false, true, false, true]
+        );
+        let mut reversed = labels.to_vec();
+        reversed.reverse();
+        let mut kept = uncluttered(&reversed, None);
+        kept.reverse();
+        assert_eq!(
+            kept,
+            uncluttered(&labels, None),
+            "the order of the labels changes nothing"
+        );
+    }
+
+    #[test]
+    fn labels_that_only_touch_both_show_and_the_pinned_label_always_shows() {
+        let touching = [
+            boxed("class:a", NodeKind::Class, 9, 0.0),
+            boxed("class:b", NodeKind::Class, 8, 100.0),
+        ];
+        assert_eq!(uncluttered(&touching, None), [true, true]);
+        let labels = [
+            boxed("class:proletariat", NodeKind::Class, 900, 0.0),
+            boxed("owner:small", NodeKind::Owner, 1, 50.0),
+            boxed("owner:other", NodeKind::Owner, 5, 90.0),
+        ];
+        assert_eq!(uncluttered(&labels, None), [true, false, false]);
+        assert_eq!(
+            uncluttered(&labels, Some(1)),
+            [false, true, false],
+            "the pinned label is placed first, and the others give way to it"
+        );
+        assert_eq!(uncluttered(&[], None), Vec::<bool>::new());
+    }
+
+    #[test]
+    fn the_pointer_pins_the_nearest_node_within_reach() {
+        let labels = [
+            boxed("owner:b", NodeKind::Owner, 1, 0.0),
+            boxed("owner:a", NodeKind::Owner, 1, 0.0),
+            boxed("class:far", NodeKind::Class, 1, 300.0),
+        ];
+        // The first two stand at (50, 10) and the third at (350, 10).
+        assert_eq!(
+            nearest(&labels, Vec2::new(52.0, 12.0)),
+            Some(1),
+            "the id decides a tie"
+        );
+        assert_eq!(nearest(&labels, Vec2::new(340.0, 10.0)), Some(2));
+        assert_eq!(
+            nearest(&labels, Vec2::new(350.0, 10.0 + HOVER_REACH + 1.0)),
+            None
+        );
+        assert_eq!(nearest(&[], Vec2::ZERO), None);
+    }
+
     #[test]
     fn a_label_is_the_name_over_the_measured_amount() {
         let scene = ClassScene::of(&fixture::wayne_graph());
         let texts: Vec<_> = scene.nodes.iter().map(label_text).collect();
         assert_eq!(texts[0], "Proletariat\n1,200,000 persons");
         assert!(texts.contains(&"Manufacturing · in county\n90,000 employed".to_owned()));
-        assert!(texts.contains(&"forge-motor\n$8,000,000.00 distributed".to_owned()));
+        assert!(texts.contains(&"forge-motor\n$8,000,000 distributed".to_owned()));
     }
 }

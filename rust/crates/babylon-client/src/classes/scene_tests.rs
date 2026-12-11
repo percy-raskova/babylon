@@ -16,7 +16,7 @@ use super::{
 };
 use crate::class_graph::read::support as reading;
 use crate::class_graph::read::{Answer, ClassGraphKey, ClassGraphRefusal, Source};
-use crate::class_layout::{LayoutPhase, LayoutPositions, LayoutProgress, NodeKind};
+use crate::class_layout::{LayoutPhase, LayoutPositions, LayoutProgress, LayoutSettings, NodeKind};
 use crate::classes::labels::{ClassesOverlay, NodeLabel};
 use crate::classes::mapping::fixture;
 use crate::classes::scene;
@@ -26,6 +26,7 @@ use crate::navigation::{
     support as navigation, ClassesRail, NavigationSnapshot as At, Perspective, Place,
 };
 use crate::observer_map3d::CLASSES_LAYER;
+use crate::observer_theme as theme;
 
 #[expect(
     clippy::unnecessary_wraps,
@@ -295,12 +296,27 @@ fn an_equal_reading_is_not_laid_out_again_and_another_reading_is() {
 #[test]
 fn the_layout_comes_to_rest_under_the_scene() {
     let mut app = app_reading(wayne);
-    for _ in 0..200 {
+    let settings = *app.world().resource::<LayoutSettings>();
+    assert_eq!(
+        settings.steps_per_frame,
+        scene::SETTLE_STEPS_PER_FRAME,
+        "the scene settles slowly enough to watch"
+    );
+    let frames = settings.settle_step_limit / settings.steps_per_frame;
+    assert!(frames <= 500, "the settle ends within {frames} frames");
+    let mut settling = 0;
+    for _ in 0..frames {
         app.update();
         if app.world().resource::<LayoutProgress>().is_settled() {
             break;
         }
+        settling += 1;
     }
+    assert!(
+        settling >= 90,
+        "the settle of this small graph shows for a second and a half at sixty frames a \
+         second: {settling} frames"
+    );
     let progress = *app.world().resource::<LayoutProgress>();
     assert_eq!(progress.phase, LayoutPhase::Settled, "{progress:?}");
 }
@@ -361,8 +377,12 @@ fn the_keys_steer_the_camera_only_in_the_workspace_and_home_returns_to_the_fit()
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
         16,
     )));
-    for _ in 0..3 {
+    // The fit follows the layout while it settles, so the keys are read against a layout at rest.
+    for _ in 0..500 {
         app.update();
+        if app.world().resource::<LayoutProgress>().is_settled() {
+            break;
+        }
     }
     let fitted = *app.world().resource::<ClassesOrbit>();
 
@@ -416,7 +436,7 @@ fn a_graph_shows_one_label_for_each_node_and_no_words() {
         "Public revenue\n0 persons",
         "Manufacturing · in county\n90,000 employed",
         "Household services · outside county\n40,000 employed",
-        "412 other owners\n$1,000,000.00 distributed",
+        "412 other owners\n$1,000,000 distributed",
     ] {
         assert!(shown.iter().any(|text| text == expected), "{expected:?}");
     }
@@ -540,6 +560,39 @@ fn each_class_has_its_own_colour() {
         .collect();
     let distinct: BTreeSet<_> = colours.iter().collect();
     assert_eq!(distinct.len(), 6, "{colours:?}");
+}
+
+/// The distance of two colours in the sRGB cube, each channel from 0 to 255.
+fn colour_distance(a: Color, b: Color) -> f32 {
+    let (a, b) = (a.to_srgba(), b.to_srgba());
+    Vec3::new(a.red - b.red, a.green - b.green, a.blue - b.blue).length() * 255.0
+}
+
+#[test]
+fn no_class_is_near_the_gold_of_the_owners() {
+    for relation in ClassRelation::ALL {
+        let distance = colour_distance(scene::class_colour(relation), theme::CLASS_OWNER);
+        assert!(
+            distance > 90.0,
+            "{relation:?} is {distance} from the owners"
+        );
+    }
+    assert_eq!(theme::CLASS_OWNER, theme::YELLOW, "the owners stay gold");
+}
+
+#[test]
+fn a_workforce_group_is_a_mid_tone_apart_from_every_class_and_owner() {
+    let group = theme::CLASS_WORKFORCE_GROUP;
+    let lightness = Lcha::from(group).lightness;
+    assert!((0.45..=0.7).contains(&lightness), "lightness {lightness}");
+    for other in ClassRelation::ALL
+        .map(scene::class_colour)
+        .into_iter()
+        .chain([theme::CLASS_OWNER])
+    {
+        let distance = colour_distance(group, other);
+        assert!(distance > 60.0, "{other:?} is {distance} from the groups");
+    }
 }
 
 #[test]

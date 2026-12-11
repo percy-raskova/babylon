@@ -239,7 +239,7 @@ fn owner_size(distributions: u64, largest_distribution: u64, largest_class: u64)
 fn distributed(micros: u64) -> String {
     format!(
         "{} distributed",
-        human_numbers::currency_to_cent(micros.into())
+        human_numbers::currency_to_dollar(micros.into())
     )
 }
 
@@ -498,14 +498,19 @@ mod tests {
         let scene = ClassScene::of(&fixture::wayne_graph());
         let forge = node(&scene, "owner:forge-motor");
         assert_eq!(forge.name, "forge-motor");
-        assert_eq!(forge.measure, "$8,000,000.00 distributed");
+        assert_eq!(forge.measure, "$8,000,000 distributed");
+        assert_eq!(
+            super::distributed(1_285_714_290_000),
+            "$1,285,714 distributed",
+            "a label shows whole dollars"
+        );
         // The largest owner stands at one sixteenth of the largest class.
         assert_eq!(forge.size, 1_200_000 / 16);
         assert_eq!(node(&scene, "owner:idle-holdings").size, 1_200_000 / 64);
         let rest = node(&scene, "owners:other");
         assert_eq!(rest.kind, NodeKind::OtherOwners);
         assert_eq!(rest.name, "412 other owners");
-        assert_eq!(rest.measure, "$1,000,000.00 distributed");
+        assert_eq!(rest.measure, "$1,000,000 distributed");
         assert_eq!(rest.size, 1_200_000 / 128);
     }
 

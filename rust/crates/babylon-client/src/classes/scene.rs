@@ -28,7 +28,7 @@ use babylon_persistence::observer_reader::ClassRelation;
 use super::mapping::{ClassScene, EdgeKind, SceneEdge, SceneNode};
 use super::{ClassesScene, KNOWN_ONLY_REFUSAL};
 use crate::class_graph::read::ClassGraphReading;
-use crate::class_layout::{LayoutGraph, LayoutPositions, NodeKind};
+use crate::class_layout::{LayoutGraph, LayoutPositions, LayoutSettings, NodeKind};
 use crate::decision_surface::{DeclaredSurface, SurfaceId};
 use crate::navigation::{Navigation, Perspective, Workspace};
 use crate::observer_focus::ObserverKeyboardClaim;
@@ -61,6 +61,13 @@ const CORE_SHARE: f32 = 0.22;
 const HUB_RADIUS: (f32, f32) = (0.08, 0.2);
 /// The radius of the rod of the lightest and of the heaviest membership.
 const ROD_RADIUS: (f32, f32) = (0.015, 0.11);
+
+/// The most steps of the layout that one frame runs while the scene settles.
+///
+/// Designed, for display only: the settle of Wayne's graph takes about 1,900 steps, so the
+/// player watches it for about five seconds at sixty frames a second. The steps to rest and
+/// the positions at rest do not depend on it.
+pub(crate) const SETTLE_STEPS_PER_FRAME: u32 = 6;
 
 /// The systems that draw the reading as the scene. What reads the drawn scene runs after.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -337,10 +344,10 @@ fn setup(
             let colour = class_colour(relation);
             (materials.add(hull(colour)), materials.add(solid(colour)))
         }),
-        group: materials.add(solid(theme::PAPER)),
-        owner: materials.add(solid(theme::YELLOW)),
+        group: materials.add(solid(theme::CLASS_WORKFORCE_GROUP)),
+        owner: materials.add(solid(theme::CLASS_OWNER)),
         workforce_edge: materials.add(relation(theme::GRAY)),
-        ownership_edge: materials.add(relation(theme::YELLOW)),
+        ownership_edge: materials.add(relation(theme::CLASS_OWNER)),
     };
     commands.insert_resource(assets);
     commands
@@ -788,6 +795,10 @@ pub(crate) fn install(app: &mut App) {
         .init_resource::<ButtonInput<MouseButton>>()
         .init_resource::<AccumulatedMouseMotion>()
         .init_resource::<AccumulatedMouseScroll>()
+        .insert_resource(LayoutSettings {
+            steps_per_frame: SETTLE_STEPS_PER_FRAME,
+            ..default()
+        })
         .add_systems(Startup, setup)
         .add_systems(
             Update,

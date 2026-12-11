@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 
-use super::{labels, scene};
+use super::{drawn, labels, scene};
 use crate::class_graph;
 use crate::class_layout::HypergraphLayoutPlugin;
 use crate::navigation::{Navigate, Navigation, NavigationSet, Perspective, Reach, Workspace};
@@ -51,6 +51,7 @@ impl Plugin for ClassesPlugin {
             .add_systems(Update, show_scene.in_set(ObserverSet::Paint));
         class_graph::read::install(app);
         scene::install(app);
+        drawn::install(app);
         labels::install(app);
     }
 }

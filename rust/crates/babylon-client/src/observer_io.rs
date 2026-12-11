@@ -766,6 +766,18 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn the_readiness_command_chooses_the_readiness_lens_and_advances_nothing() {
+        let (mut app, requests) = command_app();
+        dispatch(&mut app, &[ObserverCommand::Readiness]);
+        assert_eq!(
+            app.world().resource::<ObserverUiState>().lens,
+            crate::map_economy_lens::MapLens::Readiness
+        );
+        assert_eq!(app.world().resource::<ObserverSession>().durable_tick, 3);
+        assert!(requests.try_recv().is_err());
+    }
+
+    #[test]
     fn relationship_lens_and_economic_disclosure_do_not_advance_the_campaign() {
         let (mut app, requests) = command_app();
         dispatch(&mut app, &[ObserverCommand::EconomicDetails]);

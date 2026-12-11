@@ -233,6 +233,67 @@ fn stored_and_read_back(
     .expect("the store reads the close back")
 }
 
+/// The organizer's view after one period of agitation at the workplace (PER-403): the notice of the call names
+/// the dues' share and discloses the fund's cash and the orders on it for the period that opens, and the view
+/// carries every stock of readiness the act raised.
+fn assert_view_of_the_fund_and_the_readiness(live: &Session) {
+    let register = live.material();
+    let config = register.organizer_config().expect("organizer");
+    let snapshot = crate::organizer_runtime::captured_organizer_snapshot(
+        live.catalog(),
+        register,
+        None,
+        live.duration(),
+    )
+    .expect("the organizer's snapshot");
+    assert_eq!(
+        crate::organizer_runtime::aid_snapshot_matches(live.catalog(), register, &snapshot),
+        Ok(true),
+        "the register answers for the view it disclosed"
+    );
+    let view = snapshot.view;
+    let fund = view
+        .strike
+        .and_then(|notice| notice.fund)
+        .expect("the game's members pay dues");
+    assert_eq!(fund.dues_share_bps, Some(MEMBER_DUES_BPS));
+    let flows = fund.flows.expect("the world discloses the fund's money");
+    let organization = OrganizationAccountId::from_bytes(
+        config
+            .collection
+            .as_ref()
+            .expect("the organization's collection terms")
+            .organization_account_id,
+    );
+    let CircuitAccounting::Monetary(economy) = &register.state().accounting else {
+        panic!("the country holds money");
+    };
+    assert_eq!(
+        economy
+            .book
+            .cash(AccountId::Organization(organization))
+            .map(Currency::micro_units),
+        Ok(flows.cash_micros)
+    );
+    assert_eq!(flows.period, register.state().period);
+    assert_eq!(
+        usize::try_from(flows.dues_households).ok(),
+        Some(material_world::strike_members(config).len()),
+        "the close ordered the dues of every member household"
+    );
+    assert_eq!(
+        (flows.strike_pay_households, flows.strike_pay_micros),
+        (0, 0),
+        "no call stands, so no strike pay is ordered"
+    );
+    let book = register
+        .organizer_state()
+        .and_then(|state| state.agitation.as_ref())
+        .expect("the game's organizer may agitate");
+    assert!(!book.rows().is_empty(), "the act raised readiness");
+    assert_eq!(view.agitation_readiness, book.rows());
+}
+
 #[test]
 #[ignore = "PER-371: builds the twelve-trade national foundation and closes two periods, about three minutes"]
 fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whole() {
@@ -263,6 +324,7 @@ fn the_national_close_weighs_the_organizers_call_and_the_register_is_stored_whol
     );
     // One act leaves four units, and three after the fade the call resolves behind: enough for one step.
     agitate_at_the_workplace(&mut live, 1);
+    assert_view_of_the_fund_and_the_readiness(&live);
     let opening = live.material();
     let commitment = accepted(&live, call);
     let actions = babylon_practice_contract::organizer_action_batch(

@@ -14,10 +14,10 @@ use super::{
 };
 
 use super::collection;
-use super::{AgitationBook, OrganizerAgitationNotice, OrganizerAgitationTerms};
+use super::{AgitationBook, OrganizerAgitationNotice, OrganizerAgitationTerms, ReadinessRow};
 use super::{
     OrganizationBook, OrganizerMeetingNotice, OrganizerMeetingOrder, OrganizerMeetingReceipt,
-    OrganizerOrganizationTerms,
+    OrganizerOrganizationTerms, OrganizerStateNodeUse,
 };
 use crate::county_review::{ContactPreview, PositionKey};
 
@@ -191,6 +191,44 @@ pub struct OrganizerStrikeNotice {
     pub call: Option<OrganizerStrikeCall>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pay: Option<OrganizerStrikePay>,
+    /// The fund behind the call: present where the campaign's members pay dues or the world discloses the
+    /// fund's money.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fund: Option<OrganizerStrikeFund>,
+}
+
+/// What the organizer sees of the strike fund (PF3): the account the organization's collections and its
+/// members' dues fill and strike pay is paid from. The practice contract holds no money, so `flows` is absent
+/// until the world that weighs the fight discloses it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStrikeFund {
+    /// The share of its pay each member household pays in dues, in basis points. Absent where the campaign
+    /// takes no dues.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dues_share_bps: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flows: Option<OrganizerStrikeFundFlows>,
+}
+
+/// The strike fund's money as a period opens (PF3): what it holds, and what the last close's weighings ordered
+/// for the period. Dues are a share of wages yet to be paid, so the orders name the households that pay and
+/// no amount; strike pay is ordered in money.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStrikeFundFlows {
+    /// The period the orders are for: the period that opens.
+    pub period: u64,
+    /// The fund's cash as the period opens, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub cash_micros: i128,
+    /// The member households ordered to pay dues in the period.
+    pub dues_households: u32,
+    /// The member households ordered strike pay in the period.
+    pub strike_pay_households: u32,
+    /// The strike pay ordered for the period, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub strike_pay_micros: i128,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -769,6 +807,15 @@ pub struct OrganizerView {
     /// Agitation's terms and readiness, present exactly where the campaign has agitation terms (PER-56).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agitation: Option<OrganizerAgitationNotice>,
+    /// Every stock of readiness the organization's agitation holds, in `(cell, target)` order (PER-56). An
+    /// empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub agitation_readiness: Vec<ReadinessRow>,
+    /// The nodes of the State's tree City PD has used on the organization, in the tree's order, each with the
+    /// first period it did (ADR344 R3). Never the State's holding: a node it holds and has not used on the
+    /// organization is not named. An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub state_nodes_used: Vec<OrganizerStateNodeUse>,
 }
 
 impl OrganizerView {

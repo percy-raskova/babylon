@@ -344,3 +344,56 @@ fn show_opens_the_meeting_as_a_reading_and_closes_it() {
     );
     assert_eq!(support::refusals(&app), 1);
 }
+
+#[test]
+fn show_opens_the_strike_fund_the_detention_notice_and_the_trees_as_readings_and_closes_them() {
+    for reading in [
+        OrganizerInspector::StrikeFund,
+        OrganizerInspector::Detention,
+        OrganizerInspector::Doctrine,
+    ] {
+        let place = Place::Organizer(reading);
+        let mut app = support::navigation_app();
+        support::put_at(&mut app, At::in_game_at(Place::ORGANIZER));
+        let opened = support::navigate(&mut app, Navigate::Show(place));
+        assert_eq!(opened, At::in_game_at(place));
+        assert!(
+            opened.inspector().is_reading(),
+            "{reading:?} is a reading over the board"
+        );
+        assert!(!opened.shows_history());
+        assert_eq!(
+            support::navigate(&mut app, Navigate::Show(Place::ORGANIZER)),
+            At::in_game_at(Place::ORGANIZER)
+        );
+        assert_eq!(support::refusals(&app), 0);
+    }
+}
+
+#[test]
+fn show_opens_the_closing_report_as_a_reading_and_closes_it() {
+    let report = Place::Organizer(OrganizerInspector::ClosingReport);
+    let mut app = support::navigation_app();
+    support::put_at(&mut app, At::in_game_at(Place::ORGANIZER));
+    let opened = support::navigate(&mut app, Navigate::Show(report));
+    assert_eq!(opened, At::in_game_at(report));
+    assert!(
+        opened.inspector().is_reading(),
+        "the closing report is a reading over the board"
+    );
+    assert!(!opened.shows_history());
+    assert_eq!(
+        support::navigate(&mut app, Navigate::Show(Place::ORGANIZER)),
+        At::in_game_at(Place::ORGANIZER)
+    );
+    assert_eq!(support::refusals(&app), 0);
+
+    // Outside a game the workspace does not exist, so the table refuses the move.
+    let mut app = support::navigation_app();
+    support::put_at(&mut app, At::title_home());
+    assert_eq!(
+        support::navigate(&mut app, Navigate::Show(report)),
+        At::title_home()
+    );
+    assert_eq!(support::refusals(&app), 1);
+}

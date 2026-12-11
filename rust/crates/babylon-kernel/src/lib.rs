@@ -17,4 +17,6 @@ pub mod scalars;
 pub mod tick_content_hash;
 pub mod transcendental;
 
-pub use h3_cell_id::{H3CellId, H3CellIdError, H3ImmediateChildren, H3ImmediateNeighbours};
+pub use h3_cell_id::{
+    H3BoundaryDegrees, H3CellId, H3CellIdError, H3ImmediateChildren, H3ImmediateNeighbours,
+};

@@ -161,6 +161,17 @@ pub enum OrganizerInspector {
     CountySession,
     /// The food run.
     FoodRun,
+    /// The closing report of a campaign that has run its final period (PER-403).
+    ClosingReport,
+    /// The strike fund behind a call of a stoppage: how long it pays the members who stop
+    /// (PER-403).
+    StrikeFund,
+    /// City PD's detention of a member: who was taken, for how long, and whose contacts went
+    /// cold (PER-403).
+    Detention,
+    /// The doctrine tree and the State's tree: which line we declare, and what the police can
+    /// do to us now, as far as we know (PER-403).
+    Doctrine,
     /// The history of committed periods, which the board's Trends button opens. It is not a
     /// reading: it shows in the shell's History region and the board under it takes input.
     History,

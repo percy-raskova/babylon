@@ -15,7 +15,7 @@ use std::fmt::Write as _;
 use super::evidence::EvidenceMode;
 use super::workspace::{DispatchPractice, PeriodDispatch};
 use super::{OrganizerClient, OrganizerInspector};
-use crate::navigation::GodMode;
+use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
 
 const REINFORCE_PURPOSE: &str = "Purpose: Try to contact the workplace partner for future report sharing. This is not household aid.";
@@ -451,13 +451,38 @@ fn asked(view: &OrganizerView, asked_steps: u16) -> String {
             .checked_mul(i128::from(asked_steps))?
             .checked_mul(i128::from(pay.member_hours))
     });
-    match more {
+    let share = match more {
         Some(micros) => format!(
             "{share} · {} more a period for your own households",
             crate::human_numbers::currency_to_cent(micros)
         ),
         None => share,
-    }
+    };
+    format!("{share}{}", asked_readiness(view, asked_steps))
+}
+
+/// The readiness a call needs against what the workplace will hold (PER-56): a unit for each step it asks,
+/// counted as the next fade leaves it. Nothing where the campaign has no agitation terms, which asks no
+/// readiness of a call.
+fn asked_readiness(view: &OrganizerView, asked_steps: u16) -> String {
+    let Some(notice) = view.agitation else {
+        return String::new();
+    };
+    let (needs, holds) = (
+        u32::from(asked_steps),
+        notice.workplace_readiness_after_fade,
+    );
+    let short = if holds < needs {
+        format!(
+            " · short by {}. Agitate here first, or ask for less.",
+            needs - holds
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "\nNeeds {needs} readiness at the site · the site holds {holds} after the next fade{short}"
+    )
 }
 
 /// The strike fund on the strike's own cards (ADR323 PF3): the organization's money as the period opens, what it
@@ -1291,7 +1316,7 @@ pub(super) fn closing_report(client: &OrganizerClient, session: &ObserverSession
         None => text.push_str("\nThe organization's last reading is not loaded."),
     }
     text.push_str(
-        "\nInspect the practice history and retained reports, or start another campaign from Menu.",
+        "\nOpen the closing report to read what our work changed, or start another campaign from Menu.",
     );
     text
 }
@@ -1673,6 +1698,23 @@ fn evidence_inspector(
     (title, text)
 }
 
+/// The title of a reading whose body is written elsewhere; empty where no reading is open.
+const fn plain_title(open: OrganizerInspector) -> &'static str {
+    match open {
+        OrganizerInspector::Hearing => "Wayne representation hearing",
+        OrganizerInspector::Meeting => super::meeting::TITLE,
+        OrganizerInspector::Events => super::events::TITLE,
+        OrganizerInspector::ClosingReport => super::closing_report::TITLE,
+        OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
+        OrganizerInspector::Detention => super::detention::TITLE,
+        OrganizerInspector::Doctrine => super::doctrine::TITLE,
+        OrganizerInspector::Practices => "All practices",
+        OrganizerInspector::Review => "Review the ruling",
+        OrganizerInspector::Notes => "Personal notes",
+        _ => "",
+    }
+}
+
 /// The title and body of the inspector `open` for the period.
 pub(super) fn inspector(
     client: &OrganizerClient,
@@ -1686,17 +1728,10 @@ pub(super) fn inspector(
         );
     };
     match open {
-        OrganizerInspector::Hearing => ("Wayne representation hearing".into(), String::new()),
-        OrganizerInspector::Meeting => (super::meeting::TITLE.into(), String::new()),
-        OrganizerInspector::Events => (super::events::TITLE.into(), String::new()),
         OrganizerInspector::CountyLedger
         | OrganizerInspector::CountyRoster
         | OrganizerInspector::CountySession
         | OrganizerInspector::FoodRun => super::county::inspector(client, open, period),
-        OrganizerInspector::Practices => ("All practices".into(), String::new()),
-        OrganizerInspector::Review => ("Review the ruling".into(), String::new()),
-        OrganizerInspector::Closed | OrganizerInspector::History => (String::new(), String::new()),
-        OrganizerInspector::Notes => ("Personal notes".into(), String::new()),
         OrganizerInspector::Evidence => evidence_inspector(client, view, period),
         OrganizerInspector::Relationships => {
             let mut text = format!("CURRENT COMMUNICATION AGREEMENTS · committed period {}\nAn agreement permits a scoped exchange; it does not grant control over the partner or imply workforce-wide membership.\n\n", view.period);
@@ -1778,6 +1813,8 @@ pub(super) fn inspector(
             text.push_str(&encounter_history(client, view, period));
             ("Practice receipts and aftermath".into(), text)
         }
+        // A reading whose body is written elsewhere, and no reading at all.
+        _ => (plain_title(open).into(), String::new()),
     }
 }
 
@@ -1861,7 +1898,7 @@ pub(super) fn inspector_text(
     client: &OrganizerClient,
     open: OrganizerInspector,
     session: &ObserverSession,
-    god_mode: GodMode,
+    (view_shown, god_mode): (Perspective, GodMode),
 ) -> (String, String) {
     let (inspector_title, mut inspector_body) = inspector(client, open, session.viewed_tick);
     if open == OrganizerInspector::Meeting {
@@ -1869,6 +1906,18 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::Events {
         inspector_body = super::events::reading(client, session, god_mode);
+    }
+    if open == OrganizerInspector::ClosingReport {
+        inspector_body = super::closing_report::reading(client, session);
+    }
+    if open == OrganizerInspector::StrikeFund {
+        inspector_body = super::strike_fund::reading(client, session);
+    }
+    if open == OrganizerInspector::Detention {
+        inspector_body = super::detention::reading(client, session);
+    }
+    if open == OrganizerInspector::Doctrine {
+        inspector_body = super::doctrine::reading(client, session, view_shown, god_mode);
     }
     if open == OrganizerInspector::Hearing {
         let historical = session.viewed_tick != session.durable_tick;
@@ -3186,6 +3235,8 @@ mod tests {
         OrganizerView {
             meeting: None,
             agitation: None,
+            agitation_readiness: Vec::new(),
+            state_nodes_used: Vec::new(),
             period: 5,
             actor_id: 90,
             authority_id: [1; 16],
@@ -3288,6 +3339,7 @@ mod tests {
         view.strike = Some(OrganizerStrikeNotice {
             call: None,
             pay: None,
+            fund: None,
         });
         for (steps, asked) in [
             (1, "Asked: 2.5% above the rate (1 step of pay)\n"),
@@ -3309,6 +3361,7 @@ mod tests {
                 rate_micros_per_hour: 25_149_973,
                 member_hours: 640,
             }),
+            fund: None,
         });
         for (steps, asked) in [
             (
@@ -3409,6 +3462,7 @@ mod tests {
                     rate_micros_per_hour: 25_149_973,
                     member_hours: 640,
                 }),
+                fund: None,
             },
         );
         let weighed = client_approach(&client, &view, call);

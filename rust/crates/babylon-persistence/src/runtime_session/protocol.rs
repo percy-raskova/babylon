@@ -45,6 +45,13 @@ pub use babylon_practice_contract::{
     ORGANIZER_MEETING_ORDER_MAX_ITEMS,
 };
 
+// The organizer's screens name a detention and its answer, the cold ties, the strike fund, each stock of
+// readiness and the nodes of the State's tree used on the organization (PER-403).
+pub use babylon_practice_contract::{
+    DetentionAnswer, OrganizerColdContactsNotice, OrganizerDetentionNotice, OrganizerStateNodeUse,
+    OrganizerStrikeFund, OrganizerStrikeFundFlows, ReadinessRow, TreeNodeId,
+};
+
 pub use crate::material_runtime::MaterialAdvanceStage as RuntimeAdvanceStage;
 use babylon_kernel::clock::CampaignDuration;
 use uuid::Uuid;

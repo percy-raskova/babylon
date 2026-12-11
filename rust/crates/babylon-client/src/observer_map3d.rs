@@ -31,6 +31,8 @@ use crate::organizer::{OrganizerInspector, OrganizerOverlay};
 pub(crate) mod money_map;
 use self::money_map::MoneyView;
 
+#[path = "map_readiness.rs"]
+pub(crate) mod readiness;
 #[path = "map_relationships.rs"]
 mod relationships;
 #[path = "map_scene.rs"]
@@ -330,7 +332,7 @@ fn update_observation(
         let color =
             if scene == Workspace::Organizer || matches!(input.ui.lens, MapLens::Relationships) {
                 county_palette::color(&county.fips)
-            } else if matches!(input.ui.lens, MapLens::Money) {
+            } else if matches!(input.ui.lens, MapLens::Money | MapLens::Readiness) {
                 theme::LAND
             } else {
                 value.map_or(theme::GRAY, |value| {
@@ -360,6 +362,10 @@ fn update_observation(
         }
     }
     for mut text in &mut legend {
+        if input.ui.lens == MapLens::Readiness {
+            // The readiness lens writes its own legend.
+            continue;
+        }
         if matches!(input.ui.lens, MapLens::Money | MapLens::Relationships) {
             text.set_if_neq(Text::new(
                 "County geography | schematic supply relationships",
@@ -871,6 +877,7 @@ impl Plugin for ObserverMap3dPlugin {
                 .after(sync_camera),
         );
         relationships::install(app);
+        readiness::install(app);
         money_map::install(app);
     }
 }

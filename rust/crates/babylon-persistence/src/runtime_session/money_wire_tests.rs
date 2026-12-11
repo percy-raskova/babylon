@@ -32,6 +32,8 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             view: OrganizerView {
                 meeting: None,
                 agitation: None,
+                agitation_readiness: Vec::new(),
+                state_nodes_used: Vec::new(),
                 hearing: None,
                 hearing_receipt: None,
                 hearing_review: None,

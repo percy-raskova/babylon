@@ -12,14 +12,14 @@ use serde::{Deserialize, Serialize};
 
 use super::nonnegative_decimal_i128;
 use super::{
-    OrganizerConfig, OrganizerError, OrganizerPeriodJournalEntries, OrganizerRefusal,
-    OrganizerState, OrganizerTimeUse,
+    OrganizerConfig, OrganizerError, OrganizerPeriodJournal, OrganizerPeriodJournalEntries,
+    OrganizerRefusal, OrganizerState, OrganizerTimeUse,
 };
 use crate::{
-    AgendaItem, AgendaItemId, AgendaItemKey, DetentionAgendaItem, DetentionAnswer,
+    AgendaItem, AgendaItemId, AgendaItemKey, Detention, DetentionAgendaItem, DetentionAnswer,
     DocumentableLead, EventId, LiberalAct, LiberalActKind, MeetingChoice, MemberRole,
     MembershipDecision, OrganizationMemberId, OrganizationRoster, SlideRecord, SplitPressure,
-    COLD_CONTACT_PERIODS,
+    TreeNodeId, COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS,
 };
 
 /// Designed: the most agenda items one order may name for struggle.
@@ -143,6 +143,53 @@ pub struct OrganizerMemberSlides {
     pub slides: u32,
 }
 
+/// One detention of a member as the organizer sees it (ADR344 R1).
+///
+/// An order pays support by naming `member` while `answer` is absent; the meeting of
+/// `meeting_period` then writes the answer, and paid support moves `release_period` earlier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerDetentionNotice {
+    pub member: OrganizationMemberId,
+    /// The first period the member is held.
+    pub from_period: u64,
+    /// The periods the detention was drawn to last.
+    pub periods: u64,
+    /// The first period the member is free again, as the answer so far leaves it.
+    pub release_period: u64,
+    /// Whether the member is held in the view's period.
+    pub held: bool,
+    /// The period of the meeting that answers the detention.
+    pub meeting_period: u64,
+    /// The price of support, in micros.
+    #[serde(with = "nonnegative_decimal_i128")]
+    pub support_micros: i128,
+    /// The meeting's answer; absent until the meeting sits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<DetentionAnswer>,
+}
+
+/// One detained member's quiet ties as the organizer sees them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerColdContactsNotice {
+    pub member: OrganizationMemberId,
+    /// The member's household, whose hours carry the member's ties.
+    pub household: [u8; 32],
+    /// The first period of the detention.
+    pub from_period: u64,
+    /// The first period the ties are open again.
+    pub thaw_period: u64,
+}
+
+/// A node of the State's tree City PD has used on the organization, and the first period it did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStateNodeUse {
+    pub node: TreeNodeId,
+    pub first_period: u64,
+}
+
 /// What the organizer sees of the next meeting.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -157,6 +204,14 @@ pub struct OrganizerMeetingNotice {
     pub slides: Vec<OrganizerMemberSlides>,
     pub split_threshold: u32,
     pub member_count: u32,
+    /// The detentions of members the next meeting answers, and those a meeting has answered
+    /// that still hold, in member order (ADR344 R1). An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub detentions: Vec<OrganizerDetentionNotice>,
+    /// The detained members whose ties are quiet in the view's period or the next, in member
+    /// order. An empty list is not written.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cold: Vec<OrganizerColdContactsNotice>,
 }
 
 /// Why the meeting answered an item as it did.
@@ -477,6 +532,7 @@ pub(super) fn order_refusal(
 pub(super) fn notice(
     config: &OrganizerConfig,
     state: &OrganizerState,
+    journal: &OrganizerPeriodJournal,
 ) -> Result<Option<OrganizerMeetingNotice>, OrganizerError> {
     let (Some(terms), Some(book)) = (&config.organization, &state.organization) else {
         return Ok(None);
@@ -507,7 +563,119 @@ pub(super) fn notice(
             .collect(),
         split_threshold: terms.split_threshold,
         member_count: u32::try_from(book.roster.len()).map_err(|_| OrganizerError::Arithmetic)?,
+        detentions: detention_notices(state, book, journal)?,
+        cold: book
+            .cold
+            .iter()
+            .map(|row| {
+                Ok(OrganizerColdContactsNotice {
+                    member: row.member,
+                    household: row.household,
+                    from_period: row.from_period,
+                    thaw_period: row
+                        .from_period
+                        .checked_add(COLD_CONTACT_PERIODS)
+                        .ok_or(OrganizerError::Arithmetic)?,
+                })
+            })
+            .collect::<Result<_, OrganizerError>>()?,
     }))
+}
+
+/// Each detention a meeting has answered, as the answer left it, with the item it answered.
+fn answered_detentions(
+    journal: &OrganizerPeriodJournal,
+) -> impl Iterator<
+    Item = (
+        &OrganizerDetentionAnswerRow,
+        Result<Detention, OrganizerError>,
+    ),
+> {
+    journal
+        .periods
+        .iter()
+        .filter_map(|entries| entries.meeting.as_ref())
+        .flat_map(|receipt| &receipt.detentions)
+        .map(|row| {
+            let after = row
+                .item
+                .answer(row.answer)
+                .map(|(after, _)| after)
+                .map_err(|_| OrganizerError::InvalidState);
+            (row, after)
+        })
+}
+
+fn detention_notice(
+    item: &DetentionAgendaItem,
+    standing: &Detention,
+    answer: Option<DetentionAnswer>,
+    period: u64,
+) -> Result<OrganizerDetentionNotice, OrganizerError> {
+    Ok(OrganizerDetentionNotice {
+        member: OrganizationMemberId::from_bytes(standing.participant_id),
+        from_period: standing.from_period,
+        periods: standing.periods,
+        release_period: standing
+            .release_period()
+            .map_err(|_| OrganizerError::Arithmetic)?,
+        held: standing
+            .holds(period)
+            .map_err(|_| OrganizerError::Arithmetic)?,
+        meeting_period: item.meeting_period,
+        support_micros: item.support_micros,
+        answer,
+    })
+}
+
+/// The detentions the organizer sees: those the next meeting answers, and those a meeting has
+/// answered that still hold in the state's period, in member order.
+fn detention_notices(
+    state: &OrganizerState,
+    book: &OrganizationBook,
+    journal: &OrganizerPeriodJournal,
+) -> Result<Vec<OrganizerDetentionNotice>, OrganizerError> {
+    let mut notices = book
+        .detentions
+        .iter()
+        .map(|item| detention_notice(item, &item.detention, None, state.period))
+        .collect::<Result<Vec<_>, _>>()?;
+    for (row, after) in answered_detentions(journal) {
+        let notice = detention_notice(&row.item, &after?, Some(row.answer), state.period)?;
+        if notice.held {
+            notices.push(notice);
+        }
+    }
+    notices.sort_by_key(|notice| (notice.member, notice.from_period));
+    Ok(notices)
+}
+
+/// The nodes of the State's tree the organization's own record shows City PD has used on it:
+/// a detention of a member is the act detain-known-organizers opens (ADR344 R1). The record is
+/// the book's detentions and cold ties and every meeting's answers.
+pub(super) fn state_nodes_used(
+    state: &OrganizerState,
+    journal: &OrganizerPeriodJournal,
+) -> Result<Vec<OrganizerStateNodeUse>, OrganizerError> {
+    let book = state.organization.as_ref();
+    let first = book
+        .into_iter()
+        .flat_map(|book| &book.detentions)
+        .map(|item| item.detention.from_period)
+        .chain(
+            book.into_iter()
+                .flat_map(|book| &book.cold)
+                .map(|row| row.from_period),
+        )
+        .chain(answered_detentions(journal).map(|(row, _)| row.item.detention.from_period))
+        .min();
+    let Some(first_period) = first else {
+        return Ok(vec![]);
+    };
+    Ok(vec![OrganizerStateNodeUse {
+        node: TreeNodeId::new(DETAIN_KNOWN_ORGANIZERS).map_err(|_| OrganizerError::InvalidState)?,
+        first_period,
+    }])
 }
 
 /// Check a meeting receipt's detention answers: one per held member in member order, each

@@ -23,6 +23,15 @@ pub const COUNTY_FILLS: [Color; 4] = [
     Color::srgb_u8(168, 137, 82),
     Color::srgb_u8(145, 108, 137),
 ];
+/// Designed: the five hard bands of agitation readiness, from the least to the most, each
+/// always paired with its range in the legend.
+pub const READINESS_BANDS: [Color; 5] = [
+    Color::srgb_u8(139, 10, 26),
+    Color::srgb_u8(220, 20, 60),
+    Color::srgb_u8(232, 84, 30),
+    Color::srgb_u8(243, 154, 16),
+    Color::srgb_u8(255, 215, 0),
+];
 /// Outline of the county the organizer works in.
 pub const COUNTY_FOCUS_OUTLINE: Color = Color::srgb_u8(239, 191, 91);
 /// Shade laid over the interface behind a guided step.

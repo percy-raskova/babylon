@@ -1233,6 +1233,15 @@ fn toggle_menu(navigate: &mut MessageWriter<Navigate>, position: &Navigation) {
     });
 }
 
+/// The lens a command with no metric chooses; the level geography for any other command.
+fn plain_lens(command: ObserverCommand) -> MapLens {
+    match command {
+        ObserverCommand::Money => MapLens::Money,
+        ObserverCommand::Readiness => MapLens::Readiness,
+        _ => MapLens::Relationships,
+    }
+}
+
 pub(crate) fn apply_presentation_command(
     command: ObserverCommand,
     context: &mut CommandContext,
@@ -1248,12 +1257,8 @@ pub(crate) fn apply_presentation_command(
         ..
     } = context;
     match command {
-        ObserverCommand::Money => {
-            ui.lens = MapLens::Money;
-            close_popover(navigate, position);
-        }
-        ObserverCommand::Relationships => {
-            ui.lens = MapLens::Relationships;
+        ObserverCommand::Money | ObserverCommand::Relationships | ObserverCommand::Readiness => {
+            ui.lens = plain_lens(command);
             close_popover(navigate, position);
         }
         ObserverCommand::NetworkSector(sector) => {
@@ -1281,6 +1286,7 @@ pub(crate) fn apply_presentation_command(
                 MapLens::Material { good, .. } => good.clone(),
                 MapLens::Money
                 | MapLens::Relationships
+                | MapLens::Readiness
                 | MapLens::Qcew(_)
                 | MapLens::Workforce(_) => None,
             };

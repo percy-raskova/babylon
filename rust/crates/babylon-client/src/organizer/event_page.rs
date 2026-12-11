@@ -19,6 +19,7 @@ use babylon_practice_contract::{
 };
 use serde_json::Value;
 
+use super::decision_panel;
 use crate::human_numbers;
 use crate::navigation::GodMode;
 
@@ -130,7 +131,8 @@ fn append_cited_event(
     }
 }
 
-/// A decision by its kind and, in god mode only, the fields of its stored body.
+/// A decision by its kind and, in god mode only, its stored body: the typed panel of a body that
+/// has one, or else the body's fields.
 fn append_decision(
     text: &mut String,
     record: &PeriodRecord<'_>,
@@ -153,6 +155,10 @@ fn append_decision(
         text.push_str("\n    The decision's body was not read.");
         return;
     };
+    if let Some(panel) = decision_panel::panel(decision) {
+        text.push_str(&panel);
+        return;
+    }
     match serde_json::from_slice::<Value>(&decision.body_json) {
         Ok(body) => append_fields(text, "", &body),
         Err(_) => text.push_str("\n    The decision's body is not JSON."),

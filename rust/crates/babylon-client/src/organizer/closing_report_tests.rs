@@ -1,13 +1,260 @@
-//! The organizer workspace after a finite campaign's final period (ADR341 D3): the decision deck
-//! shows the closing report in place of the choices.
+//! The organizer workspace after a finite campaign's final period (ADR341 D3, PER-403): the
+//! decision deck shows the campaign's end in place of the choices, and the closing report is a
+//! reading of its own that opens when the campaign completes.
 
 use super::super::board::ComparisonCard;
-use super::super::OrganizerClient;
+use super::super::closing_report::{self, HeadLine};
+use super::super::{OrganizerClient, OrganizerInspector};
 use super::tests;
-use super::TextPart;
+use super::{ActionButton, OrganizerAction, TextPart};
+use crate::navigation::support;
 use crate::observer::{ObserverSession, SessionPhase};
 use babylon_kernel::clock::CampaignDuration;
+use babylon_persistence::runtime_session::{
+    OrganizerAgreement, OrganizerCollectionPreview, OrganizerGiftConsent, OrganizerMeetingNotice,
+    OrganizerStrikeCall, OrganizerStrikeNotice, OrganizerStrikePay,
+};
 use bevy::prelude::*;
+
+const REPORT: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::ClosingReport);
+
+/// The admitted fixture at its live period 3, with the campaign still running.
+fn running() -> App {
+    let (mut app, _) = tests::admitted_scene_fixture();
+    app.update();
+    app.update();
+    app
+}
+
+/// The admitted fixture after period 3, the campaign's final period.
+fn complete() -> App {
+    let (mut app, _) = tests::admitted_scene_fixture();
+    let mut session = app.world_mut().resource_mut::<ObserverSession>();
+    session.duration = Some(CampaignDuration::Finite { final_period: 3 });
+    session.complete();
+    app.update();
+    app.update();
+    app
+}
+
+fn act(app: &mut App, action: OrganizerAction) {
+    app.world_mut().write_message(action);
+    app.update();
+    app.update();
+}
+
+fn report(app: &App) -> String {
+    closing_report::reading(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    )
+}
+
+fn painted(app: &mut App, part: fn(&TextPart) -> bool) -> String {
+    let world = app.world_mut();
+    world
+        .query::<(&TextPart, &Text)>()
+        .iter(world)
+        .find_map(|(found, text)| part(found).then(|| text.0.clone()))
+        .expect("the workspace has the text part")
+}
+
+fn head(app: &mut App) -> Vec<String> {
+    let world = app.world_mut();
+    let mut lines: Vec<_> = world
+        .query::<(&HeadLine, &Text)>()
+        .iter(world)
+        .map(|(line, text)| (*line, text.0.clone()))
+        .collect();
+    lines.sort_by_key(|(line, _)| *line);
+    lines.into_iter().map(|(_, text)| text).collect()
+}
+
+fn report_button_display(app: &mut App) -> Display {
+    let world = app.world_mut();
+    world
+        .query::<(&ActionButton, &Node)>()
+        .iter(world)
+        .find_map(|(button, node)| (button.0 == REPORT).then_some(node.display))
+        .expect("the board has the closing report's button")
+}
+
+#[test]
+fn the_closing_report_opens_itself_once_and_the_board_reopens_it() {
+    let mut app = complete();
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::ClosingReport,
+        "the reading opens when the campaign completes"
+    );
+    assert!(OrganizerInspector::ClosingReport.is_reading());
+    assert_eq!(
+        painted(&mut app, |part| matches!(part, TextPart::InspectorTitle)),
+        "Closing report"
+    );
+    assert_eq!(
+        head(&mut app),
+        [
+            "Campaign complete · ended after period 3",
+            "Updated collective",
+            "What did our work change, and what did it run into?",
+        ]
+    );
+    let body = painted(&mut app, |part| matches!(part, TextPart::InspectorBody));
+    assert_eq!(body, report(&app));
+
+    act(&mut app, OrganizerAction::CloseInspector);
+    app.update();
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::Closed,
+        "a closed report stays closed"
+    );
+    assert_eq!(report_button_display(&mut app), Display::Flex);
+
+    act(&mut app, REPORT);
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::ClosingReport
+    );
+}
+
+#[test]
+fn a_campaign_that_still_runs_has_no_closing_report() {
+    let mut app = running();
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::Closed
+    );
+    assert_eq!(report_button_display(&mut app), Display::None);
+    act(&mut app, REPORT);
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::Closed,
+        "the board refuses the reading before the final period"
+    );
+    assert_eq!(
+        report(&app),
+        "The campaign has not ended. The closing report opens after its final period."
+    );
+}
+
+#[test]
+fn the_report_gives_what_the_last_reading_holds() {
+    let mut app = complete();
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.total_receipt_count = 12;
+        view.total_observation_count = 7;
+        view.agreements = vec![
+            OrganizerAgreement {
+                actor_id: 90,
+                partner_actor_id: 92,
+                valid_from_period: 1,
+                valid_through_period: 3,
+                source_product_id: None,
+            },
+            OrganizerAgreement {
+                actor_id: 90,
+                partner_actor_id: 93,
+                valid_from_period: 1,
+                valid_through_period: 2,
+                source_product_id: None,
+            },
+        ];
+        view.meeting = Some(OrganizerMeetingNotice {
+            items: Vec::new(),
+            struggle_hours_per_item: 2,
+            hours_available: 16,
+            slides: Vec::new(),
+            split_threshold: 3,
+            member_count: 4,
+            detentions: Vec::new(),
+            cold: Vec::new(),
+        });
+        view.strike = Some(OrganizerStrikeNotice {
+            call: Some(OrganizerStrikeCall {
+                asked_steps: 2,
+                called_period: 2,
+            }),
+            pay: Some(OrganizerStrikePay {
+                rate_micros_per_hour: 25_000_000,
+                member_hours: 320,
+            }),
+            fund: None,
+        });
+        client.collection = Some(OrganizerCollectionPreview {
+            period: 3,
+            mandate_id: [8; 32],
+            actor_id: 90,
+            contributor_id: 95,
+            contributor_label: "Fixture household".into(),
+            source_hash: [9; 32],
+            cash_consent: OrganizerGiftConsent::Accept,
+            initial_cash_micros: 0,
+            maximum_cash_micros: 0,
+            protected_cash_floor_micros: 0,
+            collection_hours: 0,
+            organization_cash_micros: 1_250_000_000,
+        });
+    }
+    let report = report(&app);
+    for line in [
+        "OUR ORGANIZATION",
+        "Members · 4",
+        "Agreements · 2 made · 1 in force at period 3",
+        "Contacts · Fixture workplace contacts · Fixture neighborhood contacts",
+        "Practice receipts · 12",
+        "Reports · 7",
+        "Organizer-hours · 16 a period",
+        "THE PAY FIGHT",
+        "Strike call · standing since period 2 · we asked 2 steps of pay",
+        "Our members' pay at Fixture workplace · $25.00 an hour · 320 hours in the period",
+        "Strike fund · $1,250.00",
+        "THE STATE",
+        "City PD · 1 public check-in at Fixture workplace through period 3",
+        "THE WORLD",
+        &format!("World hash · {}", crate::dossier::hex_bytes([5; 32])),
+    ] {
+        assert!(
+            report.lines().any(|found| found == line),
+            "missing line {line:?} in:\n{report}"
+        );
+    }
+}
+
+#[test]
+fn a_value_the_client_does_not_hold_is_missing_with_its_reason_and_never_zero() {
+    let mut app = complete();
+    app.world_mut().resource_mut::<ObserverSession>().world_hash = None;
+    let report = report(&app);
+    for line in [
+        "Members · not known. This campaign keeps no organization book, so the view carries no member count.",
+        "Strike call · none to report. This campaign does not weigh a pay fight.",
+        "Strike fund · not known. The balance comes with the collection terms, and this period carries none.",
+        "What the fight won · not known. The view carries the call and not its result.",
+        "Arrests and detentions · not known. The view carries the City PD's public check-ins only.",
+        "THE COUNTY\nNot known. This campaign has no county review, so the view carries no county books.",
+        "World hash · not known. This observation carries no world hash.",
+    ] {
+        assert!(report.contains(line), "missing {line:?} in:\n{report}");
+    }
+    assert!(!report.contains("Members · 0"), "{report}");
+    assert!(!report.contains("Strike fund · $0"), "{report}");
+
+    // Without the organization's last reading, nothing about it is stated.
+    app.world_mut().resource_mut::<OrganizerClient>().view = None;
+    let report = self::report(&app);
+    assert!(
+        report.contains(
+            "OUR ORGANIZATION\nNot known. The organization's reading of the final period is not loaded."
+        ),
+        "{report}"
+    );
+    assert!(!report.contains("Practice receipts"), "{report}");
+    assert!(!report.contains("City PD ·"), "{report}");
+}
 
 fn deck_reading(app: &mut App) -> String {
     let world = app.world_mut();
@@ -30,7 +277,7 @@ fn card_displays(app: &mut App) -> Vec<Display> {
 }
 
 #[test]
-fn a_complete_campaign_shows_its_closing_report_in_place_of_choices() {
+fn a_complete_campaign_shows_its_end_in_place_of_choices() {
     let (mut app, _, _) = tests::organizer_navigation();
     app.update();
     let open = card_displays(&mut app);
@@ -73,3 +320,8 @@ fn a_complete_campaign_shows_its_closing_report_in_place_of_choices() {
         .iter()
         .all(|display| *display == Display::None));
 }
+
+/// The strike fund reading's tests. They sit here because the scene fixture is private to the
+/// organizer's interface module, and `ui.rs` is at its size limit and takes no new line.
+#[path = "strike_fund_tests.rs"]
+mod strike_fund_tests;

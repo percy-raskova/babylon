@@ -1,0 +1,66 @@
+//! The board's entries for the readings that open from their own control: whether each control
+//! is shown, and whether its reading has anything to read. The interface module asks here once
+//! for all of them. It also says which readings stay open over a period of the past.
+use super::ui::OrganizerAction;
+use super::{
+    closing_report, detention, doctrine, strike_fund, OrganizerClient, OrganizerInspector,
+};
+use crate::observer::ObserverSession;
+
+/// Whether the control of one of these readings is shown now, or `None` for any other control.
+pub(super) fn control_visible(
+    action: OrganizerAction,
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    open: OrganizerInspector,
+) -> Option<bool> {
+    closing_report::control_visible(action, session, open)
+        .or_else(|| strike_fund::control_visible(action, client, session, open))
+        .or_else(|| detention::control_visible(action, client, session, open))
+}
+
+/// Whether `reading` has something to read now, or `None` for a reading that is not one of these.
+pub(super) fn has_entry(
+    reading: OrganizerInspector,
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> Option<bool> {
+    match reading {
+        OrganizerInspector::ClosingReport => Some(closing_report::has_entry(session)),
+        OrganizerInspector::StrikeFund => Some(strike_fund::has_entry(client, session)),
+        OrganizerInspector::Detention => Some(detention::has_entry(client, session)),
+        OrganizerInspector::Doctrine => Some(doctrine::has_entry(client, session)),
+        _ => None,
+    }
+}
+
+/// Whether `action` opens a reading whose control the board shows and hides by its entry.
+pub(super) const fn has_own_control(action: OrganizerAction) -> bool {
+    matches!(
+        action,
+        OrganizerAction::Inspect(
+            OrganizerInspector::Hearing
+                | OrganizerInspector::Meeting
+                | OrganizerInspector::ClosingReport
+                | OrganizerInspector::StrikeFund
+                | OrganizerInspector::Detention
+        )
+    )
+}
+
+/// Whether `reading` stays open while the organizer views a period of the past. Every other
+/// reading belongs to the live period.
+pub(super) fn in_history(reading: OrganizerInspector) -> bool {
+    matches!(
+        reading,
+        OrganizerInspector::Evidence
+            | OrganizerInspector::Receipts
+            | OrganizerInspector::Notes
+            | OrganizerInspector::Hearing
+            | OrganizerInspector::CountyLedger
+            | OrganizerInspector::CountyRoster
+            | OrganizerInspector::CountySession
+            | OrganizerInspector::FoodRun
+            | OrganizerInspector::ClosingReport
+    )
+}

@@ -90,6 +90,20 @@ ADR269_sparse_household_budgets:
     does not implicitly enlarge a surrounding envelope or promise advancement.
     The two current SQL register checks follow the same register ceiling through
     the live schema census and intentional baseline ceremony.
+  amendments:
+    - date: '2026-12-11'
+      issue: PER-405
+      change: |
+        The Director ruled on 2026-12-11 02:30Z: "Raise the 64 MiB bounds in two
+        contracts and add an exact money lane for memberships, in one baseline
+        ceremony; ADR342 stays whole." The stable graph-state ceiling and the
+        graph foundation component rise from 67108864 to 134217728 bytes (128 MiB).
+        The Derived complete foundation maximum is now 1134217965 bytes: 1000000000
+        register + 134217728 graph + 237 maximum framing. The register ceiling,
+        the receipt envelopes, and the row and fact limits are unchanged. The
+        measured basis is the twelve-trade national game with the class hypergraph
+        on: 112410455 stable graph-state bytes and a 127684806-byte graph foundation.
+        The text above is kept as it was decided on 2026-10-02.
   verification:
     - rust/crates/babylon-persistence/src/national_household_allocation/tests.rs
     - rust/crates/babylon-material-circuit/tests/support/household_budget_cases.rs

@@ -23,8 +23,9 @@ pub const MAX_STABLE_GRAPH_ATTRIBUTES: usize = 524_288;
 pub const MAX_STABLE_GRAPH_HYPEREDGE_MEMBERS: usize = 65_534;
 /// Maximum rows plus nested member references in stable graph state.
 pub const MAX_STABLE_GRAPH_FACT_UNITS: usize = 1_048_576;
-/// Maximum complete stable graph-state canonical byte length.
-pub const MAX_STABLE_GRAPH_STATE_BYTES: usize = 67_108_864;
+/// Maximum complete stable graph-state canonical byte length: 128 MiB. Raised from 64 MiB by the
+/// ceremony of 2026-12-11 (the Director's ruling); the class game's graph measures 111 MB.
+pub const MAX_STABLE_GRAPH_STATE_BYTES: usize = 134_217_728;
 
 const STABLE_GRAPH_DOMAIN: &[u8] = b"babylon.stable-graph";
 

@@ -5,7 +5,7 @@ use super::CLASS_RELATIONS;
 use crate::identity::CampaignId;
 use babylon_bsl::scenario::LoadedScenario;
 use babylon_graph::hypergraph_store::HypergraphStore;
-use babylon_graph::stable_element::StableElementResolver;
+use babylon_graph::stable_element::{StableElementResolver, StableIdentityError};
 use babylon_graph::stable_state;
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::content_digest;
@@ -329,9 +329,7 @@ fn the_class_seed_is_deterministic() {
 }
 
 /// The stable graph state of a national game's opening, encoded as a foundation stores it.
-fn game_graph_state(
-    input: EconomicCatalogInput,
-) -> Result<usize, babylon_graph::stable_element::StableIdentityError> {
+fn game_graph_state(input: EconomicCatalogInput) -> Result<usize, StableIdentityError> {
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
     let catalog = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
         .expect("the game captures");
@@ -347,29 +345,39 @@ fn game_graph_state(
         .map(|state| state.canonical_bytes().len())
 }
 
-/// Today the class game captures and hydrates its graph, but no campaign can found it: with the class
-/// layer the twelve-trade country's stable graph state is larger than a foundation may store, so
-/// `create_foundation` refuses it. The game without the layer fits. This test records the refusal; it
-/// fails when the class game's graph fits, and the class reading of the game can then be run
-/// (`the_game_reads_its_relations_into_the_class_hypergraph`).
+/// The class game founds: its stable graph state, larger than the game's without the layer, fits a
+/// foundation's graph and complete bounds, raised to 128 MiB by the ceremony of 2026-12-11. The
+/// three-period reading of the game is `the_game_reads_its_relations_into_the_class_hypergraph`.
 #[test]
-fn the_class_game_s_graph_is_larger_than_a_foundation_may_store() {
-    use babylon_graph::stable_element::StableIdentityError;
+fn the_class_game_founds() {
+    use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
     let limit = stable_state::MAX_STABLE_GRAPH_STATE_BYTES;
+    assert_eq!(limit, 134_217_728);
     let game =
         game_graph_state(preset::national_game_catalog_input()).expect("the game's graph encodes");
-    assert!(game <= limit);
-    let classes =
-        game_graph_state(preset::national_class_game_catalog_input().expect("the class game"));
-    let Err(StableIdentityError::ByteLimit {
-        field: "stable graph state",
-        actual,
-        maximum,
-    }) = classes
-    else {
-        panic!("the class game's graph now encodes: {classes:?}");
-    };
-    assert_eq!(maximum, limit);
-    assert!(actual > limit);
-    println!("class game: stable graph state {actual} bytes of {limit}; the game's is {game}");
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
+    let foundation = CapturedEconomicCatalog::capture_national_campaign(
+        preset::national_class_game_catalog_input().expect("the class game"),
+        campaign,
+    )
+    .expect("the class game captures")
+    .create_foundation(
+        ReplaySessionId::try_from("class/game-founds").expect("stable campaign"),
+        ReplaySeed::new(319),
+    )
+    .expect("the class game founds");
+    let graph = foundation.graph_foundation();
+    let classes = graph.stable_graph_bytes().len();
+    let complete = foundation
+        .canonical_len()
+        .expect("the foundation has a length");
+    println!(
+        "class game: stable graph state {classes} bytes of {limit}; the game's is {game}; \
+         graph foundation {} bytes; complete foundation {complete} bytes",
+        graph.canonical_bytes().len()
+    );
+    // The layer more than doubles the graph; both still fit their 128 MiB bounds.
+    assert!(game < 67_108_864 && classes > 67_108_864);
+    assert!(classes <= limit);
+    assert!(graph.canonical_bytes().len() <= 134_217_728);
 }

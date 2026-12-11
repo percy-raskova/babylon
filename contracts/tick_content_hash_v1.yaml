@@ -72,7 +72,7 @@ bounds:
   stable_graph_attribute_rows: 524288
   stable_graph_hyperedge_members: 65534
   stable_graph_fact_units: 1048576
-  stable_graph_bytes: 67108864
+  stable_graph_bytes: 134217728 # Raised from 67108864 by the ceremony of 2026-12-11.
   ordered_action_items: 4096
   ordered_action_batch_bytes: 9302326
   prepared_rows: 65536

@@ -9,8 +9,8 @@ use super::god_mode::GodMode;
 use super::intent::Navigate;
 use super::reducer::{self, NavigationRefusals, NavigationSet};
 use super::state::{
-    Comparing, Launch, MapRail, OrganizerInspector, Overlay, Perspective, Popover, ProductionRail,
-    Screen, TitleMenu, Workspace, WorldLive,
+    ClassesRail, Comparing, Launch, MapRail, OrganizerInspector, Overlay, Perspective, Popover,
+    ProductionRail, Screen, TitleMenu, Workspace, WorldLive,
 };
 use crate::observer_io::ObserverSet;
 
@@ -37,6 +37,7 @@ impl Plugin for NavigationPlugin {
             .add_sub_state::<MapRail>()
             .add_sub_state::<ProductionRail>()
             .add_sub_state::<OrganizerInspector>()
+            .add_sub_state::<ClassesRail>()
             .add_computed_state::<WorldLive>()
             .add_computed_state::<Comparing>()
             .add_message::<Navigate>()

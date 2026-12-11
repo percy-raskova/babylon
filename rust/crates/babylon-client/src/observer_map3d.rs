@@ -7,7 +7,7 @@ use babylon_kernel::geography::CountyGeoid;
 use bevy::asset::RenderAssetUsages;
 use bevy::camera::Viewport;
 use bevy::ecs::system::SystemParam;
-use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll, MouseScrollUnit};
+use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::mesh::PrimitiveTopology;
 use bevy::picking::pointer::PointerButton;
 use bevy::prelude::*;
@@ -24,6 +24,7 @@ use crate::observer_focus::ObserverKeyboardClaim;
 use crate::observer_io::ObserverSet;
 use crate::observer_theme as theme;
 use crate::observer_ui::{grouped, ObserverFrame, ObserverUiState, ObserverViewport};
+use crate::orbit::{self, OrbitRig, PointerDrag, PointerGesture};
 use crate::organizer::{OrganizerInspector, OrganizerOverlay};
 
 #[path = "money_map.rs"]
@@ -47,6 +48,9 @@ pub(crate) mod symbols;
 use symbols::MapLabelExclusions;
 
 const MAP_LAYER: usize = 2;
+/// The render layer of the class hypergraph's scene. The production view draws on layer 1,
+/// the map on layer 2 and the interface on layer 31.
+pub(crate) const CLASSES_LAYER: usize = 3;
 const METRES_TO_SCENE: f32 = 0.001;
 const BASE_HEIGHT: f32 = 3.0;
 const DATA_HEIGHT: f32 = 125.0;
@@ -77,10 +81,7 @@ struct MapGeometry {
 /// keeps reduced-motion mode free of incidental movement.
 #[derive(Resource, Clone, PartialEq)]
 pub(crate) struct MapOrbit {
-    target: Vec3,
-    yaw: f32,
-    pitch: f32,
-    distance: f32,
+    rig: OrbitRig,
     fitted_distance: f32,
     organizer_extent: Option<Vec2>,
 }
@@ -95,22 +96,19 @@ impl MapOrbit {
     fn new(span: f32) -> Self {
         let distance = span * 1.7;
         Self {
-            target: Vec3::new(0.0, DATA_HEIGHT * 0.25, 0.0),
-            yaw: -0.2,
-            pitch: 0.88,
-            distance,
+            rig: OrbitRig::new(
+                Vec3::new(0.0, DATA_HEIGHT * 0.25, 0.0),
+                -0.2,
+                0.88,
+                distance,
+            ),
             fitted_distance: distance,
             organizer_extent: None,
         }
     }
 
     fn transform(&self) -> Transform {
-        let offset = Vec3::new(
-            self.yaw.sin() * self.pitch.cos(),
-            self.pitch.sin(),
-            self.yaw.cos() * self.pitch.cos(),
-        ) * self.distance;
-        Transform::from_translation(self.target + offset).looking_at(self.target, Vec3::Y)
+        self.rig.transform()
     }
 }
 
@@ -651,7 +649,7 @@ fn navigate(
             if let (Some(atlas), Some(scope)) = (input.atlas.as_ref(), input.scope.as_ref()) {
                 if let Some((target, extent, _)) = wayne_focus(atlas, scope, &geometry) {
                     *orbit = MapOrbit::new(extent.max_element());
-                    orbit.target = target;
+                    orbit.rig.target = target;
                     orbit.organizer_extent = Some(extent);
                 }
             }
@@ -664,46 +662,31 @@ fn navigate(
     }
     let min_distance = orbit.fitted_distance * 0.08;
     let max_distance = orbit.fitted_distance * 3.0;
-    let bounded_distance = orbit.distance.clamp(min_distance, max_distance);
-    let bounded_target = Vec3::new(
-        orbit.target.x.clamp(-geometry.extent.x, geometry.extent.x),
-        orbit.target.y,
-        orbit.target.z.clamp(-geometry.extent.y, geometry.extent.y),
-    );
-    if orbit.distance.ne(&bounded_distance) {
-        orbit.distance = bounded_distance;
+    let mut bounded = orbit.rig;
+    bounded.clamp_distance(min_distance, max_distance);
+    bounded.clamp_target(geometry.extent);
+    // A write marks the resource changed, so each bound is written only when it moves.
+    if orbit.rig.distance.ne(&bounded.distance) {
+        orbit.rig.distance = bounded.distance;
     }
-    if orbit.target != bounded_target {
-        orbit.target = bounded_target;
+    if orbit.rig.target != bounded.target {
+        orbit.rig.target = bounded.target;
     }
 }
 
 fn pointer_orbit(input: &NavigationInput, drag: &OrganizerDrag, orbit: &mut ResMut<MapOrbit>) {
-    if input.mouse.pressed(MouseButton::Right)
-        && (input.position.workspace() != Some(Workspace::Organizer) || drag.orbit)
-        && input.motion.delta != Vec2::ZERO
-    {
-        orbit.yaw -= input.motion.delta.x * 0.004;
-        orbit.pitch = (orbit.pitch + input.motion.delta.y * 0.004).clamp(0.25, 1.45);
-    }
-    if input.mouse.pressed(MouseButton::Middle)
-        && (input.position.workspace() != Some(Workspace::Organizer) || drag.pan)
-        && input.motion.delta != Vec2::ZERO
-    {
-        let right = Vec3::new(orbit.yaw.cos(), 0.0, -orbit.yaw.sin());
-        let north = Vec3::new(-orbit.yaw.sin(), 0.0, -orbit.yaw.cos());
-        let movement = (right * -input.motion.delta.x + north * input.motion.delta.y)
-            * orbit.distance
-            * 0.0008;
-        orbit.target += movement;
-    }
-    if input.scroll.delta.y != 0.0 {
-        let unit = if input.scroll.unit == MouseScrollUnit::Line {
-            0.12
-        } else {
-            0.002
-        };
-        orbit.distance *= (-input.scroll.delta.y * unit).exp();
+    let organizer = input.position.workspace() == Some(Workspace::Organizer);
+    let next = orbit.rig.with_pointer(PointerGesture {
+        drag: PointerDrag {
+            turns: input.mouse.pressed(MouseButton::Right) && (!organizer || drag.orbit),
+            pans: input.mouse.pressed(MouseButton::Middle) && (!organizer || drag.pan),
+        },
+        motion: input.motion.delta,
+        wheel: orbit::wheel_zoom(&input.scroll),
+    });
+    // A write marks the resource changed, so the rig is written only when it moves.
+    if orbit.rig != next {
+        orbit.rig = next;
     }
 }
 
@@ -713,37 +696,10 @@ fn keyboard_orbit(
     geometry: &MapGeometry,
     orbit: &mut MapOrbit,
 ) {
-    let yaw_key = if keys.pressed(KeyCode::KeyD) {
-        1.0
-    } else {
-        0.0
-    } - if keys.pressed(KeyCode::KeyA) {
-        1.0
-    } else {
-        0.0
-    };
-    let pitch_key = if keys.pressed(KeyCode::KeyW) {
-        1.0
-    } else {
-        0.0
-    } - if keys.pressed(KeyCode::KeyS) {
-        1.0
-    } else {
-        0.0
-    };
-    if yaw_key != 0.0 || pitch_key != 0.0 {
-        orbit.yaw += yaw_key * dt;
-        orbit.pitch = (orbit.pitch + pitch_key * dt).clamp(0.25, 1.45);
-    }
     if keys.just_pressed(KeyCode::Home) {
         *orbit = MapOrbit::new(geometry.extent.max_element());
     }
-    if keys.pressed(KeyCode::Equal) {
-        orbit.distance *= (-dt).exp();
-    }
-    if keys.pressed(KeyCode::Minus) {
-        orbit.distance *= dt.exp();
-    }
+    orbit.rig = orbit.rig.with_keys(keys, dt);
 }
 
 fn wayne_focus(
@@ -792,8 +748,8 @@ fn frame_organizer_counties(
     let Some(bounds) = bounds else { return };
     let margin = if event.0.len() == 1 { 4.0 } else { 1.5 };
     let extent = bounds.size() * METRES_TO_SCENE * margin;
-    orbit.target = scene_point(bounds.center(), geometry.origin, 0.0);
-    orbit.distance = orbit.fitted_distance;
+    orbit.rig.target = scene_point(bounds.center(), geometry.origin, 0.0);
+    orbit.rig.distance = orbit.fitted_distance;
     orbit.organizer_extent = Some(extent);
 }
 
@@ -836,9 +792,9 @@ fn sync_camera(
             if let Some((target, extent, index)) = wayne_focus(atlas, scope, &geometry) {
                 *saved = Some(orbit.clone());
                 orbit.organizer_extent = Some(extent);
-                orbit.target = target;
-                orbit.distance = extent.max_element() * 1.7;
-                orbit.fitted_distance = orbit.distance;
+                orbit.rig.target = target;
+                orbit.rig.distance = extent.max_element() * 1.7;
+                orbit.fitted_distance = orbit.rig.distance;
                 if let Some(selected) = selected.as_deref_mut() {
                     selected.0 = Some(index);
                 }
@@ -852,9 +808,12 @@ fn sync_camera(
     let Ok((mut camera, mut transform, mut projection)) = cameras.single_mut() else {
         return;
     };
-    // Only the production view has another camera: the comparison page shows the world
-    // around its panel.
-    let active = scene != Workspace::Production;
+    // The production view and the class hypergraph have scenes of their own. The comparison
+    // page shows the world around its panel.
+    let active = match scene {
+        Workspace::Map | Workspace::Organizer => true,
+        Workspace::Production | Workspace::Classes => false,
+    };
     if camera.is_active != active {
         camera.is_active = active;
     }
@@ -938,6 +897,7 @@ mod tests {
     use bevy::asset::AssetPlugin;
     use bevy::ecs::system::RunSystemOnce;
     use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
+    use bevy::input::mouse::MouseScrollUnit;
     use bevy::input::{ButtonState, InputPlugin};
     use bevy::input_focus::tab_navigation::TabGroup;
     use bevy::input_focus::InputFocus;
@@ -1017,7 +977,7 @@ mod tests {
             KeyCode::Minus,
         ] {
             let (mut app, window, reading) = focused_navigation_app();
-            app.world_mut().resource_mut::<MapOrbit>().yaw = 0.4;
+            app.world_mut().resource_mut::<MapOrbit>().rig.yaw = 0.4;
             let before = app.world().resource::<MapOrbit>().transform();
             queue_camera_key(&mut app, window, key, ButtonState::Pressed);
             app.update();
@@ -1047,7 +1007,7 @@ mod tests {
         let (mut app, window, reading) = focused_navigation_app();
         app.world_mut().trigger(ObserverFocusWorld);
         app.update();
-        app.world_mut().resource_mut::<MapOrbit>().yaw = 0.4;
+        app.world_mut().resource_mut::<MapOrbit>().rig.yaw = 0.4;
         let before = app.world().resource::<MapOrbit>().transform();
         for key in [KeyCode::Tab, KeyCode::Home, KeyCode::KeyD] {
             queue_camera_key(&mut app, window, key, ButtonState::Pressed);
@@ -1577,7 +1537,7 @@ mod tests {
     fn open_drawers_block_raw_orbit_and_wheel_until_closed() {
         let mut app = orbit_app();
         let original = app.world().resource::<MapOrbit>().transform();
-        let distance = app.world().resource::<MapOrbit>().distance.to_bits();
+        let distance = app.world().resource::<MapOrbit>().rig.distance.to_bits();
         for drawer in [PopoverKind::TimeControls, PopoverKind::LensPicker] {
             support::put_at_keeping_place(
                 &mut app,
@@ -1586,7 +1546,7 @@ mod tests {
             app.update();
             assert_eq!(app.world().resource::<MapOrbit>().transform(), original);
             assert_eq!(
-                app.world().resource::<MapOrbit>().distance.to_bits(),
+                app.world().resource::<MapOrbit>().rig.distance.to_bits(),
                 distance
             );
         }
@@ -1594,7 +1554,7 @@ mod tests {
         app.update();
         assert_ne!(app.world().resource::<MapOrbit>().transform(), original);
         assert_ne!(
-            app.world().resource::<MapOrbit>().distance.to_bits(),
+            app.world().resource::<MapOrbit>().rig.distance.to_bits(),
             distance
         );
     }

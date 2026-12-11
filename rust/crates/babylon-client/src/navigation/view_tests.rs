@@ -9,8 +9,8 @@ use super::place::Place;
 use super::plugin::NavigationPlugin;
 use super::snapshot::NavigationSnapshot as At;
 use super::state::{
-    Comparing, Launch, MapRail, OrganizerInspector, Overlay, Popover, ProductionRail, Screen,
-    TitleMenu, Workspace, WorldLive,
+    ClassesRail, Comparing, Launch, MapRail, OrganizerInspector, Overlay, Popover, ProductionRail,
+    Screen, TitleMenu, Workspace, WorldLive,
 };
 use super::support;
 use super::view::Navigation;
@@ -141,6 +141,11 @@ fn a_sub_state_exists_only_under_its_parent_value() {
             world.contains_resource::<State<OrganizerInspector>>(),
             target.workspace() == Some(Workspace::Organizer),
             "OrganizerInspector at {target:?}"
+        );
+        assert_eq!(
+            world.contains_resource::<State<ClassesRail>>(),
+            target.workspace() == Some(Workspace::Classes),
+            "ClassesRail at {target:?}"
         );
     }
 }

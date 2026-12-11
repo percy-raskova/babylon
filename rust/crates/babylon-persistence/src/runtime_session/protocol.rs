@@ -92,6 +92,10 @@ pub enum RuntimeSessionPreset {
     NationalWorld,
     #[serde(rename = "national-economy")]
     NationalEconomy,
+    /// The national game with the class hypergraph of ADR342 switched on. An experiment: its
+    /// foundation is refused until the class layer fits the stable graph state's byte limit.
+    #[serde(rename = "national-world-classes")]
+    NationalWorldClasses,
     #[serde(rename = "organize-in-wayne")]
     OrganizeInWayne,
     Standard,
@@ -120,7 +124,9 @@ pub enum RuntimeSessionPreset {
 impl RuntimeSessionPreset {
     pub(super) const fn delivery(self) -> Option<MichiganDeliveryPreset> {
         Some(match self {
-            Self::NationalWorld | Self::NationalEconomy => return None,
+            Self::NationalWorld | Self::NationalEconomy | Self::NationalWorldClasses => {
+                return None
+            }
             Self::OrganizeInWayne => MichiganDeliveryPreset::OrganizeInWayne,
             Self::Standard => MichiganDeliveryPreset::Standard,
             Self::Delayed => MichiganDeliveryPreset::Delayed,
@@ -342,6 +348,10 @@ mod selection_tests {
         for (name, preset) in [
             ("national-world", RuntimeSessionPreset::NationalWorld),
             ("national-economy", RuntimeSessionPreset::NationalEconomy),
+            (
+                "national-world-classes",
+                RuntimeSessionPreset::NationalWorldClasses,
+            ),
         ] {
             let wire = serde_json::json!(name);
             assert_eq!(
@@ -370,6 +380,8 @@ mod selection_tests {
             "national_world",
             "national-world ",
             "national_economy",
+            "national-world-class",
+            "national_world_classes",
         ] {
             assert!(
                 serde_json::from_value::<RuntimeSessionPreset>(serde_json::json!(selection))

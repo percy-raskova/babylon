@@ -7,8 +7,8 @@ use super::god_mode::GodMode;
 use super::place::Place;
 use super::snapshot::NavigationSnapshot;
 use super::state::{
-    Comparing, Launch, MapRail, OrganizerInspector, Overlay, Perspective, Popover, ProductionRail,
-    Screen, TitleMenu, Workspace, WorldLive,
+    ClassesRail, Comparing, Launch, MapRail, OrganizerInspector, Overlay, Perspective, Popover,
+    ProductionRail, Screen, TitleMenu, Workspace, WorldLive,
 };
 
 /// A system parameter that answers where the player is. It cannot change the position.
@@ -27,6 +27,7 @@ pub struct Navigation<'w> {
     map_rail: Option<Res<'w, State<MapRail>>>,
     production_rail: Option<Res<'w, State<ProductionRail>>>,
     organizer_inspector: Option<Res<'w, State<OrganizerInspector>>>,
+    classes_rail: Option<Res<'w, State<ClassesRail>>>,
     world_live: Option<Res<'w, State<WorldLive>>>,
     comparing: Option<Res<'w, State<Comparing>>>,
     perspective: Res<'w, State<Perspective>>,
@@ -84,6 +85,7 @@ impl Navigation<'_> {
             self.map_rail(),
             self.production_rail(),
             self.organizer_inspector(),
+            self.classes_rail(),
         )
     }
 
@@ -121,6 +123,12 @@ impl Navigation<'_> {
     #[must_use]
     pub fn organizer_inspector(&self) -> Option<OrganizerInspector> {
         self.organizer_inspector.as_ref().map(|state| *state.get())
+    }
+
+    /// The rail of the class hypergraph; `None` outside it.
+    #[must_use]
+    pub fn classes_rail(&self) -> Option<ClassesRail> {
+        self.classes_rail.as_ref().map(|state| *state.get())
     }
 
     /// The inspector open in the organizer's workspace; closed outside that workspace.
@@ -179,8 +187,8 @@ impl Navigation<'_> {
 
     /// Whether the position moved since the asking system last ran, and on its first run.
     ///
-    /// True when any of the ten state resources this view holds (the screen, the title page,
-    /// the launch mode, the overlay, the popover, the workspace, its three rails and the view
+    /// True when any of the eleven state resources this view holds (the screen, the title page,
+    /// the launch mode, the overlay, the popover, the workspace, its four rails and the view
     /// of the campaign) changed to
     /// the asking system. The computed
     /// states follow those five, so they add nothing. A refused intent, an accepted intent that
@@ -197,6 +205,7 @@ impl Navigation<'_> {
             || state_moved(self.map_rail.as_ref())
             || state_moved(self.production_rail.as_ref())
             || state_moved(self.organizer_inspector.as_ref())
+            || state_moved(self.classes_rail.as_ref())
             || self.perspective.is_changed()
     }
 

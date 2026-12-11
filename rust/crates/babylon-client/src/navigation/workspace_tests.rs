@@ -8,7 +8,9 @@ use super::intent::Navigate;
 use super::place::Place;
 use super::reducer::NavigationSet;
 use super::snapshot::NavigationSnapshot as At;
-use super::state::{Launch, MapRail, OrganizerInspector, ProductionRail, TitleMenu, Workspace};
+use super::state::{
+    ClassesRail, Launch, MapRail, OrganizerInspector, ProductionRail, TitleMenu, Workspace,
+};
 use super::support;
 use super::view::Navigation;
 use crate::observer::ObserverSession;
@@ -82,6 +84,26 @@ fn a_place_holds_one_rail_and_the_position_answers_only_for_its_workspace() {
     );
     assert_eq!(At::title_home().place(), None);
     assert_eq!(At::title_home().workspace(), None);
+}
+
+#[test]
+fn the_classes_workspace_is_a_place_with_a_rail_that_holds_only_history() {
+    assert_eq!(Place::CLASSES, Place::Classes(ClassesRail::Closed));
+    assert_eq!(Place::CLASSES.workspace(), Workspace::Classes);
+    assert_eq!(Place::entering(Workspace::Classes), Place::CLASSES);
+    let classes = At::in_game_at(Place::Classes(ClassesRail::History));
+    assert_eq!(classes.workspace(), Some(Workspace::Classes));
+    assert_eq!(classes.classes_rail(), Some(ClassesRail::History));
+    assert_eq!(classes.map_rail(), None);
+    assert_eq!(classes.production_rail(), None);
+    assert_eq!(classes.organizer_inspector(), None);
+    assert_eq!(At::in_game().classes_rail(), None);
+    // The dossier and the readings belong to other workspaces.
+    assert!(!Place::CLASSES.shows_dossier());
+    assert!(!Place::CLASSES.shows_readings());
+    // An organizer campaign and an observer campaign both open elsewhere.
+    assert_ne!(Workspace::opening(true), Workspace::Classes);
+    assert_ne!(Workspace::opening(false), Workspace::Classes);
 }
 
 #[test]
@@ -219,6 +241,7 @@ fn the_view_and_the_snapshot_agree_at_each_place() {
                     at.map_rail(),
                     at.production_rail(),
                     at.organizer_inspector(),
+                    at.classes_rail(),
                     at.snapshot(),
                 )
             })
@@ -232,6 +255,7 @@ fn the_view_and_the_snapshot_agree_at_each_place() {
                 expected.map_rail(),
                 expected.production_rail(),
                 expected.organizer_inspector(),
+                expected.classes_rail(),
                 expected,
             )
         );

@@ -400,7 +400,10 @@ def test_two_anonymous_pipes_connect_children_without_parent_forwarding(
             os.fstat(fd)
 
 
-@pytest.mark.parametrize("preset", [None, "national-world", "national-economy", "delayed"])
+@pytest.mark.parametrize(
+    "preset",
+    [None, "national-world", "national-world-classes", "national-economy", "delayed"],
+)
 def test_local_auto_publication_uses_separate_credentials_and_reaps_its_child(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, preset: str | None
 ) -> None:
@@ -455,7 +458,7 @@ def test_local_auto_publication_uses_separate_credentials_and_reaps_its_child(
         str(CAMPAIGN) if preset is None else None
     )
     assert worker.options["env"].get("BABYLON_NEW_CAMPAIGN") == (
-        str(CAMPAIGN) if preset in {"national-world", "national-economy"} else None
+        str(CAMPAIGN) if preset in launcher.HOUSEHOLD_LOCATIONS else None
     )
     assert "BABYLON_NEW_CAMPAIGN" not in runtime.options["env"]
     assert "BABYLON_NEW_CAMPAIGN" not in client.options["env"]
@@ -1081,6 +1084,7 @@ def _smoke_transcript_children(
         "statewide-maintenance-both",
         "organize-in-wayne",
         "national-world",
+        "national-world-classes",
         "national-economy",
     ],
 )
@@ -1208,7 +1212,7 @@ def _national_snapshot_report(preset: str = "national-world") -> dict[str, objec
     }
 
 
-@pytest.mark.parametrize("preset", ["national-world", "national-economy"])
+@pytest.mark.parametrize("preset", ["national-world", "national-world-classes", "national-economy"])
 def test_national_smoke_requires_the_authenticated_economic_snapshot(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,

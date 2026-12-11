@@ -168,6 +168,7 @@ STATUS_STDERR_LINES = 20
 HOUSEHOLD_LOCATIONS: Final[Mapping[str, tuple[int, bool]]] = {
     "national-economy": (3144, True),
     "national-world": (187, False),
+    "national-world-classes": (187, False),
 }
 
 
@@ -222,6 +223,7 @@ class NewCampaignTarget:
         "statewide-maintenance-both",
         "organize-in-wayne",
         "national-world",
+        "national-world-classes",
         "national-economy",
     ]
 
@@ -240,6 +242,8 @@ def _new_target(campaign: UUID, preset: str | None) -> NewCampaignTarget:
         return NewCampaignTarget(campaign, "national-economy")
     if preset == "national-world":
         return NewCampaignTarget(campaign, "national-world")
+    if preset == "national-world-classes":
+        return NewCampaignTarget(campaign, "national-world-classes")
     if preset == "delayed":
         return NewCampaignTarget(campaign, "delayed")
     if preset == "shared-freight-ample":
@@ -508,7 +512,7 @@ def _start_projections(
     }
     if isinstance(target, OpenCampaignTarget):
         environment["BABYLON_REOPEN_CAMPAIGN"] = str(target.campaign)
-    elif target.preset in {"national-world", "national-economy"}:
+    elif target.preset in HOUSEHOLD_LOCATIONS:
         environment["BABYLON_NEW_CAMPAIGN"] = str(target.campaign)
     try:
         return subprocess.Popen(
@@ -1082,6 +1086,7 @@ def main(argv: list[str] | None = None) -> int:
             "statewide-maintenance-both",
             "organize-in-wayne",
             "national-world",
+            "national-world-classes",
             "national-economy",
         ),
         help="choose a new world's material preset; requires New rather than Open",

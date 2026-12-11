@@ -6,6 +6,9 @@
 #[path = "observer_material_live/causal_events.rs"]
 mod causal_events;
 
+#[path = "observer_material_live/class_graph.rs"]
+mod class_graph;
+
 #[path = "observer_material_live/inspection_copy.rs"]
 mod inspection_copy;
 

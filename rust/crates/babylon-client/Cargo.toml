@@ -30,6 +30,8 @@ dynamic_linking = ["bevy/dynamic_linking"]
 
 [dependencies]
 bevy = { workspace = true }
+# The 3D force layout of a hypergraph view (`class_layout`).
+bevy_rapier3d = { workspace = true }
 babylon-circuit-worlds = { path = "../babylon-circuit-worlds" }
 babylon-kernel = { path = "../babylon-kernel" }
 babylon-material-circuit = { path = "../babylon-material-circuit" }

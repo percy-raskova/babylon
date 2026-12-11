@@ -36,3 +36,17 @@ pub const READINESS_BANDS: [Color; 5] = [
 pub const COUNTY_FOCUS_OUTLINE: Color = Color::srgb_u8(239, 191, 91);
 /// Shade laid over the interface behind a guided step.
 pub const SHADE: Color = Color::srgba(0.0, 0.0, 0.0, 0.30);
+/// The six classes of the class hypergraph, each always paired with its name in a label.
+/// The hue names the class and encodes no measurement. No class takes a hue near the gold
+/// of the owners: the labour aristocracy is rose, not ochre.
+pub const CLASS_PROLETARIAT: Color = Color::srgb_u8(226, 74, 61);
+pub const CLASS_LABOUR_ARISTOCRACY: Color = Color::srgb_u8(222, 112, 170);
+pub const CLASS_LABOUR_RESERVE: Color = Color::srgb_u8(104, 152, 196);
+pub const CLASS_LUMPEN: Color = Color::srgb_u8(158, 124, 208);
+pub const CLASS_OWNERSHIP: Color = Color::srgb_u8(86, 190, 160);
+pub const CLASS_PUBLIC_REVENUE: Color = Color::srgb_u8(196, 204, 212);
+/// The owners of the class hypergraph: the gold of a claim on a company.
+pub const CLASS_OWNER: Color = YELLOW;
+/// The workforce groups of the class hypergraph: a neutral mid-tone, which keeps its edge
+/// inside a translucent class hull where paper white washes out.
+pub const CLASS_WORKFORCE_GROUP: Color = Color::srgb_u8(150, 144, 130);

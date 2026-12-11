@@ -869,6 +869,47 @@ mod tests {
             }
         }
     }
+    /// ADR342: the class game's input is the game's with the `[class_hypergraph]` table after its last table, and
+    /// nothing else: every other source, the trades and the game's end are the game's. Only it asks for the
+    /// class hypergraph, so the game's captured bytes stay as `the_national_game_captures_todays_bytes` pins them.
+    #[test]
+    fn the_class_game_is_the_game_with_the_class_table() {
+        let kind = SourceArtifactKind::NationalGamePolicy;
+        let game = super::super::preset::national_game_catalog_input();
+        let defines = source(&game, kind).expect("the game's defines");
+        let shipped = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
+        assert!(!shipped.class_hypergraph);
+        let classes = super::super::preset::national_class_game_catalog_input()
+            .expect("the class game's input");
+        let with = source(&classes, kind).expect("the class game's defines");
+        let mut by_hand = defines.to_vec();
+        by_hand.extend_from_slice(b"\n[class_hypergraph]\nenabled = true\n");
+        assert_eq!(with, by_hand);
+        let policy = NationalGamePolicy::from_captured_bytes(with).expect("the class game parses");
+        assert!(policy.class_hypergraph);
+        assert_eq!(
+            NationalGamePolicy {
+                class_hypergraph: false,
+                source_digest: shipped.source_digest,
+                ..policy
+            },
+            shipped,
+            "the table changes nothing else of the policy"
+        );
+        assert_eq!(classes.duration, game.duration);
+        assert_eq!(classes.preset_id, game.preset_id);
+        assert_eq!(classes.sources.len(), game.sources.len());
+        for (shipped, class) in game.sources.iter().zip(&classes.sources) {
+            match shipped.kind() {
+                // The class hypergraph's types and fields are declared only with the setting on.
+                SourceArtifactKind::NationalGamePolicy | SourceArtifactKind::GraphDeclarations => {
+                    assert_ne!(shipped, class, "{:?}", shipped.kind());
+                }
+                _ => assert_eq!(shipped, class, "{:?}", shipped.kind()),
+            }
+        }
+        assert_eq!(compiler_for(&classes), Ok("national-world-v13"));
+    }
     /// PER-371: the pay fight's weighings (ADR323, PF5 and PF7) are an experiment switch of `[economy_adjustment]`.
     /// The Director ruled (2026-12-08) that a strike in the Wayne campaign can win a raise, so the shipped game
     /// writes `pay_fight_weighings = true` and weighs; the shipped ten-trade world, which stored games open as,

@@ -108,6 +108,8 @@ pub enum ObserverEconomyError {
     SiteAbsent,
     SourceChanged,
     CompanyPortfoliosNotCaptured,
+    /// The campaign's opening seeded no class hypergraph (ADR342), so no period stores one.
+    ClassHypergraphNotCaptured,
     CompanyDecisionAbsent,
     HouseholdAbsent,
     RecordedLabor(RecordedLaborError),

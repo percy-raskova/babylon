@@ -715,7 +715,7 @@ mod tests {
         app.world_mut().spawn((Window::default(), PrimaryWindow));
         app.world_mut().spawn(projection_fixture::map_camera());
         support::put_at(&mut app, position);
-        let before = app.world().resource::<MapOrbit>().distance;
+        let before = app.world().resource::<MapOrbit>().rig.distance;
         for _ in 0..3 {
             app.update();
         }
@@ -744,7 +744,7 @@ mod tests {
             .iter(world)
             .filter(|visibility| **visibility == Visibility::Visible)
             .count();
-        let framed = world.resource::<MapOrbit>().distance.to_bits() != before.to_bits();
+        let framed = world.resource::<MapOrbit>().rig.distance.to_bits() != before.to_bits();
         (legend, framed, shown)
     }
 

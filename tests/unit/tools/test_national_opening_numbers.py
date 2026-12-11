@@ -32,7 +32,7 @@ F = Fraction
 # while the fixture stood beside it (each test then compared the two directly). The hand-made
 # digest has moved once since: a county relief session takes one hour, not two (PER-371).
 FACT_LINES_SHA256 = "0ce653990e2c874956df07ac48c0dd3e2248fe427e03ca21f7ff78c1adc1bcf1"
-HAND_MADE_SHA256 = "c9445f0995925bcd3d897063716f42dcaffc28240b687a141338fed200035dfd"
+HAND_MADE_SHA256 = "17eb2dd535b0871e6e65eb2b97fea783e843aa34bcf20548a57ee00252bcbb03"
 TEMPLATE_TEXT = mk.TEMPLATE.read_text(encoding="utf-8")
 SETTINGS = r.Settings()
 

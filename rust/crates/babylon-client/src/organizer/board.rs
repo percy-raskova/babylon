@@ -244,6 +244,7 @@ fn dossier(root: &mut ChildSpawnerCommands) {
                     ("Relationships", OrganizerInspector::Relationships),
                     ("Practice history", OrganizerInspector::Receipts),
                     (super::events::TITLE, OrganizerInspector::Events),
+                    (super::doctrine::TITLE, OrganizerInspector::Doctrine),
                     ("Personal notes", OrganizerInspector::Notes),
                 ] {
                     ui::button(links, label, OrganizerAction::Inspect(dest));

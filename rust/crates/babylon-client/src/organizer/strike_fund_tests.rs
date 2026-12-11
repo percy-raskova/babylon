@@ -287,3 +287,7 @@ fn each_ask_states_the_readiness_it_needs_against_the_site_after_the_fade() {
         assert_lines(&card(&app, steps), &[line]);
     }
 }
+
+/// The doctrine reading's tests, here for the reason this module sits where it does.
+#[path = "doctrine_tests.rs"]
+mod doctrine_tests;

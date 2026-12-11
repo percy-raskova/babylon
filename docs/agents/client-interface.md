@@ -280,7 +280,7 @@ Screen                          replaces OpeningStage and splash_visible
       ├─ Production
       │  └─ ProductionRail      Closed · Readings · History; built at stage 3
       └─ Organizer
-         └─ OrganizerInspector  Closed · the seventeen readings · History; built at stage 3
+         └─ OrganizerInspector  Closed · the eighteen readings · History; built at stage 3
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
 ```
 
@@ -373,6 +373,15 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   It answers "What did we lose, for how long?": who was taken, from which period, the periods
   left, the release, and each member's cold contacts with the period they open again. It gives
   no sign of whom City PD watches. Its word in the control protocol is `"Detention"`.
+- **The doctrine and State trees** (PER-403) are the reading `OrganizerInspector::Doctrine`.
+  The board's "Doctrine and the State" button opens it at the live period. It answers "Which
+  line do we declare, and what can the police do to us now, as far as we know?". It draws the
+  practice contract's doctrine catalog: four trunks of three nodes, each with what it requires,
+  excludes, costs and grants. The engine keeps no doctrine holding yet, so every node is not
+  held and the page has no act to declare one. It lists the six nodes of the State's tree in
+  line order and names a node only when the organizer view says City PD has used it on the
+  organization. The client receives no holding of the State, so the full view keeps that rule
+  and says so (UI-09). Its word in the control protocol is `"Doctrine"`.
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose

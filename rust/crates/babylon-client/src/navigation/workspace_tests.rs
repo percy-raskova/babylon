@@ -322,10 +322,11 @@ fn show_opens_the_meeting_as_a_reading_and_closes_it() {
 }
 
 #[test]
-fn show_opens_the_strike_fund_and_the_detention_notice_as_readings_and_closes_them() {
+fn show_opens_the_strike_fund_the_detention_notice_and_the_trees_as_readings_and_closes_them() {
     for reading in [
         OrganizerInspector::StrikeFund,
         OrganizerInspector::Detention,
+        OrganizerInspector::Doctrine,
     ] {
         let place = Place::Organizer(reading);
         let mut app = support::navigation_app();

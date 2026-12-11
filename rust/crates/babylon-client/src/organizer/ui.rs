@@ -2247,7 +2247,7 @@ fn paint_text(scope: &Scope, focus: &InputFocus, paint: &mut Paint) {
         &scope.client,
         scope.position.inspector(),
         &scope.session,
-        scope.position.god_mode(),
+        (scope.position.perspective(), scope.position.god_mode()),
     );
     let note_focused = focus
         .get()
@@ -2373,22 +2373,17 @@ fn button_background(
 
 fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
     for (button, paper, interaction, mut node, mut background, mut border) in &mut *buttons {
-        if matches!(
-            button.0,
-            OrganizerAction::FocusAmount(_)
-                | OrganizerAction::DraftFromReport
-                | OrganizerAction::PreparePartnerOffer
-                | OrganizerAction::Inspect(
-                    OrganizerInspector::Hearing
-                        | OrganizerInspector::Meeting
-                        | OrganizerInspector::ClosingReport
-                        | OrganizerInspector::StrikeFund
-                        | OrganizerInspector::Detention
-                )
-                | OrganizerAction::Choose(OrganizerChoice::InviteToHearing(_))
-                | OrganizerAction::RosterPage(_)
-                | OrganizerAction::ChooseRosterSlot(_)
-        ) {
+        if super::reading_entry::has_own_control(button.0)
+            || matches!(
+                button.0,
+                OrganizerAction::FocusAmount(_)
+                    | OrganizerAction::DraftFromReport
+                    | OrganizerAction::PreparePartnerOffer
+                    | OrganizerAction::Choose(OrganizerChoice::InviteToHearing(_))
+                    | OrganizerAction::RosterPage(_)
+                    | OrganizerAction::ChooseRosterSlot(_)
+            )
+        {
             node.display = if visible(
                 button.0,
                 &scope.client,

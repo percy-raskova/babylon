@@ -49,6 +49,7 @@ pub(crate) enum RenderMode {
     OrganizerClosingReport,
     OrganizerStrikeFund,
     OrganizerDetention,
+    OrganizerDoctrine,
 }
 
 impl RenderMode {
@@ -84,6 +85,7 @@ impl RenderMode {
             Self::OrganizerClosingReport => "organizer-closing-report",
             Self::OrganizerStrikeFund => "organizer-strike-fund",
             Self::OrganizerDetention => "organizer-detention",
+            Self::OrganizerDoctrine => "organizer-doctrine",
             Self::OrganizerFoodRun => "organizer-food-run",
         }
     }
@@ -241,6 +243,7 @@ fn sample_frames(
                     OrganizerInspector::ClosingReport => RenderMode::OrganizerClosingReport,
                     OrganizerInspector::StrikeFund => RenderMode::OrganizerStrikeFund,
                     OrganizerInspector::Detention => RenderMode::OrganizerDetention,
+                    OrganizerInspector::Doctrine => RenderMode::OrganizerDoctrine,
                 },
                 (Workspace::Map, _) => money
                     .as_deref()

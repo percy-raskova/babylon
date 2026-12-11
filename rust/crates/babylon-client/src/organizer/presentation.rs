@@ -15,7 +15,7 @@ use std::fmt::Write as _;
 use super::evidence::EvidenceMode;
 use super::workspace::{DispatchPractice, PeriodDispatch};
 use super::{OrganizerClient, OrganizerInspector};
-use crate::navigation::GodMode;
+use crate::navigation::{GodMode, Perspective};
 use crate::observer::ObserverSession;
 
 const REINFORCE_PURPOSE: &str = "Purpose: Try to contact the workplace partner for future report sharing. This is not household aid.";
@@ -1707,6 +1707,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::ClosingReport => super::closing_report::TITLE,
         OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
         OrganizerInspector::Detention => super::detention::TITLE,
+        OrganizerInspector::Doctrine => super::doctrine::TITLE,
         OrganizerInspector::Practices => "All practices",
         OrganizerInspector::Review => "Review the ruling",
         OrganizerInspector::Notes => "Personal notes",
@@ -1897,7 +1898,7 @@ pub(super) fn inspector_text(
     client: &OrganizerClient,
     open: OrganizerInspector,
     session: &ObserverSession,
-    god_mode: GodMode,
+    (view_shown, god_mode): (Perspective, GodMode),
 ) -> (String, String) {
     let (inspector_title, mut inspector_body) = inspector(client, open, session.viewed_tick);
     if open == OrganizerInspector::Meeting {
@@ -1914,6 +1915,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::Detention {
         inspector_body = super::detention::reading(client, session);
+    }
+    if open == OrganizerInspector::Doctrine {
+        inspector_body = super::doctrine::reading(client, session, view_shown, god_mode);
     }
     if open == OrganizerInspector::Hearing {
         let historical = session.viewed_tick != session.durable_tick;

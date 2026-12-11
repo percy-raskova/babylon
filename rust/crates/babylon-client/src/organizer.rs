@@ -31,6 +31,7 @@ mod scene;
 mod board;
 mod closing_report;
 mod detention;
+mod doctrine;
 pub(crate) mod processing_feedback;
 mod reading_entry;
 pub(crate) mod resource_hud;

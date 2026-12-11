@@ -1,6 +1,6 @@
 //! The board's entries for the readings that open from their own control: whether each control
 //! is shown, and whether its reading has anything to read. The interface module asks here once
-//! for all of them.
+//! for all of them. It also says which readings stay open over a period of the past.
 use super::ui::OrganizerAction;
 use super::{closing_report, detention, strike_fund, OrganizerClient, OrganizerInspector};
 use crate::observer::ObserverSession;
@@ -29,4 +29,21 @@ pub(super) fn has_entry(
         OrganizerInspector::Detention => Some(detention::has_entry(client, session)),
         _ => None,
     }
+}
+
+/// Whether `reading` stays open while the organizer views a period of the past. Every other
+/// reading belongs to the live period.
+pub(super) fn in_history(reading: OrganizerInspector) -> bool {
+    matches!(
+        reading,
+        OrganizerInspector::Evidence
+            | OrganizerInspector::Receipts
+            | OrganizerInspector::Notes
+            | OrganizerInspector::Hearing
+            | OrganizerInspector::CountyLedger
+            | OrganizerInspector::CountyRoster
+            | OrganizerInspector::CountySession
+            | OrganizerInspector::FoodRun
+            | OrganizerInspector::ClosingReport
+    )
 }

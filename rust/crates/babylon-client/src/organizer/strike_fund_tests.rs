@@ -1,9 +1,9 @@
 //! The strike fund's reading (PER-403): the board opens it, it states its question and the
 //! fund's figures, and a figure the view does not carry is named as not known.
-use super::super::{presentation, strike_fund, OrganizerClient, OrganizerInspector};
-use super::{tests, ActionButton, OrganizerAction, TextPart};
+use super::super::{tests, ActionButton, OrganizerAction, TextPart};
 use crate::navigation::support;
 use crate::observer::ObserverSession;
+use crate::organizer::{presentation, strike_fund, OrganizerClient, OrganizerInspector};
 use babylon_persistence::runtime_session::{
     OrganizerChoice, OrganizerStrikeNotice, OrganizerStrikePay,
 };

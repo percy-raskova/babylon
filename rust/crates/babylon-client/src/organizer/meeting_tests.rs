@@ -567,3 +567,7 @@ fn a_historical_view_takes_no_answer_to_a_detention() {
 /// organizer's interface module, and `ui.rs` is at its size limit and takes no new line.
 #[path = "events_tests.rs"]
 mod events_tests;
+
+/// The City PD detention notice's tests, here for the same reason.
+#[path = "detention_tests.rs"]
+mod detention_tests;

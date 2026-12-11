@@ -418,21 +418,6 @@ fn spawn_scene(commands: &mut Commands) {
         });
 }
 
-fn history_inspector_allowed(inspector: OrganizerInspector) -> bool {
-    matches!(
-        inspector,
-        OrganizerInspector::Evidence
-            | OrganizerInspector::Receipts
-            | OrganizerInspector::Notes
-            | OrganizerInspector::Hearing
-            | OrganizerInspector::CountyLedger
-            | OrganizerInspector::CountyRoster
-            | OrganizerInspector::CountySession
-            | OrganizerInspector::FoodRun
-            | OrganizerInspector::ClosingReport
-    )
-}
-
 fn scene_refresh_pending(scope: &Scope) -> bool {
     scope.client.status_due
         || scope
@@ -496,7 +481,7 @@ fn render_scene(
         && scope.position.world_live()
         && (!scope.position.inspector().is_reading()
             || (scope.session.viewed_tick != scope.session.durable_tick
-                && !history_inspector_allowed(scope.position.inspector())));
+                && !super::reading_entry::in_history(scope.position.inspector())));
     for mut root in &mut roots {
         let mut next = root.clone();
         next.display = if primary {
@@ -2192,7 +2177,7 @@ fn paint_layout(scope: &Scope, primary: bool, paint: &mut Paint) {
     for mut node in &mut paint.inspectors {
         let next = if primary
             && (scope.session.viewed_tick == scope.session.durable_tick
-                || history_inspector_allowed(scope.position.inspector()))
+                || super::reading_entry::in_history(scope.position.inspector()))
             && scope.position.inspector().is_reading()
         {
             Display::Flex
@@ -2206,7 +2191,7 @@ fn paint_layout(scope: &Scope, primary: bool, paint: &mut Paint) {
     for mut node in &mut paint.shields {
         let next = if primary
             && (scope.session.viewed_tick == scope.session.durable_tick
-                || history_inspector_allowed(scope.position.inspector()))
+                || super::reading_entry::in_history(scope.position.inspector()))
             && scope.position.inspector().is_reading()
         {
             Display::Flex
@@ -2527,10 +2512,10 @@ pub(super) fn install(app: &mut App) {
     app.add_systems(
         Update,
         (
-            super::closing_report::open_when_complete
-                .in_set(ObserverSet::Input)
-                .before(actions),
-            super::detention::open_when_detained
+            (
+                super::closing_report::open_when_complete,
+                super::detention::open_when_detained,
+            )
                 .in_set(ObserverSet::Input)
                 .before(actions),
             super::closing_report::paint_head.in_set(ObserverSet::Paint),
@@ -2614,14 +2599,8 @@ mod native_capture_tests;
 #[path = "closing_report_tests.rs"]
 mod closing_report_tests;
 #[cfg(test)]
-#[path = "detention_tests.rs"]
-mod detention_tests;
-#[cfg(test)]
 #[path = "historical_status_tests.rs"]
 mod historical_status_tests;
-#[cfg(test)]
-#[path = "strike_fund_tests.rs"]
-mod strike_fund_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {

@@ -1,10 +1,10 @@
 //! The City PD detention notice (PER-403): a new detention of a member pauses play and opens
 //! the reading, which says who was taken, for how long, and whose contacts went cold.
-use super::super::tests as client_tests;
-use super::super::{detention, OrganizerClient, OrganizerInspector};
-use super::{tests, ActionButton, OrganizerAction, TextPart};
+use super::super::{tests, ActionButton, OrganizerAction, TextPart};
 use crate::navigation::support;
 use crate::observer::ObserverSession;
+use crate::organizer::tests as client_tests;
+use crate::organizer::{detention, OrganizerClient, OrganizerInspector};
 use babylon_persistence::runtime_session::{
     OrganizationMemberId, OrganizerMeetingNotice, RuntimeSessionRequest,
 };

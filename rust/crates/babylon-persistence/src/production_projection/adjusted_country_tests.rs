@@ -280,3 +280,62 @@ fn god_mode_reads_why_work_changed_in_the_adjusted_country() {
         .expect("the period commits");
     }
 }
+
+/// The reader admits the shipped game's first two periods: from the second, its organization's members pay dues
+/// by order (the Director's ruling of 2026-12-10), each a mutual-aid transfer the period's aid rows do not name.
+#[test]
+#[ignore = "PER-405: the shipped twelve-trade game in memory, about three minutes for two periods"]
+fn the_reader_admits_the_shipped_game_s_dues() {
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1640_5121));
+    let mut live = CapturedEconomicCatalog::capture_national_campaign(
+        economic_catalog::national_game_catalog_input(),
+        campaign,
+    )
+    .expect("the national game captures")
+    .create_foundation(
+        ReplaySessionId::try_from("shipped/national-dues").expect("session identity"),
+        ReplaySeed::new(319),
+    )
+    .expect("the shipped game builds the foundation")
+    .into_session()
+    .expect("a typed replay session");
+    let mut dues = 0;
+    for period in 1..=2 {
+        let identity = live.graph_session().session_identity().clone();
+        let actions = babylon_practice_contract::organizer_action_batch(
+            live.material().organizer_config().expect("the organizer"),
+            live.material()
+                .organizer_state()
+                .expect("current organizer"),
+            None,
+            identity,
+        )
+        .expect("an ordinary organizer period");
+        let tick = live
+            .prepare_advance_with_organizer(&actions, None)
+            .expect("the period is prepared");
+        let receipts = material_world::decode_material_receipts(tick.material().receipt_bytes())
+            .expect("the period's receipts decode");
+        dues += receipts
+            .wage_shares
+            .iter()
+            .filter(|row| row.transfer_ordinal.is_some())
+            .count();
+        let read = lifecycle::validate_period(
+            live.catalog(),
+            live.material().state(),
+            tick.material().register().state(),
+            &receipts,
+        );
+        assert!(
+            read.is_ok(),
+            "the reader refuses period {period}: {:?}",
+            read.err()
+        );
+        live.commit_prepared_and_publish(&mut CollectingSink::default(), tick, |_, _| {
+            Ok::<_, &str>(ReplayCommitDisposition::Committed)
+        })
+        .expect("the period commits");
+    }
+    assert!(dues > 0, "the members paid dues by the second period");
+}

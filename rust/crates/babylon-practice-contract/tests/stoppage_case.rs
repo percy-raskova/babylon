@@ -275,7 +275,7 @@ fn the_case_is_an_act_of_the_node_caused_by_the_call_and_its_decision() {
         .expect("the case forms")
         .expect("the case opens");
     let call = EventId([6; 32]);
-    let linked = practice_contract::stoppage_case_links(&view.cases, &view.records, &opened);
+    let linked = practice_contract::stoppage_case_links(view.cases, view.records, &opened);
     assert_eq!(
         linked,
         vec![filed(ORGANIZATION, RECORD), filed(ORGANIZATION + 1, RECORD)],

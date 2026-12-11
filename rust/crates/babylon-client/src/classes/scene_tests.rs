@@ -17,7 +17,7 @@ use super::{
 use crate::class_graph::read::support as reading;
 use crate::class_graph::read::{Answer, ClassGraphKey, ClassGraphRefusal, Source};
 use crate::class_layout::{LayoutPhase, LayoutPositions, LayoutProgress, LayoutSettings, NodeKind};
-use crate::classes::labels::{ClassesOverlay, NodeLabel};
+use crate::classes::labels::{ClassesOverlay, EmptyClassesNote, NodeLabel};
 use crate::classes::mapping::fixture;
 use crate::classes::scene;
 use crate::classes::{support, ClassesScene, KNOWN_ONLY_REFUSAL};
@@ -112,7 +112,7 @@ fn camera_active(app: &mut App) -> bool {
 #[test]
 fn a_reading_spawns_one_sphere_for_each_node_and_one_hub_for_each_hyperedge() {
     let mut app = app_reading(wayne);
-    assert_eq!(count::<NodeBall>(&mut app), 12);
+    assert_eq!(count::<NodeBall>(&mut app), 11);
     assert_eq!(count::<EdgeHub>(&mut app), 4);
     // One rod for each member: 4 + 3 + 3 + 2.
     assert_eq!(count::<EdgeRod>(&mut app), 12);
@@ -125,7 +125,8 @@ fn a_reading_spawns_one_sphere_for_each_node_and_one_hub_for_each_hyperedge() {
             .filter(|ball| ball.kind == kind)
             .count()
     };
-    assert_eq!(kinds(world, NodeKind::Class), 6);
+    // The fixture's public revenue has no household, so it has no sphere.
+    assert_eq!(kinds(world, NodeKind::Class), 5);
     assert_eq!(kinds(world, NodeKind::WorkforceGroup), 3);
     assert_eq!(kinds(world, NodeKind::Owner), 2);
     assert_eq!(kinds(world, NodeKind::OtherOwners), 1);
@@ -167,8 +168,8 @@ fn every_drawn_part_is_on_the_scene_layer_under_the_scene_root_and_declares_the_
         }
     }
     // A class is a hull with a core inside it.
-    assert_eq!(cores, 6);
-    assert_eq!(meshes, 12 + 4 + 12 + 6);
+    assert_eq!(cores, 5);
+    assert_eq!(meshes, 11 + 4 + 12 + 5);
 
     let mut lights = world.query::<(&DirectionalLight, &RenderLayers, &ChildOf)>();
     assert_eq!(lights.iter(world).count(), 2);
@@ -185,7 +186,7 @@ fn each_part_follows_the_position_the_layout_gives_it() {
         app.update();
     }
     let positions = app.world().resource::<LayoutPositions>().clone();
-    assert_eq!(positions.nodes.len(), 12);
+    assert_eq!(positions.nodes.len(), 11);
     assert_eq!(positions.hubs.len(), 4);
     let world = app.world_mut();
     for (ball, transform, shown) in world
@@ -289,7 +290,7 @@ fn an_equal_reading_is_not_laid_out_again_and_another_reading_is() {
     draw(&mut app);
     assert_eq!(app.world().resource::<ClassSceneModel>().revision(), 2);
     let redrawn = entities::<NodeBall>(&mut app);
-    assert_eq!(redrawn.len(), 12);
+    assert_eq!(redrawn.len(), 11);
     assert!(redrawn.is_disjoint(&parts));
 }
 
@@ -425,7 +426,8 @@ fn the_keys_steer_the_camera_only_in_the_workspace_and_home_returns_to_the_fit()
 fn a_graph_shows_one_label_for_each_node_and_no_words() {
     let mut app = app_reading(wayne);
     assert_eq!(count::<ClassesOverlay>(&mut app), 1);
-    assert_eq!(count::<NodeLabel>(&mut app), 12);
+    assert_eq!(count::<NodeLabel>(&mut app), 11);
+    assert_eq!(count::<EmptyClassesNote>(&mut app), 1);
     let shown = texts(&mut app);
     for expected in [
         "Proletariat\n1,200,000 persons",
@@ -433,13 +435,17 @@ fn a_graph_shows_one_label_for_each_node_and_no_words() {
         "Labour reserve\n150,000 persons",
         "Lumpen\n20,000 persons",
         "Ownership\n75,000 persons",
-        "Public revenue\n0 persons",
+        "No one reads Public revenue in Wayne this period",
         "Manufacturing · in county\n90,000 employed",
         "Household services · outside county\n40,000 employed",
         "412 other owners\n$1,000,000 distributed",
     ] {
         assert!(shown.iter().any(|text| text == expected), "{expected:?}");
     }
+    assert!(
+        shown.iter().all(|text| !text.ends_with("\n0 persons")),
+        "a class with no household has no label: {shown:?}"
+    );
     let world = app.world_mut();
     let mut labels = world.query_filtered::<&DeclaredSurface, With<NodeLabel>>();
     assert!(labels
@@ -472,12 +478,13 @@ fn the_founding_period_shows_its_words_over_the_hidden_graph_of_another_period()
     assert!(texts(&mut app).contains(&words));
     assert_eq!(count::<NodeLabel>(&mut app), 0);
     assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Hidden);
-    assert_eq!(count::<NodeBall>(&mut app), 12, "the parts stay spawned");
+    assert_eq!(count::<NodeBall>(&mut app), 11, "the parts stay spawned");
 
     reading::observe(&mut app, 1);
     draw(&mut app);
     assert!(!texts(&mut app).contains(&words));
-    assert_eq!(count::<NodeLabel>(&mut app), 12);
+    assert_eq!(count::<NodeLabel>(&mut app), 11);
+    assert_eq!(count::<EmptyClassesNote>(&mut app), 1);
     assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Inherited);
 }
 
@@ -509,7 +516,8 @@ fn the_overlay_leaves_with_the_workspace() {
     navigation::show(&mut app, Place::CLASSES);
     draw(&mut app);
     assert_eq!(count::<ClassesOverlay>(&mut app), 1);
-    assert_eq!(count::<NodeLabel>(&mut app), 12);
+    assert_eq!(count::<NodeLabel>(&mut app), 11);
+    assert_eq!(count::<EmptyClassesNote>(&mut app), 1);
 }
 
 #[test]

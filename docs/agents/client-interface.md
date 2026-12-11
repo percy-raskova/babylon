@@ -366,8 +366,12 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   one committed observation of the county, and the graph or the named refusal. The read runs
   only in the workspace and in the full view, and the reading empties when either ends.
   The scene is `src/classes/`. `mapping.rs` turns a reading into nodes and hyperedges: a node
-  for each class, workforce group and owner, and a hyperedge that joins a group or an owner to
-  the classes that share households with it. `ClassesPlugin` installs the Rapier layout of
+  for each class that holds a household, each workforce group and each owner, and a hyperedge
+  that joins a group or an owner to the classes that share households with it. Households
+  decide whether a class is present, not persons: the ownership and the public revenue hold
+  money and no person. A class with no household has no node, and one line of the overlay
+  names it. An owner shows the label of its company from the roster of the foundation, or the
+  name of its graph node where the roster does not hold it. `ClassesPlugin` installs the Rapier layout of
   `src/class_layout.rs`, and `scene.rs` draws each part where the layout puts it, on render
   layer 3 with a camera of its own. The camera is active only in the workspace, and it takes
   the pointer and the keys as the map's camera does (`src/orbit.rs`). The parts stay spawned

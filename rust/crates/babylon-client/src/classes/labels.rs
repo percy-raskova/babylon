@@ -8,16 +8,20 @@
 //! it holds one kit missing-state frame with the words of [`scene::words`], and no number
 //! (UI-07).
 //!
+//! A class with no household has no node and no label. One more kit text, in the lower left
+//! corner of the overlay, names those classes in one line ([`EmptyClassesNote`]).
+//!
 //! The labels wait until the renderer has drawn the parts of the scene for the first time
 //! ([`PartsDrawn`]). Then a label shows only where it covers no label placed before it:
 //! the classes come first, then the larger node before the smaller ([`uncluttered`]). The
 //! label of the node nearest to the pointer always shows.
 //!
 //! Two nodes of the overlay are hand-built, because the kit has no part that places a child
-//! at a point: the root, and the absolute box of a label.
+//! at a point: the root, and the absolute box ([`pinned`]) of a label or of the line of the
+//! empty classes.
 
 use babylon_interface::kit::missing_state;
-use babylon_interface::theme::{text, ColorToken, InterfaceFonts, Theme, TypeStyle};
+use babylon_interface::theme::{text, ColorToken, InterfaceFonts, Theme, TypeStyle, SPACE_12};
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
@@ -27,7 +31,7 @@ use bevy::state::state_scoped::DespawnOnExit;
 use bevy::window::PrimaryWindow;
 
 use super::drawn::{self, PartsDrawn};
-use super::mapping::SceneNode;
+use super::mapping::{ClassScene, SceneNode};
 use super::scene::{self, ClassSceneModel, ClassesCamera};
 use crate::class_graph::read::ClassGraphReading;
 use crate::class_layout::{LayoutPositions, NodeKind};
@@ -71,6 +75,21 @@ pub(crate) struct NodeLabel {
     kind: NodeKind,
     /// The size weight of the node. A larger node keeps its label before a smaller one.
     size: u64,
+}
+
+/// The line that names the classes no household stands in this period.
+#[derive(Component)]
+pub(crate) struct EmptyClassesNote;
+
+/// The box of a kit text that the overlay places in its own rectangle, this far from its
+/// left and its lower edge. A label takes `Val::Auto` for both, and follows its node.
+fn pinned(left: Val, bottom: Val) -> impl Bundle {
+    Node {
+        position_type: PositionType::Absolute,
+        left,
+        bottom,
+        ..default()
+    }
 }
 
 fn open(mut commands: Commands) {
@@ -117,11 +136,32 @@ fn spawn_label(
         },
         text::text(&theme, fonts, style, token, &label_text(node)),
         TextLayout::justify(Justify::Center),
-        Node {
-            position_type: PositionType::Absolute,
-            ..default()
-        },
+        pinned(Val::Auto, Val::Auto),
         Visibility::Hidden,
+        Pickable::IGNORE,
+        ChildOf(root),
+    ));
+}
+
+/// Spawns the line of the empty classes in the lower left corner of the overlay.
+fn spawn_note(
+    commands: &mut Commands,
+    root: Entity,
+    note: &str,
+    theme: Theme,
+    fonts: &InterfaceFonts,
+) {
+    commands.spawn((
+        OverlayPart,
+        EmptyClassesNote,
+        text::text(
+            &theme,
+            fonts,
+            TypeStyle::Caption,
+            ColorToken::InkMuted,
+            note,
+        ),
+        pinned(px(SPACE_12), px(SPACE_12)),
         Pickable::IGNORE,
         ChildOf(root),
     ));
@@ -172,13 +212,12 @@ fn fill(
                 .insert((OverlayPart, Pickable::IGNORE, ChildOf(root)));
         }
         Shown::Labels(_) => {
-            let nodes = content
-                .model
-                .scene()
-                .into_iter()
-                .flat_map(|scene| &scene.nodes);
-            for node in nodes {
+            let scene = content.model.scene();
+            for node in scene.into_iter().flat_map(|scene| &scene.nodes) {
                 spawn_label(&mut commands, root, node, theme, fonts);
+            }
+            if let Some(note) = scene.and_then(ClassScene::empty_note) {
+                spawn_note(&mut commands, root, &note, theme, fonts);
             }
         }
     }
@@ -516,5 +555,9 @@ mod tests {
         assert_eq!(texts[0], "Proletariat\n1,200,000 persons");
         assert!(texts.contains(&"Manufacturing · in county\n90,000 employed".to_owned()));
         assert!(texts.contains(&"forge-motor\n$8,000,000 distributed".to_owned()));
+        assert!(
+            texts.iter().all(|text| !text.ends_with("\n0 persons")),
+            "a class with no household has no label"
+        );
     }
 }

@@ -6,12 +6,20 @@
 //! The layout places what [`ClassScene::layout`] returns, and the scene draws the nodes and
 //! the hyperedges of this value.
 //!
+//! A class is in the scene when a household stands in it: the reader counts a household
+//! into a class when any amount of the household there is not zero. Persons do not decide.
+//! The ownership and the public revenue are relations of money, and the engine reads no
+//! person into them, so a class can hold households and an income with no person. A class
+//! with no household has no node: [`ClassScene::empty`] names it, and the overlay says so
+//! in one line ([`ClassScene::empty_note`]).
+//!
 //! The seam for the industry layer is here. A production relation of the supply chain is one
 //! more [`EdgeKind`], with nodes and hyperedges added to the same [`ClassScene`]. A strike
 //! path is then a set of hyperedge ids that the scene lights. Neither exists yet.
 
 use babylon_persistence::observer_reader::{
-    ClassLinkTarget, ClassRelation, CountyClassGraph, WorkforceGroupKey, WorkplacePlacement,
+    ClassLinkTarget, ClassNode, ClassRelation, CountyClassGraph, WorkforceGroupKey,
+    WorkplacePlacement,
 };
 
 use crate::class_layout::{LayoutEdge, LayoutGraph, LayoutGraphError, LayoutNode, NodeKind};
@@ -78,6 +86,8 @@ pub(crate) struct SceneEdge {
 pub(crate) struct ClassScene {
     pub(crate) nodes: Vec<SceneNode>,
     pub(crate) edges: Vec<SceneEdge>,
+    /// The classes no household stands in this period, in class order. They have no node.
+    pub(crate) empty: Vec<ClassRelation>,
 }
 
 impl ClassScene {
@@ -86,6 +96,7 @@ impl ClassScene {
         let largest_class = graph
             .classes
             .iter()
+            .filter(|class| class.households > 0)
             .map(|class| class.persons)
             .max()
             .unwrap_or(0);
@@ -101,13 +112,19 @@ impl ClassScene {
 
         let mut scene = Self::default();
         for class in &graph.classes {
+            // A link counts households that stand in its class, so no link of the reading
+            // joins a class that is left out here.
+            if class.households == 0 {
+                scene.empty.push(class.relation);
+                continue;
+            }
             scene.nodes.push(SceneNode {
                 id: class_id(class.relation),
                 kind: NodeKind::Class,
                 class: Some(class.relation),
                 size: class.persons,
                 name: class_name(class.relation).into(),
-                measure: format!("{} persons", human_numbers::grouped(class.persons.into())),
+                measure: class_measure(class),
             });
         }
         for group in &graph.workforces {
@@ -131,7 +148,7 @@ impl ClassScene {
                 kind: NodeKind::Owner,
                 class: None,
                 size: owner_size(owner.distributions_micros),
-                name: owner.company.clone(),
+                name: owner.label.clone().unwrap_or_else(|| owner.company.clone()),
                 measure: distributed(owner.distributions_micros),
             });
             let target = ClassLinkTarget::Owner(owner.company.clone());
@@ -199,6 +216,20 @@ impl ClassScene {
         });
     }
 
+    /// The one line that names the classes with no household; `None` when every class has
+    /// one. The scene is Wayne County's.
+    pub(crate) fn empty_note(&self) -> Option<String> {
+        let (last, rest) = self.empty.split_last()?;
+        let last = class_name(*last);
+        let named = if rest.is_empty() {
+            last.to_owned()
+        } else {
+            let rest: Vec<_> = rest.iter().copied().map(class_name).collect();
+            format!("{} or {last}", rest.join(", "))
+        };
+        Some(format!("No one reads {named} in Wayne this period"))
+    }
+
     /// The graph the layout places.
     ///
     /// # Errors
@@ -233,6 +264,26 @@ fn owner_size(distributions: u64, largest_distribution: u64, largest_class: u64)
     let scaled = u128::from(distributions) * u128::from(largest_class)
         / (u128::from(largest_distribution) * OWNER_SIZE_DIVISOR);
     u64::try_from(scaled).unwrap_or(u64::MAX)
+}
+
+/// The measured amount under the name of a class that holds households.
+///
+/// A class of persons shows its persons. A relation of money holds no person, and shows its
+/// income. A class with neither shows the households that stand in it.
+fn class_measure(class: &ClassNode) -> String {
+    if class.persons > 0 {
+        format!("{} persons", human_numbers::grouped(class.persons.into()))
+    } else if class.income_micros > 0 {
+        format!(
+            "{} income",
+            human_numbers::currency_to_dollar(class.income_micros.into())
+        )
+    } else {
+        format!(
+            "{} households",
+            human_numbers::grouped(class.households.into())
+        )
+    }
 }
 
 /// Distributions in millionths of the currency unit, as the label shows them.
@@ -349,7 +400,8 @@ pub(crate) mod fixture {
     }
 
     /// Six classes, three workforce groups, two named owners and the other owners, with
-    /// eight links. The unplaced group and the owner "idle-holdings" have no link.
+    /// eight links. The unplaced group and the owner "idle-holdings" have no link. No
+    /// household stands in the public revenue, so the scene leaves that class out.
     pub(crate) fn wayne_graph() -> CountyClassGraph {
         use ClassLinkTarget::{OtherOwners as Rest, Owner, Workforce};
         use ClassRelation::{
@@ -439,16 +491,16 @@ mod tests {
     fn each_class_group_and_owner_is_one_node_of_its_kind() {
         let scene = ClassScene::of(&fixture::wayne_graph());
         let kinds = |kind| scene.nodes.iter().filter(|node| node.kind == kind).count();
-        assert_eq!(kinds(NodeKind::Class), 6);
+        assert_eq!(kinds(NodeKind::Class), 5);
         assert_eq!(kinds(NodeKind::WorkforceGroup), 3);
         assert_eq!(kinds(NodeKind::Owner), 2);
         assert_eq!(kinds(NodeKind::OtherOwners), 1);
-        assert_eq!(scene.nodes.len(), 12);
+        assert_eq!(scene.nodes.len(), 11);
         let classes: Vec<_> = scene.nodes.iter().filter_map(|node| node.class).collect();
         assert_eq!(
             classes,
-            ClassRelation::ALL,
-            "the classes in declaration order"
+            ClassRelation::ALL[..5],
+            "the classes with a household, in declaration order"
         );
     }
 
@@ -460,10 +512,6 @@ mod tests {
         assert_eq!(proletariat.measure, "1,200,000 persons");
         assert_eq!(proletariat.size, 1_200_000);
         assert_eq!(proletariat.class, Some(ClassRelation::Proletariat));
-        // A class with no person is a measured nothing: the node stays and says so.
-        let public = node(&scene, "class:public-revenue");
-        assert_eq!(public.measure, "0 persons");
-        assert_eq!(public.size, 0);
         let names: Vec<_> = ClassRelation::ALL.map(class_name).to_vec();
         assert_eq!(
             names,
@@ -476,6 +524,122 @@ mod tests {
                 "Public revenue"
             ]
         );
+    }
+
+    #[test]
+    fn a_class_with_no_household_is_left_out_of_the_scene_and_of_the_layout() {
+        let mut graph = fixture::wayne_graph();
+        // Wayne at period 1: no household reads the labour aristocracy, and no company has
+        // paid an owner yet. Their links go with them.
+        for index in [1, 4] {
+            graph.classes[index].households = 0;
+            graph.classes[index].persons = 0;
+        }
+        graph.links.retain(|link| {
+            !matches!(
+                link.class,
+                ClassRelation::LabourAristocracy | ClassRelation::Ownership
+            )
+        });
+        let scene = ClassScene::of(&graph);
+        let classes: Vec<_> = scene.nodes.iter().filter_map(|node| node.class).collect();
+        assert_eq!(
+            classes,
+            [
+                ClassRelation::Proletariat,
+                ClassRelation::LabourReserve,
+                ClassRelation::Lumpen
+            ]
+        );
+        assert_eq!(
+            scene.empty,
+            [
+                ClassRelation::LabourAristocracy,
+                ClassRelation::Ownership,
+                ClassRelation::PublicRevenue
+            ]
+        );
+        assert!(scene.nodes.iter().all(|node| node.measure != "0 persons"));
+        let layout = scene.layout().expect("the scene is a graph");
+        assert!(layout.nodes().all(|node| node.id != "class:ownership"));
+        // An owner whose only classes are left out has no hyperedge, and keeps its node.
+        assert!(scene
+            .edges
+            .iter()
+            .all(|edge| edge.kind != EdgeKind::Ownership));
+        assert_eq!(node(&scene, "owner:forge-motor").kind, NodeKind::Owner);
+    }
+
+    #[test]
+    fn households_and_not_persons_decide_whether_a_class_is_in_the_scene() {
+        let mut graph = fixture::wayne_graph();
+        // The public revenue is a relation of money: the engine reads no person into it.
+        graph.classes[5].households = 7;
+        graph.classes[5].income_micros = 20_100_000_000_000;
+        // No household, whatever else the row says.
+        graph.classes[3].households = 0;
+        graph
+            .links
+            .retain(|link| link.class != ClassRelation::Lumpen);
+        let scene = ClassScene::of(&graph);
+        let public = node(&scene, "class:public-revenue");
+        assert_eq!(public.name, "Public revenue");
+        assert_eq!(public.measure, "$20,100,000 income");
+        assert_eq!(public.size, 0);
+        assert_eq!(scene.empty, [ClassRelation::Lumpen]);
+        // A class with households and neither a person nor an income shows its households.
+        graph.classes[5].income_micros = 0;
+        let scene = ClassScene::of(&graph);
+        assert_eq!(node(&scene, "class:public-revenue").measure, "7 households");
+    }
+
+    #[test]
+    fn the_scene_names_its_empty_classes_in_one_line() {
+        let mut graph = fixture::wayne_graph();
+        assert_eq!(
+            ClassScene::of(&graph).empty_note().as_deref(),
+            Some("No one reads Public revenue in Wayne this period")
+        );
+        graph.classes[1].households = 0;
+        graph
+            .links
+            .retain(|link| link.class != ClassRelation::LabourAristocracy);
+        assert_eq!(
+            ClassScene::of(&graph).empty_note().as_deref(),
+            Some("No one reads Labour aristocracy or Public revenue in Wayne this period")
+        );
+        graph.classes[4].households = 0;
+        graph
+            .links
+            .retain(|link| link.class != ClassRelation::Ownership);
+        assert_eq!(
+            ClassScene::of(&graph).empty_note().as_deref(),
+            Some(
+                "No one reads Labour aristocracy, Ownership or Public revenue in Wayne this \
+                 period"
+            )
+        );
+        graph.classes = graph.classes.map(|mut class| {
+            class.households = 1;
+            class
+        });
+        assert_eq!(ClassScene::of(&graph).empty_note(), None);
+    }
+
+    #[test]
+    fn an_owner_shows_the_label_of_its_company_and_else_the_name_of_its_node() {
+        let mut graph = fixture::wayne_graph();
+        graph.owners[0].label = Some("Manufacturing · National 1".into());
+        graph.owners[0].distributions_micros = 0;
+        graph.owners[1].distributions_micros = 0;
+        graph.other_owners = None;
+        let scene = ClassScene::of(&graph);
+        let forge = node(&scene, "owner:forge-motor");
+        assert_eq!(forge.name, "Manufacturing · National 1");
+        // No company paid an owner: each owner is a measured nothing, and says so.
+        assert_eq!(forge.measure, "$0 distributed");
+        assert_eq!(forge.size, 0);
+        assert_eq!(node(&scene, "owner:idle-holdings").name, "idle-holdings");
     }
 
     #[test]
@@ -605,16 +769,16 @@ mod tests {
     }
 
     #[test]
-    fn a_reading_with_no_owner_and_no_group_is_six_class_nodes_and_no_hyperedge() {
+    fn a_reading_with_no_owner_and_no_group_is_its_class_nodes_and_no_hyperedge() {
         let mut graph = fixture::wayne_graph();
         graph.workforces.clear();
         graph.owners.clear();
         graph.other_owners = None;
         graph.links.clear();
         let scene = ClassScene::of(&graph);
-        assert_eq!(scene.nodes.len(), 6);
+        assert_eq!(scene.nodes.len(), 5);
         assert_eq!(scene.edges, []);
-        assert_eq!(scene.layout().expect("six nodes").edges().count(), 0);
+        assert_eq!(scene.layout().expect("five nodes").edges().count(), 0);
     }
 
     #[test]

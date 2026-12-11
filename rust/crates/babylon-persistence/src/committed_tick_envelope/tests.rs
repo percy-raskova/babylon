@@ -49,11 +49,11 @@ fn cumulative_bounds_cover_six_families_and_singular_archive() {
     assert_eq!(
         ceilings,
         [
+            268_435_456,
+            67_108_864,
+            67_108_864,
+            67_108_864,
             134_217_728,
-            67_108_864,
-            67_108_864,
-            67_108_864,
-            67_108_864,
             67_108_864
         ]
     );

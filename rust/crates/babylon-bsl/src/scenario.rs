@@ -1960,7 +1960,6 @@ fn load_deffield(
     let member_node_type = match member {
         Some((enum_type, member_name)) => Some(check_membership_declaration(
             qname,
-            &decl,
             (enum_type, member_name),
             enums,
             vocabulary,
@@ -1980,14 +1979,13 @@ fn load_deffield(
 
 /// The `:member` half of a scenario `deffield`, checked as §2.9 orders it:
 /// the owner is a registered `HyperedgeType` (E-LOAD-023 / E-LOAD-048), the
-/// operand a registered `NodeType` member (E-TYPE-011), and the type is not
-/// `currency`. The owner and member-registration checks need a declared
+/// operand a registered `NodeType` member (E-TYPE-011). A `currency` field is
+/// admitted: a membership carries money on its own exact lane. The owner and member-registration checks need a declared
 /// vocabulary; the operand's KIND is positional and runs without one, as
 /// `load_node`'s own enum-ref position does. Returns the member node type's
 /// member name.
 fn check_membership_declaration(
     qname: &str,
-    decl: &FieldDecl,
     (enum_type, member_name): (&str, &str),
     enums: &EnumRegistry,
     vocabulary: Option<&ClosedVocabulary>,
@@ -2004,9 +2002,6 @@ fn check_membership_declaration(
         vocabulary
             .check_enum_ref(enum_type, member_name)
             .map_err(|e| vocab_err(&form, &e))?;
-    }
-    if matches!(decl.ty, BslType::Currency) {
-        return Err(err(currency_edge_unsupported_message("membership", qname)));
     }
     Ok(member_name.to_owned())
 }
@@ -2423,7 +2418,7 @@ fn attribute_value_unit_interval(
 /// a non-Currency literal into i128 micro-units, which is exactly the
 /// "entry point decides the type system" drift the sibling `attribute_value_*`
 /// functions all refuse.
-fn attribute_value_currency(
+pub(crate) fn attribute_value_currency(
     atom: &Atom,
     local: &str,
     field: &str,

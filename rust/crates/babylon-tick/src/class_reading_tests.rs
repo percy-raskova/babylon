@@ -42,6 +42,8 @@ const RELATIONS: [&str; 6] = [
     "PUBLIC_REVENUE",
 ];
 const HOMES: [&str; 3] = ["home-a", "home-b", "home-c"];
+/// The membership fields that carry money, each on the exact Currency lane.
+const MONEY_FIELDS: [&str; 3] = ["workforce/wages", "owners/distributions", "class/income"];
 /// A household abroad: in no place of the country, so in no class hyperedge.
 const ABROAD: &str = "home-abroad";
 
@@ -79,13 +81,13 @@ fn declarations() -> String {
      (deffield workforce/employed int extensive :member NodeType/HOUSEHOLD)
      (deffield workforce/reserve int extensive :member NodeType/HOUSEHOLD)
      (deffield workforce/hours real extensive :member NodeType/HOUSEHOLD)
-     (deffield workforce/wages real extensive :member NodeType/HOUSEHOLD)
-     (deffield owners/distributions real extensive :member NodeType/HOUSEHOLD)
+     (deffield workforce/wages currency extensive :member NodeType/HOUSEHOLD)
+     (deffield owners/distributions currency extensive :member NodeType/HOUSEHOLD)
      (deffield class/relation enum ClassRelation)
      (deffield class/county-fips int extensive)
      (deffield class/persons int extensive :member NodeType/HOUSEHOLD)
      (deffield class/hours real extensive :member NodeType/HOUSEHOLD)
-     (deffield class/income real extensive :member NodeType/HOUSEHOLD)
+     (deffield class/income currency extensive :member NodeType/HOUSEHOLD)
      (deffield class/banded int extensive)
      (deffield class/hours-commanded real extensive :member NodeType/HOUSEHOLD)
      (deffield class/hours-unknown real extensive :member NodeType/HOUSEHOLD)
@@ -97,11 +99,11 @@ fn class_layer() -> String {
     let mut text = format!(
         "(hyperedge plant-workforce HyperedgeType/WORKFORCE (members plant
            (member NodeType/HOUSEHOLD home-a (workforce/employed 0) (workforce/reserve 0)
-             (workforce/hours 0) (workforce/wages 0))
+             (workforce/hours 0) (workforce/wages 0$))
            (member NodeType/HOUSEHOLD home-b (workforce/employed 0) (workforce/reserve 0)
-             (workforce/hours 0) (workforce/wages 0))))
+             (workforce/hours 0) (workforce/wages 0$))))
          (hyperedge firm-owners HyperedgeType/OWNERS (members {company}
-           (member NodeType/HOUSEHOLD home-a (owners/distributions 0))))",
+           (member NodeType/HOUSEHOLD home-a (owners/distributions 0$))))",
         company = company_name()
     );
     for relation in RELATIONS {
@@ -119,7 +121,7 @@ fn class_layer() -> String {
             write!(
                 text,
                 " (member NodeType/HOUSEHOLD {home} (class/persons 0) (class/hours 0) \
-                 (class/income 0){wage_hours})"
+                 (class/income 0$){wage_hours})"
             )
             .expect("writing to a string cannot fail");
         }
@@ -220,10 +222,23 @@ impl Fixture {
             .expect("the fixture node exists")
     }
 
+    /// One membership field. Money stands on the exact lane; the fixture's amounts are far
+    /// below 2^53 micro-units, so each compares exactly as a binary64.
     fn membership(&self, hyperedge: HyperedgeId, home: &str, field: &str) -> f64 {
+        if MONEY_FIELDS.contains(&field) {
+            return exact(self.money(hyperedge, home, field));
+        }
         self.graph
             .membership_attribute(hyperedge, self.node(home), field)
             .expect("the fixture membership carries the field")
+    }
+
+    /// One membership's money in micro-units, read from the exact lane.
+    fn money(&self, hyperedge: HyperedgeId, home: &str, field: &str) -> i128 {
+        self.graph
+            .membership_attribute_currency(hyperedge, self.node(home), field)
+            .expect("the fixture membership carries the amount")
+            .micro_units()
     }
 
     fn workforce(&self, home: &str, field: &str) -> f64 {
@@ -760,24 +775,50 @@ fn the_same_period_reads_to_the_same_graph() {
 }
 
 #[test]
-fn a_large_amount_is_carried_exactly_or_refused() {
-    // A national workplace pays one household group $211,535,643,200 in a period: past 2^53
-    // micro-units, but a whole-dollar amount, so its binary64 value is exact.
-    let large = 211_535_643_200_000_000_i128;
+fn money_no_binary64_holds_is_carried_exactly() {
+    // The pooled household of a counterpart abroad is paid $319.5 billion in one period by one
+    // workplace. One micro-unit more than the measured amount is odd and over 2^53: its
+    // binary64 would be 319,502,463,680,743,232.
+    let large = 319_502_463_680_743_201_i128;
     let mut fixture = Fixture::new(Layer::Class);
     let mut period = Period::first();
     period.wages[0].amount = money(large);
-    fixture
-        .read(&period)
-        .expect("an exactly representable amount is carried");
-    assert_eq!(
-        format!("{:.0}", fixture.workforce("home-a", "workforce/wages")),
-        large.to_string(),
-        "the stored wage is the exact micro-unit amount"
+    let before = fixture.workforce("home-a", "workforce/hours");
+    let effects = fixture.read(&period).expect("money is carried exactly");
+    let plant = fixture.node("plant");
+    let [workforce] = fixture.hyperedge("WORKFORCE", plant)[..] else {
+        panic!("the plant has one workforce");
+    };
+    assert_eq!(fixture.money(workforce, "home-a", "workforce/wages"), large);
+    // The same wages are the income of the wage-selling relation the household reads.
+    let home = fixture.node("home-a");
+    let income: i128 = fixture
+        .hyperedge("CLASS", home)
+        .into_iter()
+        .take(2)
+        .map(|class| fixture.money(class, "home-a", "class/income"))
+        .sum();
+    assert_eq!(income, large);
+    assert!(
+        fixture
+            .graph
+            .membership_attribute(workforce, home, "workforce/wages")
+            .is_err(),
+        "no binary64 slot carries the wages"
     );
-    // One micro-unit more has an odd part wider than 53 bits: no binary64 holds it.
+    assert!(effects.writes().iter().any(|record| matches!(
+        &record.write,
+        babylon_bsl::write_log::Write::MembershipCurrencyAttribute { field, value, .. }
+            if field == "workforce/wages" && value.micro_units() == large
+    )));
+    assert!(before.abs() < f64::EPSILON);
+}
+
+#[test]
+fn hours_no_binary64_holds_refuse() {
+    // Hours stay in binary64 slots. An odd count of micro-hours over 2^53 has no exact slot.
     let mut fixture = Fixture::new(Layer::Class);
-    period.wages[0].amount = money(large + 1);
+    let period = Period::first().with_wage_hours(&[("home-a", (1_u128 << 53) + 1)]);
     assert_eq!(
         fixture.read(&period).map(|_| ()),
         Err(ClassReadingError::Arithmetic),

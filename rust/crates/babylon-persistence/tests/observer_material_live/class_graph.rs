@@ -4,7 +4,8 @@
 //! price of an ordinary fixture. The stored reading itself needs the country with
 //! `[class_hypergraph]` on: one period of it takes several minutes, so that test is ignored
 //! with the other national live tests. `BABYLON_POSTGRES_LIVE_FOCUS=class_graph` of
-//! `tools/run_rust_postgres.sh` selects both tests of this file.
+//! `tools/run_rust_postgres.sh` selects the tests of this file, among them three periods of the
+//! class game (the twelve-trade country with the organizer and the layer on).
 use super::support::DisposableTarget;
 use super::{
     CampaignId, DurableMaterialRuntime, MichiganContentPreset, MichiganDeliveryPreset,
@@ -118,6 +119,13 @@ fn households(graph: &HypergraphStore, hyperedge: HyperedgeId) -> Vec<NodeId> {
 }
 
 fn field(graph: &HypergraphStore, hyperedge: HyperedgeId, member: NodeId, name: &str) -> u64 {
+    // Money stands on the membership's exact Currency lane.
+    if ["workforce/wages", "owners/distributions", "class/income"].contains(&name) {
+        let amount = graph
+            .membership_attribute_currency(hyperedge, member, name)
+            .expect("the membership carries the amount");
+        return u64::try_from(amount.micro_units()).expect("a class amount fits its reader");
+    }
     integer(
         graph
             .membership_attribute(hyperedge, member, name)
@@ -245,4 +253,47 @@ fn the_country_with_classes_reads_wayne_as_its_committed_graph_holds_it() {
         observer.county_class_graph_for_frame(campaign, 1, wayne(), &digest, &"0".repeat(64)),
         Err(ObserverEconomyError::SourceChanged)
     );
+}
+
+/// The class game in a database: the twelve-trade country with the organizer's campaign and the
+/// class hypergraph on is founded, three periods are committed, Wayne's class hypergraph is read
+/// from each through the observer, and the campaign is reopened at its third period.
+///
+/// The game's committed graph rows (188 MB) and its graph checkpoint section (112 MB) fit their
+/// stored bounds since the ceremony of 2026-12-11 raised them to 256 MiB and 128 MiB.
+#[test]
+#[ignore = "requires the task-owned disposable PostgreSQL runtime; three periods of the class game, about a quarter of an hour"]
+fn the_class_game_keeps_three_periods_and_reads_wayne_from_each() {
+    let mut target = DisposableTarget::create();
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
+    let input = economic_catalog::national_class_game_catalog_input()
+        .expect("the class game's input parses");
+    let foundation = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
+        .expect("the class game captures")
+        .create_foundation(
+            ReplaySessionId::try_from("class/game-database").expect("session identity"),
+            ReplaySeed::new(319),
+        )
+        .expect("the class game builds the foundation");
+    let foundation_digest = foundation.digest();
+    let digest = super::identity_hex(foundation_digest);
+    let mut runtime = DurableMaterialRuntime::create(&target.writer, campaign, foundation)
+        .expect("the class game is created in the owned database");
+    let observer = full_observer(&mut target);
+    for tick in 1..=3 {
+        let tick_hash = commit_period(&mut runtime);
+        let read = observer
+            .county_class_graph_for_frame(campaign, tick, wayne(), &digest, &tick_hash)
+            .unwrap_or_else(|error| panic!("period {tick} does not read Wayne: {error:?}"));
+        assert_eq!(read.county, wayne());
+        assert_matches_session(&read, runtime.session().graph_session().graph());
+        println!(
+            "CLASS GAME DB {tick}: committed, Wayne read with {} households",
+            read.households
+        );
+    }
+    drop(runtime);
+    let reopened = DurableMaterialRuntime::open(&target.writer, campaign, foundation_digest)
+        .expect("the class game is reopened at its third period");
+    assert_eq!(reopened.session().completed_tick(), 3);
 }

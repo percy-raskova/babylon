@@ -2499,6 +2499,15 @@ other keyed element it has.
   fields: one ``deffield``, one ``:type`` from §3.1's table, one ``:kind``
   under §3.4. Nothing about §3.2's currency lane, §3.3's promotion rule or
   §3.4's aggregation law is special-cased for them.
+  A ``currency`` payload field is served (the Director's ruling of 2026-12-11):
+  it is stored in the membership's own exact ``i128`` lane, apart from its
+  binary64 fields, as a node's ``currency`` field is. A scenario seeds it with a
+  ``$`` literal, ``membership-field-of`` reads a ``Currency``, and
+  ``update-membership`` writes it with ``set`` only, never below zero
+  (``E-EVAL-020``). Before that ruling a ``currency`` payload field was refused
+  at its declaration. Its stored form is the table
+  ``graph_hyperedge_member_currency_v1`` with an observer view, and tag 9 in
+  the committed-tick graph rows.
 - **Iteration order.** The memberships of one hyperedge iterate in the member
   list's ruled order — **ascending member node-id byte order** (D25) — so a
   fold over ``members-of`` reading payload is ordered, and it is ordered by

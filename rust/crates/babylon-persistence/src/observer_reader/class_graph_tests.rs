@@ -22,10 +22,25 @@ fn values(fields: &[(&str, f64)]) -> BTreeMap<String, u64> {
         .collect()
 }
 
+/// The membership fields that are money, which stand on the exact lane in micro-units.
+const MONEY: [&str; 3] = ["class/income", "workforce/wages", "owners/distributions"];
+
+/// A stored membership: its money on the exact lane and its other amounts as binary64 bits.
 fn member(name: &str, fields: &[(&str, f64)]) -> StoredMember {
+    let (money, counts): (Vec<_>, Vec<_>) = fields
+        .iter()
+        .copied()
+        .partition(|(field, _)| MONEY.contains(field));
     StoredMember {
         name: name.to_owned(),
-        values: values(fields),
+        values: values(&counts),
+        money: money
+            .into_iter()
+            .map(|(field, value)| {
+                let micros = super::exact_integer(value.to_bits()).expect("a whole test amount");
+                (field.to_owned(), i128::from(micros))
+            })
+            .collect(),
     }
 }
 
@@ -410,14 +425,55 @@ fn a_link_counts_shared_households_and_apportions_nothing() {
 }
 
 #[test]
-fn an_amount_beyond_two_to_the_53_is_kept_when_binary64_holds_it() {
+fn money_no_binary64_holds_is_read_exactly() {
     let mut rows = stored();
-    // 2^60 micro-units: far past 2^53, and exact.
+    // 2^60 + 1 micro-units: past 2^53 and odd, so no binary64 holds it.
     rows.classes[0].members[0]
-        .values
-        .insert("class/income".to_owned(), 2.0_f64.powi(60).to_bits());
+        .money
+        .insert("class/income".to_owned(), (1 << 60) + 1);
     let graph = super::aggregate(wayne(), &rows, &workplaces()).expect("the stored rows are whole");
-    assert_eq!(graph.classes[0].income_micros, (1 << 60) + 2_000_000);
+    assert_eq!(graph.classes[0].income_micros, (1 << 60) + 1 + 2_000_000);
+}
+
+#[test]
+fn money_that_is_negative_or_past_its_range_refuses_the_reading() {
+    for bad in [-1, 1_i128 << 64] {
+        let mut rows = stored();
+        rows.workforces[0].members[1]
+            .money
+            .insert("workforce/wages".to_owned(), bad);
+        assert_eq!(
+            super::aggregate(wayne(), &rows, &workplaces()),
+            Err(ObserverEconomyError::InvalidProjection),
+            "{bad} is refused"
+        );
+    }
+}
+
+#[test]
+fn money_left_on_the_binary64_lane_refuses_the_reading() {
+    let mut rows = stored();
+    let member = &mut rows.workforces[0].members[1];
+    let wages = member
+        .money
+        .remove("workforce/wages")
+        .expect("a worker has wages");
+    assert!(wages > 0);
+    member
+        .values
+        .insert("workforce/wages".to_owned(), MILLION.to_bits());
+    assert_eq!(
+        super::aggregate(wayne(), &rows, &workplaces()),
+        Err(ObserverEconomyError::InvalidProjection)
+    );
+}
+
+#[test]
+fn an_owner_with_money_alone_is_no_anchor() {
+    let rows = stored();
+    let owner = &rows.owners[0].members[1];
+    assert!(owner.values.is_empty() && !owner.money.is_empty());
+    super::aggregate(wayne(), &rows, &workplaces()).expect("one anchor in each relation");
 }
 
 #[test]
@@ -433,7 +489,7 @@ fn an_amount_that_is_not_a_nonnegative_integer_refuses_the_reading() {
         let mut rows = stored();
         rows.workforces[0].members[1]
             .values
-            .insert("workforce/wages".to_owned(), bad.to_bits());
+            .insert("workforce/hours".to_owned(), bad.to_bits());
         assert_eq!(
             super::aggregate(wayne(), &rows, &workplaces()),
             Err(ObserverEconomyError::InvalidProjection),
@@ -447,8 +503,8 @@ fn a_sum_past_its_range_refuses_the_reading() {
     let mut rows = stored();
     for home in [0, 1] {
         rows.classes[0].members[home]
-            .values
-            .insert("class/income".to_owned(), 2.0_f64.powi(63).to_bits());
+            .money
+            .insert("class/income".to_owned(), 1 << 63);
     }
     assert_eq!(
         super::aggregate(wayne(), &rows, &workplaces()),

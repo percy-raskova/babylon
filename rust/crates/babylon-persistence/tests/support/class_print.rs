@@ -6,7 +6,7 @@
 //! unknown kind and units never measured are stored in millionths and print in whole dollars,
 //! hours and units, rounded toward zero.
 use babylon_graph::hypergraph_store::HypergraphStore;
-use babylon_graph::substrate::{GraphSubstrate, HyperedgeId};
+use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
@@ -86,19 +86,34 @@ fn hyperedge_integer(graph: &HypergraphStore, hyperedge: HyperedgeId, field: &st
     )
 }
 
+/// One membership amount as the exact integer the reading wrote. Money stands on the
+/// membership's exact Currency lane; persons and hours stand in binary64 slots.
+pub fn membership_amount(
+    graph: &HypergraphStore,
+    hyperedge: HyperedgeId,
+    member: NodeId,
+    field: &str,
+) -> u128 {
+    if ["workforce/wages", "owners/distributions", "class/income"].contains(&field) {
+        let amount = graph
+            .membership_attribute_currency(hyperedge, member, field)
+            .expect("the membership carries the amount");
+        return u128::try_from(amount.micro_units()).expect("a class amount is nonnegative");
+    }
+    super::integer(
+        graph
+            .membership_attribute(hyperedge, member, field)
+            .expect("the membership carries the field"),
+    )
+}
+
 fn member_amounts(graph: &HypergraphStore, hyperedge: HyperedgeId) -> Amounts {
     let mut sum = Amounts::default();
     for member in graph.members_of(hyperedge).expect("the hyperedge exists") {
         if graph.node_type_of(member).expect("the member exists") != "HOUSEHOLD" {
             continue;
         }
-        let amount = |field| {
-            super::integer(
-                graph
-                    .membership_attribute(hyperedge, member, field)
-                    .expect("the membership carries the field"),
-            )
-        };
+        let amount = |field| membership_amount(graph, hyperedge, member, field);
         sum.add(&Amounts {
             persons: amount("class/persons"),
             hours: amount("class/hours"),

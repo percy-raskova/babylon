@@ -450,6 +450,27 @@ impl GraphSubstrate for OrderSpyGraph {
         self.inner.membership_attribute(id, member, attribute)
     }
 
+    fn update_membership_currency(
+        &mut self,
+        id: HyperedgeId,
+        member: NodeId,
+        attribute: &str,
+        value: Currency,
+    ) -> Result<(), GraphError> {
+        self.inner
+            .update_membership_currency(id, member, attribute, value)
+    }
+
+    fn membership_attribute_currency(
+        &self,
+        id: HyperedgeId,
+        member: NodeId,
+        attribute: &str,
+    ) -> Result<Currency, GraphError> {
+        self.inner
+            .membership_attribute_currency(id, member, attribute)
+    }
+
     fn is_member(&self, id: HyperedgeId, member: NodeId) -> Result<bool, GraphError> {
         self.inner.is_member(id, member)
     }

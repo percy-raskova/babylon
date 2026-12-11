@@ -1,6 +1,7 @@
 //! Closed, database-free semantic codec shared by the live Rust persistence
 //! writer, restart reconstruction, and exact contract vectors.
 
+use crate::checkpoint_reference::MAX_CHECKPOINT_SECTION_BYTES;
 use crate::committed_tick_envelope::{
     CommittedTickEnvelopeError, CommittedTickRow, CommittedTickRowFamilies, CommittedTickRowFamily,
 };
@@ -23,8 +24,12 @@ const CHECKPOINT_DOMAIN: &[u8] = b"babylon.full-checkpoint-manifest.v1\0";
 const EMPTY_PROOF_DOMAIN: &[u8] = b"babylon.semantic-empty-proof.v1\0";
 const MAX_UTF8_BYTES: usize = 65_535;
 const MAX_BYTES: usize = 67_108_864;
-/// Unchanged independent limit for the complete graph campaign foundation.
-pub(crate) const MAX_CAMPAIGN_FOUNDATION_BYTES: usize = MAX_BYTES;
+/// The stable graph blob of a campaign foundation: 128 MiB, the stable graph state's own bound
+/// (ceremony of 2026-12-11). Every other blob of a semantic record keeps `MAX_BYTES`.
+const MAX_FOUNDATION_GRAPH_BYTES: usize = 134_217_728;
+/// Independent limit for the complete graph campaign foundation: 128 MiB (ceremony of
+/// 2026-12-11; it was 64 MiB).
+pub(crate) const MAX_CAMPAIGN_FOUNDATION_BYTES: usize = 134_217_728;
 const MAX_ITEMS: usize = 1_048_576;
 
 /// One enum-ordered branch in a canonical choice-receipt semantic row.
@@ -399,6 +404,26 @@ pub(crate) fn encode_stable_graph_membership_f64(
         |payload| append_f64(payload, value),
     )
 }
+pub(crate) fn encode_stable_graph_membership_currency(
+    hyperedge: &str,
+    member: &str,
+    qname: &str,
+    micro_units: i128,
+) -> Result<CommittedTickRow, SemanticCodecError> {
+    compose_row(
+        CommittedTickRowFamily::Graph,
+        9,
+        |key| {
+            append_utf8(key, hyperedge)?;
+            append_utf8(key, member)?;
+            append_utf8(key, qname)
+        },
+        |payload| {
+            payload.write_all(&micro_units.to_be_bytes())?;
+            Ok(())
+        },
+    )
+}
 pub(crate) fn encode_world_register(
     register_name: &str,
     value: &StableBslValue,
@@ -557,7 +582,7 @@ pub(crate) fn encode_checkpoint_row(
         },
         |payload| {
             payload.write_byte(completeness_tag)?;
-            append_bytes(payload, exact_section_bytes)
+            append_bounded_bytes(payload, exact_section_bytes, MAX_CHECKPOINT_SECTION_BYTES)
         },
     )
 }
@@ -720,7 +745,13 @@ pub(crate) fn encode_foundation(
     content: &[u8],
 ) -> Result<Vec<u8>, SemanticCodecError> {
     let mut output = SemanticWriter::new("campaign foundation", MAX_CAMPAIGN_FOUNDATION_BYTES);
-    append_bytes(&mut output, stable_graph)?;
+    if stable_graph.len() > MAX_FOUNDATION_GRAPH_BYTES {
+        return Err(SemanticCodecError::Refusal(
+            SemanticRefusalCode::FieldByteBound,
+        ));
+    }
+    output.write_all(&checked_u32(stable_graph.len(), "byte length")?.to_be_bytes())?;
+    output.write_all(stable_graph)?;
     append_bytes(&mut output, world_registers)?;
     append_bytes(&mut output, resolver_manifest)?;
     append_bytes(&mut output, prepared_environment)?;
@@ -731,6 +762,54 @@ pub(crate) fn encode_foundation(
     output.write_all(reference_digest)?;
     output.write_all(content)?;
     Ok(output.finish())
+}
+
+#[cfg(test)]
+mod foundation_graph_bound_tests {
+    use super::{
+        encode_foundation, SemanticCodecError, SemanticRefusalCode, MAX_BYTES,
+        MAX_CAMPAIGN_FOUNDATION_BYTES, MAX_FOUNDATION_GRAPH_BYTES,
+    };
+
+    fn encode(graph: usize, registers: usize) -> Result<usize, SemanticCodecError> {
+        let (graph, registers) = (vec![0_u8; graph], vec![0_u8; registers]);
+        encode_foundation(
+            &graph, &registers, b"m", b"e", "s", 1, &[0; 32], &[0; 32], &[0; 32], b"c",
+        )
+        .map(|bytes| bytes.len())
+    }
+
+    /// The stable graph has its own 128 MiB bound; every other blob of a semantic record keeps
+    /// 64 MiB, and the complete foundation is bounded on its own.
+    #[test]
+    fn the_foundation_graph_blob_has_its_own_bound() {
+        assert_eq!(MAX_BYTES, 67_108_864);
+        assert_eq!(MAX_FOUNDATION_GRAPH_BYTES, 134_217_728);
+        assert_eq!(MAX_CAMPAIGN_FOUNDATION_BYTES, 134_217_728);
+        // The class game's measured graph, over the old 64 MiB bound.
+        let overhead = encode(1, 1).expect("a small foundation encodes") - 2;
+        assert_eq!(
+            encode(111_498_922, 1).expect("the class game's graph is admitted"),
+            111_498_922 + 1 + overhead
+        );
+        assert!(matches!(
+            encode(MAX_FOUNDATION_GRAPH_BYTES + 1, 1),
+            Err(SemanticCodecError::Refusal(
+                SemanticRefusalCode::FieldByteBound
+            ))
+        ));
+        assert!(matches!(
+            encode(1, MAX_BYTES + 1),
+            Err(SemanticCodecError::Refusal(
+                SemanticRefusalCode::FieldByteBound
+            ))
+        ));
+        // Each blob within its own bound, the complete foundation over its own.
+        assert!(matches!(
+            encode(MAX_FOUNDATION_GRAPH_BYTES - overhead, MAX_BYTES),
+            Err(SemanticCodecError::ByteLimit { .. })
+        ));
+    }
 }
 
 pub(crate) fn encode_full_checkpoint(
@@ -916,12 +995,21 @@ pub(crate) fn digest(bytes: &[u8]) -> [u8; 32] {
     content_digest::sha256_of(bytes)
 }
 
+/// The most bytes a key or a payload of one row takes. A full checkpoint row carries one whole
+/// section, the stable graph state among them, so it may fill its family's bound.
+const fn row_maximum(family: CommittedTickRowFamily) -> usize {
+    match family {
+        CommittedTickRowFamily::Checkpoint => family.maximum_body_bytes(),
+        _ => MAX_BYTES,
+    }
+}
+
 fn row_prefix(
     domain: &[u8],
     family: CommittedTickRowFamily,
     tag: u8,
 ) -> Result<SemanticWriter, SemanticCodecError> {
-    let mut output = SemanticWriter::new("semantic row", MAX_BYTES);
+    let mut output = SemanticWriter::new("semantic row", row_maximum(family));
     output.write_all(domain)?;
     output.write_all(&LAYOUT.to_be_bytes())?;
     output.write_byte(family.tag())?;
@@ -954,7 +1042,15 @@ fn append_utf8(output: &mut SemanticWriter, value: &str) -> Result<(), SemanticC
 }
 
 fn append_bytes(output: &mut SemanticWriter, value: &[u8]) -> Result<(), SemanticCodecError> {
-    if value.len() > MAX_BYTES {
+    append_bounded_bytes(output, value, MAX_BYTES)
+}
+
+fn append_bounded_bytes(
+    output: &mut SemanticWriter,
+    value: &[u8],
+    maximum: usize,
+) -> Result<(), SemanticCodecError> {
+    if value.len() > maximum {
         return Err(SemanticCodecError::Refusal(
             SemanticRefusalCode::FieldByteBound,
         ));

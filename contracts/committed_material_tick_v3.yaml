@@ -41,15 +41,16 @@ envelope:
   ordering: Existing six families preserve strict canonical key order; singular added families cannot reorder.
   digest: sha256_exact_complete_envelope_bytes
   component_family_maximum_bytes:
-    graph: 134217728
+    graph: 268435456 # Raised from 134217728 by the ceremony of 2026-12-11.
     graph_and_h3_state: 67108864
     bsl_event: 67108864
     choice_receipt: 67108864
-    graph_full_checkpoint: 67108864
+    graph_full_checkpoint: 134217728 # Raised from 67108864 by the ceremony of 2026-12-11.
     archive_dirty_receipt: 67108864
-  graph_maximum_basis: Designed_headroom_for_measured_national_graph_batch_85346543_bytes
-  maximum_complete_bytes: 2417348153
-  maximum_complete_basis: register_1000000000_plus_graph_134217728_plus_five_component_families_67108864_each_plus_bounded_receipts_947585922_plus_framing_183
+  graph_maximum_basis: Designed_headroom_for_measured_class_game_graph_batch_188203122_bytes
+  graph_full_checkpoint_maximum_basis: One_section_and_the_family_follow_the_stable_graph_state_bound_134217728_measured_122276747_bytes
+  maximum_complete_bytes: 2618674745
+  maximum_complete_basis: register_1000000000_plus_graph_268435456_plus_full_checkpoint_134217728_plus_four_component_families_67108864_each_plus_bounded_receipts_947585922_plus_framing_183
 receipts:
   version: 20
   domain: "babylon.material-tick-receipts.v20\0"
@@ -739,6 +740,7 @@ persistence:
   checkpoint_storage:
     relation: babylon_state.checkpoint_section_v1
     references: Nine ordered rows with exact source tag, decoded length and SHA-256; ordinal is zero.
+    section_maximum_bytes: 134217728 # The decoded_length CHECK; raised from 67108864 by the ceremony of 2026-12-11.
     sources:
       1: authenticated_graph
       2: inline_world_registers

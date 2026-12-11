@@ -2,14 +2,27 @@
 use super::super::preset;
 use super::super::{CapturedEconomicCatalog, EconomicCatalogInput, SourceArtifactKind};
 use super::CLASS_RELATIONS;
+use crate::checkpoint::{CommittedFullCheckpoint, CommittedResolveTick};
+use crate::checkpoint_reference::{Reference, MAX_CHECKPOINT_SECTION_BYTES};
+use crate::committed_tick_envelope::{
+    CommittedTickRow, MAX_COMMITTED_CHECKPOINT_ROW_BATCH_BYTES,
+    MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES, MAX_COMMITTED_TICK_ROWS,
+};
 use crate::identity::CampaignId;
+use crate::material_envelope::{CommittedMaterialTickEnvelope, MAX_COMMITTED_MATERIAL_TICK_BYTES};
+use crate::material_runtime::MaterialRuntimeFoundation;
+use crate::runtime;
+use crate::semantic_batches::{self, StableGraphRowRef};
 use babylon_bsl::scenario::LoadedScenario;
+use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
-use babylon_graph::stable_element::StableElementResolver;
-use babylon_graph::stable_state;
+use babylon_graph::stable_element::{StableElementResolver, StableIdentityError};
+use babylon_graph::stable_state::{self, StableGraphState};
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
+use babylon_tick::material_replay::PreparedMaterialTick;
+use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use uuid::Uuid;
@@ -153,7 +166,20 @@ fn names(loaded: &LoadedScenario) -> BTreeMap<NodeId, String> {
         .collect()
 }
 
+/// One opening membership value. Money stands on the exact lane, and the opening writes it as
+/// zero, so its micro-units compare as a binary64 without loss.
 fn read(graph: &HypergraphStore, edge: HyperedgeId, node: NodeId, field: &str) -> f64 {
+    if ["workforce/wages", "owners/distributions", "class/income"].contains(&field) {
+        let micro_units = graph
+            .membership_attribute_currency(edge, node, field)
+            .expect("every membership's money is written whole at the opening")
+            .micro_units();
+        assert!(
+            graph.membership_attribute(edge, node, field).is_err(),
+            "money stands in no binary64 slot"
+        );
+        return if micro_units == 0 { 0.0 } else { f64::NAN };
+    }
     graph
         .membership_attribute(edge, node, field)
         .expect("every membership is written whole at the opening")
@@ -316,9 +342,7 @@ fn the_class_seed_is_deterministic() {
 }
 
 /// The stable graph state of a national game's opening, encoded as a foundation stores it.
-fn game_graph_state(
-    input: EconomicCatalogInput,
-) -> Result<usize, babylon_graph::stable_element::StableIdentityError> {
+fn game_graph_state(input: EconomicCatalogInput) -> Result<usize, StableIdentityError> {
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
     let catalog = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
         .expect("the game captures");
@@ -334,29 +358,216 @@ fn game_graph_state(
         .map(|state| state.canonical_bytes().len())
 }
 
-/// Today the class game captures and hydrates its graph, but no campaign can found it: with the class
-/// layer the twelve-trade country's stable graph state is larger than a foundation may store, so
-/// `create_foundation` refuses it. The game without the layer fits. This test records the refusal; it
-/// fails when the class game's graph fits, and the class reading of the game can then be run
-/// (`the_game_reads_its_relations_into_the_class_hypergraph`).
+/// The class game founded as a campaign founds it.
+fn class_game_foundation() -> (CampaignId, MaterialRuntimeFoundation) {
+    use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
+    let foundation = CapturedEconomicCatalog::capture_national_campaign(
+        preset::national_class_game_catalog_input().expect("the class game"),
+        campaign,
+    )
+    .expect("the class game captures")
+    .create_foundation(
+        ReplaySessionId::try_from("class/game-founds").expect("stable campaign"),
+        ReplaySeed::new(319),
+    )
+    .expect("the class game founds");
+    (campaign, foundation)
+}
+
+/// The bytes a family's rows take in a committed period: each row's two lengths, key and payload.
+fn body_bytes(rows: &[CommittedTickRow]) -> usize {
+    rows.iter()
+        .map(|row| 8 + row.key().len() + row.payload().len())
+        .sum()
+}
+
+/// The class game founds: its stable graph state, larger than the game's without the layer, fits a
+/// foundation's graph and complete bounds, raised to 128 MiB by the ceremony of 2026-12-11, and its
+/// graph rows fit a committed period's graph batch, raised to 256 MiB by the same ceremony. The
+/// three-period reading of the game is `the_game_reads_its_relations_into_the_class_hypergraph`.
 #[test]
-fn the_class_game_s_graph_is_larger_than_a_foundation_may_store() {
-    use babylon_graph::stable_element::StableIdentityError;
+fn the_class_game_founds() {
     let limit = stable_state::MAX_STABLE_GRAPH_STATE_BYTES;
+    assert_eq!(limit, 134_217_728);
     let game =
         game_graph_state(preset::national_game_catalog_input()).expect("the game's graph encodes");
-    assert!(game <= limit);
-    let classes =
-        game_graph_state(preset::national_class_game_catalog_input().expect("the class game"));
-    let Err(StableIdentityError::ByteLimit {
-        field: "stable graph state",
-        actual,
-        maximum,
-    }) = classes
-    else {
-        panic!("the class game's graph now encodes: {classes:?}");
+    let (_, foundation) = class_game_foundation();
+    let graph = foundation.graph_foundation();
+    let classes = graph.stable_graph_bytes().len();
+    let complete = foundation
+        .canonical_len()
+        .expect("the foundation has a length");
+    println!(
+        "class game: stable graph state {classes} bytes of {limit}; the game's is {game}; \
+         graph foundation {} bytes; complete foundation {complete} bytes",
+        graph.canonical_bytes().len()
+    );
+    // The layer more than doubles the graph; both still fit their 128 MiB bounds.
+    assert!(game < 67_108_864 && classes > 67_108_864);
+    assert!(classes <= limit);
+    assert!(graph.canonical_bytes().len() <= 134_217_728);
+    let state =
+        StableGraphState::decode(graph.stable_graph_bytes()).expect("the stored graph decodes");
+    let (rows, batch) = semantic_batches::compose_graph_rows_with_encoder(
+        state.rows(),
+        &mut |row: StableGraphRowRef<'_>| row.encode(),
+    )
+    .expect("the class game's graph rows fit a committed period's graph batch");
+    println!(
+        "class game: opening graph rows {}, batch {batch} bytes of {MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES}",
+        rows.len()
+    );
+    assert!(batch > 134_217_728 && batch <= MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES);
+}
+
+/// The bytes one period of the class game takes where a bound is checked before the database.
+struct StoredSizes {
+    largest_section: usize,
+    graph_rows: usize,
+    checkpoint_rows: usize,
+    rows: usize,
+    complete: usize,
+}
+
+/// Prepare one closed period for storage as `advance_and_commit` does, refusing where it would.
+fn prepare_for_storage(
+    campaign: CampaignId,
+    period: u64,
+    candidate: &PreparedMaterialTick<HypergraphStore>,
+) -> StoredSizes {
+    let report = candidate.graph_report();
+    let identity = *candidate.identity();
+    let register = candidate.material().register().canonical_bytes();
+    let receipts = candidate.material().receipt_bytes();
+    let tick = CommittedResolveTick::try_from(identity.resolve_tick()).expect("a period");
+    let checkpoint = CommittedFullCheckpoint::capture(campaign, tick, report)
+        .expect("the period's full checkpoint is captured");
+    let mut sections = Vec::new();
+    for (section, bytes) in checkpoint
+        .sections()
+        .iter()
+        .zip(checkpoint.exact_section_bytes())
+    {
+        Reference::capture(section.tag().tag(), bytes)
+            .expect("the section fits a stored checkpoint section");
+        sections.push(bytes.len());
+    }
+    let families = runtime::prepare_committed_tick(report)
+        .expect("the period's row families are prepared")
+        .into_material_families(identity.tick_content_hash())
+        .expect("the period's material families");
+    let bodies = [
+        &families.graph,
+        &families.state,
+        &families.event,
+        &families.choice_receipt,
+        &families.checkpoint,
+    ]
+    .map(|family| (family.len(), body_bytes(family)));
+    let envelope =
+        CommittedMaterialTickEnvelope::compose(campaign, &identity, families, register, receipts)
+            .expect("the period's complete envelope is composed");
+    let sizes = StoredSizes {
+        largest_section: sections.iter().copied().max().unwrap_or(0),
+        graph_rows: bodies[0].1,
+        checkpoint_rows: bodies[4].1,
+        rows: 1 + bodies.iter().map(|(rows, _)| rows).sum::<usize>(),
+        complete: envelope.canonical_bytes().len(),
     };
-    assert_eq!(maximum, limit);
-    assert!(actual > limit);
-    println!("class game: stable graph state {actual} bytes of {limit}; the game's is {game}");
+    println!(
+        "class game period {period}: register {} bytes, receipts {} bytes, checkpoint sections \
+         {sections:?}, families (rows, bytes) graph, state, event, choice, checkpoint {bodies:?}, \
+         {} rows of {MAX_COMMITTED_TICK_ROWS}, complete envelope {} bytes of \
+         {MAX_COMMITTED_MATERIAL_TICK_BYTES}",
+        register.len(),
+        receipts.len(),
+        sizes.rows,
+        sizes.complete
+    );
+    sizes
+}
+
+/// The class game's first three periods are ready to be stored: each one's nine checkpoint
+/// sections, six row families and complete envelope pass every bound that is checked before the
+/// database. The ceremony of 2026-12-11 raised the graph batch to 256 MiB and a checkpoint
+/// section, with the full checkpoint's rows, to 128 MiB for it. Each stored register also gives the
+/// organizer evidence a reopening reads, with the State's tree and the detention act in its City PD.
+#[test]
+fn the_class_game_prepares_its_first_periods_for_storage() {
+    let (campaign, foundation) = class_game_foundation();
+    let mut live = foundation.into_session().expect("a typed replay session");
+    for period in 1..=3 {
+        let actions = babylon_practice_contract::organizer_action_batch(
+            live.material()
+                .organizer_config()
+                .expect("the game's organizer"),
+            live.material()
+                .organizer_state()
+                .expect("the organizer's state"),
+            None,
+            live.graph_session().session_identity().clone(),
+        )
+        .expect("an ordinary organizer period");
+        let candidate = live.prepare_advance(&actions).expect("a closed period");
+        let sizes = prepare_for_storage(campaign, period, &candidate);
+        // Reopening reads each period a visit of the City PD names through this view.
+        let stored = candidate.material().register();
+        let evidence = babylon_tick::material_world::decode_material_organizer_evidence(
+            live.catalog(),
+            stored.canonical_bytes(),
+        )
+        .expect("the stored period gives its organizer evidence");
+        assert_eq!(evidence.completed_tick, period);
+        assert_eq!(evidence.public_venue.as_ref(), stored.public_venue());
+        // The graph section and the graph rows are past the bounds they had before the ceremony.
+        assert!(sizes.largest_section > 67_108_864);
+        assert!(sizes.largest_section <= MAX_CHECKPOINT_SECTION_BYTES);
+        assert!(sizes.graph_rows > 134_217_728);
+        assert!(sizes.graph_rows <= MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES);
+        assert!(sizes.checkpoint_rows <= MAX_COMMITTED_CHECKPOINT_ROW_BATCH_BYTES);
+        assert!(sizes.rows <= MAX_COMMITTED_TICK_ROWS);
+        assert!(sizes.complete <= MAX_COMMITTED_MATERIAL_TICK_BYTES);
+        live.commit_prepared_and_publish(&mut CollectingSink::default(), candidate, |_, _| {
+            Ok::<_, &str>(ReplayCommitDisposition::Committed)
+        })
+        .expect("the period publishes");
+    }
+}
+
+/// The class game's stored foundation is admitted as an observer's reader admits it: its canonical
+/// bytes decode to the same foundation, whose catalog holds the organizer's strike terms, and the
+/// admission answers to the stored header and graph identities.
+#[test]
+fn the_class_game_s_foundation_is_admitted_from_its_stored_bytes() {
+    let (_, foundation) = class_game_foundation();
+    let digest = foundation.digest();
+    let spec = foundation.spec().clone();
+    let graph = content_digest::sha256_of(foundation.graph_foundation().canonical_bytes());
+    let source = content_digest::sha256_of(
+        foundation
+            .graph_foundation()
+            .content_bundle()
+            .canonical_bytes(),
+    );
+    let bytes = foundation
+        .export_canonical_bytes()
+        .expect("the foundation exports its canonical bytes");
+    drop(foundation);
+    let admitted = crate::economic_content::admit_economic_content(
+        &spec.preset_id,
+        spec.duration,
+        &spec.content_digest,
+        &digest,
+        1,
+        &bytes,
+    )
+    .expect("the stored class game is admitted");
+    assert_eq!(admitted.digest(), digest);
+    assert_eq!(admitted.preset_id(), "national-world");
+    assert!(admitted
+        .economic_catalog()
+        .organizer_config()
+        .is_some_and(|organizer| organizer.strike.is_some()));
+    assert_eq!(admitted.validate_graph(&graph, &source), Ok(()));
 }

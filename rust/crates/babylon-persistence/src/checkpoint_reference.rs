@@ -1,6 +1,10 @@
 //! Exact checkpoint references; canonical envelope bytes never become storage refs.
 use babylon_kernel::content_digest;
-const MAX_BYTES: usize = crate::committed_tick_envelope::MAX_COMMITTED_TICK_ROW_BATCH_BYTES;
+/// The most bytes one stored checkpoint section decodes to: the `decoded_length` CHECK of
+/// `babylon_state.checkpoint_section_v1`. The stable graph state is one section, so this follows
+/// its 128 MiB bound. Raised from 67,108,864 by the ceremony of 2026-12-11.
+pub(crate) const MAX_CHECKPOINT_SECTION_BYTES: usize = 134_217_728;
+const MAX_BYTES: usize = MAX_CHECKPOINT_SECTION_BYTES;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Error {
     Tag,
@@ -173,5 +177,23 @@ mod tests {
             Err(Error::Length)
         );
         assert_eq!(Reference::capture(0, b""), Err(Error::Tag));
+    }
+    /// A section holds 128 MiB since the ceremony of 2026-12-11: the stored CHECK, the reference
+    /// and the checkpoint row agree on it.
+    #[test]
+    fn a_section_holds_128_mib_in_the_schema_the_reference_and_the_row() {
+        assert_eq!(MAX_CHECKPOINT_SECTION_BYTES, 134_217_728);
+        assert!(include_str!("../migrations/current_schema.sql").contains(&format!(
+            "decoded_length bigint NOT NULL CHECK(decoded_length BETWEEN 0 AND {MAX_CHECKPOINT_SECTION_BYTES})"
+        )));
+        let past_the_old_bound = vec![0; 67_108_865];
+        let reference =
+            Reference::capture(1, &past_the_old_bound).expect("a section past 64 MiB fits");
+        assert_eq!(reference.decoded_length, 67_108_865);
+        crate::semantic_codec::encode_checkpoint_row(1, 0, 1, &past_the_old_bound)
+            .expect("a row carries a section past the old bound");
+        let past_the_bound = vec![0; MAX_CHECKPOINT_SECTION_BYTES + 1];
+        assert_eq!(Reference::capture(1, &past_the_bound), Err(Error::Length));
+        assert!(crate::semantic_codec::encode_checkpoint_row(1, 0, 1, &past_the_bound).is_err());
     }
 }

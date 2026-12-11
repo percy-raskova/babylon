@@ -129,6 +129,20 @@ pub enum Write {
         /// The value now stored.
         value: f64,
     },
+    /// A write to a membership's `currency`-declared field: the exact i128 lane, `set` only. A
+    /// membership is written whole at mint, so `previous` is the amount it held.
+    MembershipCurrencyAttribute {
+        /// The hyperedge the membership belongs to.
+        hyperedge: HyperedgeId,
+        /// The member node.
+        member: NodeId,
+        /// The fully-qualified field name.
+        field: String,
+        /// The amount the membership's field held before this write.
+        previous: Currency,
+        /// The amount now stored.
+        value: Currency,
+    },
 }
 
 /// A [`Write`] with its attribution: which rule performed it, and where in

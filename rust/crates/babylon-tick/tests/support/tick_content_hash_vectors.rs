@@ -1369,7 +1369,12 @@ fn measure_stable_graph_bytes(recipe: &Value) -> u64 {
         + super::text(recipe, "node_type").len() as u64;
     let full = 17 + recipe_count(recipe, "full_qname_bytes");
     let final_row = 17 + recipe_count(recipe, "final_qname_bytes");
-    fixed + node + recipe_count(recipe, "full_node_f64_rows") * full + final_row
+    let full_currency = 25 + recipe_count(recipe, "full_qname_bytes");
+    fixed
+        + node
+        + recipe_count(recipe, "full_node_f64_rows") * full
+        + recipe_count(recipe, "full_node_currency_rows") * full_currency
+        + final_row
 }
 
 fn measure_ordered_action_batch_bytes(recipe: &Value) -> u64 {
@@ -1507,7 +1512,7 @@ fn bound_contract(name: &str) -> (&'static str, u64, &'static str) {
         "stable_graph_attribute_rows" => ("encode_stable_graph", 524_288, "row_limit"),
         "stable_graph_hyperedge_members" => ("encode_stable_graph", 65_534, "hyperedge_members"),
         "stable_graph_fact_units" => ("encode_stable_graph", 1_048_576, "aggregate_row_limit"),
-        "stable_graph_bytes" => ("encode_stable_graph", 67_108_864, "byte_limit"),
+        "stable_graph_bytes" => ("encode_stable_graph", 134_217_728, "byte_limit"),
         "ordered_action_items" => ("project_ordered_action_batch", 4_096, "row_limit"),
         "ordered_action_batch_bytes" => ("project_ordered_action_batch", 9_302_326, "byte_limit"),
         "prepared_rows" => ("encode_prepared_bsl", 65_536, "row_limit"),

@@ -14,10 +14,10 @@ use crate::semantic_codec::{self, SemanticCodecError, SemanticRefusalCode};
 const MAX_VECTOR_BYTES: usize = 262_144;
 const MAX_VECTOR_ROWS: usize = 128;
 const MAX_VECTOR_LINE_BYTES: usize = 65_536;
-const GOVERNED_VECTOR_ROWS: usize = 55;
+const GOVERNED_VECTOR_ROWS: usize = 56;
 const GOVERNED_VECTOR_SHA256: [u8; 32] = [
-    0xf8, 0x97, 0x15, 0xce, 0x57, 0xb1, 0x79, 0xe0, 0x5f, 0x4c, 0x6a, 0x46, 0xcc, 0x3e, 0x36, 0x90,
-    0x97, 0x94, 0x33, 0xf9, 0xa3, 0x2e, 0xac, 0x5e, 0x4d, 0x48, 0x45, 0x84, 0xa0, 0x72, 0x52, 0xc3,
+    0xec, 0x13, 0xef, 0xdb, 0x1c, 0x32, 0xb3, 0x4c, 0xe3, 0xe7, 0xe0, 0x9a, 0xa4, 0xe1, 0x0e, 0x04,
+    0x49, 0x83, 0x4a, 0xd9, 0xea, 0x0d, 0xe2, 0xfa, 0x64, 0x25, 0x34, 0x9b, 0x85, 0xd2, 0xcf, 0x08,
 ];
 /// One bounded semantic-vector verification failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -383,6 +383,18 @@ fn execute_valid_row<'a>(
                     string(data, "member")?,
                     string(data, "qname")?,
                     vector_f64(field(data, "value")?)?,
+                ),
+            )?
+        }
+        "stable_graph_hyperedge_member_currency_v1" => {
+            exact_keys(data, &["local_name", "member", "qname", "micro_units"])?;
+            semantic_result(
+                id,
+                semantic_codec::encode_stable_graph_membership_currency(
+                    string(data, "local_name")?,
+                    string(data, "member")?,
+                    string(data, "qname")?,
+                    decimal_i128(field(data, "micro_units")?, "micro units")?,
                 ),
             )?
         }

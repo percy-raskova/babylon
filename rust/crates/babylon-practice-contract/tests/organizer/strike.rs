@@ -360,6 +360,7 @@ fn the_view_shows_the_call_the_campaign_offers_and_the_call_that_stands() {
         Some(OrganizerStrikeNotice {
             call: None,
             pay: None,
+            fund: None,
         }),
         "a campaign that weighs the pay fight offers the call"
     );
@@ -375,8 +376,24 @@ fn the_view_shows_the_call_the_campaign_offers_and_the_call_that_stands() {
                 called_period: 1,
             }),
             pay: None,
+            fund: None,
         }),
         "the organization sees what it asked"
+    );
+    let mut dues = aid::captured_collection();
+    dues.strike = Some(TERMS);
+    dues.dues = Some(babylon_practice_contract::OrganizerDuesTerms { share_bps: 200 });
+    let state =
+        babylon_practice_contract::initial_organizer_state(&dues).expect("the campaign opens");
+    assert_eq!(
+        view(&dues, &state, &OrganizerPeriodJournal::empty())
+            .strike
+            .and_then(|notice| notice.fund),
+        Some(babylon_practice_contract::OrganizerStrikeFund {
+            dues_share_bps: Some(200),
+            flows: None,
+        }),
+        "the notice names the share of pay the members' dues take; the world discloses the money"
     );
     let mut config = aid::captured();
     config.strike = None;

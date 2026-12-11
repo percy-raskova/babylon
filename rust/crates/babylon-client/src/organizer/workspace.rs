@@ -1516,6 +1516,7 @@ mod tests {
         view_mut(&mut client).strike = Some(OrganizerStrikeNotice {
             call: None,
             pay: None,
+            fund: None,
         });
         assert_eq!(shown(&client, call), ChoiceAvailability::Reviewable);
         assert_eq!(
@@ -1539,6 +1540,7 @@ mod tests {
                 called_period: 1,
             }),
             pay: None,
+            fund: None,
         });
         assert_eq!(
             shown(&client, call),
@@ -1586,6 +1588,7 @@ mod tests {
         view_mut(&mut client).strike = Some(OrganizerStrikeNotice {
             call: None,
             pay: None,
+            fund: None,
         });
         let view = client.view.as_ref().expect("the view");
         let rows = cards.map(|card| shown(&client, &session, card));
@@ -1660,6 +1663,7 @@ mod tests {
         view_mut(&mut client).strike = Some(OrganizerStrikeNotice {
             call: None,
             pay: None,
+            fund: None,
         });
         for steps in asks {
             assert_eq!(

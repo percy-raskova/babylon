@@ -48,6 +48,8 @@ fn notice() -> OrganizerMeetingNotice {
         }],
         split_threshold: 3,
         member_count: 4,
+        detentions: Vec::new(),
+        cold: Vec::new(),
     }
 }
 

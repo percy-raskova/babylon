@@ -3198,6 +3198,8 @@ mod tests {
         OrganizerView {
             meeting: None,
             agitation: None,
+            agitation_readiness: Vec::new(),
+            state_nodes_used: Vec::new(),
             period: 5,
             actor_id: 90,
             authority_id: [1; 16],
@@ -3300,6 +3302,7 @@ mod tests {
         view.strike = Some(OrganizerStrikeNotice {
             call: None,
             pay: None,
+            fund: None,
         });
         for (steps, asked) in [
             (1, "Asked: 2.5% above the rate (1 step of pay)\n"),
@@ -3321,6 +3324,7 @@ mod tests {
                 rate_micros_per_hour: 25_149_973,
                 member_hours: 640,
             }),
+            fund: None,
         });
         for (steps, asked) in [
             (
@@ -3421,6 +3425,7 @@ mod tests {
                     rate_micros_per_hour: 25_149_973,
                     member_hours: 640,
                 }),
+                fund: None,
             },
         );
         let weighed = client_approach(&client, &view, call);

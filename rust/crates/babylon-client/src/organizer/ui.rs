@@ -5249,6 +5249,8 @@ pub(crate) mod tests {
             view: Some(OrganizerView {
                 meeting: None,
                 agitation: None,
+                agitation_readiness: Vec::new(),
+                state_nodes_used: Vec::new(),
                 period: 0,
                 actor_id: 90,
                 authority_id: [1; 16],

@@ -125,6 +125,8 @@ pub(crate) mod tests {
         let view = OrganizerView {
             meeting: None,
             agitation: None,
+            agitation_readiness: Vec::new(),
+            state_nodes_used: Vec::new(),
             period: 3,
             actor_id: 90,
             authority_id: [1; 16],

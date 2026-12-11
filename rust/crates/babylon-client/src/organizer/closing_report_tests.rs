@@ -170,6 +170,8 @@ fn the_report_gives_what_the_last_reading_holds() {
             slides: Vec::new(),
             split_threshold: 3,
             member_count: 4,
+            detentions: Vec::new(),
+            cold: Vec::new(),
         });
         view.strike = Some(OrganizerStrikeNotice {
             call: Some(OrganizerStrikeCall {
@@ -180,6 +182,7 @@ fn the_report_gives_what_the_last_reading_holds() {
                 rate_micros_per_hour: 25_000_000,
                 member_hours: 320,
             }),
+            fund: None,
         });
         client.collection = Some(OrganizerCollectionPreview {
             period: 3,

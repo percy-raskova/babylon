@@ -24,7 +24,7 @@ use crate::detention;
 use crate::state_opponent;
 use crate::{
     CityPdConfig, CityPdDecision, CityPdDecisionReceipt, Detention, DetentionDecision,
-    DocumentableLead, DocumentedParticipant, EventCost, EventId, LiberalActKind,
+    DocumentableLead, DocumentedParticipant, DrawOdds, EventCost, EventId, LiberalActKind,
     OrganizationMemberId, ParticipantStanding, RankedParticipant, CITY_PD_MAX_COST,
     CITY_PD_MAX_ROWS, DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS,
 };
@@ -243,6 +243,48 @@ impl PendingDetention {
             target,
             ranking: self.ranking.clone(),
         })
+    }
+}
+
+/// The body of the decision a detention act names, as City PD's period stores it: the pending
+/// detention's own fields, then the odds of each draw its resolution took.
+///
+/// The fields before `odds` are those of [`PendingDetention`] in its order, and `odds` is not
+/// written when empty, so a body with no odds is byte for byte the pending detention.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DetentionDecisionBody {
+    /// A [`CityPdDecision::Detain`] receipt.
+    pub decision: CityPdDecisionReceipt,
+    /// Everyone City PD could have picked, best-documented first.
+    pub ranking: Vec<RankedParticipant>,
+    /// What the force had left when it decided.
+    pub available: EventCost,
+    /// The odds of each keyed draw the resolution took, with the outcome drawn (ADR340 D4).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub odds: Vec<DrawOdds>,
+}
+
+impl DetentionDecisionBody {
+    /// The body of `pending` with the odds of the draws its resolution took.
+    #[must_use]
+    pub fn new(pending: &PendingDetention, odds: Vec<DrawOdds>) -> Self {
+        Self {
+            decision: pending.decision.clone(),
+            ranking: pending.ranking.clone(),
+            available: pending.available,
+            odds,
+        }
+    }
+
+    /// The pending detention the body was written from.
+    #[must_use]
+    pub fn pending(&self) -> PendingDetention {
+        PendingDetention {
+            decision: self.decision.clone(),
+            ranking: self.ranking.clone(),
+            available: self.available,
+        }
     }
 }
 

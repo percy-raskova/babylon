@@ -5,13 +5,13 @@
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_material_circuit::MaterialCatalog;
 use babylon_practice_contract::{
-    CausalEvent, CityPdDecision, ColdContacts, DecisionKind, Detention, DetentionTerms,
-    DocumentableLead, DocumentedLead, DocumentedRecord, EventActor, EventCause, EventCost,
-    EventKind, EventPractice, HeldDetention, LiberalActKind, MemberRole, OrganizationMember,
-    OrganizationMemberId, OrganizerChoice, OrganizerStateNodeUse, OrganizerTimeBindingMode,
-    OrganizerView, PeriodEvents, TreeNodeId, COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS,
-    DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS,
-    OBSERVE_PUBLIC_ACTIVITY,
+    CausalEvent, CityPdDecision, ColdContacts, DecisionKind, Detention, DetentionDecisionBody,
+    DetentionTerms, DocumentableLead, DocumentedLead, DocumentedRecord, EventActor, EventCause,
+    EventCost, EventKind, EventPractice, HeldDetention, LiberalActKind, MemberRole,
+    OrganizationMember, OrganizationMemberId, OrganizerChoice, OrganizerStateNodeUse,
+    OrganizerTimeBindingMode, OrganizerView, PeriodEvents, TreeNodeId, COLD_CONTACT_PERIODS,
+    DETAIN_KNOWN_ORGANIZERS, DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS,
+    DETENTION_WATCH_PERIODS, OBSERVE_PUBLIC_ACTIVITY,
 };
 use babylon_tick::material_world::{CityPdRegister, MaterialWorldRegister};
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -311,6 +311,25 @@ fn assert_act_and_outcome_filed(
     assert!(
         String::from_utf8_lossy(&body.body_json).contains("\"ranking\""),
         "the full view can show whom City PD could have picked"
+    );
+    // The body records the odds the length was drawn from and the length drawn (ADR340 D4).
+    let stored: DetentionDecisionBody =
+        serde_json::from_slice(&body.body_json).expect("the detention decision's body");
+    let [odds] = stored.odds.as_slice() else {
+        panic!("one draw, the length: {:?}", stored.odds);
+    };
+    assert_eq!(odds.validate(), Ok(()));
+    assert_eq!(odds.slot, DETENTION_LENGTH_SLOT);
+    assert_eq!(odds.drawn, held.detention.periods);
+    assert_eq!(
+        odds.outcomes
+            .iter()
+            .map(|row| (row.outcome, row.numerator, row.denominator))
+            .collect::<Vec<_>>(),
+        (1..=DETENTION_LONGEST_PERIODS)
+            .map(|length| (length, 1, DETENTION_LONGEST_PERIODS))
+            .collect::<Vec<_>>(),
+        "each length at the same chance"
     );
 }
 

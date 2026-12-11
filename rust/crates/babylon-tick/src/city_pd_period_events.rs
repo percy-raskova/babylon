@@ -6,6 +6,10 @@
 //! tree adoption is decided and takes effect at one close, so it is filed in
 //! that period.
 //!
+//! The body of a detention's decision is the pending detention as City PD
+//! decided it, then the odds of the length its resolution drew and the length
+//! drawn (ADR340 D4), for god mode to show.
+//!
 //! A case City PD opens from a stoppage is filed in the period it opens, after
 //! the detention and before the adoption: its act and its outcome. The act's
 //! causes are the organization's act that put the call, an earlier event when
@@ -18,10 +22,11 @@
 //! holds, written when the detention began.
 
 use babylon_practice_contract::{
-    CausalEvent, CityPdCaseSource, CityPdDecision, DecisionKind, DetentionAnswer, DetentionDraw,
-    DetentionPayment, EarlierEvent, EventCost, EventDecision, EventError, EventId, HeldDetention,
-    OrganizerConfig, OrganizerError, OrganizerMeetingReceipt, OrganizerPeriodJournal,
-    PeriodEventsError, StateTreeDecisionBasis, TreeNodeId, DETAIN_KNOWN_ORGANIZERS,
+    CausalEvent, CityPdCaseSource, CityPdDecision, DecisionKind, DetentionAnswer,
+    DetentionDecisionBody, DetentionDraw, DetentionPayment, EarlierEvent, EventCost, EventDecision,
+    EventError, EventId, HeldDetention, OrganizerConfig, OrganizerError, OrganizerMeetingReceipt,
+    OrganizerPeriodJournal, PeriodEventsError, StateTreeDecisionBasis, TreeNodeId,
+    DETAIN_KNOWN_ORGANIZERS,
 };
 
 use crate::material_world::state_tree_turn;
@@ -375,13 +380,14 @@ fn detention_events(
     // Support shortens the detention after it began; the outcome records it as it was drawn.
     let mut drawn = held.detention;
     drawn.supported_at = None;
+    let length = DetentionDraw {
+        periods: held.detention.periods,
+        drawn: held.drawn,
+    };
     let act = babylon_practice_contract::detention_events(
         &decision,
         &drawn,
-        DetentionDraw {
-            periods: held.detention.periods,
-            drawn: held.drawn,
-        },
+        length,
         before.config.actor_id,
         node,
         DetentionPayment {
@@ -394,10 +400,14 @@ fn detention_events(
         next_ordinal(ordinal, &filed.events)?,
     )?
     .ok_or(EventError::InputMismatch)?;
+    // The body is the decision City PD made, then the odds its resolution drew the length from.
     filed.decisions.push(EventDecision::from_body(
         intent.ranking_digest,
         DecisionKind::CityPdDecision,
-        pending,
+        &DetentionDecisionBody::new(
+            pending,
+            vec![babylon_practice_contract::detention_length_odds(length)],
+        ),
     )?);
     filed.events.push(act.act);
     filed.events.extend(act.outcome);

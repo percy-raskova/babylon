@@ -67,6 +67,14 @@ fn hyperedge_key(id: HyperedgeId) -> String {
 struct MembershipPayload {
     /// qname -> value; a `BTreeMap` so the listing order is the qname order.
     fields: BTreeMap<String, f64>,
+    /// qname -> Currency: the membership's exact amounts, never a qname of `fields`.
+    currency: BTreeMap<String, Currency>,
+}
+
+impl MembershipPayload {
+    fn is_empty(&self) -> bool {
+        self.fields.is_empty() && self.currency.is_empty()
+    }
 }
 
 /// The `hypergraph-rs`-backed [`GraphSubstrate`]/[`CanonicalState`] adapter.
@@ -280,6 +288,15 @@ impl HypergraphStore {
                 .fields
                 .insert(qname.clone(), f64::from_bits(*bits));
         }
+        for (hyperedge_name, member_name, qname, micro_units) in source.membership_currency() {
+            let hyperedge = resolver.hyperedge_handle_by_local_name(hyperedge_name)?;
+            let member = resolver.node_handle_by_local_name(member_name)?;
+            carried
+                .entry((hyperedge_key(hyperedge), node_key(member)))
+                .or_default()
+                .currency
+                .insert(qname.clone(), Currency::from_micro_units(*micro_units));
+        }
         let mut writes = Vec::new();
         for edge_key in self.hyperedge_keys.keys() {
             let listed = self
@@ -289,7 +306,7 @@ impl HypergraphStore {
             for (node, payload) in listed {
                 match carried.remove(&(edge_key.clone(), node.clone())) {
                     Some(replacement) => writes.push((edge_key.clone(), node, replacement)),
-                    None if !payload.fields.is_empty() => {
+                    None if !payload.is_empty() => {
                         writes.push((edge_key.clone(), node, MembershipPayload::default()));
                     }
                     None => {}
@@ -315,12 +332,46 @@ impl HypergraphStore {
         }
     }
 
+    /// One lane of every membership's values. Walks the library's `edge_ids()` and, once per
+    /// hyperedge, its `members_with_data`, skipping memberships whose map is empty. No id
+    /// scan: the cost is the incidence count times each member's own membership count.
+    fn membership_rows<T: Copy>(
+        &self,
+        lane: impl Fn(&MembershipPayload) -> &BTreeMap<String, T>,
+    ) -> Vec<(HyperedgeId, NodeId, String, T)> {
+        let mut rows = Vec::new();
+        for key in self.inner.edge_ids() {
+            let id = *self.hyperedge_keys.get(&key).unwrap_or_else(|| {
+                panic!(
+                    "internal invariant violated: library edge {key} \
+                     has no HyperedgeId mapping"
+                )
+            });
+            for (member_key, payload) in self.inner.members_with_data(&key).unwrap_or_default() {
+                let values = lane(payload);
+                if values.is_empty() {
+                    continue;
+                }
+                let member = *self.node_keys.get(&member_key).unwrap_or_else(|| {
+                    panic!(
+                        "internal invariant violated: library member {member_key} \
+                         has no NodeId mapping"
+                    )
+                });
+                for (name, value) in values {
+                    rows.push((id, member, name.clone(), *value));
+                }
+            }
+        }
+        rows
+    }
+
     /// The frozen pre-check (delta §8 covenant 6, CD4) at the head of every
-    /// one of the 11 mutating [`GraphSubstrate`] methods — `add_node`,
+    /// one of the 12 mutating [`GraphSubstrate`] methods — `add_node`,
     /// `remove_node`, `add_edge`, `remove_edge`, `update_node`,
     /// `update_node_currency`, `update_edge` (T3, ADR198 R1/R3),
     /// `add_hyperedge`, `remove_hyperedge`, `update_hyperedge_attribute`,
-    /// `update_membership_attribute` — via the library's public
+    /// `update_membership_attribute`, `update_membership_currency` — via the library's public
     /// `is_frozen()`. Nothing in this crate ever freezes `self.inner` (no
     /// `GraphSubstrate` method exposes a freeze verb — that would be
     /// amendment territory, delta §4 CD4), so this is defense against a
@@ -833,6 +884,48 @@ impl GraphSubstrate for HypergraphStore {
             })
     }
 
+    fn update_membership_currency(
+        &mut self,
+        id: HyperedgeId,
+        member: NodeId,
+        attribute: &str,
+        value: Currency,
+    ) -> Result<(), GraphError> {
+        self.check_not_frozen()?;
+        self.require_membership(id, member)?;
+        let edge_key = hyperedge_key(id);
+        let node = node_key(member);
+        let mut payload = self
+            .inner
+            .member_data(&edge_key, &node)
+            .cloned()
+            .unwrap_or_default();
+        payload.currency.insert(attribute.to_owned(), value);
+        self.inner
+            .set_member_data(&edge_key, &node, payload)
+            .map_err(|e| GraphError {
+                message: format!("membership write of {member:?} in {id:?}: {e}"),
+            })
+    }
+
+    fn membership_attribute_currency(
+        &self,
+        id: HyperedgeId,
+        member: NodeId,
+        attribute: &str,
+    ) -> Result<Currency, GraphError> {
+        self.require_membership(id, member)?;
+        self.inner
+            .member_data(&hyperedge_key(id), &node_key(member))
+            .and_then(|payload| payload.currency.get(attribute).copied())
+            .ok_or_else(|| GraphError {
+                message: format!(
+                    "membership currency attribute {attribute} was never written on {member:?} \
+                     in {id:?} — never a default"
+                ),
+            })
+    }
+
     fn is_member(&self, id: HyperedgeId, member: NodeId) -> Result<bool, GraphError> {
         if self.inner.edge_attrs(&hyperedge_key(id)).is_none() {
             return Err(GraphError {
@@ -977,35 +1070,12 @@ impl CanonicalState for HypergraphStore {
             .collect()
     }
 
-    /// Walks the library's `edge_ids()` and, once per hyperedge, its
-    /// `members_with_data`, skipping memberships whose map is empty. No id
-    /// scan: the cost is the incidence count times each member's own
-    /// membership count.
     fn all_membership_attributes(&self) -> Vec<(HyperedgeId, NodeId, String, f64)> {
-        let mut rows = Vec::new();
-        for key in self.inner.edge_ids() {
-            let id = *self.hyperedge_keys.get(&key).unwrap_or_else(|| {
-                panic!(
-                    "internal invariant violated: library edge {key} \
-                     has no HyperedgeId mapping"
-                )
-            });
-            for (member_key, payload) in self.inner.members_with_data(&key).unwrap_or_default() {
-                if payload.fields.is_empty() {
-                    continue;
-                }
-                let member = *self.node_keys.get(&member_key).unwrap_or_else(|| {
-                    panic!(
-                        "internal invariant violated: library member {member_key} \
-                         has no NodeId mapping"
-                    )
-                });
-                for (name, value) in &payload.fields {
-                    rows.push((id, member, name.clone(), *value));
-                }
-            }
-        }
-        rows
+        self.membership_rows(|payload| &payload.fields)
+    }
+
+    fn all_membership_currency_attributes(&self) -> Vec<(HyperedgeId, NodeId, String, Currency)> {
+        self.membership_rows(|payload| &payload.currency)
     }
 
     /// Walks the library's `edge_ids()`, maps each through the identity

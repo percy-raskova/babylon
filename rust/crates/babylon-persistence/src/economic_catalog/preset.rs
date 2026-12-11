@@ -115,9 +115,8 @@ const CLASS_HYPERGRAPH_TABLE: &[u8] = b"\n[class_hypergraph]\nenabled = true\n";
 /// table opens its own section, so no key of `[economy_adjustment]` falls into it and it takes none. The
 /// game never reads the table, so its captured input and its digest stay as shipped.
 ///
-/// The input captures, but its foundation is refused today: with the class layer the country's stable
-/// graph state is over `MAX_STABLE_GRAPH_STATE_BYTES`
-/// (`the_class_game_s_graph_is_larger_than_a_foundation_may_store`).
+/// The input captures and founds: with the class layer the country's stable graph state is 111 MB, under
+/// the 128 MiB of `MAX_STABLE_GRAPH_STATE_BYTES` (`the_class_game_founds`).
 ///
 /// # Errors
 /// `Source(NationalGamePolicy)` for defines that do not parse, or a game input without them.

@@ -9,7 +9,8 @@ const MAX_PRESET_BYTES: usize = 128;
 
 /// Explicit Derived complete framing ceiling for the approved component bounds.
 /// The source catalog occurs once, inside the graph foundation.
-pub const MAX_MATERIAL_FOUNDATION_BYTES: usize = 1_067_109_101;
+/// 1,000,000,000 register + 134,217,728 graph + 237 maximum framing bytes.
+pub const MAX_MATERIAL_FOUNDATION_BYTES: usize = 1_134_217_965;
 
 pub(super) fn material_foundation_length(
     preset: usize,
@@ -147,7 +148,8 @@ mod tests {
         use babylon_tick::material_world::MAX_MATERIAL_WORLD_REGISTER_BYTES;
         assert!(super::material_foundation_length(0, 1, 1).is_err());
         assert!(super::material_foundation_length(129, 1, 1).is_err());
-        assert!(super::material_foundation_length(1, 67_108_865, 1).is_err());
+        assert!(super::material_foundation_length(1, 67_108_865, 1).is_ok());
+        assert!(super::material_foundation_length(1, 134_217_729, 1).is_err());
         assert!(
             super::material_foundation_length(1, 1, MAX_MATERIAL_WORLD_REGISTER_BYTES + 1).is_err()
         );
@@ -163,14 +165,15 @@ mod tests {
             341_908_091
         );
         assert_eq!(
-            super::material_foundation_length(128, 67_108_864, 1_000_000_000)
+            super::material_foundation_length(128, 134_217_728, 1_000_000_000)
                 .expect("the material foundation exposes its length"),
             super::MAX_MATERIAL_FOUNDATION_BYTES
         );
-        assert_eq!(super::MAX_MATERIAL_FOUNDATION_BYTES, 1_067_109_101);
-        assert!(super::material_foundation_length(129, 67_108_864, 1_000_000_000).is_err());
-        assert!(super::material_foundation_length(128, 67_108_865, 1_000_000_000).is_err());
-        assert!(super::material_foundation_length(128, 67_108_864, 1_000_000_001).is_err());
+        // 1,000,000,000 register + 134,217,728 graph + 237 maximum framing (ceremony 2026-12-11).
+        assert_eq!(super::MAX_MATERIAL_FOUNDATION_BYTES, 1_134_217_965);
+        assert!(super::material_foundation_length(129, 134_217_728, 1_000_000_000).is_err());
+        assert!(super::material_foundation_length(128, 134_217_729, 1_000_000_000).is_err());
+        assert!(super::material_foundation_length(128, 134_217_728, 1_000_000_001).is_err());
     }
 
     #[test]

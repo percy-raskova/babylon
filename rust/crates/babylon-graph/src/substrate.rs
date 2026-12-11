@@ -339,6 +339,32 @@ pub trait GraphSubstrate {
         attribute: &str,
     ) -> Result<f64, GraphError>;
 
+    /// Write one `currency`-declared field of the membership of `member` in `id`: the exact
+    /// i128 lane, apart from the binary64 fields as a node's is
+    /// ([`Self::update_node_currency`]). A membership's money is exact past 2^53 micro-units.
+    ///
+    /// # Errors
+    /// No such hyperedge, no such node, or `member` not in `id`'s member list.
+    fn update_membership_currency(
+        &mut self,
+        id: HyperedgeId,
+        member: NodeId,
+        attribute: &str,
+        value: Currency,
+    ) -> Result<(), GraphError>;
+
+    /// Read it back.
+    ///
+    /// # Errors
+    /// The three existence faults above, or the field was never written on this membership's
+    /// Currency lane (never a default).
+    fn membership_attribute_currency(
+        &self,
+        id: HyperedgeId,
+        member: NodeId,
+        attribute: &str,
+    ) -> Result<Currency, GraphError>;
+
     /// Whether `member` is in `id`'s member list, without listing the members.
     ///
     /// # Errors

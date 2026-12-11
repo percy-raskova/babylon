@@ -45,7 +45,7 @@ use crate::reader::{Atom, SExpr, ScaledKind};
 use crate::typecheck::TypeEnv;
 use crate::types::{BslType, EnumRegistry};
 use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
-use babylon_graph::substrate::GraphSubstrate;
+use babylon_graph::substrate::{GraphError, GraphSubstrate};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::scalars::{Coefficient, Ratio};
 use std::collections::HashMap;
@@ -1509,18 +1509,29 @@ fn eval_membership_field_of(
         qname,
         "membership-field-of",
     )?;
+    let absent = |e: GraphError| {
+        EvalError::coded(
+            EvalCode::AccessorTypeOrValueMismatch,
+            format!(
+                "membership-field-of {qname}: {} (§2.10 discipline 2 — absence is not a \
+                 value)",
+                e.message
+            ),
+        )
+    };
+    // A `currency`-declared field stands on the membership's exact lane, as a node's does.
+    if matches!(
+        types.fields.get(qname).map(|decl| &decl.ty),
+        Some(BslType::Currency)
+    ) {
+        return graph
+            .membership_attribute_currency(hyperedge, member, qname)
+            .map(Value::Currency)
+            .map_err(absent);
+    }
     let value = graph
         .membership_attribute(hyperedge, member, qname)
-        .map_err(|e| {
-            EvalError::coded(
-                EvalCode::AccessorTypeOrValueMismatch,
-                format!(
-                    "membership-field-of {qname}: {} (§2.10 discipline 2 — absence is not a \
-                     value)",
-                    e.message
-                ),
-            )
-        })?;
+        .map_err(absent)?;
     crate::tick::bind_field_value(qname, value, types, enums)
         .map_err(|e| EvalError::plain(e.to_string()))
 }

@@ -969,6 +969,25 @@ pub(crate) fn insert_graph_value_rows(
             "insert graph membership f64",
         )?;
     }
+    for (local_name, member, qname, micro_units) in rows.membership_currency() {
+        let decimal = micro_units.to_string();
+        require_single_insert(
+            client.execute(
+                "INSERT INTO babylon_state.graph_hyperedge_member_currency_v1 \
+                 (campaign_id, resolve_tick, local_name, member, qname, micro_units) \
+                 VALUES ($1::uuid, $2, $3, $4, $5, $6::text::numeric)",
+                &[
+                    campaign_id.as_uuid(),
+                    &resolve_tick,
+                    local_name,
+                    member,
+                    qname,
+                    &decimal,
+                ],
+            ),
+            "insert graph membership currency",
+        )?;
+    }
     Ok(())
 }
 

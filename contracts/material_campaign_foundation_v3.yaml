@@ -12,12 +12,12 @@ encoding:
     - u64_big_endian_graph_foundation_v1_length_then_exact_bytes
     - u64_big_endian_material_register_v7_length_then_exact_bytes
   digest: sha256_exact_bytes
-  maximum_complete_bytes: 1067109101
+  maximum_complete_bytes: 1134217965
   complete_bound_class: Derived
-  complete_bound_basis: Explicit 1000000000 register plus 67108864 graph plus 237 maximum framing bytes.
+  complete_bound_basis: Explicit 1000000000 register plus 134217728 graph plus 237 maximum framing bytes.
   independent_total: Check the complete envelope and each component; the captured source occurs once.
   component_bounds:
-    graph_foundation_bytes: 67108864
+    graph_foundation_bytes: 134217728 # Raised from 67108864 by the ceremony of 2026-12-11 (ADR269 amendment).
     material_world_register_bytes: 1000000000
     aggregate_framing_and_preset_bytes: 237
     rule: Check each nonempty component before allocation or source reconstruction.

@@ -3,13 +3,15 @@
 //! Layer 1 holds the relations: a `WORKFORCE` per staffed workplace and an `OWNERS` per company
 //! with household claimants. Layer 2 holds one `CLASS` hyperedge per household place and class.
 //! Every membership is written whole: persons from the staffing cells, every hour and money
-//! amount zero until the first period's reading.
+//! amount zero until the first period's reading. Money is seeded on the membership's exact
+//! Currency lane, where the reading writes it.
 
 use super::graph;
 use super::national::NationalSources;
 use super::{EconomicCatalogError, EconomicOpening};
 use babylon_bsl::scenario_seed::{HyperedgeSeed, MemberSeed, SeedAttribute, SeedValue};
 use babylon_kernel::content_digest;
+use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{AccountId, FinalDemandPrincipalId};
 use babylon_tick::company_graph;
@@ -43,13 +45,19 @@ fn integer(field: &str, value: u64) -> Result<SeedAttribute> {
     })
 }
 
-fn household(name: &str, values: &[(&str, u64)]) -> Result<MemberSeed> {
+/// One household member with its counts and its money fields, each money field zero.
+fn household(name: &str, counts: &[(&str, u64)], money: &[&str]) -> Result<MemberSeed> {
+    let mut attributes = counts
+        .iter()
+        .map(|(field, value)| integer(field, *value))
+        .collect::<Result<Vec<_>>>()?;
+    attributes.extend(money.iter().map(|field| SeedAttribute {
+        field: (*field).to_owned(),
+        value: SeedValue::Currency(Currency::from_micro_units(0)),
+    }));
     Ok(MemberSeed {
         local_name: name.to_owned(),
-        attributes: values
-            .iter()
-            .map(|(field, value)| integer(field, *value))
-            .collect::<Result<_>>()?,
+        attributes,
     })
 }
 
@@ -112,8 +120,8 @@ fn workforces(
                     ("workforce/employed", employed),
                     ("workforce/reserve", reserve),
                     ("workforce/hours", 0),
-                    ("workforce/wages", 0),
                 ],
+                &["workforce/wages"],
             )?);
         }
         hyperedges.push(HyperedgeSeed {
@@ -155,7 +163,7 @@ fn owners(
         let company = graph::local(scope, &key)?;
         let mut members = vec![MemberSeed::bare(company)];
         for home in homes {
-            members.push(household(home, &[("owners/distributions", 0)])?);
+            members.push(household(home, &[], &["owners/distributions"])?);
         }
         hyperedges.push(HyperedgeSeed {
             local_name: name,
@@ -193,11 +201,11 @@ fn classes(scope: &str, opening: &EconomicOpening) -> Result<Vec<HyperedgeSeed>>
                         &[
                             ("class/persons", 0),
                             ("class/hours", 0),
-                            ("class/income", 0),
                             ("class/hours-commanded", 0),
                             ("class/hours-unknown", 0),
                             ("class/units-unmeasured", 0),
                         ],
+                        &["class/income"],
                     )
                 })
                 .collect::<Result<_>>()?;

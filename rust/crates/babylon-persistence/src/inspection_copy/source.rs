@@ -10,7 +10,7 @@ struct SourceSchema {
     marker: &'static str,
     footprints: [&'static str; 4],
 }
-const SOURCES: [SourceSchema; 7] = [
+const SOURCES: [SourceSchema; 8] = [
     // 2824cf38eb5c26fd721f1bf28c50989091448491, 155 catalog objects.
     SourceSchema {
         marker: "f984e7ee59fa650fc470f884b4663a6fc773c44ed4494254727273e50093d071",
@@ -82,6 +82,17 @@ const SOURCES: [SourceSchema; 7] = [
             "5d8f34f8988ebe71b6129ffb930a7bc74e0f6e8a81f0612ff25cd15221499d76",
         ],
     },
+    // b53ed504^, 254 catalog objects: the layout before membership money and the 128 MiB
+    // checkpoint section.
+    SourceSchema {
+        marker: "b7ea01e5ed0d203c1d686cee4ede541077325dd628bf59d4b0995c97c45addb9",
+        footprints: [
+            "52d9c916c52a6ae2454240531f3f39398847f9d569e1ca9072f2d2953d2e0299",
+            "e622ff0b93b89ac657f91cc603572e09d753942f108934a83b194da790be08b0",
+            "7893dc099e92c5f35c7205644ba52db315e2d72468a751dfcf37fd9124397dfd",
+            "e9c24a4dfb4f7cec2d3b5cd39040575ea80abc805c2e102c1cb229c236d5c119",
+        ],
+    },
 ];
 /// The marker and the four ACL footprints of the layout this build installs (owner, reader,
 /// observer, reader and observer: the order of the fixtures `current_schema` embeds).
@@ -95,13 +106,13 @@ const SOURCES: [SourceSchema; 7] = [
 /// table the new layout adds is carried by the older ones; and only then set these constants to
 /// the new layout's values. Run the live focus `money_journal` for any such change.
 #[cfg(test)]
-const CURRENT_MARKER: &str = "b7ea01e5ed0d203c1d686cee4ede541077325dd628bf59d4b0995c97c45addb9";
+const CURRENT_MARKER: &str = "16d8d8ba760695a9dccc557a3d0daaffcbe0c178cce4498abbfed8fd68b94647";
 #[cfg(test)]
 const CURRENT_FOOTPRINTS: [&str; 4] = [
-    "52d9c916c52a6ae2454240531f3f39398847f9d569e1ca9072f2d2953d2e0299",
-    "e622ff0b93b89ac657f91cc603572e09d753942f108934a83b194da790be08b0",
-    "7893dc099e92c5f35c7205644ba52db315e2d72468a751dfcf37fd9124397dfd",
-    "e9c24a4dfb4f7cec2d3b5cd39040575ea80abc805c2e102c1cb229c236d5c119",
+    "6836bda5dcc1f60ed591e5d831a46bd237591ab39ff9b72ad62acb59fbc70e4b",
+    "1dfae6f446e189b7db255e7de7f24503ad8ad561fc5929fe1e0b22de8ad12b38",
+    "7c6197eb3384af731ac7ee20c378156c2b53e5d9132a40dd68aef175dead91ae",
+    "a125c185d970a04d25f895a183a256d5bbe4900d5b354ef604fe880208ea9db7",
 ];
 const INTEL: &str = "c3eac28a2cc8dcc019a4d1158d1e22c79737113927816086ca7d268f7ad77184";
 
@@ -122,11 +133,21 @@ pub(super) const CAUSAL_EVENT_TABLES: [&str; 2] = [
     "babylon_state.event_decision_v1",
 ];
 
+/// The table the layout of memberships carrying money added (PER-405).
+const MEMBER_MONEY: &str = "babylon_state.graph_hyperedge_member_currency_v1";
+/// The layout that table replaced: the causal event layout, which holds every other table.
+const BEFORE_MEMBER_MONEY: &str =
+    "b7ea01e5ed0d203c1d686cee4ede541077325dd628bf59d4b0995c97c45addb9";
+
 /// Whether the layout an admitted marker names holds the table. Decided by the marker alone.
 pub(super) fn carries(marker: &str, table: &str) -> bool {
+    if table == MEMBER_MONEY {
+        return !SOURCES.iter().any(|source| source.marker == marker);
+    }
     let lacks_member_values = table == MEMBER_VALUES && WITHOUT_MEMBER_VALUES.contains(&marker);
     let lacks_causal_events = CAUSAL_EVENT_TABLES.contains(&table)
-        && SOURCES.iter().any(|source| source.marker == marker);
+        && SOURCES.iter().any(|source| source.marker == marker)
+        && marker != BEFORE_MEMBER_MONEY;
     !(lacks_member_values || lacks_causal_events)
 }
 
@@ -225,7 +246,7 @@ mod tests {
                 "babylon_state.graph_hyperedge_member_v1"
             ));
         }
-        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 2);
+        assert_eq!(WITHOUT_MEMBER_VALUES.len(), SOURCES.len() - 3);
         for marker in WITHOUT_MEMBER_VALUES {
             assert!(SOURCES.iter().any(|s| s.marker == marker));
         }
@@ -235,12 +256,23 @@ mod tests {
     }
 
     #[test]
-    fn no_admitted_predecessor_carries_the_causal_event_tables() {
+    fn only_the_layout_of_membership_money_carries_its_table() {
+        for source in &SOURCES {
+            assert!(!carries(source.marker, MEMBER_MONEY));
+        }
+        assert!(!carries(BEFORE_MEMBER_MONEY, MEMBER_MONEY));
+        assert!(carries("the layout of membership money", MEMBER_MONEY));
+        assert!(carries(BEFORE_MEMBER_MONEY, MEMBER_VALUES));
+    }
+
+    #[test]
+    fn no_predecessor_but_the_last_carries_the_causal_event_tables() {
         for table in CAUSAL_EVENT_TABLES {
             for source in &SOURCES {
-                assert!(
-                    !carries(source.marker, table),
-                    "{table} came with the causal event layout, after every predecessor"
+                assert_eq!(
+                    carries(source.marker, table),
+                    source.marker == BEFORE_MEMBER_MONEY,
+                    "{table} came with the causal event layout, the last predecessor"
                 );
             }
             assert!(

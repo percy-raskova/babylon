@@ -104,6 +104,18 @@ ADR269_sparse_household_budgets:
         measured basis is the twelve-trade national game with the class hypergraph
         on: 112410455 stable graph-state bytes and a 127684806-byte graph foundation.
         The text above is kept as it was decided on 2026-10-02.
+    - date: '2026-12-11'
+      issue: PER-405
+      change: |
+        The Director ruled on 2026-12-11 08:17Z, in the same ceremony: "Raise them
+        in the same ceremony" (committed_material_tick_v3 graph row batch 128 to
+        256 MiB and the checkpoint section CHECK 64 to 128 MiB). A committed
+        period's graph row batch rises from 134217728 to 268435456 bytes. One
+        stored checkpoint section and the full checkpoint's row family rise from
+        67108864 to 134217728 bytes, following the stable graph state they carry.
+        The other four row families keep 67108864 bytes each. The measured basis
+        is the class game's first three periods: 188203122 graph row bytes, a
+        112410455-byte graph section and 122276747 full checkpoint row bytes.
   verification:
     - rust/crates/babylon-persistence/src/national_household_allocation/tests.rs
     - rust/crates/babylon-material-circuit/tests/support/household_budget_cases.rs

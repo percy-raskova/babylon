@@ -470,7 +470,7 @@ CREATE TABLE babylon_state.checkpoint_section_v1 (
     section_tag smallint NOT NULL,
     ordinal bigint NOT NULL,
     source_tag smallint NOT NULL,
-    decoded_length bigint NOT NULL CHECK(decoded_length BETWEEN 0 AND 67108864),
+    decoded_length bigint NOT NULL CHECK(decoded_length BETWEEN 0 AND 134217728),
     decoded_sha256 bytea NOT NULL CHECK(octet_length(decoded_sha256)=32),
     inline_section_bytes bytea,
     CONSTRAINT checkpoint_section_v1_source_shape CHECK (

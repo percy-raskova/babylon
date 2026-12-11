@@ -12,12 +12,18 @@ pub const MAX_COMMITTED_TICK_ROWS: usize = 1_048_576;
 /// Default maximum canonical row-body bytes in one family.
 pub const MAX_COMMITTED_TICK_ROW_BATCH_BYTES: usize = 67_108_864;
 
-/// Designed headroom for the measured 85,346,543-byte national graph batch.
-pub const MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES: usize = 134_217_728;
+/// Designed headroom for the measured 188,203,122-byte graph batch of the class game. Raised from
+/// 134,217,728 by the ceremony of 2026-12-11.
+pub const MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES: usize = 268_435_456;
+
+/// The full checkpoint's rows carry the stable graph state whole, so they follow its 128 MiB
+/// bound. Raised from 67,108,864 by the ceremony of 2026-12-11.
+pub const MAX_COMMITTED_CHECKPOINT_ROW_BATCH_BYTES: usize = 134_217_728;
 
 /// Derived sum of the six independent component-family byte ceilings.
-pub const MAX_COMMITTED_COMPONENT_BODY_BYTES: usize =
-    MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES + 5 * MAX_COMMITTED_TICK_ROW_BATCH_BYTES;
+pub const MAX_COMMITTED_COMPONENT_BODY_BYTES: usize = MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES
+    + MAX_COMMITTED_CHECKPOINT_ROW_BATCH_BYTES
+    + 4 * MAX_COMMITTED_TICK_ROW_BATCH_BYTES;
 
 pub(crate) const ROW_LENGTH_BYTES: usize = 8;
 
@@ -55,11 +61,10 @@ impl CommittedTickRowFamily {
     pub const fn maximum_body_bytes(self) -> usize {
         match self {
             Self::Graph => MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES,
-            Self::State
-            | Self::Event
-            | Self::ChoiceReceipt
-            | Self::Checkpoint
-            | Self::ArchiveDirtyReceipt => MAX_COMMITTED_TICK_ROW_BATCH_BYTES,
+            Self::Checkpoint => MAX_COMMITTED_CHECKPOINT_ROW_BATCH_BYTES,
+            Self::State | Self::Event | Self::ChoiceReceipt | Self::ArchiveDirtyReceipt => {
+                MAX_COMMITTED_TICK_ROW_BATCH_BYTES
+            }
         }
     }
 

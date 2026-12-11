@@ -333,9 +333,17 @@ mod tests {
         );
         // A wear receipt for every installed cohort adds 458,752 rows of 176 bytes to the receipt maximum.
         assert_eq!(947_585_922 + 458_752 * 176, 1_028_326_274);
+        // The graph family holds 256 MiB and the full checkpoint 128 MiB since the ceremony of
+        // 2026-12-11; the other four families keep 64 MiB each.
+        assert_eq!(MAX_COMMITTED_MATERIAL_TICK_BYTES, 2_699_415_097);
         assert_eq!(
             MAX_COMMITTED_MATERIAL_TICK_BYTES,
-            1_000_000_000 + 134_217_728 + 5 * 67_108_864 + 1_028_326_274 + FIXED_FRAMING_BYTES
+            1_000_000_000
+                + 268_435_456
+                + 134_217_728
+                + 4 * 67_108_864
+                + 1_028_326_274
+                + FIXED_FRAMING_BYTES
         );
         assert!(material_component_lengths(1_000_000_000, 1_028_326_274).is_ok());
         assert!(material_component_lengths(1_000_000_001, 0).is_err());

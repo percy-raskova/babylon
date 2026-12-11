@@ -1,6 +1,7 @@
 //! Closed, database-free semantic codec shared by the live Rust persistence
 //! writer, restart reconstruction, and exact contract vectors.
 
+use crate::checkpoint_reference::MAX_CHECKPOINT_SECTION_BYTES;
 use crate::committed_tick_envelope::{
     CommittedTickEnvelopeError, CommittedTickRow, CommittedTickRowFamilies, CommittedTickRowFamily,
 };
@@ -581,7 +582,7 @@ pub(crate) fn encode_checkpoint_row(
         },
         |payload| {
             payload.write_byte(completeness_tag)?;
-            append_bytes(payload, exact_section_bytes)
+            append_bounded_bytes(payload, exact_section_bytes, MAX_CHECKPOINT_SECTION_BYTES)
         },
     )
 }
@@ -994,12 +995,21 @@ pub(crate) fn digest(bytes: &[u8]) -> [u8; 32] {
     content_digest::sha256_of(bytes)
 }
 
+/// The most bytes a key or a payload of one row takes. A full checkpoint row carries one whole
+/// section, the stable graph state among them, so it may fill its family's bound.
+const fn row_maximum(family: CommittedTickRowFamily) -> usize {
+    match family {
+        CommittedTickRowFamily::Checkpoint => family.maximum_body_bytes(),
+        _ => MAX_BYTES,
+    }
+}
+
 fn row_prefix(
     domain: &[u8],
     family: CommittedTickRowFamily,
     tag: u8,
 ) -> Result<SemanticWriter, SemanticCodecError> {
-    let mut output = SemanticWriter::new("semantic row", MAX_BYTES);
+    let mut output = SemanticWriter::new("semantic row", row_maximum(family));
     output.write_all(domain)?;
     output.write_all(&LAYOUT.to_be_bytes())?;
     output.write_byte(family.tag())?;
@@ -1032,7 +1042,15 @@ fn append_utf8(output: &mut SemanticWriter, value: &str) -> Result<(), SemanticC
 }
 
 fn append_bytes(output: &mut SemanticWriter, value: &[u8]) -> Result<(), SemanticCodecError> {
-    if value.len() > MAX_BYTES {
+    append_bounded_bytes(output, value, MAX_BYTES)
+}
+
+fn append_bounded_bytes(
+    output: &mut SemanticWriter,
+    value: &[u8],
+    maximum: usize,
+) -> Result<(), SemanticCodecError> {
+    if value.len() > maximum {
         return Err(SemanticCodecError::Refusal(
             SemanticRefusalCode::FieldByteBound,
         ));

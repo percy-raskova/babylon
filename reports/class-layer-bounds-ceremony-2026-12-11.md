@@ -1,4 +1,4 @@
-# Class layer bounds ceremony — 2026-12-11 (open: live census pending)
+# Class layer bounds ceremony — 2026-12-11 (closed)
 
 Part of PER-405. Slug `class-layer-bounds-2026-12-11`.
 
@@ -187,12 +187,96 @@ that commit. The checkpoint section CHECK moves it again, to
 database was installed with `2f1ee91f...`, so the one predecessor to admit is
 `b7ea01e5...`.
 
-## Still open: the live half
+## The live half (run 2026-12-11 on the Director's computer)
 
-This container has PostgreSQL 16.15 and no Docker daemon. The census is taken
-on PostgreSQL 17.11, so the steps below run on the Director's computer. None
-was run here. Until they are done, two offline tests fail by design, as they
-did after `e458015ae`: `current_census_provenance_matches_exact_constructed_sources`
+Run in a worktree on the dev SSD, PostgreSQL 17.11 in the pinned runner image,
+every focus through `BABYLON_POSTGRES_LIVE_FOCUS=<focus> mise run test:rust-postgres`.
+
+### The census
+
+The capture run (`reference_integrity`, capture block in, never committed) wrote
+five files to `/tmp/babylon-census`, not four. The fifth is the catalog of
+`live_current_identity_shape_owner_and_privilege_drift_refuse_before_writes`
+after its deliberate `ALTER TABLE babylon_meta.current_schema ADD COLUMN extra
+text`: with the capture's early return that alteration was admitted, so that
+test failed while the capture was in, and its capture differs from the owner
+census in that one row and in the four rows below. It was set aside. The four
+role variants were the other four files:
+
+| fixture | rows | differs from the old fixture in |
+| --- | --- | --- |
+| `current_schema_census.txt` (owner) | 256 | the four rows below, no others |
+| `current_schema_reader_census.txt` | 256 | the four rows below, no others |
+| `current_schema_observer_census.txt` | 256 | the four rows below, no others |
+| `current_schema_reader_observer_census.txt` | 256 | the four rows below, no others |
+
+- added: `relation|babylon_state|graph_hyperedge_member_currency_v1`,
+  `view|public|v_observer_graph_hyperedge_member_currency_v1`;
+- changed: `relation|babylon_state|checkpoint_section_v1`,
+  `relation|babylon_state|graph_hyperedge_member_v1`.
+
+No `tick_commit` or `campaign` row changed. The `#` lines carry the new
+SHA256 of `current_schema.sql` (`290adbac...8b`), `current_views.sql`
+(`74207724...44`), `reader.rs` (`02b428d6...5d`), `observer_reader.rs`
+(`c1a312f0...b0`) and `observer_tick_components.rs` (`ff0dba6c...4d`);
+`current_archive.sql`, `postgres_catalog.sql` and `postgres_catalog.rs` are
+unchanged.
+
+The four footprints of the new layout (`CURRENT_FOOTPRINTS`, fixture order):
+`6836bda5dcc1f60ed591e5d831a46bd237591ab39ff9b72ad62acb59fbc70e4b`,
+`1dfae6f446e189b7db255e7de7f24503ad8ad561fc5929fe1e0b22de8ad12b38`,
+`7c6197eb3384af731ac7ee20c378156c2b53e5d9132a40dd68aef175dead91ae`,
+`a125c185d970a04d25f895a183a256d5bbe4900d5b354ef604fe880208ea9db7`.
+`CURRENT_MARKER` is `16d8d8ba...4647`; `b7ea01e5...ddb9` is the eighth
+admitted predecessor.
+
+### The focuses
+
+| focus | phases | result |
+| --- | --- | --- |
+| `reference_integrity` | current schema live; reference catalog | 9 passed; 3 passed |
+| `money_journal` | money journal; inspection copy; financial writer concurrency | 3 passed; 1 passed (the new `b7ea01e5` predecessor copy first); 1 passed |
+| `runtime` | runtime; event storage; territory storage; material writer bounds; material open | 7; 3; 2; 1; 5 passed |
+| `territory` | territory storage; commit recovery; exact rows; full observer | 2; 1; 1; 1 passed |
+| `class_graph` | the three class graph tests | 3 passed (1,038 s) |
+
+`reference_integrity` and `territory` ran on `91b0c926`; `class_graph`,
+`money_journal` and `runtime` ran again on `b9f8ae9b` after two repairs the
+class game found:
+
+1. On `91b0c926` the three-period test was refused at the first read with
+   `ScenarioMismatch`: the catalog's decode check forced `strike: None`, so a
+   campaign that weighs the pay fight refused its own bytes. Repaired in
+   `8fb9379a`.
+2. On `8fb9379a` the three periods were stored and read, and the reopen at
+   period 3 was refused with `Register(Wire)`: the organizer evidence decoder
+   refused City PD frames tagged 2 or 3. Repaired in `b9f8ae9b`.
+
+Neither repair changes the schema; the census stands.
+
+### The class game in the database
+
+`the_class_game_keeps_three_periods_and_reads_wayne_from_each` founds the
+`national-world-classes` game, commits periods 1 to 3 with
+`advance_and_commit`, reads Wayne (26163) from each as the full observer and
+reopens the campaign at period 3. No stored bound refused. Wayne's class
+persons, as read (9 households each period; a temporary print, not
+committed):
+
+| class | period 1 | period 2 | period 3 |
+| --- | --- | --- | --- |
+| Proletariat | 765,478 | 749,512 | 645,293 |
+| Labour aristocracy | 0 | 7,654 | 7,849 |
+| Labour reserve | 63,360 | 71,672 | 175,696 |
+| Lumpen | 178,450 | 177,586 | 176,499 |
+| Ownership | 0 (2 households) | 0 (2 households) | 0 (2 households) |
+| Public revenue | 0 (7 households) | 0 (7 households) | 0 (7 households) |
+
+## How the live half was run
+
+The container that wrote this record had PostgreSQL 16.15 and no Docker daemon,
+so the steps below ran on the Director's computer (results above). Until they
+were done, two offline tests failed by design, as they did after `e458015ae`: `current_census_provenance_matches_exact_constructed_sources`
 and `the_current_layout_is_the_one_this_file_names`.
 
 The way is that of the event store ceremony
@@ -461,3 +545,15 @@ Not run here: every ignored live test, the new
 compiles under clippy's `--all-targets`). The whole
 `cargo test -p babylon-persistence` was not linked here: its integration
 binaries do not fit this container's disk.
+
+Of the closing commit (live half), on `b9f8ae9b` with the four fixtures,
+`source.rs` and the live predecessor test:
+
+| check | result |
+| --- | --- |
+| `cargo fmt --all -- --check` | clean |
+| `cargo test -p babylon-persistence --lib --locked` | 884 passed, 0 failed, 82 ignored (the two by-design failures are gone) |
+| `cargo test -p babylon-persistence --lib --locked -- current_census`; `-- inspection_copy::source` | 2 passed; 7 passed |
+| `cargo clippy -p babylon-persistence --all-targets --locked -- -D warnings -D clippy::cognitive_complexity` | clean |
+| `cargo run -p bsl-lint --locked -- google-rust-style` | 0 `E-` (existing `W-SENTINEL` warnings only) |
+| live focuses | see "The focuses" above |

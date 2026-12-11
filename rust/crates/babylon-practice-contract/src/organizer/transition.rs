@@ -1305,10 +1305,7 @@ fn resolve_pending_aid(
         super::collection::remaining_collection_pledge(config, entries, next.period)?;
     let mut performed = super::aid::organizer_period_receipts(entries)
         // A declaration's hours are already out of the supplied budgets, and are no promise's hours.
-        .filter(|row| {
-            row.choice != OrganizerChoice::Collect
-                && !matches!(row.choice, OrganizerChoice::DeclareDoctrine { .. })
-        })
+        .filter(|row| !matches!(row.choice, OrganizerChoice::Collect | OrganizerChoice::DeclareDoctrine { .. }))
         .flat_map(|row| row.time_use.iter())
         .cloned()
         .collect::<Vec<_>>();

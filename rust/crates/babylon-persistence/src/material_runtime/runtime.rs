@@ -2,7 +2,7 @@
 
 use super::{envelope, observer_actions, open, runtime_checkpoint, MaterialComponentIdentity};
 use crate::causal_events::CausalEventError;
-use crate::organizer_runtime::OrganizerBodyAttribution;
+use crate::organizer_runtime::{ClosedFundReceipts, OrganizerBodyAttribution};
 use babylon_graph::stable_element::StableElementResolver;
 use babylon_practice_contract::OrganizerPeriodJournal;
 use babylon_practice_contract::OrganizerPeriodJournalEntries;
@@ -569,7 +569,7 @@ pub struct DurableMaterialRuntime {
     pub(super) last_choice_receipts: Vec<babylon_tick::choice_receipt::ChoiceReceipt>,
     /// The receipts that name a fund in the last period committed or restored (PER-403), where the campaign
     /// keeps a strike fund. The register keeps none of them.
-    pub(crate) closed_fund: Option<crate::organizer_runtime::ClosedFundReceipts>,
+    pub(crate) closed_fund: Option<ClosedFundReceipts>,
     pub(crate) body_attribution: Option<OrganizerBodyAttribution>,
 }
 
@@ -872,8 +872,7 @@ impl DurableMaterialRuntime {
         let identity = *candidate.identity();
         let mut diagnostic = crate::CommittedTickReceipt::from_material_candidate(&candidate)?;
         let choices = candidate.graph_report().report().choice_receipts.clone();
-        let closed_fund =
-            crate::organizer_runtime::ClosedFundReceipts::of_close(candidate.material())?;
+        let closed_fund = ClosedFundReceipts::of_close(candidate.material())?;
         let tick = CommittedResolveTick::try_from(identity.resolve_tick())
             .map_err(|_| MaterialRuntimeError::Bounds)?;
         detail.preparation.diagnostic_choices = adjudicated.elapsed();
@@ -1796,7 +1795,7 @@ pub(crate) struct StoredMaterialTick<'w> {
     pub(crate) register: Cow<'w, MaterialWorldRegister>,
     pub(crate) events: Vec<StoredEvent>,
     /// The receipts of the tick that name a fund (PER-403), from its admitted receipt family.
-    pub(crate) closed_fund: crate::organizer_runtime::ClosedFundReceipts,
+    pub(crate) closed_fund: ClosedFundReceipts,
     pub(super) lookup_identity: (usize, [u8; 32]),
     pub(crate) lookup_chain: [u8; 32],
 }
@@ -2304,7 +2303,7 @@ impl CapturedMaterialTick {
         let decoded_register = admitted.register;
         // Storage admission proved the immutable register, whether owned or
         // borrowed. Retain that owner while releasing the decoded receipt owners.
-        let closed_fund = crate::organizer_runtime::ClosedFundReceipts::of(&admitted.receipts);
+        let closed_fund = ClosedFundReceipts::of(&admitted.receipts);
         drop(admitted.receipts);
         drop(admitted.receipt_witness);
         if identity.resolve_tick() != tick || decoded_register.completed_tick() != tick {

@@ -31,8 +31,11 @@ use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_practice_contract::OrganizerCollectionResolution;
 use babylon_practice_contract::OrganizerConfig;
 use babylon_practice_contract::OrganizerPeriodJournal;
+use babylon_tick::material_world::MaterialTickReceipts;
 use postgres::Row;
 use std::collections::BTreeSet;
+
+use super::strike_fund::ClosedFundReceipts;
 
 /// The portion of the controlled body's incidence authorized for this view.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -220,7 +223,7 @@ pub(crate) fn aid_snapshot_matches(
 /// period's committed receipts hold (PER-403). A snapshot that carries no such figure claims nothing.
 pub(crate) fn closed_fund_answers(
     register: &babylon_tick::material_world::MaterialWorldRegister,
-    receipts: &babylon_tick::material_world::MaterialTickReceipts,
+    receipts: &MaterialTickReceipts,
     snapshot: &OrganizerSnapshot,
 ) -> Result<bool, RuntimeSessionErrorCode> {
     let config = register
@@ -230,7 +233,7 @@ pub(crate) fn closed_fund_answers(
         && super::strike_fund::closed_answers(
             config,
             register.pay_fight(),
-            &super::strike_fund::ClosedFundReceipts::of(receipts),
+            &ClosedFundReceipts::of(receipts),
             snapshot.view.strike.as_ref(),
         ))
 }
@@ -240,7 +243,7 @@ pub(crate) fn closed_fund_answers(
 pub(crate) fn disclose_closed_fund(
     snapshot: &mut OrganizerSnapshot,
     register: &babylon_tick::material_world::MaterialWorldRegister,
-    receipts: &babylon_tick::material_world::MaterialTickReceipts,
+    receipts: &MaterialTickReceipts,
 ) {
     if let Some(config) = register.organizer_config() {
         super::strike_fund::disclose_closed(
@@ -248,7 +251,7 @@ pub(crate) fn disclose_closed_fund(
             config,
             register.pay_fight(),
             snapshot.view.period,
-            Some(&super::strike_fund::ClosedFundReceipts::of(receipts)),
+            Some(&ClosedFundReceipts::of(receipts)),
         );
     }
 }

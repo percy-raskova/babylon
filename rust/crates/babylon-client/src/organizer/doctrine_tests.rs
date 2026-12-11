@@ -2,7 +2,7 @@
 //! of the doctrine catalog, each node held, open to a declaration or blocked as the view says,
 //! it drafts a declaration that is reviewed and confirmed, and it names a node of the State's
 //! tree only once City PD has used it on the organization.
-use super::super::super::{enabled, tests, ActionButton, OrganizerAction, TextPart};
+use super::super::super::{self as ui, tests, ActionButton, OrganizerAction, TextPart};
 use crate::navigation::{support, GodMode, Perspective};
 use crate::observer::ObserverSession;
 use crate::organizer::{doctrine, OrganizerClient, OrganizerInspector};
@@ -321,13 +321,13 @@ fn the_reading_offers_a_declaration_only_for_a_node_we_do_not_hold() {
         client,
         session
     ));
-    assert!(enabled(
+    assert!(ui::enabled(
         OrganizerAction::Choose(declare(WAGE_DEMANDS)),
         client,
         session
     ));
     assert!(
-        !enabled(
+        !ui::enabled(
             OrganizerAction::Choose(declare(LABOUR_ARISTOCRACY_THESIS)),
             client,
             session

@@ -457,3 +457,11 @@ pub(super) fn validate_receipt(
     }
     Ok(())
 }
+
+/// Whether a receipt reports a declaration's outcome for a choice that declared nothing.
+pub(super) const fn outcome_without_declaration(receipt: &OrganizerReceipt) -> bool {
+    matches!(
+        receipt.outcome,
+        OrganizerOutcome::DoctrineDeclared | OrganizerOutcome::DoctrineNotDeclared
+    ) && !matches!(receipt.choice, OrganizerChoice::DeclareDoctrine { .. })
+}

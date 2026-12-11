@@ -110,7 +110,7 @@ fn agitate_twice_then_call(session: &mut Session) -> PeriodEvents {
             .is_some_and(|record| !record.records.is_empty()),
         "City PD's file names a member of the organization under a record of the workplace"
     );
-    assert!(stoppage_cases(session.material()).is_empty());
+    assert_eq!(stoppage_cases(session.material()).len(), 0);
     let events = detention_fixture::advance_ordering(
         session,
         Some(OrganizerChoice::CallStrike { asked_steps: 1 }),
@@ -140,7 +140,7 @@ fn a_state_that_does_not_hold_the_node_opens_no_case_from_the_call() {
             || stoppage_cases(session.material()).is_empty(),
         "a node the State adopted at this close opens cases from the next period"
     );
-    assert!(stoppage_cases(session.material()).is_empty());
+    assert_eq!(stoppage_cases(session.material()).len(), 0);
 }
 
 #[test]

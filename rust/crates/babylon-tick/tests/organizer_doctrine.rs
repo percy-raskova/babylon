@@ -76,7 +76,7 @@ fn a_declaration_and_its_upkeep_go_through_the_tick() {
         .expect("the period's entries");
     let upkeep = entries.doctrine.as_ref().expect("upkeep fell due");
     assert_eq!(upkeep.upkeep_hours, 1);
-    assert!(upkeep.lapsed.is_empty());
+    assert_eq!(upkeep.lapsed.len(), 0);
     let state = register.organizer_state().expect("organizer state");
     assert_eq!(
         state.doctrine.as_ref().expect("a book").adoptions().len(),

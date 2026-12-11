@@ -67,13 +67,13 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
                 column: GridCell::COLUMN_OTHER_ACTORS,
             },
         )),
-        // A declaration files as its node, not as a practice: `organizer_choice_tree_node` names it.
-        OrganizerChoice::DeclareDoctrine { .. } => None,
         // Withdrawing a call is the organization pausing what it keeps standing, as PauseStanding is.
+        // A declaration files as its node, not as a practice: `organizer_choice_tree_node` names it.
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::ResumeStanding
-        | OrganizerChoice::WithdrawStrike => None,
+        | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::DeclareDoctrine { .. } => None,
     }
 }
 

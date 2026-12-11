@@ -179,7 +179,7 @@ fn odds(draws: &[DrawOdds]) -> String {
             },
         );
         for row in &draw.outcomes {
-            let drawn = if whole && row.outcome == draw.drawn {
+            let mark = if whole && row.outcome == draw.drawn {
                 " · DRAWN"
             } else {
                 ""
@@ -187,7 +187,7 @@ fn odds(draws: &[DrawOdds]) -> String {
             line(
                 &mut text,
                 &format!(
-                    "{} · {}{drawn}",
+                    "{} · {}{mark}",
                     outcome_words(&draw.slot, row.outcome),
                     chance_words(row.numerator, row.denominator)
                 ),

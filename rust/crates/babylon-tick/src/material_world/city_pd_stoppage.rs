@@ -150,12 +150,12 @@ mod tests {
         record
     }
 
-    fn call(called_period: u64) -> Option<ObservedStoppage> {
-        Some(ObservedStoppage {
+    const fn call(called_period: u64) -> ObservedStoppage {
+        ObservedStoppage {
             site_id: [3; 32],
             unit_id: [4; 32],
             called_period,
-        })
+        }
     }
 
     #[test]
@@ -169,7 +169,7 @@ mod tests {
             tree: Some(&held),
             detention: Some(&detention),
             subject: Some(&subject),
-            stoppage: call(5),
+            stoppage: Some(call(5)),
         };
         assert_eq!(open_case(&mut cases, &watch, 5), Ok(true));
         assert_eq!(cases.len(), 2);
@@ -197,7 +197,7 @@ mod tests {
         assert_eq!(cases.len(), 2);
         // The organization calls again later: a new stoppage, a new case.
         let again = StoppageWatch {
-            stoppage: call(9),
+            stoppage: Some(call(9)),
             ..watch
         };
         assert_eq!(open_case(&mut cases, &again, 9), Ok(true));
@@ -216,7 +216,7 @@ mod tests {
             tree: Some(&held),
             detention: Some(&detention),
             subject: Some(&subject),
-            stoppage: call(5),
+            stoppage: Some(call(5)),
         };
         let unlinked = CityPdDetentionRecord {
             records: vec![],

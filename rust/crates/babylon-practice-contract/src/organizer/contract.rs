@@ -828,10 +828,7 @@ pub fn validate_organizer_receipt(receipt: &OrganizerReceipt) -> Result<(), Orga
             && receipt.choice != OrganizerChoice::WithdrawStrike)
         || (receipt.outcome == OrganizerOutcome::AgitationHeld
             && !matches!(receipt.choice, OrganizerChoice::Agitate { .. }))
-        || (matches!(
-            receipt.outcome,
-            OrganizerOutcome::DoctrineDeclared | OrganizerOutcome::DoctrineNotDeclared
-        ) && !matches!(receipt.choice, OrganizerChoice::DeclareDoctrine { .. }))
+        || super::doctrine::outcome_without_declaration(receipt)
         || receipt.actor_id == 0
         || receipt.period == 0
         || own_hours != receipt.hours_spent
@@ -1432,6 +1429,36 @@ fn scheduled_choice_refusal(
         _ => None,
     }
 }
+/// Whether a choice, resolved, replaces the standing work once.
+const fn replaces_standing_work(choice: OrganizerChoice) -> bool {
+    matches!(
+        choice,
+        OrganizerChoice::Collect
+            | OrganizerChoice::InviteToHearing(_)
+            | OrganizerChoice::ReviewContact(_)
+            | OrganizerChoice::CallStrike { .. }
+            | OrganizerChoice::Agitate { .. }
+            | OrganizerChoice::DeclareDoctrine { .. }
+            | OrganizerChoice::Inquiry(_)
+            | OrganizerChoice::Reinforce
+            | OrganizerChoice::LocalAid
+            | OrganizerChoice::RemoteAid
+    )
+}
+
+/// The hours a preview weighs a choice against. A declaration draws on the organizer body's
+/// standing hours after the held nodes' upkeep, not on the hours promised to a practice.
+fn preview_hours(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    choice: OrganizerChoice,
+) -> Result<u64, OrganizerError> {
+    if matches!(choice, OrganizerChoice::DeclareDoctrine { .. }) {
+        super::doctrine::hours_after_upkeep(config, state)
+    } else {
+        committed_hours(config, config.controlled_actor_id)
+    }
+}
 
 /// Preview one command without admitting it.
 ///
@@ -1449,13 +1476,7 @@ pub fn preview_organizer(
     command: &OrganizerCommand,
 ) -> Result<OrganizerPreview, OrganizerError> {
     validate_organizer_pair(config, state)?;
-    // A declaration draws on the organizer body's standing hours after the held nodes' upkeep, not on
-    // the hours promised to a practice.
-    let available_hours = if matches!(command.choice, OrganizerChoice::DeclareDoctrine { .. }) {
-        super::doctrine::hours_after_upkeep(config, state)?
-    } else {
-        committed_hours(config, config.controlled_actor_id)?
-    };
+    let available_hours = preview_hours(config, state, command.choice)?;
     let cost = required_hours(config, state, command.choice);
     let resolves_period = state
         .period
@@ -1532,19 +1553,7 @@ pub fn preview_organizer(
         required_hours: if authorized { cost } else { 0 },
         replaces_standing_work: authorized
             && state.standing.authorized
-            && matches!(
-                command.choice,
-                OrganizerChoice::Collect
-                    | OrganizerChoice::InviteToHearing(_)
-                    | OrganizerChoice::ReviewContact(_)
-                    | OrganizerChoice::CallStrike { .. }
-                    | OrganizerChoice::Agitate { .. }
-                    | OrganizerChoice::DeclareDoctrine { .. }
-                    | OrganizerChoice::Inquiry(_)
-                    | OrganizerChoice::Reinforce
-                    | OrganizerChoice::LocalAid
-                    | OrganizerChoice::RemoteAid
-            ),
+            && replaces_standing_work(command.choice),
         refusal,
         observations: if authorized {
             state

@@ -2,6 +2,7 @@
 //! that declares a node, the upkeep each period, the lapse cascade, and the acts the line opens.
 
 use super::{agitation, aid, support};
+use babylon_practice_contract::OrganizerInquiry;
 use babylon_practice_contract::{
     DoctrineAdoption, DoctrineBook, EventActor, EventCause, EventCost, OrganizerChoice,
     OrganizerConfig, OrganizerDoctrineNotice, OrganizerDoctrineTerms, OrganizerError,
@@ -11,6 +12,7 @@ use babylon_practice_contract::{
     DOCTRINE_ADOPTION_CELL, FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS,
     SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION, WORKPLACE_COMMITTEES,
 };
+use serde_json::Value;
 
 /// The organizer body's standing hours in the fixture: participant 201.
 const BODY_HOURS: u64 = 16;
@@ -279,8 +281,8 @@ fn a_declaration_the_household_cannot_pay_at_resolution_spends_nothing() {
     let receipt = &resolved.journal.receipts[0];
     assert_eq!(receipt.outcome, OrganizerOutcome::InsufficientTime);
     assert_eq!(receipt.hours_spent, 0);
-    assert!(receipt.time_use.is_empty());
-    assert!(book(&resolved.state).adoptions().is_empty());
+    assert_eq!(receipt.time_use.len(), 0);
+    assert_eq!(book(&resolved.state).adoptions().len(), 0);
 }
 
 fn routine(
@@ -317,7 +319,7 @@ fn upkeep_is_paid_each_period_from_the_bodys_hours_before_the_periods_act() {
     let resolved = routine(&config, &state, BODY_HOURS);
     let upkeep = resolved.journal.doctrine.as_ref().expect("upkeep fell due");
     assert_eq!(upkeep.upkeep_hours, 2);
-    assert!(upkeep.lapsed.is_empty());
+    assert_eq!(upkeep.lapsed.len(), 0);
     assert_eq!(
         upkeep.time_use,
         vec![OrganizerTimeUse {
@@ -417,7 +419,7 @@ fn an_unpaid_node_lapses_and_takes_every_node_that_needs_it() {
     let none = routine(&config, &state, 0);
     let upkeep = none.journal.doctrine.as_ref().expect("upkeep fell due");
     assert_eq!(upkeep.upkeep_hours, 0);
-    assert!(upkeep.time_use.is_empty());
+    assert_eq!(upkeep.time_use.len(), 0);
     assert_eq!(
         upkeep.lapsed,
         vec![
@@ -426,7 +428,7 @@ fn an_unpaid_node_lapses_and_takes_every_node_that_needs_it() {
             id(CRITICISM_AND_SELF_CRITICISM)
         ]
     );
-    assert!(book(&none.state).adoptions().is_empty());
+    assert_eq!(book(&none.state).adoptions().len(), 0);
 
     // Two hours pay the two roots; the third node cannot be paid and lapses alone.
     let two = routine(&config, &state, 2);
@@ -468,7 +470,7 @@ fn a_lapsed_requirement_stops_the_declaration_that_rested_on_it() {
         OrganizerOutcome::DoctrineNotDeclared
     );
     assert_eq!(resolved.journal.receipts[0].hours_spent, 0);
-    assert!(book(&resolved.state).adoptions().is_empty());
+    assert_eq!(book(&resolved.state).adoptions().len(), 0);
 }
 
 #[test]
@@ -493,7 +495,7 @@ fn the_declared_line_opens_agitation_and_the_strike() {
         OrganizerChoice::Hold,
         OrganizerChoice::Reinforce,
         OrganizerChoice::PauseStanding,
-        OrganizerChoice::Inquiry(babylon_practice_contract::OrganizerInquiry::WorkLost),
+        OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost),
     ] {
         assert_ne!(
             agitation::refusal(&config, &empty, base),
@@ -578,12 +580,12 @@ fn a_declaration_is_written_as_the_adoption_act_of_its_node() {
 fn a_book_out_of_adoption_order_or_ahead_of_its_period_is_not_a_state() {
     let config = declaring();
     let state = declared(&config, &[BINDING_MEETINGS, CRITICISM_AND_SELF_CRITICISM]);
-    let rewrite = |change: &dyn Fn(&mut serde_json::Value)| {
+    let rewrite = |change: &dyn Fn(&mut Value)| {
         let mut wire = serde_json::to_value(&state).expect("the state serializes");
         change(&mut wire["doctrine"]["adoptions"]);
         serde_json::from_value::<OrganizerState>(wire).expect("the shape decodes")
     };
-    let cases: [&dyn Fn(&mut serde_json::Value); 5] = [
+    let cases: [&dyn Fn(&mut Value); 5] = [
         &|rows| rows.as_array_mut().expect("rows").reverse(),
         &|rows| {
             rows.as_array_mut().expect("rows").remove(0);

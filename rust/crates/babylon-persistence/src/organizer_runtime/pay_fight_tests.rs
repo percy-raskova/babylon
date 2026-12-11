@@ -18,7 +18,10 @@ use babylon_practice_contract::{
     OrganizerStrikeTerms, ORGANIZER_MAX_ASKED_STEPS,
 };
 use babylon_tick::material_replay::MaterialReplaySession;
+use babylon_tick::material_world::PreparedMaterialWorld;
 use babylon_tick::material_world::{self, MaterialWorldRegister, PayFightRegister};
+
+use super::strike_fund::ClosedFundReceipts;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use uuid::Uuid;
 
@@ -450,12 +453,9 @@ fn without_a_call_the_shipped_game_closes_as_the_unweighed_game() {
 
 /// PER-403: the runtime keeps a close's receipts on the fund, and the organizer reads from them that one
 /// household was paid `strike_pay_micros` and that no dues were taken, none being ordered for the first period.
-fn assert_the_fund_reads_what_it_paid(
-    prepared: &material_world::PreparedMaterialWorld,
-    strike_pay_micros: i128,
-) {
+fn assert_the_fund_reads_what_it_paid(prepared: &PreparedMaterialWorld, strike_pay_micros: i128) {
     let closed = prepared.register();
-    let kept = super::strike_fund::ClosedFundReceipts::of_close(prepared)
+    let kept = ClosedFundReceipts::of_close(prepared)
         .expect("the close's receipts decode")
         .expect("the game's campaign keeps a strike fund");
     assert_eq!(

@@ -451,13 +451,38 @@ fn asked(view: &OrganizerView, asked_steps: u16) -> String {
             .checked_mul(i128::from(asked_steps))?
             .checked_mul(i128::from(pay.member_hours))
     });
-    match more {
+    let share = match more {
         Some(micros) => format!(
             "{share} · {} more a period for your own households",
             crate::human_numbers::currency_to_cent(micros)
         ),
         None => share,
-    }
+    };
+    format!("{share}{}", asked_readiness(view, asked_steps))
+}
+
+/// The readiness a call needs against what the workplace will hold (PER-56): a unit for each step it asks,
+/// counted as the next fade leaves it. Nothing where the campaign has no agitation terms, which asks no
+/// readiness of a call.
+fn asked_readiness(view: &OrganizerView, asked_steps: u16) -> String {
+    let Some(notice) = view.agitation else {
+        return String::new();
+    };
+    let (needs, holds) = (
+        u32::from(asked_steps),
+        notice.workplace_readiness_after_fade,
+    );
+    let short = if holds < needs {
+        format!(
+            " · short by {}. Agitate here first, or ask for less.",
+            needs - holds
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "\nNeeds {needs} readiness at the site · the site holds {holds} after the next fade{short}"
+    )
 }
 
 /// The strike fund on the strike's own cards (ADR323 PF3): the organization's money as the period opens, what it
@@ -1680,6 +1705,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::Meeting => super::meeting::TITLE,
         OrganizerInspector::Events => super::events::TITLE,
         OrganizerInspector::ClosingReport => super::closing_report::TITLE,
+        OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
         OrganizerInspector::Practices => "All practices",
         OrganizerInspector::Review => "Review the ruling",
         OrganizerInspector::Notes => "Personal notes",
@@ -1881,6 +1907,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::ClosingReport {
         inspector_body = super::closing_report::reading(client, session);
+    }
+    if open == OrganizerInspector::StrikeFund {
+        inspector_body = super::strike_fund::reading(client, session);
     }
     if open == OrganizerInspector::Hearing {
         let historical = session.viewed_tick != session.durable_tick;

@@ -1,0 +1,289 @@
+//! The strike fund's reading (PER-403): the board opens it, it states its question and the
+//! fund's figures, and a figure the view does not carry is named as not known.
+use super::super::{presentation, strike_fund, OrganizerClient, OrganizerInspector};
+use super::{tests, ActionButton, OrganizerAction, TextPart};
+use crate::navigation::support;
+use crate::observer::ObserverSession;
+use babylon_persistence::runtime_session::{
+    OrganizerChoice, OrganizerStrikeNotice, OrganizerStrikePay,
+};
+use babylon_practice_contract::{
+    OrganizerAgitationNotice, OrganizerStrikeFund, OrganizerStrikeFundFlows,
+};
+use bevy::prelude::*;
+
+const FUND: OrganizerAction = OrganizerAction::Inspect(OrganizerInspector::StrikeFund);
+
+/// The game's opening pay: $25.149973 an hour and 640 hours a period, so a period out costs our
+/// households $16,095.98.
+const PAY: OrganizerStrikePay = OrganizerStrikePay {
+    rate_micros_per_hour: 25_149_973,
+    member_hours: 640,
+};
+
+fn flows(cash_micros: i128) -> OrganizerStrikeFundFlows {
+    OrganizerStrikeFundFlows {
+        period: 3,
+        cash_micros,
+        dues_households: 4,
+        strike_pay_households: 2,
+        strike_pay_micros: 3_100_000_000,
+    }
+}
+
+fn notice(
+    pay: Option<OrganizerStrikePay>,
+    fund: Option<OrganizerStrikeFund>,
+) -> OrganizerStrikeNotice {
+    OrganizerStrikeNotice {
+        call: None,
+        pay,
+        fund,
+    }
+}
+
+/// The admitted fixture at its live period 3, with `strike` on its view.
+fn fixture(strike: Option<OrganizerStrikeNotice>) -> App {
+    let (mut app, _) = tests::admitted_scene_fixture();
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("fixture status")
+        .strike = strike;
+    app.update();
+    app.update();
+    app
+}
+
+fn act(app: &mut App, action: OrganizerAction) {
+    app.world_mut().write_message(action);
+    app.update();
+    app.update();
+}
+
+fn reading(app: &App) -> String {
+    strike_fund::reading(
+        app.world().resource::<OrganizerClient>(),
+        app.world().resource::<ObserverSession>(),
+    )
+}
+
+fn painted(app: &mut App, part: fn(&TextPart) -> bool) -> String {
+    let world = app.world_mut();
+    world
+        .query::<(&TextPart, &Text)>()
+        .iter(world)
+        .find_map(|(found, text)| part(found).then(|| text.0.clone()))
+        .expect("the workspace has the text part")
+}
+
+fn button_display(app: &mut App) -> Display {
+    let world = app.world_mut();
+    world
+        .query::<(&ActionButton, &Node)>()
+        .iter(world)
+        .find_map(|(button, node)| (button.0 == FUND).then_some(node.display))
+        .expect("the board has the strike fund's button")
+}
+
+fn assert_lines(text: &str, lines: &[&str]) {
+    for line in lines {
+        assert!(
+            text.lines().any(|found| found == *line),
+            "{line:?} is missing: {text}"
+        );
+    }
+}
+
+#[test]
+fn the_board_opens_the_strike_fund_with_its_question_and_every_figure() {
+    let mut app = fixture(Some(notice(
+        Some(PAY),
+        Some(OrganizerStrikeFund {
+            dues_share_bps: Some(150),
+            flows: Some(flows(40_000_000_000)),
+        }),
+    )));
+    assert_eq!(button_display(&mut app), Display::Flex);
+    act(&mut app, FUND);
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::StrikeFund
+    );
+    assert!(OrganizerInspector::StrikeFund.is_reading());
+    assert_eq!(
+        painted(&mut app, |part| matches!(part, TextPart::InspectorTitle)),
+        "Strike fund"
+    );
+    let body = painted(&mut app, |part| matches!(part, TextPart::InspectorBody));
+    assert_eq!(body, reading(&app));
+    assert!(
+        body.starts_with("How long can we pay the members who stop?\n"),
+        "the reading opens with its question: {body}"
+    );
+    assert_lines(
+        &body,
+        &[
+            "Our account · $40,000.00 as period 3 opens",
+            "Dues · 1.5% of each member household's pay, every period",
+            "Dues ordered for period 3 · 4 member households pay. The amount is not known until their wages are paid.",
+            "Strike pay ordered for period 3 · $3,100.00 to 2 member households",
+            "Members' lost pay · $16,095.98 a period if every one of our households stops ($25.149973 an hour × 640 hours)",
+            "The fund lasts · 2 full periods if every one of our households stops and no dues or collections come in",
+        ],
+    );
+}
+
+#[test]
+fn a_campaign_that_offers_no_call_has_no_strike_fund_reading() {
+    let mut app = fixture(None);
+    assert_eq!(button_display(&mut app), Display::None);
+    act(&mut app, FUND);
+    assert_eq!(
+        support::inspector_in(app.world()),
+        OrganizerInspector::Closed,
+        "the board refuses the reading where the campaign offers no call"
+    );
+    assert_eq!(
+        reading(&app),
+        "This campaign offers no call of a stoppage, so it keeps no strike fund."
+    );
+}
+
+#[test]
+fn a_figure_the_view_does_not_carry_is_not_known_and_never_zero() {
+    let app = fixture(Some(notice(None, None)));
+    let body = reading(&app);
+    assert_lines(
+        &body,
+        &[
+            "Our account · not known. The world did not disclose the fund's money for this period.",
+            "Dues · none. This campaign takes no dues from its members.",
+            "Dues ordered · not known. The world did not disclose the orders on the fund for this period.",
+            "Strike pay ordered · not known. The world did not disclose the orders on the fund for this period.",
+            "Members' lost pay · not known. The world did not disclose our members' rate and hours at Fixture workplace.",
+            "The fund lasts · not known. It needs the fund's money and our members' lost pay, and the view carries neither.",
+        ],
+    );
+    assert!(!body.contains("$0"), "{body}");
+    assert!(!body.contains(" 0 "), "{body}");
+
+    // The money without the pay, and the pay without the money: each names what is missing.
+    let app = fixture(Some(notice(
+        None,
+        Some(OrganizerStrikeFund {
+            dues_share_bps: None,
+            flows: Some(flows(40_000_000_000)),
+        }),
+    )));
+    assert_lines(
+        &reading(&app),
+        &["The fund lasts · not known. It needs our members' lost pay, and the world did not disclose their rate and hours."],
+    );
+    let app = fixture(Some(notice(Some(PAY), None)));
+    assert_lines(
+        &reading(&app),
+        &["The fund lasts · not known. It needs the fund's money, and the world did not disclose it for this period."],
+    );
+}
+
+#[test]
+fn a_fund_that_cannot_carry_one_period_says_how_much_of_it_it_pays() {
+    let fund = |cash| {
+        Some(OrganizerStrikeFund {
+            dues_share_bps: Some(150),
+            flows: Some(OrganizerStrikeFundFlows {
+                dues_households: 0,
+                strike_pay_households: 0,
+                strike_pay_micros: 0,
+                ..flows(cash)
+            }),
+        })
+    };
+    let app = fixture(Some(notice(Some(PAY), fund(9_420_000_000))));
+    assert_lines(
+        &reading(&app),
+        &[
+            "Dues ordered for period 3 · no member household is ordered to pay dues.",
+            "Strike pay ordered for period 3 · none. No member household is ordered strike pay.",
+            "The fund lasts · less than one period. If every one of our households stops, it pays $9,420.00 of the $16,095.98 they give up in the first period out.",
+        ],
+    );
+    let app = fixture(Some(notice(Some(PAY), fund(16_095_982_720))));
+    assert_lines(
+        &reading(&app),
+        &["The fund lasts · 1 full period if every one of our households stops and no dues or collections come in"],
+    );
+
+    // Members with no hours at the workplace give up no pay, so no length is counted.
+    let idle = OrganizerStrikePay {
+        member_hours: 0,
+        ..PAY
+    };
+    let app = fixture(Some(notice(Some(idle), fund(9_420_000_000))));
+    assert_lines(
+        &reading(&app),
+        &["The fund lasts · not counted. Our member households have no hours at Fixture workplace in this period, so a stoppage costs them no pay."],
+    );
+}
+
+#[test]
+fn a_historical_view_does_not_read_the_fund() {
+    let mut app = fixture(Some(notice(Some(PAY), None)));
+    tests::inspect_period(&mut app, 2);
+    app.update();
+    let client = app.world().resource::<OrganizerClient>();
+    let session = app.world().resource::<ObserverSession>();
+    assert!(!strike_fund::has_entry(client, session));
+    assert!(reading(&app).starts_with("The strike fund is read at the live period."));
+}
+
+#[test]
+fn each_ask_states_the_readiness_it_needs_against_the_site_after_the_fade() {
+    let mut app = fixture(Some(notice(None, None)));
+    let card = |app: &App, steps| {
+        let client = app.world().resource::<OrganizerClient>();
+        let view = client.view.as_ref().expect("fixture status");
+        presentation::client_approach(
+            client,
+            view,
+            OrganizerChoice::CallStrike { asked_steps: steps },
+        )
+    };
+    for steps in [1, 4, 8] {
+        assert!(
+            !card(&app, steps).contains("readiness"),
+            "a campaign without agitation asks no readiness of a call"
+        );
+    }
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("fixture status")
+        .agitation = Some(OrganizerAgitationNotice {
+        workplace_cell: 11,
+        neighbourhood_cell: 12,
+        agitation_hours: 6,
+        workplace_readiness: 8,
+        workplace_readiness_after_fade: 6,
+        neighbourhood_readiness: 0,
+    });
+    for (steps, line) in [
+        (
+            1,
+            "Needs 1 readiness at the site · the site holds 6 after the next fade",
+        ),
+        (
+            4,
+            "Needs 4 readiness at the site · the site holds 6 after the next fade",
+        ),
+        (
+            8,
+            "Needs 8 readiness at the site · the site holds 6 after the next fade · short by 2. Agitate here first, or ask for less.",
+        ),
+    ] {
+        assert_lines(&card(&app, steps), &[line]);
+    }
+}

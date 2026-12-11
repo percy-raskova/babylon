@@ -1,0 +1,30 @@
+//! The board's entries for the readings that open from their own control: whether each control
+//! is shown, and whether its reading has anything to read. The interface module asks here once
+//! for all of them.
+use super::ui::OrganizerAction;
+use super::{closing_report, strike_fund, OrganizerClient, OrganizerInspector};
+use crate::observer::ObserverSession;
+
+/// Whether the control of one of these readings is shown now, or `None` for any other control.
+pub(super) fn control_visible(
+    action: OrganizerAction,
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    open: OrganizerInspector,
+) -> Option<bool> {
+    closing_report::control_visible(action, session, open)
+        .or_else(|| strike_fund::control_visible(action, client, session, open))
+}
+
+/// Whether `reading` has something to read now, or `None` for a reading that is not one of these.
+pub(super) fn has_entry(
+    reading: OrganizerInspector,
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> Option<bool> {
+    match reading {
+        OrganizerInspector::ClosingReport => Some(closing_report::has_entry(session)),
+        OrganizerInspector::StrikeFund => Some(strike_fund::has_entry(client, session)),
+        _ => None,
+    }
+}

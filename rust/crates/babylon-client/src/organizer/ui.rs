@@ -1161,7 +1161,7 @@ pub(super) fn visible(
     if let Some(shown) = super::meeting::control_visible(action, client, session, open) {
         return view == Some(Workspace::Organizer) && shown;
     }
-    if let Some(shown) = super::closing_report::control_visible(action, session, open) {
+    if let Some(shown) = super::reading_entry::control_visible(action, client, session, open) {
         return view == Some(Workspace::Organizer) && shown;
     }
     if session.viewed_tick != session.durable_tick
@@ -1334,10 +1334,11 @@ pub(super) fn enabled(
         OrganizerAction::MeetingAnswer(item, choice) => {
             super::meeting::answer_enabled(client, session, item, choice)
         }
-        OrganizerAction::Inspect(OrganizerInspector::ClosingReport) => {
-            super::closing_report::has_entry(session)
+        OrganizerAction::Inspect(reading) => {
+            super::reading_entry::has_entry(reading, client, session)
+                .unwrap_or(client.view.is_some())
         }
-        OrganizerAction::Inspect(_) | OrganizerAction::OpenReferences => client.view.is_some(),
+        OrganizerAction::OpenReferences => client.view.is_some(),
         OrganizerAction::PreviousEvidence => client
             .evidence_neighbor(false, session.viewed_tick)
             .is_some(),
@@ -2388,6 +2389,7 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
                     OrganizerInspector::Hearing
                         | OrganizerInspector::Meeting
                         | OrganizerInspector::ClosingReport
+                        | OrganizerInspector::StrikeFund
                 )
                 | OrganizerAction::Choose(OrganizerChoice::InviteToHearing(_))
                 | OrganizerAction::RosterPage(_)
@@ -2602,6 +2604,9 @@ mod closing_report_tests;
 #[cfg(test)]
 #[path = "historical_status_tests.rs"]
 mod historical_status_tests;
+#[cfg(test)]
+#[path = "strike_fund_tests.rs"]
+mod strike_fund_tests;
 
 #[cfg(test)]
 pub(crate) mod tests {

@@ -280,7 +280,7 @@ Screen                          replaces OpeningStage and splash_visible
       ├─ Production
       │  └─ ProductionRail      Closed · Readings · History; built at stage 3
       └─ Organizer
-         └─ OrganizerInspector  Closed · the fifteen readings · History; built at stage 3
+         └─ OrganizerInspector  Closed · the sixteen readings · History; built at stage 3
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
 ```
 
@@ -357,6 +357,13 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   board's "Closing report" button reopens it. It reads the session and the last committed
   organizer snapshot. A value the client does not hold is stated as not known, with the
   reason (UI-07). Its word in the control protocol is `"ClosingReport"`.
+- **The strike fund** (PER-403) is the reading `OrganizerInspector::StrikeFund`. The board's
+  "Strike fund" button opens it at the live period of a campaign that offers a call of a
+  stoppage. It answers "How long can we pay the members who stop?" from the committed organizer
+  view: the fund's money, the dues share, the orders for the period, our members' lost pay and
+  how long the fund lasts if every member household stops. A figure the view does not carry is
+  stated as not known, with what is missing (UI-07). Its word in the control protocol is
+  `"StrikeFund"`.
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose

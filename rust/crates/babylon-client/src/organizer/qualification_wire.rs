@@ -222,6 +222,15 @@ mod tests {
     }
 
     #[test]
+    fn the_strike_fund_gives_its_own_word() {
+        use crate::navigation::{OrganizerInspector, Place};
+        let position =
+            NavigationSnapshot::in_game_at(Place::Organizer(OrganizerInspector::StrikeFund));
+        assert_eq!(inspector(position), "StrikeFund");
+        assert!(!production_details_open(position));
+    }
+
+    #[test]
     fn the_closing_report_gives_its_own_word_and_sets_no_rail_flag() {
         use crate::navigation::{OrganizerInspector, Place};
         let position =

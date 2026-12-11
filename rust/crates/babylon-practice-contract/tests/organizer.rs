@@ -24,3 +24,6 @@ mod strike;
 
 #[path = "organizer/detention.rs"]
 mod detention;
+
+#[path = "organizer/doctrine.rs"]
+mod doctrine;

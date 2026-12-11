@@ -1,0 +1,635 @@
+//! The organization's declared line (PER-403): a doctrine holding with a dated adoption record, the act
+//! that declares a node, the upkeep each period, the lapse cascade, and the acts the line opens.
+
+use super::{agitation, aid, support};
+use babylon_practice_contract::OrganizerInquiry;
+use babylon_practice_contract::{
+    DoctrineAdoption, DoctrineBook, EventActor, EventCause, EventCost, OrganizerChoice,
+    OrganizerConfig, OrganizerDoctrineNotice, OrganizerDoctrineTerms, OrganizerError,
+    OrganizerOutcome, OrganizerPeriodJournal, OrganizerRefusal, OrganizerState,
+    OrganizerStrikeTerms, OrganizerTimeUse, PracticeId, PracticeTargetTag, ResolvedOrganizerPeriod,
+    TreeKind, TreeNodeId, BINDING_MEETINGS, CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM,
+    DOCTRINE_ADOPTION_CELL, FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS,
+    SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION, WORKPLACE_COMMITTEES,
+};
+use serde_json::Value;
+
+/// The organizer body's standing hours in the fixture: participant 201.
+const BODY_HOURS: u64 = 16;
+
+fn id(slug: &str) -> TreeNodeId {
+    TreeNodeId::new(slug).expect("an authored slug")
+}
+
+fn declare(slug: &str) -> OrganizerChoice {
+    OrganizerChoice::DeclareDoctrine {
+        node: id(slug).identity(TreeKind::Doctrine),
+    }
+}
+
+/// The household-bound campaign with agitation terms, a strike site and the doctrine tree.
+fn declaring() -> OrganizerConfig {
+    let mut config = agitation::agitating();
+    config.strike = Some(OrganizerStrikeTerms {
+        site_id: [21; 32],
+        unit_id: [22; 32],
+    });
+    config.doctrine = Some(OrganizerDoctrineTerms {});
+    babylon_practice_contract::validate_organizer_config(&config)
+        .expect("the doctrine terms are valid");
+    config
+}
+
+fn book(state: &OrganizerState) -> &DoctrineBook {
+    state.doctrine.as_ref().expect("the campaign keeps a book")
+}
+
+fn held(state: &OrganizerState) -> Vec<(&str, u64)> {
+    book(state)
+        .adoptions()
+        .iter()
+        .map(|row| (row.node.as_str(), row.adopted_period))
+        .collect()
+}
+
+/// Declare each slug in turn, one a period, the organizer's household giving `BODY_HOURS` each period.
+fn declared(config: &OrganizerConfig, slugs: &[&str]) -> OrganizerState {
+    let mut state = agitation::at_period(config, 3);
+    for slug in slugs {
+        let resolved = agitation::resolve(config, &state, Some(declare(slug)), BODY_HOURS);
+        assert_eq!(
+            resolved.journal.receipts[0].outcome,
+            OrganizerOutcome::DoctrineDeclared,
+            "{slug} is declared"
+        );
+        state = resolved.state;
+    }
+    state
+}
+
+fn view_notice(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    journal: &OrganizerPeriodJournal,
+) -> Option<OrganizerDoctrineNotice> {
+    babylon_practice_contract::organizer_view(config, state, journal, config.controlled_actor_id)
+        .expect("the view projects")
+        .doctrine
+}
+
+#[test]
+fn a_campaign_with_doctrine_terms_opens_an_empty_book_and_one_without_keeps_none() {
+    let config = declaring();
+    let opening =
+        babylon_practice_contract::initial_organizer_state(&config).expect("the campaign opens");
+    assert_eq!(opening.doctrine, Some(DoctrineBook::default()));
+    assert_eq!(
+        view_notice(&config, &opening, &OrganizerPeriodJournal::empty()),
+        Some(OrganizerDoctrineNotice {
+            held: vec![],
+            upkeep_hours: 0,
+            hours_available: BODY_HOURS,
+        })
+    );
+
+    let without = agitation::agitating();
+    let state = agitation::at_period(&without, 3);
+    assert_eq!(state.doctrine, None);
+    assert_eq!(
+        view_notice(
+            &without,
+            &babylon_practice_contract::initial_organizer_state(&without).expect("it opens"),
+            &OrganizerPeriodJournal::empty()
+        ),
+        None
+    );
+    assert_eq!(
+        agitation::refusal(&without, &state, declare(SOCIAL_INVESTIGATION)),
+        Some(OrganizerRefusal::DoctrineUnavailable)
+    );
+    let config_bytes =
+        babylon_practice_contract::encode_organizer_config(&without).expect("the config's bytes");
+    let state_bytes =
+        babylon_practice_contract::encode_organizer_state(&state).expect("the state's bytes");
+    for bytes in [&config_bytes, &state_bytes] {
+        assert!(
+            !bytes.windows(8).any(|window| window == b"doctrine"),
+            "no field of doctrine is written where there is none"
+        );
+    }
+    // The book stands exactly where the terms do.
+    assert_eq!(
+        babylon_practice_contract::validate_organizer_pair(&without, &opening_at(&config)),
+        Err(OrganizerError::InvalidState)
+    );
+    assert_eq!(
+        babylon_practice_contract::validate_organizer_pair(&config, &state),
+        Err(OrganizerError::InvalidState)
+    );
+}
+
+fn opening_at(config: &OrganizerConfig) -> OrganizerState {
+    agitation::at_period(config, 3)
+}
+
+#[test]
+fn declaring_a_root_spends_its_hours_and_dates_the_adoption() {
+    let config = declaring();
+    let state =
+        babylon_practice_contract::initial_organizer_state(&config).expect("the campaign opens");
+    assert_eq!(
+        agitation::refusal(&config, &state, declare(SOCIAL_INVESTIGATION)),
+        None
+    );
+    let resolved = agitation::resolve(
+        &config,
+        &state,
+        Some(declare(SOCIAL_INVESTIGATION)),
+        BODY_HOURS,
+    );
+    let receipt = &resolved.journal.receipts[0];
+    assert_eq!(receipt.outcome, OrganizerOutcome::DoctrineDeclared);
+    assert_eq!(receipt.hours_spent, 4, "social investigation costs 4 hours");
+    assert_eq!(
+        receipt.time_use,
+        vec![OrganizerTimeUse {
+            contributor_id: 201,
+            actor_id: 101,
+            hours: 4,
+        }],
+        "the organizer's own body gives the hours"
+    );
+    assert_eq!(held(&resolved.state), vec![(SOCIAL_INVESTIGATION, 1)]);
+    assert_eq!(
+        resolved.journal.doctrine, None,
+        "nothing was held, so no upkeep fell due"
+    );
+    assert_eq!(
+        view_notice(
+            &config,
+            &resolved.state,
+            &support::journal_of(&resolved.journal)
+        ),
+        Some(OrganizerDoctrineNotice {
+            held: vec![DoctrineAdoption {
+                node: id(SOCIAL_INVESTIGATION),
+                adopted_period: 1,
+            }],
+            upkeep_hours: 1,
+            hours_available: BODY_HOURS,
+        })
+    );
+    let bytes = babylon_practice_contract::encode_organizer_state(&resolved.state)
+        .expect("the state's bytes");
+    assert_eq!(
+        babylon_practice_contract::decode_organizer_state(&bytes),
+        Ok(resolved.state)
+    );
+}
+
+#[test]
+fn a_declaration_needs_its_requirements_and_no_excluding_node() {
+    let config = declaring();
+    let empty = opening_at(&config);
+    assert_eq!(
+        agitation::refusal(&config, &empty, declare(FROM_THE_MASSES_TO_THE_MASSES)),
+        Some(OrganizerRefusal::DoctrineRequirementMissing)
+    );
+    assert_eq!(
+        agitation::refusal(
+            &config,
+            &empty,
+            OrganizerChoice::DeclareDoctrine { node: [9; 32] }
+        ),
+        Some(OrganizerRefusal::InvalidCommand),
+        "an identity that names no doctrine node is no command"
+    );
+    let economist = declared(&config, &[WORKPLACE_COMMITTEES]);
+    assert_eq!(
+        agitation::refusal(&config, &economist, declare(LABOUR_ARISTOCRACY_THESIS)),
+        Some(OrganizerRefusal::DoctrineExcluded),
+        "economism excludes the anti-imperialist line"
+    );
+    assert_eq!(
+        agitation::refusal(&config, &economist, declare(WORKPLACE_COMMITTEES)),
+        Some(OrganizerRefusal::DoctrineAlreadyHeld)
+    );
+    let thesis = declared(&config, &[LABOUR_ARISTOCRACY_THESIS]);
+    assert_eq!(
+        agitation::refusal(&config, &thesis, declare(WORKPLACE_COMMITTEES)),
+        Some(OrganizerRefusal::DoctrineExcluded),
+        "and the anti-imperialist line excludes economism"
+    );
+    assert_eq!(
+        agitation::refusal(&config, &economist, declare(BINDING_MEETINGS)),
+        None,
+        "another trunk stays open"
+    );
+}
+
+#[test]
+fn a_node_that_costs_money_is_refused_because_the_contract_holds_none() {
+    let config = declaring();
+    let state = declared(
+        &config,
+        &[SOCIAL_INVESTIGATION, FROM_THE_MASSES_TO_THE_MASSES],
+    );
+    assert_eq!(
+        agitation::refusal(&config, &state, declare(SERVE_THE_PEOPLE)),
+        Some(OrganizerRefusal::DoctrineUnaffordable)
+    );
+}
+
+#[test]
+fn a_declaration_is_refused_when_the_bodys_hours_cannot_pay_it_after_upkeep() {
+    let config = declaring();
+    // Binding meetings (upkeep 1) and criticism (upkeep 1) leave 14 of 16 hours: closed cells costs 12
+    // hours and money, so shorten the body instead.
+    let mut short = config.clone();
+    short.participants[0].available_hours = 8;
+    short.participants[0].commitments[0].hours = 8;
+    let state = declared_with(&short, &[BINDING_MEETINGS], 8);
+    assert_eq!(
+        agitation::refusal(&short, &state, declare(CRITICISM_AND_SELF_CRITICISM)),
+        Some(OrganizerRefusal::InsufficientCommittedTime),
+        "8 hours of cost and 1 of upkeep exceed the body's 8"
+    );
+    assert_eq!(
+        agitation::refusal(&short, &state, declare(SOCIAL_INVESTIGATION)),
+        None,
+        "4 hours of cost and 1 of upkeep fit"
+    );
+}
+
+fn declared_with(config: &OrganizerConfig, slugs: &[&str], hours: u64) -> OrganizerState {
+    let mut state = agitation::at_period(config, 3);
+    for slug in slugs {
+        state = agitation::resolve(config, &state, Some(declare(slug)), hours).state;
+    }
+    state
+}
+
+#[test]
+fn a_declaration_the_household_cannot_pay_at_resolution_spends_nothing() {
+    let config = declaring();
+    let resolved = agitation::resolve(
+        &config,
+        &opening_at(&config),
+        Some(declare(SOCIAL_INVESTIGATION)),
+        3,
+    );
+    let receipt = &resolved.journal.receipts[0];
+    assert_eq!(receipt.outcome, OrganizerOutcome::InsufficientTime);
+    assert_eq!(receipt.hours_spent, 0);
+    assert_eq!(receipt.time_use.len(), 0);
+    assert_eq!(book(&resolved.state).adoptions().len(), 0);
+}
+
+fn routine(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    hours: u64,
+) -> ResolvedOrganizerPeriod {
+    let paused = babylon_practice_contract::admit_organizer(
+        config,
+        state,
+        &support::command(config, state, OrganizerChoice::PauseStanding),
+    )
+    .expect("a pause is admitted");
+    let mut time = aid::time(config, 201, hours);
+    time.period = state.period + 1;
+    babylon_practice_contract::resolve_organizer_period_with_time(
+        config,
+        state,
+        &support::facts(state.period + 1, 160),
+        Some(&paused),
+        &time,
+        babylon_practice_contract::OrganizerMaterialSupport {
+            aid: &[],
+            collection: None,
+        },
+    )
+    .expect("the period resolves")
+}
+
+#[test]
+fn upkeep_is_paid_each_period_from_the_bodys_hours_before_the_periods_act() {
+    let config = declaring();
+    let state = declared(&config, &[BINDING_MEETINGS, CRITICISM_AND_SELF_CRITICISM]);
+    let resolved = routine(&config, &state, BODY_HOURS);
+    let upkeep = resolved.journal.doctrine.as_ref().expect("upkeep fell due");
+    assert_eq!(upkeep.upkeep_hours, 2);
+    assert_eq!(upkeep.lapsed.len(), 0);
+    assert_eq!(
+        upkeep.time_use,
+        vec![OrganizerTimeUse {
+            contributor_id: 201,
+            actor_id: 101,
+            hours: 2,
+        }]
+    );
+    assert_eq!(
+        held(&resolved.state),
+        vec![(BINDING_MEETINGS, 4), (CRITICISM_AND_SELF_CRITICISM, 5)]
+    );
+    babylon_practice_contract::validate_organizer_period_entries(&config, &resolved.journal)
+        .expect("the period's evidence is valid");
+    let witness = resolved
+        .state
+        .last_period_time_witness
+        .as_ref()
+        .expect("a household-bound period keeps a witness");
+    assert_eq!(
+        witness.contribution_use_ids,
+        vec![babylon_practice_contract::household_contribution_use_id(
+            &upkeep.receipt_id,
+            101,
+            201
+        )],
+        "the upkeep hours are charged to the household once"
+    );
+
+    // The declaration of the same period pays after the upkeep: 16 hours, 2 of upkeep, 12 of cost.
+    let mut tight = aid::time(&config, 201, 13);
+    tight.period = state.period + 1;
+    let accepted = babylon_practice_contract::admit_organizer(
+        &config,
+        &state,
+        &support::command(&config, &state, declare(SOCIAL_INVESTIGATION)),
+    )
+    .expect("the declaration is admitted");
+    let after = babylon_practice_contract::resolve_organizer_period_with_time(
+        &config,
+        &state,
+        &support::facts(state.period + 1, 160),
+        Some(&accepted),
+        &tight,
+        babylon_practice_contract::OrganizerMaterialSupport {
+            aid: &[],
+            collection: None,
+        },
+    )
+    .expect("the period resolves");
+    assert_eq!(
+        after.journal.receipts[0].outcome,
+        OrganizerOutcome::DoctrineDeclared,
+        "13 hours pay 2 of upkeep and 4 of cost"
+    );
+    let mut short = tight.clone();
+    for capacity in &mut short.capacities {
+        if capacity.available == 13 {
+            capacity.available = 5;
+        }
+    }
+    let unpaid = babylon_practice_contract::resolve_organizer_period_with_time(
+        &config,
+        &state,
+        &support::facts(state.period + 1, 160),
+        Some(&accepted),
+        &short,
+        babylon_practice_contract::OrganizerMaterialSupport {
+            aid: &[],
+            collection: None,
+        },
+    )
+    .expect("the period resolves");
+    assert_eq!(
+        unpaid.journal.receipts[0].outcome,
+        OrganizerOutcome::InsufficientTime,
+        "5 hours pay 2 of upkeep and leave 3, short of the 4 the declaration costs"
+    );
+    assert_eq!(
+        unpaid.journal.doctrine.as_ref().map(|row| row.upkeep_hours),
+        Some(2)
+    );
+}
+
+#[test]
+fn an_unpaid_node_lapses_and_takes_every_node_that_needs_it() {
+    let config = declaring();
+    let state = declared(
+        &config,
+        &[
+            BINDING_MEETINGS,
+            CRITICISM_AND_SELF_CRITICISM,
+            WORKPLACE_COMMITTEES,
+        ],
+    );
+    // No hour: everything lapses, in settlement order (depth, then slug).
+    let none = routine(&config, &state, 0);
+    let upkeep = none.journal.doctrine.as_ref().expect("upkeep fell due");
+    assert_eq!(upkeep.upkeep_hours, 0);
+    assert_eq!(upkeep.time_use.len(), 0);
+    assert_eq!(
+        upkeep.lapsed,
+        vec![
+            id(BINDING_MEETINGS),
+            id(WORKPLACE_COMMITTEES),
+            id(CRITICISM_AND_SELF_CRITICISM)
+        ]
+    );
+    assert_eq!(book(&none.state).adoptions().len(), 0);
+
+    // Two hours pay the two roots; the third node cannot be paid and lapses alone.
+    let two = routine(&config, &state, 2);
+    let upkeep = two.journal.doctrine.as_ref().expect("upkeep fell due");
+    assert_eq!(upkeep.upkeep_hours, 2);
+    assert_eq!(upkeep.lapsed, vec![id(CRITICISM_AND_SELF_CRITICISM)]);
+    assert_eq!(
+        held(&two.state),
+        vec![(BINDING_MEETINGS, 4), (WORKPLACE_COMMITTEES, 6)]
+    );
+}
+
+#[test]
+fn a_lapsed_requirement_stops_the_declaration_that_rested_on_it() {
+    let config = declaring();
+    let state = declared(&config, &[BINDING_MEETINGS]);
+    let accepted = babylon_practice_contract::admit_organizer(
+        &config,
+        &state,
+        &support::command(&config, &state, declare(CRITICISM_AND_SELF_CRITICISM)),
+    )
+    .expect("the declaration is admitted while the root stands");
+    let mut time = aid::time(&config, 201, 0);
+    time.period = state.period + 1;
+    let resolved = babylon_practice_contract::resolve_organizer_period_with_time(
+        &config,
+        &state,
+        &support::facts(state.period + 1, 160),
+        Some(&accepted),
+        &time,
+        babylon_practice_contract::OrganizerMaterialSupport {
+            aid: &[],
+            collection: None,
+        },
+    )
+    .expect("the period resolves");
+    assert_eq!(
+        resolved.journal.receipts[0].outcome,
+        OrganizerOutcome::DoctrineNotDeclared
+    );
+    assert_eq!(resolved.journal.receipts[0].hours_spent, 0);
+    assert_eq!(book(&resolved.state).adoptions().len(), 0);
+}
+
+#[test]
+fn the_declared_line_opens_agitation_and_the_strike() {
+    let config = declaring();
+    let empty = opening_at(&config);
+    let agitate = OrganizerChoice::Agitate {
+        site: agitation::HEXAGON,
+    };
+    let call = OrganizerChoice::CallStrike { asked_steps: 1 };
+    assert_eq!(
+        agitation::refusal(&config, &empty, agitate),
+        Some(OrganizerRefusal::DoctrineLineMissing),
+        "no node opens agitation yet"
+    );
+    assert_eq!(
+        agitation::refusal(&config, &empty, call),
+        Some(OrganizerRefusal::DoctrineLineMissing),
+        "no node opens the strike yet"
+    );
+    for base in [
+        OrganizerChoice::Hold,
+        OrganizerChoice::Reinforce,
+        OrganizerChoice::PauseStanding,
+        OrganizerChoice::Inquiry(OrganizerInquiry::WorkLost),
+    ] {
+        assert_ne!(
+            agitation::refusal(&config, &empty, base),
+            Some(OrganizerRefusal::DoctrineLineMissing),
+            "{base:?} is the base loop every organization has"
+        );
+    }
+    let mass_line = declared(
+        &config,
+        &[SOCIAL_INVESTIGATION, FROM_THE_MASSES_TO_THE_MASSES],
+    );
+    assert_eq!(agitation::refusal(&config, &mass_line, agitate), None);
+    assert_eq!(
+        agitation::refusal(&config, &mass_line, call),
+        Some(OrganizerRefusal::DoctrineLineMissing),
+        "the mass line opens agitation, not the strike"
+    );
+    for root in [WORKPLACE_COMMITTEES, LABOUR_ARISTOCRACY_THESIS] {
+        let line = declared(&config, &[root]);
+        assert_ne!(
+            agitation::refusal(&config, &line, call),
+            Some(OrganizerRefusal::DoctrineLineMissing),
+            "{root} opens the strike"
+        );
+    }
+    // A campaign that does not play the doctrine tree is not gated.
+    let without = agitation::agitating();
+    assert_eq!(
+        agitation::refusal(&without, &agitation::at_period(&without, 3), agitate),
+        None
+    );
+    let catalog = babylon_practice_contract::doctrine_tree_catalog();
+    assert!(babylon_practice_contract::doctrine_opens(
+        &catalog,
+        &babylon_practice_contract::TreeHolding::new(),
+        PracticeId::Organize,
+        PracticeTargetTag::Organization
+    ));
+    assert!(!babylon_practice_contract::doctrine_opens(
+        &catalog,
+        &babylon_practice_contract::TreeHolding::new(),
+        PracticeId::Strike,
+        PracticeTargetTag::LaborProcess
+    ));
+}
+
+#[test]
+fn a_declaration_is_written_as_the_adoption_act_of_its_node() {
+    let config = declaring();
+    let resolved = agitation::resolve(
+        &config,
+        &opening_at(&config),
+        Some(declare(WORKPLACE_COMMITTEES)),
+        BODY_HOURS,
+    );
+    let receipt = &resolved.journal.receipts[0];
+    let events = babylon_practice_contract::organizer_receipt_events(receipt, [7; 32], 0)
+        .expect("the receipt's events");
+    let catalog = babylon_practice_contract::doctrine_tree_catalog();
+    let node = catalog.get(&id(WORKPLACE_COMMITTEES)).expect("a node");
+    let adoption = babylon_practice_contract::adoption_event(
+        node,
+        EventActor::Organization(101),
+        Some(DOCTRINE_ADOPTION_CELL),
+        4,
+        0,
+        vec![EventCause::Decision([7; 32])],
+        EventCost {
+            hours: 4,
+            money_micros: 0,
+        },
+    )
+    .expect("the adoption act");
+    assert_eq!(events.act, adoption);
+    assert_eq!(
+        events.outcome.expect("an outcome").writes,
+        vec!["organizer/DoctrineDeclared".to_owned()]
+    );
+}
+
+#[test]
+fn a_book_out_of_adoption_order_or_ahead_of_its_period_is_not_a_state() {
+    let config = declaring();
+    let state = declared(&config, &[BINDING_MEETINGS, CRITICISM_AND_SELF_CRITICISM]);
+    let rewrite = |change: &dyn Fn(&mut Value)| {
+        let mut wire = serde_json::to_value(&state).expect("the state serializes");
+        change(&mut wire["doctrine"]["adoptions"]);
+        serde_json::from_value::<OrganizerState>(wire).expect("the shape decodes")
+    };
+    let cases: [&dyn Fn(&mut Value); 5] = [
+        &|rows| rows.as_array_mut().expect("rows").reverse(),
+        &|rows| {
+            rows.as_array_mut().expect("rows").remove(0);
+        },
+        &|rows| rows[1]["adopted_period"] = serde_json::json!(99),
+        &|rows| rows[1]["node"] = serde_json::json!("no-such-node"),
+        &|rows| rows[1]["node"] = serde_json::json!(CLOSED_CELLS),
+    ];
+    for change in cases {
+        assert_eq!(
+            babylon_practice_contract::validate_organizer_state(&rewrite(change)),
+            Err(OrganizerError::InvalidState)
+        );
+    }
+    babylon_practice_contract::validate_organizer_state(&state).expect("the book is canonical");
+}
+
+#[test]
+fn the_notice_refuses_a_declaration_as_admission_does() {
+    let config = declaring();
+    let mut state =
+        babylon_practice_contract::initial_organizer_state(&config).expect("the campaign opens");
+    let mut journal = OrganizerPeriodJournal::empty();
+    for slug in [WORKPLACE_COMMITTEES, SOCIAL_INVESTIGATION] {
+        let resolved = agitation::resolve(&config, &state, Some(declare(slug)), BODY_HOURS);
+        journal.append(resolved.journal).expect("the period joins");
+        state = resolved.state;
+    }
+    let notice = view_notice(&config, &state, &journal).expect("the campaign plays the tree");
+    for node in babylon_practice_contract::doctrine_tree_catalog().nodes() {
+        let choice = OrganizerChoice::DeclareDoctrine {
+            node: node.identity(),
+        };
+        assert_eq!(
+            notice.declaration_refusal(node.identity()),
+            agitation::refusal(&config, &state, choice),
+            "{} reads the same on the view and at admission",
+            node.id
+        );
+    }
+    assert_eq!(
+        notice.declaration_refusal([9; 32]),
+        Some(OrganizerRefusal::InvalidCommand)
+    );
+    assert!(notice.opens(PracticeId::Strike, PracticeTargetTag::LaborProcess));
+    assert!(!notice.opens(PracticeId::Agitate, PracticeTargetTag::SocialClass));
+}

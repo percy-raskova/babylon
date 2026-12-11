@@ -7,6 +7,8 @@ mod agitation;
 pub use agitation::*;
 
 mod aid;
+mod doctrine;
+pub use doctrine::*;
 mod hearing;
 pub use hearing::*;
 
@@ -52,9 +54,9 @@ pub use types::{
     OrganizerPauseReason, OrganizerPeriodJournal, OrganizerPeriodJournalEntries,
     OrganizerPeriodTimeWitness, OrganizerPosition, OrganizerPreview, OrganizerReceipt,
     OrganizerRefusal, OrganizerReport, OrganizerReviewConfig, OrganizerStandingWork,
-    OrganizerState, OrganizerStrikeCall, OrganizerStrikeFund, OrganizerStrikeFundFlows,
-    OrganizerStrikeNotice, OrganizerStrikePay, OrganizerStrikeTerms, OrganizerTimeBindingMode,
-    OrganizerTimeUse, OrganizerView, OrganizerWorkplaceFacts, ResolvedOrganizerPeriod,
-    ORGANIZER_MAX_ASKED_STEPS, ORGANIZER_RECENT_OBSERVATIONS, ORGANIZER_RECENT_RECEIPTS,
-    ORGANIZER_SCHEMA_VERSION,
+    OrganizerState, OrganizerStrikeCall, OrganizerStrikeFund, OrganizerStrikeFundClosed,
+    OrganizerStrikeFundFlows, OrganizerStrikeNotice, OrganizerStrikePay, OrganizerStrikeTerms,
+    OrganizerTimeBindingMode, OrganizerTimeUse, OrganizerView, OrganizerWorkplaceFacts,
+    ResolvedOrganizerPeriod, ORGANIZER_MAX_ASKED_STEPS, ORGANIZER_RECENT_OBSERVATIONS,
+    ORGANIZER_RECENT_RECEIPTS, ORGANIZER_SCHEMA_VERSION,
 };

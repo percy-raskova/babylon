@@ -6,6 +6,15 @@
 //! tree adoption is decided and takes effect at one close, so it is filed in
 //! that period.
 //!
+//! The body of a detention's decision is the pending detention as City PD
+//! decided it, then the odds of the length its resolution drew and the length
+//! drawn (ADR340 D4), for god mode to show.
+//!
+//! A case City PD opens from a stoppage is filed in the period it opens, after
+//! the detention and before the adoption: its act and its outcome. The act's
+//! causes are the organization's act that put the call, an earlier event when
+//! the call was put in an earlier period, and City PD's decision.
+//!
 //! The organization's support act is filed in the period of the meeting that
 //! paid it, before City PD's own events. Its cause is the detention's outcome,
 //! an event of the period before, which the period's record cites as an
@@ -13,10 +22,11 @@
 //! holds, written when the detention began.
 
 use babylon_practice_contract::{
-    CausalEvent, CityPdDecision, DecisionKind, DetentionAnswer, DetentionDraw, DetentionPayment,
-    EarlierEvent, EventCost, EventDecision, EventError, EventId, HeldDetention, OrganizerConfig,
-    OrganizerError, OrganizerMeetingReceipt, OrganizerPeriodJournal, PeriodEventsError,
-    StateTreeDecisionBasis, TreeNodeId, DETAIN_KNOWN_ORGANIZERS,
+    CausalEvent, CityPdCaseSource, CityPdDecision, DecisionKind, DetentionAnswer,
+    DetentionDecisionBody, DetentionDraw, DetentionPayment, EarlierEvent, EventCost, EventDecision,
+    EventError, EventId, HeldDetention, OrganizerConfig, OrganizerError, OrganizerMeetingReceipt,
+    OrganizerPeriodJournal, PeriodEventsError, StateTreeDecisionBasis, TreeNodeId,
+    DETAIN_KNOWN_ORGANIZERS,
 };
 
 use crate::material_world::state_tree_turn;
@@ -28,6 +38,9 @@ pub struct CityPdPeriodEvents {
     /// The events, with consecutive ordinals from the one given.
     pub events: Vec<CausalEvent>,
     pub decisions: Vec<EventDecision>,
+    /// The events of earlier periods the events name as their causes: the act that put a
+    /// call City PD opened a case from in a later period.
+    pub earlier: Vec<EarlierEvent>,
 }
 
 fn next_ordinal(first: u32, events: &[CausalEvent]) -> Result<u32, EventError> {
@@ -238,8 +251,58 @@ pub fn city_pd_period_events(
     if began.map(CausalEvent::event_id) != kept {
         return Err(EventError::InputMismatch.into());
     }
+    stoppage_case_events(before, after, next.organizer_journal(), ordinal, &mut filed)?;
     adoption_events(before, after, period, ordinal, &mut filed)?;
     Ok(filed)
+}
+
+/// The cases City PD opened from a stoppage in the period `after` closed, in case order: each
+/// as its act and its outcome, with the decision the act names.
+///
+/// # Errors
+///
+/// Returns [`EventError::OutcomeWithoutEventCause`] when the journal does not hold the act
+/// that put the call, and the [`EventError`] of the contract's adapter.
+fn stoppage_case_events(
+    before: &CityPdRegister,
+    after: &CityPdRegister,
+    journal: Option<&OrganizerPeriodJournal>,
+    ordinal: u32,
+    filed: &mut CityPdPeriodEvents,
+) -> Result<(), PeriodEventsError> {
+    let records = after
+        .detention
+        .as_ref()
+        .map_or(&[][..], |record| record.records.as_slice());
+    for case in &after.state.cases {
+        if case.source_kind != CityPdCaseSource::ObservedStoppage
+            || before
+                .state
+                .cases
+                .iter()
+                .any(|known| known.case_id == case.case_id)
+        {
+            continue;
+        }
+        let call = crate::causal_events::strike_called_act(journal, case.observed_period)?
+            .ok_or(EventError::OutcomeWithoutEventCause)?;
+        let opened = babylon_practice_contract::stoppage_case_events(
+            case,
+            &babylon_practice_contract::stoppage_case_links(&after.state.cases, records, case),
+            call,
+            next_ordinal(ordinal, &filed.events)?,
+        )?;
+        if case.observed_period != case.acquired_period {
+            filed.earlier.push(EarlierEvent {
+                id: call,
+                period: case.observed_period,
+            });
+        }
+        filed.decisions.push(opened.decision);
+        filed.events.push(opened.events.act);
+        filed.events.extend(opened.events.outcome);
+    }
+    Ok(())
 }
 
 /// The visit City PD decided the period before and paid for in `period`.
@@ -317,13 +380,14 @@ fn detention_events(
     // Support shortens the detention after it began; the outcome records it as it was drawn.
     let mut drawn = held.detention;
     drawn.supported_at = None;
+    let length = DetentionDraw {
+        periods: held.detention.periods,
+        drawn: held.drawn,
+    };
     let act = babylon_practice_contract::detention_events(
         &decision,
         &drawn,
-        DetentionDraw {
-            periods: held.detention.periods,
-            drawn: held.drawn,
-        },
+        length,
         before.config.actor_id,
         node,
         DetentionPayment {
@@ -336,10 +400,14 @@ fn detention_events(
         next_ordinal(ordinal, &filed.events)?,
     )?
     .ok_or(EventError::InputMismatch)?;
+    // The body is the decision City PD made, then the odds its resolution drew the length from.
     filed.decisions.push(EventDecision::from_body(
         intent.ranking_digest,
         DecisionKind::CityPdDecision,
-        pending,
+        &DetentionDecisionBody::new(
+            pending,
+            vec![babylon_practice_contract::detention_length_odds(length)],
+        ),
     )?);
     filed.events.push(act.act);
     filed.events.extend(act.outcome);

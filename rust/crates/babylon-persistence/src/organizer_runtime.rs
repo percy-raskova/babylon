@@ -21,9 +21,12 @@ pub use material_preview::*;
 #[path = "organizer_runtime/snapshot.rs"]
 mod snapshot;
 
+pub(crate) use strike_fund::ClosedFundReceipts;
+
 pub(crate) use snapshot::{
-    aid_snapshot_matches, capture_pending, captured_organizer_snapshot, opening_body_attribution,
-    pending, CapturedOrganizerCommand, OrganizerBodyAttribution,
+    aid_snapshot_matches, capture_pending, captured_organizer_snapshot, carry_closed_fund,
+    closed_fund_answers, disclose_closed_fund, opening_body_attribution, pending,
+    CapturedOrganizerCommand, OrganizerBodyAttribution,
 };
 pub use snapshot::{
     OrganizerBodyDisclosure, OrganizerBodyPart, OrganizerBodyScope, OrganizerBodySource,

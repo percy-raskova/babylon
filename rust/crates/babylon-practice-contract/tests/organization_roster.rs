@@ -360,6 +360,7 @@ fn wayne_config() -> OrganizerConfig {
         })
         .collect();
     OrganizerConfig {
+        doctrine: None,
         agitation: None,
         dues: None,
         organization: None,

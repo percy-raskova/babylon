@@ -258,6 +258,7 @@ fn opening() -> (MaterialCatalog, MaterialCircuitState) {
 
 fn config() -> OrganizerConfig {
     OrganizerConfig {
+        doctrine: None,
         agitation: None,
         dues: None,
         organization: None,

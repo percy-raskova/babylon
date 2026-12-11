@@ -49,8 +49,8 @@ use babylon_kernel::rng::KernelRng;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    ActEvents, CausalEvent, CityPdCase, CityPdCaseStatus, EventActor, EventCause, EventCost,
-    EventDraw, EventError, EventId, EventKind, EventPractice, GridCell,
+    ActEvents, CausalEvent, CityPdCase, CityPdCaseStatus, DrawOdds, DrawOutcomeOdds, EventActor,
+    EventCause, EventCost, EventDraw, EventError, EventId, EventKind, EventPractice, GridCell,
 };
 
 /// Domain of the content digest that names a detention decision.
@@ -355,6 +355,26 @@ pub fn draw_detention_length(
                 drawn,
             });
         }
+    }
+}
+
+/// The odds `draw` was taken from: each length from one to [`DETENTION_LONGEST_PERIODS`]
+/// periods at one chance in that many, and the length drawn.
+///
+/// The fraction is exact. The stream refuses `u64::MAX`, so the values it accepts are a whole
+/// multiple of the number of lengths and each length takes the same share of them.
+#[must_use]
+pub fn detention_length_odds(draw: DetentionDraw) -> DrawOdds {
+    DrawOdds {
+        slot: DETENTION_LENGTH_SLOT.to_owned(),
+        outcomes: (1..=DETENTION_LONGEST_PERIODS)
+            .map(|outcome| DrawOutcomeOdds {
+                outcome,
+                numerator: 1,
+                denominator: DETENTION_LONGEST_PERIODS,
+            })
+            .collect(),
+        drawn: draw.periods,
     }
 }
 

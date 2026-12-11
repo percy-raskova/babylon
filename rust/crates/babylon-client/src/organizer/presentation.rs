@@ -43,6 +43,7 @@ pub(super) fn choice(value: OrganizerChoice) -> &'static str {
         OrganizerChoice::CallStrike { asked_steps: 8 } => "Call a stoppage · ask 20%",
         OrganizerChoice::CallStrike { .. } => "Call a stoppage",
         OrganizerChoice::WithdrawStrike => "Withdraw the call",
+        OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::label(value),
     }
 }
 
@@ -85,6 +86,9 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
         OrganizerChoice::Reinforce => "Keep a line open to the people at work.",
         OrganizerChoice::Agitate { .. } => {
             "Talk it up on the street; readiness rises here and next door, and fades if left alone."
+        }
+        OrganizerChoice::DeclareDoctrine { .. } => {
+            "Declare a line: it changes which acts we have, and takes upkeep each period."
         }
         OrganizerChoice::Collect => "Pass the hat; household needs and consent come first.",
         OrganizerChoice::LocalAid => "Put food toward a nearby household's needs.",
@@ -160,6 +164,20 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
         }
         OrganizerRefusal::ReadinessShort => {
             "Not ready: the workplace needs more agitation before this call."
+        }
+        OrganizerRefusal::DoctrineUnavailable => {
+            "This campaign does not play the doctrine tree; no node can be declared."
+        }
+        OrganizerRefusal::DoctrineAlreadyHeld => "We already hold this node.",
+        OrganizerRefusal::DoctrineRequirementMissing => {
+            "We do not hold a node this one requires. Declare that one first."
+        }
+        OrganizerRefusal::DoctrineExcluded => "A node we hold excludes this one.",
+        OrganizerRefusal::DoctrineUnaffordable => {
+            "This node costs money, and no rule yet pays a declaration from the organization's account."
+        }
+        OrganizerRefusal::DoctrineLineMissing => {
+            "Our declared line does not open this act. Declare a node that opens it first."
         }
     }
 }
@@ -399,6 +417,9 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
         }
         OrganizerChoice::Agitate { .. } => {
             view.agitation.map_or(0, |notice| notice.agitation_hours)
+        }
+        OrganizerChoice::DeclareDoctrine { .. } => {
+            super::doctrine::declaration_hours(choice).unwrap_or(0)
         }
         // Authenticated collection hours are carried by the snapshot.
         OrganizerChoice::Collect
@@ -878,6 +899,7 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
             format!("{hours} organizer-hours\nTarget: {} · Partner: {}\n{REINFORCE_PURPOSE}\n{REINFORCE_CONSEQUENCE}{disclosure}\n{displacement}\nResolves period {resolves} · partner decides", view.workplace_label, view.workplace_partner_label)
         },
         OrganizerChoice::Agitate { site } => format!("{}\nReadiness rises there and next door, and fades each period\n{displacement}\nResolves period {resolves}", agitation(view, site, &hours)),
+        OrganizerChoice::DeclareDoctrine { .. } => format!("{}\n{displacement}\nResolves period {resolves}", super::doctrine::declaration_terms(choice)),
         OrganizerChoice::Hold => {
             let routine = if view.standing.authorized {
                 "Attempt the saved contact practice\nYour routine stays authorized"
@@ -970,6 +992,8 @@ fn aid_stage_order(outcome: OrganizerOutcome) -> u8 {
         | OrganizerOutcome::StrikeCalled
         | OrganizerOutcome::StrikeWithdrawn
         | OrganizerOutcome::AgitationHeld
+        | OrganizerOutcome::DoctrineDeclared
+        | OrganizerOutcome::DoctrineNotDeclared
         | OrganizerOutcome::NoAuthorizedPractice => 4,
     }
 }
@@ -1006,6 +1030,8 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
             | OrganizerOutcome::StrikeCalled
             | OrganizerOutcome::StrikeWithdrawn
             | OrganizerOutcome::AgitationHeld
+            | OrganizerOutcome::DoctrineDeclared
+            | OrganizerOutcome::DoctrineNotDeclared
             | OrganizerOutcome::NoAuthorizedPractice => "Resolution",
         };
         let _ = write!(text, "\n{stage} · {}", outcome(receipt.outcome));
@@ -1449,6 +1475,7 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::DeclareDoctrine { .. }
         | OrganizerChoice::CallStrike { .. }
             if preview.replaces_standing_work =>
         {
@@ -1462,6 +1489,7 @@ fn preview_routine(preview: &OrganizerPreview) -> &'static str {
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::DeclareDoctrine { .. }
         | OrganizerChoice::CallStrike { .. } => "The neighborhood routine remains paused.",
         OrganizerChoice::WithdrawStrike => "Keeps the saved routine as it stands.",
         OrganizerChoice::PauseStanding => {
@@ -1498,6 +1526,7 @@ fn append_preview_result(text: &mut String, client: &OrganizerClient, preview: &
             OrganizerChoice::PauseStanding
                 | OrganizerChoice::ReviewContact(_)
                 | OrganizerChoice::Agitate { .. }
+                | OrganizerChoice::DeclareDoctrine { .. }
                 | OrganizerChoice::CallStrike { .. }
                 | OrganizerChoice::WithdrawStrike
         ) {
@@ -1608,6 +1637,10 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
         }
         OrganizerOutcome::StrikeWithdrawn => "Call withdrawn",
         OrganizerOutcome::AgitationHeld => "Agitation held: readiness rises here and next door",
+        OrganizerOutcome::DoctrineDeclared => "Declared: we hold the node from this period",
+        OrganizerOutcome::DoctrineNotDeclared => {
+            "Not declared: a node this one requires lapsed first"
+        }
         OrganizerOutcome::NoAuthorizedPractice => "No authorized practice",
     }
 }
@@ -3233,6 +3266,7 @@ mod tests {
 
     fn view() -> OrganizerView {
         OrganizerView {
+            doctrine: None,
             meeting: None,
             agitation: None,
             agitation_readiness: Vec::new(),

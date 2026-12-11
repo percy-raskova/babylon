@@ -332,6 +332,7 @@ pub fn validate_organizer_state(state: &OrganizerState) -> Result<(), OrganizerE
     super::aid::validate_aid_state(state)?;
     super::organization::validate_book_shape(state)?;
     super::agitation::validate_book_shape(state)?;
+    super::doctrine::validate_book_shape(state)?;
     if state
         .pending_hearing_review
         .as_ref()
@@ -486,6 +487,7 @@ fn validate_period_rows(
     super::aid::validate_consumption_credits(entries)?;
     super::hearing::validate_entries(config, entries)?;
     super::organization::validate_meeting_receipt(config, entries)?;
+    super::doctrine::validate_receipt(config, entries)?;
     super::aid::validate_period_allocations(config, entries)?;
     Ok(())
 }
@@ -620,6 +622,7 @@ pub fn validate_organizer_pair(
     }
     super::organization::validate_book_pair(config, state)?;
     super::agitation::validate_book_pair(config, state)?;
+    super::doctrine::validate_book_pair(config, state)?;
     if state.period == 0
         && state.learned_authority_index != learned_authority_index(&config.initial_observations)
     {
@@ -825,6 +828,7 @@ pub fn validate_organizer_receipt(receipt: &OrganizerReceipt) -> Result<(), Orga
             && receipt.choice != OrganizerChoice::WithdrawStrike)
         || (receipt.outcome == OrganizerOutcome::AgitationHeld
             && !matches!(receipt.choice, OrganizerChoice::Agitate { .. }))
+        || super::doctrine::outcome_without_declaration(receipt)
         || receipt.actor_id == 0
         || receipt.period == 0
         || own_hours != receipt.hours_spent
@@ -855,6 +859,7 @@ pub fn validate_organizer_receipt(receipt: &OrganizerReceipt) -> Result<(), Orga
                 | OrganizerOutcome::AidResponseRetained
                 | OrganizerOutcome::InsufficientTime
                 | OrganizerOutcome::CollectionRefused
+                | OrganizerOutcome::DoctrineNotDeclared
                 | OrganizerOutcome::NoAuthorizedPractice
         ) && receipt.hours_spent != 0)
         || (super::aid::aid_kind(receipt.choice).is_some()
@@ -962,6 +967,7 @@ pub fn initial_organizer_state(config: &OrganizerConfig) -> Result<OrganizerStat
         strike_call: None,
         organization: super::organization::opening_book(config)?,
         agitation: super::agitation::opening_book(config),
+        doctrine: super::doctrine::opening_book(config),
     })
 }
 
@@ -1037,6 +1043,15 @@ pub(super) fn charged_time_ids(entries: &OrganizerPeriodJournalEntries) -> BTree
         for usage in &meeting.time_use {
             ids.insert(household_contribution_use_id(
                 &meeting.receipt_id,
+                usage.actor_id,
+                usage.contributor_id,
+            ));
+        }
+    }
+    if let Some(doctrine) = &entries.doctrine {
+        for usage in &doctrine.time_use {
+            ids.insert(household_contribution_use_id(
+                &doctrine.receipt_id,
                 usage.actor_id,
                 usage.contributor_id,
             ));
@@ -1251,6 +1266,7 @@ pub fn organizer_view(
             fund: config.dues.map(|dues| OrganizerStrikeFund {
                 dues_share_bps: Some(dues.share_bps),
                 flows: None,
+                closed: None,
             }),
         }),
         meeting: super::organization::notice(config, state, journal)?,
@@ -1260,6 +1276,7 @@ pub fn organizer_view(
             .as_ref()
             .map_or_else(Vec::new, |book| book.rows().to_vec()),
         state_nodes_used: super::organization::state_nodes_used(state, journal)?,
+        doctrine: super::doctrine::notice(config, state)?,
         total_observation_count,
         observations,
         total_receipt_count,
@@ -1322,6 +1339,7 @@ pub(super) fn required_hours(
             .agitation
             .as_ref()
             .map_or(0, |terms| terms.agitation_hours),
+        OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::declaration_hours(choice),
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::WithdrawStrike => 0,
@@ -1343,6 +1361,7 @@ fn choice_refusal(
 ) -> Option<OrganizerRefusal> {
     super::organization::order_refusal(state, &command.meeting)
         .or_else(|| scheduled_choice_refusal(config, command.choice, resolves_period))
+        .or_else(|| super::doctrine::refusal(config, state, command.choice))
         .or_else(|| strike_refusal(config, state, command.choice))
         .or_else(|| super::agitation::refusal(config, command.choice))
 }
@@ -1410,6 +1429,36 @@ fn scheduled_choice_refusal(
         _ => None,
     }
 }
+/// Whether a choice, resolved, replaces the standing work once.
+const fn replaces_standing_work(choice: OrganizerChoice) -> bool {
+    matches!(
+        choice,
+        OrganizerChoice::Collect
+            | OrganizerChoice::InviteToHearing(_)
+            | OrganizerChoice::ReviewContact(_)
+            | OrganizerChoice::CallStrike { .. }
+            | OrganizerChoice::Agitate { .. }
+            | OrganizerChoice::DeclareDoctrine { .. }
+            | OrganizerChoice::Inquiry(_)
+            | OrganizerChoice::Reinforce
+            | OrganizerChoice::LocalAid
+            | OrganizerChoice::RemoteAid
+    )
+}
+
+/// The hours a preview weighs a choice against. A declaration draws on the organizer body's
+/// standing hours after the held nodes' upkeep, not on the hours promised to a practice.
+fn preview_hours(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    choice: OrganizerChoice,
+) -> Result<u64, OrganizerError> {
+    if matches!(choice, OrganizerChoice::DeclareDoctrine { .. }) {
+        super::doctrine::hours_after_upkeep(config, state)
+    } else {
+        committed_hours(config, config.controlled_actor_id)
+    }
+}
 
 /// Preview one command without admitting it.
 ///
@@ -1427,7 +1476,7 @@ pub fn preview_organizer(
     command: &OrganizerCommand,
 ) -> Result<OrganizerPreview, OrganizerError> {
     validate_organizer_pair(config, state)?;
-    let available_hours = committed_hours(config, config.controlled_actor_id)?;
+    let available_hours = preview_hours(config, state, command.choice)?;
     let cost = required_hours(config, state, command.choice);
     let resolves_period = state
         .period
@@ -1504,18 +1553,7 @@ pub fn preview_organizer(
         required_hours: if authorized { cost } else { 0 },
         replaces_standing_work: authorized
             && state.standing.authorized
-            && matches!(
-                command.choice,
-                OrganizerChoice::Collect
-                    | OrganizerChoice::InviteToHearing(_)
-                    | OrganizerChoice::ReviewContact(_)
-                    | OrganizerChoice::CallStrike { .. }
-                    | OrganizerChoice::Agitate { .. }
-                    | OrganizerChoice::Inquiry(_)
-                    | OrganizerChoice::Reinforce
-                    | OrganizerChoice::LocalAid
-                    | OrganizerChoice::RemoteAid
-            ),
+            && replaces_standing_work(command.choice),
         refusal,
         observations: if authorized {
             state

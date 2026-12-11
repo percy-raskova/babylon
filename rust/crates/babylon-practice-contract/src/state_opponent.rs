@@ -86,6 +86,9 @@ pub struct CityPdConfig {
 pub enum CityPdCaseSource {
     CapturedPublicRecord,
     ObservedOrganizerReceipt,
+    /// A call of a stoppage standing at a workplace City PD's file links to the organization
+    /// (ADR344 R3, watch-the-workplace). No venue record and no visit stands behind it.
+    ObservedStoppage,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -288,7 +291,7 @@ pub fn validate_city_pd_case(c: &CityPdCase) -> Result<(), CityPdError> {
     }
     county(c.county)?;
     match c.source_kind {
-        CityPdCaseSource::CapturedPublicRecord
+        CityPdCaseSource::CapturedPublicRecord | CityPdCaseSource::ObservedStoppage
             if c.source_receipt_id.is_none() && c.case_source_witness_id.is_none() => {}
         CityPdCaseSource::ObservedOrganizerReceipt
             if c.source_receipt_id.is_some() && c.case_source_witness_id.is_some() => {}

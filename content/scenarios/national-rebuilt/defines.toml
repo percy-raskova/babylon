@@ -1181,6 +1181,13 @@ workplace_cell = "872ab2c45ffffff"
 neighbourhood_cell = "872ab2c44ffffff"
 agitation_hours = 2
 
+# The organization plays the doctrine tree (PER-403, the Director's card of 2026-12-11). It declares its
+# line one node a period from its organizer's own hours and pays each held node's upkeep before the
+# period's act. Agitation and the strike open only once a held node grants them. The costs are the tree's
+# authored catalog, so this section writes no number.
+[organizer.doctrine]
+evidence_class = "Designed"
+
 # Luxury scales: an account whose money passes its three tiers buys its luxuries again (call 20).
 [luxury_scale.by_account]
 "02013/at:no-earner-owner" = 23939

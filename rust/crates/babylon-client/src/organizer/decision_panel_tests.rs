@@ -4,8 +4,9 @@ use crate::navigation::GodMode;
 use crate::organizer::event_page::{self, PeriodRecord};
 use babylon_practice_contract::{
     CausalEvent, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionIntent, DecisionKind,
-    EventActor, EventCause, EventCost, EventDecision, EventKind, PendingDetention, PerceivedThreat,
-    RankedParticipant, StateTreeDecisionBasis, StateTreeMemory,
+    DetentionDecisionBody, DetentionDraw, DrawOdds, DrawOutcomeOdds, EventActor, EventCause,
+    EventCost, EventDecision, EventKind, PendingDetention, PerceivedThreat, RankedParticipant,
+    StateTreeDecisionBasis, StateTreeMemory,
 };
 use serde_json::json;
 
@@ -78,6 +79,24 @@ fn pending(chosen: u8) -> PendingDetention {
 fn detention_decision(chosen: u8) -> EventDecision {
     EventDecision::from_body(RANKING, DecisionKind::CityPdDecision, &pending(chosen))
         .expect("a JSON body")
+}
+
+/// The detention decision as City PD's period files it: the ranking and the odds of `odds`.
+fn detention_decision_with(odds: Vec<DrawOdds>) -> EventDecision {
+    EventDecision::from_body(
+        RANKING,
+        DecisionKind::CityPdDecision,
+        &DetentionDecisionBody::new(&pending(0xa1), odds),
+    )
+    .expect("a JSON body")
+}
+
+/// The odds of a detention's length that drew `periods`.
+fn length_odds(periods: u64) -> DrawOdds {
+    babylon_practice_contract::detention_length_odds(DetentionDraw {
+        periods,
+        drawn: periods - 1,
+    })
 }
 
 fn tree_decision(memory: StateTreeMemory) -> EventDecision {
@@ -220,6 +239,114 @@ fn outside_god_mode_no_ranking_and_no_formula_shows() {
         "documented",
         "Threat",
     ] {
+        assert!(!text.contains(hidden), "{hidden:?} leaks: {text}");
+    }
+}
+
+#[test]
+fn a_detention_shows_the_odds_of_its_length_and_the_length_drawn() {
+    let text = page(
+        &[act(0, RANKING)],
+        &[detention_decision_with(vec![length_odds(2)])],
+        GodMode::On,
+    );
+    assert_lines(
+        &text,
+        &[
+            "WHO WAS CHOSEN",
+            "1 · Member a1a1a1a1 · organization 90 · 5 documented ties · 0 records in the last 3 periods · CHOSEN",
+            "ODDS",
+            "Length of the detention · drawn from the campaign's seed, keyed by the session, the period and the member · draw detention-length",
+            "1 period · 1 in 3 · 33.33%",
+            "2 periods · 1 in 3 · 33.33% · DRAWN",
+            "3 periods · 1 in 3 · 33.33%",
+        ],
+    );
+    assert_eq!(text.matches("· DRAWN").count(), 1, "{text}");
+    // The odds follow the ranking, and the typed panel stands in place of the generic fields.
+    assert!(
+        text.find("WHO WAS CHOSEN") < text.find("ODDS"),
+        "the ranking comes first: {text}"
+    );
+    assert!(!text.contains("odds[0]"), "{text}");
+}
+
+#[test]
+fn a_detention_body_with_no_odds_shows_no_odds_section() {
+    let text = page(&[act(0, RANKING)], &[detention_decision(0xa1)], GodMode::On);
+    assert_lines(&text, &["WHO WAS CHOSEN"]);
+    assert!(!text.contains("ODDS"), "{text}");
+    let bare = page(
+        &[act(0, RANKING)],
+        &[detention_decision_with(vec![])],
+        GodMode::On,
+    );
+    assert_eq!(bare, text, "a body that records no odds is the old body");
+}
+
+#[test]
+fn a_draw_the_client_has_no_words_for_shows_its_slot_and_exact_fractions() {
+    let odds = DrawOdds {
+        slot: "some-later-draw".to_owned(),
+        outcomes: vec![
+            DrawOutcomeOdds {
+                outcome: 0,
+                numerator: 5,
+                denominator: 8,
+            },
+            DrawOutcomeOdds {
+                outcome: 7,
+                numerator: 3,
+                denominator: 8,
+            },
+        ],
+        drawn: 0,
+    };
+    let text = page(
+        &[act(0, RANKING)],
+        &[detention_decision_with(vec![length_odds(1), odds])],
+        GodMode::On,
+    );
+    assert_eq!(text.matches("ODDS").count(), 1, "one section: {text}");
+    assert_lines(
+        &text,
+        &[
+            "1 period · 1 in 3 · 33.33% · DRAWN",
+            "Draw some-later-draw",
+            "Outcome 0 · 5 in 8 · 62.50% · DRAWN",
+            "Outcome 7 · 3 in 8 · 37.50%",
+        ],
+    );
+}
+
+#[test]
+fn odds_that_are_no_whole_distribution_are_shown_as_stored_and_said_to_be_so() {
+    let mut odds = length_odds(3);
+    odds.outcomes.pop();
+    let text = page(
+        &[act(0, RANKING)],
+        &[detention_decision_with(vec![odds])],
+        GodMode::On,
+    );
+    assert_lines(
+        &text,
+        &[
+            "1 period · 1 in 3 · 33.33%",
+            "2 periods · 1 in 3 · 33.33%",
+            "These odds are shown as stored. They are not a whole distribution.",
+        ],
+    );
+    assert_eq!(text.matches("· DRAWN").count(), 0, "{text}");
+}
+
+#[test]
+fn outside_god_mode_no_odds_show() {
+    let text = page(
+        &[act(0, RANKING)],
+        &[detention_decision_with(vec![length_odds(2)])],
+        GodMode::Off,
+    );
+    for hidden in ["ODDS", "1 in 3", "33.33%", "DRAWN", "detention-length"] {
         assert!(!text.contains(hidden), "{hidden:?} leaks: {text}");
     }
 }

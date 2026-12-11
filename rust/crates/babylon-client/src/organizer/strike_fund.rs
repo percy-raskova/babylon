@@ -2,14 +2,16 @@
 //!
 //! The reading is its own, because it answers its own question: the cards of the call say what
 //! we ask, and this page says how long our fund can pay the members who stop. It reads only the
-//! committed organizer view of the live period. A figure the view does not carry is stated as
-//! not known, with what is missing, and is never shown as zero (UI-07).
+//! committed organizer view of the live period. What the fund took and paid in the period that
+//! closed comes from that period's receipts, which the world discloses beside the orders. A
+//! figure the view does not carry is stated as not known, with what is missing, and is never
+//! shown as zero (UI-07).
 use super::ui::OrganizerAction;
 use super::{OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::observer::ObserverSession;
 use babylon_persistence::runtime_session::{OrganizerStrikeNotice, OrganizerView};
-use babylon_practice_contract::OrganizerStrikeFundFlows;
+use babylon_practice_contract::{OrganizerStrikeFundClosed, OrganizerStrikeFundFlows};
 use std::fmt::Write as _;
 
 /// The title of the reading, and the label of the board's control that opens it.
@@ -50,7 +52,7 @@ pub(super) fn control_visible(
         .then(|| !open.is_reading() && has_entry(client, session))
 }
 
-fn households(count: u32) -> String {
+pub(super) fn households(count: u32) -> String {
     format!(
         "{} member {}",
         human_numbers::grouped(u128::from(count)),
@@ -160,6 +162,56 @@ fn append_strike_pay(text: &mut String, flows: Option<OrganizerStrikeFundFlows>)
     }
 }
 
+const RECEIPTS_UNKNOWN: &str =
+    "not known. The world did not disclose the receipts of the period that closed.";
+
+/// What the fund took in dues and paid in strike pay in the period that closed, from that
+/// period's receipts.
+fn append_closed(text: &mut String, closed: Option<OrganizerStrikeFundClosed>) {
+    match closed {
+        Some(closed) if closed.dues_households == 0 => {
+            let _ = writeln!(
+                text,
+                "Dues collected last period · none. No member household's dues took money in period {}.",
+                closed.period
+            );
+        }
+        Some(closed) => {
+            let _ = writeln!(
+                text,
+                "Dues collected last period · {} from {} in period {}",
+                human_numbers::currency_to_cent(closed.dues_micros),
+                households(closed.dues_households),
+                closed.period
+            );
+        }
+        None => {
+            let _ = writeln!(text, "Dues collected last period · {RECEIPTS_UNKNOWN}");
+        }
+    }
+    match closed {
+        Some(closed) if closed.strike_pay_households == 0 => {
+            let _ = writeln!(
+                text,
+                "Strike pay paid last period · none. No member household was paid strike pay in period {}.",
+                closed.period
+            );
+        }
+        Some(closed) => {
+            let _ = writeln!(
+                text,
+                "Strike pay paid last period · {} to {} in period {}",
+                human_numbers::currency_to_cent(closed.strike_pay_micros),
+                households(closed.strike_pay_households),
+                closed.period
+            );
+        }
+        None => {
+            let _ = writeln!(text, "Strike pay paid last period · {RECEIPTS_UNKNOWN}");
+        }
+    }
+}
+
 fn append_lost_pay(text: &mut String, view: &OrganizerView, notice: OrganizerStrikeNotice) {
     match (notice.pay, lost_pay(notice)) {
         (Some(pay), Some(lost)) => {
@@ -237,6 +289,13 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
     append_account(&mut text, flows);
     append_dues(&mut text, notice);
     append_strike_pay(&mut text, flows);
+    append_closed(
+        &mut text,
+        notice
+            .fund
+            .and_then(|fund| fund.closed)
+            .filter(|closed| closed.period == view.period),
+    );
     append_lost_pay(&mut text, view, notice);
     let _ = write!(
         text,

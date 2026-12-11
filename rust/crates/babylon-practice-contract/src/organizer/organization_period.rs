@@ -380,6 +380,7 @@ fn practice_uses(entries: &OrganizerPeriodJournalEntries) -> Vec<&OrganizerTimeU
         .filter(|receipt| receipt.choice != OrganizerChoice::Collect)
         .flat_map(|receipt| &receipt.time_use)
         .chain(entries.hearing.iter().flat_map(|hearing| &hearing.time_use))
+        .chain(entries.doctrine.iter().flat_map(|upkeep| &upkeep.time_use))
         .collect()
 }
 

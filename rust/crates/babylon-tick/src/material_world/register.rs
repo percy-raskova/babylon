@@ -51,6 +51,7 @@ use babylon_practice_contract::OrganizerPartnerFacts;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::PublicVenueRecordKind;
 use babylon_practice_contract::ResolvedOrganizerPeriod;
+use babylon_practice_contract::{CityPdCase, ObservedStoppage};
 use babylon_practice_contract::{CountyReviewState, SessionOutcome};
 use std::collections::BTreeSet;
 
@@ -533,7 +534,11 @@ impl MaterialWorldRegister {
             county_review,
             pay_fight,
         } = sections;
-        validate_city_pd_venue(city_pd.as_ref(), public_venue.as_ref())?;
+        validate_city_pd_venue(
+            city_pd.as_ref(),
+            public_venue.as_ref(),
+            organizer.as_ref().map(|(config, _, _)| config),
+        )?;
         let organizer_bytes = encode_bound_organizer(
             catalog,
             completed_tick,
@@ -907,7 +912,11 @@ impl MaterialWorldRegister {
             public_venue.as_ref(),
         )?;
         let city_pd = city_pd::decode(city_pd_wire, catalog, &state, tick, resolver)?;
-        validate_city_pd_venue(city_pd.as_ref(), public_venue.as_ref())?;
+        validate_city_pd_venue(
+            city_pd.as_ref(),
+            public_venue.as_ref(),
+            organizer.as_ref().map(|(config, _, _)| config),
+        )?;
         let canonical_city_pd = city_pd::encode(city_pd.as_ref(), catalog, &state, tick, resolver)?;
         let county_review = county_wire.map(county_review::decode).transpose()?;
         if let Some(register) = &county_review {
@@ -1129,9 +1138,35 @@ fn register_bytes(
     Ok(bytes)
 }
 
+/// Whether `case` is the case of a call at the workplace the organizer's terms name: no venue
+/// record stands behind a case opened from a stoppage, so its source is the stoppage's own
+/// identity under the campaign, the site, the unit and the period the call was put.
+fn is_stoppage_case(
+    city_pd: &CityPdRegister,
+    organizer: Option<&OrganizerConfig>,
+    case: &CityPdCase,
+) -> bool {
+    organizer
+        .and_then(|config| config.strike)
+        .is_some_and(|terms| {
+            case.source_receipt_id.is_none()
+                && case.case_source_witness_id.is_none()
+                && case.source_id
+                    == babylon_practice_contract::stoppage_source_id(
+                        city_pd.config.campaign_id,
+                        &ObservedStoppage {
+                            site_id: terms.site_id,
+                            unit_id: terms.unit_id,
+                            called_period: case.observed_period,
+                        },
+                    )
+        })
+}
+
 fn validate_city_pd_venue(
     city_pd: Option<&CityPdRegister>,
     venue: Option<&PublicVenueHistory>,
+    organizer: Option<&OrganizerConfig>,
 ) -> Result<(), MaterialWorldError> {
     let Some(city_pd) = city_pd else {
         return Ok(());
@@ -1150,6 +1185,12 @@ fn validate_city_pd_venue(
     let mut sources = BTreeSet::new();
     for case in &city_pd.state.cases {
         if !sources.insert(case.source_id) {
+            return Err(MaterialWorldError::Wire);
+        }
+        if case.source_kind == CityPdCaseSource::ObservedStoppage {
+            if is_stoppage_case(city_pd, organizer, case) {
+                continue;
+            }
             return Err(MaterialWorldError::Wire);
         }
         let matches: Vec<_> = venue

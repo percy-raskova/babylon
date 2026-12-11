@@ -6,10 +6,16 @@
 //! root, observe-public-activity, from what the organization saw: a visit City PD completed at the workplace
 //! that the venue published to the organizer, or a detention of a member. A case is City PD's own file, which
 //! the organization cannot read, so a case alone names nothing (percy's ruling under PER-403).
+//!
+//! It also adds watch-the-workplace. That node opens a case from a stoppage, and the case is private. The
+//! organization first sees the node used on it when City PD completes a visit on that case at the workplace
+//! and the venue publishes the visit to the organizer: the visit is there because of the case. The node is
+//! dated from that visit, never from the case. A detention is not read as a use of this node: City PD's
+//! register does not keep which cases a detention rested on, so no detention can be laid to the stoppage case.
 
 use babylon_practice_contract::{
-    CityPdDecision, CityPdOutcome, OrganizerConfig, OrganizerStateNodeUse, OrganizerView,
-    TreeNodeId, OBSERVE_PUBLIC_ACTIVITY,
+    CityPdCaseSource, CityPdDecision, CityPdOutcome, OrganizerConfig, OrganizerStateNodeUse,
+    OrganizerView, TreeNodeId, OBSERVE_PUBLIC_ACTIVITY, WATCH_THE_WORKPLACE,
 };
 use babylon_tick::material_world::{CityPdRegister, MaterialWorldRegister};
 
@@ -36,8 +42,31 @@ pub(crate) fn first_seen(
         .min()
 }
 
+/// The first period the organization saw City PD visit its workplace on a case City PD opened from a
+/// stoppage: a visit it completed there that the venue published to the organizer. None while the case is
+/// only in City PD's file.
+pub(crate) fn first_stoppage_visit_seen(
+    config: &OrganizerConfig,
+    pd: &CityPdRegister,
+) -> Option<u64> {
+    pd.attempts
+        .iter()
+        .filter(|attempt| {
+            attempt.receipt.outcome == CityPdOutcome::Completed
+                && attempt.receipt.player_witness_evidence_id.is_some()
+                && pd.state.cases.iter().any(|case| {
+                    case.case_id == attempt.receipt.case_id
+                        && case.subject_id == config.workplace_id
+                        && case.source_kind == CityPdCaseSource::ObservedStoppage
+                })
+        })
+        .map(|attempt| attempt.receipt.resolve_period)
+        .min()
+}
+
 /// Name the nodes City PD has used on the organization, in the tree's order: the root where the organization
-/// saw City PD act on it, then what the organization's own record names. A node the State does
+/// saw City PD act on it, then what the organization's own record names, then watch-the-workplace where the
+/// organization saw a visit on a case opened from a stoppage. A node the State does
 /// not hold is never named, and a campaign that does not play the State's tree names none.
 pub(super) fn disclose(
     view: &mut OrganizerView,
@@ -58,19 +87,22 @@ pub(super) fn disclose(
         .min();
     view.state_nodes_used
         .retain(|used| record.holding.contains(&used.node));
-    let Ok(root) = TreeNodeId::new(OBSERVE_PUBLIC_ACTIVITY) else {
-        return;
-    };
-    if !record.holding.contains(&root) {
-        return;
-    }
-    if let Some(first_period) = first_seen(config, pd, detained) {
-        view.state_nodes_used.insert(
-            0,
-            OrganizerStateNodeUse {
-                node: root,
-                first_period,
-            },
-        );
+    let seen = [
+        (OBSERVE_PUBLIC_ACTIVITY, first_seen(config, pd, detained), 0),
+        (
+            WATCH_THE_WORKPLACE,
+            first_stoppage_visit_seen(config, pd),
+            usize::MAX,
+        ),
+    ];
+    for (slug, first_period, place) in seen {
+        let (Ok(node), Some(first_period)) = (TreeNodeId::new(slug), first_period) else {
+            continue;
+        };
+        if record.holding.contains(&node) {
+            let place = place.min(view.state_nodes_used.len());
+            view.state_nodes_used
+                .insert(place, OrganizerStateNodeUse { node, first_period });
+        }
     }
 }

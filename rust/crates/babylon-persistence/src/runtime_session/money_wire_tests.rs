@@ -30,6 +30,7 @@ fn reply(payer: i128, gift: i128, price: i128) -> RuntimeSessionResponse {
             },
             city_pd_encounters: Vec::new(),
             view: OrganizerView {
+                doctrine: None,
                 meeting: None,
                 agitation: None,
                 agitation_readiness: Vec::new(),

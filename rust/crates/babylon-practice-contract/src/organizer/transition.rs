@@ -255,6 +255,14 @@ pub(super) fn intent_for_authorized_commitment(
             super::agitation::target(config).ok_or(OrganizerError::InvalidCommitment)?,
             vec![],
         ),
+        // A declaration is the organization working on itself. It carries no control: the node it
+        // declares is the evidence the intent names, so two declarations are two intents.
+        OrganizerChoice::DeclareDoctrine { .. } => (
+            PracticeId::Organize,
+            PracticeTargetTag::Organization,
+            target_identity(b"babylon.organizer-target.v1", config.controlled_actor_id),
+            vec![],
+        ),
         // The organization stops what it keeps standing (control 3, as a pause), aimed at itself.
         OrganizerChoice::WithdrawStrike => (
             PracticeId::Organize,
@@ -285,6 +293,8 @@ pub(super) fn intent_for_authorized_commitment(
             digests.sort_unstable();
             digests.dedup();
             digests
+        } else if let OrganizerChoice::DeclareDoctrine { node } = commitment.command.choice {
+            vec![node]
         } else if commitment.command.choice == OrganizerChoice::Collect {
             let row = config
                 .collection
@@ -594,7 +604,8 @@ fn partner_for_choice(
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. }
         | OrganizerChoice::WithdrawStrike
-        | OrganizerChoice::Agitate { .. } => None,
+        | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::DeclareDoctrine { .. } => None,
     }
 }
 
@@ -938,6 +949,10 @@ pub fn resolve_organizer_practice_with_time(
     // Readiness fades once a resolved period, before the period's own act reads or raises it.
     super::agitation::fade(&mut next);
     let mut entries = OrganizerPeriodJournalEntries::new(facts.period);
+    // The held line's upkeep comes off the organizer body's hours first, as the State pays its own
+    // tree's upkeep before it acts; the period's acts draw on what is left.
+    let mut supply = resources.clone();
+    super::doctrine::pay_upkeep(config, &mut next, facts.period, &mut supply, &mut entries)?;
     let mut receipt = OrganizerReceipt {
         receipt_id,
         commitment_id: accepted.map(|row| row.commitment_id),
@@ -969,11 +984,20 @@ pub fn resolve_organizer_practice_with_time(
         // The original accepted gift replaces ordinary work once, without
         // dispatch being mislabeled as performed mutual-aid practice.
         receipt.outcome = OrganizerOutcome::AidScheduled;
+    } else if let OrganizerChoice::DeclareDoctrine { node } = choice {
+        super::doctrine::declare(
+            config,
+            &mut next,
+            node,
+            facts.period,
+            &mut supply,
+            &mut receipt,
+        )?;
     } else if let Some(issued) = single_actor_outcome(choice) {
         let intent = practice_intent_with_origin(config, opening, commitment, false)?;
-        if let Some(time_use) = super::time_resources::allocate_single_actor_hours(
-            config, &intent, required, resources,
-        )? {
+        if let Some(time_use) =
+            super::time_resources::allocate_single_actor_hours(config, &intent, required, &supply)?
+        {
             receipt.time_use = time_use;
             receipt.hours_spent = required;
             receipt.outcome = issued;
@@ -1014,7 +1038,7 @@ pub fn resolve_organizer_practice_with_time(
             opening,
             &mut next,
             commitment,
-            resources,
+            &supply,
             &mut receipt,
             accepted.is_none(),
             &mut entries,
@@ -1026,7 +1050,7 @@ pub fn resolve_organizer_practice_with_time(
         opening,
         &mut next,
         fresh_aid,
-        resources,
+        &supply,
         aid_support,
         &mut entries,
     )?;
@@ -1041,7 +1065,7 @@ pub fn resolve_organizer_practice_with_time(
             commitment,
             accepted.is_none(),
         )?;
-        super::hearing::resolve(config, commitment, &base, resources, &mut entries)?;
+        super::hearing::resolve(config, commitment, &base, &supply, &mut entries)?;
     }
     super::hearing::advance_review(config, opening, &mut next, &mut entries)?;
     set_time_witness(config, &mut next, &entries)?;
@@ -1190,7 +1214,8 @@ fn execute_practice(
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. }
         | OrganizerChoice::WithdrawStrike
-        | OrganizerChoice::Agitate { .. } => return Err(OrganizerError::InvalidCommitment),
+        | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::DeclareDoctrine { .. } => return Err(OrganizerError::InvalidCommitment),
     }
     Ok(())
 }
@@ -1279,7 +1304,8 @@ fn resolve_pending_aid(
     let remaining_pledge =
         super::collection::remaining_collection_pledge(config, entries, next.period)?;
     let mut performed = super::aid::organizer_period_receipts(entries)
-        .filter(|row| row.choice != OrganizerChoice::Collect)
+        // A declaration's hours are already out of the supplied budgets, and are no promise's hours.
+        .filter(|row| !matches!(row.choice, OrganizerChoice::Collect | OrganizerChoice::DeclareDoctrine { .. }))
         .flat_map(|row| row.time_use.iter())
         .cloned()
         .collect::<Vec<_>>();

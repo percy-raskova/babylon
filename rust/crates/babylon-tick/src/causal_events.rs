@@ -84,6 +84,7 @@ pub fn material_period_events(
     }
     // City PD's acts of the period follow the organization's (ADR344).
     let city_pd = crate::city_pd_period_events::city_pd_period_events(opening, next, ordinal)?;
+    earlier.extend(city_pd.earlier);
     for decision in city_pd.decisions {
         decisions.insert(decision.digest, decision);
     }
@@ -260,8 +261,6 @@ fn organizer_acts(
     Ok(acts)
 }
 
-/// The event of the act that put the organization's call in `called`, if the
-/// journal holds it.
 /// How many events the organizer's receipts of `period` are: the ordinal of
 /// the first event that follows them.
 pub(crate) fn organizer_event_count(
@@ -279,7 +278,9 @@ pub(crate) fn organizer_event_count(
     }
 }
 
-fn strike_called_act(
+/// The event of the act that put the organization's call in `called`, if the
+/// journal holds it.
+pub(crate) fn strike_called_act(
     journal: Option<&OrganizerPeriodJournal>,
     called: u64,
 ) -> Result<Option<EventId>, EventError> {

@@ -392,6 +392,7 @@ fn the_view_shows_the_call_the_campaign_offers_and_the_call_that_stands() {
         Some(babylon_practice_contract::OrganizerStrikeFund {
             dues_share_bps: Some(200),
             flows: None,
+            closed: None,
         }),
         "the notice names the share of pay the members' dues take; the world discloses the money"
     );
@@ -577,4 +578,45 @@ fn a_campaign_without_agitation_terms_calls_without_readiness_as_before() {
         OrganizerOutcome::StrikeCalled
     );
     assert_eq!(resolved.state.agitation, None);
+}
+
+/// What the fund took and paid in the period that closed is the world's to disclose (PER-403): a fund without
+/// it keeps its bytes, and one with it carries exact money both ways.
+#[test]
+fn the_fund_carries_what_the_closed_period_took_and_paid_only_where_the_world_discloses_it() {
+    use babylon_practice_contract::{OrganizerStrikeFund, OrganizerStrikeFundClosed};
+    let silent = OrganizerStrikeFund {
+        dues_share_bps: Some(200),
+        flows: None,
+        closed: None,
+    };
+    assert_eq!(
+        serde_json::to_string(&silent).expect("the fund serializes"),
+        r#"{"dues_share_bps":200}"#,
+        "a fund the world has not read the receipts for keeps its bytes"
+    );
+    let disclosed = OrganizerStrikeFund {
+        closed: Some(OrganizerStrikeFundClosed {
+            period: 7,
+            dues_households: 3,
+            dues_micros: 12_500_000,
+            strike_pay_households: 2,
+            strike_pay_micros: 3_100_000_000,
+        }),
+        ..silent
+    };
+    let wire = serde_json::to_string(&disclosed).expect("the fund serializes");
+    assert_eq!(
+        wire,
+        r#"{"dues_share_bps":200,"closed":{"period":7,"dues_households":3,"dues_micros":"12500000","strike_pay_households":2,"strike_pay_micros":"3100000000"}}"#
+    );
+    assert_eq!(
+        serde_json::from_str::<OrganizerStrikeFund>(&wire).expect("the fund reads back"),
+        disclosed
+    );
+    assert!(
+        serde_json::from_str::<OrganizerStrikeFund>(&wire.replace("\"12500000\"", "\"-1\""))
+            .is_err(),
+        "dues below nothing are refused"
+    );
 }

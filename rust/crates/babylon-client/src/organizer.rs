@@ -128,6 +128,7 @@ pub(crate) mod tests {
         assert!(session.installed(&session.context()));
         session.organizer_enabled = true;
         let view = OrganizerView {
+            doctrine: None,
             meeting: None,
             agitation: None,
             agitation_readiness: Vec::new(),

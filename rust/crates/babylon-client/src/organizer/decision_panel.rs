@@ -2,17 +2,21 @@
 //!
 //! In god mode a decision shows its stored body. Two bodies have a panel of their own.
 //! City PD's decision to detain stores the ranking it chose from, so the page shows "Who was
-//! chosen". The State's decision to adopt a tree node stores the threat it perceived and the
-//! threat it remembers, so the page shows "Formula". Any other body keeps the generic list of
-//! its fields, and so does a body that does not parse as either.
+//! chosen". Its resolution drew the detention's length, and the body stores the odds of that
+//! draw, so the page shows "Odds" after the ranking (ADR340 D4). The State's decision to adopt
+//! a tree node stores the threat it perceived and the threat it remembers, so the page shows
+//! "Formula". Any other body keeps the generic list of its fields, and so does a body that
+//! does not parse as either.
+//!
+//! The event page asks for a panel in god mode only, so odds never show outside it.
 //!
 //! This module is pure: it reads no resource and no database.
 use super::meeting;
 use crate::human_numbers;
 use babylon_persistence::runtime_session::OrganizationMemberId;
 use babylon_practice_contract::{
-    CityPdDecision, DecisionKind, EventCost, EventDecision, PendingDetention, PerceivedThreat,
-    DETENTION_WATCH_PERIODS,
+    CityPdDecision, DecisionKind, DetentionDecisionBody, DrawOdds, EventCost, EventDecision,
+    PendingDetention, PerceivedThreat, DETENTION_LENGTH_SLOT, DETENTION_WATCH_PERIODS,
 };
 use serde::Deserialize;
 use std::cmp::Ordering;
@@ -23,9 +27,13 @@ use std::fmt::Write as _;
 pub(super) fn panel(decision: &EventDecision) -> Option<String> {
     match decision.kind {
         DecisionKind::CityPdDecision => {
-            serde_json::from_slice::<PendingDetention>(&decision.body_json)
+            serde_json::from_slice::<DetentionDecisionBody>(&decision.body_json)
                 .ok()
-                .and_then(|pending| who_was_chosen(&pending))
+                .and_then(|body| {
+                    let mut text = who_was_chosen(&body.pending())?;
+                    text.push_str(&odds(&body.odds));
+                    Some(text)
+                })
         }
         DecisionKind::StateTreeDecision => {
             serde_json::from_slice::<StateTreeBody>(&decision.body_json)
@@ -123,6 +131,76 @@ fn who_was_chosen(pending: &PendingDetention) -> Option<String> {
         ),
     );
     Some(text)
+}
+
+const LENGTH_DRAW: &str = "Length of the detention · drawn from the campaign's seed, keyed by the session, the period and the member";
+
+/// The words of one outcome of the draw `slot`: a detention's length in periods, or else the
+/// outcome's own number.
+fn outcome_words(slot: &str, outcome: u64) -> String {
+    if slot == DETENTION_LENGTH_SLOT {
+        counted(outcome, "period", "periods")
+    } else {
+        format!("Outcome {outcome}")
+    }
+}
+
+/// A chance as the stored fraction and as a percentage cut to two places, with no rounding up.
+fn chance_words(numerator: u64, denominator: u64) -> String {
+    let fraction = format!(
+        "{} in {}",
+        human_numbers::grouped(u128::from(numerator)),
+        human_numbers::grouped(u128::from(denominator))
+    );
+    if denominator == 0 {
+        return fraction;
+    }
+    let hundredths = u128::from(numerator) * 10_000 / u128::from(denominator);
+    format!("{fraction} · {}.{:02}%", hundredths / 100, hundredths % 100)
+}
+
+/// The odds of each draw the decision's resolution took, with the outcome drawn marked, or
+/// nothing for a body that records no odds. Odds that are not a whole distribution are shown
+/// as stored, with no outcome marked, and the panel says so.
+fn odds(draws: &[DrawOdds]) -> String {
+    let mut text = String::new();
+    if draws.is_empty() {
+        return text;
+    }
+    line(&mut text, "ODDS");
+    for draw in draws {
+        let whole = draw.validate().is_ok();
+        line(
+            &mut text,
+            &if draw.slot == DETENTION_LENGTH_SLOT {
+                format!("{LENGTH_DRAW} · draw {}", draw.slot)
+            } else {
+                format!("Draw {}", draw.slot)
+            },
+        );
+        for row in &draw.outcomes {
+            let mark = if whole && row.outcome == draw.drawn {
+                " · DRAWN"
+            } else {
+                ""
+            };
+            line(
+                &mut text,
+                &format!(
+                    "{} · {}{mark}",
+                    outcome_words(&draw.slot, row.outcome),
+                    chance_words(row.numerator, row.denominator)
+                ),
+            );
+        }
+        if !whole {
+            line(
+                &mut text,
+                "These odds are shown as stored. They are not a whole distribution.",
+            );
+        }
+    }
+    text
 }
 
 /// The stored body of the State's tree decision, as the practice contract's

@@ -129,6 +129,7 @@ impl CapturedRuntimeCheckpoint {
             sections: stored.sections,
             register: Cow::Owned(stored.register.into_owned()),
             events: stored.events,
+            closed_fund: stored.closed_fund,
             lookup_identity: stored.lookup_identity,
             lookup_chain: stored.lookup_chain,
         })

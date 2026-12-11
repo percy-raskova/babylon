@@ -16,6 +16,9 @@ use super::{
 use super::collection;
 use super::{AgitationBook, OrganizerAgitationNotice, OrganizerAgitationTerms, ReadinessRow};
 use super::{
+    DoctrineBook, OrganizerDoctrineNotice, OrganizerDoctrineReceipt, OrganizerDoctrineTerms,
+};
+use super::{
     OrganizationBook, OrganizerMeetingNotice, OrganizerMeetingOrder, OrganizerMeetingReceipt,
     OrganizerOrganizationTerms, OrganizerStateNodeUse,
 };
@@ -122,6 +125,9 @@ pub struct OrganizerConfig {
     /// dues.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dues: Option<OrganizerDuesTerms>,
+    /// Present only in a campaign whose organization plays the doctrine tree (PER-403).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doctrine: Option<OrganizerDoctrineTerms>,
     pub inquiry_hours: u64,
     pub contact_hours: u64,
     pub partner_response_hours: u64,
@@ -199,7 +205,8 @@ pub struct OrganizerStrikeNotice {
 
 /// What the organizer sees of the strike fund (PF3): the account the organization's collections and its
 /// members' dues fill and strike pay is paid from. The practice contract holds no money, so `flows` is absent
-/// until the world that weighs the fight discloses it.
+/// until the world that weighs the fight discloses it, and `closed` until the world reads the receipts of the
+/// period that closed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerStrikeFund {
@@ -209,6 +216,28 @@ pub struct OrganizerStrikeFund {
     pub dues_share_bps: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flows: Option<OrganizerStrikeFundFlows>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<OrganizerStrikeFundClosed>,
+}
+
+/// What the strike fund took and paid in the period that closed (PF3), from that period's committed receipts:
+/// the dues its member households paid out of their wages and the strike pay it paid them. The register keeps
+/// no receipt of a closed period, so the world discloses these only where it holds the period's receipts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStrikeFundClosed {
+    /// The period the receipts are of: the period that closed.
+    pub period: u64,
+    /// The member households whose dues took money in the period.
+    pub dues_households: u32,
+    /// The dues taken in the period, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub dues_micros: i128,
+    /// The member households paid strike pay in the period.
+    pub strike_pay_households: u32,
+    /// The strike pay paid in the period, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub strike_pay_micros: i128,
 }
 
 /// The strike fund's money as a period opens (PF3): what it holds, and what the last close's weighings ordered
@@ -261,6 +290,11 @@ pub enum OrganizerChoice {
     /// Agitate at the hex `site`, an H3 cell index, among the class the campaign addresses (PER-56).
     Agitate {
         site: u64,
+    },
+    /// Declare the doctrine node `node` names by its 32-byte identity, the one its adoption act carries
+    /// (PER-403).
+    DeclareDoctrine {
+        node: [u8; 32],
     },
 }
 
@@ -362,6 +396,18 @@ pub enum OrganizerRefusal {
     AgitationUnavailable,
     /// The workplace's hex will not hold a unit of readiness for each step the call asks (PER-56).
     ReadinessShort,
+    /// The campaign does not play the doctrine tree, so the organization cannot declare a node.
+    DoctrineUnavailable,
+    /// The organization already holds the node.
+    DoctrineAlreadyHeld,
+    /// The organization does not hold a node this one requires.
+    DoctrineRequirementMissing,
+    /// The organization holds a node that excludes this one.
+    DoctrineExcluded,
+    /// The node's adoption costs money, and the practice contract holds none to pay it.
+    DoctrineUnaffordable,
+    /// No node the organization holds opens this act.
+    DoctrineLineMissing,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -492,6 +538,10 @@ pub enum OrganizerOutcome {
     StrikeWithdrawn,
     /// The organizer agitated at its site: readiness rose there and at the hexes around it.
     AgitationHeld,
+    /// The organization declared the node: it holds it from this period.
+    DoctrineDeclared,
+    /// A requirement of the node lapsed before the declaration resolved, so nothing was declared.
+    DoctrineNotDeclared,
     NoAuthorizedPractice,
 }
 
@@ -621,6 +671,10 @@ pub struct OrganizerState {
     /// has agitation terms (PER-56).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agitation: Option<AgitationBook>,
+    /// The organization's declared line and its dated adoptions, present exactly where the config plays
+    /// the doctrine tree (PER-403).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doctrine: Option<DoctrineBook>,
 }
 
 /// Exact evidence produced by one resolved organizer period.
@@ -639,6 +693,9 @@ pub struct OrganizerPeriodJournalEntries {
     /// What the organization's meeting, its members and the households it invited did this period (PER-401).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub meeting: Option<OrganizerMeetingReceipt>,
+    /// The upkeep the held doctrine nodes took this period and the nodes that lapsed (PER-403).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doctrine: Option<OrganizerDoctrineReceipt>,
 }
 
 impl OrganizerPeriodJournalEntries {
@@ -654,6 +711,7 @@ impl OrganizerPeriodJournalEntries {
             hearing: None,
             hearing_review: None,
             meeting: None,
+            doctrine: None,
         }
     }
 
@@ -674,6 +732,7 @@ impl OrganizerPeriodJournalEntries {
             && self.hearing.is_none()
             && self.hearing_review.is_none()
             && self.meeting.is_none()
+            && self.doctrine.is_none()
     }
 
     /// Merge two evidence sets for the same period in causal execution order.
@@ -686,6 +745,7 @@ impl OrganizerPeriodJournalEntries {
             || (self.hearing.is_some() && other.hearing.is_some())
             || (self.hearing_review.is_some() && other.hearing_review.is_some())
             || (self.meeting.is_some() && other.meeting.is_some())
+            || (self.doctrine.is_some() && other.doctrine.is_some())
         {
             return Err(OrganizerError::PeriodMismatch);
         }
@@ -696,6 +756,7 @@ impl OrganizerPeriodJournalEntries {
         self.hearing = self.hearing.take().or(other.hearing);
         self.hearing_review = self.hearing_review.take().or(other.hearing_review);
         self.meeting = self.meeting.take().or(other.meeting);
+        self.doctrine = self.doctrine.take().or(other.doctrine);
         Ok(())
     }
 }
@@ -816,6 +877,10 @@ pub struct OrganizerView {
     /// organization is not named. An empty list is not written.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub state_nodes_used: Vec<OrganizerStateNodeUse>,
+    /// The organization's declared line: the held nodes with their adoption periods, and the hours
+    /// their upkeep takes. Present exactly where the campaign plays the doctrine tree (PER-403).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doctrine: Option<OrganizerDoctrineNotice>,
 }
 
 impl OrganizerView {

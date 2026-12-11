@@ -821,6 +821,8 @@ pub struct GameOrganizerPolicy {
     pub organization: Option<GameOrganizationPolicy>,
     /// Agitation's two hexes and its hours (PER-56); a text written before it holds none.
     pub agitation: Option<GameAgitationPolicy>,
+    /// The organization plays the doctrine tree (PER-403); a text written before it holds none.
+    pub doctrine: Option<GameDoctrinePolicy>,
     pub local_report_sharing: GamePartnerReportSharing,
     pub remote_report_sharing: GamePartnerReportSharing,
     pub evidence_class: String,
@@ -863,6 +865,15 @@ pub struct GameOrganizationPolicy {
     pub split_threshold: u32,
     /// The flat dues a period of a member household with pay, in micros.
     pub dues_per_period_micros: i128,
+}
+
+/// The organization plays the doctrine tree (PER-403; the Director's card of 2026-12-11): it declares a
+/// line, pays its upkeep, and takes agitation and the strike only once a held node opens them. The
+/// tree's costs are the authored catalog, so the section writes no number.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GameDoctrinePolicy {
+    pub evidence_class: String,
 }
 
 /// Designed terms of agitation (PER-56): where the organization is, and what one act costs.

@@ -9,6 +9,7 @@ use crate::national_economy::{NationalAidCapture, NationalGamePolicy, NATIONAL_S
 use babylon_material_circuit::AidMandate;
 use babylon_material_circuit::{EmploymentTerms, PayFightWeighings};
 use babylon_practice_contract::OrganizerAgitationTerms;
+use babylon_practice_contract::OrganizerDoctrineTerms;
 use babylon_practice_contract::OrganizerDuesTerms;
 use babylon_practice_contract::OrganizerHearingConfig;
 use babylon_practice_contract::OrganizerObservation;
@@ -218,6 +219,11 @@ pub(crate) fn assemble(
     let aid_bindings = aid_bindings(campaign, aid, &policy)?;
     let collection = collection_mandate(campaign, source.digest(), aid, &policy)?;
     let mut config = OrganizerConfig {
+        doctrine: policy
+            .organizer
+            .doctrine
+            .as_ref()
+            .map(|_| OrganizerDoctrineTerms::default()),
         agitation: agitation_terms(&policy)?,
         dues: dues_terms(&policy),
         organization: organization_terms(&policy),

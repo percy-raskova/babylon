@@ -105,8 +105,12 @@ impl Custody {
         register: &MaterialWorldRegister,
         duration: CampaignDuration,
     ) -> Result<(), String> {
-        let actual = aid::material_disclosure(admission.material_catalog(), register, duration)
+        let mut actual = aid::material_disclosure(admission.material_catalog(), register, duration)
             .map_err(|e| e.to_string())?;
+        // The restored register holds no receipt of the period that closed.
+        if let Some(original) = &self.material {
+            aid::carry_closed_fund(&mut actual, original);
+        }
         if self.material.as_ref() != Some(&actual) {
             return Err("native restored aid material differs from its original disclosure".into());
         }
@@ -317,8 +321,9 @@ impl Custody {
         register: &MaterialWorldRegister,
         duration: CampaignDuration,
     ) -> Result<Boundary, String> {
-        let after = aid::material_disclosure(admission.material_catalog(), register, duration)
+        let mut after = aid::material_disclosure(admission.material_catalog(), register, duration)
             .map_err(|e| e.to_string())?;
+        aid::disclose_closed_fund(&mut after, register, admitted);
         let fact = self
             .audit
             .read(admission.material_catalog(), admitted, register, &after)
@@ -358,7 +363,10 @@ fn matches_source(source: &OrganizerSnapshot, snapshot: &OrganizerSnapshot) -> R
         .body_scope
         .source
         .clone_from(&source.body_scope.source);
-    if committed != *source {
+    // A source disclosed from a register alone holds no receipt of the period that closed.
+    let mut source = source.clone();
+    aid::carry_closed_fund(&mut source, snapshot);
+    if committed != source {
         return Err("native aid status differs from authenticated material disclosure".into());
     }
     Ok(())
@@ -435,6 +443,62 @@ mod tests {
             command,
         };
         (Custody::default(), session, snapshot, request, preview)
+    }
+
+    /// The register keeps no receipt of a closed period (PER-403): a status may carry what the
+    /// strike fund took and paid beside a source disclosed from the register alone, and a
+    /// source that read the period's receipts answers for the figures.
+    #[test]
+    fn the_strike_funds_closed_period_is_outside_a_register_only_source() {
+        use babylon_persistence::runtime_session::{
+            OrganizerStrikeFund, OrganizerStrikeFundClosed, OrganizerStrikeNotice,
+        };
+        let (_, _, mut source, _, _) = fixture();
+        source.view.strike = Some(OrganizerStrikeNotice {
+            call: None,
+            pay: None,
+            fund: None,
+        });
+        let figures = OrganizerStrikeFundClosed {
+            period: 0,
+            dues_households: 3,
+            dues_micros: 12_500_000,
+            strike_pay_households: 0,
+            strike_pay_micros: 0,
+        };
+        let carrying = |closed| {
+            let mut shown = source.clone();
+            shown.view.strike = Some(OrganizerStrikeNotice {
+                call: None,
+                pay: None,
+                fund: Some(OrganizerStrikeFund {
+                    dues_share_bps: None,
+                    flows: None,
+                    closed: Some(closed),
+                }),
+            });
+            shown
+        };
+        let status = carrying(figures);
+        assert!(
+            matches_source(&source, &status).is_ok(),
+            "the register alone cannot refuse the receipts' figures"
+        );
+        assert!(matches_source(&status, &status).is_ok());
+        let read = carrying(OrganizerStrikeFundClosed {
+            dues_micros: 12_500_001,
+            ..figures
+        });
+        assert!(
+            matches_source(&read, &status).is_err(),
+            "a source that read the receipts refuses other figures"
+        );
+        let mut changed = status.clone();
+        changed.view.available_hours += 1;
+        assert!(
+            matches_source(&source, &changed).is_err(),
+            "the rest of the view remains the register's"
+        );
     }
 
     #[test]

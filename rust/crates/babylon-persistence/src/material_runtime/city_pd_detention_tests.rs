@@ -5,13 +5,13 @@
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_material_circuit::MaterialCatalog;
 use babylon_practice_contract::{
-    CausalEvent, CityPdDecision, ColdContacts, DecisionKind, Detention, DetentionTerms,
-    DocumentableLead, DocumentedLead, DocumentedRecord, EventActor, EventCause, EventCost,
-    EventKind, EventPractice, HeldDetention, LiberalActKind, MemberRole, OrganizationMember,
-    OrganizationMemberId, OrganizerChoice, OrganizerStateNodeUse, OrganizerTimeBindingMode,
-    OrganizerView, PeriodEvents, TreeNodeId, COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS,
-    DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS,
-    OBSERVE_PUBLIC_ACTIVITY,
+    CausalEvent, CityPdDecision, ColdContacts, DecisionKind, Detention, DetentionDecisionBody,
+    DetentionTerms, DocumentableLead, DocumentedLead, DocumentedRecord, EventActor, EventCause,
+    EventCost, EventKind, EventPractice, HeldDetention, LiberalActKind, MemberRole,
+    OrganizationMember, OrganizationMemberId, OrganizerChoice, OrganizerStateNodeUse,
+    OrganizerTimeBindingMode, OrganizerView, PeriodEvents, TreeNodeId, COLD_CONTACT_PERIODS,
+    DETAIN_KNOWN_ORGANIZERS, DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS,
+    DETENTION_WATCH_PERIODS, OBSERVE_PUBLIC_ACTIVITY,
 };
 use babylon_tick::material_world::{CityPdRegister, MaterialWorldRegister};
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -23,7 +23,7 @@ use crate::state_storage::OpeningRegister;
 
 /// Designed for this fixture only, and unlike the shipped terms, so a test that sets them sees
 /// its own prices.
-const TERMS: DetentionTerms = DetentionTerms {
+pub(super) const TERMS: DetentionTerms = DetentionTerms {
     price: EventCost {
         hours: 24,
         money_micros: 576_000_000,
@@ -76,7 +76,7 @@ fn filed(foundation: &MaterialRuntimeFoundation, mut pd: CityPdRegister) -> City
     pd
 }
 
-fn register_with(
+pub(super) fn register_with(
     foundation: &MaterialRuntimeFoundation,
     pd: CityPdRegister,
 ) -> MaterialWorldRegister {
@@ -89,6 +89,29 @@ fn register_with(
     .with_city_pd(&foundation.catalog, pd, foundation.graph.stable_resolver())
     .expect("City PD binds with its detention record");
     fixture::with_county_review(register, foundation, &foundation.catalog)
+}
+
+/// The register with the organizer playing outside the doctrine tree. The shipped campaign plays
+/// the tree, where agitation and the strike wait for a declared line (PER-403); tests of City
+/// PD's rules agitate from the first period and so play without it.
+pub(super) fn without_doctrine(
+    foundation: &MaterialRuntimeFoundation,
+    register: &MaterialWorldRegister,
+) -> MaterialWorldRegister {
+    let mut config = register.organizer_config().expect("organizer").clone();
+    let mut state = register.organizer_state().expect("state").clone();
+    config.doctrine = None;
+    state.doctrine = None;
+    register
+        .clone()
+        .with_organizer_resolved(
+            &foundation.catalog,
+            config,
+            state,
+            register.organizer_journal().expect("journal").clone(),
+            foundation.graph.stable_resolver(),
+        )
+        .expect("the organizer outside the doctrine tree")
 }
 
 fn advance(session: &mut Session) -> PeriodEvents {
@@ -312,6 +335,25 @@ fn assert_act_and_outcome_filed(
         String::from_utf8_lossy(&body.body_json).contains("\"ranking\""),
         "the full view can show whom City PD could have picked"
     );
+    // The body records the odds the length was drawn from and the length drawn (ADR340 D4).
+    let stored: DetentionDecisionBody =
+        serde_json::from_slice(&body.body_json).expect("the detention decision's body");
+    let [odds] = stored.odds.as_slice() else {
+        panic!("one draw, the length: {:?}", stored.odds);
+    };
+    assert_eq!(odds.validate(), Ok(()));
+    assert_eq!(odds.slot, DETENTION_LENGTH_SLOT);
+    assert_eq!(odds.drawn, held.detention.periods);
+    assert_eq!(
+        odds.outcomes
+            .iter()
+            .map(|row| (row.outcome, row.numerator, row.denominator))
+            .collect::<Vec<_>>(),
+        (1..=DETENTION_LONGEST_PERIODS)
+            .map(|length| (length, 1, DETENTION_LONGEST_PERIODS))
+            .collect::<Vec<_>>(),
+        "each length at the same chance"
+    );
 }
 
 /// The register with the detention in force reads back, and the member leaves it once free.
@@ -529,7 +571,10 @@ fn join_named_supporter(session: &mut Session, household: [u8; 32], record: [u8;
 }
 
 /// Commit one period in which the organizer orders `choice`, and return its events.
-fn advance_ordering(session: &mut Session, choice: Option<OrganizerChoice>) -> PeriodEvents {
+pub(super) fn advance_ordering(
+    session: &mut Session,
+    choice: Option<OrganizerChoice>,
+) -> PeriodEvents {
     let commitment = choice.map(|choice| {
         let config = session.material().organizer_config().expect("organizer");
         let state = session.material().organizer_state().expect("state");
@@ -554,7 +599,7 @@ fn advance_ordering(session: &mut Session, choice: Option<OrganizerChoice>) -> P
 }
 
 /// The organizer's view of the session as it stands.
-fn organizer_view(session: &Session) -> OrganizerView {
+pub(super) fn organizer_view(session: &Session) -> OrganizerView {
     let snapshot = crate::organizer_runtime::captured_organizer_snapshot(
         session.catalog(),
         session.material(),
@@ -859,7 +904,7 @@ fn city_pd_captures_a_published_agitation_as_a_case_that_documents_the_organizer
         .expect("the national campaign opens with City PD")
         .clone()
         .with_detention(TERMS);
-    let register = register_with(&foundation, pd);
+    let register = without_doctrine(&foundation, &register_with(&foundation, pd));
     let mut session = fixture::controlled_session(foundation, register, None);
     let site = session
         .material()
@@ -970,7 +1015,7 @@ fn city_pd_captures_a_published_agitation_as_a_case_that_documents_the_organizer
             .expect("PD")
             .clone()
             .with_detention(TERMS);
-        let register = register_with(&foundation, pd);
+        let register = without_doctrine(&foundation, &register_with(&foundation, pd));
         let mut session = fixture::controlled_session(foundation, register, None);
         advance_ordering(&mut session, Some(OrganizerChoice::Agitate { site }));
         advance_ordering(&mut session, None);
@@ -1000,7 +1045,7 @@ fn the_root_is_dated_from_what_the_organization_saw_and_never_from_a_case_city_p
         .expect("the national campaign opens with City PD")
         .clone()
         .with_detention(TERMS);
-    let register = register_with(&foundation, pd);
+    let register = without_doctrine(&foundation, &register_with(&foundation, pd));
     let mut session = fixture::controlled_session(foundation, register, None);
     let site = session
         .material()

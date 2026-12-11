@@ -8,8 +8,9 @@
 //! strikes its cases record in the last 13 periods. Its file names a member
 //! only once a meeting lead or a captured public record does (the detention
 //! record's file), and its cases record no strike until it holds
-//! watch-the-workplace, which opens cases from strikes; until then those
-//! counts are zero because nothing documents them.
+//! watch-the-workplace, which opens cases from strikes
+//! (`city_pd_execution`); until then those counts are zero because nothing
+//! documents them.
 
 use babylon_practice_contract::{
     CityPdCase, CityPdConfig, EventCost, PerceivedThreat, StateAdoptionDecision, StateTreeMemory,
@@ -78,7 +79,11 @@ pub fn state_tree_turn(
             .ok_or(CityPdRegisterError::Limit)?
             .max(0),
     };
-    let threat = PerceivedThreat::from_city_pd(cases, known_members, 0);
+    let threat = PerceivedThreat::from_city_pd(
+        cases,
+        known_members,
+        babylon_practice_contract::stoppages_documented(cases, period),
+    );
     let decision = babylon_practice_contract::decide_state_adoption(
         &catalog,
         &settlement.holding,
@@ -231,6 +236,30 @@ pub(super) mod tests {
             "the root's upkeep goes unpaid and lapses"
         );
         assert!(turn.record.holding.is_empty());
+    }
+
+    #[test]
+    fn a_case_opened_from_a_stoppage_is_a_strike_the_threat_counts_for_thirteen_periods() {
+        let mut cases = open_cases(1);
+        let mut strike = CityPdCase {
+            source_id: [9; 32],
+            source_kind: CityPdCaseSource::ObservedStoppage,
+            observed_period: 4,
+            acquired_period: 4,
+            ..cases[0].clone()
+        };
+        strike.case_id =
+            babylon_practice_contract::city_pd_case_id(&strike).expect("a case identity");
+        cases.push(strike);
+        let force = config(3529);
+        let counted = state_tree_turn(&force, &cases, &opening(), 0, 16).expect("a turn");
+        assert_eq!(
+            (counted.threat.open_cases, counted.threat.strikes_last_13),
+            (2, 1),
+            "period 4 is within the 13 periods that end with period 16"
+        );
+        let forgotten = state_tree_turn(&force, &cases, &opening(), 0, 17).expect("a turn");
+        assert_eq!(forgotten.threat.strikes_last_13, 0);
     }
 
     #[test]

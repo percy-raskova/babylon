@@ -491,7 +491,8 @@ fn prepare_for_storage(
 /// The class game's first three periods are ready to be stored: each one's nine checkpoint
 /// sections, six row families and complete envelope pass every bound that is checked before the
 /// database. The ceremony of 2026-12-11 raised the graph batch to 256 MiB and a checkpoint
-/// section, with the full checkpoint's rows, to 128 MiB for it.
+/// section, with the full checkpoint's rows, to 128 MiB for it. Each stored register also gives the
+/// organizer evidence a reopening reads, with the State's tree and the detention act in its City PD.
 #[test]
 fn the_class_game_prepares_its_first_periods_for_storage() {
     let (campaign, foundation) = class_game_foundation();
@@ -510,6 +511,15 @@ fn the_class_game_prepares_its_first_periods_for_storage() {
         .expect("an ordinary organizer period");
         let candidate = live.prepare_advance(&actions).expect("a closed period");
         let sizes = prepare_for_storage(campaign, period, &candidate);
+        // Reopening reads each period a visit of the City PD names through this view.
+        let stored = candidate.material().register();
+        let evidence = babylon_tick::material_world::decode_material_organizer_evidence(
+            live.catalog(),
+            stored.canonical_bytes(),
+        )
+        .expect("the stored period gives its organizer evidence");
+        assert_eq!(evidence.completed_tick, period);
+        assert_eq!(evidence.public_venue.as_ref(), stored.public_venue());
         // The graph section and the graph rows are past the bounds they had before the ceremony.
         assert!(sizes.largest_section > 67_108_864);
         assert!(sizes.largest_section <= MAX_CHECKPOINT_SECTION_BYTES);

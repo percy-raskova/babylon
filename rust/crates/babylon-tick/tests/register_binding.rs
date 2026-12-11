@@ -523,7 +523,7 @@ fn historical_purpose_decode_preserves_refusals_and_error_precedence() {
     for bytes in [
         register.canonical_bytes()[..REGISTER_HEADER - 1].to_vec(),
         trailing,
-        purpose_frame(&register, 1, [&[], &[2], &[2]]),
+        purpose_frame(&register, 1, [&[], &[2], &[4]]),
     ] {
         assert_eq!(
             material_world::decode_material_organizer_evidence(&fixture.catalog, &bytes),
@@ -688,4 +688,46 @@ fn a_city_pd_register_with_the_state_tree_reads_back_and_changes_the_digest() {
         without.digest(),
         "the tree is part of the saved world"
     );
+}
+
+/// A stored period whose City PD holds the State's tree, or the tree and the detention act, gives
+/// its material and organizer evidence: reopening a game reads each period a visit names through
+/// this view, which leaves the City PD's frame closed. The national game holds both.
+#[test]
+fn a_register_with_the_state_tree_or_the_detention_act_gives_its_organizer_evidence() {
+    use babylon_practice_contract::{DetentionTerms, EventCost};
+    let fixture = fixture();
+    let catalog = babylon_practice_contract::state_tree_catalog();
+    let mut with_tree = fixture.city_pd.clone();
+    with_tree.state_tree = Some(StateTreeRecord {
+        holding: babylon_practice_contract::state_tree_opening_holding(&catalog),
+        memory: StateTreeMemory::default(),
+    });
+    let with_detention = with_tree.clone().with_detention(DetentionTerms {
+        price: EventCost {
+            hours: 24,
+            money_micros: 576_000_000,
+        },
+        support_hourly_micros: 5_000_000,
+    });
+    for (tag, city_pd) in [(2, with_tree), (3, with_detention)] {
+        let register = fixture
+            .public(&fixture.catalog)
+            .with_city_pd(&fixture.catalog, city_pd, &fixture.resolver)
+            .expect("the register binds its City PD");
+        assert_eq!(register_sections(&register)[2].first(), Some(&tag));
+        let decoded = material_world::decode_material_organizer_evidence(
+            &fixture.catalog,
+            register.canonical_bytes(),
+        )
+        .expect("the stored period gives its organizer evidence");
+        assert_eq!(decoded.completed_tick, register.completed_tick());
+        assert_eq!(&decoded.material, register.state());
+        assert_eq!(decoded.public_venue.as_ref(), register.public_venue());
+        assert!(
+            material_world::decode_city_pd_attempt_evidence(register.canonical_bytes())
+                .expect("the stored period gives its visit evidence")
+                .is_some()
+        );
+    }
 }

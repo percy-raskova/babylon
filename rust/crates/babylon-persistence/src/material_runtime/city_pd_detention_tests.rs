@@ -23,7 +23,7 @@ use crate::state_storage::OpeningRegister;
 
 /// Designed for this fixture only, and unlike the shipped terms, so a test that sets them sees
 /// its own prices.
-const TERMS: DetentionTerms = DetentionTerms {
+pub(super) const TERMS: DetentionTerms = DetentionTerms {
     price: EventCost {
         hours: 24,
         money_micros: 576_000_000,
@@ -76,7 +76,7 @@ fn filed(foundation: &MaterialRuntimeFoundation, mut pd: CityPdRegister) -> City
     pd
 }
 
-fn register_with(
+pub(super) fn register_with(
     foundation: &MaterialRuntimeFoundation,
     pd: CityPdRegister,
 ) -> MaterialWorldRegister {
@@ -529,7 +529,10 @@ fn join_named_supporter(session: &mut Session, household: [u8; 32], record: [u8;
 }
 
 /// Commit one period in which the organizer orders `choice`, and return its events.
-fn advance_ordering(session: &mut Session, choice: Option<OrganizerChoice>) -> PeriodEvents {
+pub(super) fn advance_ordering(
+    session: &mut Session,
+    choice: Option<OrganizerChoice>,
+) -> PeriodEvents {
     let commitment = choice.map(|choice| {
         let config = session.material().organizer_config().expect("organizer");
         let state = session.material().organizer_state().expect("state");
@@ -554,7 +557,7 @@ fn advance_ordering(session: &mut Session, choice: Option<OrganizerChoice>) -> P
 }
 
 /// The organizer's view of the session as it stands.
-fn organizer_view(session: &Session) -> OrganizerView {
+pub(super) fn organizer_view(session: &Session) -> OrganizerView {
     let snapshot = crate::organizer_runtime::captured_organizer_snapshot(
         session.catalog(),
         session.material(),

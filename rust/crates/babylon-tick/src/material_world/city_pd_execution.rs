@@ -13,6 +13,7 @@ use babylon_practice_contract::{
 };
 
 use super::city_pd_detention::{self, DetentionSubject, OrganizationPeriodFile};
+use super::city_pd_stoppage::{self, StoppageWatch};
 use super::{CityPdAttempt, CityPdRegister, MaterialWorldError, PreparedMaterialWorld};
 
 pub(crate) fn resolve(
@@ -111,6 +112,7 @@ pub(crate) fn resolve(
     let period = candidate.register().completed_tick();
     let subject = detention_subject(candidate);
     resolve_detentions(candidate, &mut pd, rng, period, subject.as_ref())?;
+    open_stoppage_case(candidate, &mut pd, period, subject.as_ref())?;
     file_detention_outcome(candidate, &mut pd, period)?;
     pd.decide_next(
         catalog,
@@ -166,6 +168,31 @@ fn resolve_detentions(
         &pd.state.cases,
         organization.as_ref(),
     )?);
+    Ok(())
+}
+
+/// Open City PD's case from the call standing at the organization's workplace, where the State
+/// held watch-the-workplace as the period opened and City PD's file, with the records this
+/// period filed, links the workplace to the organization (ADR344 R3).
+fn open_stoppage_case(
+    candidate: &PreparedMaterialWorld,
+    pd: &mut CityPdRegister,
+    period: u64,
+    subject: Option<&DetentionSubject>,
+) -> Result<(), MaterialWorldError> {
+    let register = candidate.register();
+    let stoppage = register
+        .organizer_config()
+        .zip(register.organizer_state())
+        .and_then(|(config, state)| city_pd_stoppage::observed_stoppage(config, state));
+    let watch = StoppageWatch {
+        campaign_id: pd.config.campaign_id,
+        tree: pd.state_tree.as_ref(),
+        detention: pd.detention.as_ref(),
+        subject,
+        stoppage,
+    };
+    city_pd_stoppage::open_case(&mut pd.state.cases, &watch, period)?;
     Ok(())
 }
 

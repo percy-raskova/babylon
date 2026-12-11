@@ -119,6 +119,7 @@ pub(crate) fn validate_cash_custody(receipt: &MaterialTickReceipts) -> Result<()
     let mut joined = BTreeSet::new();
     join_cash_grants(receipt, &mut joined)?;
     join_collections(receipt, &mut joined)?;
+    join_order_payments(receipt, &mut joined)?;
     if receipt
         .money_transfers
         .iter()
@@ -228,6 +229,39 @@ fn join_collections(receipt: &MaterialTickReceipts, joined: &mut BTreeSet<usize>
             {
                 return Err(ProductionProjectionError::State);
             }
+        }
+    }
+    Ok(())
+}
+
+/// The dues and strike pay moved by order (ADR323, PF3): a share of wages, household to organization, and a payment
+/// from a fund, organization to household, each the mutual-aid transfer its row names. The tick's receipt decoder
+/// has already matched each row's accounts and amount to its transfer; here each transfer is joined once.
+fn join_order_payments(receipt: &MaterialTickReceipts, joined: &mut BTreeSet<usize>) -> Result<()> {
+    let dues = receipt
+        .wage_shares
+        .iter()
+        .map(|row| (row.period, row.transfer_ordinal));
+    let strike_pay = receipt
+        .fund_payments
+        .iter()
+        .map(|row| (row.period, Some(row.transfer_ordinal)));
+    for (period, ordinal) in dues.chain(strike_pay) {
+        if period != receipt.resolve_tick {
+            return Err(ProductionProjectionError::State);
+        }
+        let Some(ordinal) = ordinal else {
+            continue;
+        };
+        let index = usize::try_from(ordinal).map_err(|_| ProductionProjectionError::State)?;
+        let transfer = receipt
+            .money_transfers
+            .get(index)
+            .ok_or(ProductionProjectionError::State)?;
+        if !joined.insert(index)
+            || transfer.purpose != MoneyTransferPurpose::Cash(CashTransferPurpose::MutualAid)
+        {
+            return Err(ProductionProjectionError::State);
         }
     }
     Ok(())

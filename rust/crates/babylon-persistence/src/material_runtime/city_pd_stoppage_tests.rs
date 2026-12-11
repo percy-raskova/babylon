@@ -63,7 +63,10 @@ fn session(name: &str, tree: impl FnOnce(&StateTreeRecord) -> StateTreeRecord) -
     pd.state_tree = Some(tree(
         pd.state_tree.as_ref().expect("the campaign plays the tree"),
     ));
-    let register = detention_fixture::register_with(&foundation, pd);
+    let register = detention_fixture::without_doctrine(
+        &foundation,
+        &detention_fixture::register_with(&foundation, pd),
+    );
     let mut config = register.organizer_config().expect("organizer").clone();
     config.strike = Some(STRIKE);
     let register = register

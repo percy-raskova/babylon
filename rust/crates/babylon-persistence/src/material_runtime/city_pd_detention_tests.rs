@@ -91,6 +91,29 @@ pub(super) fn register_with(
     fixture::with_county_review(register, foundation, &foundation.catalog)
 }
 
+/// The register with the organizer playing outside the doctrine tree. The shipped campaign plays
+/// the tree, where agitation and the strike wait for a declared line (PER-403); tests of City
+/// PD's rules agitate from the first period and so play without it.
+pub(super) fn without_doctrine(
+    foundation: &MaterialRuntimeFoundation,
+    register: &MaterialWorldRegister,
+) -> MaterialWorldRegister {
+    let mut config = register.organizer_config().expect("organizer").clone();
+    let mut state = register.organizer_state().expect("state").clone();
+    config.doctrine = None;
+    state.doctrine = None;
+    register
+        .clone()
+        .with_organizer_resolved(
+            &foundation.catalog,
+            config,
+            state,
+            register.organizer_journal().expect("journal").clone(),
+            foundation.graph.stable_resolver(),
+        )
+        .expect("the organizer outside the doctrine tree")
+}
+
 fn advance(session: &mut Session) -> PeriodEvents {
     let prepared = session
         .prepare_advance(&fixture::actions(session, None))
@@ -881,7 +904,7 @@ fn city_pd_captures_a_published_agitation_as_a_case_that_documents_the_organizer
         .expect("the national campaign opens with City PD")
         .clone()
         .with_detention(TERMS);
-    let register = register_with(&foundation, pd);
+    let register = without_doctrine(&foundation, &register_with(&foundation, pd));
     let mut session = fixture::controlled_session(foundation, register, None);
     let site = session
         .material()
@@ -992,7 +1015,7 @@ fn city_pd_captures_a_published_agitation_as_a_case_that_documents_the_organizer
             .expect("PD")
             .clone()
             .with_detention(TERMS);
-        let register = register_with(&foundation, pd);
+        let register = without_doctrine(&foundation, &register_with(&foundation, pd));
         let mut session = fixture::controlled_session(foundation, register, None);
         advance_ordering(&mut session, Some(OrganizerChoice::Agitate { site }));
         advance_ordering(&mut session, None);
@@ -1022,7 +1045,7 @@ fn the_root_is_dated_from_what_the_organization_saw_and_never_from_a_case_city_p
         .expect("the national campaign opens with City PD")
         .clone()
         .with_detention(TERMS);
-    let register = register_with(&foundation, pd);
+    let register = without_doctrine(&foundation, &register_with(&foundation, pd));
     let mut session = fixture::controlled_session(foundation, register, None);
     let site = session
         .material()

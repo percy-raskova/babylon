@@ -11,6 +11,7 @@ pub(super) fn choice(choice: OrganizerChoice) -> Color {
         OrganizerChoice::Inquiry(_) => resource_hud::CYAN,
         OrganizerChoice::Reinforce
         | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::DeclareDoctrine { .. }
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. } => resource_hud::VIOLET,

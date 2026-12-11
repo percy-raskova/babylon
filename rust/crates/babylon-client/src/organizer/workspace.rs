@@ -182,6 +182,7 @@ pub(super) enum PossibleBenefit {
     StrikeCall,
     StrikeWithdrawal,
     Agitation,
+    Doctrine,
     PauseRoutine,
     NoPractice,
 }
@@ -340,7 +341,10 @@ fn captured_parties<'a>(
             super::hearing::invitee(view).map(|partner| known_partner(view, partner.actor_id)),
         ),
         // An act of agitation addresses a hex, not a named party.
-        OrganizerChoice::ReviewContact(_) | OrganizerChoice::Agitate { .. } => (None, None),
+        // A declaration is the organization working on itself.
+        OrganizerChoice::ReviewContact(_)
+        | OrganizerChoice::Agitate { .. }
+        | OrganizerChoice::DeclareDoctrine { .. } => (None, None),
         OrganizerChoice::Collect => (
             client.collection_preview().map(|terms| NamedSubject {
                 subject: OrganizerSubject::Contributor(terms.contributor_id),
@@ -387,6 +391,7 @@ fn practice<'a>(
         }
         // A campaign without agitation terms states no hours for the act.
         OrganizerChoice::Agitate { .. } => view.agitation.map(|notice| notice.agitation_hours),
+        OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::declaration_hours(choice),
     };
     let routine = match choice {
         OrganizerChoice::PauseStanding => RoutineEffect::Pauses,
@@ -414,6 +419,7 @@ fn practice<'a>(
         OrganizerChoice::CallStrike { .. } => PossibleBenefit::StrikeCall,
         OrganizerChoice::WithdrawStrike => PossibleBenefit::StrikeWithdrawal,
         OrganizerChoice::Agitate { .. } => PossibleBenefit::Agitation,
+        OrganizerChoice::DeclareDoctrine { .. } => PossibleBenefit::Doctrine,
         OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
         OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,
     };
@@ -438,7 +444,13 @@ fn practice<'a>(
             OrganizerChoice::LocalAid | OrganizerChoice::RemoteAid => HourUse::LaterCoordination,
             _ => HourUse::Organizer,
         },
-        available_hours: view.available_hours,
+        available_hours: match (choice, view.doctrine.as_ref()) {
+            // A declaration draws on our standing hours, after the line's keep.
+            (OrganizerChoice::DeclareDoctrine { .. }, Some(notice)) => {
+                notice.hours_available.saturating_sub(notice.upkeep_hours)
+            }
+            _ => view.available_hours,
+        },
         routine,
         benefit,
         resolves_period: view.period.checked_add(1),
@@ -553,7 +565,9 @@ fn availability(
     {
         return ChoiceAvailability::Refused(refusal);
     }
-    if let Some(refusal) = strike_refusal(view, choice).or_else(|| agitation_refusal(view, choice))
+    if let Some(refusal) = strike_refusal(view, choice)
+        .or_else(|| agitation_refusal(view, choice))
+        .or_else(|| super::doctrine::refusal(view, choice))
     {
         return ChoiceAvailability::Refused(refusal);
     }
@@ -589,7 +603,10 @@ fn availability(
         }
     } else if choice == OrganizerChoice::ResumeStanding && view.standing.authorized {
         return ChoiceAvailability::Refused(OrganizerRefusal::StandingWorkAlreadyActive);
-    } else if hours.is_some_and(|hours| hours > view.available_hours) {
+    } else if !matches!(choice, OrganizerChoice::DeclareDoctrine { .. })
+        && hours.is_some_and(|hours| hours > view.available_hours)
+    {
+        // A declaration draws on our standing hours; `doctrine::refusal` has weighed those.
         return ChoiceAvailability::Refused(OrganizerRefusal::InsufficientCommittedTime);
     }
     ChoiceAvailability::Reviewable

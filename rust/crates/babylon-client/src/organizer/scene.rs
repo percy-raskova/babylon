@@ -261,6 +261,7 @@ mod tests {
 
     fn view() -> OrganizerView {
         OrganizerView {
+            doctrine: None,
             meeting: None,
             agitation: None,
             agitation_readiness: Vec::new(),

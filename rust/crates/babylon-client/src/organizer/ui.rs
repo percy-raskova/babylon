@@ -1105,7 +1105,11 @@ fn choice_visible(
     session: &ObserverSession,
 ) -> bool {
     match open {
-        OrganizerInspector::Practices => !matches!(choice, OrganizerChoice::InviteToHearing(_)),
+        OrganizerInspector::Practices => !matches!(
+            choice,
+            OrganizerChoice::InviteToHearing(_) | OrganizerChoice::DeclareDoctrine { .. }
+        ),
+        OrganizerInspector::Doctrine => super::doctrine::declares(choice, client, session),
         OrganizerInspector::Hearing => {
             matches!(choice, OrganizerChoice::InviteToHearing(_))
                 && session.viewed_tick == session.durable_tick
@@ -1883,6 +1887,7 @@ fn choose_approach(
         OrganizerInspector::Direction
             | OrganizerInspector::Practices
             | OrganizerInspector::Hearing
+            | OrganizerInspector::Doctrine
             | OrganizerInspector::CountyRoster
     ) {
         reach.inspect(OrganizerInspector::Closed);
@@ -5242,6 +5247,7 @@ pub(crate) mod tests {
         let client = OrganizerClient {
             draft: Some(draft.clone()),
             view: Some(OrganizerView {
+                doctrine: None,
                 meeting: None,
                 agitation: None,
                 agitation_readiness: Vec::new(),

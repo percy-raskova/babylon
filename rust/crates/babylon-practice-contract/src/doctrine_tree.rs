@@ -447,6 +447,25 @@ pub fn available_practice_targets(
     available
 }
 
+/// Whether an organization holding `holding` may aim `practice` at `target`.
+///
+/// A practice of the base loop stays open at every target the organizer's loop already aims it at:
+/// the standing-work controls and partner contacts file as organizing an organization, and no ruling
+/// closes them. A practice outside the base loop, agitation or the strike, is open only at a target a
+/// held node opens, as [`available_practice_targets`] lists.
+#[must_use]
+pub fn doctrine_opens(
+    catalog: &TreeCatalog,
+    holding: &TreeHolding,
+    practice: PracticeId,
+    target: PracticeTargetTag,
+) -> bool {
+    DOCTRINE_BASE_PRACTICES
+        .iter()
+        .any(|(base, _)| *base == practice)
+        || available_practice_targets(catalog, holding).contains(&(practice, target))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{doctrine_tree_catalog, DOCTRINE_BASE_PRACTICES};

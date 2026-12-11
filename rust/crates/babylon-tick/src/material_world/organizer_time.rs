@@ -231,6 +231,13 @@ pub(super) fn uses(
                 .time_use
                 .iter()
                 .map(|usage| (&meeting.receipt_id, usage))
+        }))
+        // The held doctrine nodes' upkeep is the organizer body's own hours (PER-403).
+        .chain(entries.doctrine.iter().flat_map(|upkeep| {
+            upkeep
+                .time_use
+                .iter()
+                .map(|usage| (&upkeep.receipt_id, usage))
         }));
     for (receipt_id, usage) in uses {
         let principal_id =

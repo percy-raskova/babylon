@@ -67,6 +67,8 @@ pub const fn organizer_choice_practice(choice: OrganizerChoice) -> Option<(Pract
                 column: GridCell::COLUMN_OTHER_ACTORS,
             },
         )),
+        // A declaration files as its node, not as a practice: `organizer_choice_tree_node` names it.
+        OrganizerChoice::DeclareDoctrine { .. } => None,
         // Withdrawing a call is the organization pausing what it keeps standing, as PauseStanding is.
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
@@ -91,7 +93,18 @@ pub const fn organizer_choice_site(choice: OrganizerChoice) -> Option<u64> {
         | OrganizerChoice::InviteToHearing(_)
         | OrganizerChoice::ReviewContact(_)
         | OrganizerChoice::CallStrike { .. }
-        | OrganizerChoice::WithdrawStrike => None,
+        | OrganizerChoice::WithdrawStrike
+        | OrganizerChoice::DeclareDoctrine { .. } => None,
+    }
+}
+
+/// The doctrine node an organizer choice declares, by the identity its adoption act carries. Only a
+/// declaration names one.
+#[must_use]
+pub const fn organizer_choice_tree_node(choice: OrganizerChoice) -> Option<[u8; 32]> {
+    match choice {
+        OrganizerChoice::DeclareDoctrine { node } => Some(node),
+        _ => None,
     }
 }
 
@@ -111,11 +124,17 @@ pub fn organizer_receipt_events(
     ordinal: u32,
 ) -> Result<ActEvents, EventError> {
     let filed = organizer_choice_practice(receipt.choice);
+    let declared = organizer_choice_tree_node(receipt.choice);
     let act = CausalEvent {
         kind: EventKind::Act,
         actor: Some(EventActor::Organization(receipt.actor_id)),
-        cell: filed.map(|(_, cell)| cell),
-        practice: filed.map(|(practice, _)| EventPractice::Practice(practice)),
+        // A declaration is the adoption act of its node: it files in the doctrine cell of the 3x3.
+        cell: filed
+            .map(|(_, cell)| cell)
+            .or(declared.map(|_| crate::DOCTRINE_ADOPTION_CELL)),
+        practice: filed
+            .map(|(practice, _)| EventPractice::Practice(practice))
+            .or(declared.map(EventPractice::TreeNode)),
         target: None,
         site: organizer_choice_site(receipt.choice),
         causes: vec![EventCause::Decision(order_digest)],

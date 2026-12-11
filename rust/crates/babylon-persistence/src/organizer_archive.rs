@@ -531,6 +531,7 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerChoice::CallStrike { .. } => "Call a stoppage at the workplace",
         OrganizerChoice::WithdrawStrike => "Withdraw the call",
         OrganizerChoice::Agitate { .. } => "Agitate among the class",
+        OrganizerChoice::DeclareDoctrine { .. } => "Declare a doctrine node",
     };
     let outcome = match receipt.outcome {
         OrganizerOutcome::CollectionCompleted => {
@@ -556,6 +557,10 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerOutcome::StrikeCalled => "The call was put to everyone who works there",
         OrganizerOutcome::StrikeWithdrawn => "The call was withdrawn",
         OrganizerOutcome::AgitationHeld => "Agitation held; readiness rose there and around it",
+        OrganizerOutcome::DoctrineDeclared => "The node was declared; the organization holds it",
+        OrganizerOutcome::DoctrineNotDeclared => {
+            "Nothing was declared; a node this one requires had lapsed"
+        }
         OrganizerOutcome::AidResponseRetained => "Earlier coordination response retained",
         OrganizerOutcome::NoAuthorizedPractice => "No authorized practice",
     };

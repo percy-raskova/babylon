@@ -1687,7 +1687,9 @@ pub fn decode_material_organizer_evidence(
     let private_wire = take_organizer_section(&mut sections)?;
     let company_frame = take_trailing_frames(version, &mut sections)?.company;
     if (catalog.company_portfolios.is_some() && tick > 0) != company_frame.is_some()
-        || !matches!(private_wire.first(), Some(0 | 1))
+        // The City PD's frame leads with 1, with 2 beside the State's tree, or with 3 beside the
+        // tree and the detention act (`city_pd::decode`).
+        || !matches!(private_wire.first(), Some(0..=3))
         || (private_wire.first() == Some(&0) && private_wire.len() != 1)
     {
         return Err(MaterialWorldError::Wire);

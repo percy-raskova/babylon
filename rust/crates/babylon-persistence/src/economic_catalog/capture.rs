@@ -426,8 +426,9 @@ fn check_organizer(
         national.support_claimant.as_ref(),
         input,
     )?;
+    // The strike terms stay as the policy derives them: a campaign that weighs the pay fight holds
+    // them, and its stored bytes must reopen.
     let expected_config = OrganizerConfig {
-        strike: None,
         review: input
             .county_review
             .as_ref()
@@ -1110,6 +1111,42 @@ mod tests {
                 Some(child.budget)
             );
         }
+    }
+    /// A campaign that weighs the pay fight reopens: the game's capture, whose organizer holds the
+    /// strike terms its policy derives, decodes from its own bytes to the same catalog. Every reader
+    /// of a stored game admits its foundation through this decode. Terms the sources do not derive
+    /// are still refused.
+    #[test]
+    fn a_campaign_that_weighs_the_pay_fight_decodes_from_its_captured_bytes() {
+        let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
+        let game = super::super::preset::national_game_catalog_input();
+        let captured = CapturedEconomicCatalog::capture_national_campaign(game, campaign)
+            .expect("the game captures");
+        let organizer = captured.organizer_config().expect("the organizer");
+        let strike = organizer.strike.expect("the game weighs the pay fight");
+        let decoded =
+            CapturedEconomicCatalog::decode(captured.canonical_bytes(), captured.digest())
+                .expect("the game's captured bytes decode");
+        assert_eq!(decoded.canonical_bytes(), captured.canonical_bytes());
+        assert_eq!(decoded.digest(), captured.digest());
+        assert_eq!(decoded.organizer_config(), Some(organizer));
+        let mut elsewhere = captured.input.clone();
+        let mut site_id = strike.site_id;
+        site_id[0] ^= 1;
+        elsewhere.organizer.as_mut().expect("the organizer").strike =
+            Some(babylon_practice_contract::OrganizerStrikeTerms { site_id, ..strike });
+        assert_eq!(
+            CapturedEconomicCatalog::capture(elsewhere, None).err(),
+            Some(EconomicCatalogError::Identity),
+            "a stoppage at a workplace the sources do not derive is not the campaign's"
+        );
+        let mut without = captured.input.clone();
+        without.organizer.as_mut().expect("the organizer").strike = None;
+        assert_eq!(
+            CapturedEconomicCatalog::capture(without, None).err(),
+            Some(EconomicCatalogError::Identity),
+            "the pay fight's terms are the campaign's, not an option of its bytes"
+        );
     }
     #[test]
     fn previous_michigan_control_v1_compiler_is_refused() {

@@ -7,6 +7,7 @@ use babylon_practice_contract::{
     OrganizationMemberId, PerceivedThreat, StoppageCaseBasis, TreeHolding, TreeNodeId,
     DETAIN_KNOWN_ORGANIZERS, STRIKE_MEMORY_PERIODS, WATCH_THE_WORKPLACE,
 };
+use serde_json::Value;
 
 const PD_ACTOR: u64 = 9;
 const CAMPAIGN: [u8; 16] = [7; 16];
@@ -312,7 +313,7 @@ fn the_case_is_an_act_of_the_node_caused_by_the_call_and_its_decision() {
     practice_contract::validate_event_dag(&[act.clone(), outcome.clone()])
         .expect_err("the call is an event of the record, not of these two");
 
-    let body: serde_json::Value =
+    let body: Value =
         serde_json::from_slice(&filed_events.decision.body_json).expect("the body is JSON");
     assert_eq!(body["node"], WATCH_THE_WORKPLACE);
     assert_eq!(body["case"]["source_kind"], "observed_stoppage");

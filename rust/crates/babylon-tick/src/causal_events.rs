@@ -261,8 +261,6 @@ fn organizer_acts(
     Ok(acts)
 }
 
-/// The event of the act that put the organization's call in `called`, if the
-/// journal holds it.
 /// How many events the organizer's receipts of `period` are: the ordinal of
 /// the first event that follows them.
 pub(crate) fn organizer_event_count(
@@ -280,6 +278,8 @@ pub(crate) fn organizer_event_count(
     }
 }
 
+/// The event of the act that put the organization's call in `called`, if the
+/// journal holds it.
 pub(crate) fn strike_called_act(
     journal: Option<&OrganizerPeriodJournal>,
     called: u64,

@@ -10,6 +10,7 @@ use babylon_practice_contract::{
     TreeNodeId, DETAIN_KNOWN_ORGANIZERS, OBSERVE_PUBLIC_ACTIVITY, WATCH_THE_WORKPLACE,
 };
 use babylon_tick::material_world::MaterialWorldRegister;
+use serde_json::Value;
 
 use super::city_pd_detention_tests as detention_fixture;
 use super::city_pd_witness_tests as fixture;
@@ -195,8 +196,7 @@ fn the_call_opens_a_case_with_its_events_and_the_view_names_the_node_from_the_vi
         .find(|decision| decision.digest == *digest)
         .expect("the decision's body is filed");
     assert_eq!(decision.kind, DecisionKind::CityPdDecision);
-    let body: serde_json::Value =
-        serde_json::from_slice(&decision.body_json).expect("the body is JSON");
+    let body: Value = serde_json::from_slice(&decision.body_json).expect("the body is JSON");
     assert_eq!(body["node"], WATCH_THE_WORKPLACE);
     assert!(body["linked_by"]
         .as_array()

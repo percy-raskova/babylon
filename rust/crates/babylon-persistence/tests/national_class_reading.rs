@@ -2,16 +2,17 @@
 //! class hypergraph and conserve that period's receipts; with the setting off nothing moves.
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
-use babylon_graph::substrate::GraphSubstrate;
+use babylon_graph::stable_element::StableElementKey;
+use babylon_graph::substrate::{GraphSubstrate, NodeId};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
-use babylon_material_circuit::{AccountId, FinalDemandPrincipalId};
+use babylon_material_circuit::{AccountId, FinalDemandPrincipalId, StaffingMemberReceipt};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
 use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_tick::material_replay::{MaterialReplaySession, PreparedMaterialTick};
-use babylon_tick::material_world::{self, MaterialTickReceipts};
+use babylon_tick::material_world::{self, MaterialTickReceipts, PlaceMoves};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
@@ -135,6 +136,18 @@ fn micro_units(amount: Currency) -> u128 {
     u128::try_from(amount.micro_units()).expect("a paid amount is nonnegative")
 }
 
+/// The period's moves between places. The reading counts people where the moves left them.
+fn moves(receipts: &MaterialTickReceipts) -> PlaceMoves {
+    PlaceMoves::new(&receipts.adjustments).expect("the period's moves")
+}
+
+/// One member's people at work and looking for work after the period's moves.
+fn closing(moves: &PlaceMoves, row: &StaffingMemberReceipt) -> (u64, u64) {
+    moves
+        .closing(row)
+        .expect("nobody leaves who was not looking")
+}
+
 /// Totals of one period's receipts: everyone's, and those of households with a place.
 fn assert_conserved(
     live: &MaterialReplaySession<HypergraphStore>,
@@ -153,6 +166,7 @@ fn assert_conserved(
         .collect();
     let in_place =
         |account: AccountId| matches!(account, AccountId::Household(id) if placed.contains(&id));
+    let moves = moves(receipts);
     let wages: u128 = receipts
         .wage_accruals
         .iter()
@@ -185,13 +199,13 @@ fn assert_conserved(
     let reserve: u128 = receipts
         .staffing_members
         .iter()
-        .map(|r| u128::from(r.closing_reserve))
+        .map(|r| u128::from(closing(&moves, r).1))
         .sum();
     let placed_reserve: u128 = receipts
         .staffing_members
         .iter()
         .filter(|r| in_place(AccountId::Household(r.member.household_id())))
-        .map(|r| u128::from(r.closing_reserve))
+        .map(|r| u128::from(closing(&moves, r).1))
         .sum();
     let read_wages = total(graph, "WORKFORCE", "workforce/wages", None);
     let read_distributions = total(graph, "OWNERS", "owners/distributions", None);
@@ -251,11 +265,12 @@ fn assert_wage_selling(
         .collect();
     let in_place =
         |account: AccountId| matches!(account, AccountId::Household(id) if placed.contains(&id));
+    let moves = moves(receipts);
     let employed: u128 = receipts
         .staffing_members
         .iter()
         .filter(|r| in_place(AccountId::Household(r.member.household_id())))
-        .map(|r| u128::from(r.closing_employed))
+        .map(|r| u128::from(closing(&moves, r).0))
         .sum();
     let placed_wages: u128 = receipts
         .wage_accruals
@@ -287,14 +302,42 @@ fn assert_wage_selling(
         attended,
         "period {period}: the wage-selling relations carry every hour on the clock"
     );
-    assert_bribe(live);
+    assert_bribe(live, receipts);
+}
+
+/// The micro-hours each household gave on agencies' paid visits this period, by its graph node.
+fn visited_by_household(
+    live: &MaterialReplaySession<HypergraphStore>,
+    receipts: &MaterialTickReceipts,
+) -> BTreeMap<NodeId, u128> {
+    let mut by_principal: BTreeMap<FinalDemandPrincipalId, u128> = BTreeMap::new();
+    for visit in &receipts.agency_paid {
+        *by_principal.entry(visit.principal_id).or_default() += u128::from(visit.hours) * 1_000_000;
+    }
+    let resolver = live.graph_session().stable_resolver();
+    live.labor()
+        .households()
+        .iter()
+        .filter_map(|binding| {
+            let visited = by_principal.remove(&binding.principal())?;
+            let StableElementKey::Node { local_name, .. } = binding.subject() else {
+                panic!("a household is bound to a node");
+            };
+            let node = resolver
+                .node_handle_by_local_name(local_name)
+                .expect("a bound household has its node");
+            Some((node, visited))
+        })
+        .collect()
 }
 
 /// Each wage-selling membership reads the relation its two amounts of hours give, and the other
-/// relations carry no hours back through wages.
-fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>) {
+/// relations carry no hours back through wages. The hours a household gave on an agency's paid
+/// visit are hours given, beside its hours on the clock, and are written with the unknown hours.
+fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>, receipts: &MaterialTickReceipts) {
     let graph = live.graph_session().graph();
     let period = live.completed_tick();
+    let visits = visited_by_household(live, receipts);
     let (mut groups, mut commanded, mut unknown, mut unmeasured) =
         ([0_usize; 2], 0_u128, 0_u128, 0_u128);
     for hyperedge in graph.hyperedges("CLASS") {
@@ -316,7 +359,12 @@ fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>) {
             ];
             match relation {
                 0 | 1 => {
-                    let given = amount("class/hours") * 1_000_000;
+                    let visited = visits.get(&member).copied().unwrap_or_default();
+                    let given = amount("class/hours") * 1_000_000 + visited;
+                    assert!(
+                        read[4] >= visited || read.iter().all(|value| *value == 0),
+                        "period {period}: a visit's hours are written with the unknown hours"
+                    );
                     if read.iter().any(|value| *value != 0) {
                         let index = usize::try_from(relation).expect("a relation index");
                         groups[index] += 1;
@@ -354,10 +402,11 @@ fn excluded_by_place(
     live: &MaterialReplaySession<HypergraphStore>,
     receipts: &MaterialTickReceipts,
 ) -> BTreeMap<u128, u128> {
+    let moves = moves(receipts);
     let mut force: BTreeMap<FinalDemandPrincipalId, u64> = BTreeMap::new();
     for row in &receipts.staffing_members {
-        *force.entry(row.member.household_id()).or_default() +=
-            row.closing_employed + row.closing_reserve;
+        let (employed, looking) = closing(&moves, row);
+        *force.entry(row.member.household_id()).or_default() += employed + looking;
     }
     let places: BTreeMap<FinalDemandPrincipalId, u128> = live
         .material()
@@ -503,12 +552,9 @@ fn capture_class_game() -> CapturedEconomicCatalog {
 /// setting on, and its class hypergraph conserves that period's receipts as the ten-trade
 /// world's does.
 ///
-/// The game does not found with the setting on yet, so this test fails at the foundation with
-/// `Graph(ReplaySource)`: the unit test
-/// `the_class_game_s_graph_is_larger_than_a_foundation_may_store` records why. Run this one when
-/// that one fails.
+/// The game founds with the setting on since the ceremony of 2026-12-11 raised the graph and
+/// foundation bounds to 128 MiB, and its money stands on the memberships' exact lane.
 #[test]
-#[ignore = "refused today at the foundation: the class game's stable graph state is over its byte limit"]
 fn the_game_reads_its_relations_into_the_class_hypergraph() {
     let started = Instant::now();
     // The game's capture carries the campaign's organizer, so it founds as a campaign founds it.

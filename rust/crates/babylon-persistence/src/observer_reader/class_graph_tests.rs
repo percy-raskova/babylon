@@ -495,3 +495,34 @@ fn a_county_without_households_reads_empty() {
     assert_eq!(graph.links, []);
     assert_eq!(graph.other_owners, None);
 }
+
+/// The stable graph state stores a hyperedge's members in name order, so a workplace or a
+/// company stands wherever its name sorts among the households.
+#[test]
+fn an_anchor_is_found_wherever_its_name_sorts_among_the_households() {
+    let mut rows = stored();
+    for edge in rows.workforces.iter_mut().chain(&mut rows.owners) {
+        edge.members.rotate_left(1);
+    }
+    assert_eq!(
+        super::aggregate(wayne(), &rows, &workplaces()),
+        Ok(read()),
+        "the anchor last reads as the anchor first"
+    );
+    let mut middle = stored();
+    middle.workforces[0].members.swap(0, 2);
+    assert_eq!(
+        super::aggregate(wayne(), &middle, &workplaces()),
+        Ok(read())
+    );
+}
+
+#[test]
+fn a_relation_with_two_members_without_amounts_refuses_the_reading() {
+    let mut rows = stored();
+    rows.workforces[0].members.push(anchor("annex"));
+    assert_eq!(
+        super::aggregate(wayne(), &rows, &workplaces()),
+        Err(ObserverEconomyError::InvalidProjection)
+    );
+}

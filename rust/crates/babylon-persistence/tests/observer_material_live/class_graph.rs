@@ -3,7 +3,8 @@
 //! The Michigan control seeds no class hypergraph, so its campaign proves the refusals at the
 //! price of an ordinary fixture. The stored reading itself needs the country with
 //! `[class_hypergraph]` on: one period of it takes several minutes, so that test is ignored
-//! with the other national live tests and no focus of `tools/run_rust_postgres.sh` selects it.
+//! with the other national live tests. `BABYLON_POSTGRES_LIVE_FOCUS=class_graph` of
+//! `tools/run_rust_postgres.sh` selects both tests of this file.
 use super::support::DisposableTarget;
 use super::{
     CampaignId, DurableMaterialRuntime, MichiganContentPreset, MichiganDeliveryPreset,

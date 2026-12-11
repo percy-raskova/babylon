@@ -206,6 +206,9 @@ pub struct StoredMember {
 }
 
 /// One stored hyperedge: its `f64` fields as stored bits and its members in position order.
+///
+/// The stable graph state stores a hyperedge's members in the byte order of their local
+/// names, so a position says nothing about a member's part in the relation.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredHyperedge {
     pub local_name: String,
@@ -215,8 +218,9 @@ pub struct StoredHyperedge {
 
 /// The stored rows one county's reading needs.
 ///
-/// A `WORKFORCE` or `OWNERS` hyperedge carries its anchor first. It can omit the members that
-/// are not households of the county.
+/// The anchor of a `WORKFORCE` or `OWNERS` hyperedge is its one member without a membership
+/// amount: the opening seeds the workplace or the company bare and every household with its
+/// amounts. The hyperedge can omit the members that are not households of the county.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StoredClassGraph {
     pub classes: Vec<StoredHyperedge>,
@@ -392,20 +396,23 @@ fn read_classes(county: CountyGeoid, edges: &[StoredHyperedge]) -> Reading<Class
 }
 
 /// The anchor of a relation hyperedge and its memberships of the county's households.
+///
+/// The anchor is the one member that is no household of the county and carries no membership
+/// amount, at whatever position its name sorts. None or a second one refuses the reading.
 fn county_members<'a>(
     edge: &'a StoredHyperedge,
     homes: &BTreeSet<&str>,
 ) -> Reading<(&'a str, Vec<&'a StoredMember>)> {
-    let (anchor, rest) = edge.members.split_first().ok_or(REFUSED)?;
-    if homes.contains(anchor.name.as_str()) {
-        return Err(REFUSED);
+    let mut anchor = None;
+    let mut members = Vec::new();
+    for member in &edge.members {
+        if homes.contains(member.name.as_str()) {
+            members.push(member);
+        } else if member.values.is_empty() && anchor.replace(member.name.as_str()).is_some() {
+            return Err(REFUSED);
+        }
     }
-    Ok((
-        anchor.name.as_str(),
-        rest.iter()
-            .filter(|member| homes.contains(member.name.as_str()))
-            .collect(),
-    ))
+    Ok((anchor.ok_or(REFUSED)?, members))
 }
 
 #[derive(Default)]
@@ -690,7 +697,8 @@ impl StoredPeriod<'_, '_> {
 
     /// The named hyperedges with their members in position order.
     ///
-    /// With `homes`, a hyperedge keeps its anchor at position zero and those members alone.
+    /// With `homes`, a hyperedge keeps those members and its anchor alone. The anchor is the
+    /// member without a membership amount; the anti-join reads one range of the amounts' key.
     fn hyperedges(
         &mut self,
         names: &[String],
@@ -700,16 +708,21 @@ impl StoredPeriod<'_, '_> {
         let mut places: BTreeMap<(String, String), usize> = BTreeMap::new();
         let (anchored, held) = if homes.is_some() {
             (
-                " AND (\"position\" = 0 OR member = ANY($4::text[]))",
+                format!(
+                    " AND (m.member = ANY($4::text[]) OR NOT EXISTS (SELECT 1 FROM {field} AS f \
+                     WHERE f.campaign_id = m.campaign_id AND f.resolve_tick = m.resolve_tick \
+                     AND f.local_name = m.local_name AND f.member = m.member))",
+                    field = relation(StoredTickRelation::GraphHyperedgeMemberF64)
+                ),
                 " AND member = ANY($4::text[])",
             )
         } else {
-            ("", "")
+            (String::new(), "")
         };
         let sql = format!(
-            "SELECT local_name, member FROM {member} \
-             WHERE campaign_id = $1::uuid AND resolve_tick = $2 \
-             AND local_name = ANY($3::text[]){anchored} ORDER BY local_name, \"position\"",
+            "SELECT m.local_name, m.member FROM {member} AS m \
+             WHERE m.campaign_id = $1::uuid AND m.resolve_tick = $2 \
+             AND m.local_name = ANY($3::text[]){anchored} ORDER BY m.local_name, m.\"position\"",
             member = relation(StoredTickRelation::GraphHyperedgeMember)
         );
         let mut parameters: Vec<&(dyn ToSql + Sync)> = vec![&names];

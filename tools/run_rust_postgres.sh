@@ -131,7 +131,7 @@ if [ "${BABYLON_POSTGRES_IMAGE_ID+x}" = x ] &&
 fi
 
 case "$LIVE_FOCUS" in
-  runtime_smoke | session_progress | reference_integrity | runtime | runtime_open | territory | archive | archive_publication | reader | money_journal | reader_recovery | production_history | statewide_synthetic | statewide_qualified | organizer | city_pd | city_pd_witness | city_pd_pair | city_pd_atomic | city_pd_history | city_pd_nonwitness | county_review | adjusted_country | client | national_storage | organizer_allocation_atomic) ;;
+  runtime_smoke | session_progress | reference_integrity | runtime | runtime_open | territory | archive | archive_publication | reader | money_journal | reader_recovery | production_history | statewide_synthetic | statewide_qualified | organizer | city_pd | city_pd_witness | city_pd_pair | city_pd_atomic | city_pd_history | city_pd_nonwitness | county_review | adjusted_country | class_graph | client | national_storage | organizer_allocation_atomic) ;;
   *) die "unsupported live focus: $LIVE_FOCUS" ;;
 esac
 
@@ -862,6 +862,13 @@ if [ "$status" -eq 0 ]; then
       run_phase adjusted_country 3600 cargo test -p babylon-persistence \
         --test observer_material_live adjusted_country::the_adjusted_country_is_created_played_and_reopened \
         --locked -- --ignored --nocapture --exact --test-threads=1 || status=$?
+      ;;
+    class_graph)
+      # One county's class hypergraph (ADR342): the refusals on the Michigan control, then one
+      # period of the country with [class_hypergraph] on, read back through the observer.
+      run_phase class_graph 3600 cargo test -p babylon-persistence \
+        --test observer_material_live class_graph:: \
+        --locked -- --ignored --nocapture --test-threads=1 || status=$?
       ;;
     client)
       run_phase client 900 cargo test -p babylon-client --test dossier_cli_live \

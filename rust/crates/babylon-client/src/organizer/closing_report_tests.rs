@@ -12,7 +12,8 @@ use crate::observer::{ObserverSession, SessionPhase};
 use babylon_kernel::clock::CampaignDuration;
 use babylon_persistence::runtime_session::{
     OrganizerAgreement, OrganizerCollectionPreview, OrganizerGiftConsent, OrganizerMeetingNotice,
-    OrganizerStrikeCall, OrganizerStrikeNotice, OrganizerStrikePay,
+    OrganizerStrikeCall, OrganizerStrikeFund, OrganizerStrikeFundClosed, OrganizerStrikeNotice,
+    OrganizerStrikePay,
 };
 use bevy::prelude::*;
 
@@ -182,7 +183,17 @@ fn the_report_gives_what_the_last_reading_holds() {
                 rate_micros_per_hour: 25_000_000,
                 member_hours: 320,
             }),
-            fund: None,
+            fund: Some(OrganizerStrikeFund {
+                dues_share_bps: Some(200),
+                flows: None,
+                closed: Some(OrganizerStrikeFundClosed {
+                    period: 3,
+                    dues_households: 4,
+                    dues_micros: 12_500_000,
+                    strike_pay_households: 2,
+                    strike_pay_micros: 3_100_000_000,
+                }),
+            }),
         });
         client.collection = Some(OrganizerCollectionPreview {
             period: 3,
@@ -212,6 +223,9 @@ fn the_report_gives_what_the_last_reading_holds() {
         "Strike call · standing since period 2 · we asked 2 steps of pay",
         "Our members' pay at Fixture workplace · $25.00 an hour · 320 hours in the period",
         "Strike fund · $1,250.00",
+        "Dues collected in the final period · $12.50 from 4 member households",
+        "Strike pay paid in the final period · $3,100.00 to 2 member households",
+        "Dues and strike pay over the campaign · not known. The view carries the receipts of the final period only.",
         "THE STATE",
         "City PD · 1 public check-in at Fixture workplace through period 3",
         "THE WORLD",
@@ -242,6 +256,33 @@ fn a_value_the_client_does_not_hold_is_missing_with_its_reason_and_never_zero() 
     }
     assert!(!report.contains("Members · 0"), "{report}");
     assert!(!report.contains("Strike fund · $0"), "{report}");
+    assert!(
+        !report.contains("Dues collected") && !report.contains("Strike pay paid"),
+        "a campaign that offers no call keeps no strike fund to report on: {report}"
+    );
+
+    // A campaign that offers a call, whose world disclosed no receipt of the final period.
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("fixture status")
+        .strike = Some(OrganizerStrikeNotice {
+        call: None,
+        pay: None,
+        fund: None,
+    });
+    let report = self::report(&app);
+    for line in [
+        "Dues collected in the final period · not known. The world did not disclose the receipts of the period that closed.",
+        "Strike pay paid in the final period · not known. The world did not disclose the receipts of the period that closed.",
+    ] {
+        assert!(report.contains(line), "missing {line:?} in:\n{report}");
+    }
+    assert!(
+        !report.contains("over the campaign"),
+        "no total is named where not even the final period is known: {report}"
+    );
 
     // Without the organization's last reading, nothing about it is stated.
     app.world_mut().resource_mut::<OrganizerClient>().view = None;
@@ -254,6 +295,41 @@ fn a_value_the_client_does_not_hold_is_missing_with_its_reason_and_never_zero() 
     );
     assert!(!report.contains("Practice receipts"), "{report}");
     assert!(!report.contains("City PD ·"), "{report}");
+}
+
+#[test]
+fn a_final_period_that_took_no_dues_and_paid_no_strike_pay_says_none() {
+    let mut app = complete();
+    app.world_mut()
+        .resource_mut::<OrganizerClient>()
+        .view
+        .as_mut()
+        .expect("fixture status")
+        .strike = Some(OrganizerStrikeNotice {
+        call: None,
+        pay: None,
+        fund: Some(OrganizerStrikeFund {
+            dues_share_bps: None,
+            flows: None,
+            closed: Some(OrganizerStrikeFundClosed {
+                period: 3,
+                dues_households: 0,
+                dues_micros: 0,
+                strike_pay_households: 0,
+                strike_pay_micros: 0,
+            }),
+        }),
+    });
+    let report = report(&app);
+    for line in [
+        "Dues collected in the final period · none. No member household's dues took money.",
+        "Strike pay paid in the final period · none. No member household was paid strike pay.",
+    ] {
+        assert!(
+            report.lines().any(|found| found == line),
+            "missing line {line:?} in:\n{report}"
+        );
+    }
 }
 
 fn deck_reading(app: &mut App) -> String {

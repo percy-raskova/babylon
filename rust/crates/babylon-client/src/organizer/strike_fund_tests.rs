@@ -8,7 +8,8 @@ use babylon_persistence::runtime_session::{
     OrganizerChoice, OrganizerStrikeNotice, OrganizerStrikePay,
 };
 use babylon_practice_contract::{
-    OrganizerAgitationNotice, OrganizerStrikeFund, OrganizerStrikeFundFlows,
+    OrganizerAgitationNotice, OrganizerStrikeFund, OrganizerStrikeFundClosed,
+    OrganizerStrikeFundFlows,
 };
 use bevy::prelude::*;
 
@@ -28,6 +29,22 @@ fn flows(cash_micros: i128) -> OrganizerStrikeFundFlows {
         dues_households: 4,
         strike_pay_households: 2,
         strike_pay_micros: 3_100_000_000,
+    }
+}
+
+/// What the fund took and paid in period 3, the period the fixture's view is of.
+fn closed(
+    dues_micros: i128,
+    dues_households: u32,
+    strike_pay_micros: i128,
+    strike_pay_households: u32,
+) -> OrganizerStrikeFundClosed {
+    OrganizerStrikeFundClosed {
+        period: 3,
+        dues_households,
+        dues_micros,
+        strike_pay_households,
+        strike_pay_micros,
     }
 }
 
@@ -103,6 +120,7 @@ fn the_board_opens_the_strike_fund_with_its_question_and_every_figure() {
         Some(OrganizerStrikeFund {
             dues_share_bps: Some(150),
             flows: Some(flows(40_000_000_000)),
+            closed: Some(closed(12_500_000, 4, 3_100_000_000, 2)),
         }),
     )));
     assert_eq!(button_display(&mut app), Display::Flex);
@@ -129,6 +147,8 @@ fn the_board_opens_the_strike_fund_with_its_question_and_every_figure() {
             "Dues · 1.5% of each member household's pay, every period",
             "Dues ordered for period 3 · 4 member households pay. The amount is not known until their wages are paid.",
             "Strike pay ordered for period 3 · $3,100.00 to 2 member households",
+            "Dues collected last period · $12.50 from 4 member households in period 3",
+            "Strike pay paid last period · $3,100.00 to 2 member households in period 3",
             "Members' lost pay · $16,095.98 a period if every one of our households stops ($25.149973 an hour × 640 hours)",
             "The fund lasts · 2 full periods if every one of our households stops and no dues or collections come in",
         ],
@@ -162,6 +182,8 @@ fn a_figure_the_view_does_not_carry_is_not_known_and_never_zero() {
             "Dues · none. This campaign takes no dues from its members.",
             "Dues ordered · not known. The world did not disclose the orders on the fund for this period.",
             "Strike pay ordered · not known. The world did not disclose the orders on the fund for this period.",
+            "Dues collected last period · not known. The world did not disclose the receipts of the period that closed.",
+            "Strike pay paid last period · not known. The world did not disclose the receipts of the period that closed.",
             "Members' lost pay · not known. The world did not disclose our members' rate and hours at Fixture workplace.",
             "The fund lasts · not known. It needs the fund's money and our members' lost pay, and the view carries neither.",
         ],
@@ -175,6 +197,7 @@ fn a_figure_the_view_does_not_carry_is_not_known_and_never_zero() {
         Some(OrganizerStrikeFund {
             dues_share_bps: None,
             flows: Some(flows(40_000_000_000)),
+            closed: None,
         }),
     )));
     assert_lines(
@@ -199,6 +222,7 @@ fn a_fund_that_cannot_carry_one_period_says_how_much_of_it_it_pays() {
                 strike_pay_micros: 0,
                 ..flows(cash)
             }),
+            closed: Some(closed(0, 0, 0, 0)),
         })
     };
     let app = fixture(Some(notice(Some(PAY), fund(9_420_000_000))));
@@ -207,6 +231,8 @@ fn a_fund_that_cannot_carry_one_period_says_how_much_of_it_it_pays() {
         &[
             "Dues ordered for period 3 · no member household is ordered to pay dues.",
             "Strike pay ordered for period 3 · none. No member household is ordered strike pay.",
+            "Dues collected last period · none. No member household's dues took money in period 3.",
+            "Strike pay paid last period · none. No member household was paid strike pay in period 3.",
             "The fund lasts · less than one period. If every one of our households stops, it pays $9,420.00 of the $16,095.98 they give up in the first period out.",
         ],
     );
@@ -225,6 +251,25 @@ fn a_fund_that_cannot_carry_one_period_says_how_much_of_it_it_pays() {
     assert_lines(
         &reading(&app),
         &["The fund lasts · not counted. Our member households have no hours at Fixture workplace in this period, so a stoppage costs them no pay."],
+    );
+}
+
+#[test]
+fn one_household_that_paid_dues_or_drew_strike_pay_is_counted_as_one() {
+    let app = fixture(Some(notice(
+        None,
+        Some(OrganizerStrikeFund {
+            dues_share_bps: Some(150),
+            flows: None,
+            closed: Some(closed(310_000, 1, 16_095_980_000, 1)),
+        }),
+    )));
+    assert_lines(
+        &reading(&app),
+        &[
+            "Dues collected last period · $0.31 from 1 member household in period 3",
+            "Strike pay paid last period · $16,095.98 to 1 member household in period 3",
+        ],
     );
 }
 

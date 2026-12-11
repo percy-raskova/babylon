@@ -199,7 +199,8 @@ pub struct OrganizerStrikeNotice {
 
 /// What the organizer sees of the strike fund (PF3): the account the organization's collections and its
 /// members' dues fill and strike pay is paid from. The practice contract holds no money, so `flows` is absent
-/// until the world that weighs the fight discloses it.
+/// until the world that weighs the fight discloses it, and `closed` until the world reads the receipts of the
+/// period that closed.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OrganizerStrikeFund {
@@ -209,6 +210,28 @@ pub struct OrganizerStrikeFund {
     pub dues_share_bps: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flows: Option<OrganizerStrikeFundFlows>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closed: Option<OrganizerStrikeFundClosed>,
+}
+
+/// What the strike fund took and paid in the period that closed (PF3), from that period's committed receipts:
+/// the dues its member households paid out of their wages and the strike pay it paid them. The register keeps
+/// no receipt of a closed period, so the world discloses these only where it holds the period's receipts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerStrikeFundClosed {
+    /// The period the receipts are of: the period that closed.
+    pub period: u64,
+    /// The member households whose dues took money in the period.
+    pub dues_households: u32,
+    /// The dues taken in the period, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub dues_micros: i128,
+    /// The member households paid strike pay in the period.
+    pub strike_pay_households: u32,
+    /// The strike pay paid in the period, in micros.
+    #[serde(with = "super::nonnegative_decimal_i128")]
+    pub strike_pay_micros: i128,
 }
 
 /// The strike fund's money as a period opens (PF3): what it holds, and what the last close's weighings ordered

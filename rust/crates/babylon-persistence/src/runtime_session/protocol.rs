@@ -49,7 +49,8 @@ pub use babylon_practice_contract::{
 // readiness and the nodes of the State's tree used on the organization (PER-403).
 pub use babylon_practice_contract::{
     DetentionAnswer, OrganizerColdContactsNotice, OrganizerDetentionNotice, OrganizerStateNodeUse,
-    OrganizerStrikeFund, OrganizerStrikeFundFlows, ReadinessRow, TreeNodeId,
+    OrganizerStrikeFund, OrganizerStrikeFundClosed, OrganizerStrikeFundFlows, ReadinessRow,
+    TreeNodeId,
 };
 
 pub use crate::material_runtime::MaterialAdvanceStage as RuntimeAdvanceStage;

@@ -369,10 +369,12 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
 - **The strike fund** (PER-403) is the reading `OrganizerInspector::StrikeFund`. The board's
   "Strike fund" button opens it at the live period of a campaign that offers a call of a
   stoppage. It answers "How long can we pay the members who stop?" from the committed organizer
-  view: the fund's money, the dues share, the orders for the period, our members' lost pay and
-  how long the fund lasts if every member household stops. A figure the view does not carry is
-  stated as not known, with what is missing (UI-07). Its word in the control protocol is
-  `"StrikeFund"`.
+  view: the fund's money, the dues share, the orders for the period, the dues collected and the
+  strike pay paid in the period that closed, our members' lost pay and how long the fund lasts
+  if every member household stops. The collected and paid figures come from the closed period's
+  committed receipts, and the closing report repeats them for the final period. A figure the
+  view does not carry is stated as not known, with what is missing (UI-07). Its word in the
+  control protocol is `"StrikeFund"`.
 - **The City PD detention notice** (PER-403) is the reading `OrganizerInspector::Detention`.
   A detention of a member that begins in the live period pauses play, as a new City PD
   check-in does, and the reading opens once through the board's own action. The board's "City

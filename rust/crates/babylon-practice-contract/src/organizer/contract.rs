@@ -1251,6 +1251,7 @@ pub fn organizer_view(
             fund: config.dues.map(|dues| OrganizerStrikeFund {
                 dues_share_bps: Some(dues.share_bps),
                 flows: None,
+                closed: None,
             }),
         }),
         meeting: super::organization::notice(config, state, journal)?,

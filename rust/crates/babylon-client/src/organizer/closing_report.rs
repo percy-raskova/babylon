@@ -5,7 +5,7 @@
 //! committed organizer snapshot. A value the client does not hold is stated as not known, with
 //! the reason, and is never shown as zero (UI-07).
 use super::ui::{self, DetailControls, OrganizerAction};
-use super::{OrganizerClient, OrganizerInspector};
+use super::{strike_fund, OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
 use crate::navigation::{Navigation, Workspace};
 use crate::observer::{ObserverSession, SessionPhase};
@@ -13,7 +13,7 @@ use crate::observer_theme as theme;
 use crate::observer_ui::ObserverFontRole;
 use babylon_kernel::clock::CampaignDuration;
 use babylon_persistence::runtime_session::{
-    CountyReviewProjection, OrganizerStrikeNotice, OrganizerView,
+    CountyReviewProjection, OrganizerStrikeFundClosed, OrganizerStrikeNotice, OrganizerView,
 };
 use bevy::prelude::*;
 use std::fmt::Write as _;
@@ -197,9 +197,63 @@ fn append_pay_fight(text: &mut String, client: &OrganizerClient, view: &Organize
             "Strike fund · not known. The balance comes with the collection terms, and this period carries none.\n",
         ),
     }
+    if let Some(notice) = view.strike {
+        append_fund_receipts(
+            text,
+            notice
+                .fund
+                .and_then(|fund| fund.closed)
+                .filter(|closed| closed.period == view.period),
+        );
+    }
     text.push_str(
         "What the fight won · not known. The view carries the call and not its result.\n",
     );
+}
+
+/// What the strike fund of a campaign that offers a call took in dues and paid in strike pay
+/// in the final period, from that period's receipts. The view carries no earlier period's
+/// receipts, so the campaign's totals are not known.
+fn append_fund_receipts(text: &mut String, closed: Option<OrganizerStrikeFundClosed>) {
+    const UNKNOWN: &str =
+        "not known. The world did not disclose the receipts of the period that closed.";
+    match closed {
+        Some(closed) if closed.dues_households == 0 => text.push_str(
+            "Dues collected in the final period · none. No member household's dues took money.\n",
+        ),
+        Some(closed) => {
+            let _ = writeln!(
+                text,
+                "Dues collected in the final period · {} from {}",
+                human_numbers::currency_to_cent(closed.dues_micros),
+                strike_fund::households(closed.dues_households)
+            );
+        }
+        None => {
+            let _ = writeln!(text, "Dues collected in the final period · {UNKNOWN}");
+        }
+    }
+    match closed {
+        Some(closed) if closed.strike_pay_households == 0 => text.push_str(
+            "Strike pay paid in the final period · none. No member household was paid strike pay.\n",
+        ),
+        Some(closed) => {
+            let _ = writeln!(
+                text,
+                "Strike pay paid in the final period · {} to {}",
+                human_numbers::currency_to_cent(closed.strike_pay_micros),
+                strike_fund::households(closed.strike_pay_households)
+            );
+        }
+        None => {
+            let _ = writeln!(text, "Strike pay paid in the final period · {UNKNOWN}");
+        }
+    }
+    if closed.is_some() {
+        text.push_str(
+            "Dues and strike pay over the campaign · not known. The view carries the receipts of the final period only.\n",
+        );
+    }
 }
 
 fn append_state(text: &mut String, client: &OrganizerClient, view: &OrganizerView) {

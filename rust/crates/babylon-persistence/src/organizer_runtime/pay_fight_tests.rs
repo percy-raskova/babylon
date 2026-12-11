@@ -448,6 +448,32 @@ fn without_a_call_the_shipped_game_closes_as_the_unweighed_game() {
     );
 }
 
+/// PER-403: the runtime keeps a close's receipts on the fund, and the organizer reads from them that one
+/// household was paid `strike_pay_micros` and that no dues were taken, none being ordered for the first period.
+fn assert_the_fund_reads_what_it_paid(
+    prepared: &material_world::PreparedMaterialWorld,
+    strike_pay_micros: i128,
+) {
+    let closed = prepared.register();
+    let kept = super::strike_fund::ClosedFundReceipts::of_close(prepared)
+        .expect("the close's receipts decode")
+        .expect("the game's campaign keeps a strike fund");
+    assert_eq!(
+        super::strike_fund::closed(
+            closed.organizer_config().expect("organizer"),
+            closed.pay_fight(),
+            &kept
+        ),
+        Some(babylon_practice_contract::OrganizerStrikeFundClosed {
+            period: closed.completed_tick(),
+            dues_households: 0,
+            dues_micros: 0,
+            strike_pay_households: 1,
+            strike_pay_micros,
+        })
+    );
+}
+
 /// Strike pay is a payment from the organization's fund among the orders of a period (PF3). On the game's own
 /// foundation the close pays it from the account the organization's collections fill to its member household, as
 /// a transfer that makes no money; the period's receipts carry it in format 24, and the closed register is stored
@@ -537,6 +563,7 @@ fn the_national_close_pays_strike_pay_from_the_organizations_fund_and_keeps_its_
         Currency::from_micro_units(600_000),
         "the fund paid it"
     );
+    assert_the_fund_reads_what_it_paid(candidate.material(), 400_000);
     assert_eq!(total_after, total, "and no money was made or lost");
     let read = stored_and_read_back(&live, &authority, closed);
     assert_eq!(read.canonical_bytes(), closed.canonical_bytes());

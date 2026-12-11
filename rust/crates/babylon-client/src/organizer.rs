@@ -30,6 +30,7 @@ mod scene;
 
 mod board;
 mod closing_report;
+mod decision_panel;
 mod detention;
 mod doctrine;
 pub(crate) mod processing_feedback;

@@ -352,6 +352,10 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   viewed period and what each came after. The read is the full observer's, so the reading
   shows events only in the full view, and the known-only view names the refusal (UI-09). In
   god mode a decision shows its stored body, and an event shows its draws and identities.
+  Two bodies have a typed panel (PER-403, `organizer/decision_panel.rs`): City PD's detention
+  shows "Who was chosen", the ranking it chose from with the chosen member marked, and the
+  State's adoption of a tree node shows "Formula", the threat now against the threat at its
+  last adoption. Any other body shows its fields.
   Outside god mode a decision is only its kind (E16 of the events design). Its word in the
   control protocol is `"Events"`.
 - **The closing report** (PER-403) is the reading `OrganizerInspector::ClosingReport`. It

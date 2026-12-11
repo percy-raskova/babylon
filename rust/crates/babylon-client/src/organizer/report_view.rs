@@ -67,6 +67,7 @@ pub(super) fn spawn(commands: &mut Commands) {
                 body.spawn((ui::column(), DetailControls(OrganizerInspector::Receipts)))
                     .with_children(board::history_links);
                 ui::spawn_notes(body);
+                crate::organizer::closing_report::spawn_head(body);
                 body.spawn((
                     ui::text("", 17.0, theme::PAPER),
                     TextPart::InspectorBody,

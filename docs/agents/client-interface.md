@@ -280,7 +280,7 @@ Screen                          replaces OpeningStage and splash_visible
       ├─ Production
       │  └─ ProductionRail      Closed · Readings · History; built at stage 3
       ├─ Organizer
-      │  └─ OrganizerInspector  Closed · the fourteen readings · History; built at stage 3
+      │  └─ OrganizerInspector  Closed · the eighteen readings · History; built at stage 3
       └─ Classes                the class hypergraph of one county (ADR342)
          └─ ClassesRail         Closed · History
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
@@ -347,14 +347,59 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   "Organization meeting" button opens it with `Navigate::Show`, at the live period of a
   campaign that keeps an organization book. Its word in the control protocol is `"Meeting"`.
   The answers stay in the personal draft, and a reviewed ruling carries them. In god mode the
-  reading adds the contract's rule and consequence texts.
+  reading adds the contract's rule and consequence texts. The reading also lists each detention
+  of a member with the price of support and the answers "Pay support" and "Absorb", which the
+  ruling's meeting order carries as its supported members, and each member's cold contacts.
 - **The events** (PER-381, ADR340) are the reading `OrganizerInspector::Events`. The board's
   "Events of the period" button opens it with `Navigate::Show`. It lists the events of the
   viewed period and what each came after. The read is the full observer's, so the reading
   shows events only in the full view, and the known-only view names the refusal (UI-09). In
   god mode a decision shows its stored body, and an event shows its draws and identities.
+  Two bodies have a typed panel (PER-403, `organizer/decision_panel.rs`): City PD's detention
+  shows "Who was chosen", the ranking it chose from with the chosen member marked, and the
+  State's adoption of a tree node shows "Formula", the threat now against the threat at its
+  last adoption. Any other body shows its fields.
   Outside god mode a decision is only its kind (E16 of the events design). Its word in the
   control protocol is `"Events"`.
+- **The closing report** (PER-403) is the reading `OrganizerInspector::ClosingReport`. It
+  opens once when an organizer campaign completes, through the board's own action, and the
+  board's "Closing report" button reopens it. It reads the session and the last committed
+  organizer snapshot. A value the client does not hold is stated as not known, with the
+  reason (UI-07). Its word in the control protocol is `"ClosingReport"`.
+- **The strike fund** (PER-403) is the reading `OrganizerInspector::StrikeFund`. The board's
+  "Strike fund" button opens it at the live period of a campaign that offers a call of a
+  stoppage. It answers "How long can we pay the members who stop?" from the committed organizer
+  view: the fund's money, the dues share, the orders for the period, our members' lost pay and
+  how long the fund lasts if every member household stops. A figure the view does not carry is
+  stated as not known, with what is missing (UI-07). Its word in the control protocol is
+  `"StrikeFund"`.
+- **The City PD detention notice** (PER-403) is the reading `OrganizerInspector::Detention`.
+  A detention of a member that begins in the live period pauses play, as a new City PD
+  check-in does, and the reading opens once through the board's own action. The board's "City
+  PD detention" button reopens it while the meeting notice names a detention or cold contacts.
+  It answers "What did we lose, for how long?": who was taken, from which period, the periods
+  left, the release, and each member's cold contacts with the period they open again. It gives
+  no sign of whom City PD watches. Its word in the control protocol is `"Detention"`.
+- **The doctrine and State trees** (PER-403) are the reading `OrganizerInspector::Doctrine`.
+  The board's "Doctrine and the State" button opens it at the live period. It answers "Which
+  line do we declare, and what can the police do to us now, as far as we know?". It draws the
+  practice contract's doctrine catalog: four trunks of three nodes, each with what it requires,
+  excludes, costs and grants. The engine keeps no doctrine holding yet, so every node is not
+  held and the page has no act to declare one. It lists the six nodes of the State's tree in
+  line order and names a node only when the organizer view says City PD has used it on the
+  organization. The client receives no holding of the State, so the full view keeps that rule
+  and says so (UI-09). Its word in the control protocol is `"Doctrine"`.
+- **The agitation readiness lens** (PER-403) is the value `MapLens::Readiness` of the World
+  map's lens, in `map_readiness.rs`. The key `8` and the lens picker's "Readiness [8]" control
+  choose it, and an organizer campaign reaches it on the World map in either view. It answers
+  "Where are people ready to act with us, and how ready?" from the rows of readiness on the
+  committed organizer view: it draws the hexagon of each H3 cell that holds readiness in one
+  of five hard bands (1, 2-3, 4-6, 7-9, 10-16), by the highest class standing there. The map
+  legend names the bands in their colours and reads the cell under the pointer or the clicked
+  cell. A campaign with no organizer's view, and a period the view is not of, are stated as
+  not known and draw nothing (UI-07). The band colours are `READINESS_BANDS` in
+  `observer_theme.rs`. A cell's boundary comes from `H3CellId::boundary_degrees` in the
+  kernel, projected to the atlas's EPSG:5070.
 - **The classes** (ADR342) are the workspace `Workspace::Classes`, for the class hypergraph
   of Wayne County. The command `ClassesCommand::Open` in `src/classes.rs` enters it with
   `Navigate::Show`, and the G key sends that command while the world takes input. No campaign

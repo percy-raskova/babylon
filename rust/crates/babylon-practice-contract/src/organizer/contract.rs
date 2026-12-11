@@ -22,6 +22,7 @@ use super::OrganizerReport;
 use super::OrganizerReviewConfig;
 use super::OrganizerStandingWork;
 use super::OrganizerState;
+use super::OrganizerStrikeFund;
 use super::OrganizerStrikeNotice;
 use super::OrganizerTimeBindingMode;
 use super::OrganizerView;
@@ -1247,9 +1248,18 @@ pub fn organizer_view(
         strike: config.strike.map(|_| OrganizerStrikeNotice {
             call: state.strike_call,
             pay: None,
+            fund: config.dues.map(|dues| OrganizerStrikeFund {
+                dues_share_bps: Some(dues.share_bps),
+                flows: None,
+            }),
         }),
-        meeting: super::organization::notice(config, state)?,
+        meeting: super::organization::notice(config, state, journal)?,
         agitation: super::agitation::notice(config, state)?,
+        agitation_readiness: state
+            .agitation
+            .as_ref()
+            .map_or_else(Vec::new, |book| book.rows().to_vec()),
+        state_nodes_used: super::organization::state_nodes_used(state, journal)?,
         total_observation_count,
         observations,
         total_receipt_count,

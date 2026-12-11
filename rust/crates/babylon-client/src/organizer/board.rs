@@ -244,6 +244,7 @@ fn dossier(root: &mut ChildSpawnerCommands) {
                     ("Relationships", OrganizerInspector::Relationships),
                     ("Practice history", OrganizerInspector::Receipts),
                     (super::events::TITLE, OrganizerInspector::Events),
+                    (super::doctrine::TITLE, OrganizerInspector::Doctrine),
                     ("Personal notes", OrganizerInspector::Notes),
                 ] {
                     ui::button(links, label, OrganizerAction::Inspect(dest));
@@ -409,6 +410,12 @@ fn decision_controls(bar: &mut ChildSpawnerCommands) {
         OrganizerAction::Inspect(OrganizerInspector::Practices),
     );
     bar.commands().entity(details).insert(PaperAction);
+    let report = ui::button(
+        bar,
+        super::closing_report::TITLE,
+        OrganizerAction::Inspect(OrganizerInspector::ClosingReport),
+    );
+    bar.commands().entity(report).insert(PaperAction);
     let review = ui::button(bar, "Review choice", OrganizerAction::Review);
     bar.commands()
         .entity(review)
@@ -513,6 +520,16 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
             panel,
             super::meeting::TITLE,
             OrganizerAction::Inspect(OrganizerInspector::Meeting),
+        );
+        ui::button(
+            panel,
+            super::strike_fund::TITLE,
+            OrganizerAction::Inspect(OrganizerInspector::StrikeFund),
+        );
+        ui::button(
+            panel,
+            super::detention::TITLE,
+            OrganizerAction::Inspect(OrganizerInspector::Detention),
         );
         panel.spawn(ui::row()).with_children(|views| {
             for (label, inspector) in [

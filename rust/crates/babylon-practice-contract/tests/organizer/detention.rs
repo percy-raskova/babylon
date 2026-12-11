@@ -5,9 +5,11 @@
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     ColdContacts, Detention, DetentionAnswer, OrganizationDetentions, OrganizerChoice,
-    OrganizerCommitment, OrganizerConfig, OrganizerDetentionAnswerBasis, OrganizerError,
+    OrganizerColdContactsNotice, OrganizerCommitment, OrganizerConfig,
+    OrganizerDetentionAnswerBasis, OrganizerDetentionNotice, OrganizerError,
     OrganizerMaterialSupport, OrganizerMeetingOrder, OrganizerPeriodJournal, OrganizerRefusal,
-    OrganizerState, ResolvedOrganizerPeriod,
+    OrganizerState, OrganizerStateNodeUse, OrganizerView, ResolvedOrganizerPeriod, TreeNodeId,
+    COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS,
 };
 
 use super::organization;
@@ -321,4 +323,142 @@ fn a_detained_members_ties_stay_cold_in_the_book_for_three_periods_from_the_star
         !plain.contains("cold"),
         "a book with no cold tie does not name the list"
     );
+}
+
+fn view(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    journal: &OrganizerPeriodJournal,
+) -> OrganizerView {
+    practice_contract::organizer_view(config, state, journal, config.controlled_actor_id)
+        .expect("the organizer reads the campaign")
+}
+
+/// The detention of [`held`] as the organizer sees it before the meeting of period 3.
+fn noticed(periods: u64) -> OrganizerDetentionNotice {
+    OrganizerDetentionNotice {
+        member: organization::member_id(202),
+        from_period: 2,
+        periods,
+        release_period: 2 + periods,
+        held: true,
+        meeting_period: 3,
+        support_micros: SUPPORT,
+        answer: None,
+    }
+}
+
+fn detain_used() -> Vec<OrganizerStateNodeUse> {
+    vec![OrganizerStateNodeUse {
+        node: TreeNodeId::new(DETAIN_KNOWN_ORGANIZERS).expect("an authored slug"),
+        first_period: 2,
+    }]
+}
+
+#[test]
+fn the_view_shows_a_detention_its_support_price_and_the_cold_ties_until_the_member_is_free() {
+    let config = organization::config();
+    let (state, mut journal, _) = detained(&config, held(3));
+    let shown = view(&config, &state, &journal);
+    let notice = shown.meeting.as_ref().expect("the campaign keeps a book");
+    assert_eq!(
+        notice.detentions,
+        vec![noticed(3)],
+        "the next meeting may pay support for the member at the price the book wrote"
+    );
+    assert_eq!(
+        notice.cold,
+        vec![OrganizerColdContactsNotice {
+            member: organization::member_id(202),
+            household: organization::household(202),
+            from_period: 2,
+            thaw_period: 2 + COLD_CONTACT_PERIODS,
+        }]
+    );
+    assert_eq!(shown.state_nodes_used, detain_used());
+
+    // Nobody orders support: the meetings of periods 3 and 4 leave the member held.
+    let mut state = state;
+    for period in [3, 4] {
+        state = organization::period_with(
+            &config,
+            &state,
+            &mut journal,
+            None,
+            &organization::resources(&config, period),
+            &[organization::facts(202, 0, 0)],
+            &detentions(&[held(3)], SUPPORT),
+        )
+        .state;
+        let shown = view(&config, &state, &journal);
+        assert_eq!(
+            shown.meeting.expect("the book").detentions,
+            vec![OrganizerDetentionNotice {
+                answer: Some(DetentionAnswer::Absorb),
+                ..noticed(3)
+            }],
+            "the member is still held in period {period}, and the meeting has answered"
+        );
+    }
+    let free = organization::period_with(
+        &config,
+        &state,
+        &mut journal,
+        None,
+        &organization::resources(&config, 5),
+        &[organization::facts(202, 0, organization::ASSIGNED_HOURS)],
+        &detentions(&[], SUPPORT),
+    );
+    let shown = view(&config, &free.state, &journal);
+    let notice = shown.meeting.as_ref().expect("the book");
+    assert!(
+        notice.detentions.is_empty(),
+        "the member is free in period 5"
+    );
+    assert!(notice.cold.is_empty(), "the ties are open again");
+    assert_eq!(
+        shown.state_nodes_used,
+        detain_used(),
+        "City PD has detained a member of ours: the organization keeps knowing the act"
+    );
+}
+
+#[test]
+fn the_view_shows_paid_support_and_the_period_it_frees_the_member() {
+    let config = organization::config();
+    let (state, mut journal, _) = detained(&config, held(3));
+    let order = support_order(&config, &state);
+    let third = organization::period_with(
+        &config,
+        &state,
+        &mut journal,
+        Some(&order),
+        &organization::resources(&config, 3),
+        &[organization::facts(202, 0, 0)],
+        &detentions(&[held(3)], SUPPORT),
+    );
+    assert_eq!(
+        view(&config, &third.state, &journal)
+            .meeting
+            .expect("the book")
+            .detentions,
+        vec![OrganizerDetentionNotice {
+            release_period: 4,
+            answer: Some(DetentionAnswer::PaySupport),
+            ..noticed(3)
+        }],
+        "support frees the member one period early"
+    );
+}
+
+#[test]
+fn a_view_of_a_campaign_with_no_detention_keeps_the_bytes_it_had() {
+    let config = organization::config();
+    let (state, journal) = organization::with_supporter(&config);
+    let shown = view(&config, &state, &journal);
+    assert_eq!(shown.state_nodes_used, vec![]);
+    let bytes = serde_json::to_string(&shown).expect("the view serializes");
+    for name in ["detentions", "cold", "state_nodes_used"] {
+        assert!(!bytes.contains(name), "the view does not name {name}");
+    }
 }

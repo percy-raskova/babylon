@@ -29,8 +29,14 @@ mod presentation;
 mod scene;
 
 mod board;
+mod closing_report;
+mod decision_panel;
+mod detention;
+mod doctrine;
 pub(crate) mod processing_feedback;
+mod reading_entry;
 pub(crate) mod resource_hud;
+mod strike_fund;
 mod workspace;
 pub(crate) use board::Overlay as OrganizerOverlay;
 pub(crate) use ui::SceneRoot as OrganizerSceneRegion;
@@ -124,6 +130,8 @@ pub(crate) mod tests {
         let view = OrganizerView {
             meeting: None,
             agitation: None,
+            agitation_readiness: Vec::new(),
+            state_nodes_used: Vec::new(),
             period: 3,
             actor_id: 90,
             authority_id: [1; 16],

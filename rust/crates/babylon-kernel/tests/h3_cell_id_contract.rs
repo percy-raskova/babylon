@@ -372,3 +372,76 @@ fn distant_cells_and_other_resolutions_are_not_immediate_neighbours() {
     let far = H3CellId::try_from(u64::from(far)).expect("h3o returns a valid cell index");
     assert!(!cell.is_immediate_neighbour(far));
 }
+
+fn shared_vertices(cell: H3CellId, other: H3CellId) -> usize {
+    let theirs = other.boundary_degrees();
+    cell.boundary_degrees()
+        .as_slice()
+        .iter()
+        .filter(|[lat, lng]| {
+            theirs.as_slice().iter().any(|[other_lat, other_lng]| {
+                (lat - other_lat).abs() < 1e-9 && (lng - other_lng).abs() < 1e-9
+            })
+        })
+        .count()
+}
+
+#[test]
+fn a_hexagon_boundary_has_six_vertices_and_shares_an_edge_with_each_neighbour() {
+    let cell = wayne_county_resolution_seven_cell();
+    let boundary = cell.boundary_degrees();
+    assert_eq!(boundary.len(), 6);
+    assert!(!boundary.is_empty());
+    // Wayne County lies between 42 and 42.5 degrees north and 82.9 and 83.6 degrees west.
+    for [lat, lng] in boundary.as_slice() {
+        assert!((42.0..42.6).contains(lat), "latitude {lat}");
+        assert!((-83.7..-82.8).contains(lng), "longitude {lng}");
+    }
+    let neighbours = cell.immediate_neighbours();
+    assert_eq!(neighbours.len(), 6);
+    for neighbour in neighbours.iter() {
+        assert_eq!(
+            shared_vertices(cell, neighbour),
+            2,
+            "{cell} and {neighbour} share one edge"
+        );
+    }
+}
+
+#[test]
+fn a_boundary_matches_the_published_h3_vertices_of_the_documented_cell() {
+    // The cellToBoundary example of the H3 documentation, as latitude and longitude.
+    let cell = H3CellId::from_str("8928308280fffff").expect("the documented cell");
+    let published = [
+        [37.775_197_782_893_386, -122.417_199_718_416_58],
+        [37.776_880_448_402_26, -122.416_128_357_792_64],
+        [37.778_385_004_930_925, -122.417_387_976_176_2],
+        [37.778_206_872_622_38, -122.419_718_954_148_07],
+        [37.776_524_206_993_21, -122.420_790_245_418_77],
+        [37.775_019_673_792_606, -122.419_530_517_966_5],
+    ];
+    let boundary = cell.boundary_degrees();
+    assert_eq!(boundary.len(), published.len());
+    for [lat, lng] in published {
+        assert!(
+            boundary
+                .as_slice()
+                .iter()
+                .any(|[found_lat, found_lng]| (found_lat - lat).abs() < 1e-6
+                    && (found_lng - lng).abs() < 1e-6),
+            "vertex {lat}, {lng} is missing from {:?}",
+            boundary.as_slice()
+        );
+    }
+}
+
+#[test]
+fn a_resolution_zero_pentagon_boundary_has_five_vertices() {
+    let pentagon = H3CellId::try_from(u64::from(
+        CellIndex::base_cells()
+            .find(|cell| cell.is_pentagon())
+            .expect("H3 has twelve pentagons"),
+    ))
+    .expect("a base cell is canonical");
+    assert_eq!(pentagon.boundary_degrees().len(), 5);
+}

@@ -1,0 +1,377 @@
+//! The closing report of a campaign that has run its final period (ADR341 D3, PER-403).
+//!
+//! The report is a reading of its own. It opens once when the campaign completes, and the board
+//! reopens it. It reads only what the workspace already holds: the session and the last
+//! committed organizer snapshot. A value the client does not hold is stated as not known, with
+//! the reason, and is never shown as zero (UI-07).
+use super::ui::{self, DetailControls, OrganizerAction};
+use super::{OrganizerClient, OrganizerInspector};
+use crate::human_numbers;
+use crate::navigation::{Navigation, Workspace};
+use crate::observer::{ObserverSession, SessionPhase};
+use crate::observer_theme as theme;
+use crate::observer_ui::ObserverFontRole;
+use babylon_kernel::clock::CampaignDuration;
+use babylon_persistence::runtime_session::{
+    CountyReviewProjection, OrganizerStrikeNotice, OrganizerView,
+};
+use bevy::prelude::*;
+use std::fmt::Write as _;
+use uuid::Uuid;
+
+/// The title of the reading, and the label of the board's control that reopens it.
+pub(super) const TITLE: &str = "Closing report";
+
+/// The decision question the reading answers (UI-10).
+pub(super) const QUESTION: &str = "What did our work change, and what did it run into?";
+
+/// Whether the campaign has a closing report: an organizer campaign after its final period.
+pub(super) fn has_entry(session: &ObserverSession) -> bool {
+    session.organizer_enabled && session.phase == SessionPhase::Complete
+}
+
+/// Whether the board's control for the report is shown now, or `None` for any other control.
+pub(super) fn control_visible(
+    action: OrganizerAction,
+    session: &ObserverSession,
+    open: OrganizerInspector,
+) -> Option<bool> {
+    (action == OrganizerAction::Inspect(OrganizerInspector::ClosingReport))
+        .then(|| !open.is_reading() && has_entry(session))
+}
+
+/// The masthead: that the campaign is complete, and the period it ended after.
+pub(super) fn masthead(session: &ObserverSession) -> String {
+    session
+        .duration
+        .and_then(CampaignDuration::final_period)
+        .map_or_else(
+            || "Campaign complete".to_owned(),
+            |last| format!("Campaign complete · ended after period {last}"),
+        )
+}
+
+/// The organization's reading of the final period, when the client holds it for this campaign.
+fn final_view<'a>(
+    client: &'a OrganizerClient,
+    session: &ObserverSession,
+) -> Option<&'a OrganizerView> {
+    client.view.as_ref().filter(|view| {
+        client.campaign == Some(*session.campaign.as_uuid()) && view.period == session.durable_tick
+    })
+}
+
+/// The report's title: the organization's name.
+pub(super) fn organization(client: &OrganizerClient, session: &ObserverSession) -> String {
+    final_view(client, session).map_or_else(
+        || "Our organization".to_owned(),
+        |view| view.organization_label.clone(),
+    )
+}
+
+fn counted(count: usize, one: &str, many: &str) -> String {
+    format!(
+        "{} {}",
+        human_numbers::grouped(count as u128),
+        if count == 1 { one } else { many }
+    )
+}
+
+/// The body of the reading.
+pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> String {
+    if session.phase != SessionPhase::Complete {
+        return "The campaign has not ended. The closing report opens after its final period."
+            .into();
+    }
+    let mut text = String::new();
+    match final_view(client, session) {
+        Some(view) => {
+            append_organization(&mut text, view);
+            append_pay_fight(&mut text, client, view);
+            append_state(&mut text, client, view);
+            append_county(&mut text, client.county_review.as_ref());
+        }
+        None => {
+            for section in [
+                "OUR ORGANIZATION",
+                "THE PAY FIGHT",
+                "THE STATE",
+                "THE COUNTY",
+            ] {
+                let _ = write!(
+                    text,
+                    "{section}\nNot known. The organization's reading of the final period is not loaded.\n\n"
+                );
+            }
+        }
+    }
+    append_world(&mut text, session);
+    text
+}
+
+fn append_organization(text: &mut String, view: &OrganizerView) {
+    text.push_str("OUR ORGANIZATION\n");
+    match &view.meeting {
+        Some(notice) => {
+            let _ = writeln!(text, "Members · {}", human_numbers::grouped(u128::from(notice.member_count)));
+        }
+        None => text.push_str(
+            "Members · not known. This campaign keeps no organization book, so the view carries no member count.\n",
+        ),
+    }
+    let in_force = view
+        .agreements
+        .iter()
+        .filter(|agreement| {
+            agreement.valid_from_period <= view.period
+                && view.period <= agreement.valid_through_period
+        })
+        .count();
+    let _ = write!(
+        text,
+        "Agreements · {} made · {in_force} in force at period {}\nContacts · {} · {}\nPractice receipts · {}\nReports · {}\nOrganizer-hours · {} a period\n",
+        human_numbers::grouped(view.agreements.len() as u128),
+        view.period,
+        view.workplace_partner_label,
+        view.neighborhood_partner_label,
+        human_numbers::grouped(u128::from(view.total_receipt_count)),
+        human_numbers::grouped(u128::from(view.total_observation_count)),
+        human_numbers::grouped(u128::from(view.available_hours)),
+    );
+}
+
+fn append_call(text: &mut String, view: &OrganizerView, notice: OrganizerStrikeNotice) {
+    match notice.call {
+        Some(call) => {
+            let _ = writeln!(
+                text,
+                "Strike call · standing since period {} · we asked {} of pay",
+                call.called_period,
+                counted(usize::from(call.asked_steps), "step", "steps")
+            );
+        }
+        None => {
+            let _ = writeln!(
+                text,
+                "Strike call · none stands at {} at period {}.",
+                view.workplace_label, view.period
+            );
+        }
+    }
+    match notice.pay {
+        Some(pay) => {
+            let _ = writeln!(
+                text,
+                "Our members' pay at {} · {} an hour · {} hours in the period",
+                view.workplace_label,
+                human_numbers::currency(i128::from(pay.rate_micros_per_hour)),
+                human_numbers::grouped(u128::from(pay.member_hours))
+            );
+        }
+        None => text.push_str(
+            "Our members' pay · not known. The world did not disclose the rate for this period.\n",
+        ),
+    }
+}
+
+fn append_pay_fight(text: &mut String, client: &OrganizerClient, view: &OrganizerView) {
+    text.push_str("\nTHE PAY FIGHT\n");
+    match view.strike {
+        Some(notice) => append_call(text, view, notice),
+        None => text
+            .push_str("Strike call · none to report. This campaign does not weigh a pay fight.\n"),
+    }
+    match client
+        .collection
+        .as_ref()
+        .filter(|terms| terms.period == view.period && terms.actor_id == view.actor_id)
+    {
+        Some(terms) => {
+            let _ = writeln!(
+                text,
+                "Strike fund · {}",
+                human_numbers::currency(terms.organization_cash_micros)
+            );
+        }
+        None => text.push_str(
+            "Strike fund · not known. The balance comes with the collection terms, and this period carries none.\n",
+        ),
+    }
+    text.push_str(
+        "What the fight won · not known. The view carries the call and not its result.\n",
+    );
+}
+
+fn append_state(text: &mut String, client: &OrganizerClient, view: &OrganizerView) {
+    let _ = write!(
+        text,
+        "\nTHE STATE\nCity PD · {} at {} through period {}\nA check-in is the venue's public log. It does not say that our organizers were there.\nArrests and detentions · not known. The view carries the City PD's public check-ins only.\n",
+        counted(
+            client.city_pd_encounters.len(),
+            "public check-in",
+            "public check-ins"
+        ),
+        view.workplace_label,
+        view.period
+    );
+}
+
+fn append_county(text: &mut String, county: Option<&CountyReviewProjection>) {
+    text.push_str("\nTHE COUNTY\n");
+    let Some(county) = county else {
+        text.push_str(
+            "Not known. This campaign has no county review, so the view carries no county books.\n",
+        );
+        return;
+    };
+    let _ = writeln!(
+        text,
+        "{} · roster of period {}\nCounty cash · {}",
+        county.administration_label,
+        county.roster_period,
+        human_numbers::currency(county.cash_micros)
+    );
+    match county.session_period {
+        Some(held) => {
+            let _ = writeln!(text, "Last session · period {held}");
+        }
+        None => {
+            let _ = writeln!(
+                text,
+                "Last session · none held. The county's first session is in period {}.",
+                county.first_session_period
+            );
+        }
+    }
+    match county.relief_micros {
+        Some(relief) => {
+            let _ = writeln!(
+                text,
+                "Money for relief at the last session · {}",
+                human_numbers::currency(relief)
+            );
+        }
+        None => text
+            .push_str("Money for relief · not known. The view carries no session figure for it.\n"),
+    }
+    match (
+        county.household_units_listed,
+        county.household_units_payable,
+    ) {
+        (Some(listed), Some(payable)) => {
+            let _ = writeln!(
+                text,
+                "Household units at the last session · {} listed · {} the county could pay",
+                human_numbers::grouped(u128::from(listed)),
+                human_numbers::grouped(u128::from(payable))
+            );
+        }
+        _ => text.push_str(
+            "Household units · not known. The view carries no session figure for them.\n",
+        ),
+    }
+    let _ = writeln!(
+        text,
+        "Positions we reached · {} of {} on the roster",
+        human_numbers::grouped(
+            county
+                .positions
+                .iter()
+                .filter(|position| position.contacted)
+                .count() as u128
+        ),
+        human_numbers::grouped(county.positions.len() as u128)
+    );
+}
+
+fn append_world(text: &mut String, session: &ObserverSession) {
+    text.push_str(
+        "\nTHE WORLD\nThe world is saved. Each completed period was saved as it closed.\n",
+    );
+    match session.world_hash.as_deref() {
+        Some(hash) => {
+            let _ = writeln!(text, "World hash · {hash}");
+        }
+        None => {
+            text.push_str("World hash · not known. This observation carries no world hash.\n");
+        }
+    }
+    text.push_str(
+        "\nNo later period runs. Read our practice receipts and reports, or start another campaign from Menu.",
+    );
+}
+
+/// One line of the report's head, in the order the page shows them.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum HeadLine {
+    /// That the campaign is complete, and the period it ended after.
+    Masthead,
+    /// The organization's name.
+    Title,
+    /// The decision question.
+    Question,
+}
+
+/// The report's head: masthead, title and decision question, above the body.
+pub(super) fn spawn_head(body: &mut ChildSpawnerCommands) {
+    body.spawn((
+        ui::column(),
+        DetailControls(OrganizerInspector::ClosingReport),
+    ))
+    .with_children(|head| {
+        head.spawn((ui::text("", 15.0, theme::YELLOW), HeadLine::Masthead));
+        head.spawn((ui::text("", 34.0, theme::PAPER), HeadLine::Title))
+            .insert(ObserverFontRole::Display);
+        head.spawn((ui::text(QUESTION, 19.0, theme::PAPER), HeadLine::Question));
+    });
+}
+
+/// Writes the head's lines from the session and the last reading.
+pub(super) fn paint_head(
+    client: Res<OrganizerClient>,
+    session: Res<ObserverSession>,
+    mut lines: Query<(&HeadLine, &mut Text)>,
+) {
+    if !client.is_changed() && !session.is_changed() {
+        return;
+    }
+    for (line, mut text) in &mut lines {
+        let value = match line {
+            HeadLine::Masthead => masthead(&session),
+            HeadLine::Title => organization(&client, &session),
+            HeadLine::Question => QUESTION.into(),
+        };
+        if text.0 != value {
+            text.0 = value;
+        }
+    }
+}
+
+/// Opens the report once for a campaign that has completed, through the board's own action.
+///
+/// The campaign it opened for is remembered when the reading shows, so a report the player
+/// closes stays closed. A campaign that is not complete clears the memory.
+pub(super) fn open_when_complete(
+    session: Res<ObserverSession>,
+    position: Navigation,
+    mut opened_for: Local<Option<Uuid>>,
+    mut actions: MessageWriter<OrganizerAction>,
+) {
+    if !has_entry(&session) {
+        *opened_for = None;
+        return;
+    }
+    let campaign = *session.campaign.as_uuid();
+    if *opened_for == Some(campaign) {
+        return;
+    }
+    if position.inspector() == OrganizerInspector::ClosingReport {
+        *opened_for = Some(campaign);
+    } else if position.world_live()
+        && !position.touring()
+        && position.workspace() == Some(Workspace::Organizer)
+        && position.inspector() == OrganizerInspector::Closed
+    {
+        actions.write(OrganizerAction::Inspect(OrganizerInspector::ClosingReport));
+    }
+}

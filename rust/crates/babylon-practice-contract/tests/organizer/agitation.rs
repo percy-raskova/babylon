@@ -713,6 +713,26 @@ fn the_view_shows_the_terms_and_the_readiness_at_the_two_hexes() {
         notice.workplace_readiness_after_fade,
         standing - (standing / AGITATION_FADE_DIVISOR).max(1)
     );
+    // The view carries every stock the book holds, for the map: the site and its six neighbours.
+    let shown = view_after(&config, &[agitate(HEXAGON), agitate(HEXAGON)]);
+    assert_eq!(shown.agitation_readiness.len(), 7);
+    assert_eq!(
+        shown
+            .agitation_readiness
+            .iter()
+            .filter(|row| row.cell == HEXAGON)
+            .map(|row| row.units)
+            .collect::<Vec<_>>(),
+        vec![standing]
+    );
+    let none = view_after(&config, &[]);
+    assert_eq!(none.agitation_readiness, vec![]);
+    assert!(
+        !serde_json::to_string(&none)
+            .expect("the view serializes")
+            .contains("agitation_readiness"),
+        "a view with no readiness does not name the list"
+    );
     let notice = view_after(&config, &[agitate(HEXAGON), agitate(there)])
         .agitation
         .expect("the campaign has terms");

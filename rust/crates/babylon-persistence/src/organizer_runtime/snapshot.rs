@@ -146,6 +146,36 @@ fn disclose_strike_pay(
     }
 }
 
+/// Put the fund's cash and the orders on it for the period that opens on the notice of the call (PF3).
+fn disclose_strike_fund(
+    view: &mut OrganizerView,
+    config: &OrganizerConfig,
+    register: &babylon_tick::material_world::MaterialWorldRegister,
+) {
+    let Some(notice) = &mut view.strike else {
+        return;
+    };
+    if let Some(flows) =
+        super::strike_fund::disclosed(config, register.state(), register.pay_fight())
+    {
+        notice.fund.get_or_insert_default().flows = Some(flows);
+    }
+}
+
+/// Put on the view what only the world's register knows: the public venue, the partners' counties, the pay
+/// and the fund behind the call, and the nodes of the State's tree City PD has used on the organization.
+fn disclose_register_facts(
+    view: &mut OrganizerView,
+    config: &OrganizerConfig,
+    register: &babylon_tick::material_world::MaterialWorldRegister,
+) {
+    view.public_workplace_contact = register.public_venue().is_some();
+    disclose_partner_counties(view, config, register.state());
+    disclose_strike_pay(view, config, register.state());
+    disclose_strike_fund(view, config, register);
+    super::state_nodes::disclose(view, config, register);
+}
+
 /// Bind received aid disclosures to the exact authenticated material register.
 pub(crate) fn aid_snapshot_matches(
     catalog: &MaterialCatalog,
@@ -168,9 +198,7 @@ pub(crate) fn aid_snapshot_matches(
         config.controlled_actor_id,
     )
     .map_err(|_| RuntimeSessionErrorCode::OrganizerRefused)?;
-    expected_view.public_workplace_contact = register.public_venue().is_some();
-    disclose_partner_counties(&mut expected_view, config, register.state());
-    disclose_strike_pay(&mut expected_view, config, register.state());
+    disclose_register_facts(&mut expected_view, config, register);
     let encounters_match = encounter_snapshot_matches(register, snapshot)?;
     Ok(encounters_match
         && expected_view == snapshot.view
@@ -219,9 +247,7 @@ pub(crate) fn captured_organizer_snapshot(
         config.controlled_actor_id,
     )
     .map_err(|_| RuntimeSessionErrorCode::OrganizerRefused)?;
-    view.public_workplace_contact = register.public_venue().is_some();
-    disclose_partner_counties(&mut view, config, register.state());
-    disclose_strike_pay(&mut view, config, register.state());
+    disclose_register_facts(&mut view, config, register);
     Ok(OrganizerSnapshot {
         body: OrganizerBodyDisclosure::Unavailable,
         body_scope: OrganizerBodyScope {

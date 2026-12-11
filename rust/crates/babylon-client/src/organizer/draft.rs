@@ -6,8 +6,10 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use babylon_persistence::runtime_session::{
-    AgendaItemId, MeetingChoice, OrganizerAllocation, OrganizerChoice, OrganizerSnapshot,
+    AgendaItemId, MeetingChoice, OrganizationMemberId, OrganizerAllocation, OrganizerChoice,
+    OrganizerSnapshot,
 };
+use babylon_practice_contract::DetentionAnswer;
 use serde_json::json;
 
 use super::editor::NoteEditor;
@@ -31,6 +33,10 @@ pub(super) struct OrganizerDraft {
     /// does when the period resolves. An item's name holds for one meeting, so the answers stay
     /// in this window and the personal draft file does not keep them.
     pub meeting_struggle: BTreeSet<AgendaItemId>,
+    /// The detained members the organizer answered with paid support. Every other detention is
+    /// absorbed, as it is when the period resolves. Like the struggled items, the answers stay
+    /// in this window and the personal draft file does not keep them.
+    pub meeting_support: BTreeSet<OrganizationMemberId>,
 }
 
 impl OrganizerDraft {
@@ -68,6 +74,7 @@ impl OrganizerDraft {
             references: Vec::new(),
             selected_reference: None,
             meeting_struggle: BTreeSet::new(),
+            meeting_support: BTreeSet::new(),
         }
     }
 
@@ -80,6 +87,31 @@ impl OrganizerDraft {
             MeetingChoice::LetSlide => {
                 self.meeting_struggle.remove(&item);
             }
+        }
+    }
+
+    /// Records the organizer's answer to one member's detention.
+    pub(super) fn answer_detention(
+        &mut self,
+        member: OrganizationMemberId,
+        answer: DetentionAnswer,
+    ) {
+        match answer {
+            DetentionAnswer::PaySupport => {
+                self.meeting_support.insert(member);
+            }
+            DetentionAnswer::Absorb => {
+                self.meeting_support.remove(&member);
+            }
+        }
+    }
+
+    /// The answer the draft holds for one member's detention: absorb until the organizer answers.
+    pub(super) fn detention_answer(&self, member: OrganizationMemberId) -> DetentionAnswer {
+        if self.meeting_support.contains(&member) {
+            DetentionAnswer::PaySupport
+        } else {
+            DetentionAnswer::Absorb
         }
     }
 
@@ -187,6 +219,7 @@ fn read_at(
         references,
         selected_reference,
         meeting_struggle: BTreeSet::new(),
+        meeting_support: BTreeSet::new(),
     })
 }
 

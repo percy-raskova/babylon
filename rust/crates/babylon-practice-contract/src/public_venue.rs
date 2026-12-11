@@ -2,7 +2,7 @@
 //!
 //! These wire contracts validate identity and syntax, not whether an occurrence
 //! happened. The tick host must authenticate occurrence-specific material proof.
-use babylon_kernel::content_digest;
+use babylon_kernel::{content_digest, H3CellId};
 use serde::{Deserialize, Serialize};
 use std::fmt::{Display, Formatter, Result as FmtResult};
 
@@ -150,6 +150,13 @@ pub enum PublicVenueRecordKind {
     },
     /// Public check-in publication for an independently authenticated paid visit.
     PaidVisit { visit_core_id: [u8; 32] },
+    /// An act of agitation the organizer held in public at the hex `site`, an H3 cell index.
+    /// Agitation addresses a class in the open, so the record names the organizer's receipt
+    /// and the hex and nothing else.
+    AgitationHeld {
+        organizer_receipt_id: [u8; 32],
+        site: u64,
+    },
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -227,6 +234,15 @@ impl PublicVenueRecord {
             }
             PublicVenueRecordKind::PaidVisit { visit_core_id }
                 if self.period > 0 && *visit_core_id != [0; 32] =>
+            {
+                Ok(())
+            }
+            PublicVenueRecordKind::AgitationHeld {
+                organizer_receipt_id,
+                site,
+            } if self.period > 0
+                && *organizer_receipt_id != [0; 32]
+                && H3CellId::try_from(*site).is_ok() =>
             {
                 Ok(())
             }

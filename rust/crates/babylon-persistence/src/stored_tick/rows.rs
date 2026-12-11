@@ -197,6 +197,7 @@ impl CapturedGraphState {
                 node_currency: decode_graph_node_currency(self.node_currency)?,
                 hyperedge_f64: decode_graph_hyperedge_f64(self.hyperedge_f64)?,
                 membership_f64: decode_graph_membership_f64(self.membership_f64)?,
+                membership_currency: Vec::new(),
             },
         )
         .map_err(|_| RustPersistenceRuntimeError::ReplaySource)

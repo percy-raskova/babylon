@@ -114,6 +114,12 @@
 //!   under version 5. The member id sits beside the hyperedge id rather than
 //!   inside section `0x04`: changing `0x04` would invalidate every stored hash.
 //!
+//! - **Version 6** (the Director's ruling of 2026-12-11, membership Currency attributes):
+//!   section `0x09` — `(hyperedge-id, member-id, qname, i128 micro-units)` rows, sorted by
+//!   that key — exists, and is **elided when empty**. Every version-5 state encodes
+//!   byte-identically under version 6. A membership's `currency`-declared field never
+//!   appears in section `0x08`: a binary64 cannot hold every amount.
+//!
 //! **Section tags are not decoration.** Without them a graph with one node
 //! and no edges could serialize identically to one with no nodes and one
 //! edge under some count arrangement; the tag makes each section's identity
@@ -154,6 +160,7 @@ const TAG_EDGE_ATTRIBUTES: u8 = 0x05;
 const TAG_CURRENCY_ATTRIBUTES: u8 = 0x06;
 const TAG_HYPEREDGE_ATTRIBUTES: u8 = 0x07;
 const TAG_MEMBERSHIP_ATTRIBUTES: u8 = 0x08;
+const TAG_MEMBERSHIP_CURRENCY_ATTRIBUTES: u8 = 0x09;
 
 /// The section tags are the whole basis for `TAG_NODES`/`TAG_EDGES`/… being
 /// distinguishable on the wire (module doc, "Section tags are not
@@ -173,6 +180,7 @@ fn tag_constants_are_pairwise_distinct() {
         TAG_CURRENCY_ATTRIBUTES,
         TAG_HYPEREDGE_ATTRIBUTES,
         TAG_MEMBERSHIP_ATTRIBUTES,
+        TAG_MEMBERSHIP_CURRENCY_ATTRIBUTES,
     ];
     let mut seen = HashSet::new();
     for tag in tags {
@@ -183,7 +191,9 @@ fn tag_constants_are_pairwise_distinct() {
     }
 }
 
-/// The canonical-layout version (module doc, "Layout versions"). **5** = version 4's
+/// The canonical-layout version (module doc, "Layout versions"). **6** = version 5's
+/// eight sections plus section `0x09` (membership Currency attributes), **elided when
+/// empty**; every version-5 state hashes identically under version 6. **5** = version 4's
 /// seven sections plus section `0x08` (membership attributes, Amendment AG
 /// clause (i), #653), **elided when empty**; every version-4 state hashes
 /// identically under version 5. **4** =
@@ -197,7 +207,7 @@ fn tag_constants_are_pairwise_distinct() {
 /// payload. Bumping it is a contract event — the module doc's "Layout
 /// versions" section says what each version means and what may never be
 /// one.
-pub const CANONICAL_LAYOUT_VERSION: u32 = 5;
+pub const CANONICAL_LAYOUT_VERSION: u32 = 6;
 
 /// Accumulates the canonical encoding described in the module docs.
 ///
@@ -438,6 +448,28 @@ impl StateEncoder {
         Ok(())
     }
 
+    /// Section `0x09` (layout version 6): one row per written membership Currency field,
+    /// `u64 hyperedge ‖ u64 member ‖ str qname ‖ i128 micro-units`. `rows` must already be
+    /// sorted ascending by `(hyperedge, member, qname)`. **The elision decision is the
+    /// CALLER's**, as for `0x05`-`0x08`.
+    ///
+    /// # Errors
+    /// Returns [`GraphError`] if a count or string length overflows its prefix.
+    pub fn write_membership_currency_attributes(
+        &mut self,
+        rows: &[(HyperedgeId, NodeId, String, Currency)],
+    ) -> Result<(), GraphError> {
+        self.push_count(TAG_MEMBERSHIP_CURRENCY_ATTRIBUTES, rows.len())?;
+        for (id, member, qname, value) in rows {
+            self.bytes.extend_from_slice(&id.0.to_be_bytes());
+            self.bytes.extend_from_slice(&member.0.to_be_bytes());
+            self.push_str(qname)?;
+            self.bytes
+                .extend_from_slice(&value.micro_units().to_be_bytes());
+        }
+        Ok(())
+    }
+
     /// The canonical bytes, for a differential when two hashes disagree.
     ///
     /// A bare hash says only *that* two states differ; the bytes say where.
@@ -519,6 +551,11 @@ pub trait CanonicalState {
     /// version 5). **REQUIRED, never defaulted**, by the same argument as the
     /// listings above.
     fn all_membership_attributes(&self) -> Vec<(HyperedgeId, NodeId, String, f64)>;
+    /// Every membership Currency row as `(hyperedge, member, qname, value)`, in any order
+    /// (section `0x09`, layout version 6). **REQUIRED, never defaulted**, by the same
+    /// argument as the listings above. A field never reports here and in
+    /// [`Self::all_membership_attributes`].
+    fn all_membership_currency_attributes(&self) -> Vec<(HyperedgeId, NodeId, String, Currency)>;
 
     /// The canonical encoding (module docs) — the ONLY place the sort and
     /// the `write_*` calls happen, for every store that ever implements
@@ -612,6 +649,18 @@ pub trait CanonicalState {
             encoder.write_membership_attributes(&membership_attributes)?;
         }
 
+        let mut membership_currency = self.all_membership_currency_attributes();
+        membership_currency.sort_unstable_by(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.cmp(&b.1))
+                .then_with(|| a.2.cmp(&b.2))
+        });
+        // Section 0x09 (layout version 6): elided when empty, so a world with no membership
+        // amount keeps every byte it had.
+        if !membership_currency.is_empty() {
+            encoder.write_membership_currency_attributes(&membership_currency)?;
+        }
+
         Ok(encoder)
     }
 
@@ -644,6 +693,7 @@ mod tests {
         currency_attributes: Vec<(NodeId, String, Currency)>,
         hyperedge_attributes: Vec<(HyperedgeId, String, f64)>,
         membership_attributes: Vec<(HyperedgeId, NodeId, String, f64)>,
+        membership_currency_attributes: Vec<(HyperedgeId, NodeId, String, Currency)>,
     }
 
     impl CanonicalState for Facts {
@@ -671,6 +721,11 @@ mod tests {
         fn all_membership_attributes(&self) -> Vec<(HyperedgeId, NodeId, String, f64)> {
             self.membership_attributes.clone()
         }
+        fn all_membership_currency_attributes(
+            &self,
+        ) -> Vec<(HyperedgeId, NodeId, String, Currency)> {
+            self.membership_currency_attributes.clone()
+        }
     }
 
     /// The provided `encode_state` reproduces the exact pinned byte array
@@ -693,6 +748,7 @@ mod tests {
             currency_attributes: vec![],
             hyperedge_attributes: Vec::new(),
             membership_attributes: Vec::new(),
+            membership_currency_attributes: Vec::new(),
         };
 
         // STYLE-EXCEPTION(EXC-05): manual byte-table alignment
@@ -819,6 +875,7 @@ mod tests {
             ],
             hyperedge_attributes: Vec::new(),
             membership_attributes: Vec::new(),
+            membership_currency_attributes: Vec::new(),
         };
 
         let scrambled = Facts {
@@ -875,6 +932,7 @@ mod tests {
             ],
             hyperedge_attributes: Vec::new(),
             membership_attributes: Vec::new(),
+            membership_currency_attributes: Vec::new(),
         };
 
         assert_eq!(
@@ -1161,6 +1219,7 @@ mod tests {
             currency_attributes: vec![],
             hyperedge_attributes: Vec::new(),
             membership_attributes: Vec::new(),
+            membership_currency_attributes: Vec::new(),
         };
         let mut manual = StateEncoder::new();
         manual
@@ -1200,6 +1259,7 @@ mod tests {
             currency_attributes: vec![],
             hyperedge_attributes: Vec::new(),
             membership_attributes: Vec::new(),
+            membership_currency_attributes: Vec::new(),
         };
         let with_attribute = Facts {
             edge_attributes: vec![("E".to_owned(), NodeId(1), NodeId(2), "t".to_owned(), 0.25)],
@@ -1212,6 +1272,7 @@ mod tests {
                 currency_attributes: vec![],
                 hyperedge_attributes: Vec::new(),
                 membership_attributes: Vec::new(),
+                membership_currency_attributes: Vec::new(),
             }
         };
 
@@ -1259,6 +1320,7 @@ mod tests {
             currency_attributes: vec![],
             hyperedge_attributes: Vec::new(),
             membership_attributes: Vec::new(),
+            membership_currency_attributes: Vec::new(),
         };
         let mut manual = StateEncoder::new();
         manual
@@ -1302,6 +1364,7 @@ mod tests {
             currency_attributes: vec![],
             hyperedge_attributes: Vec::new(),
             membership_attributes: Vec::new(),
+            membership_currency_attributes: Vec::new(),
         };
         let with_attribute = Facts {
             currency_attributes: vec![(NodeId(1), "m".to_owned(), Currency::from_micro_units(1))],
@@ -1314,6 +1377,7 @@ mod tests {
                 currency_attributes: vec![],
                 hyperedge_attributes: Vec::new(),
                 membership_attributes: Vec::new(),
+                membership_currency_attributes: Vec::new(),
             }
         };
 
@@ -1364,6 +1428,7 @@ mod tests {
             currency_attributes: vec![(NodeId(1), "m".to_owned(), Currency::from_micro_units(1))],
             hyperedge_attributes: Vec::new(),
             membership_attributes: Vec::new(),
+            membership_currency_attributes: Vec::new(),
         };
         let mut manual = StateEncoder::new();
         manual
@@ -1414,6 +1479,7 @@ mod tests {
             currency_attributes: vec![],
             hyperedge_attributes: Vec::new(),
             membership_attributes: Vec::new(),
+            membership_currency_attributes: Vec::new(),
         };
         let with_attribute = Facts {
             hyperedge_attributes: vec![(HyperedgeId(7), "community/heat".to_owned(), 0.5)],
@@ -1426,6 +1492,7 @@ mod tests {
                 currency_attributes: vec![],
                 hyperedge_attributes: Vec::new(),
                 membership_attributes: Vec::new(),
+                membership_currency_attributes: Vec::new(),
             }
         };
 
@@ -1478,6 +1545,7 @@ mod tests {
                 (HyperedgeId(3), "community/zeta".to_owned(), 0.75),
             ],
             membership_attributes: Vec::new(),
+            membership_currency_attributes: Vec::new(),
         };
         let reversed = Facts {
             hyperedge_attributes: vec![
@@ -1485,6 +1553,7 @@ mod tests {
                 (HyperedgeId(7), "community/heat".to_owned(), 0.5),
             ],
             membership_attributes: Vec::new(),
+            membership_currency_attributes: Vec::new(),
             ..Facts {
                 nodes: base.nodes.clone(),
                 attributes: vec![],
@@ -1494,6 +1563,7 @@ mod tests {
                 currency_attributes: vec![],
                 hyperedge_attributes: Vec::new(),
                 membership_attributes: Vec::new(),
+                membership_currency_attributes: Vec::new(),
             }
         };
         assert_eq!(
@@ -1549,6 +1619,7 @@ mod tests {
             currency_attributes: Vec::new(),
             hyperedge_attributes: Vec::new(),
             membership_attributes: rows,
+            membership_currency_attributes: Vec::new(),
         }
     }
 
@@ -1700,6 +1771,90 @@ mod tests {
         check(HypergraphStore::new());
     }
 
+    fn membership_currency_facts(rows: Vec<(HyperedgeId, NodeId, String, Currency)>) -> Facts {
+        Facts {
+            membership_currency_attributes: rows,
+            ..membership_facts(Vec::new())
+        }
+    }
+
+    /// An empty membership Currency listing contributes zero bytes.
+    #[test]
+    fn an_empty_membership_currency_listing_writes_no_ninth_section_bytes() {
+        let with_f64 = membership_facts(vec![(HyperedgeId(7), NodeId(1), "n/h".to_owned(), 0.5)]);
+        let encoded = with_f64
+            .encode_state()
+            .expect("the graph encodes its canonical state");
+        let mut tail = StateEncoder::new();
+        tail.write_membership_attributes(&[(HyperedgeId(7), NodeId(1), "n/h".to_owned(), 0.5)])
+            .expect("the fixture row is finite");
+        assert!(
+            encoded.as_bytes().ends_with(tail.as_bytes()),
+            "the eighth section is the last byte of a state with no membership amount"
+        );
+    }
+
+    /// One row, hand-written: tag, count, the two ids, the qname, the i128 micro-units.
+    #[test]
+    fn the_ninth_section_is_pinned_byte_for_byte() {
+        let mut encoder = StateEncoder::new();
+        encoder
+            .write_membership_currency_attributes(&[(
+                HyperedgeId(1),
+                NodeId(2),
+                "w/w".to_owned(),
+                Currency::from_micro_units(319_502_463_680_743_201),
+            )])
+            .expect("the fixture row encodes");
+        // STYLE-EXCEPTION(EXC-05): manual byte-table alignment
+        #[rustfmt::skip]
+        let expected: &[u8] = &[
+            0x09,
+            0x00, 0x00, 0x00, 0x01,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,
+            0x00, 0x00, 0x00, 0x03, b'w', b'/', b'w',
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x04, 0x6f, 0x19, 0xcc, 0x44, 0x8d, 0x87, 0x21,
+        ];
+        assert_eq!(encoder.as_bytes(), expected);
+    }
+
+    /// One amount moves the hash, the ninth section trails the others, and the sort key is
+    /// (hyperedge, member, qname) whatever the listing order.
+    #[test]
+    fn a_membership_amount_moves_the_hash_trails_the_sections_and_sorts() {
+        let amount = |micro| Currency::from_micro_units(micro);
+        let bare = membership_currency_facts(Vec::new());
+        let sorted = vec![
+            (HyperedgeId(1), NodeId(2), "w/a".to_owned(), amount(1)),
+            (HyperedgeId(1), NodeId(2), "w/b".to_owned(), amount(2)),
+            (HyperedgeId(1), NodeId(3), "w/a".to_owned(), amount(3)),
+            (HyperedgeId(2), NodeId(1), "w/a".to_owned(), amount(4)),
+        ];
+        let scrambled = vec![
+            sorted[3].clone(),
+            sorted[1].clone(),
+            sorted[2].clone(),
+            sorted[0].clone(),
+        ];
+        let mut manual = StateEncoder::new();
+        manual
+            .write_membership_currency_attributes(&sorted)
+            .expect("the fixture rows encode");
+        let bare_encoding = bare
+            .encode_state()
+            .expect("the graph encodes its canonical state");
+        let encoded = membership_currency_facts(scrambled)
+            .encode_state()
+            .expect("the graph encodes its canonical state");
+        let prefix = bare_encoding.as_bytes();
+        assert_eq!(&encoded.as_bytes()[..prefix.len()], prefix);
+        assert_eq!(&encoded.as_bytes()[prefix.len()..], manual.as_bytes());
+        assert_eq!(encoded.as_bytes()[prefix.len()], 0x09);
+        assert_ne!(encoded.finish(), bare_encoding.finish());
+    }
+
     /// The layout version constant is the minted versioning convention
     /// (ADR198 R2: the elision rule is "documented and versioned" — there
     /// was no version anchor before T3, so T3 minted one). Pinning the
@@ -1709,9 +1864,9 @@ mod tests {
     fn the_canonical_layout_version_is_pinned() {
         assert_eq!(
             super::CANONICAL_LAYOUT_VERSION,
-            5,
-            "layout version 5 = version 4 (sections 0x01-0x07) + section 0x08 (membership \
-             attributes, elided when empty, Amendment AG clause (i), #653) — \
+            6,
+            "layout version 6 = version 5 (sections 0x01-0x08) + section 0x09 (membership \
+             Currency attributes, elided when empty) — \
              bumping this is a contract event, see the module doc's 'Layout versions'"
         );
     }

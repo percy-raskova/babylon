@@ -621,6 +621,9 @@ impl CanonicalState for GeneratedState {
     fn all_membership_attributes(&self) -> Vec<(HyperedgeId, NodeId, String, f64)> {
         Vec::new()
     }
+    fn all_membership_currency_attributes(&self) -> Vec<(HyperedgeId, NodeId, String, Currency)> {
+        Vec::new()
+    }
 }
 
 fn one_node_resolver(name: &str) -> StableElementResolver {
@@ -1170,6 +1173,7 @@ fn stable_graph_hyperedge_rows(recipe: &Value) -> Result<(), StableIdentityError
             node_currency: vec![],
             hyperedge_f64: vec![],
             membership_f64: Vec::new(),
+            membership_currency: Vec::new(),
             hyperedges: (0..count)
                 .map(|index| {
                     (

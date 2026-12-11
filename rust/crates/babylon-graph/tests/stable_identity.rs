@@ -491,6 +491,7 @@ struct StateFacts {
     node_currency: Vec<(NodeId, String, Currency)>,
     hyperedge_f64: Vec<(HyperedgeId, String, f64)>,
     membership_f64: Vec<(HyperedgeId, NodeId, String, f64)>,
+    membership_currency: Vec<(HyperedgeId, NodeId, String, Currency)>,
 }
 
 impl StateFacts {
@@ -504,6 +505,7 @@ impl StateFacts {
             node_currency: graph.all_currency_attributes(),
             hyperedge_f64: graph.all_hyperedge_attributes(),
             membership_f64: graph.all_membership_attributes(),
+            membership_currency: graph.all_membership_currency_attributes(),
         }
     }
 }
@@ -532,6 +534,9 @@ impl CanonicalState for StateFacts {
     }
     fn all_membership_attributes(&self) -> Vec<(HyperedgeId, NodeId, String, f64)> {
         self.membership_f64.clone()
+    }
+    fn all_membership_currency_attributes(&self) -> Vec<(HyperedgeId, NodeId, String, Currency)> {
+        self.membership_currency.clone()
     }
 }
 
@@ -1028,6 +1033,99 @@ fn membership_values_round_trip_through_stable_bytes_and_restore() {
     );
     let (_, again) = membership_state(&target);
     assert_eq!(again.canonical_bytes(), state.canonical_bytes());
+}
+
+#[test]
+fn membership_amounts_round_trip_through_stable_bytes_and_restore_and_clear() {
+    let mut source = membership_store(true);
+    let named = |value: &StateFixture<HypergraphStore>, nation: &str, group: &str| {
+        let id = *value
+            .hyperedge_names
+            .iter()
+            .find(|(_, name)| name.as_str() == nation)
+            .expect("the fixture names the nation")
+            .0;
+        let node = *value
+            .node_names
+            .iter()
+            .find(|(_, name)| name.as_str() == group)
+            .expect("the fixture names the group")
+            .0;
+        (id, node)
+    };
+    // An odd amount over 2^53 micro-units, and one on a membership with no binary64 value.
+    let wages = Currency::from_micro_units(319_502_463_680_743_201);
+    for (nation, group, amount) in [
+        ("nation-1", "group-a", wages),
+        ("nation-2", "group-b", Currency::from_micro_units(9)),
+    ] {
+        let (hyperedge, member) = named(&source, nation, group);
+        source
+            .graph
+            .update_membership_currency(hyperedge, member, "nation/wages", amount)
+            .expect("the fixture membership carries the authored amount");
+    }
+    let (_, state) = membership_state(&source);
+    assert_eq!(state.rows().membership_f64().len(), 3);
+    assert_eq!(
+        state.rows().membership_currency(),
+        [
+            (
+                "nation-1".to_owned(),
+                "group-a".to_owned(),
+                "nation/wages".to_owned(),
+                319_502_463_680_743_201
+            ),
+            (
+                "nation-2".to_owned(),
+                "group-b".to_owned(),
+                "nation/wages".to_owned(),
+                9
+            ),
+        ]
+    );
+    let tail = [
+        &str32("nation-2")[..],
+        &str32("group-b"),
+        &str32("nation/wages"),
+        &9_i128.to_be_bytes(),
+    ]
+    .concat();
+    assert!(state.canonical_bytes().ends_with(&tail));
+    let decoded =
+        StableGraphState::decode(state.canonical_bytes()).expect("the encoded state decodes");
+    assert_eq!(decoded, state);
+
+    let mut target = membership_store(false);
+    let (resolver, bare) = membership_state(&target);
+    target
+        .graph
+        .restore_stable_state(&resolver, &decoded)
+        .expect("the same topology accepts the checkpoint");
+    assert_eq!(
+        target
+            .graph
+            .state_hash()
+            .expect("the restored store hashes"),
+        source.graph.state_hash().expect("the source store hashes"),
+    );
+    let (hyperedge, member) = named(&target, "nation-1", "group-a");
+    assert_eq!(
+        target
+            .graph
+            .membership_attribute_currency(hyperedge, member, "nation/wages"),
+        Ok(wages)
+    );
+    let (_, again) = membership_state(&target);
+    assert_eq!(again.canonical_bytes(), state.canonical_bytes());
+
+    // A restore from a source with no amount leaves none in the live store.
+    target
+        .graph
+        .restore_stable_state(&resolver, &bare)
+        .expect("the same topology accepts the checkpoint");
+    assert_eq!(target.graph.all_membership_currency_attributes().len(), 0);
+    assert_eq!(target.graph.all_membership_attributes().len(), 0);
 }
 
 #[test]

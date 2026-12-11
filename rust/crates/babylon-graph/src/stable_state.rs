@@ -45,6 +45,9 @@ pub type StableGraphHyperedgeF64Row = (String, String, u64);
 /// One stable graph binary64 membership-value row:
 /// `(hyperedge local name, member local name, qname, bits)`.
 pub type StableMembershipF64Row = (String, String, String, u64);
+/// One stable graph Currency membership-value row:
+/// `(hyperedge local name, member local name, qname, micro-units)`.
+pub type StableMembershipCurrencyRow = (String, String, String, i128);
 
 struct Listings {
     nodes: Vec<(NodeId, String)>,
@@ -55,6 +58,7 @@ struct Listings {
     node_currency: Vec<(NodeId, String, Currency)>,
     hyperedge_f64: Vec<(HyperedgeId, String, f64)>,
     membership_f64: Vec<(HyperedgeId, NodeId, String, f64)>,
+    membership_currency: Vec<(HyperedgeId, NodeId, String, Currency)>,
 }
 
 /// Typed stable graph rows in the same canonical order as the identity bytes.
@@ -68,6 +72,7 @@ pub struct StableGraphStateRows {
     node_currency: Vec<StableGraphNodeCurrencyRow>,
     hyperedge_f64: Vec<StableGraphHyperedgeF64Row>,
     membership_f64: Vec<StableMembershipF64Row>,
+    membership_currency: Vec<StableMembershipCurrencyRow>,
 }
 
 /// Owned stable graph rows loaded from an external typed store.
@@ -93,6 +98,9 @@ pub struct StableGraphStateRowsInput {
     /// Stable binary64 membership-value rows, written as section 0x09 only
     /// when there is at least one.
     pub membership_f64: Vec<StableMembershipF64Row>,
+    /// Stable Currency membership-value rows, written as section 0x0A only
+    /// when there is at least one.
+    pub membership_currency: Vec<StableMembershipCurrencyRow>,
 }
 
 impl StableGraphStateRows {
@@ -142,6 +150,12 @@ impl StableGraphStateRows {
     #[must_use]
     pub fn membership_f64(&self) -> &[StableMembershipF64Row] {
         &self.membership_f64
+    }
+
+    /// Borrow stable Currency membership-value rows in canonical order.
+    #[must_use]
+    pub fn membership_currency(&self) -> &[StableMembershipCurrencyRow] {
+        &self.membership_currency
     }
 }
 
@@ -249,6 +263,7 @@ pub fn compose_stable_graph_state_from_rows(
         node_currency: input.node_currency,
         hyperedge_f64: input.hyperedge_f64,
         membership_f64: input.membership_f64,
+        membership_currency: input.membership_currency,
     };
     validate_loaded_rows(&mut rows)?;
     let capacity = stable_state_capacity(scenario, &rows)?;
@@ -379,6 +394,7 @@ fn decode_state_rows(
         },
     )?;
     let membership_f64 = decode_membership_f64(cursor)?;
+    let membership_currency = decode_membership_currency(cursor)?;
     Ok(StableGraphStateRowsInput {
         nodes,
         node_f64,
@@ -388,6 +404,7 @@ fn decode_state_rows(
         node_currency,
         hyperedge_f64,
         membership_f64,
+        membership_currency,
     })
 }
 
@@ -397,7 +414,8 @@ fn decode_membership_f64(
     cursor: &mut GraphStateCursor<'_>,
 ) -> Result<Vec<StableMembershipF64Row>, StableIdentityError> {
     match cursor.bytes.get(cursor.position) {
-        None => return Ok(Vec::new()),
+        // Section 0x0A can follow section 0x08 directly: each is left out when empty.
+        None | Some(0x0a) => return Ok(Vec::new()),
         Some(0x09) => {}
         Some(_) => return Err(canonical_refusal("stable graph trailing bytes")),
     }
@@ -416,6 +434,36 @@ fn decode_membership_f64(
     )?;
     if rows.is_empty() {
         return Err(canonical_refusal("stable graph empty membership section"));
+    }
+    Ok(rows)
+}
+
+/// Section 0x0A exists only when it has rows, as section 0x09 does.
+fn decode_membership_currency(
+    cursor: &mut GraphStateCursor<'_>,
+) -> Result<Vec<StableMembershipCurrencyRow>, StableIdentityError> {
+    match cursor.bytes.get(cursor.position) {
+        None => return Ok(Vec::new()),
+        Some(0x0a) => {}
+        Some(_) => return Err(canonical_refusal("stable graph trailing bytes")),
+    }
+    let rows = cursor.section(
+        "membership Currency attributes",
+        0x0a,
+        MAX_STABLE_GRAPH_ATTRIBUTES,
+        |cursor| {
+            Ok((
+                cursor.string("stable hyperedge name")?,
+                cursor.string("stable hyperedge member")?,
+                cursor.string("stable membership Currency attribute")?,
+                cursor.i128()?,
+            ))
+        },
+    )?;
+    if rows.is_empty() {
+        return Err(canonical_refusal(
+            "stable graph empty membership Currency section",
+        ));
     }
     Ok(rows)
 }
@@ -564,6 +612,11 @@ fn validate_loaded_rows(rows: &mut StableGraphStateRows) -> Result<(), StableIde
         rows.membership_f64.len(),
         MAX_STABLE_GRAPH_ATTRIBUTES,
     )?;
+    validate_section(
+        "membership Currency attributes",
+        rows.membership_currency.len(),
+        MAX_STABLE_GRAPH_ATTRIBUTES,
+    )?;
     let mut fact_units = [
         rows.nodes.len(),
         rows.node_f64.len(),
@@ -573,6 +626,7 @@ fn validate_loaded_rows(rows: &mut StableGraphStateRows) -> Result<(), StableIde
         rows.node_currency.len(),
         rows.hyperedge_f64.len(),
         rows.membership_f64.len(),
+        rows.membership_currency.len(),
     ]
     .into_iter()
     .try_fold(0_usize, |total, count| {
@@ -612,6 +666,9 @@ fn validate_loaded_rows(rows: &mut StableGraphStateRows) -> Result<(), StableIde
         crate::stable_element::validate_qname("membership attribute qname", qname)?;
         *bits = finite_bits(f64::from_bits(*bits), "membership f64 attributes")?;
     }
+    for (_, _, qname, _) in &rows.membership_currency {
+        crate::stable_element::validate_qname("membership Currency attribute qname", qname)?;
+    }
     for (_, _, members) in &mut rows.hyperedges {
         members.sort_unstable();
         ensure_unique("hyperedge members", members, |left, right| left == right)?;
@@ -629,6 +686,7 @@ fn collect_listings<G: CanonicalState>(graph: &G) -> Listings {
         node_currency: graph.all_currency_attributes(),
         hyperedge_f64: graph.all_hyperedge_attributes(),
         membership_f64: graph.all_membership_attributes(),
+        membership_currency: graph.all_membership_currency_attributes(),
     }
 }
 
@@ -665,6 +723,11 @@ fn validate_listing_bounds(value: &Listings) -> Result<(), StableIdentityError> 
         value.membership_f64.len(),
         MAX_STABLE_GRAPH_ATTRIBUTES,
     )?;
+    validate_section(
+        "membership Currency attributes",
+        value.membership_currency.len(),
+        MAX_STABLE_GRAPH_ATTRIBUTES,
+    )?;
     let mut fact_units = listing_row_count(value)?;
     for (_, _, members) in value.hyperedges.iter().take(MAX_STABLE_GRAPH_ELEMENTS + 1) {
         validate_section(
@@ -697,6 +760,7 @@ fn listing_row_count(value: &Listings) -> Result<usize, StableIdentityError> {
         value.node_currency.len(),
         value.hyperedge_f64.len(),
         value.membership_f64.len(),
+        value.membership_currency.len(),
     ];
     let mut total = 0usize;
     for count in counts {
@@ -746,6 +810,7 @@ fn resolve_rows(
         node_currency: resolve_node_currency(&value.node_currency, resolver)?,
         hyperedge_f64: resolve_hyperedge_f64(&value.hyperedge_f64, resolver)?,
         membership_f64: resolve_membership_f64(&value.membership_f64, resolver)?,
+        membership_currency: resolve_membership_currency(&value.membership_currency, resolver)?,
     };
     sort_and_validate(&mut rows)?;
     Ok(rows)
@@ -918,6 +983,27 @@ fn resolve_membership_f64(
     Ok(rows)
 }
 
+fn resolve_membership_currency(
+    source: &[(HyperedgeId, NodeId, String, Currency)],
+    resolver: &StableElementResolver,
+) -> Result<Vec<StableMembershipCurrencyRow>, StableIdentityError> {
+    let mut rows = reserve_rows("stable graph membership Currency attributes", source.len())?;
+    for (hyperedge, member, qname, value) in source.iter().take(MAX_STABLE_GRAPH_ATTRIBUTES + 1) {
+        crate::stable_element::validate_qname("membership Currency attribute qname", qname)?;
+        let StableElementKey::Hyperedge { local_name, .. } = resolver.hyperedge_key(*hyperedge)?
+        else {
+            return Err(StableIdentityError::ElementNotSealed);
+        };
+        rows.push((
+            local_name.clone(),
+            resolver.node_local_name(*member)?.to_owned(),
+            qname.clone(),
+            value.micro_units(),
+        ));
+    }
+    Ok(rows)
+}
+
 fn sort_and_validate(rows: &mut StableGraphStateRows) -> Result<(), StableIdentityError> {
     rows.nodes.sort_unstable();
     ensure_unique("nodes", &rows.nodes, |left, right| left.0 == right.0)?;
@@ -961,19 +1047,33 @@ fn sort_and_validate(rows: &mut StableGraphStateRows) -> Result<(), StableIdenti
         &rows.membership_f64,
         |left, right| left.0 == right.0 && left.1 == right.1 && left.2 == right.2,
     )?;
+    rows.membership_currency
+        .sort_unstable_by(|a, b| (&a.0, &a.1, &a.2).cmp(&(&b.0, &b.1, &b.2)));
+    ensure_unique(
+        "membership Currency attributes",
+        &rows.membership_currency,
+        |left, right| left.0 == right.0 && left.1 == right.1 && left.2 == right.2,
+    )?;
     validate_membership_rows(rows)?;
-    validate_numeric_lanes(rows)
+    validate_numeric_lanes(rows)?;
+    validate_membership_lanes(rows)
 }
 
 /// Every membership value must hang on a (hyperedge, member) pair the member
 /// lists carry. The hyperedge rows are sorted by name and each member list is
 /// sorted before this runs, so both lookups are binary searches.
 fn validate_membership_rows(rows: &StableGraphStateRows) -> Result<(), StableIdentityError> {
-    for (hyperedge, member, _, _) in rows
+    let f64_keys = rows
         .membership_f64
         .iter()
         .take(MAX_STABLE_GRAPH_ATTRIBUTES + 1)
-    {
+        .map(|row| (&row.0, &row.1));
+    let currency_keys = rows
+        .membership_currency
+        .iter()
+        .take(MAX_STABLE_GRAPH_ATTRIBUTES + 1)
+        .map(|row| (&row.0, &row.1));
+    for (hyperedge, member) in f64_keys.chain(currency_keys) {
         let carried = rows
             .hyperedges
             .binary_search_by(|row| row.0.as_str().cmp(hyperedge.as_str()))
@@ -1026,6 +1126,29 @@ fn validate_numeric_lanes(rows: &StableGraphStateRows) -> Result<(), StableIdent
     Ok(())
 }
 
+/// One membership field stands in one lane. Both lanes are sorted on the same key before
+/// this runs, so each lookup is a binary search.
+fn validate_membership_lanes(rows: &StableGraphStateRows) -> Result<(), StableIdentityError> {
+    for (hyperedge, member, qname, _) in rows
+        .membership_currency
+        .iter()
+        .take(MAX_STABLE_GRAPH_ATTRIBUTES + 1)
+    {
+        if rows
+            .membership_f64
+            .binary_search_by(|row| (&row.0, &row.1, &row.2).cmp(&(hyperedge, member, qname)))
+            .is_ok()
+        {
+            return Err(StableIdentityError::MembershipLaneCollision {
+                hyperedge_local_name: hyperedge.clone(),
+                member_local_name: member.clone(),
+                qname: qname.clone(),
+            });
+        }
+    }
+    Ok(())
+}
+
 fn finite_bits(value: f64, section: &'static str) -> Result<u64, StableIdentityError> {
     if !value.is_finite() {
         return Err(StableIdentityError::NonFiniteValue { section });
@@ -1056,12 +1179,17 @@ fn stable_state_capacity(
     size = add_rows_capacity(size, &rows.hyperedge_f64, |row| {
         add_fixed(strings_capacity(&[&row.0, &row.1])?, 8)
     })?;
-    if rows.membership_f64.is_empty() {
-        return Ok(size);
+    if !rows.membership_f64.is_empty() {
+        size = add_rows_capacity(size, &rows.membership_f64, |row| {
+            add_fixed(strings_capacity(&[&row.0, &row.1, &row.2])?, 8)
+        })?;
     }
-    add_rows_capacity(size, &rows.membership_f64, |row| {
-        add_fixed(strings_capacity(&[&row.0, &row.1, &row.2])?, 8)
-    })
+    if !rows.membership_currency.is_empty() {
+        size = add_rows_capacity(size, &rows.membership_currency, |row| {
+            add_fixed(strings_capacity(&[&row.0, &row.1, &row.2])?, 16)
+        })?;
+    }
+    Ok(size)
 }
 
 fn add_section_header(size: usize, row_bytes: usize) -> Result<usize, StableIdentityError> {
@@ -1123,6 +1251,9 @@ fn encode_rows(
     append_hyperedge_f64(&mut output, &rows.hyperedge_f64)?;
     if !rows.membership_f64.is_empty() {
         append_membership_f64(&mut output, &rows.membership_f64)?;
+    }
+    if !rows.membership_currency.is_empty() {
+        append_membership_currency(&mut output, &rows.membership_currency)?;
     }
     debug_assert_eq!(output.len(), capacity);
     Ok(output)
@@ -1246,6 +1377,20 @@ fn append_membership_f64(
     Ok(())
 }
 
+fn append_membership_currency(
+    output: &mut Vec<u8>,
+    rows: &[StableMembershipCurrencyRow],
+) -> Result<(), StableIdentityError> {
+    append_count(output, 0x0a, rows.len())?;
+    for row in rows.iter().take(MAX_STABLE_GRAPH_ATTRIBUTES + 1) {
+        append_str32(output, "stable hyperedge name", &row.0)?;
+        append_str32(output, "stable hyperedge member", &row.1)?;
+        append_str32(output, "stable membership Currency attribute", &row.2)?;
+        output.extend_from_slice(&row.3.to_be_bytes());
+    }
+    Ok(())
+}
+
 fn append_str32(
     output: &mut Vec<u8>,
     field: &'static str,
@@ -1293,7 +1438,7 @@ fn reserve_bytes(field: &'static str, capacity: usize) -> Result<Vec<u8>, Stable
 
 #[cfg(test)]
 mod tests {
-    use super::StableMembershipF64Row;
+    use super::{StableMembershipCurrencyRow, StableMembershipF64Row};
     use super::{
         MAX_STABLE_GRAPH_ATTRIBUTES, MAX_STABLE_GRAPH_ELEMENTS, MAX_STABLE_GRAPH_FACT_UNITS,
         MAX_STABLE_GRAPH_HYPEREDGE_MEMBERS, MAX_STABLE_GRAPH_NODES, MAX_STABLE_GRAPH_STATE_BYTES,
@@ -1408,6 +1553,7 @@ mod tests {
                     0.75_f64.to_bits(),
                 )],
                 membership_f64: Vec::new(),
+                membership_currency: Vec::new(),
             },
         )
         .expect("the authored rows compose one canonical state")
@@ -1427,7 +1573,128 @@ mod tests {
             node_currency: rows.node_currency().to_vec(),
             hyperedge_f64: rows.hyperedge_f64().to_vec(),
             membership_f64,
+            membership_currency: Vec::new(),
         }
+    }
+
+    fn amount_row(hyperedge: &str, member: &str, qname: &str) -> StableMembershipCurrencyRow {
+        (
+            hyperedge.to_owned(),
+            member.to_owned(),
+            qname.to_owned(),
+            319_502_463_680_743_201,
+        )
+    }
+
+    fn compose_with_amounts(
+        membership_f64: Vec<StableMembershipF64Row>,
+        membership_currency: Vec<StableMembershipCurrencyRow>,
+    ) -> Result<super::StableGraphState, StableIdentityError> {
+        super::compose_stable_graph_state_from_rows(
+            "test/stable-state",
+            crate::stable_state::StableGraphStateRowsInput {
+                membership_currency,
+                ..input_with_membership(membership_f64)
+            },
+        )
+    }
+
+    /// Section 0x0A is hand-written: tag, count, the three names, the i128 micro-units. It
+    /// follows section 0x08 directly when no membership carries a binary64 value.
+    #[test]
+    fn the_tenth_section_is_pinned_and_decodes_with_or_without_the_ninth() {
+        let bare = authored_state();
+        let alone = compose_with_amounts(
+            Vec::new(),
+            vec![amount_row("hyperedge-a", "node-a", "market/wages")],
+        )
+        .expect("a membership amount composes");
+        let name = |text: &str| {
+            let length = u32::try_from(text.len()).expect("a short fixture name");
+            [&length.to_be_bytes()[..], text.as_bytes()].concat()
+        };
+        let section = [
+            &[0x0a_u8, 0x00, 0x00, 0x00, 0x01][..],
+            &name("hyperedge-a"),
+            &name("node-a"),
+            &name("market/wages"),
+            &[0x00; 8],
+            &[0x04, 0x6f, 0x19, 0xcc, 0x44, 0x8d, 0x87, 0x21],
+        ]
+        .concat();
+        let mut expected = bare.canonical_bytes().to_vec();
+        expected.extend_from_slice(&section);
+        assert_eq!(alone.canonical_bytes(), expected.as_slice());
+        assert_eq!(
+            super::StableGraphState::decode(&expected),
+            Ok(alone.clone())
+        );
+        assert_eq!(
+            alone.rows().membership_currency(),
+            [amount_row("hyperedge-a", "node-a", "market/wages")]
+        );
+
+        let both = compose_with_amounts(
+            vec![membership_row("hyperedge-a", "node-a")],
+            vec![amount_row("hyperedge-a", "node-a", "market/wages")],
+        )
+        .expect("one membership carries a binary64 value and an amount");
+        assert!(both.canonical_bytes().ends_with(&section));
+        assert_eq!(
+            super::StableGraphState::decode(both.canonical_bytes()),
+            Ok(both)
+        );
+    }
+
+    #[test]
+    fn stable_graph_refuses_an_amount_off_a_membership_twice_or_in_both_lanes() {
+        assert_eq!(
+            compose_with_amounts(
+                Vec::new(),
+                vec![amount_row("hyperedge-a", "node-z", "market/wages")]
+            ),
+            Err(StableIdentityError::MembershipNotInHyperedge {
+                hyperedge_local_name: "hyperedge-a".to_owned(),
+                member_local_name: "node-z".to_owned(),
+            })
+        );
+        assert_eq!(
+            compose_with_amounts(
+                Vec::new(),
+                vec![
+                    amount_row("hyperedge-a", "node-a", "market/wages"),
+                    amount_row("hyperedge-a", "node-a", "market/wages"),
+                ]
+            ),
+            Err(StableIdentityError::DuplicateFact {
+                section: "membership Currency attributes"
+            })
+        );
+        assert_eq!(
+            compose_with_amounts(
+                vec![membership_row("hyperedge-a", "node-a")],
+                vec![amount_row("hyperedge-a", "node-a", "market/households")]
+            ),
+            Err(StableIdentityError::MembershipLaneCollision {
+                hyperedge_local_name: "hyperedge-a".to_owned(),
+                member_local_name: "node-a".to_owned(),
+                qname: "market/households".to_owned(),
+            })
+        );
+    }
+
+    #[test]
+    fn stable_graph_refuses_an_empty_tenth_section() {
+        let state = authored_state();
+        let mut bytes = state.canonical_bytes().to_vec();
+        bytes.push(0x0a);
+        bytes.extend_from_slice(&0_u32.to_be_bytes());
+        assert_eq!(
+            super::StableGraphState::decode(&bytes),
+            Err(StableIdentityError::CanonicalBytes {
+                field: "stable graph empty membership Currency section"
+            })
+        );
     }
 
     fn membership_row(hyperedge: &str, member: &str) -> StableMembershipF64Row {

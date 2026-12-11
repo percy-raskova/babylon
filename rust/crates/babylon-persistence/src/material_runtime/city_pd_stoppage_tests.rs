@@ -6,8 +6,8 @@
 use babylon_practice_contract::{
     CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdOutcome, DecisionKind, EventActor,
     EventCause, EventCost, EventKind, EventPractice, OrganizerChoice, OrganizerOutcome,
-    OrganizerStateNodeUse, OrganizerStrikeTerms, PeriodEvents, StateTreeRecord, TreeNodeId,
-    DETAIN_KNOWN_ORGANIZERS, OBSERVE_PUBLIC_ACTIVITY, WATCH_THE_WORKPLACE,
+    OrganizerStateNodeUse, OrganizerStrikeTerms, PeriodEvents, PracticeId, StateTreeRecord,
+    TreeNodeId, DETAIN_KNOWN_ORGANIZERS, OBSERVE_PUBLIC_ACTIVITY, WATCH_THE_WORKPLACE,
 };
 use babylon_tick::material_world::MaterialWorldRegister;
 
@@ -172,10 +172,7 @@ fn the_call_opens_a_case_with_its_events_and_the_view_names_the_node_from_the_vi
         .find(|event| {
             event.kind == EventKind::Act
                 && matches!(event.actor, Some(EventActor::Organization(_)))
-                && event.practice
-                    == Some(EventPractice::Practice(
-                        babylon_practice_contract::PracticeId::Strike,
-                    ))
+                && event.practice == Some(EventPractice::Practice(PracticeId::Strike))
         })
         .expect("the organization's act that put the call");
     let watch = babylon_practice_contract::state_tree_catalog()

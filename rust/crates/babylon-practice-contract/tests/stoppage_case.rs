@@ -2,10 +2,10 @@
 
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdError, DocumentedRecord, EventActor,
-    EventCause, EventId, EventKind, EventPractice, ObservedStoppage, OrganizationMemberId,
-    PerceivedThreat, StoppageCaseBasis, TreeHolding, TreeNodeId, DETAIN_KNOWN_ORGANIZERS,
-    STRIKE_MEMORY_PERIODS, WATCH_THE_WORKPLACE,
+    CityPdCase, CityPdCaseSource, CityPdCaseStatus, CityPdError, DecisionKind, DocumentedRecord,
+    EventActor, EventCause, EventCost, EventId, EventKind, EventPractice, ObservedStoppage,
+    OrganizationMemberId, PerceivedThreat, StoppageCaseBasis, TreeHolding, TreeNodeId,
+    DETAIN_KNOWN_ORGANIZERS, STRIKE_MEMORY_PERIODS, WATCH_THE_WORKPLACE,
 };
 
 const PD_ACTOR: u64 = 9;
@@ -19,8 +19,8 @@ fn id(slug: &str) -> TreeNodeId {
     TreeNodeId::new(slug).expect("the fixture slug is valid")
 }
 
-fn plenty() -> practice_contract::EventCost {
-    practice_contract::EventCost {
+fn plenty() -> EventCost {
+    EventCost {
         hours: 100_000,
         money_micros: 1_000_000_000_000,
     }
@@ -301,7 +301,7 @@ fn the_case_is_an_act_of_the_node_caused_by_the_call_and_its_decision() {
     assert_eq!((act.period, act.ordinal), (6, 4));
     assert_eq!(
         act.cost,
-        practice_contract::EventCost::default(),
+        EventCost::default(),
         "the node's upkeep pays for the workplace file; the case has no price of its own"
     );
     let outcome = filed_events.events.outcome.as_ref().expect("the outcome");
@@ -317,10 +317,7 @@ fn the_case_is_an_act_of_the_node_caused_by_the_call_and_its_decision() {
     assert_eq!(body["node"], WATCH_THE_WORKPLACE);
     assert_eq!(body["case"]["source_kind"], "observed_stoppage");
     assert_eq!(body["linked_by"].as_array().map(Vec::len), Some(2));
-    assert_eq!(
-        filed_events.decision.kind,
-        practice_contract::DecisionKind::CityPdDecision
-    );
+    assert_eq!(filed_events.decision.kind, DecisionKind::CityPdDecision);
     // A closed case files the same decision: the body is the case as City PD opened it.
     let mut closed = opened.clone();
     closed.status = CityPdCaseStatus::Closed;

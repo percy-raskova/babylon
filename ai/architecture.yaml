@@ -287,9 +287,6 @@ implementation_status:
           entity: str
           persistence: str
       evidence:
-        - src/babylon/persistence/migrations/0011_dynamic_hex_state.sql
-        - src/babylon/persistence/migrations/0027_hex_spatial_map.sql
-        - src/babylon/persistence/migrations/0028_hex_spatial_map_session_scope.sql
         - rust/crates/babylon-persistence/migrations/0007_h3_canonical_readers.sql
         - rust/crates/babylon-persistence/src/current_schema.rs
         - contracts/current_schema.yaml

@@ -6,9 +6,10 @@
 //! observed write log, so every amount is a recorded motion. The caller discards the whole
 //! candidate on any returned error.
 //!
-//! Units keep the engine's exact integers: persons, hours, and money in micro-units. Each is
-//! carried in its `f64` slot only when that slot holds it exactly; an amount it cannot hold
-//! refuses the period instead of rounding.
+//! Units keep the engine's exact integers: persons, hours, and money in micro-units. Money is
+//! written to the membership's exact Currency lane, since one pooled household's wages pass
+//! 2^53 micro-units. Persons and hours are carried in `f64` slots, each only when its slot holds
+//! it exactly; an amount a slot cannot hold refuses the period instead of rounding.
 //!
 //! A wage-selling household reads `LABOUR_ARISTOCRACY` when the hours its wages brought back this
 //! period exceed its hours on the clock, else `PROLETARIAT` (ADR322 H1 and H4): two amounts of hours
@@ -154,7 +155,7 @@ impl ClassReadingEffects {
 ///
 /// # Errors
 /// Refuses undeclared fields, unresolved nodes, malformed hyperedges, a receipt amount with no
-/// membership to carry it, an inexact amount, or a refused effect.
+/// membership to carry it, a count of persons or hours with no exact slot, or a refused effect.
 pub fn apply_class_reading(
     graph: &mut impl GraphSubstrate,
     context: StaffingEffectContext<'_>,
@@ -230,15 +231,18 @@ const UNKNOWN: &str = "class/hours-unknown";
 const UNMEASURED: &str = "class/units-unmeasured";
 
 /// Every membership field the reading writes, with its declared scalar type.
+/// The fields that carry money: each is written to the membership's exact Currency lane.
+const MONEY_FIELDS: [&str; 3] = [WAGES, DISTRIBUTIONS, INCOME];
+
 const MEMBER_FIELDS: [(&str, BslType); 11] = [
     (EMPLOYED, BslType::Int),
     (RESERVE, BslType::Int),
     (WORKFORCE_HOURS, BslType::Real),
-    (WAGES, BslType::Real),
-    (DISTRIBUTIONS, BslType::Real),
+    (WAGES, BslType::Currency),
+    (DISTRIBUTIONS, BslType::Currency),
     (PERSONS, BslType::Int),
     (CLASS_HOURS, BslType::Real),
-    (INCOME, BslType::Real),
+    (INCOME, BslType::Currency),
     (COMMANDED, BslType::Real),
     (UNKNOWN, BslType::Real),
     (UNMEASURED, BslType::Real),
@@ -497,19 +501,24 @@ fn write(
     field: &str,
     value: u64,
 ) -> Result<PendingWrite, ClassReadingError> {
+    let operand = if MONEY_FIELDS.contains(&field) {
+        WriteOperand::Currency(Currency::from_micro_units(i128::from(value)))
+    } else {
+        WriteOperand::Real(exact_amount(value)?)
+    };
     Ok(PendingWrite {
         target: WriteTarget::Membership { hyperedge, member },
         field: field.to_owned(),
         op: UpdateOp::Set,
-        operand: WriteOperand::Real(exact_amount(value)?),
+        operand,
     })
 }
 
 /// The binary64 that holds `value` exactly, or a refusal: never a rounded amount.
 ///
 /// An integer is exact in binary64 when its odd part fits the 53-bit significand. Every count of
-/// persons or hours does, and so does every money amount up to 2^53 micro-units, or larger when it
-/// is whole cents or whole dollars, as national wages and transfers are.
+/// persons or whole hours does, and so does every count of micro-hours up to 2^53. Money is not
+/// written through here: it stands on the exact Currency lane.
 fn exact_amount(value: u64) -> Result<f64, ClassReadingError> {
     if value == 0 {
         return Ok(0.0);

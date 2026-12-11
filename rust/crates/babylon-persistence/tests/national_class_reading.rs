@@ -123,11 +123,7 @@ fn total(graph: &HypergraphStore, kind: &str, field: &str, relation: Option<u8>)
             if graph.node_type_of(member).expect("the member exists") != "HOUSEHOLD" {
                 continue;
             }
-            let amount = integer(
-                graph
-                    .membership_attribute(hyperedge, member, field)
-                    .expect("the membership carries the field"),
-            );
+            let amount = class_print::membership_amount(graph, hyperedge, member, field);
             sum += amount;
             largest = largest.max(amount);
         }
@@ -308,13 +304,7 @@ fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>) {
                 .expect("a class hyperedge carries its relation"),
         );
         for member in graph.members_of(hyperedge).expect("the hyperedge exists") {
-            let amount = |field| {
-                integer(
-                    graph
-                        .membership_attribute(hyperedge, member, field)
-                        .expect("the membership carries the field"),
-                )
-            };
+            let amount = |field| class_print::membership_amount(graph, hyperedge, member, field);
             let back = amount("class/hours-commanded");
             let read = [
                 amount("class/persons"),
@@ -429,13 +419,7 @@ fn assert_lumpen(live: &MaterialReplaySession<HypergraphStore>, receipts: &Mater
         unbanded += usize::from(banded == 0);
         let mut place = 0;
         for member in graph.members_of(hyperedge).expect("the hyperedge exists") {
-            let amount = |field| {
-                integer(
-                    graph
-                        .membership_attribute(hyperedge, member, field)
-                        .expect("the membership carries the field"),
-                )
-            };
+            let amount = |field| class_print::membership_amount(graph, hyperedge, member, field);
             assert_eq!(
                 amount("class/hours") + amount("class/income"),
                 0,

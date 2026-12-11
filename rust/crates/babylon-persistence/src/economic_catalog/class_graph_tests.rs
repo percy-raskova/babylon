@@ -153,7 +153,20 @@ fn names(loaded: &LoadedScenario) -> BTreeMap<NodeId, String> {
         .collect()
 }
 
+/// One opening membership value. Money stands on the exact lane, and the opening writes it as
+/// zero, so its micro-units compare as a binary64 without loss.
 fn read(graph: &HypergraphStore, edge: HyperedgeId, node: NodeId, field: &str) -> f64 {
+    if ["workforce/wages", "owners/distributions", "class/income"].contains(&field) {
+        let micro_units = graph
+            .membership_attribute_currency(edge, node, field)
+            .expect("every membership's money is written whole at the opening")
+            .micro_units();
+        assert!(
+            graph.membership_attribute(edge, node, field).is_err(),
+            "money stands in no binary64 slot"
+        );
+        return if micro_units == 0 { 0.0 } else { f64::NAN };
+    }
     graph
         .membership_attribute(edge, node, field)
         .expect("every membership is written whole at the opening")

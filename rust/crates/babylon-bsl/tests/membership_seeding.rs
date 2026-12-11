@@ -158,3 +158,80 @@ fn hyperedge_attr_refuses_a_membership_field_with_e_load_046() {
             < 1e-12
     );
 }
+
+const MONEY: &str = "(defvocabulary NodeType (HOUSEHOLD BUSINESS))
+  (defvocabulary HyperedgeType (WORKFORCE))
+  (deffield workforce/employed int extensive :member NodeType/HOUSEHOLD)
+  (deffield workforce/wages currency extensive :member NodeType/HOUSEHOLD)
+  (node plant NodeType/BUSINESS)
+  (node home NodeType/HOUSEHOLD)";
+
+fn load_money(body: &str) -> Result<MemoryGraph, Box<ScenarioError>> {
+    let mut graph = MemoryGraph::new();
+    let source = format!("(scenario ft/money {MONEY} {body})");
+    scenario::load_scenario(&source, &mut graph).map_err(Box::new)?;
+    Ok(graph)
+}
+
+#[test]
+fn a_currency_membership_field_seeds_an_amount_no_binary64_holds() {
+    let graph = load_money(
+        "(hyperedge crew HyperedgeType/WORKFORCE (members plant
+           (member NodeType/HOUSEHOLD home (workforce/employed 3)
+             (workforce/wages 319502463680.743201$))))",
+    )
+    .expect("a Currency literal seeds a currency membership field");
+    let crew = graph.hyperedges("WORKFORCE")[0];
+    let home = graph.nodes("HOUSEHOLD")[0];
+    assert_eq!(
+        graph
+            .membership_attribute_currency(crew, home, "workforce/wages")
+            .expect("the seeded amount")
+            .micro_units(),
+        319_502_463_680_743_201
+    );
+    assert!(
+        graph
+            .membership_attribute(crew, home, "workforce/wages")
+            .is_err(),
+        "the amount is not in a binary64 slot"
+    );
+    assert!(
+        (graph
+            .membership_attribute(crew, home, "workforce/employed")
+            .expect("the seeded count")
+            - 3.0)
+            .abs()
+            < 1e-12
+    );
+}
+
+#[test]
+fn a_currency_membership_field_takes_only_a_currency_literal_and_is_written_whole() {
+    let plain = *load_money(
+        "(hyperedge crew HyperedgeType/WORKFORCE (members plant
+           (member NodeType/HOUSEHOLD home (workforce/employed 3) (workforce/wages 5))))",
+    )
+    .expect_err("an integer literal is not money");
+    assert!(
+        plain.message.contains("$-suffixed Currency literal"),
+        "{}",
+        plain.message
+    );
+    let wrong_lane = *load_money(
+        "(hyperedge crew HyperedgeType/WORKFORCE (members plant
+           (member NodeType/HOUSEHOLD home (workforce/employed 3$) (workforce/wages 5$))))",
+    )
+    .expect_err("a Currency literal is not a count");
+    assert!(
+        wrong_lane.message.contains("currency-declared field"),
+        "{}",
+        wrong_lane.message
+    );
+    let missing = *load_money(
+        "(hyperedge crew HyperedgeType/WORKFORCE (members plant
+           (member NodeType/HOUSEHOLD home (workforce/employed 3))))",
+    )
+    .expect_err("a membership is written whole");
+    assert_eq!(missing.code, Some("E-LOAD-047"), "{}", missing.message);
+}

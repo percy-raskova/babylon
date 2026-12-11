@@ -118,6 +118,13 @@ fn households(graph: &HypergraphStore, hyperedge: HyperedgeId) -> Vec<NodeId> {
 }
 
 fn field(graph: &HypergraphStore, hyperedge: HyperedgeId, member: NodeId, name: &str) -> u64 {
+    // Money stands on the membership's exact Currency lane.
+    if ["workforce/wages", "owners/distributions", "class/income"].contains(&name) {
+        let amount = graph
+            .membership_attribute_currency(hyperedge, member, name)
+            .expect("the membership carries the amount");
+        return u64::try_from(amount.micro_units()).expect("a class amount fits its reader");
+    }
     integer(
         graph
             .membership_attribute(hyperedge, member, name)

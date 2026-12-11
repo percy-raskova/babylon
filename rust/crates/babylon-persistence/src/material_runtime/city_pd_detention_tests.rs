@@ -616,7 +616,7 @@ fn assert_view_of_the_detention(session: &Session, supporter: OrganizationMember
         vec![
             OrganizerStateNodeUse {
                 node: node(OBSERVE_PUBLIC_ACTIVITY),
-                // City PD's visit of period 2 captured the contact of period 1.
+                // The venue published City PD's visit of period 2 to the organization.
                 first_period: 2,
             },
             OrganizerStateNodeUse {
@@ -984,4 +984,62 @@ fn roster_organization(register: &MaterialWorldRegister) -> u64 {
         .organizer_config()
         .expect("organizer")
         .controlled_actor_id
+}
+
+/// percy's ruling of PER-403: the player sees a node of the State's tree only once City PD has
+/// used it on the organization where the organization can see it. A case is City PD's own file.
+#[test]
+fn the_root_is_dated_from_what_the_organization_saw_and_never_from_a_case_city_pd_keeps() {
+    use crate::organizer_runtime::state_nodes;
+    use babylon_practice_contract::CityPdCaseSource;
+
+    let foundation = fixture::national_foundation("national-city-pd-seen");
+    let pd = foundation
+        .register
+        .city_pd()
+        .expect("the national campaign opens with City PD")
+        .clone()
+        .with_detention(TERMS);
+    let register = register_with(&foundation, pd);
+    let mut session = fixture::controlled_session(foundation, register, None);
+    let site = session
+        .material()
+        .organizer_config()
+        .and_then(|config| config.agitation)
+        .expect("the national campaign has agitation terms")
+        .workplace_cell;
+    advance_ordering(&mut session, Some(OrganizerChoice::Agitate { site }));
+    advance_ordering(&mut session, None);
+    let register = session.material();
+    let config = register.organizer_config().expect("organizer");
+    let pd = register.city_pd().expect("PD");
+    assert!(
+        pd.state.cases.iter().any(|case| {
+            case.source_kind == CityPdCaseSource::ObservedOrganizerReceipt
+                && case.acquired_period == 2
+        }),
+        "City PD opened a case from the agitation it observed"
+    );
+    assert_eq!(
+        state_nodes::first_seen(config, pd, None),
+        Some(2),
+        "the venue published City PD's visit of period 2 to the organization"
+    );
+
+    // The same file with no visit the organization saw: the case alone names nothing.
+    let mut unseen = pd.clone();
+    for attempt in &mut unseen.attempts {
+        attempt.receipt.player_witness_evidence_id = None;
+    }
+    assert_eq!(state_nodes::first_seen(config, &unseen, None), None);
+    assert_eq!(
+        state_nodes::first_seen(config, &unseen, Some(7)),
+        Some(7),
+        "a detention of a member is in the organization's own record"
+    );
+    assert_eq!(
+        state_nodes::first_seen(config, pd, Some(7)),
+        Some(2),
+        "the earlier of the two"
+    );
 }

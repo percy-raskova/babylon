@@ -10,7 +10,7 @@ mod pay_fight_tests;
 pub use encounter::{CityPdEncounter, CITY_PD_ENCOUNTER_SCHEMA_VERSION};
 
 mod material_preview;
-mod state_nodes;
+pub(crate) mod state_nodes;
 mod strike_fund;
 mod strike_pay;
 

@@ -524,3 +524,40 @@ fn the_class_game_prepares_its_first_periods_for_storage() {
         .expect("the period publishes");
     }
 }
+
+/// The class game's stored foundation is admitted as an observer's reader admits it: its canonical
+/// bytes decode to the same foundation, whose catalog holds the organizer's strike terms, and the
+/// admission answers to the stored header and graph identities.
+#[test]
+fn the_class_game_s_foundation_is_admitted_from_its_stored_bytes() {
+    let (_, foundation) = class_game_foundation();
+    let digest = foundation.digest();
+    let spec = foundation.spec().clone();
+    let graph = content_digest::sha256_of(foundation.graph_foundation().canonical_bytes());
+    let source = content_digest::sha256_of(
+        foundation
+            .graph_foundation()
+            .content_bundle()
+            .canonical_bytes(),
+    );
+    let bytes = foundation
+        .export_canonical_bytes()
+        .expect("the foundation exports its canonical bytes");
+    drop(foundation);
+    let admitted = crate::economic_content::admit_economic_content(
+        &spec.preset_id,
+        spec.duration,
+        &spec.content_digest,
+        &digest,
+        1,
+        &bytes,
+    )
+    .expect("the stored class game is admitted");
+    assert_eq!(admitted.digest(), digest);
+    assert_eq!(admitted.preset_id(), "national-world");
+    assert!(admitted
+        .economic_catalog()
+        .organizer_config()
+        .is_some_and(|organizer| organizer.strike.is_some()));
+    assert_eq!(admitted.validate_graph(&graph, &source), Ok(()));
+}

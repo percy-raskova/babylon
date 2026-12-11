@@ -79,4 +79,4 @@ babylon-bsl = { path = "../babylon-bsl" }
 # schemas, and drives the built binary against a confined login — the same
 # harness shape as babylon-persistence's reader_role_live, self-contained
 # per crate.
-postgres = { version = "=0.19.14", features = ["with-uuid-1"] }
+postgres = { version = "=0.19.15", features = ["with-uuid-1"] }

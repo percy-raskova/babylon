@@ -353,9 +353,9 @@ pub const SHIPPED_SURFACE_MANIFEST: &[DecisionSurfaceContract] = &[
     DecisionSurfaceContract {
         id: SurfaceId::ObserverShell,
         role: DecisionSurfaceRole::Observer,
-        decision_question: Some("What constrains this economy, where does it propagate, and what evidence explains the change?"),
-        visible_signals: &["acknowledged economic observations", "campaign and selected period", "source units and vintage"],
-        visible_uncertainty: &["missing is not zero", "Archive verification lag", "historical inspection"],
+        decision_question: Some("What constrains this economy, where does it propagate, and what evidence explains the change? In an organizer campaign, on the readiness lens: where are people ready to act with us, and how ready?"),
+        visible_signals: &["acknowledged economic observations", "campaign and selected period", "source units and vintage", "our organization's agitation readiness by H3 cell, in five hard bands, with each class standing in the cell that is read"],
+        visible_uncertainty: &["missing is not zero", "Archive verification lag", "historical inspection", "readiness is not known in a campaign with no organizer's view or at a period the view is not of, and is never drawn as zero"],
         fog_requirements: &["explicit full-observer capability or separately grant-filtered player preview", "no cached facts across perspective changes"],
         actions: INVESTIGATE_SEALED,
         expected_receipts: &["committed tick identity", "cited Archive verification"],

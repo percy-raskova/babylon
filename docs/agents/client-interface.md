@@ -386,6 +386,17 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   line order and names a node only when the organizer view says City PD has used it on the
   organization. The client receives no holding of the State, so the full view keeps that rule
   and says so (UI-09). Its word in the control protocol is `"Doctrine"`.
+- **The agitation readiness lens** (PER-403) is the value `MapLens::Readiness` of the World
+  map's lens, in `map_readiness.rs`. The key `8` and the lens picker's "Readiness [8]" control
+  choose it, and an organizer campaign reaches it on the World map in either view. It answers
+  "Where are people ready to act with us, and how ready?" from the rows of readiness on the
+  committed organizer view: it draws the hexagon of each H3 cell that holds readiness in one
+  of five hard bands (1, 2-3, 4-6, 7-9, 10-16), by the highest class standing there. The map
+  legend names the bands in their colours and reads the cell under the pointer or the clicked
+  cell. A campaign with no organizer's view, and a period the view is not of, are stated as
+  not known and draw nothing (UI-07). The band colours are `READINESS_BANDS` in
+  `observer_theme.rs`. A cell's boundary comes from `H3CellId::boundary_degrees` in the
+  kernel, projected to the atlas's EPSG:5070.
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose

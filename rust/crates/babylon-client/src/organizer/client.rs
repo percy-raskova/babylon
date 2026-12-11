@@ -319,6 +319,13 @@ impl OrganizerClient {
             .iter()
             .find(|partner| partner.actor_id == actor)
     }
+    /// The committed organizer view of the session's campaign, at whatever period it is of.
+    pub(crate) fn view_in(&self, session: &ObserverSession) -> Option<&OrganizerView> {
+        self.view
+            .as_ref()
+            .filter(|_| self.campaign == Some(*session.campaign.as_uuid()))
+    }
+
     /// Derive a scene only from the authenticated view for this period.
     pub(crate) fn scene_for(&self, session: &ObserverSession) -> Option<OrganizerScene> {
         let view = self.view.as_ref()?;

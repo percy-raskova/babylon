@@ -374,11 +374,13 @@ pub(crate) mod fixture {
             owners: vec![
                 OwnerNode {
                     company: "forge-motor".into(),
+                    label: None,
                     households: 4_000,
                     distributions_micros: 8_000_000_000_000,
                 },
                 OwnerNode {
                     company: "idle-holdings".into(),
+                    label: None,
                     households: 0,
                     distributions_micros: 2_000_000_000_000,
                 },

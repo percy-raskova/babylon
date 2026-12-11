@@ -16,11 +16,13 @@ use super::{ObserverEconomyError, ObserverEconomyReader};
 use crate::economic_catalog::EconomicProjectionView;
 use crate::identity::CampaignId;
 use crate::michigan_economy;
+use crate::national_economy::companies::CompanyKey;
 use crate::stored_tick::{StoredTickReadSource, StoredTickRelation};
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
+use babylon_tick::company_graph;
 use postgres::types::ToSql;
 use postgres::{Row, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
@@ -147,6 +149,9 @@ pub struct WorkforceGroup {
 pub struct OwnerNode {
     /// The local name of the company's graph node.
     pub company: String,
+    /// The function and the scope of the company, as the roster of the foundation names it;
+    /// `None` where the foundation holds no roster, or its roster does not hold the company.
+    pub label: Option<String>,
     /// The county's households with a claim on the company.
     pub households: u64,
     /// Distributions in millionths of the currency unit.
@@ -584,6 +589,7 @@ pub fn aggregate(
             .map(|owner| {
                 Ok(OwnerNode {
                     company: owner.company.to_owned(),
+                    label: None,
                     households: count(owner.homes.len())?,
                     distributions_micros: owner.distributions,
                 })
@@ -836,6 +842,28 @@ fn admitted_workplaces<'a>(
         .collect()
 }
 
+/// The label of each company of `roster`, by the local name of its graph node in `scope`.
+fn company_labels(
+    scope: &str,
+    roster: impl IntoIterator<Item = CompanyKey>,
+) -> BTreeMap<String, String> {
+    roster
+        .into_iter()
+        .filter_map(|key| match company_graph::company_key(scope, key.id()) {
+            StableElementKey::Node { local_name, .. } => Some((local_name, key.label())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Gives each named owner the label of its company. An owner that `labels` does not hold
+/// keeps none, and shows under the local name of its graph node.
+fn label_owners(graph: &mut CountyClassGraph, labels: &BTreeMap<String, String>) {
+    for owner in &mut graph.owners {
+        owner.label = labels.get(&owner.company).cloned();
+    }
+}
+
 impl ObserverEconomyReader {
     /// Read one county's class hypergraph at an exact committed period of an observed frame.
     ///
@@ -885,7 +913,19 @@ impl ObserverEconomyReader {
             }
             .county(county)?;
             let view = expected.view();
-            let graph = aggregate(county, &stored, &admitted_workplaces(&view, county))?;
+            let mut graph = aggregate(county, &stored, &admitted_workplaces(&view, county))?;
+            // A foundation without a roster of companies names none: the owners keep the
+            // local names of their graph nodes.
+            let roster = expected
+                .foundation()
+                .graph_foundation()
+                .content_bundle()
+                .economic_catalog()
+                .and_then(|catalog| catalog.national_companies())
+                .into_iter()
+                .flat_map(|roster| roster.companies.iter().map(|company| company.key));
+            let scope = expected.foundation_graph().scenario_scope();
+            label_owners(&mut graph, &company_labels(scope, roster));
             Ok((graph, Some(hash)))
         })
     }

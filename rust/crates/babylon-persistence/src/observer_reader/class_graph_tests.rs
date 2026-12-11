@@ -318,6 +318,7 @@ fn the_largest_owners_are_named_and_the_others_stand_together() {
         graph.owners[4],
         OwnerNode {
             company: "c05".to_owned(),
+            label: None,
             households: 2,
             distributions_micros: 6_000_000,
         }
@@ -524,5 +525,47 @@ fn a_relation_with_two_members_without_amounts_refuses_the_reading() {
     assert_eq!(
         super::aggregate(wayne(), &rows, &workplaces()),
         Err(ObserverEconomyError::InvalidProjection)
+    );
+}
+
+#[test]
+fn a_named_owner_takes_the_label_of_its_company_in_the_roster() {
+    use crate::national_economy::companies::{CensusDivision, CompanyBand, CompanyKey};
+    use babylon_kernel::economic_identity::EconomicFunction;
+    use babylon_tick::company_graph;
+
+    let scope = "economy/national-world";
+    let making = CompanyKey {
+        function: EconomicFunction::Manufacturing,
+        band: CompanyBand::FirstNational,
+        experiment_partition: None,
+    };
+    let care = CompanyKey {
+        function: EconomicFunction::HouseholdServices,
+        band: CompanyBand::Regional(CensusDivision::EastNorthCentral),
+        experiment_partition: None,
+    };
+    let labels = super::company_labels(scope, [making, care]);
+    let node = |key: CompanyKey| match company_graph::company_key(scope, key.id()) {
+        babylon_graph::stable_element::StableElementKey::Node { local_name, .. } => local_name,
+        other => panic!("a company is a node: {other:?}"),
+    };
+    assert_eq!(labels.len(), 2);
+    assert_eq!(
+        labels.get(&node(making)).map(String::as_str),
+        Some("Manufacturing · National 1")
+    );
+
+    let mut graph = read();
+    assert!(graph.owners.iter().all(|owner| owner.label.is_none()));
+    graph.owners[0].company = node(care);
+    super::label_owners(&mut graph, &labels);
+    assert_eq!(
+        graph.owners[0].label.as_deref(),
+        Some("Household services · East North Central")
+    );
+    assert!(
+        graph.owners[1..].iter().all(|owner| owner.label.is_none()),
+        "a company the roster does not hold keeps its graph name alone"
     );
 }

@@ -222,6 +222,15 @@ mod tests {
     }
 
     #[test]
+    fn the_detention_notice_gives_its_own_word() {
+        use crate::navigation::{OrganizerInspector, Place};
+        let position =
+            NavigationSnapshot::in_game_at(Place::Organizer(OrganizerInspector::Detention));
+        assert_eq!(inspector(position), "Detention");
+        assert!(!production_details_open(position));
+    }
+
+    #[test]
     fn the_strike_fund_gives_its_own_word() {
         use crate::navigation::{OrganizerInspector, Place};
         let position =

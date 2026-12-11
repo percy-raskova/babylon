@@ -776,6 +776,8 @@ impl OrganizerClient {
             session.complete();
         }
         let new_city_pd_notice = self.new_city_pd_notice(&snapshot, &context);
+        let new_detention = context.observation.tick == context.durable_tick
+            && super::detention::is_new(self.view.as_ref(), &snapshot.view, context.durable_tick);
         let hearing_notice = (context.observation.tick == context.durable_tick)
             .then(|| self.period_notice(&snapshot))
             .flatten();
@@ -802,8 +804,12 @@ impl OrganizerClient {
         session.set_organizer_control_pending(false);
         // The fixed footer renders acknowledgement. Keep the message line for
         // new developments, pending operations and actionable failures.
-        if new_city_pd_notice {
+        if new_detention || new_city_pd_notice {
             self.pause_for_city_pd_notice(session);
+            if new_detention {
+                // A detention of a member is the notice the organizer must read first.
+                self.message = super::detention::pause_message(session.durable_tick);
+            }
             if let Some(hearing_notice) = hearing_notice {
                 let _ = write!(self.message, " · {hearing_notice}");
             } else if development.is_some() {

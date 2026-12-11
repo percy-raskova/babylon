@@ -525,6 +525,11 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
             super::strike_fund::TITLE,
             OrganizerAction::Inspect(OrganizerInspector::StrikeFund),
         );
+        ui::button(
+            panel,
+            super::detention::TITLE,
+            OrganizerAction::Inspect(OrganizerInspector::Detention),
+        );
         panel.spawn(ui::row()).with_children(|views| {
             for (label, inspector) in [
                 ("County ledger", OrganizerInspector::CountyLedger),

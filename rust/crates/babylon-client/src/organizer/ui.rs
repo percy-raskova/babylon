@@ -2390,6 +2390,7 @@ fn paint_buttons(scope: &Scope, buttons: &mut PaintedButtons) {
                         | OrganizerInspector::Meeting
                         | OrganizerInspector::ClosingReport
                         | OrganizerInspector::StrikeFund
+                        | OrganizerInspector::Detention
                 )
                 | OrganizerAction::Choose(OrganizerChoice::InviteToHearing(_))
                 | OrganizerAction::RosterPage(_)
@@ -2521,6 +2522,9 @@ pub(super) fn install(app: &mut App) {
             super::closing_report::open_when_complete
                 .in_set(ObserverSet::Input)
                 .before(actions),
+            super::detention::open_when_detained
+                .in_set(ObserverSet::Input)
+                .before(actions),
             super::closing_report::paint_head.in_set(ObserverSet::Paint),
         ),
     );
@@ -2601,6 +2605,9 @@ mod native_capture_tests;
 #[cfg(test)]
 #[path = "closing_report_tests.rs"]
 mod closing_report_tests;
+#[cfg(test)]
+#[path = "detention_tests.rs"]
+mod detention_tests;
 #[cfg(test)]
 #[path = "historical_status_tests.rs"]
 mod historical_status_tests;

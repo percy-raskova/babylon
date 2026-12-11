@@ -322,22 +322,27 @@ fn show_opens_the_meeting_as_a_reading_and_closes_it() {
 }
 
 #[test]
-fn show_opens_the_strike_fund_as_a_reading_and_closes_it() {
-    let fund = Place::Organizer(OrganizerInspector::StrikeFund);
-    let mut app = support::navigation_app();
-    support::put_at(&mut app, At::in_game_at(Place::ORGANIZER));
-    let opened = support::navigate(&mut app, Navigate::Show(fund));
-    assert_eq!(opened, At::in_game_at(fund));
-    assert!(
-        opened.inspector().is_reading(),
-        "the strike fund is a reading over the board"
-    );
-    assert!(!opened.shows_history());
-    assert_eq!(
-        support::navigate(&mut app, Navigate::Show(Place::ORGANIZER)),
-        At::in_game_at(Place::ORGANIZER)
-    );
-    assert_eq!(support::refusals(&app), 0);
+fn show_opens_the_strike_fund_and_the_detention_notice_as_readings_and_closes_them() {
+    for reading in [
+        OrganizerInspector::StrikeFund,
+        OrganizerInspector::Detention,
+    ] {
+        let place = Place::Organizer(reading);
+        let mut app = support::navigation_app();
+        support::put_at(&mut app, At::in_game_at(Place::ORGANIZER));
+        let opened = support::navigate(&mut app, Navigate::Show(place));
+        assert_eq!(opened, At::in_game_at(place));
+        assert!(
+            opened.inspector().is_reading(),
+            "{reading:?} is a reading over the board"
+        );
+        assert!(!opened.shows_history());
+        assert_eq!(
+            support::navigate(&mut app, Navigate::Show(Place::ORGANIZER)),
+            At::in_game_at(Place::ORGANIZER)
+        );
+        assert_eq!(support::refusals(&app), 0);
+    }
 }
 
 #[test]

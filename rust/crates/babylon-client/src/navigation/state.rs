@@ -153,6 +153,9 @@ pub enum OrganizerInspector {
     /// The strike fund behind a call of a stoppage: how long it pays the members who stop
     /// (PER-403).
     StrikeFund,
+    /// City PD's detention of a member: who was taken, for how long, and whose contacts went
+    /// cold (PER-403).
+    Detention,
     /// The history of committed periods, which the board's Trends button opens. It is not a
     /// reading: it shows in the shell's History region and the board under it takes input.
     History,

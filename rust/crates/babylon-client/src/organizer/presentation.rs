@@ -1706,6 +1706,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::Events => super::events::TITLE,
         OrganizerInspector::ClosingReport => super::closing_report::TITLE,
         OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
+        OrganizerInspector::Detention => super::detention::TITLE,
         OrganizerInspector::Practices => "All practices",
         OrganizerInspector::Review => "Review the ruling",
         OrganizerInspector::Notes => "Personal notes",
@@ -1910,6 +1911,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::StrikeFund {
         inspector_body = super::strike_fund::reading(client, session);
+    }
+    if open == OrganizerInspector::Detention {
+        inspector_body = super::detention::reading(client, session);
     }
     if open == OrganizerInspector::Hearing {
         let historical = session.viewed_tick != session.durable_tick;

@@ -40,7 +40,7 @@ const fn kind_words(kind: LiberalActKind) -> &'static str {
 
 /// A member's name on this page: the first four bytes of its identity. The view carries no
 /// other name for a member.
-fn member_words(member: OrganizationMemberId) -> String {
+pub(super) fn member_words(member: OrganizationMemberId) -> String {
     let bytes = member.to_bytes();
     format!(
         "Member {:02x}{:02x}{:02x}{:02x}",

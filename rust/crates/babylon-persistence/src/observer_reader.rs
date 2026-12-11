@@ -1,5 +1,6 @@
 //! Separate read-only economic observer and per-signal granted preview capabilities.
 
+mod class_graph;
 mod company_decision;
 mod household;
 mod site_procurement;
@@ -9,6 +10,11 @@ pub use site_procurement::{
     SiteProcurementReading, StockPosition,
 };
 mod counties;
+
+pub use class_graph::{
+    ClassLink, ClassLinkTarget, ClassNode, ClassRelation, CountyClassGraph, OtherOwners, OwnerNode,
+    WorkforceGroup, WorkforceGroupKey, WorkplacePlacement, NAMED_OWNERS,
+};
 
 pub use company_decision::CompanyDecisionReport;
 pub(crate) use company_decision::CompanyDraws;

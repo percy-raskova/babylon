@@ -157,6 +157,7 @@ fn write_next_states(world: &mut World, step: Move) {
             Place::Map(rail) => set_next(world, Some(rail)),
             Place::Production(rail) => set_next(world, Some(rail)),
             Place::Organizer(inspector) => set_next(world, Some(inspector)),
+            Place::Classes(rail) => set_next(world, Some(rail)),
         }
     }
 }

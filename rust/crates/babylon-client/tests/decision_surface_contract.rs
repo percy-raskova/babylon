@@ -3,11 +3,13 @@
 
 mod support;
 
+use babylon_client::classes::ClassesPlugin;
 use babylon_client::decision_surface;
 use babylon_client::decision_surface::{
     DecisionSurfaceContract, DecisionSurfaceRole, DeclaredSurface, SurfaceAction, SurfaceId,
     SHIPPED_SURFACE_MANIFEST,
 };
+use babylon_client::kit_surface::KitClientPlugin;
 use babylon_client::navigation::{Navigate, NavigationPlugin, Place, ProductionRail};
 use babylon_client::observer_audio::ObserverAudioSettings;
 use bevy::asset::AssetPlugin;
@@ -77,13 +79,18 @@ fn observer_app() -> App {
         ],
         production: Some(production_observation()),
     });
-    app.add_plugins(babylon_client::visual_assets::VisualAssetsPlugin)
+    // The class hypergraph needs what `DefaultPlugins` gives the client: transforms for its
+    // layout, and the kit for its labels.
+    app.add_plugins(TransformPlugin)
+        .add_plugins(KitClientPlugin::default())
+        .add_plugins(babylon_client::visual_assets::VisualAssetsPlugin)
         // The plugins below send intents; the reducer applies them.
         .add_plugins(NavigationPlugin)
         .add_plugins(babylon_client::map::MapPlugin)
         .add_plugins(babylon_client::observer_ui::ObserverShellPlugin)
         .add_plugins(babylon_client::observer_map3d::ObserverMap3dPlugin)
         .add_plugins(babylon_client::production::ProductionPlugin)
+        .add_plugins(ClassesPlugin)
         .add_plugins(babylon_client::campaign_browser::CampaignBrowserPlugin)
         .add_plugins(babylon_client::observer_history::ObserverHistoryPlugin)
         .add_plugins(babylon_client::organizer::OrganizerPlugin)
@@ -473,6 +480,7 @@ fn every_shipped_visual_entity_declares_a_manifest_surface() {
         SurfaceId::ObserverProduction,
         SurfaceId::OrganizerWorkspace,
         SurfaceId::ArchiveWiki,
+        SurfaceId::ClassHypergraph,
     ]);
     assert_eq!(observer_ids, observer_surfaces);
 

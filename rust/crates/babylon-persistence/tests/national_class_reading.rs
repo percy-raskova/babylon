@@ -8,11 +8,14 @@ use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_material_circuit::{AccountId, FinalDemandPrincipalId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+use babylon_persistence::identity::CampaignId;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_tick::material_replay::{MaterialReplaySession, PreparedMaterialTick};
 use babylon_tick::material_world::{self, MaterialTickReceipts};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Instant;
+use uuid::Uuid;
 
 #[path = "support/class_print.rs"]
 mod class_print;
@@ -500,6 +503,54 @@ fn the_shipped_world_keeps_its_first_period_with_the_setting_off() {
         SHIPPED_FIRST_WORLD_HASH,
         "the shipped world's first period moved with the setting off"
     );
+}
+
+/// The game a `national-world-classes` campaign founds: the twelve-trade country with the organizer's
+/// campaign and the class hypergraph on.
+fn capture_class_game() -> CapturedEconomicCatalog {
+    let input = economic_catalog::national_class_game_catalog_input()
+        .expect("the class game's input parses");
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
+    CapturedEconomicCatalog::capture_national_campaign(input, campaign)
+        .expect("the class game captures")
+}
+
+/// The class reading on the game's country: each of its first three periods closes with the
+/// setting on, and its class hypergraph conserves that period's receipts as the ten-trade
+/// world's does.
+///
+/// The game does not found with the setting on yet, so this test fails at the foundation with
+/// `Graph(ReplaySource)`: the unit test
+/// `the_class_game_s_graph_is_larger_than_a_foundation_may_store` records why. Run this one when
+/// that one fails.
+#[test]
+#[ignore = "refused today at the foundation: the class game's stable graph state is over its byte limit"]
+fn the_game_reads_its_relations_into_the_class_hypergraph() {
+    let started = Instant::now();
+    // The game's capture carries the campaign's organizer, so it founds as a campaign founds it.
+    let mut live = capture_class_game()
+        .create_foundation(
+            ReplaySessionId::try_from("class/game-reading").expect("stable campaign"),
+            ReplaySeed::new(319),
+        )
+        .expect("the class game's foundation")
+        .into_session()
+        .expect("a typed replay session");
+    println!("class game: founded in {} s", started.elapsed().as_secs());
+    for period in 1..=3 {
+        let started = Instant::now();
+        let (receipts, hash) = advance(&mut live);
+        println!(
+            "class game: period {period} closed in {} s, world hash {}",
+            started.elapsed().as_secs(),
+            babylon_tick::hex(&hash)
+        );
+        assert!(
+            !live.graph_session().graph().hyperedges("CLASS").is_empty(),
+            "period {period}: the game's graph has its class layer"
+        );
+        assert_conserved(&live, &receipts);
+    }
 }
 
 /// The periods the class print asks for: `CLASS_PERIODS`, else 13.

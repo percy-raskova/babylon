@@ -548,6 +548,7 @@ impl Period {
                     commanded: *commanded,
                     unknown: 7,
                     unmeasured_units: 11,
+                    visited: 0,
                 },
             );
         }
@@ -1055,4 +1056,58 @@ fn a_place_says_whether_its_households_were_banded() {
     for home in HOMES {
         assert_eq!(fixture.class(LUMPEN, home), [0.0, 0.0, 0.0]);
     }
+}
+
+#[test]
+fn hours_given_on_an_agencys_paid_visit_count_as_given_and_are_written_as_unknown() {
+    // home-a attended 800 hours at its workplace; its wages brought back one micro-hour more.
+    let bribed = Period::first().with_wage_hours(&[("home-a", 800 * HOUR + 1), ("home-b", 3)]);
+    let mut visited = Period::first().with_wage_hours(&[("home-a", 800 * HOUR + 1), ("home-b", 3)]);
+    visited
+        .wage_hours
+        .get_mut(&principal("home-a"))
+        .expect("home-a has wage hours")
+        .visited = 2 * HOUR;
+
+    let mut fixture = Fixture::new(Layer::Class);
+    fixture.read(&bribed).expect("the period is read");
+    assert_eq!(
+        fixture.wage_hours(ARISTOCRACY, "home-a"),
+        [800_000_001.0, 7.0, 11.0]
+    );
+    let unvisited = fixture.wage_hours(PROLETARIAT, "home-b");
+    let unvisited_class = fixture.class(PROLETARIAT, "home-b");
+
+    let mut fixture = Fixture::new(Layer::Class);
+    fixture.read(&visited).expect("the visited period is read");
+    assert_eq!(
+        fixture.class(ARISTOCRACY, "home-a"),
+        [0.0, 0.0, 0.0],
+        "802 hours given, at work and on the visit, are not fewer than the hours back"
+    );
+    assert_eq!(
+        fixture.class(PROLETARIAT, "home-a"),
+        [5.0, 800.0, 16_000_000_000.0],
+        "the workplace hours and wages are the workplace's own"
+    );
+    assert_eq!(
+        fixture.wage_hours(PROLETARIAT, "home-a"),
+        [800_000_001.0, 2_000_007.0, 11.0],
+        "the unknown hours rise by exactly the visit's hours"
+    );
+    assert_eq!(fixture.wage_hours(PROLETARIAT, "home-b"), unvisited);
+    assert_eq!(fixture.class(PROLETARIAT, "home-b"), unvisited_class);
+
+    visited
+        .wage_hours
+        .get_mut(&principal("home-a"))
+        .expect("home-a has wage hours")
+        .visited = u128::MAX;
+    assert!(
+        matches!(
+            Fixture::new(Layer::Class).read(&visited),
+            Err(ClassReadingError::Arithmetic)
+        ),
+        "visited hours that leave the exact range refuse"
+    );
 }

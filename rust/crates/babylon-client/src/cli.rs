@@ -98,7 +98,7 @@ options:
                 earned knowledge. Presentation only: no campaign, save or hash
                 reads it. Windowed mode only.
   --preset      new campaign scenario: standard (default), delayed,
-                shared-freight-ample, shared-freight-constrained, statewide-baseline, statewide-freight-constraint, statewide-packaging-shortage, statewide-both, statewide-maintenance-baseline, statewide-maintenance-labor-shortage, statewide-maintenance-parts-shortage, statewide-maintenance-both, organize-in-wayne, national-world or national-economy.
+                shared-freight-ample, shared-freight-constrained, statewide-baseline, statewide-freight-constraint, statewide-packaging-shortage, statewide-both, statewide-maintenance-baseline, statewide-maintenance-labor-shortage, statewide-maintenance-parts-shortage, statewide-maintenance-both, organize-in-wayne, national-world, national-world-classes or national-economy.
   Open the connected window with `mise run play`.
 ";
 
@@ -604,6 +604,7 @@ fn windowed_target(
             Some("delayed") => RuntimeSessionPreset::Delayed,
             Some("national-world") => RuntimeSessionPreset::NationalWorld,
             Some("national-economy") => RuntimeSessionPreset::NationalEconomy,
+            Some("national-world-classes") => RuntimeSessionPreset::NationalWorldClasses,
             Some("organize-in-wayne") => RuntimeSessionPreset::OrganizeInWayne,
             Some("statewide-baseline") => RuntimeSessionPreset::StatewideBaseline,
             Some("statewide-freight-constraint") => RuntimeSessionPreset::StatewideFreightConstraint,
@@ -618,7 +619,7 @@ fn windowed_target(
             Some(_) => {
                 return Err(CliError::at(
                     concat!(file!(), ":", line!()),
-                    "new campaign preset must be standard, delayed, shared-freight-ample, shared-freight-constrained, statewide-baseline, statewide-freight-constraint, statewide-packaging-shortage, statewide-both, statewide-maintenance-baseline, statewide-maintenance-labor-shortage, statewide-maintenance-parts-shortage, statewide-maintenance-both, organize-in-wayne, national-world or national-economy".into(),
+                    "new campaign preset must be standard, delayed, shared-freight-ample, shared-freight-constrained, statewide-baseline, statewide-freight-constraint, statewide-packaging-shortage, statewide-both, statewide-maintenance-baseline, statewide-maintenance-labor-shortage, statewide-maintenance-parts-shortage, statewide-maintenance-both, organize-in-wayne, national-world, national-world-classes or national-economy".into(),
                 ))
             }
         };
@@ -1385,7 +1386,11 @@ mod tests {
 
     #[test]
     fn national_presets_are_explicit_new_selections_and_never_open_overrides() {
-        for preset in ["national-world", "national-economy"] {
+        for preset in [
+            "national-world",
+            "national-economy",
+            "national-world-classes",
+        ] {
             let request = parse(os(&[NEW_CAMPAIGN_FLAG, CAMPAIGN, PRESET_FLAG, preset]))
                 .expect("the national preset is an explicit New choice");
             let CliRequest::Windowed {
@@ -1408,6 +1413,7 @@ mod tests {
             "National-world",
             "national-world ",
             "national_world",
+            "national-world-class",
         ] {
             assert!(parse(os(&[NEW_CAMPAIGN_FLAG, CAMPAIGN, PRESET_FLAG, invalid])).is_err());
         }

@@ -1,7 +1,8 @@
 //! The class hypergraph of ADR342: off by default with the shipped bytes, both layers when on.
 use super::super::preset;
-use super::super::{CapturedEconomicCatalog, SourceArtifactKind};
+use super::super::{CapturedEconomicCatalog, EconomicCatalogInput, SourceArtifactKind};
 use super::CLASS_RELATIONS;
+use crate::identity::CampaignId;
 use babylon_bsl::scenario::LoadedScenario;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementResolver;
@@ -11,6 +12,7 @@ use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use uuid::Uuid;
 
 /// The stable graph digest of the shipped national world, computed at 8af0c363 before ADR342.
 const SHIPPED_GRAPH_DIGEST: &str =
@@ -311,4 +313,50 @@ fn the_class_seed_is_deterministic() {
         catalog.digest, again.digest,
         "the class world captures to one identity"
     );
+}
+
+/// The stable graph state of a national game's opening, encoded as a foundation stores it.
+fn game_graph_state(
+    input: EconomicCatalogInput,
+) -> Result<usize, babylon_graph::stable_element::StableIdentityError> {
+    let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
+    let catalog = CapturedEconomicCatalog::capture_national_campaign(input, campaign)
+        .expect("the game captures");
+    let (graph, loaded) = load(&catalog);
+    let resolver = StableElementResolver::seal(
+        &graph,
+        &loaded.id,
+        &loaded.node_content_ids,
+        &loaded.hyperedge_content_ids,
+    )
+    .expect("the hydrated graph seals");
+    stable_state::encode_stable_graph_state(&graph, &resolver)
+        .map(|state| state.canonical_bytes().len())
+}
+
+/// Today the class game captures and hydrates its graph, but no campaign can found it: with the class
+/// layer the twelve-trade country's stable graph state is larger than a foundation may store, so
+/// `create_foundation` refuses it. The game without the layer fits. This test records the refusal; it
+/// fails when the class game's graph fits, and the class reading of the game can then be run
+/// (`the_game_reads_its_relations_into_the_class_hypergraph`).
+#[test]
+fn the_class_game_s_graph_is_larger_than_a_foundation_may_store() {
+    use babylon_graph::stable_element::StableIdentityError;
+    let limit = stable_state::MAX_STABLE_GRAPH_STATE_BYTES;
+    let game =
+        game_graph_state(preset::national_game_catalog_input()).expect("the game's graph encodes");
+    assert!(game <= limit);
+    let classes =
+        game_graph_state(preset::national_class_game_catalog_input().expect("the class game"));
+    let Err(StableIdentityError::ByteLimit {
+        field: "stable graph state",
+        actual,
+        maximum,
+    }) = classes
+    else {
+        panic!("the class game's graph now encodes: {classes:?}");
+    };
+    assert_eq!(maximum, limit);
+    assert!(actual > limit);
+    println!("class game: stable graph state {actual} bytes of {limit}; the game's is {game}");
 }

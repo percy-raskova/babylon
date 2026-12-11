@@ -39,6 +39,23 @@ pub(crate) fn currency_to_cent(micros: i128) -> String {
     format!("{sign}${}.{:02}", grouped(cents / 100), cents % 100)
 }
 
+/// Display common-currency micros rounded to the whole unit (half away from zero), grouped and
+/// signed as `currency` writes them, with no cents. A negative sum that rounds to nothing
+/// carries no sign.
+pub(crate) fn currency_to_dollar(micros: i128) -> String {
+    const MICROS_PER_UNIT: u128 = 1_000_000;
+    let amount = micros.unsigned_abs();
+    let whole = amount / MICROS_PER_UNIT;
+    // A u128 divided by 10^6, plus one, cannot overflow.
+    let units = if amount % MICROS_PER_UNIT >= MICROS_PER_UNIT / 2 {
+        whole + 1
+    } else {
+        whole
+    };
+    let sign = if micros < 0 && units > 0 { "-" } else { "" };
+    format!("{sign}${}", grouped(units))
+}
+
 /// Micro-hours as an exact decimal of hours, trailing zeros dropped, the whole hours grouped:
 /// `239_921_875` is "239.921875".
 pub(crate) fn micro_hours(value: u128) -> String {
@@ -72,6 +89,17 @@ mod tests {
         assert_eq!(currency_to_cent(0), "$0.00");
         assert_eq!(currency_to_cent(-5_000), currency(-10_000));
         assert_eq!(currency_to_cent(-4_999), "$0.00");
+    }
+
+    #[test]
+    fn money_to_the_dollar_rounds_half_away_from_zero_and_shows_no_cents() {
+        assert_eq!(currency_to_dollar(1_285_714_290_000), "$1,285,714");
+        assert_eq!(currency_to_dollar(1_499_999), "$1");
+        assert_eq!(currency_to_dollar(1_500_000), "$2");
+        assert_eq!(currency_to_dollar(0), "$0");
+        assert_eq!(currency_to_dollar(-2_500_000), "-$3");
+        assert_eq!(currency_to_dollar(-499_999), "$0");
+        assert!(currency_to_dollar(i128::MIN).starts_with("-$"));
     }
 
     #[test]

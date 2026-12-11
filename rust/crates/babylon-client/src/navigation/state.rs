@@ -85,6 +85,8 @@ pub enum Workspace {
     Production,
     /// The organizer's own workspace.
     Organizer,
+    /// The class hypergraph of one county.
+    Classes,
 }
 
 /// The rail of the map. It exists only in [`Workspace::Map`], and leaving the map forgets it.
@@ -109,6 +111,17 @@ pub enum ProductionRail {
     Closed,
     /// The readings of the selected site.
     Readings,
+    /// The history of committed periods.
+    History,
+}
+
+/// The rail of the class hypergraph. It exists only in [`Workspace::Classes`].
+#[derive(SubStates, Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[source(Workspace = Workspace::Classes)]
+pub enum ClassesRail {
+    /// No rail.
+    #[default]
+    Closed,
     /// The history of committed periods.
     History,
 }

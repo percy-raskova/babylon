@@ -67,7 +67,7 @@ mod service_receipt;
 mod workforce_receipt;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 mod receipt_format;
 pub use receipt_format::MaterialReceiptFormat;

@@ -279,8 +279,10 @@ Screen                          replaces OpeningStage and splash_visible
       │     └─ MoneyMode        Unscoped · Flow · Freight · CountyAccounts · Company; stage 4
       ├─ Production
       │  └─ ProductionRail      Closed · Readings · History; built at stage 3
-      └─ Organizer
-         └─ OrganizerInspector  Closed · the fourteen readings · History; built at stage 3
+      ├─ Organizer
+      │  └─ OrganizerInspector  Closed · the fourteen readings · History; built at stage 3
+      └─ Classes                the class hypergraph of one county (ADR342)
+         └─ ClassesRail         Closed · History
 Perspective                     FullObserver · PlayerKnowledge; a root state, built at stage 3
 ```
 
@@ -330,7 +332,8 @@ How the tree works in code:
 Stage 3 built `Workspace`, its three rails and `Perspective`. These points say how they work:
 
 - **A place.** `Place` is a workspace with its rail, as one value: `Place::Map(MapRail)`,
-  `Place::Production(ProductionRail)` or `Place::Organizer(OrganizerInspector)`. One intent,
+  `Place::Production(ProductionRail)`, `Place::Organizer(OrganizerInspector)` or
+  `Place::Classes(ClassesRail)`. One intent,
   `Navigate::Show(place)`, moves the workspace and the rail together. One rail shows at a time.
 - **A rail forgets.** A rail takes its default when its workspace is entered, and the workspace
   is taken anew when the game is entered: the organizer's for an organizer campaign and the map
@@ -352,6 +355,29 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   god mode a decision shows its stored body, and an event shows its draws and identities.
   Outside god mode a decision is only its kind (E16 of the events design). Its word in the
   control protocol is `"Events"`.
+- **The classes** (ADR342) are the workspace `Workspace::Classes`, for the class hypergraph
+  of Wayne County. The command `ClassesCommand::Open` in `src/classes.rs` enters it with
+  `Navigate::Show`, and the G key sends that command while the world takes input. No campaign
+  opens in it. Its rail holds History only. Its surface is `SurfaceId::ClassHypergraph`. The
+  class values show only in the full view. The known-only view reaches the workspace, and the
+  feedback line and the scene name the refusal (UI-09). Its word in the control protocol's
+  `primary_view` is `"Classes"`.
+  The read is `src/class_graph/read.rs`. The resource `ClassGraphReading` holds the key of
+  one committed observation of the county, and the graph or the named refusal. The read runs
+  only in the workspace and in the full view, and the reading empties when either ends.
+  The scene is `src/classes/`. `mapping.rs` turns a reading into nodes and hyperedges: a node
+  for each class that holds a household, each workforce group and each owner, and a hyperedge
+  that joins a group or an owner to the classes that share households with it. Households
+  decide whether a class is present, not persons: the ownership and the public revenue hold
+  money and no person. A class with no household has no node, and one line of the overlay
+  names it. An owner shows the label of its company from the roster of the foundation, or the
+  name of its graph node where the roster does not hold it. `ClassesPlugin` installs the Rapier layout of
+  `src/class_layout.rs`, and `scene.rs` draws each part where the layout puts it, on render
+  layer 3 with a camera of its own. The camera is active only in the workspace, and it takes
+  the pointer and the keys as the map's camera does (`src/orbit.rs`). The parts stay spawned
+  and hide by state (UI-04). An equal reading is not laid out again. `labels.rs` is a kit
+  surface that leaves with the workspace. It puts a kit text at each node. While no graph is
+  read, it shows the reason in a kit missing-state frame, and no number (UI-07).
 - **The dossier** is a rail of the map only. The Archive command does nothing in another
   workspace.
 - **`Reach`.** The reducer applies an intent after the system that sent it. A system whose
@@ -430,7 +456,7 @@ its Linear issue and reason.
 | `state_types_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `state_writes_outside_navigation` | UI-02 | 0 | enforced | stays at 0 |
 | `modal_guard_tokens` | UI-03 | 0 | enforced | stays at 0 |
-| `hand_built_nodes` | UI-06 | 272 | enforced | stages 3 to 6, as each screen takes the kit |
+| `hand_built_nodes` | UI-06 | 274 | enforced | stages 3 to 6, as each screen takes the kit |
 
 A reported measure prints its count and does not fail. The stage that supplies its replacement
 turns it to enforced. Every measure is enforced now. `hand_built_nodes` was reported until stage

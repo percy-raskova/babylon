@@ -485,15 +485,15 @@ fn frame_connections_centers_the_actual_endpoints_and_preserves_manual_reset() {
     let a = Vec3::new(-1162.0, 12.0, 1363.0);
     let b = Vec3::new(-1461.0, 12.0, 1259.0);
     geometry::frame_bounds(&mut orbit, a.min(b), a.max(b), 1.5);
-    assert_eq!(orbit.target.x.to_bits(), a.midpoint(b).x.to_bits());
-    assert_eq!(orbit.target.z.to_bits(), a.midpoint(b).z.to_bits());
-    assert!(orbit.distance < initial.distance * 0.2);
+    assert_eq!(orbit.rig.target.x.to_bits(), a.midpoint(b).x.to_bits());
+    assert_eq!(orbit.rig.target.z.to_bits(), a.midpoint(b).z.to_bits());
+    assert!(orbit.rig.distance < initial.rig.distance * 0.2);
     assert_eq!(
         orbit.fitted_distance.to_bits(),
         initial.fitted_distance.to_bits()
     );
     geometry::frame_bounds(&mut orbit, a, a, 0.55);
-    assert!(orbit.distance.is_finite() && orbit.distance >= initial.fitted_distance * 0.08);
+    assert!(orbit.rig.distance.is_finite() && orbit.rig.distance >= initial.fitted_distance * 0.08);
 }
 
 #[test]

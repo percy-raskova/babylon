@@ -458,6 +458,7 @@ fn stable_graph_row_count(
         rows.node_currency().len(),
         rows.hyperedge_f64().len(),
         rows.membership_f64().len(),
+        rows.membership_currency().len(),
     ]
     .into_iter()
     .try_fold(0_usize, usize::checked_add)

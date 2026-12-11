@@ -2,11 +2,13 @@
 use super::super::preset;
 use super::super::{CapturedEconomicCatalog, EconomicCatalogInput, SourceArtifactKind};
 use super::CLASS_RELATIONS;
+use crate::committed_tick_envelope::CommittedTickEnvelopeError;
 use crate::identity::CampaignId;
+use crate::semantic_batches::{self, SemanticBatchError, StableGraphRowRef};
 use babylon_bsl::scenario::LoadedScenario;
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::{StableElementResolver, StableIdentityError};
-use babylon_graph::stable_state;
+use babylon_graph::stable_state::{self, StableGraphState};
 use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::content_digest;
 use babylon_kernel::economic_location::EconomicLocation;
@@ -380,4 +382,22 @@ fn the_class_game_founds() {
     assert!(game < 67_108_864 && classes > 67_108_864);
     assert!(classes <= limit);
     assert!(graph.canonical_bytes().len() <= 134_217_728);
+    // In memory only: a committed period's graph row batch is still bounded at 128 MiB by
+    // `committed_material_tick_v3`, and the class game's rows measure 188,203,122 bytes. The
+    // ruling of 2026-12-11 did not cover that contract, so the durable game waits on it.
+    let state =
+        StableGraphState::decode(graph.stable_graph_bytes()).expect("the stored graph decodes");
+    let batch = semantic_batches::compose_graph_rows_with_encoder(
+        state.rows(),
+        &mut |row: StableGraphRowRef<'_>| row.encode(),
+    );
+    assert!(
+        matches!(
+            batch,
+            Err(SemanticBatchError::Envelope(
+                CommittedTickEnvelopeError::BatchBytes { .. }
+            ))
+        ),
+        "the class game's graph rows pass a committed period's graph batch bound"
+    );
 }

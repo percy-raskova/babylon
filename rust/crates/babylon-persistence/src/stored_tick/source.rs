@@ -15,6 +15,7 @@ pub(crate) enum StoredTickRelation {
     GraphEdge,
     GraphHyperedgeF64,
     GraphHyperedgeMember,
+    GraphHyperedgeMemberCurrency,
     GraphHyperedgeMemberF64,
     GraphHyperedge,
     GraphNodeCurrency,
@@ -56,6 +57,9 @@ impl StoredTickRelation {
             Self::GraphEdge => "babylon_state.graph_edge_v1",
             Self::GraphHyperedgeF64 => "babylon_state.graph_hyperedge_f64_v1",
             Self::GraphHyperedgeMember => "babylon_state.graph_hyperedge_member_v1",
+            Self::GraphHyperedgeMemberCurrency => {
+                "babylon_state.graph_hyperedge_member_currency_v1"
+            }
             Self::GraphHyperedgeMemberF64 => "babylon_state.graph_hyperedge_member_f64_v1",
             Self::GraphHyperedge => "babylon_state.graph_hyperedge_v1",
             Self::GraphNodeCurrency => "babylon_state.graph_node_currency_v1",
@@ -89,6 +93,9 @@ impl StoredTickRelation {
             Self::GraphEdge => "public.v_observer_graph_edge_v1",
             Self::GraphHyperedgeF64 => "public.v_observer_graph_hyperedge_f64_v1",
             Self::GraphHyperedgeMember => "public.v_observer_graph_hyperedge_member_v1",
+            Self::GraphHyperedgeMemberCurrency => {
+                "public.v_observer_graph_hyperedge_member_currency_v1"
+            }
             Self::GraphHyperedgeMemberF64 => "public.v_observer_graph_hyperedge_member_f64_v1",
             Self::GraphHyperedge => "public.v_observer_graph_hyperedge_v1",
             Self::GraphNodeCurrency => "public.v_observer_graph_node_currency_v1",

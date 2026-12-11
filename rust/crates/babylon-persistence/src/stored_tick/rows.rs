@@ -60,6 +60,7 @@ pub(crate) struct CapturedGraphState {
     node_currency: Vec<Row>,
     hyperedge_f64: Vec<Row>,
     membership_f64: Vec<Row>,
+    membership_currency: Vec<Row>,
 }
 
 fn capture_membership_f64(
@@ -80,6 +81,27 @@ fn capture_membership_f64(
             &[campaign_id.as_uuid(), &resolve_tick],
         )
         .map_err(|error| database("read stored graph membership f64", &error))
+}
+
+fn capture_membership_currency(
+    client: &mut impl GenericClient,
+    source: StoredTickReadSource,
+    campaign_id: CampaignId,
+    resolve_tick: i64,
+) -> Result<Vec<Row>, RustPersistenceRuntimeError> {
+    client
+        .query(
+            &format!(
+                "SELECT local_name, member, qname, micro_units::text \
+                 FROM {graph_membership_currency} \
+                 WHERE campaign_id = $1::uuid AND resolve_tick = $2 \
+                 ORDER BY local_name, member, qname",
+                graph_membership_currency =
+                    source.relation(StoredTickRelation::GraphHyperedgeMemberCurrency)
+            ),
+            &[campaign_id.as_uuid(), &resolve_tick],
+        )
+        .map_err(|error| database("read stored graph membership Currency", &error))
 }
 
 impl CapturedGraphState {
@@ -180,6 +202,12 @@ impl CapturedGraphState {
                 )
                 .map_err(|error| database("read stored graph hyperedge f64", &error))?,
             membership_f64: capture_membership_f64(client, source, campaign_id, resolve_tick)?,
+            membership_currency: capture_membership_currency(
+                client,
+                source,
+                campaign_id,
+                resolve_tick,
+            )?,
         })
     }
     pub(crate) fn admit(
@@ -197,7 +225,7 @@ impl CapturedGraphState {
                 node_currency: decode_graph_node_currency(self.node_currency)?,
                 hyperedge_f64: decode_graph_hyperedge_f64(self.hyperedge_f64)?,
                 membership_f64: decode_graph_membership_f64(self.membership_f64)?,
-                membership_currency: Vec::new(),
+                membership_currency: decode_graph_membership_currency(self.membership_currency)?,
             },
         )
         .map_err(|_| RustPersistenceRuntimeError::ReplaySource)
@@ -751,6 +779,8 @@ pub(crate) type GraphHyperedgeF64Rows = Vec<(String, String, u64)>;
 
 pub(crate) type GraphMembershipF64Rows = Vec<(String, String, String, u64)>;
 
+pub(crate) type GraphMembershipCurrencyRows = Vec<(String, String, String, i128)>;
+
 pub(crate) fn decode_graph_nodes(
     rows: Vec<Row>,
 ) -> Result<GraphNodeRows, RustPersistenceRuntimeError> {
@@ -870,6 +900,24 @@ pub(crate) fn decode_graph_membership_f64(
                 decode_column(&row, 1)?,
                 decode_column(&row, 2)?,
                 unsigned_bits(bits),
+            ))
+        })
+        .collect()
+}
+
+pub(crate) fn decode_graph_membership_currency(
+    rows: Vec<Row>,
+) -> Result<GraphMembershipCurrencyRows, RustPersistenceRuntimeError> {
+    rows.into_iter()
+        .map(|row| {
+            let value: String = decode_column(&row, 3)?;
+            Ok((
+                decode_column(&row, 0)?,
+                decode_column(&row, 1)?,
+                decode_column(&row, 2)?,
+                value
+                    .parse::<i128>()
+                    .map_err(|_| RustPersistenceRuntimeError::CampaignConflict)?,
             ))
         })
         .collect()
@@ -1053,6 +1101,7 @@ pub(crate) fn graph_row_count(
         rows.node_currency().len(),
         rows.hyperedge_f64().len(),
         rows.membership_f64().len(),
+        rows.membership_currency().len(),
     ]
     .into_iter()
     .try_fold(0_usize, usize::checked_add)

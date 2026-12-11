@@ -403,6 +403,26 @@ pub(crate) fn encode_stable_graph_membership_f64(
         |payload| append_f64(payload, value),
     )
 }
+pub(crate) fn encode_stable_graph_membership_currency(
+    hyperedge: &str,
+    member: &str,
+    qname: &str,
+    micro_units: i128,
+) -> Result<CommittedTickRow, SemanticCodecError> {
+    compose_row(
+        CommittedTickRowFamily::Graph,
+        9,
+        |key| {
+            append_utf8(key, hyperedge)?;
+            append_utf8(key, member)?;
+            append_utf8(key, qname)
+        },
+        |payload| {
+            payload.write_all(&micro_units.to_be_bytes())?;
+            Ok(())
+        },
+    )
+}
 pub(crate) fn encode_world_register(
     register_name: &str,
     value: &StableBslValue,

@@ -249,6 +249,7 @@ fn stable_graph_source_count(source: &StableGraphStateRows) -> Result<usize, Sem
         source.node_currency().len(),
         source.hyperedge_f64().len(),
         source.membership_f64().len(),
+        source.membership_currency().len(),
     ];
     checked_sum(&counts, "stable graph source rows")
 }
@@ -327,6 +328,7 @@ pub(crate) enum StableGraphRowRef<'a> {
     NodeCurrency(&'a str, &'a str, i128),
     HyperedgeF64(&'a str, &'a str, f64),
     MembershipF64(&'a str, &'a str, &'a str, f64),
+    MembershipCurrency(&'a str, &'a str, &'a str, i128),
 }
 
 impl StableGraphRowRef<'_> {
@@ -360,6 +362,14 @@ impl StableGraphRowRef<'_> {
             Self::MembershipF64(hyperedge, member, qname, value) => {
                 semantic_codec::encode_stable_graph_membership_f64(hyperedge, member, qname, value)
             }
+            Self::MembershipCurrency(hyperedge, member, qname, micro_units) => {
+                semantic_codec::encode_stable_graph_membership_currency(
+                    hyperedge,
+                    member,
+                    qname,
+                    micro_units,
+                )
+            }
         }
     }
 }
@@ -380,6 +390,19 @@ fn push_membership_rows(
                 member,
                 qname,
                 f64::from_bits(*bits),
+            ))?,
+        )?;
+    }
+    for (hyperedge, member, qname, micro_units) in source.membership_currency() {
+        push_encoded_row(
+            CommittedTickRowFamily::Graph,
+            rows,
+            body_bytes,
+            encode(StableGraphRowRef::MembershipCurrency(
+                hyperedge,
+                member,
+                qname,
+                *micro_units,
             ))?,
         )?;
     }

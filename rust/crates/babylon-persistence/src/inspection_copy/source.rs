@@ -122,8 +122,18 @@ pub(super) const CAUSAL_EVENT_TABLES: [&str; 2] = [
     "babylon_state.event_decision_v1",
 ];
 
+/// The table the layout of memberships carrying money added (PER-405).
+const MEMBER_MONEY: &str = "babylon_state.graph_hyperedge_member_currency_v1";
+/// The layout that table replaced: the causal event layout, which holds every other table.
+const BEFORE_MEMBER_MONEY: &str =
+    "b7ea01e5ed0d203c1d686cee4ede541077325dd628bf59d4b0995c97c45addb9";
+
 /// Whether the layout an admitted marker names holds the table. Decided by the marker alone.
 pub(super) fn carries(marker: &str, table: &str) -> bool {
+    if table == MEMBER_MONEY {
+        return marker != BEFORE_MEMBER_MONEY
+            && !SOURCES.iter().any(|source| source.marker == marker);
+    }
     let lacks_member_values = table == MEMBER_VALUES && WITHOUT_MEMBER_VALUES.contains(&marker);
     let lacks_causal_events = CAUSAL_EVENT_TABLES.contains(&table)
         && SOURCES.iter().any(|source| source.marker == marker);
@@ -232,6 +242,16 @@ mod tests {
         assert!(carries(CURRENT_MARKER, MEMBER_VALUES));
         assert!(carries("unknown marker", MEMBER_VALUES));
         assert!(carries("unknown marker", "babylon_state.tick_commit"));
+    }
+
+    #[test]
+    fn only_the_layout_of_membership_money_carries_its_table() {
+        for source in &SOURCES {
+            assert!(!carries(source.marker, MEMBER_MONEY));
+        }
+        assert!(!carries(BEFORE_MEMBER_MONEY, MEMBER_MONEY));
+        assert!(carries("the layout of membership money", MEMBER_MONEY));
+        assert!(carries(BEFORE_MEMBER_MONEY, MEMBER_VALUES));
     }
 
     #[test]

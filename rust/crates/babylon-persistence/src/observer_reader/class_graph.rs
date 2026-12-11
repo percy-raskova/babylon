@@ -203,11 +203,13 @@ pub struct CountyClassGraph {
     pub links: Vec<ClassLink>,
 }
 
-/// One stored membership: the member's local name and its `f64` fields as stored bits.
+/// One stored membership: the member's local name, its `f64` fields as stored bits, and its
+/// money fields in micro-units as its exact lane stores them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredMember {
     pub name: String,
     pub values: BTreeMap<String, u64>,
+    pub money: BTreeMap<String, i128>,
 }
 
 /// One stored hyperedge: its `f64` fields as stored bits and its members in position order.
@@ -290,6 +292,11 @@ fn amount(values: &BTreeMap<String, u64>, field: &str) -> Reading<u64> {
     exact_integer(*values.get(field).ok_or(REFUSED)?)
 }
 
+/// A membership's money from its exact lane, or a refusal: absent, negative or past `u64`.
+fn money(member: &StoredMember, field: &str) -> Reading<u64> {
+    u64::try_from(*member.money.get(field).ok_or(REFUSED)?).map_err(|_| REFUSED)
+}
+
 fn add(total: &mut u64, value: u64) -> Reading<()> {
     *total = total.checked_add(value).ok_or(REFUSED)?;
     Ok(())
@@ -347,7 +354,11 @@ fn read_class<'a>(
             (UNKNOWN, &mut node.hours_unknown_micros),
             (UNMEASURED, &mut node.units_unmeasured_micros),
         ] {
-            let value = amount(&member.values, field)?;
+            let value = if field == INCOME {
+                money(member, field)?
+            } else {
+                amount(&member.values, field)?
+            };
             add(total, value)?;
             any |= value != 0;
         }
@@ -413,7 +424,10 @@ fn county_members<'a>(
     for member in &edge.members {
         if homes.contains(member.name.as_str()) {
             members.push(member);
-        } else if member.values.is_empty() && anchor.replace(member.name.as_str()).is_some() {
+        } else if member.values.is_empty()
+            && member.money.is_empty()
+            && anchor.replace(member.name.as_str()).is_some()
+        {
             return Err(REFUSED);
         }
     }
@@ -453,7 +467,7 @@ fn read_workforces<'a>(
             let employed = amount(&member.values, EMPLOYED)?;
             let reserve = amount(&member.values, RESERVE)?;
             let hours = amount(&member.values, WORKFORCE_HOURS)?;
-            let wages = amount(&member.values, WAGES)?;
+            let wages = money(member, WAGES)?;
             if employed == 0 && reserve == 0 && hours == 0 && wages == 0 {
                 continue;
             }
@@ -495,10 +509,7 @@ fn read_owners<'a>(
             distributions: 0,
         };
         for member in members {
-            add(
-                &mut sum.distributions,
-                amount(&member.values, DISTRIBUTIONS)?,
-            )?;
+            add(&mut sum.distributions, money(member, DISTRIBUTIONS)?)?;
             sum.homes.insert(member.name.as_str());
         }
         owners.push(sum);
@@ -715,10 +726,14 @@ impl StoredPeriod<'_, '_> {
         let (anchored, held) = if homes.is_some() {
             (
                 format!(
-                    " AND (m.member = ANY($4::text[]) OR NOT EXISTS (SELECT 1 FROM {field} AS f \
+                    " AND (m.member = ANY($4::text[]) OR NOT (EXISTS (SELECT 1 FROM {field} AS f \
                      WHERE f.campaign_id = m.campaign_id AND f.resolve_tick = m.resolve_tick \
-                     AND f.local_name = m.local_name AND f.member = m.member))",
-                    field = relation(StoredTickRelation::GraphHyperedgeMemberF64)
+                     AND f.local_name = m.local_name AND f.member = m.member) \
+                     OR EXISTS (SELECT 1 FROM {money} AS c \
+                     WHERE c.campaign_id = m.campaign_id AND c.resolve_tick = m.resolve_tick \
+                     AND c.local_name = m.local_name AND c.member = m.member)))",
+                    field = relation(StoredTickRelation::GraphHyperedgeMemberF64),
+                    money = relation(StoredTickRelation::GraphHyperedgeMemberCurrency)
                 ),
                 " AND member = ANY($4::text[])",
             )
@@ -748,6 +763,7 @@ impl StoredPeriod<'_, '_> {
             edge.members.push(StoredMember {
                 name,
                 values: BTreeMap::new(),
+                money: BTreeMap::new(),
             });
         }
         let sql = format!(
@@ -763,6 +779,19 @@ impl StoredPeriod<'_, '_> {
             edge.members[place]
                 .values
                 .insert(text(&row, 2)?, stored_bits(&row, 3)?);
+        }
+        let sql = format!(
+            "SELECT local_name, member, qname, micro_units::text FROM {money} \
+             WHERE campaign_id = $1::uuid AND resolve_tick = $2 \
+             AND local_name = ANY($3::text[]){held}",
+            money = relation(StoredTickRelation::GraphHyperedgeMemberCurrency)
+        );
+        for row in self.query(&sql, &parameters)? {
+            let key = (text(&row, 0)?, text(&row, 1)?);
+            let place = *places.get(&key).ok_or(REFUSED)?;
+            let edge = edges.get_mut(&key.0).ok_or(REFUSED)?;
+            let micros = text(&row, 3)?.parse::<i128>().map_err(|_| REFUSED)?;
+            edge.members[place].money.insert(text(&row, 2)?, micros);
         }
         if homes.is_none() {
             let sql = format!(

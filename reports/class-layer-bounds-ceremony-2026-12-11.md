@@ -1,4 +1,4 @@
-# Class layer bounds ceremony — 2026-12-11 (open: storage and live census pending)
+# Class layer bounds ceremony — 2026-12-11 (open: live census pending)
 
 Part of PER-405. Slug `class-layer-bounds-2026-12-11`.
 
@@ -80,11 +80,55 @@ dated 2026-12-11 cites the ruling and gives the new numbers.
   (11 passed); `cargo test -p babylon-persistence --lib -- foundation
   the_class_game_founds` (27 passed).
 
-## Still open
+## Stored membership money (the commit after the bounds)
 
-- Stored membership Currency rows (a table, an observer view and the
-  reader) are a schema change. The census fixtures come from a live
-  PostgreSQL 17.11 census, which this container cannot take.
-- `checkpoint_section_v1.decoded_length` (64 MiB) and the committed tick's
-  graph row batch bound were not raised here. The class game was run in
-  memory only.
+The durable form of the lane, in source only:
+
+- `babylon_state.graph_hyperedge_member_currency_v1` (campaign, period,
+  hyperedge, member, qname, `micro_units numeric(39,0)`), keyed and
+  foreign-keyed as `graph_hyperedge_member_f64_v1` is.
+- `public.v_observer_graph_hyperedge_member_currency_v1`, a full-observer
+  view of committed periods. It is named in the observer's component views,
+  the privilege census (`reader.rs`) and `HELD_SQL`.
+- Tag 9 of the committed-tick graph rows
+  (`stable_graph_hyperedge_member_currency_v1`). The shared vectors gain one
+  row, `row-stable-graph-hyperedge-member-currency`, derived by hand from the
+  binary64 membership row and the node Currency row. The corpus is 56 rows;
+  its SHA256 moves from `f89715ce...52c3` to `ec13efdb...cf08`.
+- The observer's class graph reader takes `class/income`, `workforce/wages`
+  and `owners/distributions` from the money table and refuses a reading that
+  lacks them there.
+- The inspection copy does not ask a layout before this one for the table.
+
+The schema marker moves from `b7ea01e5...ddb9` to `2f1ee91f...6c43`.
+
+## Still open: the live half
+
+This container has PostgreSQL 16.15 and no Docker daemon. The census is taken
+on PostgreSQL 17.11, so it must run on the Director's computer:
+
+1. Take the census of the four role variants and replace the four fixtures in
+   `rust/crates/babylon-persistence/src/fixtures/`.
+2. In `inspection_copy/source.rs`, admit `b7ea01e5...` as a predecessor and
+   set `CURRENT_MARKER` and `CURRENT_FOOTPRINTS`; extend the live predecessor
+   test.
+3. Run the ignored live tests, among them `live_membership_values`,
+   `tick_components` and `observer_material_live::class_graph`. None was run
+   here.
+
+Until then two offline tests fail by design, as they did after `e458015ae`:
+`current_census_provenance_matches_exact_constructed_sources` and
+`the_current_layout_is_the_one_this_file_names`.
+
+## Still open: a third contract
+
+The class game cannot be committed to PostgreSQL yet. Two durable bounds
+stand in its way, and the ruling names neither:
+
+| bound | where | limit | class game |
+| --- | --- | --- | --- |
+| committed period's graph row batch | `MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES`; `graph` in `contracts/committed_material_tick_v3.yaml` | 134,217,728 | 188,203,122 |
+| checkpoint section | `checkpoint_section_v1.decoded_length` CHECK; `graph_full_checkpoint` in the same contract | 67,108,864 | 112,410,455 (the graph section) |
+
+The first needs more than 128 MiB, so it is a new decision for the Director.
+`the_class_game_founds` asserts the refusal so the limit stays visible.

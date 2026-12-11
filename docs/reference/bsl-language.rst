@@ -2505,7 +2505,9 @@ other keyed element it has.
   ``$`` literal, ``membership-field-of`` reads a ``Currency``, and
   ``update-membership`` writes it with ``set`` only, never below zero
   (``E-EVAL-020``). Before that ruling a ``currency`` payload field was refused
-  at its declaration.
+  at its declaration. Its stored form is the table
+  ``graph_hyperedge_member_currency_v1`` with an observer view, and tag 9 in
+  the committed-tick graph rows.
 - **Iteration order.** The memberships of one hyperedge iterate in the member
   list's ruled order — **ascending member node-id byte order** (D25) — so a
   fold over ``members-of`` reading payload is ordered, and it is ordered by

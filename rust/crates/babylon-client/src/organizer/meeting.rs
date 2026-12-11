@@ -1,12 +1,15 @@
-//! The notice of the organization's next meeting, and the organizer's answer to each agenda item.
+//! The notice of the organization's next meeting, and the organizer's answer to each agenda item
+//! and to each detention of a member.
 //!
 //! The notice comes from the committed organizer view of the live period. The answers live in
 //! the personal draft until a reviewed ruling carries them as the command's meeting order. An
-//! item the organizer does not answer slides, as it does when the period resolves.
+//! item the organizer does not answer slides, and a detention the organizer does not answer is
+//! absorbed, as they are when the period resolves.
 #[cfg(test)]
 use super::ui::ActionButton;
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{OrganizerClient, OrganizerInspector};
+use crate::human_numbers;
 use crate::navigation::GodMode;
 use crate::observer::ObserverSession;
 use crate::observer_theme as theme;
@@ -15,11 +18,20 @@ use babylon_persistence::runtime_session::{
     OrganizerMeetingNoticeItem, OrganizerMeetingOrder, OrganizerView,
     ORGANIZER_MEETING_ORDER_MAX_ITEMS,
 };
+use babylon_practice_contract::{DetentionAnswer, OrganizerDetentionNotice};
 use bevy::prelude::*;
 use std::fmt::Write as _;
 
 /// The title of the reading.
 pub(super) const TITLE: &str = "Organization meeting";
+
+/// The label of the control that answers a detention with `answer`.
+pub(super) const fn support_label(answer: DetentionAnswer) -> &'static str {
+    match answer {
+        DetentionAnswer::PaySupport => "Pay support",
+        DetentionAnswer::Absorb => "Absorb",
+    }
+}
 
 /// The label of the control that answers an item with `choice`.
 pub(super) const fn label(choice: MeetingChoice) -> &'static str {
@@ -75,8 +87,22 @@ fn on_agenda(notice: &OrganizerMeetingNotice, item: AgendaItemId) -> bool {
     notice.items.iter().any(|row| row.id == item)
 }
 
-/// The meeting part of a command: the draft's struggled items that the view's agenda holds. An
-/// answer to an item of an earlier meeting names nothing on this agenda and is left out, so it
+/// The detentions the next meeting answers: those no meeting has answered yet. An order may
+/// name only these.
+fn unanswered(notice: &OrganizerMeetingNotice) -> impl Iterator<Item = &OrganizerDetentionNotice> {
+    notice
+        .detentions
+        .iter()
+        .filter(|taken| taken.answer.is_none())
+}
+
+fn awaits_answer(notice: &OrganizerMeetingNotice, member: OrganizationMemberId) -> bool {
+    unanswered(notice).any(|taken| taken.member == member)
+}
+
+/// The meeting part of a command: the draft's struggled items that the view's agenda holds, and
+/// the draft's supported members whose detention the next meeting answers. An answer to an item
+/// or a detention of an earlier meeting names nothing on this notice and is left out, so it
 /// cannot refuse the command.
 pub(super) fn order(client: &OrganizerClient, view: &OrganizerView) -> OrganizerMeetingOrder {
     let (Some(notice), Some(draft)) = (&view.meeting, &client.draft) else {
@@ -89,8 +115,32 @@ pub(super) fn order(client: &OrganizerClient, view: &OrganizerView) -> Organizer
             .map(|row| row.id)
             .filter(|id| draft.meeting_struggle.contains(id))
             .collect(),
-        ..OrganizerMeetingOrder::default()
+        support: unanswered(notice)
+            .map(|taken| taken.member)
+            .filter(|member| draft.meeting_support.contains(member))
+            .collect(),
     }
+}
+
+/// The answer that stands for one member's detention: the accepted ruling's while one is
+/// accepted for the period, and the draft's until then.
+pub(super) fn support_answer(
+    client: &OrganizerClient,
+    member: OrganizationMemberId,
+) -> DetentionAnswer {
+    if let Some(commitment) = &client.commitment {
+        return if commitment.command.meeting.support.contains(&member) {
+            DetentionAnswer::PaySupport
+        } else {
+            DetentionAnswer::Absorb
+        };
+    }
+    client
+        .draft
+        .as_ref()
+        .map_or(DetentionAnswer::Absorb, |draft| {
+            draft.detention_answer(member)
+        })
 }
 
 /// The answer that stands for one item: the accepted ruling's while one is accepted for the
@@ -124,8 +174,95 @@ pub(super) fn control_visible(
             open == OrganizerInspector::Meeting
                 && notice(client, session).is_some_and(|notice| on_agenda(notice, item)),
         ),
+        OrganizerAction::DetentionAnswer(member, _) => Some(
+            open == OrganizerInspector::Meeting
+                && notice(client, session).is_some_and(|notice| awaits_answer(notice, member)),
+        ),
         _ => None,
     }
+}
+
+/// Whether the organizer can use a meeting control now. False for a control that is not the
+/// meeting's.
+pub(super) fn control_enabled(
+    action: OrganizerAction,
+    client: &OrganizerClient,
+    session: &ObserverSession,
+) -> bool {
+    match action {
+        OrganizerAction::MeetingAnswer(item, choice) => {
+            answer_enabled(client, session, item, choice)
+        }
+        OrganizerAction::DetentionAnswer(member, answer) => {
+            support_enabled(client, session, member, answer)
+        }
+        _ => false,
+    }
+}
+
+/// Records the answer a meeting control gives. False when it cannot be given now, and for a
+/// control that is not the meeting's.
+pub(super) fn perform(
+    action: OrganizerAction,
+    client: &mut OrganizerClient,
+    session: &ObserverSession,
+) -> bool {
+    match action {
+        OrganizerAction::MeetingAnswer(item, choice) => {
+            perform_answer(client, session, item, choice)
+        }
+        OrganizerAction::DetentionAnswer(member, answer) => {
+            perform_support(client, session, member, answer)
+        }
+        _ => false,
+    }
+}
+
+/// Whether the organizer can give this answer to a member's detention now. A historical view,
+/// a pending request and an accepted ruling all refuse it, and so does a detention a meeting
+/// has answered. An order names at most [`ORGANIZER_MEETING_ORDER_MAX_ITEMS`] members.
+pub(super) fn support_enabled(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    member: OrganizationMemberId,
+    answer: DetentionAnswer,
+) -> bool {
+    let (Some(notice), Some(view)) = (notice(client, session), &client.view) else {
+        return false;
+    };
+    if !client.available(session) || client.draft.is_none() || !awaits_answer(notice, member) {
+        return false;
+    }
+    let ordered = order(client, view).support;
+    answer == DetentionAnswer::Absorb
+        || ordered.contains(&member)
+        || ordered.len() < ORGANIZER_MEETING_ORDER_MAX_ITEMS
+}
+
+/// Records one answer to a detention in the draft and clears the review, which no longer
+/// matches the draft. False when the answer cannot be given now.
+fn perform_support(
+    client: &mut OrganizerClient,
+    session: &ObserverSession,
+    member: OrganizationMemberId,
+    answer: DetentionAnswer,
+) -> bool {
+    if !support_enabled(client, session, member, answer) {
+        return false;
+    }
+    let Some(draft) = &mut client.draft else {
+        return false;
+    };
+    draft.answer_detention(member, answer);
+    client.clear_review();
+    client.message = match answer {
+        DetentionAnswer::PaySupport => {
+            "Support noted in your draft. It goes with the next ruling you review and confirm."
+        }
+        DetentionAnswer::Absorb => "We absorb the loss unless a ruling orders support.",
+    }
+    .into();
+    true
 }
 
 /// Whether the organizer can give this answer now. A historical view, a pending request and an
@@ -151,7 +288,7 @@ pub(super) fn answer_enabled(
 
 /// Records one answer in the draft. The reviewed ruling, if any, no longer matches the draft,
 /// so the review is cleared. False when the answer cannot be given now.
-pub(super) fn perform_answer(
+fn perform_answer(
     client: &mut OrganizerClient,
     session: &ObserverSession,
     item: AgendaItemId,
@@ -202,6 +339,8 @@ pub(super) fn reading(
     append_terms(&mut text, view, notice);
     append_slides(&mut text, notice);
     append_agenda(&mut text, client, view, notice);
+    append_detentions(&mut text, client, view, notice);
+    append_cold(&mut text, notice);
     if god_mode == GodMode::On {
         append_rules(&mut text);
     }
@@ -292,6 +431,80 @@ fn append_agenda(
     );
 }
 
+/// The words of one detention row: who was taken and for how long, and what support costs.
+pub(super) fn detention_row_words(taken: &OrganizerDetentionNotice, period: u64) -> String {
+    format!(
+        "{}\nSupport costs {} and frees them one period sooner",
+        super::detention::taken_words(taken, period),
+        human_numbers::currency_to_cent(taken.support_micros)
+    )
+}
+
+fn append_detentions(
+    text: &mut String,
+    client: &OrganizerClient,
+    view: &OrganizerView,
+    notice: &OrganizerMeetingNotice,
+) {
+    if notice.detentions.is_empty() {
+        return;
+    }
+    let paid: Vec<_> = unanswered(notice)
+        .filter(|taken| support_answer(client, taken.member) == DetentionAnswer::PaySupport)
+        .collect();
+    let waiting = unanswered(notice).count();
+    let _ = write!(
+        text,
+        "\n\nDetentions · {waiting} to answer\nYour answers · pay support for {} · absorb {}",
+        paid.len(),
+        waiting - paid.len()
+    );
+    let ordered = paid
+        .iter()
+        .try_fold(0_i128, |sum, taken| sum.checked_add(taken.support_micros));
+    if let Some(ordered) = ordered.filter(|_| !paid.is_empty()) {
+        let _ = write!(
+            text,
+            " · {} of support ordered",
+            human_numbers::currency_to_cent(ordered)
+        );
+    }
+    text.push_str(
+        "\nA detention you do not answer is absorbed. Support is paid at the meeting from our own money. If the money does not cover it, or the member is already free, the loss is absorbed.",
+    );
+    for taken in &notice.detentions {
+        if taken.answer.is_some() {
+            let _ = write!(
+                text,
+                "\n\n{}\n{}",
+                super::detention::taken_words(taken, view.period),
+                super::detention::answer_words(taken)
+            );
+            continue;
+        }
+        let answer = match support_answer(client, taken.member) {
+            DetentionAnswer::PaySupport => "pay support",
+            DetentionAnswer::Absorb => "absorb",
+        };
+        let _ = write!(
+            text,
+            "\n\n{} · your answer: {answer}",
+            detention_row_words(taken, view.period)
+        );
+    }
+}
+
+fn append_cold(text: &mut String, notice: &OrganizerMeetingNotice) {
+    if notice.cold.is_empty() {
+        return;
+    }
+    text.push_str("\n\nContacts gone cold");
+    for row in &notice.cold {
+        let _ = write!(text, "\n{}", super::detention::cold_words(row));
+    }
+    let _ = write!(text, "\n{}", super::detention::COLD_RULE);
+}
+
 fn append_rules(text: &mut String) {
     text.push_str("\n\nGOD MODE · how an act is recognized");
     for kind in [
@@ -325,6 +538,8 @@ pub(super) fn row_words(item: &OrganizerMeetingNoticeItem, evidence_period: u64)
 struct ShownAgenda {
     period: u64,
     items: Vec<OrganizerMeetingNoticeItem>,
+    /// The detentions the next meeting answers.
+    detentions: Vec<OrganizerDetentionNotice>,
 }
 
 /// The panel that holds one row for each agenda item, and the agenda its rows show.
@@ -353,6 +568,7 @@ pub(super) fn sync_rows(
         view.meeting.as_ref().map(|notice| ShownAgenda {
             period: view.period,
             items: notice.items.clone(),
+            detentions: unanswered(notice).copied().collect(),
         })
     });
     for (panel, mut rows) in &mut panels {
@@ -364,12 +580,14 @@ pub(super) fn sync_rows(
             .entity(panel)
             .despawn_related::<Children>()
             .with_children(|panel| {
-                for item in agenda.iter().flat_map(|agenda| &agenda.items) {
-                    spawn_row(
-                        panel,
-                        item,
-                        agenda.as_ref().map_or(0, |agenda| agenda.period),
-                    );
+                let Some(agenda) = &agenda else {
+                    return;
+                };
+                for item in &agenda.items {
+                    spawn_row(panel, item, agenda.period);
+                }
+                for taken in &agenda.detentions {
+                    spawn_detention_row(panel, taken, agenda.period);
                 }
             });
     }
@@ -390,9 +608,51 @@ fn spawn_row(panel: &mut ChildSpawnerCommands, item: &OrganizerMeetingNoticeItem
     });
 }
 
-/// Whether the control shows the answer that stands for its item.
+fn spawn_detention_row(
+    panel: &mut ChildSpawnerCommands,
+    taken: &OrganizerDetentionNotice,
+    period: u64,
+) {
+    panel.spawn(ui::column()).with_children(|entry| {
+        entry.spawn(ui::text(
+            detention_row_words(taken, period),
+            15.0,
+            theme::PAPER,
+        ));
+        entry.spawn(ui::row()).with_children(|answers| {
+            for answer in [DetentionAnswer::PaySupport, DetentionAnswer::Absorb] {
+                ui::button(
+                    answers,
+                    support_label(answer),
+                    OrganizerAction::DetentionAnswer(taken.member, answer),
+                );
+            }
+        });
+    });
+}
+
+/// Whether the control shows the answer that stands for its item or its member's detention.
 pub(super) fn control_selected(action: OrganizerAction, client: &OrganizerClient) -> bool {
-    matches!(action, OrganizerAction::MeetingAnswer(item, choice) if answer(client, item) == choice)
+    match action {
+        OrganizerAction::MeetingAnswer(item, choice) => answer(client, item) == choice,
+        OrganizerAction::DetentionAnswer(member, answer) => {
+            support_answer(client, member) == answer
+        }
+        _ => false,
+    }
+}
+
+/// The detention controls on screen, for a test to press.
+#[cfg(test)]
+pub(super) fn shown_support(world: &mut World) -> Vec<(OrganizationMemberId, DetentionAnswer)> {
+    world
+        .query::<&ActionButton>()
+        .iter(world)
+        .filter_map(|button| match button.0 {
+            OrganizerAction::DetentionAnswer(member, answer) => Some((member, answer)),
+            _ => None,
+        })
+        .collect()
 }
 
 /// The meeting controls on screen, for a test to press.

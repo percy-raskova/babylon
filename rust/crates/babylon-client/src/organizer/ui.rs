@@ -21,9 +21,12 @@ use super::workspace::{ChoiceComparison, DispatchDestination};
 #[cfg(test)]
 use crate::observer_focus::ObserverFocusPolicy;
 use crate::wiki::nav::WikiPageRequested;
-use babylon_persistence::runtime_session::{AgendaItemId, MeetingChoice, OrganizerChoice};
+use babylon_persistence::runtime_session::{
+    AgendaItemId, MeetingChoice, OrganizationMemberId, OrganizerChoice,
+};
 #[cfg(test)]
 use babylon_persistence::ArchiveEvidenceClass;
+use babylon_practice_contract::DetentionAnswer;
 use bevy::ecs::system::SystemParam;
 use bevy::input::keyboard::{Key, KeyboardInput};
 use bevy::input::ButtonState;
@@ -92,6 +95,8 @@ pub(crate) enum OrganizerAction {
     ChooseRosterSlot(u8),
     /// Answers one item of the next meeting's agenda in the personal draft.
     MeetingAnswer(AgendaItemId, MeetingChoice),
+    /// Answers one member's detention for the next meeting in the personal draft.
+    DetentionAnswer(OrganizationMemberId, DetentionAnswer),
 }
 
 /// Feedback for an accepted local navigation or draft selection.
@@ -1331,8 +1336,8 @@ pub(super) fn enabled(
         OrganizerAction::Inspect(OrganizerInspector::Meeting) => {
             super::meeting::has_entry(client, session)
         }
-        OrganizerAction::MeetingAnswer(item, choice) => {
-            super::meeting::answer_enabled(client, session, item, choice)
+        OrganizerAction::MeetingAnswer(..) | OrganizerAction::DetentionAnswer(..) => {
+            super::meeting::control_enabled(action, client, session)
         }
         OrganizerAction::Inspect(reading) => {
             super::reading_entry::has_entry(reading, client, session)
@@ -1523,6 +1528,7 @@ fn feedback(action: OrganizerAction) -> Option<OrganizerFeedback> {
         | OrganizerAction::RosterPage(_)
         | OrganizerAction::ChooseRosterSlot(_)
         | OrganizerAction::MeetingAnswer(..)
+        | OrganizerAction::DetentionAnswer(..)
         | OrganizerAction::Choose(_) => Some(OrganizerFeedback::Select),
         OrganizerAction::Inspect(_)
         | OrganizerAction::InspectSubjectEvidence
@@ -1701,8 +1707,8 @@ fn perform_action(
                 choose_approach(client, reach, focus, now, choice);
             });
         }
-        OrganizerAction::MeetingAnswer(item, choice) => {
-            return super::meeting::perform_answer(client, session, item, choice);
+        OrganizerAction::MeetingAnswer(..) | OrganizerAction::DetentionAnswer(..) => {
+            return super::meeting::perform(action, client, session);
         }
         OrganizerAction::FocusAmount(field) => {
             if let Some((entity, _)) = fields.iter().find(|(_, value)| **value == field) {
@@ -2344,7 +2350,9 @@ fn button_selected(action: OrganizerAction, client: &OrganizerClient) -> bool {
         OrganizerAction::SetSceneMode(mode) => mode == client.scene_mode,
         OrganizerAction::SelectSubject(subject) => Some(subject) == client.selected_subject,
         OrganizerAction::ChooseRosterSlot(slot) => super::county::slot_selected(client, slot),
-        OrganizerAction::MeetingAnswer(..) => super::meeting::control_selected(action, client),
+        OrganizerAction::MeetingAnswer(..) | OrganizerAction::DetentionAnswer(..) => {
+            super::meeting::control_selected(action, client)
+        }
         OrganizerAction::Follow(link) => {
             matches!(link.destination, Destination::Subject(subject) if Some(subject) == client.selected_subject)
         }
@@ -5248,6 +5256,7 @@ pub(crate) mod tests {
             references: Vec::new(),
             selected_reference: None,
             meeting_struggle: BTreeSet::new(),
+            meeting_support: BTreeSet::new(),
         }
     }
 

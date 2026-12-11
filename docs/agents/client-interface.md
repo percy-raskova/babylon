@@ -344,7 +344,9 @@ Stage 3 built `Workspace`, its three rails and `Perspective`. These points say h
   "Organization meeting" button opens it with `Navigate::Show`, at the live period of a
   campaign that keeps an organization book. Its word in the control protocol is `"Meeting"`.
   The answers stay in the personal draft, and a reviewed ruling carries them. In god mode the
-  reading adds the contract's rule and consequence texts.
+  reading adds the contract's rule and consequence texts. The reading also lists each detention
+  of a member with the price of support and the answers "Pay support" and "Absorb", which the
+  ruling's meeting order carries as its supported members, and each member's cold contacts.
 - **The events** (PER-381, ADR340) are the reading `OrganizerInspector::Events`. The board's
   "Events of the period" button opens it with `Navigate::Show`. It lists the events of the
   viewed period and what each came after. The read is the full observer's, so the reading

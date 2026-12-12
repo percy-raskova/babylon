@@ -420,6 +420,9 @@ fn decision_controls(bar: &mut ChildSpawnerCommands) {
     bar.commands()
         .entity(review)
         .insert((PaperAction, Name::new("wayne.review")));
+    // Beside the review: the accepted ruling waiting for the next period can be withdrawn.
+    let withdraw = ui::button(bar, "Withdraw ruling", OrganizerAction::Withdraw);
+    bar.commands().entity(withdraw).insert(PaperAction);
 }
 
 fn comparison_cards(pair: &mut ChildSpawnerCommands) {

@@ -52,6 +52,9 @@ mod company_cash_floor_tests;
 #[cfg(test)]
 mod maintenance_tests;
 
+#[cfg(test)]
+mod withdraw_live_tests;
+
 #[path = "material_runtime/runtime.rs"]
 mod runtime;
 

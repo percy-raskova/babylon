@@ -37,6 +37,7 @@ pub(crate) mod processing_feedback;
 mod reading_entry;
 pub(crate) mod resource_hud;
 mod strike_fund;
+mod withdraw;
 mod workspace;
 pub(crate) use board::Overlay as OrganizerOverlay;
 pub(crate) use ui::SceneRoot as OrganizerSceneRegion;

@@ -57,7 +57,7 @@ pub use crate::material_runtime::MaterialAdvanceStage as RuntimeAdvanceStage;
 use babylon_kernel::clock::CampaignDuration;
 use uuid::Uuid;
 
-pub const RUNTIME_SESSION_PROTOCOL_VERSION: u16 = 22;
+pub const RUNTIME_SESSION_PROTOCOL_VERSION: u16 = 23;
 pub const RUNTIME_SESSION_MAX_LINE_BYTES: usize = 1_048_576;
 
 /// A lifecycle incarnation, distinct even when the same campaign is reopened.
@@ -201,6 +201,14 @@ pub enum RuntimeSessionRequest {
         scope: RuntimeSessionScope,
         command: OrganizerCommand,
     },
+    /// Withdraw the accepted ruling that waits for the next period, named by its commitment, so
+    /// that another may be submitted in its place. A ruling its period consumed stays.
+    WithdrawOrganizer {
+        protocol_version: u16,
+        request_id: u64,
+        scope: RuntimeSessionScope,
+        commitment_id: [u8; 32],
+    },
     OrganizerStatus {
         protocol_version: u16,
         request_id: u64,
@@ -239,6 +247,12 @@ impl RuntimeSessionRequest {
                 ..
             }
             | Self::ConfigureOrganizerStanding {
+                protocol_version,
+                request_id,
+                scope,
+                ..
+            }
+            | Self::WithdrawOrganizer {
                 protocol_version,
                 request_id,
                 scope,
@@ -301,6 +315,12 @@ pub enum RuntimeSessionResponse {
         preview: OrganizerPreview,
     },
     OrganizerAccepted {
+        request_id: u64,
+        scope: RuntimeSessionScope,
+        commitment: OrganizerCommitment,
+    },
+    /// The ruling a withdrawal removed; the next period has none until another is accepted.
+    OrganizerWithdrawn {
         request_id: u64,
         scope: RuntimeSessionScope,
         commitment: OrganizerCommitment,
@@ -394,7 +414,7 @@ mod selection_tests {
 
 #[test]
 fn advance_progress_current_wire_is_closed_and_versioned() {
-    assert_eq!(RUNTIME_SESSION_PROTOCOL_VERSION, 22);
+    assert_eq!(RUNTIME_SESSION_PROTOCOL_VERSION, 23);
     assert!(
         serde_json::from_value::<RuntimeSessionTail>(serde_json::json!({
             "resolve_tick": 0, "tick_content_hash": null
@@ -418,6 +438,42 @@ fn advance_progress_current_wire_is_closed_and_versioned() {
         &valid.replace(r#""resolve_tick":1"#, r#""resolve_tick":1,"percent":50"#)
     )
     .is_err());
+}
+
+#[test]
+fn the_withdrawal_wire_names_the_ruling_and_is_closed() {
+    let request = r#"{"type":"withdraw_organizer","protocol_version":23,"request_id":4,"scope":{"epoch":1,"campaign_id":"00000000-0000-0000-0000-000000000001"},"commitment_id":[7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7,7]}"#;
+    let parsed: RuntimeSessionRequest =
+        serde_json::from_str(request).expect("the current withdrawal wire");
+    assert!(matches!(
+        &parsed,
+        RuntimeSessionRequest::WithdrawOrganizer {
+            request_id: 4,
+            commitment_id,
+            ..
+        } if *commitment_id == [7; 32]
+    ));
+    assert_eq!(parsed.header().0, RUNTIME_SESSION_PROTOCOL_VERSION);
+    assert_eq!(
+        serde_json::to_value(&parsed).expect("the request serializes to JSON"),
+        serde_json::from_str::<serde_json::Value>(request).expect("the fixture is JSON")
+    );
+    assert!(
+        serde_json::from_str::<RuntimeSessionRequest>(
+            &request.replace(r#""request_id":4"#, r#""request_id":4,"command":null"#)
+        )
+        .is_err(),
+        "a withdrawal carries no command"
+    );
+    assert!(serde_json::from_str::<RuntimeSessionRequest>(
+        &request.replace("[7,7,7,7,", "[7,7,7,")
+    )
+    .is_err());
+    assert_eq!(
+        serde_json::to_value(RuntimeSessionErrorCode::OrganizerNotPending)
+            .expect("the code serializes to JSON"),
+        serde_json::json!("organizer_not_pending")
+    );
 }
 
 #[cfg(test)]

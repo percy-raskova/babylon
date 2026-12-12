@@ -643,6 +643,7 @@ pub(crate) fn response_scope(response: &RuntimeSessionResponse) -> &RuntimeSessi
         | RuntimeSessionResponse::Stopped { scope, .. }
         | RuntimeSessionResponse::OrganizerPreview { scope, .. }
         | RuntimeSessionResponse::OrganizerAccepted { scope, .. }
+        | RuntimeSessionResponse::OrganizerWithdrawn { scope, .. }
         | RuntimeSessionResponse::OrganizerStatus { scope, .. } => scope,
     }
 }
@@ -860,6 +861,15 @@ pub(crate) fn apply_response(
             ..
         } => {
             reset.organizer_accepted(state, request_id, commitment)?;
+        }
+        RuntimeSessionResponse::OrganizerWithdrawn {
+            request_id,
+            commitment,
+            ..
+        } => {
+            reset
+                .organizer()?
+                .withdrawn(request_id, &commitment, state)?;
         }
         RuntimeSessionResponse::ArchiveProgress {
             durable_tick,

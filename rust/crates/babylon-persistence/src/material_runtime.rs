@@ -50,6 +50,9 @@ mod city_pd_detention_tests;
 mod city_pd_stoppage_tests;
 
 #[cfg(test)]
+mod city_pd_threat_tests;
+
+#[cfg(test)]
 mod city_pd_witness_tests;
 
 #[cfg(test)]

@@ -1214,19 +1214,11 @@ fn validate_city_pd_venue(
             ) if case.acquired_period == 0
                 && case.source_receipt_id.is_none()
                 && case.case_source_witness_id.is_none() => {}
-            (
-                CityPdCaseSource::ObservedOrganizerReceipt,
-                PublicVenueRecordKind::ContactCompleted {
-                    organizer_receipt_id,
-                    ..
-                }
-                | PublicVenueRecordKind::AgitationHeld {
-                    organizer_receipt_id,
-                    ..
-                },
-            ) if case.source_receipt_id == Some(*organizer_receipt_id)
-                && case.case_source_witness_id.is_some()
-                && case.observed_period < case.acquired_period => {}
+            (CityPdCaseSource::ObservedOrganizerReceipt, kind)
+                if kind.organizer_receipt_id().is_some()
+                    && case.source_receipt_id == kind.organizer_receipt_id()
+                    && case.case_source_witness_id.is_some()
+                    && case.observed_period < case.acquired_period => {}
             _ => return Err(MaterialWorldError::Wire),
         }
     }

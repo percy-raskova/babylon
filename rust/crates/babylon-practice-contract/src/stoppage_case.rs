@@ -12,7 +12,9 @@
 //! workplace file. No venue record and no visit stands behind it, so it
 //! carries no receipt and no witness, and it documents no member. It is a
 //! case like any other after that: City PD may visit on it, and it counts as
-//! an open case on the organization.
+//! an open case on the organization. It is not a second public act: the venue
+//! publishes the call itself, whatever the State holds, and the State's threat
+//! counts that record ([`crate::public_acts_documented`]).
 //!
 //! Everything here is a pure value: no graph mutation and no I/O.
 
@@ -30,9 +32,6 @@ use crate::{
 pub const STOPPAGE_SOURCE_DOMAIN_BYTES: &[u8] = b"babylon.city-pd-stoppage-source.v1";
 /// Domain of the content digest that names City PD's decision to open a case from a stoppage.
 pub const STOPPAGE_CASE_DECISION_DOMAIN_BYTES: &[u8] = b"babylon.city-pd-stoppage-case-decision.v1";
-/// How many periods back the State counts the strikes City PD has documented: the 13 turns of
-/// the Director's ruling of 2026-12-08 (Q3), the period it decides in and the 12 before it.
-pub const STRIKE_MEMORY_PERIODS: u64 = 13;
 
 /// A call of a stoppage standing at a workplace, as City PD observes it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,22 +139,6 @@ pub fn stoppage_case(
     };
     case.case_id = crate::city_pd_case_id(&case)?;
     Ok(Some(case))
-}
-
-/// How many strikes City PD's cases document in the [`STRIKE_MEMORY_PERIODS`] periods that end
-/// with `period`: its cases opened from a stoppage in those periods, open or closed.
-#[must_use]
-pub fn stoppages_documented(cases: &[CityPdCase], period: u64) -> u64 {
-    let mut count = 0_u64;
-    for case in cases {
-        if case.source_kind == CityPdCaseSource::ObservedStoppage
-            && case.acquired_period <= period
-            && period - case.acquired_period < STRIKE_MEMORY_PERIODS
-        {
-            count = count.saturating_add(1);
-        }
-    }
-    count
 }
 
 /// The rows of City PD's file that link the workplace of `opened`: each row on a record that

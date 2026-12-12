@@ -52,7 +52,10 @@ fn whole_line(record: &StateTreeRecord) -> StateTreeRecord {
 
 /// The national opening with City PD's detention file, the State's tree as `tree` leaves it, and
 /// an organizer who may call a stoppage.
-fn session(name: &str, tree: impl FnOnce(&StateTreeRecord) -> StateTreeRecord) -> Session {
+pub(super) fn session(
+    name: &str,
+    tree: impl FnOnce(&StateTreeRecord) -> StateTreeRecord,
+) -> Session {
     let foundation: MaterialRuntimeFoundation = fixture::national_foundation(name);
     let mut pd = foundation
         .register
@@ -82,7 +85,7 @@ fn session(name: &str, tree: impl FnOnce(&StateTreeRecord) -> StateTreeRecord) -
     fixture::controlled_session(foundation, register, None)
 }
 
-fn stoppage_cases(register: &MaterialWorldRegister) -> Vec<CityPdCase> {
+pub(super) fn stoppage_cases(register: &MaterialWorldRegister) -> Vec<CityPdCase> {
     register
         .city_pd()
         .expect("PD")
@@ -96,7 +99,7 @@ fn stoppage_cases(register: &MaterialWorldRegister) -> Vec<CityPdCase> {
 
 /// Agitate at the workplace for two periods, so that City PD's visit of period 2 captures the
 /// record of period 1 and its file names the organizer under the organization, then call.
-fn agitate_twice_then_call(session: &mut Session) -> PeriodEvents {
+pub(super) fn agitate_twice_then_call(session: &mut Session) -> PeriodEvents {
     let site = session
         .material()
         .organizer_config()

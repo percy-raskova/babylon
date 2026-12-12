@@ -1088,3 +1088,159 @@ fn the_root_is_dated_from_what_the_organization_saw_and_never_from_a_case_city_p
         "the earlier of the two"
     );
 }
+
+/// A campaign whose first period publishes nothing: City PD's first paid visit finds nothing new,
+/// so the opening case stays open, City PD returns the next period, and it documents the agitation
+/// the organizer holds after that first visit.
+#[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "one session walks the quiet period, the empty visit, the agitation and the return in causal order"
+)]
+fn city_pd_returns_after_a_visit_that_found_nothing_and_documents_the_later_agitation() {
+    use babylon_material_circuit::AgencyAttendanceOutcome;
+    use babylon_practice_contract::{
+        CityPdCaseSource, CityPdCaseStatus, CityPdOutcome, OrganizerOutcome, PublicVenueRecordKind,
+    };
+
+    let foundation = fixture::national_foundation("national-city-pd-revisit");
+    let pd = foundation
+        .register
+        .city_pd()
+        .expect("the national campaign opens with City PD")
+        .clone()
+        .with_detention(TERMS);
+    let opening_case = {
+        let [case] = pd.state.cases.as_slice() else {
+            panic!("the campaign opens with one case: {:?}", pd.state.cases);
+        };
+        case.case_id
+    };
+    let register = without_doctrine(&foundation, &register_with(&foundation, pd));
+    let mut session = fixture::controlled_session(foundation, register, None);
+    let site = session
+        .material()
+        .organizer_config()
+        .and_then(|config| config.agitation)
+        .expect("the national campaign has agitation terms")
+        .workplace_cell;
+
+    // Period 1: the organizer orders nothing, and the venue publishes nothing of the organizer's.
+    advance_ordering(&mut session, None);
+    assert!(
+        !session
+            .material()
+            .public_venue()
+            .expect("venue")
+            .records
+            .iter()
+            .any(|record| matches!(
+                record.kind,
+                PublicVenueRecordKind::ContactCompleted { .. }
+                    | PublicVenueRecordKind::AgitationHeld { .. }
+            )),
+        "the first period publishes nothing a visit could document"
+    );
+
+    // Period 2: City PD's paid visit finds nothing new, and the organizer agitates.
+    advance_ordering(&mut session, Some(OrganizerChoice::Agitate { site }));
+    let register = session.material();
+    let pd = register.city_pd().expect("PD");
+    let [visit] = pd.attempts.as_slice() else {
+        panic!("one visit by period 2: {:?}", pd.attempts);
+    };
+    assert_eq!(visit.funding.outcome, AgencyAttendanceOutcome::Paid);
+    assert_eq!(visit.receipt.outcome, CityPdOutcome::Completed);
+    assert_eq!(visit.receipt.case_id, opening_case);
+    assert_eq!(visit.receipt.acquired_public_fact_ids, [] as [[u8; 32]; 0]);
+    assert!(
+        pd.state
+            .cases
+            .iter()
+            .any(|case| case.case_id == opening_case && case.status == CityPdCaseStatus::Open),
+        "a visit that documents nothing new leaves its case open"
+    );
+    let CityPdDecision::Selected(intent) = &pd
+        .state
+        .last_decision
+        .as_ref()
+        .expect("the decision for period 3")
+        .decision
+    else {
+        panic!("City PD returns to the case it still holds open");
+    };
+    assert_eq!((intent.case_id, intent.resolve_period), (opening_case, 3));
+    let receipt = register
+        .organizer_journal()
+        .and_then(|journal| journal.latest())
+        .expect("the period's entries")
+        .receipts
+        .iter()
+        .find(|receipt| receipt.outcome == OrganizerOutcome::AgitationHeld)
+        .expect("the agitation was held")
+        .receipt_id;
+    let agitation = register
+        .public_venue()
+        .expect("venue")
+        .records
+        .iter()
+        .find(|record| {
+            record.period == 2 && matches!(record.kind, PublicVenueRecordKind::AgitationHeld { .. })
+        })
+        .expect("the venue publishes the agitation of period 2")
+        .source_id;
+
+    // Period 3: City PD returns, documents the agitation, and closes the case that found it.
+    advance_ordering(&mut session, None);
+    let register = session.material();
+    let pd = register.city_pd().expect("PD");
+    let [_, revisit] = pd.attempts.as_slice() else {
+        panic!("a second visit in period 3: {:?}", pd.attempts);
+    };
+    assert_eq!(revisit.receipt.outcome, CityPdOutcome::Completed);
+    assert_eq!(
+        (revisit.receipt.case_id, revisit.receipt.resolve_period),
+        (opening_case, 3)
+    );
+    assert_eq!(revisit.receipt.acquired_public_fact_ids, [agitation]);
+    let status = |case_id| {
+        pd.state
+            .cases
+            .iter()
+            .find(|case| case.case_id == case_id)
+            .map(|case| case.status.clone())
+    };
+    assert_eq!(
+        status(opening_case),
+        Some(CityPdCaseStatus::Closed),
+        "the visit that documented the agitation closes its case"
+    );
+    let case = pd
+        .state
+        .cases
+        .iter()
+        .find(|case| case.source_id == agitation)
+        .expect("a case on the agitation");
+    assert_eq!(pd.state.cases.len(), 2, "{:?}", pd.state.cases);
+    assert_eq!(case.status, CityPdCaseStatus::Open);
+    assert_eq!(case.source_kind, CityPdCaseSource::ObservedOrganizerReceipt);
+    assert_eq!(case.source_receipt_id, Some(receipt));
+    assert_eq!((case.observed_period, case.acquired_period), (2, 3));
+    let organizer = register
+        .organizer_state()
+        .and_then(|state| state.organization.as_ref())
+        .expect("the book")
+        .roster
+        .organizer()
+        .id;
+    assert_eq!(
+        pd.detention.as_ref().expect("the record").records,
+        vec![DocumentedRecord {
+            member: organizer,
+            record: agitation,
+            organization_id: roster_organization(register),
+            acquired_period: 3,
+        }],
+        "City PD's file names the organizer from the agitation it documented"
+    );
+}

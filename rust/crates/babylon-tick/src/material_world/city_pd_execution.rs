@@ -96,7 +96,11 @@ pub(crate) fn resolve(
                 )
                 .map_err(|_| MaterialWorldError::Wire)?;
                 record_acquisitions(&mut pd, &mut receipt, sources, intent.resolve_period)?;
-                pd.state.cases[index].status = CityPdCaseStatus::Closed;
+                // The visit closes its case only when it documented something new; otherwise the
+                // case stays open and City PD returns to the venue the next period it can pay for.
+                if receipt.closes_its_case() {
+                    pd.state.cases[index].status = CityPdCaseStatus::Closed;
+                }
                 pd.state.cases.sort_by_key(|case| case.case_id);
                 candidate.set_public_venue(catalog, venue, resolver)?;
             }

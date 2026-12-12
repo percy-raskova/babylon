@@ -418,13 +418,17 @@ impl CityPdRegister {
             return Err(E::History);
         }
         let mut intents = BTreeSet::new();
-        let mut completed = BTreeSet::new();
+        let mut closed = BTreeSet::new();
         for attempt in &self.attempts {
-            self.validate_attempt(attempt, completed_tick, &mut intents, &mut completed)?;
+            self.validate_attempt(attempt, completed_tick, &mut intents, &mut closed)?;
         }
-        if self.state.cases.iter().any(|case| {
-            (case.status == CityPdCaseStatus::Closed) != completed.contains(&case.case_id)
-        }) {
+        // A case is closed exactly when one of its visits closed it (`CityPdCaseStatus`).
+        if self
+            .state
+            .cases
+            .iter()
+            .any(|case| (case.status == CityPdCaseStatus::Closed) != closed.contains(&case.case_id))
+        {
             return Err(E::History);
         }
         for case in &self.state.cases {
@@ -453,7 +457,7 @@ impl CityPdRegister {
         attempt: &CityPdAttempt,
         completed_tick: u64,
         intents: &mut BTreeSet<[u8; 32]>,
-        completed: &mut BTreeSet<[u8; 32]>,
+        closed: &mut BTreeSet<[u8; 32]>,
     ) -> Result<(), CityPdRegisterError> {
         use CityPdRegisterError as E;
         let receipt = &attempt.receipt;
@@ -520,8 +524,13 @@ impl CityPdRegister {
         if acquired_evidence(&pairs)? != receipt.case_source_evidence_id {
             return Err(E::History);
         }
-        if receipt.outcome == CityPdOutcome::Completed && !completed.insert(receipt.case_id) {
+        // City PD attempts no visit on a case a visit has closed; the attempts come in period
+        // order, so the first visit that documented something new is the case's last.
+        if closed.contains(&receipt.case_id) {
             return Err(E::History);
+        }
+        if receipt.closes_its_case() {
+            closed.insert(receipt.case_id);
         }
         Ok(())
     }

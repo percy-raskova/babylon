@@ -10,7 +10,7 @@ use crate::material_storage::MaterialProvenance;
 use crate::michigan_content::MichiganContentPreset;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_practice_contract::OrganizerPeriodJournal;
-use babylon_tick::material_world::{MaterialWorldRegister, PayFightRegister};
+use babylon_tick::material_world::{ClassHoursRegister, MaterialWorldRegister, PayFightRegister};
 
 use crate::production_projection::recurring_fixture as recurring_control;
 
@@ -2308,6 +2308,56 @@ fn a_state_with_bills_and_techniques_is_stored_with_the_rows_after_the_bills() {
     let mut unbilled = bytes;
     unbilled[at..at + 2].copy_from_slice(&(version - 2).to_be_bytes());
     assert!(schema::sections(&unbilled).is_err());
+}
+
+/// A world with the class layer's ledger (PER-412) is stored whole: its opening and its close carry the
+/// ledger's frame last, the store walks both as version 11, and the close reads back to its own canonical
+/// bytes.
+#[test]
+fn a_register_with_the_class_hours_ledger_is_stored_and_read_back() {
+    // The ledger follows households' money, so the world keeps a money book: the organizer's.
+    let session = organizer_aid_fixture::authored_session(
+        crate::michigan_dynamic_hex_foundation().expect("the Michigan hex foundation builds"),
+        organizer_aid_fixture::config(),
+        false,
+        false,
+    );
+    let catalog = session.catalog().clone();
+    let ledger = ClassHoursRegister::open(&catalog, session.material().state())
+        .expect("the opening's ledger opens");
+    let base = session
+        .material()
+        .clone()
+        .with_class_hours(
+            &catalog,
+            ledger,
+            Some(session.graph_session().stable_resolver()),
+        )
+        .expect("the opening ledger fits");
+    assert!(base
+        .canonical_bytes()
+        .starts_with(b"babylon.material-world-register.ch\0"));
+    let parsed = schema::sections(base.canonical_bytes()).expect("version 11 is walked");
+    assert_eq!(parsed.last().map(|section| section.id), Some(73));
+    let authority = OpeningRegister::from_canonical(&catalog, base.canonical_bytes(), None)
+        .expect("the opening is admitted");
+    let lookup = authority.lookup().clone();
+    let current = base
+        .prepare_next(&catalog)
+        .expect("the world closes")
+        .register()
+        .clone();
+    assert!(
+        current.class_hours().is_some(),
+        "the close keeps the ledger"
+    );
+    let encoded = register::encode_register_with_opening(&authority, &current, &lookup)
+        .expect("the close encodes with its opening");
+    let updated = admit_delta(&lookup, &encoded.lookup_delta);
+    let read = register::decode_admitted(&catalog, &authority, &encoded.package, &updated, [0; 32])
+        .expect("the close reads back");
+    assert_eq!(read.canonical_bytes(), current.canonical_bytes());
+    assert_eq!(read.class_hours(), current.class_hours());
 }
 
 /// A world that weighs the pay fight (ADR323) is stored whole: its opening and its close carry the pay fight's

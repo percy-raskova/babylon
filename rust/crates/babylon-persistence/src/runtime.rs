@@ -5,12 +5,14 @@ mod session;
 
 #[cfg(test)]
 pub(crate) use session::BslSqlValue;
+#[cfg(test)]
+pub(crate) use session::PRUNE_GRAPH_KEYFRAMES;
 pub(crate) use session::{
     bytea_copy_text, capture_campaign_foundation, finish_csv_copy, insert_campaign_foundation_rows,
     insert_typed_tick_pre_marker_rows, prepare_committed_tick_timed,
     reconstruct_graph_foundation_session, verify_captured_foundation_components,
     verify_runtime_schema, verify_runtime_schema_client, verify_runtime_schema_client_timed,
-    write_bsl_csv_row, write_csv_row, CapturedCampaignFoundation,
+    write_bsl_csv_row, write_csv_row, CapturedCampaignFoundation, PeriodGraphStorage,
 };
 pub use session::{
     hydrate_campaign_foundation, prepare_committed_tick, CommittedTickReceipt,
@@ -650,7 +652,19 @@ mod live_tests {
             .expect("the test database applies the setup statement");
         client
             .execute(
-                "INSERT INTO babylon_state.tick_commit VALUES($1,1,3,$2,$2)",
+                "INSERT INTO babylon_state.graph_component_digest_v1 SELECT $1,1,tag,0,0,$2 FROM pg_catalog.generate_series(1,9) tag",
+                &[campaign.as_uuid(), &&[1_u8; 32][..]],
+            )
+            .expect("the test database applies the setup statement");
+        client
+            .execute(
+                "INSERT INTO babylon_state.graph_keyframe_v1 VALUES($1,1,1,0,$2,'\\x00'::bytea)",
+                &[campaign.as_uuid(), &&[1_u8; 32][..]],
+            )
+            .expect("the test database applies the setup statement");
+        client
+            .execute(
+                "INSERT INTO babylon_state.tick_commit VALUES($1,1,4,$2,$2)",
                 &[campaign.as_uuid(), &&[1_u8; 32][..]],
             )
             .expect("the test database applies the setup statement");

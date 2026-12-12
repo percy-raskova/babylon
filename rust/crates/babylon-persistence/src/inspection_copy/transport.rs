@@ -21,6 +21,12 @@ pub enum InspectionCopyError {
     DestinationOccupied,
     Foundation,
     Markers,
+    /// The campaign has committed periods. A predecessor period holds a version 3
+    /// envelope and the full relational graph rows; a current period holds a version 4
+    /// envelope, nine graph component digests and a graph keyframe
+    /// (`committed_material_tick_v4`). No predecessor period is re-encoded, so only a
+    /// campaign at its founding crosses.
+    PredecessorPeriods(i64),
     Table(&'static str),
     TableColumns(&'static str),
     Components(i64),
@@ -68,6 +74,9 @@ fn capture(
     {
         return Err(InspectionCopyError::Markers);
     }
+    if n != 0 {
+        return Err(InspectionCopyError::PredecessorPeriods(n));
+    }
     Ok((foundation, n))
 }
 
@@ -108,7 +117,8 @@ fn verify_copy(
 ///
 /// # Errors
 /// Refuses any other source schema, an occupied or unowned destination, missing material
-/// foundation, malformed committed history, or any failed copy or deferred constraint.
+/// foundation, malformed committed history, any committed period (a predecessor period
+/// holds no graph keyframe), or any failed copy or deferred constraint.
 pub fn copy_campaign(
     source_config: &Config,
     destination_config: &Config,

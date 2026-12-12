@@ -263,9 +263,9 @@ fn god_mode_reads_why_work_changed_in_the_adjusted_country() {
             .collect();
         production.staffing_accounts = super::staffing::project_staffing_accounts(
             &composition,
-            tick.graph_report().result_stable_graph(),
+            tick.graph_report().result_stable_graph().into(),
             next,
-            Some(&opening),
+            Some((&opening).into()),
             &events,
             Some(&receipts),
         )

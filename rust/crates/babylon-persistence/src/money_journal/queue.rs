@@ -17,7 +17,7 @@ const MAX_OPENINGS: usize = 64;
 const PENDING: &str = "SELECT t.campaign_id,t.resolve_tick
     FROM public.v_committed_tick_status_v1 t
     JOIN public.v_material_campaign_identity_v2 f USING (campaign_id)
-    WHERE t.envelope_layout_version=3 AND t.resolve_tick>0
+    WHERE t.envelope_layout_version=4 AND t.resolve_tick>0
       AND ($1::uuid IS NULL OR t.campaign_id=$1)
       AND ($2::uuid IS NULL OR (t.campaign_id,t.resolve_tick)>($2,$3::bigint))
       AND NOT EXISTS (SELECT 1 FROM public.v_observer_money_journal_period_v1 p
@@ -30,7 +30,7 @@ const REOPENED: &str = "
     SELECT seed.resolve_tick, seed.source_identity_bytes, seed.receipt_sha256 FROM (
         SELECT t.resolve_tick FROM public.v_committed_tick_status_v1 t
         JOIN public.v_material_campaign_identity_v2 f USING(campaign_id)
-        WHERE t.campaign_id=$1 AND t.envelope_layout_version=3 AND f.preset_id='national-world'
+        WHERE t.campaign_id=$1 AND t.envelope_layout_version=4 AND f.preset_id='national-world'
         ORDER BY t.resolve_tick DESC LIMIT 1
     ) latest
     JOIN public.v_observer_money_journal_period_v1 tail

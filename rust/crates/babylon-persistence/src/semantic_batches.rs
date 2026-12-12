@@ -2,7 +2,9 @@
 
 use std::collections::TryReserveError;
 
-use babylon_graph::stable_state::{StableGraphState, StableGraphStateRows};
+use babylon_graph::stable_state::StableGraphState;
+#[cfg(test)]
+use babylon_graph::stable_state::StableGraphStateRows;
 use babylon_tick::choice_receipt::ChoiceReceipt;
 use babylon_tick::material_state::{MaterialStateRowRef, MaterialStateRows};
 use babylon_tick::replay_session::{IdentifiedTickReport, SuccessfulEvent, SuccessfulEventBatch};
@@ -12,17 +14,12 @@ use crate::committed_tick_envelope::{
     CommittedTickEnvelopeError, CommittedTickRow, CommittedTickRowFamily,
     COMMITTED_TICK_ROW_FAMILY_COUNT,
 };
+use crate::graph_keyframe::GraphComponentDigests;
 use crate::semantic_codec::{self, SemanticCodecError};
 use babylon_tick::choice_receipt::ChoiceReceiptRef;
 
 const ROW_LENGTH_BYTES: usize = 8;
 const MINIMUM_NONEMPTY_ROW_BYTES: usize = ROW_LENGTH_BYTES + 1;
-
-/// Source-owned proof that the stable graph contained no typed rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct StableGraphRowsEmptyProof {
-    source_digest: [u8; 32],
-}
 
 /// Source-owned proof that the successful BSL event section contained no events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -83,14 +80,22 @@ impl<P> SemanticFamilyBatch<P> {
     }
 }
 
+/// The graph family of `committed_material_tick_v4` always holds its nine component digest
+/// rows, so it has no empty proof.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) struct GraphEventChoiceSemanticBatches {
-    graph: SemanticFamilyBatch<StableGraphRowsEmptyProof>,
+    graph_digests: GraphComponentDigests,
+    graph: Vec<CommittedTickRow>,
     event: SemanticFamilyBatch<SuccessfulEventBatchEmptyProof>,
     choice_receipt: SemanticFamilyBatch<ChoiceReceiptBatchEmptyProof>,
 }
 
 impl GraphEventChoiceSemanticBatches {
+    /// The nine component digests the graph family's rows carry.
+    pub(crate) const fn graph_digests(&self) -> &GraphComponentDigests {
+        &self.graph_digests
+    }
+
     pub(crate) fn into_rows(
         self,
     ) -> (
@@ -98,7 +103,7 @@ impl GraphEventChoiceSemanticBatches {
         Vec<CommittedTickRow>,
         Vec<CommittedTickRow>,
     ) {
-        let graph = self.graph.into_rows().map_or_else(Vec::new, |rows| rows.0);
+        let graph = self.graph;
         let event = self.event.into_rows().map_or_else(Vec::new, |rows| rows.0);
         let choice_receipt = self
             .choice_receipt
@@ -174,26 +179,23 @@ fn compose_graph_event_choice_sources(
     choice_source_digest: [u8; 32],
     tick_content_hash: [u8; 32],
 ) -> Result<GraphEventChoiceSemanticBatches, SemanticBatchError> {
-    let graph_count = stable_graph_source_count(graph_source.rows())?;
+    let graph_digests = GraphComponentDigests::compose(graph_source.rows())?;
+    let (graph, graph_body_bytes) = graph_digests.rows()?;
     let event_count = event_source.events().len();
     let choice_count = choice_source.len();
     let archive_dirty_receipt = semantic_codec::encode_archive_dirty_receipt(&tick_content_hash)?;
     let archive_body_bytes = row_body_bytes(&archive_dirty_receipt)?;
     preflight_graph_event_choice_counts(
-        graph_count,
+        graph.len(),
         event_count,
         choice_count,
         archive_body_bytes,
     )?;
 
-    let (graph_rows, graph_body_bytes) =
-        compose_graph_rows_with_encoder(graph_source.rows(), &mut |row: StableGraphRowRef<'_>| {
-            row.encode()
-        })?;
     let (event_rows, event_body_bytes) = compose_event_rows(event_source)?;
     let (choice_rows, choice_body_bytes) = compose_choice_receipt_rows(choice_source)?;
     preflight_graph_event_choice_bounds(
-        graph_rows.len(),
+        graph.len(),
         graph_body_bytes,
         event_rows.len(),
         event_body_bytes,
@@ -202,16 +204,6 @@ fn compose_graph_event_choice_sources(
         archive_body_bytes,
     )?;
 
-    let graph = if graph_rows.is_empty() {
-        SemanticFamilyBatch::Empty(StableGraphRowsEmptyProof {
-            source_digest: graph_source.digest().into_bytes(),
-        })
-    } else {
-        SemanticFamilyBatch::Rows {
-            rows: graph_rows,
-            body_bytes: graph_body_bytes,
-        }
-    };
     let event = if event_rows.is_empty() {
         SemanticFamilyBatch::Empty(SuccessfulEventBatchEmptyProof {
             source_digest: event_source.source_digest(),
@@ -233,12 +225,14 @@ fn compose_graph_event_choice_sources(
         }
     };
     Ok(GraphEventChoiceSemanticBatches {
+        graph_digests,
         graph,
         event,
         choice_receipt,
     })
 }
 
+#[cfg(test)]
 fn stable_graph_source_count(source: &StableGraphStateRows) -> Result<usize, SemanticBatchError> {
     let counts = [
         source.nodes().len(),
@@ -374,6 +368,7 @@ impl StableGraphRowRef<'_> {
     }
 }
 
+#[cfg(test)]
 fn push_membership_rows(
     source: &StableGraphStateRows,
     encode: &mut impl FnMut(StableGraphRowRef<'_>) -> Result<CommittedTickRow, SemanticCodecError>,
@@ -409,6 +404,9 @@ fn push_membership_rows(
     Ok(())
 }
 
+/// The graph rows of `committed_material_tick_v3`, whole: the reference the component digests
+/// of `committed_material_tick_v4` summarize.
+#[cfg(test)]
 pub(crate) fn compose_graph_rows_with_encoder(
     source: &StableGraphStateRows,
     encode: &mut impl FnMut(StableGraphRowRef<'_>) -> Result<CommittedTickRow, SemanticCodecError>,
@@ -634,6 +632,7 @@ fn push_encoded_row(
     Ok(())
 }
 
+#[cfg(test)]
 fn checked_sum(values: &[usize], field: &'static str) -> Result<usize, SemanticBatchError> {
     values.iter().try_fold(0_usize, |total, value| {
         total
@@ -662,8 +661,7 @@ mod tests {
     use crate::semantic_codec::SemanticCodecError;
 
     use super::{
-        SemanticBatchError, SemanticFamilyBatch, StableGraphRowRef, StableGraphRowsEmptyProof,
-        SuccessfulEventBatchEmptyProof,
+        SemanticBatchError, SemanticFamilyBatch, StableGraphRowRef, SuccessfulEventBatchEmptyProof,
     };
     use crate::committed_tick_envelope;
     use babylon_bsl::canonical_ast;
@@ -742,19 +740,18 @@ mod tests {
     #[test]
     fn proof_types_are_send_and_only_true_empty_sources_produce_them() {
         fn assert_send<T: Send>() {}
-        assert_send::<StableGraphRowsEmptyProof>();
         assert_send::<SuccessfulEventBatchEmptyProof>();
 
         let empty_report = report_for(EMPTY_SCENARIO, "per281/semantic-batches-empty");
         let empty = super::compose_graph_event_choice_semantic_batches(&empty_report)
             .expect("true typed empty sources compose");
-        let SemanticFamilyBatch::Empty(graph_proof) = empty.graph else {
-            panic!("true empty graph source must produce its typed proof")
-        };
-        assert_eq!(
-            graph_proof.source_digest,
-            empty_report.result_stable_graph().digest().into_bytes()
-        );
+        // An empty graph still names its nine components, each with no rows.
+        assert_eq!(empty.graph.len(), 9);
+        assert!(empty
+            .graph_digests()
+            .components()
+            .iter()
+            .all(|component| component.row_count == 0));
         let SemanticFamilyBatch::Empty(event_proof) = empty.event else {
             panic!("true empty event source must produce its typed proof")
         };
@@ -765,7 +762,7 @@ mod tests {
 
         let nonempty = super::compose_graph_event_choice_semantic_batches(&report())
             .expect("real report composes graph and event rows");
-        assert!(matches!(nonempty.graph, SemanticFamilyBatch::Rows { .. }));
+        assert_eq!(nonempty.graph.len(), 9);
         assert!(matches!(nonempty.event, SemanticFamilyBatch::Rows { .. }));
     }
 
@@ -879,18 +876,14 @@ mod tests {
         let report = report();
         let batches = super::compose_graph_event_choice_semantic_batches(&report)
             .expect("real report semantic batches");
-        let (graph, graph_body_bytes) = batches.graph.into_rows().expect("graph rows");
+        let graph = batches.graph;
         let (event, event_body_bytes) = batches.event.into_rows().expect("event rows");
         let archive_dirty_receipt = crate::semantic_codec::encode_archive_dirty_receipt(
             report.tick_content_hash().as_bytes(),
         )
         .expect("current report receipt");
-        assert_ne!(graph.len(), 0);
+        assert_eq!(graph.len(), 9);
         assert_eq!(event.len(), 2);
-        assert_eq!(
-            graph_body_bytes,
-            graph.iter().map(row_body_bytes).sum::<usize>()
-        );
         assert_eq!(
             event_body_bytes,
             event.iter().map(row_body_bytes).sum::<usize>()
@@ -917,7 +910,9 @@ mod tests {
         );
         let batches = super::compose_graph_event_choice_semantic_batches(&report)
             .expect("variable-length graph keys compose");
-        let (graph, _) = batches.graph.into_rows().expect("graph rows");
+        // Composing the digests refuses any component whose v1 rows are out of order.
+        let graph = batches.graph;
+        assert_eq!(graph.len(), 9);
         assert!(graph.windows(2).all(|rows| rows[0].key() < rows[1].key()));
     }
 

@@ -263,7 +263,7 @@ fn the_country_with_classes_reads_wayne_as_its_committed_graph_holds_it() {
 /// stored bounds since the ceremony of 2026-12-11 raised them to 256 MiB and 128 MiB.
 #[test]
 #[ignore = "requires the task-owned disposable PostgreSQL runtime; three periods of the class game, about a quarter of an hour"]
-fn the_class_game_keeps_three_periods_and_reads_wayne_from_each() {
+fn the_class_game_keeps_three_periods_and_reads_wayne_from_the_last_two() {
     let mut target = DisposableTarget::create();
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x0026_1631_7036));
     let input = economic_catalog::national_class_game_catalog_input()
@@ -280,6 +280,7 @@ fn the_class_game_keeps_three_periods_and_reads_wayne_from_each() {
     let mut runtime = DurableMaterialRuntime::create(&target.writer, campaign, foundation)
         .expect("the class game is created in the owned database");
     let observer = full_observer(&mut target);
+    let mut hashes = Vec::new();
     for tick in 1..=3 {
         let tick_hash = commit_period(&mut runtime);
         let read = observer
@@ -291,6 +292,19 @@ fn the_class_game_keeps_three_periods_and_reads_wayne_from_each() {
             "CLASS GAME DB {tick}: committed, Wayne read with {} households",
             read.households
         );
+        hashes.push(tick_hash);
+    }
+    // Committing the third period dropped the first period's keyframe: the class
+    // reading is kept for the last two periods alone.
+    assert_eq!(
+        observer.county_class_graph_for_frame(campaign, 1, wayne(), &digest, &hashes[0]),
+        Err(ObserverEconomyError::ClassHypergraphPeriodNotKept)
+    );
+    for (tick, hash) in [(2, &hashes[1]), (3, &hashes[2])] {
+        let read = observer
+            .county_class_graph_for_frame(campaign, tick, wayne(), &digest, hash)
+            .unwrap_or_else(|error| panic!("period {tick} no longer reads Wayne: {error:?}"));
+        assert_eq!(read.county, wayne());
     }
     drop(runtime);
     let reopened = DurableMaterialRuntime::open(&target.writer, campaign, foundation_digest)

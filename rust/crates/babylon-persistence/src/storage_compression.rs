@@ -13,17 +13,28 @@ pub enum StorageCompressionError {
     DigestMismatch,
 }
 
+/// Designed storage setting: retained national frame measurements save about 0.8–1.0 MB per
+/// period for less than one second of added compression work.
+const DEFAULT_LEVEL: i32 = 9;
+
 pub(crate) fn compress_exact(
     bytes: &[u8],
     maximum: usize,
 ) -> Result<Vec<u8>, StorageCompressionError> {
+    compress_exact_at(bytes, maximum, DEFAULT_LEVEL)
+}
+
+/// One frame at an explicit zstd level, for a caller whose bytes are large enough that the
+/// level's time matters. Canonical identity remains over the exact decoded bytes.
+pub(crate) fn compress_exact_at(
+    bytes: &[u8],
+    maximum: usize,
+    level: i32,
+) -> Result<Vec<u8>, StorageCompressionError> {
     if bytes.len() > maximum {
         return Err(StorageCompressionError::LengthLimit);
     }
-    // Designed storage setting: retained national frame measurements save about
-    // 0.8–1.0 MB per period for less than one second of added compression work.
-    // Canonical identity remains over the exact decoded bytes.
-    zstd::bulk::compress(bytes, 9).map_err(|_| StorageCompressionError::Compress)
+    zstd::bulk::compress(bytes, level).map_err(|_| StorageCompressionError::Compress)
 }
 
 pub(crate) fn decompress_exact(

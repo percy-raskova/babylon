@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use babylon_bsl::types::{BslType, EnumRegistry, FieldDecl, FieldKind};
 
 use babylon_graph::stable_element::StableElementKey;
-use babylon_graph::stable_state::StableGraphState;
 
 use babylon_material_circuit::{
     CircuitAccounting, EmploymentTerms, LaborCompensation, ResidentWorkforceAttrition,
@@ -17,6 +16,7 @@ use babylon_tick::material_staffing::{
 use babylon_tick::material_world::{MaterialTickReceipts, MaterialWorldRegister, PlaceMoves};
 
 use super::{ProductionProjectionError, Result, Stocks};
+use crate::graph_keyframe::GraphNodeView;
 use crate::michigan_economy;
 use crate::production_observation::{
     CompletedProductionStaffingMember, ProductionLaborCompensation,
@@ -40,14 +40,15 @@ impl<'a> StaffingGraph<'a> {
         self.seeks_in_place = seeks;
         self
     }
-    pub(super) fn new(graph: &'a StableGraphState) -> Result<Self> {
+    /// The graph's node rows. Where the view holds the Currency node rows, none may carry a
+    /// staffing stock; a view of node rows alone holds none.
+    pub(super) fn new(graph: GraphNodeView<'a>) -> Result<Self> {
         let kinds: BTreeMap<_, _> = graph
-            .rows()
-            .nodes()
+            .nodes
             .iter()
             .map(|(name, kind)| (name.as_str(), kind.as_str()))
             .collect();
-        if kinds.len() != graph.rows().nodes().len() {
+        if kinds.len() != graph.nodes.len() {
             return Err(ProductionProjectionError::State);
         }
         let owned = |field: &str| {
@@ -59,20 +60,13 @@ impl<'a> StaffingGraph<'a> {
             .contains(&field)
         };
         if graph
-            .rows()
-            .node_currency()
-            .iter()
-            .any(|(_, field, _)| owned(field))
+            .node_currency
+            .is_some_and(|rows| rows.iter().any(|(_, field, _)| owned(field)))
         {
             return Err(ProductionProjectionError::State);
         }
         let mut values = BTreeMap::new();
-        for (name, field, bits) in graph
-            .rows()
-            .node_f64()
-            .iter()
-            .filter(|(_, field, _)| owned(field))
-        {
+        for (name, field, bits) in graph.node_f64.iter().filter(|(_, field, _)| owned(field)) {
             let value = identity_codec::project_stored_field_value(
                 &FieldDecl {
                     ty: BslType::Int,
@@ -91,7 +85,7 @@ impl<'a> StaffingGraph<'a> {
             }
         }
         Ok(Self {
-            scope: graph.scenario_scope(),
+            scope: graph.scope,
             kinds,
             values,
             seeks_in_place: false,

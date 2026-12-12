@@ -1,7 +1,8 @@
-//! Stored membership value rows write and read back (AG clause i, #653).
+//! Stored membership values write into the keyframe and read back (AG clause i, #653).
 //! This test commits no period: the product's commit and reopen are in
 //! `material_open.rs`.
 use super::{CampaignId, NoTls, TestDatabase};
+use crate::graph_keyframe::{GraphComponentDigests, GraphKeyframe, GraphSectionReference};
 use crate::material_runtime::DurableMaterialRuntime;
 use crate::michigan_content::MichiganContentPreset;
 use crate::runtime::session;
@@ -73,6 +74,14 @@ fn stored_membership_rows_read_back_inside_one_transaction() {
     let written = nations_with_values();
     assert_eq!(written.rows().membership_f64().len(), 3);
 
+    let digests = GraphComponentDigests::compose(written.rows())
+        .expect("the fixture graph composes its component digests");
+    let keyframe = GraphKeyframe::compose(&written).expect("the fixture graph compresses");
+    let reference = GraphSectionReference {
+        decoded_length: written.canonical_bytes().len(),
+        sha256: written.digest().into_bytes(),
+    };
+
     // The whole exchange stays inside one transaction that is rolled back: the
     // graph rows' marker constraints are deferred, and no tick is committed here.
     let mut client = config
@@ -81,59 +90,80 @@ fn stored_membership_rows_read_back_inside_one_transaction() {
     let mut tx = client
         .transaction()
         .expect("the test database opens a transaction");
-    session::insert_typed_graph_rows(&mut tx, campaign, TICK, &written)
-        .expect("the fixture graph writes its typed rows");
+    session::insert_typed_graph_rows(
+        &mut tx,
+        campaign,
+        TICK,
+        &written,
+        &session::PeriodGraphStorage {
+            digests: &digests,
+            keyframe: &keyframe,
+        },
+    )
+    .expect("the fixture graph writes its digests and keyframe");
 
-    // Reload: the hyperedges and every value come back exactly. Nodes are not
-    // compared: their chunked rows are read through a committed tick's marker,
-    // and this transaction commits none.
-    let reloaded = reload(&mut tx, campaign);
-    assert_eq!(reloaded.rows().hyperedges(), written.rows().hyperedges());
+    // Reload: the keyframe admits against the reference and the stored digests,
+    // and gives back the whole graph, every membership value included.
+    let reloaded = reload(&mut tx, campaign, reference);
+    assert_eq!(reloaded.canonical_bytes(), written.canonical_bytes());
     assert_eq!(
         reloaded.rows().membership_f64(),
         written.rows().membership_f64()
     );
+    let stored: i64 = tx
+        .query_one(
+            "SELECT row_count FROM babylon_state.graph_component_digest_v1 \
+             WHERE campaign_id = $1::uuid AND resolve_tick = $2 AND component_tag = 8",
+            &[campaign.as_uuid(), &TICK],
+        )
+        .expect("the membership-value digest is stored once")
+        .get(0);
+    assert_eq!(stored, 3);
 
-    // A value for a pair that is not a membership is refused by the table itself.
+    // A second keyframe for the same period is refused by the table itself.
     let mut attempt = tx
         .transaction()
         .expect("the open transaction opens a savepoint");
     let refused = attempt
         .execute(
-            "INSERT INTO babylon_state.graph_hyperedge_member_f64_v1 \
-             (campaign_id, resolve_tick, local_name, member, qname, value_bits) \
-             VALUES ($1::uuid, $2, 'nation-1', 'group-zzz', 'nation/households', 0)",
+            "INSERT INTO babylon_state.graph_keyframe_v1 \
+             SELECT campaign_id, resolve_tick, codec, decoded_length, decoded_sha256, frame \
+             FROM babylon_state.graph_keyframe_v1 WHERE campaign_id = $1::uuid AND resolve_tick = $2",
             &[campaign.as_uuid(), &TICK],
         )
-        .expect_err("the foreign key refuses a value for a non-member");
+        .expect_err("the primary key refuses a second keyframe");
     assert_eq!(
         refused.code(),
-        Some(&postgres::error::SqlState::FOREIGN_KEY_VIOLATION)
+        Some(&postgres::error::SqlState::UNIQUE_VIOLATION)
     );
     attempt.rollback().expect("the savepoint rolls back");
 
-    // A lost value row changes the reloaded state: the rows read back differ
-    // from the rows written. (No checkpoint or section hash runs here.)
-    tx.execute(
-        "DELETE FROM babylon_state.graph_hyperedge_member_f64_v1 \
-         WHERE campaign_id = $1::uuid AND resolve_tick = $2 AND local_name = 'nation-2'",
-        &[campaign.as_uuid(), &TICK],
-    )
-    .expect("the test database applies the setup statement");
-    let shrunk = reload(&mut tx, campaign);
-    assert_eq!(shrunk.rows().membership_f64().len(), 2);
-    assert_ne!(
-        shrunk.rows().membership_f64(),
-        written.rows().membership_f64()
+    // A reference that names other bytes refuses the stored keyframe.
+    let other = GraphSectionReference {
+        decoded_length: reference.decoded_length,
+        sha256: [0; 32],
+    };
+    assert!(
+        CapturedGraphState::capture(&mut tx, StoredTickReadSource::Runtime, campaign, TICK)
+            .expect("the stored rows are readable")
+            .admit(SCOPE, other)
+            .is_err()
     );
     tx.rollback().expect("the open transaction rolls back");
     drop(client);
     database.cleanup();
 }
 
-fn reload(client: &mut impl postgres::GenericClient, campaign: CampaignId) -> StableGraphState {
+fn reload(
+    client: &mut impl postgres::GenericClient,
+    campaign: CampaignId,
+    reference: GraphSectionReference,
+) -> StableGraphState {
     CapturedGraphState::capture(client, StoredTickReadSource::Runtime, campaign, TICK)
         .expect("the stored rows are readable")
-        .admit(SCOPE)
-        .expect("the stored rows admit as a stable graph state")
+        .admit(SCOPE, reference)
+        .expect("the stored keyframe admits as a stable graph state")
+        .whole()
+        .expect("a period with a keyframe admits its whole graph")
+        .clone()
 }

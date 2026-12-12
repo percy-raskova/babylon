@@ -33,6 +33,7 @@ pub mod economic_content;
 mod foundation;
 pub mod freight_access;
 mod glossary_concepts;
+mod graph_keyframe;
 pub mod h3_reference_cohort;
 mod h3_reference_installer;
 mod household_sellers;
@@ -187,7 +188,7 @@ pub use runtime::{
     PreparedCommittedTick, RustPersistenceRuntimeError,
 };
 
-pub use semantic_batches::{StableGraphRowsEmptyProof, SuccessfulEventBatchEmptyProof};
+pub use semantic_batches::SuccessfulEventBatchEmptyProof;
 pub use spatial_reference_installer::{
     install_michigan_spatial_reference_products, SpatialReferenceInstallDisposition,
     SpatialReferenceInstallError, SpatialReferenceInstallOperation, SpatialReferenceInstallReport,

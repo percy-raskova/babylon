@@ -586,6 +586,68 @@ pub(crate) fn encode_checkpoint_row(
         },
     )
 }
+/// The row tag of one stable graph component digest in the graph family of
+/// `committed_material_tick_v4`. The v1 graph rows keep tags 1 to 9.
+pub(crate) const GRAPH_COMPONENT_DIGEST_ROW_TAG: u8 = 16;
+
+/// One component of the stable graph rows, summarized by the v1 row frames it emits: the row
+/// count, their body bytes and the SHA-256 of their concatenated frames.
+pub(crate) fn encode_graph_component_digest_row(
+    component_tag: u8,
+    row_count: u64,
+    body_bytes: u64,
+    sha256: &[u8; 32],
+) -> Result<CommittedTickRow, SemanticCodecError> {
+    validate_closed_checkpoint_tag(component_tag)?;
+    compose_row(
+        CommittedTickRowFamily::Graph,
+        GRAPH_COMPONENT_DIGEST_ROW_TAG,
+        |key| key.write_byte(component_tag),
+        |payload| {
+            payload.write_all(&row_count.to_be_bytes())?;
+            payload.write_all(&body_bytes.to_be_bytes())?;
+            payload.write_all(sha256)
+        },
+    )
+}
+
+/// The stable graph section of a full checkpoint, named by its decoded length and SHA-256
+/// instead of carried whole. Only section 1, the stable graph, takes this form.
+pub(crate) fn encode_checkpoint_reference_row(
+    section_tag: u8,
+    ordinal: u32,
+    completeness_tag: u8,
+    decoded_length: u64,
+    sha256: &[u8; 32],
+) -> Result<CommittedTickRow, SemanticCodecError> {
+    if section_tag != 1 {
+        return Err(SemanticCodecError::Refusal(
+            SemanticRefusalCode::UnknownClosedTag,
+        ));
+    }
+    validate_completeness_tag(completeness_tag)?;
+    if usize::try_from(decoded_length).map_or(true, |length| length > MAX_CHECKPOINT_SECTION_BYTES)
+    {
+        return Err(SemanticCodecError::Refusal(
+            SemanticRefusalCode::FieldByteBound,
+        ));
+    }
+    compose_row(
+        CommittedTickRowFamily::Checkpoint,
+        1,
+        |key| {
+            key.write_byte(section_tag)?;
+            key.write_all(&ordinal.to_be_bytes())?;
+            Ok(())
+        },
+        |payload| {
+            payload.write_byte(completeness_tag)?;
+            payload.write_all(&decoded_length.to_be_bytes())?;
+            payload.write_all(sha256)
+        },
+    )
+}
+
 pub(crate) fn encode_archive_dirty_receipt(
     tick_content_hash: &[u8; 32],
 ) -> Result<CommittedTickRow, SemanticCodecError> {

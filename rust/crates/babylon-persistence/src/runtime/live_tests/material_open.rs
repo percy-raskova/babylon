@@ -275,20 +275,56 @@ fn campaign_with_membership_values_committed(
     (runtime, expected, digest)
 }
 
-fn stored_membership_rows(config: &Config, campaign: CampaignId, tick: i64) -> Vec<MemberRow> {
+/// The membership values the stored period keeps: the tail's keyframe,
+/// admitted against its checkpoint section reference and its component digests.
+fn stored_membership_rows(
+    config: &Config,
+    campaign: CampaignId,
+    scope: &str,
+    tick: i64,
+) -> Vec<MemberRow> {
+    use crate::graph_keyframe::GraphSectionReference;
+    use crate::stored_tick::{CapturedGraphState, StoredTickReadSource};
     let mut client = config
         .connect(NoTls)
         .expect("the test database accepts the connection");
-    let mut rows: Vec<_> = client
-        .query(
-            "SELECT local_name, member, qname, value_bits \
-             FROM babylon_state.graph_hyperedge_member_f64_v1 \
-             WHERE campaign_id=$1::uuid AND resolve_tick=$2",
+    let section = client
+        .query_one(
+            "SELECT decoded_length, decoded_sha256 FROM babylon_state.checkpoint_section_v1 \
+             WHERE campaign_id=$1::uuid AND resolve_tick=$2 \
+             AND section_tag=1 AND ordinal=0 AND source_tag=1",
             &[campaign.as_uuid(), &tick],
         )
-        .expect("the stored value rows are readable")
+        .expect("the stored graph section reference is readable");
+    let reference = GraphSectionReference {
+        decoded_length: usize::try_from(section.get::<_, i64>(0))
+            .expect("the stored section length is not negative"),
+        sha256: section
+            .get::<_, Vec<u8>>(1)
+            .try_into()
+            .expect("the stored section digest has 32 bytes"),
+    };
+    let captured =
+        CapturedGraphState::capture(&mut client, StoredTickReadSource::Runtime, campaign, tick)
+            .expect("the stored graph rows are readable");
+    let admitted = captured
+        .admit(scope, reference)
+        .expect("the stored keyframe admits against its digests");
+    let graph = admitted
+        .whole()
+        .expect("the tail period keeps its keyframe");
+    let mut rows: Vec<MemberRow> = graph
+        .rows()
+        .membership_f64()
         .iter()
-        .map(|row| (row.get(0), row.get(1), row.get(2), row.get(3)))
+        .map(|(local_name, member, qname, value_bits)| {
+            (
+                local_name.clone(),
+                member.clone(),
+                qname.clone(),
+                i64::from_ne_bytes(value_bits.to_ne_bytes()),
+            )
+        })
         .collect();
     rows.sort();
     rows
@@ -318,10 +354,14 @@ fn a_campaign_with_membership_values_restores_them() {
         .current_world_hash()
         .expect("the committed session publishes a world hash");
     let tail = runtime.tail().copied();
+    let scope = stored.scenario_scope().to_owned();
     drop(runtime);
 
-    // An empty table cannot pass: the rows are exactly the seeded values.
-    assert_eq!(stored_membership_rows(&config, campaign, 1), expected);
+    // An empty keyframe cannot pass: the rows are exactly the seeded values.
+    assert_eq!(
+        stored_membership_rows(&config, campaign, &scope, 1),
+        expected
+    );
 
     let reopened = DurableMaterialRuntime::open(&config, campaign, digest)
         .expect("the committed campaign reopens");
@@ -349,7 +389,7 @@ fn a_campaign_with_membership_values_restores_them() {
 
 #[test]
 #[ignore = "requires the task-owned disposable PostgreSQL runtime"]
-fn a_lost_membership_value_row_refuses_the_reopen() {
+fn a_tampered_membership_digest_refuses_the_reopen() {
     let base = super::validated_base_config();
     let database = TestDatabase::create_from_template(
         &base,
@@ -359,27 +399,51 @@ fn a_lost_membership_value_row_refuses_the_reopen() {
     let config = database.config(&base);
     let campaign = CampaignId::from_uuid(Uuid::from_u128(0x653_0a03));
     let (runtime, expected, digest) = campaign_with_membership_values_committed(&config, campaign);
+    let scope = runtime
+        .session()
+        .graph_session()
+        .stable_graph_state()
+        .expect("the committed session has a stable graph state")
+        .scenario_scope()
+        .to_owned();
     drop(runtime);
-    assert_eq!(stored_membership_rows(&config, campaign, 1), expected);
+    assert_eq!(
+        stored_membership_rows(&config, campaign, &scope, 1),
+        expected
+    );
 
     let mut writer = config
         .connect(NoTls)
         .expect("the test database accepts the connection");
-    writer
+    // The tail's keyframe cannot be deleted: it is the only whole graph the
+    // campaign reopens from.
+    let refused = writer
         .execute(
-            "DELETE FROM babylon_state.graph_hyperedge_member_f64_v1 \
-             WHERE campaign_id=$1::uuid AND resolve_tick=1 AND member=$2",
-            &[campaign.as_uuid(), &expected[0].1],
+            "DELETE FROM babylon_state.graph_keyframe_v1 WHERE campaign_id=$1::uuid AND resolve_tick=1",
+            &[campaign.as_uuid()],
         )
+        .expect_err("the delete guard refuses the tail keyframe");
+    assert_eq!(
+        refused.as_db_error().map(postgres::error::DbError::message),
+        Some("graph_keyframe_tail_delete"),
+        "unexpected refusal {refused:?}"
+    );
+    // Past the immutability guard, the stored membership-value digest no longer
+    // names the keyframe's rows.
+    writer
+        .batch_execute(&format!(
+            "ALTER TABLE babylon_state.graph_component_digest_v1 DISABLE TRIGGER graph_component_digest_immutable_v1; \
+             UPDATE babylon_state.graph_component_digest_v1 SET component_sha256 = '\\x{zeros}'::bytea \
+             WHERE campaign_id='{campaign}'::uuid AND resolve_tick=1 AND component_tag=8; \
+             ALTER TABLE babylon_state.graph_component_digest_v1 ENABLE TRIGGER graph_component_digest_immutable_v1",
+            zeros = "00".repeat(32),
+            campaign = campaign.as_uuid(),
+        ))
         .expect("the test database applies the setup statement");
     drop(writer);
-    assert_eq!(stored_membership_rows(&config, campaign, 1).len(), 1);
 
-    // The database accepts the deletion of the committed row; the reopen then
-    // refuses the campaign (the stored rows no longer match what was committed)
-    // instead of reading the lost value as zero. The refusal is the stored
-    // checkpoint's admission (`StoredCheckpointSections::admit`): its graph section
-    // is bound to the graph's canonical bytes by length and digest.
+    // The reopen refuses the campaign instead of reading a graph its digests do
+    // not name.
     let result = DurableMaterialRuntime::open(&config, campaign, digest);
     assert!(
         matches!(
@@ -388,7 +452,7 @@ fn a_lost_membership_value_row_refuses_the_reopen() {
                 crate::runtime::RustPersistenceRuntimeError::CampaignConflict
             ))
         ),
-        "a lost value row must refuse the reopen, got {:?}",
+        "a tampered digest must refuse the reopen, got {:?}",
         result.as_ref().err()
     );
     database.cleanup();

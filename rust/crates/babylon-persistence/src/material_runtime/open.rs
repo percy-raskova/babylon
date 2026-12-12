@@ -199,7 +199,10 @@ fn restore_checkpoint(
         return Ok((None, initial_lookup_chain));
     };
     session.restore_full_checkpoint_with_sources(
-        &stored.graph,
+        stored
+            .graph
+            .whole()
+            .ok_or(MaterialRuntimeError::InvalidCheckpoint)?,
         &stored.material,
         &stored.sections.world_register,
         stored.register.into_owned(),

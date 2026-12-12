@@ -107,32 +107,17 @@ pub fn national_mechanized_game_catalog_input() -> Result<EconomicCatalogInput, 
     national_catalog_input_for(&defines)
 }
 
-/// The table that switches the class hypergraph of ADR342 on, as the class game's defines end.
-const CLASS_HYPERGRAPH_TABLE: &[u8] = b"\n[class_hypergraph]\nenabled = true\n";
-
-/// The game's country with the class hypergraph of ADR342 switched on: the game's defines with the
-/// `[class_hypergraph]` table after their last table, on the game's trades and with the game's end. The
-/// table opens its own section, so no key of `[economy_adjustment]` falls into it and it takes none. The
-/// game never reads the table, so its captured input and its digest stay as shipped.
+/// The class game: since the Director's card of 2026-12-12 07:50Z the game itself switches the class
+/// hypergraph of ADR342 on (`[class_hypergraph]` closes `game.toml`), so the class game is the game. The
+/// preset `national-world-classes` stays as a name for it, for the campaigns and tools that name it.
 ///
 /// The input captures and founds: with the class layer the country's stable graph state is 111 MB, under
 /// the 128 MiB of `MAX_STABLE_GRAPH_STATE_BYTES` (`the_class_game_founds`).
 ///
 /// # Errors
-/// `Source(NationalGamePolicy)` for defines that do not parse, or a game input without them.
+/// None today; the signature is kept for its callers.
 pub fn national_class_game_catalog_input() -> Result<EconomicCatalogInput, EconomicCatalogError> {
-    let game = national_game_catalog_input();
-    let mut defines = game
-        .sources
-        .iter()
-        .find(|source| source.kind() == Kind::NationalGamePolicy)
-        .ok_or(EconomicCatalogError::Source(Kind::NationalGamePolicy))?
-        .bytes()
-        .to_vec();
-    defines.extend_from_slice(CLASS_HYPERGRAPH_TABLE);
-    let mut input = national_catalog_input_for(&defines)?;
-    input.duration = game.duration;
-    Ok(input)
+    Ok(national_game_catalog_input())
 }
 
 /// The shipped sources in the catalog's order, with the caller's defines in place of the shipped

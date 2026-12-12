@@ -48,14 +48,7 @@ fn cumulative_bounds_cover_six_families_and_singular_archive() {
     let ceilings = ALL_COMMITTED_TICK_ROW_FAMILIES.map(CommittedTickRowFamily::maximum_body_bytes);
     assert_eq!(
         ceilings,
-        [
-            268_435_456,
-            67_108_864,
-            67_108_864,
-            67_108_864,
-            134_217_728,
-            67_108_864
-        ]
+        [67_108_864, 67_108_864, 67_108_864, 67_108_864, 67_108_864, 67_108_864]
     );
     assert_eq!(
         validate_committed_tick_envelope_bounds([1; 6], ceilings)

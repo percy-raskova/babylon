@@ -845,7 +845,7 @@ impl DurableMaterialRuntime {
         &self,
         client: &mut impl GenericClient,
     ) -> Result<(), MaterialRuntimeError> {
-        let row = client.query_one("SELECT count(*),coalesce(max(resolve_tick),0),coalesce(bool_and(envelope_layout_version=3),true) FROM babylon_state.tick_commit WHERE campaign_id=$1", &[self.campaign_id().as_uuid()])?;
+        let row = client.query_one("SELECT count(*),coalesce(max(resolve_tick),0),coalesce(bool_and(envelope_layout_version=4),true) FROM babylon_state.tick_commit WHERE campaign_id=$1", &[self.campaign_id().as_uuid()])?;
         let count: i64 = row.try_get(0)?;
         let tick: i64 = row.try_get(1)?;
         let versions: bool = row.try_get(2)?;

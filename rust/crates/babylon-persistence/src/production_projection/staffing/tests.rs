@@ -40,9 +40,9 @@ impl Window {
     fn project(&self) -> Result<Vec<ProductionStaffingAccount>> {
         projection::project_staffing_accounts(
             &fixture().composition,
-            &self.graph,
+            (&self.graph).into(),
             &self.register,
-            self.opening.as_ref(),
+            self.opening.as_ref().map(Into::into),
             &self.events,
             self.receipts.as_ref(),
         )
@@ -558,7 +558,7 @@ fn graph_numeric_lane_and_exact_integer_boundary_are_enforced() {
         9_007_199_254_740_992.0,
     );
     assert_eq!(
-        StaffingGraph::new(&exact)
+        StaffingGraph::new((&exact).into())
             .expect("the constructor accepts the authored fixture arguments")
             .stocks(&fixture().composition.bindings()[0])
             .expect("the fixture call `stocks` succeeds for the authored inputs")

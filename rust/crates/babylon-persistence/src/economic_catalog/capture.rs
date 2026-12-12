@@ -811,7 +811,7 @@ mod tests {
             "../../../../../content/scenarios/national-rebuilt/abroad.toml"
         ));
         by_hand.extend_from_slice(
-            b"\n[economy_adjustment]\nenabled = true\npay_fight_weighings = true\nmember_dues = true\n",
+            b"\n[class_hypergraph]\nenabled = true\n\n[economy_adjustment]\nenabled = true\npay_fight_weighings = true\nmember_dues = true\n",
         );
         assert_eq!(defines, by_hand);
         let mut country = super::super::preset::national_catalog_input_for(&by_hand)
@@ -848,7 +848,7 @@ mod tests {
         let defines = source(&game, kind).expect("the game's defines");
         assert_eq!(
             crate::michigan_economy::digest_hex(&content_digest::sha256_of(defines)),
-            "a46e0d7d96d94c23a9ed7ba2cc72cd7feeba46b2a52adefd3cd8114e39918f49"
+            "3b1485543f1faa8b9d67069b611c564eb7754a73b3749684473a297cbf4b451a"
         );
         let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
         assert_eq!(policy.mechanization, None);
@@ -870,45 +870,18 @@ mod tests {
             }
         }
     }
-    /// ADR342: the class game's input is the game's with the `[class_hypergraph]` table after its last table, and
-    /// nothing else: every other source, the trades and the game's end are the game's. Only it asks for the
-    /// class hypergraph, so the game's captured bytes stay as `the_national_game_captures_todays_bytes` pins them.
+    /// ADR342, the Director's card of 2026-12-12: the game switches the class hypergraph on, so the class
+    /// game's input is the game's, byte for byte, and its graph declarations are the ones with the class layer.
     #[test]
-    fn the_class_game_is_the_game_with_the_class_table() {
+    fn the_class_game_is_the_game() {
         let kind = SourceArtifactKind::NationalGamePolicy;
         let game = super::super::preset::national_game_catalog_input();
         let defines = source(&game, kind).expect("the game's defines");
-        let shipped = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
-        assert!(!shipped.class_hypergraph);
+        let policy = NationalGamePolicy::from_captured_bytes(defines).expect("the defines parse");
+        assert!(policy.class_hypergraph);
         let classes = super::super::preset::national_class_game_catalog_input()
             .expect("the class game's input");
-        let with = source(&classes, kind).expect("the class game's defines");
-        let mut by_hand = defines.to_vec();
-        by_hand.extend_from_slice(b"\n[class_hypergraph]\nenabled = true\n");
-        assert_eq!(with, by_hand);
-        let policy = NationalGamePolicy::from_captured_bytes(with).expect("the class game parses");
-        assert!(policy.class_hypergraph);
-        assert_eq!(
-            NationalGamePolicy {
-                class_hypergraph: false,
-                source_digest: shipped.source_digest,
-                ..policy
-            },
-            shipped,
-            "the table changes nothing else of the policy"
-        );
-        assert_eq!(classes.duration, game.duration);
-        assert_eq!(classes.preset_id, game.preset_id);
-        assert_eq!(classes.sources.len(), game.sources.len());
-        for (shipped, class) in game.sources.iter().zip(&classes.sources) {
-            match shipped.kind() {
-                // The class hypergraph's types and fields are declared only with the setting on.
-                SourceArtifactKind::NationalGamePolicy | SourceArtifactKind::GraphDeclarations => {
-                    assert_ne!(shipped, class, "{:?}", shipped.kind());
-                }
-                _ => assert_eq!(shipped, class, "{:?}", shipped.kind()),
-            }
-        }
+        assert_eq!(classes, game);
         assert_eq!(compiler_for(&classes), Ok("national-world-v13"));
     }
     /// PER-371: the pay fight's weighings (ADR323, PF5 and PF7) are an experiment switch of `[economy_adjustment]`.

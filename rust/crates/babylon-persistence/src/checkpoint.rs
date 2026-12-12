@@ -318,12 +318,29 @@ fn encode_checkpoint_rows_from_sources(
     let mut rows = reserve_vec("checkpoint semantic rows", source_sections.len())?;
     let mut body_bytes = 0_usize;
     for source in source_sections {
-        let row = semantic_codec::encode_checkpoint_row(
-            source.tag.tag(),
-            0,
-            CheckpointCompleteness::Full.tag(),
-            &source.bytes,
-        )?;
+        // Since committed_material_tick_v4 the stable graph section is named by its length and
+        // digest; the period's graph keyframe and component digests hold the graph itself.
+        let row = if source.tag == FullCheckpointSectionTag::StableGraph {
+            semantic_codec::encode_checkpoint_reference_row(
+                source.tag.tag(),
+                0,
+                CheckpointCompleteness::Full.tag(),
+                u64::try_from(source.bytes.len()).map_err(|_| {
+                    RustPersistenceRuntimeError::IntegerConversion {
+                        field: "checkpoint stable graph length",
+                        value: source.bytes.len(),
+                    }
+                })?,
+                &content_digest::sha256_of(&source.bytes),
+            )?
+        } else {
+            semantic_codec::encode_checkpoint_row(
+                source.tag.tag(),
+                0,
+                CheckpointCompleteness::Full.tag(),
+                &source.bytes,
+            )?
+        };
         body_bytes = checked_row_body_sum(body_bytes, &row)?;
         rows.push(row);
     }

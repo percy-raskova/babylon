@@ -1,7 +1,38 @@
-version: 3
-name: committed_material_tick_v3
-authority: [ADR251, ADR260, ADR263, ADR264, ADR266, ADR267, ADR268, ADR271, ADR272, ADR297]
+version: 4
+name: committed_material_tick_v4
+authority: [ADR251, ADR260, ADR263, ADR264, ADR266, ADR267, ADR268, ADR271, ADR272, ADR297, ADR269]
 purpose: One marker-last transaction binds graph, H3, material, receipts and full restart state.
+retires: committed_material_tick_v3
+graph_storage:
+  principle: Store what reproducibility and save files need; recompute what is derivable from it.
+  component_digests:
+    relation: babylon_state.graph_component_digest_v1
+    rows_per_period: 9
+    component_tags: {1: nodes, 2: node_f64, 3: edges, 4: hyperedges, 5: edge_f64, 6: node_currency,
+      7: hyperedge_f64, 8: membership_f64, 9: membership_currency}
+    fields: [row_count, body_bytes, component_sha256]
+    digest: sha256_of_the_component's_existing_graph_semantic_rows_v1_row_frames_in_canonical_key_order
+    body_bytes: Sum_of_8_plus_key_plus_payload_bytes_of_those_rows
+    mutation: Insert once before the marker; updates and deletes are refused.
+  keyframe:
+    relation: babylon_state.graph_keyframe_v1
+    codec: {1: zstd_level_3_single_frame}
+    decoded: exact_stable_graph_state_canonical_bytes
+    decoded_maximum_bytes: 134217728 # The stable graph state bound.
+    kept: The committed tail and the period before it; committing period T deletes keyframes before T-1.
+    delete_guard: Refuse deleting the keyframe of the committed tail or any later period.
+  node_chunks: graph_node_manifest_v1, graph_node_chunk_v1, graph_node_f64_chunk_v1, vectors and lookups stay per
+    period; graph_node_v1 and graph_node_f64_v1 read them.
+  authentication:
+    kept_period: Decompress the keyframe; its length and SHA-256 equal the checkpoint's section 1 reference, the
+      decoded state names the campaign scope, and its nine recomputed digests equal the stored rows.
+    older_period: The node and node_f64 rows recompute digests 1 and 2 exactly; the other seven are carried as
+      stored and bound by the envelope.
+  removed_relations: [graph_edge_v1, graph_edge_f64_v1, graph_hyperedge_v1, graph_hyperedge_member_v1,
+    graph_hyperedge_f64_v1, graph_hyperedge_member_f64_v1, graph_hyperedge_member_currency_v1,
+    graph_node_currency_v1]
+  class_reading: The class hypergraph is read from the keyframe; an older period is refused as not kept.
+  inspection_copy: No predecessor period crosses; a predecessor period holds no keyframe.
 event_storage:
   physical_rows: Private campaign lookups, parent and closed typed field arrays, and one period manifest.
   logical_rows: Marker-bound tick_event_v2 and tick_event_field_v2 views preserve exact current columns.
@@ -16,18 +47,18 @@ event_storage:
   immediate_constraints: A validated marker still forbids later mutation of its event set.
   publication: Foreign keys, atomic rollback and whole-envelope acknowledgement remain required.
 envelope:
-  domain: "babylon.committed-material-tick.v3\0"
+  domain: "babylon.committed-material-tick.v4\0"
   header:
-    - u32_big_endian_version_3
+    - u32_big_endian_version_4
     - exact_16_byte_database_campaign_uuid
     - u64_big_endian_positive_resolve_tick
     - exact_32_byte_material_tick_content_v3_hash
   families:
-    - {tag: 1, name: graph, codec: existing_graph_semantic_rows_v1}
+    - {tag: 1, name: graph, count: 9, codec: graph_component_digest_v1}
     - {tag: 2, name: graph_and_h3_state, codec: existing_material_state_rows_v1}
     - {tag: 3, name: bsl_event, codec: existing_event_rows_v2}
     - {tag: 4, name: choice_receipt, codec: existing_choice_receipt_rows_v1}
-    - {tag: 5, name: graph_full_checkpoint, codec: existing_nine_checkpoint_sections_v1}
+    - {tag: 5, name: graph_full_checkpoint, codec: nine_checkpoint_sections_v1_with_section_1_as_checkpoint_reference_v1}
     - {tag: 6, name: archive_dirty_receipt, count: 1, hash: combined_material_tick_content_v3}
     - tag: 7
       name: complete_material_register
@@ -41,16 +72,22 @@ envelope:
   ordering: Existing six families preserve strict canonical key order; singular added families cannot reorder.
   digest: sha256_exact_complete_envelope_bytes
   component_family_maximum_bytes:
-    graph: 268435456 # Raised from 134217728 by the ceremony of 2026-12-11.
+    graph: 67108864 # Nine digest rows since v4; 268435456 in v3.
     graph_and_h3_state: 67108864
     bsl_event: 67108864
     choice_receipt: 67108864
-    graph_full_checkpoint: 134217728 # Raised from 67108864 by the ceremony of 2026-12-11.
+    graph_full_checkpoint: 67108864 # Section 1 is a reference row since v4; 134217728 in v3.
     archive_dirty_receipt: 67108864
-  graph_maximum_basis: Designed_headroom_for_measured_class_game_graph_batch_188203122_bytes
-  graph_full_checkpoint_maximum_basis: One_section_and_the_family_follow_the_stable_graph_state_bound_134217728_measured_122276747_bytes
-  maximum_complete_bytes: 2618674745
-  maximum_complete_basis: register_1000000000_plus_graph_268435456_plus_full_checkpoint_134217728_plus_four_component_families_67108864_each_plus_bounded_receipts_947585922_plus_framing_183
+  graph_maximum_basis: Nine_digest_rows_of_fixed_size_far_below_the_common_family_bound
+  graph_full_checkpoint_maximum_basis: Section_1_is_a_reference_row_so_eight_inline_sections_remain_under_the_common_family_bound
+  graph_component_digest_v1_row:
+    key: graph_family_row_tag_16_then_u8_component_tag
+    payload: u64_big_endian_row_count_then_u64_big_endian_body_bytes_then_exact_32_byte_sha256
+  checkpoint_reference_v1_row:
+    key: checkpoint_family_row_tag_1_then_u8_section_tag_1_then_u32_big_endian_ordinal
+    payload: u8_completeness_tag_then_u64_big_endian_decoded_length_then_exact_32_byte_sha256
+  maximum_complete_bytes: 2430979641
+  maximum_complete_basis: register_1000000000_plus_six_component_families_67108864_each_plus_bounded_receipts_1028326274_plus_framing_183
 receipts:
   version: 20
   domain: "babylon.material-tick-receipts.v20\0"
@@ -742,7 +779,7 @@ persistence:
     references: Nine ordered rows with exact source tag, decoded length and SHA-256; ordinal is zero.
     section_maximum_bytes: 134217728 # The decoded_length CHECK; raised from 67108864 by the ceremony of 2026-12-11.
     sources:
-      1: authenticated_graph
+      1: authenticated_graph_keyframe_or_reference_only
       2: inline_world_registers
       3: captured_resolver
       4: captured_replay_environment
@@ -755,10 +792,13 @@ persistence:
       checkpoint bytes.
     admission: Refuse absent or extra tags, wrong source, inline shape, length, hash, manifest or envelope.
   storage_admission: Refuse unsupported schemas, versions, prefixes, kinds, frames, lengths or trailing bytes.
-  marker: babylon_state.tick_commit_with_envelope_layout_version_3
-  marker_order: Final durable statement, after full checkpoint, material rows and Archive outbox.
+  marker: babylon_state.tick_commit_with_envelope_layout_version_4
+  marker_order: Final durable statement, after full checkpoint, graph digests and keyframe, material rows and
+    Archive outbox.
+  marker_completeness: A deferred constraint trigger requires nine digest rows and a keyframe for the new marker.
   success: Acknowledgement only after COMMIT or exact reconciliation of the same committed candidate.
-  restart: Verify contiguous V3 markers, full eight-family envelope, captured foundation and combined world hash.
+  restart: Verify contiguous V4 markers, full eight-family envelope, the tail keyframe, captured foundation and
+    combined world hash.
   incompatible_campaign: Refuse reopening without changing stored data; no implicit material or content upgrade.
   material_campaign: Cannot receive a graph-only V2 marker.
 related_contracts:

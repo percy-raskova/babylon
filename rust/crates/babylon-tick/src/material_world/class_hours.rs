@@ -52,6 +52,10 @@ pub enum ClassHoursError {
     Arithmetic,
     /// The ledger could not follow a period (`crate::class_wage_hours::read_carried`).
     Reading,
+    /// The register was read from its stored form, which names the ledger's frame by its length and
+    /// SHA-256 only: a period older than the last two keeps no ledger, so its register can be read but
+    /// not followed or bound again.
+    NotKept,
 }
 
 /// One household's period in its window: the micro-hours that reached it paid with wages (the

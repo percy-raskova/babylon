@@ -5,9 +5,12 @@
 use super::class_hours::{self, CLASS_HOURS_FRAME_DOMAIN};
 use super::tests::agency_control;
 use super::{
-    age_windows, ClassHoursError, ClassHoursRegister, MaterialWorldError, MaterialWorldRegister,
-    WageSlice, WageWindow, WageWindows, WINDOW_PERIODS,
+    age_windows, decode_city_pd_attempt_evidence, decode_material_organizer_evidence,
+    ClassHoursError, ClassHoursReference, ClassHoursRegister, MaterialWorldError,
+    MaterialWorldRegister, WageSlice, WageWindow, WageWindows, CLASS_HOURS_REFERENCE_DOMAIN,
+    WINDOW_PERIODS,
 };
+use babylon_kernel::content_digest;
 use babylon_material_circuit::{
     FinalDemandPrincipalId, MaterialCatalog, MaterialCircuitState, OrderId, OutboundOrderId,
 };
@@ -338,4 +341,131 @@ fn a_world_with_the_ledger_is_version_eleven_and_carries_it_through_a_close() {
     )
     .expect("the close reads back");
     assert_eq!(read.class_hours(), Some(carried));
+}
+
+/// The stored form of a world with the ledger (PER-412) is its canonical bytes with the ledger's frame
+/// replaced by the frame's length and SHA-256; it reads back as the same world without the ledger, under the
+/// canonical register's digest, and can be read but not followed or bound again.
+#[test]
+fn the_stored_form_names_the_ledger_by_its_length_and_digest() {
+    let (catalog, state, ledger) = opening();
+    let world = MaterialWorldRegister::try_new(&catalog, 0, state)
+        .expect("the paid world opens")
+        .with_class_hours(&catalog, ledger, None)
+        .expect("the opening ledger fits")
+        .prepare_next(&catalog)
+        .expect("the close")
+        .register()
+        .clone();
+    let canonical = world.canonical_bytes();
+    let frame = class_hours::encode(
+        world.class_hours().expect("the close carries the ledger"),
+        &catalog,
+        world.state(),
+    )
+    .expect("the ledger encodes");
+    let framed = frame.len() + 8;
+    let start = canonical.len() - framed;
+    assert_eq!(&canonical[start + 8..], frame.as_slice());
+    let reference = ClassHoursReference {
+        framed_length: u64::try_from(framed).expect("a small frame"),
+        sha256: content_digest::sha256_of(&canonical[start..]),
+    };
+    assert_eq!(world.class_hours_framed(), Ok(Some(reference)));
+    assert!(world.class_hours_kept());
+
+    let stored = world
+        .stored_form()
+        .expect("the world has a stored form")
+        .into_owned();
+    let body = reference.body();
+    assert_eq!(&stored[..start], &canonical[..start]);
+    assert_eq!(
+        &stored[start..],
+        [&(body.len() as u64).to_be_bytes()[..], &body]
+            .concat()
+            .as_slice()
+    );
+    assert!(body.starts_with(CLASS_HOURS_REFERENCE_DOMAIN));
+
+    let read =
+        MaterialWorldRegister::decode_stored_form(&catalog, stored.clone(), world.digest(), None)
+            .expect("the stored form reads back");
+    assert_eq!(read.state(), world.state());
+    assert_eq!(read.completed_tick(), world.completed_tick());
+    assert_eq!(
+        read.digest(),
+        world.digest(),
+        "the canonical digest is carried"
+    );
+    assert_eq!(read.class_hours(), None);
+    assert!(!read.class_hours_kept());
+    assert_eq!(read.class_hours_framed(), Ok(Some(reference)));
+    assert_eq!(read.canonical_bytes(), stored.as_slice());
+    assert_eq!(
+        read.stored_form().expect("its own stored form").as_ref(),
+        stored.as_slice()
+    );
+    // The organizer's and the City PD's evidence read the stored form as they read the canonical bytes.
+    assert_eq!(
+        decode_material_organizer_evidence(&catalog, &stored)
+            .expect("the evidence reads the stored form")
+            .material,
+        *world.state()
+    );
+    assert_eq!(
+        decode_city_pd_attempt_evidence(&stored).expect("no City PD"),
+        decode_city_pd_attempt_evidence(canonical).expect("no City PD")
+    );
+
+    let not_kept = Err(MaterialWorldError::ClassHours(ClassHoursError::NotKept));
+    assert_eq!(read.prepare_next(&catalog).map(|_| ()), not_kept);
+    assert_eq!(
+        read.clone()
+            .with_pay_fight(&catalog, super::PayFightRegister::opening(), None)
+            .map(|_| ()),
+        not_kept
+    );
+    // Each reader admits only its own form.
+    assert_eq!(
+        MaterialWorldRegister::decode_external(&catalog, stored).map(|_| ()),
+        Err(MaterialWorldError::Wire)
+    );
+    assert_eq!(
+        MaterialWorldRegister::decode_stored_form(
+            &catalog,
+            canonical.to_vec(),
+            world.digest(),
+            None
+        )
+        .map(|_| ()),
+        Err(MaterialWorldError::Wire)
+    );
+}
+
+/// A world without the ledger is its own stored form: it reads back from it under its own digest only.
+#[test]
+fn a_world_without_the_ledger_is_its_own_stored_form() {
+    let (catalog, state, _) = opening();
+    let world = MaterialWorldRegister::try_new(&catalog, 0, state).expect("the paid world opens");
+    assert_eq!(world.class_hours_framed(), Ok(None));
+    assert!(matches!(
+        world.stored_form(),
+        Ok(std::borrow::Cow::Borrowed(bytes)) if bytes == world.canonical_bytes()
+    ));
+    let read = MaterialWorldRegister::decode_stored_form(
+        &catalog,
+        world.canonical_bytes().to_vec(),
+        world.digest(),
+        None,
+    )
+    .expect("the world reads back from its stored form");
+    assert_eq!(read, world);
+    assert!(MaterialWorldRegister::decode_stored_form(
+        &catalog,
+        world.canonical_bytes().to_vec(),
+        [7; 32],
+        None
+    )
+    .is_err());
 }

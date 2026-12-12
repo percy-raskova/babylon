@@ -702,6 +702,62 @@ fn node_spheres_do_not_overlap_when_springs_crowd_them() {
 }
 
 #[test]
+fn a_class_ring_holds_every_class_still_at_its_own_point() {
+    // One hyperedge of all nodes would pull every class onto one hub. The ring holds them.
+    let nodes = fixture_nodes();
+    let members: Vec<&str> = nodes.iter().map(|node| node.id.as_str()).collect();
+    let crowd = LayoutGraph::try_new(nodes.clone(), vec![edge("crowd", &members, 1)])
+        .expect("one hyperedge of all nodes is a valid graph");
+    let settings = LayoutSettings {
+        class_ring: Some(7.0),
+        ..default()
+    };
+    let ring = class_layout::class_ring_points(&crowd, &settings);
+    assert_eq!(ring.len(), CLASSES.len(), "one point for each class");
+    assert_eq!(
+        ring["class:capitalist"],
+        Vec3::new(7.0, 0.0, 0.0),
+        "the first class in id order stands on +X"
+    );
+    let mut app = layout_app(crowd.clone());
+    app.insert_resource(settings);
+
+    run_to_rest(&mut app);
+
+    let positions = app.world().resource::<LayoutPositions>().clone();
+    for (id, point) in &ring {
+        assert!(
+            positions.nodes[id].distance(*point) < 1.0e-4,
+            "{id} stays at its point of the ring: {} against {point}",
+            positions.nodes[id]
+        );
+    }
+    let classes: Vec<Vec3> = ring.values().copied().collect();
+    for (index, first) in classes.iter().enumerate() {
+        for second in &classes[index + 1..] {
+            assert!(
+                first.distance(*second) > 2.0 * settings.max_radius,
+                "two classes stand apart"
+            );
+        }
+    }
+    smallest_gap(&positions);
+
+    let mut again = layout_app(crowd);
+    again.insert_resource(settings);
+    run_to_rest(&mut again);
+    assert_eq!(
+        position_bits(again.world().resource::<LayoutPositions>()),
+        position_bits(&positions),
+        "a ring layout is as repeatable as any other"
+    );
+    assert!(
+        class_layout::class_ring_points(&fixture_graph(), &LayoutSettings::default()).is_empty(),
+        "no ring by default"
+    );
+}
+
+#[test]
 fn an_empty_graph_clears_the_layout() {
     let mut app = layout_app(fixture_graph());
     run_to_rest(&mut app);

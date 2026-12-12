@@ -76,8 +76,10 @@ ADR348_an_invitation_reaches_a_slice_of_a_pool:
     bound households, to the households of the workplace's waged groups
     that are not yet members: one unit of readiness, one household. The
     units spent are k. They are given to the groups in proportion to each
-    group's workers who are not members, by largest remainder, ties to the
-    smaller principal, so each group that gets any is invited as one slice.
+    group's workers who are not members, by cumulative floors in principal
+    order (as R2, with nothing left over), so no group is asked for more
+    households than it has workers outside the organization, and each group
+    that gets any is invited as one slice.
     k is Derived from the act of agitation that raised the readiness; no
     new number sets it.
 
@@ -107,16 +109,21 @@ ADR348_an_invitation_reaches_a_slice_of_a_pool:
     R6. THE ROSTER IS THE ONE LIST OF MEMBERS. Dues (PF3) and strike pay
     (PF3, PF10) are paid by the roster's members: whole groups as before
     (one share of wages each), and each group's member slices as one member
-    share of that group (its households summed). The fixed list from the
-    campaign's setup is deleted. For a member share the weighings write:
+    share of that group (its households summed). Where the campaign keeps
+    an organization book, the fixed list from the campaign's setup no
+    longer names who pays and is paid; a campaign with no book has no
+    roster, and its bound households stay its members as before. For a
+    member share the weighings write:
     its dues as a share of wages on its own hours (the close takes the
     share's part of the group's wages there, by hours, net of the wage tax,
     and the organization's share of it); and PF5 for the share as one
     decider, from its own hours, its cash share, its own cost history and
     its strike pay, with the rest of the group deciding as before without
     strike pay. Hours withheld by a part of a group are ordered exactly, in
-    hours. A household's cost history moves with it when it joins or
-    leaves, split by households.
+    hours. The share keeps its own cost history in the pay fight's book,
+    whichever of the group's households it holds: a slice that joins or
+    leaves does not rescale it, and it is cleared where the employer gives
+    way, as the group's is.
 
     R7. CITY PD. A slice is a roster member with an identity. A strike call
     names every member at the struck workplace, slices included, so City PD
@@ -125,9 +132,20 @@ ADR348_an_invitation_reaches_a_slice_of_a_pool:
     the organization no practice hours, so it is never assigned work and
     its detention withholds no practice hours.
 
-    R8. WHAT THE PLAYER SEES. Members as households and as workers, the
-    dues collected last period and from how many households, and the strike
-    pay paid, in a reading of its own (organizer/ui.rs is at its byte cap).
+    R8. WHAT THE PLAYER SEES. The meeting's notice lists the member slices
+    (group, workplace, households, the period each joined). Wherever a
+    reading counts members (the meeting, the strike fund, the closing
+    report) it says how many groups the roster holds whole and how many
+    households, one worker each, its slices hold. The strike fund's dues
+    and strike pay, ordered and paid, count a member share by its
+    households: the orders for the period that opens by the roster that
+    wrote them, and the receipts of the period that closed by the slices
+    that were members through it (those that joined before its meeting and
+    those its meeting let go, read from its journal). The new text lives in
+    its own client module (organizer/ui.rs is at its byte cap). The pay a
+    stoppage costs the slices is not disclosed: the register holds a
+    group's hours at the workplace but not its workers, so the reading says
+    the slices' lost pay is not known rather than leave it out.
 
     R9. NOT BLOCKING THE NEXT RULINGS. Each slice records its workplace and
     unit, so a call wherever the organization has members can find them;
@@ -172,8 +190,10 @@ ADR348_an_invitation_reaches_a_slice_of_a_pool:
     receipts use the existing withheld and share-of-wages families of
     receipt format 24: a member share's share-of-wages row carries the
     share's pay. The pay-fight book gains a trailing section of member-share
-    ledgers, written only when it has one. The shipped national campaign's
-    pins move with the new reach, weighing and orders.
+    ledgers, written only when it has one. The organizer view's meeting
+    notice gains the list of member slices, written only when it has one.
+    The shipped national campaign's pins move with the new reach, weighing
+    and orders.
   verification: |
     Exact split: the slices and the rest sum to the group in every field;
     the remainder falls to the rest; the same input gives the same parts.

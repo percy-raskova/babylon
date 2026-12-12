@@ -438,6 +438,15 @@ impl Player {
             .as_ref()
             .map(|notice| notice.held.iter().map(|row| row.node.to_string()).collect())
             .unwrap_or_default();
+        // The county hearing comes first while it is open: a declaration resolved in the hearing's period
+        // is admitted and then refused at the close (`hearing.rs` counts the declaration's hours against
+        // the body's promised hours), and the campaign cannot advance again.
+        if !self.heard {
+            if let Some((choice, allocation)) = open(previews, "hearing-joint-minutes") {
+                self.heard = true;
+                return (choice, allocation, "answer the county hearing once");
+            }
+        }
         if let Some(next) = line.iter().find(|slug| !held.contains(**slug)) {
             if let Some((choice, allocation)) = open(previews, &format!("declare:{next}")) {
                 return (choice, allocation, "declare the line's next node");
@@ -478,12 +487,6 @@ impl Player {
         if !view.standing.authorized {
             if let Some((choice, allocation)) = open(previews, "resume-standing") {
                 return (choice, allocation, "resume the standing work");
-            }
-        }
-        if !self.heard {
-            if let Some((choice, allocation)) = open(previews, "hearing-joint-minutes") {
-                self.heard = true;
-                return (choice, allocation, "answer the county hearing once");
             }
         }
         let rotation = [

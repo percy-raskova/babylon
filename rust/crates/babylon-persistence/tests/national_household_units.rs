@@ -4449,10 +4449,11 @@ fn a_table_that_does_not_fit_the_opening_is_refused() {
 /// The organization terms in `[organizer.organization]` (PER-401) then moved both.
 /// Agitation's terms in `[organizer.agitation]` (PER-56) then moved both.
 /// The detention act's terms in `[city_pd]` (PER-385) then moved both.
+/// The doctrine tree's section `[organizer.doctrine]` (PER-403, #1210) then moved both.
 const DEALT_OPENING_CATALOG_DIGEST: &str =
-    "cbc7b7f8cd1b08e330702b57c5bcac0d98295abc0b72cad287af8ed22afa2e18";
+    "3edefb92dbaf6183fb5b417bf4660667668c90d9205f0a4d1334bff9692b4a18";
 const DEALT_OPENING_FOUNDATION_DIGEST: &str =
-    "cb4b8f83e640c5b4f1f7a215595f35e7789ba5689440ff5fcadc400545a050ae";
+    "b5fbe1ec6fabb27dde2a419f7a40b0c6932bfc1c6c6697fdd2f05542dd5d90a4";
 
 /// Task 13, step 1: a side file with no demand row compiles every byte of Task 12's opening, catalog and state.
 #[test]

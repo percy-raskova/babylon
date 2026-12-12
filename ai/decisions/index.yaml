@@ -32,6 +32,11 @@ meta:
   # is now ADR352 in this block. Amendment AM keeps ADR300 on
   # codex/households-and-homes. ADR353-359 stay free for this lane.
 decisions:
+  ADR347_state_and_federal_forces_escalate:
+    title: A state force and a federal force join City PD through State tree nodes 5 and 6, and god mode shows tier pages from county to nation
+    status: proposed
+    date: '2026-12-12'
+    file: ADR347_state_and_federal_forces_escalate.yaml
   ADR345_amendment_ao_designed_numbers_for_play:
     title: Amendment AO admits Designed numbers that pass the play test where Amendment AM would otherwise require an emergent response
     status: accepted

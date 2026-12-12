@@ -62,6 +62,14 @@ const HUB_RADIUS: (f32, f32) = (0.08, 0.2);
 /// The radius of the rod of the lightest and of the heaviest membership.
 const ROD_RADIUS: (f32, f32) = (0.015, 0.11);
 
+/// The radius of the ring the classes stand on, in the units of the layout.
+///
+/// Designed, for display only. Each class is joined to nearly every workforce group and
+/// owner, so a free layout folds the classes into one point at the centre, their labels on
+/// each other and the small hulls inside the large. On the ring each class has its own place,
+/// and the groups and the owners settle between the classes they share households with.
+const CLASS_RING: f32 = 7.0;
+
 /// The most steps of the layout that one frame runs while the scene settles.
 ///
 /// Designed, for display only: the settle of Wayne's graph takes about 1,900 steps, so the
@@ -797,6 +805,12 @@ pub(crate) fn install(app: &mut App) {
         .init_resource::<AccumulatedMouseScroll>()
         .insert_resource(LayoutSettings {
             steps_per_frame: SETTLE_STEPS_PER_FRAME,
+            class_ring: Some(CLASS_RING),
+            // The ring faces the camera's home pose, so the classes stand round the groups
+            // and the owners on screen, and no class hides behind them.
+            class_ring_axis: OrbitRig::new(Vec3::ZERO, HOME_YAW, HOME_PITCH, 1.0)
+                .transform()
+                .translation,
             ..default()
         })
         .add_systems(Startup, setup)

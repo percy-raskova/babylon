@@ -228,13 +228,16 @@ fn fill(
 /// from the corner of the scene's rectangle. All three are in window pixels.
 ///
 /// The label of a class is centred on its hull, which the eye sees through. The label of a
-/// smaller node hangs under its centre.
+/// smaller node hangs under its centre. A label whose node stands near an edge of the
+/// rectangle moves inside it, so the overlay never cuts a label off.
 pub(crate) fn label_corner(anchor: Vec2, size: Vec2, kind: NodeKind, bounds: Rect) -> Vec2 {
     let top = match kind {
         NodeKind::Class => anchor.y - size.y * 0.5,
         NodeKind::WorkforceGroup | NodeKind::Owner | NodeKind::OtherOwners => anchor.y + LABEL_DROP,
     };
-    Vec2::new(anchor.x - size.x * 0.5, top) - bounds.min
+    let corner = Vec2::new(anchor.x - size.x * 0.5, top) - bounds.min;
+    let room = (bounds.size() - size).max(Vec2::ZERO);
+    corner.clamp(Vec2::ZERO, room)
 }
 
 fn set_box(node: &mut Mut<Node>, corner: Vec2, size: Option<Vec2>) {
@@ -464,6 +467,37 @@ mod tests {
                 Vec2::new(340.0, 300.0 + LABEL_DROP)
             );
         }
+    }
+
+    #[test]
+    fn a_label_near_an_edge_moves_inside_the_scene() {
+        let bounds = Rect::new(100.0, 50.0, 500.0, 350.0);
+        let size = Vec2::new(120.0, 30.0);
+        // A small node by the right and the lower edge: its label hangs inside both.
+        assert_eq!(
+            label_corner(
+                Vec2::new(490.0, 345.0),
+                size,
+                NodeKind::WorkforceGroup,
+                bounds
+            ),
+            Vec2::new(280.0, 270.0)
+        );
+        // A class by the left and the upper edge.
+        assert_eq!(
+            label_corner(Vec2::new(105.0, 52.0), size, NodeKind::Class, bounds),
+            Vec2::ZERO
+        );
+        // A label wider than the scene keeps its left edge on the scene's.
+        assert_eq!(
+            label_corner(
+                Vec2::new(300.0, 200.0),
+                Vec2::new(500.0, 30.0),
+                NodeKind::Class,
+                bounds
+            ),
+            Vec2::new(0.0, 135.0)
+        );
     }
 
     fn boxed(id: &str, kind: NodeKind, size: u64, left: f32) -> LabelBox<'_> {

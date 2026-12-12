@@ -13,6 +13,9 @@ mod hearing;
 #[path = "organizer/organization.rs"]
 mod organization;
 
+#[path = "organizer/slices.rs"]
+mod slices;
+
 #[path = "organizer/review.rs"]
 mod review;
 

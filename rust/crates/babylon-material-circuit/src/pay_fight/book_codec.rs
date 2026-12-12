@@ -2,13 +2,14 @@
 //! state and read it back the same. Every map is written in its key order and every list in its own order, so equal
 //! books have equal bytes and only the bytes of a book read back.
 
-use super::between_periods::{Dated, SiteLedger};
+use super::between_periods::{Dated, ShareLedger, SiteLedger};
 use super::{Ask, PayFightBook, PayFightError};
 use crate::{FinalDemandPrincipalId, SiteId, UnitId};
 use babylon_kernel::currency::Currency;
 
 /// The domain that leads a book's bytes. Version 2 keeps PF7's count workplace by workplace: each workplace's
-/// own profit in its unstruck periods and what its struck periods cost.
+/// own profit in its unstruck periods and what its struck periods cost. A book with member shares (ADR348) writes
+/// their counts after the households'; a book without them keeps the bytes it had before them.
 pub const PAY_FIGHT_BOOK_DOMAIN: &[u8] = b"babylon.pay-fight-book.v2\0";
 
 impl PayFightBook {
@@ -42,6 +43,16 @@ impl PayFightBook {
             out.extend_from_slice(&site.as_bytes());
             out.extend_from_slice(&unit.as_bytes());
             put_dated(&mut out, rows)?;
+        }
+        if !self.shares.is_empty() {
+            put_count(&mut out, self.shares.len())?;
+            for ((household, site, unit), ledger) in &self.shares {
+                out.extend_from_slice(&household.as_bytes());
+                out.extend_from_slice(&site.as_bytes());
+                out.extend_from_slice(&unit.as_bytes());
+                out.extend_from_slice(&ledger.out_hours.to_be_bytes());
+                put_dated(&mut out, &ledger.costs)?;
+            }
         }
         Ok(out)
     }
@@ -87,6 +98,18 @@ impl PayFightBook {
                 UnitId::from_bytes(reader.id()?),
             );
             book.households.insert(key, reader.dated()?);
+        }
+        if !reader.rest.is_empty() {
+            for _ in 0..reader.count(112)? {
+                let key = (
+                    FinalDemandPrincipalId::from_bytes(reader.id()?),
+                    SiteId::from_bytes(reader.id()?),
+                    UnitId::from_bytes(reader.id()?),
+                );
+                let out_hours = reader.u64()?;
+                let costs = reader.dated()?;
+                book.shares.insert(key, ShareLedger { out_hours, costs });
+            }
         }
         if !reader.rest.is_empty() || book.canonical_bytes()? != bytes {
             return Err(PayFightError::Wire);

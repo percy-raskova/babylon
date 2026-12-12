@@ -668,7 +668,7 @@ pub fn validate_organizer_pair(
 /// serialization fails or exceeds the encoded ceiling.
 pub fn encode_organizer_config(config: &OrganizerConfig) -> Result<Vec<u8>, OrganizerError> {
     validate_organizer_config(config)?;
-    canonical(b"babylon.organizer-config.v11", config)
+    canonical(b"babylon.organizer-config.v12", config)
 }
 
 /// Decode a canonical config and refuse anything that would not re-encode.
@@ -679,7 +679,7 @@ pub fn encode_organizer_config(config: &OrganizerConfig) -> Result<Vec<u8>, Orga
 /// [`OrganizerError::Codec`] for a foreign domain frame or non-canonical body,
 /// and the validation faults [`validate_organizer_config`] reports.
 pub fn decode_organizer_config(bytes: &[u8]) -> Result<OrganizerConfig, OrganizerError> {
-    let value = decode(b"babylon.organizer-config.v11", bytes)?;
+    let value = decode(b"babylon.organizer-config.v12", bytes)?;
     validate_organizer_config(&value)?;
     Ok(value)
 }

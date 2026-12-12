@@ -28,6 +28,10 @@ pub struct PeriodOrders {
     pub wage_shares: Vec<WageShareOrder>,
     /// Key `(organization, payee)`.
     pub organization_payments: Vec<OrganizationPaymentOrder>,
+    /// Key `member_id`; a member is here or in `withheld`, never both (ADR348).
+    pub withheld_hours: Vec<WithheldHoursOrder>,
+    /// Key `(payer, organization)`; a pair is here or in `wage_shares`, never both (ADR348).
+    pub share_dues: Vec<ShareDuesOrder>,
 }
 
 impl PeriodOrders {
@@ -44,6 +48,8 @@ impl PeriodOrders {
             fund_payments: Vec::new(),
             wage_shares: Vec::new(),
             organization_payments: Vec::new(),
+            withheld_hours: Vec::new(),
+            share_dues: Vec::new(),
         }
     }
 
@@ -58,6 +64,8 @@ impl PeriodOrders {
             && self.fund_payments.is_empty()
             && self.wage_shares.is_empty()
             && self.organization_payments.is_empty()
+            && self.withheld_hours.is_empty()
+            && self.share_dues.is_empty()
     }
 }
 
@@ -178,6 +186,34 @@ pub struct WageShareOrder {
     pub payer: FinalDemandPrincipalId,
     /// The organization paid.
     pub organization: OrganizationAccountId,
+    /// Basis points, 1 to `10_000`.
+    pub share_bps: u16,
+}
+
+/// PF2 for a member share (ADR348 R6): the hours of a member's on the rolls that it withholds this period, exactly;
+/// all of them where it has fewer. The share of a household group's people that are an organization's members can
+/// stop without the rest of the group, so its hours are not a whole share of the group's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WithheldHoursOrder {
+    /// The member.
+    pub member_id: StaffingMemberId,
+    /// The hours withheld, at least one.
+    pub hours: u64,
+}
+
+/// PF3 for a member share (ADR348 R6): `share_bps` of the pay of `hours` of the hours `member_id` offers this
+/// period, net of the payer's wage tax to come, household to organization, when wages are paid. The hours are the
+/// share's own; the pay of the member's other hours is the rest of its group's, which owes nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShareDuesOrder {
+    /// The paying household group.
+    pub payer: FinalDemandPrincipalId,
+    /// The organization paid.
+    pub organization: OrganizationAccountId,
+    /// The group's member at the workplace whose hours the share works.
+    pub member_id: StaffingMemberId,
+    /// The share's hours there, at least one.
+    pub hours: u64,
     /// Basis points, 1 to `10_000`.
     pub share_bps: u16,
 }

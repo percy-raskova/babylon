@@ -45,6 +45,7 @@ mod doctrine_purchase;
 mod monetary_receipt;
 
 pub(crate) mod organization_meeting;
+mod organization_workplace;
 pub(crate) mod organizer_collection;
 
 mod organizer_reports;
@@ -58,8 +59,8 @@ mod pay_fight;
 #[cfg(test)]
 mod pay_fight_tests;
 pub use pay_fight::{
-    strike_calls, strike_dues, strike_funds, strike_members, PayFightAsks, PayFightOutcomes,
-    PayFightRegister,
+    member_households, strike_calls, strike_dues, strike_funds, strike_members, PayFightAsks,
+    PayFightOutcomes, PayFightRegister,
 };
 
 mod recurring_receipt;

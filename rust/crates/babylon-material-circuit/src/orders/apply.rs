@@ -2,15 +2,16 @@
 //! of wages when wages are paid. Payments and shares are mutual aid and are posted in the cost book as gifts, as
 //! `collection` posts a collected gift.
 
-use super::model::PeriodOrders;
+use super::attendance::OrderedHours;
+use super::model::{PeriodOrders, ShareDuesOrder, WageShareOrder};
 use super::receipts::{
     FundPaymentReceipt, OrderReceipt, OrganizationPaymentReceipt, RateReceipt, WageShareReceipt,
 };
 use crate::financial;
 use crate::valuation::CostClose;
 use crate::{
-    AccountId, CashTransferPurpose, CircuitAccounting, LaborCompensation, MaterialCircuitError,
-    MaterialCircuitState, MoneyTransferReceipt, TaxBasis, WageAccrualReceipt,
+    AccountId, CashTransferPurpose, CircuitAccounting, FinalDemandPrincipalId, LaborCompensation,
+    MaterialCircuitError, MaterialCircuitState, MoneyTransferReceipt, TaxBasis, WageAccrualReceipt,
 };
 use babylon_kernel::currency::Currency;
 use std::result::Result as StdResult;
@@ -164,9 +165,6 @@ fn net_wages(
     accruals: &[WageAccrualReceipt],
     payer: AccountId,
 ) -> Result<Currency> {
-    let CircuitAccounting::Monetary(economy) = &state.accounting else {
-        return Err(MaterialCircuitError::MonetaryInvariant);
-    };
     let mut base = 0_i128;
     for accrual in accruals
         .iter()
@@ -176,7 +174,19 @@ fn net_wages(
             .checked_add(accrual.amount.micro_units())
             .ok_or(MaterialCircuitError::Arithmetic)?;
     }
-    let base = Currency::from_micro_units(base);
+    net_of_wage_tax(state, payer, Currency::from_micro_units(base))
+}
+
+/// `wages` less the wage taxes `payer` will be assessed on them, never less than nothing: each of its wage-income
+/// taxes' share of them, rounded down, as `collect_taxes` assesses it.
+fn net_of_wage_tax(
+    state: &MaterialCircuitState,
+    payer: AccountId,
+    wages: Currency,
+) -> Result<Currency> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Err(MaterialCircuitError::MonetaryInvariant);
+    };
     let mut taxes = 0_i128;
     for row in economy
         .financial
@@ -185,34 +195,125 @@ fn net_wages(
         .filter(|row| row.payer == payer && row.basis == TaxBasis::WageIncome)
     {
         taxes = taxes
-            .checked_add(financial::fraction(base, u64::from(row.rate_bps), 10_000)?.micro_units())
+            .checked_add(financial::fraction(wages, u64::from(row.rate_bps), 10_000)?.micro_units())
             .ok_or(MaterialCircuitError::Arithmetic)?;
     }
-    let net = base
+    let net = wages
         .micro_units()
         .checked_sub(taxes)
         .ok_or(MaterialCircuitError::Arithmetic)?;
     Ok(Currency::from_micro_units(net.max(0)))
 }
 
-/// PF3, PF18: each share of wages, in key order: `share_bps` of the payer's wages of the period net of the taxes
-/// to come, household to organization, as mutual aid. Nothing owed (no pay) moves nothing.
+/// A household's `wages` of a period less the wage taxes it will be assessed on them, never less than nothing: the
+/// arithmetic the close takes dues on (PF3), for a caller that weighs a part of a household group's pay (ADR348).
 ///
 /// # Errors
-/// The monetary book's refusal, `RowLimit`, `Arithmetic` or `MonetaryInvariant` when the state holds no money.
+/// `MonetaryInvariant` for a state without money; `Arithmetic` on overflow.
+pub fn wages_net_of_tax(
+    state: &MaterialCircuitState,
+    household: FinalDemandPrincipalId,
+    wages: Currency,
+) -> Result<Currency> {
+    net_of_wage_tax(state, AccountId::Household(household), wages)
+}
+
+/// The pay of a member share's own hours this period (ADR348 R6): the wages its group's member accrued, times the
+/// share's hours over the hours the member offered, rounded down; nothing where the member offered none.
+fn share_wages(
+    state: &MaterialCircuitState,
+    accruals: &[WageAccrualReceipt],
+    order: &ShareDuesOrder,
+    hours: &OrderedHours,
+) -> Result<Currency> {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        return Err(MaterialCircuitError::MonetaryInvariant);
+    };
+    let terms = economy
+        .employment
+        .iter()
+        .find(|row| row.member_id == order.member_id)
+        .ok_or(MaterialCircuitError::PayrollInvariant)?;
+    let capacity = economy
+        .member_labor
+        .iter()
+        .find(|row| row.period == state.period && row.member_id == order.member_id)
+        .map_or(0, |row| row.available_hours);
+    let offered = hours.offered(order.member_id, capacity)?;
+    if offered == 0 {
+        return Ok(Currency::from_micro_units(0));
+    }
+    let shift = crate::payments::member_shift_id(state.period, terms);
+    let mut wages = 0_i128;
+    for accrual in accruals
+        .iter()
+        .filter(|a| a.shift == shift && a.period == state.period)
+    {
+        wages = wages
+            .checked_add(accrual.amount.micro_units())
+            .ok_or(MaterialCircuitError::Arithmetic)?;
+    }
+    wages
+        .checked_mul(i128::from(order.hours.min(offered)))
+        .map(|product| product / i128::from(offered))
+        .map(Currency::from_micro_units)
+        .ok_or(MaterialCircuitError::Arithmetic)
+}
+
+/// One share of wages the close takes: a household's dues on its whole pay, or a member share's on its own.
+enum Taken<'a> {
+    Whole(&'a WageShareOrder),
+    Share(&'a ShareDuesOrder),
+}
+
+/// PF3, PF18: each share of wages, in key order: `share_bps` of the payer's wages of the period net of the taxes
+/// to come, household to organization, as mutual aid; for a member share (ADR348 R6), of the pay of its own hours.
+/// The receipts of both are shares of wages, in order of payer and organization. Nothing owed (no pay) moves
+/// nothing.
+///
+/// # Errors
+/// The monetary book's refusal, `RowLimit`, `Arithmetic`, `PayrollInvariant` or `MonetaryInvariant` when the state
+/// holds no money.
 pub(crate) fn take_wage_shares(
     state: &mut MaterialCircuitState,
     costs: &mut CostClose,
     orders: &PeriodOrders,
+    hours: &OrderedHours,
     wage_accruals: &[WageAccrualReceipt],
     money_transfers: &mut Vec<MoneyTransferReceipt>,
 ) -> Result<Vec<OrderReceipt>> {
     let period = state.period;
-    let mut receipts = Vec::with_capacity(orders.wage_shares.len());
-    for order in &orders.wage_shares {
+    let mut taken: Vec<Taken<'_>> = orders
+        .wage_shares
+        .iter()
+        .map(Taken::Whole)
+        .chain(orders.share_dues.iter().map(Taken::Share))
+        .collect();
+    taken.sort_by_key(|row| match row {
+        Taken::Whole(order) => (order.payer, order.organization),
+        Taken::Share(order) => (order.payer, order.organization),
+    });
+    let mut receipts = Vec::with_capacity(taken.len());
+    for row in taken {
+        let (order, net) = match row {
+            Taken::Whole(order) => (
+                *order,
+                net_wages(state, wage_accruals, AccountId::Household(order.payer))?,
+            ),
+            Taken::Share(order) => {
+                let wages = share_wages(state, wage_accruals, order, hours)?;
+                (
+                    WageShareOrder {
+                        payer: order.payer,
+                        organization: order.organization,
+                        share_bps: order.share_bps,
+                    },
+                    net_of_wage_tax(state, AccountId::Household(order.payer), wages)?,
+                )
+            }
+        };
         let sender = AccountId::Household(order.payer);
         let recipient = AccountId::Organization(order.organization);
-        let net = net_wages(state, wage_accruals, sender)?;
         let amount = financial::fraction(net, u64::from(order.share_bps), 10_000)?;
         let transfer_ordinal = if amount.micro_units() == 0 {
             None
@@ -232,7 +333,7 @@ pub(crate) fn take_wage_shares(
         };
         receipts.push(OrderReceipt::WageShare(WageShareReceipt {
             period,
-            order: *order,
+            order,
             net_wages: net,
             amount,
             transfer_ordinal,

@@ -173,6 +173,7 @@ fn the_report_gives_what_the_last_reading_holds() {
             member_count: 4,
             detentions: Vec::new(),
             cold: Vec::new(),
+            slices: Vec::new(),
         });
         view.strike = Some(OrganizerStrikeNotice {
             call: Some(OrganizerStrikeCall {

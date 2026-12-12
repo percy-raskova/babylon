@@ -120,7 +120,6 @@ fn organization_terms(policy: &NationalGamePolicy) -> Option<OrganizerOrganizati
             member_assignment_hours: terms.member_assignment_hours,
             struggle_hours_per_item: terms.struggle_hours_per_item,
             split_threshold: terms.split_threshold,
-            dues_per_period_micros: terms.dues_per_period_micros,
         })
 }
 

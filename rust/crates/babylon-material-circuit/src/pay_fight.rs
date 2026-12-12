@@ -10,7 +10,7 @@ mod weighings;
 mod weighings_tests;
 
 pub use between_periods::{
-    weigh, weigh_with_payments, Ask, Employer, GaveWay, HouseholdDecision, MemberDues,
+    weigh, Ask, Employer, GaveWay, HouseholdDecision, MemberDues, MemberShare, PayFightAsked,
     PayFightBook, PayFightReading, PayFightWeighings, StrikeCall, StrikeFund, Weighed,
     MEMBER_DUES_BPS, STOPPAGE_SHARE_BPS,
 };

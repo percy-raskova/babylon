@@ -897,7 +897,6 @@ fn validate_organizer(organizer: &GameOrganizerPolicy) -> Result<(), Error> {
             || !(1..=organizer.contributor_hours_cap).contains(&terms.member_assignment_hours)
             || !(1..=organizer.contributor_hours_cap).contains(&terms.struggle_hours_per_item)
             || terms.split_threshold == 0
-            || terms.dues_per_period_micros < 0
     }) {
         return Err(Error::Profile("organization terms".into()));
     }

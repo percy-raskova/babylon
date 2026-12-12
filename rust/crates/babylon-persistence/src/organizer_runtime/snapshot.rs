@@ -142,10 +142,10 @@ fn disclose_partner_counties(
 fn disclose_strike_pay(
     view: &mut OrganizerView,
     config: &OrganizerConfig,
-    state: &MaterialCircuitState,
+    register: &babylon_tick::material_world::MaterialWorldRegister,
 ) {
-    if let Some(notice) = &mut view.strike {
-        notice.pay = super::strike_pay::disclosed(config, state);
+    if let (Some(notice), Some(organizer)) = (&mut view.strike, register.organizer_state()) {
+        notice.pay = super::strike_pay::disclosed(config, organizer, register.state());
     }
 }
 
@@ -158,9 +158,12 @@ fn disclose_strike_fund(
     let Some(notice) = &mut view.strike else {
         return;
     };
-    if let Some(flows) =
-        super::strike_fund::disclosed(config, register.state(), register.pay_fight())
-    {
+    if let Some(flows) = super::strike_fund::disclosed(
+        config,
+        register.organizer_state(),
+        register.state(),
+        register.pay_fight(),
+    ) {
         notice.fund.get_or_insert_default().flows = Some(flows);
     }
 }
@@ -174,7 +177,7 @@ fn disclose_register_facts(
 ) {
     view.public_workplace_contact = register.public_venue().is_some();
     disclose_partner_counties(view, config, register.state());
-    disclose_strike_pay(view, config, register.state());
+    disclose_strike_pay(view, config, register);
     disclose_strike_fund(view, config, register);
     super::state_nodes::disclose(view, config, register);
 }
@@ -233,6 +236,7 @@ pub(crate) fn closed_fund_answers(
         && super::strike_fund::closed_answers(
             config,
             register.pay_fight(),
+            register.organizer_state().zip(register.organizer_journal()),
             &ClosedFundReceipts::of(receipts),
             snapshot.view.strike.as_ref(),
         ))
@@ -250,6 +254,7 @@ pub(crate) fn disclose_closed_fund(
             &mut snapshot.view.strike,
             config,
             register.pay_fight(),
+            register.organizer_state().zip(register.organizer_journal()),
             snapshot.view.period,
             Some(&ClosedFundReceipts::of(receipts)),
         );
@@ -704,6 +709,7 @@ impl DurableMaterialRuntime {
                 &mut snapshot.view.strike,
                 config,
                 register.pay_fight(),
+                register.organizer_state().zip(register.organizer_journal()),
                 snapshot.view.period,
                 self.closed_fund.as_ref(),
             );

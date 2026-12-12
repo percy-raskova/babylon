@@ -1345,10 +1345,16 @@ impl PreparedMaterialWorld {
             self.register.pay_fight.as_ref(),
         )?;
         organization_meeting::resolve(
-            &self.register.state,
-            self.register.completed_tick,
-            &self.organization_household_pay,
-            support_funds,
+            &organization_meeting::ClosedPeriod {
+                state: &self.register.state,
+                period: self.register.completed_tick,
+                pay: &self.organization_household_pay,
+                support_funds_micros: support_funds,
+                pay_fight: self
+                    .pay_fight_receipts
+                    .as_ref()
+                    .zip(self.register.pay_fight.as_ref()),
+            },
             inputs,
             self.register.public_venue().map(|history| &history.policy),
             resolved,
@@ -1455,8 +1461,19 @@ impl PreparedMaterialWorld {
             self.register.organizer_journal(),
             self.register.completed_tick,
         )?;
+        // The member shares are read from the roster and this close's staffing (ADR348 R6).
+        let shares = match (
+            self.register.organizer_config(),
+            self.register.organizer_state(),
+        ) {
+            (Some(config), Some(state)) => {
+                pay_fight::member_shares(config, state, &self.register.state, &receipts.workers)?
+            }
+            _ => Vec::new(),
+        };
         let asks = PayFightAsks {
             payments: doctrine_purchase::merged(bail.into_iter().chain(purchase))?,
+            shares,
             ..asks.clone()
         };
         let (next, mut outcomes) = pay_fight::weigh(
@@ -1472,7 +1489,13 @@ impl PreparedMaterialWorld {
                 .strike_call
                 .filter(|_| config.strike.is_some())
                 .map(|call| call.called_period);
-            outcomes.ended = pay_fight::end_won_call(config, state, &outcomes.gave_way);
+            outcomes.ended = pay_fight::end_won_call(
+                config,
+                state,
+                carried.book(),
+                self.register.completed_tick,
+                &outcomes.gave_way,
+            )?;
         }
         sections.pay_fight = Some(next);
         self.register = MaterialWorldRegister::build(

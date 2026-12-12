@@ -2237,7 +2237,7 @@ pub(crate) fn partner_report_epoch_refuses_previous_captures_and_roundtrips_curr
         .expect("the fixture value encodes to its canonical bytes");
     let state_bytes = babylon_practice_contract::encode_organizer_state(&opening)
         .expect("the fixture value encodes to its canonical bytes");
-    assert!(config_bytes.starts_with(b"babylon.organizer-config.v11\0"));
+    assert!(config_bytes.starts_with(b"babylon.organizer-config.v12\0"));
     assert!(state_bytes.starts_with(b"babylon.organizer-state.v10\0"));
     assert_eq!(
         babylon_practice_contract::decode_organizer_config(&config_bytes)
@@ -2253,7 +2253,7 @@ pub(crate) fn partner_report_epoch_refuses_previous_captures_and_roundtrips_curr
     previous_config.schema_version = 11;
     let mut previous_state = opening.clone();
     previous_state.schema_version = 11;
-    let mut previous_config_bytes = b"babylon.organizer-config.v10\0".to_vec();
+    let mut previous_config_bytes = b"babylon.organizer-config.v11\0".to_vec();
     previous_config_bytes.extend(
         serde_json::to_vec(&previous_config).expect("the value serializes to canonical JSON bytes"),
     );

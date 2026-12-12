@@ -22,6 +22,7 @@ mod resource;
     reason = "the literal is an authored byte pattern"
 )]
 mod schema;
+mod slice_split;
 mod strike;
 mod topology;
 mod tree;
@@ -48,6 +49,7 @@ pub use organization_roster::*;
 pub use organizer::*;
 pub use resource::*;
 pub use schema::*;
+pub use slice_split::*;
 pub use strike::*;
 pub use topology::{validate_topology, PracticeTopologyLoadCounter};
 pub use tree::*;

@@ -462,6 +462,7 @@ fn assert_the_fund_reads_what_it_paid(prepared: &PreparedMaterialWorld, strike_p
         super::strike_fund::closed(
             closed.organizer_config().expect("organizer"),
             closed.pay_fight(),
+            closed.organizer_state().zip(closed.organizer_journal()),
             &kept
         ),
         Some(babylon_practice_contract::OrganizerStrikeFundClosed {
@@ -855,7 +856,11 @@ fn the_players_largest_call_stops_the_workplace_the_fund_pays_what_it_has_and_th
         .expect("the foundation")
         .into_session()
         .expect("the session");
-    let pay = super::strike_pay::disclosed(&config, live.material().state())
+    let organizer = live
+        .material()
+        .organizer_state()
+        .expect("the game opens its organizer");
+    let pay = super::strike_pay::disclosed(&config, organizer, live.material().state())
         .expect("the game discloses its own households' pay");
     assert_eq!(
         (pay.rate_micros_per_hour, pay.member_hours),

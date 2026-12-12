@@ -233,6 +233,7 @@ fn the_organizer_is_never_among_the_detained() {
         practice,
         &organization::resources(&config, 2),
         &[],
+        &practice_contract::OrganizationWorkplace::none(),
         &detentions(
             &[Detention {
                 participant_id: organizer,
@@ -538,6 +539,7 @@ fn a_declaration_pays_before_the_meetings_support_so_the_same_money_is_not_spent
             practice,
             &resources,
             &[organization::facts(202, 0, 0)],
+            &practice_contract::OrganizationWorkplace::none(),
             &detentions(&[held(2)], funds),
             &[],
         )

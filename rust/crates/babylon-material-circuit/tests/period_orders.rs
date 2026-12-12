@@ -18,3 +18,6 @@ mod rates;
 
 #[path = "period_orders/weighings.rs"]
 mod weighings;
+
+#[path = "period_orders/shares.rs"]
+mod shares;

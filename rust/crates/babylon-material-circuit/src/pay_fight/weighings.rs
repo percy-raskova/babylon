@@ -35,6 +35,10 @@ pub enum PayFightError {
     /// The dues of a period are not in increasing order of organization, or one takes a share outside 1 to
     /// `10_000` or names an organization with no account.
     Dues,
+    /// The member shares of a period are not in increasing order of household, workplace and unit, or one holds
+    /// no household, names an organization with no account, or holds more hours than its group has there, or its
+    /// group has no one member there (ADR348).
+    Shares,
     /// The state read is not the one after the period closed.
     Period,
     /// The bytes of a book are not the canonical bytes of one.
@@ -60,6 +64,10 @@ impl Display for PayFightError {
             Self::Dues => write!(
                 f,
                 "the dues are not in increasing order of organization, or one has no share or no account"
+            ),
+            Self::Shares => write!(
+                f,
+                "the member shares are out of order, or one is empty, has no account or passes its group's hours"
             ),
             Self::Period => write!(f, "the pay fight read a state of another period"),
             Self::Wire => write!(f, "the bytes are not the canonical bytes of a pay fight book"),

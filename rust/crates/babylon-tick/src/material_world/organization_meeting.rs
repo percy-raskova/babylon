@@ -22,7 +22,9 @@ use babylon_practice_contract::{
 };
 
 use super::city_pd_detention;
+use super::organization_workplace::{self, WorkplaceFacts};
 use super::organizer_time;
+use super::pay_fight::PayFightReceipts;
 use super::CityPdRegister;
 use super::MaterialWorldError;
 use super::PayFightRegister;
@@ -85,11 +87,13 @@ fn quiet_households(book: &OrganizationBook, in_force: &[Detention], period: u64
 }
 
 /// The households of the roster's members among `in_force`. A detained participant who has
-/// left the roster has no household the organization counts hours from.
+/// left the roster has no household the organization counts hours from, and a detained slice
+/// gives it no practice hours to withhold (ADR348 R7).
 fn held_households(roster: &OrganizationRoster, in_force: &[Detention]) -> Vec<[u8; 32]> {
     in_force
         .iter()
         .filter_map(|held| roster.member(OrganizationMemberId::from_bytes(held.participant_id)))
+        .filter(|member| member.slice.is_none())
         .map(|member| member.household)
         .collect()
 }
@@ -108,10 +112,12 @@ pub(super) fn household_pay(
     Ok(pay.into_iter().collect())
 }
 
-/// What the closed period's receipts show of each member and each invited household.
+/// What the closed period's receipts show of each member and each invited household that is a
+/// group whole; a slice's facts are its workplace's (ADR348).
 ///
 /// A household with no time receipt of the period has no row: nothing decides for it and no
 /// assignment is checked against it. A household with a time receipt and no wage row has no pay.
+/// Its pay is net of the wage tax to come, as the close takes dues on it (PF3).
 fn household_facts(
     state: &MaterialCircuitState,
     period: u64,
@@ -124,8 +130,14 @@ fn household_facts(
     let households: BTreeSet<[u8; 32]> = book
         .roster
         .members()
+        .filter(|member| member.slice.is_none())
         .map(|member| member.household)
-        .chain(book.pending_invitations.iter().map(|row| row.household))
+        .chain(
+            book.pending_invitations
+                .iter()
+                .filter(|row| row.slice.is_none())
+                .map(|row| row.household),
+        )
         .collect();
     let time = organizer_time::book(state)?;
     let mut facts = Vec::with_capacity(households.len());
@@ -146,12 +158,23 @@ fn household_facts(
                     .ok_or(MaterialWorldError::Arithmetic)?;
             }
         }
+        let gross = pay
+            .iter()
+            .find(|(payee, _)| *payee == principal)
+            .map_or(0, |(_, micros)| *micros);
+        let net = match &state.accounting {
+            CircuitAccounting::Monetary(_) => babylon_material_circuit::wages_net_of_tax(
+                state,
+                principal,
+                Currency::from_micro_units(gross),
+            )
+            .map_err(|_| MaterialWorldError::Arithmetic)?
+            .micro_units(),
+            CircuitAccounting::PhysicalControl => gross,
+        };
         facts.push(OrganizationHouseholdFacts {
             household,
-            pay_per_period_micros: pay
-                .iter()
-                .find(|(payee, _)| *payee == principal)
-                .map_or(0, |(_, micros)| *micros),
+            pay_per_period_micros: net,
             contribution_free_hours: receipt
                 .contribution_available_hours
                 .checked_sub(spent)
@@ -159,6 +182,17 @@ fn household_facts(
         });
     }
     Ok(facts)
+}
+
+/// The closed period the organization's meeting reads: the state after the close, the wages each
+/// household's members accrued, what the organization's account can pay, and, where the world
+/// weighs the pay fight, the close's receipts the weighings read and their book.
+pub(super) struct ClosedPeriod<'a> {
+    pub(super) state: &'a MaterialCircuitState,
+    pub(super) period: u64,
+    pub(super) pay: &'a [(FinalDemandPrincipalId, i128)],
+    pub(super) support_funds_micros: i128,
+    pub(super) pay_fight: Option<(&'a PayFightReceipts, &'a PayFightRegister)>,
 }
 
 /// Everything the organization's period reads beside the candidate's material state.
@@ -208,10 +242,7 @@ fn public_contacts(
 ///
 /// A campaign that keeps no organization book is returned unchanged.
 pub(super) fn resolve(
-    state: &MaterialCircuitState,
-    period: u64,
-    pay: &[(FinalDemandPrincipalId, i128)],
-    support_funds_micros: i128,
+    closed: &ClosedPeriod<'_>,
     inputs: &OrganizationPeriod<'_>,
     venue: Option<&PublicVenuePolicy>,
     resolved: ResolvedOrganizerPeriod,
@@ -219,6 +250,8 @@ pub(super) fn resolve(
     if inputs.config.organization.is_none() {
         return Ok(resolved);
     }
+    let (state, period) = (closed.state, closed.period);
+    let support_funds_micros = closed.support_funds_micros;
     let published = public_contacts(venue, inputs.commitment, &resolved)?;
     let resources = organizer_time::resources(
         state,
@@ -226,7 +259,21 @@ pub(super) fn resolve(
         period,
         &inputs.detentions.quiet_households,
     )?;
-    let households = household_facts(state, period, pay, inputs.opening)?;
+    let households = household_facts(state, period, closed.pay, inputs.opening)?;
+    let workplace = match closed.pay_fight {
+        Some((receipts, register)) => {
+            organization_workplace::facts(&organization_workplace::Reading {
+                state,
+                period,
+                config: inputs.config,
+                opening: inputs.opening,
+                call: resolved.state.strike_call,
+                receipts,
+                book: register.book(),
+            })?
+        }
+        None => WorkplaceFacts::default(),
+    };
     babylon_practice_contract::resolve_organization_period(
         inputs.config,
         inputs.opening,
@@ -235,6 +282,7 @@ pub(super) fn resolve(
         resolved,
         &resources,
         &households,
+        &workplace.workplace(),
         &OrganizationDetentions {
             in_force: &inputs.detentions.in_force,
             support_hourly_micros: inputs.detentions.support_hourly_micros,
@@ -366,6 +414,8 @@ mod tests {
             agenda: vec![],
             pending_invitations: vec![],
             detentions: vec![],
+            brought: vec![],
+            contracts: vec![],
             // The detention began in period 3 and held one period only.
             cold: vec![ColdContacts {
                 member: supporter.id,

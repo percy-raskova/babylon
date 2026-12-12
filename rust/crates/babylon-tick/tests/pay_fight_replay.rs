@@ -246,6 +246,7 @@ fn household_decides(period: u64, stoppage: Stoppage) -> HouseholdDecision {
     HouseholdDecision {
         period,
         household: organizer_aid_fixture::household(),
+        members: None,
         site_id: organizer_aid_fixture::site(1),
         unit_id: organizer_aid_fixture::hours(),
         stoppage,

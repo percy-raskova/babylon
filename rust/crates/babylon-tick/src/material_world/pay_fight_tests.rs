@@ -10,12 +10,14 @@ use babylon_material_circuit::{
     AboveRollsCause, AboveRollsOrder, Employer, FinalDemandPrincipalId, FundPaymentOrder, GaveWay,
     MaterialCatalog, MemberDues, OrganizationAccountId, PayFightBook, PeriodOrders, RateOrder,
     StaffingMemberId, StrikeCall, StrikeFund, WageShareOrder, WithheldOrder, MEMBER_DUES_BPS,
+    PAY_FIGHT_BOOK_DOMAIN,
 };
 use babylon_practice_contract::{
+    MemberRole, OrganizationBook, OrganizationContract, OrganizationMember, OrganizationRoster,
     OrganizerCollectionMandate, OrganizerConfig, OrganizerContribution, OrganizerDuesTerms,
     OrganizerGiftConsent, OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner,
     OrganizerPartnerPolicy, OrganizerState, OrganizerStrikeCall, OrganizerStrikeTerms,
-    OrganizerTimeBindingMode, ORGANIZER_SCHEMA_VERSION,
+    OrganizerTimeBindingMode, SlideRecord, ORGANIZER_SCHEMA_VERSION,
 };
 use std::collections::BTreeSet;
 
@@ -206,7 +208,7 @@ fn the_organizations_own_account_is_the_fund_of_its_standing_call_and_pays_its_o
 fn the_organizations_member_households_pay_dues_where_the_campaign_takes_them() {
     let (mut config, mut state) = funded_organizer();
     assert!(
-        pay_fight::strike_dues(&config).is_empty(),
+        pay_fight::strike_dues(&config, &state).is_empty(),
         "a campaign that writes no dues takes none"
     );
     config.dues = Some(OrganizerDuesTerms {
@@ -218,7 +220,7 @@ fn the_organizations_member_households_pay_dues_where_the_campaign_takes_them() 
         share_bps: 200,
     }];
     assert_eq!(
-        pay_fight::strike_dues(&config),
+        pay_fight::strike_dues(&config, &state),
         dues,
         "its own households pay the account its collections fill, with no call standing"
     );
@@ -242,7 +244,7 @@ fn the_organizations_member_households_pay_dues_where_the_campaign_takes_them() 
     let (mut unbound, _) = organizer(Some(terms()));
     unbound.dues = config.dues;
     assert!(
-        pay_fight::strike_dues(&unbound).is_empty(),
+        pay_fight::strike_dues(&unbound, &state).is_empty(),
         "an organization with no account of its own, or no household of its own, takes none"
     );
 }
@@ -268,9 +270,10 @@ fn a_won_call_ends_and_any_other_win_leaves_it_standing() {
         agency_control::site(agency_control::RETAILER),
         agency_control::unit(90),
     );
+    let book = PayFightBook::default();
     assert_eq!(
-        pay_fight::end_won_call(&config, &mut state, &[elsewhere]),
-        None
+        pay_fight::end_won_call(&config, &mut state, &book, 5, &[elsewhere]),
+        Ok(None)
     );
     assert_eq!(state.strike_call, call);
     let here = win(
@@ -278,11 +281,71 @@ fn a_won_call_ends_and_any_other_win_leaves_it_standing() {
         agency_control::unit(90),
     );
     assert_eq!(
-        pay_fight::end_won_call(&config, &mut state, &[elsewhere, here]),
-        Some(employer_call(1)),
+        pay_fight::end_won_call(&config, &mut state, &book, 5, &[elsewhere, here]),
+        Ok(Some(employer_call(1))),
         "the call it ended is the one its employer gave way to"
     );
     assert_eq!(state.strike_call, None, "a won call is not put again");
+}
+
+#[test]
+fn a_won_call_leaves_the_organization_the_rise_it_won() {
+    let (config, mut state) = organizer(Some(terms()));
+    state.strike_call = Some(OrganizerStrikeCall {
+        asked_steps: 1,
+        called_period: 4,
+    });
+    let organizer = OrganizationMember::new(1, [9; 32], 0, MemberRole::Organizer, 4);
+    state.organization = Some(OrganizationBook {
+        roster: OrganizationRoster::new(1, 8, [(organizer.id, organizer)].into_iter().collect())
+            .expect("the organizer's roster"),
+        slide_record: SlideRecord::new(),
+        agenda: vec![],
+        pending_invitations: vec![],
+        detentions: vec![],
+        cold: vec![],
+        brought: vec![],
+        contracts: vec![],
+    });
+    let (site, unit) = (
+        agency_control::site(agency_control::EMPLOYER),
+        agency_control::unit(90),
+    );
+    // A book whose one ask stands at the call's workplace: put at a rate of 24, asking 26, since period 4.
+    let mut bytes = PAY_FIGHT_BOOK_DOMAIN.to_vec();
+    bytes.extend_from_slice(&0_u64.to_be_bytes());
+    bytes.extend_from_slice(&1_u64.to_be_bytes());
+    bytes.extend_from_slice(&site.as_bytes());
+    bytes.extend_from_slice(&unit.as_bytes());
+    bytes.extend_from_slice(&24_i128.to_be_bytes());
+    bytes.extend_from_slice(&26_i128.to_be_bytes());
+    bytes.extend_from_slice(&640_u64.to_be_bytes());
+    bytes.extend_from_slice(&4_u64.to_be_bytes());
+    bytes.extend_from_slice(&0_u64.to_be_bytes());
+    let book = PayFightBook::from_canonical_bytes(&bytes).expect("a book with one ask");
+    let won = GaveWay {
+        period: 5,
+        employer: Employer::Owners(site),
+        site_id: site,
+        unit_id: unit,
+        count: agency_control::money(2),
+        year_of_ask: agency_control::money(1),
+        rate: agency_control::money(25),
+    };
+    assert_eq!(
+        pay_fight::end_won_call(&config, &mut state, &book, 5, &[won]),
+        Ok(Some(employer_call(1)))
+    );
+    assert_eq!(
+        state.organization.expect("the book").contracts,
+        vec![OrganizationContract {
+            site_id: site.as_bytes(),
+            unit_id: unit.as_bytes(),
+            from_period: 6,
+            rise_micros_per_hour: 1,
+        }],
+        "the contract holds from the period after the close, the rise on the rate the call was first put on"
+    );
 }
 
 #[test]

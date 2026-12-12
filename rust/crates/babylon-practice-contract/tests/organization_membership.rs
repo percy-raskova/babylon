@@ -13,7 +13,12 @@ use babylon_practice_contract::{
 
 const ORGANIZATION: u64 = 101;
 const CAP: u64 = 16;
-const DUES: i128 = 10_000_000;
+/// The organization's share of a member's pay net of the wage tax, in basis points (PF3).
+const DUES_BPS: u16 = 200;
+/// A working household's pay of a period, net of the wage tax.
+const PAY: i128 = 900_000_000;
+/// The dues that pay owes a period: two percent of it.
+const DUES: i128 = PAY * DUES_BPS as i128 / 10_000;
 const PERIOD: u64 = 40;
 
 fn year() -> i128 {
@@ -21,7 +26,7 @@ fn year() -> i128 {
 }
 
 fn dues() -> OrganizationDues {
-    OrganizationDues::try_new(DUES).expect("non-negative dues are a valid Designed amount")
+    OrganizationDues::try_new(DUES_BPS).expect("two percent is a share of pay")
 }
 
 fn household(byte: u8) -> [u8; 32] {
@@ -31,7 +36,7 @@ fn household(byte: u8) -> [u8; 32] {
 fn working(byte: u8) -> HouseholdStanding {
     HouseholdStanding {
         household: household(byte),
-        pay_per_period_micros: 900_000_000,
+        pay_per_period_micros: PAY,
         struck_work_taken: None,
     }
 }
@@ -77,6 +82,7 @@ fn invitation_act() -> CausalEvent {
 fn change(byte: u8, decision: MembershipDecision, prompted_by: EventId) -> MembershipChange {
     MembershipChange {
         household: household(byte),
+        slice: None,
         decision,
         decision_receipt: [byte.wrapping_add(0x40); 32],
         prompted_by,
@@ -232,8 +238,9 @@ fn leaves_after_taking_stopped_work_whatever_it_was_brought() {
 #[test]
 fn refuses_negative_money_overflow_and_a_receipt_counted_twice() {
     assert_eq!(
-        OrganizationDues::try_new(-1),
-        Err(MembershipError::NegativeMoney)
+        OrganizationDues::try_new(10_001),
+        Err(MembershipError::InvalidShare),
+        "a share past all of pay is refused"
     );
     let negative_pay = HouseholdStanding {
         pay_per_period_micros: -1,
@@ -257,9 +264,13 @@ fn refuses_negative_money_overflow_and_a_receipt_counted_twice() {
         Err(MembershipError::Overflow),
         "a sum of benefits past i128 is refused, not wrapped"
     );
-    let huge_dues = OrganizationDues::try_new(i128::MAX).expect("non-negative dues");
+    let all_of_pay = OrganizationDues::try_new(10_000).expect("all of pay is a share");
+    let richest = HouseholdStanding {
+        pay_per_period_micros: i128::MAX,
+        ..working(2)
+    };
     assert_eq!(
-        practice_contract::weigh_staying(huge_dues, &working(2), &[], PERIOD),
+        practice_contract::weigh_staying(all_of_pay, &richest, &[], PERIOD),
         Err(MembershipError::Overflow),
         "a year of dues past i128 is refused"
     );

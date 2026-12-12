@@ -8,11 +8,11 @@ use crate::committed_tick_envelope::{
     CommittedTickRow, MAX_COMMITTED_CHECKPOINT_ROW_BATCH_BYTES,
     MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES, MAX_COMMITTED_TICK_ROWS,
 };
+use crate::graph_keyframe::{GraphComponentDigests, GraphKeyframe};
 use crate::identity::CampaignId;
 use crate::material_envelope::{CommittedMaterialTickEnvelope, MAX_COMMITTED_MATERIAL_TICK_BYTES};
 use crate::material_runtime::MaterialRuntimeFoundation;
 use crate::runtime;
-use crate::semantic_batches::{self, StableGraphRowRef};
 use babylon_bsl::scenario::LoadedScenario;
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_graph::hypergraph_store::HypergraphStore;
@@ -25,6 +25,7 @@ use babylon_tick::material_replay::PreparedMaterialTick;
 use babylon_tick::replay_session::ReplayCommitDisposition;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::time::Instant;
 use uuid::Uuid;
 
 /// The stable graph digest of the shipped national world, computed at 8af0c363 before ADR342.
@@ -383,9 +384,11 @@ fn body_bytes(rows: &[CommittedTickRow]) -> usize {
 }
 
 /// The class game founds: its stable graph state, larger than the game's without the layer, fits a
-/// foundation's graph and complete bounds, raised to 128 MiB by the ceremony of 2026-12-11, and its
-/// graph rows fit a committed period's graph batch, raised to 256 MiB by the same ceremony. The
-/// three-period reading of the game is `the_game_reads_its_relations_into_the_class_hypergraph`.
+/// foundation's graph and complete bounds, raised to 128 MiB by the ceremony of 2026-12-11. A
+/// committed period no longer stores the graph's relational rows, which pass 128 MiB here: it
+/// stores nine component digests over them and a zstd keyframe of the canonical bytes
+/// (`committed_material_tick_v4`). The three-period reading of the game is
+/// `the_game_reads_its_relations_into_the_class_hypergraph`.
 #[test]
 fn the_class_game_founds() {
     let limit = stable_state::MAX_STABLE_GRAPH_STATE_BYTES;
@@ -403,22 +406,38 @@ fn the_class_game_founds() {
          graph foundation {} bytes; complete foundation {complete} bytes",
         graph.canonical_bytes().len()
     );
-    // The layer more than doubles the graph; both still fit their 128 MiB bounds.
-    assert!(game < 67_108_864 && classes > 67_108_864);
+    // The game carries the class layer (the Director's card of 2026-12-12), which more than doubles its
+    // graph; it still fits its 128 MiB bounds.
+    assert!(game == classes && classes > 67_108_864);
     assert!(classes <= limit);
     assert!(graph.canonical_bytes().len() <= 134_217_728);
     let state =
         StableGraphState::decode(graph.stable_graph_bytes()).expect("the stored graph decodes");
-    let (rows, batch) = semantic_batches::compose_graph_rows_with_encoder(
-        state.rows(),
-        &mut |row: StableGraphRowRef<'_>| row.encode(),
-    )
-    .expect("the class game's graph rows fit a committed period's graph batch");
+    let started = Instant::now();
+    let digests = GraphComponentDigests::compose(state.rows()).expect("the graph digests");
+    let digested = started.elapsed();
+    let relational: u64 = digests
+        .components()
+        .iter()
+        .map(|component| component.body_bytes)
+        .sum();
+    let (rows, batch) = digests.rows().expect("the digest rows encode");
+    let started = Instant::now();
+    let keyframe = GraphKeyframe::compose(&state).expect("the graph compresses");
+    let compressed = started.elapsed();
+    let frame = keyframe.frame.len();
     println!(
-        "class game: opening graph rows {}, batch {batch} bytes of {MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES}",
-        rows.len()
+        "class game: relational graph rows {relational} bytes; {} digest rows, batch {batch} \
+         bytes of {MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES}, digested in {digested:?}; keyframe \
+         {frame} bytes of {classes} ({} per thousand), compressed in {compressed:?}",
+        rows.len(),
+        frame * 1000 / classes
     );
-    assert!(batch > 134_217_728 && batch <= MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES);
+    // The rows a period used to store pass 128 MiB; what it stores now is far smaller.
+    assert!(relational > 134_217_728);
+    assert_eq!(rows.len(), 9);
+    assert!(batch <= MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES);
+    assert!(frame < classes);
 }
 
 /// The bytes one period of the class game takes where a bound is checked before the database.
@@ -453,6 +472,15 @@ fn prepare_for_storage(
             .expect("the section fits a stored checkpoint section");
         sections.push(bytes.len());
     }
+    let graph = report.result_stable_graph();
+    let started = Instant::now();
+    let keyframe = GraphKeyframe::compose(graph).expect("the period's graph compresses");
+    println!(
+        "class game period {period}: keyframe {} bytes of {} in {:?}",
+        keyframe.frame.len(),
+        graph.canonical_bytes().len(),
+        started.elapsed()
+    );
     let families = runtime::prepare_committed_tick(report)
         .expect("the period's row families are prepared")
         .into_material_families(identity.tick_content_hash())
@@ -490,8 +518,8 @@ fn prepare_for_storage(
 
 /// The class game's first three periods are ready to be stored: each one's nine checkpoint
 /// sections, six row families and complete envelope pass every bound that is checked before the
-/// database. The ceremony of 2026-12-11 raised the graph batch to 256 MiB and a checkpoint
-/// section, with the full checkpoint's rows, to 128 MiB for it. Each stored register also gives the
+/// database. The ceremony of 2026-12-11 raised a checkpoint section to 128 MiB for it; the graph
+/// family and the checkpoint family now name the graph by digest, within 64 MiB each. Each stored register also gives the
 /// organizer evidence a reopening reads, with the State's tree and the detention act in its City PD.
 #[test]
 fn the_class_game_prepares_its_first_periods_for_storage() {
@@ -520,10 +548,9 @@ fn the_class_game_prepares_its_first_periods_for_storage() {
         .expect("the stored period gives its organizer evidence");
         assert_eq!(evidence.completed_tick, period);
         assert_eq!(evidence.public_venue.as_ref(), stored.public_venue());
-        // The graph section and the graph rows are past the bounds they had before the ceremony.
+        // The graph section is past the bound it had before the ceremony; the rows name it.
         assert!(sizes.largest_section > 67_108_864);
         assert!(sizes.largest_section <= MAX_CHECKPOINT_SECTION_BYTES);
-        assert!(sizes.graph_rows > 134_217_728);
         assert!(sizes.graph_rows <= MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES);
         assert!(sizes.checkpoint_rows <= MAX_COMMITTED_CHECKPOINT_ROW_BATCH_BYTES);
         assert!(sizes.rows <= MAX_COMMITTED_TICK_ROWS);

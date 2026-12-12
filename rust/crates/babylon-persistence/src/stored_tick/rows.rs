@@ -8,8 +8,6 @@ use babylon_bsl::identity_codec::StableBslValue;
 
 use babylon_graph::stable_element::StableElementKey;
 
-use babylon_graph::stable_state::{StableGraphState, StableGraphStateRowsInput};
-
 use babylon_kernel::H3CellId;
 
 use babylon_tick::h3_runtime::MichiganDynamicHexValueBits;
@@ -28,11 +26,14 @@ use crate::identity::CampaignId;
 use crate::runtime::RustPersistenceRuntimeError;
 
 use crate::checkpoint_reference::Reference;
+use crate::graph_keyframe::{
+    AdmittedGraph, GraphComponentDigest, GraphComponentDigests, GraphSectionReference,
+    StoredKeyframe, GRAPH_COMPONENT_COUNT,
+};
 use crate::observer_reader::CompanyDraws;
 use crate::production_projection::diagnostics::Stage;
 use crate::production_projection::diagnostics::Timing;
 use crate::semantic_codec;
-use babylon_graph::stable_state;
 use babylon_kernel::content_digest;
 use postgres::Error;
 use semantic_codec::ChoiceReceiptSemanticBranch;
@@ -51,57 +52,15 @@ pub(crate) struct StoredEventRows {
 }
 
 /// Owned SQL rows; admission performs the original checks without a connection.
+///
+/// Every period keeps its nine component digests and its node rows; the tail and the period
+/// before it also keep the whole graph as a keyframe. A period with its keyframe is read from
+/// the keyframe alone.
 pub(crate) struct CapturedGraphState {
+    digests: Vec<Row>,
+    keyframe: Option<Row>,
     nodes: Vec<Row>,
     node_f64: Vec<Row>,
-    edges: Vec<Row>,
-    hyperedges: Vec<Row>,
-    edge_f64: Vec<Row>,
-    node_currency: Vec<Row>,
-    hyperedge_f64: Vec<Row>,
-    membership_f64: Vec<Row>,
-    membership_currency: Vec<Row>,
-}
-
-fn capture_membership_f64(
-    client: &mut impl GenericClient,
-    source: StoredTickReadSource,
-    campaign_id: CampaignId,
-    resolve_tick: i64,
-) -> Result<Vec<Row>, RustPersistenceRuntimeError> {
-    client
-        .query(
-            &format!(
-                "SELECT local_name, member, qname, value_bits \
-                 FROM {graph_membership_f64} \
-                 WHERE campaign_id = $1::uuid AND resolve_tick = $2 \
-                 ORDER BY local_name, member, qname",
-                graph_membership_f64 = source.relation(StoredTickRelation::GraphHyperedgeMemberF64)
-            ),
-            &[campaign_id.as_uuid(), &resolve_tick],
-        )
-        .map_err(|error| database("read stored graph membership f64", &error))
-}
-
-fn capture_membership_currency(
-    client: &mut impl GenericClient,
-    source: StoredTickReadSource,
-    campaign_id: CampaignId,
-    resolve_tick: i64,
-) -> Result<Vec<Row>, RustPersistenceRuntimeError> {
-    client
-        .query(
-            &format!(
-                "SELECT local_name, member, qname, micro_units::text \
-                 FROM {graph_membership_currency} \
-                 WHERE campaign_id = $1::uuid AND resolve_tick = $2 \
-                 ORDER BY local_name, member, qname",
-                graph_membership_currency =
-                    source.relation(StoredTickRelation::GraphHyperedgeMemberCurrency)
-            ),
-            &[campaign_id.as_uuid(), &resolve_tick],
-        )
-        .map_err(|error| database("read stored graph membership Currency", &error))
 }
 
 impl CapturedGraphState {
@@ -111,7 +70,38 @@ impl CapturedGraphState {
         campaign_id: CampaignId,
         resolve_tick: i64,
     ) -> Result<Self, RustPersistenceRuntimeError> {
+        let digests = client
+            .query(
+                &format!(
+                    "SELECT component_tag, row_count, body_bytes, component_sha256 \
+                     FROM {digest} WHERE campaign_id = $1::uuid AND resolve_tick = $2 \
+                     ORDER BY component_tag",
+                    digest = source.relation(StoredTickRelation::GraphComponentDigest)
+                ),
+                &[campaign_id.as_uuid(), &resolve_tick],
+            )
+            .map_err(|error| database("read stored graph component digests", &error))?;
+        let keyframe = client
+            .query_opt(
+                &format!(
+                    "SELECT codec, decoded_length, decoded_sha256, frame \
+                     FROM {keyframe} WHERE campaign_id = $1::uuid AND resolve_tick = $2",
+                    keyframe = source.relation(StoredTickRelation::GraphKeyframe)
+                ),
+                &[campaign_id.as_uuid(), &resolve_tick],
+            )
+            .map_err(|error| database("read stored graph keyframe", &error))?;
+        if keyframe.is_some() {
+            return Ok(Self {
+                digests,
+                keyframe,
+                nodes: Vec::new(),
+                node_f64: Vec::new(),
+            });
+        }
         Ok(Self {
+            digests,
+            keyframe,
             nodes: client
                 .query(
                     &format!(
@@ -132,104 +122,68 @@ impl CapturedGraphState {
                     &[campaign_id.as_uuid(), &resolve_tick],
                 )
                 .map_err(|error| database("read stored graph node f64", &error))?,
-            edges: client
-                .query(
-                    &format!(
-                        "SELECT edge_type, source_local_name, target_local_name, strength_bits \
-             FROM {graph_edge} \
-             WHERE campaign_id = $1::uuid AND resolve_tick = $2 \
-             ORDER BY edge_type, source_local_name, target_local_name",
-                        graph_edge = source.relation(StoredTickRelation::GraphEdge)
-                    ),
-                    &[campaign_id.as_uuid(), &resolve_tick],
-                )
-                .map_err(|error| database("read stored graph edges", &error))?,
-            hyperedges: client
-                .query(
-                    &format!(
-                        "SELECT edge.local_name, edge.hyperedge_type, \
-                    ARRAY(SELECT member.position FROM {graph_hyperedge_member} AS member \
-                          WHERE member.campaign_id = edge.campaign_id \
-                            AND member.resolve_tick = edge.resolve_tick \
-                            AND member.local_name = edge.local_name ORDER BY member.position), \
-                    ARRAY(SELECT member.member FROM {graph_hyperedge_member} AS member \
-                          WHERE member.campaign_id = edge.campaign_id \
-                            AND member.resolve_tick = edge.resolve_tick \
-                            AND member.local_name = edge.local_name ORDER BY member.position) \
-             FROM {graph_hyperedge} AS edge \
-             WHERE edge.campaign_id = $1::uuid AND edge.resolve_tick = $2 ORDER BY edge.local_name",
-                        graph_hyperedge_member =
-                            source.relation(StoredTickRelation::GraphHyperedgeMember),
-                        graph_hyperedge = source.relation(StoredTickRelation::GraphHyperedge)
-                    ),
-                    &[campaign_id.as_uuid(), &resolve_tick],
-                )
-                .map_err(|error| database("read stored graph hyperedges", &error))?,
-            edge_f64: client
-                .query(
-                    &format!(
-                "SELECT edge_type, source_local_name, target_local_name, qname, value_bits \
-             FROM {graph_edge_f64} \
-             WHERE campaign_id = $1::uuid AND resolve_tick = $2 \
-             ORDER BY edge_type, source_local_name, target_local_name, qname",
-                graph_edge_f64 = source.relation(StoredTickRelation::GraphEdgeF64)
-            ),
-                    &[campaign_id.as_uuid(), &resolve_tick],
-                )
-                .map_err(|error| database("read stored graph edge f64", &error))?,
-            node_currency: client
-                .query(
-                    &format!(
-                        "SELECT local_name, qname, micro_units::text \
-             FROM {graph_node_currency} \
-             WHERE campaign_id = $1::uuid AND resolve_tick = $2 ORDER BY local_name, qname",
-                        graph_node_currency =
-                            source.relation(StoredTickRelation::GraphNodeCurrency)
-                    ),
-                    &[campaign_id.as_uuid(), &resolve_tick],
-                )
-                .map_err(|error| database("read stored graph Currency", &error))?,
-            hyperedge_f64: client
-                .query(
-                    &format!(
-                        "SELECT local_name, qname, value_bits \
-             FROM {graph_hyperedge_f64} \
-             WHERE campaign_id = $1::uuid AND resolve_tick = $2 ORDER BY local_name, qname",
-                        graph_hyperedge_f64 =
-                            source.relation(StoredTickRelation::GraphHyperedgeF64)
-                    ),
-                    &[campaign_id.as_uuid(), &resolve_tick],
-                )
-                .map_err(|error| database("read stored graph hyperedge f64", &error))?,
-            membership_f64: capture_membership_f64(client, source, campaign_id, resolve_tick)?,
-            membership_currency: capture_membership_currency(
-                client,
-                source,
-                campaign_id,
-                resolve_tick,
-            )?,
         })
     }
+
+    /// Admit the period's graph against its stored digests and the stable graph section its
+    /// checkpoint names.
     pub(crate) fn admit(
         self,
         scenario_scope: &str,
-    ) -> Result<StableGraphState, RustPersistenceRuntimeError> {
-        stable_state::compose_stable_graph_state_from_rows(
-            scenario_scope,
-            StableGraphStateRowsInput {
-                nodes: decode_graph_nodes(self.nodes)?,
-                node_f64: decode_graph_node_f64(self.node_f64)?,
-                edges: decode_graph_edges(self.edges)?,
-                hyperedges: decode_graph_hyperedges(self.hyperedges)?,
-                edge_f64: decode_graph_edge_f64(self.edge_f64)?,
-                node_currency: decode_graph_node_currency(self.node_currency)?,
-                hyperedge_f64: decode_graph_hyperedge_f64(self.hyperedge_f64)?,
-                membership_f64: decode_graph_membership_f64(self.membership_f64)?,
-                membership_currency: decode_graph_membership_currency(self.membership_currency)?,
-            },
-        )
-        .map_err(|_| RustPersistenceRuntimeError::ReplaySource)
+        reference: GraphSectionReference,
+    ) -> Result<AdmittedGraph, RustPersistenceRuntimeError> {
+        let digests = decode_graph_component_digests(&self.digests)?;
+        let admitted = if let Some(row) = self.keyframe {
+            let keyframe = StoredKeyframe {
+                codec: decode_column(&row, 0)?,
+                decoded_length: decode_column(&row, 1)?,
+                decoded_sha256: decode_digest(&row, 2)?,
+                frame: decode_column(&row, 3)?,
+            };
+            drop(row);
+            keyframe
+                .admit(scenario_scope, reference, &digests)
+                .and_then(|graph| AdmittedGraph::full(scenario_scope, &digests, graph))
+        } else {
+            AdmittedGraph::nodes(
+                scenario_scope,
+                &digests,
+                decode_graph_nodes(self.nodes)?,
+                decode_graph_node_f64(self.node_f64)?,
+            )
+        };
+        admitted.map_err(|_| RustPersistenceRuntimeError::CampaignConflict)
     }
+}
+
+/// Exactly nine digest rows, tags 1 to 9 in order.
+pub(crate) fn decode_graph_component_digests(
+    rows: &[Row],
+) -> Result<GraphComponentDigests, RustPersistenceRuntimeError> {
+    if rows.len() != GRAPH_COMPONENT_COUNT {
+        return Err(RustPersistenceRuntimeError::CampaignConflict);
+    }
+    let mut components = [GraphComponentDigest {
+        row_count: 0,
+        body_bytes: 0,
+        sha256: [0; 32],
+    }; GRAPH_COMPONENT_COUNT];
+    for ((expected, row), component) in (1_i16..).zip(rows).zip(&mut components) {
+        let tag: i16 = decode_column(row, 0)?;
+        let row_count: i64 = decode_column(row, 1)?;
+        let body_bytes: i64 = decode_column(row, 2)?;
+        if tag != expected {
+            return Err(RustPersistenceRuntimeError::CampaignConflict);
+        }
+        *component = GraphComponentDigest {
+            row_count: u64::try_from(row_count)
+                .map_err(|_| RustPersistenceRuntimeError::CampaignConflict)?,
+            body_bytes: u64::try_from(body_bytes)
+                .map_err(|_| RustPersistenceRuntimeError::CampaignConflict)?,
+            sha256: decode_digest(row, 3)?,
+        };
+    }
+    Ok(GraphComponentDigests::from_components(&components))
 }
 
 /// Owned SQL rows; admission performs the original checks without a connection.
@@ -670,6 +624,28 @@ impl CapturedCheckpointRows {
             campaign_id,
         })
     }
+    /// The stable graph section the period's checkpoint names: section 1, by length and digest.
+    pub(crate) fn graph_reference(
+        &self,
+    ) -> Result<GraphSectionReference, RustPersistenceRuntimeError> {
+        let row = self
+            .sections
+            .first()
+            .ok_or(RustPersistenceRuntimeError::CampaignConflict)?;
+        let tag: i16 = decode_column(row, 0)?;
+        let ordinal: i64 = decode_column(row, 1)?;
+        let source: i16 = decode_column(row, 2)?;
+        let inline: Option<Vec<u8>> = decode_column(row, 5)?;
+        if tag != 1 || ordinal != 0 || source != 1 || inline.is_some() {
+            return Err(RustPersistenceRuntimeError::CampaignConflict);
+        }
+        Ok(GraphSectionReference {
+            decoded_length: usize::try_from(decode_column::<i64>(row, 3)?)
+                .map_err(|_| RustPersistenceRuntimeError::CampaignConflict)?,
+            sha256: decode_digest(row, 4)?,
+        })
+    }
+
     pub(crate) fn admit(
         self,
         resolve_tick: u64,
@@ -698,7 +674,10 @@ impl CapturedCheckpointRows {
         let mut rows = Vec::new();
         let mut world_register = None;
         let mut components = Vec::new();
-        let graph_count = graph_row_count(graph)?;
+        let graph_count = graph
+            .digests()
+            .row_count()
+            .ok_or(RustPersistenceRuntimeError::CampaignConflict)?;
         let material_count = u32::try_from(material.source_count())
             .map_err(|_| RustPersistenceRuntimeError::CampaignConflict)?;
         let mut summaries = Vec::new();
@@ -722,18 +701,30 @@ impl CapturedCheckpointRows {
                 decode_column(row, 5)?,
             )
             .map_err(|_| RustPersistenceRuntimeError::CampaignConflict)?;
+            if tag_u8 == 1 {
+                // The graph section is named, never carried: a keyframe the period keeps was
+                // admitted against these same length and digest.
+                if graph
+                    .whole()
+                    .is_some_and(|whole| whole.digest().as_bytes() != &reference.digest)
+                {
+                    return Err(RustPersistenceRuntimeError::CampaignConflict);
+                }
+                summaries.push((tag_u8, graph_count, reference.digest));
+                rows.push(semantic_codec::encode_checkpoint_reference_row(
+                    tag_u8,
+                    0,
+                    1,
+                    u64::try_from(reference.decoded_length)
+                        .map_err(|_| RustPersistenceRuntimeError::CampaignConflict)?,
+                    &reference.digest,
+                )?);
+                continue;
+            }
             let bytes = reference
-                .resolve(
-                    graph.canonical_bytes(),
-                    foundation_sections,
-                    material.canonical_bytes(),
-                )
+                .resolve(&[], foundation_sections, material.canonical_bytes())
                 .map_err(|_| RustPersistenceRuntimeError::CampaignConflict)?;
-            let row_count = match tag_u8 {
-                1 => graph_count,
-                9 => material_count,
-                _ => 1,
-            };
+            let row_count = if tag_u8 == 9 { material_count } else { 1 };
             summaries.push((tag_u8, row_count, content_digest::sha256_of(bytes)));
             rows.push(semantic_codec::encode_checkpoint_row(tag_u8, 0, 1, bytes)?);
             match tag_u8 {
@@ -767,20 +758,6 @@ pub(crate) type GraphNodeRows = Vec<(String, String)>;
 
 pub(crate) type GraphNodeF64Rows = Vec<(String, String, u64)>;
 
-pub(crate) type GraphEdgeRows = Vec<(String, String, String, u64)>;
-
-pub(crate) type GraphHyperedgeRows = Vec<(String, String, Vec<String>)>;
-
-pub(crate) type GraphEdgeF64Rows = Vec<(String, String, String, String, u64)>;
-
-pub(crate) type GraphNodeCurrencyRows = Vec<(String, String, i128)>;
-
-pub(crate) type GraphHyperedgeF64Rows = Vec<(String, String, u64)>;
-
-pub(crate) type GraphMembershipF64Rows = Vec<(String, String, String, u64)>;
-
-pub(crate) type GraphMembershipCurrencyRows = Vec<(String, String, String, i128)>;
-
 pub(crate) fn decode_graph_nodes(
     rows: Vec<Row>,
 ) -> Result<GraphNodeRows, RustPersistenceRuntimeError> {
@@ -799,125 +776,6 @@ pub(crate) fn decode_graph_node_f64(
                 decode_column(&row, 0)?,
                 decode_column(&row, 1)?,
                 unsigned_bits(bits),
-            ))
-        })
-        .collect()
-}
-
-pub(crate) fn decode_graph_edges(
-    rows: Vec<Row>,
-) -> Result<GraphEdgeRows, RustPersistenceRuntimeError> {
-    rows.into_iter()
-        .map(|row| {
-            let bits: i64 = decode_column(&row, 3)?;
-            Ok((
-                decode_column(&row, 0)?,
-                decode_column(&row, 1)?,
-                decode_column(&row, 2)?,
-                unsigned_bits(bits),
-            ))
-        })
-        .collect()
-}
-
-pub(crate) fn decode_graph_hyperedges(
-    rows: Vec<Row>,
-) -> Result<GraphHyperedgeRows, RustPersistenceRuntimeError> {
-    rows.into_iter()
-        .map(|row| {
-            let positions: Vec<i32> = decode_column(&row, 2)?;
-            let members: Vec<String> = decode_column(&row, 3)?;
-            if positions.len() != members.len()
-                || positions
-                    .iter()
-                    .enumerate()
-                    .any(|(expected, actual)| usize::try_from(*actual).ok() != Some(expected))
-            {
-                return Err(RustPersistenceRuntimeError::CampaignConflict);
-            }
-            Ok((decode_column(&row, 0)?, decode_column(&row, 1)?, members))
-        })
-        .collect()
-}
-
-pub(crate) fn decode_graph_edge_f64(
-    rows: Vec<Row>,
-) -> Result<GraphEdgeF64Rows, RustPersistenceRuntimeError> {
-    rows.into_iter()
-        .map(|row| {
-            let bits: i64 = decode_column(&row, 4)?;
-            Ok((
-                decode_column(&row, 0)?,
-                decode_column(&row, 1)?,
-                decode_column(&row, 2)?,
-                decode_column(&row, 3)?,
-                unsigned_bits(bits),
-            ))
-        })
-        .collect()
-}
-
-pub(crate) fn decode_graph_node_currency(
-    rows: Vec<Row>,
-) -> Result<GraphNodeCurrencyRows, RustPersistenceRuntimeError> {
-    rows.into_iter()
-        .map(|row| {
-            let value: String = decode_column(&row, 2)?;
-            Ok((
-                decode_column(&row, 0)?,
-                decode_column(&row, 1)?,
-                value
-                    .parse::<i128>()
-                    .map_err(|_| RustPersistenceRuntimeError::CampaignConflict)?,
-            ))
-        })
-        .collect()
-}
-
-pub(crate) fn decode_graph_hyperedge_f64(
-    rows: Vec<Row>,
-) -> Result<GraphHyperedgeF64Rows, RustPersistenceRuntimeError> {
-    rows.into_iter()
-        .map(|row| {
-            let bits: i64 = decode_column(&row, 2)?;
-            Ok((
-                decode_column(&row, 0)?,
-                decode_column(&row, 1)?,
-                unsigned_bits(bits),
-            ))
-        })
-        .collect()
-}
-
-pub(crate) fn decode_graph_membership_f64(
-    rows: Vec<Row>,
-) -> Result<GraphMembershipF64Rows, RustPersistenceRuntimeError> {
-    rows.into_iter()
-        .map(|row| {
-            let bits: i64 = decode_column(&row, 3)?;
-            Ok((
-                decode_column(&row, 0)?,
-                decode_column(&row, 1)?,
-                decode_column(&row, 2)?,
-                unsigned_bits(bits),
-            ))
-        })
-        .collect()
-}
-
-pub(crate) fn decode_graph_membership_currency(
-    rows: Vec<Row>,
-) -> Result<GraphMembershipCurrencyRows, RustPersistenceRuntimeError> {
-    rows.into_iter()
-        .map(|row| {
-            let value: String = decode_column(&row, 3)?;
-            Ok((
-                decode_column(&row, 0)?,
-                decode_column(&row, 1)?,
-                decode_column(&row, 2)?,
-                value
-                    .parse::<i128>()
-                    .map_err(|_| RustPersistenceRuntimeError::CampaignConflict)?,
             ))
         })
         .collect()
@@ -1022,7 +880,7 @@ pub(crate) fn encode_stored_event(
 
 #[derive(Clone, Copy)]
 pub(crate) struct CheckpointSectionSources<'a> {
-    pub graph: &'a StableGraphState,
+    pub graph: &'a AdmittedGraph,
     pub material: &'a MaterialStateRows,
     pub foundation_sections: &'a [Vec<u8>; 6],
 }
@@ -1086,27 +944,6 @@ pub(crate) fn decode_stable_key(
 ) -> Result<StableElementKey, RustPersistenceRuntimeError> {
     StableElementKey::from_canonical_bytes(bytes)
         .map_err(|_| RustPersistenceRuntimeError::CampaignConflict)
-}
-
-pub(crate) fn graph_row_count(
-    graph: &StableGraphState,
-) -> Result<u32, RustPersistenceRuntimeError> {
-    let rows = graph.rows();
-    let count = [
-        rows.nodes().len(),
-        rows.node_f64().len(),
-        rows.edges().len(),
-        rows.hyperedges().len(),
-        rows.edge_f64().len(),
-        rows.node_currency().len(),
-        rows.hyperedge_f64().len(),
-        rows.membership_f64().len(),
-        rows.membership_currency().len(),
-    ]
-    .into_iter()
-    .try_fold(0_usize, usize::checked_add)
-    .ok_or(RustPersistenceRuntimeError::CampaignConflict)?;
-    u32::try_from(count).map_err(|_| RustPersistenceRuntimeError::CampaignConflict)
 }
 
 pub(crate) fn require_position(

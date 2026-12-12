@@ -18,11 +18,11 @@ use crate::CommittedTickReceipt;
 use crate::checkpoint::{CommittedFullCheckpoint, CommittedResolveTick};
 use crate::committed_tick_envelope::CommittedTickRowFamilies;
 use crate::foundation::{CampaignFoundation, FoundationContentBundle};
+use crate::graph_keyframe::{AdmittedGraph, GraphKeyframe};
 use crate::identity::CampaignId;
 use crate::material_envelope::{CommittedMaterialTickAttestation, CommittedMaterialTickEnvelope};
 use crate::observer_reader::CompanyDraws;
 use crate::runtime::RustPersistenceRuntimeError;
-use crate::semantic_batches::StableGraphRowRef;
 use crate::stored_tick;
 
 use crate::material_storage;
@@ -886,6 +886,11 @@ impl DurableMaterialRuntime {
             &mut detail.preparation,
         )?;
         detail.preparation.report_families = families_started.elapsed();
+        let graph_digests = *families.graph_digests();
+        let keyframe_started = Instant::now();
+        let keyframe = GraphKeyframe::compose(candidate.graph_report().result_stable_graph())
+            .map_err(|_| MaterialRuntimeError::Bounds)?;
+        detail.preparation.graph_keyframe = keyframe_started.elapsed();
         let families_started = Instant::now();
         let families = families.into_material_families(identity.tick_content_hash())?;
         detail.preparation.envelope_families = families_started.elapsed();
@@ -987,6 +992,10 @@ impl DurableMaterialRuntime {
             tick_sql,
             candidate.graph_report(),
             &checkpoint,
+            &runtime::PeriodGraphStorage {
+                digests: &graph_digests,
+                keyframe: &keyframe,
+            },
             identity.tick_content_hash(),
             &mut detail.publication,
         )?;
@@ -1143,7 +1152,7 @@ pub(crate) fn commit_material_envelope(
     tx.execute(
         "INSERT INTO babylon_state.tick_commit \
          (campaign_id,resolve_tick,envelope_layout_version,tick_content_hash,envelope_digest) \
-         VALUES ($1::uuid,$2,3,$3,$4)",
+         VALUES ($1::uuid,$2,4,$3,$4)",
         &[
             campaign.as_uuid(),
             &tick,
@@ -1293,7 +1302,7 @@ fn record_advance_detail(campaign: CampaignId, period: u64, detail: &AdvanceTimi
     let schema = &detail.schema;
     let publication = &detail.publication;
     eprintln!(
-        "babylon-timing-detail campaign={campaign} period={period} preparation_diagnostic_choices_us={} preparation_full_checkpoint_us={} preparation_report_families_us={} report_graph_event_choice_us={} report_material_state_us={} report_second_checkpoint_us={} second_checkpoint_source_us={} second_checkpoint_rows_us={} report_archive_receipt_us={} preparation_envelope_families_us={} preparation_envelope_us={} preparation_material_encode_us={} schema_settings_owner_sentinels_us={} schema_census_query_fetch_us={} schema_census_decode_us={} schema_fixture_match_us={} schema_source_identity_us={} publication_tail_admission_us={} publication_typed_families_us={} typed_full_checkpoint_us={} publication_material_register_receipt_us={} publication_organizer_us={} publication_catalog_us={} publication_marker_us={:?} publication_commit_ack_us={:?} publication_reconciliation_us={:?}",
+        "babylon-timing-detail campaign={campaign} period={period} preparation_diagnostic_choices_us={} preparation_full_checkpoint_us={} preparation_report_families_us={} report_graph_event_choice_us={} report_material_state_us={} report_second_checkpoint_us={} second_checkpoint_source_us={} second_checkpoint_rows_us={} report_archive_receipt_us={} preparation_envelope_families_us={} preparation_envelope_us={} preparation_material_encode_us={} preparation_graph_keyframe_us={} schema_settings_owner_sentinels_us={} schema_census_query_fetch_us={} schema_census_decode_us={} schema_fixture_match_us={} schema_source_identity_us={} publication_tail_admission_us={} publication_typed_families_us={} typed_full_checkpoint_us={} publication_material_register_receipt_us={} publication_organizer_us={} publication_catalog_us={} publication_marker_us={:?} publication_commit_ack_us={:?} publication_reconciliation_us={:?}",
         preparation.diagnostic_choices.as_micros(),
         preparation.full_checkpoint.as_micros(),
         preparation.report_families.as_micros(),
@@ -1306,6 +1315,7 @@ fn record_advance_detail(campaign: CampaignId, period: u64, detail: &AdvanceTimi
         preparation.envelope_families.as_micros(),
         preparation.envelope.as_micros(),
         preparation.material_encode.as_micros(),
+        preparation.graph_keyframe.as_micros(),
         schema.settings_owner_sentinels.as_micros(),
         schema.census.query_fetch.as_micros(),
         schema.census.decode.as_micros(),
@@ -1674,7 +1684,7 @@ pub(crate) fn read_tail_tick(
     client: &mut impl GenericClient,
     campaign: CampaignId,
 ) -> Result<u64, MaterialRuntimeError> {
-    let row=client.query_one("SELECT count(*),coalesce(max(resolve_tick),0),coalesce(bool_and(envelope_layout_version=3),true) FROM babylon_state.tick_commit WHERE campaign_id=$1::uuid",&[campaign.as_uuid()])?;
+    let row=client.query_one("SELECT count(*),coalesce(max(resolve_tick),0),coalesce(bool_and(envelope_layout_version=4),true) FROM babylon_state.tick_commit WHERE campaign_id=$1::uuid",&[campaign.as_uuid()])?;
     let count: i64 = row.try_get(0)?;
     let tick: i64 = row.try_get(1)?;
     let version: bool = row.try_get(2)?;
@@ -1713,7 +1723,7 @@ pub(crate) fn admitted_marker_matches(
     let Some(row) = row else {
         return Ok(false);
     };
-    if row.try_get::<_, i16>(0)? != 3
+    if row.try_get::<_, i16>(0)? != 4
         || row.try_get::<_, Vec<u8>>(1)? != identity.tick_content_hash().as_bytes()
         || row.try_get::<_, Vec<u8>>(2)? != envelope_digest
     {
@@ -1789,7 +1799,9 @@ pub(crate) struct StoredMaterialTick<'w> {
     pub(crate) company_draws: CompanyDraws,
     pub(crate) identity: IdentifiedMaterialTick,
     pub(super) envelope: StoredMaterialEnvelope,
-    pub(crate) graph: babylon_graph::stable_state::StableGraphState,
+    /// The period's graph: its component digests and node rows, and the whole graph where the
+    /// period keeps its keyframe (the tail and the period before it).
+    pub(crate) graph: AdmittedGraph,
     pub(crate) material: MaterialStateRows,
     pub(crate) sections: CheckpointSections,
     pub(crate) register: Cow<'w, MaterialWorldRegister>,
@@ -2311,7 +2323,9 @@ impl CapturedMaterialTick {
         }
         drop(storage_timing);
         let graph_timing = Timing::start(Stage::TickGraphAdmission, tick);
-        let graph = self.graph.admit(scope)?;
+        let graph = self
+            .graph
+            .admit(scope, self.checkpoint.graph_reference()?)?;
         drop(graph_timing);
         let material_timing = Timing::start(Stage::TickMaterialAdmission, tick);
         let material = self.material.admit()?;
@@ -2325,10 +2339,7 @@ impl CapturedMaterialTick {
             },
         )?;
         let families_timing = Timing::start(Stage::CheckpointFamilies, tick);
-        let (graph_rows, _) = semantic_batches::compose_graph_rows_with_encoder(
-            graph.rows(),
-            &mut |row: StableGraphRowRef<'_>| row.encode(),
-        )?;
+        let (graph_rows, _) = graph.digests().rows()?;
         let events = self.events.admit()?;
         let (choice_receipt, company_draws) = self.choices.admit()?;
         let families = CommittedTickRowFamilies {
@@ -2399,7 +2410,9 @@ impl CapturedMaterialTick {
         {
             return Err(MaterialRuntimeError::InvalidCheckpoint);
         }
-        let graph = self.graph.admit(authority.scope)?;
+        let graph = self
+            .graph
+            .admit(authority.scope, self.checkpoint.graph_reference()?)?;
         let material = self.material.admit()?;
         let (checkpoint, sections) = self.checkpoint.admit(
             tick,
@@ -2410,10 +2423,7 @@ impl CapturedMaterialTick {
             },
         )?;
         authority.components.validate_sections(&sections)?;
-        let (graph_rows, _) = semantic_batches::compose_graph_rows_with_encoder(
-            graph.rows(),
-            &mut |row: StableGraphRowRef<'_>| row.encode(),
-        )?;
+        let (graph_rows, _) = graph.digests().rows()?;
         let events = self.events.admit()?;
         let families = CommittedTickRowFamilies {
             graph: graph_rows,

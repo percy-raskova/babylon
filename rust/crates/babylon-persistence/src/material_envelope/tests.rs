@@ -42,7 +42,7 @@ fn campaign() -> CampaignId {
 }
 
 #[test]
-fn streamed_envelope_matches_independent_v3_bytes_and_digest() {
+fn streamed_envelope_matches_independent_v4_bytes_and_digest() {
     let register = vec![0x91; 65_537];
     let receipts = vec![0xa3; 65_535];
     let identity = identity(&receipts);
@@ -62,12 +62,23 @@ fn streamed_envelope_matches_independent_v3_bytes_and_digest() {
         &receipts,
     )
     .expect("the fixture call `attest` succeeds for the authored inputs");
-    // Independently constructed by vector-construction.py: a new conformance
-    // control, with no change to the existing format or governed baseline.
+    // V3 was independently constructed by vector-construction.py. V4 differs only in the
+    // domain's version digit and the version word that follows it.
     assert_eq!(complete.canonical_bytes().len(), 262_399);
+    let domain = b"babylon.committed-material-tick.v4\0";
+    let bytes = complete.canonical_bytes();
+    assert_eq!(&bytes[..domain.len()], domain);
+    assert_eq!(&bytes[domain.len()..domain.len() + 4], &4_u32.to_be_bytes());
+    let mut v3 = bytes.to_vec();
+    v3[domain.len() - 2] = b'3';
+    v3[domain.len()..domain.len() + 4].copy_from_slice(&3_u32.to_be_bytes());
+    assert_eq!(
+        crate::michigan_economy::digest_hex(&content_digest::sha256_of(&v3)),
+        "14685bd2c116676a2c1b021175abfb771cc78414eb3aa5aaf739b4475dc83202"
+    );
     assert_eq!(
         crate::michigan_economy::digest_hex(&complete.digest()),
-        "14685bd2c116676a2c1b021175abfb771cc78414eb3aa5aaf739b4475dc83202"
+        "a7452d953fe1bf4a7c610f68ea049d51114cfd2b1225b85303194cf8492aa7f0"
     );
     assert_eq!(attested.digest(), complete.digest());
     assert_eq!(attested.encoded_bytes(), complete.canonical_bytes().len());

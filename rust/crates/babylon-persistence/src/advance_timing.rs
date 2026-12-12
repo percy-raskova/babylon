@@ -25,6 +25,7 @@ pub(crate) struct PreparationTiming {
     pub(crate) envelope_families: Duration,
     pub(crate) envelope: Duration,
     pub(crate) material_encode: Duration,
+    pub(crate) graph_keyframe: Duration,
 }
 
 #[derive(Debug, Default)]

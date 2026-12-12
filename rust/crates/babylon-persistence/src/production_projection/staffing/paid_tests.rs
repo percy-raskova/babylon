@@ -122,9 +122,15 @@ fn paid_opening() -> (
 #[test]
 fn paid_projection_joins_resident_accounts_hours_and_compensation() {
     let (composition, graph, register, _catalog) = paid_opening();
-    let accounts =
-        projection::project_staffing_accounts(&composition, &graph, &register, None, &[], None)
-            .expect("the fixture projection accepts the authored input");
+    let accounts = projection::project_staffing_accounts(
+        &composition,
+        (&graph).into(),
+        &register,
+        None,
+        &[],
+        None,
+    )
+    .expect("the fixture projection accepts the authored input");
     assert_eq!(accounts.iter().map(|r| r.employed).sum::<u64>(), 4);
     assert_eq!(
         accounts
@@ -172,7 +178,7 @@ fn paid_projection_joins_resident_accounts_hours_and_compensation() {
     let forged = StaffingComposition::try_new(bindings)
         .expect("the authored fixture satisfies the constructor invariants");
     assert_eq!(
-        projection::project_staffing_accounts(&forged, &graph, &register, None, &[], None),
+        projection::project_staffing_accounts(&forged, (&graph).into(), &register, None, &[], None),
         Err(ProductionProjectionError::State)
     );
 }

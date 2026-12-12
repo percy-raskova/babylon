@@ -1,6 +1,8 @@
 //! One county's class hypergraph of ADR342 for one committed period, in aggregate.
 //!
-//! The reading is a view of the stored graph, never a new measure. A class node sums the six
+//! The reading is a view of the stored graph, never a new measure. A campaign keeps the whole
+//! graph for its last two periods alone (`committed_material_tick_v4`), so an older period has
+//! no class reading. A class node sums the six
 //! `CLASS` hyperedges of the county over its households. A workforce group sums the `WORKFORCE`
 //! memberships of the county's households alone, by the workplace's function and by whether
 //! the workplace stands in the county. An owner node sums one company's `OWNERS` memberships of
@@ -14,16 +16,17 @@
 
 use super::{ObserverEconomyError, ObserverEconomyReader};
 use crate::economic_catalog::EconomicProjectionView;
+use crate::graph_keyframe::{GraphSectionReference, StoredKeyframe};
 use crate::identity::CampaignId;
 use crate::michigan_economy;
 use crate::national_economy::companies::CompanyKey;
-use crate::stored_tick::{StoredTickReadSource, StoredTickRelation};
+use crate::stored_tick::{self, StoredTickReadSource, StoredTickRelation};
 use babylon_graph::stable_element::StableElementKey;
+use babylon_graph::stable_state::StableGraphState;
 use babylon_kernel::economic_identity::EconomicFunction;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_kernel::geography::CountyGeoid;
 use babylon_tick::company_graph;
-use postgres::types::ToSql;
 use postgres::{Row, Transaction};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -623,223 +626,264 @@ const CLASS: &str = "CLASS";
 const WORKFORCE: &str = "WORKFORCE";
 const OWNERS: &str = "OWNERS";
 
-/// The half-open range of the local names that start with `kind` and a hyphen.
-///
-/// Local names collate in byte order and `.` is the byte after `-`, so the range is one
-/// interval of the primary key.
-fn name_range(kind: &str) -> (String, String) {
-    (format!("{kind}-"), format!("{kind}."))
+/// Whether a local name starts with `kind` and a hyphen: the seeded name of each relation kind.
+fn named(local_name: &str, kind: &str) -> bool {
+    local_name
+        .strip_prefix(kind)
+        .is_some_and(|rest| rest.starts_with('-'))
 }
 
-fn relation(table: StoredTickRelation) -> &'static str {
-    StoredTickReadSource::FullObserver.relation(table)
+/// One hyperedge of the kept graph: its type and its members in position order.
+struct KeptHyperedge<'g> {
+    kind: &'g str,
+    members: &'g [String],
 }
 
-fn text(row: &Row, column: usize) -> Reading<String> {
-    row.try_get(column).map_err(|_| REFUSED)
+/// One period's whole stable graph, indexed for the class reading.
+struct KeptGraph<'g> {
+    graph: &'g StableGraphState,
+    hyperedges: BTreeMap<&'g str, KeptHyperedge<'g>>,
 }
 
-fn stored_bits(row: &Row, column: usize) -> Reading<u64> {
-    let bits: i64 = row.try_get(column).map_err(|_| REFUSED)?;
-    Ok(u64::from_be_bytes(bits.to_be_bytes()))
-}
-
-/// One period of one campaign in the observer's committed graph views.
-struct StoredPeriod<'a, 'b> {
-    transaction: &'a mut Transaction<'b>,
-    campaign: CampaignId,
-    tick: i64,
-}
-
-impl StoredPeriod<'_, '_> {
-    fn query(&mut self, sql: &str, rest: &[&(dyn ToSql + Sync)]) -> Reading<Vec<Row>> {
-        let mut parameters: Vec<&(dyn ToSql + Sync)> = vec![self.campaign.as_uuid(), &self.tick];
-        parameters.extend_from_slice(rest);
-        self.transaction
-            .query(sql, &parameters)
-            .map_err(|_| ObserverEconomyError::Database)
+impl<'g> KeptGraph<'g> {
+    fn new(graph: &'g StableGraphState) -> Self {
+        let hyperedges = graph
+            .rows()
+            .hyperedges()
+            .iter()
+            .map(|(local_name, kind, members)| {
+                (
+                    local_name.as_str(),
+                    KeptHyperedge {
+                        kind: kind.as_str(),
+                        members,
+                    },
+                )
+            })
+            .collect();
+        Self { graph, hyperedges }
     }
 
-    /// Whether this period stores any `CLASS` hyperedge at all.
-    fn has_classes(&mut self) -> Reading<bool> {
-        let (low, high) = name_range("class");
-        let sql = format!(
-            "SELECT 1 FROM {edge} WHERE campaign_id = $1::uuid AND resolve_tick = $2 \
-             AND local_name >= $3 AND local_name < $4 AND hyperedge_type = $5 LIMIT 1",
-            edge = relation(StoredTickRelation::GraphHyperedge)
-        );
-        Ok(!self.query(&sql, &[&low, &high, &CLASS])?.is_empty())
+    /// Whether this period holds any `CLASS` hyperedge at all.
+    fn has_classes(&self) -> bool {
+        self.hyperedges
+            .iter()
+            .any(|(name, edge)| named(name, "class") && edge.kind == CLASS)
     }
 
-    /// The names among `names` that are hyperedges of `kind`.
-    fn typed(&mut self, names: &[String], kind: &str) -> Reading<Vec<String>> {
-        let sql = format!(
-            "SELECT local_name, hyperedge_type FROM {edge} \
-             WHERE campaign_id = $1::uuid AND resolve_tick = $2 AND local_name = ANY($3::text[]) \
-             ORDER BY local_name",
-            edge = relation(StoredTickRelation::GraphHyperedge)
-        );
+    /// The names among `names` that are hyperedges, refused unless each is of `kind`.
+    fn typed(&self, names: &[String], kind: &str) -> Reading<Vec<String>> {
         let mut found = Vec::new();
-        for row in self.query(&sql, &[&names])? {
-            if text(&row, 1)? != kind {
-                return Err(REFUSED);
+        for name in names.iter().collect::<BTreeSet<_>>() {
+            if let Some(edge) = self.hyperedges.get(name.as_str()) {
+                if edge.kind != kind {
+                    return Err(REFUSED);
+                }
+                found.push(name.clone());
             }
-            found.push(text(&row, 0)?);
         }
         Ok(found)
     }
 
-    /// The hyperedges of `kind` that hold any of `homes`, found without reading other kinds.
-    ///
-    /// No index leads with the member. The seeded local name of each kind starts with its own
-    /// prefix, so the read is one range of the membership key `(campaign, tick, local_name,
-    /// member)` with the member tested inside it, and the type is checked against the hyperedge.
-    fn holding(&mut self, prefix: &str, kind: &str, homes: &[String]) -> Reading<Vec<String>> {
-        let (low, high) = name_range(prefix);
-        let sql = format!(
-            "SELECT m.local_name FROM {member} AS m JOIN {edge} AS e \
-             ON e.campaign_id = m.campaign_id AND e.resolve_tick = m.resolve_tick \
-             AND e.local_name = m.local_name \
-             WHERE m.campaign_id = $1::uuid AND m.resolve_tick = $2 \
-             AND m.local_name >= $3 AND m.local_name < $4 AND m.member = ANY($5::text[]) \
-             AND e.hyperedge_type = $6 GROUP BY m.local_name ORDER BY m.local_name",
-            member = relation(StoredTickRelation::GraphHyperedgeMember),
-            edge = relation(StoredTickRelation::GraphHyperedge)
-        );
-        self.query(&sql, &[&low, &high, &homes, &kind])?
+    /// The hyperedges of `kind` whose seeded name starts with `prefix` and that hold any of
+    /// `homes`, in name order.
+    fn holding(&self, prefix: &str, kind: &str, homes: &BTreeSet<&str>) -> Vec<String> {
+        self.hyperedges
             .iter()
-            .map(|row| text(row, 0))
+            .filter(|(name, edge)| {
+                named(name, prefix)
+                    && edge.kind == kind
+                    && edge
+                        .members
+                        .iter()
+                        .any(|member| homes.contains(member.as_str()))
+            })
+            .map(|(name, _)| (*name).to_owned())
             .collect()
     }
 
-    /// The named hyperedges with their members in position order.
+    /// The named hyperedges with their members in position order; a hyperedge with no member
+    /// is left out.
     ///
-    /// With `homes`, a hyperedge keeps those members and its anchor alone. The anchor is the
-    /// member without a membership amount; the anti-join reads one range of the amounts' key.
+    /// With `homes`, a hyperedge keeps those members and the members without any membership
+    /// amount, and no hyperedge value. Without, it keeps every member and its values.
     fn hyperedges(
-        &mut self,
+        &self,
         names: &[String],
-        homes: Option<&[String]>,
+        homes: Option<&BTreeSet<&str>>,
     ) -> Reading<Vec<StoredHyperedge>> {
-        let mut edges: BTreeMap<String, StoredHyperedge> = BTreeMap::new();
-        let mut places: BTreeMap<(String, String), usize> = BTreeMap::new();
-        let (anchored, held) = if homes.is_some() {
-            (
-                format!(
-                    " AND (m.member = ANY($4::text[]) OR NOT (EXISTS (SELECT 1 FROM {field} AS f \
-                     WHERE f.campaign_id = m.campaign_id AND f.resolve_tick = m.resolve_tick \
-                     AND f.local_name = m.local_name AND f.member = m.member) \
-                     OR EXISTS (SELECT 1 FROM {money} AS c \
-                     WHERE c.campaign_id = m.campaign_id AND c.resolve_tick = m.resolve_tick \
-                     AND c.local_name = m.local_name AND c.member = m.member)))",
-                    field = relation(StoredTickRelation::GraphHyperedgeMemberF64),
-                    money = relation(StoredTickRelation::GraphHyperedgeMemberCurrency)
-                ),
-                " AND member = ANY($4::text[])",
-            )
-        } else {
-            (String::new(), "")
-        };
-        let sql = format!(
-            "SELECT m.local_name, m.member FROM {member} AS m \
-             WHERE m.campaign_id = $1::uuid AND m.resolve_tick = $2 \
-             AND m.local_name = ANY($3::text[]){anchored} ORDER BY m.local_name, m.\"position\"",
-            member = relation(StoredTickRelation::GraphHyperedgeMember)
-        );
-        let mut parameters: Vec<&(dyn ToSql + Sync)> = vec![&names];
-        if let Some(homes) = &homes {
-            parameters.push(homes);
-        }
-        for row in self.query(&sql, &parameters)? {
-            let (local_name, name) = (text(&row, 0)?, text(&row, 1)?);
-            let edge = edges
-                .entry(local_name.clone())
+        let mut edges: BTreeMap<&str, StoredHyperedge> = BTreeMap::new();
+        let mut places: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+        for name in names {
+            let Some(edge) = self.hyperedges.get(name.as_str()) else {
+                continue;
+            };
+            if edge.members.is_empty() {
+                continue;
+            }
+            let stored = edges
+                .entry(name.as_str())
                 .or_insert_with(|| StoredHyperedge {
-                    local_name: local_name.clone(),
+                    local_name: name.clone(),
                     values: BTreeMap::new(),
                     members: Vec::new(),
                 });
-            places.insert((local_name, name.clone()), edge.members.len());
-            edge.members.push(StoredMember {
-                name,
-                values: BTreeMap::new(),
-                money: BTreeMap::new(),
-            });
+            for member in edge.members {
+                places.insert((name.as_str(), member.as_str()), stored.members.len());
+                stored.members.push(StoredMember {
+                    name: member.clone(),
+                    values: BTreeMap::new(),
+                    money: BTreeMap::new(),
+                });
+            }
         }
-        let sql = format!(
-            "SELECT local_name, member, qname, value_bits FROM {field} \
-             WHERE campaign_id = $1::uuid AND resolve_tick = $2 \
-             AND local_name = ANY($3::text[]){held}",
-            field = relation(StoredTickRelation::GraphHyperedgeMemberF64)
-        );
-        for row in self.query(&sql, &parameters)? {
-            let key = (text(&row, 0)?, text(&row, 1)?);
-            let place = *places.get(&key).ok_or(REFUSED)?;
-            let edge = edges.get_mut(&key.0).ok_or(REFUSED)?;
-            edge.members[place]
-                .values
-                .insert(text(&row, 2)?, stored_bits(&row, 3)?);
+        let rows = self.graph.rows();
+        for (local_name, member, qname, bits) in rows.membership_f64() {
+            if let Some(edge) = edges.get_mut(local_name.as_str()) {
+                let place = *places
+                    .get(&(local_name.as_str(), member.as_str()))
+                    .ok_or(REFUSED)?;
+                edge.members[place].values.insert(qname.clone(), *bits);
+            }
         }
-        let sql = format!(
-            "SELECT local_name, member, qname, micro_units::text FROM {money} \
-             WHERE campaign_id = $1::uuid AND resolve_tick = $2 \
-             AND local_name = ANY($3::text[]){held}",
-            money = relation(StoredTickRelation::GraphHyperedgeMemberCurrency)
-        );
-        for row in self.query(&sql, &parameters)? {
-            let key = (text(&row, 0)?, text(&row, 1)?);
-            let place = *places.get(&key).ok_or(REFUSED)?;
-            let edge = edges.get_mut(&key.0).ok_or(REFUSED)?;
-            let micros = text(&row, 3)?.parse::<i128>().map_err(|_| REFUSED)?;
-            edge.members[place].money.insert(text(&row, 2)?, micros);
+        for (local_name, member, qname, micros) in rows.membership_currency() {
+            if let Some(edge) = edges.get_mut(local_name.as_str()) {
+                let place = *places
+                    .get(&(local_name.as_str(), member.as_str()))
+                    .ok_or(REFUSED)?;
+                edge.members[place].money.insert(qname.clone(), *micros);
+            }
         }
-        if homes.is_none() {
-            let sql = format!(
-                "SELECT local_name, qname, value_bits FROM {field} \
-                 WHERE campaign_id = $1::uuid AND resolve_tick = $2 \
-                 AND local_name = ANY($3::text[])",
-                field = relation(StoredTickRelation::GraphHyperedgeF64)
-            );
-            for row in self.query(&sql, &[&names])? {
-                edges
-                    .get_mut(&text(&row, 0)?)
-                    .ok_or(REFUSED)?
-                    .values
-                    .insert(text(&row, 1)?, stored_bits(&row, 2)?);
+        if let Some(homes) = homes {
+            for edge in edges.values_mut() {
+                edge.members.retain(|member| {
+                    homes.contains(member.name.as_str())
+                        || (member.values.is_empty() && member.money.is_empty())
+                });
+                for member in &mut edge.members {
+                    if !homes.contains(member.name.as_str()) {
+                        member.values.clear();
+                        member.money.clear();
+                    }
+                }
+            }
+        } else {
+            for (local_name, qname, bits) in rows.hyperedge_f64() {
+                if let Some(edge) = edges.get_mut(local_name.as_str()) {
+                    edge.values.insert(qname.clone(), *bits);
+                }
             }
         }
         Ok(edges.into_values().collect())
     }
 
     /// The rows of one county: its six classes, then the relations its households stand in.
-    fn county(&mut self, county: CountyGeoid) -> Reading<StoredClassGraph> {
+    fn county(&self, county: CountyGeoid) -> Reading<StoredClassGraph> {
         let names: Vec<String> = ClassRelation::ALL
             .iter()
             .map(|relation| format!("class-{}-{}", county.as_str(), relation.tag()))
             .collect();
         let found = self.typed(&names, CLASS)?;
         if found.is_empty() {
-            return if self.has_classes()? {
+            return if self.has_classes() {
                 Ok(StoredClassGraph::default())
             } else {
                 Err(ObserverEconomyError::ClassHypergraphNotCaptured)
             };
         }
         let classes = self.hyperedges(&found, None)?;
-        let homes: Vec<String> = classes
+        let homes: BTreeSet<&str> = classes
             .iter()
-            .flat_map(|edge| edge.members.iter().map(|member| member.name.clone()))
-            .collect::<BTreeSet<_>>()
-            .into_iter()
+            .flat_map(|edge| edge.members.iter().map(|member| member.name.as_str()))
             .collect();
-        let workforces = self.holding("workforce", WORKFORCE, &homes)?;
-        let owners = self.holding("owners", OWNERS, &homes)?;
+        let workforces = self.holding("workforce", WORKFORCE, &homes);
+        let owners = self.holding("owners", OWNERS, &homes);
+        let workforces = self.hyperedges(&workforces, Some(&homes))?;
+        let owners = self.hyperedges(&owners, Some(&homes))?;
         Ok(StoredClassGraph {
             classes,
-            workforces: self.hyperedges(&workforces, Some(&homes))?,
-            owners: self.hyperedges(&owners, Some(&homes))?,
+            workforces,
+            owners,
         })
     }
+}
+
+/// One county's stored rows from a period's whole stable graph.
+///
+/// # Errors
+/// `ClassHypergraphNotCaptured` when the graph holds no `CLASS` hyperedge, and
+/// `InvalidProjection` when a county's class hyperedge has another type or a membership amount
+/// names no member.
+pub(crate) fn county_rows(
+    graph: &StableGraphState,
+    county: CountyGeoid,
+) -> Result<StoredClassGraph, ObserverEconomyError> {
+    KeptGraph::new(graph).county(county)
+}
+
+/// The whole stable graph of a period that keeps its keyframe: the tail and the period before
+/// it. The keyframe is authenticated against the stable graph section the period's checkpoint
+/// names and against the period's nine component digests.
+fn kept_graph(
+    transaction: &mut Transaction<'_>,
+    campaign: CampaignId,
+    period: i64,
+    scope: &str,
+) -> Reading<StableGraphState> {
+    let observer = StoredTickReadSource::FullObserver;
+    let keyframe = transaction
+        .query_opt(
+            &format!(
+                "SELECT codec, decoded_length, decoded_sha256, frame FROM {keyframe} \
+                 WHERE campaign_id = $1::uuid AND resolve_tick = $2",
+                keyframe = observer.relation(StoredTickRelation::GraphKeyframe)
+            ),
+            &[campaign.as_uuid(), &period],
+        )
+        .map_err(|_| ObserverEconomyError::Database)?
+        .ok_or(ObserverEconomyError::ClassHypergraphPeriodNotKept)?;
+    let section = transaction
+        .query_one(
+            &format!(
+                "SELECT decoded_length, decoded_sha256 FROM {section} \
+                 WHERE campaign_id = $1::uuid AND resolve_tick = $2 \
+                 AND section_tag = 1 AND ordinal = 0 AND source_tag = 1",
+                section = observer.relation(StoredTickRelation::CheckpointSection)
+            ),
+            &[campaign.as_uuid(), &period],
+        )
+        .map_err(|_| ObserverEconomyError::Database)?;
+    let digests = transaction
+        .query(
+            &format!(
+                "SELECT component_tag, row_count, body_bytes, component_sha256 FROM {digest} \
+                 WHERE campaign_id = $1::uuid AND resolve_tick = $2 ORDER BY component_tag",
+                digest = observer.relation(StoredTickRelation::GraphComponentDigest)
+            ),
+            &[campaign.as_uuid(), &period],
+        )
+        .map_err(|_| ObserverEconomyError::Database)?;
+    let digests = stored_tick::decode_graph_component_digests(&digests).map_err(|_| REFUSED)?;
+    let reference = GraphSectionReference {
+        decoded_length: usize::try_from(section.try_get::<_, i64>(0).map_err(|_| REFUSED)?)
+            .map_err(|_| REFUSED)?,
+        sha256: digest32(&section, 1)?,
+    };
+    StoredKeyframe {
+        codec: keyframe.try_get(0).map_err(|_| REFUSED)?,
+        decoded_length: keyframe.try_get(1).map_err(|_| REFUSED)?,
+        decoded_sha256: digest32(&keyframe, 2)?,
+        frame: keyframe.try_get(3).map_err(|_| REFUSED)?,
+    }
+    .admit(scope, reference, &digests)
+    .map_err(|_| REFUSED)
+}
+
+fn digest32(row: &Row, column: usize) -> Reading<[u8; 32]> {
+    row.try_get::<_, Vec<u8>>(column)
+        .ok()
+        .and_then(|bytes| bytes.try_into().ok())
+        .ok_or(REFUSED)
 }
 
 /// The function and placement of every workplace the opening admits, by graph local name.
@@ -902,8 +946,9 @@ impl ObserverEconomyReader {
     /// # Errors
     /// Refuses restricted credentials and the founding boundary (`TickAbsent`), a frame that
     /// is no longer the committed one (`SourceChanged`), a campaign without the class
-    /// hypergraph (`ClassHypergraphNotCaptured`), and stored amounts that are not exact
-    /// integers (`InvalidProjection`).
+    /// hypergraph (`ClassHypergraphNotCaptured`), a period older than the two the campaign
+    /// keeps whole (`ClassHypergraphPeriodNotKept`), and stored amounts that are not exact
+    /// integers or a kept graph that fails its digests (`InvalidProjection`).
     pub fn county_class_graph_for_frame(
         &self,
         campaign: CampaignId,
@@ -935,12 +980,10 @@ impl ObserverEconomyReader {
             {
                 return Err(ObserverEconomyError::SourceChanged);
             }
-            let stored = StoredPeriod {
-                transaction,
-                campaign,
-                tick: period,
-            }
-            .county(county)?;
+            let scope = expected.foundation_graph().scenario_scope();
+            let graph = kept_graph(transaction, campaign, period, scope)?;
+            let stored = county_rows(&graph, county)?;
+            drop(graph);
             let view = expected.view();
             let mut graph = aggregate(county, &stored, &admitted_workplaces(&view, county))?;
             // A foundation without a roster of companies names none: the owners keep the
@@ -953,7 +996,6 @@ impl ObserverEconomyReader {
                 .and_then(|catalog| catalog.national_companies())
                 .into_iter()
                 .flat_map(|roster| roster.companies.iter().map(|company| company.key));
-            let scope = expected.foundation_graph().scenario_scope();
             label_owners(&mut graph, &company_labels(scope, roster));
             Ok((graph, Some(hash)))
         })

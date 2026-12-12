@@ -8,7 +8,8 @@ pub(crate) use source::{StoredTickReadSource, StoredTickRelation};
 mod rows;
 
 pub(crate) use rows::{
-    decode_bsl_value, decode_stable_key, CapturedArchiveReceiptRows, CapturedCheckpointRows,
-    CapturedChoiceReceiptRows, CapturedEventRows, CapturedGraphState, CapturedMaterialRows,
-    CheckpointSectionSources, CheckpointSections, StoredEvent,
+    decode_bsl_value, decode_graph_component_digests, decode_stable_key,
+    CapturedArchiveReceiptRows, CapturedCheckpointRows, CapturedChoiceReceiptRows,
+    CapturedEventRows, CapturedGraphState, CapturedMaterialRows, CheckpointSectionSources,
+    CheckpointSections, StoredEvent,
 };

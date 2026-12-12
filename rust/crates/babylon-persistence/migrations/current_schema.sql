@@ -483,83 +483,6 @@ CREATE TABLE babylon_state.checkpoint_section_v1 (
     CONSTRAINT checkpoint_section_v1_section_tag_check CHECK (((section_tag >= 1) AND (section_tag <= 9)))
 );
 
-CREATE TABLE babylon_state.graph_edge_f64_v1 (
-    campaign_id uuid NOT NULL,
-    resolve_tick bigint NOT NULL,
-    edge_type text NOT NULL COLLATE pg_catalog."C",
-    source_local_name text NOT NULL COLLATE pg_catalog."C",
-    target_local_name text NOT NULL COLLATE pg_catalog."C",
-    qname text NOT NULL COLLATE pg_catalog."C",
-    value_bits bigint NOT NULL,
-    CONSTRAINT graph_edge_f64_v1_resolve_tick_check CHECK ((resolve_tick >= 1))
-);
-
-CREATE TABLE babylon_state.graph_edge_v1 (
-    campaign_id uuid NOT NULL,
-    resolve_tick bigint NOT NULL,
-    edge_type text NOT NULL COLLATE pg_catalog."C",
-    source_local_name text NOT NULL COLLATE pg_catalog."C",
-    target_local_name text NOT NULL COLLATE pg_catalog."C",
-    strength_bits bigint NOT NULL,
-    CONSTRAINT graph_edge_v1_resolve_tick_check CHECK ((resolve_tick >= 1))
-);
-
-CREATE TABLE babylon_state.graph_hyperedge_f64_v1 (
-    campaign_id uuid NOT NULL,
-    resolve_tick bigint NOT NULL,
-    local_name text NOT NULL COLLATE pg_catalog."C",
-    qname text NOT NULL COLLATE pg_catalog."C",
-    value_bits bigint NOT NULL,
-    CONSTRAINT graph_hyperedge_f64_v1_resolve_tick_check CHECK ((resolve_tick >= 1))
-);
-
-CREATE TABLE babylon_state.graph_hyperedge_member_currency_v1 (
-    campaign_id uuid NOT NULL,
-    resolve_tick bigint NOT NULL,
-    local_name text NOT NULL COLLATE pg_catalog."C",
-    member text NOT NULL COLLATE pg_catalog."C",
-    qname text NOT NULL COLLATE pg_catalog."C",
-    micro_units numeric(39,0) NOT NULL,
-    CONSTRAINT graph_hyperedge_member_currency_v1_resolve_tick_check CHECK ((resolve_tick >= 1))
-);
-
-CREATE TABLE babylon_state.graph_hyperedge_member_f64_v1 (
-    campaign_id uuid NOT NULL,
-    resolve_tick bigint NOT NULL,
-    local_name text NOT NULL COLLATE pg_catalog."C",
-    member text NOT NULL COLLATE pg_catalog."C",
-    qname text NOT NULL COLLATE pg_catalog."C",
-    value_bits bigint NOT NULL,
-    CONSTRAINT graph_hyperedge_member_f64_v1_resolve_tick_check CHECK ((resolve_tick >= 1))
-);
-
-CREATE TABLE babylon_state.graph_hyperedge_member_v1 (
-    campaign_id uuid NOT NULL,
-    resolve_tick bigint NOT NULL,
-    local_name text NOT NULL COLLATE pg_catalog."C",
-    "position" integer NOT NULL,
-    member text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT graph_hyperedge_member_v1_position_check CHECK (("position" >= 0)),
-    CONSTRAINT graph_hyperedge_member_v1_resolve_tick_check CHECK ((resolve_tick >= 1))
-);
-
-CREATE TABLE babylon_state.graph_hyperedge_v1 (
-    campaign_id uuid NOT NULL,
-    resolve_tick bigint NOT NULL,
-    local_name text NOT NULL COLLATE pg_catalog."C",
-    hyperedge_type text NOT NULL COLLATE pg_catalog."C",
-    CONSTRAINT graph_hyperedge_v1_resolve_tick_check CHECK ((resolve_tick >= 1))
-);
-
-CREATE TABLE babylon_state.graph_node_currency_v1 (
-    campaign_id uuid NOT NULL,
-    resolve_tick bigint NOT NULL,
-    local_name text NOT NULL COLLATE pg_catalog."C",
-    qname text NOT NULL COLLATE pg_catalog."C",
-    micro_units numeric(39,0) NOT NULL,
-    CONSTRAINT graph_node_currency_v1_resolve_tick_check CHECK ((resolve_tick >= 1))
-);
-
 CREATE TABLE babylon_state.hex_state_delta_v1 (
     campaign_id uuid NOT NULL,
     resolve_tick bigint NOT NULL,
@@ -755,7 +678,7 @@ CREATE TABLE babylon_state.tick_commit (
     envelope_digest bytea NOT NULL,
     CONSTRAINT tick_commit_content_hash_length CHECK ((octet_length(tick_content_hash) = 32)),
     CONSTRAINT tick_commit_envelope_digest_length CHECK ((octet_length(envelope_digest) = 32)),
-    CONSTRAINT tick_commit_envelope_layout_v3 CHECK ((envelope_layout_version = 3)),
+    CONSTRAINT tick_commit_envelope_layout_v4 CHECK ((envelope_layout_version = 4)),
     CONSTRAINT tick_commit_resolve_tick_sql_range CHECK ((resolve_tick >= 1))
 );
 
@@ -852,33 +775,6 @@ ALTER TABLE ONLY babylon_state.checkpoint_manifest
 
 ALTER TABLE ONLY babylon_state.checkpoint_section_v1
     ADD CONSTRAINT checkpoint_section_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, section_tag, ordinal);
-
-ALTER TABLE ONLY babylon_state.graph_edge_f64_v1
-    ADD CONSTRAINT graph_edge_f64_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, edge_type, source_local_name, target_local_name, qname);
-
-ALTER TABLE ONLY babylon_state.graph_edge_v1
-    ADD CONSTRAINT graph_edge_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, edge_type, source_local_name, target_local_name);
-
-ALTER TABLE ONLY babylon_state.graph_hyperedge_f64_v1
-    ADD CONSTRAINT graph_hyperedge_f64_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, local_name, qname);
-
-ALTER TABLE ONLY babylon_state.graph_hyperedge_member_currency_v1
-    ADD CONSTRAINT graph_hyperedge_member_currency_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, local_name, member, qname);
-
-ALTER TABLE ONLY babylon_state.graph_hyperedge_member_f64_v1
-    ADD CONSTRAINT graph_hyperedge_member_f64_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, local_name, member, qname);
-
-ALTER TABLE ONLY babylon_state.graph_hyperedge_member_v1
-    ADD CONSTRAINT graph_hyperedge_member_v1_campaign_id_resolve_tick_local_na_key UNIQUE (campaign_id, resolve_tick, local_name, member);
-
-ALTER TABLE ONLY babylon_state.graph_hyperedge_member_v1
-    ADD CONSTRAINT graph_hyperedge_member_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, local_name, "position");
-
-ALTER TABLE ONLY babylon_state.graph_hyperedge_v1
-    ADD CONSTRAINT graph_hyperedge_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, local_name);
-
-ALTER TABLE ONLY babylon_state.graph_node_currency_v1
-    ADD CONSTRAINT graph_node_currency_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, local_name, qname);
 
 ALTER TABLE ONLY babylon_state.hex_state_delta_v1
     ADD CONSTRAINT hex_state_delta_v1_pkey PRIMARY KEY (campaign_id, resolve_tick, cell_id);
@@ -1024,15 +920,6 @@ ALTER TABLE ONLY babylon_state.campaign_foundation
 ALTER TABLE ONLY babylon_state.campaign
     ADD CONSTRAINT campaign_local_h3_reference_fkey FOREIGN KEY (local_h3_ref_digest) REFERENCES babylon_ref.h3_reference_cohort(ref_digest) DEFERRABLE INITIALLY DEFERRED;
 
-ALTER TABLE ONLY babylon_state.graph_hyperedge_member_currency_v1
-    ADD CONSTRAINT graph_hyperedge_member_currency_v1_member_fkey FOREIGN KEY (campaign_id, resolve_tick, local_name, member) REFERENCES babylon_state.graph_hyperedge_member_v1(campaign_id, resolve_tick, local_name, member) ON DELETE CASCADE;
-
-ALTER TABLE ONLY babylon_state.graph_hyperedge_member_f64_v1
-    ADD CONSTRAINT graph_hyperedge_member_f64_v1_member_fkey FOREIGN KEY (campaign_id, resolve_tick, local_name, member) REFERENCES babylon_state.graph_hyperedge_member_v1(campaign_id, resolve_tick, local_name, member) ON DELETE CASCADE;
-
-ALTER TABLE ONLY babylon_state.graph_hyperedge_member_v1
-    ADD CONSTRAINT graph_hyperedge_member_v1_campaign_id_resolve_tick_local_n_fkey FOREIGN KEY (campaign_id, resolve_tick, local_name) REFERENCES babylon_state.graph_hyperedge_v1(campaign_id, resolve_tick, local_name) ON DELETE CASCADE;
-
 ALTER TABLE ONLY babylon_state.organization_state_field_v1
     ADD CONSTRAINT organization_state_field_v1_campaign_id_resolve_tick_organ_fkey FOREIGN KEY (campaign_id, resolve_tick, organization_id) REFERENCES babylon_state.organization_state_v1(campaign_id, resolve_tick, organization_id) ON DELETE CASCADE;
 
@@ -1114,7 +1001,7 @@ CREATE TABLE babylon_state.material_tick_v3 (
 CREATE FUNCTION babylon_state.require_material_tick_v3() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 BEGIN
-    IF NEW.envelope_layout_version <> 3 THEN
+    IF NEW.envelope_layout_version <> 4 THEN
         RAISE EXCEPTION 'material campaign version mismatch';
     END IF;
     IF NOT EXISTS (SELECT 1 FROM babylon_state.material_tick_v3 t WHERE t.campaign_id = NEW.campaign_id AND t.resolve_tick = NEW.resolve_tick) THEN
@@ -1454,6 +1341,59 @@ BEGIN
  RETURN NEW;
 END $$;
 CREATE CONSTRAINT TRIGGER graph_node_marker_complete_v1 AFTER INSERT ON babylon_state.tick_commit DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION babylon_state.graph_node_marker_complete_v1();
+-- committed_material_tick_v4: every period keeps the nine component digests of its stable
+-- graph (row count, body bytes and SHA-256 of the v1 graph rows of each kind); only the tail
+-- and the period before it keep the whole graph, as one zstd keyframe of its canonical bytes.
+-- Committing period T deletes the keyframes older than T-1 in the marker's transaction.
+CREATE TABLE babylon_state.graph_component_digest_v1 (
+    campaign_id uuid NOT NULL,
+    resolve_tick bigint NOT NULL CHECK (resolve_tick >= 1),
+    component_tag smallint NOT NULL CHECK (component_tag BETWEEN 1 AND 9),
+    row_count bigint NOT NULL CHECK (row_count >= 0),
+    body_bytes bigint NOT NULL CHECK (body_bytes >= 0),
+    component_sha256 bytea NOT NULL CHECK (octet_length(component_sha256) = 32),
+    PRIMARY KEY (campaign_id, resolve_tick, component_tag),
+    FOREIGN KEY (campaign_id, resolve_tick) REFERENCES babylon_state.tick_commit(campaign_id, resolve_tick) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE TABLE babylon_state.graph_keyframe_v1 (
+    campaign_id uuid NOT NULL,
+    resolve_tick bigint NOT NULL CHECK (resolve_tick >= 1),
+    codec smallint NOT NULL CHECK (codec = 1),
+    decoded_length bigint NOT NULL CHECK (decoded_length BETWEEN 0 AND 134217728),
+    decoded_sha256 bytea NOT NULL CHECK (octet_length(decoded_sha256) = 32),
+    frame bytea NOT NULL CHECK (octet_length(frame) BETWEEN 1 AND 135266304),
+    PRIMARY KEY (campaign_id, resolve_tick),
+    FOREIGN KEY (campaign_id, resolve_tick) REFERENCES babylon_state.tick_commit(campaign_id, resolve_tick) DEFERRABLE INITIALLY DEFERRED
+);
+-- The frame is already compressed: store it out of line without a second compression.
+ALTER TABLE babylon_state.graph_keyframe_v1 ALTER COLUMN frame SET STORAGE EXTERNAL;
+REVOKE ALL ON babylon_state.graph_component_digest_v1, babylon_state.graph_keyframe_v1 FROM PUBLIC;
+CREATE TRIGGER graph_component_digest_insert_guard_v1 AFTER INSERT ON babylon_state.graph_component_digest_v1 REFERENCING NEW TABLE AS graph_new_rows FOR EACH STATEMENT EXECUTE FUNCTION babylon_state.graph_chunk_insert_guard_v1();
+CREATE TRIGGER graph_keyframe_insert_guard_v1 AFTER INSERT ON babylon_state.graph_keyframe_v1 REFERENCING NEW TABLE AS graph_new_rows FOR EACH STATEMENT EXECUTE FUNCTION babylon_state.graph_chunk_insert_guard_v1();
+CREATE TRIGGER graph_component_digest_immutable_v1 BEFORE UPDATE OR DELETE ON babylon_state.graph_component_digest_v1 FOR EACH STATEMENT EXECUTE FUNCTION babylon_state.graph_lookup_immutable_v1();
+CREATE TRIGGER graph_keyframe_immutable_v1 BEFORE UPDATE ON babylon_state.graph_keyframe_v1 FOR EACH STATEMENT EXECUTE FUNCTION babylon_state.graph_lookup_immutable_v1();
+-- A keyframe may be deleted only once a later period is committed: the committed tail, and
+-- any period not yet committed, keep theirs.
+CREATE FUNCTION babylon_state.graph_keyframe_delete_guard_v1() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$
+BEGIN
+ IF OLD.resolve_tick >= coalesce((SELECT max(resolve_tick) FROM babylon_state.tick_commit WHERE campaign_id=OLD.campaign_id),0) THEN
+  RAISE EXCEPTION USING ERRCODE='P0001',MESSAGE='graph_keyframe_tail_delete';
+ END IF;
+ RETURN OLD;
+END $$;
+CREATE TRIGGER graph_keyframe_delete_guard_v1 BEFORE DELETE ON babylon_state.graph_keyframe_v1 FOR EACH ROW EXECUTE FUNCTION babylon_state.graph_keyframe_delete_guard_v1();
+CREATE FUNCTION babylon_state.graph_component_marker_complete_v1() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$
+BEGIN
+ IF (SELECT count(*) FROM babylon_state.graph_component_digest_v1 WHERE campaign_id=NEW.campaign_id AND resolve_tick=NEW.resolve_tick)<>9 THEN
+  RAISE EXCEPTION USING ERRCODE='P0001',MESSAGE='graph_component_digest_missing';
+ END IF;
+ IF NOT EXISTS(SELECT 1 FROM babylon_state.graph_keyframe_v1 WHERE campaign_id=NEW.campaign_id AND resolve_tick=NEW.resolve_tick) THEN
+  RAISE EXCEPTION USING ERRCODE='P0001',MESSAGE='graph_keyframe_missing';
+ END IF;
+ RETURN NULL;
+END $$;
+CREATE CONSTRAINT TRIGGER graph_component_marker_complete_v1 AFTER INSERT ON babylon_state.tick_commit DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION babylon_state.graph_component_marker_complete_v1();
+REVOKE ALL ON FUNCTION babylon_state.graph_keyframe_delete_guard_v1(),babylon_state.graph_component_marker_complete_v1() FROM PUBLIC;
 CREATE FUNCTION babylon_state.graph_lookup_insert_guard_v1() RETURNS trigger LANGUAGE plpgsql SET search_path TO 'pg_catalog' AS $$
 DECLARE a RECORD;
 BEGIN

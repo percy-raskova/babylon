@@ -55,10 +55,12 @@ fn stored_sizes(target: &DisposableTarget, tick: u64) -> (i32, i32, i32) {
             ],
         )
         .expect("the period's row is stored once");
-    assert_eq!(
-        row.get::<_, &[u8]>(3),
-        b"BabylonReceiptStorageV6\0",
-        "the stored receipts are of format 23"
+    // Format 23 carries the opening's records; format 24 adds what the period's orders did
+    // (a3e38b75d), and a period with organizer orders is stored in it.
+    let header = row.get::<_, &[u8]>(3);
+    assert!(
+        header == b"BabylonReceiptStorageV6\0" || header == b"BabylonReceiptStorageV7\0",
+        "the stored receipts are of format 23 or 24: {header:?}"
     );
     (row.get(0), row.get(1), row.get(2))
 }

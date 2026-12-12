@@ -25,20 +25,15 @@ const LOOKUPS: &[&str] = &[
 const VECTORS: &str = "babylon_state.graph_node_vector_v1";
 const FIELDS: &str = "babylon_state.territory_definition_field_v1";
 // Insert components in their original parent-before-child order. The marker is always last.
+// A current period also stores its graph component digests and keyframe, which no
+// predecessor holds; `capture` therefore refuses a campaign with committed periods, and
+// only the founding crosses today.
 const PERIODS: &[&str] = &[
     "babylon_state.checkpoint_manifest",
     "babylon_state.checkpoint_section_v1",
-    "babylon_state.graph_edge_v1",
-    "babylon_state.graph_edge_f64_v1",
-    "babylon_state.graph_hyperedge_v1",
-    "babylon_state.graph_hyperedge_member_v1",
-    "babylon_state.graph_hyperedge_f64_v1",
-    "babylon_state.graph_hyperedge_member_f64_v1",
-    "babylon_state.graph_hyperedge_member_currency_v1",
     "babylon_state.graph_node_manifest_v1",
     "babylon_state.graph_node_chunk_v1",
     "babylon_state.graph_node_f64_chunk_v1",
-    "babylon_state.graph_node_currency_v1",
     "babylon_state.hex_state_delta_v1",
     "babylon_state.organization_state_v1",
     "babylon_state.organization_state_field_v1",

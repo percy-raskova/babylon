@@ -21,6 +21,7 @@ mod events;
 mod evidence;
 mod hearing;
 mod meeting;
+mod membership;
 pub(crate) mod navigation;
 
 mod partner_copy;

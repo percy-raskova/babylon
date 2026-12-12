@@ -52,6 +52,19 @@ pub(super) fn control_visible(
         .then(|| !open.is_reading() && has_entry(client, session))
 }
 
+/// A count of households our slices hold.
+fn households_held(count: u128) -> String {
+    format!(
+        "{} {}",
+        human_numbers::grouped(count),
+        if count == 1 {
+            "household"
+        } else {
+            "households"
+        }
+    )
+}
+
 pub(super) fn households(count: u32) -> String {
     format!(
         "{} member {}",
@@ -212,6 +225,18 @@ fn append_closed(text: &mut String, closed: Option<OrganizerStrikeFundClosed>) {
     }
 }
 
+/// Who our members are, by households where the roster holds slices of a workplace's groups.
+fn append_members(text: &mut String, view: &OrganizerView) {
+    match &view.meeting {
+        Some(notice) => {
+            let _ = writeln!(text, "Our members · {}", super::membership::members(notice));
+        }
+        None => text.push_str(
+            "Our members · not known. This campaign keeps no organization book, so the view carries no member count.\n",
+        ),
+    }
+}
+
 fn append_lost_pay(text: &mut String, view: &OrganizerView, notice: OrganizerStrikeNotice) {
     match (notice.pay, lost_pay(notice)) {
         (Some(pay), Some(lost)) => {
@@ -222,6 +247,17 @@ fn append_lost_pay(text: &mut String, view: &OrganizerView, notice: OrganizerStr
                 human_numbers::currency(i128::from(pay.rate_micros_per_hour)),
                 human_numbers::grouped(u128::from(pay.member_hours))
             );
+            let sliced = view
+                .meeting
+                .as_ref()
+                .map_or(0, super::membership::slice_households);
+            if sliced > 0 {
+                let _ = writeln!(
+                    text,
+                    "Our slices' lost pay · not known. The world discloses the hours of the groups we hold whole, not the {} we hold in slices.",
+                    households_held(sliced)
+                );
+            }
         }
         _ => {
             let _ = writeln!(
@@ -287,6 +323,7 @@ pub(super) fn reading(client: &OrganizerClient, session: &ObserverSession) -> St
         view.workplace_label, view.period
     );
     append_account(&mut text, flows);
+    append_members(&mut text, view);
     append_dues(&mut text, notice);
     append_strike_pay(&mut text, flows);
     append_closed(

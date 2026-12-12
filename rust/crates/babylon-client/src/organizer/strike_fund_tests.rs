@@ -8,8 +8,8 @@ use babylon_persistence::runtime_session::{
     OrganizerChoice, OrganizerStrikeNotice, OrganizerStrikePay,
 };
 use babylon_practice_contract::{
-    OrganizerAgitationNotice, OrganizerStrikeFund, OrganizerStrikeFundClosed,
-    OrganizerStrikeFundFlows,
+    OrganizationMemberId, OrganizerAgitationNotice, OrganizerMeetingNotice, OrganizerSliceNotice,
+    OrganizerStrikeFund, OrganizerStrikeFundClosed, OrganizerStrikeFundFlows,
 };
 use bevy::prelude::*;
 
@@ -152,6 +152,64 @@ fn the_board_opens_the_strike_fund_with_its_question_and_every_figure() {
             "Members' lost pay · $16,095.98 a period if every one of our households stops ($25.149973 an hour × 640 hours)",
             "The fund lasts · 2 full periods if every one of our households stops and no dues or collections come in",
         ],
+    );
+}
+
+/// The fixture with `strike` and a meeting notice whose roster holds the organizer's group whole
+/// and two slices of a workplace's groups, of 3 and 34 households.
+fn fixture_with_slices(strike: Option<OrganizerStrikeNotice>) -> App {
+    let (mut app, _) = tests::admitted_scene_fixture();
+    let slice = |byte: u8, households| OrganizerSliceNotice {
+        member: OrganizationMemberId::from_bytes([byte; 32]),
+        household: [0xa1; 32],
+        site_id: [21; 32],
+        unit_id: [22; 32],
+        households,
+        joined_period: 2,
+    };
+    {
+        let mut client = app.world_mut().resource_mut::<OrganizerClient>();
+        let view = client.view.as_mut().expect("fixture status");
+        view.strike = strike;
+        view.meeting = Some(OrganizerMeetingNotice {
+            items: Vec::new(),
+            struggle_hours_per_item: 2,
+            hours_available: 16,
+            slides: Vec::new(),
+            split_threshold: 3,
+            member_count: 3,
+            detentions: Vec::new(),
+            cold: Vec::new(),
+            slices: vec![slice(1, 3), slice(2, 34)],
+        });
+    }
+    app.update();
+    app.update();
+    app
+}
+
+#[test]
+fn the_fund_counts_our_members_by_the_households_our_slices_hold() {
+    let app = fixture_with_slices(Some(notice(
+        Some(PAY),
+        Some(OrganizerStrikeFund {
+            dues_share_bps: Some(200),
+            flows: Some(flows(40_000_000_000)),
+            closed: None,
+        }),
+    )));
+    assert_lines(
+        &reading(&app),
+        &[
+            "Our members · 3 on the roster: 1 household group taken whole, and 37 households in 2 slices of the workplace's groups, one worker each",
+            "Members' lost pay · $16,095.98 a period if every one of our households stops ($25.149973 an hour × 640 hours)",
+            "Our slices' lost pay · not known. The world discloses the hours of the groups we hold whole, not the 37 households we hold in slices.",
+        ],
+    );
+    let app = fixture(Some(notice(Some(PAY), None)));
+    assert_lines(
+        &reading(&app),
+        &["Our members · not known. This campaign keeps no organization book, so the view carries no member count."],
     );
 }
 

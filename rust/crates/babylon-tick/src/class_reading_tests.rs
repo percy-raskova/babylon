@@ -1,17 +1,19 @@
-//! The class reading on a small authored hypergraph: one workplace, one company, three
-//! households of one place, and the six class relations of that place.
+//! The class reading on a small authored hypergraph: two workplaces, one company, three
+//! households of one place, and the six class relations of that place. The second workplace
+//! employs only home-a, and only where a test says so.
 #![allow(
     clippy::float_cmp,
     reason = "these comparisons pin exact integer amounts carried in f64 slots"
 )]
 
 use super::{ClassReadingEffects, ClassReadingError, ClassReceipts, CLASS_READING_ID};
-use crate::class_wage_hours::{HouseholdWageHours, WageHours};
+use crate::class_wage_hours::{HouseholdWageHours, HouseholdWindows, WageHours};
 use crate::company_graph;
 use crate::material_staffing::{
     HouseholdNodeBinding, StaffingComposition, StaffingEffectContext, StaffingMemberNodeBinding,
     StaffingNodeBinding,
 };
+use crate::material_world::WageSlice;
 use babylon_bsl::scenario;
 use babylon_bsl::typecheck::TypeEnv;
 use babylon_bsl::types::EnumRegistry;
@@ -74,6 +76,16 @@ fn site() -> SiteId {
     SiteId::from_bytes([1; 32])
 }
 
+/// The second workplace, where only home-a has a member.
+fn second_site() -> SiteId {
+    SiteId::from_bytes([2; 32])
+}
+
+/// home-a's member at the second workplace.
+fn second_member_id() -> StaffingMemberId {
+    StaffingMemberId::from_bytes([30; 32])
+}
+
 fn declarations() -> String {
     "(defvocabulary NodeType (BUSINESS HOUSEHOLD COMPANY SOCIAL_CLASS))
      (defvocabulary HyperedgeType (WORKFORCE OWNERS CLASS))
@@ -101,6 +113,9 @@ fn class_layer() -> String {
            (member NodeType/HOUSEHOLD home-a (workforce/employed 0) (workforce/reserve 0)
              (workforce/hours 0) (workforce/wages 0$))
            (member NodeType/HOUSEHOLD home-b (workforce/employed 0) (workforce/reserve 0)
+             (workforce/hours 0) (workforce/wages 0$))))
+         (hyperedge mill-workforce HyperedgeType/WORKFORCE (members mill
+           (member NodeType/HOUSEHOLD home-a (workforce/employed 0) (workforce/reserve 0)
              (workforce/hours 0) (workforce/wages 0$))))
          (hyperedge firm-owners HyperedgeType/OWNERS (members {company}
            (member NodeType/HOUSEHOLD home-a (owners/distributions 0$))))",
@@ -156,7 +171,8 @@ impl Fixture {
     fn new(layer: Layer) -> Self {
         let source = format!(
             "(scenario {SCOPE} {declarations}
-               (node plant NodeType/BUSINESS) (node {company} NodeType/COMPANY)
+               (node plant NodeType/BUSINESS) (node mill NodeType/BUSINESS)
+               (node {company} NodeType/COMPANY)
                (node home-a NodeType/HOUSEHOLD) (node home-b NodeType/HOUSEHOLD)
                (node home-c NodeType/HOUSEHOLD) (node {ABROAD} NodeType/HOUSEHOLD) {layer})",
             declarations = declarations(),
@@ -314,12 +330,36 @@ fn composition() -> StaffingComposition {
             .expect("the fixture cell is admitted")
         })
         .collect();
-    StaffingComposition::try_new(vec![StaffingNodeBinding::try_new(
-        node_key("plant"),
-        pool,
-        members,
+    let mill = StaffingPoolBinding::try_new(
+        StaffingPoolId::from_bytes([2; 32]),
+        second_site(),
+        UnitId::from_bytes([9; 32]),
+        4,
+        StaffingPolicy::one_period(160).expect("the fixture policy is admitted"),
+        vec![StaffingWorkSource::Production(ProcessId::from_bytes(
+            [3; 32],
+        ))],
     )
-    .expect("the fixture workplace is admitted")])
+    .expect("the fixture pool is admitted");
+    let mill_member = StaffingMemberNodeBinding::try_new(
+        node_key("home-a-mill-cell"),
+        StaffingMemberBinding::try_new(
+            second_member_id(),
+            principal("home-a"),
+            "county:26163"
+                .parse::<EconomicLocation>()
+                .expect("the fixture county parses"),
+            4,
+        )
+        .expect("the fixture member is admitted"),
+    )
+    .expect("the fixture cell is admitted");
+    StaffingComposition::try_new(vec![
+        StaffingNodeBinding::try_new(node_key("plant"), pool, members)
+            .expect("the fixture workplace is admitted"),
+        StaffingNodeBinding::try_new(node_key("mill"), mill, vec![mill_member])
+            .expect("the fixture workplace is admitted"),
+    ])
     .expect("the fixture composition is admitted")
     .with_households(
         HOMES
@@ -383,6 +423,8 @@ struct Period {
     lifecycle: Vec<HouseholdLifecycleReceipt>,
     /// The hours each home's wages brought back; none unless a test sets them.
     wage_hours: HouseholdWageHours,
+    /// Each home's window totals; none unless a test sets them.
+    windows: HouseholdWindows,
 }
 
 impl Period {
@@ -407,6 +449,7 @@ impl Period {
                 .map(|(home, (households, adults))| lifecycle(period, home, households, adults))
                 .collect(),
             wage_hours: HouseholdWageHours::new(),
+            windows: HouseholdWindows::new(),
         };
         for (home, employed, reserve, hours, wages) in cells {
             result.staffing.push(StaffingMemberReceipt {
@@ -531,6 +574,7 @@ impl Period {
             adjustments: &self.adjustments,
             household_lifecycle: &self.lifecycle,
             wage_hours: &self.wage_hours,
+            windows: &self.windows,
         }
     }
 
@@ -554,7 +598,8 @@ impl Period {
         period
     }
 
-    /// The same period with each home's micro-hours back through wages beside its attended hours.
+    /// The same period with each home's micro-hours back through wages beside its attended hours,
+    /// as the first period of its window: the window holds these hours back and the period's wages.
     fn with_wage_hours(mut self, homes: &[(&str, u128)]) -> Self {
         for (home, commanded) in homes {
             self.wage_hours.insert(
@@ -566,7 +611,55 @@ impl Period {
                     visited: 0,
                 },
             );
+            let wages = self
+                .wages
+                .iter()
+                .filter(|row| row.payee == AccountId::Household(principal(home)))
+                .map(|row| u128::try_from(row.amount.micro_units()).expect("a wage"))
+                .sum();
+            self.with_window(home, *commanded, wages);
         }
+        self
+    }
+
+    /// Set one home's window totals.
+    fn with_window(&mut self, home: &str, back_work: u128, wages: u128) {
+        self.windows
+            .insert(principal(home), WageSlice { back_work, wages });
+    }
+
+    /// home-a's member also at the mill: `employed` at work for `hours` on the clock and `wages`.
+    fn with_the_mill(mut self, employed: u64, hours: u64, wages: i128) -> Self {
+        let period = self.staffing[0].period;
+        let mut staffing = self.staffing[0].clone();
+        staffing.pool_id = StaffingPoolId::from_bytes([2; 32]);
+        staffing.site_id = second_site();
+        staffing.member = StaffingMemberBinding::try_new(
+            second_member_id(),
+            principal("home-a"),
+            "county:26163"
+                .parse::<EconomicLocation>()
+                .expect("the fixture county parses"),
+            employed,
+        )
+        .expect("the fixture member is admitted");
+        (staffing.opening_employed, staffing.closing_employed) = (employed, employed);
+        (staffing.opening_reserve, staffing.closing_reserve) = (0, 0);
+        self.staffing.push(staffing);
+        let mut labor = self.labor[0].clone();
+        labor.member_id = second_member_id();
+        labor.site_id = second_site();
+        (labor.attended_hours, labor.idle_hours) = (hours, hours);
+        (labor.accrued_wages, labor.idle_wages) = (money(wages), money(wages));
+        self.labor.push(labor);
+        self.wages.push(WageAccrualReceipt {
+            shift: ShiftId::from_bytes([31; 32]),
+            employer: AccountId::Site(second_site()),
+            payee: AccountId::Household(principal("home-a")),
+            period,
+            obligated_hours: hours,
+            amount: money(wages),
+        });
         self
     }
 }
@@ -1022,7 +1115,7 @@ fn a_wage_seller_is_bribed_only_when_its_wages_bring_back_more_hours_than_it_gav
 }
 
 #[test]
-fn the_bribe_is_read_fresh_each_period() {
+fn the_reading_keeps_nothing_of_a_period_beyond_the_window_it_is_given() {
     let mut fixture = Fixture::new(Layer::Class);
     fixture
         .read(&Period::first().with_wage_hours(&[("home-a", 801 * HOUR)]))
@@ -1033,7 +1126,7 @@ fn the_bribe_is_read_fresh_each_period() {
     assert_eq!(
         fixture.class(ARISTOCRACY, "home-a"),
         [0.0, 0.0, 0.0],
-        "the first period's bribe does not carry into the second"
+        "without hours back or a window, the first period's bribe does not carry into the second"
     );
     assert_eq!(
         fixture.class(PROLETARIAT, "home-a"),
@@ -1100,7 +1193,7 @@ fn a_place_says_whether_its_households_were_banded() {
 }
 
 #[test]
-fn hours_given_on_an_agencys_paid_visit_count_as_given_and_are_written_as_unknown() {
+fn a_visits_hours_stand_on_no_clock_and_are_written_as_unknown_with_the_largest_cell() {
     // home-a attended 800 hours at its workplace; its wages brought back one micro-hour more.
     let bribed = Period::first().with_wage_hours(&[("home-a", 800 * HOUR + 1), ("home-b", 3)]);
     let mut visited = Period::first().with_wage_hours(&[("home-a", 800 * HOUR + 1), ("home-b", 3)]);
@@ -1123,19 +1216,15 @@ fn hours_given_on_an_agencys_paid_visit_count_as_given_and_are_written_as_unknow
     fixture.read(&visited).expect("the visited period is read");
     assert_eq!(
         fixture.class(ARISTOCRACY, "home-a"),
-        [0.0, 0.0, 0.0],
-        "802 hours given, at work and on the visit, are not fewer than the hours back"
-    );
-    assert_eq!(
-        fixture.class(PROLETARIAT, "home-a"),
         [5.0, 800.0, 16_000_000_000.0],
-        "the workplace hours and wages are the workplace's own"
+        "the cell is classed by its own hours on the clock; the visit's wage is in the window"
     );
     assert_eq!(
-        fixture.wage_hours(PROLETARIAT, "home-a"),
+        fixture.wage_hours(ARISTOCRACY, "home-a"),
         [800_000_001.0, 2_000_007.0, 11.0],
-        "the unknown hours rise by exactly the visit's hours"
+        "the unknown hours rise by exactly the visit's hours, on the relation of its cell"
     );
+    assert_eq!(fixture.wage_hours(PROLETARIAT, "home-a"), [0.0; 3]);
     assert_eq!(fixture.wage_hours(PROLETARIAT, "home-b"), unvisited);
     assert_eq!(fixture.class(PROLETARIAT, "home-b"), unvisited_class);
 
@@ -1150,5 +1239,191 @@ fn hours_given_on_an_agencys_paid_visit_count_as_given_and_are_written_as_unknow
             Err(ClassReadingError::Arithmetic)
         ),
         "visited hours that leave the exact range refuse"
+    );
+}
+
+impl Fixture {
+    /// home-a's three class amounts and three wage-hours amounts in one wage-selling relation.
+    fn home_a(&self, relation: usize) -> [f64; 6] {
+        let [persons, hours, income] = self.class(relation, "home-a");
+        let [commanded, unknown, unmeasured] = self.wage_hours(relation, "home-a");
+        [persons, hours, income, commanded, unknown, unmeasured]
+    }
+}
+
+/// The first period with home-a also at the mill, one person for 100 hours and $4,000, beside its
+/// 800 hours and $16,000 at the plant; its window is this period's $20,000 and `back` micro-hours.
+fn two_workplaces(back: u128) -> Period {
+    let mut period = Period::first().with_the_mill(1, 100, 4_000_000_000);
+    period.wage_hours.insert(
+        principal("home-a"),
+        WageHours {
+            commanded: back,
+            unknown: 7,
+            unmeasured_units: 11,
+            visited: 0,
+        },
+    );
+    period.with_window("home-a", back, 20_000_000_000);
+    period
+}
+
+#[test]
+fn each_workplace_of_a_household_is_classed_on_its_own() {
+    // At the window's 600 hours back for $20,000, the mill's $4,000 brings back 120 hours for its
+    // 100 on the clock, and the plant's $16,000 brings back 480 for its 800.
+    let mut fixture = Fixture::new(Layer::Class);
+    fixture
+        .read(&two_workplaces(600 * HOUR))
+        .expect("the period is read");
+    // The household's hours are shared by the cells' wages, four fifths and one fifth: of 7 unknown
+    // micro-hours the plant's floor share is 5 and the mill, last, takes the 2 left; of 11, 8 and 3.
+    assert_eq!(
+        fixture.home_a(PROLETARIAT),
+        [5.0, 800.0, 16_000_000_000.0, exact(480_000_000), 5.0, 8.0],
+        "the plant's cell gives more hours than its wages bring back"
+    );
+    assert_eq!(
+        fixture.home_a(ARISTOCRACY),
+        [1.0, 100.0, 4_000_000_000.0, exact(120_000_000), 2.0, 3.0],
+        "the mill's cell brings back more than it gives"
+    );
+    let plant = fixture.node("plant");
+    let [plant_workforce] = fixture.hyperedge("WORKFORCE", plant)[..] else {
+        panic!("the plant has one workforce");
+    };
+    let mill = fixture.node("mill");
+    let [mill_workforce] = fixture.hyperedge("WORKFORCE", mill)[..] else {
+        panic!("the mill has one workforce");
+    };
+    for (field, slot) in [
+        ("workforce/employed", 0),
+        ("workforce/hours", 1),
+        ("workforce/wages", 2),
+    ] {
+        assert_eq!(
+            fixture.membership(plant_workforce, "home-a", field)
+                + fixture.membership(mill_workforce, "home-a", field),
+            fixture.home_a(PROLETARIAT)[slot] + fixture.home_a(ARISTOCRACY)[slot],
+            "{field}: the two relations carry exactly the household's two cells"
+        );
+    }
+    for (slot, total) in [(3, exact(600_000_000)), (4, 7.0), (5, 11.0)] {
+        assert_eq!(
+            fixture.home_a(PROLETARIAT)[slot] + fixture.home_a(ARISTOCRACY)[slot],
+            total,
+            "the shares of the household's own amounts conserve them"
+        );
+    }
+}
+
+#[test]
+fn a_cell_whose_wages_bring_back_exactly_its_hours_is_not_bribed() {
+    // At 500 hours back for $20,000 the mill's $4,000 brings back exactly its 100 hours.
+    let mut fixture = Fixture::new(Layer::Class);
+    fixture
+        .read(&two_workplaces(500 * HOUR))
+        .expect("the period is read");
+    assert_eq!(fixture.home_a(ARISTOCRACY), [0.0; 6], "equal is not more");
+    assert_eq!(
+        fixture.home_a(PROLETARIAT),
+        [6.0, 900.0, 20_000_000_000.0, exact(500_000_000), 7.0, 11.0]
+    );
+    let mut fixture = Fixture::new(Layer::Class);
+    fixture
+        .read(&two_workplaces(500 * HOUR + 1))
+        .expect("the period is read");
+    assert_eq!(
+        fixture.class(ARISTOCRACY, "home-a"),
+        [1.0, 100.0, 4_000_000_000.0],
+        "one micro-hour more is the bribe"
+    );
+}
+
+#[test]
+fn a_cell_is_classed_by_its_window_not_by_its_period_alone() {
+    // home-b's period brought back 330 hours for 320 on the clock; over its window its wages
+    // brought back 2,000 hours for $64,000, so its $6,400 of the period stand for 200 hours.
+    let mut period = Period::first().with_wage_hours(&[("home-b", 330 * HOUR)]);
+    period.with_window("home-b", 2_000 * HOUR, 64_000_000_000);
+    let mut fixture = Fixture::new(Layer::Class);
+    fixture.read(&period).expect("the period is read");
+    assert_eq!(fixture.class(ARISTOCRACY, "home-b"), [0.0; 3]);
+    assert_eq!(
+        fixture.class(PROLETARIAT, "home-b"),
+        [2.0, 320.0, 6_400_000_000.0]
+    );
+    assert_eq!(
+        fixture.wage_hours(PROLETARIAT, "home-b"),
+        [exact(330_000_000), 7.0, 11.0],
+        "the period's own hours back are what is written"
+    );
+}
+
+#[test]
+fn a_household_with_hours_back_and_no_workplace_carries_them_as_proletarian() {
+    let mut period = Period::first();
+    period.wage_hours.insert(
+        principal("home-c"),
+        WageHours {
+            commanded: 9,
+            unknown: 4,
+            unmeasured_units: 2,
+            visited: HOUR,
+        },
+    );
+    period.with_window("home-c", 9, 0);
+    let mut fixture = Fixture::new(Layer::Class);
+    fixture.read(&period).expect("the period is read");
+    assert_eq!(
+        fixture.wage_hours(PROLETARIAT, "home-c"),
+        [9.0, exact(1_000_004), 2.0]
+    );
+    assert_eq!(fixture.wage_hours(ARISTOCRACY, "home-c"), [0.0; 3]);
+    assert_eq!(fixture.class(PROLETARIAT, "home-c"), [0.0; 3]);
+}
+
+#[test]
+fn floor_shares_conserve_the_amount_and_give_the_rest_to_the_last() {
+    assert_eq!(super::floor_shares(7, &[4, 1]), Ok(vec![5, 2]));
+    assert_eq!(super::floor_shares(10, &[1, 1, 1]), Ok(vec![3, 3, 4]));
+    assert_eq!(
+        super::floor_shares(5, &[0, 0]),
+        Ok(vec![0, 5]),
+        "with no wages the last cell takes all"
+    );
+    assert_eq!(super::floor_shares(5, &[]), Ok(vec![]));
+    assert_eq!(super::floor_shares(0, &[3, 9]), Ok(vec![0, 0]));
+    let large = u128::MAX - 1;
+    let shares = super::floor_shares(large, &[u128::from(u64::MAX), 1, u128::from(u64::MAX)])
+        .expect("the ledger's form does not overflow");
+    assert_eq!(shares.iter().sum::<u128>(), large);
+}
+
+#[test]
+fn the_aristocracy_test_is_exact_at_its_boundary_and_refuses_overflow() {
+    let cell = |hours, wages| super::Cell {
+        hours,
+        wages,
+        ..super::Cell::default()
+    };
+    let window = |back_work, wages| WageSlice { back_work, wages };
+    // $1 at one hour back a dollar for one hour on the clock: equal.
+    assert_eq!(
+        super::reads_aristocracy(cell(1, 1_000_000), window(HOUR, 1_000_000)),
+        Ok(false)
+    );
+    assert_eq!(
+        super::reads_aristocracy(cell(1, 1_000_000), window(HOUR + 1, 1_000_000)),
+        Ok(true)
+    );
+    assert_eq!(
+        super::reads_aristocracy(cell(0, 0), window(HOUR, 0)),
+        Ok(false),
+        "a cell with no wages is never bribed"
+    );
+    assert_eq!(
+        super::reads_aristocracy(cell(1, u64::MAX), window(u128::MAX, 1)),
+        Err(ClassReadingError::Arithmetic)
     );
 }

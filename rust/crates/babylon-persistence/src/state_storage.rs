@@ -20,7 +20,7 @@ mod register;
 
 #[cfg(test)]
 pub(crate) use register::decode_admitted;
-pub(crate) use register::restore_register;
+pub(crate) use register::{class_hours_frame, restore_register, RestoredRegister};
 use register::{columns, rows, MAX_BYTES};
 pub(crate) use register::{
     decode_admitted_with_resolver, decode_against_admitted, MAX_STATE_PACKAGE_BYTES,
@@ -37,3 +37,28 @@ pub use register::{
 
 use layout::layout;
 use schema::Cursor;
+
+/// The sections of a stored package as they are stored: each one's id, mode, raw length and SHA-256, and
+/// encoded bytes.
+#[cfg(test)]
+pub(crate) fn stored_sections(package: &[u8]) -> Vec<(u16, u8, usize, [u8; 32], usize)> {
+    let mut cursor = Cursor::new(package);
+    cursor
+        .take(register::DOMAIN.len() + 32 * 3 + 8 + 4 + 32)
+        .expect("the header");
+    let count = cursor.number(2).expect("the section count");
+    let sections = (0..count)
+        .map(|_| {
+            let stored = register::stored_section(&mut cursor).expect("a stored section");
+            (
+                stored.id,
+                stored.mode,
+                stored.raw_length,
+                stored.raw_digest,
+                stored.encoded.len(),
+            )
+        })
+        .collect();
+    cursor.done().expect("no trailing bytes");
+    sections
+}

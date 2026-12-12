@@ -305,41 +305,97 @@ fn assert_wage_selling(
     assert_bribe(live, receipts);
 }
 
-/// The micro-hours each household gave on agencies' paid visits this period, by its graph node.
-fn visited_by_household(
+/// A household's graph node by its principal, for every household the campaign binds.
+fn household_nodes(
     live: &MaterialReplaySession<HypergraphStore>,
-    receipts: &MaterialTickReceipts,
-) -> BTreeMap<NodeId, u128> {
-    let mut by_principal: BTreeMap<FinalDemandPrincipalId, u128> = BTreeMap::new();
-    for visit in &receipts.agency_paid {
-        *by_principal.entry(visit.principal_id).or_default() += u128::from(visit.hours) * 1_000_000;
-    }
+) -> BTreeMap<FinalDemandPrincipalId, NodeId> {
     let resolver = live.graph_session().stable_resolver();
     live.labor()
         .households()
         .iter()
-        .filter_map(|binding| {
-            let visited = by_principal.remove(&binding.principal())?;
+        .map(|binding| {
             let StableElementKey::Node { local_name, .. } = binding.subject() else {
                 panic!("a household is bound to a node");
             };
             let node = resolver
                 .node_handle_by_local_name(local_name)
                 .expect("a bound household has its node");
-            Some((node, visited))
+            (binding.principal(), node)
         })
         .collect()
 }
 
-/// Each wage-selling membership reads the relation its two amounts of hours give, and the other
-/// relations carry no hours back through wages. The hours a household gave on an agency's paid
-/// visit are hours given, beside its hours on the clock, and are written with the unknown hours.
+/// The micro-hours each household gave on agencies' paid visits this period, by its graph node.
+fn visited_by_household(
+    live: &MaterialReplaySession<HypergraphStore>,
+    receipts: &MaterialTickReceipts,
+) -> BTreeMap<NodeId, u128> {
+    let nodes = household_nodes(live);
+    let mut visited = BTreeMap::new();
+    for visit in &receipts.agency_paid {
+        if let Some(node) = nodes.get(&visit.principal_id) {
+            *visited.entry(*node).or_default() += u128::from(visit.hours) * 1_000_000;
+        }
+    }
+    visited
+}
+
+/// Each household's window totals after the period, (micro-hours back through wages, micro-dollars
+/// of wages), by its graph node, from the class layer's ledger in the register.
+fn windows_by_household(
+    live: &MaterialReplaySession<HypergraphStore>,
+) -> BTreeMap<NodeId, (u128, u128)> {
+    let nodes = household_nodes(live);
+    live.material()
+        .class_hours()
+        .expect("a world with the class layer carries its ledger")
+        .windows()
+        .iter()
+        .map(|(principal, window)| {
+            let totals = window.totals().expect("a window's totals");
+            (nodes[principal], (totals.back_work, totals.wages))
+        })
+        .collect()
+}
+
+/// Each household's hours on the clock and wages in `PROLETARIAT` and in `LABOUR_ARISTOCRACY`, as
+/// each of its workforce cells reads on its own: `LABOUR_ARISTOCRACY` exactly when the cell's wages
+/// times its household's window hours back exceed its hours on the clock times the window's wages.
+fn expected_by_cell(
+    live: &MaterialReplaySession<HypergraphStore>,
+) -> (BTreeMap<NodeId, [(u128, u128); 2]>, usize) {
+    let graph = live.graph_session().graph();
+    let windows = windows_by_household(live);
+    let mut expected: BTreeMap<NodeId, [(u128, u128); 2]> = BTreeMap::new();
+    let mut aristocrat_cells = 0;
+    for hyperedge in graph.hyperedges("WORKFORCE") {
+        for member in graph.members_of(hyperedge).expect("the hyperedge exists") {
+            if graph.node_type_of(member).expect("the member exists") != "HOUSEHOLD" {
+                continue;
+            }
+            let amount = |field| class_print::membership_amount(graph, hyperedge, member, field);
+            let (hours, wages) = (amount("workforce/hours"), amount("workforce/wages"));
+            let (back, window_wages) = windows.get(&member).copied().unwrap_or_default();
+            let aristocrat = wages * back > hours * 1_000_000 * window_wages;
+            aristocrat_cells += usize::from(aristocrat);
+            let row = &mut expected.entry(member).or_default()[usize::from(aristocrat)];
+            row.0 += hours;
+            row.1 += wages;
+        }
+    }
+    (expected, aristocrat_cells)
+}
+
+/// Each workforce cell reads the relation its wages and its household's window give, and each
+/// wage-selling membership carries exactly the hours and wages of its household's cells that read
+/// it; the other relations carry no hours back through wages. The hours a household gave on an
+/// agency's paid visit are written with the unknown hours of one of its relations.
 fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>, receipts: &MaterialTickReceipts) {
     let graph = live.graph_session().graph();
     let period = live.completed_tick();
     let visits = visited_by_household(live, receipts);
-    let (mut groups, mut commanded, mut unknown, mut unmeasured) =
-        ([0_usize; 2], 0_u128, 0_u128, 0_u128);
+    let (expected, aristocrat_cells) = expected_by_cell(live);
+    let mut read: BTreeMap<NodeId, [[u128; 6]; 2]> = BTreeMap::new();
     for hyperedge in graph.hyperedges("CLASS") {
         let relation = integer(
             graph
@@ -348,53 +404,81 @@ fn assert_bribe(live: &MaterialReplaySession<HypergraphStore>, receipts: &Materi
         );
         for member in graph.members_of(hyperedge).expect("the hyperedge exists") {
             let amount = |field| class_print::membership_amount(graph, hyperedge, member, field);
-            let back = amount("class/hours-commanded");
-            let read = [
+            let row = [
                 amount("class/persons"),
                 amount("class/hours"),
                 amount("class/income"),
-                back,
+                amount("class/hours-commanded"),
                 amount("class/hours-unknown"),
                 amount("class/units-unmeasured"),
             ];
             match relation {
                 0 | 1 => {
-                    let visited = visits.get(&member).copied().unwrap_or_default();
-                    let given = amount("class/hours") * 1_000_000 + visited;
-                    assert!(
-                        read[4] >= visited || read.iter().all(|value| *value == 0),
-                        "period {period}: a visit's hours are written with the unknown hours"
-                    );
-                    if read.iter().any(|value| *value != 0) {
-                        let index = usize::try_from(relation).expect("a relation index");
-                        groups[index] += 1;
+                    let index = usize::try_from(relation).expect("a relation index");
+                    let slot = &mut read.entry(member).or_default()[index];
+                    for (sum, value) in slot.iter_mut().zip(row) {
+                        *sum += value;
                     }
-                    assert!(
-                        (relation == 1) == (back > given) || read.iter().all(|value| *value == 0),
-                        "period {period}: a membership reads the relation its hours give"
-                    );
-                    commanded += back;
-                    unknown += read[4];
-                    unmeasured += read[5];
                 }
                 _ => assert_eq!(
-                    read[3..],
+                    row[3..],
                     [0, 0, 0],
                     "period {period}: only a wage-selling relation carries hours back"
                 ),
             }
         }
     }
+    let (mut groups, mut both, mut commanded, mut unknown, mut unmeasured) =
+        ([0_usize; 2], 0_usize, 0_u128, 0_u128, 0_u128);
+    for (member, by_relation) in &read {
+        let cells = expected.get(member).copied().unwrap_or_default();
+        for (index, row) in by_relation.iter().enumerate() {
+            assert_eq!(
+                (row[1], row[2]),
+                cells[index],
+                "period {period}: a wage-selling relation carries exactly its cells' hours and wages"
+            );
+            if row.iter().any(|value| *value != 0) {
+                groups[index] += 1;
+            }
+            commanded += row[3];
+            unknown += row[4];
+            unmeasured += row[5];
+        }
+        both += usize::from(by_relation.iter().all(|row| row.iter().any(|v| *v != 0)));
+        let visited = visits.get(member).copied().unwrap_or_default();
+        assert!(
+            by_relation.iter().any(|row| row[4] >= visited),
+            "period {period}: a visit's hours are written with the unknown hours"
+        );
+    }
     println!(
-        "class reading period {period}: {} proletarian and {} labour-aristocrat groups; \
-         micro-hours back through wages {commanded}, of unknown kind {unknown}; \
-         unmeasured opening micro-units {unmeasured}",
+        "class reading period {period}: {} proletarian and {} labour-aristocrat groups, {both} in \
+         both; {aristocrat_cells} labour-aristocrat workforce cells; micro-hours back through \
+         wages {commanded}, of unknown kind {unknown}; unmeasured opening micro-units {unmeasured}",
         groups[0], groups[1]
     );
     assert!(
         groups[0] + groups[1] > 0,
         "period {period}: the country's households sell labour power"
     );
+}
+
+/// The class-hours frame's length in the register: the frame ends the register, after its length.
+fn class_hours_frame_bytes(live: &MaterialReplaySession<HypergraphStore>) -> usize {
+    const DOMAIN: &[u8] = b"babylon.material-world-register.class-hours.v1\0";
+    let bytes = live.material().canonical_bytes();
+    let at = bytes
+        .windows(DOMAIN.len())
+        .rposition(|window| window == DOMAIN)
+        .expect("the register of a class world ends with its class-hours frame");
+    let length = u64::from_be_bytes(bytes[at - 8..at].try_into().expect("a length"));
+    assert_eq!(
+        usize::try_from(length).expect("a length") + at,
+        bytes.len(),
+        "the class-hours frame is the register's last"
+    );
+    bytes.len() - at
 }
 
 /// Working-age adults beyond each place's labour force, by FIPS: the most its lumpen can be.
@@ -566,14 +650,19 @@ fn the_game_reads_its_relations_into_the_class_hypergraph() {
         .expect("the class game's foundation")
         .into_session()
         .expect("a typed replay session");
-    println!("class game: founded in {} s", started.elapsed().as_secs());
+    println!(
+        "class game: founded in {} s, class-hours frame {} bytes",
+        started.elapsed().as_secs(),
+        class_hours_frame_bytes(&live)
+    );
     for period in 1..=3 {
         let started = Instant::now();
         let (receipts, hash) = advance(&mut live);
         println!(
-            "class game: period {period} closed in {} s, world hash {}",
+            "class game: period {period} closed in {} s, world hash {}, class-hours frame {} bytes",
             started.elapsed().as_secs(),
-            babylon_tick::hex(&hash)
+            babylon_tick::hex(&hash),
+            class_hours_frame_bytes(&live)
         );
         assert!(
             !live.graph_session().graph().hyperedges("CLASS").is_empty(),

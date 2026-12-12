@@ -703,6 +703,7 @@ fn assert_no_maintenance_tick_rows(owner: &mut Client, campaign: CampaignId) {
         "graph_node_f64_chunk_v1",
         "graph_component_digest_v1",
         "graph_keyframe_v1",
+        "class_hours_keyframe_v1",
         "hex_state_delta_v1",
         "territory_state_v1",
         "territory_state_field_v1",

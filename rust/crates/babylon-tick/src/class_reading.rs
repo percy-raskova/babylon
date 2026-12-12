@@ -11,23 +11,35 @@
 //! 2^53 micro-units. Persons and hours are carried in `f64` slots, each only when its slot holds
 //! it exactly; an amount a slot cannot hold refuses the period instead of rounding.
 //!
-//! A wage-selling household reads `LABOUR_ARISTOCRACY` when the hours its wages brought back this
-//! period exceed its hours on the clock, else `PROLETARIAT` (ADR322 H1 and H4): two amounts of hours
-//! of one household, with no rate between hours and money and no constant. The hours back are read
-//! fresh from the period's own opening (`crate::class_wage_hours`), so they are a lower bound, and what they cannot
-//! see is written beside them. The hours a household gave on an agency's paid visit count with its
-//! hours on the clock in that comparison and are written with the hours of unknown kind.
+//! Each workforce cell, one household's relation to one workplace, is classed on its own (the
+//! Director's ruling of 2026-12-12, card 13:02Z; ADR322 H1 and H4). A cell reads `LABOUR_ARISTOCRACY`
+//! when the hours its wages of the period would bring back, at the hours each dollar of the
+//! household's wages brought back over its trailing window, exceed its hours on the clock:
+//! `cell wages × window hours back > cell hours on the clock × window wages`, cross-multiplied in
+//! exact integers, with no rate between hours and money and no constant; else `PROLETARIAT`. The
+//! window (`WINDOW_PERIODS`) and the hours back are the class layer's carried ledger's
+//! (`crate::class_wage_hours`). One household can so stand in both wage-selling relations of its
+//! place, each carrying the sum of its cells that read it.
+//!
+//! The household's hours back through wages, of unknown kind and of opening units are its own, not
+//! any workplace's: each is shared over its cells by the cells' wages, floor shares with the rest to
+//! the last cell in workplace order, so the relations together carry exactly the household's
+//! amounts. The hours it gave on agencies' paid visits stand on no workplace's clock: they are
+//! written with its hours of unknown kind, on the relation of its cell with the largest wages (the
+//! first in workplace order among equals). A household with no workforce cell carries all of these
+//! on `PROLETARIAT`.
 //!
 //! The lumpen carry a position beside a relation: each place's household groups are banded by the
 //! rule of thirds of the County Review roster, computed fresh from the period's closing households
 //! and staffing, and only the bottom 50% can read `LUMPEN`.
 
-use crate::class_wage_hours::{HouseholdWageHours, WageHours, WageHoursError};
+use crate::class_wage_hours::{HouseholdWageHours, HouseholdWindows, WageHours, WageHoursError};
 use crate::company_graph;
 use crate::material_staffing::{
     self, MaterialStaffingError, StaffingComposition, StaffingEffectContext,
 };
 use crate::material_world::PlaceMoves;
+use crate::material_world::WageSlice;
 use babylon_bsl::causal_contract::{
     self, AuditReceipt, ContractError, EvidenceClass, RuleContract, RuleRole,
 };
@@ -69,8 +81,10 @@ pub struct ClassReceipts<'a> {
     pub adjustments: &'a [AdjustmentReceipt],
     /// Each household's closing ages and households: the working-age count and the band weights.
     pub household_lifecycle: &'a [HouseholdLifecycleReceipt],
-    /// The hours each household's wages brought back this period (`read_wage_hours`).
+    /// The hours each household's wages brought back this period (`read_carried`).
     pub wage_hours: &'a HouseholdWageHours,
+    /// Each household's trailing window after this period: its hours back through wages and its wages.
+    pub windows: &'a HouseholdWindows,
 }
 
 /// Closed refusals of the class reading.
@@ -100,6 +114,8 @@ pub enum ClassReadingError {
     DuplicateLifecycle(FinalDemandPrincipalId),
     /// The hours the households' wages brought back could not be read.
     WageHours(WageHoursError),
+    /// The graph carries the class layer and the register no class-hours ledger, or the other way round.
+    Ledger,
     /// A place's household groups cannot be banded by the rule of thirds.
     Bands(CountyReviewError),
     /// A sum leaves its exact range, or a money amount is negative.
@@ -321,7 +337,8 @@ struct Residents {
     working_age: u64,
 }
 
-/// The period's receipts summed onto graph nodes. Nothing here is carried from a past period.
+/// The period's receipts summed onto graph nodes. Only the windows, the class layer's ledger's, reach
+/// back past the period.
 #[derive(Default)]
 struct Amounts {
     workforce: BTreeMap<(NodeId, NodeId), Cell>,
@@ -334,6 +351,8 @@ struct Amounts {
     crews: BTreeMap<NodeId, BTreeMap<StaffingMemberId, (u64, u64)>>,
     /// Each household's hours back through wages.
     wage_hours: BTreeMap<NodeId, WageHours>,
+    /// Each household's trailing window totals.
+    windows: BTreeMap<NodeId, WageSlice>,
 }
 
 fn add(total: &mut u64, amount: u64) -> Result<(), ClassReadingError> {
@@ -407,6 +426,9 @@ impl Amounts {
         amounts.read_residents(receipts.household_lifecycle, &home)?;
         for (principal, hours) in receipts.wage_hours {
             amounts.wage_hours.insert(home(*principal)?, *hours);
+        }
+        for (principal, window) in receipts.windows {
+            amounts.windows.insert(home(*principal)?, *window);
         }
         for row in receipts.member_labor_use {
             // Hours on the clock, worked or idle (ADR322 H4): the attended hours. Unattended
@@ -854,7 +876,7 @@ fn plan(
             if !placed.insert((relation, household)) {
                 return Err(ClassReadingError::DuplicateMember(hyperedge));
             }
-            let values = class_amounts(relation, household, &amounts, lumpen, &sellers)?;
+            let values = class_amounts(relation, household, &amounts, lumpen, &sellers);
             for (field, value) in [PERSONS, CLASS_HOURS, INCOME, COMMANDED, UNKNOWN, UNMEASURED]
                 .into_iter()
                 .zip(values)
@@ -882,10 +904,15 @@ fn plan(
             return Err(ClassReadingError::Unplaced(family));
         }
     }
-    if sellers.iter().any(|(household, seller)| {
-        !seller.is_zero()
-            && in_place.contains(household)
-            && !placed.contains(&(seller.reads, *household))
+    if sellers.iter().any(|(household, by_relation)| {
+        in_place.contains(household)
+            && WAGE_SELLING
+                .iter()
+                .zip(by_relation)
+                .any(|(relation, amounts)| {
+                    amounts.iter().any(|amount| *amount != 0)
+                        && !placed.contains(&(*relation, *household))
+                })
     }) {
         return Err(ClassReadingError::Unplaced("WAGE_SELLING"));
     }
@@ -895,100 +922,156 @@ fn plan(
 /// One household's amounts in one class relation of its place: persons, hours, income, and the
 /// hours its wages brought back with what they cannot see.
 ///
-/// Money-only relations carry no persons, and the lumpen no hours or income. Only the
-/// wage-selling relation a household reads carries its wage-selling amounts and the hours its
-/// wages brought back; every other membership reads zero.
+/// Money-only relations carry no persons, and the lumpen no hours or income. A wage-selling
+/// relation carries the household's cells that read it and their shares of its hours back
+/// (`wage_sellers`); every other membership reads zero.
 fn class_amounts(
     relation: Relation,
     household: NodeId,
     amounts: &Amounts,
     lumpen: &BTreeMap<NodeId, u64>,
-    sellers: &BTreeMap<NodeId, Seller>,
-) -> Result<[u64; 6], ClassReadingError> {
+    sellers: &BTreeMap<NodeId, [SellerAmounts; 2]>,
+) -> [u64; 6] {
     let read =
         |amounts: &BTreeMap<NodeId, u64>| amounts.get(&household).copied().unwrap_or_default();
-    Ok(match relation {
+    match relation {
         Relation::LabourReserve => [read(&amounts.reserve), 0, 0, 0, 0, 0],
         Relation::Lumpen => [read(lumpen), 0, 0, 0, 0, 0],
         Relation::Ownership => [0, 0, read(&amounts.distributions), 0, 0, 0],
         Relation::PublicRevenue => [0, 0, read(&amounts.transfers), 0, 0, 0],
         Relation::Proletariat | Relation::LabourAristocracy => {
-            let seller = sellers.get(&household).copied().unwrap_or_default();
-            if seller.reads != relation {
-                return Ok([0; 6]);
+            let index = usize::from(relation == Relation::LabourAristocracy);
+            sellers
+                .get(&household)
+                .map_or([0; 6], |by_relation| by_relation[index])
+        }
+    }
+}
+
+/// The two wage-selling relations, in the order of `wage_sellers`' amounts.
+const WAGE_SELLING: [Relation; 2] = [Relation::Proletariat, Relation::LabourAristocracy];
+
+/// One household's amounts in one wage-selling relation: persons, hours on the clock, wages, and
+/// micro-hours back through wages, of unknown kind (with its agencies' visits) and of opening units.
+type SellerAmounts = [u64; 6];
+
+/// Whether a workforce cell reads `LABOUR_ARISTOCRACY`: whether its wages of the period, at the
+/// hours each dollar of the household's wages brought back over its window, bring back more
+/// micro-hours than it stood on the clock. Cross-multiplied, `wages × window back > hours on the
+/// clock × window wages`, so no division rounds and equal is not more.
+fn reads_aristocracy(cell: Cell, window: WageSlice) -> Result<bool, ClassReadingError> {
+    let back = u128::from(cell.wages)
+        .checked_mul(window.back_work)
+        .ok_or(ClassReadingError::Arithmetic)?;
+    let given = u128::from(cell.hours)
+        .checked_mul(MICROS_PER_HOUR)
+        .and_then(|hours| hours.checked_mul(window.wages))
+        .ok_or(ClassReadingError::Arithmetic)?;
+    Ok(back > given)
+}
+
+/// `amount` shared over `weights`: each but the last its floor share `amount × weight / total`, in
+/// the ledger's form `(amount / total) × weight + ((amount % total) × weight) / total`, and the last
+/// the rest, so the shares sum to `amount` exactly. With weights of nothing the last takes all.
+fn floor_shares(amount: u128, weights: &[u128]) -> Result<Vec<u128>, ClassReadingError> {
+    let total = weights
+        .iter()
+        .try_fold(0_u128, |sum, weight| sum.checked_add(*weight))
+        .ok_or(ClassReadingError::Arithmetic)?;
+    let mut shares = Vec::with_capacity(weights.len());
+    let mut given = 0_u128;
+    for (index, weight) in weights.iter().enumerate() {
+        let share = if index + 1 == weights.len() {
+            amount
+                .checked_sub(given)
+                .ok_or(ClassReadingError::Arithmetic)?
+        } else {
+            // With weights of nothing every floor share is nothing.
+            match (amount.checked_div(total), amount.checked_rem(total)) {
+                (Some(whole), Some(rest)) => whole
+                    .checked_mul(*weight)
+                    .zip(rest.checked_mul(*weight))
+                    .and_then(|(whole, part)| whole.checked_add(part / total))
+                    .ok_or(ClassReadingError::Arithmetic)?,
+                _ => 0,
             }
-            let hours =
-                |value: u128| u64::try_from(value).map_err(|_| ClassReadingError::Arithmetic);
-            // The hours of an agency's paid visits stand in no workplace's workforce and the fold
-            // does not follow them: they are written with the hours of unknown kind.
-            let unknown = seller
-                .hours
-                .unknown
-                .checked_add(seller.hours.visited)
-                .ok_or(ClassReadingError::Arithmetic)?;
-            [
-                seller.cell.employed,
-                seller.cell.hours,
-                seller.cell.wages,
-                hours(seller.hours.commanded)?,
-                hours(unknown)?,
-                hours(seller.hours.unmeasured_units)?,
-            ]
-        }
-    })
-}
-
-/// One household's wage-selling relation this period: its workforce cells summed over its
-/// workplaces, the hours its wages brought back, and the relation the two read.
-#[derive(Clone, Copy, Debug)]
-struct Seller {
-    cell: Cell,
-    hours: WageHours,
-    reads: Relation,
-}
-
-impl Default for Seller {
-    fn default() -> Self {
-        Self {
-            cell: Cell::default(),
-            hours: WageHours::default(),
-            reads: Relation::Proletariat,
-        }
-    }
-}
-
-impl Seller {
-    fn is_zero(&self) -> bool {
-        self.cell.is_zero() && self.hours == WageHours::default()
-    }
-}
-
-/// Every household that sells labour power or got hours back through wages, and the relation it
-/// reads: `LABOUR_ARISTOCRACY` when the hours back through wages exceed the hours on the clock,
-/// at its workplaces and on agencies' paid visits (ADR322 H1 and H4), else `PROLETARIAT`. Both sides are hours of the same household, compared in
-/// the ledger's micro-hours.
-fn wage_sellers(amounts: &Amounts) -> Result<BTreeMap<NodeId, Seller>, ClassReadingError> {
-    let mut sellers: BTreeMap<NodeId, Seller> = BTreeMap::new();
-    for ((_, household), cell) in &amounts.workforce {
-        let seller = &mut sellers.entry(*household).or_default().cell;
-        add(&mut seller.employed, cell.employed)?;
-        add(&mut seller.reserve, cell.reserve)?;
-        add(&mut seller.hours, cell.hours)?;
-        add(&mut seller.wages, cell.wages)?;
-    }
-    for (household, hours) in &amounts.wage_hours {
-        sellers.entry(*household).or_default().hours = *hours;
-    }
-    for seller in sellers.values_mut() {
-        // The wage of an agency's paid visit is among the wages that brought hours back, so the
-        // hours of the visit are among the hours given: without them the bribe would be overread.
-        let given = u128::from(seller.cell.hours)
-            .checked_mul(MICROS_PER_HOUR)
-            .and_then(|at_work| at_work.checked_add(seller.hours.visited))
+        };
+        given = given
+            .checked_add(share)
             .ok_or(ClassReadingError::Arithmetic)?;
-        if seller.hours.commanded > given {
-            seller.reads = Relation::LabourAristocracy;
+        shares.push(share);
+    }
+    Ok(shares)
+}
+
+fn hours_amount(value: u128) -> Result<u64, ClassReadingError> {
+    u64::try_from(value).map_err(|_| ClassReadingError::Arithmetic)
+}
+
+/// Every household that sells labour power or got hours back through wages, with its amounts in
+/// `PROLETARIAT` and in `LABOUR_ARISTOCRACY`: each workforce cell's in the relation it reads
+/// (`reads_aristocracy`), and the household's hours back, of unknown kind and of opening units
+/// shared over its cells by their wages (`floor_shares`). Its agencies' visits are added to the
+/// unknown hours of the relation its cell with the largest wages reads. A household with no cell
+/// carries these on `PROLETARIAT`.
+fn wage_sellers(
+    amounts: &Amounts,
+) -> Result<BTreeMap<NodeId, [SellerAmounts; 2]>, ClassReadingError> {
+    let mut cells: BTreeMap<NodeId, Vec<Cell>> = BTreeMap::new();
+    // The workforce is keyed by workplace then household, so each household's cells come in
+    // workplace order.
+    for ((_, household), cell) in &amounts.workforce {
+        cells.entry(*household).or_default().push(*cell);
+    }
+    for household in amounts.wage_hours.keys() {
+        cells.entry(*household).or_default();
+    }
+    let mut sellers = BTreeMap::new();
+    for (household, cells) in cells {
+        let hours = amounts
+            .wage_hours
+            .get(&household)
+            .copied()
+            .unwrap_or_default();
+        let window = amounts.windows.get(&household).copied().unwrap_or_default();
+        let weights: Vec<u128> = cells.iter().map(|cell| u128::from(cell.wages)).collect();
+        let reads = cells
+            .iter()
+            .map(|cell| reads_aristocracy(*cell, window).map(usize::from))
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut by_relation = [[0_u64; 6]; 2];
+        let shared = [hours.commanded, hours.unknown, hours.unmeasured_units]
+            .map(|amount| floor_shares(amount, &weights));
+        let [commanded, unknown, unmeasured] = shared;
+        let (commanded, unknown, unmeasured) = (commanded?, unknown?, unmeasured?);
+        for (index, cell) in cells.iter().enumerate() {
+            let row = &mut by_relation[reads[index]];
+            for (slot, value) in [
+                (0, cell.employed),
+                (1, cell.hours),
+                (2, cell.wages),
+                (3, hours_amount(commanded[index])?),
+                (4, hours_amount(unknown[index])?),
+                (5, hours_amount(unmeasured[index])?),
+            ] {
+                add(&mut row[slot], value)?;
+            }
         }
+        // The largest wages, the first in workplace order among equals; with no cell, PROLETARIAT.
+        let largest = cells
+            .iter()
+            .enumerate()
+            .rev()
+            .max_by_key(|(_, cell)| cell.wages)
+            .map_or(0, |(index, _)| reads[index]);
+        let row = &mut by_relation[largest];
+        if cells.is_empty() {
+            row[3] = hours_amount(hours.commanded)?;
+            row[4] = hours_amount(hours.unknown)?;
+            row[5] = hours_amount(hours.unmeasured_units)?;
+        }
+        add(&mut row[4], hours_amount(hours.visited)?)?;
+        sellers.insert(household, by_relation);
     }
     Ok(sellers)
 }

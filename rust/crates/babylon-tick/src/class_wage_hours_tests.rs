@@ -2,6 +2,7 @@
 
 use super::{HouseholdWageHours, Orders, WageHours, WageHoursError};
 use crate::material_world::tests::agency_control;
+use crate::material_world::{ClassHoursRegister, WageSlice};
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_material_circuit::{
@@ -177,6 +178,16 @@ fn a_period_with_a_visit(
     (catalog, opening, transition)
 }
 
+/// The period read by the ledger opened at its opening: each household's hours.
+fn carried(
+    catalog: &MaterialCatalog,
+    opening: &MaterialCircuitState,
+    transition: &MaterialCircuitTransition,
+) -> Result<HouseholdWageHours, WageHoursError> {
+    let ledger = ClassHoursRegister::open(catalog, opening).expect("the fixture's ledger opens");
+    super::read_carried(catalog, &ledger, opening, transition).map(|(read, _)| read.households)
+}
+
 #[test]
 fn a_period_with_a_paid_visit_reads_and_the_visited_household_gave_its_hours() {
     let (catalog, opening, transition) = a_period_with_a_visit(500_000);
@@ -184,7 +195,7 @@ fn a_period_with_a_paid_visit_reads_and_the_visited_household_gave_its_hours() {
         transition.agency_attendance[0].outcome,
         AgencyAttendanceOutcome::Paid
     );
-    let read = super::read_wage_hours(&catalog, &opening, &transition)
+    let read = carried(&catalog, &opening, &transition)
         .expect("a period with an agency's paid visit is read");
     assert_eq!(
         read[&agency_control::recipient()].visited,
@@ -196,15 +207,15 @@ fn a_period_with_a_paid_visit_reads_and_the_visited_household_gave_its_hours() {
     // nothing else of any household's reading moves.
     let mut without = transition.clone();
     without.agency_attendance.clear();
-    let mut expected = super::read_wage_hours(&catalog, &opening, &without)
-        .expect("the period without the row is read");
+    let mut expected =
+        carried(&catalog, &opening, &without).expect("the period without the row is read");
     expected
         .entry(agency_control::recipient())
         .or_default()
         .visited = MICROS_PER_HOUR;
     assert_eq!(read, expected);
     assert_eq!(
-        super::read_wage_hours(&catalog, &opening, &transition),
+        carried(&catalog, &opening, &transition),
         Ok(read),
         "the reading is the same each time"
     );
@@ -217,8 +228,8 @@ fn a_visit_no_one_attended_gives_no_household_hours() {
         transition.agency_attendance[0].outcome,
         AgencyAttendanceOutcome::NoFunds
     );
-    let read = super::read_wage_hours(&catalog, &opening, &transition)
-        .expect("a period with an unfunded visit is read");
+    let read =
+        carried(&catalog, &opening, &transition).expect("a period with an unfunded visit is read");
     assert!(read.values().all(|row| row.visited == 0));
 }
 
@@ -314,5 +325,105 @@ fn visited_hours_that_leave_their_range_refuse() {
     assert_eq!(
         super::add_visits(&mut full, &[visit(home(), 1)]),
         Err(WageHoursError::Claim(ClaimError::Arithmetic))
+    );
+}
+
+#[test]
+fn the_ledger_carries_its_book_purses_and_windows_into_the_next_period() {
+    let (catalog, opening, transition) = a_period_with_a_visit(500_000);
+    let ledger = ClassHoursRegister::open(&catalog, &opening).expect("the fixture's ledger opens");
+    let (read, next) =
+        super::read_carried(&catalog, &ledger, &opening, &transition).expect("the period is read");
+    assert_eq!(
+        next.book().keys().collect::<Vec<_>>(),
+        babylon_recorded_labor::positions_of(&catalog, &transition.state)
+            .expect("positions")
+            .keys()
+            .collect::<Vec<_>>(),
+        "the closing book holds the closing state's positions"
+    );
+    next.purses()
+        .check(&transition.state)
+        .expect("the purses follow the households' money to the close");
+    let paid: u128 = transition
+        .wage_accruals
+        .iter()
+        .filter(|row| row.payee == AccountId::Household(agency_control::recipient()))
+        .map(|row| u128::try_from(row.amount.micro_units()).expect("a wage"))
+        .sum();
+    assert!(paid > 0, "the agency paid its visit a wage");
+    assert_eq!(
+        read.windows
+            .get(&agency_control::recipient())
+            .map(|w| w.wages),
+        Some(paid),
+        "an agency's wage is among the window's wages"
+    );
+    for (principal, totals) in &read.windows {
+        let window = &next.windows()[principal];
+        assert_eq!(window.totals(), Ok(*totals));
+        assert_eq!(
+            window.slices().len(),
+            1,
+            "one period read, one slice in each window"
+        );
+    }
+    assert_eq!(read.windows.len(), next.windows().len());
+    assert_eq!(
+        super::read_carried(&catalog, &ledger, &opening, &transition),
+        Ok((read, next)),
+        "the reading is the same each time and leaves the ledger as it opened"
+    );
+}
+
+#[test]
+fn a_households_slice_is_its_hours_back_through_wages_and_every_wage_paid_it() {
+    let households = HouseholdWageHours::from([
+        (
+            home(),
+            WageHours {
+                commanded: 9,
+                unknown: 4,
+                ..WageHours::default()
+            },
+        ),
+        (
+            FinalDemandPrincipalId::from_bytes([8; 32]),
+            WageHours {
+                unknown: 4,
+                ..WageHours::default()
+            },
+        ),
+    ]);
+    let wage = |employer, amount| babylon_material_circuit::WageAccrualReceipt {
+        shift: ShiftId::from_bytes([1; 32]),
+        employer,
+        payee: AccountId::Household(home()),
+        period: 1,
+        obligated_hours: 1,
+        amount: Currency::from_micro_units(amount),
+    };
+    let rows = [
+        wage(AccountId::Site(SiteId::from_bytes([1; 32])), 30),
+        wage(agency_control::organization(), 12),
+        babylon_material_circuit::WageAccrualReceipt {
+            payee: AccountId::Site(SiteId::from_bytes([2; 32])),
+            ..wage(AccountId::Site(SiteId::from_bytes([1; 32])), 500)
+        },
+    ];
+    assert_eq!(
+        super::period_slices(&households, &rows),
+        Ok(std::collections::BTreeMap::from([(
+            home(),
+            WageSlice {
+                back_work: 9,
+                wages: 42
+            }
+        )])),
+        "a workplace's and an agency's wages alike, and nothing for hours of no recorded kind"
+    );
+    assert_eq!(
+        super::period_slices(&households, &[wage(agency_control::organization(), -1)]),
+        Err(WageHoursError::NegativeWage)
     );
 }

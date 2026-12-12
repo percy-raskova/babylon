@@ -17,8 +17,10 @@ use babylon_graph::substrate::{GraphSubstrate, HyperedgeId, NodeId};
 use babylon_kernel::geography::CountyGeoid;
 use babylon_kernel::replay::{ReplaySeed, ReplaySessionId};
 use babylon_persistence::economic_catalog::{self, CapturedEconomicCatalog};
+use babylon_persistence::material_runtime::MaterialRuntimeError;
 use babylon_persistence::michigan_material::MichiganMaterialCatalog;
 use babylon_persistence::observer_reader::{ClassRelation, CountyClassGraph};
+use babylon_tick::material_world::ClassHoursReference;
 use std::collections::BTreeSet;
 
 const WAYNE_FIPS: u64 = 26163;
@@ -87,6 +89,18 @@ fn a_campaign_without_the_class_hypergraph_refuses_the_county_reading() {
         read(1, &"0".repeat(64), &tick_hash),
         Err(ObserverEconomyError::SourceChanged)
     );
+    // A world without the class layer keeps no ledger keyframe (PER-412).
+    let kept: i64 = target
+        .writer
+        .connect(postgres::NoTls)
+        .expect("the test database accepts the connection")
+        .query_one(
+            "SELECT count(*) FROM babylon_state.class_hours_keyframe_v1 WHERE campaign_id=$1::uuid",
+            &[campaign.as_uuid()],
+        )
+        .expect("the count query returns one row")
+        .get(0);
+    assert_eq!(kept, 0, "a Michigan period stores no class-hours keyframe");
     super::install_reader_role(&target.writer).expect("reader grants");
     let preview_config = target.login("babylon_reader", "classpreview");
     let preview = ObserverEconomyReader::connect(&preview_config, ObserverVisibility::KnownPreview)
@@ -259,6 +273,10 @@ fn the_country_with_classes_reads_wayne_as_its_committed_graph_holds_it() {
 /// class hypergraph on is founded, three periods are committed, Wayne's class hypergraph is read
 /// from each through the observer, and the campaign is reopened at its third period.
 ///
+/// The class layer's ledger is kept for the last two periods alone (PER-412): the first period
+/// is read from its stored form, the tail's keyframe cannot be deleted, the reopen rebuilds the
+/// tail register exactly, and a tail without its keyframe refuses the reopen.
+///
 /// The game's committed graph rows (188 MB) and its graph checkpoint section (112 MB) fit their
 /// stored bounds since the ceremony of 2026-12-11 raised them to 256 MiB and 128 MiB.
 #[test]
@@ -306,8 +324,101 @@ fn the_class_game_keeps_three_periods_and_reads_wayne_from_the_last_two() {
             .unwrap_or_else(|error| panic!("period {tick} no longer reads Wayne: {error:?}"));
         assert_eq!(read.county, wayne());
     }
+    let tail = runtime.session().material();
+    let tail_digest = tail.digest();
+    let tail_bytes = tail.canonical_bytes().to_vec();
+    let tail_ledger = tail
+        .class_hours_framed()
+        .expect("the tail register walks")
+        .expect("the class game's register carries the ledger");
     drop(runtime);
+    let mut writer = target
+        .writer
+        .connect(postgres::NoTls)
+        .expect("the test database accepts the connection");
+    assert_ledger_kept_for_the_last_two(&mut writer, campaign, tail_ledger);
+    // The first period's ledger is gone; the observer reads every period from its stored form.
+    observer
+        .committed_material_receipts(campaign, 1)
+        .expect("the first period is read from its stored form");
+    let refused = writer
+        .execute(
+            "DELETE FROM babylon_state.class_hours_keyframe_v1 WHERE campaign_id=$1::uuid AND resolve_tick=3",
+            &[campaign.as_uuid()],
+        )
+        .expect_err("the delete guard refuses the tail's ledger keyframe");
+    assert_eq!(
+        refused.as_db_error().map(postgres::error::DbError::message),
+        Some("class_hours_keyframe_tail_delete"),
+        "unexpected refusal {refused:?}"
+    );
     let reopened = DurableMaterialRuntime::open(&target.writer, campaign, foundation_digest)
         .expect("the class game is reopened at its third period");
     assert_eq!(reopened.session().completed_tick(), 3);
+    let rebuilt = reopened.session().material();
+    assert!(
+        rebuilt.class_hours_kept(),
+        "the reopen rebuilds the tail's ledger"
+    );
+    assert_eq!(rebuilt.digest(), tail_digest);
+    assert!(
+        rebuilt.canonical_bytes() == tail_bytes.as_slice(),
+        "the reopen rebuilds the tail register exactly"
+    );
+    drop(reopened);
+    // Past the guard, a tail without its ledger keyframe cannot be followed.
+    writer
+        .batch_execute(&format!(
+            "ALTER TABLE babylon_state.class_hours_keyframe_v1 DISABLE TRIGGER class_hours_keyframe_delete_guard_v1; \
+             DELETE FROM babylon_state.class_hours_keyframe_v1 WHERE campaign_id='{campaign}'::uuid AND resolve_tick=3; \
+             ALTER TABLE babylon_state.class_hours_keyframe_v1 ENABLE TRIGGER class_hours_keyframe_delete_guard_v1",
+            campaign = campaign.as_uuid(),
+        ))
+        .expect("the test database applies the setup statement");
+    let result = DurableMaterialRuntime::open(&target.writer, campaign, foundation_digest);
+    assert!(
+        matches!(&result, Err(MaterialRuntimeError::InvalidCheckpoint)),
+        "a tail without its ledger keyframe must refuse the reopen, got {:?}",
+        result.as_ref().err()
+    );
+}
+
+/// The ledger keyframes left after three periods: periods 2 and 3, and the tail's names the
+/// ledger frame its register ends with. Prints the stored sizes for the ceremony's record.
+fn assert_ledger_kept_for_the_last_two(
+    writer: &mut postgres::Client,
+    campaign: CampaignId,
+    tail: ClassHoursReference,
+) {
+    let rows = writer
+        .query(
+            "SELECT k.resolve_tick, k.codec, k.decoded_length, k.decoded_sha256, octet_length(k.frame), \
+             octet_length(m.register_storage_bytes) \
+             FROM babylon_state.class_hours_keyframe_v1 k JOIN babylon_state.material_tick_v3 m \
+             USING (campaign_id, resolve_tick) WHERE k.campaign_id=$1::uuid ORDER BY k.resolve_tick",
+            &[campaign.as_uuid()],
+        )
+        .expect("the keyframe query reads");
+    let ticks: Vec<i64> = rows.iter().map(|row| row.get(0)).collect();
+    assert_eq!(
+        ticks,
+        [2, 3],
+        "committing period 3 deleted the first period's keyframe"
+    );
+    for row in &rows {
+        assert_eq!(row.get::<_, i16>(1), 1, "zstd");
+        println!(
+            "CLASS GAME DB {}: ledger keyframe {} bytes of {}; register package {} bytes",
+            row.get::<_, i64>(0),
+            row.get::<_, i32>(4),
+            row.get::<_, i64>(2),
+            row.get::<_, i32>(5),
+        );
+    }
+    let last = &rows[1];
+    assert_eq!(
+        u64::try_from(last.get::<_, i64>(2)).expect("a positive length"),
+        tail.framed_length
+    );
+    assert_eq!(last.get::<_, &[u8]>(3), tail.sha256.as_slice());
 }

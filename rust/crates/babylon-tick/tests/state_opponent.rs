@@ -7,9 +7,19 @@ use babylon_practice_contract::{
     CityPdDecisionReceipt, CityPdError, CITY_PD_MAX_COST, CITY_PD_MAX_ROWS,
 };
 use babylon_tick::state_opponent::{self, CityPdState};
+use std::collections::BTreeMap;
 fn run_decision(
     config: &CityPdConfig,
     state: &CityPdState,
+    available: Currency,
+    period: u64,
+) -> Result<CityPdDecisionReceipt, CityPdError> {
+    run_decision_after_visits(config, state, &BTreeMap::new(), available, period)
+}
+fn run_decision_after_visits(
+    config: &CityPdConfig,
+    state: &CityPdState,
+    last_visits: &BTreeMap<[u8; 32], u64>,
     available: Currency,
     period: u64,
 ) -> Result<CityPdDecisionReceipt, CityPdError> {
@@ -43,7 +53,15 @@ fn run_decision(
             )
         })
         .collect::<Vec<_>>();
-    state_opponent::decide_city_pd(config, state, &resolver, &bindings, available, period)
+    state_opponent::decide_city_pd(
+        config,
+        state,
+        &resolver,
+        &bindings,
+        last_visits,
+        available,
+        period,
+    )
 }
 fn config() -> CityPdConfig {
     CityPdConfig {
@@ -140,6 +158,7 @@ fn choices_are_order_independent_and_choose_one() {
     let first = case(20, 2);
     let second = case(20, 3);
     let other = case(30, 4);
+    let other_id = other.case_id;
     let left = CityPdState {
         dossier: a,
         cases: vec![other.clone(), first.clone(), second.clone()],
@@ -174,8 +193,10 @@ fn choices_are_order_independent_and_choose_one() {
     let CityPdDecision::Selected(intent) = &d.decision else {
         panic!("selected")
     };
-    assert_eq!(intent.subject_id, 20);
-    assert_eq!(intent.case_id, first.case_id.min(second.case_id));
+    // No case has been visited, so the lowest case identity is chosen.
+    let lowest = first.case_id.min(second.case_id).min(other_id);
+    assert_eq!(intent.case_id, lowest);
+    assert_eq!(intent.subject_id, if lowest == other_id { 30 } else { 20 });
     assert_ne!(
         d.decision_basis_digest,
         run_decision(&config(), &left, Currency::from_micro_units(99), 0)
@@ -194,6 +215,85 @@ fn choices_are_order_independent_and_choose_one() {
     };
     assert_eq!(intent.subject_id, 30);
 }
+#[test]
+fn city_pd_visits_the_open_case_it_visited_least_recently() {
+    let mut dossier = Dossier::new(NodeId(9));
+    dossier.resolve_node(NodeId(20));
+    let mut held = case(20, 2);
+    let mut later = case(20, 3);
+    let mut newest = case(20, 4);
+    for (row, acquired) in [(&mut held, 1), (&mut later, 2), (&mut newest, 5)] {
+        row.acquired_period = acquired;
+        row.case_id = practice_contract::city_pd_case_id(row).expect("valid City PD test fixture");
+    }
+    let state = CityPdState {
+        dossier,
+        cases: vec![held.clone(), later.clone(), newest.clone()],
+        last_decision: None,
+    };
+    let chosen = |visits: &[([u8; 32], u64)]| {
+        let visits: BTreeMap<_, _> = visits.iter().copied().collect();
+        let CityPdDecision::Selected(intent) =
+            run_decision_after_visits(&config(), &state, &visits, Currency::from_micro_units(6), 6)
+                .expect("valid City PD test fixture")
+                .decision
+        else {
+            panic!("selected")
+        };
+        intent.case_id
+    };
+    // No visit yet: the lowest case identity among the never-visited.
+    let lowest = held.case_id.min(later.case_id).min(newest.case_id);
+    assert_eq!(chosen(&[]), lowest);
+    // A case that a visit cannot close stays open, but it waits behind every case not yet
+    // visited, so it cannot hold City PD for good.
+    assert_eq!(
+        chosen(&[(held.case_id, 2), (later.case_id, 3)]),
+        newest.case_id,
+        "a case never visited comes before every visited case"
+    );
+    assert_eq!(
+        chosen(&[(held.case_id, 6), (later.case_id, 3), (newest.case_id, 6)]),
+        later.case_id,
+        "then the case whose last visit is oldest"
+    );
+    assert_eq!(
+        chosen(&[(held.case_id, 6), (later.case_id, 6), (newest.case_id, 6)]),
+        lowest,
+        "visits in one period tie, and the lowest case identity wins"
+    );
+}
+
+#[test]
+fn a_visit_record_must_name_a_held_case_in_a_period_it_could_resolve_in() {
+    let mut dossier = Dossier::new(NodeId(9));
+    dossier.resolve_node(NodeId(20));
+    let mut row = case(20, 2);
+    row.acquired_period = 2;
+    row.case_id = practice_contract::city_pd_case_id(&row).expect("valid City PD test fixture");
+    let state = CityPdState {
+        dossier,
+        cases: vec![row.clone()],
+        last_decision: None,
+    };
+    let run = |visits: &[([u8; 32], u64)]| {
+        let visits: BTreeMap<_, _> = visits.iter().copied().collect();
+        run_decision_after_visits(&config(), &state, &visits, Currency::from_micro_units(6), 4)
+            .map(|receipt| receipt.decision_basis_digest)
+    };
+    assert_eq!(run(&[([7; 32], 3)]), Err(CityPdError::InvalidReceipt));
+    assert_eq!(run(&[(row.case_id, 2)]), Err(CityPdError::InvalidTiming));
+    assert_eq!(run(&[(row.case_id, 5)]), Err(CityPdError::InvalidTiming));
+    let never = run(&[]).expect("a case never visited");
+    let at_three = run(&[(row.case_id, 3)]).expect("a visit in period 3");
+    let at_four = run(&[(row.case_id, 4)]).expect("a visit in period 4");
+    assert_ne!(
+        never, at_three,
+        "the basis binds whether a case was visited"
+    );
+    assert_ne!(at_three, at_four, "and the period of its last visit");
+}
+
 #[test]
 fn rejects_foreign_unknown_duplicate_and_bad_time() {
     let mut dossier = Dossier::new(NodeId(9));
@@ -248,14 +348,15 @@ fn basis_is_independently_pinned_and_price_bound_is_inclusive() {
     };
     let d = run_decision(&config(), &state, Currency::from_micro_units(6), 1)
         .expect("valid City PD test fixture");
-    // Independently framed v2 preimage: known config and case digests, actor 9,
-    // period 1, balance 6, and the stable node key demo/world/a20.
+    // Independently framed v3 preimage: known config and case digests, actor 9,
+    // period 1, balance 6, the stable node key demo/world/a20, and the one open case with
+    // no completed visit (presence byte 0, period 0).
     assert_eq!(
         d.decision_basis_digest,
         [
-            0x7d, 0x60, 0xf7, 0x3c, 0xc3, 0x63, 0xdc, 0xe8, 0xc5, 0x53, 0x2b, 0xd4, 0x68, 0xfd,
-            0x69, 0x36, 0xe6, 0x61, 0xc6, 0x71, 0x7c, 0xfe, 0x50, 0xe1, 0x4f, 0x94, 0x66, 0x18,
-            0x6e, 0xf5, 0x63, 0x48,
+            0x0c, 0xe2, 0x66, 0xb5, 0x7f, 0x1e, 0xa3, 0x9f, 0x5c, 0x03, 0x12, 0x24, 0x1f, 0x75,
+            0x90, 0x88, 0xef, 0xfc, 0xcf, 0xe2, 0xc4, 0x99, 0x83, 0x74, 0xed, 0x86, 0xc3, 0x78,
+            0x9b, 0x5d, 0x77, 0x08,
         ]
     );
     assert_eq!(
@@ -453,6 +554,7 @@ fn semantic_cases_and_decisions_survive_graph_reconstruction() {
         &state_a,
         &resolver_a,
         &bindings(&resolver_a),
+        &BTreeMap::new(),
         Currency::from_micro_units(6),
         1,
     )
@@ -462,6 +564,7 @@ fn semantic_cases_and_decisions_survive_graph_reconstruction() {
         &state_b,
         &resolver_b,
         &bindings(&resolver_b),
+        &BTreeMap::new(),
         Currency::from_micro_units(6),
         1,
     )
@@ -485,6 +588,7 @@ fn semantic_cases_and_decisions_survive_graph_reconstruction() {
                 state,
                 resolver,
                 &bindings(resolver),
+                &BTreeMap::new(),
                 Currency::from_micro_units(0),
                 1,
             )
@@ -512,7 +616,15 @@ fn semantic_cases_and_decisions_survive_graph_reconstruction() {
         practice_contract::encode_city_pd_intent(&intent).expect("first intent bytes"),
         practice_contract::encode_city_pd_intent(&intent_b).expect("reconstructed intent bytes")
     );
-    assert_eq!(intent.subject_id, 20);
+    // Neither case has been visited, so the lowest case identity is chosen, whatever the
+    // graph's handles.
+    let lowest = state_a
+        .cases
+        .iter()
+        .map(|case| case.case_id)
+        .min()
+        .expect("two cases");
+    assert_eq!(intent.case_id, lowest);
 }
 
 #[test]
@@ -533,6 +645,7 @@ fn rejects_case_targeting_its_own_semantic_actor() {
             &state,
             &resolver,
             &bindings,
+            &BTreeMap::new(),
             Currency::from_micro_units(6),
             0,
         ),
@@ -588,6 +701,7 @@ fn rejects_missing_conflicting_aliased_and_foreign_relevant_bindings() {
             &state,
             &resolver,
             bindings,
+            &BTreeMap::new(),
             Currency::from_micro_units(6),
             0,
         )

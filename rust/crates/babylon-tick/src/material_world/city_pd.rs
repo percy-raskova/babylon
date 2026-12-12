@@ -5,7 +5,7 @@ use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_location::EconomicLocation;
 use babylon_practice_contract::CityPdCase;
 use babylon_practice_contract::CityPdCaseSource;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{Formatter, Result as FmtResult};
 
 use babylon_graph::stable_element::{StableElementKey, StableElementResolver};
@@ -101,6 +101,7 @@ impl CityPdRegister {
                 &self.state,
                 resolver,
                 &self.bindings,
+                &self.last_visits(),
                 cash,
                 tick,
             )
@@ -134,6 +135,25 @@ impl CityPdRegister {
             self.state_tree = Some(turn.record);
         }
         self.validate(catalog, material, tick, resolver)
+    }
+
+    /// The period of the last completed visit on each case a visit has completed on, read from
+    /// the retained attempts. City PD visits the open case it visited least recently
+    /// ([`state_opponent::decide_city_pd`]); the attempts already record every visit, so the
+    /// register stores no second copy of it.
+    #[must_use]
+    pub fn last_visits(&self) -> BTreeMap<[u8; 32], u64> {
+        let mut visits = BTreeMap::new();
+        for attempt in &self.attempts {
+            let receipt = &attempt.receipt;
+            if receipt.outcome == CityPdOutcome::Completed {
+                visits
+                    .entry(receipt.case_id)
+                    .and_modify(|period: &mut u64| *period = (*period).max(receipt.resolve_period))
+                    .or_insert(receipt.resolve_period);
+            }
+        }
+        visits
     }
 
     /// How many members City PD's file names: none until a meeting lead or a captured public
@@ -223,8 +243,16 @@ impl CityPdRegister {
             return Err(E::Account);
         }
         state.last_decision = Some(
-            state_opponent::decide_city_pd(&config, &state, resolver, &bindings, balance, 0)
-                .map_err(|_| E::Decision)?,
+            state_opponent::decide_city_pd(
+                &config,
+                &state,
+                resolver,
+                &bindings,
+                &BTreeMap::new(),
+                balance,
+                0,
+            )
+            .map_err(|_| E::Decision)?,
         );
         let register = Self {
             config,
@@ -392,6 +420,7 @@ impl CityPdRegister {
             &self.state,
             resolver,
             &self.bindings,
+            &self.last_visits(),
             balance,
             completed_tick,
         )

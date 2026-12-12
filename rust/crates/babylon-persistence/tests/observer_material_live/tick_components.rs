@@ -21,32 +21,14 @@ use std::fmt::Write as _;
 use std::time::Instant;
 use uuid::Uuid;
 
-const RELATIONS: [(&str, &str); 26] = [
+const RELATIONS: [(&str, &str); 20] = [
     ("graph_node_v1", "public.v_observer_graph_node_v1"),
     ("graph_node_f64_v1", "public.v_observer_graph_node_f64_v1"),
-    ("graph_edge_v1", "public.v_observer_graph_edge_v1"),
-    ("graph_hyperedge_v1", "public.v_observer_graph_hyperedge_v1"),
     (
-        "graph_hyperedge_member_v1",
-        "public.v_observer_graph_hyperedge_member_v1",
+        "graph_component_digest_v1",
+        "public.v_observer_graph_component_digest_v1",
     ),
-    ("graph_edge_f64_v1", "public.v_observer_graph_edge_f64_v1"),
-    (
-        "graph_node_currency_v1",
-        "public.v_observer_graph_node_currency_v1",
-    ),
-    (
-        "graph_hyperedge_f64_v1",
-        "public.v_observer_graph_hyperedge_f64_v1",
-    ),
-    (
-        "graph_hyperedge_member_f64_v1",
-        "public.v_observer_graph_hyperedge_member_f64_v1",
-    ),
-    (
-        "graph_hyperedge_member_currency_v1",
-        "public.v_observer_graph_hyperedge_member_currency_v1",
-    ),
+    ("graph_keyframe_v1", "public.v_observer_graph_keyframe_v1"),
     ("world_register_v1", "public.v_observer_world_register_v1"),
     ("hex_state_delta_v1", "public.v_observer_hex_state_delta_v1"),
     ("territory_state_v1", "public.v_observer_territory_state_v1"),
@@ -214,7 +196,7 @@ fn exact_rows_require_the_matching_commit_marker() {
             .as_db_error()
             .expect("the runtime error is a database error")
             .constraint(),
-        Some("tick_commit_envelope_layout_v3")
+        Some("tick_commit_envelope_layout_v4")
     );
     tx.rollback().expect("the open transaction rolls back");
     assert_eq!(
@@ -504,6 +486,8 @@ fn clone_graph_marker_at(tx: &mut Transaction<'_>, campaign: CampaignId, tick: i
         1
     );
     tx.execute("INSERT INTO babylon_state.territory_tick_membership_v1 (campaign_id,resolve_tick,definition_id) SELECT campaign_id,$2,definition_id FROM babylon_state.territory_tick_membership_v1 WHERE campaign_id=$1::uuid AND resolve_tick=1", &[campaign.as_uuid(), &tick]).expect("the test database applies the setup statement");
+    tx.execute("INSERT INTO babylon_state.graph_component_digest_v1 SELECT campaign_id,$2,component_tag,row_count,body_bytes,component_sha256 FROM babylon_state.graph_component_digest_v1 WHERE campaign_id=$1::uuid AND resolve_tick=1", &[campaign.as_uuid(), &tick]).expect("the test database applies the setup statement");
+    tx.execute("INSERT INTO babylon_state.graph_keyframe_v1 SELECT campaign_id,$2,codec,decoded_length,decoded_sha256,frame FROM babylon_state.graph_keyframe_v1 WHERE campaign_id=$1::uuid AND resolve_tick=1", &[campaign.as_uuid(), &tick]).expect("the test database applies the setup statement");
     tx.execute("INSERT INTO babylon_state.tick_commit SELECT campaign_id,$2,envelope_layout_version,tick_content_hash,envelope_digest FROM babylon_state.tick_commit WHERE campaign_id=$1::uuid AND resolve_tick=1", &[campaign.as_uuid(), &tick]).expect("the test database applies the setup statement");
 }
 

@@ -506,6 +506,7 @@ pub fn validate_organizer_journal(
 ) -> Result<(), OrganizerError> {
     validate_organizer_pair(config, state)?;
     validate_journal_contents(config, &journal.periods)?;
+    super::doctrine::validate_study_history(state, &journal.periods)?;
     super::hearing::validate_review_history(&journal.periods)?;
     super::hearing::validate_review_cursor(config, state, &journal.periods)?;
     let latest = journal.latest();
@@ -1340,7 +1341,9 @@ pub(super) fn required_hours(
             .agitation
             .as_ref()
             .map_or(0, |terms| terms.agitation_hours),
-        OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::declaration_hours(choice),
+        OrganizerChoice::DeclareDoctrine { .. } => {
+            super::doctrine::declaration_hours(config, state, choice)
+        }
         OrganizerChoice::Hold
         | OrganizerChoice::PauseStanding
         | OrganizerChoice::WithdrawStrike => 0,

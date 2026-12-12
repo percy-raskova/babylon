@@ -558,6 +558,9 @@ fn receipt_text(receipt: &OrganizerReceipt) -> String {
         OrganizerOutcome::StrikeWithdrawn => "The call was withdrawn",
         OrganizerOutcome::AgitationHeld => "Agitation held; readiness rose there and around it",
         OrganizerOutcome::DoctrineDeclared => "The node was declared; the organization holds it",
+        OrganizerOutcome::DoctrineStudied => {
+            "The hours went toward the node; the organization does not hold it yet"
+        }
         OrganizerOutcome::DoctrineNotDeclared => {
             "Nothing was declared; a node this one requires had lapsed"
         }

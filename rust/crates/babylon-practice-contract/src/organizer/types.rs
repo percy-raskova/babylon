@@ -17,7 +17,7 @@ use super::collection;
 use super::{AgitationBook, OrganizerAgitationNotice, OrganizerAgitationTerms, ReadinessRow};
 use super::{
     DoctrineBook, OrganizerDoctrineNotice, OrganizerDoctrinePayment, OrganizerDoctrineReceipt,
-    OrganizerDoctrineTerms,
+    OrganizerDoctrineStudy, OrganizerDoctrineTerms,
 };
 use super::{
     OrganizationBook, OrganizerMeetingNotice, OrganizerMeetingOrder, OrganizerMeetingReceipt,
@@ -542,6 +542,9 @@ pub enum OrganizerOutcome {
     AgitationHeld,
     /// The organization declared the node: it holds it from this period.
     DoctrineDeclared,
+    /// The period's hours went toward the node without completing it: the organization keeps them
+    /// and does not hold the node yet (the Director's ruling of 2026-12-12).
+    DoctrineStudied,
     /// A requirement of the node lapsed before the declaration resolved, so nothing was declared.
     DoctrineNotDeclared,
     /// The organization's account could not pay the node's money price from what the period left
@@ -706,6 +709,10 @@ pub struct OrganizerPeriodJournalEntries {
     /// succeeded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doctrine_payment: Option<OrganizerDoctrinePayment>,
+    /// The hours the period's declaration paid toward a node it studied, present for a study period
+    /// and for an adoption that completes earlier study.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doctrine_study: Option<OrganizerDoctrineStudy>,
 }
 
 impl OrganizerPeriodJournalEntries {
@@ -723,6 +730,7 @@ impl OrganizerPeriodJournalEntries {
             meeting: None,
             doctrine: None,
             doctrine_payment: None,
+            doctrine_study: None,
         }
     }
 
@@ -745,6 +753,7 @@ impl OrganizerPeriodJournalEntries {
             && self.meeting.is_none()
             && self.doctrine.is_none()
             && self.doctrine_payment.is_none()
+            && self.doctrine_study.is_none()
     }
 
     /// Merge two evidence sets for the same period in causal execution order.
@@ -759,6 +768,7 @@ impl OrganizerPeriodJournalEntries {
             || (self.meeting.is_some() && other.meeting.is_some())
             || (self.doctrine.is_some() && other.doctrine.is_some())
             || (self.doctrine_payment.is_some() && other.doctrine_payment.is_some())
+            || (self.doctrine_study.is_some() && other.doctrine_study.is_some())
         {
             return Err(OrganizerError::PeriodMismatch);
         }
@@ -771,6 +781,7 @@ impl OrganizerPeriodJournalEntries {
         self.meeting = self.meeting.take().or(other.meeting);
         self.doctrine = self.doctrine.take().or(other.doctrine);
         self.doctrine_payment = self.doctrine_payment.take().or(other.doctrine_payment);
+        self.doctrine_study = self.doctrine_study.take().or(other.doctrine_study);
         Ok(())
     }
 }

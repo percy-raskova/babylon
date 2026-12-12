@@ -349,6 +349,7 @@ pub(crate) fn resolve(
         OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the period resolves")

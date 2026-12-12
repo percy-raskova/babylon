@@ -2409,6 +2409,14 @@ where
                             babylon_practice_contract::OrganizerMaterialSupport {
                                 aid: candidate.organizer_aid_support(),
                                 collection: candidate.organizer_collection_fact(),
+                                // PER-409 guard: no posting moves a doctrine declaration's price
+                                // out of the organization's account yet, so the organization pays
+                                // nothing here and every declaration of a node with a money price
+                                // resolves `DoctrineFundsShort`. When the tick consumes the
+                                // journal's `doctrine_payment` and debits the account, supply the
+                                // account's balance after the close here, and the same figure as
+                                // the meeting's `support_funds_micros`.
+                                funds_micros: 0,
                             },
                         )
                     } else {

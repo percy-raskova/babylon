@@ -117,6 +117,7 @@ fn household_period(config: &OrganizerConfig, opening: &OrganizerState) -> Resol
         OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the household period resolves with exact supplies")

@@ -109,6 +109,7 @@ pub(super) fn period_with(
         OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the practice of the period resolves");
@@ -699,6 +700,7 @@ fn aided_household_decides(
         OrganizerMaterialSupport {
             aid: &[dispatch],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the gift's period resolves");
@@ -1017,6 +1019,7 @@ fn a_period_cannot_meet_twice_and_a_campaign_without_terms_is_left_alone() {
         OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the practice resolves");
@@ -1151,6 +1154,7 @@ fn second_contact(
         OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the practice of the period resolves");

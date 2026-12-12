@@ -1,10 +1,7 @@
 //! Study of a doctrine node over several periods (the Director's ruling of 2026-12-12): a declaration
 //! builds up hours across periods until the node is paid, so deep nodes cost periods of other work.
 
-use super::doctrine::{
-    account, book, declare, declaring, hearing_and_doctrine, held, id, studying,
-};
-use super::{aid, support};
+use super::{aid, doctrine, support};
 use babylon_practice_contract::{
     DoctrineStudy, OrganizerChoice, OrganizerConfig, OrganizerDoctrinePayment,
     OrganizerDoctrineStudy, OrganizerError, OrganizerOutcome, OrganizerPeriodJournal,
@@ -34,7 +31,7 @@ struct Campaign {
 impl Campaign {
     /// The doctrine campaign with the organizer body shaped as the national campaign's.
     fn open() -> Self {
-        let mut config = declaring();
+        let mut config = doctrine::declaring();
         config.participants[0].available_hours = STANDING_HOURS;
         config.participants[0].commitments[0].hours = STANDING_HOURS;
         // The national campaign's contact and inquiry take 2 hours of the body's promise.
@@ -140,28 +137,28 @@ fn act(entries: &OrganizerPeriodJournalEntries) -> ((u64, i128), Vec<String>) {
 /// after the root's upkeep, then the last hour.
 fn criticism_held() -> Campaign {
     let mut campaign = Campaign::open();
-    let root = campaign.play(declare(BINDING_MEETINGS));
+    let root = campaign.play(doctrine::declare(BINDING_MEETINGS));
     assert_eq!(paid(&root), (OrganizerOutcome::DoctrineDeclared, 4));
     assert_eq!(
         root.doctrine_study, None,
         "a node paid in one period is not studied"
     );
-    campaign.play(declare(CRITICISM_AND_SELF_CRITICISM));
-    campaign.play(declare(CRITICISM_AND_SELF_CRITICISM));
+    campaign.play(doctrine::declare(CRITICISM_AND_SELF_CRITICISM));
+    campaign.play(doctrine::declare(CRITICISM_AND_SELF_CRITICISM));
     campaign
 }
 
 #[test]
 fn a_node_the_period_cannot_pay_is_studied_and_adopted_when_its_hours_are_paid() {
     let mut campaign = Campaign::open();
-    campaign.play(declare(BINDING_MEETINGS));
+    campaign.play(doctrine::declare(BINDING_MEETINGS));
     let preview = babylon_practice_contract::preview_organizer(
         &campaign.config,
         &campaign.state,
         &support::command(
             &campaign.config,
             &campaign.state,
-            declare(CRITICISM_AND_SELF_CRITICISM),
+            doctrine::declare(CRITICISM_AND_SELF_CRITICISM),
         ),
     )
     .expect("the declaration previews");
@@ -172,7 +169,7 @@ fn a_node_the_period_cannot_pay_is_studied_and_adopted_when_its_hours_are_paid()
     );
 
     // The root's upkeep takes 1 of the body's 8 hours: 7 are studied.
-    let first = campaign.play(declare(CRITICISM_AND_SELF_CRITICISM));
+    let first = campaign.play(doctrine::declare(CRITICISM_AND_SELF_CRITICISM));
     assert_eq!(paid(&first), (OrganizerOutcome::DoctrineStudied, 7));
     assert_eq!(
         first.receipts[0].time_use,
@@ -187,14 +184,14 @@ fn a_node_the_period_cannot_pay_is_studied_and_adopted_when_its_hours_are_paid()
         first.doctrine_study,
         Some(OrganizerDoctrineStudy {
             receipt_id: first.receipts[0].receipt_id,
-            node: id(CRITICISM_AND_SELF_CRITICISM),
+            node: doctrine::id(CRITICISM_AND_SELF_CRITICISM),
             hours_before: 0,
             hours_paid: 7,
         })
     );
-    assert_eq!(held(&campaign.state), vec![(BINDING_MEETINGS, 1)]);
+    assert_eq!(doctrine::held(&campaign.state), vec![(BINDING_MEETINGS, 1)]);
     assert_eq!(
-        studying(&campaign.state),
+        doctrine::studying(&campaign.state),
         vec![(CRITICISM_AND_SELF_CRITICISM, 7)]
     );
     assert_eq!(
@@ -204,7 +201,7 @@ fn a_node_the_period_cannot_pay_is_studied_and_adopted_when_its_hours_are_paid()
     );
 
     // The last hour completes it: the node is adopted that period.
-    let second = campaign.play(declare(CRITICISM_AND_SELF_CRITICISM));
+    let second = campaign.play(doctrine::declare(CRITICISM_AND_SELF_CRITICISM));
     assert_eq!(paid(&second), (OrganizerOutcome::DoctrineDeclared, 1));
     assert_eq!(
         second
@@ -214,10 +211,10 @@ fn a_node_the_period_cannot_pay_is_studied_and_adopted_when_its_hours_are_paid()
         Some((7, 1))
     );
     assert_eq!(
-        held(&campaign.state),
+        doctrine::held(&campaign.state),
         vec![(BINDING_MEETINGS, 1), (CRITICISM_AND_SELF_CRITICISM, 3)]
     );
-    assert_eq!(studying(&campaign.state), vec![]);
+    assert_eq!(doctrine::studying(&campaign.state), vec![]);
     assert_eq!(
         act(&second),
         ((8, 0), vec!["organizer/DoctrineDeclared".to_owned()]),
@@ -230,7 +227,7 @@ fn a_twelve_hour_node_with_six_hours_free_is_adopted_on_its_second_study_period(
     let mut campaign = criticism_held();
     // Two roots' upkeep leaves 6 of the body's 8 hours; closed cells costs 12 and 100 dollars.
     let first = campaign.play_with(
-        Some(declare(CLOSED_CELLS)),
+        Some(doctrine::declare(CLOSED_CELLS)),
         HOUSEHOLD_HOURS,
         CLOSED_CELLS_PRICE,
     );
@@ -245,10 +242,10 @@ fn a_twelve_hour_node_with_six_hours_free_is_adopted_on_its_second_study_period(
         "no money moves while the node is studied"
     );
     assert_eq!(act(&first).0, (6, 0));
-    assert_eq!(studying(&campaign.state), vec![(CLOSED_CELLS, 6)]);
+    assert_eq!(doctrine::studying(&campaign.state), vec![(CLOSED_CELLS, 6)]);
 
     let second = campaign.play_with(
-        Some(declare(CLOSED_CELLS)),
+        Some(doctrine::declare(CLOSED_CELLS)),
         HOUSEHOLD_HOURS,
         CLOSED_CELLS_PRICE,
     );
@@ -257,17 +254,17 @@ fn a_twelve_hour_node_with_six_hours_free_is_adopted_on_its_second_study_period(
         second.doctrine_payment,
         Some(OrganizerDoctrinePayment {
             receipt_id: second.receipts[0].receipt_id,
-            payer_account_id: account(&campaign.config),
-            node: id(CLOSED_CELLS),
+            payer_account_id: doctrine::account(&campaign.config),
+            node: doctrine::id(CLOSED_CELLS),
             amount_micros: CLOSED_CELLS_PRICE,
         }),
         "the whole price is owed in the period the hours complete the node"
     );
     assert_eq!(
-        held(&campaign.state).last(),
+        doctrine::held(&campaign.state).last(),
         Some(&(CLOSED_CELLS, campaign.state.period))
     );
-    assert_eq!(studying(&campaign.state), vec![]);
+    assert_eq!(doctrine::studying(&campaign.state), vec![]);
     assert_eq!(
         act(&second).0,
         (12, CLOSED_CELLS_PRICE),
@@ -279,23 +276,23 @@ fn a_twelve_hour_node_with_six_hours_free_is_adopted_on_its_second_study_period(
 fn upkeep_takes_its_hours_before_the_study_and_a_short_household_studies_less() {
     let mut campaign = criticism_held();
     // The household has 5 hours: 2 go to upkeep, 3 to the study.
-    let short = campaign.play_with(Some(declare(CLOSED_CELLS)), 5, 0);
+    let short = campaign.play_with(Some(doctrine::declare(CLOSED_CELLS)), 5, 0);
     assert_eq!(paid(&short), (OrganizerOutcome::DoctrineStudied, 3));
-    assert_eq!(studying(&campaign.state), vec![(CLOSED_CELLS, 3)]);
+    assert_eq!(doctrine::studying(&campaign.state), vec![(CLOSED_CELLS, 3)]);
     // The household has 2 hours: upkeep takes both, and the declaration spends nothing.
-    let none = campaign.play_with(Some(declare(CLOSED_CELLS)), 2, 0);
+    let none = campaign.play_with(Some(doctrine::declare(CLOSED_CELLS)), 2, 0);
     assert_eq!(paid(&none), (OrganizerOutcome::InsufficientTime, 0));
     assert_eq!(none.doctrine_study, None);
-    assert_eq!(studying(&campaign.state), vec![(CLOSED_CELLS, 3)]);
+    assert_eq!(doctrine::studying(&campaign.state), vec![(CLOSED_CELLS, 3)]);
 }
 
 #[test]
 fn study_hours_stay_with_their_node_through_other_acts_and_other_nodes() {
     let mut campaign = Campaign::open();
-    campaign.play(declare(BINDING_MEETINGS));
-    campaign.play(declare(CRITICISM_AND_SELF_CRITICISM));
+    campaign.play(doctrine::declare(BINDING_MEETINGS));
+    campaign.play(doctrine::declare(CRITICISM_AND_SELF_CRITICISM));
     assert_eq!(
-        studying(&campaign.state),
+        doctrine::studying(&campaign.state),
         vec![(CRITICISM_AND_SELF_CRITICISM, 7)]
     );
 
@@ -303,17 +300,17 @@ fn study_hours_stay_with_their_node_through_other_acts_and_other_nodes() {
     let other = campaign.play(OrganizerChoice::Reinforce);
     assert_eq!(other.doctrine_study, None);
     assert_eq!(
-        studying(&campaign.state),
+        doctrine::studying(&campaign.state),
         vec![(CRITICISM_AND_SELF_CRITICISM, 7)]
     );
 
     // Another node declared in one period, then a third studied: each keeps its own hours.
-    let root = campaign.play(declare(SOCIAL_INVESTIGATION));
+    let root = campaign.play(doctrine::declare(SOCIAL_INVESTIGATION));
     assert_eq!(paid(&root), (OrganizerOutcome::DoctrineDeclared, 4));
-    let masses = campaign.play(declare(FROM_THE_MASSES_TO_THE_MASSES));
+    let masses = campaign.play(doctrine::declare(FROM_THE_MASSES_TO_THE_MASSES));
     assert_eq!(paid(&masses), (OrganizerOutcome::DoctrineStudied, 6));
     assert_eq!(
-        studying(&campaign.state),
+        doctrine::studying(&campaign.state),
         vec![
             (CRITICISM_AND_SELF_CRITICISM, 7),
             (FROM_THE_MASSES_TO_THE_MASSES, 6)
@@ -322,10 +319,10 @@ fn study_hours_stay_with_their_node_through_other_acts_and_other_nodes() {
     );
 
     // Back to the first: it owes one hour, and is adopted with it.
-    let back = campaign.play(declare(CRITICISM_AND_SELF_CRITICISM));
+    let back = campaign.play(doctrine::declare(CRITICISM_AND_SELF_CRITICISM));
     assert_eq!(paid(&back), (OrganizerOutcome::DoctrineDeclared, 1));
     assert_eq!(
-        studying(&campaign.state),
+        doctrine::studying(&campaign.state),
         vec![(FROM_THE_MASSES_TO_THE_MASSES, 6)]
     );
     let view = babylon_practice_contract::organizer_view(
@@ -340,15 +337,15 @@ fn study_hours_stay_with_their_node_through_other_acts_and_other_nodes() {
     assert_eq!(
         view.studying,
         vec![DoctrineStudy {
-            node: id(FROM_THE_MASSES_TO_THE_MASSES),
+            node: doctrine::id(FROM_THE_MASSES_TO_THE_MASSES),
             hours_paid: 6,
         }]
     );
-    let masses_identity = id(FROM_THE_MASSES_TO_THE_MASSES).identity(TreeKind::Doctrine);
+    let masses_identity = doctrine::id(FROM_THE_MASSES_TO_THE_MASSES).identity(TreeKind::Doctrine);
     assert_eq!(view.studied_hours(masses_identity), 6);
     assert_eq!(view.hours_owed(masses_identity), Some(2));
     assert_eq!(
-        view.declaration_refusal(id(CLOSED_CELLS).identity(TreeKind::Doctrine)),
+        view.declaration_refusal(doctrine::id(CLOSED_CELLS).identity(TreeKind::Doctrine)),
         None,
         "a node that costs more than the period leaves is open to study"
     );
@@ -358,17 +355,17 @@ fn study_hours_stay_with_their_node_through_other_acts_and_other_nodes() {
 fn an_account_short_at_completion_keeps_the_study_and_completes_when_the_money_is_there() {
     let mut campaign = criticism_held();
     campaign.play_with(
-        Some(declare(CLOSED_CELLS)),
+        Some(doctrine::declare(CLOSED_CELLS)),
         HOUSEHOLD_HOURS,
         CLOSED_CELLS_PRICE - 1,
     );
     assert_eq!(
-        studying(&campaign.state),
+        doctrine::studying(&campaign.state),
         vec![(CLOSED_CELLS, 6)],
         "a study period owes no money, so a short account does not stop it"
     );
     let short = campaign.play_with(
-        Some(declare(CLOSED_CELLS)),
+        Some(doctrine::declare(CLOSED_CELLS)),
         HOUSEHOLD_HOURS,
         CLOSED_CELLS_PRICE - 1,
     );
@@ -377,16 +374,16 @@ fn an_account_short_at_completion_keeps_the_study_and_completes_when_the_money_i
     assert_eq!(short.doctrine_payment, None);
     assert_eq!(short.doctrine_study, None);
     assert_eq!(
-        studying(&campaign.state),
+        doctrine::studying(&campaign.state),
         vec![(CLOSED_CELLS, 6)],
         "the hours paid stay"
     );
-    assert!(!held(&campaign.state)
+    assert!(!doctrine::held(&campaign.state)
         .iter()
         .any(|(node, _)| *node == CLOSED_CELLS));
 
     let paid_up = campaign.play_with(
-        Some(declare(CLOSED_CELLS)),
+        Some(doctrine::declare(CLOSED_CELLS)),
         HOUSEHOLD_HOURS,
         CLOSED_CELLS_PRICE,
     );
@@ -398,32 +395,32 @@ fn an_account_short_at_completion_keeps_the_study_and_completes_when_the_money_i
             .map(|row| row.amount_micros),
         Some(CLOSED_CELLS_PRICE)
     );
-    assert_eq!(studying(&campaign.state), vec![]);
+    assert_eq!(doctrine::studying(&campaign.state), vec![]);
 }
 
 #[test]
 fn a_node_whose_requirement_lapses_keeps_its_hours_frozen() {
     let mut campaign = Campaign::open();
-    campaign.play(declare(BINDING_MEETINGS));
-    campaign.play(declare(CRITICISM_AND_SELF_CRITICISM));
+    campaign.play(doctrine::declare(BINDING_MEETINGS));
+    campaign.play(doctrine::declare(CRITICISM_AND_SELF_CRITICISM));
     // A period with no household hour: the root's upkeep goes unpaid and it lapses.
     let lapse = campaign.play_with(Some(OrganizerChoice::PauseStanding), 0, 0);
     assert_eq!(
         lapse.doctrine.as_ref().map(|row| row.lapsed.clone()),
-        Some(vec![id(BINDING_MEETINGS)])
+        Some(vec![doctrine::id(BINDING_MEETINGS)])
     );
-    assert_eq!(held(&campaign.state), vec![]);
+    assert_eq!(doctrine::held(&campaign.state), vec![]);
     assert_eq!(
-        studying(&campaign.state),
+        doctrine::studying(&campaign.state),
         vec![(CRITICISM_AND_SELF_CRITICISM, 7)],
         "the study is frozen, not lost"
     );
     assert_eq!(
-        campaign.refusal(declare(CRITICISM_AND_SELF_CRITICISM)),
+        campaign.refusal(doctrine::declare(CRITICISM_AND_SELF_CRITICISM)),
         Some(OrganizerRefusal::DoctrineRequirementMissing)
     );
-    campaign.play(declare(BINDING_MEETINGS));
-    let resumed = campaign.play(declare(CRITICISM_AND_SELF_CRITICISM));
+    campaign.play(doctrine::declare(BINDING_MEETINGS));
+    let resumed = campaign.play(doctrine::declare(CRITICISM_AND_SELF_CRITICISM));
     assert_eq!(paid(&resumed), (OrganizerOutcome::DoctrineDeclared, 1));
 }
 
@@ -437,7 +434,7 @@ fn rewritten(state: &OrganizerState, change: &dyn Fn(&mut Value)) -> OrganizerSt
 #[test]
 fn a_tampered_study_is_not_evidence() {
     let mut campaign = criticism_held();
-    let studied = campaign.play(declare(CLOSED_CELLS));
+    let studied = campaign.play(doctrine::declare(CLOSED_CELLS));
     babylon_practice_contract::validate_organizer_state(&campaign.state)
         .expect("the study is canonical");
 
@@ -473,7 +470,7 @@ fn a_tampered_study_is_not_evidence() {
     let records: [&dyn Fn(&mut OrganizerDoctrineStudy); 5] = [
         &|row| row.hours_paid -= 1,
         &|row| row.hours_before = 6,
-        &|row| row.node = id(SOCIAL_INVESTIGATION),
+        &|row| row.node = doctrine::id(SOCIAL_INVESTIGATION),
         &|row| row.receipt_id = [1; 32],
         &|row| row.hours_paid = 0,
     ];
@@ -522,7 +519,7 @@ fn a_tampered_study_is_not_evidence() {
     );
     let mut forgotten = campaign.state.clone();
     forgotten.doctrine = Some(
-        book(&rewritten(&campaign.state, &|rows| {
+        doctrine::book(&rewritten(&campaign.state, &|rows| {
             rows.as_array_mut().expect("rows").clear();
         }))
         .clone(),
@@ -540,7 +537,7 @@ fn a_tampered_study_is_not_evidence() {
 
 #[test]
 fn a_declaration_in_the_hearings_period_studies_from_the_body_and_leaves_the_hearing_its_seats() {
-    let mut config = hearing_and_doctrine();
+    let mut config = doctrine::hearing_and_doctrine();
     let body = config
         .participants
         .iter_mut()
@@ -555,7 +552,7 @@ fn a_declaration_in_the_hearings_period_studies_from_the_body_and_leaves_the_hea
     let commitment = babylon_practice_contract::admit_organizer(
         &config,
         &opening,
-        &support::command(&config, &opening, declare(SOCIAL_INVESTIGATION)),
+        &support::command(&config, &opening, doctrine::declare(SOCIAL_INVESTIGATION)),
     )
     .expect("the declaration is admitted to study");
     let resolved = babylon_practice_contract::resolve_organizer_period_with_time(
@@ -575,7 +572,10 @@ fn a_declaration_in_the_hearings_period_studies_from_the_body_and_leaves_the_hea
         paid(&resolved.journal),
         (OrganizerOutcome::DoctrineStudied, 3)
     );
-    assert_eq!(studying(&resolved.state), vec![(SOCIAL_INVESTIGATION, 3)]);
+    assert_eq!(
+        doctrine::studying(&resolved.state),
+        vec![(SOCIAL_INVESTIGATION, 3)]
+    );
     let hearing = resolved.journal.hearing.as_ref().expect("the hearing met");
     assert_eq!(
         hearing.claimant.response,

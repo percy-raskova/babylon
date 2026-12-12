@@ -1,6 +1,6 @@
 meta:
-  version: 1.128.0
-  updated: '2026-11-30'
+  version: 1.129.0
+  updated: '2026-12-12'
   description: Architecture Decision Records Index
   format: See individual ADR files in this directory
   # ADR NUMBER ALLOCATION (controller ruling 2026-07-21, v1.0.0 parallel lanes —
@@ -32,6 +32,11 @@ meta:
   # is now ADR352 in this block. Amendment AM keeps ADR300 on
   # codex/households-and-homes. ADR353-359 stay free for this lane.
 decisions:
+  ADR346_observer_history_checkpoints:
+    title: Each committed period stores the observer's folded order history, bound into its envelope, so a cold read starts from it
+    status: accepted
+    date: '2026-12-12'
+    file: ADR346_observer_history_checkpoints.yaml
   ADR345_amendment_ao_designed_numbers_for_play:
     title: Amendment AO admits Designed numbers that pass the play test where Amendment AM would otherwise require an emergent response
     status: accepted

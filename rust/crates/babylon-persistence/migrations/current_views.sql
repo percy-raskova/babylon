@@ -127,6 +127,17 @@ WHERE marker.envelope_layout_version = 3;
 REVOKE ALL ON public.v_material_campaign_identity_v2,
               public.v_observer_material_state_v1 FROM PUBLIC;
 
+-- The stored observer history checkpoints of committed periods, for the full observer only.
+CREATE VIEW public.v_observer_history_checkpoint_v1 AS
+SELECT history.campaign_id, history.resolve_tick, history.checkpoint_bytes
+FROM babylon_state.history_checkpoint_v1 AS history
+JOIN babylon_state.tick_commit AS marker
+  ON marker.campaign_id = history.campaign_id
+ AND marker.resolve_tick = history.resolve_tick
+WHERE marker.envelope_layout_version = 3;
+
+REVOKE ALL ON public.v_observer_history_checkpoint_v1 FROM PUBLIC;
+
 -- Complete persisted components for authenticated material-tick reconstruction.
 -- Only the full observer receives these rows; known and Archive readers do not.
 

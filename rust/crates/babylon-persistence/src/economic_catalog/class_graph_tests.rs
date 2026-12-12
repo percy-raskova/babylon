@@ -465,9 +465,15 @@ fn prepare_for_storage(
         &families.checkpoint,
     ]
     .map(|family| (family.len(), body_bytes(family)));
-    let envelope =
-        CommittedMaterialTickEnvelope::compose(campaign, &identity, families, register, receipts)
-            .expect("the period's complete envelope is composed");
+    let envelope = CommittedMaterialTickEnvelope::compose(
+        campaign,
+        &identity,
+        families,
+        register,
+        receipts,
+        Some([0; 32]),
+    )
+    .expect("the period's complete envelope is composed");
     let sizes = StoredSizes {
         largest_section: sections.iter().copied().max().unwrap_or(0),
         graph_rows: bodies[0].1,

@@ -376,18 +376,16 @@ fn offer(
     else {
         return Ok(None);
     };
-    let rise = match reading.book.asks().get(&(terms.site_id, terms.unit_id)) {
-        Some(ask) => ask
-            .asked_rate
+    let rise = if let Some(ask) = reading.book.asks().get(&(terms.site_id, terms.unit_id)) {
+        ask.asked_rate
             .checked_sub(rate)
-            .map_err(|_| MaterialWorldError::Arithmetic)?,
-        None => {
-            let step = national_pay_step(rate).map_err(MaterialWorldError::PayFight)?;
-            step.micro_units()
-                .checked_mul(i128::from(call.asked_steps))
-                .map(Currency::from_micro_units)
-                .ok_or(MaterialWorldError::Arithmetic)?
-        }
+            .map_err(|_| MaterialWorldError::Arithmetic)?
+    } else {
+        let step = national_pay_step(rate).map_err(MaterialWorldError::PayFight)?;
+        step.micro_units()
+            .checked_mul(i128::from(call.asked_steps))
+            .map(Currency::from_micro_units)
+            .ok_or(MaterialWorldError::Arithmetic)?
     };
     let pay = pay_of(LaborCompensation::Wage(rate), hours)?;
     let offered = pay.min(fund_left);

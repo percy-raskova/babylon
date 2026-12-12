@@ -200,3 +200,40 @@ impl Drop for EventContinuityDatabase {
         }
     }
 }
+
+/// A world with the class layer's ledger (PER-412) and its first close: the organizer's Michigan world,
+/// whose money book the ledger follows, with the opening's ledger bound. Answers the catalog, the opening
+/// and the close.
+pub(crate) fn ledger_world() -> (
+    babylon_material_circuit::MaterialCatalog,
+    babylon_tick::material_world::MaterialWorldRegister,
+    babylon_tick::material_world::MaterialWorldRegister,
+) {
+    let session = crate::organizer_aid_fixture::authored_session(
+        crate::michigan_dynamic_hex_foundation().expect("the Michigan hex foundation builds"),
+        crate::organizer_aid_fixture::config(),
+        false,
+        false,
+    );
+    let catalog = session.catalog().clone();
+    let ledger = babylon_tick::material_world::ClassHoursRegister::open(
+        &catalog,
+        session.material().state(),
+    )
+    .expect("the opening's ledger opens");
+    let opening = session
+        .material()
+        .clone()
+        .with_class_hours(
+            &catalog,
+            ledger,
+            Some(session.graph_session().stable_resolver()),
+        )
+        .expect("the opening ledger fits");
+    let close = opening
+        .prepare_next(&catalog)
+        .expect("the world closes")
+        .register()
+        .clone();
+    (catalog, opening, close)
+}

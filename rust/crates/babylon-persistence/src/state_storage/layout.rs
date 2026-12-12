@@ -306,8 +306,11 @@ pub(super) const BILLS_SECTION: u16 = 76;
 pub(super) const TECHNIQUES: u16 = 77;
 /// The rows of the industries' frontiers (PER-388), right after the techniques' rows wherever those are.
 pub(super) const FRONTIERS: u16 = 78;
+/// The class layer's ledger frame, which ends a register of version 11 after section 73's frames. A period
+/// stores it by reference: its length and SHA-256 only, the frame itself kept beside the tail (PER-412).
+pub(super) const CLASS_HOURS_SECTION: u16 = 79;
 /// The highest section a stored state names.
-pub(super) const LAST_SECTION: u16 = FRONTIERS;
+pub(super) const LAST_SECTION: u16 = CLASS_HOURS_SECTION;
 pub(super) fn layout(id: u16) -> Option<Layout> {
     LAYOUTS
         .iter()

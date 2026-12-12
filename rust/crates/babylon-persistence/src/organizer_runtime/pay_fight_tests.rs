@@ -232,6 +232,7 @@ fn stored_and_read_back(
         &lookup,
         [0; 32],
         Some(live.graph_session().stable_resolver()),
+        state_storage::class_hours_frame(closed).expect("the close's ledger frame"),
     )
     .expect("the store reads the close back")
 }

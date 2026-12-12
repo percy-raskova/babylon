@@ -25,6 +25,7 @@ pub use causal_events::{
 };
 mod checkpoint;
 mod checkpoint_reference;
+mod class_hours_keyframe;
 pub mod committed_tick_envelope;
 mod county_producer;
 mod current_schema;

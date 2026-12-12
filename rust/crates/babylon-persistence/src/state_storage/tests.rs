@@ -8,9 +8,10 @@ use super::{offers, register, schema};
 use crate::economic_catalog::NationalOpponent;
 use crate::material_storage::MaterialProvenance;
 use crate::michigan_content::MichiganContentPreset;
+use babylon_kernel::content_digest;
 use babylon_practice_contract::OrderedPracticeActionBatch;
 use babylon_practice_contract::OrganizerPeriodJournal;
-use babylon_tick::material_world::{ClassHoursRegister, MaterialWorldRegister, PayFightRegister};
+use babylon_tick::material_world::{MaterialWorldRegister, PayFightRegister};
 
 use crate::production_projection::recurring_fixture as recurring_control;
 
@@ -48,9 +49,16 @@ fn current_tick_reconstructs_exact_canonical_register_without_current_input() {
         .expect("the register encodes with its opening");
     let updated = admit_delta(&lookup, &encoded.lookup_delta);
     assert_eq!(
-        register::decode_admitted(&catalog, &authority, &encoded.package, &updated, [0; 32])
-            .expect("the admitted canonical bytes decode")
-            .canonical_bytes(),
+        register::decode_admitted(
+            &catalog,
+            &authority,
+            &encoded.package,
+            &updated,
+            [0; 32],
+            None
+        )
+        .expect("the admitted canonical bytes decode")
+        .canonical_bytes(),
         current
     );
     assert_eq!(
@@ -65,9 +73,16 @@ fn current_tick_reconstructs_exact_canonical_register_without_current_input() {
         .intern(IdentityKind::Contribution, [231; 32])
         .expect("the fixture interner admits the symbol");
     assert_eq!(
-        register::decode_admitted(&catalog, &authority, &encoded.package, &later, [0; 32])
-            .expect("the admitted canonical bytes decode")
-            .canonical_bytes(),
+        register::decode_admitted(
+            &catalog,
+            &authority,
+            &encoded.package,
+            &later,
+            [0; 32],
+            None
+        )
+        .expect("the admitted canonical bytes decode")
+        .canonical_bytes(),
         current
     );
 }
@@ -113,7 +128,8 @@ fn current_organizer_bytes_are_retained_instead_of_assuming_empty_trailer() {
             &authority,
             &encoded.package,
             &lookup,
-            [0; 32]
+            [0; 32],
+            None
         )
         .expect("the admitted canonical bytes decode")
         .canonical_bytes(),
@@ -145,7 +161,8 @@ fn wrong_base_damaged_package_and_trailing_bytes_refuse() {
             &authority,
             &damaged,
             &lookup,
-            [0; 32]
+            [0; 32],
+            None
         ),
         Err(StorageError::ParentMismatch)
     );
@@ -157,7 +174,8 @@ fn wrong_base_damaged_package_and_trailing_bytes_refuse() {
             &authority,
             &trailing,
             &lookup,
-            [0; 32]
+            [0; 32],
+            None
         ),
         Err(StorageError::Trailing)
     );
@@ -169,7 +187,8 @@ fn wrong_base_damaged_package_and_trailing_bytes_refuse() {
             &authority,
             &future,
             &lookup,
-            [0; 32]
+            [0; 32],
+            None
         ),
         Err(StorageError::Version)
     );
@@ -510,6 +529,7 @@ fn assert_aid_period_package(
         &encoded.receipt_storage_bytes,
         &lookup.lookup,
         lookup.chain,
+        None,
     )
     .expect("the committed canonical bytes decode");
     assert_eq!(restored.0, current.canonical_bytes());
@@ -559,6 +579,7 @@ fn assert_aid_period_package(
         &encoded.receipt_storage_bytes,
         &lookup.lookup,
         lookup.chain,
+        None,
     )
     .is_err());
     let mut damaged_lookup = encoded.lookup_delta_bytes.clone();
@@ -1365,7 +1386,8 @@ fn opening_prefix_full_admission_rejects_rehashed_duplicate_and_out_of_order_row
             &authority,
             &package,
             &lookup,
-            [0; 32]
+            [0; 32],
+            None
         )
         .expect("the admitted canonical bytes decode")
         .canonical_bytes(),
@@ -1402,7 +1424,8 @@ fn opening_prefix_full_admission_rejects_rehashed_duplicate_and_out_of_order_row
                 &authority,
                 &rehashed,
                 &lookup,
-                [0; 32]
+                [0; 32],
+                None
             ),
             Err(StorageError::Canonical)
         );
@@ -1425,7 +1448,8 @@ fn opening_prefix_full_admission_rejects_rehashed_duplicate_and_out_of_order_row
             &authority,
             &wrong_opening,
             &lookup,
-            [0; 32]
+            [0; 32],
+            None
         ),
         Err(StorageError::ParentMismatch)
     );
@@ -1435,7 +1459,8 @@ fn opening_prefix_full_admission_rejects_rehashed_duplicate_and_out_of_order_row
             &authority,
             &package,
             &lookup,
-            [1; 32]
+            [1; 32],
+            None
         ),
         Err(StorageError::DigestMismatch)
     );
@@ -1447,7 +1472,8 @@ fn opening_prefix_full_admission_rejects_rehashed_duplicate_and_out_of_order_row
             &authority,
             &trailing,
             &lookup,
-            [0; 32]
+            [0; 32],
+            None
         ),
         Err(StorageError::Trailing)
     );
@@ -1471,7 +1497,8 @@ fn previous_state_storage_domain_is_explicitly_unsupported() {
             &authority,
             &old,
             authority.lookup(),
-            [0; 32]
+            [0; 32],
+            None
         ),
         Err(StorageError::Version)
     );
@@ -1809,14 +1836,14 @@ fn offer_mode_preserves_complete_canonical_admission_and_parent_binding() {
             .expect("the fixture call `append_block` succeeds for the authored inputs");
     }
     assert_eq!(
-        register::decode_admitted(&catalog, &authority, &package, &lookup, [0; 32])
+        register::decode_admitted(&catalog, &authority, &package, &lookup, [0; 32], None)
             .expect("the admitted canonical bytes decode")
             .canonical_bytes(),
         canonical
     );
     package[DOMAIN.len()] ^= 1;
     assert_eq!(
-        register::decode_admitted(&catalog, &authority, &package, &lookup, [0; 32]),
+        register::decode_admitted(&catalog, &authority, &package, &lookup, [0; 32], None),
         Err(StorageError::ParentMismatch)
     );
 }
@@ -2310,54 +2337,181 @@ fn a_state_with_bills_and_techniques_is_stored_with_the_rows_after_the_bills() {
     assert!(schema::sections(&unbilled).is_err());
 }
 
-/// A world with the class layer's ledger (PER-412) is stored whole: its opening and its close carry the
-/// ledger's frame last, the store walks both as version 11, and the close reads back to its own canonical
-/// bytes.
+/// A world with the class layer's ledger (PER-412) ends its register with the ledger's frame, which the store
+/// walks as its own section after section 73 and stores by reference: its length and SHA-256 only, no body.
+/// Given the frame, the close reads back to its own canonical bytes; without it, to its stored form, the
+/// register without its ledger under the canonical digest.
 #[test]
-fn a_register_with_the_class_hours_ledger_is_stored_and_read_back() {
-    // The ledger follows households' money, so the world keeps a money book: the organizer's.
-    let session = organizer_aid_fixture::authored_session(
-        crate::michigan_dynamic_hex_foundation().expect("the Michigan hex foundation builds"),
-        organizer_aid_fixture::config(),
-        false,
-        false,
-    );
-    let catalog = session.catalog().clone();
-    let ledger = ClassHoursRegister::open(&catalog, session.material().state())
-        .expect("the opening's ledger opens");
-    let base = session
-        .material()
-        .clone()
-        .with_class_hours(
-            &catalog,
-            ledger,
-            Some(session.graph_session().stable_resolver()),
-        )
-        .expect("the opening ledger fits");
+fn a_register_with_the_class_hours_ledger_stores_its_ledger_by_reference() {
+    let (catalog, base, current) = crate::test_support::ledger_world();
     assert!(base
         .canonical_bytes()
         .starts_with(b"babylon.material-world-register.ch\0"));
     let parsed = schema::sections(base.canonical_bytes()).expect("version 11 is walked");
-    assert_eq!(parsed.last().map(|section| section.id), Some(73));
+    let ids = parsed.iter().map(|section| section.id).collect::<Vec<_>>();
+    assert_eq!(ids[ids.len() - 2..], [73, layout::CLASS_HOURS_SECTION]);
     let authority = OpeningRegister::from_canonical(&catalog, base.canonical_bytes(), None)
         .expect("the opening is admitted");
     let lookup = authority.lookup().clone();
-    let current = base
-        .prepare_next(&catalog)
-        .expect("the world closes")
-        .register()
-        .clone();
     assert!(
         current.class_hours().is_some(),
         "the close keeps the ledger"
     );
+    let frame = register::class_hours_frame(&current)
+        .expect("the frame walks")
+        .expect("the close has the ledger");
+    let encoded = register::encode_register_with_opening(&authority, &current, &lookup)
+        .expect("the close encodes with its opening");
+    let sections = super::stored_sections(&encoded.package);
+    let last = *sections.last().expect("sections");
+    assert_eq!(
+        last,
+        (
+            layout::CLASS_HOURS_SECTION,
+            register::REFERENCE_MODE,
+            frame.len(),
+            content_digest::sha256_of(frame),
+            0
+        ),
+        "the ledger is named, not stored"
+    );
+    assert!(sections[..sections.len() - 1]
+        .iter()
+        .all(|section| section.1 != register::REFERENCE_MODE));
+    let updated = admit_delta(&lookup, &encoded.lookup_delta);
+    let read = register::decode_admitted(
+        &catalog,
+        &authority,
+        &encoded.package,
+        &updated,
+        [0; 32],
+        Some(frame),
+    )
+    .expect("the close reads back with its frame");
+    assert_eq!(read.canonical_bytes(), current.canonical_bytes());
+    assert_eq!(read.class_hours(), current.class_hours());
+    assert!(read.class_hours_kept());
+
+    let stored = register::decode_admitted(
+        &catalog,
+        &authority,
+        &encoded.package,
+        &updated,
+        [0; 32],
+        None,
+    )
+    .expect("the close reads back without its frame");
+    assert_eq!(stored.digest(), current.digest());
+    assert_eq!(stored.state(), current.state());
+    assert_eq!(stored.class_hours(), None);
+    assert!(!stored.class_hours_kept());
+    assert_eq!(
+        stored.canonical_bytes(),
+        current
+            .stored_form()
+            .expect("the close's stored form")
+            .as_ref()
+    );
+    // Both forms compare with the package: the kept one whole, the other as its stored form.
+    for witness in [&current, &stored] {
+        register::decode_against_admitted(&authority, &encoded.package, &updated, [0; 32], witness)
+            .expect("the package is the witness's");
+    }
+    // A register read without its ledger is not stored again.
+    assert_eq!(
+        register::encode_register_with_opening(&authority, &stored, &lookup).map(|_| ()),
+        Err(StorageError::Canonical)
+    );
+}
+
+/// A frame other than the one the package names is refused, as is a frame for a package that names none, and
+/// a package whose ledger section is stored other than by reference.
+#[test]
+fn a_register_refuses_a_ledger_frame_it_does_not_name() {
+    let (catalog, base, current) = crate::test_support::ledger_world();
+    let authority = OpeningRegister::from_canonical(&catalog, base.canonical_bytes(), None)
+        .expect("the opening is admitted");
+    let lookup = authority.lookup().clone();
+    let frame = register::class_hours_frame(&current)
+        .expect("the frame walks")
+        .expect("the close has the ledger")
+        .to_vec();
     let encoded = register::encode_register_with_opening(&authority, &current, &lookup)
         .expect("the close encodes with its opening");
     let updated = admit_delta(&lookup, &encoded.lookup_delta);
-    let read = register::decode_admitted(&catalog, &authority, &encoded.package, &updated, [0; 32])
-        .expect("the close reads back");
-    assert_eq!(read.canonical_bytes(), current.canonical_bytes());
-    assert_eq!(read.class_hours(), current.class_hours());
+    let read = |package: &[u8], frame: Option<&[u8]>| {
+        register::decode_admitted(&catalog, &authority, package, &updated, [0; 32], frame)
+            .map(|_| ())
+    };
+    let opening_frame = register::class_hours_frame(&base)
+        .expect("the frame walks")
+        .expect("the opening has the ledger");
+    assert_eq!(
+        read(&encoded.package, Some(opening_frame)),
+        Err(StorageError::DigestMismatch)
+    );
+    let mut changed = frame.clone();
+    let at = changed.len() - 1;
+    changed[at] ^= 1;
+    assert_eq!(
+        read(&encoded.package, Some(&changed)),
+        Err(StorageError::DigestMismatch)
+    );
+    // The package of a world without the ledger names no frame.
+    let foundation = opening(MichiganContentPreset::FourWeekStandard);
+    let plain_catalog = foundation.material_catalog().clone();
+    let plain_base = foundation.initial_register().clone();
+    let plain = plain_base
+        .prepare_next(&plain_catalog)
+        .expect("the plain world closes")
+        .register()
+        .clone();
+    let plain_authority =
+        OpeningRegister::from_opening(&plain_base).expect("the plain opening is admitted");
+    let plain_lookup = plain_authority.lookup().clone();
+    let plain_encoded =
+        register::encode_register_with_opening(&plain_authority, &plain, &plain_lookup)
+            .expect("the plain close encodes");
+    assert!(super::stored_sections(&plain_encoded.package)
+        .iter()
+        .all(|section| section.0 != layout::CLASS_HOURS_SECTION));
+    let plain_updated = admit_delta(&plain_lookup, &plain_encoded.lookup_delta);
+    assert_eq!(
+        register::decode_admitted(
+            &plain_catalog,
+            &plain_authority,
+            &plain_encoded.package,
+            &plain_updated,
+            [0; 32],
+            Some(&frame)
+        )
+        .map(|_| ()),
+        Err(StorageError::Layout)
+    );
+    // Only the ledger's section is stored by reference, and the ledger's section only so.
+    let mode_at = |package: &[u8], id: u16| -> usize {
+        let mut cursor = Cursor::new(package);
+        cursor
+            .take(DOMAIN.len() + 32 * 3 + 8 + 4 + 32)
+            .expect("the header");
+        let count = cursor.number(2).expect("the section count");
+        for _ in 0..count {
+            let start = cursor.pos;
+            let stored = register::stored_section(&mut cursor).expect("a stored section");
+            if stored.id == id {
+                return start + 2;
+            }
+        }
+        panic!("no section {id}");
+    };
+    let mut literal = encoded.package.clone();
+    let at = mode_at(&literal, layout::CLASS_HOURS_SECTION);
+    literal[at] = 1;
+    assert!(read(&literal, Some(&frame)).is_err());
+    let mut named = encoded.package.clone();
+    let at = mode_at(&named, 73);
+    named[at] = register::REFERENCE_MODE;
+    assert!(read(&named, Some(&frame)).is_err());
 }
 
 /// A world that weighs the pay fight (ADR323) is stored whole: its opening and its close carry the pay fight's
@@ -2388,8 +2542,15 @@ fn a_register_with_the_pay_fight_section_is_stored_and_read_back() {
     let encoded = register::encode_register_with_opening(&authority, &current, &lookup)
         .expect("the close encodes with its opening");
     let updated = admit_delta(&lookup, &encoded.lookup_delta);
-    let read = register::decode_admitted(&catalog, &authority, &encoded.package, &updated, [0; 32])
-        .expect("the close reads back");
+    let read = register::decode_admitted(
+        &catalog,
+        &authority,
+        &encoded.package,
+        &updated,
+        [0; 32],
+        None,
+    )
+    .expect("the close reads back");
     assert_eq!(read.canonical_bytes(), current.canonical_bytes());
     assert_eq!(read.pay_fight(), current.pay_fight());
 }

@@ -18,6 +18,9 @@ const PAY_FIGHT_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.pay-figh
 const CLASS_HOURS_REGISTER_DOMAIN: &[u8] = b"babylon.material-world-register.ch\0";
 /// The domain of the class layer's ledger frame: the book, the purses and the windows.
 const CLASS_HOURS_FRAME_DOMAIN: &[u8] = b"babylon.material-world-register.class-hours.v1\0";
+/// The domain of the reference that stands for the ledger's frame in a register's stored form.
+const CLASS_HOURS_REFERENCE_DOMAIN: &[u8] =
+    babylon_tick::material_world::CLASS_HOURS_REFERENCE_DOMAIN;
 const STATE_DOMAIN: &[u8] = babylon_material_circuit::MATERIAL_CIRCUIT_STATE_DOMAIN_BYTES;
 const STATE_VERSION: u16 = babylon_material_circuit::MATERIAL_CIRCUIT_STATE_SCHEMA_VERSION;
 #[derive(Clone, Debug)]
@@ -319,17 +322,21 @@ fn offer(c: &mut Cursor<'_>) -> Result<(), StorageError> {
 /// its domain leads the next frame, then the county review frame; in version 10 the company and the
 /// county review frames each when its domain leads the next frame, then the pay fight's frame; in
 /// version 11 the company, the county review and the pay fight's frames each when its domain leads the
-/// next frame, then the class layer's ledger frame.
-fn trailing_frames(register: &mut Cursor<'_>, version: usize) -> Result<(), StorageError> {
+/// next frame, then the class layer's ledger frame, or in a stored form its reference. Answers where the
+/// ledger's frame (or its reference) starts, its eight-byte length first, in version 11.
+fn trailing_frames(
+    register: &mut Cursor<'_>,
+    version: usize,
+) -> Result<Option<usize>, StorageError> {
     if version == 7 {
-        return Ok(());
+        return Ok(None);
     }
     let size = register.number(8)?;
     let mut frame = register.take(size)?;
     let company = frame.starts_with(babylon_material_circuit::COMPANY_PORTFOLIO_DOMAIN);
     if version == 8 {
         return if company {
-            Ok(())
+            Ok(None)
         } else {
             Err(StorageError::Framing)
         };
@@ -341,7 +348,7 @@ fn trailing_frames(register: &mut Cursor<'_>, version: usize) -> Result<(), Stor
     let county = frame.starts_with(COUNTY_FRAME_DOMAIN);
     if version == 9 {
         return if county {
-            Ok(())
+            Ok(None)
         } else {
             Err(StorageError::Framing)
         };
@@ -353,17 +360,21 @@ fn trailing_frames(register: &mut Cursor<'_>, version: usize) -> Result<(), Stor
     let pay_fight = frame.starts_with(PAY_FIGHT_FRAME_DOMAIN);
     if version == 10 {
         return if pay_fight {
-            Ok(())
+            Ok(None)
         } else {
             Err(StorageError::Framing)
         };
     }
+    let mut start = register.pos - frame.len() - 8;
     if pay_fight {
+        start = register.pos;
         let size = register.number(8)?;
         frame = register.take(size)?;
     }
-    if frame.starts_with(CLASS_HOURS_FRAME_DOMAIN) {
-        Ok(())
+    if frame.starts_with(CLASS_HOURS_FRAME_DOMAIN)
+        || frame.starts_with(CLASS_HOURS_REFERENCE_DOMAIN)
+    {
+        Ok(Some(start))
     } else {
         Err(StorageError::Framing)
     }
@@ -439,14 +450,23 @@ pub(super) fn sections(bytes: &[u8]) -> Result<Vec<Section>, StorageError> {
     if !matches!(frame.first(), Some(0..=3)) || (frame[0] == 0 && frame.len() != 1) {
         return Err(StorageError::Framing);
     }
-    trailing_frames(&mut register, version)?;
+    let class_hours = trailing_frames(&mut register, version)?;
     register.done()?;
     parser.sections.push(Section {
         id: 73,
         start,
-        end: register.pos,
+        end: class_hours.unwrap_or(register.pos),
         count: None,
     });
+    // The class layer's ledger frame is its own section, which a period stores by reference (PER-412).
+    if let Some(class_hours) = class_hours {
+        parser.sections.push(Section {
+            id: layout::CLASS_HOURS_SECTION,
+            start: class_hours,
+            end: register.pos,
+            count: None,
+        });
+    }
     Ok(parser.sections)
 }
 
@@ -513,8 +533,8 @@ mod lifecycle_tests {
 #[cfg(test)]
 mod trailing_frame_tests {
     use super::{
-        trailing_frames, Cursor, StorageError, CLASS_HOURS_FRAME_DOMAIN, COUNTY_FRAME_DOMAIN,
-        PAY_FIGHT_FRAME_DOMAIN,
+        trailing_frames, Cursor, StorageError, CLASS_HOURS_FRAME_DOMAIN,
+        CLASS_HOURS_REFERENCE_DOMAIN, COUNTY_FRAME_DOMAIN, PAY_FIGHT_FRAME_DOMAIN,
     };
 
     fn framed(body: &[u8]) -> Vec<u8> {
@@ -544,6 +564,11 @@ mod trailing_frame_tests {
         let mut cursor = Cursor::new(bytes);
         trailing_frames(&mut cursor, version)?;
         cursor.done()
+    }
+
+    fn ledger_at(version: usize, bytes: &[u8]) -> Option<usize> {
+        let mut cursor = Cursor::new(bytes);
+        trailing_frames(&mut cursor, version).expect("the frames walk")
     }
 
     #[test]
@@ -608,5 +633,26 @@ mod trailing_frame_tests {
         assert!(walk(11, &[class_hours(), vec![0]].concat()).is_err());
         assert!(walk(10, &class_hours()).is_err());
         assert!(walk(10, &[pay_fight(), class_hours()].concat()).is_err());
+    }
+
+    /// The walk names where the ledger's frame starts, its length first, wherever the others lead it; a
+    /// stored form's reference stands in the same place.
+    #[test]
+    fn the_walk_names_where_the_ledger_or_its_reference_starts() {
+        let reference = framed(&[CLASS_HOURS_REFERENCE_DOMAIN, &[0; 40]].concat());
+        assert_eq!(ledger_at(11, &class_hours()), Some(0));
+        assert_eq!(ledger_at(11, &reference), Some(0));
+        let company = company();
+        assert_eq!(
+            ledger_at(11, &[company.clone(), class_hours()].concat()),
+            Some(company.len())
+        );
+        let led = [company, county(), pay_fight()].concat();
+        assert_eq!(
+            ledger_at(11, &[led.clone(), reference].concat()),
+            Some(led.len())
+        );
+        assert_eq!(ledger_at(10, &pay_fight()), None);
+        assert_eq!(ledger_at(7, &[]), None);
     }
 }

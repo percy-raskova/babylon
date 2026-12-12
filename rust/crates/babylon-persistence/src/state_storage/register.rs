@@ -31,6 +31,10 @@ use std::sync::Arc;
 
 pub(crate) const DOMAIN: &[u8] = b"babylon.state-storage.v4\0";
 
+/// The mode of a section stored by reference: no body, the header's raw length and SHA-256 name its bytes.
+/// Only the class layer's ledger frame is stored so (PER-412).
+pub(crate) const REFERENCE_MODE: u8 = 6;
+
 pub(crate) const MAX_BYTES: usize = MAX_MATERIAL_WORLD_REGISTER_BYTES;
 
 // Canonical bytes retain their 1 GB limit; storage also owns compression and
@@ -490,6 +494,16 @@ pub(crate) fn block(
     lookup: &mut TypedLookup,
 ) -> Result<Block, StorageError> {
     let raw = section.raw(current);
+    // The ledger's frame is stored by reference: the section header's raw length and digest name it, and
+    // the frame itself is kept beside the tail only (PER-412).
+    if section.id == layout::CLASS_HOURS_SECTION {
+        return Ok(Block {
+            mode: REFERENCE_MODE,
+            body_length: 0,
+            body_digest: digest(&[]),
+            encoded: Vec::new(),
+        });
+    }
     if base.is_some_and(|(_, previous)| previous == raw) {
         return Ok(Block {
             mode: 0,
@@ -604,6 +618,10 @@ pub fn encode_register_with_opening(
     if !opening.accepts_city_pd(current) {
         return Err(StorageError::ParentMismatch);
     }
+    // A register read from its stored form has no ledger to name.
+    if !current.class_hours_kept() {
+        return Err(StorageError::Canonical);
+    }
     let current_bytes = current.canonical_bytes();
     let base = opening.canonical_bytes();
     let old = &opening.sections;
@@ -667,7 +685,7 @@ pub(crate) fn stored_section(c: &mut Cursor<'_>) -> Result<StoredSection, Storag
     if id > super::layout::LAST_SECTION {
         return Err(StorageError::Layout);
     }
-    let mode = c.tag(&[0, 1, 2, 3, 4, 5])?;
+    let mode = c.tag(&[0, 1, 2, 3, 4, 5, REFERENCE_MODE])?;
     let count = c.number(4)?;
     let count = if count == usize::try_from(u32::MAX).map_err(|_| StorageError::Bounds)? {
         None
@@ -702,6 +720,20 @@ pub(crate) fn stored_section(c: &mut Cursor<'_>) -> Result<StoredSection, Storag
 }
 
 pub(crate) fn validate_body_length(stored: &StoredSection) -> Result<(), StorageError> {
+    // Exactly the ledger's frame is stored by reference, and always so.
+    if (stored.mode == REFERENCE_MODE) != (stored.id == layout::CLASS_HOURS_SECTION) {
+        return Err(StorageError::Layout);
+    }
+    if stored.mode == REFERENCE_MODE {
+        if stored.body_length != 0
+            || !stored.encoded.is_empty()
+            || stored.body_digest != digest(&[])
+            || stored.count.is_some()
+        {
+            return Err(StorageError::Framing);
+        }
+        return Ok(());
+    }
     if stored.mode == 5 {
         if stored.id != 34 {
             return Err(StorageError::Layout);
@@ -741,6 +773,10 @@ pub(crate) fn restore_section(
     lookup: &TypedLookup,
     prefix: usize,
 ) -> Result<Vec<u8>, StorageError> {
+    if stored.id == layout::CLASS_HOURS_SECTION || stored.mode == REFERENCE_MODE {
+        // The caller restores a section stored by reference (`restore_sections`).
+        return Err(StorageError::Layout);
+    }
     if stored.mode == 0 {
         if stored.body_length != 0
             || !stored.encoded.is_empty()
@@ -826,6 +862,45 @@ pub(crate) fn restore_section(
     expand(&normalized, count, shape, lookup, prefix)
 }
 
+/// The class layer's ledger frame of one stored register: the bytes it ends the canonical register with, its
+/// eight-byte length first. `None` for a register without the ledger, and for one read without it.
+///
+/// # Errors
+/// `Canonical` for canonical bytes that do not walk.
+pub(crate) fn class_hours_frame(
+    register: &MaterialWorldRegister,
+) -> Result<Option<&[u8]>, StorageError> {
+    if !register.class_hours_kept() {
+        return Ok(None);
+    }
+    let Some(reference) = register
+        .class_hours_framed()
+        .map_err(|_| StorageError::Canonical)?
+    else {
+        return Ok(None);
+    };
+    let bytes = register.canonical_bytes();
+    let framed = usize::try_from(reference.framed_length).map_err(|_| StorageError::Bounds)?;
+    bytes
+        .get(
+            bytes
+                .len()
+                .checked_sub(framed)
+                .ok_or(StorageError::Canonical)?..,
+        )
+        .map(Some)
+        .ok_or(StorageError::Canonical)
+}
+
+/// One package restored: the canonical register, or where the ledger's frame it stores by reference was not
+/// supplied, the register's stored form beside the canonical digest the package carries (PER-412).
+pub(crate) struct RestoredRegister {
+    pub(crate) bytes: Vec<u8>,
+    pub(crate) digest: [u8; 32],
+    /// False exactly for a stored form whose ledger frame was not supplied.
+    pub(crate) canonical: bool,
+}
+
 // Retain the typed register produced by complete canonical admission.
 // Callers cannot replace it with an unchecked framing/header read.
 #[cfg(test)]
@@ -835,6 +910,7 @@ pub(crate) fn decode_admitted(
     package: &[u8],
     lookup: &TypedLookup,
     expected_lookup_chain: [u8; 32],
+    class_hours: Option<&[u8]>,
 ) -> Result<MaterialWorldRegister, StorageError> {
     decode_admitted_with_resolver(
         catalog,
@@ -843,9 +919,12 @@ pub(crate) fn decode_admitted(
         lookup,
         expected_lookup_chain,
         None,
+        class_hours,
     )
 }
 
+/// `class_hours` is the ledger frame of a period that keeps it; without it a register with the ledger is
+/// admitted from its stored form, without the ledger.
 pub(crate) fn decode_admitted_with_resolver(
     catalog: &MaterialCatalog,
     opening: &OpeningRegister,
@@ -853,13 +932,21 @@ pub(crate) fn decode_admitted_with_resolver(
     lookup: &TypedLookup,
     expected_lookup_chain: [u8; 32],
     resolver: Option<&StableElementResolver>,
+    class_hours: Option<&[u8]>,
 ) -> Result<MaterialWorldRegister, StorageError> {
-    let result = restore_register(opening, package, lookup, expected_lookup_chain)?;
-    let register = match resolver {
-        Some(resolver) => {
-            MaterialWorldRegister::decode_external_with_resolver(catalog, result, resolver)
+    let RestoredRegister {
+        bytes,
+        digest,
+        canonical,
+    } = restore_register(opening, package, lookup, expected_lookup_chain, class_hours)?;
+    let register = match (canonical, resolver) {
+        (true, Some(resolver)) => {
+            MaterialWorldRegister::decode_external_with_resolver(catalog, bytes, resolver)
         }
-        None => MaterialWorldRegister::decode_external(catalog, result),
+        (true, None) => MaterialWorldRegister::decode_external(catalog, bytes),
+        (false, resolver) => {
+            MaterialWorldRegister::decode_stored_form(catalog, bytes, digest, resolver)
+        }
     }
     .map_err(|_| StorageError::Canonical)?;
     if !opening.accepts_city_pd(&register) {
@@ -868,6 +955,8 @@ pub(crate) fn decode_admitted_with_resolver(
     Ok(register)
 }
 
+/// Compare the package with an admitted register. A witness that keeps its ledger supplies the ledger's
+/// frame, so the package is compared whole; one read without it is compared as its stored form.
 pub(crate) fn decode_against_admitted(
     opening: &OpeningRegister,
     package: &[u8],
@@ -881,11 +970,12 @@ pub(crate) fn decode_against_admitted(
     let bytes = witness.canonical_bytes();
     let mut offset = 0_usize;
     let mut equal = true;
-    let descriptors = restore_sections(
+    let (descriptors, digest, _) = restore_sections(
         opening,
         package,
         lookup,
         expected_lookup_chain,
+        class_hours_frame(witness)?,
         |restored| {
             let end = offset
                 .checked_add(restored.len())
@@ -895,7 +985,7 @@ pub(crate) fn decode_against_admitted(
             Ok(())
         },
     )?;
-    if !equal || offset != bytes.len() {
+    if !equal || offset != bytes.len() || digest != witness.digest() {
         return Err(StorageError::Canonical);
     }
     validate_descriptors(bytes, &descriptors)?;
@@ -907,34 +997,59 @@ pub(crate) fn restore_register(
     package: &[u8],
     lookup: &TypedLookup,
     expected_lookup_chain: [u8; 32],
-) -> Result<Vec<u8>, StorageError> {
+    class_hours: Option<&[u8]>,
+) -> Result<RestoredRegister, StorageError> {
     let mut result = Vec::new();
-    let descriptors = restore_sections(
+    let (descriptors, digest, canonical) = restore_sections(
         opening,
         package,
         lookup,
         expected_lookup_chain,
+        class_hours,
         |restored| {
             result.extend_from_slice(restored);
             Ok(())
         },
     )?;
     validate_descriptors(&result, &descriptors)?;
-    Ok(result)
+    Ok(RestoredRegister {
+        bytes: result,
+        digest,
+        canonical,
+    })
 }
 
 pub(crate) type SectionDescriptors = Vec<(u16, Option<usize>, usize)>;
 
+/// The frame that stands for the ledger's frame in a stored form: its reference, framed.
+fn reference_frame(raw_length: usize, raw_digest: [u8; 32]) -> Result<Vec<u8>, StorageError> {
+    let body = babylon_tick::material_world::ClassHoursReference {
+        framed_length: u64::try_from(raw_length).map_err(|_| StorageError::Bounds)?,
+        sha256: raw_digest,
+    }
+    .body();
+    let mut frame = u64::try_from(body.len())
+        .map_err(|_| StorageError::Bounds)?
+        .to_be_bytes()
+        .to_vec();
+    frame.extend_from_slice(&body);
+    Ok(frame)
+}
+
 // Both owned reconstruction and borrowed comparison authenticate the same
 // complete package. Only the consumer determines whether canonical bytes stay
 // allocated; each restored section is released before the next one is decoded.
+// A section stored by reference restores to `class_hours` where it is supplied and
+// matches the reference, and otherwise to its reference: the consumer then sees the
+// stored form, whose canonical digest is carried, not recomputed (the third result).
 pub(crate) fn restore_sections(
     opening: &OpeningRegister,
     package: &[u8],
     lookup: &TypedLookup,
     expected_lookup_chain: [u8; 32],
+    class_hours: Option<&[u8]>,
     mut consume: impl FnMut(&[u8]) -> Result<(), StorageError>,
-) -> Result<SectionDescriptors, StorageError> {
+) -> Result<(SectionDescriptors, [u8; 32], bool), StorageError> {
     let base = opening.canonical_bytes();
     if package.len() > MAX_STATE_PACKAGE_BYTES {
         return Err(StorageError::Bounds);
@@ -968,32 +1083,55 @@ pub(crate) fn restore_sections(
     let mut restored_length = 0_usize;
     let mut hash = Sha256::new();
     let mut descriptors = Vec::new();
+    let mut referenced = false;
     for _ in 0..count {
         let stored = stored_section(&mut cursor)?;
         if descriptors.iter().any(|(id, _, _)| *id == stored.id) {
             return Err(StorageError::Layout);
         }
-        let previous = old_map.get(&stored.id).map(|s| (*s, s.raw(base)));
-        let restored = restore_section(&stored, previous, lookup, lookup_count)?;
-        if restored.len() != stored.raw_length || digest(&restored) != stored.raw_digest {
+        let restored = if stored.id == layout::CLASS_HOURS_SECTION {
+            validate_body_length(&stored)?;
+            if let Some(frame) = class_hours {
+                frame.to_vec()
+            } else {
+                referenced = true;
+                reference_frame(stored.raw_length, stored.raw_digest)?
+            }
+        } else {
+            let previous = old_map.get(&stored.id).map(|s| (*s, s.raw(base)));
+            restore_section(&stored, previous, lookup, lookup_count)?
+        };
+        let named = stored.id == layout::CLASS_HOURS_SECTION && class_hours.is_none();
+        if !named && (restored.len() != stored.raw_length || digest(&restored) != stored.raw_digest)
+        {
             return Err(StorageError::DigestMismatch);
         }
         restored_length = restored_length
-            .checked_add(restored.len())
+            .checked_add(stored.raw_length)
             .ok_or(StorageError::Bounds)?;
         if restored_length > length {
             return Err(StorageError::Bounds);
         }
         descriptors.push((stored.id, stored.count, restored.len()));
-        hash.update(&restored);
+        if !named {
+            hash.update(&restored);
+        }
         consume(&restored)?;
     }
     cursor.done()?;
+    // A supplied frame must be the frame of a section the package stores by reference.
+    if class_hours.is_some()
+        && !descriptors
+            .iter()
+            .any(|(id, _, _)| *id == layout::CLASS_HOURS_SECTION)
+    {
+        return Err(StorageError::Layout);
+    }
     let actual_digest: [u8; 32] = hash.finalize().into();
-    if restored_length != length || actual_digest != expected {
+    if restored_length != length || (!referenced && actual_digest != expected) {
         return Err(StorageError::DigestMismatch);
     }
-    Ok(descriptors)
+    Ok((descriptors, expected, !referenced))
 }
 
 pub(crate) fn validate_descriptors(

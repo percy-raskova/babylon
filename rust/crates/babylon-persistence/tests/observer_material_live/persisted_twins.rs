@@ -214,6 +214,7 @@ pub(super) fn stored_canonical_material(
         receipts,
         &lookup.lookup,
         lookup.chain,
+        None,
     )
     .expect("the committed canonical bytes decode")
 }

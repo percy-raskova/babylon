@@ -111,6 +111,7 @@ mod live_tests {
             row.get::<_, &[u8]>(1),
             &lookup.lookup,
             lookup.chain,
+            None,
         )
         .expect("the committed canonical bytes decode");
         let original_digest = content_digest::sha256_of(&receipts);
@@ -148,6 +149,7 @@ mod live_tests {
                 &encoded.receipt_storage_bytes,
                 &encoded.lookup,
                 encoded.lookup_chain,
+                None,
             )
             .expect("the committed canonical bytes decode")
             .1,

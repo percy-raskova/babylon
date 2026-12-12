@@ -643,6 +643,7 @@ fn the_adjusted_country_s_periods_are_stored_and_read_back() {
             &stored.receipt_storage_bytes,
             &stored.lookup,
             stored.lookup_chain,
+            None,
         )
         .unwrap_or_else(|error| panic!("period {period} is not read back: {error:?}"));
         println!("STORED {period}: read back in {:?}", started.elapsed());

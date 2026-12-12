@@ -593,10 +593,12 @@ impl MaterialHistory {
                 resolver: Some(expected.stable_resolver()),
             },
             index,
-            &register_storage_bytes,
-            receipts
-                .as_deref()
-                .ok_or(ObserverEconomyError::InvalidProjection)?,
+            crate::material_storage::PeriodPackages::stored_form(
+                &register_storage_bytes,
+                receipts
+                    .as_deref()
+                    .ok_or(ObserverEconomyError::InvalidProjection)?,
+            ),
             &lookup.lookup,
             lookup.chain,
         )

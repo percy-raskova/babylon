@@ -2343,3 +2343,132 @@ fn a_register_with_the_pay_fight_section_is_stored_and_read_back() {
     assert_eq!(read.canonical_bytes(), current.canonical_bytes());
     assert_eq!(read.pay_fight(), current.pay_fight());
 }
+
+/// The register `bytes` with fixed-width section `id` replaced by `count` authored rows. The first
+/// identity field of each row is the row's own; every other identity repeats, as a process or a site
+/// repeats across rows. An account or equipment asset field names a site or an installed cohort.
+fn with_rows(bytes: &[u8], id: u16, count: usize) -> Vec<u8> {
+    let parsed = schema::sections(bytes).expect("the opening register is walked");
+    let state = parsed
+        .iter()
+        .find(|section| section.id == 1)
+        .expect("the state's header")
+        .start;
+    let section = parsed
+        .iter()
+        .find(|section| section.id == id)
+        .expect("the opening state holds the section");
+    let shape = layout::layout(id).expect("a fixed-width section");
+    let mut rows = u32::try_from(count)
+        .expect("a row count fits its u32 header")
+        .to_be_bytes()
+        .to_vec();
+    rows.reserve(count * shape.width);
+    for row in 0..count {
+        let start = rows.len();
+        rows.resize(start + shape.width, 0x5a);
+        let written = &mut rows[start..];
+        for (index, field) in shape.fields.iter().enumerate() {
+            let identity = &mut written[field.offset..field.offset + 32];
+            identity.fill(u8::try_from(index + 1).expect("few fields"));
+            if index == 0 {
+                identity[24..].copy_from_slice(
+                    &u64::try_from(row)
+                        .expect("a row index fits u64")
+                        .to_be_bytes(),
+                );
+            }
+            if !matches!(field.kind, layout::FieldKind::Identity(_)) {
+                written[field.offset - 1] = 1;
+            }
+        }
+    }
+    let length = u64::from_be_bytes(bytes[state - 8..state].try_into().expect("8 bytes"));
+    let length = (length + u64::try_from(rows.len()).expect("the rows fit u64"))
+        .checked_sub(u64::try_from(section.end - section.start).expect("the section fits u64"))
+        .expect("the state holds the section");
+    let mut out = [&bytes[..section.start], &rows, &bytes[section.end..]].concat();
+    out[state - 8..state].copy_from_slice(&length.to_be_bytes());
+    out
+}
+
+/// Store `current` against the opening, every section as the writer selects its frame, and read it back.
+fn stored_and_restored(opening: &OpeningRegister, current: &[u8]) -> Vec<u8> {
+    let (package, lookup) = prefix_package(opening, current, u16::MAX);
+    register::restore_register(opening, &package, &lookup, [0; 32])
+        .expect("the stored package restores")
+}
+
+#[test]
+fn a_state_past_65536_installed_cohorts_is_stored_and_restored_up_to_the_circuits_bound() {
+    let foundation = opening(MichiganContentPreset::FourWeekStandard);
+    let authority = OpeningRegister::from_opening(foundation.initial_register())
+        .expect("the opening register admits its sections");
+    let base = authority.canonical_bytes();
+    let bound = babylon_material_circuit::MAX_INSTALLED_EQUIPMENT_COHORTS;
+    // The national game held 65,680 cohorts entering period 16; a 260-period game holds about 420,000.
+    for count in [65_537, 65_680, bound] {
+        let current = with_rows(base, 60, count);
+        let walked = schema::sections(&current).expect("the state is walked");
+        let cohorts = walked
+            .iter()
+            .find(|section| section.id == 60)
+            .expect("the cohorts' section");
+        assert_eq!(cohorts.count, Some(count));
+        assert_eq!(
+            stored_and_restored(&authority, &current),
+            current,
+            "{count} cohorts restore byte for byte"
+        );
+    }
+    assert_eq!(
+        schema::sections(&with_rows(base, 60, bound + 1)).map(|_| ()),
+        Err(StorageError::Count),
+        "one cohort past the circuit's bound is refused"
+    );
+    assert_eq!(
+        layout::layout(60).expect("the cohorts' layout").maximum,
+        bound
+    );
+}
+
+#[test]
+fn every_section_raised_to_the_circuits_bound_is_stored_and_restored_at_that_bound() {
+    use babylon_material_circuit::{
+        MAX_EQUIPMENT_CARRYING_ROWS, MAX_FREIGHT_LOTS, MAX_MATERIAL_ORDER_PRINCIPALS,
+        MAX_SERVICE_ORDERS,
+    };
+    // A monetary world, so the state holds the accounting sections.
+    let (catalog, state) = recurring_control::materials();
+    let register = MaterialWorldRegister::try_new(&catalog, 0, state)
+        .expect("the authored fixture satisfies the constructor invariants");
+    let authority =
+        OpeningRegister::from_opening(&register).expect("the opening register admits its sections");
+    let base = authority.canonical_bytes();
+    // Freight, the purchase reserves, the freight and equipment carrying values and the service orders
+    // were each stored under a smaller copied number than the circuit encodes.
+    for (id, bound) in [
+        (13, MAX_FREIGHT_LOTS),
+        (25, MAX_MATERIAL_ORDER_PRINCIPALS),
+        (41, MAX_FREIGHT_LOTS),
+        (43, MAX_EQUIPMENT_CARRYING_ROWS),
+        (67, MAX_SERVICE_ORDERS),
+    ] {
+        let current = with_rows(base, id, bound);
+        assert_eq!(
+            stored_and_restored(&authority, &current),
+            current,
+            "section {id} restores {bound} rows byte for byte"
+        );
+        assert_eq!(
+            schema::sections(&with_rows(base, id, bound + 1)).map(|_| ()),
+            Err(StorageError::Count),
+            "section {id} refuses one row past the circuit's bound"
+        );
+        assert_eq!(
+            layout::layout(id).expect("a fixed-width section").maximum,
+            bound,
+            "section {id}"
+        );
+    }
+}

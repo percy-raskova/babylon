@@ -1,7 +1,18 @@
 //! Compiled current state-frame rows: fixed widths, bounds and typed identity fields.
 //! The authored definition rows this table once carried now live in the
 //! immutable `MaterialCatalog`, so no current state frame emits their ids.
+//!
+//! Each section's row bound is the material circuit's own bound for that wire family, named by its
+//! constant, so every state the circuit encodes is a state storage admits. A copied number falls
+//! behind when the circuit raises a bound.
 use super::{IdentityKind as K, StorageError};
+use babylon_material_circuit::{
+    MAX_CARRYING_STOCKS, MAX_DELIVERY_ORDERS, MAX_EQUIPMENT_CARRYING_ROWS, MAX_FREIGHT_LOTS,
+    MAX_HOUSEHOLD_NEEDS, MAX_INSTALLED_EQUIPMENT_COHORTS, MAX_INVENTORY_ROWS,
+    MAX_MATERIAL_CIRCUIT_ROWS, MAX_MATERIAL_ORDER_PRINCIPALS, MAX_MONETARY_ACCOUNTS,
+    MAX_OWNERSHIP_CLAIMS, MAX_REPLENISHMENT_POLICIES, MAX_ROUTE_CAPACITY_MEMBERSHIPS,
+    MAX_SERVICE_CONNECTIONS, MAX_SERVICE_ORDERS, MAX_STAFFING_MEMBERS, MAX_TAX_POLICIES,
+};
 #[derive(Clone, Copy, Debug)]
 pub(super) enum FieldKind {
     Identity(K),
@@ -25,13 +36,13 @@ const LAYOUTS: &[(u16, Layout)] = &[
     fixed!(
         9,
         66,
-        262_144,
+        MAX_ROUTE_CAPACITY_MEMBERSHIPS,
         [(0, Identity(K::Route)), (34, Identity(K::Corridor))]
     ), // route_stage_capacities
     fixed!(
         10,
         104,
-        131_072,
+        MAX_INVENTORY_ROWS,
         [
             (0, Identity(K::Site)),
             (32, Identity(K::Good)),
@@ -41,7 +52,7 @@ const LAYOUTS: &[(u16, Layout)] = &[
     fixed!(
         11,
         201,
-        524_288,
+        MAX_DELIVERY_ORDERS,
         [
             (0, Identity(K::Order)),
             (33, Identity(K::Site)),
@@ -53,7 +64,7 @@ const LAYOUTS: &[(u16, Layout)] = &[
     fixed!(
         13,
         250,
-        65_536,
+        MAX_FREIGHT_LOTS,
         [
             (0, Identity(K::FreightLot)),
             (32, Identity(K::Order)),
@@ -64,30 +75,40 @@ const LAYOUTS: &[(u16, Layout)] = &[
             (210, Identity(K::Unit))
         ]
     ), // freight
-    fixed!(14, 48, 65_536, [(0, Identity(K::Corridor))]), // corridor_capacities
+    fixed!(
+        14,
+        48,
+        MAX_MATERIAL_CIRCUIT_ROWS,
+        [(0, Identity(K::Corridor))]
+    ), // corridor_capacities
     fixed!(
         15,
         80,
-        65_536,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::Process)), (32, Identity(K::Site))]
     ), // capacities
     fixed!(
         16,
         80,
-        65_536,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::Site)), (32, Identity(K::Unit))]
     ), // labor
     fixed!(
         17,
         80,
-        65_536,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::Process)), (32, Identity(K::Site))]
     ), // production_commitments
-    fixed!(20, 38, 65_536, [(0, Identity(K::FinalDemandPrincipal))]), // final_demand_principals
+    fixed!(
+        20,
+        38,
+        MAX_MATERIAL_CIRCUIT_ROWS,
+        [(0, Identity(K::FinalDemandPrincipal))]
+    ), // final_demand_principals
     fixed!(
         21,
         176,
-        65_536,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [
             (0, Identity(K::Order)),
             (32, Identity(K::Site)),
@@ -96,23 +117,23 @@ const LAYOUTS: &[(u16, Layout)] = &[
             (128, Identity(K::Unit))
         ]
     ), // final_demand_orders
-    fixed!(24, 49, 131_072, [(1, Account)]),              // cash.accounts
+    fixed!(24, 49, MAX_MONETARY_ACCOUNTS, [(1, Account)]), // cash.accounts
     fixed!(
         25,
         139,
-        720_896,
+        MAX_MATERIAL_ORDER_PRINCIPALS,
         [(1, Identity(K::Order)), (34, Account), (67, Account)]
     ), // cash.purchases
     fixed!(
         26,
         131,
-        65_536,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::Shift)), (33, Account), (66, Account)]
     ), // cash.shifts
     fixed!(
         27,
         145,
-        131_072,
+        MAX_STAFFING_MEMBERS,
         [
             (0, Identity(K::StaffingMember)),
             (32, Identity(K::Site)),
@@ -120,12 +141,22 @@ const LAYOUTS: &[(u16, Layout)] = &[
             (96, Identity(K::FinalDemandPrincipal))
         ]
     ), // employment
-    fixed!(28, 48, 131_072, [(0, Identity(K::StaffingMember))]), // member_labor
-    fixed!(30, 49, 65_536, [(1, Identity(K::FinalDemandPrincipal))]), // recurring.households
+    fixed!(
+        28,
+        48,
+        MAX_STAFFING_MEMBERS,
+        [(0, Identity(K::StaffingMember))]
+    ), // member_labor
+    fixed!(
+        30,
+        49,
+        MAX_MATERIAL_CIRCUIT_ROWS,
+        [(1, Identity(K::FinalDemandPrincipal))]
+    ), // recurring.households
     fixed!(
         31,
         104,
-        65_536,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [
             (0, Identity(K::FinalDemandPrincipal)),
             (32, Identity(K::Good)),
@@ -135,7 +166,7 @@ const LAYOUTS: &[(u16, Layout)] = &[
     fixed!(
         33,
         145,
-        131_072,
+        MAX_HOUSEHOLD_NEEDS,
         [
             (0, Identity(K::FinalDemandPrincipal)),
             (32, Identity(K::Site)),
@@ -146,7 +177,7 @@ const LAYOUTS: &[(u16, Layout)] = &[
     fixed!(
         35,
         160,
-        262_144,
+        MAX_REPLENISHMENT_POLICIES,
         [
             (0, Identity(K::Site)),
             (32, Identity(K::Site)),
@@ -157,20 +188,20 @@ const LAYOUTS: &[(u16, Layout)] = &[
     fixed!(
         36,
         80,
-        65_536,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::Process)), (32, Identity(K::Site))]
     ), // recurring.production
     fixed!(
         37,
         80,
-        65_536,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::Site)), (32, Identity(K::Unit))]
     ), // recurring.attendance
-    fixed!(39, 81, 131_072, [(1, Account)]),              // cost.accounts
+    fixed!(39, 81, MAX_MONETARY_ACCOUNTS, [(1, Account)]), // cost.accounts
     fixed!(
         40,
         113,
-        196_608,
+        MAX_CARRYING_STOCKS,
         [
             (1, Account),
             (33, Identity(K::Good)),
@@ -180,36 +211,51 @@ const LAYOUTS: &[(u16, Layout)] = &[
     fixed!(
         41,
         81,
-        65_536,
+        MAX_FREIGHT_LOTS,
         [(0, Identity(K::FreightLot)), (33, Account)]
     ), // cost.freight
-    fixed!(42, 81, 131_072, [(1, Account), (33, Identity(K::Site))]), // cost.equity
+    fixed!(
+        42,
+        81,
+        MAX_OWNERSHIP_CLAIMS,
+        [(1, Account), (33, Identity(K::Site))]
+    ), // cost.equity
     fixed!(
         43,
         81,
-        131_072,
+        MAX_EQUIPMENT_CARRYING_ROWS,
         [(1, EquipmentAsset), (33, Identity(K::Site))]
     ), // cost.equipment
-    fixed!(44, 39, 65_536, [(1, Account)]),               // financial.locations
-    fixed!(45, 73, 131_072, [(0, Identity(K::Site)), (33, Account)]), // financial.ownership
-    fixed!(46, 66, 65_536, [(0, Identity(K::Site))]),     // financial.distributions
+    fixed!(44, 39, MAX_MATERIAL_CIRCUIT_ROWS, [(1, Account)]), // financial.locations
+    fixed!(
+        45,
+        73,
+        MAX_OWNERSHIP_CLAIMS,
+        [(0, Identity(K::Site)), (33, Account)]
+    ), // financial.ownership
+    fixed!(46, 66, MAX_MATERIAL_CIRCUIT_ROWS, [(0, Identity(K::Site))]), // financial.distributions
     fixed!(
         47,
         84,
-        babylon_material_circuit::MAX_TAX_POLICIES,
+        MAX_TAX_POLICIES,
         [(1, Account), (33, Identity(K::PublicAccount))]
     ), // financial.taxes
-    fixed!(48, 64, 65_536, [(0, Identity(K::PublicAccount))]), // financial.public_budgets
+    fixed!(
+        48,
+        64,
+        MAX_MATERIAL_CIRCUIT_ROWS,
+        [(0, Identity(K::PublicAccount))]
+    ), // financial.public_budgets
     fixed!(
         49,
         86,
-        65_536,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::PublicAccount)), (33, Account)]
     ), // financial.public_allocations
     fixed!(
         50,
         121,
-        65_536,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [
             (0, Identity(K::Contribution)),
             (41, Account),
@@ -219,17 +265,22 @@ const LAYOUTS: &[(u16, Layout)] = &[
     fixed!(
         53,
         136,
-        65_536,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [
             (0, Identity(K::FinalDemandPrincipal)),
             (40, Identity(K::Unit))
         ]
     ), // household_time.receipts
-    fixed!(54, 96, 65_536, [(40, Identity(K::FinalDemandPrincipal))]), // household_time.contributions
+    fixed!(
+        54,
+        96,
+        MAX_MATERIAL_CIRCUIT_ROWS,
+        [(40, Identity(K::FinalDemandPrincipal))]
+    ), // household_time.contributions
     fixed!(
         60,
         88,
-        65_536,
+        MAX_INSTALLED_EQUIPMENT_COHORTS,
         [
             (0, Identity(K::EquipmentCohort)),
             (32, Identity(K::Process))
@@ -238,14 +289,19 @@ const LAYOUTS: &[(u16, Layout)] = &[
     fixed!(
         61,
         88,
-        65_536,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::Installation)), (32, Identity(K::Process))]
     ), // equipment.pending
-    fixed!(65, 48, 65_536, [(8, Identity(K::Corridor))]), // capacity.future_reservations
+    fixed!(
+        65,
+        48,
+        MAX_MATERIAL_CIRCUIT_ROWS,
+        [(8, Identity(K::Corridor))]
+    ), // capacity.future_reservations
     fixed!(
         66,
         129,
-        131_072,
+        MAX_SERVICE_CONNECTIONS,
         [
             (0, Identity(K::Site)),
             (33, Account),
@@ -256,7 +312,7 @@ const LAYOUTS: &[(u16, Layout)] = &[
     fixed!(
         67,
         177,
-        131_072,
+        MAX_SERVICE_ORDERS,
         [
             (0, Identity(K::Order)),
             (40, Identity(K::Site)),
@@ -268,7 +324,7 @@ const LAYOUTS: &[(u16, Layout)] = &[
     fixed!(
         71,
         282,
-        65_536,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [
             (0, Identity(K::FreightLot)),
             (32, Identity(K::Order)),
@@ -283,19 +339,19 @@ const LAYOUTS: &[(u16, Layout)] = &[
     fixed!(
         BILLS_SECTION,
         96,
-        babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::Site)), (32, Identity(K::Site))]
     ), // financial.bills (state versions 27, 28, 33 and 34)
     fixed!(
         TECHNIQUES,
         51,
-        babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::Process))]
     ), // equipment.techniques: process, step u16, pending u8, machine factor u64, pending machine factor u64
     fixed!(
         FRONTIERS,
         42,
-        babylon_material_circuit::MAX_MATERIAL_CIRCUIT_ROWS,
+        MAX_MATERIAL_CIRCUIT_ROWS,
         [(0, Identity(K::EquipmentDefinition))]
     ), // equipment.frontiers: definition, open steps u16, built since open u64
 ];

@@ -8,8 +8,8 @@ use super::{
     CausalEvent, EventActor, EventCause, EventCost, EventError, EventKind, EventPractice, GridCell,
 };
 use crate::{
-    CityPdDecision, CityPdDecisionReceipt, CityPdReceipt, OrganizerChoice, OrganizerReceipt,
-    PracticeId,
+    CityPdDecision, CityPdDecisionReceipt, CityPdReceipt, OrganizerChoice,
+    OrganizerDoctrinePayment, OrganizerReceipt, PracticeId,
 };
 
 /// One act and the outcome it caused, if the engine has written it.
@@ -112,14 +112,17 @@ pub const fn organizer_choice_tree_node(choice: OrganizerChoice) -> Option<[u8; 
 ///
 /// `order_digest` is the digest of the order that produced the receipt; it is
 /// the act's one cause. The act takes `ordinal` in the receipt's period and the
-/// outcome the next ordinal. The receipt carries no money, so the cost holds
-/// only the hours spent.
+/// outcome the next ordinal. The cost holds the hours spent and the money the
+/// act paid: the price of `payment`, the period's doctrine payment (PER-409),
+/// where it names this receipt, so a declaration of a node with a money price
+/// shows what it cost. Every other act moves no money of the organization.
 ///
 /// # Errors
 ///
 /// Returns [`EventError::Arithmetic`] when `ordinal` is the last one.
 pub fn organizer_receipt_events(
     receipt: &OrganizerReceipt,
+    payment: Option<&OrganizerDoctrinePayment>,
     order_digest: [u8; 32],
     ordinal: u32,
 ) -> Result<ActEvents, EventError> {
@@ -142,7 +145,9 @@ pub fn organizer_receipt_events(
         writes: vec![],
         cost: EventCost {
             hours: receipt.hours_spent,
-            money_micros: 0,
+            money_micros: payment
+                .filter(|payment| payment.receipt_id == receipt.receipt_id)
+                .map_or(0, |payment| payment.amount_micros),
         },
         period: receipt.period,
         ordinal,

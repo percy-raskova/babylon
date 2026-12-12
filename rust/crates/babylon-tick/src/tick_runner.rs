@@ -2391,6 +2391,32 @@ where
                             )
                         })?;
                     let next = if household_bound {
+                        // What a declaration of a node with a money price can spend (PER-409): the
+                        // organization's cash after the close, where the world weighs the pay fight
+                        // and holds a retail business in the organization's county for the price to
+                        // pay. Worlds without the pay fight carry no organization payment, so there
+                        // the figure is 0 and every such declaration resolves `DoctrineFundsShort`.
+                        // Order within the period: last period's bail, purchase and strike pay were
+                        // paid at this opening, before the close; the declaration spends first; the
+                        // meeting's bail pays from what it left; the weighing after the tick reserves
+                        // both before strike pay, so together they never pass the cash.
+                        let funds_micros = candidate
+                            .organizer_doctrine_funds(
+                                organizer_catalog.ok_or_else(|| {
+                                    transaction_error(
+                                        identity,
+                                        "organizer practice requires one bound material catalog"
+                                            .to_owned(),
+                                    )
+                                })?,
+                                config,
+                            )
+                            .map_err(|error| {
+                                transaction_error(
+                                    identity,
+                                    format!("organizer doctrine funds refused: {error}"),
+                                )
+                            })?;
                         let resources = candidate
                             .organizer_period_time_resources(config, &detentions)
                             .map_err(|error| {
@@ -2409,14 +2435,7 @@ where
                             babylon_practice_contract::OrganizerMaterialSupport {
                                 aid: candidate.organizer_aid_support(),
                                 collection: candidate.organizer_collection_fact(),
-                                // PER-409 guard: no posting moves a doctrine declaration's price
-                                // out of the organization's account yet, so the organization pays
-                                // nothing here and every declaration of a node with a money price
-                                // resolves `DoctrineFundsShort`. When the tick consumes the
-                                // journal's `doctrine_payment` and debits the account, supply the
-                                // account's balance after the close here, and the same figure as
-                                // the meeting's `support_funds_micros`.
-                                funds_micros: 0,
+                                funds_micros,
                             },
                         )
                     } else {

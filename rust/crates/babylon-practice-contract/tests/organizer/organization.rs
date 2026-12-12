@@ -948,7 +948,7 @@ fn the_meeting_events_of_consecutive_periods_validate_in_one_log() {
         let mut ordinal = 0;
         for receipt in &entries.receipts {
             let digest = receipt.commitment_id.unwrap_or(receipt.receipt_id);
-            let act = practice_contract::organizer_receipt_events(receipt, digest, ordinal)
+            let act = practice_contract::organizer_receipt_events(receipt, None, digest, ordinal)
                 .expect("a receipt is an act and its outcome");
             log.append(act.act).expect("the act appends");
             log.append(act.outcome.expect("a receipt has an outcome"))

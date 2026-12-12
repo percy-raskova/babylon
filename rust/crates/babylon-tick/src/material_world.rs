@@ -41,6 +41,7 @@ mod maintenance_receipt;
 #[cfg(test)]
 mod mechanized_tests;
 
+mod doctrine_purchase;
 mod monetary_receipt;
 
 pub(crate) mod organization_meeting;

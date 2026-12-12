@@ -41,6 +41,9 @@ mod diagnostics_tests;
 mod city_pd_bail_tests;
 
 #[cfg(test)]
+mod doctrine_purchase_tests;
+
+#[cfg(test)]
 mod city_pd_detention_tests;
 
 #[cfg(test)]

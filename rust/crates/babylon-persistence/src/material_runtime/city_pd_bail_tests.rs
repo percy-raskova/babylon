@@ -53,7 +53,7 @@ fn contact_paying(
     (events, receipts)
 }
 
-fn organization_cash(session: &Session) -> i128 {
+pub(super) fn organization_cash(session: &Session) -> i128 {
     let config = session.material().organizer_config().expect("organizer");
     let account = config.collection.as_ref().expect("the campaign collects");
     let CircuitAccounting::Monetary(economy) = &session.material().state().accounting else {
@@ -71,7 +71,7 @@ fn organization_cash(session: &Session) -> i128 {
 /// The game's own campaign: it weighs the pay fight, the only world that carries an
 /// organization's payments, its members' dues fill the organization's account, and City PD plays
 /// the detention act on the authored terms.
-fn game_foundation(name: &str) -> MaterialRuntimeFoundation {
+pub(super) fn game_foundation(name: &str) -> MaterialRuntimeFoundation {
     CapturedEconomicCatalog::capture_national_campaign(
         economic_catalog::national_game_catalog_input(),
         CampaignId::from_uuid(Uuid::from_u128(0x0026_1212_ba11)),

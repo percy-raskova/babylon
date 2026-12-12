@@ -346,6 +346,25 @@ fn a_node_the_account_can_pay_is_declared_and_owes_its_exact_price() {
     );
     babylon_practice_contract::validate_organizer_period_entries(&config, &resolved.journal)
         .expect("the period's evidence is valid");
+    let payment = resolved.journal.doctrine_payment.as_ref();
+    let act = |payment| {
+        babylon_practice_contract::organizer_receipt_events(receipt, payment, [7; 32], 0)
+            .expect("the receipt's events")
+            .act
+            .cost
+    };
+    assert_eq!(
+        (act(payment).hours, act(payment).money_micros),
+        (8, SERVE_THE_PEOPLE_PRICE),
+        "the adoption act shows the price the declaration paid"
+    );
+    let mut other = payment.cloned().expect("the payment");
+    other.receipt_id = [1; 32];
+    assert_eq!(
+        act(Some(&other)).money_micros,
+        0,
+        "a payment that names another receipt is not this act's cost"
+    );
 
     // A node that costs no money owes none.
     let free = declare_paying(&config, &state, BINDING_MEETINGS, BODY_HOURS, 0);
@@ -375,7 +394,7 @@ fn a_node_the_account_is_one_micro_short_of_is_not_declared_and_spends_nothing()
     assert_eq!(held(&resolved.state), held(&state), "nothing was declared");
     babylon_practice_contract::validate_organizer_period_entries(&config, &resolved.journal)
         .expect("the period's evidence is valid");
-    let events = babylon_practice_contract::organizer_receipt_events(receipt, [7; 32], 0)
+    let events = babylon_practice_contract::organizer_receipt_events(receipt, None, [7; 32], 0)
         .expect("the receipt's events");
     assert_eq!(
         events.outcome.expect("an outcome").writes,
@@ -756,7 +775,7 @@ fn a_declaration_is_written_as_the_adoption_act_of_its_node() {
         BODY_HOURS,
     );
     let receipt = &resolved.journal.receipts[0];
-    let events = babylon_practice_contract::organizer_receipt_events(receipt, [7; 32], 0)
+    let events = babylon_practice_contract::organizer_receipt_events(receipt, None, [7; 32], 0)
         .expect("the receipt's events");
     let catalog = babylon_practice_contract::doctrine_tree_catalog();
     let node = catalog.get(&id(WORKPLACE_COMMITTEES)).expect("a node");

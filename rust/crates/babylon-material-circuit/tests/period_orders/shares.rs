@@ -3,17 +3,14 @@
 //! hours exactly and pay dues on the pay of their own hours. Every dollar is still a transfer of the circuit.
 
 use super::support::{self, Closed, Period};
-use super::weighings::{
-    call, dues, fund_payments_of, next_orders, total_money, with_fund, with_savings, withheld_of,
-    NATIONAL_STEPS, SHOP_A,
-};
+use super::weighings::{self, NATIONAL_STEPS, SHOP_A};
 use babylon_circuit_worlds::ids;
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
-    self as engine, HouseholdDecision, MemberDues, MemberShare, OrderReceipt, PayFightAsked,
-    PayFightBook, PayFightError, PayFightReading, PayFightWeighings, PeriodOrders, ShareDuesOrder,
-    Stoppage, StrikeCall, StrikeFund, WageShareReceipt, Weighed, WithheldHoursOrder, WithheldOrder,
-    STOPPAGE_SHARE_BPS,
+    self as engine, FinalDemandPrincipalId, HouseholdDecision, MemberDues, MemberShare,
+    OrderReceipt, OrganizationAccountId, PayFightAsked, PayFightBook, PayFightError,
+    PayFightReading, PayFightWeighings, PeriodOrders, ShareDuesOrder, Stoppage, StrikeCall,
+    StrikeFund, WageShareReceipt, Weighed, WithheldHoursOrder, WithheldOrder, STOPPAGE_SHARE_BPS,
 };
 use std::collections::BTreeSet;
 
@@ -44,7 +41,7 @@ fn share_fund() -> StrikeFund {
 fn share_dues() -> MemberDues {
     MemberDues {
         members: BTreeSet::new(),
-        ..dues(SHOP_A)
+        ..weighings::dues(SHOP_A)
     }
 }
 
@@ -69,8 +66,8 @@ fn weigh_after(
     calls: &[StrikeCall],
     asked: &Asked,
 ) -> Result<Weighed, PayFightError> {
-    let withheld = withheld_of(closed);
-    let fund_payments = fund_payments_of(closed);
+    let withheld = weighings::withheld_of(closed);
+    let fund_payments = weighings::fund_payments_of(closed);
     let reading = PayFightReading {
         period: closed.transition.state.period - 1,
         state: &closed.transition.state,
@@ -114,13 +111,13 @@ fn run(opening: Period, periods: u64, asked: Asked) -> Vec<Step> {
         let calls: Vec<StrikeCall> = asked
             .steps
             .filter(|_| number >= 3)
-            .map(|steps| call(SHOP_A, steps))
+            .map(|steps| weighings::call(SHOP_A, steps))
             .into_iter()
             .collect();
         let weighed = weigh_after(&book, &closed, &calls, &asked).expect("the weighings");
         book = weighed.book.clone();
         period = support::next(&period, &closed);
-        orders = next_orders(&weighed, &period);
+        orders = weighings::next_orders(&weighed, &period);
         steps.push(Step { closed, weighed });
     }
     steps
@@ -141,7 +138,7 @@ fn orders_of(step: &Step) -> PeriodOrders {
 }
 
 fn strike_pay(step: &Step) -> Currency {
-    fund_payments_of(&step.closed)
+    weighings::fund_payments_of(&step.closed)
         .iter()
         .fold(support::dollars(0), |sum, row| {
             sum.checked_add(row.order.amount).expect("a small sum")
@@ -153,8 +150,8 @@ fn a_member_share_stops_alone_on_its_strike_pay_and_withholds_exactly_its_own_ho
     // A call of three steps asks $0.75 an hour. The share's ten hours give up $100 a period, which the fund pays,
     // against a year of the ask on them of $97.50: it stops. The rest's thirty hours give up $300, unpaid, against
     // $292.50: they work. The share is out from period 4 while the fund lasts, and only its hours are withheld.
-    let opening = with_fund(1_000);
-    let money = total_money(&opening.state);
+    let opening = weighings::with_fund(1_000);
+    let money = weighings::total_money(&opening.state);
     let steps = run(
         opening,
         9,
@@ -185,7 +182,7 @@ fn a_member_share_stops_alone_on_its_strike_pay_and_withholds_exactly_its_own_ho
         orders.withheld.is_empty(),
         "the rest's hours are not withheld"
     );
-    let out = withheld_of(&steps[3].closed);
+    let out = weighings::withheld_of(&steps[3].closed);
     assert_eq!(
         out.iter()
             .map(|row| (row.member_id, row.rolls_hours, row.withheld_hours))
@@ -208,7 +205,7 @@ fn a_member_share_stops_alone_on_its_strike_pay_and_withholds_exactly_its_own_ho
     );
     for (index, step) in steps.iter().enumerate() {
         assert_eq!(
-            total_money(&step.closed.transition.state),
+            weighings::total_money(&step.closed.transition.state),
             money,
             "period {}: no money is made or lost",
             index + 1
@@ -221,7 +218,7 @@ fn where_the_share_and_the_rest_both_stop_all_the_groups_hours_are_withheld() {
     // Four steps ask $1.00 an hour: a year of it on the rest's thirty hours is $390, more than their $300 a period,
     // and their savings let them go without, so both stop and all the group's hours are withheld. The shop's owners
     // lose more than a year of the ask in that one period and give way, and both counts start again.
-    let mut opening = with_savings(SHOP_A, 100_000);
+    let mut opening = weighings::with_savings(SHOP_A, 100_000);
     opening.state = support::with_organization(
         &opening.state,
         support::ORGANIZATION,
@@ -255,7 +252,7 @@ fn where_the_share_and_the_rest_both_stop_all_the_groups_hours_are_withheld() {
     );
     assert_eq!(both.withheld_hours, Vec::<WithheldHoursOrder>::new());
     assert_eq!(
-        withheld_of(&steps[3].closed)
+        weighings::withheld_of(&steps[3].closed)
             .iter()
             .map(|row| row.withheld_hours)
             .collect::<Vec<_>>(),
@@ -284,7 +281,7 @@ fn a_share_that_runs_short_of_strike_pay_counts_what_its_period_out_cost_it() {
     // The fund holds $250: two periods of the share's $100, then $50 of the third, which costs the share $50. With
     // $150 against a year of the ask on its ten hours, $97.50, the share goes back.
     let steps = run(
-        with_fund(250),
+        weighings::with_fund(250),
         7,
         Asked {
             steps: Some(NATIONAL_STEPS),
@@ -332,8 +329,8 @@ fn wage_shares_of(closed: &Closed) -> Vec<WageShareReceipt> {
 fn a_member_share_pays_dues_on_the_pay_of_its_own_hours_and_none_while_out() {
     // The shop's people are paid $400 for forty hours, $320 after the tax on wages. The share's ten hours are $100
     // of it, $80 after the tax; its dues are two percent of that, $1.60. The rest owes nothing.
-    let opening = with_fund(1_000);
-    let money = total_money(&opening.state);
+    let opening = weighings::with_fund(1_000);
+    let money = weighings::total_money(&opening.state);
     let steps = run(
         opening,
         5,
@@ -379,13 +376,13 @@ fn a_member_share_pays_dues_on_the_pay_of_its_own_hours_and_none_while_out() {
         Vec::<WageShareReceipt>::new()
     );
     for step in &steps {
-        assert_eq!(total_money(&step.closed.transition.state), money);
+        assert_eq!(weighings::total_money(&step.closed.transition.state), money);
     }
 }
 
 #[test]
 fn member_shares_out_of_order_empty_whole_or_past_their_groups_hours_are_refused() {
-    let period = with_fund(1_000);
+    let period = weighings::with_fund(1_000);
     let closed = support::close(&period, &PeriodOrders::none(1)).expect("the close");
     let book = PayFightBook::default();
     let asked = |share: MemberShare| Asked {
@@ -403,7 +400,7 @@ fn member_shares_out_of_order_empty_whole_or_past_their_groups_hours_are_refused
         with_dues: true,
         ..asked(share(1, 10))
     };
-    let withheld = withheld_of(&closed);
+    let withheld = weighings::withheld_of(&closed);
     let reading = PayFightReading {
         period: 1,
         state: &closed.transition.state,
@@ -418,7 +415,7 @@ fn member_shares_out_of_order_empty_whole_or_past_their_groups_hours_are_refused
             PayFightWeighings::On,
             &reading,
             &PayFightAsked {
-                dues: &[dues(SHOP_A)],
+                dues: &[weighings::dues(SHOP_A)],
                 shares: &[whole.share],
                 ..PayFightAsked::default()
             },
@@ -428,7 +425,7 @@ fn member_shares_out_of_order_empty_whole_or_past_their_groups_hours_are_refused
         "a household that pays dues whole is not also a share"
     );
     let other = MemberShare {
-        household: engine::FinalDemandPrincipalId::from_bytes([0x01; 32]),
+        household: FinalDemandPrincipalId::from_bytes([0x01; 32]),
         ..share(1, 10)
     };
     let mut reversed = [share(1, 10), other];
@@ -448,14 +445,14 @@ fn member_shares_out_of_order_empty_whole_or_past_their_groups_hours_are_refused
         Err(PayFightError::Shares),
         "shares out of household order"
     );
-    let calls = [call(SHOP_A, 1)];
+    let calls = [weighings::call(SHOP_A, 1)];
     assert_eq!(
         weigh_after(&book, &closed, &calls, &asked(share(1, 41))).map(|_| ()),
         Err(PayFightError::Shares),
         "a share with more hours than its group has there"
     );
     let unknown = MemberShare {
-        organization: engine::OrganizationAccountId::from_bytes([0xEE; 32]),
+        organization: OrganizationAccountId::from_bytes([0xee; 32]),
         ..share(1, 10)
     };
     assert_eq!(

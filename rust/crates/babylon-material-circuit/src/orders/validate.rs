@@ -3,8 +3,8 @@
 use super::error::{OrderKind, PeriodOrderError};
 use super::model::PeriodOrders;
 use crate::{
-    AccountId, CircuitAccounting, LaborCompensation, MaterialCatalog, MaterialCircuitState,
-    MonetaryCircuit,
+    AccountId, CircuitAccounting, EmploymentTerms, LaborCompensation, MaterialCatalog,
+    MaterialCircuitState, MonetaryCircuit, StaffingMemberId,
 };
 use babylon_kernel::currency::Currency;
 use std::collections::BTreeMap;
@@ -182,8 +182,8 @@ pub(crate) fn validate(
 /// `UnknownMember`, `NotAWage`.
 fn waged_member(
     economy: &MonetaryCircuit,
-    member_id: crate::StaffingMemberId,
-) -> Result<&crate::EmploymentTerms, PeriodOrderError> {
+    member_id: StaffingMemberId,
+) -> Result<&EmploymentTerms, PeriodOrderError> {
     let terms = economy
         .employment
         .iter()

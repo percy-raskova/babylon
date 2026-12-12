@@ -327,10 +327,10 @@ mod tests {
     };
     use babylon_material_circuit::{ShareDuesOrder, StaffingMemberId};
     use babylon_practice_contract::{
-        initial_organizer_state, EventId, MemberRole, MemberSlice, MembershipDecision,
-        OrganizationBook, OrganizationMember, OrganizationRoster, OrganizerCollectionMandate,
-        OrganizerConfig, OrganizerGiftConsent, OrganizerMeetingReceipt, OrganizerMembershipRow,
-        OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerState, OrganizerStrikeFund,
+        EventId, MemberRole, MemberSlice, MembershipDecision, OrganizationBook, OrganizationMember,
+        OrganizationRoster, OrganizerCollectionMandate, OrganizerConfig, OrganizerGiftConsent,
+        OrganizerMeetingReceipt, OrganizerMembershipRow, OrganizerPeriodJournal,
+        OrganizerPeriodJournalEntries, OrganizerState, OrganizerStrikeFund,
         OrganizerStrikeFundClosed, OrganizerStrikeFundFlows, OrganizerStrikeNotice,
         OrganizerStrikeTerms, SlideRecord,
     };
@@ -765,7 +765,8 @@ mod tests {
         .into_iter()
         .map(|member| (member.id, member))
         .collect();
-        let mut state = initial_organizer_state(config).expect("the campaign opens");
+        let mut state =
+            babylon_practice_contract::initial_organizer_state(config).expect("the campaign opens");
         state.organization = Some(OrganizationBook {
             roster: OrganizationRoster::new(1, 8, members).expect("the roster"),
             slide_record: SlideRecord::new(),

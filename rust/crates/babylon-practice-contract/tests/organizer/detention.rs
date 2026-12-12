@@ -5,12 +5,13 @@
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     ColdContacts, Detention, DetentionAnswer, DoctrineBook, OrganizationDetentions,
-    OrganizerChoice, OrganizerColdContactsNotice, OrganizerCommitment, OrganizerConfig,
-    OrganizerDetentionAnswerBasis, OrganizerDetentionNotice, OrganizerDoctrineTerms,
-    OrganizerError, OrganizerMaterialSupport, OrganizerMeetingOrder, OrganizerOutcome,
-    OrganizerPeriodJournal, OrganizerRefusal, OrganizerState, OrganizerStateNodeUse, OrganizerView,
-    ResolvedOrganizerPeriod, TreeKind, TreeNodeId, COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS,
-    FROM_THE_MASSES_TO_THE_MASSES, SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION,
+    OrganizationWorkplace, OrganizerChoice, OrganizerColdContactsNotice, OrganizerCommitment,
+    OrganizerConfig, OrganizerDetentionAnswerBasis, OrganizerDetentionNotice,
+    OrganizerDoctrineTerms, OrganizerError, OrganizerMaterialSupport, OrganizerMeetingOrder,
+    OrganizerOutcome, OrganizerPeriodJournal, OrganizerRefusal, OrganizerState,
+    OrganizerStateNodeUse, OrganizerView, ResolvedOrganizerPeriod, TreeKind, TreeNodeId,
+    COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS, FROM_THE_MASSES_TO_THE_MASSES, SERVE_THE_PEOPLE,
+    SOCIAL_INVESTIGATION,
 };
 
 use super::aid;
@@ -233,7 +234,7 @@ fn the_organizer_is_never_among_the_detained() {
         practice,
         &organization::resources(&config, 2),
         &[],
-        &practice_contract::OrganizationWorkplace::none(),
+        &OrganizationWorkplace::none(),
         &detentions(
             &[Detention {
                 participant_id: organizer,
@@ -539,7 +540,7 @@ fn a_declaration_pays_before_the_meetings_support_so_the_same_money_is_not_spent
             practice,
             &resources,
             &[organization::facts(202, 0, 0)],
-            &practice_contract::OrganizationWorkplace::none(),
+            &OrganizationWorkplace::none(),
             &detentions(&[held(2)], funds),
             &[],
         )

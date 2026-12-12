@@ -14,7 +14,7 @@
 
 use std::fmt::{Display, Formatter, Result as FmtResult};
 
-use babylon_kernel::shares::cumulative_floor_shares;
+use babylon_kernel::shares;
 
 /// What a household group holds at one workplace and unit, and of its own, that its slices share.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -58,8 +58,9 @@ impl Display for SliceSplitError {
 impl std::error::Error for SliceSplitError {}
 
 fn whole(total: u128, slices: &[u64], base: u64) -> Result<(Vec<u128>, u128), SliceSplitError> {
-    let shares = cumulative_floor_shares(total, slices, base).ok_or(SliceSplitError::Overflow)?;
-    Ok((shares.parts, shares.rest))
+    let split =
+        shares::cumulative_floor_shares(total, slices, base).ok_or(SliceSplitError::Overflow)?;
+    Ok((split.parts, split.rest))
 }
 
 fn hours(total: u64, slices: &[u64], base: u64) -> Result<(Vec<u64>, u64), SliceSplitError> {

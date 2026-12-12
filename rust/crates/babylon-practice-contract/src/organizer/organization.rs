@@ -17,10 +17,11 @@ use super::{
     OrganizerRefusal, OrganizerState, OrganizerTimeUse,
 };
 use crate::{
-    AgendaItem, AgendaItemId, AgendaItemKey, Detention, DetentionAgendaItem, DetentionAnswer,
-    DocumentableLead, EventId, LiberalAct, LiberalActKind, MeetingChoice, MemberRole, MemberSlice,
-    MembershipBenefit, MembershipDecision, OrganizationMemberId, OrganizationRoster, SlideRecord,
-    SplitPressure, TreeNodeId, COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS,
+    AgendaItem, AgendaItemId, AgendaItemKey, BenefitKind, Detention, DetentionAgendaItem,
+    DetentionAnswer, DocumentableLead, EventId, LiberalAct, LiberalActKind, MeetingChoice,
+    MemberRole, MemberSlice, MembershipBenefit, MembershipDecision, OrganizationMemberId,
+    OrganizationRoster, SlideRecord, SplitPressure, TreeNodeId, COLD_CONTACT_PERIODS,
+    DETAIN_KNOWN_ORGANIZERS,
 };
 
 /// Designed: the most agenda items one order may name for struggle.
@@ -587,7 +588,7 @@ fn validate_brought(book_period: u64, book: &OrganizationBook) -> Result<(), Org
         let within_year = benefit.period <= book_period
             && book_period - benefit.period < babylon_kernel::clock::TICKS_PER_YEAR;
         if book.roster.member(row.member).is_none()
-            || benefit.kind != crate::BenefitKind::StrikePay
+            || benefit.kind != BenefitKind::StrikePay
             || benefit.money_micros <= 0
             || benefit.source_receipt == [0; 32]
             || !within_year

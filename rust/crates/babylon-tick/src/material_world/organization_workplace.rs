@@ -9,11 +9,11 @@ use std::collections::BTreeMap;
 
 use babylon_kernel::content_digest;
 use babylon_kernel::currency::Currency;
-use babylon_kernel::shares::cumulative_floor_shares;
+use babylon_kernel::shares;
 use babylon_material_circuit::{
-    household_stops, national_pay_step, AccountId, CircuitAccounting, FinalDemandPrincipalId,
-    GoesWithout, HouseholdWeighing, LaborCompensation, MaterialCircuitState, MonetaryCircuit,
-    OrganizationAccountId, PayFightBook, SiteId, Stoppage, UnitId,
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, GoesWithout, HouseholdWeighing,
+    LaborCompensation, MaterialCircuitState, MonetaryCircuit, OrganizationAccountId, PayFightBook,
+    SiteId, Stoppage, UnitId,
 };
 use babylon_practice_contract::{
     BenefitKind, MemberSlice, MembershipBenefit, OrganizationBrought, OrganizationMemberId,
@@ -151,9 +151,9 @@ fn split_over(
         .iter()
         .try_fold(0_u64, |sum, part| sum.checked_add(*part))
         .ok_or(MaterialWorldError::Arithmetic)?;
-    let shares =
-        cumulative_floor_shares(total, &parts, base).ok_or(MaterialWorldError::Arithmetic)?;
-    shares
+    let split = shares::cumulative_floor_shares(total, &parts, base)
+        .ok_or(MaterialWorldError::Arithmetic)?;
+    split
         .parts
         .into_iter()
         .map(|part| i128::try_from(part).map_err(|_| MaterialWorldError::Arithmetic))
@@ -381,7 +381,8 @@ fn offer(
             .checked_sub(rate)
             .map_err(|_| MaterialWorldError::Arithmetic)?
     } else {
-        let step = national_pay_step(rate).map_err(MaterialWorldError::PayFight)?;
+        let step = babylon_material_circuit::national_pay_step(rate)
+            .map_err(MaterialWorldError::PayFight)?;
         step.micro_units()
             .checked_mul(i128::from(call.asked_steps))
             .map(Currency::from_micro_units)
@@ -398,14 +399,14 @@ fn offer(
         .map_or(0, Currency::micro_units)
         .max(0);
     let group = pay_fight::group_households(reading.state, household).unwrap_or(slice.households);
-    let parts = cumulative_floor_shares(
+    let parts = shares::cumulative_floor_shares(
         u128::try_from(cash).map_err(|_| MaterialWorldError::Arithmetic)?,
         &[slice.households],
         slice.households.max(group),
     )
     .ok_or(MaterialWorldError::Arithmetic)?;
     let slice_cash = i128::try_from(parts.parts[0]).map_err(|_| MaterialWorldError::Arithmetic)?;
-    let stops = household_stops(&HouseholdWeighing {
+    let stops = babylon_material_circuit::household_stops(&HouseholdWeighing {
         rise: rise.max(Currency::from_micro_units(0)),
         cash: Currency::from_micro_units(slice_cash),
         fund_pay: Currency::from_micro_units(offered),

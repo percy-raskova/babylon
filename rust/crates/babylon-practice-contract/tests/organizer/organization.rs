@@ -8,13 +8,13 @@ use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
     AgendaItemId, Band, EventCause, EventKind, EventLog, LiberalActKind, MeetingChoice, MemberRole,
     MembershipDecision, OrganizationDetentions, OrganizationHouseholdFacts, OrganizationMember,
-    OrganizationMemberId, OrganizerAidCashStatus, OrganizerAidSupportStatus, OrganizerAllocation,
-    OrganizerChoice, OrganizerCommitment, OrganizerConfig, OrganizerDoctrineTerms,
-    OrganizerDuesTerms, OrganizerError, OrganizerMaterialSupport, OrganizerMeetingChoiceBasis,
-    OrganizerMeetingOrder, OrganizerOrganizationTerms, OrganizerOutcome, OrganizerPeriodJournal,
-    OrganizerPeriodTimeResources, OrganizerReceipt, OrganizerRefusal, OrganizerReviewConfig,
-    OrganizerState, OrganizerStrikeTerms, PositionKey, PublicContactRecord,
-    ResolvedOrganizerPeriod, TreeKind, TreeNodeId,
+    OrganizationMemberId, OrganizationWorkplace, OrganizerAidCashStatus, OrganizerAidSupportStatus,
+    OrganizerAllocation, OrganizerChoice, OrganizerCommitment, OrganizerConfig,
+    OrganizerDoctrineTerms, OrganizerDuesTerms, OrganizerError, OrganizerMaterialSupport,
+    OrganizerMeetingChoiceBasis, OrganizerMeetingOrder, OrganizerOrganizationTerms,
+    OrganizerOutcome, OrganizerPeriodJournal, OrganizerPeriodTimeResources, OrganizerReceipt,
+    OrganizerRefusal, OrganizerReviewConfig, OrganizerState, OrganizerStrikeTerms, PositionKey,
+    PublicContactRecord, ResolvedOrganizerPeriod, TreeKind, TreeNodeId,
 };
 
 use super::agitation;
@@ -141,7 +141,7 @@ pub(super) fn period_with(
         practice,
         resources,
         households,
-        &practice_contract::OrganizationWorkplace::none(),
+        &OrganizationWorkplace::none(),
         detentions,
         &[],
     )
@@ -792,7 +792,7 @@ fn aided_household_decides(
         practice,
         &first_resources,
         &[],
-        &practice_contract::OrganizationWorkplace::none(),
+        &OrganizationWorkplace::none(),
         &practice_contract::OrganizationDetentions::none(),
         &[],
     )
@@ -1083,7 +1083,7 @@ fn a_period_cannot_meet_twice_and_a_campaign_without_terms_is_left_alone() {
         second,
         &resources(&config, 2),
         &[],
-        &practice_contract::OrganizationWorkplace::none(),
+        &OrganizationWorkplace::none(),
         &practice_contract::OrganizationDetentions::none(),
         &[],
     );
@@ -1112,7 +1112,7 @@ fn a_period_cannot_meet_twice_and_a_campaign_without_terms_is_left_alone() {
         practice.clone(),
         &resources(&bare, 1),
         &[],
-        &practice_contract::OrganizationWorkplace::none(),
+        &OrganizationWorkplace::none(),
         &practice_contract::OrganizationDetentions::none(),
         &[],
     )
@@ -1262,7 +1262,7 @@ fn second_contact(
         practice,
         &resources(config, 2),
         &[],
-        &practice_contract::OrganizationWorkplace::none(),
+        &OrganizationWorkplace::none(),
         &OrganizationDetentions::none(),
         &published,
     )

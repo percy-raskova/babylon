@@ -8,9 +8,9 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     self as engine, AccountId, CircuitAccounting, Employer, FundPaymentReceipt, HistoricalCostBook,
     MaterialCircuitState, MemberDues, MonetaryBook, MoneyLocation, OrderReceipt,
-    OrganizationAccountId, PayFightBook, PayFightError, PayFightReading, PayFightWeighings,
-    PeriodOrders, Stoppage, StrikeCall, StrikeFund, UnitId, WageShareOrder, Weighed,
-    WithheldReceipt, MEMBER_DUES_BPS,
+    OrganizationAccountId, OrganizationPaymentOrder, PayFightBook, PayFightError, PayFightReading,
+    PayFightWeighings, PeriodOrders, Stoppage, StrikeCall, StrikeFund, UnitId, WageShareOrder,
+    Weighed, WithheldReceipt, MEMBER_DUES_BPS,
 };
 use std::collections::BTreeSet;
 
@@ -520,7 +520,7 @@ const PURCHASE_DOLLARS: i128 = 200;
 /// Nine closes from `opening` with the call at the shop from the close of period 3 and the shop's fund behind
 /// it, as in `strike_pay_keeps_the_members_out_until_the_fund_runs_out_and_every_dollar_is_a_payment`; the
 /// weighing of period 3 also writes `payment` among the next period's orders.
-fn run_paying(opening: Period, payment: engine::OrganizationPaymentOrder) -> Vec<Step> {
+fn run_paying(opening: Period, payment: OrganizationPaymentOrder) -> Vec<Step> {
     let mut period = opening;
     let mut book = PayFightBook::default();
     let mut orders = PeriodOrders::none(period.state.period);
@@ -571,7 +571,7 @@ fn a_payment_the_weighing_writes_is_reserved_so_strike_pay_has_only_the_rest() {
     // puts the call, also orders a $200 purchase from the clinic: the weighing takes it off the fund before
     // strike pay, the opening of period 4 pays it first, and the fund pays $400, $400 and nothing.
     let payee = AccountId::Site(CLINIC_A.site_id());
-    let purchase = engine::OrganizationPaymentOrder {
+    let purchase = OrganizationPaymentOrder {
         organization: support::ORGANIZATION,
         payee,
         amount: support::dollars(PURCHASE_DOLLARS),
@@ -662,7 +662,7 @@ fn payments_past_the_organization_cash_refuse_the_weighing() {
         &closed.transition.state,
         AccountId::Organization(support::ORGANIZATION),
     );
-    let purchase = |amount: Currency| engine::OrganizationPaymentOrder {
+    let purchase = |amount: Currency| OrganizationPaymentOrder {
         organization: support::ORGANIZATION,
         payee: AccountId::Site(CLINIC_A.site_id()),
         amount,

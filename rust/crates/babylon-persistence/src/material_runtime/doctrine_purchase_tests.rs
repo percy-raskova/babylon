@@ -15,13 +15,13 @@ use babylon_material_circuit::{
     OrganizationPaymentOrder, PublicAccountId,
 };
 use babylon_practice_contract::{
-    EventKind, EventPractice, OrganizerChoice, OrganizerOutcome, PeriodEvents, TreeKind,
-    TreeNodeId, FROM_THE_MASSES_TO_THE_MASSES, SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION,
+    EventKind, EventPractice, OrganizerChoice, OrganizerConfig, OrganizerOutcome, PeriodEvents,
+    TreeKind, TreeNodeId, FROM_THE_MASSES_TO_THE_MASSES, SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION,
 };
 use babylon_tick::material_world::{self, MaterialTickReceipts, MaterialWorldRegister};
 use babylon_tick::replay_session::ReplayCommitDisposition;
 
-use super::city_pd_bail_tests::{game_foundation, organization_cash};
+use super::city_pd_bail_tests as bail;
 use super::city_pd_witness_tests as fixture;
 use super::city_pd_witness_tests::Session;
 use super::MaterialRuntimeFoundation;
@@ -32,13 +32,20 @@ const PRICE: i128 = 200_000_000;
 /// The hours these openings add to the organizer's own standing hours.
 const MORE_HOURS: u64 = 8;
 
+/// Whether the members' dues reach the organization's account.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dues {
+    Taken,
+    Off,
+}
+
 /// The game's opening with `micros` more in the organization's account, moved from the county's
 /// public account as a gift, the organizer's own body given `MORE_HOURS` more a period, and the
-/// members' dues taken only where `dues` holds.
+/// members' dues as `dues` says.
 fn opening(
     foundation: &MaterialRuntimeFoundation,
     micros: i128,
-    dues: bool,
+    dues: Dues,
 ) -> MaterialWorldRegister {
     let register = &foundation.register;
     let pd = register.city_pd().expect("the game opens with City PD");
@@ -99,7 +106,7 @@ fn opening(
     if let Some(terms) = config.organization.as_mut() {
         terms.member_hours_cap += MORE_HOURS;
     }
-    if !dues {
+    if dues == Dues::Off {
         config.dues = None;
     }
     let organizer =
@@ -141,7 +148,7 @@ fn opening(
         .expect("the pay fight binds")
 }
 
-fn organization_account(config: &babylon_practice_contract::OrganizerConfig) -> AccountId {
+fn organization_account(config: &OrganizerConfig) -> AccountId {
     AccountId::Organization(OrganizationAccountId::from_bytes(
         config
             .collection
@@ -256,8 +263,8 @@ fn declare_serve_the_people(session: &mut Session) -> PeriodEvents {
 
 #[test]
 fn serve_the_people_pays_its_price_to_a_business_of_the_county_at_the_next_opening() {
-    let foundation = game_foundation("national-doctrine-purchase");
-    let register = opening(&foundation, 0, true);
+    let foundation = bail::game_foundation("national-doctrine-purchase");
+    let register = opening(&foundation, 0, Dues::Taken);
     let mut session = fixture::controlled_session(foundation, register, None);
     let shop = county_shop(&session);
     let events = declare_serve_the_people(&mut session);
@@ -269,7 +276,7 @@ fn serve_the_people_pays_its_price_to_a_business_of_the_county_at_the_next_openi
         .and_then(|journal| journal.latest())
         .expect("the period's entries");
     let receipt = &entries.receipts[0];
-    let held = organization_cash(&session);
+    let held = bail::organization_cash(&session);
     assert!(held >= PRICE, "the members' dues fill the account: {held}");
     assert_eq!(receipt.outcome, OrganizerOutcome::DoctrineDeclared);
     let payment = entries
@@ -353,17 +360,17 @@ fn serve_the_people_pays_its_price_to_a_business_of_the_county_at_the_next_openi
 
 #[test]
 fn a_declaration_one_micro_short_is_refused_and_nothing_moves() {
-    let foundation = game_foundation("national-doctrine-purchase-short");
+    let foundation = bail::game_foundation("national-doctrine-purchase-short");
     let opening_cash = {
         let config = foundation.register.organizer_config().expect("organizer");
         economy_cash(foundation.register.state(), organization_account(config))
     };
     // With no dues and no collection, nothing reaches the account in the three periods of the
     // walk, so it holds one micro less than the price when serve the people resolves.
-    let register = opening(&foundation, PRICE - 1 - opening_cash, false);
+    let register = opening(&foundation, PRICE - 1 - opening_cash, Dues::Off);
     let mut session = fixture::controlled_session(foundation, register, None);
     declare_serve_the_people(&mut session);
-    assert_eq!(organization_cash(&session), PRICE - 1);
+    assert_eq!(bail::organization_cash(&session), PRICE - 1);
     let entries = session
         .material()
         .organizer_journal()
@@ -396,5 +403,9 @@ fn a_declaration_one_micro_short_is_refused_and_nothing_moves() {
     );
     let (_, receipts) = play(&mut session, OrganizerChoice::Reinforce);
     assert_eq!(receipts.organization_payments, vec![]);
-    assert_eq!(organization_cash(&session), PRICE - 1, "nothing moved");
+    assert_eq!(
+        bail::organization_cash(&session),
+        PRICE - 1,
+        "nothing moved"
+    );
 }

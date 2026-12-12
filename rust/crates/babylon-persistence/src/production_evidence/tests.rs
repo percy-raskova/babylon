@@ -130,6 +130,7 @@ fn published_observations() -> &'static [ObserverEconomySnapshot] {
                 families,
                 prepared.material().register().canonical_bytes(),
                 prepared.material().receipt_bytes(),
+                None,
             )
             .expect("the fixture call `compose` succeeds for the authored inputs");
             let (ack, _) = session

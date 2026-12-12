@@ -11,14 +11,23 @@ use sha2::Sha256;
 
 pub(crate) const DOMAIN: &[u8] = b"babylon.committed-material-tick.v3\0";
 
-/// Derived from six row-family bounds, register, receipt and exact framing.
+/// Derived from six row-family bounds, register, receipt, the optional history checkpoint
+/// digest and exact framing.
 pub const MAX_COMMITTED_MATERIAL_TICK_BYTES: usize =
     babylon_tick::material_world::MAX_MATERIAL_WORLD_REGISTER_BYTES
         + babylon_tick::material_world::MAX_MATERIAL_TICK_RECEIPT_BYTES
         + crate::committed_tick_envelope::MAX_COMMITTED_COMPONENT_BODY_BYTES
-        + FIXED_FRAMING_BYTES;
+        + FIXED_FRAMING_BYTES
+        + HISTORY_CHECKPOINT_FRAMING_BYTES;
 
 pub(crate) const FIXED_FRAMING_BYTES: usize = DOMAIN.len() + 4 + 16 + 8 + 32 + 8 * 9 + 16;
+
+/// Tag 9, its count of one, an empty key and the 32-byte SHA-256 of the observer history
+/// checkpoint stored with the period. A period stored without a checkpoint omits the family, so
+/// its envelope keeps the bytes it had before the family existed.
+pub(crate) const HISTORY_CHECKPOINT_FRAMING_BYTES: usize = 1 + 8 + 4 + 4 + 32;
+
+const HISTORY_CHECKPOINT_TAG: u8 = 9;
 
 pub(crate) fn material_component_lengths(
     register: usize,
@@ -43,14 +52,17 @@ impl CommittedMaterialTickEnvelope {
     /// Frame six typed component families followed by register and material receipt families.
     /// # Errors
     /// Refuses component ordering/shape, aggregate bounds, hash mismatch and allocation failure.
+    /// A present `history_checkpoint` digest closes the envelope as family 9.
     pub fn compose(
         campaign: CampaignId,
         identity: &IdentifiedMaterialTick,
         families: CommittedTickRowFamilies,
         register: &[u8],
         receipts: &[u8],
+        history_checkpoint: Option<[u8; 32]>,
     ) -> Result<Self, RustPersistenceRuntimeError> {
-        let (components, capacity) = prepare_components(identity, families, register, receipts)?;
+        let (components, capacity) =
+            prepare_components(identity, families, register, receipts, history_checkpoint)?;
         let mut bytes = Vec::new();
         bytes
             .try_reserve_exact(capacity)
@@ -65,6 +77,7 @@ impl CommittedMaterialTickEnvelope {
             &components,
             register,
             receipts,
+            history_checkpoint,
         )?;
         let digest = content_digest::sha256_of(&bytes);
         Ok(Self { bytes, digest })
@@ -79,8 +92,10 @@ impl CommittedMaterialTickEnvelope {
         families: CommittedTickRowFamilies,
         register: &[u8],
         receipts: &[u8],
+        history_checkpoint: Option<[u8; 32]>,
     ) -> Result<CommittedMaterialTickAttestation, RustPersistenceRuntimeError> {
-        let (components, capacity) = prepare_components(identity, families, register, receipts)?;
+        let (components, capacity) =
+            prepare_components(identity, families, register, receipts, history_checkpoint)?;
         let digest = encode_into(
             BoundedSink::new(BufferedDigest::new()?, capacity),
             campaign,
@@ -88,6 +103,7 @@ impl CommittedMaterialTickEnvelope {
             &components,
             register,
             receipts,
+            history_checkpoint,
         )?;
         Ok(CommittedMaterialTickAttestation {
             digest,
@@ -127,6 +143,7 @@ pub(crate) fn prepare_components(
     families: CommittedTickRowFamilies,
     register: &[u8],
     receipts: &[u8],
+    history_checkpoint: Option<[u8; 32]>,
 ) -> Result<([CommittedTickRowBatch; 6], usize), RustPersistenceRuntimeError> {
     material_component_lengths(register.len(), receipts.len())?;
     if content_digest::sha256_of(receipts) != identity.receipt_digest() {
@@ -143,6 +160,13 @@ pub(crate) fn prepare_components(
         .checked_add(body_bytes)
         .and_then(|bytes| bytes.checked_add(register.len()))
         .and_then(|bytes| bytes.checked_add(receipts.len()))
+        .and_then(|bytes| {
+            bytes.checked_add(if history_checkpoint.is_some() {
+                HISTORY_CHECKPOINT_FRAMING_BYTES
+            } else {
+                0
+            })
+        })
         .ok_or(RustPersistenceRuntimeError::CampaignConflict)?;
     if capacity > MAX_COMMITTED_MATERIAL_TICK_BYTES {
         return Err(RustPersistenceRuntimeError::CampaignConflict);
@@ -159,6 +183,7 @@ pub(crate) fn encode_into<S: ByteSink>(
     components: &[CommittedTickRowBatch; 6],
     register: &[u8],
     receipts: &[u8],
+    history_checkpoint: Option<[u8; 32]>,
 ) -> Result<S::Output, RustPersistenceRuntimeError> {
     sink.append(DOMAIN)?;
     sink.append(&3_u32.to_be_bytes())?;
@@ -178,6 +203,11 @@ pub(crate) fn encode_into<S: ByteSink>(
         sink.append(&[tag])?;
         sink.append(&1_u64.to_be_bytes())?;
         append_row(&mut sink, &[], payload)?;
+    }
+    if let Some(digest) = history_checkpoint {
+        sink.append(&[HISTORY_CHECKPOINT_TAG])?;
+        sink.append(&1_u64.to_be_bytes())?;
+        append_row(&mut sink, &[], &digest)?;
     }
     sink.finish()
 }
@@ -335,7 +365,9 @@ mod tests {
         assert_eq!(947_585_922 + 458_752 * 176, 1_028_326_274);
         // The graph family holds 256 MiB and the full checkpoint 128 MiB since the ceremony of
         // 2026-12-11; the other four families keep 64 MiB each.
-        assert_eq!(MAX_COMMITTED_MATERIAL_TICK_BYTES, 2_699_415_097);
+        // The optional observer history checkpoint digest (family 9) adds 49 framed bytes.
+        assert_eq!(HISTORY_CHECKPOINT_FRAMING_BYTES, 49);
+        assert_eq!(MAX_COMMITTED_MATERIAL_TICK_BYTES, 2_699_415_146);
         assert_eq!(
             MAX_COMMITTED_MATERIAL_TICK_BYTES,
             1_000_000_000
@@ -344,6 +376,7 @@ mod tests {
                 + 4 * 67_108_864
                 + 1_028_326_274
                 + FIXED_FRAMING_BYTES
+                + HISTORY_CHECKPOINT_FRAMING_BYTES
         );
         assert!(material_component_lengths(1_000_000_000, 1_028_326_274).is_ok());
         assert!(material_component_lengths(1_000_000_001, 0).is_err());

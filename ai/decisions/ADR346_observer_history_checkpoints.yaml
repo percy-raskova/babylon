@@ -1,0 +1,61 @@
+ADR346_observer_history_checkpoints:
+  status: accepted
+  date: '2026-12-12'
+  issue: none yet (observer load)
+  title: Each committed period stores the observer's folded order history, bound into its envelope, so a cold read starts from it
+  evidence_class: n/a (storage and reader architecture; no game rule)
+  authority:
+    - >-
+      Director, 2026-12-12, by decision card, choosing "Store a checked
+      summary each period": the runtime stores, with each period, the state
+      the observer's reader holds after folding that period; a cold read
+      loads it, checks it, and folds only the periods after it.
+  context: |
+    A cold observer read of period N replayed every stored period from the
+    founding: each period's register and receipts decoded, the period
+    lifecycle validated and the order history recorded. On the national game
+    a cold read of period 5 took 100 s and 4.24 GB, and the cost grows with
+    every period. The order history (open and retired deliveries and final
+    orders) is the only state of the fold that the two newest stored rows do
+    not already carry.
+  decision: |
+    R1. CHECKPOINT. At each period's durable write the runtime folds the
+    period exactly as the observer does (receipts decoded, lifecycle
+    validated, order history recorded) and stores the canonical bytes of the
+    result in babylon_state.history_checkpoint_v1 (one row per committed
+    period, at most 256 MiB, foreign-keyed to material_tick_v3). The bytes
+    name their domain, period, foundation digest and the period's and the
+    previous period's lookup chains; maps are in strict key order; nothing
+    trails. If the fold or the encoding fails the period stores no
+    checkpoint; the period itself is never refused for it.
+
+    R2. BINDING. The SHA-256 of the checkpoint bytes is the payload of an
+    optional ninth family (tag 9) of the committed material tick envelope
+    v3, so tick_commit.envelope_digest binds it. A period without a
+    checkpoint has no tag 9 and its envelope is byte-identical to before.
+    The tick content and world hashes do not change.
+
+    R3. READ. A cold read of N loads the newest checkpoint at N or N-1,
+    checks its period, foundation and lookup chains against the stored rows,
+    folds only the periods after it, and requires the authenticated envelope
+    of its period to bind its exact digest. A checkpoint that fails any check
+    is a refusal, never a fallback. With no checkpoint there (saves written
+    before this record, or a fold that did not encode) the read replays from
+    the founding as before. The production history panel resumes the same
+    way from a checkpoint stored just before its window.
+
+    R4. TRUST. The observer adopts the writer's fold for the periods up to
+    the checkpoint instead of re-validating them. It still decodes, checks
+    and authenticates the checkpoint's period and every period after it.
+    Stored rows before the checkpoint's previous period are not read, so a
+    cold read no longer detects corruption in them; a reusable cursor that
+    began at the founding still authenticates its whole prefix.
+  contract_disposition: |
+    contracts/committed_material_tick_v3.yaml gains family 9 and its
+    maximum_complete_bytes rises by the 49 bytes of that family. The current
+    schema gains one table and one observer view; the schema marker, the
+    four census fixtures and the inspection copy's admitted predecessor move
+    by ceremony (reports/observer-history-checkpoint-ceremony-2026-12-12.md).
+  related:
+    - ADR251_durable_g4_observer_and_material_activation
+    - ADR269_sparse_household_budgets

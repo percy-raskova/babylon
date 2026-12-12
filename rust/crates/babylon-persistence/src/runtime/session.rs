@@ -820,35 +820,38 @@ pub(crate) fn insert_typed_graph_rows(
         rows.nodes(),
         rows.node_f64(),
     )?;
+    let campaign = campaign_id.as_uuid();
+    let mut edges = BinaryRows::begin(
+        client,
+        "COPY babylon_state.graph_edge_v1 \
+         (campaign_id, resolve_tick, edge_type, source_local_name, target_local_name, strength_bits) \
+         FROM STDIN BINARY",
+        &[Type::UUID, Type::INT8, Type::TEXT, Type::TEXT, Type::TEXT, Type::INT8],
+        "graph edge copy",
+    )?;
     for (edge_type, source, target, strength_bits) in rows.edges() {
         let strength_bits = bit_pattern_i64(*strength_bits);
-        require_single_insert(
-            client.execute(
-                "INSERT INTO babylon_state.graph_edge_v1 \
-                 (campaign_id, resolve_tick, edge_type, source_local_name, target_local_name, strength_bits) \
-                 VALUES ($1::uuid, $2, $3, $4, $5, $6)",
-                &[
-                    campaign_id.as_uuid(),
-                    &resolve_tick,
-                    edge_type,
-                    source,
-                    target,
-                    &strength_bits,
-                ],
-            ),
-            "insert graph edge",
-        )?;
+        edges.write(&[
+            campaign,
+            &resolve_tick,
+            edge_type,
+            source,
+            target,
+            &strength_bits,
+        ])?;
     }
+    edges.finish()?;
+    let mut hyperedges = BinaryRows::begin(
+        client,
+        "COPY babylon_state.graph_hyperedge_v1 \
+         (campaign_id, resolve_tick, local_name, hyperedge_type) FROM STDIN BINARY",
+        &[Type::UUID, Type::INT8, Type::TEXT, Type::TEXT],
+        "graph hyperedge copy",
+    )?;
     for (local_name, hyperedge_type, _) in rows.hyperedges() {
-        require_single_insert(
-            client.execute(
-                "INSERT INTO babylon_state.graph_hyperedge_v1 \
-                 (campaign_id, resolve_tick, local_name, hyperedge_type) VALUES ($1::uuid, $2, $3, $4)",
-                &[campaign_id.as_uuid(), &resolve_tick, local_name, hyperedge_type],
-            ),
-            "insert graph hyperedge",
-        )?;
+        hyperedges.write(&[campaign, &resolve_tick, local_name, hyperedge_type])?;
     }
+    hyperedges.finish()?;
     let sink = client
         .copy_in(
             "COPY babylon_state.graph_hyperedge_member_v1 \
@@ -887,6 +890,8 @@ pub(crate) fn insert_typed_graph_rows(
     insert_graph_value_rows(client, campaign_id, resolve_tick, graph)
 }
 
+/// The graph's value rows, each table in one `COPY`. A national graph holds hundreds of thousands
+/// of membership values, and one statement a row spent minutes a period on round trips.
 pub(crate) fn insert_graph_value_rows(
     client: &mut impl GenericClient,
     campaign_id: CampaignId,
@@ -894,101 +899,176 @@ pub(crate) fn insert_graph_value_rows(
     graph: &StableGraphState,
 ) -> Result<(), RustPersistenceRuntimeError> {
     let rows = graph.rows();
+    let campaign = campaign_id.as_uuid();
+    let mut edge_f64 = BinaryRows::begin(
+        client,
+        "COPY babylon_state.graph_edge_f64_v1 \
+         (campaign_id, resolve_tick, edge_type, source_local_name, target_local_name, qname, value_bits) \
+         FROM STDIN BINARY",
+        &[Type::UUID, Type::INT8, Type::TEXT, Type::TEXT, Type::TEXT, Type::TEXT, Type::INT8],
+        "graph edge f64 copy",
+    )?;
     for (edge_type, source, target, qname, bits) in rows.edge_f64() {
         let value_bits = bit_pattern_i64(*bits);
-        require_single_insert(
-            client.execute(
-                "INSERT INTO babylon_state.graph_edge_f64_v1 \
-                 (campaign_id, resolve_tick, edge_type, source_local_name, target_local_name, qname, value_bits) \
-                 VALUES ($1::uuid, $2, $3, $4, $5, $6, $7)",
-                &[
-                    campaign_id.as_uuid(),
-                    &resolve_tick,
-                    edge_type,
-                    source,
-                    target,
-                    qname,
-                    &value_bits,
-                ],
-            ),
-            "insert graph edge f64",
-        )?;
+        edge_f64.write(&[
+            campaign,
+            &resolve_tick,
+            edge_type,
+            source,
+            target,
+            qname,
+            &value_bits,
+        ])?;
     }
+    edge_f64.finish()?;
+    let campaign_text = campaign.to_string();
+    let tick_text = resolve_tick.to_string();
+    let mut node_currency = CsvRows::begin(
+        client,
+        "COPY babylon_state.graph_node_currency_v1 \
+         (campaign_id, resolve_tick, local_name, qname, micro_units) FROM STDIN WITH (FORMAT csv)",
+        "graph node currency copy",
+    )?;
     for (local_name, qname, micro_units) in rows.node_currency() {
         let decimal = micro_units.to_string();
-        require_single_insert(
-            client.execute(
-                "INSERT INTO babylon_state.graph_node_currency_v1 \
-                 (campaign_id, resolve_tick, local_name, qname, micro_units) \
-                 VALUES ($1::uuid, $2, $3, $4, $5::text::numeric)",
-                &[
-                    campaign_id.as_uuid(),
-                    &resolve_tick,
-                    local_name,
-                    qname,
-                    &decimal,
-                ],
-            ),
-            "insert graph node currency",
-        )?;
+        node_currency.write([&campaign_text, &tick_text, local_name, qname, &decimal])?;
     }
+    node_currency.finish()?;
+    let mut hyperedge_f64 = BinaryRows::begin(
+        client,
+        "COPY babylon_state.graph_hyperedge_f64_v1 \
+         (campaign_id, resolve_tick, local_name, qname, value_bits) FROM STDIN BINARY",
+        &[Type::UUID, Type::INT8, Type::TEXT, Type::TEXT, Type::INT8],
+        "graph hyperedge f64 copy",
+    )?;
     for (local_name, qname, bits) in rows.hyperedge_f64() {
         let value_bits = bit_pattern_i64(*bits);
-        require_single_insert(
-            client.execute(
-                "INSERT INTO babylon_state.graph_hyperedge_f64_v1 \
-                 (campaign_id, resolve_tick, local_name, qname, value_bits) \
-                 VALUES ($1::uuid, $2, $3, $4, $5)",
-                &[
-                    campaign_id.as_uuid(),
-                    &resolve_tick,
-                    local_name,
-                    qname,
-                    &value_bits,
-                ],
-            ),
-            "insert graph hyperedge f64",
-        )?;
+        hyperedge_f64.write(&[campaign, &resolve_tick, local_name, qname, &value_bits])?;
     }
+    hyperedge_f64.finish()?;
+    let mut membership_f64 = BinaryRows::begin(
+        client,
+        "COPY babylon_state.graph_hyperedge_member_f64_v1 \
+         (campaign_id, resolve_tick, local_name, member, qname, value_bits) FROM STDIN BINARY",
+        &[
+            Type::UUID,
+            Type::INT8,
+            Type::TEXT,
+            Type::TEXT,
+            Type::TEXT,
+            Type::INT8,
+        ],
+        "graph membership f64 copy",
+    )?;
     for (local_name, member, qname, bits) in rows.membership_f64() {
         let value_bits = bit_pattern_i64(*bits);
-        require_single_insert(
-            client.execute(
-                "INSERT INTO babylon_state.graph_hyperedge_member_f64_v1 \
-                 (campaign_id, resolve_tick, local_name, member, qname, value_bits) \
-                 VALUES ($1::uuid, $2, $3, $4, $5, $6)",
-                &[
-                    campaign_id.as_uuid(),
-                    &resolve_tick,
-                    local_name,
-                    member,
-                    qname,
-                    &value_bits,
-                ],
-            ),
-            "insert graph membership f64",
-        )?;
+        membership_f64.write(&[
+            campaign,
+            &resolve_tick,
+            local_name,
+            member,
+            qname,
+            &value_bits,
+        ])?;
     }
+    membership_f64.finish()?;
+    let mut membership_currency = CsvRows::begin(
+        client,
+        "COPY babylon_state.graph_hyperedge_member_currency_v1 \
+         (campaign_id, resolve_tick, local_name, member, qname, micro_units) FROM STDIN WITH (FORMAT csv)",
+        "graph membership currency copy",
+    )?;
     for (local_name, member, qname, micro_units) in rows.membership_currency() {
         let decimal = micro_units.to_string();
-        require_single_insert(
-            client.execute(
-                "INSERT INTO babylon_state.graph_hyperedge_member_currency_v1 \
-                 (campaign_id, resolve_tick, local_name, member, qname, micro_units) \
-                 VALUES ($1::uuid, $2, $3, $4, $5, $6::text::numeric)",
-                &[
-                    campaign_id.as_uuid(),
-                    &resolve_tick,
-                    local_name,
-                    member,
-                    qname,
-                    &decimal,
-                ],
-            ),
-            "insert graph membership currency",
-        )?;
+        membership_currency.write([
+            &campaign_text,
+            &tick_text,
+            local_name,
+            member,
+            qname,
+            &decimal,
+        ])?;
     }
-    Ok(())
+    membership_currency.finish()
+}
+
+/// One table's rows sent in one binary `COPY`, counted so the finish checks that each row landed.
+struct BinaryRows<'a> {
+    writer: BinaryCopyInWriter<'a>,
+    written: usize,
+    operation: &'static str,
+}
+
+impl<'a> BinaryRows<'a> {
+    fn begin(
+        client: &'a mut impl GenericClient,
+        statement: &str,
+        types: &[Type],
+        operation: &'static str,
+    ) -> Result<Self, RustPersistenceRuntimeError> {
+        let sink = client
+            .copy_in(statement)
+            .map_err(|error| RustPersistenceRuntimeError::postgres(operation, &error))?;
+        Ok(Self {
+            writer: BinaryCopyInWriter::new(sink, types),
+            written: 0,
+            operation,
+        })
+    }
+
+    fn write(&mut self, row: &[&(dyn ToSql + Sync)]) -> Result<(), RustPersistenceRuntimeError> {
+        self.writer
+            .write(row)
+            .map_err(|error| RustPersistenceRuntimeError::postgres(self.operation, &error))?;
+        self.written = self
+            .written
+            .checked_add(1)
+            .ok_or(RustPersistenceRuntimeError::CampaignConflict)?;
+        Ok(())
+    }
+
+    fn finish(self) -> Result<(), RustPersistenceRuntimeError> {
+        finish_binary_copy(self.writer, self.written, self.operation)
+    }
+}
+
+/// One table's rows sent in one CSV `COPY`, for a table with a `numeric` column; counted like
+/// [`BinaryRows`].
+struct CsvRows<'a> {
+    writer: CopyInWriter<'a>,
+    written: usize,
+    operation: &'static str,
+}
+
+impl<'a> CsvRows<'a> {
+    fn begin(
+        client: &'a mut impl GenericClient,
+        statement: &str,
+        operation: &'static str,
+    ) -> Result<Self, RustPersistenceRuntimeError> {
+        let writer = client
+            .copy_in(statement)
+            .map_err(|error| RustPersistenceRuntimeError::postgres(operation, &error))?;
+        Ok(Self {
+            writer,
+            written: 0,
+            operation,
+        })
+    }
+
+    fn write<const N: usize>(&mut self, row: [&str; N]) -> Result<(), RustPersistenceRuntimeError> {
+        write_csv_row(&mut self.writer, row.into_iter().map(Some))
+            .map_err(|_| RustPersistenceRuntimeError::database(self.operation))?;
+        self.written = self
+            .written
+            .checked_add(1)
+            .ok_or(RustPersistenceRuntimeError::CampaignConflict)?;
+        Ok(())
+    }
+
+    fn finish(self) -> Result<(), RustPersistenceRuntimeError> {
+        finish_csv_copy(self.writer, self.written, self.operation)
+    }
 }
 
 pub(crate) fn insert_typed_material_rows(

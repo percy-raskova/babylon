@@ -118,6 +118,12 @@ def main(path):
         for f in falls:
             print(f"   fall p{f[0]}->p{f[1]} {f[3]:.1f}%, back to p{f[2]}: {f[4]:.0f}% recovered")
         print(f"   pass (some fall >=1% recovers at least partly): {any(f[4] > 0 for f in falls)}")
+        turn, yr, f26, falls, w = criteria(series[1:])
+        print(
+            f"## Criterion 2 as crit.py reads it (closes only, p1 close the base): worst turn {turn[0]*100:.2f}% (p{turn[1]}); "
+            f"worst 13 {yr[0]*100:.2f}% (p{yr[1]}-p{yr[2]}); first 26 low {(min(w[:26])/w[0]-1)*100:.2f}%; "
+            f"pass: {turn[0] >= -0.06 and yr[0] >= -0.15 and min(w[:26])/w[0]-1 >= -0.15}"
+        )
     wa = [(0, opening["people"]["wayne_residents"])] + [(r["period"] + 1, r["people_close"]["wayne_residents"]) for r in periods]
     if len(wa) > 14:
         turn, yr, f26, falls, w = criteria(wa)

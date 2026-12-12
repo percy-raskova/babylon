@@ -643,8 +643,9 @@ fn a_state_without_a_monetary_economy_has_no_page() {
 }
 
 mod force_line {
-    use super::super::{tier_force, ThreatCount, TierForce, TierForceLine, TierForceSources};
+    use super::super::{ThreatCount, TierForce, TierForceLine, TierForceSources};
     use crate::national_economy::laws::Jurisdiction;
+    use crate::national_economy::tiers;
     use babylon_kernel::geography::CountyGeoid;
     use babylon_practice_contract::{
         ForceJurisdiction, ForceKind, ForcePayroll, PerceivedThreat, StateForces, StateTreeMemory,
@@ -729,7 +730,7 @@ mod force_line {
             tree: Some(&record),
             threat_now: threat(2, 1),
         };
-        let wayne = line(tier_force(place("26163"), &sources));
+        let wayne = line(tiers::tier_force(place("26163"), &sources));
         assert_eq!(wayne.force, city_pd);
         assert_eq!(
             wayne.holds,
@@ -756,23 +757,27 @@ mod force_line {
             ],
             "an unchanged threat needs any count to grow"
         );
-        let michigan = line(tier_force(Jurisdiction::State(*b"26"), &sources));
+        let michigan = line(tiers::tier_force(Jurisdiction::State(*b"26"), &sources));
         assert_eq!(michigan.force.kind, ForceKind::StatePolice);
         assert!(
             michigan.holds.is_empty(),
             "the state force holds nothing yet"
         );
-        let nation = line(tier_force(Jurisdiction::Nation, &sources));
+        let nation = line(tiers::tier_force(Jurisdiction::Nation, &sources));
         assert_eq!(nation.force.kind, ForceKind::Federal);
         for other in [place("26081"), place("17031"), Jurisdiction::State(*b"17")] {
-            assert_eq!(tier_force(other, &sources), TierForce::NoForce, "{other:?}");
+            assert_eq!(
+                tiers::tier_force(other, &sources),
+                TierForce::NoForce,
+                "{other:?}"
+            );
         }
         let grown = TierForceSources {
             threat_now: threat(3, 0),
             ..sources
         };
         assert_eq!(
-            line(tier_force(Jurisdiction::Nation, &grown)).must_grow,
+            line(tiers::tier_force(Jurisdiction::Nation, &grown)).must_grow,
             vec![ThreatCount::KnownMembers, ThreatCount::StrikesLast13],
             "a fallen count must recover, and one must rise"
         );
@@ -781,13 +786,13 @@ mod force_line {
             ..sources
         };
         assert_eq!(
-            line(tier_force(Jurisdiction::Nation, &adopted)).must_grow,
+            line(tiers::tier_force(Jurisdiction::Nation, &adopted)).must_grow,
             Vec::<ThreatCount>::new(),
             "nothing must grow once the threat is past the last adoption"
         );
         let without = StateForces::default();
         assert_eq!(
-            tier_force(
+            tiers::tier_force(
                 Jurisdiction::State(*b"26"),
                 &TierForceSources {
                     forces: &without,

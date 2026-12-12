@@ -466,7 +466,7 @@ mod tests {
     use babylon_practice_contract::{
         DetentionAgendaItem, DetentionTerms, DocumentableLead, EventCost, LiberalActKind,
         MemberRole, OrganizationMember, OrganizerDetentionAnswerBasis, OrganizerDetentionAnswerRow,
-        PerceivedThreat, StateAdoptionDecision, StateTreeMemory, StateTreeRecord,
+        PerceivedThreat, StateAdoptionDecision, StateForces, StateTreeMemory, StateTreeRecord,
         DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS,
     };
 
@@ -534,7 +534,7 @@ mod tests {
     fn adopting_turn(positions: u64) -> StateTreeTurn {
         let turn = state_tree_turn::state_tree_turn(
             &tree_fixture::config(positions),
-            &babylon_practice_contract::StateForces::default(),
+            &StateForces::default(),
             &tree_fixture::open_cases(1),
             &tree_fixture::opening(),
             2,
@@ -613,7 +613,7 @@ mod tests {
         };
         let holding = state_tree_turn::state_tree_turn(
             &tree_fixture::config(3529),
-            &babylon_practice_contract::StateForces::default(),
+            &StateForces::default(),
             &cases,
             &remembered,
             2,

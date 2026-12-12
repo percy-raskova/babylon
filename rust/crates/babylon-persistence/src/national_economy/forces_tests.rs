@@ -1,12 +1,12 @@
 //! The state and federal forces (ADR347 B.1): the payroll site rule and its refusals, the
 //! federal share, and both forces on the national game's real opening.
-use super::{michigan_share, payroll_site};
 use crate::economic_catalog::{
     self, CapturedEconomicCatalog, EconomicCatalogError, EconomicHouseholdSeed, EconomicOpening,
     EconomicSiteSeed, EconomicSiteSource, HouseholdTemplateId,
 };
 use crate::identity::CampaignId;
-use crate::national_economy::city_pd::tests::{empty_opening, local_government_site};
+use crate::national_economy::city_pd::tests as city_pd_tests;
+use crate::national_economy::forces;
 use babylon_graph::stable_element::StableElementKey;
 use babylon_kernel::currency::Currency;
 use babylon_kernel::economic_identity::QcewOwnership;
@@ -30,7 +30,7 @@ fn site(tag: u8, owner: QcewOwnership, county: &str) -> EconomicSiteSeed {
             key: format!("site-{tag}"),
             source_ownership: Some(owner),
         },
-        ..local_government_site(tag)
+        ..city_pd_tests::local_government_site(tag)
     }
 }
 
@@ -43,8 +43,13 @@ fn refusal(result: Result<&EconomicSiteSeed, EconomicCatalogError>) -> &'static 
 
 #[test]
 fn a_force_has_no_payroll_site_without_one_of_its_owner_in_michigan() {
-    let mut opening = empty_opening();
-    assert!(refusal(payroll_site(&opening, QcewOwnership::StateGovernment, 0)).contains("no "));
+    let mut opening = city_pd_tests::empty_opening();
+    assert!(refusal(forces::payroll_site(
+        &opening,
+        QcewOwnership::StateGovernment,
+        0
+    ))
+    .contains("no "));
     // A site of the owner outside Michigan, or of another owner in Michigan, is not one.
     opening
         .sites
@@ -52,9 +57,15 @@ fn a_force_has_no_payroll_site_without_one_of_its_owner_in_michigan() {
     opening
         .sites
         .push(site(2, QcewOwnership::FederalGovernment, "26163"));
-    assert!(refusal(payroll_site(&opening, QcewOwnership::StateGovernment, 0)).contains("no "));
+    assert!(refusal(forces::payroll_site(
+        &opening,
+        QcewOwnership::StateGovernment,
+        0
+    ))
+    .contains("no "));
     assert_eq!(
-        payroll_site(&opening, QcewOwnership::FederalGovernment, 0).map(|site| site.site_id),
+        forces::payroll_site(&opening, QcewOwnership::FederalGovernment, 0)
+            .map(|site| site.site_id),
         Ok(opening.sites[1].site_id),
         "the federal site in Wayne is in Michigan"
     );
@@ -62,24 +73,38 @@ fn a_force_has_no_payroll_site_without_one_of_its_owner_in_michigan() {
 
 #[test]
 fn a_tie_or_too_few_employees_refuses_the_payroll_site() {
-    let mut opening = empty_opening();
+    let mut opening = city_pd_tests::empty_opening();
     opening
         .sites
         .push(site(1, QcewOwnership::StateGovernment, "26163"));
     assert!(
-        refusal(payroll_site(&opening, QcewOwnership::StateGovernment, 1))
-            .contains("fewer persons"),
+        refusal(forces::payroll_site(
+            &opening,
+            QcewOwnership::StateGovernment,
+            1
+        ))
+        .contains("fewer persons"),
         "a site that employs nobody cannot pay one position"
     );
     opening
         .sites
         .push(site(2, QcewOwnership::StateGovernment, "26125"));
     assert!(
-        refusal(payroll_site(&opening, QcewOwnership::StateGovernment, 0)).contains("equally"),
+        refusal(forces::payroll_site(
+            &opening,
+            QcewOwnership::StateGovernment,
+            0
+        ))
+        .contains("equally"),
         "no identifier breaks a tie"
     );
     opening.sites.reverse();
-    assert!(refusal(payroll_site(&opening, QcewOwnership::StateGovernment, 0)).contains("equally"));
+    assert!(refusal(forces::payroll_site(
+        &opening,
+        QcewOwnership::StateGovernment,
+        0
+    ))
+    .contains("equally"));
 }
 
 fn households(opening: &mut EconomicOpening, county: &str, persons: u64) {
@@ -102,13 +127,16 @@ fn households(opening: &mut EconomicOpening, county: &str, persons: u64) {
 
 #[test]
 fn the_federal_force_takes_michigans_share_of_the_nations_persons_rounded_down() {
-    let mut opening = empty_opening();
-    assert!(michigan_share(&opening, 37_083).is_err(), "no persons");
+    let mut opening = city_pd_tests::empty_opening();
+    assert!(
+        forces::michigan_share(&opening, 37_083).is_err(),
+        "no persons"
+    );
     households(&mut opening, "26163", 3);
     households(&mut opening, "26125", 1);
     households(&mut opening, "17031", 96);
     // 37,083 × 4 ÷ 100 = 1,483.32.
-    assert_eq!(michigan_share(&opening, 37_083), Ok(1483));
+    assert_eq!(forces::michigan_share(&opening, 37_083), Ok(1483));
     let mut abroad = opening.clone();
     abroad.households.push(EconomicHouseholdSeed {
         location: "foreign:canada".parse().expect("a foreign location"),
@@ -116,14 +144,14 @@ fn the_federal_force_takes_michigans_share_of_the_nations_persons_rounded_down()
         ..abroad.households[0].clone()
     });
     assert_eq!(
-        michigan_share(&abroad, 37_083),
+        forces::michigan_share(&abroad, 37_083),
         Ok(1483),
         "persons abroad are outside the nation"
     );
-    let mut illinois = empty_opening();
+    let mut illinois = city_pd_tests::empty_opening();
     households(&mut illinois, "17031", 5);
     assert!(
-        michigan_share(&illinois, 37_083).is_err(),
+        forces::michigan_share(&illinois, 37_083).is_err(),
         "no Michigan persons"
     );
 }
@@ -149,7 +177,7 @@ fn the_national_game_carries_both_forces_and_a_reopen_rebuilds_them() {
     assert_eq!(federal.jurisdiction, ForceJurisdiction::Nation);
     assert_eq!(
         federal.positions,
-        michigan_share(catalog.opening(), 37_083).expect("a share"),
+        forces::michigan_share(catalog.opening(), 37_083).expect("a share"),
         "Derived: Michigan's share of the FBI's positions"
     );
     assert!(

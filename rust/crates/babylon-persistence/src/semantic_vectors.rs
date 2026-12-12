@@ -14,10 +14,10 @@ use crate::semantic_codec::{self, SemanticCodecError, SemanticRefusalCode};
 const MAX_VECTOR_BYTES: usize = 262_144;
 const MAX_VECTOR_ROWS: usize = 128;
 const MAX_VECTOR_LINE_BYTES: usize = 65_536;
-const GOVERNED_VECTOR_ROWS: usize = 56;
+const GOVERNED_VECTOR_ROWS: usize = 58;
 const GOVERNED_VECTOR_SHA256: [u8; 32] = [
-    0xec, 0x13, 0xef, 0xdb, 0x1c, 0x32, 0xb3, 0x4c, 0xe3, 0xe7, 0xe0, 0x9a, 0xa4, 0xe1, 0x0e, 0x04,
-    0x49, 0x83, 0x4a, 0xd9, 0xea, 0x0d, 0xe2, 0xfa, 0x64, 0x25, 0x34, 0x9b, 0x85, 0xd2, 0xcf, 0x08,
+    0x17, 0x51, 0x12, 0xf0, 0xa6, 0x14, 0xaa, 0x23, 0x6e, 0x54, 0x45, 0xdd, 0x97, 0x9f, 0xe0, 0x85,
+    0x40, 0x87, 0x3f, 0x3d, 0xe3, 0x01, 0x24, 0x95, 0x30, 0x03, 0x71, 0xe8, 0x2f, 0xd7, 0xf8, 0x40,
 ];
 /// One bounded semantic-vector verification failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -449,6 +449,43 @@ fn execute_valid_row<'a>(
                     integer_u32(field(data, "ordinal")?, "checkpoint ordinal")?,
                     integer_u8(field(data, "completeness_tag")?, "completeness tag")?,
                     &bytes,
+                ),
+            )?
+        }
+        "checkpoint_reference_v1" => {
+            exact_keys(
+                data,
+                &[
+                    "section_tag",
+                    "ordinal",
+                    "completeness_tag",
+                    "decoded_length",
+                    "sha256",
+                ],
+            )?;
+            semantic_result(
+                id,
+                semantic_codec::encode_checkpoint_reference_row(
+                    integer_u8(field(data, "section_tag")?, "section tag")?,
+                    integer_u32(field(data, "ordinal")?, "checkpoint ordinal")?,
+                    integer_u8(field(data, "completeness_tag")?, "completeness tag")?,
+                    integer_u64(field(data, "decoded_length")?, "decoded length")?,
+                    &digest32(string(data, "sha256")?)?,
+                ),
+            )?
+        }
+        "graph_component_digest_v1" => {
+            exact_keys(
+                data,
+                &["component_tag", "row_count", "body_bytes", "sha256"],
+            )?;
+            semantic_result(
+                id,
+                semantic_codec::encode_graph_component_digest_row(
+                    integer_u8(field(data, "component_tag")?, "component tag")?,
+                    integer_u64(field(data, "row_count")?, "component row count")?,
+                    integer_u64(field(data, "body_bytes")?, "component body bytes")?,
+                    &digest32(string(data, "sha256")?)?,
                 ),
             )?
         }

@@ -30,6 +30,6 @@ tick_identity:
 related_contracts:
   - contracts/material_world_register_v7.yaml
   - contracts/material_campaign_foundation_v3.yaml
-  - contracts/committed_material_tick_v3.yaml
+  - contracts/committed_material_tick_v4.yaml
 history:
   predecessor: https://github.com/percy-raskova/babylon/blob/8c71be68bdc2c292b9b58ad98b2023213edb6b98/contracts/nominal_material_world_v2.yaml

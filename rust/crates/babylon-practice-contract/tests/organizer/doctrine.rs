@@ -912,6 +912,7 @@ fn a_declaration_in_the_hearings_period_draws_on_the_body_and_leaves_the_hearing
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("a declaration admitted in the hearing's period resolves");

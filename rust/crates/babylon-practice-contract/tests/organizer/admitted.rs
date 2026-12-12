@@ -182,6 +182,7 @@ fn resolve(
             OrganizerMaterialSupport {
                 aid: &[],
                 collection: fact.as_ref(),
+                funds_micros: 0,
             },
         )
         .map(|resolved| resolved.state),

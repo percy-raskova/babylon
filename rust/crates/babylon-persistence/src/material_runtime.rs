@@ -58,6 +58,9 @@ mod company_cash_floor_tests;
 #[cfg(test)]
 mod maintenance_tests;
 
+#[cfg(test)]
+mod wayne_playthrough_tests;
+
 #[path = "material_runtime/runtime.rs"]
 mod runtime;
 

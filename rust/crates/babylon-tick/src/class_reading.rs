@@ -100,6 +100,8 @@ pub enum ClassReadingError {
     DuplicateLifecycle(FinalDemandPrincipalId),
     /// The hours the households' wages brought back could not be read.
     WageHours(WageHoursError),
+    /// The graph carries the class layer and the register no class-hours ledger, or the other way round.
+    Ledger,
     /// A place's household groups cannot be banded by the rule of thirds.
     Bands(CountyReviewError),
     /// A sum leaves its exact range, or a money amount is negative.

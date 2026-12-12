@@ -370,6 +370,18 @@ impl MaterialRuntimeFoundation {
                 Some(graph.stable_resolver()),
             )?;
         }
+        if let Some(class_hours) = source
+            .initial_class_hours(&admitted.catalog, register.state())
+            .map_err(|error| {
+                MaterialRuntimeError::Graph(RustPersistenceRuntimeError::EconomicCatalog(error))
+            })?
+        {
+            register = register.with_class_hours(
+                &admitted.catalog,
+                class_hours,
+                Some(graph.stable_resolver()),
+            )?;
+        }
         Self::from_parts(graph, graph_foundation, admitted, register, spec)
     }
 
@@ -416,6 +428,14 @@ impl MaterialRuntimeFoundation {
                 ),
                 None => (None, None, None, None),
             };
+        // The ledger is solved again from the captured opening, so a stored foundation is admitted only with
+        // the ledger its own catalog and state value.
+        let expected_class_hours = match graph_foundation.content_bundle().economic_catalog() {
+            Some(source) => source
+                .initial_class_hours(&catalog, &state)
+                .map_err(|_| MaterialRuntimeError::FoundationMismatch)?,
+            None => None,
+        };
         if register.state() != &state
             || register.catalog_digest() != catalog.catalog_digest()
             || register.organizer_config() != organizer.as_ref().map(|(config, _)| config)
@@ -425,6 +445,7 @@ impl MaterialRuntimeFoundation {
             || register.city_pd() != expected_city_pd.as_ref()
             || register.county_review() != expected_county_review.as_ref()
             || register.pay_fight() != expected_pay_fight.as_ref()
+            || register.class_hours() != expected_class_hours.as_ref()
         {
             return Err(MaterialRuntimeError::FoundationMismatch);
         }

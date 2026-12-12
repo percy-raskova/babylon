@@ -53,6 +53,14 @@ mod organizer_support;
 
 mod organizer_time;
 
+mod class_hours;
+#[cfg(test)]
+mod class_hours_tests;
+pub use class_hours::{
+    age_windows, ClassHoursError, ClassHoursRegister, WageSlice, WageWindow, WageWindows,
+    WINDOW_PERIODS,
+};
+
 mod pay_fight;
 #[cfg(test)]
 mod pay_fight_tests;

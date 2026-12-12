@@ -9,9 +9,11 @@
 //! A class is in the scene when a household stands in it: the reader counts a household
 //! into a class when any amount of the household there is not zero. Persons do not decide.
 //! The ownership and the public revenue are relations of money, and the engine reads no
-//! person into them, so a class can hold households and an income with no person. A class
-//! with no household has no node: [`ClassScene::empty`] names it, and the overlay says so
-//! in one line ([`ClassScene::empty_note`]).
+//! person into them, so a class can hold households and an income with no person. Such a
+//! class is sized by its income against the largest income of a class ([`money_size`]), so
+//! its hull shows and its label reads its income. A class with no household has no node:
+//! [`ClassScene::empty`] names it, and the overlay says so in one line
+//! ([`ClassScene::empty_note`]).
 //!
 //! The seam for the industry layer is here. A production relation of the supply chain is one
 //! more [`EdgeKind`], with nodes and hyperedges added to the same [`ClassScene`]. A strike
@@ -107,6 +109,13 @@ impl ClassScene {
             .chain(graph.other_owners.map(|rest| rest.distributions_micros))
             .max()
             .unwrap_or(0);
+        let largest_income = graph
+            .classes
+            .iter()
+            .filter(|class| class.households > 0)
+            .map(|class| class.income_micros)
+            .max()
+            .unwrap_or(0);
         let owner_size =
             |distributions| owner_size(distributions, largest_distribution, largest_class);
 
@@ -122,7 +131,7 @@ impl ClassScene {
                 id: class_id(class.relation),
                 kind: NodeKind::Class,
                 class: Some(class.relation),
-                size: class.persons,
+                size: class_size(class, largest_income, largest_class),
                 name: class_name(class.relation).into(),
                 measure: class_measure(class),
             });
@@ -263,6 +272,30 @@ fn owner_size(distributions: u64, largest_distribution: u64, largest_class: u64)
     }
     let scaled = u128::from(distributions) * u128::from(largest_class)
         / (u128::from(largest_distribution) * OWNER_SIZE_DIVISOR);
+    u64::try_from(scaled).unwrap_or(u64::MAX)
+}
+
+/// The size weight of a class that holds households: its persons, or for a class of money
+/// with no person, [`money_size`].
+fn class_size(class: &ClassNode, largest_income: u64, largest_class: u64) -> u64 {
+    if class.persons > 0 {
+        class.persons
+    } else {
+        money_size(class.income_micros, largest_income, largest_class)
+    }
+}
+
+/// The size weight of a class of money with this income, against the largest income of a
+/// class of the reading and the persons of its largest class.
+///
+/// Designed, for display only. Persons and money have no common unit, so the class of money
+/// takes the share of the largest class that its income is of the largest income of a class.
+/// A class with the largest income stands as large as the largest class.
+fn money_size(income: u64, largest_income: u64, largest_class: u64) -> u64 {
+    if largest_income == 0 {
+        return 0;
+    }
+    let scaled = u128::from(income) * u128::from(largest_class) / u128::from(largest_income);
     u64::try_from(scaled).unwrap_or(u64::MAX)
 }
 
@@ -576,6 +609,8 @@ mod tests {
         // The public revenue is a relation of money: the engine reads no person into it.
         graph.classes[5].households = 7;
         graph.classes[5].income_micros = 20_100_000_000_000;
+        // The proletariat's income is ten times the public revenue's.
+        graph.classes[0].income_micros = 201_000_000_000_000;
         // No household, whatever else the row says.
         graph.classes[3].households = 0;
         graph
@@ -585,7 +620,10 @@ mod tests {
         let public = node(&scene, "class:public-revenue");
         assert_eq!(public.name, "Public revenue");
         assert_eq!(public.measure, "$20,100,000 income");
-        assert_eq!(public.size, 0);
+        // A class of money takes the share of the largest class that its income is of the
+        // largest income of a class, so its hull shows.
+        assert_eq!(public.size, 1_200_000 / 10);
+        assert_eq!(node(&scene, "class:proletariat").size, 1_200_000);
         assert_eq!(scene.empty, [ClassRelation::Lumpen]);
         // A class with households and neither a person nor an income shows its households.
         graph.classes[5].income_micros = 0;

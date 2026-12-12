@@ -1,0 +1,191 @@
+ADR348_an_invitation_reaches_a_slice_of_a_pool:
+  status: proposed
+  date: '2026-12-12'
+  title: An invitation reaches a few households of a workplace's household group; they join as a member share of the group, pay dues and are paid strike pay at that scale
+  evidence_class: Designed
+  authority:
+    - >-
+      Director, 2026-12-12 14:58Z, by decision card (verbatim): "Small slices
+      of a worker pool: an invitation reaches a few households split exactly
+      from a pool of thousands; the org grows by handfuls, pays and is paid at
+      that scale. New machinery."
+    - >-
+      Two rulings of the same minute, built by later work, which this record
+      must not block: City PD's threat counts documented public acts over the
+      last 13 periods; the organization will be able to call a strike
+      wherever it has members, with a forecast of employer profit against
+      strikers' pay.
+    - ADR323 (the pay fight; PF3, PF5, PF8, PF9), ADR317 R4 (a particle is a household group), ADR344 (City PD detains known organizers), ADR345 (Amendment AO)
+  context: |
+    A 52-period play-through of the shipped Wayne campaign found that the
+    organization never grows past its organizer. Four causes, all in code:
+
+    1. Reach. A household is invited only through a completed contact, the
+       hearing, delivered local aid, or the readiness reach
+       (organization_period.rs, reach_the_readied), and every one of them
+       reaches only the campaign's four bound households. The Workplace
+       Committee's hours come from the organizer's own household
+       (national_economy/organizer.rs, participants), so a completed contact
+       reaches a member. Nobody at the workplace is ever asked.
+    2. Scale. A "household" in the national economy is a household group
+       (ADR317 R4). At the struck workplace one group holds about 5,000
+       workers and 800,800 hours a period. Asked as one, it weighs a year of
+       dues for 5,000 households against what the organization brought it.
+    3. The weighing. The decision uses a flat $5 a period from
+       [organizer.organization] dues_per_period_micros, while the close
+       collects 2% of pay net of wage tax (MEMBER_DUES_BPS). Of the three
+       benefits PF8 names, only cash aid is fed, and the shipped aid draft
+       is food.
+    4. The roster. Dues and strike pay are paid by a fixed list taken from
+       the campaign's setup (strike_members in babylon-tick
+       material_world/pay_fight.rs), not by the roster. A recruit would pay
+       no dues and get no strike pay.
+  decision: |
+    R1. A MEMBER SHARE OF A GROUP, NOT A NEW HOUSEHOLD GROUP. A slice is k
+    households of one household group that work at one workplace and unit.
+    It joins the roster as a member of its own, with the group's principal
+    as its household and a slice record (site, unit, k). The economy keeps
+    its household groups whole: the slice is a share of its group in the
+    roster and in the pay fight's orders, never a group in the catalog.
+    Reason: the catalog is fixed for a campaign (its digest is the
+    campaign's identity) and holds a needs row and a time-policy row per
+    principal; households and staffing members are graph-owned and carried
+    by more than fifteen state structures. A group split at run time would
+    re-admit the catalog, add graph nodes, move every national digest, and
+    grow the state with play. A share adds roster rows and order rows only,
+    and every figure stays exact. What it gives up: a slice has no purse of
+    its own. Its cash is its share of the group's account, its dues leave
+    that account and its strike pay enters it.
+
+    R2. THE EXACT SPLIT. The figures of a group at a workplace are split
+    over its member slices, in member order, by cumulative floors: slice i
+    gets floor(X * K_i / N) - floor(X * K_(i-1) / N), where K_i is the
+    households of slices 1..i, and the rest of the group keeps
+    X - floor(X * K_n / N). N is the group's workers at the workplace for
+    the workplace's figures (workers, hours, pay, pay net of wage tax, dues)
+    and its households for its cash; where the slices hold more households
+    than that, N is theirs. The parts sum to the whole in every field, and
+    the remainder always falls to the rest. A slice's hours are k times the
+    group's hours a worker there, exactly, since a member's hours on the
+    rolls are its workers times their hours a person.
+
+    R3. HOW MANY ARE ASKED (k). A completed contact at the workplace already
+    reaches a household for each unit of readiness at the workplace's hex,
+    while the stock lasts (PER-56: one unit a household; readiness changes
+    who is asked, never how they answer). The reach now goes on, after the
+    bound households, to the households of the workplace's waged groups
+    that are not yet members: one unit of readiness, one household. The
+    units spent are k. They are given to the groups in proportion to each
+    group's workers who are not members, by largest remainder, ties to the
+    smaller principal, so each group that gets any is invited as one slice.
+    k is Derived from the act of agitation that raised the readiness; no
+    new number sets it.
+
+    R4. WHO. Only the organization's own workplace and unit (its strike
+    terms), and only in a campaign that weighs the pay fight and takes dues
+    (the existing [economy_adjustment] pay_fight_weighings and member_dues).
+    A campaign without them invites as before. The hearing and local aid
+    still invite their bound groups whole.
+
+    R5. WHY A SLICE SAYS YES (PF8, fixed). A year of dues is thirteen times
+    the dues the close takes on the slice's own pay of the period: the
+    organization's share of that pay net of the wage tax to come, the same
+    arithmetic as the close (the flat dues_per_period_micros is deleted). A
+    household with no pay in the period owes nothing. What the organization
+    brought it within the last year counts, as PF8 names:
+    - what its fund paid it: cash aid (as before) and strike pay, kept per
+      member in the organization's book as the fund pays it;
+    - the rise of a contract it won (PF11), on the slice's own hours, for
+      each period the won rate has held within the year.
+    What membership would bring within a year, for an invitation: while the
+    organization's call stands at the slice's workplace, the strike pay its
+    fund would pay the slice for the next period out, as PF5 would order it
+    (the lesser of the slice's pay given up and what the fund holds after
+    the current members' pay), counted only where PF5 would have the slice
+    stop with that pay. Readiness does not enter the decision.
+
+    R6. THE ROSTER IS THE ONE LIST OF MEMBERS. Dues (PF3) and strike pay
+    (PF3, PF10) are paid by the roster's members: whole groups as before
+    (one share of wages each), and each group's member slices as one member
+    share of that group (its households summed). The fixed list from the
+    campaign's setup is deleted. For a member share the weighings write:
+    its dues as a share of wages on its own hours (the close takes the
+    share's part of the group's wages there, by hours, net of the wage tax,
+    and the organization's share of it); and PF5 for the share as one
+    decider, from its own hours, its cash share, its own cost history and
+    its strike pay, with the rest of the group deciding as before without
+    strike pay. Hours withheld by a part of a group are ordered exactly, in
+    hours. A household's cost history moves with it when it joins or
+    leaves, split by households.
+
+    R7. CITY PD. A slice is a roster member with an identity. A strike call
+    names every member at the struck workplace, slices included, so City PD
+    can document them from the call, and may detain one as any documented
+    participant (ADR344). The organizer is never detained. A slice gives
+    the organization no practice hours, so it is never assigned work and
+    its detention withholds no practice hours.
+
+    R8. WHAT THE PLAYER SEES. Members as households and as workers, the
+    dues collected last period and from how many households, and the strike
+    pay paid, in a reading of its own (organizer/ui.rs is at its byte cap).
+
+    R9. NOT BLOCKING THE NEXT RULINGS. Each slice records its workplace and
+    unit, so a call wherever the organization has members can find them;
+    every receipt that names a slice records it in named_by, which City PD's
+    threat count over 13 periods can read; and the exact split gives the
+    strikers' pay at a workplace that a forecast of profit against strike
+    pay needs.
+
+    Designed numbers. One: a household of a slice is one worker at the
+    workplace. Amendment AO: (1) it lets an invitation be counted, joined
+    and paid in households the player can follow, a handful at a time;
+    (2) most households of a workplace's group have one earner there, and
+    the shipped opening already writes the organizer's own group as four
+    households with four workers; (3) a principled figure would need each
+    group's households by earners at each workplace, which no source the
+    economy holds carries. Value 1, unit workers a household.
+  lead_readings_for_the_director_to_check:
+    - >-
+      Offered strike pay. PF8 says a household joins when what membership
+      would bring it within a year is more than a year of its dues, and
+      names the pay of a place an invitation may offer. This record also
+      reads the strike pay the fund would pay the slice in the next period
+      out, while the call stands, as something membership would bring. It
+      counts one period only, as the fund stands, because the fund cannot
+      be forecast further without a curve. Without it, nothing in the
+      shipped campaign would lead a slice to join until the organization
+      wins a contract.
+    - >-
+      Strike pay received counts as "what its fund paid the household",
+      the same benefit as cash aid.
+    - >-
+      The contract rise counts on the slice's hours on the rolls in each
+      period the won rate held, worked or out.
+  contract_disposition: |
+    The organizer configuration drops dues_per_period_micros and moves to
+    babylon.organizer-config.v12; the organizer state keeps v10 (the slice,
+    the invitation's slice, the benefit ledger and the won contracts are
+    optional and absent from a campaign without slices). The period orders
+    gain two lists, hours withheld in hours and a member share's dues, each
+    written to the orders' digest and the register's pay-fight frame only
+    when it has a row, so a world without slices keeps its bytes. Their
+    receipts use the existing withheld and share-of-wages families of
+    receipt format 24: a member share's share-of-wages row carries the
+    share's pay. The pay-fight book gains a trailing section of member-share
+    ledgers, written only when it has one. The shipped national campaign's
+    pins move with the new reach, weighing and orders.
+  verification: |
+    Exact split: the slices and the rest sum to the group in every field;
+    the remainder falls to the rest; the same input gives the same parts.
+    Weighing: an invited slice declines under a year of dues at 2% of its
+    net pay and accepts once its offered strike pay or its contract rise is
+    more. Roster: a recruit's group pays dues on the slice's pay and is
+    paid strike pay when the share stops; no member list outside the roster
+    remains. City PD: a strike call names the slices at the workplace.
+    Play: the shipped campaign's adjusted session, trade-union line, over
+    about twenty periods, with the money check every period.
+  related:
+    - ADR317_field_and_particles
+    - ADR323_the_pay_fight
+    - ADR344_city_pd_detains_known_organizers
+    - ADR345_amendment_ao_designed_numbers_for_play

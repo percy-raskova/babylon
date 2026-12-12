@@ -32,6 +32,11 @@ meta:
   # is now ADR352 in this block. Amendment AM keeps ADR300 on
   # codex/households-and-homes. ADR353-359 stay free for this lane.
 decisions:
+  ADR348_an_invitation_reaches_a_slice_of_a_pool:
+    title: An invitation reaches a few households of a workplace's household group; they join as a member share of the group, pay dues and are paid strike pay at that scale
+    status: proposed
+    date: '2026-12-12'
+    file: ADR348_an_invitation_reaches_a_slice_of_a_pool.yaml
   ADR345_amendment_ao_designed_numbers_for_play:
     title: Amendment AO admits Designed numbers that pass the play test where Amendment AM would otherwise require an emergent response
     status: accepted

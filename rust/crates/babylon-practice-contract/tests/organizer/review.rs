@@ -64,6 +64,7 @@ fn resolve(
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the review contact resolves")

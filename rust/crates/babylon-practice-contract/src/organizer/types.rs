@@ -16,7 +16,8 @@ use super::{
 use super::collection;
 use super::{AgitationBook, OrganizerAgitationNotice, OrganizerAgitationTerms, ReadinessRow};
 use super::{
-    DoctrineBook, OrganizerDoctrineNotice, OrganizerDoctrineReceipt, OrganizerDoctrineTerms,
+    DoctrineBook, OrganizerDoctrineNotice, OrganizerDoctrinePayment, OrganizerDoctrineReceipt,
+    OrganizerDoctrineTerms,
 };
 use super::{
     OrganizationBook, OrganizerMeetingNotice, OrganizerMeetingOrder, OrganizerMeetingReceipt,
@@ -404,8 +405,9 @@ pub enum OrganizerRefusal {
     DoctrineRequirementMissing,
     /// The organization holds a node that excludes this one.
     DoctrineExcluded,
-    /// The node's adoption costs money, and the practice contract holds none to pay it.
-    DoctrineUnaffordable,
+    /// The node's adoption costs money, and the organization has no account of its own to pay it
+    /// from (PER-409).
+    DoctrineFundsShort,
     /// No node the organization holds opens this act.
     DoctrineLineMissing,
 }
@@ -542,6 +544,9 @@ pub enum OrganizerOutcome {
     DoctrineDeclared,
     /// A requirement of the node lapsed before the declaration resolved, so nothing was declared.
     DoctrineNotDeclared,
+    /// The organization's account could not pay the node's money price from what the period left
+    /// it, so nothing was declared and nothing was spent (PER-409).
+    DoctrineFundsShort,
     NoAuthorizedPractice,
 }
 
@@ -696,6 +701,11 @@ pub struct OrganizerPeriodJournalEntries {
     /// The upkeep the held doctrine nodes took this period and the nodes that lapsed (PER-403).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doctrine: Option<OrganizerDoctrineReceipt>,
+    /// The money the organization owes for the node it declared this period, which the tick moves
+    /// out of its account (PER-409). Present exactly where a declaration with a money price
+    /// succeeded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doctrine_payment: Option<OrganizerDoctrinePayment>,
 }
 
 impl OrganizerPeriodJournalEntries {
@@ -712,6 +722,7 @@ impl OrganizerPeriodJournalEntries {
             hearing_review: None,
             meeting: None,
             doctrine: None,
+            doctrine_payment: None,
         }
     }
 
@@ -733,6 +744,7 @@ impl OrganizerPeriodJournalEntries {
             && self.hearing_review.is_none()
             && self.meeting.is_none()
             && self.doctrine.is_none()
+            && self.doctrine_payment.is_none()
     }
 
     /// Merge two evidence sets for the same period in causal execution order.
@@ -746,6 +758,7 @@ impl OrganizerPeriodJournalEntries {
             || (self.hearing_review.is_some() && other.hearing_review.is_some())
             || (self.meeting.is_some() && other.meeting.is_some())
             || (self.doctrine.is_some() && other.doctrine.is_some())
+            || (self.doctrine_payment.is_some() && other.doctrine_payment.is_some())
         {
             return Err(OrganizerError::PeriodMismatch);
         }
@@ -757,6 +770,7 @@ impl OrganizerPeriodJournalEntries {
         self.hearing_review = self.hearing_review.take().or(other.hearing_review);
         self.meeting = self.meeting.take().or(other.meeting);
         self.doctrine = self.doctrine.take().or(other.doctrine);
+        self.doctrine_payment = self.doctrine_payment.take().or(other.doctrine_payment);
         Ok(())
     }
 }
@@ -954,4 +968,10 @@ impl std::error::Error for OrganizerError {}
 pub struct OrganizerMaterialSupport<'a> {
     pub aid: &'a [OrganizerAidSupport],
     pub collection: Option<&'a OrganizerCollectionFact>,
+    /// The money the organization's own account can pay toward this period's acts, in micros: its
+    /// balance after the close paid the period's strike pay from it (PER-409). A doctrine
+    /// declaration pays from it first; the meeting's detention support is then given the same
+    /// figure and pays from what the declaration left. Zero where the host moves no money for the
+    /// organization.
+    pub funds_micros: i128,
 }

@@ -2,6 +2,7 @@ use super::aid::OrganizerAidResolutionReceipt;
 use super::aid::OrganizerAidSupport;
 use super::aid::OrganizerAidSupportStatus;
 use super::aid::OrganizerPendingAidPractice;
+use super::doctrine::DeclarationSupply;
 use super::time_resources::OrganizerPeriodTimeResources;
 use super::OrganizerAllocation;
 use super::OrganizerChoice;
@@ -889,6 +890,8 @@ pub fn resolve_organizer_practice(
         OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            // The fixed-time control path moves no money for the organization.
+            funds_micros: 0,
         },
     )
 }
@@ -989,9 +992,13 @@ pub fn resolve_organizer_practice_with_time(
             config,
             &mut next,
             node,
-            facts.period,
-            &mut supply,
+            &mut DeclarationSupply {
+                period: facts.period,
+                resources: &mut supply,
+                funds_micros: material_support.funds_micros,
+            },
             &mut receipt,
+            &mut entries,
         )?;
     } else if let Some(issued) = single_actor_outcome(choice) {
         let intent = practice_intent_with_origin(config, opening, commitment, false)?;

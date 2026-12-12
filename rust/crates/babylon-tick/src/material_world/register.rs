@@ -9,6 +9,7 @@ use super::collection_receipt;
 use super::county_review::{
     self, CountyLaborFacts, CountyReviewRegister, CountyReviewRegisterError,
 };
+use super::doctrine_purchase;
 use super::equipment_receipt::{self, EquipmentPayment};
 use super::financial_receipt::{self, OpeningPostings};
 use super::household_time_receipt;
@@ -41,6 +42,7 @@ use babylon_material_circuit::HouseholdLifecycleReceipt;
 use babylon_material_circuit::HouseholdTierReceipt;
 use babylon_material_circuit::HouseholdWantReceipt;
 use babylon_material_circuit::MarketClearingReceipt;
+use babylon_material_circuit::OrganizationPaymentReceipt;
 use babylon_material_circuit::PublicProgramReceipt;
 use babylon_material_circuit::RateReceipt;
 use babylon_material_circuit::ResidentWorkforceAttrition;
@@ -1312,15 +1314,41 @@ impl PreparedMaterialWorld {
     ///
     /// # Errors
     /// `Organizer` for a refusal of the organization's period; the household time book's bindings.
+    /// What a doctrine declaration of this period can spend from the organization's account (PER-409): the
+    /// account's cash after the close where the world weighs the pay fight and holds a business in the
+    /// organization's county for the price to pay; nothing otherwise, so every node with a money price resolves
+    /// `DoctrineFundsShort`. The meeting's support of the period pays from what the declaration left.
+    ///
+    /// # Errors
+    /// `Wire` for an organization account the book does not hold.
+    pub(crate) fn organizer_doctrine_funds(
+        &self,
+        catalog: &MaterialCatalog,
+        config: &OrganizerConfig,
+    ) -> Result<i128, MaterialWorldError> {
+        doctrine_purchase::funds(
+            catalog,
+            &self.register.state,
+            config,
+            self.register.pay_fight.as_ref(),
+        )
+    }
+
     pub(crate) fn resolve_organization_meeting(
         &self,
         inputs: &OrganizationPeriod<'_>,
         resolved: ResolvedOrganizerPeriod,
     ) -> Result<ResolvedOrganizerPeriod, MaterialWorldError> {
+        let support_funds = organization_meeting::support_funds(
+            &self.register.state,
+            inputs.config,
+            self.register.pay_fight.as_ref(),
+        )?;
         organization_meeting::resolve(
             &self.register.state,
             self.register.completed_tick,
             &self.organization_household_pay,
+            support_funds,
             inputs,
             self.register.public_venue().map(|history| &history.policy),
             resolved,
@@ -1412,12 +1440,31 @@ impl PreparedMaterialWorld {
         else {
             return Err(MaterialWorldError::Wire);
         };
+        // The bail the period's meeting paid (PER-385) and the price of the node the period declared (PER-409)
+        // are the organization's own payments at the next opening, one row for each payee in key order.
+        let bail = organization_meeting::bail_payments(
+            self.register.organizer_config(),
+            self.register.organizer_journal(),
+            self.register.city_pd().map(|pd| &pd.config),
+            self.register.completed_tick,
+        );
+        let purchase = doctrine_purchase::order(
+            catalog,
+            &self.register.state,
+            self.register.organizer_config(),
+            self.register.organizer_journal(),
+            self.register.completed_tick,
+        )?;
+        let asks = PayFightAsks {
+            payments: doctrine_purchase::merged(bail.into_iter().chain(purchase))?,
+            ..asks.clone()
+        };
         let (next, mut outcomes) = pay_fight::weigh(
             carried,
             self.register.completed_tick,
             &self.register.state,
             receipts,
-            asks,
+            &asks,
         )?;
         let mut sections = self.sections();
         if let Some((config, state, _)) = &mut sections.organizer {
@@ -2182,6 +2229,11 @@ macro_rules! encode_receipt_family_rows {
                 $tick,
                 &mut $bytes,
             )?,
+            50 => super::order_receipt::encode_organization_payments(
+                &super::order_receipt::organization_payments_of(&$source.orders),
+                $tick,
+                &mut $bytes,
+            )?,
             _ => unreachable!("the material receipt family tags are closed"),
         }
     };
@@ -2404,6 +2456,7 @@ fn receipt_families(
             super::order_receipt::rates_of(&transition.orders).len(),
             super::order_receipt::fund_payments_of(&transition.orders).len(),
             super::order_receipt::wage_shares_of(&transition.orders).len(),
+            super::order_receipt::organization_payments_of(&transition.orders).len(),
         ])
         .zip(format.widths().iter().copied())
         .collect();
@@ -2475,6 +2528,10 @@ fn validate_workforce_joins(
     )?;
     super::order_receipt::validate_wage_share_join(
         &super::order_receipt::wage_shares_of(&transition.orders),
+        &transition.money_transfers,
+    )?;
+    super::order_receipt::validate_organization_payment_join(
+        &super::order_receipt::organization_payments_of(&transition.orders),
         &transition.money_transfers,
     )?;
     workforce_receipt::validate_join(
@@ -2612,6 +2669,9 @@ pub struct MaterialTickReceipts {
     /// The shares of wages taken by order this period (ADR323, PF3: dues), in household and organization order;
     /// empty unless format 24.
     pub wage_shares: Vec<WageShareReceipt>,
+    /// The organization payments by order this period (PER-385: bail), in organization and payee order; empty
+    /// unless format 24.
+    pub organization_payments: Vec<OrganizationPaymentReceipt>,
     pub public_budgets: Vec<PublicBudgetReceipt>,
     pub taxes: Vec<TaxReceipt>,
     pub distributions: Vec<DistributionReceipt>,
@@ -2772,6 +2832,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
         rates: Vec::new(),
         fund_payments: Vec::new(),
         wage_shares: Vec::new(),
+        organization_payments: Vec::new(),
     };
     for (index, &width) in format.widths().iter().enumerate() {
         let tag = u8::try_from(index + 1).map_err(|_| MaterialWorldError::Arithmetic)?;
@@ -2846,6 +2907,7 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
             48 => result.rates.try_reserve_exact(count),
             49 => result.fund_payments.try_reserve_exact(count),
             50 => result.wage_shares.try_reserve_exact(count),
+            51 => result.organization_payments.try_reserve_exact(count),
 
             _ => return Err(MaterialWorldError::Wire),
         }
@@ -2886,6 +2948,9 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
                         &mut cursor,
                         resolve_tick,
                     )?),
+                51 => result.organization_payments.push(
+                    super::order_receipt::decode_organization_payment(&mut cursor, resolve_tick)?,
+                ),
                 41 => result
                     .resident_workforce_attrition
                     .push(super::lifecycle_receipt::decode_attrition(&mut cursor)?),
@@ -3185,6 +3250,11 @@ pub fn decode_material_receipts(bytes: &[u8]) -> Result<MaterialTickReceipts, Ma
     )?;
     super::order_receipt::validate_wage_shares(
         &result.wage_shares,
+        &result.money_transfers,
+        resolve_tick,
+    )?;
+    super::order_receipt::validate_organization_payments(
+        &result.organization_payments,
         &result.money_transfers,
         resolve_tick,
     )?;

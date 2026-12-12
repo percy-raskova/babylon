@@ -267,8 +267,9 @@ fn all_money_purposes_keep_account_and_reserve_namespaces_distinct() {
 fn cash_and_shift_postings_refuse_noncanonical_padding_and_self_transfers() {
     let rows = [
         movement(tagged(7, 7, 1), tagged(1, 3, 1), tagged(1, 4, 1)),
-        // 10 is the first cash purpose with no meaning (8 and 9 became trade credit and its payment).
-        movement(tagged(7, 10, 0), tagged(1, 3, 1), tagged(1, 4, 1)),
+        // 11 is the first cash purpose with no meaning (8 and 9 became trade credit and its payment,
+        // 10 an organization's payment).
+        movement(tagged(7, 11, 0), tagged(1, 3, 1), tagged(1, 4, 1)),
         movement(tagged(7, 7, 0), tagged(1, 3, 1), tagged(1, 3, 1)),
         movement(tagged(4, 1, 4), tagged(1, 1, 1), tagged(3, 0, 4)),
         movement(tagged(4, 0, 4), tagged(1, 1, 1), tagged(3, 1, 4)),

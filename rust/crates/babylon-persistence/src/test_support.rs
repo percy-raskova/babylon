@@ -99,6 +99,7 @@ pub(crate) fn material_receipts(period: u64) -> MaterialTickReceipts {
         rates: Vec::new(),
         fund_payments: Vec::new(),
         wage_shares: Vec::new(),
+        organization_payments: Vec::new(),
     }
 }
 

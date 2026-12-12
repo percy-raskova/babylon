@@ -1747,7 +1747,7 @@ pub(crate) fn close_funded_production(
     };
     let finance = FinancialClose::opening(catalog, state, costs, money_transfers)?;
     if let Some(orders) = orders {
-        ordered.extend(crate::orders::pay_funds(
+        ordered.extend(crate::orders::pay_at_opening(
             state,
             costs,
             orders,

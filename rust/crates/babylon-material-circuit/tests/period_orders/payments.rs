@@ -11,9 +11,10 @@ use babylon_material_circuit::{
     CashTransferPurpose, CircuitAccounting, ClosedMaterialPeriod, FinalDemandPrincipalId,
     FloorOrder, FundPaymentOrder, FundPaymentReceipt, MaterialCircuitError, MaterialCircuitState,
     MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrderKind, OrderReceipt,
-    OrderedCloseError, OrganizationAccountId, PeriodOrderError, PeriodOrders, RateOrder,
-    RestartTest, SiteId, StaffingMemberId, StaffingOrder, StaffingOrderKind, StaffingPoolId,
-    WageShareOrder, WageShareReceipt, WithheldOrder,
+    OrderedCloseError, OrganizationAccountId, OrganizationPaymentOrder, OrganizationPaymentReceipt,
+    PeriodOrderError, PeriodOrders, PublicAccountId, RateOrder, RestartTest, SiteId,
+    StaffingMemberId, StaffingOrder, StaffingOrderKind, StaffingPoolId, WageShareOrder,
+    WageShareReceipt, WithheldOrder,
 };
 
 const FARM_A: Workplace = Workplace {
@@ -587,7 +588,7 @@ fn money_is_conserved_with_payments() {
     );
 }
 
-/// One row in each of the seven lists.
+/// One row in each of the eight lists.
 fn sample() -> PeriodOrders {
     let id = |n: u8| [n; 32];
     PeriodOrders {
@@ -631,6 +632,11 @@ fn sample() -> PeriodOrders {
             organization: OrganizationAccountId::from_bytes(id(15)),
             share_bps: 1_000,
         }],
+        organization_payments: vec![OrganizationPaymentOrder {
+            organization: OrganizationAccountId::from_bytes(id(16)),
+            payee: AccountId::Public(PublicAccountId::from_bytes(id(17))),
+            amount: support::dollars(60),
+        }],
     }
 }
 
@@ -642,7 +648,7 @@ fn other(n: u8) -> [u8; 32] {
 /// One change to one field of `sample`.
 type Change = (&'static str, fn(&mut PeriodOrders));
 
-/// The period and each of the 25 fields of the rows of `sample`, changed one at a time.
+/// The period and each of the 28 fields of the rows of `sample`, changed one at a time.
 #[allow(
     clippy::too_many_lines,
     reason = "a table of one change for each field of the orders"
@@ -711,6 +717,15 @@ fn changes() -> Vec<Change> {
             o.wage_shares[0].organization = OrganizationAccountId::from_bytes(other(15));
         }),
         ("share.bps", |o| o.wage_shares[0].share_bps = 1_001),
+        ("payment.organization", |o| {
+            o.organization_payments[0].organization = OrganizationAccountId::from_bytes(other(16));
+        }),
+        ("payment.payee", |o| {
+            o.organization_payments[0].payee = AccountId::Site(SiteId::from_bytes(other(17)));
+        }),
+        ("payment.amount", |o| {
+            o.organization_payments[0].amount = support::dollars(61);
+        }),
     ]
 }
 
@@ -720,7 +735,7 @@ fn the_digest_reads_every_order() {
     let base = sample();
     let known = digest(&base).expect("a digest");
     let table = changes();
-    assert_eq!(table.len(), 26, "the period and the 25 fields of the rows");
+    assert_eq!(table.len(), 29, "the period and the 28 fields of the rows");
     for (name, change) in &table {
         let mut altered = base.clone();
         change(&mut altered);
@@ -737,4 +752,125 @@ fn the_digest_reads_every_order() {
     let mut unordered = base;
     unordered.fund_payments.push(unordered.fund_payments[0]);
     assert_eq!(digest(&unordered), Err(PeriodOrderError::NotCanonical));
+}
+
+/// The world's first public account, the county's in these tests.
+fn county(state: &MaterialCircuitState) -> AccountId {
+    let CircuitAccounting::Monetary(economy) = &state.accounting else {
+        panic!("the fund world keeps money");
+    };
+    economy
+        .financial
+        .locations
+        .iter()
+        .map(|row| row.account)
+        .find(|account| matches!(account, AccountId::Public(_)))
+        .expect("the world has a public account")
+}
+
+fn bail(payee: AccountId, amount: Currency) -> OrganizationPaymentOrder {
+    OrganizationPaymentOrder {
+        organization: ORGANIZATION,
+        payee,
+        amount,
+    }
+}
+
+#[test]
+fn an_organization_pays_the_county_at_the_opening_before_strike_pay() {
+    let period = funded(support::dollars(500));
+    let county = county(&period.state);
+    let paid = bail(county, support::dollars(120));
+    let strike_pay = payment(workers(FARM_A), support::dollars(50));
+    let orders = PeriodOrders {
+        organization_payments: vec![paid],
+        fund_payments: vec![strike_pay],
+        ..PeriodOrders::none(1)
+    };
+    let closed = support::close(&period, &orders).expect("the close");
+    let transfers = &closed.transition.money_transfers;
+    let organization = indices_of(transfers, |purpose| {
+        *purpose == MoneyTransferPurpose::Cash(CashTransferPurpose::OrganizationPayment)
+    });
+    assert_eq!(organization.len(), 1);
+    let i = organization[0];
+    assert_eq!(
+        transfers[i].debit.location,
+        MoneyLocation::Cash(AccountId::Organization(ORGANIZATION))
+    );
+    assert_eq!(transfers[i].debit.delta, support::dollars(-120));
+    assert_eq!(transfers[i].credit.location, MoneyLocation::Cash(county));
+    assert_eq!(transfers[i].credit.delta, support::dollars(120));
+    let aid = indices_of(transfers, |purpose| *purpose == MUTUAL_AID);
+    assert!(
+        aid.iter().all(|index| i < *index),
+        "bail is paid before strike pay"
+    );
+    assert_eq!(
+        closed.transition.orders[0],
+        OrderReceipt::OrganizationPayment(OrganizationPaymentReceipt {
+            period: 1,
+            order: paid,
+            transfer_ordinal: u32::try_from(i).expect("small"),
+        })
+    );
+    assert_eq!(
+        support::cash(
+            &closed.transition.state,
+            AccountId::Organization(ORGANIZATION)
+        ),
+        support::dollars(330)
+    );
+    // The county's cash moves by the period's other flows too; the bail is among its receipts.
+    assert!(transfers
+        .iter()
+        .any(|row| row.credit.location == MoneyLocation::Cash(county)
+            && row.credit.delta == support::dollars(120)));
+}
+
+#[test]
+fn an_organization_pays_only_an_account_that_is_not_a_household_or_an_organization() {
+    let period = funded(support::dollars(500));
+    let farm = AccountId::Household(workers(FARM_A));
+    let itself = AccountId::Organization(ORGANIZATION);
+    let unknown = AccountId::Public(PublicAccountId::from_bytes([77; 32]));
+    for payee in [farm, itself, unknown] {
+        let orders = PeriodOrders {
+            organization_payments: vec![bail(payee, support::dollars(10))],
+            ..PeriodOrders::none(1)
+        };
+        assert_eq!(
+            refused_order(&period, &orders),
+            Some(PeriodOrderError::PayeeNotPayable(payee)),
+            "{payee:?}"
+        );
+    }
+    let county = county(&period.state);
+    let orders = PeriodOrders {
+        organization_payments: vec![bail(county, support::dollars(0))],
+        ..PeriodOrders::none(1)
+    };
+    assert_eq!(
+        refused_order(&period, &orders),
+        Some(PeriodOrderError::PaymentNotPositive)
+    );
+}
+
+#[test]
+fn bail_and_strike_pay_together_may_not_pass_the_organization_cash() {
+    let period = funded(support::dollars(100));
+    let county = county(&period.state);
+    let orders = PeriodOrders {
+        organization_payments: vec![bail(county, support::dollars(80))],
+        fund_payments: vec![payment(workers(FARM_A), support::dollars(30))],
+        ..PeriodOrders::none(1)
+    };
+    assert_eq!(
+        refused_order(&period, &orders),
+        Some(PeriodOrderError::FundShort {
+            organization: ORGANIZATION,
+            cash: support::dollars(100),
+            ordered: support::dollars(110),
+        })
+    );
 }

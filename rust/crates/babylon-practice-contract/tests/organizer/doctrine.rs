@@ -5,8 +5,8 @@ use super::{agitation, aid, support};
 use babylon_practice_contract::OrganizerInquiry;
 use babylon_practice_contract::{
     DoctrineAdoption, DoctrineBook, EventActor, EventCause, EventCost, OrganizerChoice,
-    OrganizerConfig, OrganizerDoctrineNotice, OrganizerDoctrineTerms, OrganizerError,
-    OrganizerOutcome, OrganizerPeriodJournal, OrganizerRefusal, OrganizerState,
+    OrganizerConfig, OrganizerDoctrineNotice, OrganizerDoctrinePayment, OrganizerDoctrineTerms,
+    OrganizerError, OrganizerOutcome, OrganizerPeriodJournal, OrganizerRefusal, OrganizerState,
     OrganizerStrikeTerms, OrganizerTimeUse, PracticeId, PracticeTargetTag, ResolvedOrganizerPeriod,
     TreeKind, TreeNodeId, BINDING_MEETINGS, CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM,
     DOCTRINE_ADOPTION_CELL, FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS,
@@ -38,6 +38,15 @@ fn declaring() -> OrganizerConfig {
     babylon_practice_contract::validate_organizer_config(&config)
         .expect("the doctrine terms are valid");
     config
+}
+
+/// The organization's own account in the fixture: the account its collection mandate fills.
+fn account(config: &OrganizerConfig) -> [u8; 32] {
+    config
+        .collection
+        .as_ref()
+        .expect("the fixture collects dues")
+        .organization_account_id
 }
 
 fn book(state: &OrganizerState) -> &DoctrineBook {
@@ -89,6 +98,7 @@ fn a_campaign_with_doctrine_terms_opens_an_empty_book_and_one_without_keeps_none
             held: vec![],
             upkeep_hours: 0,
             hours_available: BODY_HOURS,
+            organization_account_id: Some(account(&config)),
         })
     );
 
@@ -177,6 +187,7 @@ fn declaring_a_root_spends_its_hours_and_dates_the_adoption() {
             }],
             upkeep_hours: 1,
             hours_available: BODY_HOURS,
+            organization_account_id: Some(account(&config)),
         })
     );
     let bytes = babylon_practice_contract::encode_organizer_state(&resolved.state)
@@ -227,16 +238,224 @@ fn a_declaration_needs_its_requirements_and_no_excluding_node() {
     );
 }
 
-#[test]
-fn a_node_that_costs_money_is_refused_because_the_contract_holds_none() {
-    let config = declaring();
-    let state = declared(
-        &config,
+/// Serve the people's money price, in micros: 200 dollars.
+const SERVE_THE_PEOPLE_PRICE: i128 = 200_000_000;
+
+/// Resolve the next period with the declaration of `slug` accepted, the organizer's household giving
+/// `hours` and the organization's account able to pay `funds_micros`.
+fn declare_paying(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    slug: &str,
+    hours: u64,
+    funds_micros: i128,
+) -> ResolvedOrganizerPeriod {
+    let accepted = babylon_practice_contract::admit_organizer(
+        config,
+        state,
+        &support::command(config, state, declare(slug)),
+    )
+    .expect("the declaration is admitted");
+    let mut time = aid::time(config, 201, hours);
+    time.period = state.period + 1;
+    babylon_practice_contract::resolve_organizer_period_with_time(
+        config,
+        state,
+        &support::facts(state.period + 1, 160),
+        Some(&accepted),
+        &time,
+        babylon_practice_contract::OrganizerMaterialSupport {
+            aid: &[],
+            collection: None,
+            funds_micros,
+        },
+    )
+    .expect("the period resolves")
+}
+
+/// The mass line held: social investigation and from the masses, the two nodes serve the people
+/// requires.
+fn mass_line(config: &OrganizerConfig) -> OrganizerState {
+    declared(
+        config,
         &[SOCIAL_INVESTIGATION, FROM_THE_MASSES_TO_THE_MASSES],
-    );
+    )
+}
+
+#[test]
+fn a_node_that_costs_money_is_admitted_only_where_the_organization_has_an_account() {
+    let config = declaring();
+    let state = mass_line(&config);
     assert_eq!(
         agitation::refusal(&config, &state, declare(SERVE_THE_PEOPLE)),
-        Some(OrganizerRefusal::DoctrineUnaffordable)
+        None,
+        "the account is judged when the period resolves, not at admission"
+    );
+    // The household-bound campaign with no collection mandate: its organization keeps no account.
+    let mut without = support::captured_household_config();
+    without.doctrine = Some(OrganizerDoctrineTerms {});
+    babylon_practice_contract::validate_organizer_config(&without)
+        .expect("the doctrine terms are valid without an account");
+    assert_eq!(without.collection, None);
+    let mut state = agitation::at_period(&without, state.period);
+    state.doctrine = mass_line(&config).doctrine;
+    assert_eq!(
+        agitation::refusal(&without, &state, declare(SERVE_THE_PEOPLE)),
+        Some(OrganizerRefusal::DoctrineFundsShort),
+        "no account of its own can pay the price"
+    );
+    let notice = OrganizerDoctrineNotice {
+        held: book(&state).adoptions().to_vec(),
+        upkeep_hours: 2,
+        hours_available: BODY_HOURS,
+        organization_account_id: None,
+    };
+    assert_eq!(
+        notice.declaration_refusal(id(SERVE_THE_PEOPLE).identity(TreeKind::Doctrine)),
+        Some(OrganizerRefusal::DoctrineFundsShort)
+    );
+}
+
+#[test]
+fn a_node_the_account_can_pay_is_declared_and_owes_its_exact_price() {
+    let config = declaring();
+    let state = mass_line(&config);
+    let resolved = declare_paying(
+        &config,
+        &state,
+        SERVE_THE_PEOPLE,
+        BODY_HOURS,
+        SERVE_THE_PEOPLE_PRICE,
+    );
+    let receipt = &resolved.journal.receipts[0];
+    assert_eq!(receipt.outcome, OrganizerOutcome::DoctrineDeclared);
+    assert_eq!(receipt.hours_spent, 8, "serve the people costs 8 hours");
+    assert_eq!(
+        resolved.journal.doctrine_payment,
+        Some(OrganizerDoctrinePayment {
+            receipt_id: receipt.receipt_id,
+            payer_account_id: account(&config),
+            node: id(SERVE_THE_PEOPLE),
+            amount_micros: SERVE_THE_PEOPLE_PRICE,
+        }),
+        "the organization owes the whole price, from its own account, for this declaration"
+    );
+    assert_eq!(
+        held(&resolved.state).last(),
+        Some(&(SERVE_THE_PEOPLE, state.period + 1))
+    );
+    babylon_practice_contract::validate_organizer_period_entries(&config, &resolved.journal)
+        .expect("the period's evidence is valid");
+    let payment = resolved.journal.doctrine_payment.as_ref();
+    let act = |payment| {
+        babylon_practice_contract::organizer_receipt_events(receipt, payment, [7; 32], 0)
+            .expect("the receipt's events")
+            .act
+            .cost
+    };
+    assert_eq!(
+        (act(payment).hours, act(payment).money_micros),
+        (8, SERVE_THE_PEOPLE_PRICE),
+        "the adoption act shows the price the declaration paid"
+    );
+    let mut other = payment.cloned().expect("the payment");
+    other.receipt_id = [1; 32];
+    assert_eq!(
+        act(Some(&other)).money_micros,
+        0,
+        "a payment that names another receipt is not this act's cost"
+    );
+
+    // A node that costs no money owes none.
+    let free = declare_paying(&config, &state, BINDING_MEETINGS, BODY_HOURS, 0);
+    assert_eq!(
+        free.journal.receipts[0].outcome,
+        OrganizerOutcome::DoctrineDeclared
+    );
+    assert_eq!(free.journal.doctrine_payment, None);
+}
+
+#[test]
+fn a_node_the_account_is_one_micro_short_of_is_not_declared_and_spends_nothing() {
+    let config = declaring();
+    let state = mass_line(&config);
+    let resolved = declare_paying(
+        &config,
+        &state,
+        SERVE_THE_PEOPLE,
+        BODY_HOURS,
+        SERVE_THE_PEOPLE_PRICE - 1,
+    );
+    let receipt = &resolved.journal.receipts[0];
+    assert_eq!(receipt.outcome, OrganizerOutcome::DoctrineFundsShort);
+    assert_eq!(receipt.hours_spent, 0);
+    assert_eq!(receipt.time_use.len(), 0);
+    assert_eq!(resolved.journal.doctrine_payment, None);
+    assert_eq!(held(&resolved.state), held(&state), "nothing was declared");
+    babylon_practice_contract::validate_organizer_period_entries(&config, &resolved.journal)
+        .expect("the period's evidence is valid");
+    let events = babylon_practice_contract::organizer_receipt_events(receipt, None, [7; 32], 0)
+        .expect("the receipt's events");
+    assert_eq!(
+        events.outcome.expect("an outcome").writes,
+        vec!["organizer/DoctrineFundsShort".to_owned()]
+    );
+}
+
+#[test]
+fn the_hours_rule_still_holds_when_the_money_is_there() {
+    let config = declaring();
+    let state = mass_line(&config);
+    // Two hours of upkeep leave five of seven, short of the eight the node costs.
+    let resolved = declare_paying(&config, &state, SERVE_THE_PEOPLE, 7, SERVE_THE_PEOPLE_PRICE);
+    let receipt = &resolved.journal.receipts[0];
+    assert_eq!(receipt.outcome, OrganizerOutcome::InsufficientTime);
+    assert_eq!(receipt.hours_spent, 0);
+    assert_eq!(
+        resolved.journal.doctrine_payment, None,
+        "a declaration the hours cannot pay owes no money"
+    );
+    assert_eq!(held(&resolved.state), held(&state));
+}
+
+#[test]
+fn a_payment_that_does_not_match_its_declaration_is_not_evidence() {
+    let config = declaring();
+    let state = mass_line(&config);
+    let resolved = declare_paying(
+        &config,
+        &state,
+        SERVE_THE_PEOPLE,
+        BODY_HOURS,
+        SERVE_THE_PEOPLE_PRICE,
+    );
+    let payment = resolved
+        .journal
+        .doctrine_payment
+        .clone()
+        .expect("the declaration owes money");
+    let cases: [&dyn Fn(&mut OrganizerDoctrinePayment); 4] = [
+        &|row| row.amount_micros -= 1,
+        &|row| row.payer_account_id = [1; 32],
+        &|row| row.node = id(CLOSED_CELLS),
+        &|row| row.receipt_id = [1; 32],
+    ];
+    for change in cases {
+        let mut entries = resolved.journal.clone();
+        let mut row = payment.clone();
+        change(&mut row);
+        entries.doctrine_payment = Some(row);
+        assert_eq!(
+            babylon_practice_contract::validate_organizer_period_entries(&config, &entries),
+            Err(OrganizerError::InvalidState)
+        );
+    }
+    let mut missing = resolved.journal.clone();
+    missing.doctrine_payment = None;
+    assert_eq!(
+        babylon_practice_contract::validate_organizer_period_entries(&config, &missing),
+        Err(OrganizerError::InvalidState),
+        "a money declaration with no payment would leave the price unspent"
     );
 }
 
@@ -307,6 +526,7 @@ fn routine(
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the period resolves")
@@ -367,6 +587,7 @@ fn upkeep_is_paid_each_period_from_the_bodys_hours_before_the_periods_act() {
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the period resolves");
@@ -390,6 +611,7 @@ fn upkeep_is_paid_each_period_from_the_bodys_hours_before_the_periods_act() {
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the period resolves");
@@ -462,6 +684,7 @@ fn a_lapsed_requirement_stops_the_declaration_that_rested_on_it() {
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the period resolves");
@@ -552,7 +775,7 @@ fn a_declaration_is_written_as_the_adoption_act_of_its_node() {
         BODY_HOURS,
     );
     let receipt = &resolved.journal.receipts[0];
-    let events = babylon_practice_contract::organizer_receipt_events(receipt, [7; 32], 0)
+    let events = babylon_practice_contract::organizer_receipt_events(receipt, None, [7; 32], 0)
         .expect("the receipt's events");
     let catalog = babylon_practice_contract::doctrine_tree_catalog();
     let node = catalog.get(&id(WORKPLACE_COMMITTEES)).expect("a node");

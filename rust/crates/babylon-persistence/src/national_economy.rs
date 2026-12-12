@@ -10,6 +10,7 @@ pub mod laws;
 mod opening;
 pub(crate) mod organizer;
 mod policy;
+pub mod tiers;
 
 pub use opening::aid::{AidChildCapture, NationalAidCapture};
 pub use opening::claimant::NationalSupportClaimant;

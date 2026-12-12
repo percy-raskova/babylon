@@ -40,7 +40,7 @@ number is Observed, Derived or Calibrated, and each has a source.
 | Line | Place | State | Nation |
 |---|---|---|---|
 | Households and persons | cohorts whose principal is located in the place | sum of its places | sum of the states |
-| Employed persons: private, local, state, federal | the place's sites, by QCEW owner | sum of its places | sum of the states |
+| Employed persons: private, local, state, federal, unattributed | the place's sites, by QCEW owner | sum of its places | sum of the states |
 | Public payroll a period: local, state, federal | over the place's sites of that owner: employed × hours per person × hourly wage | sum of its places | sum of the states |
 | Public cash | the public accounts located in the place | sum of its places; no state account exists before real state budgets, and the page says so | sum of the states, then the national fund on its own line |
 | Force | City PD (Wayne only) | the state force (Michigan only) | the federal force |
@@ -49,23 +49,41 @@ A place is a protected county (Wayne 26163, Cook 17031) or a catchment. A catchm
 its hub county. A place's state is the first two digits of its county code
 (`CountyGeoid::state_fips()`, the parent rule of `laws.rs`). Catchments never cross a state line,
 so each state's sum over its places is exact. The national fund is located at 11001, but by its
-identity it belongs to the nation, so the page for the District of Columbia leaves it out.
+identity it belongs to the nation, so the page for the District of Columbia leaves it out. A
+location abroad or in a dependency is outside the tree (`Jurisdiction::Outside`). It has no page,
+and the nation's sums leave it out.
+
+Some sites have a source that names no QCEW owner: household enterprises, resident-employer
+fallbacks, the Designed counterparts and Michigan control sites. The opening claims no owner for
+them. Their employed persons go on a fifth line, "unattributed", so that the five lines sum to
+the employed persons. On the national game's opening that line holds 299,564 persons in the
+nation, all of Michigan's 58,405 of them in Wayne. Those persons are on no payroll line. Some
+resident-employer fallbacks are public employers, but the opening keeps their owner only in a
+Designed key, and the index does not read an identifier.
 
 The data is already in memory:
 
 - households come from `RecurringEconomy.households`, located through
   `MaterialCircuitState.final_demand_principals`;
-- employed persons come from the staffing stocks;
-- wages come from the settlement's `EmploymentTerms`;
+- employed persons come from the staffing stocks. A committed frame's register does not hold the
+  graph's stocks, so the page reads each member's scheduled hours for the period
+  (`MonetaryCircuit.member_labor`) and divides them by its pool's hours per person. The tick
+  checks at every close that those hours equal the graph's employed stock times the hours per
+  person, so the quotient is the stock. A remainder refuses the page;
+- wages come from the settlement's `EmploymentTerms`, and a member's scheduled payroll is its
+  scheduled hours × its hourly wage, which is employed × hours per person × wage;
 - cash comes from the monetary book;
-- hours per person is `work_hours_per_person` (160).
+- hours per person is each staffing pool's own (`work_hours_per_person`, 160, in the national
+  game).
 
 ### A.2 The owner index
 
 At runtime a site's name is a digest and does not show the owner. The opening shows it:
 `EconomicOpening.sites[].source` is `EconomicSiteSource::Qcew(key)` or
 `Designed { source_ownership }`. `TierIndex::from_opening` maps each site to its location and its
-owner. It is built when the foundation is admitted. Admission already rebuilds the catalog from the
+owner, and each staffing pool to its hours per person. It is built at most once for each
+admission, at the first page read (`EconomicContentAdmission::tier_index`, beside the lazily built
+opening register), so the tick pays nothing for it. Admission already rebuilds the catalog from the
 captured sources each time a game opens or reopens. The index is never stored.
 
 ### A.3 Exact sums
@@ -81,10 +99,17 @@ the same in both, and the page labels it "scheduled".
 ### A.4 Where it lives
 
 A pure function, `tier_page`, lives in `babylon-persistence/src/national_economy/tiers.rs`, beside
-`laws.rs`. A new observer reader, `observer_reader/tiers.rs`, serves it in god mode at a committed
-frame, as `county_class_graph_for_frame` serves a county's class graph. Pages are named by the
-existing `Jurisdiction` type. No SQL changes. The screen belongs to the UI thread
+`laws.rs`. `TierLedger` places one frame's rows once, and gives any page and the list of pages
+(`jurisdictions`). A new observer reader, `observer_reader/tiers.rs`, serves it in god mode at a
+committed frame. It reads the frame's closed register already in memory, as
+`household_period_for_frame` does (`ObserverMaterialCursor::tier_page_for_frame`, and
+`ObserverEconomyReader::tier_page` for a cold read), and needs no query of its own. Pages are named
+by the existing `Jurisdiction` type. A place or a state in which nothing stands has no page
+(`TierError::UnknownJurisdiction`). No SQL changes. The screen belongs to the UI thread
 (`docs/agents/client-interface.md`).
+
+The force line waits for step 1. Until the forces are carried to the tick, each page carries
+`TierForce::NotCarried`, the extension point that steps 1 and 3 fill.
 
 ### A.5 What it changes in play
 

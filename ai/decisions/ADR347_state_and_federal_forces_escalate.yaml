@@ -1,0 +1,97 @@
+ADR347_state_and_federal_forces_escalate:
+  status: proposed
+  date: '2026-12-12'
+  title: A state force and a federal force join City PD through State tree nodes 5 and 6, and god mode shows tier pages from county to nation
+  issue: None yet; file one in Linear when the Director accepts this record
+  authority: Director ruling on 2026-12-12 at 14:58Z, "Tiers as escalating forces", for the 8 January 2027 Wayne campaign. The four questions in section G of the design await the Director. This record stays proposed until they are answered.
+  evidence_class: Observed (state force positions), Derived (federal force positions), Calibrated (federal detention length), Designed (node costs and the approved detention terms, reused)
+  design: docs/superpowers/specs/2026-12-12-state-and-federal-tiers-design.md
+  context: |
+    ADR344 approved a six-node State tree. It built nodes 1 to 3 and listed
+    nodes 4 to 6 (informant, fusion center, federal charges) as new political
+    acts, each needing its own Director ruling (Article VIII). On 2026-12-12
+    the Director ruled three things for the 8 January build. First, tier pages
+    in god mode, from county to state to nation, summed exactly from county
+    Census codes, with nothing new stored. Second, a state force (Michigan
+    State Police) and a federal force, each set up the way City PD is. Third,
+    escalation through node 5 and node 6, with node 4 kept out. Real state
+    budgets come after 8 January, so nothing here moves the economy's money.
+    The read-only jurisdiction register (laws.rs) already names nation, state
+    and place, with each place's parent taken from its county code. No state
+    accounts exist, and catchments never cross a state line.
+  decision: |
+    R1. Tier pages. A pure function sums each place, state and the nation
+    exactly: households and persons, employed persons by QCEW owner, the
+    scheduled public payroll by owner, and public cash. The national fund
+    appears on its own line. Each page also shows its tier's force. The owner
+    index is rebuilt from the opening each time the foundation is admitted.
+    Nothing is stored. A god-mode observer reader serves the pages at a
+    committed frame.
+
+    R2. Forces. The state force has 3,856 positions (Observed: the Michigan
+    State Police FY2024-25 FTE). The federal force has floor(37,083 x Michigan
+    persons / national persons) positions (Derived from the FBI's FY2025
+    positions, because field office counts are not published). Each force
+    takes City PD's payroll site rule for its own QCEW owner. Each spends its
+    whole paid time, as the Director ruled for City PD on 2026-12-10. Neither
+    new force visits. Their settings are recomputed from the captured defines
+    at admission, not stored.
+
+    R3. Nodes 5 and 6. fusion-center requires watch-the-workplace, and the
+    state force pays for it. federal-charges requires fusion-center, and the
+    federal force pays for it. Each costs node 3's 40 hours and 8 hours of
+    upkeep a period, and each sets a tag. Upkeep is settled by payer in depth
+    order, and lapses cascade across payers. One threat, read from City PD's
+    pooled file, decides every adoption, with the existing growth and
+    affordability rule. Node 4 stays out of the catalog.
+
+    R4. At each close, the forces whose tag is held weigh members in order:
+    the federal force, then the state force, then City PD. Each takes the
+    first free documented member that no earlier force took. It watches that
+    member if they yield, detains if it can pay, and otherwise holds. City PD
+    and the state force check the member's own yield over W = 3 periods. The
+    federal force watches while any member of the organization yields: this is
+    its lean toward watching.
+
+    R5. State detentions last 1 to 3 periods, and support is paid as bail to
+    the county, as for City PD. Federal detentions last 1 to 12 periods,
+    Calibrated to the Eastern District of Michigan's median pretrial detention
+    of 176 days. They allow no support (18 U.S.C. 3142). Lengths are drawn
+    with exact odds, each force under its own domain.
+
+    R6. Storage. New fields are left out when empty or when the force is City
+    PD. The State tree record keeps its format. The register frame keeps tags
+    0 to 3. The SQL does not change, so there is no schema ceremony. Pins move
+    from the first close at which node 3 is held, and are re-pinned under the
+    Director's hash rule.
+
+    The decision adds no heat scalar, primitive, response curve or new
+    Designed number. It gives the State no access to hidden edges or
+    undisclosed player intents. It adds no terminal outcome and moves none of
+    the economy's money.
+  implementation_status: |
+    Proposed. Nothing is built. The design's section F plans six steps,
+    7.5 thread-days in all. Steps 3 to 5 are in lane B's files. Step 5
+    waits for #1220, and the 52-turn run in step 6 waits for #1229.
+  contract_disposition: |
+    Update the active schema and conformance contracts for City PD's register
+    and the State tree with the implementation, as ADR291 requires for City
+    PD. National pins are re-pinned. The SQL schema does not change.
+  verification: |
+    Fixtures: every tier line equals the sum of its children, and the nation's
+    cash equals its states plus the fund. Nodes 5 and 6 are adopted only when
+    the threat has grown and the payer can pay. Lapses cascade across payers.
+    Forces weigh members in order, and no member is taken twice in a close or
+    held twice. The federal force watches while any member yields. City PD's
+    length draws are unchanged on fixed seeds. The odds of a federal length
+    are exact, and a replay draws the same length. A federal detention refuses
+    support. A stored game with state and federal detentions reopens. Run: 52
+    turns under 3 session names, deterministic, with no pin moving before
+    node 3 is held, and a report of adoption turns and detentions by force.
+  related:
+    - ADR291_first_state_opponent_observation
+    - ADR331_public_agencies_approved_duties_dice_free_services_am_accepted
+    - ADR340_events_are_the_schema_agenda_items_god_mode_pages
+    - ADR341_a_playable_country_for_v1
+    - ADR344_city_pd_detains_known_organizers
+    - ADR345_amendment_ao_designed_numbers_for_play

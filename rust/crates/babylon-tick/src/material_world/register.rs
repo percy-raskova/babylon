@@ -1321,7 +1321,7 @@ impl PreparedMaterialWorld {
         let support_funds = organization_meeting::support_funds(
             &self.register.state,
             inputs.config,
-            self.register.pay_fight.is_some(),
+            self.register.pay_fight.as_ref(),
         )?;
         organization_meeting::resolve(
             &self.register.state,

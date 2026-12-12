@@ -497,7 +497,7 @@ fn a_replay_of_the_same_campaign_draws_the_same_detention() {
 }
 
 /// A household bound to the organizer's campaign other than the organizer's own.
-fn other_household(foundation: &MaterialRuntimeFoundation) -> [u8; 32] {
+pub(super) fn other_household(foundation: &MaterialRuntimeFoundation) -> [u8; 32] {
     let config = foundation.register.organizer_config().expect("organizer");
     let organizer = foundation
         .register
@@ -522,7 +522,7 @@ fn other_household(foundation: &MaterialRuntimeFoundation) -> [u8; 32] {
 ///
 /// A book at period 0 is the opening book, so the supporter joins after the first period, as
 /// an invitation would bring it.
-fn join_named_supporter(session: &mut Session, household: [u8; 32], record: [u8; 32]) {
+pub(super) fn join_named_supporter(session: &mut Session, household: [u8; 32], record: [u8; 32]) {
     let register = session.material().clone();
     let config = register.organizer_config().expect("organizer").clone();
     let mut state = register.organizer_state().expect("state").clone();

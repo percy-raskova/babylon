@@ -25,6 +25,7 @@ use super::city_pd_detention;
 use super::organizer_time;
 use super::CityPdRegister;
 use super::MaterialWorldError;
+use super::PayFightRegister;
 
 /// What City PD's detentions put before the organization in one period (ADR344 R1 and R2).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -255,10 +256,10 @@ pub(super) fn resolve(
 pub(super) fn support_funds(
     state: &MaterialCircuitState,
     config: &OrganizerConfig,
-    weighs_pay_fight: bool,
+    pay_fight: Option<&PayFightRegister>,
 ) -> Result<i128, MaterialWorldError> {
-    let (true, Some(collection), CircuitAccounting::Monetary(economy)) =
-        (weighs_pay_fight, &config.collection, &state.accounting)
+    let (Some(_), Some(collection), CircuitAccounting::Monetary(economy)) =
+        (pay_fight, &config.collection, &state.accounting)
     else {
         return Ok(0);
     };

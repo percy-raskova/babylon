@@ -8,15 +8,17 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
+use babylon_kernel::currency::Currency;
 use babylon_kernel::replay::RngSeedContext;
 use babylon_material_circuit::{
-    FinalDemandPrincipalId, MaterialCircuitState, MemberLaborUseReceipt,
+    AccountId, CircuitAccounting, FinalDemandPrincipalId, MaterialCircuitState,
+    MemberLaborUseReceipt, OrganizationAccountId, OrganizationPaymentOrder, PublicAccountId,
 };
 use babylon_practice_contract::{
-    Detention, OrganizationBook, OrganizationDetentions, OrganizationHouseholdFacts,
-    OrganizationMemberId, OrganizationRoster, OrganizerChoice, OrganizerCommitment,
-    OrganizerConfig, OrganizerOutcome, OrganizerPeriodJournal, OrganizerState, PublicContactRecord,
-    PublicVenuePolicy, ResolvedOrganizerPeriod,
+    CityPdConfig, Detention, DetentionAnswer, OrganizationBook, OrganizationDetentions,
+    OrganizationHouseholdFacts, OrganizationMemberId, OrganizationRoster, OrganizerChoice,
+    OrganizerCommitment, OrganizerConfig, OrganizerOutcome, OrganizerPeriodJournal, OrganizerState,
+    PublicContactRecord, PublicVenuePolicy, ResolvedOrganizerPeriod,
 };
 
 use super::city_pd_detention;
@@ -208,6 +210,7 @@ pub(super) fn resolve(
     state: &MaterialCircuitState,
     period: u64,
     pay: &[(FinalDemandPrincipalId, i128)],
+    support_funds_micros: i128,
     inputs: &OrganizationPeriod<'_>,
     venue: Option<&PublicVenuePolicy>,
     resolved: ResolvedOrganizerPeriod,
@@ -234,15 +237,78 @@ pub(super) fn resolve(
         &OrganizationDetentions {
             in_force: &inputs.detentions.in_force,
             support_hourly_micros: inputs.detentions.support_hourly_micros,
-            // Support is bail the organization pays to the county's public account, and no
-            // posting moves money from an organization account to a public account yet: that
-            // needs its own receipt family in the material circuit. Until then the organization
-            // has nothing to pay with, so every detention is absorbed.
-            support_funds_micros: 0,
+            // Support is bail the organization pays the county's public account, by order at the
+            // next opening (PER-385); the meeting can pay what the organization's account holds.
+            support_funds_micros,
         },
         &published,
     )
     .map_err(MaterialWorldError::Organizer)
+}
+
+/// What the organization's account holds after the close, all the support a meeting of this period
+/// can pay (PER-385): nothing where the world cannot carry the payment, as it carries an
+/// organization's payments only among the orders the pay fight's weighings write.
+///
+/// # Errors
+/// `Wire` for an organization account the book does not hold.
+pub(super) fn support_funds(
+    state: &MaterialCircuitState,
+    config: &OrganizerConfig,
+    weighs_pay_fight: bool,
+) -> Result<i128, MaterialWorldError> {
+    let (true, Some(collection), CircuitAccounting::Monetary(economy)) =
+        (weighs_pay_fight, &config.collection, &state.accounting)
+    else {
+        return Ok(0);
+    };
+    let account = AccountId::Organization(OrganizationAccountId::from_bytes(
+        collection.organization_account_id,
+    ));
+    let cash = economy
+        .book
+        .cash(account)
+        .map_err(|_| MaterialWorldError::Wire)?;
+    Ok(cash.micro_units().max(0))
+}
+
+/// The bail the meeting of this period paid (PER-385): one payment of the organization to the
+/// county's public account, the support of each detention the meeting answered by paying it,
+/// made at the next opening. None where no meeting of the period paid support.
+#[must_use]
+pub(super) fn bail_payments(
+    config: Option<&OrganizerConfig>,
+    journal: Option<&OrganizerPeriodJournal>,
+    county: Option<&CityPdConfig>,
+    period: u64,
+) -> Vec<OrganizationPaymentOrder> {
+    let (Some(config), Some(journal), Some(county)) = (config, journal, county) else {
+        return Vec::new();
+    };
+    let (Some(collection), Some(entries)) = (&config.collection, journal.latest()) else {
+        return Vec::new();
+    };
+    let Some(meeting) = entries
+        .meeting
+        .as_ref()
+        .filter(|meeting| meeting.period == period)
+    else {
+        return Vec::new();
+    };
+    let bail: i128 = meeting
+        .detentions
+        .iter()
+        .filter(|row| row.answer == DetentionAnswer::PaySupport)
+        .map(|row| row.item.support_micros.max(0))
+        .sum();
+    if bail <= 0 {
+        return Vec::new();
+    }
+    vec![OrganizationPaymentOrder {
+        organization: OrganizationAccountId::from_bytes(collection.organization_account_id),
+        payee: AccountId::Public(PublicAccountId::from_bytes(county.public_account_id)),
+        amount: Currency::from_micro_units(bail),
+    }]
 }
 
 #[cfg(test)]

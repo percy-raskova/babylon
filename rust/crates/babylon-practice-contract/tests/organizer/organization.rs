@@ -9,12 +9,12 @@ use babylon_practice_contract::{
     AgendaItemId, Band, EventCause, EventKind, EventLog, LiberalActKind, MeetingChoice, MemberRole,
     MembershipDecision, OrganizationDetentions, OrganizationHouseholdFacts, OrganizationMember,
     OrganizationMemberId, OrganizerAidCashStatus, OrganizerAidSupportStatus, OrganizerAllocation,
-    OrganizerChoice, OrganizerCommitment, OrganizerConfig, OrganizerError,
+    OrganizerChoice, OrganizerCommitment, OrganizerConfig, OrganizerDoctrineTerms, OrganizerError,
     OrganizerMaterialSupport, OrganizerMeetingChoiceBasis, OrganizerMeetingOrder,
     OrganizerOrganizationTerms, OrganizerOutcome, OrganizerPeriodJournal,
     OrganizerPeriodTimeResources, OrganizerReceipt, OrganizerRefusal, OrganizerReviewConfig,
     OrganizerState, OrganizerStrikeTerms, PositionKey, PublicContactRecord,
-    ResolvedOrganizerPeriod,
+    ResolvedOrganizerPeriod, TreeKind, TreeNodeId,
 };
 
 use super::agitation;
@@ -661,6 +661,64 @@ fn struggle_past_the_free_hours_slides_and_never_refuses_the_period() {
             .slide_record
             .slides(member_id(202)),
         1
+    );
+}
+
+#[test]
+fn a_period_of_doctrine_study_leaves_the_meeting_no_organizer_hour_to_struggle_with() {
+    let mut config = config();
+    config.doctrine = Some(OrganizerDoctrineTerms {});
+    practice_contract::validate_organizer_config(&config).expect("the campaign plays the tree");
+    let (state, journal, _) = skipped_work(&config, 0);
+    // The organizer household has 7 hours this period, short of the thesis's 8.
+    let mut seven = resources(&config, 3);
+    for capacity in &mut seven.capacities {
+        if capacity.resource_id == seven.bindings[0].budget_id {
+            capacity.available = 7;
+        }
+    }
+    assert_eq!(seven.bindings[0].contributor_id, 201);
+    let mut holding = journal.clone();
+    let hold = period(
+        &config,
+        &state,
+        &mut holding,
+        Some(&struggle_order(&config, &state, OrganizerChoice::Hold)),
+        &seven,
+        &[facts(202, 0, 8)],
+    );
+    let met = hold.journal.meeting.as_ref().expect("the period met");
+    assert_eq!(
+        (met.choices[0].basis, met.hours_spent),
+        (OrganizerMeetingChoiceBasis::Ordered, STRUGGLE_HOURS),
+        "with no study the meeting struggles on the organizer's hours"
+    );
+    let thesis = OrganizerChoice::DeclareDoctrine {
+        node: TreeNodeId::new(practice_contract::LABOUR_ARISTOCRACY_THESIS)
+            .expect("an authored slug")
+            .identity(TreeKind::Doctrine),
+    };
+    let mut studying = journal;
+    let study = period(
+        &config,
+        &state,
+        &mut studying,
+        Some(&struggle_order(&config, &state, thesis)),
+        &seven,
+        &[facts(202, 0, 8)],
+    );
+    assert_eq!(
+        (
+            study.journal.receipts[0].outcome,
+            study.journal.receipts[0].hours_spent
+        ),
+        (OrganizerOutcome::DoctrineStudied, 7)
+    );
+    let met = study.journal.meeting.as_ref().expect("the period met");
+    assert_eq!(
+        (met.choices[0].basis, met.hours_spent),
+        (OrganizerMeetingChoiceBasis::HoursShort, 0),
+        "the study took the hours the meeting would have struggled with"
     );
 }
 

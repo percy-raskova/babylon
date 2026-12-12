@@ -255,3 +255,46 @@ fn an_overdraft_is_refused() -> TestResult {
     assert!(none.is_empty());
     Ok(())
 }
+
+#[test]
+fn a_mix_is_made_from_its_amounts_and_refuses_one_below_zero() -> TestResult {
+    let made = Mix::from_amounts([1, 2, 3, 4])?;
+    assert_eq!(made, mix(1, 2, 3, 4)?);
+    assert_eq!(made.amounts(), [1, 2, 3, 4]);
+    assert_eq!(
+        Mix::from_amounts([1, 2, -3, 4]),
+        Err(ClaimError::Arithmetic),
+        "no kind holds less than nothing"
+    );
+    Ok(())
+}
+
+#[test]
+fn purses_carried_by_their_parts_follow_the_money_as_the_originals_do() -> TestResult {
+    let mut purses = Purses::empty();
+    purses.follow(&[wages(10 * DOLLAR)])?;
+    purses.follow(&[transfer(
+        MoneyTransferPurpose::PurchaseReservation(order()),
+        mine(),
+        MoneyLocation::PurchaseReserve(order()),
+        4 * DOLLAR,
+    )])?;
+    let mut carried = Purses::from_parts(purses.cash().clone(), purses.reserves().clone());
+    assert_eq!(carried, purses);
+    assert_eq!(
+        carried
+            .reserves()
+            .get(&order())
+            .map(|(owner, held)| (*owner, held.amounts())),
+        Some((household(), [4 * DOLLAR, 0, 0, 0]))
+    );
+    let settle = [transfer(
+        MoneyTransferPurpose::DeliverySettlement(order()),
+        MoneyLocation::PurchaseReserve(order()),
+        a_site(),
+        4 * DOLLAR,
+    )];
+    assert_eq!(carried.follow(&settle)?, purses.follow(&settle)?);
+    assert_eq!(carried, purses);
+    Ok(())
+}

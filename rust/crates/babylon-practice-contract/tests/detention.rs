@@ -223,6 +223,7 @@ fn detention(periods: u64) -> Detention {
         from_period: 10,
         periods,
         supported_at: None,
+        force: None,
     }
 }
 
@@ -467,6 +468,7 @@ fn a_detained_members_contacts_are_cold_for_exactly_three_periods_from_the_start
             from_period: 4,
             periods,
             supported_at: None,
+            force: None,
         };
         let cold: Vec<u64> = (2..=8)
             .filter(|period| detention.contacts_cold(*period).expect("the periods fit"))
@@ -483,6 +485,7 @@ fn a_detained_members_contacts_are_cold_for_exactly_three_periods_from_the_start
         from_period: u64::MAX,
         periods: 1,
         supported_at: None,
+        force: None,
     };
     assert_eq!(
         last.contacts_cold(u64::MAX),

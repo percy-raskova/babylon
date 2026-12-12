@@ -308,6 +308,23 @@ holds against zero, or paid time against a price. That is the form the Director 
 PD's watch rule. The only numbers the rule reads are W and the detention price, both already
 approved under Amendment AO. Before node 5, City PD's candidate is the first member of R, as now.
 
+As built (step 4): `decide_force_detentions` in `detention.rs` takes the forces that weigh and
+walks them in `DETENTION_WEIGHING_ORDER`. Each force's ranking is R less the members a force
+before it took, so the candidate is always the first of the force's own ranking, and god mode sees
+whom each force could have picked. A force weighs only when the tree holds its tag, the campaign
+carries it, and its detention terms are authored. It pays from what the tree's turn left of its
+own paid time (`StateTreeTurn::remaining_of`). With City PD alone the decision is
+`decide_detention`'s, so City PD-only campaigns keep their bytes. Each open question is one place
+in code:
+
+- Q1: `ForceKind::watches_the_organization`, read by `force_yields`;
+- Q2: `FEDERAL_DETENTION_LONGEST_PERIODS`;
+- Q3: `ForceKind::allows_support`;
+- Q4: `DETENTION_WEIGHING_ORDER`, and the taking in `decide_force_detentions`.
+
+The federal force's yield reads its own ranking. That ranking is R because the federal force
+weighs first.
+
 ### C.5 How the federal force leans toward watching
 
 The federal force watches its candidate while any member of the organization still yields. City PD
@@ -357,6 +374,11 @@ accepted.
 
 Each force has its own domain, so no two forces share a stream.
 
+As built: `exact_length(N, drawn)` applies the rule, and `draw_force_detention_length` draws with
+it under the force's domain. `draw_detention_length` is City PD's form of it. On fixed seeds it
+draws the same values as the rule it replaces. A held row's length is checked against its force's
+N, and a held row with a refused draw is refused.
+
 ### C.7 Support and bail
 
 City PD and the state force keep support as it is now. The organization pays bail to the county's
@@ -369,6 +391,14 @@ combination of conditions will reasonably assure the appearance of the person" (
 results in the pretrial detention of the person" (§ 3142(c)(2)). So the federal agenda item reports
 the detention and offers only absorb. No payment goes to the national fund, and the design adds no
 money path.
+
+As built in step 4, before the meeting's side (step 5): `DetentionAgendaItem::answer` refuses
+support for a federal detention (`DetentionError::SupportRefused`). The meeting absorbs a
+federal detention that the order names, with the new basis `NoSupport`, and prices its agenda item
+at zero. A meeting receipt that pays support for a federal detention is refused. A state detention
+is priced from City PD's record terms. Those are the state force's terms too while both are the
+county's going wage for one period. Step 5 prices each from its own force and offers the federal
+notice. The earned view still names node 2 for any detention until step 5.
 
 ### C.8 Events
 
@@ -384,6 +414,17 @@ for god mode.
 - The events for adopting nodes 5 and 6 name the paying force as their actor.
 - The earned view (`organizer_runtime/state_nodes.rs`) names node 5 or node 6 once its force has
   acted on the organization.
+
+As built: a force's decision reuses City PD's detention receipt (`CityPdDecisionReceipt` with
+`CityPdDecision::Detain`). Its actor is the force. Its campaign, authority and config digest are
+those of City PD's register, which holds the pooled file. The ranking digest appends the force's
+byte, as the State tree's digest does (C.2), so no two forces share a decision digest. The body,
+`ForceDecisionBody`, is the force, then City PD's body fields in their order, and it is stored
+under the kind `force_decision`. The act files under the node that opened it (node 5 or node 6).
+The outcome writes `state-force/detained/…` or `federal-force/detained/…`. A period files City
+PD's detention first, then the state force's, then the federal force's. Each held row keeps the
+identity of its own outcome. The client's decision panel shows a `force_decision` body as it shows
+City PD's. Its event page names the kind.
 
 ## D. What the player feels over 52 turns
 
@@ -436,8 +477,9 @@ forces' payrolls. The Director ruled both. A.5 and B.3 give the reasons.
 | What | Where | Bytes while unused |
 |---|---|---|
 | Nodes 5 and 6 in the State's holding | `StateTreeRecord`, format unchanged | unchanged |
-| The state and federal forces' last watch and pending detention | `CityPdDetentionRecord.forces`, a new list, absent when empty | unchanged |
+| The state and federal forces' last watch and pending detention | `CityPdDetentionRecord.forces`, a new list of `ForceDetentionChoice`, absent when empty | unchanged |
 | Which force holds a detention | `Detention.force`, absent for City PD | unchanged |
+| Why a meeting absorbed a federal detention | `OrganizerDetentionAnswerBasis::NoSupport`, a new value | unchanged |
 | Which force paid in a State tree decision | `StateTreeDecisionBody.payer` and the decision digest, absent for City PD | unchanged |
 
 Detentions held by all three forces share `CityPdDetentionRecord.held`. A member is still held at

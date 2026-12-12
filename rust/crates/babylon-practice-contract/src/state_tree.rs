@@ -391,15 +391,6 @@ pub fn decide_state_adoption(
     }
 }
 
-/// The byte a payer above City PD adds to a decision's digest.
-const fn payer_byte(payer: ForceKind) -> Option<u8> {
-    match payer {
-        ForceKind::CityPd => None,
-        ForceKind::StatePolice => Some(2),
-        ForceKind::Federal => Some(3),
-    }
-}
-
 /// The digest of what the State decided from: the threat now, its memory, the
 /// force whose paid time it read and what that force had available, under
 /// [`STATE_TREE_DECISION_DOMAIN_BYTES`].
@@ -431,7 +422,7 @@ pub fn state_tree_decision_digest(
     bytes.extend_from_slice(&memory.last_adoption_period.unwrap_or(0).to_be_bytes());
     bytes.extend_from_slice(&available.hours.to_be_bytes());
     bytes.extend_from_slice(&available.money_micros.to_be_bytes());
-    if let Some(byte) = payer_byte(payer) {
+    if let Some(byte) = payer.digest_byte() {
         bytes.push(byte);
     }
     content_digest::sha256_of(&bytes)

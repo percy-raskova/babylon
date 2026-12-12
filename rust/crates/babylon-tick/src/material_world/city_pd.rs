@@ -116,12 +116,13 @@ impl CityPdRegister {
                 self.known_members(),
                 tick,
             )?;
-            // The detention is decided after the tree's turn, from what the turn left of the
-            // force's paid time, and only once the tree holds the node that opens the act.
+            // The detentions are decided after the tree's turn, from what the turn left of each
+            // force's paid time, and only by a force whose act a node the tree holds opens.
             if let Some(detention) = &mut self.detention {
                 let choice = match subject {
                     Some(subject) => city_pd_detention::decide(
                         &self.config,
+                        forces,
                         &self.state.cases,
                         &turn,
                         detention,
@@ -132,6 +133,7 @@ impl CityPdRegister {
                 };
                 detention.pending = choice.pending;
                 detention.watch = choice.watch;
+                detention.forces = choice.forces;
             }
             self.state_tree = Some(turn.record);
         }

@@ -268,6 +268,9 @@ pub enum OrganizerDetentionAnswerBasis {
     FundsShort,
     /// The order named the member, but the member was already free at the meeting.
     NotHeld,
+    /// The order named the member, but the force that holds them allows no support (ADR347
+    /// C.7).
+    NoSupport,
 }
 
 /// The meeting's answer to one detention of a member (ADR344 R1).
@@ -698,6 +701,7 @@ fn validate_detention_answers(
         let absorbed = row.answer == DetentionAnswer::Absorb
             && row.basis != OrganizerDetentionAnswerBasis::Ordered;
         if !(paid || absorbed)
+            || (paid && !held.force_kind().allows_support())
             || row.item.meeting_period != period
             || held.organization_id != config.controlled_actor_id
             || held.supported_at.is_some()

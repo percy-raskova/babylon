@@ -198,7 +198,7 @@ fn open_stoppage_case(
     Ok(())
 }
 
-/// Keep, on the detention that began in `period`, the identity of the outcome event the
+/// Keep, on each detention that began in `period`, the identity of the outcome event the
 /// period's record files for it, so that the organization's support act can cite it later.
 fn file_detention_outcome(
     candidate: &PreparedMaterialWorld,
@@ -208,7 +208,7 @@ fn file_detention_outcome(
     let before = candidate
         .city_pd_opening()
         .ok_or(MaterialWorldError::Wire)?;
-    let outcome = crate::city_pd_period_events::detention_outcome_event(
+    let outcomes = crate::city_pd_period_events::detention_outcome_events(
         before,
         pd,
         candidate.register().organizer_journal(),
@@ -216,15 +216,21 @@ fn file_detention_outcome(
         period,
     )
     .map_err(|_| MaterialWorldError::Wire)?;
-    let began = pd
+    let mut began: Vec<_> = pd
         .detention
         .iter_mut()
         .flat_map(|record| &mut record.held)
-        .find(|row| row.detention.from_period == period);
-    match (began, outcome) {
-        (Some(row), Some(outcome)) => row.outcome_event = Some(outcome),
-        (None, None) => {}
-        _ => return Err(MaterialWorldError::Wire),
+        .filter(|row| row.detention.from_period == period)
+        .collect();
+    if began.len() != outcomes.len() {
+        return Err(MaterialWorldError::Wire);
+    }
+    for (member, outcome) in outcomes {
+        let row = began
+            .iter_mut()
+            .find(|row| row.detention.participant_id == member)
+            .ok_or(MaterialWorldError::Wire)?;
+        row.outcome_event = Some(outcome);
     }
     Ok(())
 }

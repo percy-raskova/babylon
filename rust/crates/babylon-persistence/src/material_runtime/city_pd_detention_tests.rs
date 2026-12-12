@@ -5,13 +5,14 @@
 use babylon_bsl::structural_verbs::CollectingSink;
 use babylon_material_circuit::MaterialCatalog;
 use babylon_practice_contract::{
-    CausalEvent, CityPdDecision, ColdContacts, DecisionKind, Detention, DetentionDecisionBody,
-    DetentionTerms, DocumentableLead, DocumentedLead, DocumentedRecord, EventActor, EventCause,
-    EventCost, EventKind, EventPractice, HeldDetention, LiberalActKind, MemberRole,
-    OrganizationMember, OrganizationMemberId, OrganizerChoice, OrganizerStateNodeUse,
-    OrganizerTimeBindingMode, OrganizerView, PeriodEvents, TreeNodeId, COLD_CONTACT_PERIODS,
-    DETAIN_KNOWN_ORGANIZERS, DETENTION_LENGTH_SLOT, DETENTION_LONGEST_PERIODS,
-    DETENTION_WATCH_PERIODS, OBSERVE_PUBLIC_ACTIVITY,
+    CausalEvent, CityPdDecision, CityPdDetentionRecord, ColdContacts, DecisionKind, Detention,
+    DetentionDecisionBody, DetentionTerms, DocumentableLead, DocumentedLead, DocumentedRecord,
+    EventActor, EventCause, EventCost, EventKind, EventPractice, ForceKind, HeldDetention,
+    LiberalActKind, MemberRole, OrganizationMember, OrganizationMemberId, OrganizerChoice,
+    OrganizerStateNodeUse, OrganizerTimeBindingMode, OrganizerView, PendingDetention, PeriodEvents,
+    TreeNodeId, COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS, DETENTION_LENGTH_SLOT,
+    DETENTION_LONGEST_PERIODS, DETENTION_WATCH_PERIODS, FEDERAL_CHARGES, FUSION_CENTER,
+    OBSERVE_PUBLIC_ACTIVITY, WATCH_THE_WORKPLACE,
 };
 use babylon_tick::material_world::{CityPdRegister, MaterialWorldRegister};
 use babylon_tick::replay_session::ReplayCommitDisposition;
@@ -192,6 +193,7 @@ fn an_opening_register_with_a_detention_in_force_reads_back_and_is_stored() {
             from_period: 0,
             periods: 2,
             supported_at: None,
+            force: None,
         },
         drawn: 1,
         outcome_event: None,
@@ -1087,4 +1089,284 @@ fn the_root_is_dated_from_what_the_organization_saw_and_never_from_a_case_city_p
         Some(2),
         "the earlier of the two"
     );
+}
+
+/// The national opening's City PD with four members on file, best documented first: the members
+/// of households 5, 3, 7 and 9; and the State's tree holding every node up to federal charges.
+fn three_force_city_pd(foundation: &MaterialRuntimeFoundation) -> CityPdRegister {
+    let organization = foundation
+        .register
+        .organizer_config()
+        .expect("organizer")
+        .controlled_actor_id;
+    let mut pd = foundation
+        .register
+        .city_pd()
+        .expect("the national campaign opens with City PD")
+        .clone()
+        .with_detention(TERMS);
+    let record = pd.detention.as_mut().expect("the record just opened");
+    record.file = [(5_u8, 3_u8), (3, 2), (7, 1), (9, 1)]
+        .into_iter()
+        .flat_map(|(household, leads)| (0..leads).map(move |lead| (household, lead)))
+        .map(|(household, lead)| DocumentedLead {
+            lead: DocumentableLead {
+                member: member(foundation, household),
+                kind: LiberalActKind::LooseTalk,
+                evidence: [household * 10 + lead; 32],
+            },
+            organization_id: organization,
+            acquired_period: 0,
+        })
+        .collect();
+    record.file.sort_by_key(|row| row.lead);
+    let catalog = babylon_practice_contract::state_tree_catalog();
+    let tree = pd
+        .state_tree
+        .as_mut()
+        .expect("the national campaign plays the State's tree");
+    for slug in [
+        DETAIN_KNOWN_ORGANIZERS,
+        WATCH_THE_WORKPLACE,
+        FUSION_CENTER,
+        FEDERAL_CHARGES,
+    ] {
+        tree.holding = babylon_practice_contract::adopt(
+            &catalog,
+            &tree.holding,
+            &TreeNodeId::new(slug).expect("an authored slug"),
+            EventCost {
+                hours: 1_000,
+                money_micros: 1_000_000_000_000,
+            },
+        )
+        .expect("the node is next in line");
+    }
+    pd
+}
+
+/// The node identity of the authored `slug`.
+fn node_identity(slug: &str) -> [u8; 32] {
+    babylon_practice_contract::state_tree_catalog()
+        .get(&TreeNodeId::new(slug).expect("an authored slug"))
+        .expect("the node is in the catalog")
+        .identity()
+}
+
+/// The detention act `actor` filed under the node `slug` in `events`, its outcome and the kind
+/// of the decision it names.
+fn force_act<'events>(
+    events: &'events PeriodEvents,
+    actor: u64,
+    slug: &str,
+) -> (&'events CausalEvent, &'events CausalEvent, DecisionKind) {
+    let act = events
+        .events()
+        .iter()
+        .find(|event| {
+            event.kind == EventKind::Act
+                && event.actor == Some(EventActor::StateApparatus(actor))
+                && event.practice == Some(EventPractice::TreeNode(node_identity(slug)))
+        })
+        .expect("the force's detention act");
+    let outcome = events
+        .events()
+        .iter()
+        .find(|event| event.causes == [EventCause::Event(act.event_id())])
+        .expect("its outcome");
+    let [EventCause::Decision(digest)] = act.causes.as_slice() else {
+        panic!("one decision cause");
+    };
+    let kind = events
+        .decisions()
+        .iter()
+        .find(|decision| decision.digest == *digest)
+        .expect("the decision's body")
+        .kind;
+    (act, outcome, kind)
+}
+
+/// Each force's act of period 2, filed under the node that opened it with its outcome and its
+/// decision's kind, and the held row that keeps the outcome. `actors` are City PD's, the state
+/// force's and the federal force's.
+fn assert_each_force_filed_its_act(
+    events: &PeriodEvents,
+    record: &CityPdDetentionRecord,
+    actors: [u64; 3],
+) {
+    let [pd_actor, state_actor, federal_actor] = actors;
+    for (actor, slug, kind, prefix) in [
+        (
+            pd_actor,
+            DETAIN_KNOWN_ORGANIZERS,
+            DecisionKind::CityPdDecision,
+            "city-pd/detained/",
+        ),
+        (
+            state_actor,
+            FUSION_CENTER,
+            DecisionKind::ForceDecision,
+            "state-force/detained/",
+        ),
+        (
+            federal_actor,
+            FEDERAL_CHARGES,
+            DecisionKind::ForceDecision,
+            "federal-force/detained/",
+        ),
+    ] {
+        let (act, outcome, decided) = force_act(events, actor, slug);
+        assert_eq!(act.period, 2);
+        assert_eq!(decided, kind);
+        assert!(
+            outcome.writes[0].starts_with(prefix),
+            "{:?}",
+            outcome.writes
+        );
+        let row = record
+            .held
+            .iter()
+            .find(|row| row.outcome_event == Some(outcome.event_id()))
+            .expect("the held row keeps its own outcome");
+        assert_eq!(row.detention.from_period, 2);
+    }
+}
+
+#[test]
+fn three_forces_detain_in_one_close_file_their_events_and_the_register_reopens() {
+    let foundation = fixture::national_foundation("national-three-forces");
+    let forces = foundation.forces;
+    let state = forces
+        .state_police
+        .expect("the national campaign carries the state force");
+    let federal = forces
+        .federal
+        .expect("the national campaign carries the federal force");
+    let pd_actor = foundation.register.city_pd().expect("PD").config.actor_id;
+    let [best, second, third] =
+        [5, 3, 7].map(|household| member(&foundation, household).to_bytes());
+    let register = register_with(&foundation, three_force_city_pd(&foundation));
+    let catalog = foundation.catalog.clone();
+    let mut session = fixture::controlled_session(foundation, register, None)
+        .with_forces(forces)
+        .expect("the session carries the forces");
+
+    // Period 1: no member yields, so each force takes the next member at the same close.
+    advance(&mut session);
+    let record = session
+        .material()
+        .city_pd()
+        .and_then(|pd| pd.detention.clone())
+        .expect("the record");
+    let target = |pending: &PendingDetention| {
+        let CityPdDecision::Detain(intent) = &pending.decision.decision else {
+            panic!("a detention decision");
+        };
+        (pending.decision.actor_id, intent.target_member_id)
+    };
+    assert_eq!(record.pending.as_ref().map(target), Some((pd_actor, third)));
+    assert_eq!(
+        record
+            .forces
+            .iter()
+            .map(|row| (row.force, row.pending.as_ref().map(target)))
+            .collect::<Vec<_>>(),
+        vec![
+            (ForceKind::StatePolice, Some((state.actor_id, second))),
+            (ForceKind::Federal, Some((federal.actor_id, best))),
+        ]
+    );
+
+    // Period 2: the three detentions begin, each an act by its own force.
+    let events = advance(&mut session);
+    let record = session
+        .material()
+        .city_pd()
+        .and_then(|pd| pd.detention.clone())
+        .expect("the record");
+    let mut held: Vec<_> = record
+        .held
+        .iter()
+        .map(|row| (row.detention.participant_id, row.detention.force_kind()))
+        .collect();
+    held.sort_unstable();
+    let mut expected = vec![
+        (best, ForceKind::Federal),
+        (second, ForceKind::StatePolice),
+        (third, ForceKind::CityPd),
+    ];
+    expected.sort_unstable();
+    assert_eq!(held, expected);
+    assert_each_force_filed_its_act(
+        &events,
+        &record,
+        [pd_actor, state.actor_id, federal.actor_id],
+    );
+
+    // The stored game with state and federal detentions in force reopens to the same value.
+    let register = session.material();
+    let reopened = MaterialWorldRegister::decode_external_with_resolver(
+        &catalog,
+        register.canonical_bytes().to_vec(),
+        session.graph_session().stable_resolver(),
+    )
+    .expect("the register reads back");
+    assert_eq!(&reopened, register);
+
+    // The organization's next meeting runs with a federal detainee on its agenda.
+    advance(&mut session);
+}
+
+#[test]
+fn an_opening_register_with_state_and_federal_detentions_in_force_is_stored() {
+    let foundation = fixture::national_foundation("national-three-forces-opening");
+    let organization = foundation
+        .register
+        .organizer_config()
+        .expect("organizer")
+        .controlled_actor_id;
+    let mut pd = three_force_city_pd(&foundation);
+    let held = |household: u8, force: Option<ForceKind>, drawn: u64| HeldDetention {
+        detention: Detention {
+            participant_id: member(&foundation, household).to_bytes(),
+            organization_id: organization,
+            from_period: 0,
+            periods: babylon_practice_contract::exact_length(
+                force.map_or(
+                    DETENTION_LONGEST_PERIODS,
+                    ForceKind::longest_detention_periods,
+                ),
+                drawn,
+            )
+            .expect("an accepted draw"),
+            supported_at: None,
+            force,
+        },
+        drawn,
+        outcome_event: None,
+    };
+    let mut rows = vec![
+        held(5, Some(ForceKind::Federal), 10),
+        held(3, Some(ForceKind::StatePolice), 1),
+    ];
+    rows.sort_by_key(|row| row.detention.participant_id);
+    pd.detention.as_mut().expect("record").held = rows.clone();
+    let register = register_with(&foundation, pd);
+    let reopened = MaterialWorldRegister::decode_external_with_resolver(
+        &foundation.catalog,
+        register.canonical_bytes().to_vec(),
+        foundation.graph.stable_resolver(),
+    )
+    .expect("the register with the forces' detentions reads back");
+    assert_eq!(reopened, register);
+    assert_eq!(
+        reopened
+            .city_pd()
+            .and_then(|pd| pd.detention.as_ref())
+            .expect("record")
+            .held,
+        rows
+    );
+    OpeningRegister::from_opening(&register)
+        .expect("the state store accepts City PD's frame with the forces' detentions");
 }

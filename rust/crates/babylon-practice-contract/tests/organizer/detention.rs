@@ -4,7 +4,7 @@
 
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    ColdContacts, Detention, DetentionAnswer, OrganizationDetentions, OrganizerChoice,
+    ColdContacts, Detention, DetentionAnswer, ForceKind, OrganizationDetentions, OrganizerChoice,
     OrganizerColdContactsNotice, OrganizerCommitment, OrganizerConfig,
     OrganizerDetentionAnswerBasis, OrganizerDetentionNotice, OrganizerError,
     OrganizerMaterialSupport, OrganizerMeetingOrder, OrganizerPeriodJournal, OrganizerRefusal,
@@ -28,6 +28,7 @@ fn held(periods: u64) -> Detention {
         from_period: 2,
         periods,
         supported_at: None,
+        force: None,
     }
 }
 
@@ -158,6 +159,42 @@ fn a_detention_no_order_names_or_no_money_covers_is_absorbed_and_still_holds() {
             "the member is still held, so the assignment lapses again"
         );
     }
+}
+
+#[test]
+fn a_federal_detention_comes_to_the_meeting_with_no_support_and_is_absorbed() {
+    let config = organization::config();
+    let federal = Detention {
+        force: Some(ForceKind::Federal),
+        ..held(4)
+    };
+    let (state, mut journal, _) = detained(&config, federal);
+    let book = state.organization.as_ref().expect("the book");
+    assert_eq!(
+        book.detentions[0].support_micros, 0,
+        "no support is priced for a federal detention"
+    );
+    let order = support_order(&config, &state);
+    let third = organization::period_with(
+        &config,
+        &state,
+        &mut journal,
+        Some(&order),
+        &organization::resources(&config, 3),
+        &[organization::facts(202, 0, 0)],
+        &detentions(&[federal], SUPPORT),
+    );
+    let receipt = third.journal.meeting.as_ref().expect("the period met");
+    assert_eq!(receipt.detentions[0].answer, DetentionAnswer::Absorb);
+    assert_eq!(
+        receipt.detentions[0].basis,
+        OrganizerDetentionAnswerBasis::NoSupport,
+        "an order naming the member cannot buy a federal release"
+    );
+    assert!(
+        receipt.assigned_work.is_empty(),
+        "the member is still held, so the assignment lapses again"
+    );
 }
 
 #[test]

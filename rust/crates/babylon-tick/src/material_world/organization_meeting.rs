@@ -262,6 +262,7 @@ mod tests {
             from_period: 3,
             periods: 2,
             supported_at: None,
+            force: None,
         }
     }
 

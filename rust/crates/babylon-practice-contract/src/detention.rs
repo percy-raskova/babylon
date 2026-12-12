@@ -35,6 +35,16 @@
 //! hours through the participant's household for a visit or other practice,
 //! though a participant freed sooner does assigned work again.
 //!
+//! Once the State holds the fusion center and federal charges, the state force
+//! and the federal force weigh members too (ADR347 C.4). The forces weigh in
+//! [`DETENTION_WEIGHING_ORDER`], highest tier first, and each takes the first
+//! member of the ranking no force before it took at that close
+//! ([`decide_force_detentions`]). City PD and the state force watch while their
+//! own candidate yields; the federal force watches while any member does
+//! ([`ForceKind::watches_the_organization`]). Each force draws its lengths from
+//! its own stream, one to its longest detention with exact odds
+//! ([`draw_force_detention_length`]); a federal detention allows no support.
+//!
 //! Everything here is a pure value: no graph mutation and no I/O. Lapsing the
 //! participant's commitments and withholding the household's hours belong to
 //! the organizer's period, which reads [`Detention::holds`] and
@@ -50,7 +60,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     ActEvents, CausalEvent, CityPdCase, CityPdCaseStatus, DrawOdds, DrawOutcomeOdds, EventActor,
-    EventCause, EventCost, EventDraw, EventError, EventId, EventKind, EventPractice, GridCell,
+    EventCause, EventCost, EventDraw, EventError, EventId, EventKind, EventPractice, ForceKind,
+    GridCell, DETENTION_WEIGHING_ORDER,
 };
 
 /// Domain of the content digest that names a detention decision.
@@ -100,6 +111,8 @@ pub enum DetentionError {
     NotHeldAtMeeting,
     /// Support has a negative price.
     NegativeSupport,
+    /// The force that holds the participant allows no support (ADR347 C.7).
+    SupportRefused,
     /// The replay identity cannot key the draw.
     Replay(ReplayIdentityError),
 }
@@ -250,6 +263,7 @@ impl DetentionDecision {
 /// yielded at least one new record in the window it holds as
 /// [`DetentionHold::Watching`], whatever it could pay; it does not pass to
 /// the next participant in the ranking. With no new record it detains them.
+/// This is [`decide_force_detentions`] with City PD weighing alone.
 ///
 /// # Errors
 ///
@@ -261,29 +275,130 @@ pub fn decide_detention(
     price: EventCost,
 ) -> Result<DetentionDecision, DetentionError> {
     let ranking = rank_detention_targets(cases, file)?;
+    Ok(weigh(ForceKind::CityPd, ranking, available, price))
+}
+
+/// One force that weighs the organization's members at a close: what it has left of its
+/// paid time and what a detention costs it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ForceWeighing {
+    pub kind: ForceKind,
+    pub available: EventCost,
+    pub price: EventCost,
+}
+
+/// What one force decided at a close, with the ranking it weighed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForceDetentionDecision {
+    pub kind: ForceKind,
+    /// The decision. Its ranking is the participants no force before it took at the close.
+    pub decision: DetentionDecision,
+}
+
+impl ForceDetentionDecision {
+    /// The participant the force took at the close: the one it watches or detains, or None
+    /// when it holds for want of anyone or of paid time.
+    #[must_use]
+    pub fn taken(&self) -> Option<[u8; 32]> {
+        match &self.decision {
+            DetentionDecision::Detain { target, .. } => Some(target.participant_id),
+            DetentionDecision::Hold {
+                reason: DetentionHold::Watching,
+                ranking,
+            } => ranking.first().map(|row| row.participant_id),
+            DetentionDecision::Hold { .. } => None,
+        }
+    }
+}
+
+/// Whether watching still yields for `kind`: its candidate, the first of `ranking`, was named
+/// by a new record in the window, or, for a force that watches the organization, any
+/// participant of `ranking` was.
+#[must_use]
+pub fn force_yields(kind: ForceKind, ranking: &[RankedParticipant]) -> bool {
+    if kind.watches_the_organization() {
+        ranking.iter().any(|row| row.recent_records > 0)
+    } else {
+        ranking.first().is_some_and(|row| row.recent_records > 0)
+    }
+}
+
+/// One force's decision on `ranking`: hold for want of anyone, watch while watching yields,
+/// detain when it can pay, and otherwise hold for want of paid time.
+fn weigh(
+    kind: ForceKind,
+    ranking: Vec<RankedParticipant>,
+    available: EventCost,
+    price: EventCost,
+) -> DetentionDecision {
     let Some(&target) = ranking.first() else {
-        return Ok(DetentionDecision::Hold {
+        return DetentionDecision::Hold {
             reason: DetentionHold::NoOneDocumented,
             ranking,
-        });
+        };
     };
-    if target.recent_records > 0 {
-        return Ok(DetentionDecision::Hold {
+    if force_yields(kind, &ranking) {
+        return DetentionDecision::Hold {
             reason: DetentionHold::Watching,
             ranking,
-        });
+        };
     }
     if available.hours < price.hours || available.money_micros < price.money_micros {
-        return Ok(DetentionDecision::Hold {
+        return DetentionDecision::Hold {
             reason: DetentionHold::CannotPay,
             ranking,
-        });
+        };
     }
-    Ok(DetentionDecision::Detain { target, ranking })
+    DetentionDecision::Detain { target, ranking }
+}
+
+/// Decide, for each force that weighs at a close, whether it watches, detains or holds, and
+/// whom (ADR347 C.4).
+///
+/// The forces weigh in [`DETENTION_WEIGHING_ORDER`]; a kind `forces` does not name does not
+/// weigh, and only its first row weighs for a kind it names twice. All read one ranking, the
+/// one [`rank_detention_targets`] makes from the pooled file. Each force's own ranking is that
+/// ranking less the participants a force before it took, and its candidate is the first of
+/// it. A force takes its candidate when it watches or detains, and takes no one when it holds
+/// for want of anyone or of paid time, so the next force may weigh the same candidate.
+///
+/// With City PD weighing alone, its decision is [`decide_detention`]'s.
+///
+/// # Errors
+///
+/// Returns the [`DetentionError`] of [`rank_detention_targets`].
+pub fn decide_force_detentions(
+    cases: &[CityPdCase],
+    file: &[DocumentedParticipant],
+    forces: &[ForceWeighing],
+) -> Result<Vec<ForceDetentionDecision>, DetentionError> {
+    let ranking = rank_detention_targets(cases, file)?;
+    let mut taken = BTreeSet::new();
+    let mut decisions = Vec::new();
+    for kind in DETENTION_WEIGHING_ORDER {
+        let Some(force) = forces.iter().find(|force| force.kind == kind) else {
+            continue;
+        };
+        let free = ranking
+            .iter()
+            .filter(|row| !taken.contains(&row.participant_id))
+            .copied()
+            .collect();
+        let decided = ForceDetentionDecision {
+            kind,
+            decision: weigh(kind, free, force.available, force.price),
+        };
+        if let Some(participant) = decided.taken() {
+            taken.insert(participant);
+        }
+        decisions.push(decided);
+    }
+    Ok(decisions)
 }
 
 /// The digest of what City PD decided from: the ranking, what it had and the
-/// price, under [`DETENTION_DECISION_DOMAIN_BYTES`].
+/// price, under [`DETENTION_DECISION_DOMAIN_BYTES`]. This is
+/// [`force_detention_decision_digest`] of City PD.
 ///
 /// The bytes are, in order:
 ///
@@ -302,6 +417,19 @@ pub fn detention_decision_digest(
     available: EventCost,
     price: EventCost,
 ) -> [u8; 32] {
+    force_detention_decision_digest(ForceKind::CityPd, decision, available, price)
+}
+
+/// The digest of what `kind` decided from: the bytes of [`detention_decision_digest`], then,
+/// for a force above City PD, its [`ForceKind::digest_byte`]. City PD's digest keeps the bytes
+/// it had before the other forces, and two forces never share one (ADR347 E.1).
+#[must_use]
+pub fn force_detention_decision_digest(
+    kind: ForceKind,
+    decision: &DetentionDecision,
+    available: EventCost,
+    price: EventCost,
+) -> [u8; 32] {
     let mut bytes = Vec::from(DETENTION_DECISION_DOMAIN_BYTES);
     bytes.push(0);
     let ranking = decision.ranking();
@@ -316,23 +444,41 @@ pub fn detention_decision_digest(
         bytes.extend_from_slice(&cost.hours.to_be_bytes());
         bytes.extend_from_slice(&cost.money_micros.to_be_bytes());
     }
+    if let Some(byte) = kind.digest_byte() {
+        bytes.push(byte);
+    }
     content_digest::sha256_of(&bytes)
 }
 
 /// A detention's drawn length and the raw draw behind it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DetentionDraw {
-    /// One to [`DETENTION_LONGEST_PERIODS`] periods.
+    /// One to the force's longest detention, in periods.
     pub periods: u64,
     /// The accepted 64-bit draw, recorded on the outcome.
     pub drawn: u64,
 }
 
-/// Draw a detention's length, one to three periods with equal chance.
+/// The length `drawn` gives among `lengths` equally likely lengths, one to `lengths`
+/// periods, or None when the draw is refused.
 ///
-/// The stream is keyed by the session, seed, period and the 32-byte identity
-/// of the participant detained, so a replay draws the same length. The one value that would make
-/// the three lengths unequal, `u64::MAX`, is refused and drawn again.
+/// A draw is `drawn mod lengths + 1`. The values at or above 2^64 − (2^64 mod `lengths`)
+/// are refused, so the values accepted are a whole multiple of `lengths` and each length
+/// takes the same share of them (ADR347 C.6). For three lengths only `u64::MAX` is refused,
+/// which is City PD's draw as it was; for twelve, the four highest values are. No length
+/// is drawn among zero.
+#[must_use]
+pub fn exact_length(lengths: u64, drawn: u64) -> Option<u64> {
+    const VALUES: u128 = 1 << 64;
+    if lengths == 0 {
+        return None;
+    }
+    let accepted = VALUES - VALUES % u128::from(lengths);
+    (u128::from(drawn) < accepted).then(|| drawn % lengths + 1)
+}
+
+/// Draw a City PD detention's length, one to three periods with equal chance: the
+/// [`draw_force_detention_length`] of City PD.
 ///
 /// # Errors
 ///
@@ -344,41 +490,66 @@ pub fn draw_detention_length(
     period: u64,
     participant_id: [u8; 32],
 ) -> Result<DetentionDraw, DetentionError> {
-    let domain = RngDomain::try_from(DETENTION_LENGTH_DOMAIN).map_err(DetentionError::Replay)?;
+    draw_force_detention_length(ForceKind::CityPd, session, seed, period, participant_id)
+}
+
+/// Draw the length of a detention by `kind`, one to [`ForceKind::longest_detention_periods`]
+/// periods with equal chance.
+///
+/// The stream is the force's own [`ForceKind::length_domain`], keyed by the session, seed,
+/// period and the 32-byte identity of the participant detained, so a replay draws the same
+/// length and no two forces share a stream. A value [`exact_length`] refuses is drawn again.
+///
+/// # Errors
+///
+/// Returns [`DetentionError::Replay`] when the replay identity cannot key the
+/// stream.
+pub fn draw_force_detention_length(
+    kind: ForceKind,
+    session: &ReplaySessionId,
+    seed: ReplaySeed,
+    period: u64,
+    participant_id: [u8; 32],
+) -> Result<DetentionDraw, DetentionError> {
+    let domain = RngDomain::try_from(kind.length_domain()).map_err(DetentionError::Replay)?;
     let mut rng = KernelRng::for_carrier(session, seed, period, &domain, &participant_id)
         .map_err(DetentionError::Replay)?;
     loop {
         let drawn = rng.next_u64();
-        if drawn != u64::MAX {
-            return Ok(DetentionDraw {
-                periods: drawn % DETENTION_LONGEST_PERIODS + 1,
-                drawn,
-            });
+        if let Some(periods) = exact_length(kind.longest_detention_periods(), drawn) {
+            return Ok(DetentionDraw { periods, drawn });
         }
     }
 }
 
-/// The odds `draw` was taken from: each length from one to [`DETENTION_LONGEST_PERIODS`]
-/// periods at one chance in that many, and the length drawn.
-///
-/// The fraction is exact. The stream refuses `u64::MAX`, so the values it accepts are a whole
-/// multiple of the number of lengths and each length takes the same share of them.
+/// The odds a City PD `draw` was taken from: the [`force_detention_length_odds`] of City PD.
 #[must_use]
 pub fn detention_length_odds(draw: DetentionDraw) -> DrawOdds {
+    force_detention_length_odds(ForceKind::CityPd, draw)
+}
+
+/// The odds a draw of `kind` was taken from: each length from one to the force's longest
+/// detention at one chance in that many, and the length drawn.
+///
+/// The fraction is exact: [`exact_length`] accepts a whole multiple of the number of
+/// lengths, and each length takes the same share of them.
+#[must_use]
+pub fn force_detention_length_odds(kind: ForceKind, draw: DetentionDraw) -> DrawOdds {
+    let lengths = kind.longest_detention_periods();
     DrawOdds {
         slot: DETENTION_LENGTH_SLOT.to_owned(),
-        outcomes: (1..=DETENTION_LONGEST_PERIODS)
+        outcomes: (1..=lengths)
             .map(|outcome| DrawOutcomeOdds {
                 outcome,
                 numerator: 1,
-                denominator: DETENTION_LONGEST_PERIODS,
+                denominator: lengths,
             })
             .collect(),
         drawn: draw.periods,
     }
 }
 
-/// A participant held by City PD.
+/// A participant held by City PD, the state force or the federal force.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Detention {
@@ -390,18 +561,46 @@ pub struct Detention {
     pub periods: u64,
     /// The meeting period at which support was paid, if it was.
     pub supported_at: Option<u64>,
+    /// The force above City PD that holds the participant; absent for City PD, so City PD's
+    /// detentions keep their bytes (ADR347 E.1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub force: Option<ForceKind>,
 }
 
 impl Detention {
-    /// A detention of `target` from `from_period` for the drawn length.
+    /// A City PD detention of `target` from `from_period` for the drawn length.
     #[must_use]
     pub const fn new(target: &RankedParticipant, from_period: u64, draw: DetentionDraw) -> Self {
+        Self::by(ForceKind::CityPd, target, from_period, draw)
+    }
+
+    /// A detention of `target` by `kind` from `from_period` for the drawn length.
+    #[must_use]
+    pub const fn by(
+        kind: ForceKind,
+        target: &RankedParticipant,
+        from_period: u64,
+        draw: DetentionDraw,
+    ) -> Self {
         Self {
             participant_id: target.participant_id,
             organization_id: target.organization_id,
             from_period,
             periods: draw.periods,
             supported_at: None,
+            force: match kind {
+                ForceKind::CityPd => None,
+                kind => Some(kind),
+            },
+        }
+    }
+
+    /// The force that holds the participant.
+    #[must_use]
+    pub const fn force_kind(&self) -> ForceKind {
+        match self.force {
+            Some(kind) => kind,
+            None => ForceKind::CityPd,
         }
     }
 
@@ -482,16 +681,21 @@ impl DetentionAgendaItem {
     ///
     /// # Errors
     ///
-    /// Paying support is refused as [`DetentionError::AlreadySupported`] when
-    /// it was already paid, as [`DetentionError::NotHeldAtMeeting`] when the
-    /// participant is not held at the meeting, and as
-    /// [`DetentionError::NegativeSupport`] for a negative price.
+    /// Paying support is refused as [`DetentionError::SupportRefused`] when the
+    /// force that holds the participant allows none, as
+    /// [`DetentionError::AlreadySupported`] when it was already paid, as
+    /// [`DetentionError::NotHeldAtMeeting`] when the participant is not held at
+    /// the meeting, and as [`DetentionError::NegativeSupport`] for a negative
+    /// price.
     pub fn answer(
         &self,
         answer: DetentionAnswer,
     ) -> Result<(Detention, EventCost), DetentionError> {
         if answer == DetentionAnswer::Absorb {
             return Ok((self.detention, EventCost::default()));
+        }
+        if !self.detention.force_kind().allows_support() {
+            return Err(DetentionError::SupportRefused);
         }
         if self.detention.supported_at.is_some() {
             return Err(DetentionError::AlreadySupported);
@@ -514,20 +718,22 @@ impl DetentionAgendaItem {
     }
 }
 
-/// What City PD had available and what the detention cost it.
+/// What the force had available and what the detention cost it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DetentionPayment {
     pub available: EventCost,
     pub price: EventCost,
 }
 
-/// City PD's detention act and its outcome, or None when it holds.
+/// A force's detention act and its outcome, or None when it holds.
 ///
-/// The act's actor is City PD's State apparatus `pd_actor_id`; it files in the
-/// tree node `node` that opened it, spends `price`, and its one cause is the
-/// [`detention_decision_digest`]. The outcome writes whom it detained and for
-/// how long, naming the participant by their identity in lowercase hex, and
-/// records the length draw.
+/// The force is the one `detention` names. The act's actor is that force's
+/// State apparatus `pd_actor_id`; it files in the tree node `node` that opened
+/// it, spends `price`, and its one cause is the force's
+/// [`force_detention_decision_digest`]. The outcome writes whom it detained
+/// and for how long under the force's [`ForceKind::write_prefix`], naming the
+/// participant by their identity in lowercase hex, and records the length
+/// draw. City PD's acts keep the bytes they had before the other forces.
 ///
 /// # Errors
 ///
@@ -560,8 +766,11 @@ pub fn detention_events(
         practice: Some(EventPractice::TreeNode(node)),
         target: None,
         site: None,
-        causes: vec![EventCause::Decision(detention_decision_digest(
-            decision, available, price,
+        causes: vec![EventCause::Decision(force_detention_decision_digest(
+            detention.force_kind(),
+            decision,
+            available,
+            price,
         ))],
         draws: vec![],
         writes: vec![],
@@ -582,7 +791,8 @@ pub fn detention_events(
             value: draw.drawn,
         }],
         writes: vec![format!(
-            "city-pd/detained/{}/{}-periods",
+            "{}/detained/{}/{}-periods",
+            detention.force_kind().write_prefix(),
             participant_hex(&detention.participant_id),
             detention.periods
         )],

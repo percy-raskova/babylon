@@ -10,6 +10,12 @@
 //! decided it, then the odds of the length its resolution drew and the length
 //! drawn (ADR340 D4), for god mode to show.
 //!
+//! Once the state force and the federal force weigh members (ADR347 C.4), each
+//! detention they decided is filed after City PD's, in force order, with the
+//! force as the act's actor, the node that opened its act as its practice and
+//! a `force_decision` body: City PD's body with the force (C.8). Each
+//! detention that began keeps the identity of its own outcome.
+//!
 //! A case City PD opens from a stoppage is filed in the period it opens, after
 //! the detention and before the adoption: its act and its outcome. The act's
 //! causes are the organization's act that put the call, an earlier event when
@@ -24,11 +30,12 @@
 use babylon_practice_contract::{
     CausalEvent, CityPdCaseSource, CityPdDecision, DecisionKind, DetentionAnswer,
     DetentionDecisionBody, DetentionDraw, DetentionPayment, EarlierEvent, EventCost, EventDecision,
-    EventError, EventId, ForceKind, HeldDetention, OrganizerConfig, OrganizerError,
-    OrganizerMeetingReceipt, OrganizerPeriodJournal, PeriodEventsError, StateAdoptionDecision,
-    StateForces, StateTreeDecisionBasis, TreeNodeId, DETAIN_KNOWN_ORGANIZERS,
+    EventError, EventId, ForceDecisionBody, ForceKind, HeldDetention, OrganizerConfig,
+    OrganizerError, OrganizerMeetingReceipt, OrganizerPeriodJournal, PendingDetention,
+    PeriodEventsError, StateAdoptionDecision, StateForces, StateTreeDecisionBasis, TreeNodeId,
 };
 
+use crate::material_world::city_pd_detention;
 use crate::material_world::state_tree_turn;
 use crate::material_world::{CityPdRegister, MaterialWorldRegister};
 
@@ -185,8 +192,8 @@ fn first_ordinal(
         .ok_or(EventError::Arithmetic)
 }
 
-/// The identity of the outcome event that the record of `period` files for
-/// the detention that began in it, or None when none began.
+/// The member and the identity of the outcome event that the record of `period` files for
+/// each detention that began in it, in the order they are filed.
 ///
 /// `before` is City PD's register as the period opened and `after` its
 /// register once the period's visit and detention resolved; `journal` holds
@@ -196,31 +203,26 @@ fn first_ordinal(
 /// # Errors
 ///
 /// As [`city_pd_period_events`].
-pub(crate) fn detention_outcome_event(
+pub(crate) fn detention_outcome_events(
     before: &CityPdRegister,
     after: &CityPdRegister,
     journal: Option<&OrganizerPeriodJournal>,
     config: Option<&OrganizerConfig>,
     period: u64,
-) -> Result<Option<EventId>, PeriodEventsError> {
+) -> Result<Vec<([u8; 32], EventId)>, PeriodEventsError> {
     let ordinal = first_ordinal(journal, config, period)?;
     let mut filed = CityPdPeriodEvents::default();
     visit_events(before, after, period, ordinal, &mut filed)?;
-    let visits = filed.events.len();
-    detention_events(before, after, period, ordinal, &mut filed)?;
-    Ok(filed
-        .events
-        .get(visits..)
-        .and_then(<[CausalEvent]>::last)
-        .map(CausalEvent::event_id))
+    detention_events(before, after, period, ordinal, &mut filed)
 }
 
 /// City PD's events of the period `next` closed, with ordinals from `ordinal`.
 ///
-/// In order: the visit decided the period before, as its act and outcome; the
-/// detention decided the period before, as its act and the outcome that
-/// records the drawn length; then the tree node the State adopted at this
-/// close. `opening` is the register the period opened from.
+/// In order: the visit decided the period before, as its act and outcome; each
+/// detention a force decided the period before, City PD's first, as its act and
+/// the outcome that records the drawn length; the cases opened from a stoppage;
+/// then the tree node the State adopted at this close. `opening` is the
+/// register the period opened from.
 ///
 /// # Errors
 ///
@@ -239,17 +241,22 @@ pub fn city_pd_period_events(
     let period = next.completed_tick();
     let mut filed = CityPdPeriodEvents::default();
     visit_events(before, after, period, ordinal, &mut filed)?;
-    let visits = filed.events.len();
-    detention_events(before, after, period, ordinal, &mut filed)?;
-    // The detention City PD holds names the outcome filed here, for the support act to cite.
-    let began = filed.events.get(visits..).and_then(<[CausalEvent]>::last);
-    let kept = after
+    let mut began = detention_events(before, after, period, ordinal, &mut filed)?;
+    // Each detention the record holds names the outcome filed here, for the support act to cite.
+    let mut kept: Vec<_> = after
         .detention
         .iter()
         .flat_map(|record| &record.held)
-        .find(|row| row.detention.from_period == period)
-        .and_then(|row| row.outcome_event);
-    if began.map(CausalEvent::event_id) != kept {
+        .filter(|row| row.detention.from_period == period)
+        .map(|row| (row.detention.participant_id, row.outcome_event))
+        .collect();
+    began.sort_unstable();
+    kept.sort_unstable();
+    if began
+        .into_iter()
+        .map(|(member, outcome)| (member, Some(outcome)))
+        .ne(kept)
+    {
         return Err(EventError::InputMismatch.into());
     }
     stoppage_case_events(before, after, next.organizer_journal(), ordinal, &mut filed)?;
@@ -342,21 +349,37 @@ fn visit_events(
     Ok(())
 }
 
-/// The detention City PD decided the period before, which began in `period`.
+/// The detentions the forces decided the period before, which began in `period`: City PD's,
+/// then each force's above it in force order. Returns the member and the outcome event of each.
 fn detention_events(
     before: &CityPdRegister,
     after: &CityPdRegister,
     period: u64,
     ordinal: u32,
     filed: &mut CityPdPeriodEvents,
-) -> Result<(), PeriodEventsError> {
-    let Some(pending) = before
-        .detention
-        .as_ref()
-        .and_then(|record| record.pending.as_ref())
-    else {
-        return Ok(());
+) -> Result<Vec<([u8; 32], EventId)>, PeriodEventsError> {
+    let Some(record) = &before.detention else {
+        return Ok(Vec::new());
     };
+    let mut began = Vec::new();
+    for (kind, pending) in city_pd_detention::pending_detentions(record) {
+        began.push(force_detention_events(
+            kind, pending, after, period, ordinal, filed,
+        )?);
+    }
+    Ok(began)
+}
+
+/// The act and outcome of the detention `kind` decided as `pending`, which began in `period`,
+/// with the body of its decision.
+fn force_detention_events(
+    kind: ForceKind,
+    pending: &PendingDetention,
+    after: &CityPdRegister,
+    period: u64,
+    ordinal: u32,
+    filed: &mut CityPdPeriodEvents,
+) -> Result<([u8; 32], EventId), PeriodEventsError> {
     let CityPdDecision::Detain(intent) = &pending.decision.decision else {
         return Err(EventError::InputMismatch.into());
     };
@@ -367,13 +390,14 @@ fn detention_events(
             record.held.iter().find(|row| {
                 row.detention.participant_id == intent.target_member_id
                     && row.detention.from_period == period
+                    && row.detention.force_kind() == kind
             })
         })
         .ok_or(EventError::InputMismatch)?;
     let decision = pending
         .detention_decision()
         .map_err(|_| EventError::InputMismatch)?;
-    let node = TreeNodeId::new(DETAIN_KNOWN_ORGANIZERS).map_err(|_| EventError::InputMismatch)?;
+    let node = TreeNodeId::new(kind.detention_node()).map_err(|_| EventError::InputMismatch)?;
     let node = babylon_practice_contract::state_tree_catalog()
         .get(&node)
         .ok_or(EventError::InputMismatch)?
@@ -389,7 +413,7 @@ fn detention_events(
         &decision,
         &drawn,
         length,
-        before.config.actor_id,
+        pending.decision.actor_id,
         node,
         DetentionPayment {
             available: pending.available,
@@ -401,18 +425,30 @@ fn detention_events(
         next_ordinal(ordinal, &filed.events)?,
     )?
     .ok_or(EventError::InputMismatch)?;
-    // The body is the decision City PD made, then the odds its resolution drew the length from.
-    filed.decisions.push(EventDecision::from_body(
-        intent.ranking_digest,
-        DecisionKind::CityPdDecision,
-        &DetentionDecisionBody::new(
-            pending,
-            vec![babylon_practice_contract::detention_length_odds(length)],
-        ),
-    )?);
+    // The body is the decision the force made, then the odds its resolution drew the length from.
+    let odds = vec![babylon_practice_contract::force_detention_length_odds(
+        kind, length,
+    )];
+    filed.decisions.push(match kind {
+        ForceKind::CityPd => EventDecision::from_body(
+            intent.ranking_digest,
+            DecisionKind::CityPdDecision,
+            &DetentionDecisionBody::new(pending, odds),
+        )?,
+        kind => EventDecision::from_body(
+            intent.ranking_digest,
+            DecisionKind::ForceDecision,
+            &ForceDecisionBody::new(kind, pending, odds),
+        )?,
+    });
+    let outcome = act
+        .outcome
+        .as_ref()
+        .map(CausalEvent::event_id)
+        .ok_or(EventError::InputMismatch)?;
     filed.events.push(act.act);
     filed.events.extend(act.outcome);
-    Ok(())
+    Ok((held.detention.participant_id, outcome))
 }
 
 /// The tree node the State adopted at the close of `period`, if it adopted one. The act's

@@ -15,10 +15,12 @@ use std::collections::BTreeMap;
 use std::fmt::{Display, Formatter, Result as FormatResult};
 
 use babylon_kernel::economic_identity::QcewOwnership;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{CityPdConfig, DetentionTerms, EventCost, CITY_PD_MAX_COST};
+use crate::{DETAIN_KNOWN_ORGANIZERS, DETAIN_KNOWN_ORGANIZER_TAG};
 use crate::{DETENTION_LENGTH_DOMAIN, DETENTION_LONGEST_PERIODS};
+use crate::{FEDERAL_CHARGES, FEDERAL_CHARGES_TAG, FUSION_CENTER, FUSION_CENTER_TAG};
 
 /// Domain of the state force's detention-length draws (ADR347 C.6).
 pub const STATE_FORCE_DETENTION_LENGTH_DOMAIN: &str = "state-force/detention-length";
@@ -33,8 +35,22 @@ pub const FEDERAL_FORCE_DETENTION_LENGTH_DOMAIN: &str = "federal-force/detention
 /// not ruled; no rule reads it before the detention step (ADR347 F, step 4).
 pub const FEDERAL_DETENTION_LONGEST_PERIODS: u64 = 12;
 
+/// The order in which the forces weigh the organization's members at a close: the
+/// highest tier first (ADR347 C.4). Each force takes the first documented member no
+/// force before it took at that close, so the federal force takes the best-documented
+/// member, the state force the next and City PD the one after.
+///
+/// This is the design's recommended answer to its question Q4, which the Director has
+/// not ruled. Under the alternative, every force weighs the same member, and only this
+/// order and [`crate::decide_force_detentions`]'s taking would change.
+pub const DETENTION_WEIGHING_ORDER: [ForceKind; 3] = [
+    ForceKind::Federal,
+    ForceKind::StatePolice,
+    ForceKind::CityPd,
+];
+
 /// Which force: the State's three tiers, from the city up.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ForceKind {
     /// Detroit's police department, acting for Wayne County.
@@ -86,6 +102,62 @@ impl ForceKind {
         match self {
             Self::CityPd | Self::StatePolice => true,
             Self::Federal => false,
+        }
+    }
+
+    /// Whether the force watches its candidate while any member of the organization still
+    /// yields records, rather than only while the candidate does (ADR347 C.5).
+    ///
+    /// The federal force does: this is its lean toward watching, the design's
+    /// recommended answer to its question Q1, which the Director has not ruled. It reads
+    /// the same window as City PD's rule and adds no number.
+    #[must_use]
+    pub const fn watches_the_organization(self) -> bool {
+        match self {
+            Self::CityPd | Self::StatePolice => false,
+            Self::Federal => true,
+        }
+    }
+
+    /// The byte a force above City PD adds to the digest of a decision it pays for or
+    /// makes: 2 for the state force and 3 for the federal force. City PD adds none, so
+    /// its digests keep the bytes they had before the other forces (ADR347 E.1).
+    #[must_use]
+    pub const fn digest_byte(self) -> Option<u8> {
+        match self {
+            Self::CityPd => None,
+            Self::StatePolice => Some(2),
+            Self::Federal => Some(3),
+        }
+    }
+
+    /// The State tree node whose tag opens the force's detention act (ADR347 C.1).
+    #[must_use]
+    pub const fn detention_node(self) -> &'static str {
+        match self {
+            Self::CityPd => DETAIN_KNOWN_ORGANIZERS,
+            Self::StatePolice => FUSION_CENTER,
+            Self::Federal => FEDERAL_CHARGES,
+        }
+    }
+
+    /// The tag that opens the force's detention act.
+    #[must_use]
+    pub const fn detention_tag(self) -> &'static str {
+        match self {
+            Self::CityPd => DETAIN_KNOWN_ORGANIZER_TAG,
+            Self::StatePolice => FUSION_CENTER_TAG,
+            Self::Federal => FEDERAL_CHARGES_TAG,
+        }
+    }
+
+    /// The first segment of the writes the force's detention outcomes record.
+    #[must_use]
+    pub const fn write_prefix(self) -> &'static str {
+        match self {
+            Self::CityPd => "city-pd",
+            Self::StatePolice => "state-force",
+            Self::Federal => "federal-force",
         }
     }
 }

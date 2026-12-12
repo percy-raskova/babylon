@@ -154,7 +154,8 @@ fn name_public_contacts(
 /// detentions as the answers left them.
 ///
 /// A detention the accepted order names is paid support while the organization's money lasts,
-/// in member order; every other one is absorbed. A shortage of money never refuses the period.
+/// in member order, where the force that holds the member allows support; every other one is
+/// absorbed. A shortage of money never refuses the period.
 fn answer_detentions(
     due: &[DetentionAgendaItem],
     ordered: &BTreeSet<OrganizationMemberId>,
@@ -172,6 +173,11 @@ fn answer_detentions(
             (
                 DetentionAnswer::Absorb,
                 OrganizerDetentionAnswerBasis::NotOrdered,
+            )
+        } else if !held.force_kind().allows_support() {
+            (
+                DetentionAnswer::Absorb,
+                OrganizerDetentionAnswerBasis::NoSupport,
             )
         } else if !holds {
             (
@@ -800,13 +806,18 @@ pub fn resolve_organization_period(
             next_detentions.push(DetentionAgendaItem {
                 detention: *row,
                 meeting_period: period.checked_add(1).ok_or(OrganizerError::Arithmetic)?,
-                // Support buys back the hours the member can give in one period.
-                support_micros: detentions
-                    .support_hourly_micros
-                    .checked_mul(i128::from(
-                        member.map_or(0, |member| member.available_hours),
-                    ))
-                    .ok_or(OrganizerError::Arithmetic)?,
+                // Support buys back the hours the member can give in one period, where the
+                // force allows it; a federal detention allows none (ADR347 C.7).
+                support_micros: if row.force_kind().allows_support() {
+                    detentions
+                        .support_hourly_micros
+                        .checked_mul(i128::from(
+                            member.map_or(0, |member| member.available_hours),
+                        ))
+                        .ok_or(OrganizerError::Arithmetic)?
+                } else {
+                    0
+                },
             });
             if let Some(member) = member {
                 cold.insert(

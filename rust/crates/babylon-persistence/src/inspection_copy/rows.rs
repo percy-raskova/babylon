@@ -54,6 +54,7 @@ const PERIODS: &[&str] = &[
     "babylon_state.event_parent_chunk_v1",
     "babylon_state.event_field_chunk_v1",
     "babylon_state.material_tick_v3",
+    "babylon_state.history_checkpoint_v1",
     "babylon_state.archive_dirty_receipt_v1",
     "babylon_state.tick_commit",
 ];

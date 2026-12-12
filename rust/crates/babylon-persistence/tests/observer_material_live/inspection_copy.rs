@@ -27,6 +27,8 @@ fn predecessor_inspection_copies_only_the_named_campaign_without_adopting_its_da
     };
     let mut run =
         DurableMaterialRuntime::create(&from.writer, campaign, input()).expect("fund the source");
+    // Every predecessor layout predates history checkpoints, so its saves have none.
+    run.stop_storing_history_checkpoints();
     super::advance_material_period(&mut run);
     super::advance_material_period(&mut run);
     let site = run
@@ -42,6 +44,7 @@ fn predecessor_inspection_copies_only_the_named_campaign_without_adopting_its_da
     let mut source = from.writer.connect(NoTls).expect("disposable source");
     let raw = markers(&mut source, campaign);
     assert_eq!(raw.len(), 2);
+    check_predecessor_history_checkpoint(&from, &mut source, campaign, &raw);
     check_predecessor_membership_money(&from, &mut source, campaign, &raw);
     check_predecessor_event_store_tables(&from, &mut source, campaign, &raw);
     check_predecessor_wear_receipt_bound(&from, &mut source, campaign, &raw);
@@ -86,9 +89,40 @@ fn predecessor_inspection_copies_only_the_named_campaign_without_adopting_its_da
     );
 }
 
+/// The layout before observer history checkpoints lacks their table and its observer view. It is
+/// the last predecessor, so the source reaches it first.
+fn check_predecessor_history_checkpoint(
+    source_db: &DisposableTarget,
+    source: &mut Client,
+    campaign: CampaignId,
+    expected: &[Vec<u8>],
+) {
+    let marker = "16d8d8ba760695a9dccc557a3d0daaffcbe0c178cce4498abbfed8fd68b94647";
+    source
+        .batch_execute(
+            "DROP VIEW public.v_observer_history_checkpoint_v1;
+            DROP TABLE babylon_state.history_checkpoint_v1",
+        )
+        .expect("restore the layout before history checkpoints in the private source");
+    source
+        .execute(
+            "UPDATE babylon_meta.current_schema SET schema_sha256=decode($1,'hex')",
+            &[&marker],
+        )
+        .expect("restore the marker before history checkpoints");
+    let target = DisposableTarget::create();
+    let report = inspection_copy::copy_campaign(&source_db.writer, &target.writer, campaign)
+        .expect("copy original committed rows from the layout before history checkpoints");
+    assert_eq!(report.source_schema, marker);
+    assert_eq!(report.committed_periods, 2);
+    let mut copied = target.writer.connect(NoTls).expect("copied campaign");
+    assert_eq!(markers(&mut copied, campaign), expected);
+    assert_eq!(markers(source, campaign), expected);
+}
+
 /// The layout before membership money lacks the money table and its observer view, and bounds a
-/// stored checkpoint section at 64 MiB; the copied rows are valid under both bounds. It is the
-/// last predecessor, so the source reaches it first.
+/// stored checkpoint section at 64 MiB; the copied rows are valid under both bounds. The source
+/// reaches it from the layout before history checkpoints, which the step above restored.
 fn check_predecessor_membership_money(
     source_db: &DisposableTarget,
     source: &mut Client,

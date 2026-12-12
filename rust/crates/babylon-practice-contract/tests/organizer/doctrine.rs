@@ -6,11 +6,12 @@ use babylon_practice_contract::OrganizerInquiry;
 use babylon_practice_contract::{
     DoctrineAdoption, DoctrineBook, EventActor, EventCause, EventCost, OrganizerChoice,
     OrganizerConfig, OrganizerDoctrineNotice, OrganizerDoctrineTerms, OrganizerError,
-    OrganizerOutcome, OrganizerPeriodJournal, OrganizerRefusal, OrganizerState,
-    OrganizerStrikeTerms, OrganizerTimeUse, PracticeId, PracticeTargetTag, ResolvedOrganizerPeriod,
-    TreeKind, TreeNodeId, BINDING_MEETINGS, CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM,
-    DOCTRINE_ADOPTION_CELL, FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS,
-    SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION, WORKPLACE_COMMITTEES,
+    OrganizerHearingMandate, OrganizerHearingOffer, OrganizerOutcome, OrganizerPeriodJournal,
+    OrganizerRefusal, OrganizerState, OrganizerStrikeTerms, OrganizerTimeUse, PracticeId,
+    PracticeTargetTag, ResolvedOrganizerPeriod, TreeKind, TreeNodeId, BINDING_MEETINGS,
+    CLOSED_CELLS, CRITICISM_AND_SELF_CRITICISM, DOCTRINE_ADOPTION_CELL,
+    FROM_THE_MASSES_TO_THE_MASSES, LABOUR_ARISTOCRACY_THESIS, SERVE_THE_PEOPLE,
+    SOCIAL_INVESTIGATION, WORKPLACE_COMMITTEES,
 };
 use serde_json::Value;
 
@@ -639,10 +640,8 @@ fn the_notice_refuses_a_declaration_as_admission_does() {
 fn hearing_and_doctrine() -> OrganizerConfig {
     const PROMISED: u64 = 2;
     let mut config = super::hearing::config(
-        babylon_practice_contract::OrganizerHearingMandate::SpeakOnly,
-        babylon_practice_contract::OrganizerHearingMandate::Settle(
-            babylon_practice_contract::OrganizerHearingOffer::JointMinutes,
-        ),
+        OrganizerHearingMandate::SpeakOnly,
+        OrganizerHearingMandate::Settle(OrganizerHearingOffer::JointMinutes),
     );
     config.doctrine = Some(OrganizerDoctrineTerms {});
     let body = config

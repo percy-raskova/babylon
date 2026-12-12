@@ -5,13 +5,14 @@
 use super::{agitation, aid, support};
 use babylon_practice_contract::{
     OrganizerChoice, OrganizerCollectionFact, OrganizerCollectionOutcome, OrganizerCommitment,
-    OrganizerConfig, OrganizerContribution, OrganizerDoctrineTerms, OrganizerHearingConfig,
-    OrganizerHearingDelegation, OrganizerHearingMandate, OrganizerHearingOffer,
-    OrganizerHouseholdBinding, OrganizerInquiry, OrganizerMaterialSupport, OrganizerParticipant,
-    OrganizerState, OrganizerStrikeTerms, OrganizerTimeBindingMode, TreeKind, TreeNodeId,
+    OrganizerConfig, OrganizerContribution, OrganizerDoctrineTerms, OrganizerError,
+    OrganizerHearingConfig, OrganizerHearingDelegation, OrganizerHearingMandate,
+    OrganizerHearingOffer, OrganizerHouseholdBinding, OrganizerInquiry, OrganizerMaterialSupport,
+    OrganizerParticipant, OrganizerState, OrganizerStrikeTerms, OrganizerTimeBindingMode, TreeKind,
+    TreeNodeId,
 };
 use std::collections::BTreeSet;
-use std::mem::discriminant;
+use std::mem;
 
 const BODY: u64 = 201;
 const CLAIMANT_CONTRIBUTOR: u64 = 206;
@@ -159,7 +160,7 @@ fn resolve(
     state: &OrganizerState,
     choice: OrganizerChoice,
     hours: u64,
-) -> Option<Result<OrganizerState, babylon_practice_contract::OrganizerError>> {
+) -> Option<Result<OrganizerState, OrganizerError>> {
     let command = support::command(config, state, choice);
     let preview = babylon_practice_contract::preview_organizer(config, state, &command)
         .expect("the choice previews");
@@ -234,7 +235,7 @@ fn every_admitted_choice_resolves_in_the_hearings_period_its_review_and_after() 
                                 refused.push((promise, hours, state.period + 1, choice, error));
                             }
                             Some(Ok(_)) => {
-                                resolved.insert(format!("{:?}", discriminant(&choice)));
+                                resolved.insert(format!("{:?}", mem::discriminant(&choice)));
                             }
                             None => {}
                         }

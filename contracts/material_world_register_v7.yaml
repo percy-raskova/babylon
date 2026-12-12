@@ -45,6 +45,54 @@ encoding:
       employment row of its group, the county's public account and budget exist, the roster, last facts and
       last session stand for the completed tick, and the account's household support lines are the lines the
       section announces.
+  pay_fight_section:
+    activation: >-
+      A register that binds the pay fight's section, in a world that weighs the pay fight between periods
+      (ADR323; PER-371), is register version 10. Its frame follows the company and county frames, each present exactly as in version 9, and
+      ends the register. A world that does not weigh the pay fight keeps its version 7, 8 or 9 bytes.
+    domain: "babylon.material-world-register.pf\0"
+    frame_domain: "babylon.material-world-register.pay-fight.v1\0"
+    field: >-
+      u64_big_endian_length_then_frame: frame_domain, u64_big_endian_length_then_canonical_pay_fight_book_bytes,
+      u8_zero_for_no_orders_or_one_then_u64_big_endian_order_period_and_the_rate, withheld, fund_payment and
+      wage_share orders, each a u64_big_endian_count_then_fixed_width_rows_in_key_order
+    admission: >-
+      The orders are the period after the completed tick's and are only the orders the weighings write: rates,
+      hours withheld, payments from a fund and shares of wages, each in key order and once.
+  class_hours_section:
+    activation: >-
+      A register that binds the class layer's ledger is register version 11; a campaign binds it at its
+      opening exactly where its graph carries the class hypergraph (ADR342; PER-412). Its frame follows the company, county and pay fight frames, each present exactly when its domain
+      leads the next frame, and ends the register. A world without the class layer keeps its version 7 to
+      10 bytes.
+    domain: "babylon.material-world-register.ch\0"
+    frame_domain: "babylon.material-world-register.class-hours.v1\0"
+    field: >-
+      u64_big_endian_length_then_frame: frame_domain; u64_big_endian_count_of_the_state's_stock_positions
+      then per position a u128_big_endian_recorded_micro_hours and a u8_unknown_opening_flag; u64 count then
+      per household its 32-byte principal and four i128_big_endian kind amounts; u64 count then per open
+      order a u8 kind tag (1 delivery, 2 local final demand, 3 service), the 32-byte order id, the 32-byte
+      principal and four i128 amounts; u64 count then per household its 32-byte principal, a u8 slice count
+      of at most 13 and per slice a u128 back_work and a u128 wages
+    positions: >-
+      The book carries no node keys. Its positions are the register's own state's stock positions in their
+      order; a reader rebuilds the keys from the state and refuses a count that differs.
+    stored_form:
+      purpose: >-
+        Persistence stores the ledger of the committed tail and the period before it only
+        (committed_material_tick_v4, class_hours_storage). Every other period keeps the register's stored
+        form.
+      reference_domain: "babylon.material-world-register.class-hours-reference.v1\0"
+      bytes: >-
+        The canonical bytes with the trailing class-hours frame, its u64 length prefix included, replaced by
+        u64_big_endian_length_then: reference_domain, u64_big_endian_framed_length, sha256_of_the_framed_bytes.
+        A register of version 7 to 10 is its own stored form.
+      digest: >-
+        A register read from its stored form carries the SHA-256 of its canonical bytes, which persistence
+        names beside the stored form and which the period's world hash binds. It is read and inspected,
+        and its evidence decodes, but it refuses preparing a next period, a transition or a new binding
+        (ClassHoursError::NotKept).
+      admission: A stored form of version 11 ends with the reference; canonical bytes of version 11 end with the frame.
   digest: sha256_exact_bytes
   maximum_complete_bytes: 1000000000
   measured_opening_state_bytes: 284889764

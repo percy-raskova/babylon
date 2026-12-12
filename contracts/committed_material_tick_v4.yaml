@@ -33,6 +33,38 @@ graph_storage:
     graph_node_currency_v1]
   class_reading: The class hypergraph is read from the keyframe; an older period is refused as not kept.
   inspection_copy: No predecessor period crosses; a predecessor period holds no keyframe.
+class_hours_storage:
+  principle: Store what reproducibility and save files need; recompute what is derivable from it.
+  scope: >-
+    A register of version 11 (material_world_register_v7, class_hours_section) ends with the class layer's
+    ledger, which grows with the households' wage windows: about 2.8 to 3.0 MB a period in the national class
+    game, about 0.9 MB after zstd. A world without the class layer stores exactly the rows and envelope it
+    stored before; none of this applies to it.
+  every_period: >-
+    The register package's state storage section 79 names the ledger frame, its u64 length prefix included,
+    by its raw length and SHA-256 with storage mode 6 (by reference) and an empty body; section 73 ends
+    before it. Envelope family 7 binds the register's stored form, which ends with the same length and
+    SHA-256 under babylon.material-world-register.class-hours-reference.v1. The register digest and the
+    world hash are those of the canonical bytes, unchanged.
+  keyframe:
+    relation: babylon_state.class_hours_keyframe_v1
+    codec: {1: zstd_level_3_single_frame}
+    decoded: exact_framed_class_hours_ledger_bytes_as_the_canonical_register_ends_with_them
+    decoded_maximum_bytes: 1000000000 # The register bound.
+    kept: The committed tail and the period before it; committing period T deletes keyframes before T-1.
+    delete_guard: Refuse deleting the keyframe of the committed tail or any later period.
+    mutation: Insert once before the marker; updates are refused.
+    rows: One per period whose register has the ledger; none for a world without the class layer.
+  authentication:
+    kept_period: >-
+      Decompress the keyframe; its length and SHA-256 equal the row's and section 79's. The package then
+      restores the canonical register, whose SHA-256 is the register digest the world hash binds.
+    older_period: >-
+      The package restores the stored form; the register carries the digest the package header names,
+      which the period's world hash and envelope bind. It is read and inspected but cannot be followed.
+  reader: The full observer reads every period from its stored form and is not granted the keyframe.
+  restart: Reopen requires the tail's keyframe; a tail without its ledger is refused as an invalid checkpoint.
+  inspection_copy: No predecessor period crosses, as for the graph keyframe.
 event_storage:
   physical_rows: Private campaign lookups, parent and closed typed field arrays, and one period manifest.
   logical_rows: Marker-bound tick_event_v2 and tick_event_field_v2 views preserve exact current columns.
@@ -64,7 +96,7 @@ envelope:
       name: complete_material_register
       count: 1
       key: empty
-      payload: captured_material_world_register_v7_v8_or_v9_bytes
+      payload: stored_form_of_the_captured_material_world_register_v7_to_v11 # Version 11 names its ledger by reference; see class_hours_storage.
     - {tag: 8, name: material_receipts, count: 1, key: empty,
        payload: captured_material_tick_receipts_v20_v21_or_v22_bytes}
   family_frame: u8_tag_then_u64_big_endian_count
@@ -754,6 +786,7 @@ persistence:
     Variable seller offers retain ordinal pricing tags, literal numeric bytes and typed Site/Good/Unit references;
     normalization reuses the existing lookup prefix, falling back to literal storage for absent identities.
     The normalized candidate is retained only when its compressed frame is smaller than the literal frame.
+    Section 79 names a version 11 register's class-hours ledger by reference (class_hours_storage).
   receipt_storage: All families from the captured receipt version, exact columns and checked redundant numeric factors.
   lookup_storage: One current period table shares the immutable opening seed and exact ordered recipe-or-literal
     state/receipt additions in the same transaction.
@@ -793,12 +826,12 @@ persistence:
     admission: Refuse absent or extra tags, wrong source, inline shape, length, hash, manifest or envelope.
   storage_admission: Refuse unsupported schemas, versions, prefixes, kinds, frames, lengths or trailing bytes.
   marker: babylon_state.tick_commit_with_envelope_layout_version_4
-  marker_order: Final durable statement, after full checkpoint, graph digests and keyframe, material rows and
-    Archive outbox.
+  marker_order: Final durable statement, after full checkpoint, graph digests and keyframe, material rows, the
+    class-hours keyframe where the register has the ledger, and Archive outbox.
   marker_completeness: A deferred constraint trigger requires nine digest rows and a keyframe for the new marker.
   success: Acknowledgement only after COMMIT or exact reconciliation of the same committed candidate.
-  restart: Verify contiguous V4 markers, full eight-family envelope, the tail keyframe, captured foundation and
-    combined world hash.
+  restart: Verify contiguous V4 markers, full eight-family envelope, the tail keyframe, the tail's class-hours
+    keyframe where its register has the ledger, captured foundation and combined world hash.
   incompatible_campaign: Refuse reopening without changing stored data; no implicit material or content upgrade.
   material_campaign: Cannot receive a graph-only V2 marker.
 related_contracts:

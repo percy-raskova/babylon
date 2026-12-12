@@ -406,8 +406,9 @@ fn the_class_game_founds() {
          graph foundation {} bytes; complete foundation {complete} bytes",
         graph.canonical_bytes().len()
     );
-    // The layer more than doubles the graph; both still fit their 128 MiB bounds.
-    assert!(game < 67_108_864 && classes > 67_108_864);
+    // The game carries the class layer (the Director's card of 2026-12-12), which more than doubles its
+    // graph; it still fits its 128 MiB bounds.
+    assert!(game == classes && classes > 67_108_864);
     assert!(classes <= limit);
     assert!(graph.canonical_bytes().len() <= 134_217_728);
     let state =

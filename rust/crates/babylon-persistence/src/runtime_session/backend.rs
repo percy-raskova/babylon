@@ -489,8 +489,13 @@ mod defines_tests {
             .expect("the class game's defines");
         assert_eq!(captured.source(kind), Some(asked.bytes()));
         let text = std::str::from_utf8(asked.bytes()).expect("the defines are text");
-        assert!(text.ends_with("member_dues = true\n\n[class_hypergraph]\nenabled = true\n"));
-        assert_ne!(captured.digest(), game.digest());
+        // The game switches the class hypergraph on itself (the Director's card of 2026-12-12), so the class
+        // game is the game.
+        assert!(
+            text.starts_with("[class_hypergraph]\nenabled = true\n")
+                || text.contains("\n[class_hypergraph]\nenabled = true\n")
+        );
+        assert_eq!(captured.digest(), game.digest());
     }
 
     #[test]

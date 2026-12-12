@@ -19,7 +19,7 @@ use babylon_practice_contract::{
     ActEvents, CausalEvent, DecisionKind, EarlierEvent, EventCause, EventCost, EventDecision,
     EventError, EventId, EventKind, OrganizerCommitment, OrganizerError, OrganizerMeetingReceipt,
     OrganizerOutcome, OrganizerPeriodJournal, OrganizerPeriodJournalEntries, OrganizerReceipt,
-    PeriodEvents, PeriodEventsError,
+    PeriodEvents, PeriodEventsError, StateForces,
 };
 
 use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
@@ -27,8 +27,10 @@ use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
 /// The events of the period `next` closed, in append order, and the bodies of
 /// the decisions they name.
 ///
-/// `opening` is the register the period opened from, `commitment` the
-/// organizer order accepted for the period, if any, and `pay_fight` what the
+/// `opening` is the register the period opened from, `forces` the state and
+/// federal forces whose paid time the State's tree reads (ADR347 C.2),
+/// `commitment` the organizer order accepted for the period, if any, and
+/// `pay_fight` what the
 /// pay fight's weighings of the close decided, where the world weighs it.
 /// The organizer's events come first, then its organization's meeting, whose
 /// receipt stores the ordinals that follow them, then the support that meeting
@@ -54,6 +56,7 @@ use crate::material_world::{MaterialWorldRegister, PayFightOutcomes};
 pub fn material_period_events(
     opening: &MaterialWorldRegister,
     next: &MaterialWorldRegister,
+    forces: &StateForces,
     commitment: Option<&OrganizerCommitment>,
     pay_fight: Option<&PayFightOutcomes>,
 ) -> Result<PeriodEvents, PeriodEventsError> {
@@ -83,7 +86,8 @@ pub fn material_period_events(
         push(&mut events, &mut ordinal, event)?;
     }
     // City PD's acts of the period follow the organization's (ADR344).
-    let city_pd = crate::city_pd_period_events::city_pd_period_events(opening, next, ordinal)?;
+    let city_pd =
+        crate::city_pd_period_events::city_pd_period_events(opening, next, forces, ordinal)?;
     earlier.extend(city_pd.earlier);
     for decision in city_pd.decisions {
         decisions.insert(decision.digest, decision);

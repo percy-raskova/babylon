@@ -108,8 +108,12 @@ by the existing `Jurisdiction` type. A place or a state in which nothing stands 
 (`TierError::UnknownJurisdiction`). No SQL changes. The screen belongs to the UI thread
 (`docs/agents/client-interface.md`).
 
-The force line waits for step 1. Until the forces are carried to the tick, each page carries
-`TierForce::NotCarried`, the extension point that steps 1 and 3 fill.
+Steps 1 and 3 fill the force line (`tiers::tier_force`). A page shows City PD at Wayne, the
+state force at Michigan and the federal force at the nation, each with the nodes it pays for, the
+next node and its payer, the threat now and at the last adoption, and the counts that must still
+grow (A.5). Any other place or state shows `TierForce::NoForce`. A campaign without City PD shows
+`TierForce::NotCarried`. The reader takes the forces from the admission and the tree and threat
+from City PD's register at the frame.
 
 ### A.5 What it changes in play
 
@@ -164,20 +168,30 @@ They are kept because the Director ruled them, and they cost one pure function.
 - Payroll = positions × 160 × wage, exact in micros. Like City PD's payroll, it is named, not
   moved.
 
-It is not yet checked whether Michigan's largest state and federal sites hold enough employees.
-Step 1 checks both scenarios, and stops to ask if either one refuses.
+Step 1 checked both scenarios, and neither refuses. On the national game's opening the state
+force is paid $40.263983 an hour and the federal force, 1,115 positions, $58.22742 an hour. On the
+ten-trade scenario both are paid its one wage. Unlike City PD's rule, no provider grant is checked
+against the payroll, because no grant pays these forces before state budgets exist.
 
 **Shape in code.** A `ForcePayroll` value in `babylon-practice-contract` holds what all three forces
-share: the kind, actor id, jurisdiction, positions, owner, paid hours, wage, payroll, detention
-terms, longest detention and draw domain. City PD keeps `CityPdConfig`. Its visit, investigator and
+share: the kind, actor id, jurisdiction, positions, paid hours, wage, payroll, payroll site and
+detention terms. The owner, the longest detention and the draw domain follow from the kind
+(`ForceKind::owner`, `longest_detention_periods`, `length_domain`), so they are methods, not
+fields that could disagree with it. City PD keeps `CityPdConfig`. Its visit, investigator and
 agency fields apply to no other force, and its validation refuses zero ids. It gives its shared
-part through `CityPdConfig::payroll()`, and its stored bytes do not change.
+part through `CityPdConfig::payroll(terms)`, and its stored bytes do not change. City PD's
+detention terms are kept in its detention record, not its config, so `payroll` takes them as an
+argument. The new forces' actor ids derive from their stable actor keys, which name no graph node.
 
 **Defines.** `[city_pd]` stays as it is. Two new tables share one raw shape, `RawForce`:
 
-- `[state_police]`: positions, positions_source, detention_hours, detention_support_periods;
-- `[federal_force]`: national_positions, national_positions_source, detention_hours, and no
-  support row.
+- `[state_police]`: evidence_class `Observed`, positions, positions_source, detention_hours,
+  detention_support_periods;
+- `[federal_force]`: evidence_class `Derived`, national_positions, national_positions_source,
+  detention_hours, and no support row.
+
+Each table carries its evidence class, as `[city_pd]` does, and admission refuses another class.
+State support is priced at the county review's going wage, as City PD's is.
 
 Both tables take the path #1196 took for the detention terms: both national scenarios'
 `defines.toml`, `tools/national_opening_v13_defines.toml.in`, and the regenerated
@@ -203,7 +217,8 @@ December 2026. No apportioning would change an outcome:
 
 - The State's largest need in a period is an adoption: the cost plus 13 periods of upkeep,
   40 + 13 × 8 = 144 hours. A detention costs 8 hours.
-- The smallest budget here is the federal force's, about 176,000 hours.
+- The smallest budget here is the federal force's: 178,400 hours on the national game (1,115
+  positions × 160).
 - Michigan State Police intelligence operations alone, 233 FTE or 37,280 hours, would cover an
   adoption more than 250 times. City PD's paid time covers it almost 4,000 times.
 
@@ -242,6 +257,13 @@ The State tree stays one catalog.
 - The one-payer form is the same function with one payer, so the doctrine tree does not change.
 - The adoption check reads the remaining time of the next node's payer. The adoption event names
   that payer as its actor, and the decision body names it too (C.8).
+- A node whose force the campaign does not carry can be neither kept nor adopted. Its payer has
+  no paid time, so the State holds for want of it (`CannotPay`).
+- As built: `settle_upkeep_by_payer` is generic over the payer, `state_tree_next_in_line` is
+  public, and `decide_state_adoption` keeps its signature: the tick turn passes it the next
+  payer's remaining time. The decision digest appends one byte for a payer above City PD (2 for
+  the state force, 3 for the federal force) and none for City PD, so City PD's digests do not
+  change. `StateTreeDecisionBody.payer` is absent for City PD.
 
 ### C.3 Threat per tier
 
@@ -424,7 +446,11 @@ most once, because R leaves out held members.
 ### E.2 What is recomputed
 
 The forces' settings come from the captured defines and the opening at admission. They reach the
-tick the way the admitted venue sources already do (`PreparedMaterialWorld`). These are recomputed
+tick the way the admitted venue sources already do (`PreparedMaterialWorld`). As built,
+`MaterialRuntimeFoundation::from_parts`, the one path of a new and a reopened foundation,
+recomputes them (`CapturedEconomicCatalog::state_forces`). `into_session` hands them to
+`MaterialReplaySession::with_forces`, which keeps them across a checkpoint restore and passes them
+through `MaterialBaseInputs` to `PreparedMaterialWorld` and to `material_period_events`. These are recomputed
 too: detention terms, budgets, rankings, yields, the threat, the owner index and every tier page.
 Captured content is part of the save, so a reopened game rebuilds the same values.
 

@@ -9,6 +9,7 @@ use crate::material_runtime::{
 };
 use crate::material_storage::OpeningRegister;
 use crate::national_economy::tiers::{TierError, TierIndex};
+use babylon_practice_contract::StateForces;
 
 use babylon_graph::stable_state::StableGraphState;
 use babylon_kernel::clock::CampaignDuration;
@@ -96,6 +97,12 @@ impl EconomicContentAdmission {
             })
             .as_ref()
             .map_err(|error| *error)
+    }
+    /// The state and federal forces the admission recomputed from the captured content (ADR347
+    /// E.2), for the force lines of the god-mode tier pages.
+    #[must_use]
+    pub fn forces(&self) -> &StateForces {
+        &self.foundation().forces
     }
     /// Each site's place and owner for the god-mode tier pages (ADR347 A.2), derived from the
     /// admitted opening at most once and never stored.

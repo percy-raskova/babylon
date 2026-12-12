@@ -24,9 +24,9 @@
 use babylon_practice_contract::{
     CausalEvent, CityPdCaseSource, CityPdDecision, DecisionKind, DetentionAnswer,
     DetentionDecisionBody, DetentionDraw, DetentionPayment, EarlierEvent, EventCost, EventDecision,
-    EventError, EventId, HeldDetention, OrganizerConfig, OrganizerError, OrganizerMeetingReceipt,
-    OrganizerPeriodJournal, PeriodEventsError, StateTreeDecisionBasis, TreeNodeId,
-    DETAIN_KNOWN_ORGANIZERS,
+    EventError, EventId, ForceKind, HeldDetention, OrganizerConfig, OrganizerError,
+    OrganizerMeetingReceipt, OrganizerPeriodJournal, PeriodEventsError, StateAdoptionDecision,
+    StateForces, StateTreeDecisionBasis, TreeNodeId, DETAIN_KNOWN_ORGANIZERS,
 };
 
 use crate::material_world::state_tree_turn;
@@ -230,6 +230,7 @@ pub(crate) fn detention_outcome_event(
 pub fn city_pd_period_events(
     opening: &MaterialWorldRegister,
     next: &MaterialWorldRegister,
+    forces: &StateForces,
     ordinal: u32,
 ) -> Result<CityPdPeriodEvents, PeriodEventsError> {
     let (Some(before), Some(after)) = (opening.city_pd(), next.city_pd()) else {
@@ -252,7 +253,7 @@ pub fn city_pd_period_events(
         return Err(EventError::InputMismatch.into());
     }
     stoppage_case_events(before, after, next.organizer_journal(), ordinal, &mut filed)?;
-    adoption_events(before, after, period, ordinal, &mut filed)?;
+    adoption_events(before, after, forces, period, ordinal, &mut filed)?;
     Ok(filed)
 }
 
@@ -414,10 +415,13 @@ fn detention_events(
     Ok(())
 }
 
-/// The tree node the State adopted at the close of `period`, if it adopted one.
+/// The tree node the State adopted at the close of `period`, if it adopted one. The act's
+/// actor is the force that pays for the node, and its decision names that force when it is not
+/// City PD (ADR347 C.2, E.1).
 fn adoption_events(
     before: &CityPdRegister,
     after: &CityPdRegister,
+    forces: &StateForces,
     period: u64,
     ordinal: u32,
     filed: &mut CityPdPeriodEvents,
@@ -428,6 +432,7 @@ fn adoption_events(
     // The turn read the cases and the file as City PD's resolution of the period left them.
     let turn = state_tree_turn::state_tree_turn(
         &after.config,
+        forces,
         &after.state.cases,
         record,
         after.known_members(),
@@ -437,12 +442,21 @@ fn adoption_events(
     let basis = StateTreeDecisionBasis {
         threat_now: &turn.threat,
         memory: &record.memory,
+        payer: turn.payer,
         available: turn.available,
+    };
+    if matches!(turn.decision, StateAdoptionDecision::Hold(_)) {
+        return Ok(());
+    }
+    // Only a force the campaign carries has paid time, so only a carried force adopts.
+    let payer_actor = match turn.payer {
+        ForceKind::CityPd => after.config.actor_id,
+        payer => forces.get(payer).ok_or(EventError::InputMismatch)?.actor_id,
     };
     let Some(event) = babylon_practice_contract::state_adoption_events(
         &babylon_practice_contract::state_tree_catalog(),
         &turn.decision,
-        after.config.actor_id,
+        payer_actor,
         basis,
         period,
         next_ordinal(ordinal, &filed.events)?,
@@ -451,11 +465,7 @@ fn adoption_events(
         return Ok(());
     };
     filed.decisions.push(EventDecision::from_body(
-        babylon_practice_contract::state_tree_decision_digest(
-            &turn.threat,
-            &record.memory,
-            turn.available,
-        ),
+        basis.digest(),
         DecisionKind::StateTreeDecision,
         &basis.body(),
     )?);

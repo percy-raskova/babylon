@@ -3,8 +3,13 @@
 //! The State's tree is six nodes in nearly a straight line (percy, 2026-12-08,
 //! Q3): observe public activity (1), detain known organizers (2), watch the
 //! workplace (3), informant (4), fusion center (5) and federal charges (6).
-//! Nodes 1 to 3 may be adopted (ADR344 R3, approved 2026-12-09); the rest
-//! wait for a ruling, as [`STATE_TREE_AWAITING_RULING`] records.
+//! Nodes 1 to 3 may be adopted (ADR344 R3, approved 2026-12-09), and nodes 5
+//! and 6 since the Director's ruling of 2026-12-12 (ADR347 C); the informant
+//! waits for a ruling, as [`STATE_TREE_AWAITING_RULING`] records.
+//!
+//! Each node has a payer, the force whose paid time keeps it
+//! ([`state_tree_payer`]): City PD for nodes 1 to 3, the state force for the
+//! fusion center and the federal force for federal charges.
 //!
 //! The State advances by its budget and its perceived threat together.
 //! Perceived threat is what City PD has documented: its open cases on known
@@ -24,7 +29,8 @@ use serde::Serialize;
 
 use crate::{
     AdoptionRefusal, CausalEvent, CityPdCase, CityPdCaseStatus, EventActor, EventCause, EventCost,
-    EventError, NodeGrant, NodeTag, TreeCatalog, TreeHolding, TreeKind, TreeNode, TreeNodeId,
+    EventError, ForceKind, NodeGrant, NodeTag, TreeCatalog, TreeHolding, TreeKind, TreeNode,
+    TreeNodeId,
 };
 
 /// Slug of the root node, held at the opening.
@@ -42,13 +48,21 @@ pub const DETAIN_KNOWN_ORGANIZER_TAG: &str = "state-detain-known-organizer";
 /// that City PD's file links to the organization.
 pub const CASES_FROM_STRIKES_TAG: &str = "state-cases-from-strikes";
 
-/// Nodes 4, 5 and 6 of the line, not yet in the catalog.
+/// Slug of node 5 in the line, which the state force pays for (ADR347 C.1).
+pub const FUSION_CENTER: &str = "fusion-center";
+/// Slug of node 6 in the line, which the federal force pays for (ADR347 C.1).
+pub const FEDERAL_CHARGES: &str = "federal-charges";
+/// Tag the fusion center sets: the state force may weigh members on the file
+/// it pools with City PD's.
+pub const FUSION_CENTER_TAG: &str = "state-fusion-center";
+/// Tag federal charges sets: the federal force may weigh members.
+pub const FEDERAL_CHARGES_TAG: &str = "state-federal-charges";
+
+/// Node 4 of the line, not yet in the catalog.
 ///
-/// Each is a new political act: running an informant, a fusion center
-/// sharing files across agencies, and federal charges. Each needs the
-/// Director's ruling before it joins the catalog (ADR344 R3; design:
-/// <https://claude.ai/artifact/1r3p2RAPfzxPnYLErmeiZD>).
-pub const STATE_TREE_AWAITING_RULING: [&str; 3] = ["informant", "fusion-center", "federal-charges"];
+/// Running an informant is a new political act. It needs the Director's
+/// ruling before it joins the catalog (ADR344 R3; ADR347 keeps it out).
+pub const STATE_TREE_AWAITING_RULING: [&str; 1] = ["informant"];
 
 // Designed: the root is held at the opening and is never adopted, so its
 // adoption spends nothing.
@@ -86,6 +100,16 @@ const WATCH_THE_WORKPLACE_UPKEEP: EventCost = EventCost {
     hours: 8,
     money_micros: 192_000_000,
 };
+
+// Designed: node 3's cost, so the tree adds no number (ADR347 C.1, Amendment
+// AO): one officer week to set up the shared desk, at 24 dollars an hour.
+const FUSION_CENTER_COST: EventCost = WATCH_THE_WORKPLACE_COST;
+// Designed: node 3's upkeep, one officer shift each period to keep the desk.
+const FUSION_CENTER_UPKEEP: EventCost = WATCH_THE_WORKPLACE_UPKEEP;
+// Designed: node 3's cost, one agent week to open the federal case file.
+const FEDERAL_CHARGES_COST: EventCost = WATCH_THE_WORKPLACE_COST;
+// Designed: node 3's upkeep, one agent shift each period to keep it.
+const FEDERAL_CHARGES_UPKEEP: EventCost = WATCH_THE_WORKPLACE_UPKEEP;
 
 /// Domain of the content digest that names a State tree decision.
 pub const STATE_TREE_DECISION_DOMAIN_BYTES: &[u8] = b"babylon.state-tree-decision.v1";
@@ -127,8 +151,9 @@ pub fn state_tree_catalog() -> TreeCatalog {
         upkeep: DETAIN_KNOWN_ORGANIZERS_UPKEEP,
         grants: vec![NodeGrant::SetsTag(slug_tag(DETAIN_KNOWN_ORGANIZER_TAG))],
     };
+    let watch_id = slug_id(WATCH_THE_WORKPLACE);
     let watch = TreeNode {
-        id: slug_id(WATCH_THE_WORKPLACE),
+        id: watch_id.clone(),
         tree: TreeKind::State,
         parent: Some(detain_id.clone()),
         requires: BTreeSet::from([detain_id]),
@@ -137,8 +162,44 @@ pub fn state_tree_catalog() -> TreeCatalog {
         upkeep: WATCH_THE_WORKPLACE_UPKEEP,
         grants: vec![NodeGrant::SetsTag(slug_tag(CASES_FROM_STRIKES_TAG))],
     };
-    TreeCatalog::new(vec![observe, detain, watch])
+    let fusion_id = slug_id(FUSION_CENTER);
+    let fusion = TreeNode {
+        id: fusion_id.clone(),
+        tree: TreeKind::State,
+        parent: Some(watch_id.clone()),
+        requires: BTreeSet::from([watch_id]),
+        excludes: BTreeSet::new(),
+        cost: FUSION_CENTER_COST,
+        upkeep: FUSION_CENTER_UPKEEP,
+        grants: vec![NodeGrant::SetsTag(slug_tag(FUSION_CENTER_TAG))],
+    };
+    let federal = TreeNode {
+        id: slug_id(FEDERAL_CHARGES),
+        tree: TreeKind::State,
+        parent: Some(fusion_id.clone()),
+        requires: BTreeSet::from([fusion_id]),
+        excludes: BTreeSet::new(),
+        cost: FEDERAL_CHARGES_COST,
+        upkeep: FEDERAL_CHARGES_UPKEEP,
+        grants: vec![NodeGrant::SetsTag(slug_tag(FEDERAL_CHARGES_TAG))],
+    };
+    TreeCatalog::new(vec![observe, detain, watch, fusion, federal])
         .expect("the authored State tree is a valid catalog")
+}
+
+/// The force that pays for a node of the State's tree (ADR347 C.2): City PD
+/// for nodes 1 to 3, the state force for the fusion center and the federal
+/// force for federal charges. None for a node the catalog does not hold.
+#[must_use]
+pub fn state_tree_payer(node: &TreeNodeId) -> Option<ForceKind> {
+    match node.as_str() {
+        OBSERVE_PUBLIC_ACTIVITY | DETAIN_KNOWN_ORGANIZERS | WATCH_THE_WORKPLACE => {
+            Some(ForceKind::CityPd)
+        }
+        FUSION_CENTER => Some(ForceKind::StatePolice),
+        FEDERAL_CHARGES => Some(ForceKind::Federal),
+        _ => None,
+    }
 }
 
 /// The State's holding at the opening: the root alone.
@@ -268,7 +329,8 @@ pub enum StateAdoptionDecision {
 
 /// The next node in line: the shallowest unheld node, then by id, that the
 /// holding may adopt apart from its cost.
-fn next_in_line<'catalog>(
+#[must_use]
+pub fn state_tree_next_in_line<'catalog>(
     catalog: &'catalog TreeCatalog,
     holding: &TreeHolding,
 ) -> Option<&'catalog TreeNode> {
@@ -306,7 +368,7 @@ pub fn decide_state_adoption(
     available: EventCost,
     upkeep_horizon_periods: u64,
 ) -> StateAdoptionDecision {
-    let Some(next) = next_in_line(catalog, holding) else {
+    let Some(next) = state_tree_next_in_line(catalog, holding) else {
         return StateAdoptionDecision::Hold(StateHoldReason::NothingLeft);
     };
     if !threat_now.has_grown_since(&memory.threat_at_last_adoption) {
@@ -325,21 +387,35 @@ pub fn decide_state_adoption(
             | AdoptionRefusal::AlreadyHeld
             | AdoptionRefusal::MissingRequirement(_)
             | AdoptionRefusal::Excluded(_),
-        ) => unreachable!("next_in_line admits only a node open apart from its cost"),
+        ) => unreachable!("state_tree_next_in_line admits only a node open apart from its cost"),
     }
 }
 
-/// The digest of what the State decided from: the threat now, its memory and
-/// what it had available, under [`STATE_TREE_DECISION_DOMAIN_BYTES`].
+/// The byte a payer above City PD adds to a decision's digest.
+const fn payer_byte(payer: ForceKind) -> Option<u8> {
+    match payer {
+        ForceKind::CityPd => None,
+        ForceKind::StatePolice => Some(2),
+        ForceKind::Federal => Some(3),
+    }
+}
+
+/// The digest of what the State decided from: the threat now, its memory, the
+/// force whose paid time it read and what that force had available, under
+/// [`STATE_TREE_DECISION_DOMAIN_BYTES`].
 ///
 /// The bytes are the domain, a zero separator, then big-endian fields: the
 /// three current counts, the three remembered counts, a presence byte and the
 /// last adoption period (zero when absent), the available hours and the
-/// available money in micros.
+/// available money in micros. A payer above City PD appends one byte, 2 for
+/// the state force and 3 for the federal force; City PD appends none, so a
+/// decision City PD pays for keeps the digest it had before the other forces
+/// (ADR347 E.1).
 #[must_use]
 pub fn state_tree_decision_digest(
     threat_now: &PerceivedThreat,
     memory: &StateTreeMemory,
+    payer: ForceKind,
     available: EventCost,
 ) -> [u8; 32] {
     let mut bytes = Vec::from(STATE_TREE_DECISION_DOMAIN_BYTES);
@@ -355,6 +431,9 @@ pub fn state_tree_decision_digest(
     bytes.extend_from_slice(&memory.last_adoption_period.unwrap_or(0).to_be_bytes());
     bytes.extend_from_slice(&available.hours.to_be_bytes());
     bytes.extend_from_slice(&available.money_micros.to_be_bytes());
+    if let Some(byte) = payer_byte(payer) {
+        bytes.push(byte);
+    }
     content_digest::sha256_of(&bytes)
 }
 
@@ -363,6 +442,9 @@ pub fn state_tree_decision_digest(
 pub struct StateTreeDecisionBasis<'basis> {
     pub threat_now: &'basis PerceivedThreat,
     pub memory: &'basis StateTreeMemory,
+    /// The force whose paid time the decision read: the next node's payer.
+    pub payer: ForceKind,
+    /// What that force had available after its upkeep.
     pub available: EventCost,
 }
 
@@ -377,6 +459,10 @@ pub struct StateTreeDecisionBody {
     pub remembered_strikes_last_13: u64,
     pub last_adoption_period: Option<u64>,
     pub available: EventCost,
+    /// The force whose paid time the decision read; absent for City PD, so a
+    /// decision City PD pays for keeps its stored body (ADR347 E.1).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub payer: Option<ForceKind>,
 }
 
 impl StateTreeDecisionBasis<'_> {
@@ -393,15 +479,26 @@ impl StateTreeDecisionBasis<'_> {
             remembered_strikes_last_13: remembered.strikes_last_13,
             last_adoption_period: self.memory.last_adoption_period,
             available: self.available,
+            payer: match self.payer {
+                ForceKind::CityPd => None,
+                payer => Some(payer),
+            },
         }
+    }
+
+    /// The digest of the basis, which names its decision.
+    #[must_use]
+    pub fn digest(&self) -> [u8; 32] {
+        state_tree_decision_digest(self.threat_now, self.memory, self.payer, self.available)
     }
 }
 
 /// The adoption act a decision records, or None when the State holds.
 ///
-/// The act's actor is City PD's State apparatus `pd_actor_id`, it files in no
-/// cell, it spends the node's cost, and its one cause is the
-/// [`state_tree_decision_digest`] of `basis`, so god mode can show why.
+/// The act's actor is the State apparatus `payer_actor_id`, the force that
+/// pays for the node (ADR347 C.2), it files in no cell, it spends the node's
+/// cost, and its one cause is the [`state_tree_decision_digest`] of `basis`,
+/// so god mode can show why.
 ///
 /// # Errors
 ///
@@ -410,7 +507,7 @@ impl StateTreeDecisionBasis<'_> {
 pub fn state_adoption_events(
     catalog: &TreeCatalog,
     decision: &StateAdoptionDecision,
-    pd_actor_id: u64,
+    payer_actor_id: u64,
     basis: StateTreeDecisionBasis<'_>,
     period: u64,
     ordinal: u32,
@@ -419,14 +516,13 @@ pub fn state_adoption_events(
         return Ok(None);
     };
     let node = catalog.get(id).ok_or(EventError::InputMismatch)?;
-    let digest = state_tree_decision_digest(basis.threat_now, basis.memory, basis.available);
     crate::adoption_event(
         node,
-        EventActor::StateApparatus(pd_actor_id),
+        EventActor::StateApparatus(payer_actor_id),
         None,
         period,
         ordinal,
-        vec![EventCause::Decision(digest)],
+        vec![EventCause::Decision(basis.digest())],
         node.cost,
     )
     .map(Some)

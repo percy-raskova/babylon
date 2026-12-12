@@ -641,3 +641,161 @@ fn a_state_without_a_monetary_economy_has_no_page() {
         Err(TierError::NoMonetaryEconomy)
     );
 }
+
+mod force_line {
+    use super::super::{tier_force, ThreatCount, TierForce, TierForceLine, TierForceSources};
+    use crate::national_economy::laws::Jurisdiction;
+    use babylon_kernel::geography::CountyGeoid;
+    use babylon_practice_contract::{
+        ForceJurisdiction, ForceKind, ForcePayroll, PerceivedThreat, StateForces, StateTreeMemory,
+        StateTreeRecord, TreeNodeId, DETAIN_KNOWN_ORGANIZERS, FUSION_CENTER,
+        OBSERVE_PUBLIC_ACTIVITY, WATCH_THE_WORKPLACE,
+    };
+
+    fn force(kind: ForceKind, jurisdiction: ForceJurisdiction, actor_id: u64) -> ForcePayroll {
+        ForcePayroll {
+            kind,
+            actor_id,
+            jurisdiction,
+            positions: 10,
+            hours_per_position: 160,
+            hourly_wage_micros: 24_000_000,
+            payroll_micros: 10 * 160 * 24_000_000,
+            payroll_site_account_id: [actor_id.to_be_bytes()[7]; 32],
+            detention: None,
+        }
+    }
+
+    fn id(slug: &str) -> TreeNodeId {
+        TreeNodeId::new(slug).expect("an authored slug")
+    }
+
+    fn place(county: &str) -> Jurisdiction {
+        Jurisdiction::Place(CountyGeoid::try_from(county).expect("a county"))
+    }
+
+    fn threat(open_cases: u64, known_members: u64) -> PerceivedThreat {
+        PerceivedThreat {
+            open_cases,
+            known_members,
+            strikes_last_13: 0,
+        }
+    }
+
+    /// The State holding nodes 1 to 3, having adopted node 3 at a threat of 2 cases and 1 member.
+    fn tree() -> StateTreeRecord {
+        let catalog = babylon_practice_contract::state_tree_catalog();
+        let mut holding = babylon_practice_contract::state_tree_opening_holding(&catalog);
+        for slug in [DETAIN_KNOWN_ORGANIZERS, WATCH_THE_WORKPLACE] {
+            holding = babylon_practice_contract::adopt(
+                &catalog,
+                &holding,
+                &id(slug),
+                babylon_practice_contract::EventCost {
+                    hours: 1_000,
+                    money_micros: 1_000_000_000_000,
+                },
+            )
+            .expect("the line is open");
+        }
+        StateTreeRecord {
+            holding,
+            memory: StateTreeMemory::after_adoption(threat(2, 1), 6),
+        }
+    }
+
+    fn line(page: TierForce) -> TierForceLine {
+        match page {
+            TierForce::Force(line) => *line,
+            other => panic!("the tier has a force, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn each_tier_shows_its_own_force_and_the_states_next_step() {
+        let city_pd = force(ForceKind::CityPd, ForceJurisdiction::Place(*b"26163"), 1);
+        let forces = StateForces {
+            state_police: Some(force(
+                ForceKind::StatePolice,
+                ForceJurisdiction::State(*b"26"),
+                2,
+            )),
+            federal: Some(force(ForceKind::Federal, ForceJurisdiction::Nation, 3)),
+        };
+        let record = tree();
+        let sources = TierForceSources {
+            city_pd,
+            forces: &forces,
+            tree: Some(&record),
+            threat_now: threat(2, 1),
+        };
+        let wayne = line(tier_force(place("26163"), &sources));
+        assert_eq!(wayne.force, city_pd);
+        assert_eq!(
+            wayne.holds,
+            [
+                DETAIN_KNOWN_ORGANIZERS,
+                OBSERVE_PUBLIC_ACTIVITY,
+                WATCH_THE_WORKPLACE
+            ]
+            .map(id)
+            .to_vec(),
+            "City PD pays for nodes 1 to 3, in id order"
+        );
+        assert_eq!(
+            wayne.next,
+            Some((id(FUSION_CENTER), ForceKind::StatePolice)),
+            "the fusion center is next, and the state force would pay for it"
+        );
+        assert_eq!(
+            wayne.must_grow,
+            vec![
+                ThreatCount::OpenCases,
+                ThreatCount::KnownMembers,
+                ThreatCount::StrikesLast13
+            ],
+            "an unchanged threat needs any count to grow"
+        );
+        let michigan = line(tier_force(Jurisdiction::State(*b"26"), &sources));
+        assert_eq!(michigan.force.kind, ForceKind::StatePolice);
+        assert!(
+            michigan.holds.is_empty(),
+            "the state force holds nothing yet"
+        );
+        let nation = line(tier_force(Jurisdiction::Nation, &sources));
+        assert_eq!(nation.force.kind, ForceKind::Federal);
+        for other in [place("26081"), place("17031"), Jurisdiction::State(*b"17")] {
+            assert_eq!(tier_force(other, &sources), TierForce::NoForce, "{other:?}");
+        }
+        let grown = TierForceSources {
+            threat_now: threat(3, 0),
+            ..sources
+        };
+        assert_eq!(
+            line(tier_force(Jurisdiction::Nation, &grown)).must_grow,
+            vec![ThreatCount::KnownMembers, ThreatCount::StrikesLast13],
+            "a fallen count must recover, and one must rise"
+        );
+        let adopted = TierForceSources {
+            threat_now: threat(3, 1),
+            ..sources
+        };
+        assert_eq!(
+            line(tier_force(Jurisdiction::Nation, &adopted)).must_grow,
+            Vec::<ThreatCount>::new(),
+            "nothing must grow once the threat is past the last adoption"
+        );
+        let without = StateForces::default();
+        assert_eq!(
+            tier_force(
+                Jurisdiction::State(*b"26"),
+                &TierForceSources {
+                    forces: &without,
+                    ..sources
+                }
+            ),
+            TierForce::NoForce,
+            "a campaign that authors no state force shows none"
+        );
+    }
+}

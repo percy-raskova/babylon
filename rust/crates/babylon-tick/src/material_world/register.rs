@@ -51,6 +51,7 @@ use babylon_practice_contract::OrganizerPartnerFacts;
 use babylon_practice_contract::PublicVenueHistory;
 use babylon_practice_contract::PublicVenueRecordKind;
 use babylon_practice_contract::ResolvedOrganizerPeriod;
+use babylon_practice_contract::StateForces;
 use babylon_practice_contract::{CityPdCase, ObservedStoppage};
 use babylon_practice_contract::{CountyReviewState, SessionOutcome};
 use std::collections::BTreeSet;
@@ -975,7 +976,7 @@ impl MaterialWorldRegister {
         catalog: &MaterialCatalog,
     ) -> Result<PreparedMaterialWorld, MaterialWorldError> {
         let transition = babylon_material_circuit::advance_material_circuit(catalog, &self.state)?;
-        self.prepare_transition(catalog, transition, None, &[])
+        self.prepare_transition(catalog, transition, None, &[], &StateForces::default())
     }
 
     /// Seal the result of the shared closed-period planner on this exact opening.
@@ -985,6 +986,7 @@ impl MaterialWorldRegister {
         transition: MaterialCircuitTransition,
         commitment: Option<&OrganizerCommitment>,
         venue_sources: &[AdmittedPublicVenueSource],
+        forces: &StateForces,
     ) -> Result<PreparedMaterialWorld, MaterialWorldError> {
         if self.state.period.checked_add(1) != Some(transition.state.period) {
             return Err(MaterialWorldError::PeriodMismatch);
@@ -1082,6 +1084,7 @@ impl MaterialWorldRegister {
             agency_attendance,
             venue_sources: venue_sources.to_vec(),
             organization_household_pay,
+            forces: *forces,
         })
     }
 }
@@ -1252,9 +1255,17 @@ pub struct PreparedMaterialWorld {
     /// The wages each household's members accrued in the period, where the organizer keeps an organization
     /// book; a membership decision weighs them against dues (PER-401).
     organization_household_pay: Vec<(FinalDemandPrincipalId, i128)>,
+    /// The state and federal forces the campaign carries, recomputed at admission and never
+    /// stored (ADR347 E.2).
+    forces: StateForces,
 }
 
 impl PreparedMaterialWorld {
+    /// The state and federal forces the State's tree reads this close (ADR347 C.2).
+    #[must_use]
+    pub const fn forces(&self) -> &StateForces {
+        &self.forces
+    }
     /// Every optional section of the candidate register. A writer changes the one it owns and
     /// keeps the rest, so no writer can drop another's section.
     fn sections(&self) -> RegisterSections {

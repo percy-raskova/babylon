@@ -29,6 +29,11 @@ use babylon_material_circuit::{
     HouseholdCohort, InstitutionLocation, MaterialCircuitState, MemberLaborCapacityRow,
     MonetaryBook, PublicAccountId, SiteId, StaffingMemberId, UnitId,
 };
+use babylon_practice_contract::{
+    ForceJurisdiction, ForceKind, ForcePayroll, PerceivedThreat, StateForces, StateTreeRecord,
+    TreeNodeId,
+};
+use babylon_tick::material_world::CityPdRegister;
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt::{Display, Formatter, Result as FmtResult};
@@ -198,19 +203,157 @@ pub enum TierAccount {
     NationalFund(Option<Currency>),
 }
 
-/// The force line of a page (ADR347 A.1 and A.5).
-///
-/// This is the extension point for ADR347 step 1, which carries City PD's shared payroll and the
-/// state and federal forces (`ForcePayroll`) to the tick, and step 3, which adds the nodes they
-/// pay for. Until then no page carries a force.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The force line of a page (ADR347 A.1 and A.5): which force can act on the organization from
+/// this tier, what it holds, and what would make the State take its next step.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum TierForce {
-    /// The forces are not yet carried to this read model.
+    /// The campaign carries no force: it plays no City PD.
     NotCarried,
+    /// No force acts on the organization from this tier: a place other than City PD's county, a
+    /// state other than Michigan, or a tier whose force the campaign's content does not author.
+    NoForce,
+    /// The force at this tier.
+    Force(Box<TierForceLine>),
+}
+
+/// One of the three counts of the State's perceived threat (ADR344 R3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ThreatCount {
+    OpenCases,
+    KnownMembers,
+    StrikesLast13,
+}
+
+/// The force at a tier, the State tree nodes it pays for, and the State's next step.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TierForceLine {
+    /// The force: who it is, its positions and its paid time, named and never moved.
+    pub force: ForcePayroll,
+    /// The nodes the State holds that this force pays for, in id order.
+    pub holds: Vec<TreeNodeId>,
+    /// The next node in the State's line and the force that would pay for it; None when the
+    /// State holds every node.
+    pub next: Option<(TreeNodeId, ForceKind)>,
+    /// The threat City PD's pooled file documents at this frame.
+    pub threat_now: PerceivedThreat,
+    /// The threat at the State's last adoption.
+    pub threat_at_last_adoption: PerceivedThreat,
+    /// The counts that do not stand above their value at the last adoption. The State adopts
+    /// only when no count is lower and one is higher, so one of these must still grow (and none
+    /// fall). Empty once the threat has grown.
+    pub must_grow: Vec<ThreatCount>,
+}
+
+/// What a frame holds of the forces and the State's tree, for the force lines of its pages.
+#[derive(Clone, Copy, Debug)]
+pub struct TierForceSources<'a> {
+    /// City PD's shared part as a force.
+    pub city_pd: ForcePayroll,
+    /// The state and federal forces the admission recomputed.
+    pub forces: &'a StateForces,
+    /// The State's tree at the frame, where the campaign plays it.
+    pub tree: Option<&'a StateTreeRecord>,
+    /// The threat City PD's file documents at the frame.
+    pub threat_now: PerceivedThreat,
+}
+
+impl<'a> TierForceSources<'a> {
+    /// What City PD's register holds at the close of `period`: its shared part, its tree, and
+    /// the threat its file documents, read as the State's tree turn reads it.
+    #[must_use]
+    pub fn of_city_pd(pd: &'a CityPdRegister, forces: &'a StateForces, period: u64) -> Self {
+        let cases = &pd.state.cases;
+        Self {
+            city_pd: pd
+                .config
+                .payroll(pd.detention.as_ref().map(|record| &record.terms)),
+            forces,
+            tree: pd.state_tree.as_ref(),
+            threat_now: PerceivedThreat::from_city_pd(
+                cases,
+                pd.known_members(),
+                babylon_practice_contract::stoppages_documented(cases, period),
+            ),
+        }
+    }
+}
+
+/// The force line of one jurisdiction's page: City PD at its county, the state force at
+/// Michigan and the federal force at the nation.
+#[must_use]
+pub fn tier_force(jurisdiction: Jurisdiction, sources: &TierForceSources<'_>) -> TierForce {
+    let force = match jurisdiction {
+        Jurisdiction::Place(county) => (sources.city_pd.jurisdiction
+            == ForceJurisdiction::Place(county.as_bytes()))
+        .then_some(sources.city_pd),
+        Jurisdiction::State(state) => sources
+            .forces
+            .state_police
+            .filter(|force| force.jurisdiction == ForceJurisdiction::State(state)),
+        Jurisdiction::Nation => sources.forces.federal,
+        Jurisdiction::Outside(_) => None,
+    };
+    let Some(force) = force else {
+        return TierForce::NoForce;
+    };
+    let catalog = babylon_practice_contract::state_tree_catalog();
+    let (holds, next, remembered) = match sources.tree {
+        Some(tree) => (
+            tree.holding
+                .iter()
+                .filter(|node| {
+                    babylon_practice_contract::state_tree_payer(node) == Some(force.kind)
+                })
+                .cloned()
+                .collect(),
+            babylon_practice_contract::state_tree_next_in_line(&catalog, &tree.holding).and_then(
+                |node| {
+                    babylon_practice_contract::state_tree_payer(&node.id)
+                        .map(|payer| (node.id.clone(), payer))
+                },
+            ),
+            tree.memory.threat_at_last_adoption,
+        ),
+        None => (Vec::new(), None, PerceivedThreat::default()),
+    };
+    let now = sources.threat_now;
+    let must_grow = if now.has_grown_since(&remembered) {
+        Vec::new()
+    } else {
+        [
+            (
+                ThreatCount::OpenCases,
+                now.open_cases,
+                remembered.open_cases,
+            ),
+            (
+                ThreatCount::KnownMembers,
+                now.known_members,
+                remembered.known_members,
+            ),
+            (
+                ThreatCount::StrikesLast13,
+                now.strikes_last_13,
+                remembered.strikes_last_13,
+            ),
+        ]
+        .into_iter()
+        .filter(|(_, now, then)| now <= then)
+        .map(|(count, _, _)| count)
+        .collect()
+    };
+    TierForce::Force(Box::new(TierForceLine {
+        force,
+        holds,
+        next,
+        threat_now: now,
+        threat_at_last_adoption: remembered,
+        must_grow,
+    }))
 }
 
 /// One god-mode page: a place, a state or the nation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TierPage {
     pub jurisdiction: Jurisdiction,
     pub households: HouseholdLine,
@@ -284,7 +427,7 @@ impl TierIndex {
 
 /// The QCEW owner a site's source names, if any. A Michigan-sector control site and a Designed
 /// site without a retained owner name none.
-fn source_owner(source: &EconomicSiteSource) -> Option<QcewOwnership> {
+pub(super) fn source_owner(source: &EconomicSiteSource) -> Option<QcewOwnership> {
     match source {
         EconomicSiteSource::Qcew(key) => Some(key.ownership),
         EconomicSiteSource::Designed {

@@ -114,12 +114,14 @@ pub(crate) fn resolve(
     resolve_detentions(candidate, &mut pd, rng, period, subject.as_ref())?;
     open_stoppage_case(candidate, &mut pd, period, subject.as_ref())?;
     file_detention_outcome(candidate, &mut pd, period)?;
+    let forces = *candidate.forces();
     pd.decide_next(
         catalog,
         candidate.register().state(),
         period,
         resolver,
         subject.as_ref(),
+        &forces,
     )?;
     candidate.set_city_pd(catalog, pd, resolver)
 }

@@ -534,6 +534,7 @@ mod tests {
     fn adopting_turn(positions: u64) -> StateTreeTurn {
         let turn = state_tree_turn::state_tree_turn(
             &tree_fixture::config(positions),
+            &babylon_practice_contract::StateForces::default(),
             &tree_fixture::open_cases(1),
             &tree_fixture::opening(),
             2,
@@ -612,6 +613,7 @@ mod tests {
         };
         let holding = state_tree_turn::state_tree_turn(
             &tree_fixture::config(3529),
+            &babylon_practice_contract::StateForces::default(),
             &cases,
             &remembered,
             2,

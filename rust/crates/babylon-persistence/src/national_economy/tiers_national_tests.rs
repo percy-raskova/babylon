@@ -209,3 +209,43 @@ fn the_real_opening_sums_place_to_state_to_nation_and_reopens_the_same() {
     }
     eprintln!("national fund: {fund_cash:?}");
 }
+
+#[test]
+fn the_real_opening_shows_each_tiers_force_with_its_payroll() {
+    use super::{TierForce, TierForceSources};
+    use babylon_practice_contract::{ForceKind, FUSION_CENTER};
+    let admission = admission();
+    let register = admission.initial_register();
+    let pd = register.city_pd().expect("the game captures City PD");
+    let sources = TierForceSources::of_city_pd(pd, admission.forces(), register.completed_tick());
+    let shown = |jurisdiction| match tiers::tier_force(jurisdiction, &sources) {
+        TierForce::Force(line) => *line,
+        other => panic!("{jurisdiction:?} has a force, got {other:?}"),
+    };
+    let wayne = shown(place("26163"));
+    assert_eq!(wayne.force.kind, ForceKind::CityPd);
+    assert_eq!(wayne.force.payroll_micros, pd.config.payroll_micros);
+    let michigan = shown(Jurisdiction::State(*b"26"));
+    assert_eq!(michigan.force.kind, ForceKind::StatePolice);
+    assert_eq!(michigan.force.positions, 3856);
+    let nation = shown(Jurisdiction::Nation);
+    assert_eq!(nation.force.kind, ForceKind::Federal);
+    assert!(michigan.holds.is_empty() && nation.holds.is_empty());
+    assert_ne!(
+        wayne.next.as_ref().map(|(node, _)| node.as_str()),
+        Some(FUSION_CENTER),
+        "the opening holds only the root"
+    );
+    // The state and federal payrolls are within the scheduled payroll of their owners' sites.
+    let ledger = ledger_of(&admission, register);
+    let michigan_page = ledger
+        .page(Jurisdiction::State(*b"26"))
+        .expect("Michigan's page");
+    assert!(michigan_page.public_payroll.state.micro_units() >= michigan.force.payroll_micros);
+    assert!(michigan_page.public_payroll.federal.micro_units() >= nation.force.payroll_micros);
+    assert_eq!(
+        tiers::tier_force(place("17031"), &sources),
+        TierForce::NoForce,
+        "no force acts from Cook"
+    );
+}

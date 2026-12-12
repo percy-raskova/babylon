@@ -17,7 +17,7 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     CityPdCaseStatus, CityPdConfig, CityPdDecision, CityPdDecisionReceipt, CityPdDetentionRecord,
-    CityPdOutcome, CityPdReceipt, DetentionTerms, PerceivedThreat, StateTreeMemory,
+    CityPdOutcome, CityPdReceipt, DetentionTerms, PerceivedThreat, StateForces, StateTreeMemory,
     StateTreeRecord, CITY_PD_MAX_ROWS,
 };
 
@@ -85,6 +85,7 @@ impl CityPdRegister {
         tick: u64,
         resolver: &StableElementResolver,
         subject: Option<&DetentionSubject>,
+        forces: &StateForces,
     ) -> Result<(), CityPdRegisterError> {
         let CircuitAccounting::Monetary(money) = &material.accounting else {
             return Err(CityPdRegisterError::Account);
@@ -109,6 +110,7 @@ impl CityPdRegister {
         if let Some(record) = &self.state_tree {
             let turn = super::state_tree_turn::state_tree_turn(
                 &self.config,
+                forces,
                 &self.state.cases,
                 record,
                 self.known_members(),

@@ -914,7 +914,7 @@ pub(super) fn validate_period_allocations(
     // A declaration and the held line's upkeep draw on the organizer's own standing hours, as the
     // meeting's struggle does, so they count against the body's available hours alone.
     let declares = |receipt: &&OrganizerReceipt| {
-        matches!(receipt.choice, OrganizerChoice::DeclareDoctrine { .. })
+        super::time_resources::paid_from_standing_hours(receipt.choice)
     };
     let practice = entries
         .receipts()

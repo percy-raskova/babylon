@@ -633,3 +633,92 @@ fn the_notice_refuses_a_declaration_as_admission_does() {
     assert!(notice.opens(PracticeId::Strike, PracticeTargetTag::LaborProcess));
     assert!(!notice.opens(PracticeId::Agitate, PracticeTargetTag::SocialClass));
 }
+
+/// The hearing's campaign playing the tree, its organizer body shaped as the national campaign's: a
+/// short promise to the organization's practice (`PROMISED`) beside the body's longer standing hours.
+fn hearing_and_doctrine() -> OrganizerConfig {
+    const PROMISED: u64 = 2;
+    let mut config = super::hearing::config(
+        babylon_practice_contract::OrganizerHearingMandate::SpeakOnly,
+        babylon_practice_contract::OrganizerHearingMandate::Settle(
+            babylon_practice_contract::OrganizerHearingOffer::JointMinutes,
+        ),
+    );
+    config.doctrine = Some(OrganizerDoctrineTerms {});
+    let body = config
+        .participants
+        .iter_mut()
+        .find(|row| row.contributor_id == 201)
+        .expect("the organizer body");
+    body.commitments[0].hours = PROMISED;
+    assert_eq!(body.available_hours, BODY_HOURS);
+    babylon_practice_contract::validate_organizer_config(&config)
+        .expect("the hearing's campaign plays the tree");
+    config
+}
+
+#[test]
+fn a_declaration_in_the_hearings_period_draws_on_the_body_and_leaves_the_hearing_its_seats() {
+    let config = hearing_and_doctrine();
+    let hearing_period = config.hearing.as_ref().expect("the hearing").period;
+    let opening =
+        babylon_practice_contract::initial_organizer_state(&config).expect("the campaign opens");
+    assert_eq!(
+        opening.period + 1,
+        hearing_period,
+        "the act resolves in the hearing's period"
+    );
+    let choice = declare(SOCIAL_INVESTIGATION);
+    assert_eq!(
+        agitation::refusal(&config, &opening, choice),
+        None,
+        "the preview is clean: 4 hours of the body's 16"
+    );
+    let commitment = babylon_practice_contract::admit_organizer(
+        &config,
+        &opening,
+        &support::command(&config, &opening, choice),
+    )
+    .expect("the declaration is admitted");
+    // The claimants' delegate household has its 2 hours; every other household its standing hours.
+    let resolved = babylon_practice_contract::resolve_organizer_period_with_time(
+        &config,
+        &opening,
+        &support::facts(hearing_period, 160),
+        Some(&commitment),
+        &aid::time(&config, 206, 2),
+        babylon_practice_contract::OrganizerMaterialSupport {
+            aid: &[],
+            collection: None,
+        },
+    )
+    .expect("a declaration admitted in the hearing's period resolves");
+    let receipt = &resolved.journal.receipts[0];
+    assert_eq!(receipt.outcome, OrganizerOutcome::DoctrineDeclared);
+    assert_eq!(
+        receipt.time_use,
+        vec![OrganizerTimeUse {
+            contributor_id: 201,
+            actor_id: 101,
+            hours: 4,
+        }],
+        "the body's standing hours pay, beyond its 2 promised hours"
+    );
+    assert_eq!(held(&resolved.state), vec![(SOCIAL_INVESTIGATION, 1)]);
+    let hearing = resolved.journal.hearing.as_ref().expect("the hearing met");
+    assert_eq!(
+        hearing.claimant.response,
+        babylon_practice_contract::OrganizerHearingResponse::Attended
+    );
+    assert_eq!(
+        hearing.time_use,
+        vec![OrganizerTimeUse {
+            contributor_id: 206,
+            actor_id: 107,
+            hours: 2,
+        }],
+        "the claimants' delegate attends on their own household's hours"
+    );
+    babylon_practice_contract::validate_organizer_period_entries(&config, &resolved.journal)
+        .expect("the period's evidence is valid");
+}

@@ -316,7 +316,7 @@ fn a_keyframe_whose_graph_differs_from_the_stored_digests_is_refused() {
 fn committing_a_period_deletes_only_the_keyframes_before_the_one_before_it() {
     let prune = crate::runtime::PRUNE_GRAPH_KEYFRAMES;
     assert!(prune.starts_with("DELETE FROM babylon_state.graph_keyframe_v1 "));
-    assert!(prune.ends_with("WHERE campaign_id = $1::uuid AND resolve_tick < $2 - 1"));
+    assert!(prune.ends_with("WHERE campaign_id = $1::uuid AND resolve_tick < $2::bigint - 1"));
     let kept = |committing: i64| -> Vec<i64> {
         (1..=committing)
             .filter(|keyframe| *keyframe >= committing - 1)

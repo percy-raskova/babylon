@@ -882,7 +882,7 @@ pub(crate) fn insert_typed_graph_rows(
 
 /// Committing period T keeps the keyframes of T and T-1 and deletes every older one.
 pub(crate) const PRUNE_GRAPH_KEYFRAMES: &str = "DELETE FROM babylon_state.graph_keyframe_v1 \
-     WHERE campaign_id = $1::uuid AND resolve_tick < $2 - 1";
+     WHERE campaign_id = $1::uuid AND resolve_tick < $2::bigint - 1";
 
 /// One period's graph digests and keyframe, composed before the period's transaction opens.
 pub(crate) struct PeriodGraphStorage<'a> {

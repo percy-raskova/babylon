@@ -423,9 +423,10 @@ fn a_tampered_membership_digest_refuses_the_reopen() {
             &[campaign.as_uuid()],
         )
         .expect_err("the delete guard refuses the tail keyframe");
-    assert!(
-        refused.to_string().contains("graph_keyframe_tail_delete"),
-        "unexpected refusal {refused}"
+    assert_eq!(
+        refused.as_db_error().map(postgres::error::DbError::message),
+        Some("graph_keyframe_tail_delete"),
+        "unexpected refusal {refused:?}"
     );
     // Past the immutability guard, the stored membership-value digest no longer
     // names the keyframe's rows.

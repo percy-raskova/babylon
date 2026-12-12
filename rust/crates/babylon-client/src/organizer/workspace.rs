@@ -171,7 +171,9 @@ pub(super) enum RoutineEffect {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PossibleBenefit {
-    Report { observed_period: Option<u64> },
+    Report {
+        observed_period: Option<u64>,
+    },
     WorkplaceContact,
     NeighborhoodContact,
     Collection,
@@ -183,6 +185,8 @@ pub(super) enum PossibleBenefit {
     StrikeWithdrawal,
     Agitation,
     Doctrine,
+    /// A declaration whose hours next period would study the node, not complete it.
+    DoctrineStudy,
     PauseRoutine,
     NoPractice,
 }
@@ -391,7 +395,7 @@ fn practice<'a>(
         }
         // A campaign without agitation terms states no hours for the act.
         OrganizerChoice::Agitate { .. } => view.agitation.map(|notice| notice.agitation_hours),
-        OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::declaration_hours(choice),
+        OrganizerChoice::DeclareDoctrine { .. } => super::doctrine::declaration_hours(view, choice),
     };
     let routine = match choice {
         OrganizerChoice::PauseStanding => RoutineEffect::Pauses,
@@ -419,6 +423,9 @@ fn practice<'a>(
         OrganizerChoice::CallStrike { .. } => PossibleBenefit::StrikeCall,
         OrganizerChoice::WithdrawStrike => PossibleBenefit::StrikeWithdrawal,
         OrganizerChoice::Agitate { .. } => PossibleBenefit::Agitation,
+        OrganizerChoice::DeclareDoctrine { .. } if super::doctrine::studies(view, choice) => {
+            PossibleBenefit::DoctrineStudy
+        }
         OrganizerChoice::DeclareDoctrine { .. } => PossibleBenefit::Doctrine,
         OrganizerChoice::LocalAid => PossibleBenefit::LocalGift,
         OrganizerChoice::RemoteAid => PossibleBenefit::RemoteGift,

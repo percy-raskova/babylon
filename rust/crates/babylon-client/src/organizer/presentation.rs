@@ -88,7 +88,7 @@ pub(super) fn flavor(view: &OrganizerView, choice: OrganizerChoice) -> &'static 
             "Talk it up on the street; readiness rises here and next door, and fades if left alone."
         }
         OrganizerChoice::DeclareDoctrine { .. } => {
-            "Declare a line: it changes which acts we have, and takes upkeep each period."
+            "Declare a line, or study it over periods: it changes which acts we have, and takes upkeep each period."
         }
         OrganizerChoice::Collect => "Pass the hat; household needs and consent come first.",
         OrganizerChoice::LocalAid => "Put food toward a nearby household's needs.",
@@ -419,7 +419,7 @@ fn practice_hours(view: &OrganizerView, choice: OrganizerChoice) -> u64 {
             view.agitation.map_or(0, |notice| notice.agitation_hours)
         }
         OrganizerChoice::DeclareDoctrine { .. } => {
-            super::doctrine::declaration_hours(choice).unwrap_or(0)
+            super::doctrine::declaration_hours(view, choice).unwrap_or(0)
         }
         // Authenticated collection hours are carried by the snapshot.
         OrganizerChoice::Collect
@@ -899,7 +899,7 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
             format!("{hours} organizer-hours\nTarget: {} · Partner: {}\n{REINFORCE_PURPOSE}\n{REINFORCE_CONSEQUENCE}{disclosure}\n{displacement}\nResolves period {resolves} · partner decides", view.workplace_label, view.workplace_partner_label)
         },
         OrganizerChoice::Agitate { site } => format!("{}\nReadiness rises there and next door, and fades each period\n{displacement}\nResolves period {resolves}", agitation(view, site, &hours)),
-        OrganizerChoice::DeclareDoctrine { .. } => format!("{}\n{displacement}\nResolves period {resolves}", super::doctrine::declaration_terms(choice)),
+        OrganizerChoice::DeclareDoctrine { .. } => format!("{}{}\n{displacement}\nResolves period {resolves}", super::doctrine::declaration_terms(choice), super::doctrine::study_terms(view, choice).map(|terms| format!("\n{terms}")).unwrap_or_default()),
         OrganizerChoice::Hold => {
             let routine = if view.standing.authorized {
                 "Attempt the saved contact practice\nYour routine stays authorized"
@@ -993,6 +993,7 @@ fn aid_stage_order(outcome: OrganizerOutcome) -> u8 {
         | OrganizerOutcome::StrikeWithdrawn
         | OrganizerOutcome::AgitationHeld
         | OrganizerOutcome::DoctrineDeclared
+        | OrganizerOutcome::DoctrineStudied
         | OrganizerOutcome::DoctrineNotDeclared
         | OrganizerOutcome::DoctrineFundsShort
         | OrganizerOutcome::NoAuthorizedPractice => 4,
@@ -1032,6 +1033,7 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
             | OrganizerOutcome::StrikeWithdrawn
             | OrganizerOutcome::AgitationHeld
             | OrganizerOutcome::DoctrineDeclared
+            | OrganizerOutcome::DoctrineStudied
             | OrganizerOutcome::DoctrineNotDeclared
             | OrganizerOutcome::DoctrineFundsShort
             | OrganizerOutcome::NoAuthorizedPractice => "Resolution",
@@ -1640,11 +1642,14 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
         OrganizerOutcome::StrikeWithdrawn => "Call withdrawn",
         OrganizerOutcome::AgitationHeld => "Agitation held: readiness rises here and next door",
         OrganizerOutcome::DoctrineDeclared => "Declared: we hold the node from this period",
+        OrganizerOutcome::DoctrineStudied => {
+            "Studied: the hours went toward the node and are kept; we do not hold it yet"
+        }
         OrganizerOutcome::DoctrineNotDeclared => {
             "Not declared: a node this one requires lapsed first"
         }
         OrganizerOutcome::DoctrineFundsShort => {
-            "Not declared: our account could not pay the node's price this period"
+            "Not declared: our account could not pay the node's price this period; the hours studied are kept"
         }
         OrganizerOutcome::NoAuthorizedPractice => "No authorized practice",
     }

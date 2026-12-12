@@ -185,6 +185,10 @@ pub(super) fn review_reason(
     }
 }
 
+/// What a declaration that only studies its node next period gains.
+const DOCTRINE_STUDY_BENEFIT: &str =
+    "The hours go toward the node and are kept; we hold it once they are all paid.";
+
 pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
     use babylon_persistence::runtime_session::OrganizerAllocation;
     if let Some(terms) = aid_card_terms(view, choice) {
@@ -271,6 +275,7 @@ pub(super) fn terms(view: &OrganizerView, choice: &PracticeChoice) -> String {
             "We hold the node from next period; it opens what it grants and takes its upkeep."
                 .into()
         }
+        PossibleBenefit::DoctrineStudy => DOCTRINE_STUDY_BENEFIT.into(),
         PossibleBenefit::Agitation => format!(
             "{}. It rises at this hex and next door, and fades each period; a ready workplace reaches further and can back a call.",
             readiness(view, choice.choice)

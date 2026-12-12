@@ -90,6 +90,14 @@ pub enum CityPdCaseSource {
     /// (ADR344 R3, watch-the-workplace). No venue record and no visit stands behind it.
     ObservedStoppage,
 }
+/// Where a case stands in City PD's watch on its venue.
+///
+/// A case is open until a completed visit on it documents at least one public record City PD
+/// held no case on ([`CityPdReceipt::closes_its_case`]). That visit closes it, and each record it
+/// documented opens a case of its own, so the watch passes from case to case. A visit that
+/// documents nothing new, or that City PD cannot pay for or staff, leaves the case open, and City
+/// PD returns the next period it can pay for. The visit's price and hours are those of the one
+/// visit a period that the appropriation pays (ADR304 R1), so returning never spends more.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CityPdCaseStatus {
@@ -203,6 +211,16 @@ pub struct CityPdReceipt {
     pub acquired_public_fact_ids: Vec<[u8; 32]>,
     pub case_source_evidence_id: Option<[u8; 32]>,
     pub player_witness_evidence_id: Option<[u8; 32]>,
+}
+
+impl CityPdReceipt {
+    /// Whether this visit closes the case it was made on: it was completed and documented at
+    /// least one public record City PD held no case on. A visit that documented nothing new
+    /// leaves its case open (see [`CityPdCaseStatus`]).
+    #[must_use]
+    pub fn closes_its_case(&self) -> bool {
+        self.outcome == CityPdOutcome::Completed && !self.acquired_public_fact_ids.is_empty()
+    }
 }
 
 /// Check captured arithmetic, identity, and county syntax.

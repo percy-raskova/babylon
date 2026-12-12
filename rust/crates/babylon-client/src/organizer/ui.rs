@@ -71,6 +71,7 @@ pub(crate) enum OrganizerAction {
     DraftFromReport,
     Review,
     Confirm,
+    Withdraw,
     Advance,
     Refresh,
     Inspect(OrganizerInspector),
@@ -1318,6 +1319,7 @@ pub(super) fn enabled(
                     _ => true,
                 }
         }
+        OrganizerAction::Withdraw => super::withdraw::enabled(client, session),
         OrganizerAction::InspectSubjectEvidence => client.selected_report_subject().is_some(),
         OrganizerAction::Inspect(OrganizerInspector::Hearing) => {
             super::hearing::has_entry(client, session)
@@ -1714,6 +1716,7 @@ fn perform_action(
             confirm_approach(client, session);
             close_inspector(client, reach, focus);
         }
+        OrganizerAction::Withdraw => super::withdraw::request(client, session),
         OrganizerAction::Advance => {
             observer_commands.write(ObserverCommand::Step);
         }

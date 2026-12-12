@@ -533,6 +533,16 @@ impl CampaignReset<'_> {
         Ok(())
     }
 
+    /// Install the runtime's withdrawal of the accepted organizer ruling.
+    fn organizer_withdrawn(
+        &mut self,
+        state: &mut ObserverSession,
+        request_id: u64,
+        commitment: &OrganizerCommitment,
+    ) -> Result<(), String> {
+        self.organizer()?.withdrawn(request_id, commitment, state)
+    }
+
     /// Asks for the place a campaign opens in. Only a game has a place: a campaign admitted
     /// from the title takes its place when the game is entered.
     fn show(&mut self, place: Place) {
@@ -643,6 +653,7 @@ pub(crate) fn response_scope(response: &RuntimeSessionResponse) -> &RuntimeSessi
         | RuntimeSessionResponse::Stopped { scope, .. }
         | RuntimeSessionResponse::OrganizerPreview { scope, .. }
         | RuntimeSessionResponse::OrganizerAccepted { scope, .. }
+        | RuntimeSessionResponse::OrganizerWithdrawn { scope, .. }
         | RuntimeSessionResponse::OrganizerStatus { scope, .. } => scope,
     }
 }
@@ -861,6 +872,11 @@ pub(crate) fn apply_response(
         } => {
             reset.organizer_accepted(state, request_id, commitment)?;
         }
+        RuntimeSessionResponse::OrganizerWithdrawn {
+            request_id,
+            commitment,
+            ..
+        } => reset.organizer_withdrawn(state, request_id, &commitment)?,
         RuntimeSessionResponse::ArchiveProgress {
             durable_tick,
             verified_tick,

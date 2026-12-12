@@ -841,6 +841,79 @@ impl DurableMaterialRuntime {
             .map_err(|error| classify(&error))?;
         Ok(accepted)
     }
+    /// Withdraw the accepted ruling `commitment_id` that waits for the next period, so that
+    /// another may be submitted in its place.
+    ///
+    /// A ruling joins committed history only when its period commits and consumes it; until then
+    /// its row carries no reference to a committed period, so deleting it rewrites no history.
+    /// The deletion holds the campaign's lock, as submission and the advance do, so it happens
+    /// wholly before or wholly after an advance, and an advance prepared on the withdrawn ruling
+    /// refuses at its commit.
+    ///
+    /// # Errors
+    /// Refuses with [`RuntimeSessionErrorCode::OrganizerNotPending`] when no unconsumed ruling
+    /// named `commitment_id` waits for the next period, and on a stale tail or storage failure.
+    pub fn withdraw_organizer_command(
+        &self,
+        commitment_id: &[u8; 32],
+    ) -> Result<OrganizerCommitment, RuntimeSessionErrorCode> {
+        if self.session().material().organizer_config().is_none() {
+            return Err(RuntimeSessionErrorCode::OrganizerUnavailable);
+        }
+        let next = self
+            .session()
+            .completed_tick()
+            .checked_add(1)
+            .ok_or(RuntimeSessionErrorCode::InvalidRequest)?;
+        let period = i64::try_from(next).map_err(|_| RuntimeSessionErrorCode::InvalidRequest)?;
+        let mut client = self
+            .organizer_connection()
+            .map_err(|error| classify(&error))?;
+        let mut tx = client
+            .transaction()
+            .map_err(MaterialRuntimeError::from)
+            .map_err(|error| classify(&error))?;
+        tx.batch_execute("SET LOCAL search_path TO pg_catalog; SET LOCAL synchronous_commit TO on")
+            .map_err(MaterialRuntimeError::from)
+            .map_err(|error| classify(&error))?;
+        tx.query_one(
+            "SELECT campaign_id FROM babylon_state.material_campaign_foundation_v3
+             WHERE campaign_id=$1 FOR NO KEY UPDATE",
+            &[self.campaign_id().as_uuid()],
+        )
+        .map_err(MaterialRuntimeError::from)
+        .map_err(|error| classify(&error))?;
+        self.require_organizer_tail(&mut tx)
+            .map_err(|error| classify(&error))?;
+        let Some((pending, None)) = capture_pending(&mut tx, self.campaign_id(), next)
+            .and_then(CapturedOrganizerCommand::admit)
+            .map_err(|error| classify(&error))?
+        else {
+            return Err(RuntimeSessionErrorCode::OrganizerNotPending);
+        };
+        if pending.commitment_id != *commitment_id {
+            return Err(RuntimeSessionErrorCode::OrganizerNotPending);
+        }
+        let deleted = tx
+            .execute(
+                "DELETE FROM babylon_state.organizer_command_v1
+                 WHERE campaign_id=$1 AND nonce=$2 AND resolves_period=$3 AND consumed_period IS NULL",
+                &[
+                    self.campaign_id().as_uuid(),
+                    &&pending.command.nonce[..],
+                    &period,
+                ],
+            )
+            .map_err(MaterialRuntimeError::from)
+            .map_err(|error| classify(&error))?;
+        if deleted != 1 {
+            return Err(RuntimeSessionErrorCode::StorageRefused);
+        }
+        tx.commit()
+            .map_err(MaterialRuntimeError::from)
+            .map_err(|error| classify(&error))?;
+        Ok(pending)
+    }
     fn require_organizer_tail(
         &self,
         client: &mut impl GenericClient,

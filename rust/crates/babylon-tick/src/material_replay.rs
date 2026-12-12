@@ -526,6 +526,7 @@ fn read_classes(
             adjustments: &transition.adjustments,
             household_lifecycle: &transition.household_lifecycle,
             wage_hours: &reading.households,
+            windows: &reading.windows,
         },
     )
     .map(ClassReadingEffects::into_audit_receipts)

@@ -337,7 +337,8 @@ struct Residents {
     working_age: u64,
 }
 
-/// The period's receipts summed onto graph nodes. Nothing here is carried from a past period.
+/// The period's receipts summed onto graph nodes. Only the windows, the class layer's ledger's, reach
+/// back past the period.
 #[derive(Default)]
 struct Amounts {
     workforce: BTreeMap<(NodeId, NodeId), Cell>,

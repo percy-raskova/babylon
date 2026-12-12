@@ -147,7 +147,8 @@ pub(crate) fn period_slices(
 /// Agencies' visits are not added.
 ///
 /// # Errors
-/// As `read_wage_hours`.
+/// Refuses a period the ledger or the purses refuse, and a hand-over to a household that no order
+/// paid for.
 pub fn read_wage_hours_from(
     catalog: &MaterialCatalog,
     view: &PeriodView<'_>,

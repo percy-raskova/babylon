@@ -9,7 +9,7 @@ use babylon_kernel::content_digest;
 use babylon_tick::material_replay::IdentifiedMaterialTick;
 use sha2::Sha256;
 
-pub(crate) const DOMAIN: &[u8] = b"babylon.committed-material-tick.v3\0";
+pub(crate) const DOMAIN: &[u8] = b"babylon.committed-material-tick.v4\0";
 
 /// Derived from six row-family bounds, register, receipt, the optional history checkpoint
 /// digest and exact framing.
@@ -83,7 +83,7 @@ impl CommittedMaterialTickEnvelope {
         Ok(Self { bytes, digest })
     }
 
-    /// Verify the same complete V3 framing without retaining a second copy.
+    /// Verify the same complete V4 framing without retaining a second copy.
     /// This proof is for authenticated reads; durable reconciliation retains
     /// canonical bytes and compares them exactly through `compose`.
     pub(crate) fn attest(
@@ -186,7 +186,7 @@ pub(crate) fn encode_into<S: ByteSink>(
     history_checkpoint: Option<[u8; 32]>,
 ) -> Result<S::Output, RustPersistenceRuntimeError> {
     sink.append(DOMAIN)?;
-    sink.append(&3_u32.to_be_bytes())?;
+    sink.append(&4_u32.to_be_bytes())?;
     sink.append(campaign.canonical_bytes())?;
     sink.append(&identity.resolve_tick().to_be_bytes())?;
     sink.append(identity.tick_content_hash().as_bytes())?;
@@ -363,17 +363,15 @@ mod tests {
         );
         // A wear receipt for every installed cohort adds 458,752 rows of 176 bytes to the receipt maximum.
         assert_eq!(947_585_922 + 458_752 * 176, 1_028_326_274);
-        // The graph family holds 256 MiB and the full checkpoint 128 MiB since the ceremony of
-        // 2026-12-11; the other four families keep 64 MiB each.
+        // Since committed_material_tick_v4 the graph family holds nine digest rows and the full
+        // checkpoint names the graph by digest, so all six families keep 64 MiB each.
         // The optional observer history checkpoint digest (family 9) adds 49 framed bytes.
         assert_eq!(HISTORY_CHECKPOINT_FRAMING_BYTES, 49);
-        assert_eq!(MAX_COMMITTED_MATERIAL_TICK_BYTES, 2_699_415_146);
+        assert_eq!(MAX_COMMITTED_MATERIAL_TICK_BYTES, 2_430_979_690);
         assert_eq!(
             MAX_COMMITTED_MATERIAL_TICK_BYTES,
             1_000_000_000
-                + 268_435_456
-                + 134_217_728
-                + 4 * 67_108_864
+                + 6 * 67_108_864
                 + 1_028_326_274
                 + FIXED_FRAMING_BYTES
                 + HISTORY_CHECKPOINT_FRAMING_BYTES

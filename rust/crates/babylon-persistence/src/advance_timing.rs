@@ -25,6 +25,7 @@ pub(crate) struct PreparationTiming {
     pub(crate) envelope_families: Duration,
     pub(crate) envelope: Duration,
     pub(crate) material_encode: Duration,
+    pub(crate) graph_keyframe: Duration,
     /// The observer history fold and the encoding of its checkpoint.
     pub(crate) history_checkpoint: Duration,
     /// The stored checkpoint's bytes; absent when the period stores none.

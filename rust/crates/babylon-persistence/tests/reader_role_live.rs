@@ -1376,7 +1376,17 @@ fn seed_view_only_county_period(
     .expect("territory marker prerequisite");
     tx.execute("INSERT INTO babylon_state.territory_tick_membership_v1 SELECT $1,$2,$3::bigint+n FROM pg_catalog.generate_series(0,3143) n", &[campaign.as_uuid(), &tick, &first]).expect("unique period membership");
     tx.execute(
-        "INSERT INTO babylon_state.tick_commit VALUES($1,$2,3,$3,$3)",
+        "INSERT INTO babylon_state.graph_component_digest_v1 SELECT $1,$2,tag,0,0,$3 FROM pg_catalog.generate_series(1,9) tag",
+        &[campaign.as_uuid(), &tick, &&[1_u8; 32][..]],
+    )
+    .expect("the test database applies the setup statement");
+    tx.execute(
+        "INSERT INTO babylon_state.graph_keyframe_v1 VALUES($1,$2,1,0,$3,'\\x00'::bytea)",
+        &[campaign.as_uuid(), &tick, &&[1_u8; 32][..]],
+    )
+    .expect("the test database applies the setup statement");
+    tx.execute(
+        "INSERT INTO babylon_state.tick_commit VALUES($1,$2,4,$3,$3)",
         &[campaign.as_uuid(), &tick, &&[1_u8; 32][..]],
     )
     .expect("marker verifies unique territory identities");

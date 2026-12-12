@@ -1,4 +1,4 @@
-# Observer history checkpoint ceremony — 2026-12-12 (open)
+# Observer history checkpoint ceremony — 2026-12-12 (closed)
 
 No issue yet (observer load). Slug `observer-history-checkpoint-2026-12-12`.
 ADR346 records the decision.
@@ -22,10 +22,11 @@ it. A checkpoint that fails its check is refused, never replayed around.
   `babylon.observer-history-checkpoint.v1\0`, period, foundation digest, the
   period's and the previous period's lookup chains, then the four order maps
   in strict key order, nothing trailing) and the runtime's fold.
-- Family 9 of the committed material tick envelope v3: the SHA-256 of the
-  checkpoint bytes, 49 bytes with framing, present only when the period
-  stores a checkpoint. `MAX_COMMITTED_MATERIAL_TICK_BYTES` moves from
-  2,699,415,097 to 2,699,415,146.
+- Family 9 of the committed material tick envelope (v3 when written, v4 since
+  the merge of dev at `4273ddec3`, see below): the SHA-256 of the checkpoint
+  bytes, 49 bytes with framing, present only when the period stores a
+  checkpoint. `MAX_COMMITTED_MATERIAL_TICK_BYTES` moves from 2,430,979,641
+  (dev's v4 bound) to 2,430,979,690.
 - The observer's cold read, warm reuse and production history panel resume
   from a checkpoint (see ADR346 R3 and R4).
 
@@ -34,75 +35,81 @@ without a checkpoint has an envelope byte-identical to before.
 
 ## What the stored layout change moves
 
+"Before" is dev at `4273ddec3` (the graph keyframe layout, PR #1225); "after"
+is this branch merged with it.
+
 | item | before | after |
 | --- | --- | --- |
-| SHA256 of `current_schema.sql` | `290adbacc8a50ad2f1bb11ca71d46bb6e66253300f138420db69421c0ebbfe8b` | `df19dcc57d40c2a0622a897178e574c67e735955e294c59df70b5cd36a52a147` |
-| SHA256 of `current_views.sql` | `74207724a035622cc03f71a2fb3306f92578cd1896334f15fa58576ff6986944` | `c33c98f576bc067d06ebbc19466f85f07fb804835019a899af8e4eebcf38a010` |
-| SHA256 of `reader.rs` | `02b428d62ffde4cc888b847a97910da2c26aa13be6e96db9c17a27f27f624e5d` | `610ee558a92ddfd3289c9333d904730599861e38b87da3540e54d57fe3b98a3d` |
-| SHA256 of `observer_tick_components.rs` | `ff0dba6cfdf7fcab580b24d47f9fd64c25529a5f757d02b2809cca0061bba084` | `091aff415595a9cda632909b6c1823370b851a381b133b9d8254803ba9c7f945` |
-| schema marker | `16d8d8ba760695a9dccc557a3d0daaffcbe0c178cce4498abbfed8fd68b94647` | `3c1aaf55e0704da72fe4c500586b30b48917a00121953d08f69e47485970dd27` |
-| census rows | 256 | 258 |
-| `maximum_complete_bytes` in `contracts/committed_material_tick_v3.yaml` | 2,618,674,745 | 2,618,674,794 |
+| SHA256 of `current_schema.sql` | `b801dc1224f16ac2bc16ccbc537d398cbdb8198b0985fbfc080b75cd3919f8f6` | `bb8fda5badc078f423ef70426bedabdd3e53c5e949decc119a2c287a89e3a972` |
+| SHA256 of `current_views.sql` | `310b9d889e9e1406558acbdcff5227da513a7c3ea3cd7401a5f7812e480826d9` | `9b88496c592efdf6485bc2c5f69f203cd37a89cd4510ef46012b775ba2637057` |
+| SHA256 of `reader.rs` | `bdb1566917a27d99ad6a7a505b239d7062956fdfadaeb0d01c55a9c9f3da84ff` | `08bb0ca55ad640782ea70269a46a7e78e3fa7185eadc2554bbdf17b24f481da2` |
+| SHA256 of `observer_tick_components.rs` | `e936689764a2adc96aca1c44fad8258ee66c28daaad1415babf03232b02f8051` | `139eebcf7e9d39e801cb90166b42240644088253b8a361eb7345aa941bfffdab` |
+| schema marker | `2f9fd18247c97767fca28a29aa68872476a3fa1dc3685a6ffb58dd4bc78593fc` | `a0bdc08c70f77ce6c0eda3d1d6d34db41c27aec8a8d77a59df64e1611b49d3f1` |
+| census rows | 246 | 248 |
+| `maximum_complete_bytes` in `contracts/committed_material_tick_v4.yaml` | 2,430,979,641 | 2,430,979,690 |
 
-## The census (taken in the cloud, to be confirmed on the Director's computer)
+## The merge with dev (graph keyframes, envelope v4)
 
-The census was taken in the cloud container, not on the pinned runner
-image, which does not build there (its h3 and pgvector sources come from
-GitHub archives the container cannot reach). The image used was the pinned
-`postgis/postgis:17-3.5-alpine` base digest with pgvector 0.8.5 copied in and
-`POSTGRES_INITDB_ARGS="--locale-provider=builtin --builtin-locale=C.UTF-8
---encoding=UTF8"` set, as the pinned entrypoint forces. It has no h3
-extension. `tools/run_rust_postgres.sh` (focus `reference_integrity`) ran on
-it with `BABYLON_POSTGRES_IMAGE_ID` set and the temporary capture of the
-class layer bounds record in `verify_current_census_timed`, never committed.
+PR #1225 merged to dev at `4273ddec3` while this record was open. It moved
+the committed material tick envelope to v4 (`tick_commit` layout 4), dropped
+the eight wide graph tables, added graph component digests and keyframes, and
+made its own layout (`16d8d8ba...`, the one this branch was built on) the
+ninth inspection-copy predecessor. Merging it here:
 
-Five captures: the four role variants and the drift test's altered catalog
-(set aside, as before). Each variant differs from its old fixture in exactly
-these rows and no others:
+- Family 9 now rides in the v4 envelope: `contracts/committed_material_tick_v4.yaml`
+  carries it, and the bound is dev's 2,430,979,641 plus 49.
+- The component view list, `HELD_SQL` and the live component test hold dev's
+  twenty views plus `v_observer_history_checkpoint_v1` (21).
+- Inspection copy: `16d8d8ba...` stays the ninth predecessor under dev's name
+  (`BEFORE_KEYFRAME`); dev's layout `2f9fd182...` becomes the tenth
+  (`BEFORE_HISTORY_CHECKPOINT`). It holds the causal event tables and not
+  membership money. Only the current layout holds `history_checkpoint_v1`.
+  Dev retired the live predecessor-copy test (a predecessor period holds no
+  keyframe, so only a founding crosses), so the step of this branch that
+  restored `16d8d8ba...` in that test is gone with it.
+- **A repair the live focuses found.** `v_observer_history_checkpoint_v1`
+  still filtered `envelope_layout_version = 3`. Every period is now layout
+  4, so the full observer saw no checkpoints: the component test found the
+  view empty, and every cold read that should resume from a checkpoint was
+  refused (`InvalidProjection`) in `money_journal`, `territory`, `reader`,
+  `reader_recovery` and `production_history`. The view now reads layout 4,
+  like dev's other component views, and the census was taken again.
+
+## The census (on the Director's computer)
+
+Taken with `tools/run_rust_postgres.sh` (focus `reference_integrity`) on the
+pinned runner image (`babylon-postgres-runtime:local`, image
+`sha256:4c3de37865a70b6e93021bd6c3ca874229d4dcaa2fdf18e089ce7efc4f0ae39a`,
+PostgreSQL 17.11), with the capture block of
+`reports/class-layer-bounds-ceremony-2026-12-11.md` in
+`verify_current_census_timed` (never committed), writing to a private
+directory so as not to touch another ceremony's `/tmp/babylon-census`.
+
+Five captures: the four role variants and the drift test's deliberate
+`ADD COLUMN` on `babylon_meta.current_schema` (set aside). Against dev's
+fixtures at `4273ddec3`, each variant differs in exactly these rows and no
+others:
 
 - added: `relation|babylon_state|history_checkpoint_v1` and
   `view|public|v_observer_history_checkpoint_v1`;
 - changed: `relation|babylon_state|material_tick_v3` (the table the new
   foreign key references).
 
-Every other row, the `database`, `extension` and role rows included, equals
-the fixture the runner image produced on 2026-12-11, so the census is
-expected to reproduce on the pinned image. The four new footprints:
-`f8060bdf5ed17113f9624f8058d0e565e101ad4e4713a9bfadd1b48a7f499d68`,
-`a95a7466da6688912e42ef2c0520964b0d6d870b68be92572ab165e3eb05c516`,
-`ed48c49b4232ffc114e594c4b9ed5c2b5a24ed0e44bf91db980ee1d6c005ed42`,
-`cd6a3a90be58bb85bd9c3ada1fe84b409cea26337e402e372e3793283624627f`.
-`16d8d8ba...` is the ninth admitted predecessor.
+The first capture (with the view still on layout 3) gave the table and the
+`material_tick_v3` rows byte for byte equal to the cloud census of this
+branch, and both view rows equal too, so the cloud image and the pinned image
+agree on them. The second capture, after the view repair, differs from the
+first in the view row alone. No row was written by hand; each fixture is the
+ten `#` lines of dev's fixture, with the four changed source digests above,
+followed by its capture.
 
-The live predecessor inspection copy now restores `16d8d8ba...` first (drop
-the table and its view, set the marker) and writes its source campaign
-without checkpoints, as every predecessor save is.
+New marker `a0bdc08c70f77ce6c0eda3d1d6d34db41c27aec8a8d77a59df64e1611b49d3f1`;
+footprints in fixture order:
 
-## Steps left for the Director's computer
-
-Run in a worktree of `claude/observer-history-checkpoint` with the pinned
-image (`mise install --locked && mise run install`, Docker running). One
-focus at a time.
-
-1. Confirm the census. Put the capture block of
-   `reports/class-layer-bounds-ceremony-2026-12-11.md` (section "1. Take the
-   census", step 1) into `verify_current_census_timed`, then:
-
-   ```bash
-   rm -rf /tmp/babylon-census
-   BABYLON_POSTGRES_LIVE_FOCUS=reference_integrity mise run test:rust-postgres
-   ```
-
-   For each of the four role captures, `diff <(grep -v '^#' FIXTURE)
-   CAPTURE` must print nothing for its variant's fixture in
-   `rust/crates/babylon-persistence/src/fixtures/`. Any difference: stop and
-   report it; do not edit a row. Then
-   `git checkout rust/crates/babylon-persistence/src/current_schema.rs`.
-2. Run the focuses: `reference_integrity`, `runtime`, `money_journal`,
-   `territory`, `reader`, `reader_recovery`, `production_history`. All must
-   pass.
-3. Close this record: set "(open)" to "(closed)", add the results, and
-   commit with the trailer `Baselines: blessed(observer-history-checkpoint-2026-12-12)`.
+- `d7fdb0d2aa4ba23222f525a1fcb8b303fe204c84707308f4cf9f94b31dfa060c`
+- `ef0527e298da065bed0323efd4438132cb57ae39de995f1339d99df854fbae81`
+- `8307fd39d831546d356f000ec9a3913f4e240cd1b994bcfdcae1b13da98b7e31`
+- `28b13de8982b8f3c17f2ff83941720447ff9d73600c5299c8cada40158a0f513`
 
 ## Measured on the national game
 
@@ -149,7 +156,33 @@ those of a cursor carried from the founding (a replay) at every period:
 | 4 | 641,079,919 | `0b5bbc58...4b82` |
 | 5 | 635,071,758 | `544a1488...b599` |
 
-## Checks
+## Checks on the Director's computer (2026-12-12, after the merge)
+
+Pinned runner image `babylon-postgres-runtime:local`
+(`sha256:4c3de37865a70b6e93021bd6c3ca874229d4dcaa2fdf18e089ce7efc4f0ae39a`),
+PostgreSQL 17.11, one focus at a time with
+`BABYLON_POSTGRES_LIVE_FOCUS=<focus> mise run test:rust-postgres`, in a
+separate worktree with its own target directory.
+
+| check | result |
+| --- | --- |
+| `cargo clippy -p babylon-persistence --all-targets --locked -- -D warnings` | clean |
+| `cargo test -p babylon-persistence --lib --locked` | before the census: 909 passed, and the three census tests failed as expected. After it: **912 passed, 0 failed** (84 ignored: the live tests). `national_class_reading::the_shipped_world_keeps_its_first_period_with_the_setting_off` passes on dev now. |
+| `reference_integrity` | current schema live 9; reference catalog 3. **All passed.** |
+| `runtime` | runtime 7; event_storage 3; territory_storage 2; material_writer_bounds 1; material_open 5. **All passed.** |
+| `money_journal` | money_journal 3; inspection_copy 1; financial_writer_concurrency 1. **All passed.** |
+| `territory` | territory_storage 2; commit recovery 1; exact rows require the matching commit marker 1; full observer requires every view 1. **All passed.** |
+| `reader` | reader_role_live 7; observer_material_live 31 (with `history_cursor::a_cold_read_from_a_checkpoint_is_the_replayed_read` and `adjusted_country::the_adjusted_country_is_created_played_and_reopened`, which dev repaired); michigan_county_cards 1; production_history 4; statewide_synthetic 1. **All passed.** |
+| `reader_recovery` | 6. **All passed.** |
+| `production_history` | 4, with `production_history_resumes_from_the_checkpoint_before_its_window`. **All passed.** |
+
+The first round of focuses, before the view repair, is what found it:
+`runtime` passed and `money_journal`, `territory`, `reader`,
+`reader_recovery` and `production_history` failed as described above.
+`reference_integrity` then hit its 900-second phase cap on a cold build
+(5.5 minutes of it compiling); warm, it took 485 seconds.
+
+## Checks in the cloud (before the merge)
 
 - `cargo test -p babylon-persistence --locked`: every target passes but
   `national_class_reading::the_shipped_world_keeps_its_first_period_with_the_setting_off`,

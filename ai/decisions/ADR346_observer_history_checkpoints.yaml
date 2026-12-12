@@ -31,7 +31,9 @@ ADR346_observer_history_checkpoints:
 
     R2. BINDING. The SHA-256 of the checkpoint bytes is the payload of an
     optional ninth family (tag 9) of the committed material tick envelope
-    v3, so tick_commit.envelope_digest binds it. A period without a
+    v4 (v3 when first written; the graph keyframe ceremony of 2026-12-12
+    moved the envelope to v4 before this record merged), so
+    tick_commit.envelope_digest binds it. A period without a
     checkpoint has no tag 9 and its envelope is byte-identical to before.
     The tick content and world hashes do not change.
 
@@ -51,8 +53,9 @@ ADR346_observer_history_checkpoints:
     cold read no longer detects corruption in them; a reusable cursor that
     began at the founding still authenticates its whole prefix.
   contract_disposition: |
-    contracts/committed_material_tick_v3.yaml gains family 9 and its
-    maximum_complete_bytes rises by the 49 bytes of that family. The current
+    contracts/committed_material_tick_v4.yaml gains family 9 and its
+    maximum_complete_bytes rises by the 49 bytes of that family, from
+    2430979641 to 2430979690. The current
     schema gains one table and one observer view; the schema marker, the
     four census fixtures and the inspection copy's admitted predecessor move
     by ceremony (reports/observer-history-checkpoint-ceremony-2026-12-12.md).

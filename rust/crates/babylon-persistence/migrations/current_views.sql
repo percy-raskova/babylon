@@ -122,7 +122,7 @@ SELECT state.campaign_id, state.resolve_tick, state.register_storage_bytes,
 FROM babylon_state.material_tick_v3 AS state
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = state.campaign_id AND marker.resolve_tick = state.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 REVOKE ALL ON public.v_material_campaign_identity_v2,
               public.v_observer_material_state_v1 FROM PUBLIC;
@@ -134,7 +134,7 @@ FROM babylon_state.history_checkpoint_v1 AS history
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = history.campaign_id
  AND marker.resolve_tick = history.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 REVOKE ALL ON public.v_observer_history_checkpoint_v1 FROM PUBLIC;
 
@@ -147,7 +147,7 @@ FROM babylon_state.graph_node_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_graph_node_f64_v1 AS
 SELECT component.*
@@ -155,71 +155,24 @@ FROM babylon_state.graph_node_f64_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
-CREATE VIEW public.v_observer_graph_edge_v1 AS
+CREATE VIEW public.v_observer_graph_component_digest_v1 AS
 SELECT component.*
-FROM babylon_state.graph_edge_v1 AS component
+FROM babylon_state.graph_component_digest_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
-CREATE VIEW public.v_observer_graph_hyperedge_v1 AS
+-- Only the tail and the period before it keep a keyframe; an older period has no row here.
+CREATE VIEW public.v_observer_graph_keyframe_v1 AS
 SELECT component.*
-FROM babylon_state.graph_hyperedge_v1 AS component
+FROM babylon_state.graph_keyframe_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
-
-CREATE VIEW public.v_observer_graph_hyperedge_member_v1 AS
-SELECT component.*
-FROM babylon_state.graph_hyperedge_member_v1 AS component
-JOIN babylon_state.tick_commit AS marker
-  ON marker.campaign_id = component.campaign_id
- AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
-
-CREATE VIEW public.v_observer_graph_edge_f64_v1 AS
-SELECT component.*
-FROM babylon_state.graph_edge_f64_v1 AS component
-JOIN babylon_state.tick_commit AS marker
-  ON marker.campaign_id = component.campaign_id
- AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
-
-CREATE VIEW public.v_observer_graph_node_currency_v1 AS
-SELECT component.*
-FROM babylon_state.graph_node_currency_v1 AS component
-JOIN babylon_state.tick_commit AS marker
-  ON marker.campaign_id = component.campaign_id
- AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
-
-CREATE VIEW public.v_observer_graph_hyperedge_f64_v1 AS
-SELECT component.*
-FROM babylon_state.graph_hyperedge_f64_v1 AS component
-JOIN babylon_state.tick_commit AS marker
-  ON marker.campaign_id = component.campaign_id
- AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
-
-CREATE VIEW public.v_observer_graph_hyperedge_member_f64_v1 AS
-SELECT component.*
-FROM babylon_state.graph_hyperedge_member_f64_v1 AS component
-JOIN babylon_state.tick_commit AS marker
-  ON marker.campaign_id = component.campaign_id
- AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
-
-CREATE VIEW public.v_observer_graph_hyperedge_member_currency_v1 AS
-SELECT component.*
-FROM babylon_state.graph_hyperedge_member_currency_v1 AS component
-JOIN babylon_state.tick_commit AS marker
-  ON marker.campaign_id = component.campaign_id
- AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_world_register_v1 AS
 SELECT component.*
@@ -227,7 +180,7 @@ FROM babylon_state.world_register_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_hex_state_delta_v1 AS
 SELECT component.*
@@ -235,7 +188,7 @@ FROM babylon_state.hex_state_delta_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_territory_state_v1 AS
 SELECT component.*
@@ -243,7 +196,7 @@ FROM babylon_state.territory_state_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_territory_state_field_v1 AS
 SELECT component.*
@@ -251,7 +204,7 @@ FROM babylon_state.territory_state_field_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_organization_state_v1 AS
 SELECT component.*
@@ -259,7 +212,7 @@ FROM babylon_state.organization_state_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_organization_state_field_v1 AS
 SELECT component.*
@@ -267,7 +220,7 @@ FROM babylon_state.organization_state_field_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_organization_territory_v1 AS
 SELECT component.*
@@ -275,7 +228,7 @@ FROM babylon_state.organization_territory_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_tick_event_v2 AS
 SELECT component.*
@@ -283,7 +236,7 @@ FROM babylon_state.tick_event_v2 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_tick_event_field_v2 AS
 SELECT component.*
@@ -291,7 +244,7 @@ FROM babylon_state.tick_event_field_v2 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_tick_choice_receipt_v1 AS
 SELECT component.*
@@ -299,7 +252,7 @@ FROM babylon_state.tick_choice_receipt_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_tick_choice_receipt_branch_v1 AS
 SELECT component.*
@@ -307,7 +260,7 @@ FROM babylon_state.tick_choice_receipt_branch_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_tick_choice_receipt_carrier_element_v1 AS
 SELECT component.*
@@ -315,7 +268,7 @@ FROM babylon_state.tick_choice_receipt_carrier_element_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_checkpoint_manifest AS
 SELECT component.*
@@ -323,7 +276,7 @@ FROM babylon_state.checkpoint_manifest AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 -- Current closed checkpoint source references; Rust restores canonical section bytes.
 CREATE VIEW public.v_observer_checkpoint_section_v1 AS
@@ -332,7 +285,7 @@ FROM babylon_state.checkpoint_section_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_archive_dirty_receipt_v1 AS
 SELECT component.*
@@ -340,7 +293,7 @@ FROM babylon_state.archive_dirty_receipt_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 CREATE VIEW public.v_observer_tick_action_batch_v1 AS
 SELECT component.*
@@ -348,19 +301,13 @@ FROM babylon_state.tick_action_batch_v1 AS component
 JOIN babylon_state.tick_commit AS marker
   ON marker.campaign_id = component.campaign_id
  AND marker.resolve_tick = component.resolve_tick
-WHERE marker.envelope_layout_version = 3;
+WHERE marker.envelope_layout_version = 4;
 
 REVOKE ALL ON
     public.v_observer_graph_node_v1,
     public.v_observer_graph_node_f64_v1,
-    public.v_observer_graph_edge_v1,
-    public.v_observer_graph_hyperedge_v1,
-    public.v_observer_graph_hyperedge_member_v1,
-    public.v_observer_graph_edge_f64_v1,
-    public.v_observer_graph_node_currency_v1,
-    public.v_observer_graph_hyperedge_f64_v1,
-    public.v_observer_graph_hyperedge_member_f64_v1,
-    public.v_observer_graph_hyperedge_member_currency_v1,
+    public.v_observer_graph_component_digest_v1,
+    public.v_observer_graph_keyframe_v1,
     public.v_observer_world_register_v1,
     public.v_observer_hex_state_delta_v1,
     public.v_observer_territory_state_v1,

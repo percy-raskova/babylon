@@ -52,6 +52,9 @@ pub(crate) enum ClassGraphRefusal {
     NoPeriodClosed,
     /// The campaign's opening seeded no class hypergraph, so no period stores one.
     NotCaptured,
+    /// The viewed period is older than the last two, and the class reading is kept for those
+    /// alone.
+    NotKept,
     /// The committed period is no longer the one the frame was installed from.
     SourceChanged,
     /// The reader refused for another reason, which the words name.
@@ -62,6 +65,7 @@ impl From<ObserverEconomyError> for ClassGraphRefusal {
     fn from(error: ObserverEconomyError) -> Self {
         match error {
             ObserverEconomyError::ClassHypergraphNotCaptured => Self::NotCaptured,
+            ObserverEconomyError::ClassHypergraphPeriodNotKept => Self::NotKept,
             ObserverEconomyError::SourceChanged => Self::SourceChanged,
             other => Self::Unavailable(other),
         }
@@ -76,6 +80,7 @@ impl ClassGraphRefusal {
                 "No period has closed yet, so the record holds no class hypergraph.".into()
             }
             Self::NotCaptured => "This campaign has no class hypergraph: its opening seeded none, so no period stores one.".into(),
+            Self::NotKept => "The class reading is kept for the last two periods only; this period is older.".into(),
             Self::SourceChanged => "The class hypergraph of Wayne County was not read: the committed period changed under the read.".into(),
             Self::Unavailable(error) => {
                 format!("The class hypergraph of Wayne County was not read ({error}).")
@@ -564,6 +569,11 @@ mod tests {
                 Reader::ClassHypergraphNotCaptured,
                 ClassGraphRefusal::NotCaptured,
                 "This campaign has no class hypergraph: its opening seeded none, so no period stores one.",
+            ),
+            (
+                Reader::ClassHypergraphPeriodNotKept,
+                ClassGraphRefusal::NotKept,
+                "The class reading is kept for the last two periods only; this period is older.",
             ),
             (
                 Reader::SourceChanged,

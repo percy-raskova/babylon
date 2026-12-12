@@ -12,13 +12,15 @@ pub const MAX_COMMITTED_TICK_ROWS: usize = 1_048_576;
 /// Default maximum canonical row-body bytes in one family.
 pub const MAX_COMMITTED_TICK_ROW_BATCH_BYTES: usize = 67_108_864;
 
-/// Designed headroom for the measured 188,203,122-byte graph batch of the class game. Raised from
-/// 134,217,728 by the ceremony of 2026-12-11.
-pub const MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES: usize = 268_435_456;
+/// The graph family holds nine component digest rows since `committed_material_tick_v4`, so
+/// it returns to the default 64 MiB. It was 268,435,456 after the ceremony of 2026-12-11, when
+/// it carried the class game's 188,203,122 bytes of graph rows whole.
+pub const MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES: usize = 67_108_864;
 
-/// The full checkpoint's rows carry the stable graph state whole, so they follow its 128 MiB
-/// bound. Raised from 67,108,864 by the ceremony of 2026-12-11.
-pub const MAX_COMMITTED_CHECKPOINT_ROW_BATCH_BYTES: usize = 134_217_728;
+/// The full checkpoint's rows name the stable graph state by length and digest since
+/// `committed_material_tick_v4`, so they return to the default 64 MiB. It was 134,217,728 after
+/// the ceremony of 2026-12-11, when they carried the graph whole.
+pub const MAX_COMMITTED_CHECKPOINT_ROW_BATCH_BYTES: usize = 67_108_864;
 
 /// Derived sum of the six independent component-family byte ceilings.
 pub const MAX_COMMITTED_COMPONENT_BODY_BYTES: usize = MAX_COMMITTED_GRAPH_ROW_BATCH_BYTES

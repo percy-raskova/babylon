@@ -725,7 +725,7 @@ if [ "$status" -eq 0 ]; then
           --locked -- --nocapture --ignored --skip statewide:: --skip statewide_qualified:: \
           --skip staffing_history::production_history --skip organizer:: --skip money_journal:: --skip inspection_copy:: \
           --skip state_opponent_history:: --skip state_opponent_nonwitness:: --skip county_review_playthroughs:: \
-          --skip class_graph::the_class_game_keeps_three_periods_and_reads_wayne_from_each \
+          --skip class_graph::the_class_game_keeps_three_periods_and_reads_wayne_from_the_last_two \
           --skip support::live_michigan_all_county_cards_keep_public_source_and_quiet_restart_freshness \
           --test-threads="$reader_threads" || status=$?
         [ "$status" -eq 0 ] || break
@@ -866,8 +866,9 @@ if [ "$status" -eq 0 ]; then
       ;;
     class_graph)
       # One county's class hypergraph (ADR342): the refusals on the Michigan control, one period
-      # of the country with [class_hypergraph] on, and three periods of the class game, each
-      # read back through the observer. The reader focus skips the class game: it is too long.
+      # of the country with [class_hypergraph] on, and three periods of the class game; the last
+      # two read back through the observer, the first refused as no longer kept.
+      # The reader focus skips the class game: it is too long.
       run_phase class_graph 3600 cargo test -p babylon-persistence \
         --test observer_material_live class_graph:: \
         --locked -- --ignored --nocapture --test-threads=1 || status=$?

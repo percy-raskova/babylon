@@ -1155,7 +1155,7 @@ fn authenticated_staffing(
     if tick == 0 {
         return staffing::project_staffing_accounts(
             expected.staffing(),
-            expected.foundation_graph(),
+            expected.foundation_graph().into(),
             register,
             None,
             &[],
@@ -1182,10 +1182,13 @@ pub(crate) fn project_authenticated_staffing(
     let register = history.register(expected);
     let period_receipt = history.receipt.as_ref();
     let tick = register.completed_tick();
-    let prior_graph = previous.map_or(expected.foundation_graph(), |row| &row.graph);
+    let prior_graph = previous.map_or_else(
+        || expected.foundation_graph().into(),
+        |row| row.graph.node_view(),
+    );
     staffing::project_staffing_accounts(
         expected.staffing(),
-        &current.graph,
+        current.graph.node_view(),
         register,
         Some(prior_graph),
         &current.events,

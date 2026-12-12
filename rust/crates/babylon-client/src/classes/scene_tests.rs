@@ -51,6 +51,10 @@ fn not_captured(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
     Err(ObserverEconomyError::ClassHypergraphNotCaptured)
 }
 
+fn not_kept(_: Option<ObserverEconomyReader>, _: &ClassGraphKey) -> Answer {
+    Err(ObserverEconomyError::ClassHypergraphPeriodNotKept)
+}
+
 /// The workspace in the full view at period 1, with the answer of `source` drawn.
 fn app_reading(source: Source) -> App {
     let mut app = support::app();
@@ -467,6 +471,15 @@ fn a_refused_read_shows_its_words_and_no_graph() {
             .any(|text| text.contains("0 persons")),
         "no zero stands in for a refused read"
     );
+}
+
+#[test]
+fn a_period_older_than_the_last_two_shows_its_words_and_no_graph() {
+    let mut app = app_reading(not_kept);
+    let words = ClassGraphRefusal::NotKept.words();
+    assert!(texts(&mut app).contains(&words), "{:?}", texts(&mut app));
+    assert_eq!(count::<NodeLabel>(&mut app), 0);
+    assert_eq!(visibility_of::<GraphRoot>(&mut app), Visibility::Hidden);
 }
 
 #[test]

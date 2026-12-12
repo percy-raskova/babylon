@@ -1,7 +1,8 @@
 //! The orders themselves. Each row is one act asked of one period's close (ADR323, PF1 to PF3, PF12, PF13, PF18).
 
 use crate::{
-    FinalDemandPrincipalId, OrganizationAccountId, SiteId, StaffingMemberId, StaffingPoolId, UnitId,
+    AccountId, FinalDemandPrincipalId, OrganizationAccountId, SiteId, StaffingMemberId,
+    StaffingPoolId, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -25,6 +26,8 @@ pub struct PeriodOrders {
     pub fund_payments: Vec<FundPaymentOrder>,
     /// Key `(payer, organization)`.
     pub wage_shares: Vec<WageShareOrder>,
+    /// Key `(organization, payee)`.
+    pub organization_payments: Vec<OrganizationPaymentOrder>,
 }
 
 impl PeriodOrders {
@@ -40,6 +43,7 @@ impl PeriodOrders {
             moves: Vec::new(),
             fund_payments: Vec::new(),
             wage_shares: Vec::new(),
+            organization_payments: Vec::new(),
         }
     }
 
@@ -53,6 +57,7 @@ impl PeriodOrders {
             && self.moves.is_empty()
             && self.fund_payments.is_empty()
             && self.wage_shares.is_empty()
+            && self.organization_payments.is_empty()
     }
 }
 
@@ -149,6 +154,18 @@ pub struct FundPaymentOrder {
     pub organization: OrganizationAccountId,
     /// The household paid.
     pub household: FinalDemandPrincipalId,
+    /// A positive amount.
+    pub amount: Currency,
+}
+
+/// An organization pays an account that is not a household's or an organization's (PER-385): bail to the
+/// county's public account, a purchase from a business. At the period's opening, before any payment from a fund.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OrganizationPaymentOrder {
+    /// The paying organization.
+    pub organization: OrganizationAccountId,
+    /// The account paid: a workplace's, a company's or a public account.
+    pub payee: AccountId,
     /// A positive amount.
     pub amount: Currency,
 }

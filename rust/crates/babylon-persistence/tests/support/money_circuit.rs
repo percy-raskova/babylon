@@ -578,7 +578,9 @@ const fn cash_flow(purpose: CashTransferPurpose) -> Flow {
         CashTransferPurpose::OwnershipDistribution => Flow::Payouts,
         CashTransferPurpose::CapitalContribution => Flow::Contributions,
         CashTransferPurpose::TransportService => Flow::Transport,
-        CashTransferPurpose::MutualAid => Flow::MutualAid,
+        CashTransferPurpose::MutualAid | CashTransferPurpose::OrganizationPayment => {
+            Flow::MutualAid
+        }
         CashTransferPurpose::TradeCredit | CashTransferPurpose::TradeCreditPayment => {
             Flow::TradeCredit
         }

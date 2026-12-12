@@ -8,9 +8,10 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, FinalDemandPrincipalId, FundPaymentOrder, FundPaymentReceipt, GaveWay,
     HouseholdDecision, IncomeReceipt, MaterialCircuitState, MaterialCircuitTransition, MemberDues,
-    MemberLaborUseReceipt, OrderReceipt, OrganizationAccountId, PayFightBook, PayFightReading,
-    PayFightWeighings, PeriodOrders, RateOrder, SiteId, StaffingMemberId, StrikeCall, StrikeFund,
-    UnitId, WageShareOrder, WithheldOrder, WithheldReceipt,
+    MemberLaborUseReceipt, OrderReceipt, OrganizationAccountId, OrganizationPaymentOrder,
+    PayFightBook, PayFightReading, PayFightWeighings, PeriodOrders, RateOrder, SiteId,
+    StaffingMemberId, StrikeCall, StrikeFund, UnitId, WageShareOrder, WithheldOrder,
+    WithheldReceipt,
 };
 use babylon_practice_contract::{OrganizerConfig, OrganizerState, OrganizerTimeBindingMode};
 use std::collections::BTreeSet;
@@ -234,6 +235,9 @@ pub struct PayFightAsks {
     pub funds: Vec<StrikeFund>,
     /// The dues taken, in organization order.
     pub dues: Vec<MemberDues>,
+    /// What organizations decided this period to pay accounts that are not a household's (PER-385: bail to the
+    /// county), in organization and payee order: paid at the next opening, before strike pay.
+    pub payments: Vec<OrganizationPaymentOrder>,
 }
 
 impl PayFightAsks {
@@ -244,6 +248,7 @@ impl PayFightAsks {
             calls: strike_calls(config, state),
             funds: strike_funds(config, state),
             dues: strike_dues(config),
+            payments: Vec::new(),
         }
     }
 }
@@ -266,13 +271,14 @@ pub(super) fn weigh(
         withheld: &receipts.withheld,
         fund_payments: &receipts.fund_payments,
     };
-    let weighed = babylon_material_circuit::weigh_pay_fight(
+    let weighed = babylon_material_circuit::weigh_pay_fight_with_payments(
         &opening.book,
         PayFightWeighings::On,
         &reading,
         &asks.calls,
         &asks.funds,
         &asks.dues,
+        &asks.payments,
     )
     .map_err(MaterialWorldError::PayFight)?;
     Ok((
@@ -297,7 +303,10 @@ fn validate_orders(orders: &PeriodOrders) -> Result<(), MaterialWorldError> {
         .all(|pair| (pair[0].payer, pair[0].organization) < (pair[1].payer, pair[1].organization));
     let payments_ordered = orders.fund_payments.windows(2).all(|pair| {
         (pair[0].organization, pair[0].household) < (pair[1].organization, pair[1].household)
-    });
+    }) && orders
+        .organization_payments
+        .windows(2)
+        .all(|pair| (pair[0].organization, pair[0].payee) < (pair[1].organization, pair[1].payee));
     let rates_ordered = orders
         .rates
         .windows(2)
@@ -360,6 +369,18 @@ pub(super) fn encode(
         out.extend_from_slice(&share.organization.as_bytes());
         out.extend_from_slice(&share.share_bps.to_be_bytes());
     }
+    // Written only where an organization pays an account that is not a household's (PER-385), so a frame without
+    // such payments keeps the bytes it had before them.
+    if !orders.organization_payments.is_empty() {
+        put_count(&mut out, orders.organization_payments.len())?;
+        for payment in &orders.organization_payments {
+            let (kind, id) = payment.payee.wire_parts();
+            out.extend_from_slice(&payment.organization.as_bytes());
+            out.push(kind);
+            out.extend_from_slice(&id);
+            out.extend_from_slice(&payment.amount.micro_units().to_be_bytes());
+        }
+    }
     Ok(out)
 }
 
@@ -414,11 +435,25 @@ pub(super) fn decode(
                     share_bps: u16::from_be_bytes(reader.take()?),
                 });
             }
+            let mut organization_payments = Vec::new();
+            if !reader.rest.is_empty() {
+                for _ in 0..reader.count(81)? {
+                    let organization = OrganizationAccountId::from_bytes(reader.id()?);
+                    let [kind] = reader.take()?;
+                    let payee = super::monetary_receipt::account(kind, reader.id()?)?;
+                    organization_payments.push(OrganizationPaymentOrder {
+                        organization,
+                        payee,
+                        amount: Currency::from_micro_units(i128::from_be_bytes(reader.take()?)),
+                    });
+                }
+            }
             Some(PeriodOrders {
                 rates,
                 withheld,
                 fund_payments,
                 wage_shares,
+                organization_payments,
                 ..PeriodOrders::none(period)
             })
         }

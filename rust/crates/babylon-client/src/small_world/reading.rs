@@ -378,7 +378,8 @@ fn read_payments(transfers: &[MoneyTransferReceipt]) -> Result<Vec<Payment>, Rea
                     | CashTransferPurpose::TransportService
                     | CashTransferPurpose::MutualAid
                     | CashTransferPurpose::TradeCredit
-                    | CashTransferPurpose::TradeCreditPayment => {
+                    | CashTransferPurpose::TradeCreditPayment
+                    | CashTransferPurpose::OrganizationPayment => {
                         return Err(ReadingError::UnexpectedPayment(format!("{transfer:?}")));
                     }
                 };

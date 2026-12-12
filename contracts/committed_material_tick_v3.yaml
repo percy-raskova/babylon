@@ -673,16 +673,17 @@ opening_records_receipts:
 order_receipts:
   version: 24
   activation: The close had the orders of its period (ADR323) and the world writes format 23. A period without
-    orders writes its earlier format, byte for byte. Only hours withheld, rates set, payments from a fund and
-    shares of wages are carried; a close with any other kind of order is refused.
+    orders writes its earlier format, byte for byte. Only hours withheld, rates set, payments from a fund, shares
+    of wages and organization payments are carried; a close with any other kind of order is refused.
   domain: "babylon.material-tick-receipts.v24\0"
-  family_count: 50
-  layout: The 46 families of format 23 in their order and widths, followed by the four families below.
+  family_count: 51
+  layout: The 46 families of format 23 in their order and widths, followed by the five families below.
   families:
     - {tag: 47, name: withheld, width: 112, maximum_rows: 131072}
     - {tag: 48, name: rates, width: 100, maximum_rows: 65536}
     - {tag: 49, name: fund_payments, width: 84, maximum_rows: 65536}
     - {tag: 50, name: wage_shares, width: 102, maximum_rows: 65536}
+    - {tag: 51, name: organization_payments, width: 85, maximum_rows: 65536}
   withheld:
     row: Member 32, workplace 32, payee 32, the member's hours on the rolls u64, the hours withheld u64. The
       period is the register's. Rows are in member order, no member twice, and no more withheld than on the
@@ -707,8 +708,15 @@ order_receipts:
       exactly where the amount is nothing and no transfer was made.
     join: Where an amount was taken, the transfer at the row's index among the period's money transfers is
       mutual aid that took the amount from the household's cash and gave it to the organization's.
-  maximum_complete_bytes: 1028325824
-  maximum_complete_basis: The format 22 maximum less 450 bytes, as format 23 gives up the room of its new
+  organization_payments:
+    row: Organization 32, the payee's account kind u8 (1 workplace, 4 public, 5 company), the payee's id 32, the
+      amount i128 micro-units, the index of its transfer u32 (PER-385; bail to the county). The period is the
+      register's. Rows are in organization and payee order, no pair twice, each amount is positive, and no payee
+      is a household or an organization.
+    join: The transfer at the row's index among the period's money transfers is an organization payment that
+      took the amount from the organization's cash and gave it to the payee's.
+  maximum_complete_bytes: 1028325774
+  maximum_complete_basis: The format 22 maximum less 500 bytes, as format 23 gives up the room of its new
     families' longer stored headers.
   maximum_stored_bytes: 1028328628
 persistence:

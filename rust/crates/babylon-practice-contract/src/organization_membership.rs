@@ -150,6 +150,10 @@ pub enum BenefitKind {
     ContractRise,
     /// The pay of a place the organization's open demand names for the household.
     NamedPlace,
+    /// The rise a call standing at the household's workplace asks, on its own hours, for each period
+    /// of the coming year: what membership would bring it while the fight is live (the Director's
+    /// ruling of 2026-12-13, ADR348 R10).
+    AskedRise,
 }
 
 /// One receipt's amount of what the organization brought, or offers to bring, a household.

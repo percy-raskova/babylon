@@ -1,6 +1,7 @@
 //! What a closed period shows the organization's meeting of its workplace (ADR348): the household
 //! groups paid a wage there, what each member slice and each invited slice is paid, what membership
-//! would bring an invited slice while the call stands, and what the fund paid each member.
+//! would bring an invited slice while the call stands (the strike pay its fund would pay, and the
+//! rise the call asks, R10), and what the fund paid each member.
 //!
 //! The rules live in `babylon_practice_contract::resolve_organization_period`. This module only
 //! reads the receipts of the close and splits a group's figures over its slices exactly, by
@@ -218,6 +219,7 @@ fn member_slices(
                 member: *member,
                 pay_per_period_micros: pay,
                 offered: None,
+                asked_rise_micros_per_hour: None,
             });
         }
     }
@@ -255,10 +257,11 @@ fn invited_slices(
         let net = babylon_material_circuit::wages_net_of_tax(reading.state, household, gross)
             .map_err(|_| MaterialWorldError::Arithmetic)?;
         let member = invitation.member_id(organization);
+        let asked = asked_rise(reading, economy, terms, household)?;
         facts.push(OrganizationSliceFacts {
             member,
             pay_per_period_micros: net.micro_units(),
-            offered: offer(reading, economy, terms, &slice, household, hours, fund_left)?.map(
+            offered: offer(reading, economy, &slice, household, hours, fund_left, asked)?.map(
                 |money| MembershipBenefit {
                     source_receipt: offer_receipt(reading.period, member, money),
                     period: reading.period.saturating_add(1),
@@ -266,6 +269,9 @@ fn invited_slices(
                     money_micros: money,
                 },
             ),
+            asked_rise_micros_per_hour: asked
+                .map(|(_, rise)| rise.micro_units())
+                .filter(|rise| *rise > 0),
         });
     }
     Ok(facts)
@@ -371,20 +377,20 @@ fn pay_of(compensation: LaborCompensation, hours: u64) -> Result<i128, MaterialW
     }
 }
 
-/// What the fund would pay an invited slice for a period out while the call stands (PF3, PF5): the
-/// pay of its hours or what the fund has left after the current members, whichever is less,
-/// counted only where PF5 would have the slice stop on it, with its households' part of its
-/// group's cash and nothing yet lost. None where no call stands at the workplace: a call at
-/// another workplace pays no strike pay here (ADR349 R4).
-fn offer(
+/// The rate of an hour of `household`'s people at the workplace, and what the call standing there
+/// asks an hour above it (PF10): what the weighings' book asks where the call has been weighed, or
+/// the steps the call wrote of the national step of pay on that rate where it was put in the
+/// period that closed. None where no call stands at the workplace, a call at another workplace
+/// asking nothing here (ADR349 R4), or where its people there are paid no wage.
+///
+/// # Errors
+/// `PayFight` or `Arithmetic` on overflow.
+fn asked_rise(
     reading: &Reading<'_>,
     economy: &MonetaryCircuit,
     terms: &Terms,
-    slice: &MemberSlice,
     household: FinalDemandPrincipalId,
-    hours: u64,
-    fund_left: i128,
-) -> Result<Option<i128>, MaterialWorldError> {
+) -> Result<Option<(Currency, Currency)>, MaterialWorldError> {
     let (Some(call), LaborCompensation::Wage(rate)) = (
         reading.call.filter(|call| call.workplace.is_none()),
         rate_of(economy, terms, household),
@@ -402,6 +408,27 @@ fn offer(
             .checked_mul(i128::from(call.asked_steps))
             .map(Currency::from_micro_units)
             .ok_or(MaterialWorldError::Arithmetic)?
+    };
+    Ok(Some((rate, rise)))
+}
+
+/// What the fund would pay an invited slice for a period out while the call stands (PF3, PF5): the
+/// pay of its hours or what the fund has left after the current members, whichever is less,
+/// counted only where PF5 would have the slice stop on it, with its households' part of its
+/// group's cash and nothing yet lost. None where no call stands at the workplace (`asked`, the
+/// rate there and what the call asks above it): a call at another workplace pays no strike pay
+/// here (ADR349 R4).
+fn offer(
+    reading: &Reading<'_>,
+    economy: &MonetaryCircuit,
+    slice: &MemberSlice,
+    household: FinalDemandPrincipalId,
+    hours: u64,
+    fund_left: i128,
+    asked: Option<(Currency, Currency)>,
+) -> Result<Option<i128>, MaterialWorldError> {
+    let Some((rate, rise)) = asked else {
+        return Ok(None);
     };
     let pay = pay_of(LaborCompensation::Wage(rate), hours)?;
     let offered = pay.min(fund_left);

@@ -97,6 +97,9 @@ pub struct OrganizationSliceFacts {
     /// For an invited slice, what membership would bring it: the strike pay the organization's
     /// fund would pay it for the next period out while the call stands, where it would stop.
     pub offered: Option<MembershipBenefit>,
+    /// For an invited slice, the rise an hour above its rate that a call standing at its
+    /// workplace asks, in micros; none where no call stands there (ADR348 R10).
+    pub asked_rise_micros_per_hour: Option<i128>,
 }
 
 /// What the period's receipts show of the organization's workplace and of what its fund paid
@@ -726,6 +729,17 @@ fn brought_within_year(
         })
 }
 
+/// A rise of pay an hour at one workplace, counted as a benefit of one kind in each of some
+/// periods: a won contract's over the periods it held, or a standing call's ask over the coming
+/// year (ADR348 R5, R10).
+struct Rise {
+    site_id: [u8; 32],
+    unit_id: [u8; 32],
+    micros_per_hour: i128,
+    periods: std::ops::Range<u64>,
+    kind: BenefitKind,
+}
+
 /// Everything one period's membership weighing reads.
 struct Weighing<'a> {
     config: &'a OrganizerConfig,
@@ -766,6 +780,37 @@ impl Weighing<'_> {
             .ok_or(OrganizerError::Arithmetic)
     }
 
+    /// `rise` on the decider's own hours at its workplace, one benefit for each of its periods,
+    /// each named by the receipt `receipt` gives its period: the one valuation a won contract's
+    /// rise and a standing call's ask share (ADR348 R5, R10). None where the decider has no hours
+    /// there or the rise is nothing.
+    fn rise_benefits(
+        &self,
+        household: [u8; 32],
+        slice: Option<&MemberSlice>,
+        rise: Rise,
+        receipt: impl Fn(u64) -> Result<[u8; 32], OrganizerError>,
+    ) -> Result<Vec<MembershipBenefit>, OrganizerError> {
+        let hours = self.hours_at(household, slice, rise.site_id, rise.unit_id)?;
+        if hours == 0 || rise.micros_per_hour <= 0 {
+            return Ok(Vec::new());
+        }
+        let money = rise
+            .micros_per_hour
+            .checked_mul(i128::from(hours))
+            .ok_or(OrganizerError::Arithmetic)?;
+        rise.periods
+            .map(|period| {
+                Ok(MembershipBenefit {
+                    source_receipt: receipt(period)?,
+                    period,
+                    kind: rise.kind,
+                    money_micros: money,
+                })
+            })
+            .collect()
+    }
+
     /// The rise of each contract the organization won, on the decider's own hours, one benefit
     /// for each period of the last year the won rate held (ADR348 R5).
     fn contract_rises(
@@ -776,27 +821,52 @@ impl Weighing<'_> {
     ) -> Result<Vec<MembershipBenefit>, OrganizerError> {
         let mut rises = Vec::new();
         for contract in &self.book.contracts {
-            let hours = self.hours_at(household, slice, contract.site_id, contract.unit_id)?;
-            if hours == 0 {
-                continue;
-            }
-            let money = contract
-                .rise_micros_per_hour
-                .checked_mul(i128::from(hours))
-                .ok_or(OrganizerError::Arithmetic)?;
             let first = contract
                 .from_period
                 .max(self.period.saturating_sub(TICKS_PER_YEAR));
-            for held in first..self.period {
-                rises.push(MembershipBenefit {
-                    source_receipt: contract_rise_receipt(self.config, member, contract, held)?,
-                    period: held,
+            rises.extend(self.rise_benefits(
+                household,
+                slice,
+                Rise {
+                    site_id: contract.site_id,
+                    unit_id: contract.unit_id,
+                    micros_per_hour: contract.rise_micros_per_hour,
+                    periods: first..self.period,
                     kind: BenefitKind::ContractRise,
-                    money_micros: money,
-                });
-            }
+                },
+                |held| contract_rise_receipt(self.config, member, contract, held),
+            )?);
         }
         Ok(rises)
+    }
+
+    /// The rise a call standing at an invited slice's workplace asks, `rise` micros an hour, on
+    /// the slice's own hours, one benefit for each period of the coming year: what membership
+    /// would bring it while the fight is live (ADR348 R10, the Director's ruling of 2026-12-13).
+    /// It is valued as a won contract's rise is, over the year its dues are counted over.
+    fn asked_rises(
+        &self,
+        member: OrganizationMemberId,
+        household: [u8; 32],
+        slice: &MemberSlice,
+        rise: i128,
+    ) -> Result<Vec<MembershipBenefit>, OrganizerError> {
+        let year_end = self
+            .period
+            .checked_add(TICKS_PER_YEAR)
+            .ok_or(OrganizerError::Arithmetic)?;
+        self.rise_benefits(
+            household,
+            Some(slice),
+            Rise {
+                site_id: slice.site_id,
+                unit_id: slice.unit_id,
+                micros_per_hour: rise,
+                periods: self.period..year_end,
+                kind: BenefitKind::AskedRise,
+            },
+            |period| asked_rise_receipt(self.config, member, slice, rise, period),
+        )
     }
 
     /// One decider's row, or none when no receipt of the period shows it: without its receipts
@@ -810,7 +880,7 @@ impl Weighing<'_> {
     ) -> Result<Option<OrganizerMembershipRow>, OrganizerError> {
         let organization = self.config.controlled_actor_id;
         let member = OrganizationMemberId::of(organization, household, slice.as_ref());
-        let (pay, offered, mut benefits) = if slice.is_some() {
+        let (pay, offered, asked_rise, mut benefits) = if slice.is_some() {
             let Some(facts) = self
                 .workplace
                 .slices
@@ -819,13 +889,19 @@ impl Weighing<'_> {
             else {
                 return Ok(None);
             };
-            (facts.pay_per_period_micros, facts.offered, Vec::new())
+            (
+                facts.pay_per_period_micros,
+                facts.offered,
+                facts.asked_rise_micros_per_hour,
+                Vec::new(),
+            )
         } else {
             let Some(facts) = self.facts.get(&household) else {
                 return Ok(None);
             };
             (
                 facts.pay_per_period_micros,
+                None,
                 None,
                 aid_benefits(self.journal, household),
             )
@@ -844,7 +920,10 @@ impl Weighing<'_> {
             // No receipt yet shows a household taking work the organization's people stopped.
             struck_work_taken: None,
         };
-        let offered: Vec<MembershipBenefit> = offered.into_iter().collect();
+        let mut offered: Vec<MembershipBenefit> = offered.into_iter().collect();
+        if let (Some(_), Some(rise), Some(invited)) = (invited_by, asked_rise, slice.as_ref()) {
+            offered.extend(self.asked_rises(member, household, invited, rise)?);
+        }
         let decision = match invited_by {
             Some(_) => {
                 crate::weigh_invitation(self.dues, &standing, &offered, &benefits, self.period)
@@ -902,6 +981,29 @@ fn contract_rise_receipt(
             contract.site_id,
             contract.unit_id,
             contract.from_period,
+            period,
+        ),
+    )
+}
+
+/// The receipt identity of the rise a call standing at `slice`'s workplace asks, `rise` micros
+/// an hour, as what membership would bring `member` in `period` (ADR348 R10).
+fn asked_rise_receipt(
+    config: &OrganizerConfig,
+    member: OrganizationMemberId,
+    slice: &MemberSlice,
+    rise: i128,
+    period: u64,
+) -> Result<[u8; 32], OrganizerError> {
+    contract::identity(
+        b"babylon.org-asked-rise.v1",
+        &(
+            config.campaign_id,
+            config.controlled_actor_id,
+            member,
+            slice.site_id,
+            slice.unit_id,
+            rise,
             period,
         ),
     )

@@ -298,11 +298,13 @@ fn invited_facts(
             member: slice_id(LARGE, &slice(2, 3)),
             pay_per_period_micros: large_pay,
             offered: offer(large_offer, 0x71),
+            asked_rise_micros_per_hour: None,
         },
         OrganizationSliceFacts {
             member: slice_id(SMALL, &slice(1, 3)),
             pay_per_period_micros: PAY_A_HOUSEHOLD,
             offered: offer(small_offer, 0x72),
+            asked_rise_micros_per_hour: None,
         },
     ]
 }
@@ -463,6 +465,98 @@ fn a_contract_the_organization_won_brings_its_rise_on_a_slices_own_hours() {
     );
 }
 
+/// A step of pay at the national figures on a rate of $20 an hour: 250 basis points of it, 50
+/// cents.
+const STEP_MICROS: i128 = 500_000;
+
+/// What each invited slice decides in period 4 with dues of `dues_bps` of its pay, while a call
+/// asking `steps` steps stands at its workplace (none for no call), and what the slices were
+/// brought. Each holds the pay of two households and one, $6,000 and $3,000 a period.
+fn decided_with_a_call(
+    dues_bps: u16,
+    steps: Option<i128>,
+) -> Vec<([u8; 32], MembershipDecision, i128)> {
+    let mut config = config();
+    config.dues = Some(OrganizerDuesTerms {
+        share_bps: dues_bps,
+    });
+    let (third, mut journal) = contact_at_a_ready_workplace(&config);
+    let mut facts = invited_facts(2 * PAY_A_HOUSEHOLD, None, None);
+    for row in &mut facts {
+        row.asked_rise_micros_per_hour = steps.map(|steps| steps * STEP_MICROS);
+    }
+    let fourth = the_slices_decide(&config, &third, &mut journal, &facts);
+    fourth
+        .journal
+        .meeting
+        .as_ref()
+        .expect("met")
+        .membership
+        .iter()
+        .filter(|row| row.slice.is_some())
+        .map(|row| (row.household, row.decision, row.brought_micros))
+        .collect()
+}
+
+/// The Director's ruling of 2026-12-13: "The raise being fought for: while a call stands, the
+/// pay rise it asks counts as what membership would bring. Slices join during a live fight, more
+/// for bigger asks." A slice that declines a year of its dues with no call joins while a call
+/// asking four steps stands at its workplace: a year of the rise on its own hours, 2 × 160 hours
+/// at $2 an hour for thirteen periods, $8,320, is more than a year of two percent of its $6,000,
+/// $1,560. What it is asked to join for is not what it was brought.
+#[test]
+fn a_slice_that_declines_with_no_call_joins_while_a_four_step_call_stands() {
+    assert_eq!(
+        decided_with_a_call(DUES_BPS, None),
+        vec![
+            (LARGE, MembershipDecision::Decline, 0),
+            (SMALL, MembershipDecision::Decline, 0),
+        ],
+        "no call stands, nothing is offered"
+    );
+    assert_eq!(
+        decided_with_a_call(DUES_BPS, Some(4)),
+        vec![
+            (LARGE, MembershipDecision::Join, 0),
+            (SMALL, MembershipDecision::Join, 0),
+        ],
+        "the ask counts as what membership would bring, and brings nothing yet"
+    );
+}
+
+/// The ask is valued as a won contract's rise is, on the slice's own hours over the year its dues
+/// are counted over: a year of k steps on two households' 320 hours is $2,080 k, and on one
+/// household's 160 hours $1,040 k. So the dues a slice's ask outweighs grow with the ask. At ten
+/// percent dues a year of them is $7,800 and $3,900: three steps ($6,240 and $3,120) are not
+/// more and four ($8,320 and $4,160) are.
+#[test]
+fn the_dues_an_ask_outweighs_scale_with_the_ask() {
+    let decisions = |steps| {
+        decided_with_a_call(1_000, Some(steps))
+            .into_iter()
+            .map(|(household, decision, _)| (household, decision))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        decisions(3),
+        vec![
+            (LARGE, MembershipDecision::Decline),
+            (SMALL, MembershipDecision::Decline)
+        ]
+    );
+    assert_eq!(
+        decisions(4),
+        vec![
+            (LARGE, MembershipDecision::Join),
+            (SMALL, MembershipDecision::Join)
+        ]
+    );
+    // At two percent one step is already more: $2,080 against $1,560, $1,040 against $780.
+    assert!(decided_with_a_call(DUES_BPS, Some(1))
+        .iter()
+        .all(|(_, decision, _)| *decision == MembershipDecision::Join));
+}
+
 /// Period 5 or later for a state whose large slice joined in period 4.
 fn member_period(
     config: &OrganizerConfig,
@@ -488,6 +582,7 @@ fn member_period(
         member,
         pay_per_period_micros: pay,
         offered: None,
+        asked_rise_micros_per_hour: None,
     }];
     let workplace = OrganizationWorkplace {
         pools: &POOLS,

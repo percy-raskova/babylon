@@ -20,15 +20,22 @@ pub struct CityPdState {
     pub last_decision: Option<CityPdDecisionReceipt>,
 }
 
+/// A case's turn among the open cases: `(false, acquired period)` before its first completed
+/// visit and `(true, last visit)` after it, so every case never visited comes first, the earliest
+/// acquired first.
+type Turn = (bool, u64);
+
 /// Choose at most one visit from validated private inputs and captured bindings.
 /// The campaign host authenticates the supplied semantic bindings.
 ///
-/// City PD visits the open case it has visited least recently: a case it has never visited
-/// first, then the case whose last completed visit is oldest, and among equals the lowest case
-/// identity. `last_visits` holds, for each case a completed visit has read, the period of its
-/// last completed visit; the register derives it from its retained attempts. A case that a
-/// visit can never close therefore holds City PD for one period of each turn round its open
-/// cases, never for good.
+/// City PD visits the open case it has visited least recently. Cases it has never visited come
+/// first, the one acquired earliest first and among those the lowest case identity; then the
+/// case whose last completed visit is oldest, and among equals the lowest case identity.
+/// `last_visits` holds, for each case a completed visit has read, the period of its last
+/// completed visit; the register derives it from its retained attempts. A case that a visit can
+/// never close therefore holds City PD for one period of each turn round its open cases, never
+/// for good, and a case acquired while others keep arriving is reached before every case
+/// acquired after it, whatever its identity.
 ///
 /// # Errors
 /// Returns a validation, identity, arithmetic, or capacity error for invalid inputs, and
@@ -57,9 +64,8 @@ pub fn decide_city_pd(
         return Err(CityPdError::WrongOwner);
     }
     let mut case_ids = BTreeSet::new();
-    // The open case to visit, as (last visit, case identity, subject node, subject id): `None`
-    // orders before every period, so a never-visited case comes first.
-    let mut next: Option<(Option<u64>, [u8; 32], NodeId, u64)> = None;
+    // The open case to visit, as (turn, case identity, subject node, subject id).
+    let mut next: Option<(Turn, [u8; 32], NodeId, u64)> = None;
     let mut ordered = BTreeMap::new();
     for case in &state.cases {
         practice_contract::validate_city_pd_case(case)?;
@@ -83,9 +89,13 @@ pub fn decide_city_pd(
         if last_visit.is_some_and(|visit| visit <= case.acquired_period || visit > period) {
             return Err(CityPdError::InvalidTiming);
         }
-        ordered.insert(case.case_id, (&case.status, last_visit));
+        ordered.insert(
+            case.case_id,
+            (&case.status, case.acquired_period, last_visit),
+        );
         if case.status == CityPdCaseStatus::Open {
-            let candidate = (last_visit, case.case_id, handle, case.subject_id);
+            let turn = last_visit.map_or((false, case.acquired_period), |visit| (true, visit));
+            let candidate = (turn, case.case_id, handle, case.subject_id);
             if next
                 .as_ref()
                 .is_none_or(|best| (candidate.0, candidate.1) < (best.0, best.1))
@@ -236,9 +246,9 @@ fn decision_basis(
     balance: i128,
     dossier: &Dossier,
     resolver: &StableElementResolver,
-    ordered: &BTreeMap<[u8; 32], (&CityPdCaseStatus, Option<u64>)>,
+    ordered: &BTreeMap<[u8; 32], (&CityPdCaseStatus, u64, Option<u64>)>,
 ) -> Result<[u8; 32], CityPdError> {
-    let mut bytes = b"babylon.city-pd-decision-basis.v3\0".to_vec();
+    let mut bytes = b"babylon.city-pd-decision-basis.v4\0".to_vec();
     bytes.extend_from_slice(&digest);
     bytes.extend_from_slice(&actor_id.to_be_bytes());
     bytes.extend_from_slice(&period.to_be_bytes());
@@ -274,14 +284,15 @@ fn decision_basis(
             .map_err(|_| CityPdError::SizeLimit)?
             .to_be_bytes(),
     );
-    // Each case: its identity, its status, then a presence byte and the period of its last
-    // completed visit (zero when no visit has completed on it).
-    for (id, (status, last_visit)) in ordered {
+    // Each case: its identity, its status, the period City PD acquired it, then a presence byte
+    // and the period of its last completed visit (zero when no visit has completed on it).
+    for (id, (status, acquired_period, last_visit)) in ordered {
         bytes.extend_from_slice(id);
         bytes.push(match *status {
             CityPdCaseStatus::Open => 1,
             CityPdCaseStatus::Closed => 2,
         });
+        bytes.extend_from_slice(&acquired_period.to_be_bytes());
         bytes.push(u8::from(last_visit.is_some()));
         bytes.extend_from_slice(&last_visit.unwrap_or(0).to_be_bytes());
     }

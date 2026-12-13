@@ -242,9 +242,9 @@ fn city_pd_visits_the_open_case_it_visited_least_recently() {
         };
         intent.case_id
     };
-    // No visit yet: the lowest case identity among the never-visited.
+    // No visit yet: the case acquired earliest.
     let lowest = held.case_id.min(later.case_id).min(newest.case_id);
-    assert_eq!(chosen(&[]), lowest);
+    assert_eq!(chosen(&[]), held.case_id);
     // A case that a visit cannot close stays open, but it waits behind every case not yet
     // visited, so it cannot hold City PD for good.
     assert_eq!(
@@ -261,6 +261,71 @@ fn city_pd_visits_the_open_case_it_visited_least_recently() {
         chosen(&[(held.case_id, 6), (later.case_id, 6), (newest.case_id, 6)]),
         lowest,
         "visits in one period tie, and the lowest case identity wins"
+    );
+}
+
+#[test]
+fn a_case_never_visited_waits_only_behind_cases_acquired_before_it() {
+    // Under steady activity a new case arrives every period. A case never visited must not wait
+    // behind each newer case whose identity happens to sort below its own.
+    let mut dossier = Dossier::new(NodeId(9));
+    dossier.resolve_node(NodeId(20));
+    let acquired = |source: u8, period: u64| {
+        let mut row = case(20, source);
+        row.acquired_period = period;
+        row.case_id = practice_contract::city_pd_case_id(&row).expect("valid City PD test fixture");
+        row
+    };
+    let newer: Vec<CityPdCase> = (12..=18_u8)
+        .map(|period| acquired(period, u64::from(period)))
+        .collect();
+    let highest_newer = newer
+        .iter()
+        .map(|row| row.case_id)
+        .max()
+        .expect("seven newer cases");
+    // A case acquired in period 11 whose identity sorts above every newer case's.
+    let early = (100..=u8::MAX)
+        .map(|source| acquired(source, 11))
+        .find(|row| row.case_id > highest_newer)
+        .expect("a source whose case identity sorts above the newer cases'");
+    let mut visits = BTreeMap::new();
+    let mut order = Vec::new();
+    for period in 12..=18 {
+        let mut cases = vec![early.clone()];
+        cases.extend(
+            newer
+                .iter()
+                .filter(|row| row.acquired_period <= period)
+                .cloned(),
+        );
+        let state = CityPdState {
+            dossier: dossier.clone(),
+            cases,
+            last_decision: None,
+        };
+        let CityPdDecision::Selected(intent) = run_decision_after_visits(
+            &config(),
+            &state,
+            &visits,
+            Currency::from_micro_units(6),
+            period,
+        )
+        .expect("valid City PD test fixture")
+        .decision
+        else {
+            panic!("selected")
+        };
+        order.push(intent.case_id);
+        // The visit completes at the next close and documents nothing new, so the case stays
+        // open.
+        visits.insert(intent.case_id, period + 1);
+    }
+    let mut expected = vec![early.case_id];
+    expected.extend(newer.iter().take(6).map(|row| row.case_id));
+    assert_eq!(
+        order, expected,
+        "each case never visited is reached in the order City PD acquired it"
     );
 }
 
@@ -348,15 +413,15 @@ fn basis_is_independently_pinned_and_price_bound_is_inclusive() {
     };
     let d = run_decision(&config(), &state, Currency::from_micro_units(6), 1)
         .expect("valid City PD test fixture");
-    // Independently framed v3 preimage: known config and case digests, actor 9,
-    // period 1, balance 6, the stable node key demo/world/a20, and the one open case with
-    // no completed visit (presence byte 0, period 0).
+    // Independently framed v4 preimage: known config and case digests, actor 9,
+    // period 1, balance 6, the stable node key demo/world/a20, and the one open case,
+    // acquired in period 0, with no completed visit (presence byte 0, period 0).
     assert_eq!(
         d.decision_basis_digest,
         [
-            0x0c, 0xe2, 0x66, 0xb5, 0x7f, 0x1e, 0xa3, 0x9f, 0x5c, 0x03, 0x12, 0x24, 0x1f, 0x75,
-            0x90, 0x88, 0xef, 0xfc, 0xcf, 0xe2, 0xc4, 0x99, 0x83, 0x74, 0xed, 0x86, 0xc3, 0x78,
-            0x9b, 0x5d, 0x77, 0x08,
+            0x2f, 0x05, 0x2a, 0x60, 0x29, 0xd2, 0x58, 0x3c, 0x72, 0xb5, 0x16, 0x0b, 0x7a, 0x67,
+            0x52, 0x80, 0xc8, 0x7c, 0x58, 0x18, 0xec, 0xfe, 0x40, 0x61, 0xd2, 0xc0, 0x32, 0xb5,
+            0x97, 0xcf, 0xe5, 0xe3,
         ]
     );
     assert_eq!(

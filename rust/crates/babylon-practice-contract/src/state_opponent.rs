@@ -96,9 +96,11 @@ pub enum CityPdCaseSource {
 /// held no case on ([`CityPdReceipt::closes_its_case`]). That visit closes it, and each record it
 /// documented opens a case of its own, so the watch passes from case to case. A visit that
 /// documents nothing new, or that City PD cannot pay for or staff, leaves the case open. Each
-/// period City PD visits the open case it has visited least recently: one never visited first,
-/// then the one whose last completed visit is oldest, then the lowest case identity. A case no
-/// visit can close therefore waits its turn behind the others and never holds City PD for good.
+/// period City PD visits the open case it has visited least recently: the cases never visited
+/// first, the one acquired earliest first, then the one whose last completed visit is oldest;
+/// among equals, the lowest case identity. A case no visit can close therefore waits its turn
+/// behind the others and never holds City PD for good, and a case never visited waits only
+/// behind cases acquired before it, however many arrive after it.
 /// The visit's price and hours are those of the one visit a period that the appropriation pays
 /// (ADR304 R1), so returning never spends more.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

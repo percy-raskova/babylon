@@ -17,8 +17,10 @@ ADR360_organize_at_a_county_workplace:
     call wherever it has members and forecasts each such call, but the only
     place it has members is the food plant, where L against W is at most
     about 0.38 and every ask loses (the Director rules that correct). Wayne's
-    business_services site 89556f7b reads L against W of about 1.13 and wins
-    with four steps; energy_utilities 677b2cf2 about 0.55. The organization
+    business_services site 89556f7b read L against W of about 1.13 and won
+    with four steps at period 23 of ADR349's 24-period play (adjusted
+    session, trade-union line), after reading 0.10 to 0.94 in the periods
+    before; energy_utilities 677b2cf2 read about 0.43 to 0.62. The organization
     had no way to reach workers there. ADR349 asked the Director how
     (Members elsewhere). This record builds the answer.
   decision: |

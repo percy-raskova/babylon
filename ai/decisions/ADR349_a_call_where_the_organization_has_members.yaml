@@ -176,6 +176,52 @@ ADR349_a_call_where_the_organization_has_members:
       (which seller's price, how a need counted by household is shared by
       its persons, and the services needed). Should it be built next, as
       its own change?
+    - >-
+      The ask after a stoppage. PF7 puts a year of what is asked on "the
+      hours the workplace worked in the period before the stoppage". As
+      built, a call fixes its ask on the hours worked in the period that
+      closed when it is first put. A call put in the period after a part
+      stoppage, by a new call after a withdrawal, asks on the struck
+      period's few hours, while the employer's count of that stoppage stays
+      within the year. The forecast shows such a call winning at once: in
+      the 24-period play the food plant read "wins after 1 period" at every
+      ask after period 14's stoppage and at one to five steps after period
+      22's, where at other times it loses at every ask. Should a call's ask
+      be on the hours of the last period before the first struck period?
+  implementation_status: |
+    Built on branch claude/strike-site-choice (2026-12-13), not merged.
+    R1 and R2: CallStrike and the standing call carry an optional
+    workplace. A call where the roster holds no member is refused (no
+    member works there), and the organization's own workplace named
+    explicitly is refused as not canonical. R3: every call reads and spends
+    readiness at the campaign's workplace hex. R4: the weighings' call, its
+    fund, its end and the contract won follow the call's workplace, and City
+    PD opens a case from a stoppage only for a call at the organization's
+    own workplace. R5: the forecast is the material circuit's
+    forecast_strike, which runs the weighings' own deciders, conversion of
+    withheld hours, cost count, struck period cost, year of the ask and
+    PF7's test on a copy of the book. Its fixtures play the weighings close
+    by close in a world held to its premises: one call wins after the
+    forecast's periods, one loses with the households back at work after
+    the forecast's periods, and reading the forecast changes nothing the
+    weighings read. R6: the organizer view carries the forecast for each
+    workplace where the organization may call, and the client's reading
+    "Where to strike" shows W, L, L against W and each ask. God mode's full
+    view adds the unstruck periods, the employer's count, each year of the
+    ask and the PF5 and PF7 tests in words. Each workplace's row drafts a
+    call there at one, four or eight steps. R7: the runtime keeps the closed
+    period's forecast receipts beside the strike fund's.
+
+    Play, 2026-12-13: the shipped campaign's adjusted/tick-third session,
+    trade-union line, 24 periods on a fresh database, money exact in every
+    period. The roster held members only at the food plant (ADR348 R4), so
+    every call went there: three, five and six steps, none won. The
+    forecast there read L against W from 0.16 to 0.37 and "loses" at every
+    ask, except just after a stoppage (see the Director question on the ask
+    after a stoppage). The five-step call stopped 92% of the plant's hours
+    for one period and the six-step call 79%. The forecast counts a period
+    out only when every waged household there stays out (premise 3), so it
+    read both calls as no period out.
   contract_disposition: |
     The organizer's choice CallStrike gains an optional workplace and the
     standing call's record gains the same, each written only when it names

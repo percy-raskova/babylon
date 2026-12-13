@@ -25,7 +25,9 @@ use babylon_practice_contract::{
     PeriodEventsError, PracticeId,
 };
 use babylon_tick::causal_events;
-use babylon_tick::material_world::{MaterialWorldRegister, PayFightOutcomes, PayFightRegister};
+use babylon_tick::material_world::{
+    self, MaterialWorldRegister, PayFightOutcomes, PayFightRegister, StrikeForecastReceipts,
+};
 
 use crate::organizer_aid_fixture::{Candidate, Session, MATERIAL, PRACTICE, PRODUCTS};
 
@@ -112,6 +114,74 @@ fn the_organizers_call_is_weighed_at_its_members_workplace() {
         )]
             .since,
         2
+    );
+}
+
+/// The forecast of a call (ADR349 R5, R7) is read from the closed world's register and the receipts of the period
+/// it closed, at the organization's own workplace, for each ask from one step to the most a call may ask. It is a
+/// reading: the register is unchanged, and receipts of another period read nothing.
+#[test]
+fn the_forecast_of_a_call_is_read_from_the_close_and_changes_nothing() {
+    let session = session(Some(PayFightRegister::opening()));
+    let candidate = prepare(&session, None);
+    let prepared = candidate.material();
+    let register = prepared.register();
+    let mut receipts = material_world::decode_material_receipts(prepared.receipt_bytes())
+        .expect("the period's receipts read back");
+    let digest = register.digest();
+    let forecast = material_world::strike_forecasts(
+        register,
+        &StrikeForecastReceipts::of(&receipts).expect("the hours fit"),
+    )
+    .expect("the forecast");
+    assert_eq!(
+        register.digest(),
+        digest,
+        "reading the forecast changes nothing"
+    );
+    let [own] = forecast.as_slice() else {
+        panic!("one workplace where the organization may call, its own: {forecast:?}");
+    };
+    assert_eq!(Some(own.workplace), organizer().strike);
+    assert_eq!(
+        own.asks
+            .iter()
+            .map(|row| row.asked_steps)
+            .collect::<Vec<_>>(),
+        (1..=babylon_practice_contract::ORGANIZER_MAX_ASKED_STEPS).collect::<Vec<_>>()
+    );
+    // The fixture pays its four hours at the workplace a micro-unit an hour: the strikers' pay a period is four
+    // micro-units, and a step of 250 basis points of that rate rounds down to nothing. So every ask is a year of
+    // nothing, nobody stops for it, and no call wins: what the weighings themselves would do.
+    assert_eq!(
+        (own.rate_micros_per_hour, own.hours, own.strikers_pay_micros),
+        (1, 4, 4)
+    );
+    assert_eq!(own.employer_count_micros, 0, "nothing has been struck");
+    assert_eq!(
+        own.unstruck_periods, 1,
+        "the book holds the one period closed"
+    );
+    for row in &own.asks {
+        assert_eq!(
+            (
+                row.year_of_ask_micros,
+                row.out_without_fund,
+                row.out_with_fund,
+                row.wins_after
+            ),
+            (0, 0, 0, None),
+            "{row:?}"
+        );
+    }
+    receipts.resolve_tick += 1;
+    assert_eq!(
+        material_world::strike_forecasts(
+            register,
+            &StrikeForecastReceipts::of(&receipts).expect("the hours fit"),
+        ),
+        Ok(Vec::new()),
+        "receipts of another period read nothing"
     );
 }
 

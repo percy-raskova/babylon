@@ -201,6 +201,33 @@ impl PayFightBook {
             .map_or(&[][..], |ledger| ledger.counts.as_slice());
         within_year(rows, period)
     }
+
+    /// The book's entries at one workplace and unit, with no ask: the workplace's own ledger, and each
+    /// household's and each member share's count there. The weighings of a call at that workplace read and
+    /// write nothing else of the book, so a forecast runs on these alone (ADR349 R5).
+    pub(super) fn at(&self, site: SiteId, unit: UnitId) -> Self {
+        let here = |key: &(FinalDemandPrincipalId, SiteId, UnitId)| (key.1, key.2) == (site, unit);
+        Self {
+            sites: self
+                .sites
+                .get(&site)
+                .map(|ledger| BTreeMap::from([(site, ledger.clone())]))
+                .unwrap_or_default(),
+            asks: BTreeMap::new(),
+            households: self
+                .households
+                .iter()
+                .filter(|(key, _)| here(key))
+                .map(|(key, rows)| (*key, rows.clone()))
+                .collect(),
+            shares: self
+                .shares
+                .iter()
+                .filter(|(key, _)| here(key))
+                .map(|(key, ledger)| (*key, ledger.clone()))
+                .collect(),
+        }
+    }
 }
 
 /// A closed period as the weighings read it: its receipts, and the state after it (the next period's opening).

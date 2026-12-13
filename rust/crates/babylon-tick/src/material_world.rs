@@ -65,6 +65,9 @@ pub use pay_fight::{
 
 mod recurring_receipt;
 
+mod strike_forecast;
+pub use strike_forecast::{strike_forecasts, StrikeForecastReceipts};
+
 mod service_receipt;
 
 mod workforce_receipt;

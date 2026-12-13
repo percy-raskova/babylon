@@ -12,10 +12,11 @@ use babylon_material_circuit::{
 };
 use babylon_practice_contract::{
     MembershipDecision, OrganizerConfig, OrganizerPeriodJournal, OrganizerState,
-    OrganizerStrikeFundClosed, OrganizerStrikeFundFlows, OrganizerStrikeNotice,
+    OrganizerStrikeFundClosed, OrganizerStrikeFundFlows, OrganizerStrikeNotice, OrganizerView,
 };
 use babylon_tick::material_world::{
-    self, MaterialTickReceipts, MaterialWorldError, PayFightRegister, PreparedMaterialWorld,
+    self, MaterialTickReceipts, MaterialWorldError, MaterialWorldRegister, PayFightRegister,
+    PreparedMaterialWorld, StrikeForecastReceipts,
 };
 use std::collections::BTreeMap;
 
@@ -82,26 +83,30 @@ fn households_of(shares: &BTreeMap<[u8; 32], u64>, household: [u8; 32]) -> u64 {
 }
 
 /// The receipts of one committed period that name a fund (PF3): the shares of wages taken as dues and the
-/// payments made from a fund, as the period's receipt family holds them.
+/// payments made from a fund, as the period's receipt family holds them; and what the forecast of a call reads
+/// of the period (ADR349 R7).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct ClosedFundReceipts {
     period: u64,
     wage_shares: Vec<WageShareReceipt>,
     fund_payments: Vec<FundPaymentReceipt>,
+    /// None where a workplace's hours of the period pass `u64`: then no forecast is disclosed.
+    forecast: Option<StrikeForecastReceipts>,
 }
 
 impl ClosedFundReceipts {
-    /// The two families of an admitted period's receipts.
+    /// The two families of an admitted period's receipts, and what the forecast reads of it.
     pub(crate) fn of(receipts: &MaterialTickReceipts) -> Self {
         Self {
             period: receipts.resolve_tick,
             wage_shares: receipts.wage_shares.clone(),
             fund_payments: receipts.fund_payments.clone(),
+            forecast: StrikeForecastReceipts::of(receipts).ok(),
         }
     }
 
-    /// The two families of the period `prepared` closed, where its campaign keeps a strike fund in a world
-    /// that weighs the pay fight. Any other close reads nothing, so it decodes nothing more.
+    /// The receipts of the period `prepared` closed, where its campaign offers a call in a world that weighs
+    /// the pay fight. Any other close reads nothing, so it decodes nothing more.
     ///
     /// # Errors
     /// The refusal of the close's own receipt bytes.
@@ -109,11 +114,11 @@ impl ClosedFundReceipts {
         prepared: &PreparedMaterialWorld,
     ) -> Result<Option<Self>, MaterialWorldError> {
         let register = prepared.register();
-        let keeps_a_fund = register.pay_fight().is_some()
+        let offers_a_call = register.pay_fight().is_some()
             && register
                 .organizer_config()
-                .is_some_and(|config| config.strike.is_some() && config.collection.is_some());
-        if !keeps_a_fund {
+                .is_some_and(|config| config.strike.is_some());
+        if !offers_a_call {
             return Ok(None);
         }
         material_world::decode_material_receipts(prepared.receipt_bytes())
@@ -222,6 +227,49 @@ pub(super) fn carry_closed(
     if expected.fund.is_none_or(|fund| fund.closed.is_none()) {
         expected.fund.get_or_insert_default().closed = Some(figures);
     }
+}
+
+/// Put on the view the forecast of a call at each workplace where the organization may call (ADR349 R5, R7),
+/// read from `register` and `receipts`, where they are of the period the view is of. Receipts of another
+/// period, or none, disclose nothing, and so does a forecast the weighings' code refuses.
+pub(super) fn disclose_forecast(
+    view: &mut OrganizerView,
+    register: &MaterialWorldRegister,
+    receipts: Option<&ClosedFundReceipts>,
+) {
+    let Some(forecast) = receipts
+        .filter(|receipts| receipts.period == view.period)
+        .and_then(|receipts| receipts.forecast.as_ref())
+    else {
+        return;
+    };
+    if let Ok(rows) = material_world::strike_forecasts(register, forecast) {
+        view.strike_forecast = rows;
+    }
+}
+
+/// Carry onto a view made from a register alone the forecast a disclosed view holds: the register keeps no
+/// receipt of a closed period, so [`forecast_answers`] answers for it. A view that read its own keeps it.
+pub(super) fn carry_forecast(expected: &mut OrganizerView, disclosed: &OrganizerView) {
+    if expected.strike_forecast.is_empty() {
+        expected
+            .strike_forecast
+            .clone_from(&disclosed.strike_forecast);
+    }
+}
+
+/// Whether the forecast on a disclosed view is the one `register` and `receipts` give. A view that carries
+/// none claims nothing.
+pub(super) fn forecast_answers(
+    register: &MaterialWorldRegister,
+    receipts: &ClosedFundReceipts,
+    disclosed: &OrganizerView,
+) -> bool {
+    disclosed.strike_forecast.is_empty()
+        || receipts.forecast.as_ref().is_some_and(|forecast| {
+            material_world::strike_forecasts(register, forecast)
+                .is_ok_and(|rows| rows == disclosed.strike_forecast)
+        })
 }
 
 /// Whether the closed period's figures on a disclosed notice are those of `receipts`. A notice that carries

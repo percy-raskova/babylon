@@ -1,8 +1,8 @@
 //! The forecast of a call (ADR349 R5): before an organization calls a stoppage at a workplace, what a stoppage
 //! there would cost the employer against what it costs the strikers, and how the call would go at each ask.
 //!
-//! The forecast runs the weighings' own code on a copy of their book, one period after another, as if the call
-//! were put at the close of the period that opens: PF5's deciders (with what the call's fund would pay each
+//! The forecast runs the weighings' own code on a copy of their book's entries at the workplace, one period after
+//! another, as if the call were put at the close of the period that opens: PF5's deciders (with what the call's fund would pay each
 //! member), the close's own conversion of the hours they withhold, PF5's count of each household's costs within
 //! the year, PF7's struck period cost, a year of what is asked and PF7's test. Nothing in it is a second copy of a
 //! rule. It holds the world to five premises:
@@ -105,6 +105,8 @@ struct Run {
 /// The held world a forecast runs in.
 struct Held<'a> {
     reading: &'a ForecastReading<'a>,
+    /// The book's entries at the workplace: all a call there reads and writes of it.
+    book: PayFightBook,
     economy: &'a MonetaryCircuit,
     hours: BTreeMap<StaffingMemberId, u64>,
     /// Each waged member at the workplace, with its household and rate.
@@ -152,6 +154,7 @@ pub fn forecast(
     let year = usize::try_from(weighings::YEAR_PERIODS).map_err(|_| PayFightError::Arithmetic)?;
     let held = Held {
         reading,
+        book: reading.book.at(reading.site_id, reading.unit_id),
         economy,
         hours,
         members,
@@ -230,7 +233,7 @@ impl Held<'_> {
     /// The periods of full stoppage after which the employer gives way to `year_of_ask` (PF7), each costing it
     /// the lost profit; none where a year of them would not make it.
     fn periods_needed(&self, year_of_ask: Currency) -> Result<Option<u64>, PayFightError> {
-        let mut book = self.reading.book.clone();
+        let mut book = self.book.clone();
         for (out, period) in (1_u64..).zip(self.periods()?) {
             self.count_full_stoppage(&mut book, period);
             let count = book.employer_count(self.reading.site_id, period)?;
@@ -258,7 +261,7 @@ impl Held<'_> {
     /// the employer's count, so the run keeps deciding after the employer would give way.
     fn run(&self, ask: Ask, year_of_ask: Currency, funded: bool) -> Result<Run, PayFightError> {
         let key = (self.reading.site_id, self.reading.unit_id);
-        let mut book = self.reading.book.clone();
+        let mut book = self.book.clone();
         book.asks = BTreeMap::from([(key, ask)]);
         let funds: Vec<StrikeFund> = self
             .reading

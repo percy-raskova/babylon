@@ -207,6 +207,57 @@ fn the_organizations_own_account_is_the_fund_of_its_standing_call_and_pays_its_o
     );
 }
 
+/// A call at another workplace where the organization has members (ADR349 R2, R4) is the weighings' call there,
+/// and the fund behind it is the same account paying the same members: the weighings pay strike pay only to those
+/// of them paid a wage where the call stands, each payment a transfer out of that account (PF3).
+#[test]
+fn a_call_elsewhere_is_the_weighings_call_there_and_its_fund_is_the_organizations_account() {
+    let (config, mut state) = funded_organizer();
+    let elsewhere = OrganizerStrikeTerms {
+        site_id: agency_control::site(agency_control::RETAILER).as_bytes(),
+        unit_id: agency_control::unit(90).as_bytes(),
+    };
+    state.strike_call = Some(OrganizerStrikeCall {
+        asked_steps: 3,
+        called_period: 4,
+        workplace: Some(elsewhere),
+    });
+    assert_eq!(
+        pay_fight::strike_calls(&config, &state),
+        vec![StrikeCall {
+            site_id: agency_control::site(agency_control::RETAILER),
+            unit_id: agency_control::unit(90),
+            asked_steps: 3,
+        }],
+        "the call stands where it names, not at the organization's own workplace"
+    );
+    assert_eq!(
+        pay_fight::strike_funds(&config, &state),
+        vec![StrikeFund {
+            site_id: agency_control::site(agency_control::RETAILER),
+            unit_id: agency_control::unit(90),
+            organization: OrganizationAccountId::from_bytes([96; 32]),
+            members: BTreeSet::from([FinalDemandPrincipalId::from_bytes([21; 32])]),
+        }],
+        "the fund behind it is the organization's own account"
+    );
+    let won = GaveWay {
+        period: 5,
+        employer: Employer::Owners(agency_control::site(agency_control::EMPLOYER)),
+        site_id: agency_control::site(agency_control::EMPLOYER),
+        unit_id: agency_control::unit(90),
+        count: agency_control::money(2),
+        year_of_ask: agency_control::money(1),
+        rate: agency_control::money(25),
+    };
+    assert_eq!(
+        pay_fight::end_won_call(&config, &mut state, &PayFightBook::default(), 5, &[won]),
+        Ok(None),
+        "a win at the organization's own workplace does not end a call that stands elsewhere"
+    );
+    assert!(state.strike_call.is_some());
+}
+
 #[test]
 fn the_organizations_member_households_pay_dues_where_the_campaign_takes_them() {
     let (mut config, mut state) = funded_organizer();

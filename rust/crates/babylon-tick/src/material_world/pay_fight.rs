@@ -10,11 +10,13 @@ use babylon_material_circuit::{
     GaveWay, HouseholdDecision, IncomeReceipt, MaterialCircuitState, MaterialCircuitTransition,
     MemberDues, MemberLaborUseReceipt, MemberShare, OrderReceipt, OrganizationAccountId,
     OrganizationPaymentOrder, PayFightAsked, PayFightBook, PayFightReading, PayFightWeighings,
-    PeriodOrders, RateOrder, ShareDuesOrder, SiteId, StaffingMemberId, StrikeCall, StrikeFund,
-    UnitId, WageShareOrder, WageShareReceipt, WithheldHoursOrder, WithheldOrder, WithheldReceipt,
+    PeriodOrders, RateOrder, ShareDuesOrder, SiteId, StaffingMemberId, StaffingMemberReceipt,
+    StrikeCall, StrikeFund, UnitId, WageShareOrder, WageShareReceipt, WithheldHoursOrder,
+    WithheldOrder, WithheldReceipt,
 };
 use babylon_practice_contract::{
-    OrganizationContract, OrganizerConfig, OrganizerState, OrganizerTimeBindingMode,
+    OrganizationContract, OrganizerConfig, OrganizerState, OrganizerStrikeTerms,
+    OrganizerTimeBindingMode,
 };
 use std::collections::BTreeSet;
 
@@ -99,6 +101,19 @@ pub(super) struct GroupWorkers {
     pub(super) hours_per_worker: u64,
 }
 
+impl GroupWorkers {
+    /// A group's workers at a workplace as its staffing receipt shows them as the next period opens.
+    pub(super) const fn of(row: &StaffingMemberReceipt) -> Self {
+        Self {
+            household: row.member.household_id(),
+            site_id: row.site_id,
+            unit_id: row.unit_id,
+            workers: row.closing_employed,
+            hours_per_worker: row.hours_per_person,
+        }
+    }
+}
+
 /// The receipts of a close the weighings read, kept from the transition only where the opening weighs the fight.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct PayFightReceipts {
@@ -127,13 +142,7 @@ impl PayFightReceipts {
             workers: transition
                 .staffing_members
                 .iter()
-                .map(|row| GroupWorkers {
-                    household: row.member.household_id(),
-                    site_id: row.site_id,
-                    unit_id: row.unit_id,
-                    workers: row.closing_employed,
-                    hours_per_worker: row.hours_per_person,
-                })
+                .map(GroupWorkers::of)
                 .collect(),
             income: transition
                 .income
@@ -230,26 +239,35 @@ pub fn member_households(
 /// there. None where no call stands or the organization has no account of its own.
 #[must_use]
 pub fn strike_funds(config: &OrganizerConfig, state: &OrganizerState) -> Vec<StrikeFund> {
-    let (Some(terms), Some(collection)) = (
-        babylon_practice_contract::standing_call_workplace(config, state),
-        &config.collection,
-    ) else {
-        return Vec::new();
-    };
+    babylon_practice_contract::standing_call_workplace(config, state)
+        .and_then(|terms| fund_at(config, state, terms))
+        .into_iter()
+        .collect()
+}
+
+/// The fund that would pay strike pay behind a call at `terms` (PF3): the account the organization's
+/// collections fill, paying its member households (`member_households`) and its member shares there. None
+/// where the organization has no account of its own, or no member.
+pub(super) fn fund_at(
+    config: &OrganizerConfig,
+    state: &OrganizerState,
+    terms: OrganizerStrikeTerms,
+) -> Option<StrikeFund> {
+    let collection = config.collection.as_ref()?;
     let members = member_households(config, state);
     let shared = state
         .organization
         .as_ref()
         .is_some_and(|book| book.roster.members().any(|member| member.slice.is_some()));
     if members.is_empty() && !shared {
-        return Vec::new();
+        return None;
     }
-    vec![StrikeFund {
+    Some(StrikeFund {
         site_id: SiteId::from_bytes(terms.site_id),
         unit_id: UnitId::from_bytes(terms.unit_id),
         organization: OrganizationAccountId::from_bytes(collection.organization_account_id),
         members,
-    }]
+    })
 }
 
 /// The dues the organization takes (PF3): where the campaign's members pay dues, each member household

@@ -205,8 +205,10 @@ pub(crate) fn aid_snapshot_matches(
     )
     .map_err(|_| RuntimeSessionErrorCode::OrganizerRefused)?;
     disclose_register_facts(&mut expected_view, config, register);
-    // The register keeps no receipt of a closed period: `closed_fund_answers` answers for those figures.
+    // The register keeps no receipt of a closed period: `closed_fund_answers` answers for those figures
+    // and for the forecast read from them.
     super::strike_fund::carry_closed(&mut expected_view.strike, snapshot.view.strike.as_ref());
+    super::strike_fund::carry_forecast(&mut expected_view, &snapshot.view);
     let encounters_match = encounter_snapshot_matches(register, snapshot)?;
     Ok(encounters_match
         && expected_view == snapshot.view
@@ -223,7 +225,8 @@ pub(crate) fn aid_snapshot_matches(
 }
 
 /// Whether what the snapshot says the strike fund took and paid in the period that closed is what that
-/// period's committed receipts hold (PER-403). A snapshot that carries no such figure claims nothing.
+/// period's committed receipts hold (PER-403), and its forecast of a call the one they give (ADR349 R7). A
+/// snapshot that carries no such figure claims nothing.
 pub(crate) fn closed_fund_answers(
     register: &babylon_tick::material_world::MaterialWorldRegister,
     receipts: &MaterialTickReceipts,
@@ -232,14 +235,16 @@ pub(crate) fn closed_fund_answers(
     let config = register
         .organizer_config()
         .ok_or(RuntimeSessionErrorCode::OrganizerUnavailable)?;
+    let closed = ClosedFundReceipts::of(receipts);
     Ok(receipts.resolve_tick == snapshot.view.period
         && super::strike_fund::closed_answers(
             config,
             register.pay_fight(),
             register.organizer_state().zip(register.organizer_journal()),
-            &ClosedFundReceipts::of(receipts),
+            &closed,
             snapshot.view.strike.as_ref(),
-        ))
+        )
+        && super::strike_fund::forecast_answers(register, &closed, &snapshot.view))
 }
 
 /// Put on a disclosure made from `register` what the strike fund took and paid in the period that closed,
@@ -249,6 +254,7 @@ pub(crate) fn disclose_closed_fund(
     register: &babylon_tick::material_world::MaterialWorldRegister,
     receipts: &MaterialTickReceipts,
 ) {
+    let closed = ClosedFundReceipts::of(receipts);
     if let Some(config) = register.organizer_config() {
         super::strike_fund::disclose_closed(
             &mut snapshot.view.strike,
@@ -256,9 +262,10 @@ pub(crate) fn disclose_closed_fund(
             register.pay_fight(),
             register.organizer_state().zip(register.organizer_journal()),
             snapshot.view.period,
-            Some(&ClosedFundReceipts::of(receipts)),
+            Some(&closed),
         );
     }
+    super::strike_fund::disclose_forecast(&mut snapshot.view, register, Some(&closed));
 }
 
 /// Carry onto a disclosure made from a register alone the closed period's fund figures `shown` holds: the
@@ -266,6 +273,7 @@ pub(crate) fn disclose_closed_fund(
 /// receipts stay its own.
 pub(crate) fn carry_closed_fund(snapshot: &mut OrganizerSnapshot, shown: &OrganizerSnapshot) {
     super::strike_fund::carry_closed(&mut snapshot.view.strike, shown.view.strike.as_ref());
+    super::strike_fund::carry_forecast(&mut snapshot.view, &shown.view);
 }
 
 /// Audit a response against an already authenticated register. Live admission
@@ -714,6 +722,11 @@ impl DurableMaterialRuntime {
                 self.closed_fund.as_ref(),
             );
         }
+        super::strike_fund::disclose_forecast(
+            &mut snapshot.view,
+            register,
+            self.closed_fund.as_ref(),
+        );
         let source = match self.tail() {
             None if snapshot.view.period == 0 => OrganizerBodySource::Foundation {
                 foundation_digest: self.session().foundation_digest(),

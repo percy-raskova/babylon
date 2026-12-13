@@ -4,14 +4,16 @@
 
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    ColdContacts, Detention, DetentionAnswer, OrganizationDetentions, OrganizerChoice,
-    OrganizerColdContactsNotice, OrganizerCommitment, OrganizerConfig,
-    OrganizerDetentionAnswerBasis, OrganizerDetentionNotice, OrganizerError,
-    OrganizerMaterialSupport, OrganizerMeetingOrder, OrganizerPeriodJournal, OrganizerRefusal,
-    OrganizerState, OrganizerStateNodeUse, OrganizerView, ResolvedOrganizerPeriod, TreeNodeId,
-    COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS,
+    ColdContacts, Detention, DetentionAnswer, DoctrineBook, OrganizationDetentions,
+    OrganizerChoice, OrganizerColdContactsNotice, OrganizerCommitment, OrganizerConfig,
+    OrganizerDetentionAnswerBasis, OrganizerDetentionNotice, OrganizerDoctrineTerms,
+    OrganizerError, OrganizerMaterialSupport, OrganizerMeetingOrder, OrganizerOutcome,
+    OrganizerPeriodJournal, OrganizerRefusal, OrganizerState, OrganizerStateNodeUse, OrganizerView,
+    ResolvedOrganizerPeriod, TreeKind, TreeNodeId, COLD_CONTACT_PERIODS, DETAIN_KNOWN_ORGANIZERS,
+    FROM_THE_MASSES_TO_THE_MASSES, SERVE_THE_PEOPLE, SOCIAL_INVESTIGATION,
 };
 
+use super::aid;
 use super::organization;
 use super::support;
 
@@ -219,6 +221,7 @@ fn the_organizer_is_never_among_the_detained() {
         OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
     .expect("the practice of the period resolves");
@@ -460,5 +463,97 @@ fn a_view_of_a_campaign_with_no_detention_keeps_the_bytes_it_had() {
     let bytes = serde_json::to_string(&shown).expect("the view serializes");
     for name in ["detentions", "cold", "state_nodes_used"] {
         assert!(!bytes.contains(name), "the view does not name {name}");
+    }
+}
+
+/// Serve the people's money price, in micros: 200 dollars.
+const SERVE_THE_PEOPLE_PRICE: i128 = 200_000_000;
+
+#[test]
+fn a_declaration_pays_before_the_meetings_support_so_the_same_money_is_not_spent_twice() {
+    let mut config = organization::config();
+    config.collection = aid::captured_collection().collection;
+    config.doctrine = Some(OrganizerDoctrineTerms {});
+    practice_contract::validate_organizer_config(&config)
+        .expect("the campaign keeps an account and plays the tree");
+    let (mut state, journal, _) = detained(&config, held(2));
+    // The mass line, held from the first two periods: the nodes serve the people requires.
+    state.doctrine = Some(
+        serde_json::from_value::<DoctrineBook>(serde_json::json!({
+            "adoptions": [
+                {"node": SOCIAL_INVESTIGATION, "adopted_period": 1},
+                {"node": FROM_THE_MASSES_TO_THE_MASSES, "adopted_period": 2},
+            ]
+        }))
+        .expect("the book decodes"),
+    );
+    let mut command = support::command(
+        &config,
+        &state,
+        OrganizerChoice::DeclareDoctrine {
+            node: TreeNodeId::new(SERVE_THE_PEOPLE)
+                .expect("an authored slug")
+                .identity(TreeKind::Doctrine),
+        },
+    );
+    command.meeting = OrganizerMeetingOrder {
+        support: [organization::member_id(202)].into(),
+        ..OrganizerMeetingOrder::default()
+    };
+    let order = practice_contract::admit_organizer(&config, &state, &command)
+        .expect("the declaration and the support order are admitted together");
+    let resources = organization::resources(&config, 3);
+    for (funds, basis) in [
+        (
+            SERVE_THE_PEOPLE_PRICE + SUPPORT,
+            OrganizerDetentionAnswerBasis::Ordered,
+        ),
+        (
+            SERVE_THE_PEOPLE_PRICE + SUPPORT - 1,
+            OrganizerDetentionAnswerBasis::FundsShort,
+        ),
+    ] {
+        let practice = practice_contract::resolve_organizer_period_with_time(
+            &config,
+            &state,
+            &support::facts(state.period + 1, 160),
+            Some(&order),
+            &resources,
+            OrganizerMaterialSupport {
+                aid: &[],
+                collection: None,
+                funds_micros: funds,
+            },
+        )
+        .expect("the practice of the period resolves");
+        assert_eq!(
+            practice.journal.receipts[0].outcome,
+            OrganizerOutcome::DoctrineDeclared
+        );
+        let third = practice_contract::resolve_organization_period(
+            &config,
+            &state,
+            &journal,
+            Some(&order),
+            practice,
+            &resources,
+            &[organization::facts(202, 0, 0)],
+            &detentions(&[held(2)], funds),
+            &[],
+        )
+        .expect("the organization's period resolves");
+        assert_eq!(
+            third
+                .journal
+                .doctrine_payment
+                .as_ref()
+                .map(|payment| payment.amount_micros),
+            Some(SERVE_THE_PEOPLE_PRICE)
+        );
+        let receipt = third.journal.meeting.as_ref().expect("the period met");
+        assert_eq!(
+            receipt.detentions[0].basis, basis,
+            "support pays from what the declaration left of {funds}"
+        );
     }
 }

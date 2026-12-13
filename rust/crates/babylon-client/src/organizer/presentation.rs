@@ -173,8 +173,8 @@ pub(super) fn refusal(value: OrganizerRefusal) -> &'static str {
             "We do not hold a node this one requires. Declare that one first."
         }
         OrganizerRefusal::DoctrineExcluded => "A node we hold excludes this one.",
-        OrganizerRefusal::DoctrineUnaffordable => {
-            "This node costs money, and no rule yet pays a declaration from the organization's account."
+        OrganizerRefusal::DoctrineFundsShort => {
+            "This node costs money, and we have no account of our own to pay it from."
         }
         OrganizerRefusal::DoctrineLineMissing => {
             "Our declared line does not open this act. Declare a node that opens it first."
@@ -994,6 +994,7 @@ fn aid_stage_order(outcome: OrganizerOutcome) -> u8 {
         | OrganizerOutcome::AgitationHeld
         | OrganizerOutcome::DoctrineDeclared
         | OrganizerOutcome::DoctrineNotDeclared
+        | OrganizerOutcome::DoctrineFundsShort
         | OrganizerOutcome::NoAuthorizedPractice => 4,
     }
 }
@@ -1032,6 +1033,7 @@ fn aid_commitment_summary(rows: &[&DispatchPractice]) -> String {
             | OrganizerOutcome::AgitationHeld
             | OrganizerOutcome::DoctrineDeclared
             | OrganizerOutcome::DoctrineNotDeclared
+            | OrganizerOutcome::DoctrineFundsShort
             | OrganizerOutcome::NoAuthorizedPractice => "Resolution",
         };
         let _ = write!(text, "\n{stage} · {}", outcome(receipt.outcome));
@@ -1640,6 +1642,9 @@ pub(super) fn outcome(value: OrganizerOutcome) -> &'static str {
         OrganizerOutcome::DoctrineDeclared => "Declared: we hold the node from this period",
         OrganizerOutcome::DoctrineNotDeclared => {
             "Not declared: a node this one requires lapsed first"
+        }
+        OrganizerOutcome::DoctrineFundsShort => {
+            "Not declared: our account could not pay the node's price this period"
         }
         OrganizerOutcome::NoAuthorizedPractice => "No authorized practice",
     }

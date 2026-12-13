@@ -71,7 +71,9 @@ pub struct OrganizationDetentions<'a> {
     /// The Designed price of support for a detention that begins this period, in micros for
     /// each hour a period the detained member can give the organization.
     pub support_hourly_micros: i128,
-    /// The money the organization can pay toward support at this period's meeting, in micros.
+    /// The money the organization's account can pay this period, in micros: the same figure the
+    /// period's practice was given (`OrganizerMaterialSupport::funds_micros`). Support pays from
+    /// what the period's doctrine declaration left of it.
     pub support_funds_micros: i128,
 }
 
@@ -766,7 +768,11 @@ pub fn resolve_organization_period(
         accepted.map_or(&no_support, |commitment| {
             &commitment.command.meeting.support
         }),
-        detentions.support_funds_micros,
+        // The period's declaration paid first, as its practice resolved before the meeting sat.
+        detentions
+            .support_funds_micros
+            .checked_sub(super::doctrine::owed_micros(&journal))
+            .ok_or(OrganizerError::Arithmetic)?,
         period,
     )?;
     // A detention the meeting just answered stands as answered; every other one as City PD

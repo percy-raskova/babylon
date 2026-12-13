@@ -860,6 +860,7 @@ pub fn validate_organizer_receipt(receipt: &OrganizerReceipt) -> Result<(), Orga
                 | OrganizerOutcome::InsufficientTime
                 | OrganizerOutcome::CollectionRefused
                 | OrganizerOutcome::DoctrineNotDeclared
+                | OrganizerOutcome::DoctrineFundsShort
                 | OrganizerOutcome::NoAuthorizedPractice
         ) && receipt.hours_spent != 0)
         || (super::aid::aid_kind(receipt.choice).is_some()

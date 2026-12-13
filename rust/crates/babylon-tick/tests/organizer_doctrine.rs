@@ -59,9 +59,13 @@ fn a_declaration_and_its_upkeep_go_through_the_tick() {
         ),
         "the declaration's hours are charged to the organizer's household"
     );
-    let events =
-        babylon_practice_contract::organizer_receipt_events(receipt, accepted.commitment_id, 0)
-            .expect("the receipt's events");
+    let events = babylon_practice_contract::organizer_receipt_events(
+        receipt,
+        None,
+        accepted.commitment_id,
+        0,
+    )
+    .expect("the receipt's events");
     assert_eq!(events.act.practice, Some(EventPractice::TreeNode(identity)));
     assert_eq!(events.act.cell, Some(DOCTRINE_ADOPTION_CELL));
 

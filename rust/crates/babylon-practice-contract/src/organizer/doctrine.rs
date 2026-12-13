@@ -8,14 +8,24 @@
 //! gives the meeting's struggle hours. Doctrine is the organization's internal life, not a practice a
 //! participant promised hours to. Each resolved period first pays the upkeep of every held node, as the
 //! State's tree does, and a node whose upkeep cannot be paid lapses with every node that needs it. The
-//! period's declaration pays from what the upkeep left. The practice contract holds no money, so a node
-//! whose adoption costs money cannot be declared until the world pays for it.
+//! period's declaration pays from what the upkeep left.
+//!
+//! A node whose adoption also costs money is paid from the organization's own account, the one member
+//! dues fill and strike pay draws (PER-409). The contract holds no money: the host supplies what the
+//! account can pay this period, after the close paid the period's strike pay from it, and the
+//! declaration pays first, before the meeting's detention support, because the practice resolves
+//! before the meeting. Admission cannot see the account, so it refuses a money node only where the
+//! campaign gives the organization no account; the declaration is judged against the money when the
+//! period resolves. A declaration the money covers writes an [`OrganizerDoctrinePayment`] that names
+//! the payer, the price and the declaration receipt: the tick moves that money. Until the tick moves
+//! it, the live tick supplies no money, so no live declaration of a money node succeeds.
 //!
 //! What the line changes: agitation and the strike are not in the base loop, so an organization that
 //! plays the tree may take them only once a held node opens them. A node never writes a number.
 
 use serde::{Deserialize, Serialize};
 
+use super::nonnegative_decimal_i128;
 use super::time_resources::OrganizerPeriodTimeResources;
 use super::{
     OrganizerChoice, OrganizerConfig, OrganizerError, OrganizerOutcome, OrganizerParticipant,
@@ -84,6 +94,26 @@ pub struct OrganizerDoctrineNotice {
     /// The organizer's standing hours a period, which upkeep and a declaration draw on. What is really
     /// free is known only when the period resolves.
     pub hours_available: u64,
+    /// The organization's own account, which pays a node's money price. Absent where the campaign
+    /// gives the organization none, so no node that costs money can be declared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub organization_account_id: Option<[u8; 32]>,
+}
+
+/// The money one declaration owes: the price of the node, from the organization's own account
+/// (PER-409). The tick consumes it and moves the money; the contract moves none.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OrganizerDoctrinePayment {
+    /// The receipt of the declaration that owes the money.
+    pub receipt_id: [u8; 32],
+    /// The organization's account that pays.
+    pub payer_account_id: [u8; 32],
+    /// The node declared.
+    pub node: TreeNodeId,
+    /// The node's money price, in micros. Always positive.
+    #[serde(with = "nonnegative_decimal_i128")]
+    pub amount_micros: i128,
 }
 
 /// What the held line cost in one period: the upkeep paid and the nodes that lapsed unpaid.
@@ -111,18 +141,22 @@ impl OrganizerDoctrineNotice {
 
     /// Why the organization cannot declare the node `identity` names now, as admission will refuse
     /// it, or `None` when it can: an unknown node, one already held, a missing requirement, an
-    /// excluding node, a cost in money, or more hours than the upkeep leaves of the standing hours.
+    /// excluding node, a money price with no account to pay it, or more hours than the upkeep leaves
+    /// of the standing hours. Whether the account holds the price is known only when the period
+    /// resolves.
     #[must_use]
     pub fn declaration_refusal(&self, identity: [u8; 32]) -> Option<OrganizerRefusal> {
         let catalog = crate::doctrine_tree_catalog();
         let Some(holding) = self.holding(&catalog) else {
             return Some(OrganizerRefusal::InvalidCommand);
         };
-        declaration_refusal(&catalog, &holding, identity).or_else(|| {
-            let cost = node_of(&catalog, identity).map_or(0, |node| node.cost.hours);
-            (cost > self.hours_available.saturating_sub(self.upkeep_hours))
-                .then_some(OrganizerRefusal::InsufficientCommittedTime)
-        })
+        declaration_refusal(&catalog, &holding, identity, self.organization_account_id).or_else(
+            || {
+                let cost = node_of(&catalog, identity).map_or(0, |node| node.cost.hours);
+                (cost > self.hours_available.saturating_sub(self.upkeep_hours))
+                    .then_some(OrganizerRefusal::InsufficientCommittedTime)
+            },
+        )
     }
 
     /// Whether the declared line lets the organization aim `practice` at `target`.
@@ -137,6 +171,14 @@ impl OrganizerDoctrineNotice {
 /// The doctrine node an identity names.
 fn node_of(catalog: &TreeCatalog, identity: [u8; 32]) -> Option<&TreeNode> {
     catalog.nodes().find(|node| node.identity() == identity)
+}
+
+/// The organization's own account, where the campaign gives it one: the account member dues fill.
+fn organization_account(config: &OrganizerConfig) -> Option<[u8; 32]> {
+    config
+        .collection
+        .as_ref()
+        .map(|collection| collection.organization_account_id)
 }
 
 /// The organizer's own body: the participant that gives hours to the controlled organization.
@@ -267,6 +309,7 @@ pub(super) fn notice(
         held: book.adoptions.clone(),
         upkeep_hours: upkeep_hours(&crate::doctrine_tree_catalog(), book)?,
         hours_available: body(config)?.available_hours,
+        organization_account_id: organization_account(config),
     }))
 }
 
@@ -308,21 +351,23 @@ const fn gated_pair(
     }
 }
 
-/// Why the node cannot be declared, read apart from its hours.
+/// Why the node cannot be declared, read apart from its hours and from how much money the account
+/// holds. Where the organization has an account, admission takes the node's own price as
+/// available: the account is judged when the period resolves.
 fn declaration_refusal(
     catalog: &TreeCatalog,
     holding: &TreeHolding,
     identity: [u8; 32],
+    account: Option<[u8; 32]>,
 ) -> Option<OrganizerRefusal> {
     let Some(node) = node_of(catalog, identity) else {
         return Some(OrganizerRefusal::InvalidCommand);
     };
-    // The contract holds no money, so none is available to an adoption.
-    let hours_only = EventCost {
+    let unjudged = EventCost {
         hours: u64::MAX,
-        money_micros: 0,
+        money_micros: account.map_or(0, |_| node.cost.money_micros),
     };
-    match crate::check_adoption(catalog, holding, &node.id, hours_only) {
+    match crate::check_adoption(catalog, holding, &node.id, unjudged) {
         Ok(()) => None,
         Err(AdoptionRefusal::UnknownNode(_)) => Some(OrganizerRefusal::InvalidCommand),
         Err(AdoptionRefusal::AlreadyHeld) => Some(OrganizerRefusal::DoctrineAlreadyHeld),
@@ -330,7 +375,7 @@ fn declaration_refusal(
             Some(OrganizerRefusal::DoctrineRequirementMissing)
         }
         Err(AdoptionRefusal::Excluded(_)) => Some(OrganizerRefusal::DoctrineExcluded),
-        Err(AdoptionRefusal::Unaffordable) => Some(OrganizerRefusal::DoctrineUnaffordable),
+        Err(AdoptionRefusal::Unaffordable) => Some(OrganizerRefusal::DoctrineFundsShort),
     }
 }
 
@@ -350,7 +395,7 @@ pub(super) fn refusal(
         return Some(OrganizerRefusal::InvalidCommand);
     };
     if let OrganizerChoice::DeclareDoctrine { node } = choice {
-        return declaration_refusal(&catalog, &holding, node);
+        return declaration_refusal(&catalog, &holding, node, organization_account(config));
     }
     let (practice, target) = gated_pair(config, choice)?;
     (!crate::doctrine_opens(&catalog, &holding, practice, target))
@@ -394,15 +439,24 @@ pub(super) fn pay_upkeep(
     Ok(())
 }
 
-/// Resolve the declaration of the node `identity` names in `period`: adopt it and spend its hours
-/// from what the body has left, or write why not and spend nothing.
+/// What a declaration resolves against: the period it resolves in, the body's hours left after the
+/// upkeep, and the money the organization's account can pay this period.
+pub(super) struct DeclarationSupply<'a> {
+    pub(super) period: u64,
+    pub(super) resources: &'a mut OrganizerPeriodTimeResources,
+    pub(super) funds_micros: i128,
+}
+
+/// Resolve the declaration of the node `identity` names: adopt it, spend its hours from what the
+/// body has left and owe its money price from the organization's account, or write why not and
+/// spend nothing. The hours are judged before the money.
 pub(super) fn declare(
     config: &OrganizerConfig,
     next: &mut OrganizerState,
     identity: [u8; 32],
-    period: u64,
-    resources: &mut OrganizerPeriodTimeResources,
+    supply: &mut DeclarationSupply<'_>,
     receipt: &mut OrganizerReceipt,
+    entries: &mut OrganizerPeriodJournalEntries,
 ) -> Result<(), OrganizerError> {
     let book = next
         .doctrine
@@ -411,25 +465,84 @@ pub(super) fn declare(
     let catalog = crate::doctrine_tree_catalog();
     let node = node_of(&catalog, identity).ok_or(OrganizerError::InvalidCommitment)?;
     let holding = book.holding(&catalog)?;
-    let available = EventCost {
-        hours: free_hours(config, resources)?,
-        money_micros: 0,
+    let account = organization_account(config);
+    let price = node.cost.money_micros;
+    let unlimited = EventCost {
+        hours: u64::MAX,
+        money_micros: price,
     };
-    receipt.outcome = match crate::check_adoption(&catalog, &holding, &node.id, available) {
+    receipt.outcome = match crate::check_adoption(&catalog, &holding, &node.id, unlimited) {
+        // The upkeep of this period let a requirement lapse after the order was admitted.
+        Err(_) => OrganizerOutcome::DoctrineNotDeclared,
+        Ok(()) if node.cost.hours > free_hours(config, supply.resources)? => {
+            OrganizerOutcome::InsufficientTime
+        }
+        Ok(()) if price > 0 && (account.is_none() || supply.funds_micros < price) => {
+            OrganizerOutcome::DoctrineFundsShort
+        }
         Ok(()) => {
             book.adoptions.push(DoctrineAdoption {
                 node: node.id.clone(),
-                adopted_period: period,
+                adopted_period: supply.period,
             });
             receipt.hours_spent = node.cost.hours;
-            receipt.time_use = draw(config, resources, node.cost.hours)?;
+            receipt.time_use = draw(config, supply.resources, node.cost.hours)?;
+            if price > 0 {
+                entries.doctrine_payment = Some(OrganizerDoctrinePayment {
+                    receipt_id: receipt.receipt_id,
+                    payer_account_id: account.ok_or(OrganizerError::InvalidState)?,
+                    node: node.id.clone(),
+                    amount_micros: price,
+                });
+            }
             OrganizerOutcome::DoctrineDeclared
         }
-        Err(AdoptionRefusal::Unaffordable) => OrganizerOutcome::InsufficientTime,
-        // The upkeep of this period let a requirement lapse after the order was admitted.
-        Err(_) => OrganizerOutcome::DoctrineNotDeclared,
     };
     Ok(())
+}
+
+/// The money the period's declaration owes, which the period's later acts cannot also spend.
+pub(super) fn owed_micros(entries: &OrganizerPeriodJournalEntries) -> i128 {
+    entries
+        .doctrine_payment
+        .as_ref()
+        .map_or(0, |payment| payment.amount_micros)
+}
+
+/// Check the period's payment for a declaration: present exactly where a declaration of a node with
+/// a money price succeeded, naming that receipt, that node, its exact price and the organization's
+/// own account.
+fn validate_payment(
+    config: &OrganizerConfig,
+    entries: &OrganizerPeriodJournalEntries,
+) -> Result<(), OrganizerError> {
+    let catalog = crate::doctrine_tree_catalog();
+    let owing: Vec<(&OrganizerReceipt, &TreeNode)> = entries
+        .receipts
+        .iter()
+        .filter(|receipt| receipt.outcome == OrganizerOutcome::DoctrineDeclared)
+        .filter_map(|receipt| match receipt.choice {
+            OrganizerChoice::DeclareDoctrine { node } => node_of(&catalog, node)
+                .filter(|node| node.cost.money_micros > 0)
+                .map(|node| (receipt, node)),
+            _ => None,
+        })
+        .collect();
+    let valid = match (owing.as_slice(), &entries.doctrine_payment) {
+        ([], None) => true,
+        ([(receipt, node)], Some(payment)) => {
+            payment.receipt_id == receipt.receipt_id
+                && payment.node == node.id
+                && payment.amount_micros == node.cost.money_micros
+                && Some(payment.payer_account_id) == organization_account(config)
+        }
+        _ => false,
+    };
+    if valid {
+        Ok(())
+    } else {
+        Err(OrganizerError::InvalidState)
+    }
 }
 
 /// Check the period's upkeep receipt: present only where the campaign plays the tree, its hours one
@@ -438,6 +551,7 @@ pub(super) fn validate_receipt(
     config: &OrganizerConfig,
     entries: &OrganizerPeriodJournalEntries,
 ) -> Result<(), OrganizerError> {
+    validate_payment(config, entries)?;
     let Some(receipt) = &entries.doctrine else {
         return Ok(());
     };
@@ -462,6 +576,8 @@ pub(super) fn validate_receipt(
 pub(super) const fn outcome_without_declaration(receipt: &OrganizerReceipt) -> bool {
     matches!(
         receipt.outcome,
-        OrganizerOutcome::DoctrineDeclared | OrganizerOutcome::DoctrineNotDeclared
+        OrganizerOutcome::DoctrineDeclared
+            | OrganizerOutcome::DoctrineNotDeclared
+            | OrganizerOutcome::DoctrineFundsShort
     ) && !matches!(receipt.choice, OrganizerChoice::DeclareDoctrine { .. })
 }

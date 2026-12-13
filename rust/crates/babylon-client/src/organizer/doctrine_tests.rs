@@ -254,6 +254,7 @@ fn playing(held: &[(&str, u64)], upkeep_hours: u64) -> App {
             .collect(),
         upkeep_hours,
         hours_available: 8,
+        organization_account_id: None,
     });
     app.update();
     app.update();
@@ -290,7 +291,7 @@ fn a_played_tree_reads_each_node_as_held_open_or_blocked_with_the_reason() {
         body.contains("2 · Criticism and self criticism · blocked · it costs 8 hours, and upkeep leaves 7 of our 8 hours a period"),
         "{body}"
     );
-    // Money: the contract holds none, and the page says so.
+    // Money: the fixture's organization has no account of its own, and the page says so.
     let app = playing(
         &[
             (SOCIAL_INVESTIGATION, 1),
@@ -300,7 +301,7 @@ fn a_played_tree_reads_each_node_as_held_open_or_blocked_with_the_reason() {
     );
     let body = reading(&app, GodMode::Off);
     assert!(
-        body.contains("3 · Serve the people · blocked · it costs $200.00, and no rule yet pays a declaration from the organization's account"),
+        body.contains("3 · Serve the people · blocked · it costs $200.00, and we have no account of our own to pay it from"),
         "{body}"
     );
     assert!(body.contains("We hold 2 nodes."), "{body}");

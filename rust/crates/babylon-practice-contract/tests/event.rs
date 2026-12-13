@@ -317,7 +317,7 @@ fn an_act_of_agitation_happens_at_its_hex_and_costs_hours_and_no_money() {
         site: AGITATION_SITE,
     });
     receipt.outcome = OrganizerOutcome::AgitationHeld;
-    let events = practice_contract::organizer_receipt_events(&receipt, [7; 32], 2)
+    let events = practice_contract::organizer_receipt_events(&receipt, None, [7; 32], 2)
         .expect("an organizer receipt maps to events");
     assert_eq!(
         events.act.site,
@@ -348,9 +348,13 @@ fn an_organizer_act_that_names_no_hex_has_no_site() {
         OrganizerChoice::CallStrike { asked_steps: 2 },
         OrganizerChoice::Hold,
     ] {
-        let events =
-            practice_contract::organizer_receipt_events(&organizer_receipt(choice), [7; 32], 2)
-                .expect("an organizer receipt maps to events");
+        let events = practice_contract::organizer_receipt_events(
+            &organizer_receipt(choice),
+            None,
+            [7; 32],
+            2,
+        )
+        .expect("an organizer receipt maps to events");
         assert_eq!(events.act.site, None, "{choice:?} names no hex");
     }
 }
@@ -358,7 +362,7 @@ fn an_organizer_act_that_names_no_hex_has_no_site() {
 /// Checks the events one organizer receipt for `choice` maps to.
 fn assert_organizer_choice_filed(choice: OrganizerChoice, filed: Option<(PracticeId, GridCell)>) {
     let events =
-        practice_contract::organizer_receipt_events(&organizer_receipt(choice), [7; 32], 2)
+        practice_contract::organizer_receipt_events(&organizer_receipt(choice), None, [7; 32], 2)
             .expect("an organizer receipt maps to events");
     assert_eq!(
         events.act.practice,

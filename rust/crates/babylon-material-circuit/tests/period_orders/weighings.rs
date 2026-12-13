@@ -8,9 +8,9 @@ use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     self as engine, AccountId, CircuitAccounting, Employer, FundPaymentReceipt, HistoricalCostBook,
     MaterialCircuitState, MemberDues, MonetaryBook, MoneyLocation, OrderReceipt,
-    OrganizationAccountId, PayFightBook, PayFightError, PayFightReading, PayFightWeighings,
-    PeriodOrders, Stoppage, StrikeCall, StrikeFund, UnitId, WageShareOrder, Weighed,
-    WithheldReceipt, MEMBER_DUES_BPS,
+    OrganizationAccountId, OrganizationPaymentOrder, PayFightBook, PayFightError, PayFightReading,
+    PayFightWeighings, PeriodOrders, Stoppage, StrikeCall, StrikeFund, UnitId, WageShareOrder,
+    Weighed, WithheldReceipt, MEMBER_DUES_BPS,
 };
 use std::collections::BTreeSet;
 
@@ -511,6 +511,181 @@ fn strike_pay_keeps_the_members_out_until_the_fund_runs_out_and_every_dollar_is_
             (Stoppage::Works, support::dollars(0)),
         ],
         "each decision records what the fund pays; with the fund spent the people go back"
+    );
+}
+
+/// A doctrine declaration's price (PER-409), the organization's payment to a business's own account.
+const PURCHASE_DOLLARS: i128 = 200;
+
+/// Nine closes from `opening` with the call at the shop from the close of period 3 and the shop's fund behind
+/// it, as in `strike_pay_keeps_the_members_out_until_the_fund_runs_out_and_every_dollar_is_a_payment`; the
+/// weighing of period 3 also writes `payment` among the next period's orders.
+fn run_paying(opening: Period, payment: OrganizationPaymentOrder) -> Vec<Step> {
+    let mut period = opening;
+    let mut book = PayFightBook::default();
+    let mut orders = PeriodOrders::none(period.state.period);
+    let mut steps: Vec<Step> = Vec::new();
+    for number in 1..=9_u64 {
+        let closed = support::close(&period, &orders).expect("the close takes the orders");
+        let withheld = withheld_of(&closed);
+        let fund_payments = fund_payments_of(&closed);
+        let reading = PayFightReading {
+            period: closed.transition.state.period - 1,
+            state: &closed.transition.state,
+            income: &closed.transition.income,
+            member_labor_use: &closed.transition.member_labor_use,
+            withheld: &withheld,
+            fund_payments: &fund_payments,
+        };
+        let (calls, funds) = if number >= 3 {
+            (vec![call(SHOP_A, NATIONAL_STEPS)], vec![fund(SHOP_A)])
+        } else {
+            (Vec::new(), Vec::new())
+        };
+        let payments = if number == 3 {
+            vec![payment]
+        } else {
+            Vec::new()
+        };
+        let weighed = engine::weigh_pay_fight_with_payments(
+            &book,
+            PayFightWeighings::On,
+            &reading,
+            &calls,
+            &funds,
+            &[],
+            &payments,
+        )
+        .expect("the weighings");
+        book = weighed.book.clone();
+        period = support::next(&period, &closed);
+        orders = next_orders(&weighed, &period);
+        steps.push(Step { closed, weighed });
+    }
+    steps
+}
+
+#[test]
+fn a_payment_the_weighing_writes_is_reserved_so_strike_pay_has_only_the_rest() {
+    // Without the purchase the fund of $1,000 pays $400, $400, then $200. The close of period 3, the one that
+    // puts the call, also orders a $200 purchase from the clinic: the weighing takes it off the fund before
+    // strike pay, the opening of period 4 pays it first, and the fund pays $400, $400 and nothing.
+    let payee = AccountId::Site(CLINIC_A.site_id());
+    let purchase = OrganizationPaymentOrder {
+        organization: support::ORGANIZATION,
+        payee,
+        amount: support::dollars(PURCHASE_DOLLARS),
+    };
+    let opening = with_fund(1_000);
+    let money = total_money(&opening.state);
+    let steps = run_paying(opening, purchase);
+    assert_eq!(
+        steps[2]
+            .weighed
+            .orders
+            .as_ref()
+            .map(|next| next.organization_payments.clone()),
+        Some(vec![purchase]),
+        "the purchase is among the next period's orders"
+    );
+    assert_eq!(
+        steps.iter().map(strike_pay).collect::<Vec<_>>(),
+        [0, 0, 0, 400, 400, 0, 0, 0, 0].map(support::dollars),
+        "the fund pays strike pay only from what the purchase left"
+    );
+    let opening_four = &steps[3].closed.transition;
+    let paid: Vec<_> = opening_four
+        .orders
+        .iter()
+        .filter_map(|row| match row {
+            OrderReceipt::OrganizationPayment(paid) => Some(*paid),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        paid.len(),
+        1,
+        "the purchase is paid once, at the opening of period 4"
+    );
+    assert_eq!(paid[0].order, purchase);
+    let transfer = &opening_four.money_transfers[paid[0].transfer_ordinal as usize];
+    assert_eq!(
+        (
+            &transfer.debit.location,
+            &transfer.credit.location,
+            transfer.credit.delta
+        ),
+        (
+            &MoneyLocation::Cash(AccountId::Organization(support::ORGANIZATION)),
+            &MoneyLocation::Cash(payee),
+            support::dollars(PURCHASE_DOLLARS)
+        )
+    );
+    assert!(
+        fund_payments_of(&steps[3].closed)
+            .iter()
+            .all(|fund| paid[0].transfer_ordinal < fund.transfer_ordinal),
+        "the purchase before strike pay"
+    );
+    for (index, step) in steps.iter().enumerate() {
+        assert_eq!(
+            total_money(&step.closed.transition.state),
+            money,
+            "period {}: the purchase and strike pay move money and make none",
+            index + 1
+        );
+    }
+    assert_eq!(
+        support::cash(
+            &steps[8].closed.transition.state,
+            AccountId::Organization(support::ORGANIZATION)
+        ),
+        support::dollars(0),
+        "the purchase and strike pay spend exactly the fund"
+    );
+}
+
+#[test]
+fn payments_past_the_organization_cash_refuse_the_weighing() {
+    let period = with_fund(150);
+    let closed = support::close(&period, &PeriodOrders::none(period.state.period))
+        .expect("the opening closes");
+    let reading = PayFightReading {
+        period: closed.transition.state.period - 1,
+        state: &closed.transition.state,
+        income: &closed.transition.income,
+        member_labor_use: &closed.transition.member_labor_use,
+        withheld: &[],
+        fund_payments: &[],
+    };
+    let held = support::cash(
+        &closed.transition.state,
+        AccountId::Organization(support::ORGANIZATION),
+    );
+    let purchase = |amount: Currency| OrganizationPaymentOrder {
+        organization: support::ORGANIZATION,
+        payee: AccountId::Site(CLINIC_A.site_id()),
+        amount,
+    };
+    let weigh = |amount| {
+        engine::weigh_pay_fight_with_payments(
+            &PayFightBook::default(),
+            PayFightWeighings::On,
+            &reading,
+            &[],
+            &[],
+            &[],
+            &[purchase(amount)],
+        )
+    };
+    assert!(
+        weigh(held).is_ok(),
+        "all the organization holds can be paid"
+    );
+    assert_eq!(
+        weigh(Currency::from_micro_units(held.micro_units() + 1)).map(|_| ()),
+        Err(PayFightError::Funds),
+        "one micro past it refuses the weighing"
     );
 }
 

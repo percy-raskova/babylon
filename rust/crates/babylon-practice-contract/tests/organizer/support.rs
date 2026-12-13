@@ -1385,6 +1385,7 @@ pub(crate) fn finite_act(
         babylon_practice_contract::OrganizerMaterialSupport {
             aid: &[],
             collection: None,
+            funds_micros: 0,
         },
     )
 }
@@ -1657,7 +1658,8 @@ pub(crate) fn finite_time_rejects_changed_admitted_commitments() {
             &finite_time(&config, 1),
             babylon_practice_contract::OrganizerMaterialSupport {
                 aid: &[],
-                collection: None
+                collection: None,
+                funds_micros: 0,
             },
         ),
         Err(OrganizerError::InvalidCommitment)
@@ -1716,6 +1718,7 @@ pub(crate) fn finite_named_fixed_control_uses_the_same_resolver_without_source_f
             babylon_practice_contract::OrganizerMaterialSupport {
                 aid: &[],
                 collection: None,
+                funds_micros: 0,
             }
         )
     );

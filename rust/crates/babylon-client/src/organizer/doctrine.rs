@@ -55,7 +55,7 @@ const NOT_PLAYED: &str = "This campaign does not play the doctrine tree. Our org
 
 const HOW_TO_DECLARE: &str = "Declaring a node is this period's ruling: choose it below, review it and confirm it. It resolves next period and replaces the routine once. Our own organizer hours pay for it, after the upkeep of what we hold.";
 
-const DOCTRINE_RULES: &str = "The anti-imperialist line and trade-union economism exclude each other: holding a node of one closes the other trunk. A node changes which acts and targets we have, never a number. Where the tree is played, agitation and the strike need a held node that opens them. Upkeep is paid each period from our organizer hours before the period's act. A node whose upkeep is not paid lapses, and every node that requires it lapses with it. A node that costs money cannot be declared yet: no rule pays a declaration from the organization's account.";
+const DOCTRINE_RULES: &str = "The anti-imperialist line and trade-union economism exclude each other: holding a node of one closes the other trunk. A node changes which acts and targets we have, never a number. Where the tree is played, agitation and the strike need a held node that opens them. Upkeep is paid each period from our organizer hours before the period's act. A node whose upkeep is not paid lapses, and every node that requires it lapses with it. A node that costs money is paid from the organization's own account when the period resolves, and is not declared if the account cannot pay it. No world moves that money yet, so no such declaration succeeds.";
 
 const STATE_QUESTION: &str = "What can the police do to us now, as far as we know?";
 
@@ -323,8 +323,8 @@ fn blocked_words(
         OrganizerRefusal::DoctrineExcluded => {
             format!("{} excludes it", names(node.excludes.iter().filter(held)))
         }
-        OrganizerRefusal::DoctrineUnaffordable => format!(
-            "it costs {}, and no rule yet pays a declaration from the organization's account",
+        OrganizerRefusal::DoctrineFundsShort => format!(
+            "it costs {}, and we have no account of our own to pay it from",
             human_numbers::currency_to_cent(node.cost.money_micros)
         ),
         OrganizerRefusal::InsufficientCommittedTime => format!(

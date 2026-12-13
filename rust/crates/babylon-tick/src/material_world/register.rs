@@ -9,6 +9,7 @@ use super::collection_receipt;
 use super::county_review::{
     self, CountyLaborFacts, CountyReviewRegister, CountyReviewRegisterError,
 };
+use super::doctrine_purchase;
 use super::equipment_receipt::{self, EquipmentPayment};
 use super::financial_receipt::{self, OpeningPostings};
 use super::household_time_receipt;
@@ -1313,6 +1314,26 @@ impl PreparedMaterialWorld {
     ///
     /// # Errors
     /// `Organizer` for a refusal of the organization's period; the household time book's bindings.
+    /// What a doctrine declaration of this period can spend from the organization's account (PER-409): the
+    /// account's cash after the close where the world weighs the pay fight and holds a business in the
+    /// organization's county for the price to pay; nothing otherwise, so every node with a money price resolves
+    /// `DoctrineFundsShort`. The meeting's support of the period pays from what the declaration left.
+    ///
+    /// # Errors
+    /// `Wire` for an organization account the book does not hold.
+    pub(crate) fn organizer_doctrine_funds(
+        &self,
+        catalog: &MaterialCatalog,
+        config: &OrganizerConfig,
+    ) -> Result<i128, MaterialWorldError> {
+        doctrine_purchase::funds(
+            catalog,
+            &self.register.state,
+            config,
+            self.register.pay_fight.as_ref(),
+        )
+    }
+
     pub(crate) fn resolve_organization_meeting(
         &self,
         inputs: &OrganizationPeriod<'_>,
@@ -1419,14 +1440,23 @@ impl PreparedMaterialWorld {
         else {
             return Err(MaterialWorldError::Wire);
         };
-        // The bail the period's meeting paid is the organization's own payment at the next opening (PER-385).
+        // The bail the period's meeting paid (PER-385) and the price of the node the period declared (PER-409)
+        // are the organization's own payments at the next opening, one row for each payee in key order.
+        let bail = organization_meeting::bail_payments(
+            self.register.organizer_config(),
+            self.register.organizer_journal(),
+            self.register.city_pd().map(|pd| &pd.config),
+            self.register.completed_tick,
+        );
+        let purchase = doctrine_purchase::order(
+            catalog,
+            &self.register.state,
+            self.register.organizer_config(),
+            self.register.organizer_journal(),
+            self.register.completed_tick,
+        )?;
         let asks = PayFightAsks {
-            payments: organization_meeting::bail_payments(
-                self.register.organizer_config(),
-                self.register.organizer_journal(),
-                self.register.city_pd().map(|pd| &pd.config),
-                self.register.completed_tick,
-            ),
+            payments: doctrine_purchase::merged(bail.into_iter().chain(purchase))?,
             ..asks.clone()
         };
         let (next, mut outcomes) = pay_fight::weigh(

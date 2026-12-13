@@ -108,10 +108,7 @@ fn households_at(
 }
 
 /// The workplace where the organizer's call stands, if one does: the one it names, or its own.
-fn called_workplace(
-    config: &OrganizerConfig,
-    organizer: Option<&OrganizerState>,
-) -> Option<Place> {
+fn called_workplace(config: &OrganizerConfig, organizer: Option<&OrganizerState>) -> Option<Place> {
     let call = organizer?.strike_call?;
     let place = call.workplace.or(config.strike)?;
     Some((place.site_id, place.unit_id))

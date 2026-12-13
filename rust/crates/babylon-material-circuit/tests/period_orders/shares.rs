@@ -10,7 +10,7 @@ use babylon_material_circuit::{
     self as engine, FinalDemandPrincipalId, HouseholdDecision, MemberDues, MemberShare,
     OrderReceipt, OrderedCloseError, OrganizationAccountId, PayFightAsked, PayFightBook,
     PayFightError, PayFightReading, PayFightWeighings, PeriodOrderError, PeriodOrders,
-    ShareDuesOrder, Stoppage, StrikeCall, StrikeFund, WageShareReceipt, Weighed,
+    ShareDuesOrder, StaffingMemberId, Stoppage, StrikeCall, StrikeFund, WageShareReceipt, Weighed,
     WithheldHoursOrder, WithheldOrder, STOPPAGE_SHARE_BPS,
 };
 use std::collections::BTreeSet;
@@ -470,7 +470,7 @@ const FARM_A: Workplace = Workplace {
 };
 
 /// Two percent dues on `hours` of the shop's people's hours through `member_id`.
-fn dues_through(member_id: engine::StaffingMemberId, hours: u64) -> ShareDuesOrder {
+fn dues_through(member_id: StaffingMemberId, hours: u64) -> ShareDuesOrder {
     ShareDuesOrder {
         payer: SHOP_A.workers().principal(),
         organization: support::ORGANIZATION,

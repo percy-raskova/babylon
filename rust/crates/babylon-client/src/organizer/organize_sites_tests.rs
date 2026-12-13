@@ -65,8 +65,13 @@ fn ask(asked_steps: u16, wins_after: Option<u32>) -> OrganizerStrikeAskForecast 
     }
 }
 
-/// The world's forecast at a workplace: W of $1,000 a period, and L of `lost` dollars.
-fn forecast(workplace: OrganizerStrikeTerms, lost: i128, wins: bool) -> OrganizerStrikeForecast {
+/// The world's forecast at a workplace: W of $1,000 a period, L of `lost` dollars, and a four-step
+/// ask that wins after `wins_after` periods of the call, if it wins.
+fn forecast(
+    workplace: OrganizerStrikeTerms,
+    lost: i128,
+    wins_after: Option<u64>,
+) -> OrganizerStrikeForecast {
     OrganizerStrikeForecast {
         workplace,
         rate_micros_per_hour: 25_000_000,
@@ -75,7 +80,7 @@ fn forecast(workplace: OrganizerStrikeTerms, lost: i128, wins: bool) -> Organize
         lost_profit_micros: lost * 1_000_000,
         unstruck_periods: 13,
         employer_count_micros: 0,
-        asks: vec![ask(1, None), ask(4, wins.then_some(2))],
+        asks: vec![ask(1, None), ask(4, wins_after)],
     }
 }
 
@@ -96,7 +101,7 @@ fn fixture(county: Vec<OrganizerCountyWorkplace>) -> App {
             workplace: THERE,
             period: 2,
         }];
-        view.county_forecast = vec![forecast(THERE, 1_130, true), forecast(BESIDE, 550, false)];
+        view.county_forecast = vec![forecast(THERE, 1_130, Some(2)), forecast(BESIDE, 550, None)];
     }
     app.update();
     app.update();
@@ -240,8 +245,8 @@ fn where_we_have_members_the_forecast_is_known_without_an_investigation() {
         let view = client.view.as_mut().expect("fixture status");
         // A slice joined at BESIDE: the forecast there is the call site's own (ADR349 R5).
         view.other_strike_workplaces = vec![BESIDE];
-        view.strike_forecast = vec![forecast(BESIDE, 550, false)];
-        view.county_forecast = vec![forecast(THERE, 1_130, true)];
+        view.strike_forecast = vec![forecast(BESIDE, 550, None)];
+        view.county_forecast = vec![forecast(THERE, 1_130, Some(2))];
         let household = [0x0d; 32];
         view.meeting = Some(OrganizerMeetingNotice {
             items: Vec::new(),

@@ -814,7 +814,7 @@ fn after_a_part_stoppage_the_forecast_asks_on_the_hours_worked_before_it() {
 /// work with wage rows no one is on is not one.
 #[test]
 fn a_workplace_is_organizable_where_a_row_pays_a_wage_to_people_on_the_rolls() {
-    use engine::{organizable_workplaces, SiteId, UnitId, WorkplaceRow};
+    use engine::{SiteId, UnitId, WorkplaceRow};
     let site = |byte| SiteId::from_bytes([byte; 32]);
     let unit = UnitId::from_bytes([9; 32]);
     let row = |compensation, on_the_rolls| WorkplaceRow {
@@ -836,7 +836,7 @@ fn a_workplace_is_organizable_where_a_row_pays_a_wage_to_people_on_the_rolls() {
         ((site(5), unit), row(wage, 1)),
     ];
     assert_eq!(
-        organizable_workplaces(rows),
+        engine::organizable_workplaces(rows),
         BTreeSet::from([(site(1), unit), (site(5), unit)])
     );
 }

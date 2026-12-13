@@ -7,17 +7,14 @@
 
 use babylon_practice_contract as practice_contract;
 use babylon_practice_contract::{
-    BenefitKind, MemberSlice, MembershipBenefit, MembershipDecision, OrganizationMemberId,
-    OrganizationPoolFacts, OrganizationSliceFacts, OrganizationWorkplace, OrganizerChoice,
-    OrganizerConfig, OrganizerCountyWorkplace, OrganizerError, OrganizerInquiry,
+    BenefitKind, MemberSlice, MembershipBenefit, MembershipDecision, OrganizationDetentions,
+    OrganizationMemberId, OrganizationPoolFacts, OrganizationSliceFacts, OrganizationWorkplace,
+    OrganizerChoice, OrganizerConfig, OrganizerCountyWorkplace, OrganizerError, OrganizerInquiry,
     OrganizerInvestigatedWorkplace, OrganizerOutcome, OrganizerPeriodJournal, OrganizerRefusal,
     OrganizerState, OrganizerStrikeTerms, PracticeId, PracticeTargetTag, ResolvedOrganizerPeriod,
 };
 
-use super::slices::{
-    choose, invitations, period_at, workplace_readiness, year_of_dues, HOURS_PER_WORKER, LARGE,
-    PAY_A_HOUSEHOLD, SITE, SMALL, UNIT,
-};
+use super::slices::{HOURS_PER_WORKER, LARGE, PAY_A_HOUSEHOLD, SITE, SMALL, UNIT};
 use super::{agitation, organization, slices, support};
 
 /// A workplace of the county the campaign captured: the one the organizer organizes at.
@@ -118,7 +115,7 @@ fn organize_at_files_the_organize_verb_at_its_workplace_and_costs_the_contact_ho
     let config = config();
     let state = opening(&config);
     let intent_of = |choice| {
-        let commitment = choose(&config, &state, choice);
+        let commitment = slices::choose(&config, &state, choice);
         practice_contract::organizer_practice_intent(&config, &state, &commitment)
             .expect("an admitted choice binds its intent")
     };
@@ -137,11 +134,11 @@ fn organize_at_files_the_organize_verb_at_its_workplace_and_costs_the_contact_ho
         intent_of(OrganizerChoice::Reinforce).target.identity,
         "and none is the workplace contact's"
     );
-    let resolved = period_at(
+    let resolved = slices::period_at(
         &config,
         &state,
         &mut OrganizerPeriodJournal::empty(),
-        Some(&choose(&config, &state, organize_at(THERE))),
+        Some(&slices::choose(&config, &state, organize_at(THERE))),
         &OrganizationWorkplace::none(),
     );
     let receipt = &resolved.journal.receipts[0];
@@ -196,21 +193,21 @@ fn organize_after_agitation(
         site: agitation::HEXAGON,
     };
     let quiet = OrganizationWorkplace::none();
-    let first = period_at(
+    let first = slices::period_at(
         config,
         &start,
         &mut journal,
-        Some(&choose(config, &start, agitate)),
+        Some(&slices::choose(config, &start, agitate)),
         &quiet,
     );
-    let second = period_at(
+    let second = slices::period_at(
         config,
         &first.state,
         &mut journal,
-        Some(&choose(config, &first.state, agitate)),
+        Some(&slices::choose(config, &first.state, agitate)),
         &quiet,
     );
-    let accepted = choose(config, &second.state, organize_at(THERE));
+    let accepted = slices::choose(config, &second.state, organize_at(THERE));
     let resources = organization::resources(config, 3);
     let practice = practice_contract::resolve_organizer_period_with_time(
         config,
@@ -237,7 +234,7 @@ fn organize_after_agitation(
             pools: shown,
             ..OrganizationWorkplace::none()
         },
-        &practice_contract::OrganizationDetentions::none(),
+        &OrganizationDetentions::none(),
         &[],
     )?;
     journal
@@ -255,14 +252,14 @@ fn a_contact_at_a_county_workplace_invites_slices_of_its_groups_by_the_exact_spl
     // household is reached: all six go to the groups there by their workers, 5,000 and 1,000,
     // by cumulative floors: five and one.
     assert_eq!(
-        invitations(&third),
+        slices::invitations(&third),
         vec![
             (LARGE, Some(slice_there(5, 3))),
             (SMALL, Some(slice_there(1, 3))),
         ]
     );
     assert_eq!(
-        workplace_readiness(&config, &third.state),
+        slices::workplace_readiness(&config, &third.state),
         0,
         "the readiness of the campaign's hex is spent"
     );
@@ -296,11 +293,11 @@ fn a_contact_at_a_county_workplace_invites_slices_of_its_groups_by_the_exact_spl
 fn a_contact_at_a_county_workplace_without_readiness_invites_no_one() {
     let config = config();
     let state = opening(&config);
-    let resolved = period_at(
+    let resolved = slices::period_at(
         &config,
         &state,
         &mut OrganizerPeriodJournal::empty(),
-        Some(&choose(&config, &state, organize_at(THERE))),
+        Some(&slices::choose(&config, &state, organize_at(THERE))),
         &OrganizationWorkplace {
             pools: &POOLS_THERE,
             ..OrganizationWorkplace::none()
@@ -311,7 +308,7 @@ fn a_contact_at_a_county_workplace_without_readiness_invites_no_one() {
         OrganizerOutcome::WorkplaceContactMade
     );
     assert!(
-        invitations(&resolved).is_empty(),
+        slices::invitations(&resolved).is_empty(),
         "readiness is what reaches the households of a workplace"
     );
 }
@@ -334,7 +331,11 @@ fn a_slice_that_joins_at_a_county_workplace_makes_it_a_place_to_call() {
         asked_rise_micros_per_hour: None,
     };
     let facts = [
-        invited(LARGE, &slice_there(5, 3), Some(year_of_dues(pay) + 1)),
+        invited(
+            LARGE,
+            &slice_there(5, 3),
+            Some(slices::year_of_dues(pay) + 1),
+        ),
         invited(SMALL, &slice_there(1, 3), None),
     ];
     // The organizer agitates at the campaign's hex again while the invited slices decide, so the
@@ -342,11 +343,11 @@ fn a_slice_that_joins_at_a_county_workplace_makes_it_a_place_to_call() {
     let agitate = OrganizerChoice::Agitate {
         site: agitation::HEXAGON,
     };
-    let fourth = period_at(
+    let fourth = slices::period_at(
         &config,
         &third.state,
         &mut journal,
-        Some(&choose(&config, &third.state, agitate)),
+        Some(&slices::choose(&config, &third.state, agitate)),
         &OrganizationWorkplace {
             pools: &[],
             slices: &facts,
@@ -412,7 +413,7 @@ fn a_question_about_a_county_workplace_is_asked_alone_and_recorded_in_the_book()
         Some(OrganizerRefusal::InvalidCommand),
         "the organization's own workplace is asked about by its own questions"
     );
-    let commitment = choose(&config, &state, investigate(THERE));
+    let commitment = slices::choose(&config, &state, investigate(THERE));
     let intent = practice_contract::organizer_practice_intent(&config, &state, &commitment)
         .expect("the question binds its intent");
     practice_contract::validate_practice_intent(&intent).expect("the intent is a valid intent");
@@ -421,7 +422,7 @@ fn a_question_about_a_county_workplace_is_asked_alone_and_recorded_in_the_book()
     assert_eq!(intent.parameters[0].value_bytes, vec![3]);
     let mut journal = OrganizerPeriodJournal::empty();
     let quiet = OrganizationWorkplace::none();
-    let first = period_at(&config, &state, &mut journal, Some(&commitment), &quiet);
+    let first = slices::period_at(&config, &state, &mut journal, Some(&commitment), &quiet);
     let receipt = &first.journal.receipts[0];
     assert_eq!(receipt.outcome, OrganizerOutcome::WorkplaceInvestigated);
     assert_eq!(receipt.hours_spent, config.inquiry_hours);
@@ -447,18 +448,18 @@ fn a_question_about_a_county_workplace_is_asked_alone_and_recorded_in_the_book()
     );
     // Asked about again two periods later, with the second workplace between: each is kept once,
     // in site order, with the last period it was asked about.
-    let second = period_at(
+    let second = slices::period_at(
         &config,
         &first.state,
         &mut journal,
-        Some(&choose(&config, &first.state, investigate(BESIDE))),
+        Some(&slices::choose(&config, &first.state, investigate(BESIDE))),
         &quiet,
     );
-    let third = period_at(
+    let third = slices::period_at(
         &config,
         &second.state,
         &mut journal,
-        Some(&choose(&config, &second.state, investigate(THERE))),
+        Some(&slices::choose(&config, &second.state, investigate(THERE))),
         &quiet,
     );
     let kept = vec![

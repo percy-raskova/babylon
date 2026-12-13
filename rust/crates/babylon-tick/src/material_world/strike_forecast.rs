@@ -12,8 +12,9 @@ use babylon_material_circuit::{
     AskForecast, DeciderForecast, ForecastReading, PeriodForecast, SiteForecast, SiteId, UnitId,
 };
 use babylon_practice_contract::{
-    OrganizerStrikeAskForecast, OrganizerStrikeDeciderForecast, OrganizerStrikeForecast,
-    OrganizerStrikePeriodForecast, OrganizerStrikeTerms, ORGANIZER_MAX_ASKED_STEPS,
+    OrganizerConfig, OrganizerState, OrganizerStrikeAskForecast, OrganizerStrikeDeciderForecast,
+    OrganizerStrikeForecast, OrganizerStrikePeriodForecast, OrganizerStrikeTerms,
+    ORGANIZER_MAX_ASKED_STEPS,
 };
 
 use super::pay_fight::{self, GroupWorkers};
@@ -94,10 +95,7 @@ pub fn county_forecasts(
 fn forecasts_at(
     register: &MaterialWorldRegister,
     receipts: &StrikeForecastReceipts,
-    places: impl FnOnce(
-        &babylon_practice_contract::OrganizerConfig,
-        &babylon_practice_contract::OrganizerState,
-    ) -> Vec<OrganizerStrikeTerms>,
+    places: impl FnOnce(&OrganizerConfig, &OrganizerState) -> Vec<OrganizerStrikeTerms>,
 ) -> Result<Vec<OrganizerStrikeForecast>, MaterialWorldError> {
     let (Some(config), Some(state), Some(section)) = (
         register.organizer_config(),

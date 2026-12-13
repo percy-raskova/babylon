@@ -7,9 +7,7 @@ use crate::national_economy::AidChildCapture;
 use crate::national_economy::NationalSupportClaimant;
 use crate::national_economy::{NationalAidCapture, NationalGamePolicy, NATIONAL_SCENARIO_ID};
 use babylon_material_circuit::AidMandate;
-use babylon_material_circuit::{
-    organizable_workplaces, EmploymentTerms, PayFightWeighings, WorkplaceRow,
-};
+use babylon_material_circuit::{EmploymentTerms, PayFightWeighings, WorkplaceRow};
 use babylon_practice_contract::OrganizerAgitationTerms;
 use babylon_practice_contract::OrganizerCountyWorkplace;
 use babylon_practice_contract::OrganizerDoctrineTerms;
@@ -140,7 +138,7 @@ fn county_workplaces(
         };
         ((term.site_id, term.unit_id), row)
     });
-    organizable_workplaces(rows)
+    babylon_material_circuit::organizable_workplaces(rows)
         .into_iter()
         .filter_map(|(site_id, unit_id)| {
             let workplace = OrganizerStrikeTerms {

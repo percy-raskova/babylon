@@ -22,7 +22,7 @@ use babylon_practice_contract::{
 
 use super::organization_workplace::{self, Reading};
 use super::pay_fight::{self, GroupWorkers, PayFightAsks, PayFightReceipts, SharePay};
-use super::pay_fight_tests::{funded_organizer, terms};
+use super::pay_fight_tests;
 use super::tests::agency_control;
 use super::PayFightRegister;
 
@@ -42,24 +42,34 @@ fn organization() -> OrganizationAccountId {
 /// `households` of the donors' four at the employer, invited in period 1.
 fn donors_slice(households: u64) -> MemberSlice {
     MemberSlice {
-        site_id: terms().site_id,
-        unit_id: terms().unit_id,
+        site_id: pay_fight_tests::terms().site_id,
+        unit_id: pay_fight_tests::terms().unit_id,
         households,
         invited_period: 1,
     }
 }
 
+/// How the book holds the donors' slice at the employer.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DonorsSlice {
+    /// A member slice of one of the donors' households.
+    Member,
+    /// An invitation to a slice of two.
+    Invited,
+}
+
 /// The funded organizer at the retailer, taking dues of two percent, which captured the employer
-/// as a workplace of its county, with a book whose roster holds the organizer and, as `member`, a
-/// slice of one of the donors' households at the employer, or, as an invitation, a slice of two.
-fn organized(member: bool) -> (OrganizerConfig, OrganizerState) {
-    let (mut config, mut state) = funded_organizer();
+/// as a workplace of its county, with a book whose roster holds the organizer and, as `slice`
+/// says, a member slice of one of the donors' households at the employer or an invitation to a
+/// slice of two.
+fn organized(slice: DonorsSlice) -> (OrganizerConfig, OrganizerState) {
+    let (mut config, mut state) = pay_fight_tests::funded_organizer();
     config.strike = Some(retailer());
     config.dues = Some(OrganizerDuesTerms {
         share_bps: MEMBER_DUES_BPS,
     });
     config.county_workplaces = vec![OrganizerCountyWorkplace {
-        workplace: terms(),
+        workplace: pay_fight_tests::terms(),
         label: "Fixture county: the employer".to_owned(),
     }];
     let actor = config.controlled_actor_id;
@@ -71,7 +81,7 @@ fn organized(member: bool) -> (OrganizerConfig, OrganizerState) {
         4,
     )];
     let mut pending_invitations = Vec::new();
-    if member {
+    if slice == DonorsSlice::Member {
         members.push(OrganizationMember::slice_of(
             actor,
             agency_control::donor().as_bytes(),
@@ -209,16 +219,16 @@ fn slice_strike_pay() -> Currency {
 /// and makes and loses no money.
 #[test]
 fn a_slice_joined_at_a_county_workplace_makes_it_a_call_site_whose_fund_pays_it_exactly() {
-    let (config, mut state) = organized(true);
+    let (config, mut state) = organized(DonorsSlice::Member);
     assert_eq!(
         babylon_practice_contract::strike_workplaces(&config, &state),
-        vec![retailer(), terms()],
+        vec![retailer(), pay_fight_tests::terms()],
         "the organization's own workplace, then the one where its slice works"
     );
     state.strike_call = Some(OrganizerStrikeCall {
         asked_steps: 8,
         called_period: 0,
-        workplace: Some(terms()),
+        workplace: Some(pay_fight_tests::terms()),
     });
     let (catalog, transition, receipts) = first_close();
     assert_eq!(
@@ -276,7 +286,7 @@ fn a_slice_joined_at_a_county_workplace_makes_it_a_call_site_whose_fund_pays_it_
 /// in its first period, so the dues the weighings order are taken in a close of that period.
 #[test]
 fn a_working_slice_at_a_county_workplace_pays_dues_there_and_the_meeting_reads_that_pay() {
-    let (config, state) = organized(true);
+    let (config, state) = organized(DonorsSlice::Member);
     let (catalog, transition, receipts) = first_close();
     let weighed = weighed_orders(&config, &state, &transition, &receipts);
     let orders = PeriodOrders {
@@ -373,7 +383,7 @@ fn a_working_slice_at_a_county_workplace_pays_dues_there_and_the_meeting_reads_t
 /// made at: at the retailer nobody is paid a wage, at the employer the donors are.
 #[test]
 fn the_meeting_reads_the_groups_of_the_workplace_the_contact_was_made_at() {
-    let (config, state) = organized(true);
+    let (config, state) = organized(DonorsSlice::Member);
     let (_, transition, receipts) = first_close();
     let pools = |organized_at: Option<OrganizerStrikeTerms>| {
         organization_workplace::facts(&Reading {
@@ -396,11 +406,11 @@ fn the_meeting_reads_the_groups_of_the_workplace_the_contact_was_made_at() {
         "nobody is paid a wage at the retailer"
     );
     assert_eq!(
-        pools(Some(terms())),
+        pools(Some(pay_fight_tests::terms())),
         vec![OrganizationPoolFacts {
             household: agency_control::donor().as_bytes(),
-            site_id: terms().site_id,
-            unit_id: terms().unit_id,
+            site_id: pay_fight_tests::terms().site_id,
+            unit_id: pay_fight_tests::terms().unit_id,
             workers: 4,
             hours_per_worker: 160,
         }]
@@ -412,7 +422,7 @@ fn the_meeting_reads_the_groups_of_the_workplace_the_contact_was_made_at() {
 /// own workplace asks nothing there.
 #[test]
 fn an_invited_slice_at_a_county_workplace_weighs_a_call_only_where_it_stands() {
-    let (config, state) = organized(false);
+    let (config, state) = organized(DonorsSlice::Invited);
     let (_, transition, receipts) = first_close();
     let invited = |workplace: Option<OrganizerStrikeTerms>| {
         let call = OrganizerStrikeCall {
@@ -440,7 +450,7 @@ fn an_invited_slice_at_a_county_workplace_weighs_a_call_only_where_it_stands() {
             row.asked_rise_micros_per_hour,
         )
     };
-    let (offered, asked) = invited(Some(terms()));
+    let (offered, asked) = invited(Some(pay_fight_tests::terms()));
     assert_eq!(
         offered,
         Some(2 * slice_strike_pay().micro_units()),

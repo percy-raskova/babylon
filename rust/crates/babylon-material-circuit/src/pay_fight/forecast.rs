@@ -27,8 +27,9 @@ use super::between_periods::{
 use super::weighings::{self, PayFightError, Stoppage};
 use crate::orders::OrderedHours;
 use crate::{
-    AccountId, CircuitAccounting, FinalDemandPrincipalId, LaborCompensation, MaterialCircuitState,
-    MonetaryCircuit, OrganizationAccountId, PeriodOrders, SiteId, StaffingMemberId, UnitId,
+    AccountId, CircuitAccounting, EmploymentTerms, FinalDemandPrincipalId, LaborCompensation,
+    MaterialCircuitState, MonetaryCircuit, OrganizationAccountId, PeriodOrders, SiteId,
+    StaffingMemberId, UnitId,
 };
 use babylon_kernel::currency::Currency;
 
@@ -304,7 +305,7 @@ pub fn waged_workplaces(
         return Err(PayFightError::NotMonetary);
     };
     let hours = between_periods::hours_on_the_rolls(economy, state.period);
-    let row = |terms: &crate::EmploymentTerms| WorkplaceRow {
+    let row = |terms: &EmploymentTerms| WorkplaceRow {
         compensation: terms.compensation,
         on_the_rolls: hours.get(&terms.member_id).copied().unwrap_or(0),
     };

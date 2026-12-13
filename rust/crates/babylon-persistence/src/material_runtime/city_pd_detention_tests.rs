@@ -291,7 +291,8 @@ fn assert_length_drawn_at_resolve(
     (held, second)
 }
 
-/// The act and its outcome are filed in the resolve period, caused by the earlier decision.
+/// The act and its outcome are filed in the resolve period, caused by the earlier decision, which
+/// the record names by what City PD decided from and the period the detention began.
 fn assert_act_and_outcome_filed(
     second: &PeriodEvents,
     held: &HeldDetention,
@@ -299,10 +300,14 @@ fn assert_act_and_outcome_filed(
     pd_actor: u64,
     price: EventCost,
 ) {
+    let decision = babylon_practice_contract::detention_event_decision_digest(
+        ranking_digest,
+        held.detention.from_period,
+    );
     let act = second
         .events()
         .iter()
-        .find(|event| event.causes == [EventCause::Decision(ranking_digest)])
+        .find(|event| event.causes == [EventCause::Decision(decision)])
         .expect("the detention act");
     assert_eq!(act.kind, EventKind::Act);
     assert_eq!(act.period, 2);
@@ -328,7 +333,7 @@ fn assert_act_and_outcome_filed(
     let body = second
         .decisions()
         .iter()
-        .find(|decision| decision.digest == ranking_digest)
+        .find(|stored| stored.digest == decision)
         .expect("the decision's body is stored with the act");
     assert_eq!(body.kind, DecisionKind::CityPdDecision);
     assert!(

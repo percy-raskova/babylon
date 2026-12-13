@@ -55,6 +55,9 @@ use crate::{
 
 /// Domain of the content digest that names a detention decision.
 pub const DETENTION_DECISION_DOMAIN_BYTES: &[u8] = b"babylon.city-pd-detention-decision.v1";
+/// Domain of the digest that names one detention decision in the record of events.
+pub const DETENTION_EVENT_DECISION_DOMAIN_BYTES: &[u8] =
+    b"babylon.city-pd-detention-event-decision.v1";
 /// Replay stream from which a detention's length is drawn.
 pub const DETENTION_LENGTH_DOMAIN: &str = "city-pd/detention-length";
 /// Name of the length draw in an outcome's draws.
@@ -319,6 +322,25 @@ pub fn detention_decision_digest(
     content_digest::sha256_of(&bytes)
 }
 
+/// The digest that names one detention decision in the record of events (ADR340): what City PD
+/// decided from, its [`detention_decision_digest`] `basis`, and the period `from_period` the
+/// detention began, under [`DETENTION_EVENT_DECISION_DOMAIN_BYTES`].
+///
+/// City PD can decide a second detention of the same member from the same ranking, means and
+/// price in a later period. The record keeps one body for each decision it names, so each
+/// decision is named with the period it took effect in.
+///
+/// The bytes are the domain and a zero separator, the basis's 32 bytes, and the period, 8 bytes,
+/// big-endian.
+#[must_use]
+pub fn detention_event_decision_digest(basis: [u8; 32], from_period: u64) -> [u8; 32] {
+    let mut bytes = Vec::from(DETENTION_EVENT_DECISION_DOMAIN_BYTES);
+    bytes.push(0);
+    bytes.extend_from_slice(&basis);
+    bytes.extend_from_slice(&from_period.to_be_bytes());
+    content_digest::sha256_of(&bytes)
+}
+
 /// A detention's drawn length and the raw draw behind it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DetentionDraw {
@@ -525,9 +547,10 @@ pub struct DetentionPayment {
 ///
 /// The act's actor is City PD's State apparatus `pd_actor_id`; it files in the
 /// tree node `node` that opened it, spends `price`, and its one cause is the
-/// [`detention_decision_digest`]. The outcome writes whom it detained and for
-/// how long, naming the participant by their identity in lowercase hex, and
-/// records the length draw.
+/// decision, named by [`detention_event_decision_digest`] from its
+/// [`detention_decision_digest`] and the period the detention began. The
+/// outcome writes whom it detained and for how long, naming the participant by
+/// their identity in lowercase hex, and records the length draw.
 ///
 /// # Errors
 ///
@@ -560,8 +583,9 @@ pub fn detention_events(
         practice: Some(EventPractice::TreeNode(node)),
         target: None,
         site: None,
-        causes: vec![EventCause::Decision(detention_decision_digest(
-            decision, available, price,
+        causes: vec![EventCause::Decision(detention_event_decision_digest(
+            detention_decision_digest(decision, available, price),
+            detention.from_period,
         ))],
         draws: vec![],
         writes: vec![],

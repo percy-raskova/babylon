@@ -154,6 +154,42 @@ ADR348_an_invitation_reaches_a_slice_of_a_pool:
     strikers' pay at a workplace that a forecast of profit against strike
     pay needs.
 
+    R10. AMENDMENT, 2026-12-13. THE RAISE BEING FOUGHT FOR. The Director
+    ruled by decision card at 00:08Z on "Choose what makes a worker slice
+    want to join", choosing "The raise being fought for" over "Several turns
+    of strike pay" and "Only a won contract". The option read, verbatim:
+    "While a call stands, the pay rise it asks counts as what membership
+    would bring. Slices join during a live fight, more for bigger asks."
+    Before it, an invited slice weighed only the strike pay the fund would
+    pay it for one period out, and in the shipped campaign a slice of three
+    households weighed $0 against $2,385 of yearly dues and declined.
+
+    As built, while a call stands at an invited slice's workplace, what
+    membership would bring the slice within the year (R5) also holds the
+    rise the call asks, on the slice's own hours, for each period of the
+    coming year: thirteen periods, the year its dues are counted over, each
+    the rise an hour times the slice's hours a period (its households, one
+    worker each, at its group's hours a worker there). The rise is what the
+    weighings' book asks above the group's rate where the call has been
+    weighed, or the steps the call wrote of the national step of pay on
+    that rate where it was put in the period that closed, as the strike pay
+    offer already reads it. It is valued by the same function as a won
+    contract's rise (R5): a rise an hour on the decider's own hours, one
+    benefit for each period it counts, now over the periods a contract held
+    within the last year or over the coming year of a standing call. No
+    odds weight it: no rule supplies the chance that a call wins. It is a
+    benefit of its own kind (asked rise), offered, never brought: it does
+    not enter the book's record of what the fund paid, and a member that
+    weighs staying counts only what the organization brought it (PF8).
+
+    At the shipped figures a step is 2.5% of the rate and dues are 2% of pay
+    net of the wage tax, so a year of one step on a slice's hours is more
+    than a year of its dues: every invited slice at the call's workplace
+    joins while any call stands there. A bigger ask is a bigger margin, and
+    the dues a slice's ask outweighs grow with the ask in step: at dues of
+    10% of pay, three steps are not enough and four are. How many slices
+    are invited is still set by readiness (R3). No new number is added.
+
     Designed numbers. One: a household of a slice is one worker at the
     workplace. Amendment AO: (1) it lets an invitation be counted, joined
     and paid in households the player can follow, a handful at a time;
@@ -163,6 +199,13 @@ ADR348_an_invitation_reaches_a_slice_of_a_pool:
     group's households by earners at each workplace, which no source the
     economy holds carries. Value 1, unit workers a household.
   lead_readings_for_the_director_to_check:
+    - >-
+      R10 counts the asked rise for an invited slice only. A household group
+      invited whole (by the hearing or by local aid) weighs as before, and a
+      member weighing whether to stay counts only what the organization
+      brought it, as PF8 names; so a slice that joins during a fight and is
+      paid no strike pay leaves at the next meeting unless the fight brings
+      it something.
     - >-
       Offered strike pay. PF8 says a household joins when what membership
       would bring it within a year is more than a year of its dues, and
@@ -199,9 +242,11 @@ ADR348_an_invitation_reaches_a_slice_of_a_pool:
     the remainder falls to the rest; the same input gives the same parts.
     Weighing: an invited slice declines under a year of dues at 2% of its
     net pay and accepts once its offered strike pay or its contract rise is
-    more. Roster: a recruit's group pays dues on the slice's pay and is
-    paid strike pay when the share stops; no member list outside the roster
-    remains. City PD: a strike call names the slices at the workplace.
+    more. Under R10: a slice that declines with no call joins while a call
+    asking four steps stands at its workplace, and the dues its ask
+    outweighs scale with the ask. Roster: a recruit's group pays dues on
+    the slice's pay and is paid strike pay when the share stops; no member
+    list outside the roster remains. City PD: a strike call names the slices at the workplace.
     Play: the shipped campaign's adjusted session, trade-union line, over
     about twenty periods, with the money check every period.
   related:

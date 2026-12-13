@@ -1,6 +1,9 @@
 //! Leaf implementation for the parent module; public paths stay on the parent.
 
 use super::storage_witness;
+use super::storage_witness::WitnessStart;
+use crate::history_checkpoint;
+use crate::history_checkpoint::HistoryCheckpoint;
 use crate::material_storage::MaterialProvenance;
 
 use crate::production_projection::diagnostics::{self, Stage};
@@ -404,7 +407,35 @@ pub(crate) struct MaterialHistory {
     receipt_witness: Option<AdmittedReceiptWitness>,
     pub(super) orders: OrderHistory,
     pub(super) prior_world: Option<[u8; 32]>,
+    storage_start: WitnessStart,
     storage_prefix: [u8; 32],
+    /// The stored checkpoint this history resumed from, when it did not fold from the founding.
+    pub(super) anchor: Option<HistoryAnchor>,
+}
+
+/// The stored history checkpoint a history resumed from: its period and the SHA-256 of its
+/// bytes. The period's authenticated envelope binds that digest (family 9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct HistoryAnchor {
+    pub(super) tick: u64,
+    pub(super) digest: [u8; 32],
+}
+
+/// A stored period's identity bytes, the digest of its canonical receipt bytes and its stored
+/// content hash: what binds its receipts to the period.
+#[derive(Clone, Copy)]
+struct PeriodEvidence<'a> {
+    identity: &'a [u8],
+    receipt_digest: [u8; 32],
+    content_hash: Option<&'a [u8]>,
+}
+
+/// How one appended period reaches the order history after it.
+pub(super) enum PeriodFold {
+    /// Validate the period's lifecycle and record its orders, as a replay from the founding does.
+    Replay,
+    /// Adopt the order history of the checkpoint stored with the period.
+    Checkpoint(OrderHistory),
 }
 
 /// One completed period register shared by every clone of an observation history.
@@ -497,36 +528,56 @@ impl MaterialHistory {
                 ObserverEconomyError::InvalidProjection
             })?,
             prior_world: None,
+            storage_start: WitnessStart::Founding,
             storage_prefix: storage_witness::seed(),
+            anchor: None,
         })
     }
 
-    fn append(
-        &mut self,
-        campaign: CampaignId,
+    /// A history that resumes from the checkpoint stored with period `tick`, whose bytes hash to
+    /// `digest`. Rows `tick - 1` and `tick` must be appended next, through
+    /// [`Self::admit_opening_period`] and then [`Self::append_decoded`] with that checkpoint's
+    /// orders, before any later period.
+    fn resuming(
         expected: &EconomicContentAdmission,
-        index: u64,
-        row: Row,
-    ) -> Result<(), ObserverEconomyError> {
-        let decoded = diagnostics::observer(
-            Stage::MaterialRow,
-            index,
-            decode_material_row(&row).map_err(|_| ObserverEconomyError::InvalidProjection),
-        )?;
-        // Release the driver's backing buffers before canonical admission starts.
-        drop(row);
-        self.append_decoded(campaign, expected, index, decoded)
+        checkpoint: &HistoryCheckpoint,
+        digest: [u8; 32],
+    ) -> Result<Self, ObserverEconomyError> {
+        let lookup = expected
+            .opening()
+            .map_err(|_| ObserverEconomyError::InvalidProjection)?
+            .clone();
+        let tick = checkpoint.resolve_tick;
+        Ok(Self {
+            lookup,
+            lookup_chain: checkpoint.previous_lookup_chain,
+            previous_lookup_chain: None,
+            register: MaterialRegisterBoundary::Foundation,
+            opening: None,
+            receipt: None,
+            receipt_witness: None,
+            orders: OrderHistory::default(),
+            prior_world: None,
+            storage_start: WitnessStart::Checkpoint { tick },
+            storage_prefix: storage_witness::anchored_seed(tick, digest),
+            anchor: Some(HistoryAnchor { tick, digest }),
+        })
     }
 
-    pub(super) fn append_decoded(
+    /// Admit the period before a resumed checkpoint as this history's register. Its lookup chain
+    /// comes from the checkpoint, and its identity must bind its register and receipts. Its own
+    /// lifecycle is not validated: the checkpoint carries the order history its fold produced, and
+    /// the next period's identity binds this register as its prior world.
+    fn admit_opening_period(
         &mut self,
         campaign: CampaignId,
         expected: &EconomicContentAdmission,
         index: u64,
         row: MaterialObservationRow,
     ) -> Result<(), ObserverEconomyError> {
-        if (index > 0 && self.register.completed_tick().checked_add(1) != Some(index))
-            || (index == 0 && self.register.completed_tick() != 0)
+        if index == 0
+            || self.register != MaterialRegisterBoundary::Foundation
+            || self.anchor.map(|anchor| anchor.tick) != index.checked_add(1)
         {
             return Err(diagnostics::invalid(Stage::MaterialRow, index));
         }
@@ -543,30 +594,114 @@ impl MaterialHistory {
         if &row_campaign != campaign.as_uuid() || u64::try_from(row_tick).ok() != Some(index) {
             return Err(diagnostics::invalid(Stage::MaterialRow, index));
         }
+        let lookup = crate::material_storage::read_period_lookup(
+            &self.lookup,
+            index,
+            lookup_delta
+                .as_deref()
+                .ok_or(ObserverEconomyError::InvalidProjection)?,
+            LookupAnchor::Current(self.lookup_chain),
+        )
+        .map_err(|_| diagnostics::invalid(Stage::LookupDecode, index))?;
+        let admitted = crate::material_storage::decode_typed(
+            MaterialProvenance {
+                catalog: expected.material_catalog(),
+                opening: &self.lookup,
+                resolver: Some(expected.stable_resolver()),
+            },
+            index,
+            &register_storage_bytes,
+            receipts
+                .as_deref()
+                .ok_or(ObserverEconomyError::InvalidProjection)?,
+            &lookup.lookup,
+            lookup.chain,
+        )
+        .map_err(|_| diagnostics::invalid(Stage::StorageDecode, index))?;
+        let register = admitted.register;
+        let receipt_digest = content_digest::sha256_of(&admitted.receipt_bytes);
+        drop(admitted.receipt_bytes);
+        drop(admitted.receipts);
+        drop(admitted.receipt_witness);
+        drop(register_storage_bytes);
+        let identity = IdentifiedMaterialTick::decode(
+            identity
+                .as_deref()
+                .ok_or(ObserverEconomyError::InvalidProjection)?,
+        )
+        .map_err(|_| diagnostics::invalid(Stage::ReceiptIdentity, index))?;
+        if register.completed_tick() != index
+            || identity.resolve_tick() != index
+            || identity.foundation_digest() != expected.digest()
+            || content_hash.as_deref() != Some(identity.tick_content_hash().as_bytes().as_slice())
+            || receipt_digest != identity.receipt_digest()
+            || material_world::nominal_material_world_hash(identity.graph_world_after(), &register)
+                != identity.result_world_hash()
+        {
+            return diagnostics::observer(
+                Stage::ReceiptBinding,
+                index,
+                Err(ObserverEconomyError::InvalidProjection),
+            );
+        }
+        self.register = MaterialRegisterBoundary::Period(PeriodRegister::new(register));
+        self.previous_lookup_chain = Some(lookup.previous_chain);
+        self.prior_world = Some(identity.result_world_hash());
+        self.storage_prefix = storage_witness::append(self.storage_prefix, fingerprint);
+        Ok(())
+    }
+
+    fn append(
+        &mut self,
+        campaign: CampaignId,
+        expected: &EconomicContentAdmission,
+        index: u64,
+        row: Row,
+    ) -> Result<(), ObserverEconomyError> {
+        let decoded = diagnostics::observer(
+            Stage::MaterialRow,
+            index,
+            decode_material_row(&row).map_err(|_| ObserverEconomyError::InvalidProjection),
+        )?;
+        // Release the driver's backing buffers before canonical admission starts.
+        drop(row);
+        self.append_decoded(campaign, expected, index, decoded, PeriodFold::Replay)
+    }
+
+    pub(super) fn append_decoded(
+        &mut self,
+        campaign: CampaignId,
+        expected: &EconomicContentAdmission,
+        index: u64,
+        row: MaterialObservationRow,
+        fold: PeriodFold,
+    ) -> Result<(), ObserverEconomyError> {
+        if !self.folds_next(index, &fold) {
+            return Err(diagnostics::invalid(Stage::MaterialRow, index));
+        }
+        let fingerprint = storage_witness::fingerprint(&row)?;
+        let MaterialObservationRow {
+            row_campaign,
+            row_tick,
+            register_storage_bytes,
+            lookup_delta,
+            receipts,
+            identity,
+            content_hash,
+        } = row;
+        if &row_campaign != campaign.as_uuid() || u64::try_from(row_tick).ok() != Some(index) {
+            return Err(diagnostics::invalid(Stage::MaterialRow, index));
+        }
         if index == 0 {
-            if lookup_delta.is_some()
+            if self.anchor.is_some()
+                || lookup_delta.is_some()
                 || receipts.is_some()
                 || identity.is_some()
                 || content_hash.is_some()
-                || self.register(expected) != expected.initial_register()
             {
                 return Err(ObserverEconomyError::ScenarioMismatch);
             }
-            // The foundation reader already admitted these exact canonical bytes.
-            // The view aliases the same opening column. Keep the admitted owner
-            // rather than allocating and decoding a second full national register.
-            if register_storage_bytes != expected.initial_register().canonical_bytes() {
-                // Preserve malformed-register diagnostics on the refusal path.
-                drop(
-                    MaterialWorldRegister::decode_external_with_resolver(
-                        expected.material_catalog(),
-                        register_storage_bytes.clone(),
-                        expected.stable_resolver(),
-                    )
-                    .map_err(|_| diagnostics::invalid(Stage::RegisterDecode, index))?,
-                );
-                return Err(ObserverEconomyError::ScenarioMismatch);
-            }
+            self.admit_opening(expected, register_storage_bytes)?;
             self.storage_prefix = storage_witness::append(self.storage_prefix, fingerprint);
             return Ok(());
         }
@@ -616,12 +751,15 @@ impl MaterialHistory {
         self.append_receipt(
             expected,
             &next,
-            identity
-                .as_deref()
-                .ok_or(ObserverEconomyError::InvalidProjection)?,
-            receipt_digest,
-            content_hash.as_deref(),
+            PeriodEvidence {
+                identity: identity
+                    .as_deref()
+                    .ok_or(ObserverEconomyError::InvalidProjection)?,
+                receipt_digest,
+                content_hash: content_hash.as_deref(),
+            },
             admitted.receipts,
+            fold,
         )?;
         self.receipt_witness = Some(admitted.receipt_witness);
         let previous = std::mem::replace(
@@ -635,15 +773,58 @@ impl MaterialHistory {
         Ok(())
     }
 
+    /// Whether `index` is the next period this history folds, and `fold` the fold it takes: a
+    /// checkpoint's orders only for the period the history resumed from.
+    fn folds_next(&self, index: u64, fold: &PeriodFold) -> bool {
+        let next = if index == 0 {
+            self.register.completed_tick() == 0
+        } else {
+            self.register.completed_tick().checked_add(1) == Some(index)
+        };
+        next && matches!(fold, PeriodFold::Checkpoint(_))
+            == self.anchor.is_some_and(|anchor| anchor.tick == index)
+    }
+
+    /// Admit the founding row: exactly the opening bytes the foundation reader already admitted.
+    fn admit_opening(
+        &self,
+        expected: &EconomicContentAdmission,
+        register_storage_bytes: Vec<u8>,
+    ) -> Result<(), ObserverEconomyError> {
+        if self.register(expected) != expected.initial_register() {
+            return Err(ObserverEconomyError::ScenarioMismatch);
+        }
+        // The foundation reader already admitted these exact canonical bytes.
+        // The view aliases the same opening column. Keep the admitted owner
+        // rather than allocating and decoding a second full national register.
+        if register_storage_bytes != expected.initial_register().canonical_bytes() {
+            // Preserve malformed-register diagnostics on the refusal path.
+            drop(
+                MaterialWorldRegister::decode_external_with_resolver(
+                    expected.material_catalog(),
+                    register_storage_bytes,
+                    expected.stable_resolver(),
+                )
+                .map_err(|_| diagnostics::invalid(Stage::RegisterDecode, 0))?,
+            );
+            return Err(ObserverEconomyError::ScenarioMismatch);
+        }
+        Ok(())
+    }
+
     fn append_receipt(
         &mut self,
         expected: &EconomicContentAdmission,
         next: &MaterialWorldRegister,
-        identity: &[u8],
-        receipt_digest: [u8; 32],
-        content_hash: Option<&[u8]>,
+        evidence: PeriodEvidence<'_>,
         receipt: MaterialReceiptHandle,
+        fold: PeriodFold,
     ) -> Result<(), ObserverEconomyError> {
+        let PeriodEvidence {
+            identity,
+            receipt_digest,
+            content_hash,
+        } = evidence;
         let index = next.completed_tick();
         let prior_register = self.register.resolve(expected);
         let identity = IdentifiedMaterialTick::decode(identity)
@@ -675,31 +856,40 @@ impl MaterialHistory {
                 Err(ObserverEconomyError::InvalidProjection),
             );
         }
-        let period_orders = crate::production_projection::lifecycle::validate_period(
-            expected.material_catalog(),
-            prior_register.state(),
-            next.state(),
-            &receipt,
-        )
-        .map_err(|error| {
-            let _ = diagnostics::projection::<()>(Stage::PeriodLifecycle, index, Err(error));
-            ObserverEconomyError::InvalidProjection
-        })?;
-        // This history belongs to the detached read candidate. The outer
-        // reader publishes it only after every admission and commit succeeds.
-        // A refusal discards the candidate, so a second index copy is redundant.
-        let order_timing = Timing::start(Stage::OrderHistory, index);
-        self.orders
-            .record(
-                expected.material_catalog(),
-                prior_register.state(),
-                &period_orders,
-            )
-            .map_err(|error| {
-                let _ = diagnostics::projection::<()>(Stage::OrderHistory, index, Err(error));
-                ObserverEconomyError::InvalidProjection
-            })?;
-        drop(order_timing);
+        match fold {
+            PeriodFold::Replay => {
+                let period_orders = crate::production_projection::lifecycle::validate_period(
+                    expected.material_catalog(),
+                    prior_register.state(),
+                    next.state(),
+                    &receipt,
+                )
+                .map_err(|error| {
+                    let _ =
+                        diagnostics::projection::<()>(Stage::PeriodLifecycle, index, Err(error));
+                    ObserverEconomyError::InvalidProjection
+                })?;
+                // This history belongs to the detached read candidate. The outer
+                // reader publishes it only after every admission and commit succeeds.
+                // A refusal discards the candidate, so a second index copy is redundant.
+                let order_timing = Timing::start(Stage::OrderHistory, index);
+                self.orders
+                    .record(
+                        expected.material_catalog(),
+                        prior_register.state(),
+                        &period_orders,
+                    )
+                    .map_err(|error| {
+                        let _ =
+                            diagnostics::projection::<()>(Stage::OrderHistory, index, Err(error));
+                        ObserverEconomyError::InvalidProjection
+                    })?;
+                drop(order_timing);
+            }
+            // The period's envelope binds the checkpoint's digest; the endpoint reader
+            // authenticates that binding before any projection of this history is returned.
+            PeriodFold::Checkpoint(orders) => self.orders = orders,
+        }
         self.receipt = Some((receipt, identity.receipt_digest()));
         self.prior_world = Some(identity.result_world_hash());
         Ok(())
@@ -747,6 +937,110 @@ pub(crate) fn extend_history(
     Ok(())
 }
 
+/// The latest stored history checkpoint for a read of `tick`: that period's own, else the
+/// previous period's. Either period is an endpoint whose envelope the read authenticates. A
+/// checkpoint is never taken from period 1, whose fold from the founding is one period.
+fn latest_checkpoint(
+    transaction: &mut impl GenericClient,
+    campaign: CampaignId,
+    tick: u64,
+) -> Result<Option<(u64, Vec<u8>)>, ObserverEconomyError> {
+    checkpoint_between(transaction, campaign, tick.saturating_sub(1).max(2), tick)
+}
+
+fn checkpoint_between(
+    transaction: &mut impl GenericClient,
+    campaign: CampaignId,
+    first: u64,
+    last: u64,
+) -> Result<Option<(u64, Vec<u8>)>, ObserverEconomyError> {
+    if first > last {
+        return Ok(None);
+    }
+    let first = i64::try_from(first).map_err(|_| ObserverEconomyError::TickAbsent)?;
+    let last = i64::try_from(last).map_err(|_| ObserverEconomyError::TickAbsent)?;
+    let Some(row) = transaction
+        .query_opt(
+            "SELECT resolve_tick, checkpoint_bytes FROM public.v_observer_history_checkpoint_v1 \
+             WHERE campaign_id=$1 AND resolve_tick BETWEEN $2 AND $3 \
+             ORDER BY resolve_tick DESC LIMIT 1",
+            &[campaign.as_uuid(), &first, &last],
+        )
+        .map_err(|_| ObserverEconomyError::Database)?
+    else {
+        return Ok(None);
+    };
+    let tick: i64 = row
+        .try_get(0)
+        .map_err(|_| ObserverEconomyError::InvalidProjection)?;
+    let bytes: Vec<u8> = row
+        .try_get(1)
+        .map_err(|_| ObserverEconomyError::InvalidProjection)?;
+    Ok(Some((
+        u64::try_from(tick).map_err(|_| ObserverEconomyError::InvalidProjection)?,
+        bytes,
+    )))
+}
+
+/// Resume a history from the checkpoint stored with `tick`: admit the previous period's
+/// register, then the checkpoint's own period with the checkpoint's order history. Bytes that do
+/// not decode for this campaign and period are refused, never replayed around. The caller must
+/// authenticate the anchor against the period's envelope before it returns any projection.
+fn resume_history(
+    transaction: &mut impl GenericClient,
+    campaign: CampaignId,
+    expected: &EconomicContentAdmission,
+    tick: u64,
+    bytes: &[u8],
+) -> Result<MaterialHistory, ObserverEconomyError> {
+    let opening = tick
+        .checked_sub(1)
+        .ok_or(ObserverEconomyError::InvalidProjection)?;
+    let mut rows = material_rows(transaction, campaign, opening, tick)?.into_iter();
+    let (Some(previous), Some(current), None) = (rows.next(), rows.next(), rows.next()) else {
+        return Err(ObserverEconomyError::TickAbsent);
+    };
+    let previous =
+        decode_material_row(&previous).map_err(|_| ObserverEconomyError::InvalidProjection)?;
+    let current =
+        decode_material_row(&current).map_err(|_| ObserverEconomyError::InvalidProjection)?;
+    MaterialHistory::resume(campaign, expected, tick, bytes, previous, current)
+}
+
+impl MaterialHistory {
+    /// Resume from the checkpoint bytes stored with `tick` and the stored rows of `tick - 1` and
+    /// `tick`. See [`resume_history`].
+    pub(super) fn resume(
+        campaign: CampaignId,
+        expected: &EconomicContentAdmission,
+        tick: u64,
+        bytes: &[u8],
+        previous: MaterialObservationRow,
+        current: MaterialObservationRow,
+    ) -> Result<Self, ObserverEconomyError> {
+        let digest = history_checkpoint::digest(bytes);
+        let checkpoint = HistoryCheckpoint::decode(bytes, tick, expected.digest())
+            .map_err(|_| diagnostics::invalid(Stage::InitialHistory, tick))?;
+        let mut history = Self::resuming(expected, &checkpoint, digest)?;
+        let chain = checkpoint.lookup_chain;
+        let opening = tick
+            .checked_sub(1)
+            .ok_or(ObserverEconomyError::InvalidProjection)?;
+        history.admit_opening_period(campaign, expected, opening, previous)?;
+        history.append_decoded(
+            campaign,
+            expected,
+            tick,
+            current,
+            PeriodFold::Checkpoint(checkpoint.orders),
+        )?;
+        if history.lookup_chain != chain {
+            return Err(diagnostics::invalid(Stage::LookupDecode, tick));
+        }
+        Ok(history)
+    }
+}
+
 pub(crate) fn history_for_read(
     transaction: &mut impl GenericClient,
     campaign: CampaignId,
@@ -759,6 +1053,36 @@ pub(crate) fn history_for_read(
             && c.admission_digest == expected.digest()
             && c.completed_tick() <= tick
     });
+    // A reusable cursor at most one period behind folds no more than a checkpoint would decode.
+    let near = reuse
+        && cursor
+            .as_ref()
+            .is_some_and(|c| c.completed_tick().saturating_add(1) >= tick);
+    if !near {
+        if let Some((stored, bytes)) = latest_checkpoint(transaction, campaign, tick)? {
+            let mut history = diagnostics::observer(
+                Stage::InitialHistory,
+                tick,
+                resume_history(transaction, campaign, expected, stored, &bytes),
+            )?;
+            drop(bytes);
+            diagnostics::observer(
+                Stage::ExtendHistory,
+                tick,
+                extend_history(
+                    transaction,
+                    campaign,
+                    expected,
+                    &mut history,
+                    stored
+                        .checked_add(1)
+                        .ok_or(ObserverEconomyError::TickAbsent)?,
+                    tick,
+                ),
+            )?;
+            return Ok(history);
+        }
+    }
     let (mut history, start) = if reuse {
         let cached = cursor
             .as_ref()
@@ -766,6 +1090,7 @@ pub(crate) fn history_for_read(
         storage_witness::verify_prefix(
             transaction,
             campaign,
+            cached.history.storage_start,
             cached.completed_tick(),
             cached.history.storage_prefix,
         )?;
@@ -882,9 +1207,18 @@ pub(crate) fn production_history(
         .map(|(id, _)| id)
         .ok_or(ObserverEconomyError::ProductionHistoryUnavailable)?;
     let start = tick.saturating_sub(babylon_kernel::clock::TICKS_PER_YEAR - 1);
-    let mut history = MaterialHistory::new(expected)?;
+    let (mut history, mut index) =
+        if let Some(history) = production_resume(transaction, campaign, expected, start)? {
+            let next = history
+                .register
+                .completed_tick()
+                .checked_add(1)
+                .ok_or(ObserverEconomyError::TickAbsent)?;
+            (history, next)
+        } else {
+            (MaterialHistory::new(expected)?, 0)
+        };
     let mut points = Vec::new();
-    let mut index = 0;
     while index <= tick {
         for row in material_rows(transaction, campaign, index, tick)? {
             history.append(campaign, expected, index, row)?;
@@ -896,29 +1230,7 @@ pub(crate) fn production_history(
                 // Authenticate the whole prefix once, even outside the display window.
                 // The shared history append also proves nominal before/after identity
                 // and continuity, which the envelope reader alone does not establish.
-                let stored = material_runtime::read_observer_material_tick(
-                    transaction,
-                    campaign,
-                    period,
-                    material_runtime::ObserverReadAuthority {
-                        scope: expected.foundation_graph().scenario_scope(),
-                        foundation_digest: expected.digest(),
-                        components: &expected.component_identity,
-                        catalog: expected.material_catalog(),
-                        resolver: expected.stable_resolver(),
-                    },
-                    (
-                        &history.lookup,
-                        history.lookup_chain,
-                        [Some(history.register(expected)), history.opening(expected)],
-                    ),
-                )
-                .map_err(|_| ObserverEconomyError::InvalidProjection)?;
-                if stored.register.as_ref() != history.register(expected)
-                    || Some(stored.identity.result_world_hash()) != history.prior_world
-                {
-                    return Err(ObserverEconomyError::InvalidProjection);
-                }
+                authenticate_history_period(transaction, campaign, expected, &history)?;
             }
             if period >= start {
                 let projected = sites::project_process(
@@ -942,6 +1254,64 @@ pub(crate) fn production_history(
         }
     }
     Ok(points)
+}
+
+/// A history for the production panel resumed from the checkpoint stored just before its
+/// window, when one is stored there. The resumed period is authenticated at once, and its
+/// envelope must bind the exact checkpoint adopted; any difference is a refusal.
+fn production_resume(
+    transaction: &mut impl GenericClient,
+    campaign: CampaignId,
+    expected: &EconomicContentAdmission,
+    start: u64,
+) -> Result<Option<MaterialHistory>, ObserverEconomyError> {
+    let Some(before) = start.checked_sub(1).filter(|&before| before >= 2) else {
+        return Ok(None);
+    };
+    let Some((stored, bytes)) = checkpoint_between(transaction, campaign, before, before)? else {
+        return Ok(None);
+    };
+    let history = resume_history(transaction, campaign, expected, stored, &bytes)?;
+    drop(bytes);
+    let bound = authenticate_history_period(transaction, campaign, expected, &history)?;
+    if history.anchor.map(|anchor| anchor.digest) != bound {
+        return Err(ObserverEconomyError::InvalidProjection);
+    }
+    Ok(Some(history))
+}
+
+/// Authenticate the history's current period through the complete single-period reader and
+/// return the history checkpoint digest its envelope binds.
+fn authenticate_history_period(
+    transaction: &mut impl GenericClient,
+    campaign: CampaignId,
+    expected: &EconomicContentAdmission,
+    history: &MaterialHistory,
+) -> Result<Option<[u8; 32]>, ObserverEconomyError> {
+    let stored = material_runtime::read_observer_material_tick(
+        transaction,
+        campaign,
+        history.register.completed_tick(),
+        material_runtime::ObserverReadAuthority {
+            scope: expected.foundation_graph().scenario_scope(),
+            foundation_digest: expected.digest(),
+            components: &expected.component_identity,
+            catalog: expected.material_catalog(),
+            resolver: expected.stable_resolver(),
+        },
+        (
+            &history.lookup,
+            history.lookup_chain,
+            [Some(history.register(expected)), history.opening(expected)],
+        ),
+    )
+    .map_err(|_| ObserverEconomyError::InvalidProjection)?;
+    if stored.register.as_ref() != history.register(expected)
+        || Some(stored.identity.result_world_hash()) != history.prior_world
+    {
+        return Err(ObserverEconomyError::InvalidProjection);
+    }
+    Ok(stored.history_checkpoint)
 }
 
 pub(crate) fn authenticated_history_endpoints<'w>(
@@ -980,6 +1350,27 @@ pub(crate) fn authenticated_history_endpoints<'w>(
         || Some(current.identity.receipt_digest()) != period_receipt.map(|(_, digest)| *digest)
     {
         return Err(ObserverEconomyError::InvalidProjection);
+    }
+    // A history resumed for this read names one of its two endpoints; the endpoint's
+    // authenticated envelope must bind the exact checkpoint the history adopted. An older anchor
+    // belongs to a cursor whose resuming read passed this check, and the storage witness has
+    // since proved its checkpoint and rows unchanged.
+    if let Some(anchor) = history.anchor {
+        let bound = if anchor.tick == tick {
+            Some(current.history_checkpoint)
+        } else if Some(anchor.tick) == tick.checked_sub(1) {
+            Some(
+                previous
+                    .as_ref()
+                    .ok_or(ObserverEconomyError::InvalidProjection)?
+                    .history_checkpoint,
+            )
+        } else {
+            None
+        };
+        if bound.is_some_and(|bound| bound != Some(anchor.digest)) {
+            return Err(ObserverEconomyError::InvalidProjection);
+        }
     }
     let prior_register = if let Some(previous) = &previous {
         if previous.identity.result_world_hash() != current.identity.prior_world_hash() {

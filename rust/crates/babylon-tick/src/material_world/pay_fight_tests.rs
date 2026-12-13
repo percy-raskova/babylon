@@ -9,9 +9,9 @@ use babylon_graph::stable_element::StableElementResolver;
 use babylon_material_circuit::{
     AboveRollsCause, AboveRollsOrder, CircuitAccounting, Employer, FinalDemandPrincipalId,
     FundPaymentOrder, GaveWay, LaborCapacityRow, MaterialCatalog, MaterialCircuitState, MemberDues,
-    MemberLaborCapacityRow,
-    OrderReceipt, OrganizationAccountId, PayFightBook, PeriodOrders, RateOrder, StaffingMemberId,
-    StrikeCall, StrikeFund, WageShareOrder, WithheldOrder, MEMBER_DUES_BPS, PAY_FIGHT_BOOK_DOMAIN,
+    MemberLaborCapacityRow, OrderReceipt, OrganizationAccountId, PayFightBook, PeriodOrders,
+    RateOrder, StaffingMemberId, StrikeCall, StrikeFund, WageShareOrder, WithheldOrder,
+    MEMBER_DUES_BPS, PAY_FIGHT_BOOK_DOMAIN,
 };
 use babylon_practice_contract::{
     MemberRole, OrganizationBook, OrganizationContract, OrganizationMember, OrganizationRoster,

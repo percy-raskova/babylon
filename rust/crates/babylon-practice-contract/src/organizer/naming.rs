@@ -5,8 +5,9 @@
 //! that is not on the roster is never named, and neither is anyone by a receipt whose act did
 //! not happen.
 //!
-//! - A workplace contact (`Reinforce`) and a review contact name the households whose bodies
-//!   gave the contact time. A review contact reaches a county position, which is no household.
+//! - A workplace contact (`Reinforce`), a contact made at another workplace of the county
+//!   (`OrganizeAt`, ADR360) and a review contact name the households whose bodies gave the
+//!   contact time. A review contact reaches a county position, which is no household.
 //! - A hearing invitation names the households that gave it time and the households of the
 //!   claimants' and the partner's bodies.
 //! - A strike call at the organization's own workplace names the members at the struck
@@ -122,7 +123,8 @@ fn named_members(
             OrganizerChoice::Reinforce,
             OrganizerOutcome::ContactCompleted | OrganizerOutcome::ContactUncompleted,
         )
-        | (OrganizerChoice::ReviewContact(_), OrganizerOutcome::ReviewContactMade) => {
+        | (OrganizerChoice::ReviewContact(_), OrganizerOutcome::ReviewContactMade)
+        | (OrganizerChoice::OrganizeAt { .. }, OrganizerOutcome::WorkplaceContactMade) => {
             giving_households(config, receipt)?
         }
         (OrganizerChoice::InviteToHearing(_), OrganizerOutcome::HearingInvitationIssued) => {

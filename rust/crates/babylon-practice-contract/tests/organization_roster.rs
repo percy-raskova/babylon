@@ -555,6 +555,7 @@ fn wayne_config() -> OrganizerConfig {
         workplace_partner: partner(102, 3, "Workplace committee"),
         neighborhood_partner: partner(103, 4, "Neighborhood contact group"),
         participants,
+        county_workplaces: Vec::new(),
         inquiry_hours: 2,
         contact_hours: 2,
         partner_response_hours: 2,

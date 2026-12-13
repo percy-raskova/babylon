@@ -243,6 +243,7 @@ pub(crate) fn assemble(
         time_binding: OrganizerTimeBindingMode::Household { bindings },
         aid_bindings,
         collection: Some(collection),
+        county_workplaces: Vec::new(),
         inquiry_hours: d.inquiry_hours,
         contact_hours: d.contact_hours,
         partner_response_hours: d.partner_response_hours,

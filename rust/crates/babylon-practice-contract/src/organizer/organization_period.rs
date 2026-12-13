@@ -36,6 +36,7 @@ use super::{
     ColdContacts, OrganizationBook, OrganizationInvitation, OrganizerAidCashStatus,
     OrganizerAidSupportStatus, OrganizerAssignedWorkRow, OrganizerChoice, OrganizerCommitment,
     OrganizerConfig, OrganizerDetentionAnswerBasis, OrganizerDetentionAnswerRow, OrganizerError,
+    OrganizerInquiry, OrganizerInvestigatedWorkplace, OrganizerStrikeTerms,
     OrganizerMeetingChoiceBasis, OrganizerMeetingChoiceRow, OrganizerMeetingReceipt,
     OrganizerMembershipRow, OrganizerOutcome, OrganizerPeriodJournal,
     OrganizerPeriodJournalEntries, OrganizerPeriodTimeResources, OrganizerRefusal, OrganizerState,
@@ -618,22 +619,81 @@ fn reach_the_readied(
     Ok(())
 }
 
-/// The first completed workplace contact of the period, the receipt a readied household is
-/// reached by.
-fn completed_contact(entries: &OrganizerPeriodJournalEntries) -> Option<[u8; 32]> {
-    entries
-        .receipts
+/// The workplaces the organization has investigated after `period`'s receipts (ADR360 R7): the
+/// opening's, with the workplace of each question about a county workplace the period answered,
+/// at this period, in site and unit order.
+fn investigated(
+    opening: &[OrganizerInvestigatedWorkplace],
+    entries: &OrganizerPeriodJournalEntries,
+) -> Result<Vec<OrganizerInvestigatedWorkplace>, OrganizerError> {
+    let mut rows: BTreeMap<([u8; 32], [u8; 32]), OrganizerInvestigatedWorkplace> = opening
         .iter()
-        .find(|receipt| {
-            receipt.choice == OrganizerChoice::Reinforce
-                && receipt.outcome == OrganizerOutcome::ContactCompleted
-        })
-        .map(|receipt| receipt.receipt_id)
+        .map(|row| ((row.workplace.site_id, row.workplace.unit_id), *row))
+        .collect();
+    for receipt in &entries.receipts {
+        if let (
+            OrganizerChoice::Inquiry(OrganizerInquiry::Workplace(workplace)),
+            OrganizerOutcome::WorkplaceInvestigated,
+        ) = (receipt.choice, receipt.outcome)
+        {
+            if receipt.period != entries.period {
+                return Err(OrganizerError::PeriodMismatch);
+            }
+            rows.insert(
+                (workplace.site_id, workplace.unit_id),
+                OrganizerInvestigatedWorkplace {
+                    workplace,
+                    period: entries.period,
+                },
+            );
+        }
+    }
+    Ok(rows.into_values().collect())
 }
 
-/// The readiness that is left after the bound households reaches into the workplace (ADR348 R3):
-/// the households of each group paid a wage at the organization's workplace and unit that are not
-/// yet members, one unit of readiness a household, while the stock lasts.
+/// A completed contact of the period, and the workplace its reach goes on to (ADR348 R3, ADR360
+/// R3).
+#[derive(Clone, Copy)]
+struct ContactReach {
+    /// The receipt a reached household is reached by.
+    receipt: [u8; 32],
+    /// The workplace whose household groups readiness reaches; none for a workplace contact in a
+    /// campaign that offers no call.
+    workplace: Option<OrganizerStrikeTerms>,
+    /// Whether readiness reaches the bound households first: only after the workplace contact.
+    bound: bool,
+}
+
+/// The first completed contact of the period: the workplace contact, whose reach goes on to the
+/// organization's own workplace after the bound households, or a contact made at another
+/// workplace of the county, whose reach goes on to that workplace alone. A workplace contact in a
+/// campaign without strike terms reaches the bound households only.
+fn completed_contact(
+    config: &OrganizerConfig,
+    entries: &OrganizerPeriodJournalEntries,
+) -> Option<ContactReach> {
+    entries.receipts.iter().find_map(|receipt| {
+        match (receipt.choice, receipt.outcome) {
+            (OrganizerChoice::Reinforce, OrganizerOutcome::ContactCompleted) => Some(ContactReach {
+                receipt: receipt.receipt_id,
+                workplace: config.strike,
+                bound: true,
+            }),
+            (OrganizerChoice::OrganizeAt { workplace }, OrganizerOutcome::WorkplaceContactMade) => {
+                Some(ContactReach {
+                    receipt: receipt.receipt_id,
+                    workplace: Some(workplace),
+                    bound: false,
+                })
+            }
+            _ => None,
+        }
+    })
+}
+
+/// The readiness that is left after the bound households reaches into the contact's workplace
+/// (ADR348 R3, ADR360 R3): the households of each group paid a wage at that workplace and unit
+/// that are not yet members, one unit of readiness a household, while the stock lasts.
 ///
 /// The units spent there are given to the groups by cumulative floors over their workers who are
 /// not members, in principal order, and each group that gets any is invited as one slice. A group
@@ -643,13 +703,18 @@ fn completed_contact(entries: &OrganizerPeriodJournalEntries) -> Option<[u8; 32]
 fn reach_the_workplace(
     config: &OrganizerConfig,
     state: &mut OrganizerState,
-    contact: Option<[u8; 32]>,
+    contact: Option<ContactReach>,
     roster: &OrganizationRoster,
     whole: &BTreeMap<[u8; 32], [u8; 32]>,
     pools: &[OrganizationPoolFacts],
     sitting: EventId,
 ) -> Result<Vec<OrganizationInvitation>, OrganizerError> {
-    let (Some(contact), Some(terms)) = (contact, config.strike) else {
+    let Some(ContactReach {
+        receipt: contact,
+        workplace: Some(terms),
+        ..
+    }) = contact
+    else {
         return Ok(Vec::new());
     };
     let shares = roster.shares().ok_or(OrganizerError::Arithmetic)?;
@@ -657,7 +722,7 @@ fn reach_the_workplace(
     let mut groups: Vec<(&OrganizationPoolFacts, u64)> = Vec::new();
     let mut free_total: u64 = 0;
     for pool in pools {
-        // One row a group, in principal order, at the organization's own workplace.
+        // One row a group, in principal order, at the contact's workplace.
         if (pool.site_id, pool.unit_id) != (terms.site_id, terms.unit_id)
             || groups
                 .last()
@@ -1313,10 +1378,18 @@ pub fn resolve_organization_period(
     let brought = brought_after(&book.brought, workplace.strike_pay, &roster, period)?;
 
     // 3. The organization invites the households it reached, and those readiness let it reach:
-    // the bound households first, then slices of the groups at its workplace (ADR348 R3).
-    let contact = completed_contact(&journal);
+    // after a workplace contact the bound households first, then slices of the groups at its
+    // workplace (ADR348 R3); after a contact at another workplace of the county, slices of the
+    // groups there (ADR360 R3).
+    let contact = completed_contact(config, &journal);
     let mut reached = reached_households(config, &journal)?;
-    reach_the_readied(config, &mut state, contact, &roster, &mut reached)?;
+    reach_the_readied(
+        config,
+        &mut state,
+        contact.filter(|reach| reach.bound).map(|reach| reach.receipt),
+        &roster,
+        &mut reached,
+    )?;
     let shares = roster.shares().ok_or(OrganizerError::Arithmetic)?;
     let in_slices: BTreeSet<[u8; 32]> = shares.keys().map(|(household, _, _)| *household).collect();
     // A group that is a member whole, or through its slices, is not invited whole.
@@ -1442,6 +1515,7 @@ pub fn resolve_organization_period(
         brought,
         contracts: book.contracts.clone(),
         whole_member_workplaces: book.whole_member_workplaces.clone(),
+        investigated_workplaces: investigated(&book.investigated_workplaces, &journal)?,
     });
     // The practice resolution wrote the period's witness before the meeting spent its hours.
     if let Some(witness) = &mut state.last_period_time_witness {

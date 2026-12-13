@@ -51,8 +51,8 @@ mod types;
 pub use types::{
     OrganizerAgreement, OrganizerAllocation, OrganizerChoice, OrganizerCommand,
     OrganizerCommitment, OrganizerConfig, OrganizerContactProduct, OrganizerContribution,
-    OrganizerDuesTerms, OrganizerError, OrganizerHouseholdBinding, OrganizerInquiry,
-    OrganizerLearnedAuthority, OrganizerMaterialSupport, OrganizerObservation, OrganizerOutcome,
+    OrganizerCountyWorkplace, OrganizerDuesTerms, OrganizerError, OrganizerHouseholdBinding,
+    OrganizerInquiry, OrganizerInvestigatedWorkplace, OrganizerLearnedAuthority, OrganizerMaterialSupport, OrganizerObservation, OrganizerOutcome,
     OrganizerParticipant, OrganizerPartner, OrganizerPartnerPolicy, OrganizerPartnerResponse,
     OrganizerPauseReason, OrganizerPeriodJournal, OrganizerPeriodJournalEntries,
     OrganizerPeriodTimeWitness, OrganizerPosition, OrganizerPreview, OrganizerReceipt,

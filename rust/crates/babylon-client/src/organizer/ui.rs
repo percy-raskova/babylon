@@ -1891,6 +1891,7 @@ fn choose_approach(
             | OrganizerInspector::Practices
             | OrganizerInspector::Hearing
             | OrganizerInspector::Doctrine
+            | OrganizerInspector::StrikeSites
             | OrganizerInspector::CountyRoster
     ) {
         reach.inspect(OrganizerInspector::Closed);

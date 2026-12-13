@@ -1,0 +1,402 @@
+//! Where to call a stoppage (ADR349): the forecast of a call at each workplace where the
+//! organization may call, and the controls that draft a call there.
+//!
+//! The reading answers its own question. The strike fund says how long we can pay the members
+//! who stop; this page says where a stoppage costs the employer more than it costs the strikers,
+//! and whether a call there would win. It reads only the committed organizer view of the live
+//! period. The forecast is the world's: the weighings' own rules, run on the period as it opens
+//! (R5). The client computes none of it. A figure the view does not carry is stated as not known,
+//! with what is missing, and is never shown as zero (UI-07). The known view shows the forecast at
+//! the workplaces where we have members; the full view adds what each figure is read from and
+//! the rules in words (R6).
+use super::ui::{self, DetailControls, OrganizerAction};
+use super::{OrganizerClient, OrganizerInspector};
+use crate::human_numbers;
+use crate::navigation::{GodMode, Perspective};
+use crate::observer::ObserverSession;
+use crate::observer_io::ObserverSet;
+use crate::observer_theme as theme;
+use babylon_persistence::runtime_session::OrganizerView;
+use babylon_practice_contract::{
+    OrganizerChoice, OrganizerStrikeAskForecast, OrganizerStrikeForecast, OrganizerStrikeTerms,
+    ORGANIZER_MAX_ASKED_STEPS,
+};
+use bevy::prelude::*;
+use std::fmt::Write as _;
+
+/// The title of the reading, and the label of the board's control that opens it.
+pub(super) const TITLE: &str = "Where to strike";
+
+/// The decision question the reading answers (UI-10).
+pub(super) const QUESTION: &str = "Where do we call a stoppage, and would it win?";
+
+/// The asks the reading's controls draft at each workplace: the three the board's cards offer
+/// (the Director's ruling of 2026-12-09).
+const ASKS: [u16; 3] = [1, 4, ORGANIZER_MAX_ASKED_STEPS];
+
+/// The forecast's premises, as ADR349 R5 states them on the screen.
+const PREMISES: &str = "The forecast holds the world to five premises:\n1. The economy is held as the period opens: each household's cash, its hours on the rolls and its rate stay as they are.\n2. The employer's ask is on the hours its waged people worked in the period that closed, as the employer fixes it when the call is first put.\n3. A period with every waged hour there withheld makes the workplace no profit. A period with only some hours withheld counts nothing.\n4. Our fund holds its cash as the period opens and takes nothing more.\n5. It looks one year ahead, the year the households and the employer count within.";
+
+/// The rules each figure comes from, in words (R6, the full view).
+const RULES: &str = "RULES · FULL VIEW\nA household stops, or stays out, while all three hold: something is asked there; it has money of its own, or a fund pays it, or it goes without already at full work; and what stoppages there have cost it within the last year, with what this period would cost it (its pay there less what a fund pays it, never less than nothing), is less than a year of what is asked on its own hours.\nThe employer gives way when what stoppages at the workplace have cost it within the last year, its lost profit, is more than a year of what is asked.\nA period's lost profit is the mean of the workplace's profit over its last unstruck periods, a year of them at most, less its profit in the struck period, never less than nothing.";
+
+/// Whether the board offers the reading: the live view's campaign offers a call, as for the
+/// strike fund.
+pub(super) fn has_entry(client: &OrganizerClient, session: &ObserverSession) -> bool {
+    super::strike_fund::has_entry(client, session)
+}
+
+/// Whether `workplace` is a place the view lets us call: our own (`None`), or another where the
+/// roster holds members (R1).
+fn offered(view: &OrganizerView, workplace: Option<OrganizerStrikeTerms>) -> bool {
+    view.strike.is_some()
+        && workplace.is_none_or(|terms| view.other_strike_workplaces.contains(&terms))
+}
+
+/// Whether one of the reading's controls is shown now, or `None` for any other control: the
+/// board's control that opens it, and, while it is open, the calls at the places it lists.
+pub(super) fn control_visible(
+    action: OrganizerAction,
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    open: OrganizerInspector,
+) -> Option<bool> {
+    match action {
+        OrganizerAction::Inspect(OrganizerInspector::StrikeSites) => {
+            Some(!open.is_reading() && has_entry(client, session))
+        }
+        OrganizerAction::Choose(OrganizerChoice::CallStrike { workplace, .. })
+            if open == OrganizerInspector::StrikeSites =>
+        {
+            Some(
+                super::strike_fund::live_view(client, session)
+                    .is_some_and(|view| offered(view, workplace)),
+            )
+        }
+        _ => None,
+    }
+}
+
+/// The first bytes of a workplace's site, in hex: the view names no workplace but our own.
+fn site_words(terms: OrganizerStrikeTerms) -> String {
+    terms.site_id[..4]
+        .iter()
+        .fold(String::new(), |mut words, byte| {
+            let _ = write!(words, "{byte:02x}");
+            words
+        })
+}
+
+/// The words for a workplace a call names: ours by its label, another by its site, since the view
+/// carries no other workplace's name.
+pub(super) fn workplace_name(
+    view: &OrganizerView,
+    workplace: Option<OrganizerStrikeTerms>,
+) -> String {
+    workplace.map_or_else(
+        || view.workplace_label.clone(),
+        |terms| {
+            format!(
+                "Another workplace of our members (site {})",
+                site_words(terms)
+            )
+        },
+    )
+}
+
+/// The place a forecast row is of, as a call names it: `None` for our own workplace.
+fn call_workplace(
+    view: &OrganizerView,
+    row: &OrganizerStrikeForecast,
+) -> Option<OrganizerStrikeTerms> {
+    view.other_strike_workplaces
+        .contains(&row.workplace)
+        .then_some(row.workplace)
+}
+
+/// The forecast of the place a call names, where the view carries one.
+fn forecast_at(
+    view: &OrganizerView,
+    workplace: Option<OrganizerStrikeTerms>,
+) -> Option<&OrganizerStrikeForecast> {
+    view.strike_forecast
+        .iter()
+        .find(|row| call_workplace(view, row) == workplace)
+}
+
+fn periods(count: u32) -> String {
+    format!(
+        "{} {}",
+        human_numbers::grouped(u128::from(count)),
+        if count == 1 { "period" } else { "periods" }
+    )
+}
+
+/// An ask, as the board's cards name it: its share of the rate and its steps.
+fn ask_words(asked_steps: u16) -> String {
+    let steps = if asked_steps == 1 { "step" } else { "steps" };
+    format!(
+        "Ask {} ({asked_steps} {steps})",
+        super::presentation::asked_percent(asked_steps)
+    )
+}
+
+/// L against W: what the employer loses for each dollar of pay the strikers give up, to the cent
+/// and rounded down. Not counted where the strikers give up nothing.
+fn loss_per_dollar(row: &OrganizerStrikeForecast) -> String {
+    if row.strikers_pay_micros <= 0 {
+        return "not counted. Nobody there gives up pay in a stoppage.".into();
+    }
+    let micros = row
+        .lost_profit_micros
+        .checked_mul(100)
+        .map(|scaled| scaled / row.strikers_pay_micros)
+        .and_then(|cents| cents.checked_mul(10_000));
+    match micros {
+        Some(micros) => format!(
+            "the employer loses {} for each $1 of pay the strikers give up",
+            human_numbers::currency_to_cent(micros)
+        ),
+        None => "not counted. The figures pass what the client can divide.".into(),
+    }
+}
+
+/// How the call goes at one ask, from the forecast.
+fn ask_line(text: &mut String, ask: &OrganizerStrikeAskForecast, full_view: bool) {
+    let needed = ask.periods_needed.map_or_else(
+        || "a year of full stoppage would not make the employer give way".into(),
+        |count| {
+            format!(
+                "the employer gives way after {} of full stoppage",
+                periods(count)
+            )
+        },
+    );
+    let outcome = ask.wins_after.map_or_else(
+        || "LOSES".into(),
+        |count| format!("WINS after {}", periods(count)),
+    );
+    let _ = write!(
+        text,
+        "\n{} · {needed} · its households stay out {} with no strike pay, {} with our fund · {outcome}",
+        ask_words(ask.asked_steps),
+        periods(ask.out_without_fund),
+        periods(ask.out_with_fund),
+    );
+    if full_view {
+        let _ = write!(
+            text,
+            " · a year of the ask: {}",
+            human_numbers::currency_to_cent(ask.year_of_ask_micros)
+        );
+    }
+}
+
+/// One workplace's forecast, or what is missing where the view carries none for it.
+fn append_workplace(
+    text: &mut String,
+    view: &OrganizerView,
+    workplace: Option<OrganizerStrikeTerms>,
+    full_view: bool,
+) {
+    let Some(row) = forecast_at(view, workplace) else {
+        let _ = write!(
+            text,
+            "\n\n{}\nThe forecast · not known. The world disclosed none here: nobody there was paid a wage in the period that closed.",
+            workplace_name(view, workplace)
+        );
+        return;
+    };
+    let _ = write!(
+        text,
+        "\n\n{}{}\nW, the strikers' pay · {} a period: {} hours on the rolls at {} an hour\nL, the employer's loss · {} a period with every waged hour there withheld\nL against W · {}",
+        workplace_name(view, workplace),
+        if workplace.is_none() { " · our workplace" } else { "" },
+        human_numbers::currency_to_cent(row.strikers_pay_micros),
+        human_numbers::grouped(u128::from(row.hours)),
+        human_numbers::currency(row.rate_micros_per_hour),
+        human_numbers::currency_to_cent(row.lost_profit_micros),
+        loss_per_dollar(row),
+    );
+    if full_view {
+        let _ = write!(
+            text,
+            "\nRead from · the mean profit of {} unstruck {}; stoppages there have cost the employer {} within the year",
+            human_numbers::grouped(u128::from(row.unstruck_periods)),
+            if row.unstruck_periods == 1 { "period" } else { "periods" },
+            human_numbers::currency_to_cent(row.employer_count_micros),
+        );
+    }
+    for ask in &row.asks {
+        ask_line(text, ask, full_view);
+    }
+}
+
+/// The standing call, where one stands: a call elsewhere waits until it is withdrawn.
+fn append_standing(text: &mut String, view: &OrganizerView) {
+    if let Some(call) = view.strike.and_then(|notice| notice.call) {
+        let _ = write!(
+            text,
+            "\n\nA call stands at {} since period {}. Withdraw it before calling anywhere else: one call stands at a time.",
+            workplace_name(view, call.workplace),
+            call.called_period
+        );
+    }
+}
+
+/// The body of the reading.
+pub(super) fn reading(
+    client: &OrganizerClient,
+    session: &ObserverSession,
+    view_shown: Perspective,
+    god_mode: GodMode,
+) -> String {
+    let Some(view) = client
+        .view
+        .as_ref()
+        .filter(|_| client.campaign == Some(*session.campaign.as_uuid()))
+    else {
+        return "No forecast of a call is available.".into();
+    };
+    if view.strike.is_none() {
+        return "This campaign offers no call of a stoppage, so there is nowhere to strike.".into();
+    }
+    let Some(view) = super::strike_fund::live_view(client, session) else {
+        return "Where to strike is read at the live period. Return Live to read it.".into();
+    };
+    let full_view = god_mode == GodMode::On && view_shown == Perspective::FullObserver;
+    let mut text = format!(
+        "{QUESTION}\n\nRead at period {} · a call put now, at each workplace where our members work",
+        view.period
+    );
+    if view.strike_forecast.is_empty() {
+        text.push_str("\n\nThe forecast · not known. It is read from the receipts of the period that closed, and the world disclosed none for this period. Before the first close there is none.");
+    } else {
+        for workplace in places(view) {
+            append_workplace(&mut text, view, workplace, full_view);
+        }
+    }
+    append_standing(&mut text, view);
+    let _ = write!(text, "\n\n{PREMISES}");
+    if full_view {
+        let _ = write!(text, "\n\n{RULES}");
+    }
+    text.push_str("\n\nA call goes only where our members work. The forecast is a reading: it changes nothing the world keeps.");
+    text
+}
+
+/// The places the rows on screen were built for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ShownPlaces {
+    period: u64,
+    places: Vec<Option<OrganizerStrikeTerms>>,
+}
+
+/// The panel that holds one row of calls for each place the reading lists.
+#[derive(Component, Default)]
+pub(super) struct StrikeSiteRows {
+    shown: Option<ShownPlaces>,
+}
+
+/// The panel of rows, empty until a view offers a call.
+pub(super) fn spawn_rows(body: &mut ChildSpawnerCommands) {
+    body.spawn((
+        ui::column(),
+        DetailControls(OrganizerInspector::StrikeSites),
+        StrikeSiteRows::default(),
+    ));
+}
+
+/// The places a call may be put, our own first, as the view lists them.
+fn places(view: &OrganizerView) -> Vec<Option<OrganizerStrikeTerms>> {
+    if view.strike.is_none() {
+        return Vec::new();
+    }
+    std::iter::once(None)
+        .chain(view.other_strike_workplaces.iter().copied().map(Some))
+        .collect()
+}
+
+/// Rebuilds the rows when the view lists other places. Drafting a call changes the draft and not
+/// the view, so it rebuilds nothing and the pressed control keeps focus.
+pub(super) fn sync_rows(
+    client: Res<OrganizerClient>,
+    mut panels: Query<(Entity, &mut StrikeSiteRows)>,
+    mut commands: Commands,
+) {
+    let shown = client.view.as_ref().map(|view| ShownPlaces {
+        period: view.period,
+        places: places(view),
+    });
+    for (panel, mut rows) in &mut panels {
+        if rows.shown == shown {
+            continue;
+        }
+        rows.shown.clone_from(&shown);
+        let Some(view) = client.view.as_ref() else {
+            commands.entity(panel).despawn_related::<Children>();
+            continue;
+        };
+        let names: Vec<(Option<OrganizerStrikeTerms>, String)> = places(view)
+            .into_iter()
+            .map(|workplace| (workplace, workplace_name(view, workplace)))
+            .collect();
+        commands
+            .entity(panel)
+            .despawn_related::<Children>()
+            .with_children(|panel| {
+                for (workplace, name) in names {
+                    spawn_row(panel, workplace, &name);
+                }
+            });
+    }
+}
+
+fn spawn_row(
+    panel: &mut ChildSpawnerCommands,
+    workplace: Option<OrganizerStrikeTerms>,
+    name: &str,
+) {
+    panel.spawn(ui::column()).with_children(|entry| {
+        entry.spawn(ui::text(format!("Call at {name}"), 15.0, theme::PAPER));
+        entry.spawn(ui::row()).with_children(|calls| {
+            for asked_steps in ASKS {
+                ui::button(
+                    calls,
+                    &ask_words(asked_steps),
+                    OrganizerAction::Choose(OrganizerChoice::CallStrike {
+                        asked_steps,
+                        workplace,
+                    }),
+                );
+            }
+        });
+    });
+}
+
+/// Registers the rows' rebuild.
+pub(super) fn install(app: &mut App) {
+    app.add_systems(Update, sync_rows.in_set(ObserverSet::Paint));
+}
+
+/// The calls the reading's rows hold, for a test to press.
+#[cfg(test)]
+pub(super) fn shown_calls(world: &mut World) -> Vec<OrganizerChoice> {
+    let mut stack: Vec<Entity> = world
+        .query_filtered::<Entity, With<StrikeSiteRows>>()
+        .iter(world)
+        .collect();
+    let mut calls = Vec::new();
+    while let Some(entity) = stack.pop() {
+        if let Some(ui::ActionButton(OrganizerAction::Choose(
+            choice @ OrganizerChoice::CallStrike { .. },
+        ))) = world.get::<ui::ActionButton>(entity)
+        {
+            calls.push(*choice);
+        }
+        if let Some(children) = world.get::<Children>(entity) {
+            stack.extend(children.iter());
+        }
+    }
+    calls
+}

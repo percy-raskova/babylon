@@ -531,6 +531,11 @@ fn dispatch_panel(root: &mut ChildSpawnerCommands) {
         );
         ui::button(
             panel,
+            super::strike_sites::TITLE,
+            OrganizerAction::Inspect(OrganizerInspector::StrikeSites),
+        );
+        ui::button(
+            panel,
             super::detention::TITLE,
             OrganizerAction::Inspect(OrganizerInspector::Detention),
         );
@@ -929,6 +934,7 @@ fn fit_scene(
 pub(super) fn install(app: &mut App) {
     super::resource_hud::install(app);
     super::processing_feedback::install(app);
+    super::strike_sites::install(app);
     app.add_systems(
         Update,
         (

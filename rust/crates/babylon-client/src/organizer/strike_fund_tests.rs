@@ -397,3 +397,6 @@ fn each_ask_states_the_readiness_it_needs_against_the_site_after_the_fade() {
 /// The doctrine reading's tests, here for the reason this module sits where it does.
 #[path = "doctrine_tests.rs"]
 mod doctrine_tests;
+
+#[path = "strike_sites_tests.rs"]
+mod strike_sites_tests;

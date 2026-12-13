@@ -448,7 +448,7 @@ pub(super) fn client_approach(
 }
 
 /// What a call asks as a share of the rate: its steps at the national step of pay, in percent.
-fn asked_percent(asked_steps: u16) -> String {
+pub(super) fn asked_percent(asked_steps: u16) -> String {
     let basis_points = i128::from(asked_steps) * babylon_material_circuit::NATIONAL_PAY_STEP_BPS;
     let (whole, hundredths) = (basis_points / 100, basis_points % 100);
     if hundredths == 0 {
@@ -458,16 +458,22 @@ fn asked_percent(asked_steps: u16) -> String {
     format!("{whole}.{}%", hundredths.trim_end_matches('0'))
 }
 
-/// What a call asks, on its card: the share of the rate, its steps and, where the world discloses what the
-/// organization's own households are paid at the workplace, the money it is to them a period. A step is counted
-/// as the weighings count it (ADR323 PF10).
-fn asked(view: &OrganizerView, asked_steps: u16) -> String {
+/// What a call asks, on its card: the share of the rate, its steps and, for a call at our own workplace where
+/// the world discloses what the organization's own households are paid there, the money it is to them a period.
+/// A step is counted as the weighings count it (ADR323 PF10). A call elsewhere (`workplace`) asks on the rates
+/// there, which the forecast of that workplace shows (ADR349 R5).
+fn asked(
+    view: &OrganizerView,
+    asked_steps: u16,
+    workplace: Option<babylon_practice_contract::OrganizerStrikeTerms>,
+) -> String {
     let steps = if asked_steps == 1 { "step" } else { "steps" };
     let share = format!(
         "Asked: {} above the rate ({asked_steps} {steps} of pay)",
         asked_percent(asked_steps)
     );
-    let more = view.strike.and_then(|notice| notice.pay).and_then(|pay| {
+    let pay = view.strike.and_then(|notice| notice.pay);
+    let more = pay.filter(|_| workplace.is_none()).and_then(|pay| {
         let rate = Currency::from_micro_units(i128::from(pay.rate_micros_per_hour));
         babylon_material_circuit::national_pay_step(rate)
             .ok()?
@@ -913,8 +919,8 @@ pub(super) fn approach(view: &OrganizerView, choice: OrganizerChoice) -> String 
         }
         OrganizerChoice::PauseStanding => format!("{hours} organizer-hours\nStop the saved neighborhood routine\nStays paused until explicitly resumed\nResolves period {resolves}"),
         OrganizerChoice::ResumeStanding => format!("{hours} organizer-hours · neighborhood group\nAuthorize and attempt the saved routine\nContinues afterward while eligible\nResolves period {resolves} · partner decides"),
-        OrganizerChoice::CallStrike { asked_steps, .. } => format!("{hours} organizer-hours\nTarget: {} · everyone who works there\n{}\nEach household decides whether to stop; the call stands until withdrawn or won\n{displacement}\nResolves period {resolves}", view.workplace_label, asked(view, asked_steps)),
-        OrganizerChoice::WithdrawStrike => format!("{hours} organizer-hours\nWithdraw the call at {}\nWhoever stopped goes back\nResolves period {resolves}", view.workplace_label),
+        OrganizerChoice::CallStrike { asked_steps, workplace } => format!("{hours} organizer-hours\nTarget: {} · everyone who works there\n{}\nEach household decides whether to stop; the call stands until withdrawn or won\n{displacement}\nResolves period {resolves}", super::strike_sites::workplace_name(view, workplace), asked(view, asked_steps, workplace)),
+        OrganizerChoice::WithdrawStrike => format!("{hours} organizer-hours\nWithdraw the call at {}\nWhoever stopped goes back\nResolves period {resolves}", super::strike_sites::workplace_name(view, view.strike.and_then(|notice| notice.call).and_then(|call| call.workplace))),
     }
 }
 
@@ -1752,6 +1758,7 @@ const fn plain_title(open: OrganizerInspector) -> &'static str {
         OrganizerInspector::Events => super::events::TITLE,
         OrganizerInspector::ClosingReport => super::closing_report::TITLE,
         OrganizerInspector::StrikeFund => super::strike_fund::TITLE,
+        OrganizerInspector::StrikeSites => super::strike_sites::TITLE,
         OrganizerInspector::Detention => super::detention::TITLE,
         OrganizerInspector::Doctrine => super::doctrine::TITLE,
         OrganizerInspector::Practices => "All practices",
@@ -1958,6 +1965,9 @@ pub(super) fn inspector_text(
     }
     if open == OrganizerInspector::StrikeFund {
         inspector_body = super::strike_fund::reading(client, session);
+    }
+    if open == OrganizerInspector::StrikeSites {
+        inspector_body = super::strike_sites::reading(client, session, view_shown, god_mode);
     }
     if open == OrganizerInspector::Detention {
         inspector_body = super::detention::reading(client, session);

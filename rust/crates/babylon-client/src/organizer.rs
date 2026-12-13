@@ -38,6 +38,7 @@ pub(crate) mod processing_feedback;
 mod reading_entry;
 pub(crate) mod resource_hud;
 mod strike_fund;
+mod strike_sites;
 mod withdraw;
 mod workspace;
 pub(crate) use board::Overlay as OrganizerOverlay;

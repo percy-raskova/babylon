@@ -21,7 +21,7 @@ pub(super) const TITLE: &str = "Strike fund";
 pub(super) const QUESTION: &str = "How long can we pay the members who stop?";
 
 /// The view the reading is of: this campaign's view of the live period.
-fn live_view<'a>(
+pub(super) fn live_view<'a>(
     client: &'a OrganizerClient,
     session: &ObserverSession,
 ) -> Option<&'a OrganizerView> {

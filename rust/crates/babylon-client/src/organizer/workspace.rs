@@ -482,9 +482,10 @@ fn practice<'a>(
 }
 
 /// Why the view refuses a call or a withdrawal (PF10): no call where the campaign offers none, one call at a
-/// time, and no withdrawal without a call standing. Where the campaign has agitation terms, a call also needs
-/// a unit of the workplace's readiness for each step it asks, counted as the next fade will leave it (PER-56).
-/// `None` for every other practice.
+/// time, no call at a workplace where none of our members work (ADR349 R1), and no withdrawal without a call
+/// standing. Where the campaign has agitation terms, a call also needs a unit of the workplace's readiness for
+/// each step it asks, counted as the next fade will leave it (PER-56), wherever it is put (R3). `None` for
+/// every other practice.
 pub(super) fn strike_refusal(
     view: &OrganizerView,
     choice: OrganizerChoice,
@@ -501,6 +502,12 @@ pub(super) fn strike_refusal(
     match choice {
         OrganizerChoice::CallStrike { .. } if standing => {
             Some(OrganizerRefusal::StrikeAlreadyCalled)
+        }
+        OrganizerChoice::CallStrike {
+            workplace: Some(terms),
+            ..
+        } if !view.other_strike_workplaces.contains(&terms) => {
+            Some(OrganizerRefusal::StrikeWorkplaceWithoutMembers)
         }
         OrganizerChoice::CallStrike { asked_steps, .. }
             if view.agitation.is_some_and(|notice| {

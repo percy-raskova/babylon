@@ -140,6 +140,11 @@ ADR360_organize_at_a_county_workplace:
     L, L against W and whether each ask wins; under each, "Investigate" and
     "Organize here" draft the act at that workplace, with their hours. A
     call card and "Where to strike" name a county workplace by its label.
+    The strike fund's reading of a closed period counts the households a
+    group's dues name once for the group, its member shares at every
+    workplace together, since a receipt of a share of wages names no
+    workplace (R5); a payment of strike pay names the households of the
+    group's shares at the workplace where the call stands.
 
     Designed numbers. None. The act costs the contact hours and the question
     the inquiry hours the campaign already writes; k is Derived from
@@ -171,8 +176,12 @@ ADR360_organize_at_a_county_workplace:
     and OrganizerRefusal gains OrganizeAtUnavailable and NotACountyWorkplace:
     every campaign's bytes are unchanged until one is used. The organizer
     configuration gains county_workplaces, written only where it has a row:
-    the shipped national campaign writes Wayne's, so its configuration's
-    bytes and digest move, and every pin of its campaign moves with them.
+    the shipped national game campaign (the one whose policy weighs the pay
+    fight, content/scenarios/national-rebuilt/game.toml) captures Wayne's 24,
+    so its configuration's bytes and digest move. No test pins them: the
+    shipped world's pinned digests read the national campaign, which offers
+    no call and so captures none, and keep their bytes. No pin moved and no
+    governed baseline changed.
     The organization's book gains investigated_workplaces, written only when
     it has a row. The investigate intent admits a third question value. The
     public venue gains a record kind. Share-dues orders and the receipts of

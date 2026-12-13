@@ -70,7 +70,7 @@ fn ask(asked_steps: u16, wins_after: Option<u32>) -> OrganizerStrikeAskForecast 
 fn forecast(
     workplace: OrganizerStrikeTerms,
     lost: i128,
-    wins_after: Option<u64>,
+    wins_after: Option<u32>,
 ) -> OrganizerStrikeForecast {
     OrganizerStrikeForecast {
         workplace,

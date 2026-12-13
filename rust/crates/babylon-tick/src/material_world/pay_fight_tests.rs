@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use babylon_graph::hypergraph_store::HypergraphStore;
 use babylon_graph::stable_element::StableElementResolver;
+use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AboveRollsCause, AboveRollsOrder, CircuitAccounting, Employer, FinalDemandPrincipalId,
     FundPaymentOrder, GaveWay, LaborCapacityRow, MaterialCatalog, MaterialCircuitState, MemberDues,
@@ -24,7 +25,10 @@ use std::collections::BTreeSet;
 
 use super::pay_fight::{self, PayFightAsks};
 use super::tests::agency_control;
-use super::{MaterialWorldError, MaterialWorldRegister, PayFightRegister};
+use super::{
+    MaterialWorldError, MaterialWorldRegister, PayFightOutcomes, PayFightRegister,
+    PreparedMaterialWorld,
+};
 
 const REGISTER_V7: &[u8] = b"babylon.material-world-register.v7\0";
 const REGISTER_PAY_FIGHT: &[u8] = b"babylon.material-world-register.pf\0";
@@ -337,12 +341,8 @@ fn a_whole_member_group_is_placed_where_it_is_paid_besides_the_organizations_own
     );
 }
 
-/// ADR349 R10: a call where a whole member group is paid is the weighings' call there, its fund pays the roster's
-/// members, and only those paid there stop and are paid strike pay, out of the organization's account to the
-/// micro-unit; the dues stay the roster's.
-#[test]
-fn a_call_where_a_whole_member_group_is_paid_pays_it_by_the_roster() {
-    let (catalog, world) = agency_control::opening_with_cash(20_000_000_000, 0);
+/// The whole member organizer with a call of eight steps standing where the donors' group is paid a wage.
+fn whole_member_call() -> (OrganizerConfig, OrganizerState) {
     let (config, mut state) = whole_member_elsewhere();
     state
         .organization
@@ -354,6 +354,34 @@ fn a_call_where_a_whole_member_group_is_paid_pays_it_by_the_roster() {
         called_period: 0,
         workplace: Some(terms()),
     });
+    (config, state)
+}
+
+/// The paid world's first close, weighing `asks`: the closed world, with the next period's orders in its section.
+fn weighed(asks: &PayFightAsks) -> (MaterialCatalog, PreparedMaterialWorld, PayFightOutcomes) {
+    let (catalog, world) = agency_control::opening_with_cash(20_000_000_000, 0);
+    let register = MaterialWorldRegister::try_new(&catalog, 0, world)
+        .expect("the paid world opens")
+        .with_pay_fight(&catalog, PayFightRegister::opening(), None)
+        .expect("the opening section fits");
+    let mut prepared = register.prepare_next(&catalog).expect("the close");
+    let outcomes = prepared
+        .weigh_pay_fight(&catalog, asks, &resolver())
+        .expect("the weighings of the close");
+    (catalog, prepared, outcomes)
+}
+
+/// The donors' pay given up at eight steps, which the fund holds: 640 hours at $24.
+fn donors_strike_pay() -> Currency {
+    agency_control::money(640 * 24_000_000)
+}
+
+/// ADR349 R10: a call where a whole member group is paid is the weighings' call there, its fund pays the roster's
+/// members, and only those paid there stop and are paid strike pay, out of the organization's account to the
+/// micro-unit; the dues stay the roster's.
+#[test]
+fn a_call_where_a_whole_member_group_is_paid_pays_it_by_the_roster() {
+    let (config, state) = whole_member_call();
     let members = BTreeSet::from([
         agency_control::donor(),
         FinalDemandPrincipalId::from_bytes([21; 32]),
@@ -379,14 +407,7 @@ fn a_call_where_a_whole_member_group_is_paid_pays_it_by_the_roster() {
         }],
         "the roster's members pay dues, as before"
     );
-    let register = MaterialWorldRegister::try_new(&catalog, 0, world)
-        .expect("the paid world opens")
-        .with_pay_fight(&catalog, PayFightRegister::opening(), None)
-        .expect("the opening section fits");
-    let mut prepared = register.prepare_next(&catalog).expect("the close");
-    let outcomes = prepared
-        .weigh_pay_fight(&catalog, &asks, &resolver())
-        .expect("the weighings of the close");
+    let (_, prepared, outcomes) = weighed(&asks);
     let orders = prepared
         .register()
         .pay_fight()
@@ -395,20 +416,17 @@ fn a_call_where_a_whole_member_group_is_paid_pays_it_by_the_roster() {
     let paid: Vec<_> = orders
         .fund_payments
         .iter()
-        .map(|row| (row.organization, row.household))
+        .map(|row| (row.organization, row.household, row.amount))
         .collect();
     assert_eq!(
         paid,
         vec![(
             OrganizationAccountId::from_bytes([96; 32]),
-            agency_control::donor()
+            agency_control::donor(),
+            donors_strike_pay()
         )],
-        "strike pay goes from the organization's account to the members paid where the call stands, alone"
-    );
-    let pay = agency_control::money(640 * 24_000_000);
-    assert_eq!(
-        orders.fund_payments[0].amount, pay,
-        "the donors' pay given up, which the fund holds"
+        "strike pay goes from the organization's account to the members paid where the call stands, alone, the \
+         donors' pay given up"
     );
     assert!(outcomes
         .decisions
@@ -423,8 +441,19 @@ fn a_call_where_a_whole_member_group_is_paid_pays_it_by_the_roster() {
         vec![agency_control::donor()],
         "the members paid a wage in the period pay their dues"
     );
-    // The period the orders are given in pays the strike pay out of the organization's account to the donors and
-    // takes the dues from their pay, and makes and loses no money.
+}
+
+/// ADR349 R10: the period the orders of a call where a whole member group is paid are given in pays the strike pay
+/// out of the organization's account to the group and takes the dues from its pay, and makes and loses no money.
+#[test]
+fn the_strike_pay_of_a_call_where_a_whole_member_group_is_paid_moves_money_exactly() {
+    let (config, state) = whole_member_call();
+    let (catalog, prepared, _) = weighed(&PayFightAsks::of(&config, &state));
+    let orders = prepared
+        .register()
+        .pay_fight()
+        .and_then(PayFightRegister::orders)
+        .expect("the weighings order the next period");
     let opening = prepared.register().state();
     let closed = babylon_material_circuit::close_material_period_with_orders(
         &catalog, opening, None, orders,
@@ -480,7 +509,7 @@ fn a_call_where_a_whole_member_group_is_paid_pays_it_by_the_roster() {
         vec![(
             OrganizationAccountId::from_bytes([96; 32]),
             agency_control::donor(),
-            pay
+            donors_strike_pay()
         )],
         "the strike pay is paid to the micro-unit"
     );
@@ -494,7 +523,9 @@ fn a_call_where_a_whole_member_group_is_paid_pays_it_by_the_roster() {
         .sum();
     assert_eq!(
         agency_control::cash(&next.state, agency_control::organization()),
-        agency_control::cash(opening, agency_control::organization()) - pay.micro_units() + dues,
+        agency_control::cash(opening, agency_control::organization())
+            - donors_strike_pay().micro_units()
+            + dues,
         "the organization's account pays the strike pay and takes the dues, and nothing else"
     );
 }

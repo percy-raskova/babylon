@@ -94,7 +94,7 @@ pub struct SiteForecast {
 
 /// Whether a run of the call pays its households strike pay from the call's fund.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum StrikePay {
+enum Funding {
     /// The fund pays each member what the weighings order, while its cash lasts.
     FromTheFund,
     /// No strike pay: the households weigh their own costs alone.
@@ -194,8 +194,8 @@ pub fn forecast(
                 .ok_or(PayFightError::Arithmetic)?,
         };
         let year_of_ask = weighings::year_of_ask(rise, reading.hours_worked)?;
-        let without = held.run(ask, year_of_ask, StrikePay::Unpaid)?;
-        let with = held.run(ask, year_of_ask, StrikePay::FromTheFund)?;
+        let without = held.run(ask, year_of_ask, Funding::Unpaid)?;
+        let with = held.run(ask, year_of_ask, Funding::FromTheFund)?;
         forecasts.push(AskForecast {
             asked_steps,
             year_of_ask,
@@ -264,18 +264,18 @@ impl Held<'_> {
         }
     }
 
-    /// The call run period by period for a year, with the fund's cash or with no strike pay as `pay` says:
+    /// The call run period by period for a year, with the fund's cash or with no strike pay as `funding` says:
     /// the periods every waged household there stays out from the first, and the period at whose close the
     /// employer gives way. The households decide on their own costs and the fund's money, never on the
     /// employer's count, so the run keeps deciding after the employer would give way.
-    fn run(&self, ask: Ask, year_of_ask: Currency, pay: StrikePay) -> Result<Run, PayFightError> {
+    fn run(&self, ask: Ask, year_of_ask: Currency, funding: Funding) -> Result<Run, PayFightError> {
         let key = (self.reading.site_id, self.reading.unit_id);
         let mut book = self.book.clone();
         book.asks = BTreeMap::from([(key, ask)]);
         let funds: Vec<StrikeFund> = self
             .reading
             .fund
-            .filter(|_| pay == StrikePay::FromTheFund)
+            .filter(|_| funding == Funding::FromTheFund)
             .into_iter()
             .cloned()
             .collect();

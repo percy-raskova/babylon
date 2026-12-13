@@ -206,7 +206,7 @@ struct Played {
 
 /// Whether a held close pays the call's households strike pay from its fund.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum StrikePay {
+enum Funding {
     /// The fund pays what the weighings order.
     FromTheFund,
     /// No strike pay.
@@ -221,7 +221,7 @@ fn weigh_close(
     cash: Currency,
     orders: &PeriodOrders,
     calls: &[StrikeCall],
-    pay: StrikePay,
+    funding: Funding,
 ) -> Weighed {
     let withheld = held.withheld(period, orders);
     let rolls: u64 = held.waged().iter().map(|(_, _, hours)| hours).sum();
@@ -243,7 +243,7 @@ fn weigh_close(
         .collect();
     let state = held.state(period + 1, cash);
     let income = [held.income(period, profit)];
-    let funds: Vec<StrikeFund> = if pay == StrikePay::FromTheFund && !calls.is_empty() {
+    let funds: Vec<StrikeFund> = if funding == Funding::FromTheFund && !calls.is_empty() {
         vec![held.fund.clone()]
     } else {
         Vec::new()
@@ -279,7 +279,7 @@ fn history(held: &Held, cash: Currency) -> PayFightBook {
             cash,
             &PeriodOrders::none(period),
             &[],
-            StrikePay::Unpaid,
+            Funding::Unpaid,
         )
         .book;
     }
@@ -307,7 +307,7 @@ fn forecast(held: &Held, book: &PayFightBook, cash: Currency) -> SiteForecast {
 
 /// The call put at the close of `CALLED` asking `steps`, then a year of closes, or fewer where the employer
 /// gives way.
-fn play(held: &Held, book: &PayFightBook, cash: Currency, steps: u16, pay: StrikePay) -> Played {
+fn play(held: &Held, book: &PayFightBook, cash: Currency, steps: u16, funding: Funding) -> Played {
     let calls = [weighings::call(held.workplace, steps)];
     let mut book = book.clone();
     let mut orders = PeriodOrders::none(CALLED);
@@ -322,7 +322,7 @@ fn play(held: &Held, book: &PayFightBook, cash: Currency, steps: u16, pay: Strik
                 sum.checked_add(row.amount).expect("a small sum")
             });
         cash = cash.checked_sub(paid).expect("the fund pays what it holds");
-        let weighed = weigh_close(held, &book, period, cash, &orders, &calls, pay);
+        let weighed = weigh_close(held, &book, period, cash, &orders, &calls, funding);
         if !weighed.gave_way.is_empty() {
             played.won = Some(closes);
             break;
@@ -383,17 +383,17 @@ fn check(held: &Held, endless: &Held, cash: Currency) -> SiteForecast {
         );
         assert_eq!(
             row.wins_after,
-            play(held, &book, cash, steps, StrikePay::FromTheFund).won,
+            play(held, &book, cash, steps, Funding::FromTheFund).won,
             "ask {steps}: the employer gives way when the forecast says"
         );
         assert_eq!(
             row.out_with_fund,
-            play(endless, &endless_book, cash, steps, StrikePay::FromTheFund).out,
+            play(endless, &endless_book, cash, steps, Funding::FromTheFund).out,
             "ask {steps}: the households stay out with the fund as the forecast says"
         );
         assert_eq!(
             row.out_without_fund,
-            play(endless, &endless_book, cash, steps, StrikePay::Unpaid).out,
+            play(endless, &endless_book, cash, steps, Funding::Unpaid).out,
             "ask {steps}: and without it"
         );
     }

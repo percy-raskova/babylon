@@ -1885,15 +1885,7 @@ fn choose_approach(
     client.clear_review();
     client.dirty(now);
     client.message = amount_editor::reconcile(client).err().unwrap_or_default();
-    if matches!(
-        reach.inspector(),
-        OrganizerInspector::Direction
-            | OrganizerInspector::Practices
-            | OrganizerInspector::Hearing
-            | OrganizerInspector::Doctrine
-            | OrganizerInspector::StrikeSites
-            | OrganizerInspector::CountyRoster
-    ) {
+    if super::reading_entry::closes_on_choice(reach.inspector()) {
         reach.inspect(OrganizerInspector::Closed);
         if let Some(entity) = client.return_focus.take() {
             focus.set(entity, FocusCause::Navigated);
@@ -5291,6 +5283,9 @@ pub(crate) mod tests {
                 aid_options: Vec::new(),
                 other_strike_workplaces: Vec::new(),
                 strike_forecast: Vec::new(),
+                county_workplaces: Vec::new(),
+                investigated_workplaces: Vec::new(),
+                county_forecast: Vec::new(),
             }),
             ..default()
         };

@@ -76,39 +76,32 @@ fn share_households(
 }
 
 /// The households `household`'s rows of dues name: its member shares' at every workplace, counted once for the
-/// group (a share of wages names no workplace, ADR360 R5), or one for a whole group.
-fn households_of(shares: &BTreeMap<ShareKey, u64>, household: [u8; 32]) -> u64 {
+/// group (a share of wages names no workplace, ADR360 R5), or one for a whole group. `None` when the sum leaves
+/// `u64`.
+fn households_of(shares: &BTreeMap<ShareKey, u64>, household: [u8; 32]) -> Option<u64> {
     households_at(shares, household, None)
 }
 
 /// The households a payment of strike pay to `household` names: its member shares' at `called`, the workplace
 /// where the call stands, which is where the fund pays shares (ADR349 R4); its shares' at every workplace where it
-/// has none there or no call stands; one for a whole group.
+/// has none there or no call stands; one for a whole group. `None` when the sum leaves `u64`.
 fn households_at(
     shares: &BTreeMap<ShareKey, u64>,
     household: [u8; 32],
     called: Option<([u8; 32], [u8; 32])>,
-) -> u64 {
+) -> Option<u64> {
     let group: Vec<(([u8; 32], [u8; 32]), u64)> = shares
         .range((household, [0; 32], [0; 32])..=(household, [0xff; 32], [0xff; 32]))
         .map(|((_, site, unit), households)| ((*site, *unit), *households))
         .collect();
     if group.is_empty() {
-        return 1;
+        return Some(1);
     }
-    let there: Vec<u64> = group
+    let there = group.iter().any(|(place, _)| Some(*place) == called);
+    group
         .iter()
-        .filter(|(place, _)| Some(*place) == called)
-        .map(|(_, households)| *households)
-        .collect();
-    let counted = if there.is_empty() {
-        group.iter().map(|(_, households)| *households).collect()
-    } else {
-        there
-    };
-    counted
-        .into_iter()
-        .fold(0_u64, |sum, households| sum.saturating_add(households))
+        .filter(|(place, _)| !there || Some(*place) == called)
+        .try_fold(0_u64, |sum, (_, households)| sum.checked_add(*households))
 }
 
 /// The workplace where the organizer's call stands, if one does: the one it names, or its own.
@@ -207,7 +200,7 @@ pub(super) fn closed(
             // A group with shares at several workplaces has a row for each; its households count once.
             if paid_dues.insert(row.order.payer) {
                 let households =
-                    u32::try_from(households_of(&shares, row.order.payer.as_bytes())).ok()?;
+                    u32::try_from(households_of(&shares, row.order.payer.as_bytes())?).ok()?;
                 figures.dues_households = figures.dues_households.checked_add(households)?;
             }
             figures.dues_micros = figures.dues_micros.checked_add(taken)?;
@@ -222,8 +215,12 @@ pub(super) fn closed(
         if row.period != receipts.period || paid < 0 {
             return None;
         }
-        let households =
-            u32::try_from(households_at(&shares, row.order.household.as_bytes(), called)).ok()?;
+        let households = u32::try_from(households_at(
+            &shares,
+            row.order.household.as_bytes(),
+            called,
+        )?)
+        .ok()?;
         figures.strike_pay_households = figures.strike_pay_households.checked_add(households)?;
         figures.strike_pay_micros = figures.strike_pay_micros.checked_add(paid)?;
     }
@@ -395,7 +392,7 @@ pub(super) fn disclosed(
         if !payers.insert(payer) {
             continue;
         }
-        let households = u32::try_from(households_of(&shares, payer.as_bytes())).ok()?;
+        let households = u32::try_from(households_of(&shares, payer.as_bytes())?).ok()?;
         dues_households = dues_households.checked_add(households)?;
     }
     let mut strike_pay_households: u32 = 0;
@@ -406,7 +403,7 @@ pub(super) fn disclosed(
         .filter(|order| order.organization == organization)
     {
         let households =
-            u32::try_from(households_at(&shares, order.household.as_bytes(), called)).ok()?;
+            u32::try_from(households_at(&shares, order.household.as_bytes(), called)?).ok()?;
         strike_pay_households = strike_pay_households.checked_add(households)?;
         strike_pay_micros = strike_pay_micros.checked_add(order.amount.micro_units())?;
     }
@@ -883,6 +880,7 @@ mod tests {
             brought: vec![],
             contracts: vec![],
             whole_member_workplaces: vec![],
+            investigated_workplaces: vec![],
         });
         let row = |households, invited_period, decision| OrganizerMembershipRow {
             household: group,

@@ -1295,7 +1295,20 @@ fn format_24_refuses_a_share_of_wages_that_its_transfer_does_not_show() {
     assert_eq!(
         material_world::encode_material_receipts(&catalog, 1, &twice),
         Err(MaterialWorldError::Wire),
-        "a household pays an organization once a period"
+        "a transfer is one share's"
+    );
+    // A group with a share at a second workplace has a row of its own there (ADR360 R5): here one that took
+    // nothing, beside the share that paid.
+    let mut beside = paid.clone();
+    beside.orders.push(OrderReceipt::WageShare(WageShareReceipt {
+        net_wages: Currency::from_micro_units(0),
+        amount: Currency::from_micro_units(0),
+        transfer_ordinal: None,
+        ..row
+    }));
+    assert!(
+        material_world::encode_material_receipts(&catalog, 1, &beside).is_ok(),
+        "a group pays once for each of its shares"
     );
 }
 

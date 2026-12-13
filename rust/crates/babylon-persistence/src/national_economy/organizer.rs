@@ -7,7 +7,9 @@ use crate::national_economy::AidChildCapture;
 use crate::national_economy::NationalSupportClaimant;
 use crate::national_economy::{NationalAidCapture, NationalGamePolicy, NATIONAL_SCENARIO_ID};
 use babylon_material_circuit::AidMandate;
-use babylon_material_circuit::{EmploymentTerms, LaborCompensation, PayFightWeighings};
+use babylon_material_circuit::{
+    organizable_workplaces, EmploymentTerms, PayFightWeighings, WorkplaceRow,
+};
 use babylon_practice_contract::OrganizerAgitationTerms;
 use babylon_practice_contract::OrganizerCountyWorkplace;
 use babylon_practice_contract::OrganizerDoctrineTerms;
@@ -28,7 +30,7 @@ use babylon_practice_contract::{
     OrganizerHouseholdBinding, OrganizerParticipant, OrganizerPartner, OrganizerTimeBindingMode,
     ORGANIZER_SCHEMA_VERSION,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::result::Result as StdResult;
 type Result<T> = StdResult<T, EconomicCatalogError>;
 /// Digest of the exact current source frame with organizer field explicitly absent.
@@ -111,18 +113,12 @@ fn strike_terms(
     })
 }
 
-/// Whether the organizer may organize at a workplace of its county where `term` employs people (ADR360 R2): today,
-/// where it pays them a wage. This is the one test of which workplaces a campaign captures; a rule that leaves out
-/// a workplace its owners and their families run would be written here.
-fn organizable(term: &EmploymentTerms) -> bool {
-    matches!(term.compensation, LaborCompensation::Wage(_))
-}
-
 /// The workplaces of the organization's county an organize-at may name (ADR360 R2): each site in the county of the
-/// organization's own workplace, and each unit of hours there, where a term passes [`organizable`] for a member
-/// with people on the rolls at the opening, other than the organization's own workplace, in site and unit order,
-/// each labelled as the source labels its site. A campaign that offers no call captures none. Where the
-/// workplaces are does not change, so the list is captured once, at founding.
+/// organization's own workplace, and each unit of hours there, that the circuit's one test of where an organization
+/// may target passes ([`babylon_material_circuit::organizable_workplace`]) on all its rows of employment, each with
+/// the people it employs at the opening; other than the organization's own workplace; in site and unit order; each
+/// labelled as the source labels its site. A campaign that offers no call captures none. Where the workplaces are
+/// does not change, so the list is captured once, at founding.
 fn county_workplaces(
     opening: &EconomicOpening,
     own: &EconomicSiteSeed,
@@ -131,20 +127,20 @@ fn county_workplaces(
     let Some(strike) = strike else {
         return Vec::new();
     };
-    let staffed: BTreeSet<_> = opening
+    let employed: BTreeMap<_, u64> = opening
         .staffing
         .iter()
         .flat_map(|pool| &pool.members)
-        .filter(|member| member.member.labor_force() > 0)
-        .map(|member| member.member.member_id())
+        .map(|member| (member.member.member_id(), member.employed))
         .collect();
-    let places: BTreeSet<_> = opening
-        .employment
-        .iter()
-        .filter(|term| staffed.contains(&term.member_id) && organizable(term))
-        .map(|term| (term.site_id, term.unit_id))
-        .collect();
-    places
+    let rows = opening.employment.iter().map(|term| {
+        let row = WorkplaceRow {
+            compensation: term.compensation,
+            on_the_rolls: employed.get(&term.member_id).copied().unwrap_or(0),
+        };
+        ((term.site_id, term.unit_id), row)
+    });
+    organizable_workplaces(rows)
         .into_iter()
         .filter_map(|(site_id, unit_id)| {
             let workplace = OrganizerStrikeTerms {

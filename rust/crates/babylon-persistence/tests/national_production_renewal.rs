@@ -95,6 +95,7 @@ fn receipts(period: u64) -> MaterialTickReceipts {
         rates: Vec::new(),
         fund_payments: Vec::new(),
         wage_shares: Vec::new(),
+        organization_payments: Vec::new(),
     }
 }
 fn recurring(retailer: u8) -> RecurringEconomy {

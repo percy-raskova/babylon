@@ -3,15 +3,17 @@
 //! the period, in member order; each rate row a workplace and unit's rate before and after, in workplace and unit
 //! order; each payment row what an organization paid a household and the transfer that moved it, in organization
 //! and household order; each share row what a household paid an organization of its pay and the transfer that
-//! moved it, in household and organization order. A close with any other kind of order is refused before it is
-//! encoded.
+//! moved it, in household and organization order. A fifth family, organization payments (PER-385), holds what an
+//! organization paid an account that is not a household's (bail to the county) and the transfer that moved it, in
+//! organization and payee order. A close with any other kind of order is refused before it is encoded.
 use super::{MaterialWorldError, ReceiptCursor};
 use babylon_kernel::currency::Currency;
 use babylon_material_circuit::{
     AccountId, CashTransferPurpose, FinalDemandPrincipalId, FundPaymentOrder, FundPaymentReceipt,
     MemberLaborUseReceipt, MoneyLocation, MoneyTransferPurpose, MoneyTransferReceipt, OrderReceipt,
-    OrganizationAccountId, RateReceipt, SiteId, StaffingMemberId, StaffingMemberReceipt, UnitId,
-    WageShareOrder, WageShareReceipt, WithheldReceipt,
+    OrganizationAccountId, OrganizationPaymentOrder, OrganizationPaymentReceipt, RateReceipt,
+    SiteId, StaffingMemberId, StaffingMemberReceipt, UnitId, WageShareOrder, WageShareReceipt,
+    WithheldReceipt,
 };
 use std::collections::BTreeMap;
 use std::result::Result as StdResult;
@@ -31,6 +33,10 @@ pub const FUND_PAYMENT_BYTES: usize = 2 * 32 + 16 + 4;
 /// tax, what was taken and the index of its transfer.
 pub const WAGE_SHARE_BYTES: usize = 2 * 32 + 2 + 2 * 16 + 4;
 
+/// One organization payment row: the organization, the payee's account kind and id, the amount and the index of its
+/// transfer.
+pub const ORGANIZATION_PAYMENT_BYTES: usize = 32 + 1 + 32 + 16 + 4;
+
 /// The index a share row writes where nothing was owed and no transfer was made. The close makes no transfer with
 /// this index.
 const NO_TRANSFER: u32 = u32::MAX;
@@ -44,7 +50,10 @@ pub(super) fn withheld_of(orders: &[OrderReceipt]) -> Result<Vec<WithheldReceipt
     for row in orders {
         match row {
             OrderReceipt::Withheld(withheld) => rows.push(*withheld),
-            OrderReceipt::Rate(_) | OrderReceipt::FundPayment(_) | OrderReceipt::WageShare(_) => {}
+            OrderReceipt::Rate(_)
+            | OrderReceipt::FundPayment(_)
+            | OrderReceipt::WageShare(_)
+            | OrderReceipt::OrganizationPayment(_) => {}
             OrderReceipt::AboveRolls(_) | OrderReceipt::Floor(_) | OrderReceipt::Staffing(_) => {
                 return Err(MaterialWorldError::Wire)
             }
@@ -407,4 +416,119 @@ pub(super) fn validate_join(
         withheld.insert(row.member_id, row.withheld_hours);
     }
     Ok(withheld)
+}
+
+/// The organization payments among the orders, in the order the close made them (organization and payee).
+pub(super) fn organization_payments_of(orders: &[OrderReceipt]) -> Vec<OrganizationPaymentReceipt> {
+    orders
+        .iter()
+        .filter_map(|row| match row {
+            OrderReceipt::OrganizationPayment(payment) => Some(*payment),
+            _ => None,
+        })
+        .collect()
+}
+
+/// An organization payment row's own rule: of the tick, a positive amount to a workplace's, a company's or a public
+/// account, organizations and payees in increasing order.
+fn validate_organization_payment_rows(
+    rows: &[OrganizationPaymentReceipt],
+    tick: u64,
+) -> Result<()> {
+    let nothing = Currency::from_micro_units(0);
+    if rows.iter().any(|row| {
+        row.period != tick
+            || row.order.amount <= nothing
+            || !matches!(
+                row.order.payee,
+                AccountId::Site(_) | AccountId::Company(_) | AccountId::Public(_)
+            )
+    }) || rows.windows(2).any(|pair| {
+        (pair[0].order.organization, pair[0].order.payee)
+            >= (pair[1].order.organization, pair[1].order.payee)
+    }) {
+        return Err(MaterialWorldError::Wire);
+    }
+    Ok(())
+}
+
+pub(super) fn encode_organization_payments(
+    rows: &[OrganizationPaymentReceipt],
+    tick: u64,
+    out: &mut Vec<u8>,
+) -> Result<()> {
+    validate_organization_payment_rows(rows, tick)?;
+    for row in rows {
+        let (kind, id) = row.order.payee.wire_parts();
+        out.extend_from_slice(&row.order.organization.as_bytes());
+        out.push(kind);
+        out.extend_from_slice(&id);
+        out.extend_from_slice(&row.order.amount.micro_units().to_be_bytes());
+        out.extend_from_slice(&row.transfer_ordinal.to_be_bytes());
+    }
+    Ok(())
+}
+
+pub(super) fn decode_organization_payment(
+    cursor: &mut ReceiptCursor<'_>,
+    tick: u64,
+) -> Result<OrganizationPaymentReceipt> {
+    let organization = OrganizationAccountId::from_bytes(cursor.take()?);
+    let [kind] = cursor.take()?;
+    let payee = super::monetary_receipt::account(kind, cursor.take()?)?;
+    Ok(OrganizationPaymentReceipt {
+        period: tick,
+        order: OrganizationPaymentOrder {
+            organization,
+            payee,
+            amount: Currency::from_micro_units(i128::from_be_bytes(cursor.take()?)),
+        },
+        transfer_ordinal: u32::from_be_bytes(cursor.take()?),
+    })
+}
+
+/// The decoded organization payment family as a whole: its rows' own rule and their transfers.
+///
+/// # Errors
+/// `Wire` for a row against its rule or a transfer that does not show it.
+pub(super) fn validate_organization_payments(
+    rows: &[OrganizationPaymentReceipt],
+    money: &[MoneyTransferReceipt],
+    tick: u64,
+) -> Result<()> {
+    validate_organization_payment_rows(rows, tick)?;
+    validate_organization_payment_join(rows, money)
+}
+
+/// Each organization payment row's transfer among the period's is an organization payment that took the amount
+/// from the organization's cash and gave it to the payee's.
+///
+/// # Errors
+/// `Wire` when a row's transfer does not show the payment.
+pub(super) fn validate_organization_payment_join(
+    rows: &[OrganizationPaymentReceipt],
+    money: &[MoneyTransferReceipt],
+) -> Result<()> {
+    for row in rows {
+        let transfer = usize::try_from(row.transfer_ordinal)
+            .ok()
+            .and_then(|index| money.get(index))
+            .ok_or(MaterialWorldError::Wire)?;
+        let taken = row
+            .order
+            .amount
+            .micro_units()
+            .checked_neg()
+            .ok_or(MaterialWorldError::Arithmetic)?;
+        if transfer.purpose != MoneyTransferPurpose::Cash(CashTransferPurpose::OrganizationPayment)
+            || transfer.debit.location
+                != MoneyLocation::Cash(AccountId::Organization(row.order.organization))
+            || transfer.credit.location != MoneyLocation::Cash(row.order.payee)
+            || transfer.debit.delta.micro_units() != taken
+            || transfer.credit.delta != row.order.amount
+        {
+            return Err(MaterialWorldError::Wire);
+        }
+    }
+    Ok(())
 }

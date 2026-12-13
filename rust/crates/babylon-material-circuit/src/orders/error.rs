@@ -1,8 +1,8 @@
 //! Why orders are refused. A typed enum of its own: `MaterialCircuitError`'s code table is not touched.
 
 use crate::{
-    FinalDemandPrincipalId, MaterialCircuitError, OrganizationAccountId, SiteId, StaffingMemberId,
-    StaffingPoolId, UnitId,
+    AccountId, FinalDemandPrincipalId, MaterialCircuitError, OrganizationAccountId, SiteId,
+    StaffingMemberId, StaffingPoolId, UnitId,
 };
 use babylon_kernel::currency::Currency;
 use std::fmt::{Display, Formatter, Result as FmtResult};
@@ -24,6 +24,8 @@ pub enum OrderKind {
     FundPayment,
     /// `WageShareOrder`.
     WageShare,
+    /// `OrganizationPaymentOrder`.
+    OrganizationPayment,
 }
 
 /// Why the orders of a period are refused. Nothing is changed when one is.
@@ -97,6 +99,9 @@ pub enum PeriodOrderError {
     UnknownHousehold(FinalDemandPrincipalId),
     /// A payment that is not positive.
     PaymentNotPositive,
+    /// An organization's payment to an account that is a household's or an organization's, or that the book
+    /// does not hold.
+    PayeeNotPayable(AccountId),
     /// An organization ordered to pay more than it holds.
     FundShort {
         /// The organization.
@@ -221,6 +226,9 @@ impl Display for PeriodOrderError {
             }
             Self::UnknownHousehold(household) => write!(f, "no household {household:?}"),
             Self::PaymentNotPositive => write!(f, "a payment ordered is not positive"),
+            Self::PayeeNotPayable(payee) => {
+                write!(f, "an organization may not be ordered to pay {payee:?}")
+            }
             Self::FundShort {
                 organization,
                 cash,

@@ -3,7 +3,9 @@
 //! `collection` posts a collected gift.
 
 use super::model::PeriodOrders;
-use super::receipts::{FundPaymentReceipt, OrderReceipt, RateReceipt, WageShareReceipt};
+use super::receipts::{
+    FundPaymentReceipt, OrderReceipt, OrganizationPaymentReceipt, RateReceipt, WageShareReceipt,
+};
 use crate::financial;
 use crate::valuation::CostClose;
 use crate::{
@@ -66,11 +68,65 @@ pub(crate) fn set_rates(
     Ok(receipts)
 }
 
+/// Each payment of an organization to an account that is not a household's (PER-385), in key order, from the
+/// organization's account to the payee's, as an organization payment, before any payment from a fund. The cost
+/// book posts it as a gift, as it posts a payment from a fund.
+///
+/// # Errors
+/// The monetary book's refusal, `RowLimit` or `MonetaryInvariant` when the state holds no money.
+fn pay_organizations(
+    state: &mut MaterialCircuitState,
+    costs: &mut CostClose,
+    orders: &PeriodOrders,
+    money_transfers: &mut Vec<MoneyTransferReceipt>,
+) -> Result<Vec<OrderReceipt>> {
+    let period = state.period;
+    let mut receipts = Vec::with_capacity(orders.organization_payments.len());
+    for order in &orders.organization_payments {
+        let CircuitAccounting::Monetary(economy) = &mut state.accounting else {
+            return Err(MaterialCircuitError::MonetaryInvariant);
+        };
+        let transfer_ordinal = next_ordinal(money_transfers)?;
+        let sender = AccountId::Organization(order.organization);
+        money_transfers.push(economy.book.transfer_cash(
+            sender,
+            order.payee,
+            order.amount,
+            CashTransferPurpose::OrganizationPayment,
+        )?);
+        costs.cash_gift(sender, order.payee, order.amount)?;
+        receipts.push(OrderReceipt::OrganizationPayment(
+            OrganizationPaymentReceipt {
+                period,
+                order: *order,
+                transfer_ordinal,
+            },
+        ));
+    }
+    Ok(receipts)
+}
+
+/// The payments of the opening: an organization's own payments (bail, purchases) first, then strike pay, which has
+/// what is left.
+///
+/// # Errors
+/// As `pay_organizations` and `pay_funds`.
+pub(crate) fn pay_at_opening(
+    state: &mut MaterialCircuitState,
+    costs: &mut CostClose,
+    orders: &PeriodOrders,
+    money_transfers: &mut Vec<MoneyTransferReceipt>,
+) -> Result<Vec<OrderReceipt>> {
+    let mut receipts = pay_organizations(state, costs, orders, money_transfers)?;
+    receipts.extend(pay_funds(state, costs, orders, money_transfers)?);
+    Ok(receipts)
+}
+
 /// PF3: each payment from a fund, in key order, from the organization's account to the household's, as mutual aid.
 ///
 /// # Errors
 /// The monetary book's refusal, `RowLimit` or `MonetaryInvariant` when the state holds no money.
-pub(crate) fn pay_funds(
+fn pay_funds(
     state: &mut MaterialCircuitState,
     costs: &mut CostClose,
     orders: &PeriodOrders,

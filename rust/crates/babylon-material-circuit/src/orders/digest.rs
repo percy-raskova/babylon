@@ -73,5 +73,17 @@ pub fn period_orders_digest(orders: &PeriodOrders) -> Result<[u8; 32], PeriodOrd
         bytes.extend_from_slice(&row.organization.as_bytes());
         bytes.extend_from_slice(&row.share_bps.to_be_bytes());
     }
+    // Written only where an organization pays an account that is not a household's, so the digest of orders
+    // without such payments is the one before they existed.
+    if !orders.organization_payments.is_empty() {
+        length(&mut bytes, orders.organization_payments.len())?;
+        for row in &orders.organization_payments {
+            let (kind, id) = row.payee.wire_parts();
+            bytes.extend_from_slice(&row.organization.as_bytes());
+            bytes.push(kind);
+            bytes.extend_from_slice(&id);
+            bytes.extend_from_slice(&row.amount.micro_units().to_be_bytes());
+        }
+    }
     Ok(content_digest::sha256_of(&bytes))
 }

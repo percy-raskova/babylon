@@ -229,6 +229,9 @@ pub enum CashTransferPurpose {
     TradeCredit,
     /// A buyer pays a maker on a bill (PER-393).
     TradeCreditPayment,
+    /// An organization pays an account that is not a household's, by order: bail to the county, a purchase
+    /// from a business (PER-385). What the payment is for lives in the event that cites its receipt.
+    OrganizationPayment,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -48,6 +48,9 @@ fn purpose(purpose: MoneyTransferPurpose) -> &'static str {
         MoneyTransferPurpose::Cash(CashTransferPurpose::MutualAid) => "mutual aid",
         MoneyTransferPurpose::Cash(CashTransferPurpose::TradeCredit) => "trade credit",
         MoneyTransferPurpose::Cash(CashTransferPurpose::TradeCreditPayment) => "bills paid",
+        MoneyTransferPurpose::Cash(CashTransferPurpose::OrganizationPayment) => {
+            "organization payments"
+        }
     }
 }
 

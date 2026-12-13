@@ -50,6 +50,7 @@ pub enum MoneyPurpose {
     MutualAid,
     TradeCredit,
     TradeCreditPayment,
+    OrganizationPayment,
 }
 impl MoneyPurpose {
     #[must_use]
@@ -70,6 +71,7 @@ impl MoneyPurpose {
             Self::MutualAid => "mutual_aid",
             Self::TradeCredit => "trade_credit",
             Self::TradeCreditPayment => "trade_credit_payment",
+            Self::OrganizationPayment => "organization_payment",
         }
     }
     pub(super) fn parse(value: &str) -> Result<Self, JournalError> {
@@ -89,6 +91,7 @@ impl MoneyPurpose {
             "mutual_aid" => Ok(Self::MutualAid),
             "trade_credit" => Ok(Self::TradeCredit),
             "trade_credit_payment" => Ok(Self::TradeCreditPayment),
+            "organization_payment" => Ok(Self::OrganizationPayment),
             _ => Err(JournalError::Projection),
         }
     }
@@ -281,6 +284,7 @@ fn purpose(value: MoneyTransferPurpose) -> (MoneyPurpose, Option<MoneyReference>
                 CashTransferPurpose::MutualAid => P::MutualAid,
                 CashTransferPurpose::TradeCredit => P::TradeCredit,
                 CashTransferPurpose::TradeCreditPayment => P::TradeCreditPayment,
+                CashTransferPurpose::OrganizationPayment => P::OrganizationPayment,
             },
             None,
         ),

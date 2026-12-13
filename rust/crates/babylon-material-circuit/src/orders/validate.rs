@@ -25,7 +25,8 @@ pub(crate) fn canonical(orders: &PeriodOrders) -> Result<(), PeriodOrderError> {
         && increasing(&orders.floors, |r| r.pool_id)
         && increasing(&orders.moves, |r| (r.host_pool, r.to_member, r.from_member))
         && increasing(&orders.fund_payments, |r| (r.organization, r.household))
-        && increasing(&orders.wage_shares, |r| (r.payer, r.organization));
+        && increasing(&orders.wage_shares, |r| (r.payer, r.organization))
+        && increasing(&orders.organization_payments, |r| (r.organization, r.payee));
     if held {
         Ok(())
     } else {
@@ -120,7 +121,6 @@ pub(crate) fn validate(
             .iter()
             .any(|principal| principal.id == household)
     };
-    let mut ordered: BTreeMap<_, i128> = BTreeMap::new();
     for payment in &orders.fund_payments {
         if economy
             .book
@@ -136,25 +136,8 @@ pub(crate) fn validate(
             return Err(PeriodOrderError::PaymentNotPositive);
         }
     }
-    for payment in &orders.fund_payments {
-        let sum = ordered.entry(payment.organization).or_insert(0);
-        *sum = sum
-            .checked_add(payment.amount.micro_units())
-            .ok_or(PeriodOrderError::Arithmetic)?;
-    }
-    for (organization, sum) in ordered {
-        let cash = economy
-            .book
-            .cash(AccountId::Organization(organization))
-            .map_err(|_| PeriodOrderError::UnknownOrganization(organization))?;
-        if sum > cash.micro_units() {
-            return Err(PeriodOrderError::FundShort {
-                organization,
-                cash,
-                ordered: Currency::from_micro_units(sum),
-            });
-        }
-    }
+    validate_organization_payments(economy, orders)?;
+    check_funds(economy, orders)?;
     for share in &orders.wage_shares {
         if !household_known(share.payer) {
             return Err(PeriodOrderError::UnknownHousehold(share.payer));
@@ -170,6 +153,77 @@ pub(crate) fn validate(
             return Err(PeriodOrderError::WageShareOutOfRange {
                 payer: share.payer,
                 share_bps: share.share_bps,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Each organization's payment: from an organization the book holds, a positive amount, to a workplace's, a
+/// company's or a public account the book holds; never to a household's or an organization's, which have their own
+/// orders (payments from a fund, shares of wages).
+///
+/// # Errors
+/// `UnknownOrganization`, `PayeeNotPayable` or `PaymentNotPositive`.
+fn validate_organization_payments(
+    economy: &MonetaryCircuit,
+    orders: &PeriodOrders,
+) -> Result<(), PeriodOrderError> {
+    for payment in &orders.organization_payments {
+        if economy
+            .book
+            .cash(AccountId::Organization(payment.organization))
+            .is_err()
+        {
+            return Err(PeriodOrderError::UnknownOrganization(payment.organization));
+        }
+        let payable = matches!(
+            payment.payee,
+            AccountId::Site(_) | AccountId::Company(_) | AccountId::Public(_)
+        ) && economy.book.cash(payment.payee).is_ok();
+        if !payable {
+            return Err(PeriodOrderError::PayeeNotPayable(payment.payee));
+        }
+        if payment.amount.micro_units() <= 0 {
+            return Err(PeriodOrderError::PaymentNotPositive);
+        }
+    }
+    Ok(())
+}
+
+/// What each organization is ordered to pay at the opening, its own payments and its payments from a fund together,
+/// is no more than its cash.
+///
+/// # Errors
+/// `Arithmetic` on overflow; `UnknownOrganization`; `FundShort`.
+fn check_funds(economy: &MonetaryCircuit, orders: &PeriodOrders) -> Result<(), PeriodOrderError> {
+    let mut ordered: BTreeMap<_, i128> = BTreeMap::new();
+    let payments = orders
+        .organization_payments
+        .iter()
+        .map(|payment| (payment.organization, payment.amount))
+        .chain(
+            orders
+                .fund_payments
+                .iter()
+                .map(|payment| (payment.organization, payment.amount)),
+        );
+    for (organization, amount) in payments {
+        let sum = ordered.entry(organization).or_insert(0);
+        *sum = sum
+            .checked_add(amount.micro_units())
+            .ok_or(PeriodOrderError::Arithmetic)?;
+    }
+    for (organization, sum) in ordered {
+        let cash = economy
+            .book
+            .cash(AccountId::Organization(organization))
+            .map_err(|_| PeriodOrderError::UnknownOrganization(organization))?;
+        if sum > cash.micro_units() {
+            return Err(PeriodOrderError::FundShort {
+                organization,
+                cash,
+                ordered: Currency::from_micro_units(sum),
             });
         }
     }

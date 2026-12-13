@@ -13,8 +13,9 @@ use super::weighings::{self, GoesWithout, HouseholdWeighing, PayFightError, Stop
 use crate::{
     AccountId, CircuitAccounting, CompanyId, FinalDemandPrincipalId, FundPaymentOrder,
     FundPaymentReceipt, IncomeReceipt, LaborCompensation, MaterialCircuitState,
-    MemberLaborUseReceipt, MonetaryCircuit, OrganizationAccountId, PeriodOrders, RateOrder, SiteId,
-    StaffingMemberId, UnitId, WageShareOrder, WithheldOrder, WithheldReceipt,
+    MemberLaborUseReceipt, MonetaryCircuit, OrganizationAccountId, OrganizationPaymentOrder,
+    PeriodOrders, RateOrder, SiteId, StaffingMemberId, UnitId, WageShareOrder, WithheldOrder,
+    WithheldReceipt,
 };
 use babylon_kernel::currency::Currency;
 use std::collections::{BTreeMap, BTreeSet};
@@ -297,6 +298,26 @@ pub fn weigh(
     funds: &[StrikeFund],
     dues: &[MemberDues],
 ) -> Result<Weighed, PayFightError> {
+    weigh_with_payments(book, switch, closed, calls, funds, dues, &[])
+}
+
+/// As [`weigh`], with `payments` an organization decided this period to make to accounts that are not a
+/// household's (PER-385: bail to the county), in increasing order of organization and payee. They are written among
+/// the next period's orders, the close makes them before any payment from a fund, and each fund's strike pay has
+/// only what its organization holds after them.
+///
+/// # Errors
+/// As [`weigh`]; `Funds` for payments out of order, not positive, from an organization with no account, or
+/// summing past what the organization holds.
+pub fn weigh_with_payments(
+    book: &PayFightBook,
+    switch: PayFightWeighings,
+    closed: &PayFightReading<'_>,
+    calls: &[StrikeCall],
+    funds: &[StrikeFund],
+    dues: &[MemberDues],
+    payments: &[OrganizationPaymentOrder],
+) -> Result<Weighed, PayFightError> {
     let mut book = book.clone();
     if switch == PayFightWeighings::Off {
         return Ok(Weighed {
@@ -319,7 +340,8 @@ pub fn weigh(
     let CircuitAccounting::Monetary(economy) = &closed.state.accounting else {
         return Err(PayFightError::NotMonetary);
     };
-    let fund_money = fund_money(economy, calls, funds)?;
+    let mut fund_money = fund_money(economy, calls, funds)?;
+    spend_payments(economy, payments, &mut fund_money)?;
     let wage_shares = wage_shares(closed.state, economy, dues)?;
     let rates: BTreeMap<StaffingMemberId, (UnitId, Currency)> = closed
         .member_labor_use
@@ -344,12 +366,16 @@ pub fn weigh(
         rows.retain(|row| in_year(row.period, next));
     }
     book.households.retain(|_, rows| !rows.is_empty());
-    let ordered = !rate_orders.is_empty() || !withheld.is_empty() || !wage_shares.is_empty();
+    let ordered = !rate_orders.is_empty()
+        || !withheld.is_empty()
+        || !wage_shares.is_empty()
+        || !payments.is_empty();
     let orders = ordered.then(|| PeriodOrders {
         rates: rate_orders,
         withheld,
         fund_payments,
         wage_shares,
+        organization_payments: payments.to_vec(),
         ..PeriodOrders::none(next)
     });
     Ok(Weighed {
@@ -405,6 +431,46 @@ fn wage_shares(
         .collect();
     orders.sort_by_key(|order| (order.payer, order.organization));
     Ok(orders)
+}
+
+/// Take each organization's own payments of the next period out of what its fund has for strike pay: they are made
+/// first.
+///
+/// # Errors
+/// `Funds` for payments out of order of organization and payee, not positive, from an organization with no account
+/// in the book, or summing past its cash.
+fn spend_payments(
+    economy: &MonetaryCircuit,
+    payments: &[OrganizationPaymentOrder],
+    fund_money: &mut BTreeMap<OrganizationAccountId, Currency>,
+) -> Result<(), PayFightError> {
+    let ordered = payments
+        .windows(2)
+        .all(|pair| (pair[0].organization, pair[0].payee) < (pair[1].organization, pair[1].payee));
+    if !ordered || payments.iter().any(|row| row.amount.micro_units() <= 0) {
+        return Err(PayFightError::Funds);
+    }
+    let mut spent: BTreeMap<OrganizationAccountId, Currency> = BTreeMap::new();
+    for row in payments {
+        let sum = spent
+            .entry(row.organization)
+            .or_insert(Currency::from_micro_units(0));
+        *sum = add(*sum, row.amount)?;
+    }
+    for (organization, sum) in spent {
+        let cash = economy
+            .book
+            .cash(AccountId::Organization(organization))
+            .map_err(|_| PayFightError::Funds)?;
+        let left = cash.checked_sub(sum).map_err(overflow)?;
+        if left.micro_units() < 0 {
+            return Err(PayFightError::Funds);
+        }
+        if let Some(money) = fund_money.get_mut(&organization) {
+            *money = left;
+        }
+    }
+    Ok(())
 }
 
 /// The money each fund's organization holds as the next period opens, which is all its strike pay of that period

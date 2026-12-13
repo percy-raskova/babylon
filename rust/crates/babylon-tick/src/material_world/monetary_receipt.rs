@@ -66,6 +66,7 @@ fn cash_purpose_tag(purpose: CashTransferPurpose) -> u8 {
         CashTransferPurpose::MutualAid => 7,
         CashTransferPurpose::TradeCredit => 8,
         CashTransferPurpose::TradeCreditPayment => 9,
+        CashTransferPurpose::OrganizationPayment => 10,
     }
 }
 
@@ -80,6 +81,7 @@ fn cash_purpose(tag: u8) -> Result<CashTransferPurpose, MaterialWorldError> {
         7 => Ok(CashTransferPurpose::MutualAid),
         8 => Ok(CashTransferPurpose::TradeCredit),
         9 => Ok(CashTransferPurpose::TradeCreditPayment),
+        10 => Ok(CashTransferPurpose::OrganizationPayment),
         _ => Err(MaterialWorldError::Wire),
     }
 }

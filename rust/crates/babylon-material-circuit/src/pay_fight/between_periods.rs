@@ -178,6 +178,10 @@ pub(super) struct ShareLedger {
 pub struct PayFightBook {
     pub(super) sites: BTreeMap<SiteId, SiteLedger>,
     pub(super) asks: BTreeMap<(SiteId, UnitId), Ask>,
+    /// The hours each workplace and unit's waged people worked in the last period in which no hours were
+    /// withheld at the workplace (PF7): what a call put there fixes its ask on. A workplace and unit where they
+    /// worked none has no row.
+    pub(super) worked: BTreeMap<(SiteId, UnitId), u64>,
     pub(super) households: BTreeMap<(FinalDemandPrincipalId, SiteId, UnitId), Vec<Dated>>,
     pub(super) shares: BTreeMap<(FinalDemandPrincipalId, SiteId, UnitId), ShareLedger>,
 }
@@ -187,6 +191,14 @@ impl PayFightBook {
     #[must_use]
     pub const fn asks(&self) -> &BTreeMap<(SiteId, UnitId), Ask> {
         &self.asks
+    }
+
+    /// The hours a call put at `site` and `unit` fixes its ask on (PF7, "the hours the workplace worked in the
+    /// period before the stoppage"): those its waged people worked in the last period in which no hours were
+    /// withheld at the workplace, as of the last close; nothing where they worked none.
+    #[must_use]
+    pub fn hours_before(&self, site: SiteId, unit: UnitId) -> u64 {
+        self.worked.get(&(site, unit)).copied().unwrap_or(0)
     }
 
     /// What stoppages at `site` have cost its employer within the year counted to `period`: the workplace's own
@@ -214,6 +226,11 @@ impl PayFightBook {
                 .map(|ledger| BTreeMap::from([(site, ledger.clone())]))
                 .unwrap_or_default(),
             asks: BTreeMap::new(),
+            worked: self
+                .worked
+                .get(&(site, unit))
+                .map(|hours| BTreeMap::from([((site, unit), *hours)]))
+                .unwrap_or_default(),
             households: self
                 .households
                 .iter()
@@ -420,6 +437,7 @@ pub fn weigh(
         .collect();
     count_households(&mut book, closed, &rates)?;
     let struck = count_sites(&mut book, closed)?;
+    count_worked(&mut book, closed, &struck)?;
     let (rate_orders, gave_way) = give_way(&mut book, closed.period, &companies(economy), &struck)?;
     let won: BTreeSet<(SiteId, UnitId)> = gave_way
         .iter()
@@ -799,6 +817,32 @@ fn count_sites(
     Ok(struck)
 }
 
+/// PF7's base of what is asked: at each workplace with no hours withheld in the closed period, the hours its waged
+/// people worked there in it, unit by unit, replace the ones kept; a workplace with hours withheld keeps the hours
+/// of its last unstruck period, so a call put after a stoppage asks on the hours worked before it.
+///
+/// # Errors
+/// `Arithmetic` where a workplace's hours pass `u64`.
+fn count_worked(
+    book: &mut PayFightBook,
+    closed: &PayFightReading<'_>,
+    struck: &BTreeSet<SiteId>,
+) -> Result<(), PayFightError> {
+    let mut worked: BTreeMap<(SiteId, UnitId), u64> = BTreeMap::new();
+    for row in closed.member_labor_use.iter().filter(|row| {
+        !struck.contains(&row.site_id) && matches!(row.compensation, LaborCompensation::Wage(_))
+    }) {
+        let hours = worked.entry((row.site_id, row.unit_id)).or_insert(0);
+        *hours = hours
+            .checked_add(row.attended_hours)
+            .ok_or(PayFightError::Arithmetic)?;
+    }
+    book.worked.retain(|(site, _), _| struck.contains(site));
+    book.worked
+        .extend(worked.into_iter().filter(|(_, hours)| *hours > 0));
+    Ok(())
+}
+
 /// PF7's answer: at each workplace struck in the closed period where a call stands, its employer gives way when
 /// what stoppages there cost it within the year, the workplace's own lost profit, is more than a year of what is
 /// asked, the rise on the hours the workplace worked in the period before the stoppage. Giving way is the rate
@@ -853,8 +897,9 @@ fn give_way(
 }
 
 /// The calls for the next period: a call withdrawn closes its ask; a new call fixes what is asked, its steps on the
-/// rate standing and the hours the workplace worked in the closed period. A call at a workplace whose employer
-/// gave way at this close is not put again.
+/// rate standing and the hours the workplace worked in the period before the stoppage (PF7): its last period with
+/// no hours withheld there, the closed period where none were. A call at a workplace whose employer gave way at
+/// this close is not put again.
 fn put_calls(
     book: &mut PayFightBook,
     closed: &PayFightReading<'_>,
@@ -895,16 +940,7 @@ fn put_calls(
             .checked_mul(i128::from(call.asked_steps))
             .map(Currency::from_micro_units)
             .ok_or(PayFightError::Arithmetic)?;
-        let mut hours_before: u64 = 0;
-        for row in closed.member_labor_use {
-            if (row.site_id, row.unit_id) == key
-                && matches!(row.compensation, LaborCompensation::Wage(_))
-            {
-                hours_before = hours_before
-                    .checked_add(row.attended_hours)
-                    .ok_or(PayFightError::Arithmetic)?;
-            }
-        }
+        let hours_before = book.hours_before(call.site_id, call.unit_id);
         book.asks.insert(
             key,
             Ask {

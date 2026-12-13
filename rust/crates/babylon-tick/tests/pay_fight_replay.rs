@@ -129,11 +129,9 @@ fn the_forecast_of_a_call_is_read_from_the_close_and_changes_nothing() {
     let mut receipts = material_world::decode_material_receipts(prepared.receipt_bytes())
         .expect("the period's receipts read back");
     let digest = register.digest();
-    let forecast = material_world::strike_forecasts(
-        register,
-        &StrikeForecastReceipts::of(&receipts).expect("the hours fit"),
-    )
-    .expect("the forecast");
+    let forecast =
+        material_world::strike_forecasts(register, &StrikeForecastReceipts::of(&receipts))
+            .expect("the forecast");
     assert_eq!(
         register.digest(),
         digest,
@@ -176,10 +174,7 @@ fn the_forecast_of_a_call_is_read_from_the_close_and_changes_nothing() {
     }
     receipts.resolve_tick += 1;
     assert_eq!(
-        material_world::strike_forecasts(
-            register,
-            &StrikeForecastReceipts::of(&receipts).expect("the hours fit"),
-        ),
+        material_world::strike_forecasts(register, &StrikeForecastReceipts::of(&receipts),),
         Ok(Vec::new()),
         "receipts of another period read nothing"
     );

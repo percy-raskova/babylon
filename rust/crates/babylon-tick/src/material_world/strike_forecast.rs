@@ -2,16 +2,12 @@
 //!
 //! The forecast is a reading. It writes nothing the register keeps, and the weighings never read
 //! it. It runs the weighings' own code (`babylon_material_circuit::forecast_strike`) on the
-//! register as the period opens and on two things only the period that closed shows: the hours
-//! each workplace's waged people worked, on which a call put now fixes its ask, and each household
-//! group's workers as the next period opens, from which a member share's hours are read. The
-//! register keeps neither, so the forecast is read from the register and the receipts of the
-//! period it closed, and from nothing else.
-use std::collections::BTreeMap;
-
-use babylon_material_circuit::{
-    AskForecast, ForecastReading, LaborCompensation, SiteForecast, SiteId, UnitId,
-};
+//! register as the period opens, whose pay fight book holds the hours a call put now fixes its ask
+//! on (the last unstruck period's, PF7), and on one thing only the period that closed shows: each
+//! household group's workers as the next period opens, from which a member share's hours are read.
+//! The register does not keep those, so the forecast is read from the register and the receipts of
+//! the period it closed, and from nothing else.
+use babylon_material_circuit::{AskForecast, ForecastReading, SiteForecast, SiteId, UnitId};
 use babylon_practice_contract::{
     OrganizerStrikeAskForecast, OrganizerStrikeForecast, OrganizerStrikeTerms,
     ORGANIZER_MAX_ASKED_STEPS,
@@ -25,38 +21,22 @@ use super::{MaterialTickReceipts, MaterialWorldError, MaterialWorldRegister};
 pub struct StrikeForecastReceipts {
     /// The period closed.
     period: u64,
-    /// The hours the waged people of each workplace and unit worked in it.
-    hours_worked: BTreeMap<(SiteId, UnitId), u64>,
     /// Each household group's workers at each workplace as the next period opens.
     workers: Vec<GroupWorkers>,
 }
 
 impl StrikeForecastReceipts {
     /// What a forecast reads of the period `receipts` closed.
-    ///
-    /// # Errors
-    /// `Arithmetic` where a workplace's hours pass `u64`.
-    pub fn of(receipts: &MaterialTickReceipts) -> Result<Self, MaterialWorldError> {
-        let mut hours_worked: BTreeMap<(SiteId, UnitId), u64> = BTreeMap::new();
-        for row in receipts
-            .member_labor_use
-            .iter()
-            .filter(|row| matches!(row.compensation, LaborCompensation::Wage(_)))
-        {
-            let hours = hours_worked.entry((row.site_id, row.unit_id)).or_insert(0);
-            *hours = hours
-                .checked_add(row.attended_hours)
-                .ok_or(MaterialWorldError::Arithmetic)?;
-        }
-        Ok(Self {
+    #[must_use]
+    pub fn of(receipts: &MaterialTickReceipts) -> Self {
+        Self {
             period: receipts.resolve_tick,
-            hours_worked,
             workers: receipts
                 .staffing_members
                 .iter()
                 .map(GroupWorkers::of)
                 .collect(),
-        })
+        }
     }
 
     /// The period closed.
@@ -103,11 +83,6 @@ pub fn strike_forecasts(
                 state: register.state(),
                 site_id,
                 unit_id,
-                hours_worked: receipts
-                    .hours_worked
-                    .get(&(site_id, unit_id))
-                    .copied()
-                    .unwrap_or(0),
                 fund: fund.as_ref(),
                 shares: &shares,
             },

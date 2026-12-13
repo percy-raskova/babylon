@@ -378,6 +378,8 @@ fn a_won_call_leaves_the_organization_the_rise_it_won() {
     bytes.extend_from_slice(&26_i128.to_be_bytes());
     bytes.extend_from_slice(&640_u64.to_be_bytes());
     bytes.extend_from_slice(&4_u64.to_be_bytes());
+    // No workplace's hours kept, and no household's count.
+    bytes.extend_from_slice(&0_u64.to_be_bytes());
     bytes.extend_from_slice(&0_u64.to_be_bytes());
     let book = PayFightBook::from_canonical_bytes(&bytes).expect("a book with one ask");
     let won = GaveWay {

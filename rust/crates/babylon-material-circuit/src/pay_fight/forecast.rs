@@ -8,8 +8,8 @@
 //! rule. It holds the world to five premises:
 //!
 //! 1. The economy is held as the period opens: each group's cash, its hours on the rolls and its rate.
-//! 2. The employer's ask is on the hours the workplace's waged people worked in the period that closed, as PF7
-//!    fixes it when the call is first put.
+//! 2. The employer's ask is on the hours the workplace's waged people worked in its last period with no hours
+//!    withheld there, as PF7 fixes it when the call is first put.
 //! 3. A period with every waged hour there withheld makes the workplace no profit; a period with only some
 //!    withheld counts nothing.
 //! 4. The fund holds its cash as the period opens and takes nothing more.
@@ -42,8 +42,6 @@ pub struct ForecastReading<'a> {
     pub site_id: SiteId,
     /// Its unit of hours.
     pub unit_id: UnitId,
-    /// The hours its waged people worked in the period that closed: what a call put now fixes its ask on.
-    pub hours_worked: u64,
     /// The fund that would pay strike pay behind the call, if the organization has one.
     pub fund: Option<&'a StrikeFund>,
     /// The organization's member shares (ADR348 R6); those at the workplace decide apart.
@@ -55,7 +53,7 @@ pub struct ForecastReading<'a> {
 pub struct AskForecast {
     /// The steps of pay asked.
     pub asked_steps: u16,
-    /// A year of what is asked on the hours the workplace worked.
+    /// A year of what is asked on the hours the workplace worked in its last period with no hours withheld there.
     pub year_of_ask: Currency,
     /// The periods of full stoppage after which the employer gives way; none where a year of them would not.
     pub periods_needed: Option<u64>,
@@ -176,6 +174,7 @@ pub fn forecast(
         lost_profit: weighings::struck_period_cost(unstruck, Currency::from_micro_units(0))?,
     };
     let step = weighings::national_pay_step(rate)?;
+    let hours_before = reading.book.hours_before(reading.site_id, reading.unit_id);
     let mut forecasts = Vec::new();
     for asked_steps in asks {
         let rise = step
@@ -186,14 +185,14 @@ pub fn forecast(
         let ask = Ask {
             rate_before: rate,
             asked_rate: between_periods::add(rate, rise)?,
-            hours_before: reading.hours_worked,
+            hours_before,
             since: reading
                 .state
                 .period
                 .checked_add(1)
                 .ok_or(PayFightError::Arithmetic)?,
         };
-        let year_of_ask = weighings::year_of_ask(rise, reading.hours_worked)?;
+        let year_of_ask = weighings::year_of_ask(rise, hours_before)?;
         let without = held.run(ask, year_of_ask, Funding::Unpaid)?;
         let with = held.run(ask, year_of_ask, Funding::FromTheFund)?;
         forecasts.push(AskForecast {

@@ -183,9 +183,21 @@ impl Held {
         rows
     }
 
-    /// The hours the workplace's waged people worked in the first close: what a call fixes its ask on.
-    fn hours_worked(&self) -> u64 {
-        self.labor
+    /// Each member's hours and pay of a held close in which `withheld` hours were out: as in the first close, its
+    /// hours attended less those withheld.
+    fn labor_of(&self, withheld: &[WithheldReceipt]) -> Vec<MemberLaborUseReceipt> {
+        let mut labor = self.labor.clone();
+        for row in &mut labor {
+            if let Some(out) = withheld.iter().find(|out| out.member_id == row.member_id) {
+                row.attended_hours = row.attended_hours.saturating_sub(out.withheld_hours);
+            }
+        }
+        labor
+    }
+
+    /// The hours the workplace's waged people worked in a held close with `withheld` hours out.
+    fn hours_worked(&self, withheld: &[WithheldReceipt]) -> u64 {
+        self.labor_of(withheld)
             .iter()
             .filter(|row| {
                 row.site_id == self.workplace.site_id()
@@ -243,6 +255,7 @@ fn weigh_close(
         .collect();
     let state = held.state(period + 1, cash);
     let income = [held.income(period, profit)];
+    let labor = held.labor_of(&withheld);
     let funds: Vec<StrikeFund> = if funding == Funding::FromTheFund && !calls.is_empty() {
         vec![held.fund.clone()]
     } else {
@@ -255,7 +268,7 @@ fn weigh_close(
             period,
             state: &state,
             income: &income,
-            member_labor_use: &held.labor,
+            member_labor_use: &labor,
             withheld: &withheld,
             fund_payments: &fund_payments,
         },
@@ -295,7 +308,6 @@ fn forecast(held: &Held, book: &PayFightBook, cash: Currency) -> SiteForecast {
             state: &state,
             site_id: held.workplace.site_id(),
             unit_id: ids::hours_unit(),
-            hours_worked: held.hours_worked(),
             fund: Some(&held.fund),
             shares: &[],
         },
@@ -504,7 +516,6 @@ fn reading_the_forecast_changes_nothing_the_weighings_read() {
                 state: &state,
                 site_id: engine::SiteId::from_bytes([0xee; 32]),
                 unit_id: ids::hours_unit(),
-                hours_worked: 1,
                 fund: None,
                 shares: &[],
             },
@@ -512,4 +523,66 @@ fn reading_the_forecast_changes_nothing_the_weighings_read() {
         ),
         Ok(None)
     );
+}
+
+#[test]
+fn after_a_part_stoppage_the_forecast_asks_on_the_hours_worked_before_it() {
+    // The history's last close has half the shop's hours withheld by an order nobody called. A call put now asks
+    // on the hours of the period before that stoppage (PF7), so its year is the same as after an unstruck close,
+    // not a year of the struck period's few hours.
+    let held = Held::new(SHOP_A, 0, support::dollars(500), savings());
+    let cash = Currency::from_micro_units(0);
+    let mut book = PayFightBook::default();
+    for period in 2..5 {
+        book = weigh_close(
+            &held,
+            &book,
+            period,
+            cash,
+            &PeriodOrders::none(period),
+            &[],
+            Funding::Unpaid,
+        )
+        .book;
+    }
+    let half = PeriodOrders {
+        withheld: vec![engine::WithheldOrder {
+            member_id: SHOP_A.member_id(),
+            share_bps: 5_000,
+        }],
+        ..PeriodOrders::none(5)
+    };
+    book = weigh_close(&held, &book, 5, cash, &half, &[], Funding::Unpaid).book;
+    let struck_hours = held.hours_worked(&held.withheld(5, &half));
+    let before = held.hours_worked(&[]);
+    assert!(struck_hours < before, "{struck_hours} against {before}");
+    assert_eq!(
+        book.hours_before(held.workplace.site_id(), ids::hours_unit()),
+        before,
+        "the book keeps the hours of the last unstruck period"
+    );
+    let state = held.state(CALLED, cash);
+    let forecast = engine::forecast_strike(
+        &ForecastReading {
+            book: &book,
+            state: &state,
+            site_id: held.workplace.site_id(),
+            unit_id: ids::hours_unit(),
+            fund: Some(&held.fund),
+            shares: &[],
+        },
+        1..=8,
+    )
+    .expect("the forecast")
+    .expect("the workplace pays a wage");
+    let step = engine::national_pay_step(forecast.rate).expect("a step");
+    for row in &forecast.asks {
+        let rise = Currency::from_micro_units(step.micro_units() * i128::from(row.asked_steps));
+        assert_eq!(
+            row.year_of_ask,
+            engine::year_of_ask(rise, before).expect("a year"),
+            "ask {}: a year of it on the hours worked before the stoppage",
+            row.asked_steps
+        );
+    }
 }

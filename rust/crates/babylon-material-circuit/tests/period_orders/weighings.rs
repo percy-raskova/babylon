@@ -10,7 +10,7 @@ use babylon_material_circuit::{
     MaterialCircuitState, MemberDues, MonetaryBook, MoneyLocation, OrderReceipt,
     OrganizationAccountId, OrganizationPaymentOrder, PayFightAsked, PayFightBook, PayFightError,
     PayFightReading, PayFightWeighings, PeriodOrders, Stoppage, StrikeCall, StrikeFund, UnitId,
-    WageShareOrder, Weighed, WithheldReceipt, MEMBER_DUES_BPS,
+    WageShareOrder, Weighed, WithheldOrder, WithheldReceipt, MEMBER_DUES_BPS,
 };
 use std::collections::BTreeSet;
 
@@ -1143,4 +1143,71 @@ fn the_book_reads_back_from_its_bytes_at_every_close_of_a_fight() {
             Err(PayFightError::Wire)
         );
     }
+}
+
+/// The hours `workplace`'s waged people worked in a closed period.
+fn hours_worked(closed: &Closed, workplace: Workplace) -> u64 {
+    closed
+        .transition
+        .member_labor_use
+        .iter()
+        .filter(|row| {
+            row.site_id == workplace.site_id()
+                && matches!(row.compensation, engine::LaborCompensation::Wage(_))
+        })
+        .map(|row| row.attended_hours)
+        .sum()
+}
+
+#[test]
+fn a_call_put_after_a_part_stoppage_asks_on_the_hours_worked_before_it() {
+    // PF7: what is asked is "the rise, on the hours the workplace worked in the period before the stoppage". The
+    // first period closes with nobody out. In the second, half the shop's hours are withheld, and a call is put
+    // at its close: its ask is on the first period's hours, not on the struck period's few.
+    let opening = support::opening(&support::fund_world());
+    let first = support::close(&opening, &PeriodOrders::none(opening.state.period))
+        .expect("the first close");
+    let weighed = weigh(
+        &PayFightBook::default(),
+        PayFightWeighings::On,
+        &first,
+        &[],
+        &[],
+    );
+    let before = hours_worked(&first, SHOP_A);
+    let second = support::next(&opening, &first);
+    let orders = PeriodOrders {
+        withheld: vec![WithheldOrder {
+            member_id: SHOP_A.member_id(),
+            share_bps: 5_000,
+        }],
+        ..PeriodOrders::none(second.state.period)
+    };
+    let struck = support::close(&second, &orders).expect("the close takes the order");
+    assert!(
+        withheld_of(&struck)
+            .iter()
+            .any(|row| row.site_id == SHOP_A.site_id() && row.withheld_hours > 0),
+        "half the shop's hours are out"
+    );
+    let few = hours_worked(&struck, SHOP_A);
+    assert!(
+        few < before,
+        "the struck period worked fewer hours: {few} against {before}"
+    );
+    let called = weigh(
+        &weighed.book,
+        PayFightWeighings::On,
+        &struck,
+        &[call(SHOP_A, 4)],
+        &[],
+    );
+    let ask = called.book.asks()[&(SHOP_A.site_id(), ids::hours_unit())];
+    assert_eq!(
+        ask.hours_before, before,
+        "the ask is on the hours of the last period with nothing withheld"
+    );
+    // The book keeps the bytes of the hours it asks on, and reads them back.
+    let bytes = called.book.canonical_bytes().expect("the book's bytes");
+    assert_eq!(PayFightBook::from_canonical_bytes(&bytes), Ok(called.book));
 }

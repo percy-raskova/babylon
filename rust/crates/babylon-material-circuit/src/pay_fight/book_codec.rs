@@ -7,10 +7,11 @@ use super::{Ask, PayFightBook, PayFightError};
 use crate::{FinalDemandPrincipalId, SiteId, UnitId};
 use babylon_kernel::currency::Currency;
 
-/// The domain that leads a book's bytes. Version 2 keeps PF7's count workplace by workplace: each workplace's
-/// own profit in its unstruck periods and what its struck periods cost. A book with member shares (ADR348) writes
-/// their counts after the households'; a book without them keeps the bytes it had before them.
-pub const PAY_FIGHT_BOOK_DOMAIN: &[u8] = b"babylon.pay-fight-book.v2\0";
+/// The domain that leads a book's bytes. Version 2 kept PF7's count workplace by workplace: each workplace's own
+/// profit in its unstruck periods and what its struck periods cost. Version 3 adds, after the asks, the hours each
+/// workplace and unit worked in its last unstruck period, which a call put there asks on (PF7). A book with member
+/// shares (ADR348) writes their counts after the households'; a book without them writes nothing for them.
+pub const PAY_FIGHT_BOOK_DOMAIN: &[u8] = b"babylon.pay-fight-book.v3\0";
 
 impl PayFightBook {
     /// The book's canonical bytes.
@@ -36,6 +37,12 @@ impl PayFightBook {
             put_amount(&mut out, ask.asked_rate);
             out.extend_from_slice(&ask.hours_before.to_be_bytes());
             out.extend_from_slice(&ask.since.to_be_bytes());
+        }
+        put_count(&mut out, self.worked.len())?;
+        for ((site, unit), hours) in &self.worked {
+            out.extend_from_slice(&site.as_bytes());
+            out.extend_from_slice(&unit.as_bytes());
+            out.extend_from_slice(&hours.to_be_bytes());
         }
         put_count(&mut out, self.households.len())?;
         for ((household, site, unit), rows) in &self.households {
@@ -90,6 +97,17 @@ impl PayFightBook {
                 since: reader.u64()?,
             };
             book.asks.insert(key, ask);
+        }
+        for _ in 0..reader.count(72)? {
+            let key = (
+                SiteId::from_bytes(reader.id()?),
+                UnitId::from_bytes(reader.id()?),
+            );
+            let hours = reader.u64()?;
+            if hours == 0 {
+                return Err(PayFightError::Wire);
+            }
+            book.worked.insert(key, hours);
         }
         for _ in 0..reader.count(104)? {
             let key = (

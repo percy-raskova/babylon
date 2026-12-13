@@ -96,7 +96,8 @@ ADR349_a_call_where_the_organization_has_members:
     1. The economy is held as the period opens: each group's cash, its hours
        on the rolls and its rate stay as they are.
     2. The employer's ask is on the hours its waged people worked in the
-       period that closed, as PF7 fixes it when the call is first put.
+       last period with no hours withheld there, as PF7 fixes it when the
+       call is first put (amended 2026-12-13, R8).
     3. A period with every waged hour there withheld makes the workplace no
        profit. A period with only some hours withheld counts nothing.
     4. The fund holds its cash as the period opens and takes nothing more.
@@ -115,9 +116,9 @@ ADR349_a_call_where_the_organization_has_members:
 
     R7. HOW IT REACHES THE ORGANIZER. The register holds the pay fight's
     book and the state as the period opens. A member slice's hours need its
-    group's workers and their hours a person, and the ask needs the hours
-    worked in the period that closed. Only the closed period's receipts hold
-    those. So the forecast follows the strike fund's closed figures
+    group's workers and their hours a person. Only the closed period's
+    receipts hold those. (The hours a call asks on are the book's, R8.) So
+    the forecast follows the strike fund's closed figures
     (PER-403): the runtime keeps those rows of the last period it committed
     or restored, the view carries the forecast, and an audit from the
     register alone carries it while an audit with the receipts recomputes
@@ -126,6 +127,31 @@ ADR349_a_call_where_the_organization_has_members:
     Designed numbers. None. The asks run from one step to the most a call
     may ask (ORGANIZER_MAX_ASKED_STEPS, existing). The horizon is
     YEAR_PERIODS (existing).
+
+    R8. AMENDMENT, 2026-12-13. THE ASK AFTER A STOPPAGE. PF7 (ADR323, the
+    pay fight design) reads: the employer gives way when stoppages "have
+    cost it, within the last year, more than a year of what is asked for
+    the workplace: the rise, on the hours the workplace worked in the period
+    before the stoppage". As first built, a call fixed its ask on the hours
+    worked in the period that closed when it was put, and the forecast read
+    the same hours. After a part stoppage those are the struck period's few
+    hours: in the 24-period play the forecast read "wins after 1 period" at
+    the food plant at every ask after a stoppage of 92% of its hours, where
+    at other times it lost at every ask. This was a slip against PF7's
+    text, not a question for the Director, and is mended to follow it.
+
+    The weighings' book keeps, for each workplace and unit, the hours its
+    waged people worked in its last period with no hours withheld there:
+    replaced at each close where none were withheld, kept unchanged at a
+    close where some were. That is the same rule by which PF7's cost of a
+    struck period reads the mean profit of the workplace's last thirteen
+    unstruck periods: a struck period is never the base. A call fixes its
+    ask on those hours, and the forecast reads the same hours from the book,
+    so the closed period's receipts are no longer read for them. Where no
+    hours were withheld in the closed period this is the closed period's
+    hours, as before. The book's bytes move to babylon.pay-fight-book.v3,
+    which writes these hours after the asks, one row a workplace and unit
+    where any were worked.
   lead_readings_for_the_director_to_check:
     - >-
       A part stoppage counts nothing in the forecast. PF7 counts any period
@@ -176,18 +202,6 @@ ADR349_a_call_where_the_organization_has_members:
       (which seller's price, how a need counted by household is shared by
       its persons, and the services needed). Should it be built next, as
       its own change?
-    - >-
-      The ask after a stoppage. PF7 puts a year of what is asked on "the
-      hours the workplace worked in the period before the stoppage". As
-      built, a call fixes its ask on the hours worked in the period that
-      closed when it is first put. A call put in the period after a part
-      stoppage, by a new call after a withdrawal, asks on the struck
-      period's few hours, while the employer's count of that stoppage stays
-      within the year. The forecast shows such a call winning at once: in
-      the 24-period play the food plant read "wins after 1 period" at every
-      ask after period 14's stoppage and at one to five steps after period
-      22's, where at other times it loses at every ask. Should a call's ask
-      be on the hours of the last period before the first struck period?
   implementation_status: |
     Built on branch claude/strike-site-choice (2026-12-13), not merged.
     R1 and R2: CallStrike and the standing call carry an optional
@@ -229,7 +243,10 @@ ADR349_a_call_where_the_organization_has_members:
     is put elsewhere. A new refusal names a workplace where no member works.
     The organizer view gains two lists, each written only when it has a row:
     the other workplaces where the organization may call, and the disclosed
-    forecast. The register's bytes do not change.
+    forecast. The register's bytes did not change as first built. R8 moves
+    the pay fight book to babylon.pay-fight-book.v3, so every register of a
+    world that weighs the pay fight changes its bytes, and the pins of the
+    shipped national campaign's adjusted session move with it.
   verification: |
     The forecast equals what PF5 and PF7 then do when its premises hold: a
     workplace where the call wins after the forecast's periods, and one where

@@ -90,8 +90,7 @@ pub(crate) struct ClosedFundReceipts {
     period: u64,
     wage_shares: Vec<WageShareReceipt>,
     fund_payments: Vec<FundPaymentReceipt>,
-    /// None where a workplace's hours of the period pass `u64`: then no forecast is disclosed.
-    forecast: Option<StrikeForecastReceipts>,
+    forecast: StrikeForecastReceipts,
 }
 
 impl ClosedFundReceipts {
@@ -101,7 +100,7 @@ impl ClosedFundReceipts {
             period: receipts.resolve_tick,
             wage_shares: receipts.wage_shares.clone(),
             fund_payments: receipts.fund_payments.clone(),
-            forecast: StrikeForecastReceipts::of(receipts).ok(),
+            forecast: StrikeForecastReceipts::of(receipts),
         }
     }
 
@@ -237,13 +236,10 @@ pub(super) fn disclose_forecast(
     register: &MaterialWorldRegister,
     receipts: Option<&ClosedFundReceipts>,
 ) {
-    let Some(forecast) = receipts
-        .filter(|receipts| receipts.period == view.period)
-        .and_then(|receipts| receipts.forecast.as_ref())
-    else {
+    let Some(receipts) = receipts.filter(|receipts| receipts.period == view.period) else {
         return;
     };
-    if let Ok(rows) = material_world::strike_forecasts(register, forecast) {
+    if let Ok(rows) = material_world::strike_forecasts(register, &receipts.forecast) {
         view.strike_forecast = rows;
     }
 }
@@ -266,10 +262,8 @@ pub(super) fn forecast_answers(
     disclosed: &OrganizerView,
 ) -> bool {
     disclosed.strike_forecast.is_empty()
-        || receipts.forecast.as_ref().is_some_and(|forecast| {
-            material_world::strike_forecasts(register, forecast)
-                .is_ok_and(|rows| rows == disclosed.strike_forecast)
-        })
+        || material_world::strike_forecasts(register, &receipts.forecast)
+            .is_ok_and(|rows| rows == disclosed.strike_forecast)
 }
 
 /// Whether the closed period's figures on a disclosed notice are those of `receipts`. A notice that carries

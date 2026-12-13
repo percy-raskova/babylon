@@ -9,6 +9,8 @@
 //! with what is missing, and is never shown as zero (UI-07). The known view shows the forecast at
 //! the workplaces where we have members; the full view adds what each figure is read from and
 //! the rules in words (R6).
+#[cfg(test)]
+use super::ui::ActionButton;
 use super::ui::{self, DetailControls, OrganizerAction};
 use super::{OrganizerClient, OrganizerInspector};
 use crate::human_numbers;
@@ -161,8 +163,18 @@ fn loss_per_dollar(row: &OrganizerStrikeForecast) -> String {
     }
 }
 
+/// How much a reading shows (ADR349 R6): what the organization knows, or in god mode's full view also what
+/// the forecast read and the rules it ran.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Shown {
+    /// What the organization knows.
+    Known,
+    /// God mode's full view.
+    Full,
+}
+
 /// How the call goes at one ask, from the forecast.
-fn ask_line(text: &mut String, ask: &OrganizerStrikeAskForecast, full_view: bool) {
+fn ask_line(text: &mut String, ask: &OrganizerStrikeAskForecast, shown: Shown) {
     let needed = ask.periods_needed.map_or_else(
         || "a year of full stoppage would not make the employer give way".into(),
         |count| {
@@ -183,7 +195,7 @@ fn ask_line(text: &mut String, ask: &OrganizerStrikeAskForecast, full_view: bool
         periods(ask.out_without_fund),
         periods(ask.out_with_fund),
     );
-    if full_view {
+    if shown == Shown::Full {
         let _ = write!(
             text,
             " · a year of the ask: {}",
@@ -197,7 +209,7 @@ fn append_workplace(
     text: &mut String,
     view: &OrganizerView,
     workplace: Option<OrganizerStrikeTerms>,
-    full_view: bool,
+    shown: Shown,
 ) {
     let Some(row) = forecast_at(view, workplace) else {
         let _ = write!(
@@ -218,7 +230,7 @@ fn append_workplace(
         human_numbers::currency_to_cent(row.lost_profit_micros),
         loss_per_dollar(row),
     );
-    if full_view {
+    if shown == Shown::Full {
         let _ = write!(
             text,
             "\nRead from · the mean profit of {} unstruck {}; stoppages there have cost the employer {} within the year",
@@ -228,7 +240,7 @@ fn append_workplace(
         );
     }
     for ask in &row.asks {
-        ask_line(text, ask, full_view);
+        ask_line(text, ask, shown);
     }
 }
 
@@ -264,7 +276,11 @@ pub(super) fn reading(
     let Some(view) = super::strike_fund::live_view(client, session) else {
         return "Where to strike is read at the live period. Return Live to read it.".into();
     };
-    let full_view = god_mode == GodMode::On && view_shown == Perspective::FullObserver;
+    let shown = if god_mode == GodMode::On && view_shown == Perspective::FullObserver {
+        Shown::Full
+    } else {
+        Shown::Known
+    };
     let mut text = format!(
         "{QUESTION}\n\nRead at period {} · a call put now, at each workplace where our members work",
         view.period
@@ -273,12 +289,12 @@ pub(super) fn reading(
         text.push_str("\n\nThe forecast · not known. It is read from the receipts of the period that closed, and the world disclosed none for this period. Before the first close there is none.");
     } else {
         for workplace in places(view) {
-            append_workplace(&mut text, view, workplace, full_view);
+            append_workplace(&mut text, view, workplace, shown);
         }
     }
     append_standing(&mut text, view);
     let _ = write!(text, "\n\n{PREMISES}");
-    if full_view {
+    if shown == Shown::Full {
         let _ = write!(text, "\n\n{RULES}");
     }
     text.push_str("\n\nA call goes only where our members work. The forecast is a reading: it changes nothing the world keeps.");
@@ -388,9 +404,9 @@ pub(super) fn shown_calls(world: &mut World) -> Vec<OrganizerChoice> {
         .collect();
     let mut calls = Vec::new();
     while let Some(entity) = stack.pop() {
-        if let Some(ui::ActionButton(OrganizerAction::Choose(
+        if let Some(ActionButton(OrganizerAction::Choose(
             choice @ OrganizerChoice::CallStrike { .. },
-        ))) = world.get::<ui::ActionButton>(entity)
+        ))) = world.get::<ActionButton>(entity)
         {
             calls.push(*choice);
         }

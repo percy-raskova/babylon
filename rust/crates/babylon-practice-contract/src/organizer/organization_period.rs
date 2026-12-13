@@ -26,6 +26,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 use babylon_kernel::clock::TICKS_PER_YEAR;
 
@@ -736,7 +737,7 @@ struct Rise {
     site_id: [u8; 32],
     unit_id: [u8; 32],
     micros_per_hour: i128,
-    periods: std::ops::Range<u64>,
+    periods: Range<u64>,
     kind: BenefitKind,
 }
 

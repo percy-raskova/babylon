@@ -10,6 +10,7 @@ use babylon_persistence::runtime_session::{
     OrganizerMaterialAidPreview, OrganizerObservation, OrganizerOutcome, OrganizerPartnerResponse,
     OrganizerPauseReason, OrganizerPreview, OrganizerRefusal, OrganizerReport, OrganizerView,
 };
+use babylon_practice_contract::OrganizerStrikeTerms;
 use std::fmt::Write as _;
 
 use super::evidence::EvidenceMode;
@@ -465,7 +466,7 @@ pub(super) fn asked_percent(asked_steps: u16) -> String {
 fn asked(
     view: &OrganizerView,
     asked_steps: u16,
-    workplace: Option<babylon_practice_contract::OrganizerStrikeTerms>,
+    workplace: Option<OrganizerStrikeTerms>,
 ) -> String {
     let steps = if asked_steps == 1 { "step" } else { "steps" };
     let share = format!(

@@ -21,8 +21,7 @@ use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 
 use super::between_periods::{
-    self, add, decide_households, hours_on_the_rolls, record_costs, times, waged_households, Ask,
-    Dated, MemberShare, PayFightBook, StrikeFund, StrikeFunds,
+    self, Ask, Dated, Decided, MemberShare, PayFightBook, StrikeFund, StrikeFunds,
 };
 use super::weighings::{self, PayFightError, Stoppage};
 use crate::orders::OrderedHours;
@@ -93,6 +92,15 @@ pub struct SiteForecast {
     pub asks: Vec<AskForecast>,
 }
 
+/// Whether a run of the call pays its households strike pay from the call's fund.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StrikePay {
+    /// The fund pays each member what the weighings order, while its cash lasts.
+    FromTheFund,
+    /// No strike pay: the households weigh their own costs alone.
+    Unpaid,
+}
+
 /// How a call would go, as the forecast runs it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Run {
@@ -129,11 +137,11 @@ pub fn forecast(
         return Err(PayFightError::NotMonetary);
     };
     let key = (reading.site_id, reading.unit_id);
-    let hours = hours_on_the_rolls(economy, reading.state.period);
+    let hours = between_periods::hours_on_the_rolls(economy, reading.state.period);
     let mut members = BTreeMap::new();
     let (mut total_hours, mut strikers_pay, mut rate) =
         (0_u64, Currency::from_micro_units(0), None);
-    for (household, (group_rate, group)) in waged_households(economy, key) {
+    for (household, (group_rate, group)) in between_periods::waged_households(economy, key) {
         for member in group {
             let own = hours.get(&member).copied().unwrap_or(0);
             members.insert(member, (household, group_rate));
@@ -141,7 +149,8 @@ pub fn forecast(
                 total_hours = total_hours
                     .checked_add(own)
                     .ok_or(PayFightError::Arithmetic)?;
-                strikers_pay = add(strikers_pay, times(group_rate, own)?)?;
+                strikers_pay =
+                    between_periods::add(strikers_pay, between_periods::times(group_rate, own)?)?;
                 rate.get_or_insert(group_rate);
             }
         }
@@ -176,7 +185,7 @@ pub fn forecast(
             .ok_or(PayFightError::Arithmetic)?;
         let ask = Ask {
             rate_before: rate,
-            asked_rate: add(rate, rise)?,
+            asked_rate: between_periods::add(rate, rise)?,
             hours_before: reading.hours_worked,
             since: reading
                 .state
@@ -185,8 +194,8 @@ pub fn forecast(
                 .ok_or(PayFightError::Arithmetic)?,
         };
         let year_of_ask = weighings::year_of_ask(rise, reading.hours_worked)?;
-        let without = held.run(ask, year_of_ask, false)?;
-        let with = held.run(ask, year_of_ask, true)?;
+        let without = held.run(ask, year_of_ask, StrikePay::Unpaid)?;
+        let with = held.run(ask, year_of_ask, StrikePay::FromTheFund)?;
         forecasts.push(AskForecast {
             asked_steps,
             year_of_ask,
@@ -255,18 +264,18 @@ impl Held<'_> {
         }
     }
 
-    /// The call run period by period for a year, with the fund's cash where `funded` and with no strike pay
-    /// where not: the periods every waged household there stays out from the first, and the period at whose
-    /// close the employer gives way. The households decide on their own costs and the fund's money, never on
-    /// the employer's count, so the run keeps deciding after the employer would give way.
-    fn run(&self, ask: Ask, year_of_ask: Currency, funded: bool) -> Result<Run, PayFightError> {
+    /// The call run period by period for a year, with the fund's cash or with no strike pay as `pay` says:
+    /// the periods every waged household there stays out from the first, and the period at whose close the
+    /// employer gives way. The households decide on their own costs and the fund's money, never on the
+    /// employer's count, so the run keeps deciding after the employer would give way.
+    fn run(&self, ask: Ask, year_of_ask: Currency, pay: StrikePay) -> Result<Run, PayFightError> {
         let key = (self.reading.site_id, self.reading.unit_id);
         let mut book = self.book.clone();
         book.asks = BTreeMap::from([(key, ask)]);
         let funds: Vec<StrikeFund> = self
             .reading
             .fund
-            .filter(|_| funded)
+            .filter(|_| pay == StrikePay::FromTheFund)
             .into_iter()
             .cloned()
             .collect();
@@ -282,7 +291,7 @@ impl Held<'_> {
         let mut run = Run { out: 0, won: None };
         let mut out_so_far = true;
         for (index, period) in (1_u64..).zip(self.periods()?) {
-            let decided = decide_households(
+            let decided = between_periods::decide_households(
                 &mut book,
                 self.economy,
                 &self.hours,
@@ -323,7 +332,7 @@ impl Held<'_> {
         &self,
         book: &mut PayFightBook,
         period: u64,
-        decided: &between_periods::Decided,
+        decided: &Decided,
     ) -> Result<(), PayFightError> {
         let key = (self.reading.site_id, self.reading.unit_id);
         let orders = PeriodOrders {
@@ -345,7 +354,7 @@ impl Held<'_> {
             let sum = given_up
                 .entry((*household, key.0, key.1))
                 .or_insert((Currency::from_micro_units(0), 0));
-            sum.0 = add(sum.0, times(*rate, withheld)?)?;
+            sum.0 = between_periods::add(sum.0, between_periods::times(*rate, withheld)?)?;
             sum.1 = sum
                 .1
                 .checked_add(withheld)
@@ -356,8 +365,8 @@ impl Held<'_> {
             let sum = paid
                 .entry(order.household)
                 .or_insert(Currency::from_micro_units(0));
-            *sum = add(*sum, order.amount)?;
+            *sum = between_periods::add(*sum, order.amount)?;
         }
-        record_costs(book, period, given_up, paid)
+        between_periods::record_costs(book, period, given_up, paid)
     }
 }
